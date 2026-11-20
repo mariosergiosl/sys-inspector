@@ -73,7 +73,15 @@ def decodifica_saida(exit_code_bruto):
     encerrou o processo. Publicar o numero bruto faria uma saida limpa aparecer
     como um codigo enorme e sem sentido no laudo.
     """
-    return int(exit_code_bruto or 0) >> 8
+    # O valor do kernel e (status << 8) | sinal. Ate 2026-11-20 so o status
+    # era lido, e um processo morto por SIGKILL (9) ou SIGSEGV (11) aparecia
+    # com saida 0, como se tivesse terminado bem. Morte por sinal sai como o
+    # numero do sinal negativo (-9), a mesma convencao do subprocess do Python.
+    bruto = int(exit_code_bruto or 0)
+    sinal = bruto & 0x7f
+    if sinal:
+        return -sinal
+    return (bruto >> 8) & 0xff
 
 
 # ------------------------------------------------------------------------------

@@ -54,8 +54,34 @@ def _pids_listados():
     try:
         return set(int(nome) for nome in os.listdir(PROC) if nome.isdigit())
     except OSError as exc:
+        # None, e nao conjunto vazio: com a listagem vazia, todo PID vivo do
+        # host parecia ausente dela e era acusado de oculto (2026-11-20).
         LOG.error("Listing %s failed: %s", PROC, exc)
-        return set()
+        return None
+
+
+def _le_inteiro(caminho):
+    """Inteiro de um arquivo de /proc/sys, ou None."""
+    try:
+        with open(caminho) as fh:
+            return int(fh.read().strip())
+    except (IOError, OSError, ValueError):
+        return None
+
+
+def limite_da_faixa():
+    """
+    Maior PID a varrer.
+
+    Era fixo em 65536, e hosts com pid_max maior (4194304 e comum hoje)
+    alocam PIDs acima disso: um processo escondido ali nunca era testado. Varrer
+    ate o pid_max inteiro custaria milhoes de testes, entao a faixa vai ate o
+    ultimo PID alocado (ns_last_pid) com folga, nunca abaixo de 65536 e nunca
+    acima do pid_max.
+    """
+    pid_max = _le_inteiro("%s/sys/kernel/pid_max" % PROC) or PID_MAX_PADRAO
+    ultimo = _le_inteiro("%s/sys/kernel/ns_last_pid" % PROC) or 0
+    return min(pid_max, max(PID_MAX_PADRAO, ultimo + 4096))
 
 
 def _tarefas_conhecidas():
@@ -69,6 +95,8 @@ def _tarefas_conhecidas():
     aqui e caro: leva o analista a tratar um host integro como comprometido.
     """
     conhecidos = _pids_listados()
+    if conhecidos is None:
+        return None
     for pid in list(conhecidos):
         try:
             for tid in os.listdir("%s/%d/task" % (PROC, pid)):
@@ -124,7 +152,7 @@ def _detalhe(pid):
     return dados
 
 
-def find_hidden_pids(pid_max=PID_MAX_PADRAO, confirmacoes=CONFIRMACOES):
+def find_hidden_pids(pid_max=None, confirmacoes=CONFIRMACOES):
     """
     Varre a faixa de PIDs e devolve os que existem para o kernel mas nao para
     a listagem de /proc.
@@ -136,9 +164,17 @@ def find_hidden_pids(pid_max=PID_MAX_PADRAO, confirmacoes=CONFIRMACOES):
     o custo da confirmacao fica proximo de zero, e o que sobrevive a todas as
     rodadas nao pode ser explicado por processo de vida curta.
     """
+    if pid_max is None:
+        pid_max = limite_da_faixa()
     suspeitos = None
     for _ in range(max(1, confirmacoes)):
         listados = _tarefas_conhecidas()
+        if listados is None:
+            # Sem a listagem nao ha comparacao: nao medido, nunca "todos
+            # ocultos".
+            LOG.error("Hidden process scan not performed: %s not readable",
+                      PROC)
+            return []
         faixa = range(1, pid_max + 1) if suspeitos is None else sorted(suspeitos)
         rodada = set(pid for pid in faixa
                      if pid not in listados and _pid_existe(pid))
@@ -156,7 +192,7 @@ def find_hidden_threads():
     inteiro, e passa despercebido por qualquer ferramenta que so conte processos.
     """
     divergentes = []
-    for pid in _pids_listados():
+    for pid in (_pids_listados() or ()):
         try:
             with open("%s/%d/status" % (PROC, pid), "r") as fh:
                 declarado = 0

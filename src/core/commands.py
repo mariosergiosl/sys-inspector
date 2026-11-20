@@ -302,20 +302,30 @@ class CommandQueue(object):
             LOG.error("Delivering commands failed: %s", exc)
         return entregues
 
-    def report(self, command_id, ok, result=""):
+    def report(self, command_id, ok, result="", agent_uuid=None):
         """
         Registra o desfecho informado pelo agente.
+
+        Com agent_uuid, so fecha o comando daquele agente. Ate 2026-11-20 a
+        atualizacao era so pelo id, e um agente comprometido podia fechar ou
+        reescrever o resultado do comando de outro host.
 
         O resultado fecha o rastro: quem pediu, quando foi entregue e o que
         aconteceu, que e o minimo para uma acao ser auditavel.
         """
         try:
             with closing(self._conn()) as conn:
-                conn.execute(
-                    "UPDATE agent_commands SET status = ?, finished_at = ?, "
-                    "result = ? WHERE id = ?",
-                    (ST_DONE if ok else ST_FAILED, time.time(),
-                     str(result)[:2000], command_id))
+                sql = ("UPDATE agent_commands SET status = ?, finished_at = ?, "
+                       "result = ? WHERE id = ?")
+                params = [ST_DONE if ok else ST_FAILED, time.time(),
+                          str(result)[:2000], command_id]
+                if agent_uuid:
+                    sql += " AND agent_uuid = ?"
+                    params.append(agent_uuid)
+                cur = conn.execute(sql, params)
+                if agent_uuid and cur.rowcount == 0:
+                    LOG.warning("Outcome for command %s refused: it does not "
+                                "belong to agent %s", command_id, agent_uuid)
                 conn.commit()
         except Exception as exc:
             LOG.error("Recording command %s outcome failed: %s", command_id, exc)

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Panel actions only from the panel itself.** `/cmd`, `/cmdcancel`, `/cmdclear`
+  and `/priority` are links, and with Basic authentication the browser sends
+  the credential on a request fired by any other page (a test scenario as
+  root or an agent restart). They now require `Sec-Fetch-Site` same-origin, or
+  an `Origin`/`Referer` from the same host, and answer 403 otherwise.
+- The redirect after cancelling a command no longer copies the URL into the
+  `Location` header; the agent id is validated.
+- The ingestion token is compared in constant time.
+- An agent can only close its own commands: the result is matched against the
+  agent that received the command.
+- The decrypted report is rendered into a private temporary file
+  (`mkstemp`, mode 0600) instead of a predictable name in `/tmp`.
+- The server listens on `network.bind_address` instead of always `0.0.0.0`.
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
@@ -56,6 +72,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   service failed to start. It now runs the agent (`--mode daemon`). The
   process also stops cleanly on `SIGTERM` and no longer exits with 0 after a
   fatal error.
+
+- **Correlation read the signal bit field as a number.** The rule for
+  persistence after suspicious activity treated `score >= 70` as severity:
+  zombie and credential change counted as grave, a deleted running binary did
+  not. It now reads the signals by bit (High or above).
+
+- **Correlation crossed hosts and missed long commands.** Persistence on one
+  host matched activity on another; the active channel rule added up starts
+  from different hosts and never matched a command longer than 200
+  characters with its own connection; the multi-host rule read the finding
+  title as a path; repeated conclusions from different hosts or targets were
+  merged into one card. Interpreters are now matched by exact name (`sh` no
+  longer matches `shred` or `shutdown`).
+
+- **Small collector and core fixes.** Process age reset its day count every
+  month; a process killed by a signal showed exit code 0 (now the negative
+  signal number); the chain check accepted records without a digest; an
+  unreadable `/proc` made the hidden process check accuse every PID, and the
+  scan stopped at 65536 even with a larger `pid_max`; a failed event count was
+  shown as "0 events"; the Timeline calendar said "no capture" on days with
+  no event (it now says "no event").
 
 - **Every capture in idle mode was marked as a gap.** The typical interval was
   the median of the whole loaded period, stuck at the ~35-second cadence of the

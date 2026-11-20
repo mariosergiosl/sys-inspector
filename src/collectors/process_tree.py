@@ -455,16 +455,23 @@ def _get_udp_stats():
 
 def _format_duration(seconds):
     """Formats seconds into 14D 6h 35m."""
-    d = datetime(1, 1, 1) + timedelta(seconds=seconds)
-    days = d.day - 1
-    hours = d.hour
-    mins = d.minute
+    # Divisao inteira, e nao datetime(1,1,1) + timedelta: aquele somava a uma
+    # data, e o dia do mes voltava a 1 a cada 31 dias (um processo de 40 dias
+    # aparecia com 9), alem de estourar com valor negativo (achado em
+    # 2026-11-20). Negativo vem de relogio ajustado para tras: mostra 0s.
+    try:
+        total = max(0, int(seconds or 0))
+    except (TypeError, ValueError):
+        total = 0
+    days, resto = divmod(total, 86400)
+    hours, resto = divmod(resto, 3600)
+    mins, secs = divmod(resto, 60)
 
     parts = []
     if days > 0: parts.append(f"{days}D")
     if hours > 0: parts.append(f"{hours}h")
     if mins > 0: parts.append(f"{mins}m")
-    if not parts: return f"{d.second}s"
+    if not parts: return f"{secs}s"
     return " ".join(parts)
 
 

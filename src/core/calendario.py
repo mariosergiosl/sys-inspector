@@ -374,7 +374,8 @@ def _marcas(r):
     return saida
 
 
-def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None):
+def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
+           vazio="sem captura"):
     """
     Grade do mes, comum aos dois calendarios (capturas e achados): as mesmas
     cores e a mesma leitura nos dois, como o Mario pediu.
@@ -399,8 +400,8 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None):
             if not r:
                 saida += ("<div class='%s' style='border-left-color:#333'>"
                           "<div class='cal-num'>%d</div>"
-                          "<div style='color:#555'>sem captura</div></div>"
-                          % (classes, d.day))
+                          "<div style='color:#555'>%s</div></div>"
+                          % (classes, d.day, vazio))
                 continue
             cor, url, interno, dica = celula(d, r)
             saida += ("<a class='%s' href='%s' style='border-left-color:%s' "
@@ -595,7 +596,11 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                "dia (o mesmo achado do mesmo host conta uma vez). "
                "<span class='cal-delta'>novos</span> achados vistos pela "
                "primeira vez. Clique no dia para a lista completa de eventos.")
-    return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel)
+    # A Linha do tempo conta EVENTOS: dia sem evento pode ter tido captura
+    # (ocioso, sem nada novo), e "sem captura" ali afirmava o que nao foi
+    # medido (apontado pelo Mario em 2026-11-20). Capturas ficam na outra tela.
+    return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel,
+                  vazio="sem evento")
 
 
 def _hora(ts):

@@ -23,6 +23,7 @@ import json
 import time
 import base64
 import hmac
+import tempfile
 import threading
 import logging
 import datetime
@@ -74,6 +75,49 @@ from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
 from src.core import calendario
+
+
+def pedido_da_propria_origem(headers):
+    """
+    Se um pedido que MUDA estado veio do proprio painel.
+
+    As acoes do operador (/cmd, /cmdcancel, /cmdclear, /priority) sao links
+    GET, e com autenticacao Basic o navegador manda a credencial sozinho em
+    qualquer pedido para o servidor, inclusive um disparado por outra pagina
+    (uma imagem com src="https://servidor:8443/cmd/chaos/<uuid>"). Sem esta
+    guarda, abrir uma pagina hostil com o painel logado enfileirava cenario
+    de caos como root ou reinicio de agente (achado em 2026-11-20).
+
+    Aceita: Sec-Fetch-Site same-origin ou none (endereco digitado,
+    favorito), ou, sem esse cabecalho, Origin ou Referer com o mesmo host do
+    pedido. Sem nenhum dos tres, recusa: script que queira usar a acao manda
+    Referer explicito.
+
+    PARAMETER headers: cabecalhos do pedido (mapeamento).
+    """
+    site = (headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if site:
+        return site in ("same-origin", "none")
+    host = (headers.get("Host") or "").strip().lower()
+    if not host:
+        return False
+    for nome in ("Origin", "Referer"):
+        valor = (headers.get(nome) or "").strip()
+        if valor:
+            return urlparse.urlparse(valor).netloc.lower() == host
+    return False
+
+
+def destino_do_log(caminho):
+    """
+    Para onde voltar depois de cancelar um pedido: /log ou /log?agent=<uuid>.
+
+    O uuid passa por id_valido. Ate 2026-11-20 o resto da URL depois de
+    "agent=" ia direto para o cabecalho Location, sem validar.
+    """
+    consulta = urlparse.parse_qs(urlparse.urlparse(caminho).query)
+    agente = (consulta.get("agent") or [""])[0]
+    return "/log?agent=" + agente if id_valido(agente) else "/log"
 
 
 def itens_para_alerta(dados):
@@ -637,7 +681,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return None, None, historico
 
         tree = self._rehydrate_tree(data)
-        tmp_filename = "/tmp/sys_server_%s.html" % threading.get_ident()
+        # Arquivo temporario privado (mkstemp: nome imprevisivel, modo 0600).
+        # Era /tmp/sys_server_<thread>.html: nome previsivel, legivel por
+        # outros usuarios do servidor, com o relatorio decifrado dentro.
+        fd, tmp_filename = tempfile.mkstemp(prefix="si-relatorio-",
+                                            suffix=".html")
+        os.close(fd)
         # A versao do laudo e a do codigo que o produziu, lida da fonte unica.
         # Estava fixa em "0.61.00", entao todo laudo aberto pelo servidor se
         # declarava produzido por uma versao que nao existe mais: para quem for
@@ -763,6 +812,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._pede_credencial()
             return
 
+        # Acoes que mudam estado so vindas do proprio painel (ver
+        # pedido_da_propria_origem).
+        if (self.path.split('?')[0].startswith(('/cmd/', '/cmdcancel/',
+                                                 '/cmdclear/', '/priority/'))
+                and not pedido_da_propria_origem(self.headers)):
+            controller.logger.warning(
+                "[SECURITY] Action refused, not from this panel: %s",
+                self.path.split('?')[0])
+            self.send_response(403)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"Action refused: request did not come from "
+                             b"this panel.")
+            return
+
         if self.path == '/':
             # --- DASHBOARD ---
             self._serve_dashboard(controller.db, controller.commands)
@@ -775,9 +839,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif self.path.startswith('/cmdcancel/'):
             # /cmdcancel/<id>[?agent=<uuid>]: cancela UM pedido que aguarda.
             alvo = self.path.split('?')[0].strip('/').split('/')
-            volta = "/log"
-            if "agent=" in self.path:
-                volta = "/log?agent=" + self.path.split("agent=")[1]
+            volta = destino_do_log(self.path)
             try:
                 if len(alvo) == 2:
                     ok = controller.commands.cancel(int(alvo[1]),
@@ -1193,7 +1255,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if not expected:
             return True
         header = self.headers.get('Authorization', '')
-        return header == ('Bearer ' + expected)
+        # Tempo constante: com == a comparacao para no primeiro caractere
+        # diferente, e o tempo de resposta vaza o prefixo certo.
+        return hmac.compare_digest(header.encode('utf-8'),
+                                   ('Bearer ' + expected).encode('utf-8'))
 
     def do_POST(self):
         # --- API INGESTION ---
@@ -1246,8 +1311,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
 
             if self.path == PATH_COMMAND_RESULT:
+                # So o agente a quem o comando foi entregue fecha o comando.
                 controller.commands.report(data.get('id'), data.get('ok'),
-                                           data.get('result', ''))
+                                           data.get('result', ''),
+                                           agent_uuid=agent_uuid)
                 self._reply({"status": "recorded"})
                 return
 
@@ -2253,14 +2320,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = (voltar_cal + "<style>%s</style>" % calendario.CSS
                  + faixa_horas + barras + topo
-                 + "<p style='color:#777;font-size:12px'>%d eventos no total; "
+                 + "<p style='color:#777;font-size:12px'>%s; "
                    "%d %s, em %d linha(s): o evento repetido aparece uma "
                    "vez, com a contagem. Ordem cronologica corrigida "
                    "pelo desvio de relogio de cada host. A correlacao acima "
                    "analisa exatamente esta janela. O simbolo &#8631; leva do "
                    "evento ao processo na arvore do relatorio.</p>"
                    "<table>%s<tbody>%s</tbody></table>"
-                   % (stats["total"], total_janela, recorte,
+                   % (("%d eventos no total" % stats["total"])
+                      if stats.get("total") is not None
+                      else "total de eventos nao pode ser lido (ver o log do "
+                           "servidor)", total_janela, recorte,
                       len(grupos_ev), cabecalho_tabela, linhas))
 
         # [F-258] Quando o recorte tem mais eventos do que o limite exibido,
@@ -3161,7 +3231,12 @@ class ServerController:
         """Starts the Server HTTP Daemon."""
         port = self.config['network']['bind_port']
 
-        server = ThreadingHTTPServer(('0.0.0.0', port), ServerHTTPHandler)
+        # Endereco de escuta da configuracao (network.bind_address). Era fixo
+        # em 0.0.0.0, e quem configurava 127.0.0.1 para por um proxy na
+        # frente expunha o painel em todas as interfaces sem saber.
+        endereco = ((self.config.get('network') or {}).get('bind_address')
+                    or '0.0.0.0')
+        server = ThreadingHTTPServer((endereco, port), ServerHTTPHandler)
         server.controller = self
 
         # HTTPS e o UNICO transporte deste servidor (D-033). Nao existe ramo

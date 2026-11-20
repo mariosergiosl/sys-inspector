@@ -338,6 +338,10 @@ def verify_chain(records):
         return True, problems
 
     for index, record in enumerate(records):
+        # Registro sem digest nao pode ser elo: dois seguidos sem digest
+        # passavam como cadeia integra (None == None), achado em 2026-11-20.
+        if not record.get("digest"):
+            problems.append("record %d has no digest" % index)
         expected = GENESIS if index == 0 else records[index - 1].get("digest")
         actual = record.get("previous_digest")
         if actual != expected:

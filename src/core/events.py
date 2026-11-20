@@ -281,8 +281,11 @@ class EventStore(object):
                     (r[0], r[1]) for r in conn.execute(
                         "SELECT type, COUNT(*) FROM events GROUP BY type"))
                 return {"total": total, "by_type": por_tipo}
-        except Exception:
-            return {"total": 0, "by_type": {}}
+        except Exception as exc:
+            # None, e nao 0: a tela dizia "0 eventos no total" com 21 na
+            # janela quando a consulta falhava (banco ilegivel em 2026-11-20).
+            LOG.error("Counting events failed: %s", exc)
+            return {"total": None, "by_type": {}}
 
 
 # ------------------------------------------------------------------------------
