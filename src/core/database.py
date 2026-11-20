@@ -203,7 +203,10 @@ class DatabaseManager:
                                       # Quando o conteudo virou lapide. Antes
                                       # so a retencao criava a coluna, e a
                                       # lapide do agente ficava sem data.
-                                      ("purged_at", "REAL")):
+                                      ("purged_at", "REAL"),
+                                      # Resultado da conferencia da custodia
+                                      # feita pelo servidor na gravacao.
+                                      ("custody_check", "TEXT")):
                     try:
                         conn.execute("ALTER TABLE snapshots ADD COLUMN %s %s"
                                      % (column, ctype))
@@ -272,6 +275,61 @@ class DatabaseManager:
                 return [json.loads(r[0]) for r in cursor if r[0]]
         except Exception as e:
             self.logger.error(f"Get Custody Chain Failed: {e}")
+            return []
+
+    def get_previous_custody(self, agent_uuid, before_id):
+        """
+        Custodia da captura anterior a `before_id` do mesmo agente, ou None.
+        E o elo contra o qual a captura nova e conferida.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                row = conn.execute(
+                    "SELECT custody FROM snapshots WHERE agent_uuid = ? "
+                    "AND id < ? AND custody IS NOT NULL "
+                    "ORDER BY id DESC LIMIT 1", (agent_uuid, before_id)).fetchone()
+                return json.loads(row[0]) if row and row[0] else None
+        except Exception as e:
+            self.logger.error(f"Get Previous Custody Failed: {e}")
+            return None
+
+    def set_custody_check(self, snap_id, resultado):
+        """Grava o resultado da conferencia de custodia de uma captura."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("UPDATE snapshots SET custody_check = ? WHERE id = ?",
+                             (json.dumps(resultado), snap_id))
+                conn.commit()
+                return True
+        except Exception as e:
+            self.logger.error(f"Set Custody Check Failed: {e}")
+            return False
+
+    def get_custody_rows(self, agent_uuid):
+        """
+        Capturas de um agente para a tela de conferencia: id, quando o servidor
+        gravou, se o conteudo ainda existe, a custodia e a conferencia feita na
+        gravacao. Em ordem cronologica.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                saida = []
+                for r in conn.execute(
+                        "SELECT id, timestamp, custody, custody_check, "
+                        "CASE WHEN " + HAS_PAYLOAD + " THEN 1 ELSE 0 END "
+                        "FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
+                        (agent_uuid,)):
+                    def _j(bruto):
+                        try:
+                            return json.loads(bruto) if bruto else None
+                        except Exception:
+                            return None
+                    saida.append({"id": r[0], "collected_at": r[1],
+                                  "custody": _j(r[2]), "check": _j(r[3]),
+                                  "has_payload": bool(r[4])})
+                return saida
+        except Exception as e:
+            self.logger.error(f"Get Custody Rows Failed: {e}")
             return []
 
     def insert_snapshot(self, encrypted_bundle, agent_uuid="local", metrics=None,
@@ -672,6 +730,44 @@ class DatabaseManager:
         except Exception as e:
             self.logger.error(f"Get Calendar Rows Failed: {e}")
         return linhas
+
+    def get_calendar_rows_before(self, start_ts, n=6, agent_filter=None):
+        """
+        [F-280] As `n` ultimas capturas de cada agente ANTES de `start_ts`.
+
+        A tela de capturas carrega o mes (com um dia de margem) e calcula a
+        lacuna pela captura anterior de cada host. A primeira captura do mes
+        ficava sem anterior, e um host parado 30 dias aparecia sem a marca de
+        lacuna (medido no lab em 2026-11-20). Estas linhas servem so de contexto
+        para o calculo; o chamador as tira do que exibe.
+
+        PARAMETER start_ts: inicio da janela exibida (epoch).
+        PARAMETER n: quantas capturas anteriores por agente (o tipico usa 5
+                     intervalos, ou seja, 6 capturas).
+        PARAMETER agent_filter: se informado, so esse agente.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                if agent_filter:
+                    agentes = [agent_filter]
+                else:
+                    agentes = [r[0] for r in conn.execute(
+                        "SELECT DISTINCT agent_uuid FROM snapshots "
+                        "WHERE timestamp < ?", (start_ts,))]
+                ids = []
+                for ag in agentes:
+                    ids += [r[0] for r in conn.execute(
+                        "SELECT id FROM snapshots WHERE agent_uuid = ? "
+                        "AND timestamp < ? ORDER BY timestamp DESC LIMIT ?",
+                        (ag, start_ts, int(n)))]
+            if not ids:
+                return []
+            linhas = self.get_calendar_rows(0, start_ts, agent_filter=agent_filter)
+            quero = set(ids)
+            return [l for l in linhas if l["id"] in quero]
+        except Exception as e:
+            self.logger.error(f"Get Calendar Rows Before Failed: {e}")
+            return []
 
     def get_captured_at(self, snap_id):
         """

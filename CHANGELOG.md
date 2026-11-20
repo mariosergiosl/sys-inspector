@@ -23,6 +23,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`mkstemp`, mode 0600) instead of a predictable name in `/tmp`.
 - The server listens on `network.bind_address` instead of always `0.0.0.0`.
 
+### Added
+
+- **The chain of custody is checked.** It was built and never verified. The
+  server now checks every stored capture: its content against the recorded
+  digest, its link to the previous capture of the same agent, and the
+  continuity of the agent key. A new screen (history, "verify the chain")
+  shows the whole series checked on demand, tombstones included, and the
+  per-capture result. The signature is not checked, and the screen says why:
+  the server holds only the agent key fingerprint, not its public key.
+- **The copy of an acquired file has its own hash.** It is computed on the
+  bytes written to the copy; if the file changed between the hash and the
+  copy, the finding says the copy is not the hashed object.
+- **The report states the host clock offset** when it is 1 s or more, and says
+  when it was not measured.
+- **Each capture records which collectors ran.** A collector that failed or
+  did not run is listed above the findings, with the reason, because its
+  missing findings do not mean nothing was found.
+- **New persistence checks:** `sudoers`, `sudoers.d` and `doas.conf` (a rule
+  running a program from a world-writable directory, passwordless rules with
+  no command restriction), and the shell startup files of every account plus
+  `/etc/bashrc` and zsh.
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
@@ -85,6 +107,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   title as a path; repeated conclusions from different hosts or targets were
   merged into one card. Interpreters are now matched by exact name (`sh` no
   longer matches `shred` or `shutdown`).
+
+- **A host stopped for a month got no gap mark.** The captures screen loaded
+  only the month, so its first capture had no previous one. It now takes the
+  last captures before the month as context.
+
+- **A packaged systemd unit was reported as running from an unsafe path**
+  because it mentioned `/dev/shm` (the openSUSE `klog.service` only reads a
+  file there). Only what a unit executes now counts.
+
+- **Removed the unused `src/storage` layer**, which held two retention
+  routines that deleted whole rows.
 
 - **Small collector and core fixes.** Process age reset its day count every
   month; a process killed by a signal showed exit code 0 (now the negative

@@ -709,7 +709,10 @@ class DaemonController:
         full_data['scenario_observed'] = observado
 
         # Achados estaticos (persistencia), mesmo conjunto dos demais modos.
-        findings = collect_findings(full_data['processes'], self.config)
+        desfecho = []
+        findings = collect_findings(full_data['processes'], self.config,
+                                    desfecho=desfecho)
+        full_data['collector_outcome'] = desfecho
         serialized = [f.to_dict() for f in findings]
         # Liga o achado estatico ao runtime, como no modo snapshot: sem isso a
         # captura do agente nunca oferece o atalho do achado para o processo

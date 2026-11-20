@@ -351,3 +351,90 @@ def verify_chain(records):
                 % (index, expected, actual))
 
     return (not problems), problems
+
+
+# ------------------------------------------------------------------------------
+# CONFERENCIA (C-171)
+# ------------------------------------------------------------------------------
+# Ate 2026-11-20 a cadeia era gerada e nunca conferida: verify_payload,
+# verify_signature e verify_chain existiam, tinham teste e nenhum chamador no
+# produto (referencia: o teste de conferencia do HexisForensics, criado quando se
+# descobriu que aquela ferramenta "selava e nunca conferia").
+#
+# O servidor confere o que ele tem como conferir. A assinatura nao entra: ela e
+# feita com a chave privada do AGENTE, e a chave publica correspondente nunca
+# chega ao servidor; so a impressao digital viaja. Dizer "assinatura conferida"
+# sem a chave seria afirmar o que nao foi medido, entao o resultado diz isso.
+ASSINATURA_NAO_CONFERIDA = ("nao conferida: o servidor nao tem a chave publica "
+                            "do agente, so a impressao digital")
+
+
+def conferir_na_ingestao(registro, conteudo, anterior):
+    """
+    Confere uma captura recem-gravada contra a propria custodia e a anterior.
+
+    PARAMETER registro: custodia da captura (dict) ou None.
+    PARAMETER conteudo: captura decifrada (dict) ou None, quando nao ha chave.
+    PARAMETER anterior: custodia da captura anterior do MESMO agente, ou None.
+    Devolve dict com conteudo, elo, chave, assinatura e a lista de problemas.
+    """
+    problemas = []
+    if not registro or not registro.get("digest"):
+        return {"conteudo": "sem custodia", "elo": "sem custodia",
+                "chave": "sem custodia", "assinatura": ASSINATURA_NAO_CONFERIDA,
+                "problemas": ["captura sem registro de custodia"],
+                "conferido_em": time.time()}
+
+    if conteudo is None:
+        estado_conteudo = "nao conferido (sem a chave do analista)"
+    elif verify_payload(conteudo, registro):
+        estado_conteudo = "ok"
+    else:
+        estado_conteudo = "divergente"
+        problemas.append("o conteudo nao corresponde ao digest registrado")
+
+    if registro.get("previous_digest") == GENESIS:
+        estado_elo = "primeira captura"
+    elif not anterior or not anterior.get("digest"):
+        estado_elo = "anterior nao guardada aqui"
+        problemas.append("a captura anterior deste agente nao esta no servidor")
+    elif registro.get("previous_digest") == anterior.get("digest"):
+        estado_elo = "ok"
+    else:
+        estado_elo = "quebrado"
+        problemas.append("o elo nao aponta para a captura anterior guardada "
+                         "(captura perdida ou fora de ordem)")
+
+    fp = registro.get("agent_key_fingerprint")
+    fp_ant = (anterior or {}).get("agent_key_fingerprint")
+    if not fp:
+        estado_chave = "sem impressao digital"
+    elif not fp_ant or fp == fp_ant:
+        estado_chave = "ok"
+    elif registro.get("agent_key_event") == "created":
+        estado_chave = "chave nova declarada"
+    else:
+        estado_chave = "trocada sem declaracao"
+        problemas.append("a chave do agente mudou sem evento de criacao")
+
+    return {"conteudo": estado_conteudo, "elo": estado_elo,
+            "chave": estado_chave, "assinatura": ASSINATURA_NAO_CONFERIDA,
+            "problemas": problemas, "conferido_em": time.time()}
+
+
+def conferir_serie(registros):
+    """
+    Confere a serie inteira de um agente, em ordem cronologica.
+
+    Junta verify_chain (elos e digests) com a continuidade da chave. Usada pela
+    tela de conferencia sob demanda.
+    """
+    ok, problemas = verify_chain(registros)
+    for i in range(1, len(registros or [])):
+        fp = registros[i].get("agent_key_fingerprint")
+        ant = registros[i - 1].get("agent_key_fingerprint")
+        if fp and ant and fp != ant and \
+                registros[i].get("agent_key_event") != "created":
+            problemas.append("record %d: agent key changed without a creation "
+                             "event" % i)
+    return (not problemas), problemas

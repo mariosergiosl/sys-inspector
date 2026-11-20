@@ -1272,6 +1272,11 @@ def _custody_line(custody):
     if dados.get("copy_path"):
         partes.append("copia integral em <code>%s</code>"
                       % _esc(str(dados["copy_path"])))
+    if dados.get("copy_mismatch"):
+        partes.append("<span style='color:var(--red)'>a copia NAO e o objeto do "
+                      "hash: o arquivo mudou entre a leitura e a copia (sha256 da "
+                      "copia %s)</span>"
+                      % _esc(str(dados.get("copy_sha256", ""))[:16]))
     if dados.get("copy_error"):
         partes.append("<span style='color:var(--red)'>a copia falhou: %s</span>"
                       % _esc(str(dados["copy_error"])))
@@ -1679,6 +1684,91 @@ def render_attack_panel(findings):
     return intro + "<div class='atk-list'>" + "".join(rows) + "</div>"
 
 
+# [F-281] Desvio a partir do qual o relatorio avisa. Abaixo de 1 s e ruido de
+# sincronizacao; a Linha do tempo usa o mesmo limite para o icone do relogio.
+DESVIO_RELOGIO_AVISO_S = 1.0
+
+
+def linha_desvio_relogio(inventory):
+    """
+    Aviso do desvio do relogio do host, para o canto do relatorio.
+
+    O horario do relatorio e o do RELOGIO DO HOST. Ate 2026-11-20 o desvio
+    medido so aparecia como icone na Linha do tempo, e quem lia o relatorio
+    datava o material sem saber que aquele relogio estava errado (referencia: o
+    HexisForensics escreve o desvio por extenso e o leva ao laudo). Desvio nao
+    medido tambem e dito: ausencia de medida nao e desvio zero.
+
+    PARAMETER inventory: captura decifrada; usa clock_offset e clock_measured,
+              que o servidor acrescenta a partir do ultimo valor do agente.
+    Devolve HTML (vazio quando o desvio foi medido e e pequeno).
+    """
+    if "clock_measured" not in inventory:
+        return ""
+    if not inventory.get("clock_measured"):
+        return ("<br><span style='color:#999'>desvio do relogio do host nao "
+                "medido</span>")
+    try:
+        off = float(inventory.get("clock_offset") or 0.0)
+    except (TypeError, ValueError):
+        return ""
+    if abs(off) < DESVIO_RELOGIO_AVISO_S:
+        return ""
+    sentido = "adiantado" if off > 0 else "atrasado"
+    return ("<br><span style='color:#ffd166' title='Horario pelo relogio do "
+            "host. Ultimo desvio medido pelo servidor.'>&#9201; relogio do host "
+            "%s %s (%+.1f s)</span>"
+            % (sentido, _esc(format_duracao_curta(abs(off))), off))
+
+
+def format_duracao_curta(segundos):
+    """3725 -> "1 h 2 min"; 42 -> "42 s"."""
+    total = int(round(segundos))
+    if total < 60:
+        return "%d s" % total
+    dias, resto = divmod(total, 86400)
+    horas, resto = divmod(resto, 3600)
+    mins = resto // 60
+    partes = []
+    if dias:
+        partes.append("%d d" % dias)
+    if horas:
+        partes.append("%d h" % horas)
+    if mins:
+        partes.append("%d min" % mins)
+    return " ".join(partes)
+
+
+def render_desfecho_coletores(desfecho):
+    """
+    [F-282] Linha que diz quais coletores rodaram nesta captura.
+
+    So aparece com destaque quando algum falhou ou nao rodou: a ausencia de
+    achado de um coletor que falhou nao e "nada encontrado". Captura
+    anterior a este registro diz que o desfecho nao foi registrado.
+    """
+    if desfecho is None:
+        return ("<div style='color:#777;font-size:11px;margin:4px 0'>"
+                "Desfecho dos coletores nao registrado nesta captura.</div>")
+    ok = [d for d in desfecho if d.get("situacao") == "concluido"]
+    ruins = [d for d in desfecho if d.get("situacao") != "concluido"]
+    texto = "Coletores nesta captura: %d concluido(s)" % len(ok)
+    if not ruins:
+        return ("<div style='color:#777;font-size:11px;margin:4px 0'>%s, "
+                "nenhuma falha.</div>" % _esc(texto))
+    itens = "".join(
+        "<li>%s: %s%s</li>" % (_esc(d.get("coletor", "?")),
+                               _esc(d.get("situacao", "?")),
+                               (" (%s)" % _esc(d["motivo"]))
+                               if d.get("motivo") else "")
+        for d in ruins)
+    return ("<div style='border-left:3px solid #ffd166;padding:4px 10px;"
+            "margin:6px 0;font-size:12px'>%s; <b>%d nao concluido(s)</b>: a "
+            "ausencia de achado deles NAO significa nada encontrado.<ul "
+            "style='margin:4px 0'>%s</ul></div>"
+            % (_esc(texto), len(ruins), itens))
+
+
 def generate_report(inventory, process_tree, output_file, version):
     """Full Static HTML Generator."""
     try:
@@ -1692,7 +1782,9 @@ def generate_report(inventory, process_tree, output_file, version):
         # Achados normalizados capturados junto com a arvore (persistencia hoje,
         # demais fontes conforme forem implementadas).
         findings = inventory.get('findings', []) or []
-        findings_html = render_findings_panel(findings)
+        findings_html = (render_desfecho_coletores(
+            inventory.get('collector_outcome'))
+            + render_findings_panel(findings))
         # Contagem de achados que exigem atencao, exibida na propria aba.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)
         findings_badge = (f"<span class='tab-count'>{actionable}</span>" if actionable else "")
@@ -1709,7 +1801,7 @@ def generate_report(inventory, process_tree, output_file, version):
             # continua sendo a resposta certa.
             HOSTNAME=(inventory['os'].get('fqdn')
                       or inventory['os']['hostname']),
-            TIMESTAMP=inventory['generated'],
+            TIMESTAMP=inventory['generated'] + linha_desvio_relogio(inventory),
             CSS_BLOCK=CSS_BASE,
             # [F-219] O nucleo do arraste de colunas entra AQUI, dentro do
             # <script> que o template ja tem, em vez de virar um placeholder

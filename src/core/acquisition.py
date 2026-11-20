@@ -303,15 +303,31 @@ class Acquirer(object):
                 # do hash e esta linha o atacante teve outra janela para trocar
                 # o arquivo por um FIFO.
                 origem, _st_copia = _abre_regular(caminho)
+                # Hash dos bytes que de fato vao para a copia, calculado na
+                # gravacao. Ate 2026-11-20 a copia nao tinha hash proprio: se o
+                # arquivo mudasse entre a leitura do hash e esta reabertura, a
+                # copia guardada nao era o objeto do sha256 registrado, e nada
+                # dizia isso (referencia: o EscritorComHash do HexisForensics).
+                h_copia = hashlib.sha256()
                 try:
                     with open(destino, "wb") as saida:
-                        saida.write(origem.read(int(self.cfg["copy_max_bytes"])))
+                        bloco = origem.read(int(self.cfg["copy_max_bytes"]))
+                        h_copia.update(bloco)
+                        saida.write(bloco)
                 finally:
                     origem.close()
                 os.chmod(destino, 0o400)
                 custodia["level"] = CUSTODY_FULL
                 custodia["copy_path"] = destino
-                self.gasto += st.st_size
+                custodia["copy_sha256"] = h_copia.hexdigest()
+                if escopo == "full" and custodia["copy_sha256"] != sha:
+                    custodia["copy_mismatch"] = True
+                    LOG.warning("[ACQ] A copia de %s difere do objeto do hash: "
+                                "o arquivo mudou entre a leitura e a copia",
+                                caminho)
+                # O recorte ja foi contado acima e esta dentro da copia: somar
+                # o tamanho inteiro de novo contava o recorte duas vezes.
+                self.gasto += max(0, st.st_size - len(recorte))
             except (IOError, OSError) as exc:
                 # ObjetoNaoRegular herda de OSError e cai aqui de proposito: a
                 # copia falhar NAO invalida a aquisicao, porque o hash e o

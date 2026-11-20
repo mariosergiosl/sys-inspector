@@ -28,6 +28,7 @@ import re
 import glob
 import time
 import stat
+import shlex
 import logging
 
 from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
@@ -112,7 +113,7 @@ def _is_recent(meta):
     return (time.time() - mtime) < RECENT_WINDOW_SEC
 
 
-def _has_unsafe_path(text):
+def _has_unsafe_path(text, prefixes=UNSAFE_PREFIXES):
     """
     Procura referencia a caminhos de execucao suspeitos dentro de um texto de
     configuracao. Retorna o caminho encontrado ou None.
@@ -124,12 +125,236 @@ def _has_unsafe_path(text):
     """
     if not text:
         return None
-    for prefix in UNSAFE_PREFIXES:
+    for prefix in prefixes:
         pattern = r"(?<![\w/.-])%s/[^\s\"';|)]*" % re.escape(prefix)
         match = re.search(pattern, text)
         if match:
             return match.group(0)
     return None
+
+
+# ------------------------------------------------------------------------------
+# EXECUCAO DE CAMINHO INSEGURO EM UNIT (F-310)
+# ------------------------------------------------------------------------------
+# So o que a unit EXECUTA conta: o executavel de cada Exec*=, e, quando ele e um
+# shell com -c, o primeiro comando de cada trecho do script; quando e um
+# interpretador, o script que ele recebe. Ate 2026-11-20 qualquer mencao ao
+# diretorio no texto contava, e a klog.service do pacote (alias bootmsg.service)
+# virava "executes from an unsafe path" porque LE /dev/shm/initrd.msg com
+# `test -s` e `cat`.
+_SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
+_INTERPRETADORES_UNIT = _SHELLS + ("python", "python2", "python3", "perl",
+                                   "ruby", "node", "php", "lua")
+_PALAVRAS_SHELL = ("if", "then", "else", "elif", "fi", "do", "done", "while",
+                   "until", "for", "!", "exec", "nohup", "time", "command")
+_RE_EXEC = re.compile(r"^\s*Exec[A-Za-z]*\s*=\s*(.+)$", re.M)
+_RE_ATRIBUICAO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _inseguro(token):
+    """O token e caminho em diretorio inseguro? Devolve o caminho ou None."""
+    return _has_unsafe_path(token) if token and token.startswith("/") else None
+
+
+def _nome(token):
+    """Nome do executavel sem diretorio e sem sufixo de versao."""
+    nome = os.path.basename(token or "")
+    return re.sub(r"[\d.]+$", "", nome)
+
+
+def _primeiro_comando_inseguro(script):
+    """Primeiro caminho inseguro EXECUTADO por um script de shell, ou None."""
+    for trecho in re.split(r";|&&|\|\||\||\n", script or ""):
+        palavras = trecho.strip().split()
+        while palavras and (palavras[0] in _PALAVRAS_SHELL
+                            or _RE_ATRIBUICAO.match(palavras[0])):
+            palavras.pop(0)
+        if not palavras:
+            continue
+        achado = _inseguro(palavras[0])
+        if achado:
+            return achado
+        if _nome(palavras[0]) in _INTERPRETADORES_UNIT:
+            for arg in palavras[1:]:
+                if not arg.startswith("-"):
+                    achado = _inseguro(arg)
+                    if achado:
+                        return achado
+                    break
+    return None
+
+
+def unit_executa_de_caminho_inseguro(conteudo):
+    """
+    Caminho inseguro que uma unit systemd de fato executa, ou None.
+
+    PARAMETER conteudo: texto da unit.
+    """
+    for valor in _RE_EXEC.findall(conteudo or ""):
+        valor = valor.strip().lstrip("-@:+!")
+        try:
+            tokens = shlex.split(valor)
+        except ValueError:
+            tokens = valor.split()
+        if not tokens:
+            continue
+        exe = tokens[0]
+        achado = _inseguro(exe)
+        if achado:
+            return achado
+        nome = _nome(exe)
+        if nome in _SHELLS and "-c" in tokens:
+            i = tokens.index("-c")
+            if i + 1 < len(tokens):
+                achado = _primeiro_comando_inseguro(tokens[i + 1])
+                if achado:
+                    return achado
+        elif nome in _INTERPRETADORES_UNIT:
+            for arg in tokens[1:]:
+                if not arg.startswith("-"):
+                    achado = _inseguro(arg)
+                    if achado:
+                        return achado
+                    break
+    return None
+
+
+# ------------------------------------------------------------------------------
+# SUDOERS, DOAS E INICIALIZACAO DE SHELL POR USUARIO (C-169)
+# ------------------------------------------------------------------------------
+# Prefixos para arquivos de USUARIO: sem /home, que num .bashrc e o proprio
+# diretorio da pessoa (PATH=$HOME/bin) e nao sinal de nada.
+UNSAFE_PREFIXES_USUARIO = ("/tmp", "/dev/shm", "/var/tmp", "/run/shm")
+ARQUIVOS_SHELL_USUARIO = (".bashrc", ".bash_profile", ".bash_login",
+                          ".profile", ".zshrc", ".zprofile", ".bash_logout")
+ARQUIVOS_SHELL_SISTEMA = ("/etc/bashrc", "/etc/zshrc", "/etc/zprofile",
+                          "/etc/zsh/zshrc", "/etc/csh.cshrc")
+
+
+def _linhas_efetivas(texto):
+    """Linhas sem comentario nem branco."""
+    return [l.strip() for l in (texto or "").splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+
+
+def _collect_sudoers():
+    """
+    Regras de sudo e doas: quem pode virar root, e o que roda ao virar.
+
+    Achado: regra que executa algo de diretorio inseguro (High), regra
+    NOPASSWD sem restricao de comando (Low: comum em laboratorio e em contas de
+    servico, mas e exatamente a escalada sem senha) e arquivo com atributos
+    suspeitos. O inventario conta os arquivos lidos.
+    """
+    findings = []
+    caminhos = ["/etc/sudoers"] + sorted(glob.glob("/etc/sudoers.d/*"))
+    caminhos += ["/etc/doas.conf", "/usr/local/etc/doas.conf"]
+    lidos = 0
+    for path in caminhos:
+        if not os.path.isfile(path):
+            continue
+        lidos += 1
+        meta = _stat_info(path)
+        content = _read_text(path)
+        regras = _linhas_efetivas(content)
+        unsafe = _has_unsafe_path("\n".join(regras), UNSAFE_PREFIXES_USUARIO)
+        livres = [r for r in regras
+                  if re.search(r"NOPASSWD\s*:\s*ALL\b", r)
+                  or re.match(r"^permit\s+nopass\b(?!.*\bcmd\b)", r)]
+        severity, reasons = _escalate(meta, base=SEV_INFO)
+        if unsafe:
+            findings.append(_apply_provenance(Finding(
+                title="sudo/doas rule runs a command from an unsafe path",
+                severity=SEV_HIGH, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description=("A privilege rule lets a user run, as root, a "
+                             "program stored in a world-writable directory: "
+                             "whoever writes there becomes root."),
+                evidence={"reference": unsafe, "rules": regras[:20],
+                          "meta": meta},
+                technique="T1548.003"), path))
+        if livres:
+            findings.append(_apply_provenance(Finding(
+                title="Passwordless sudo/doas rule without command restriction",
+                severity=SEV_LOW, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description=("These rules grant root without a password for "
+                             "any command. Common for service and lab accounts, "
+                             "and also the shortest path to privilege for "
+                             "anyone holding those accounts."),
+                evidence={"rules": livres[:20], "meta": meta},
+                technique="T1548.003"), path))
+        if severity in (SEV_MEDIUM, SEV_HIGH):
+            findings.append(_apply_provenance(Finding(
+                title="Privilege rule file with suspicious attributes",
+                severity=severity, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description="Flagged by: %s." % ", ".join(reasons),
+                evidence={"meta": meta}, technique="T1548.003"), path))
+    if lidos:
+        findings.append(Finding(
+            title="Privilege rules inventoried", severity=SEV_INFO,
+            source=SRC_PERSISTENCE, category="persistence",
+            target="/etc/sudoers, /etc/sudoers.d, doas.conf",
+            description="sudo and doas rule files read in this capture.",
+            evidence={"count": lidos}))
+    return findings
+
+
+def _collect_user_shell_init():
+    """
+    Arquivos de inicializacao de shell de cada conta e os de sistema que o
+    coletor de scripts de inicializacao nao le (/etc/bashrc, zsh).
+
+    Rodam a cada login daquela conta: um comando plantado ali volta sempre que
+    a pessoa entra, sem servico, sem cron e sem root.
+    """
+    findings = []
+    candidatos = [(None, p) for p in ARQUIVOS_SHELL_SISTEMA]
+    for usuario, home, _shell in _iter_user_homes():
+        if not home or home == "/" or not os.path.isdir(home):
+            continue
+        for nome in ARQUIVOS_SHELL_USUARIO:
+            candidatos.append((usuario, os.path.join(home, nome)))
+    lidos = 0
+    for usuario, path in candidatos:
+        if not os.path.isfile(path):
+            continue
+        lidos += 1
+        meta = _stat_info(path)
+        content = _read_text(path)
+        prefixos = UNSAFE_PREFIXES_USUARIO if usuario else UNSAFE_PREFIXES
+        unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
+                                  prefixos)
+        severity, reasons = _escalate(meta, base=SEV_INFO)
+        dono = (" of %s" % usuario) if usuario else ""
+        if unsafe:
+            finding = Finding(
+                title="Shell startup file%s references an unsafe path" % dono,
+                severity=SEV_HIGH, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description=("A shell startup file runs content from a "
+                             "world-writable directory at every login."),
+                evidence={"reference": unsafe, "content": content,
+                          "meta": meta},
+                technique="T1546.004")
+            findings.append(_apply_provenance(finding, path) if not usuario
+                            else finding)
+        elif severity in (SEV_MEDIUM, SEV_HIGH):
+            findings.append(Finding(
+                title="Shell startup file%s recently modified" % dono,
+                severity=severity, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description="Flagged by: %s." % ", ".join(reasons),
+                evidence={"meta": meta}, technique="T1546.004"))
+    if lidos:
+        findings.append(Finding(
+            title="Shell startup files inventoried", severity=SEV_INFO,
+            source=SRC_PERSISTENCE, category="persistence",
+            target="~/.bashrc, ~/.profile, /etc/bashrc, zsh",
+            description="Per-user and extra system shell startup files read.",
+            evidence={"count": lidos}))
+    return findings
 
 
 def _apply_provenance(finding, path):
@@ -318,7 +543,8 @@ def _collect_systemd_units():
 
             total += 1
             content = _read_text(path)
-            unsafe = _has_unsafe_path(content)
+            # So o que a unit executa (F-310), nao qualquer mencao no texto.
+            unsafe = unit_executa_de_caminho_inseguro(content)
             severity, reasons = _escalate(meta, base=SEV_INFO)
 
             # Unit que e symlink para arquivo de pacote (/usr/lib, /lib) apenas
@@ -692,7 +918,7 @@ def _assign_confidence_custody(finding):
 # ------------------------------------------------------------------------------
 # ENTRY POINT
 # ------------------------------------------------------------------------------
-def collect_persistence():
+def collect_persistence(desfecho=None):
     """
     Executa todos os coletores de persistencia e devolve a lista de Findings.
 
@@ -710,6 +936,8 @@ def collect_persistence():
         ("udev", _collect_udev_rules),
         ("pam", _collect_pam_modules),
         ("authorized_keys", _collect_authorized_keys),
+        ("sudoers", _collect_sudoers),
+        ("user shell init", _collect_user_shell_init),
     )
 
     # A verificacao de pacote e memorizada por caminho. No agente o processo
@@ -722,6 +950,13 @@ def collect_persistence():
     for name, func in collectors:
         try:
             findings.extend(func())
+            if desfecho is not None:
+                desfecho.append({"coletor": "persistence: %s" % name,
+                                 "situacao": "concluido"})
         except Exception as exc:
             LOG.error("Persistence collector '%s' failed: %s", name, exc)
+            if desfecho is not None:
+                desfecho.append({"coletor": "persistence: %s" % name,
+                                 "situacao": "falhou",
+                                 "motivo": str(exc)[:200]})
     return [_assign_confidence_custody(f) for f in findings]

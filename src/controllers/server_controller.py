@@ -37,6 +37,8 @@ from src.exporters.web_assets import JS_COLUNAS_AJUSTAVEIS
 from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.crypto import load_private_key, decrypt_data
 from src.core.ingest import IngestQueue, process_batch
+from src.core.custody import (conferir_na_ingestao, conferir_serie,
+                              ASSINATURA_NAO_CONFERIDA)
 from src.core.retention import RetentionPolicy
 from src.core.notify import Notifier
 from src.core.capabilities import missing_for_scenarios
@@ -697,6 +699,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # fechar a captura: dois horarios para a mesma captura (07:58:53 e
         # 07:58:55, apontado pelo Mario em 2026-10-10). Os dois passam a ser o
         # da captura, quando a custodia o traz.
+        # [F-281] Ultimo desvio de relogio medido deste agente, para o canto
+        # do relatorio dizer quando o horario do host nao e confiavel.
+        agente_info = next((a for a in (controller.db.get_fleet_status() or [])
+                            if a.get("uuid") == escolhido.get("agent_uuid")),
+                           None)
+        if agente_info is not None:
+            data = dict(data)
+            data["clock_offset"] = agente_info.get("clock_offset")
+            data["clock_measured"] = bool(agente_info.get("clock_measured"))
         capturado = controller.db.get_captured_at(escolhido["id"])
         if capturado:
             data = dict(data)
@@ -908,6 +919,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self.send_header("Location", "/queue")
             self.end_headers()
             return
+
+        elif self.path.startswith('/custodia/'):
+            alvo_cust = self.path.split('?')[0].split('/')[-1]
+            if not id_valido(alvo_cust):
+                self._recusa_id(alvo_cust)
+                return
+            self._serve_custodia(controller, alvo_cust)
 
         elif self.path.startswith('/history/'):
             alvo_hist = self.path.split('?')[0].split('/')[-1]
@@ -1561,7 +1579,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         linhas = controller.db.get_calendar_rows(inicio, fim,
                                                  agent_filter=agente or None)
         nomes = controller.db.get_agent_names()
-        itens = calendario.preparar(linhas, nomes)
+        # [F-280] Contexto antes do mes, so para a lacuna e o usual: sem ele a
+        # primeira captura do mes nao tinha anterior e um host parado por
+        # semanas nao ganhava a marca. As linhas de contexto saem da exibicao.
+        na_janela = set(l["id"] for l in linhas)
+        contexto = controller.db.get_calendar_rows_before(
+            inicio, n=calendario.JANELA_INTERVALOS + 1,
+            agent_filter=agente or None)
+        itens = [i for i in calendario.preparar(contexto + linhas, nomes)
+                 if i["id"] in na_janela]
         dias = calendario.resumir_dias(itens)
 
         def _url(**kw):
@@ -1706,15 +1732,78 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "<a class='btn' href='/agent/%s' style='padding:3px 10px;"
                  "margin-left:6px' title='Abrir o relatorio da captura mais "
                  "recente'>&#128269; relatorio atual</a>"
+                 "<a class='btn' href='/custodia/%s' style='padding:3px 10px;"
+                 "margin-left:6px' title='Conferir a cadeia de custodia das "
+                 "capturas deste agente'>&#128279; conferir a cadeia</a>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  % (_identifica_agente(
                      next((a for a in (controller.db.get_fleet_status() or [])
                            if a.get("uuid") == agent_uuid), None), agent_uuid),
-                    agent_uuid, agent_uuid, _ajuda_risco()))
+                    agent_uuid, agent_uuid, agent_uuid, _ajuda_risco()))
 
         corpo = barra + self._render_timeline(controller, capturas) + tabela
         self._set_headers()
         self.wfile.write(self._pagina("Historico do agente", corpo).encode("utf-8"))
+
+    def _serve_custodia(self, controller, agent_uuid):
+        """
+        [C-171] Conferencia sob demanda da cadeia de custodia de um agente.
+
+        Mostra duas coisas: a serie inteira conferida agora (elos, digests e
+        continuidade da chave, lapides incluidas, porque a lapide guarda o elo)
+        e, por captura, o que o servidor conferiu na gravacao (conteudo contra o
+        digest, elo, chave). A assinatura nao e conferida e a tela diz por que.
+        """
+        linhas = controller.db.get_custody_rows(agent_uuid)
+        registros = [l["custody"] for l in linhas if l["custody"]]
+        ok, problemas = conferir_serie(registros)
+        sem_custodia = sum(1 for l in linhas if not l["custody"])
+        lapides = sum(1 for l in linhas if not l["has_payload"])
+        conferidas = [l for l in linhas if l["check"]]
+        com_problema = [l for l in conferidas if l["check"].get("problemas")]
+
+        cor = "#6bcB77" if ok and not com_problema else "#ff4d4d"
+        resumo = (
+            "<div style='border-left:4px solid %s;padding:8px 12px;"
+            "background:#1b1b1b;margin:10px 0'>"
+            "<b>Serie conferida agora:</b> %s, %d registro(s) de custodia, "
+            "%d captura(s) so com lapide (conteudo removido, elo preservado), "
+            "%d sem registro de custodia.<br>"
+            "<b>Conferencia na gravacao:</b> %d captura(s) conferida(s), %d com "
+            "problema. Capturas gravadas antes desta conferencia existir "
+            "aparecem como nao conferidas.<br>"
+            "<span style='color:#999'>Assinatura: %s.</span></div>"
+            % (cor, "integra" if ok else "<b>com ruptura</b>", len(registros),
+               lapides, sem_custodia, len(conferidas), len(com_problema),
+               _esc(ASSINATURA_NAO_CONFERIDA)))
+        if problemas:
+            resumo += ("<div style='color:#ff4d4d'>Rupturas na serie:<ul>%s"
+                       "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
+                                               for p in problemas[:50]))
+
+        corpo_tab = ""
+        for l in reversed(linhas[-300:]):
+            c = l["check"] or {}
+            probs = c.get("problemas") or []
+            corpo_tab += (
+                "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+                "<td>%s</td><td style='color:%s'>%s</td></tr>"
+                % (l["id"], _esc(_fmt_ts(l["collected_at"])),
+                   "conteudo" if l["has_payload"] else "lapide",
+                   _esc(c.get("conteudo", "nao conferida")),
+                   _esc(c.get("elo", "nao conferida")),
+                   _esc(c.get("chave", "nao conferida")),
+                   "#ff4d4d" if probs else "#777",
+                   _esc("; ".join(probs)) if probs else "nada encontrado"))
+        tabela = ("<table><thead><tr><th>Captura</th><th>Gravada em</th>"
+                  "<th>Guarda</th><th>Conteudo x digest</th><th>Elo</th>"
+                  "<th>Chave</th><th>Problemas</th></tr></thead><tbody>%s"
+                  "</tbody></table>" % corpo_tab)
+        corpo = ("<a class='btn' href='/history/%s'>&larr; historico</a>"
+                 % agent_uuid) + resumo + tabela
+        self._set_headers()
+        self.wfile.write(self._pagina("Cadeia de custodia",
+                                      corpo).encode("utf-8"))
 
     def _serve_diff(self, controller):
         """Mostra o que mudou entre duas capturas do mesmo agente."""
@@ -3290,6 +3379,21 @@ class ServerController:
             decifrar tudo de novo a cada abertura da tela.
             """
             dados = self.decrypt(payload.get("bundle"))
+            # [C-171] Confere a custodia na gravacao: conteudo contra o digest,
+            # elo com a anterior do mesmo agente, continuidade da chave. Roda
+            # mesmo sem a chave do analista (o conteudo fica "nao conferido").
+            try:
+                resultado = conferir_na_ingestao(
+                    payload.get("custody"), dados,
+                    self.db.get_previous_custody(agent_uuid, snap_id))
+                self.db.set_custody_check(snap_id, resultado)
+                if resultado.get("problemas"):
+                    self.logger.warning("[CUSTODY] Capture %s of %s: %s",
+                                        snap_id, agent_uuid,
+                                        "; ".join(resultado["problemas"]))
+            except Exception as e:
+                self.logger.error("[CUSTODY] Check failed for %s: %s",
+                                  snap_id, e)
             if not dados:
                 return
             host = payload.get("host") or {}

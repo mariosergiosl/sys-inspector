@@ -175,7 +175,17 @@ def correlate_findings_with_processes(findings, processes):
     return findings
 
 
-def collect_findings(processos=None, config=None):
+def _registra(desfecho, coletor, situacao, motivo=None):
+    """Acrescenta o desfecho de um coletor, quando ha lista para isso."""
+    if desfecho is None:
+        return
+    item = {"coletor": coletor, "situacao": situacao}
+    if motivo:
+        item["motivo"] = str(motivo)[:200]
+    desfecho.append(item)
+
+
+def collect_findings(processos=None, config=None, desfecho=None):
     """
     Executa os coletores de achados estaticos e devolve a lista normalizada,
     deduplicada e ordenada por severidade (mais grave primeiro).
@@ -190,6 +200,11 @@ def collect_findings(processos=None, config=None):
               gasto entre capturas e desligaria a aquisicao sozinho depois de
               algumas horas, sem avisar (a falha do agente que emudece, D-015).
     """
+    # [F-282] desfecho: lista que recebe, por coletor, concluido, falhou (com
+    # o motivo) ou nao executado. Sem ela, um coletor que falhou e um que nao
+    # achou nada eram a mesma ausencia de achado, e quem le o relatorio
+    # concluia "host limpo" onde a verificacao nem rodou (referencia: os tres
+    # desfechos do HexisForensics, D-038).
     findings = []
     acquirer = None
     try:
@@ -199,14 +214,17 @@ def collect_findings(processos=None, config=None):
         logging.getLogger("CollectorMgr").error(
             f"[COLLECT] Acquirer indisponivel: {exc}")
     try:
-        findings.extend(collect_persistence())
+        findings.extend(collect_persistence(desfecho))
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Persistence failed: {exc}")
+        _registra(desfecho, "persistence", "falhou", exc)
     try:
         from src.collectors.hidden import collect_hidden
         findings.extend(collect_hidden())
+        _registra(desfecho, "hidden processes", "concluido")
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Hidden scan failed: {exc}")
+        _registra(desfecho, "hidden processes", "falhou", exc)
     # [C-037] Rootkit: o detector de processo oculto acima pega quem esconde
     # PROCESSO; este pega quem esconde a si mesmo dentro do kernel, cruzando as
     # tres listas de modulos e o taint. Sao perguntas diferentes, e por isso dois
@@ -214,15 +232,22 @@ def collect_findings(processos=None, config=None):
     try:
         from src.collectors.rootkit import collect_rootkit
         findings.extend(collect_rootkit(acquirer=acquirer))
+        _registra(desfecho, "rootkit", "concluido")
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Rootkit scan failed: {exc}")
+        _registra(desfecho, "rootkit", "falhou", exc)
     # Reusa a arvore ja coletada em vez de varrer /proc de novo: o custo extra
     # no host inspecionado fica proximo de zero.
     if processos:
         try:
             from src.collectors.memory_forensics import collect_memory_forensics
             findings.extend(collect_memory_forensics(processos, acquirer))
+            _registra(desfecho, "memory forensics", "concluido")
         except Exception as exc:
             logging.getLogger("CollectorMgr").error(
                 f"[COLLECT] Memory forensics failed: {exc}")
+            _registra(desfecho, "memory forensics", "falhou", exc)
+    else:
+        _registra(desfecho, "memory forensics", "nao executado",
+                  "captura sem arvore de processos")
     return sort_findings(dedupe_findings(findings))

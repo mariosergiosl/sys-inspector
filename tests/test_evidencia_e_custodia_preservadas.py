@@ -264,7 +264,8 @@ def test_cada_captura_comeca_com_a_verificacao_limpa(monkeypatch):
                  "_collect_systemd_units", "_collect_cron",
                  "_collect_startup_scripts", "_collect_kernel_modules",
                  "_collect_udev_rules", "_collect_pam_modules",
-                 "_collect_authorized_keys"):
+                 "_collect_authorized_keys", "_collect_sudoers",
+                 "_collect_user_shell_init"):
         monkeypatch.setattr(persistence, nome, lambda: [])
     persistence.collect_persistence()
     persistence.collect_persistence()

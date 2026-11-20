@@ -75,6 +75,17 @@ TECHNIQUES = {
         "Persistence",
         "Adicionar uma chave publica ao authorized_keys da acesso remoto "
         "silencioso e sem senha, que sobrevive a troca de senha."),
+    "T1548.003": (
+        "Abuse Elevation Control Mechanism: Sudo and Sudo Caching",
+        "Privilege Escalation, Defense Evasion",
+        "Uma regra de sudo ou doas permissiva (sem senha, sem restricao de "
+        "comando, ou executando algo de diretorio gravavel) da root a quem "
+        "controla a conta ou o arquivo."),
+    "T1546.004": (
+        "Event Triggered Execution: Unix Shell Configuration Modification",
+        "Privilege Escalation, Persistence",
+        "Um comando plantado no .bashrc, .profile ou equivalente roda a cada "
+        "login daquela conta, sem servico, sem cron e sem root."),
     "T1543.002": (
         "Create or Modify System Process: Systemd Service",
         "Persistence, Privilege Escalation",
