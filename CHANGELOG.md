@@ -21,6 +21,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The capture count cap deleted rows and broke the chain of custody.**
+  Above `max_snapshots`, each new capture deleted the oldest rows of that
+  host, with their digests: in the lab every agent had exactly 200 rows and
+  the older ids were gone. The cap now replaces only the content with a
+  tombstone; the row, digest and link stay. On the server the cap is off and
+  the retention policy (age, size, per-agent quota) is the only limit.
+
+- **The retention policy never purged anything.** It wrote `NULL` into a
+  `NOT NULL` column and failed with `IntegrityError` on every run. Retention,
+  the count cap and the agent's local purge now share one tombstone marker,
+  and every query that tells content from tombstone uses the same condition
+  (the agent's purge loop no longer stalls on already purged rows).
+
+- **A capture that failed to be stored was marked as stored and discarded.**
+  The queue took the `None` returned by a failed insert as success and
+  dropped the payload. The entry now stays as failed, with its payload.
+
+- **A tampered `%config` file was reported as intact.** `rpm -V` prints a
+  type letter (`c`, `d`, `g`, `l`, `r`) before the path, and the parser read
+  it as part of the file name. A file missing from disk is now reported too.
+
+- **An unverified packaged file was described as matching its package.** On
+  hosts without rpm verification (Debian, Ubuntu) a Critical finding became
+  Low with that claim. It now keeps its severity and says integrity could
+  not be verified. The package verification is also reset on every capture,
+  so a file tampered after the first one is no longer reported as intact.
+
+- **The Telegram and webhook alert never fired.** The server looked for a
+  list the agent never sends. The alert now goes out when the capture is
+  stored, from its decrypted findings.
+
+- **The systemd unit called a mode removed in 1.1.0** (`local-live`) and the
+  service failed to start. It now runs the agent (`--mode daemon`). The
+  process also stops cleanly on `SIGTERM` and no longer exits with 0 after a
+  fatal error.
+
 - **Every capture in idle mode was marked as a gap.** The typical interval was
   the median of the whole loaded period, stuck at the ~35-second cadence of the
   day before; at one capture every 300 seconds, each one exceeded it. The

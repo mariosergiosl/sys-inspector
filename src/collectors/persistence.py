@@ -34,7 +34,7 @@ from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
                                SEV_HIGH, SEV_CRITICAL, SRC_PERSISTENCE,
                                CONF_CONFIRMED, CONF_PROBABLE, CONF_HEURISTIC,
                                CUSTODY_NONE, CUSTODY_METADATA)
-from src.collectors.integrity import describe_provenance
+from src.collectors.integrity import describe_provenance, clear_cache
 
 LOG = logging.getLogger("Persistence")
 
@@ -155,6 +155,17 @@ def _apply_provenance(finding, path):
                 " This file belongs to package %s but no longer matches what "
                 "the package installed (%s), which indicates tampering."
                 % (prov.get("package"), ", ".join(prov.get("issues") or [])))
+        elif prov.get("verified") is None:
+            # Pertence a pacote, mas a integridade NAO foi verificada (hoje:
+            # host sem rpm, como Debian/Ubuntu). Ate 2026-11-20 este caso caia
+            # no ramo de baixo, junto com o verificado: um achado Critical
+            # virava Low com o texto "corresponde ao que o pacote instalou",
+            # uma afirmacao que ninguem conferiu. A severidade fica como esta e
+            # o texto diz o que de fato se sabe.
+            finding.description += (
+                " This artifact belongs to the installed package %s, but its "
+                "integrity against the package could not be verified on this "
+                "host." % prov.get("package"))
         else:
             # Pertence a pacote e integro: comportamento esperado do sistema.
             if SEVERITY_RANK.get(finding.severity, 0) > SEVERITY_RANK[SEV_LOW]:
@@ -700,6 +711,12 @@ def collect_persistence():
         ("pam", _collect_pam_modules),
         ("authorized_keys", _collect_authorized_keys),
     )
+
+    # A verificacao de pacote e memorizada por caminho. No agente o processo
+    # vive dias, e sem limpar a cada captura um arquivo verificado integro na
+    # primeira continuava "integro" depois de adulterado (achado em 2026-11-20:
+    # clear_cache existia e ninguem o chamava).
+    clear_cache()
 
     findings = []
     for name, func in collectors:

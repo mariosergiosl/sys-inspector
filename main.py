@@ -96,7 +96,7 @@ def ensure_environment():
 # SIGNAL HANDLING
 # ------------------------------------------------------------------------------
 def signal_handler(sig, frame):
-    """Handles Ctrl+C (SIGINT) for graceful shutdown."""
+    """Handles SIGINT (Ctrl+C) and SIGTERM (systemctl stop) for graceful shutdown."""
     print("\n[!] Shutdown Signal Received. Stopping threads...")
     SHUTDOWN_EVENT.set()
 
@@ -243,16 +243,26 @@ def main():
 
     # Initialize Database (SQLite + Retention + Encryption Support)
     try:
+        # No servidor quem limita o acervo e a RetentionPolicy (idade, tamanho,
+        # cota por agente, sempre por lapide). O teto por contagem do
+        # DatabaseManager ficava por cima dela e cortava cada agente em
+        # max_snapshots, abaixo da cota configurada. Fica so no agente.
+        teto = config['storage'].get('max_snapshots', 100)
+        if config['general'].get('mode') == 'server':
+            teto = 0
         db = DatabaseManager(
             db_path=config['storage']['sqlite_path'],
-            max_snapshots=config['storage'].get('max_snapshots', 100)
+            max_snapshots=teto
         )
     except Exception as e:
         logging.critical(f"Failed to initialize Database: {e}")
         sys.exit(1)
 
     # Register Signal Handler
+    # SIGTERM e o que o systemd manda no stop. So com SIGINT registrado, o
+    # processo morria sem passar pelo desligamento limpo das threads.
     signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
 
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI
@@ -309,6 +319,9 @@ def main():
     # --------------------------------------------------------------------------
     # CONTROLLER DISPATCH
     # --------------------------------------------------------------------------
+    # Codigo de saida real. O finally forcava sempre a saida com zero, e o
+    # systemd (Restart=on-failure) lia uma excecao fatal como parada normal.
+    codigo_saida = 0
     try:
         mode = config['general']['mode']
 
@@ -342,11 +355,16 @@ def main():
         logging.critical(f"Unhandled Exception in Main: {e}")
         import traceback
         traceback.print_exc()
+        codigo_saida = 1
+    except SystemExit as e:
+        # sys.exit(1) dentro deste bloco ("modo desconhecido", por exemplo)
+        # tambem era engolido pela saida forcada com zero do finally.
+        codigo_saida = e.code if isinstance(e.code, int) else 1
     finally:
         logging.info("[EXIT] Application terminated.")
         # [FIX] Force kill all threads (Flask) to ensure port 8080 is released immediately
         # Standard sys.exit() is not enough for threaded Flask.
-        os._exit(0)
+        os._exit(codigo_saida)
 
 
 if __name__ == "__main__":

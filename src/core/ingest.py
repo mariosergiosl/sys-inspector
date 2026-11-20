@@ -314,6 +314,14 @@ def process_batch(queue, db, limit=None, on_stored=None):
                 # suposicao conservadora (guarda a mais, nunca apaga a menos).
                 capture_type=payload.get("capture_type") or CAPTURE_FULL,
             )
+            # insert_snapshot NAO levanta excecao: registra o erro e devolve
+            # None. Ate 2026-11-20 esse None passava direto, a entrada era dada
+            # por concluida e o conteudo trocado pelo marcador de descarte, ou
+            # seja, a captura sumia nas duas pontas. Falha de gravacao e falha:
+            # a entrada fica como FAILED, com o payload, para reprocessar.
+            if snap_id is None:
+                raise RuntimeError("capture was not stored (insert_snapshot "
+                                   "returned None); payload kept in the queue")
             # Registra quem e o host, para a frota nao listar tudo como
             # "unknown": esses campos viajam em claro justamente para isso.
             host = payload.get("host") or {}

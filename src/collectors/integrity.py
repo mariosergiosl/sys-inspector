@@ -21,6 +21,7 @@
 # ==============================================================================
 
 import os
+import re
 import shutil
 import logging
 import subprocess
@@ -209,12 +210,17 @@ def verify_file(path):
         else:
             issues = []
             for line in out.splitlines():
-                parts = line.split(None, 1)
-                if len(parts) != 2:
+                parsed = parse_verify_line(line)
+                if not parsed:
                     continue
-                attrs, fname = parts[0], parts[1].strip()
+                attrs, fname = parsed
                 # rpm -Vf verifica o pacote inteiro; interessa a nossa linha.
                 if os.path.realpath(fname) != real:
+                    continue
+                # "missing" nao tem letra de atributo, e sem esta linha o
+                # arquivo apagado do disco saia sem diferenca, como integro.
+                if attrs == "missing":
+                    issues.append("file is missing from disk")
                     continue
                 for code, meaning in _VERIFY_MEANING.items():
                     if code in attrs:
@@ -223,6 +229,32 @@ def verify_file(path):
 
     _verify_cache[real] = result
     return result
+
+
+def parse_verify_line(line):
+    """
+    Separa uma linha de `rpm -V` em (atributos, caminho).
+
+    O formato e "SM5DLUGTP <tipo> <caminho>", em que <tipo> e uma letra que so
+    aparece para arquivos marcados no pacote: c (%config), d (%doc), g (%ghost),
+    l (%license) e r (%readme). Ate 2026-11-20 o leitor separava so pelo primeiro
+    espaco, o caminho virava "c /etc/pam.d/sshd", nao casava com o arquivo e a
+    adulteracao de um arquivo de configuracao saia como "integro". "missing"
+    no lugar dos atributos e o arquivo apagado do disco.
+
+    PARAMETER line: uma linha da saida de rpm -V.
+    Devolve (attrs, caminho) ou None quando a linha nao e de arquivo.
+    """
+    parts = line.split(None, 1)
+    if len(parts) != 2:
+        return None
+    attrs, resto = parts[0], parts[1].strip()
+    tipo = re.match(r"^[cdglr]\s+(/.*)$", resto)
+    if tipo:
+        resto = tipo.group(1)
+    if not resto.startswith("/"):
+        return None
+    return attrs, resto
 
 
 def describe_provenance(path):

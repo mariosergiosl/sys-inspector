@@ -37,6 +37,8 @@ import logging
 import sqlite3
 from contextlib import closing
 
+from src.core.database import TOMBSTONE, HAS_PAYLOAD
+
 LOG = logging.getLogger("Retention")
 
 # Modos de operacao. O nome aparece no laudo.
@@ -95,9 +97,12 @@ class RetentionPolicy(object):
         o conteudo. Apagar a linha inteira romperia o encadeamento e faria toda
         a verificacao posterior falhar, sem que ninguem soubesse por que.
         """
-        conn.execute("UPDATE snapshots SET json_blob = NULL, purged_at = ? "
+        # Marcador e nao NULL: json_blob e NOT NULL desde o esquema original, e
+        # o NULL que estava aqui falhava com IntegrityError a cada aplicacao,
+        # entao a retencao nunca tirou conteudo nenhum (medido em 2026-11-20).
+        conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ? "
                      "WHERE id IN (%s)" % ",".join("?" * len(ids)),
-                     [time.time()] + list(ids))
+                     [TOMBSTONE, time.time()] + list(ids))
 
     def _ensure_schema(self, conn):
         try:
@@ -146,7 +151,7 @@ class RetentionPolicy(object):
         limite = time.time() - (self.max_age_days * 86400)
         ids = self._alvos(conn,
                           "SELECT id FROM snapshots WHERE timestamp < ? "
-                          "AND json_blob IS NOT NULL", (limite,))
+                          "AND " + HAS_PAYLOAD, (limite,))
         if ids:
             self._tombstone(conn, ids)
         return len(ids)
@@ -161,7 +166,7 @@ class RetentionPolicy(object):
             ids = self._alvos(
                 conn,
                 "SELECT id FROM snapshots WHERE agent_uuid = ? "
-                "AND json_blob IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ?",
+                "AND " + HAS_PAYLOAD + " ORDER BY id DESC LIMIT -1 OFFSET ?",
                 (uuid, self.max_per_agent))
             if ids:
                 self._tombstone(conn, ids)
@@ -186,7 +191,7 @@ class RetentionPolicy(object):
         removidos = []
         for linha in conn.execute(
                 "SELECT id, LENGTH(json_blob) AS peso FROM snapshots "
-                "WHERE json_blob IS NOT NULL ORDER BY id ASC"):
+                "WHERE " + HAS_PAYLOAD + " ORDER BY id ASC"):
             if total <= teto:
                 break
             removidos.append(linha["id"])
@@ -221,8 +226,9 @@ class RetentionPolicy(object):
                 dados = conn.execute(
                     "SELECT COUNT(*) AS n, "
                     "COALESCE(SUM(LENGTH(json_blob)), 0) AS peso, "
-                    "SUM(CASE WHEN json_blob IS NULL THEN 1 ELSE 0 END) AS lapides "
-                    "FROM snapshots").fetchone()
+                    "SUM(CASE WHEN json_blob IS NULL OR json_blob = ? "
+                    "THEN 1 ELSE 0 END) AS lapides "
+                    "FROM snapshots", (TOMBSTONE,)).fetchone()
                 paginas = conn.execute("PRAGMA page_count").fetchone()[0]
                 livres = conn.execute("PRAGMA freelist_count").fetchone()[0]
                 tam = conn.execute("PRAGMA page_size").fetchone()[0]

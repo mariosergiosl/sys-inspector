@@ -15,7 +15,9 @@ After=network.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/bin/sys-inspector --mode local-live
+# O agente. O modo local-live saiu na 1.1.0 (um caminho so: agente e
+# servidor) e a unit continuou chamando-o: o servico falhava ao subir.
+ExecStart=/usr/bin/sys-inspector --mode daemon
 Restart=on-failure
 RestartSec=5s
 LimitMEMLOCK=infinity

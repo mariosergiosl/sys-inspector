@@ -38,6 +38,20 @@ CAPTURE_FULL = "full"      # captura completa: eBPF, inventario, achados
 CAPTURE_CHAOS = "chaos"    # captura logo apos plantar o cenario de teste
 CAPTURE_TYPES = (CAPTURE_IDLE, CAPTURE_FULL, CAPTURE_CHAOS)
 
+# Lapide: o conteudo de uma captura apagada pela retencao ou ja confirmado pelo
+# servidor. A LINHA fica, com digest, digest anterior e custodia, para a cadeia
+# continuar verificavel; so o payload sai. Marcador e nao NULL porque a coluna
+# json_blob e NOT NULL desde o esquema original, e reconstruir a tabela em bancos
+# ja em uso seria uma migracao arriscada. Ate 2026-11-20 havia duas lapides
+# diferentes (NULL na retencao, que falhava com IntegrityError, e este marcador no
+# agente) e um DELETE cru no insert_snapshot que rompia a cadeia: uma fonte so.
+TOMBSTONE = '{"_purged": true}'
+
+# Condicao SQL de "a captura ainda tem conteudo". Toda consulta que precisa
+# distinguir conteudo de lapide usa esta, e nao "json_blob IS NOT NULL", que
+# deixava a lapide do agente passar por conteudo.
+HAS_PAYLOAD = "(json_blob IS NOT NULL AND json_blob != '%s')" % TOMBSTONE
+
 
 def eh_alerta(score, findings_summary):
     """
@@ -185,7 +199,11 @@ class DatabaseManager:
                                       # junto. E o que torna a retencao granular
                                       # possivel, e o que deixa a linha do tempo
                                       # dizer o que cada ponto custou.
-                                      ("capture_type", "TEXT")):
+                                      ("capture_type", "TEXT"),
+                                      # Quando o conteudo virou lapide. Antes
+                                      # so a retencao criava a coluna, e a
+                                      # lapide do agente ficava sem data.
+                                      ("purged_at", "REAL")):
                     try:
                         conn.execute("ALTER TABLE snapshots ADD COLUMN %s %s"
                                      % (column, ctype))
@@ -302,16 +320,21 @@ class DatabaseManager:
                 # (antes retornava True, o que fazia o log exibir "ID: True").
                 snap_id = cur.lastrowid
 
-                # 3. Enforce Retention
-                conn.execute("""
-                    DELETE FROM snapshots
-                    WHERE id IN (
-                        SELECT id FROM snapshots
-                        WHERE agent_uuid = ?
-                        ORDER BY id DESC
-                        LIMIT -1 OFFSET ?
-                    )
-                """, (agent_uuid, self.max_snapshots))
+                # 3. Teto por contagem, por LAPIDE. Ate 2026-11-20 era um
+                # DELETE da linha inteira: medido no laboratorio, cada agente
+                # ficava com exatamente max_snapshots linhas e os ids antigos
+                # sumiam, rompendo a cadeia de custodia encadeada por digest.
+                # Agora so o conteudo sai; a linha, o digest e o elo ficam.
+                # max_snapshots <= 0 desliga o teto (o servidor usa a
+                # RetentionPolicy, que tem idade, tamanho e cota por agente).
+                if self.max_snapshots and self.max_snapshots > 0:
+                    conn.execute(
+                        "UPDATE snapshots SET json_blob = ?, purged_at = ? "
+                        "WHERE id IN (SELECT id FROM snapshots "
+                        "WHERE agent_uuid = ? AND " + HAS_PAYLOAD + " "
+                        "ORDER BY id DESC LIMIT -1 OFFSET ?)",
+                        (TOMBSTONE, time.time(), agent_uuid,
+                         self.max_snapshots))
 
                 conn.commit()
                 return snap_id
@@ -402,12 +425,13 @@ class DatabaseManager:
         """
         try:
             with closing(self._get_conn()) as conn:
-                cursor = conn.execute("""
-                    SELECT id, digest FROM snapshots
-                    WHERE synced = 1 AND digest IS NOT NULL
-                      AND json_blob IS NOT NULL
-                    ORDER BY id ASC LIMIT ?
-                """, (limit,))
+                # HAS_PAYLOAD e nao "IS NOT NULL": a lapide e um marcador, e
+                # com IS NOT NULL as primeiras `limit` linhas ja purgadas
+                # voltavam toda vez e a limpeza parava de avancar.
+                cursor = conn.execute(
+                    "SELECT id, digest FROM snapshots "
+                    "WHERE synced = 1 AND digest IS NOT NULL AND "
+                    + HAS_PAYLOAD + " ORDER BY id ASC LIMIT ?", (limit,))
                 return [{"id": r[0], "digest": r[1]} for r in cursor]
         except Exception as e:
             self.logger.error(f"Listing confirmed candidates failed: {e}")
@@ -433,8 +457,9 @@ class DatabaseManager:
                 # era liberado e crescia sem limite, exatamente o problema que
                 # esta funcao existe para resolver.
                 cur = conn.execute(
-                    "UPDATE snapshots SET json_blob = ? WHERE id IN (%s)"
-                    % marcas, ['{"_purged": true}'] + list(snapshot_ids))
+                    "UPDATE snapshots SET json_blob = ?, purged_at = ? "
+                    "WHERE id IN (%s)" % marcas,
+                    [TOMBSTONE, time.time()] + list(snapshot_ids))
                 conn.commit()
                 return cur.rowcount
         except Exception as e:
@@ -500,7 +525,7 @@ class DatabaseManager:
                 marcas = ",".join("?" * len(digests))
                 cursor = conn.execute(
                     "SELECT digest FROM snapshots WHERE digest IN (%s) "
-                    "AND json_blob IS NOT NULL" % marcas, list(digests))
+                    "AND %s" % (marcas, HAS_PAYLOAD), list(digests))
                 return [r[0] for r in cursor]
         except Exception as e:
             self.logger.error(f"Checking digests failed: {e}")
@@ -513,13 +538,14 @@ class DatabaseManager:
                 # precisa deles para montar a triagem da frota sem
                 # descriptografar, e a custodia carrega o digest que identifica
                 # a captura de forma idempotente no reenvio.
-                cursor = conn.execute("""
-                    SELECT id, json_blob, cpu_avg, mem_used_mb, pids_count,
-                           alert_score, custody, findings_summary, capture_type
-                    FROM snapshots
-                    WHERE synced=0
-                    ORDER BY id ASC LIMIT ?
-                """, (limit,))
+                # Lapide nunca sobe: o teto por contagem pode ter tirado o
+                # conteudo de uma captura ainda nao entregue, e mandar o
+                # marcador faria o servidor gravar uma "captura" sem conteudo.
+                cursor = conn.execute(
+                    "SELECT id, json_blob, cpu_avg, mem_used_mb, pids_count, "
+                    "alert_score, custody, findings_summary, capture_type "
+                    "FROM snapshots WHERE synced=0 AND " + HAS_PAYLOAD + " "
+                    "ORDER BY id ASC LIMIT ?", (limit,))
                 pending = []
                 for r in cursor:
                     def _load(raw):
@@ -678,7 +704,11 @@ class DatabaseManager:
             with closing(self._get_conn()) as conn:
                 cursor = conn.execute("SELECT json_blob FROM snapshots WHERE id = ?", (snap_id,))
                 row = cursor.fetchone()
-                return json.loads(row[0]) if row else None
+                # Lapide nao e conteudo: devolver o marcador fazia o servidor
+                # tentar decifra-lo e registrar uma falha de seguranca falsa.
+                if not row or row[0] is None or row[0] == TOMBSTONE:
+                    return None
+                return json.loads(row[0])
         except Exception:
             return None
 

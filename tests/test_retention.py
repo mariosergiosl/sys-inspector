@@ -23,17 +23,21 @@ import time
 import pytest
 
 from src.core.retention import (RetentionPolicy, MODE_FORENSIC)
+from src.core.database import DatabaseManager, HAS_PAYLOAD
 
 
 @pytest.fixture
 def banco(tmp_path):
+    """
+    Banco com o esquema VERDADEIRO, criado pelo DatabaseManager.
+
+    Ate 2026-11-20 este arquivo criava a propria tabela, com json_blob
+    aceitando NULL, e o esquema de uso tem json_blob NOT NULL. Os testes
+    passavam e a retencao falhava em todo host com IntegrityError: o teste
+    reproduzia a suposicao de quem o escreveu, nao o banco que roda.
+    """
     caminho = str(tmp_path / "s.db")
-    conn = sqlite3.connect(caminho)
-    conn.execute("""CREATE TABLE snapshots (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, agent_uuid TEXT, timestamp REAL,
-        json_blob TEXT, digest TEXT, previous_digest TEXT, custody TEXT)""")
-    conn.commit()
-    conn.close()
+    DatabaseManager(db_path=caminho, max_snapshots=0)
     return caminho
 
 
@@ -51,7 +55,7 @@ def _inserir(caminho, agente="a", quando=None, peso=1000, n=1):
 def _sobrando(caminho):
     conn = sqlite3.connect(caminho)
     n = conn.execute("SELECT COUNT(*) FROM snapshots "
-                     "WHERE json_blob IS NOT NULL").fetchone()[0]
+                     "WHERE " + HAS_PAYLOAD).fetchone()[0]
     conn.close()
     return n
 
@@ -130,9 +134,9 @@ def test_a_noisy_agent_does_not_consume_the_whole_quota(banco):
 
     conn = sqlite3.connect(banco)
     quieto = conn.execute("SELECT COUNT(*) FROM snapshots WHERE agent_uuid='quieto' "
-                          "AND json_blob IS NOT NULL").fetchone()[0]
+                          "AND " + HAS_PAYLOAD).fetchone()[0]
     falante = conn.execute("SELECT COUNT(*) FROM snapshots WHERE agent_uuid='falante' "
-                           "AND json_blob IS NOT NULL").fetchone()[0]
+                           "AND " + HAS_PAYLOAD).fetchone()[0]
     conn.close()
     assert quieto == 2       # intocado
     assert falante == 5      # limitado
@@ -161,7 +165,7 @@ def test_the_oldest_goes_first_when_space_runs_out(banco):
 
     conn = sqlite3.connect(banco)
     vivos = [r[0] for r in conn.execute(
-        "SELECT id FROM snapshots WHERE json_blob IS NOT NULL ORDER BY id")]
+        "SELECT id FROM snapshots WHERE " + HAS_PAYLOAD + " ORDER BY id")]
     conn.close()
     assert vivos == sorted(vivos, reverse=False)
     assert 1 not in vivos     # o mais antigo saiu

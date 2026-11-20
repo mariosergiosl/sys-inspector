@@ -76,6 +76,22 @@ from src.exporters.html_report import _esc
 from src.core import calendario
 
 
+def itens_para_alerta(dados):
+    """
+    Achados de uma captura decifrada, no formato que o Notifier le.
+
+    O Notifier escolhe por severidade e fingerprint e escreve o titulo; a
+    captura decifrada traz os achados ja serializados (Finding.to_dict), com
+    essas chaves. O resumo em claro que acompanha a captura so tem contagem por
+    nivel e nao serve para isso.
+
+    PARAMETER dados: captura decifrada (dict) ou None.
+    Devolve a lista de achados (dicts), vazia quando nao ha.
+    """
+    achados = (dados or {}).get("findings") or []
+    return [f for f in achados if isinstance(f, dict)]
+
+
 def _fmt_ts(valor):
     """
     Momento da captura, data e hora completas, local e UTC.
@@ -1241,19 +1257,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
             controller.logger.info("[INGEST] %s from %s", result, agent_uuid)
 
-            # Avisa quem precisa agir. O resumo de achados chega em claro junto
-            # da captura, entao o alerta sai sem decifrar nada e sem esperar a
-            # fila ser drenada: um aviso que chega depois do incidente terminar
-            # nao serve para agir.
-            try:
-                resumo = (data.get("findings_summary") or {}).get("items") or []
-                if resumo:
-                    controller.notifier.notify(
-                        (data.get("host") or {}).get("hostname") or agent_uuid,
-                        resumo,
-                        url="%s/agent/%s" % (controller.public_url, agent_uuid))
-            except Exception as e:
-                controller.logger.error("[NOTIFY] Failed: %s", e)
+            # O aviso (Telegram/webhook) NAO sai daqui. Ate 2026-11-20 saia, lendo
+            # findings_summary["items"], mas o agente manda so a contagem por
+            # nivel (summarize_by_severity) e a chave nunca existiu: o alerta
+            # jamais disparou. Agora ele sai na gravacao da captura, com os
+            # achados decifrados (ver _registrar_eventos em run), segundos
+            # depois do recebimento.
             self._reply({"status": result}, status=201 if result == "received" else 200)
             return
 
@@ -3208,6 +3217,17 @@ class ServerController:
             dados = self.decrypt(payload.get("bundle"))
             if not dados:
                 return
+            host = payload.get("host") or {}
+            try:
+                itens = itens_para_alerta(dados)
+                if itens:
+                    r = self.notifier.notify(
+                        host.get("hostname") or agent_uuid, itens,
+                        url="%s/agent/%s" % (self.public_url, agent_uuid))
+                    if r.get("sent"):
+                        self.logger.info("[NOTIFY] %s", r)
+            except Exception as e:
+                self.logger.error("[NOTIFY] Failed: %s", e)
             desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
             n = self.events.add(events_from_capture(dados, agent_uuid,
                                                     snap_id, desvio))
