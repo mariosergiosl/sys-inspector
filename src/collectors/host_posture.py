@@ -45,6 +45,13 @@ SYSCTL_DE_ENDURECIMENTO = (
 )
 
 
+# Teto de leitura das bases de contas. Era 64 KiB: um /etc/shadow com umas
+# 450 contas era cortado no meio de uma linha, a linha final "usuario:" virava
+# senha vazia (falso positivo High) e as contas depois do corte sumiam
+# (AUD-054).
+MAX_BASE_DE_CONTAS = 16 * 1024 * 1024
+
+
 def _le(caminho, limite=65536):
     """Texto de um arquivo, ou None quando nao pode ser lido."""
     try:
@@ -52,6 +59,22 @@ def _le(caminho, limite=65536):
             return fh.read(limite)
     except (IOError, OSError):
         return None
+
+
+def _le_base_de_contas(caminho):
+    """
+    (texto, truncado) de passwd ou shadow, sem linha parcial.
+
+    Quando o teto e atingido, a ultima linha (possivelmente cortada) e
+    descartada e o chamador diz no inventario que a leitura foi parcial.
+    """
+    texto = _le(caminho, MAX_BASE_DE_CONTAS + 1)
+    if texto is None:
+        return None, False
+    if len(texto) <= MAX_BASE_DE_CONTAS:
+        return texto, False
+    texto = texto[:MAX_BASE_DE_CONTAS]
+    return texto[:texto.rfind("\n") + 1], True
 
 
 # ------------------------------------------------------------------------------
@@ -70,7 +93,10 @@ def ler_passwd(texto):
             uid = int(c[2])
         except ValueError:
             continue
-        contas.append({"name": c[0], "uid": uid, "home": c[5], "shell": c[6]})
+        # Campo de senha VAZIO no proprio passwd (sem o "x" que manda olhar o
+        # shadow) e login sem senha (AUD-063).
+        contas.append({"name": c[0], "uid": uid, "home": c[5], "shell": c[6],
+                       "passwd_empty": c[1] == ""})
     return contas
 
 
@@ -101,7 +127,7 @@ def _tem_shell_interativo(shell):
     return os.path.basename(shell or "") not in SHELLS_SEM_LOGIN
 
 
-def analisar_contas(contas, estados):
+def analisar_contas(contas, estados, truncado=False):
     """
     Achados de contas a partir de passwd (e shadow, quando lido).
 
@@ -140,18 +166,19 @@ def analisar_contas(contas, estados):
             evidence={"accounts": sistema_com_shell[:50]},
             technique="T1078.003"))
 
-    if estados:
-        vazias = sorted(n for n, e in estados.items() if e == "empty")
-        if vazias:
-            achados.append(Finding(
-                title="Accounts with an empty password",
-                severity=SEV_HIGH, source=SRC_HEURISTIC, category="accounts",
-                target="/etc/shadow",
-                description=("These accounts have an empty password field: "
-                             "anyone can log in as them where the service "
-                             "accepts it (console, su, some PAM stacks)."),
-                evidence={"accounts": vazias},
-                technique="T1078.003", confidence=CONF_CONFIRMED))
+    vazias = sorted(set(
+        [n for n, e in (estados or {}).items() if e == "empty"]
+        + [c["name"] for c in contas if c.get("passwd_empty")]))
+    if vazias:
+        achados.append(Finding(
+            title="Accounts with an empty password",
+            severity=SEV_HIGH, source=SRC_HEURISTIC, category="accounts",
+            target="/etc/shadow, /etc/passwd",
+            description=("These accounts have an empty password field: "
+                         "anyone can log in as them where the service "
+                         "accepts it (console, su, some PAM stacks)."),
+            evidence={"accounts": vazias},
+            technique="T1078.003", confidence=CONF_CONFIRMED))
 
     achados.append(Finding(
         title="Local accounts inventoried", severity=SEV_INFO,
@@ -164,19 +191,20 @@ def analisar_contas(contas, estados):
         evidence={"count": len(contas),
                   "with_shell": sum(1 for c in contas
                                     if _tem_shell_interativo(c["shell"])),
-                  "shadow_read": estados is not None}))
+                  "shadow_read": estados is not None,
+                  "truncated": bool(truncado)}))
     return achados
 
 
 def collect_accounts(raiz=""):
     """Le passwd e shadow (raiz opcional, para teste) e devolve os achados."""
-    passwd = _le(os.path.join(raiz or "/", "etc/passwd"))
+    passwd, corte_p = _le_base_de_contas(os.path.join(raiz or "/", "etc/passwd"))
     if passwd is None:
         return []
-    shadow = _le(os.path.join(raiz or "/", "etc/shadow"))
+    shadow, corte_s = _le_base_de_contas(os.path.join(raiz or "/", "etc/shadow"))
     return analisar_contas(ler_passwd(passwd),
                            estados_do_shadow(shadow) if shadow is not None
-                           else None)
+                           else None, truncado=corte_p or corte_s)
 
 
 # ------------------------------------------------------------------------------
@@ -201,7 +229,9 @@ def ler_postura(raiz_proc="/proc", raiz_sys="/sys"):
         lockdown = ativo[0] if ativo else lockdown.strip()
     postura["lockdown"] = lockdown
     lsm = _le(os.path.join(raiz_sys, "kernel/security/lsm"))
-    postura["lsm"] = lsm.strip().split(",") if lsm else None
+    # Arquivo lido e vazio e lista vazia, nao [""] (AUD-063); nao lido e None.
+    postura["lsm"] = ([m for m in lsm.strip().split(",") if m]
+                      if lsm is not None else None)
     cmdline = _le(os.path.join(raiz_proc, "cmdline"))
     postura["cmdline"] = cmdline.strip()[:1000] if cmdline else None
     return postura

@@ -48,7 +48,7 @@ def test_captura_da_rodada_e_a_primeira_de_cenario_depois_da_entrega():
                 {"id": 778, "timestamp": 1017, "capture_type": "chaos"},
                 {"id": 780, "timestamp": 1334, "capture_type": "full"},
                 {"id": 700, "timestamp": 500, "capture_type": "chaos"}]
-    assert C.captura_da_rodada(_cmd("DONE", 1005), capturas) == 778
+    assert C.captura_da_rodada(_cmd("DONE", 1005), capturas)["id"] == 778
     assert C.captura_da_rodada(_cmd("SENT", 1005), capturas[:1]) is None
     assert C.captura_da_rodada(_cmd("PENDING"), capturas) is None
 
@@ -132,3 +132,35 @@ def test_botao_roda_tudo_e_gateway_nao_desliga_rede():
     assert "ENABLE_NET=false" not in trava and "ENABLE_FW=false" not in trava
     assert 'NETEM_IFACE="lo"' in trava
     assert '[ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"' in script
+
+
+def test_rodada_falha_nao_pega_a_captura_da_seguinte():
+    """REPROVA a versao anterior (AUD-060): ligava a falha a captura seguinte."""
+    capturas = [{"id": 900, "timestamp": 2000, "capture_type": "chaos"}]
+    assert C.captura_da_rodada(_cmd("FAILED", 1005), capturas) is None
+    # Rodada ok, mas a unica captura de cenario e da rodada seguinte (1990).
+    assert C.captura_da_rodada(_cmd("DONE", 1005), capturas, ate=1990) is None
+    assert C.captura_da_rodada(_cmd("DONE", 1005), capturas,
+                               ate=2100)["id"] == 900
+
+
+def test_rodada_entregue_sem_hora_nao_derruba_a_pagina():
+    """REPROVA a versao anterior (AUD-053): TypeError com delivered_at None."""
+    for status in ("SENT", "DONE"):
+        est = C.estado_da_rodada(_cmd(status, None), 1100)
+        html = C.render_faixa(est, "ag", None)
+        assert "hora de entrega nao registrada" in html
+
+
+def test_faixa_ativa_diz_que_a_captura_ja_foi_feita():
+    """F-366: o relatorio existe antes do fim do cenario, e a faixa diz por que."""
+    est = C.estado_da_rodada(_cmd("DONE", 1005), 1100)
+    html = C.render_faixa(est, "ag", {"id": 778, "timestamp": 1017})
+    assert "captura ja feita as" in html and "unica da rodada" in html
+
+
+def test_animacao_nao_se_repete_por_faixa():
+    """AUD-060: o @keyframes vinha num <style> em cada faixa da pagina."""
+    est = C.estado_da_rodada(_cmd("DONE", 1005), 1100)
+    assert "<style>" not in C.render_faixa(est, "ag", None)
+    assert "cen-estilo" in C.JS_CONTAGEM

@@ -1965,15 +1965,30 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                      for a in (controller.db.get_agents() or []))
         rodadas = [c for c in (controller.commands.list_for(None, limit=200)
                                or []) if c.get("command") == "chaos"]
+        # Historico lido UMA vez por agente, desde a rodada mais antiga dele;
+        # era uma consulta por linha (AUD-060).
+        capturas_por_agente = {}
+        for ag in set(c.get("agent_uuid") for c in rodadas):
+            entregas = [float(c["delivered_at"]) for c in rodadas
+                        if c.get("agent_uuid") == ag and c.get("delivered_at")]
+            capturas_por_agente[ag] = (controller.db.get_history(
+                min(entregas) - 5, time.time(), agent_filter=ag)
+                if entregas else [])
+        # Entrega da rodada SEGUINTE do mesmo agente, que limita a captura de
+        # cada rodada (a lista vem da mais recente para a mais antiga).
+        seguinte = {}
+        ultima_por_agente = {}
+        for c in rodadas:
+            ag = c.get("agent_uuid")
+            seguinte[c.get("id")] = ultima_por_agente.get(ag)
+            if c.get("delivered_at"):
+                ultima_por_agente[ag] = c["delivered_at"]
         linhas = ""
         for c in rodadas:
             est = estado_da_rodada(c)
-            captura = None
-            if c.get("delivered_at"):
-                captura = captura_da_rodada(c, controller.db.get_history(
-                    float(c["delivered_at"]) - 5,
-                    float(c["delivered_at"]) + 3600,
-                    agent_filter=c.get("agent_uuid")))
+            captura = captura_da_rodada(
+                c, capturas_por_agente.get(c.get("agent_uuid")),
+                ate=seguinte.get(c.get("id")))
             linhas += (
                 "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
                 % (_esc(nomes.get(c.get("agent_uuid"), c.get("agent_uuid"))),
@@ -3210,7 +3225,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # deixa o operador sem saber se e zero ou se parou de reportar.
             sev_itens = ""
             for level, color in sev_colors.items():
-                qty = _esc(findings.get(level, 0))
+                # Numero, e so o texto exibido e escapado: o "0" escapado e
+                # string nao vazia e o teste abaixo pintava o zero (AUD-052).
+                try:
+                    qty = int(findings.get(level, 0) or 0)
+                except (TypeError, ValueError):
+                    qty = 0
                 style = (f"background:{color}; color:#1e1e1e"
                          if qty else "background:#2a2a2a; color:#555")
                 sev_itens += (f"<span class='sev-cel' style='{style}' "

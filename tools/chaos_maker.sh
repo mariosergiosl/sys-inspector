@@ -243,7 +243,17 @@ cleanup() {
     # importa: se a limpeza rodar antes de hide_seconds expirar, o modulo fica
     # carregado ate o operador remove-lo a mao (ou ate o reboot).
     if [ -f "${TEMP_DIR}/rootkit_carregado" ]; then
-        if rmmod sysinspector_demo_hide 2>/dev/null; then
+        # Algumas tentativas: o temporizador de hide_seconds e a limpeza podem
+        # cair no mesmo segundo, e um rmmod antes do modulo reaparecer deixava
+        # ele carregado para a rodada seguinte (F-368).
+        RK_REMOVIDO=false
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if rmmod sysinspector_demo_hide 2>/dev/null; then
+                RK_REMOVIDO=true; break
+            fi
+            sleep 2
+        done
+        if [ "$RK_REMOVIDO" = "true" ]; then
             log_msg "INFO" "[ROOTKIT] modulo didatico removido."
         else
             log_msg "WARN" "[ROOTKIT] sysinspector_demo_hide ainda escondido: aguarde o fim de hide_seconds e rode 'rmmod sysinspector_demo_hide'. O kernel segue tingido ate o reboot."
@@ -254,6 +264,9 @@ cleanup() {
     if [ "$ENABLE_NET" = "true" ]; then
         IFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
         [ -z "$IFACE" ] && IFACE="lo"
+        # Mesma interface em que o modulo aplicou o netem: no gateway e a lo.
+        # Sem isto o atraso e a perda ficavam na lo ate o reboot (AUD-051).
+        [ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"
         if command -v tc >/dev/null 2>&1; then
             tc qdisc del dev "$IFACE" root 2>/dev/null
         fi
@@ -1217,7 +1230,20 @@ if [ "$ENABLE_ROOTKIT" = "true" ]; then
     RK_KO="$(dirname "$0")/rootkit_demo/sysinspector_demo_hide.ko"
     if [ -f "$RK_KO" ]; then
         log_msg "WARN" "[ROOTKIT] o kernel ficara TINGIDO (O+E) ate o proximo boot"
-        if insmod "$RK_KO" hide_seconds=${DURATION} 2>/dev/null; then
+        # Modulo de uma rodada anterior ainda presente (F-368): tenta remover;
+        # se ele segue escondido, a rodada usa o que ja esta carregado, e diz
+        # isso, em vez de registrar erro de insmod.
+        if [ -d /sys/module/sysinspector_demo_hide ]; then
+            rmmod sysinspector_demo_hide 2>/dev/null
+        fi
+        # Reaparece 10 s antes do fim para a limpeza conseguir remove-lo.
+        RK_HIDE=${DURATION}
+        [ "${DURATION}" -gt 20 ] 2>/dev/null && RK_HIDE=$((DURATION - 10))
+        if [ -d /sys/module/sysinspector_demo_hide ]; then
+            touch "${TEMP_DIR}/rootkit_carregado"
+            log_msg "TYPE" "[ROOTKIT] modulo da rodada anterior ainda carregado; reaproveitado"
+            echo "      * sysinspector_demo_hide carregado (rodada anterior) e ESCONDIDO"
+        elif insmod "$RK_KO" hide_seconds=${RK_HIDE} 2>/dev/null; then
             touch "${TEMP_DIR}/rootkit_carregado"
             echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${DURATION}s"
             echo "      * confira: lsmod | grep sysinspector_demo_hide  (vazio)"

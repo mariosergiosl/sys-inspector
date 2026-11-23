@@ -41,6 +41,10 @@ MAX_VALOR = 300
 # Bits de capability de alto impacto (include/uapi/linux/capability.h).
 CAPS_ALTAS = {
     1: "CAP_DAC_OVERRIDE",
+    # CAP_DAC_READ_SEARCH le qualquer arquivo (o shadow inclusive) e
+    # CAP_SETUID vira qualquer uid: equivalentes a root (AUD-058).
+    2: "CAP_DAC_READ_SEARCH",
+    7: "CAP_SETUID",
     12: "CAP_NET_ADMIN",
     13: "CAP_NET_RAW",
     16: "CAP_SYS_MODULE",
@@ -144,6 +148,24 @@ def ler_namespaces(pid, raiz=PROC):
     return ns or None
 
 
+_CACHE_INIT = {"quando": 0.0, "ns": None}
+
+
+def namespaces_do_init(validade=30.0):
+    """
+    Namespaces do PID 1, lidos uma vez por captura.
+
+    Eram lidos de novo para cada processo (sete readlink por PID, a toa:
+    o PID 1 nao muda de namespace durante uma captura) (AUD-061).
+    """
+    import time
+    agora = time.monotonic()
+    if _CACHE_INIT["ns"] is None or agora - _CACHE_INIT["quando"] > validade:
+        _CACHE_INIT["ns"] = ler_namespaces(1)
+        _CACHE_INIT["quando"] = agora
+    return _CACHE_INIT["ns"]
+
+
 def namespaces_diferentes(do_processo, do_init):
     """
     Tipos em que o processo esta num namespace diferente do PID 1.
@@ -179,17 +201,34 @@ MEDIADORES_DE_CREDENCIAL = (
     "faillock", "rpm", "zypper", "dnf", "yum", "apt", "dpkg")
 
 
-def _programa(cmd):
-    """Nome do executavel (argv[0] sem diretorio), sem o prefixo de sessao."""
-    texto = (cmd or "").strip()
+def _programa(proc):
+    """
+    Nome do executavel que o processo de fato roda.
+
+    Vem do caminho do executavel (/proc/<pid>/exe, gravado como exe_path) e
+    so na falta dele do argv[0]: o argv[0] e escolhido por quem executa
+    (exec -a sshd ...) e bastava para entrar na lista de mediadores (AUD-058).
+    """
+    exe = (proc.get("exe_path") or "").strip()
+    if exe and not exe.startswith("/memfd:"):
+        return os.path.basename(exe.split(" (deleted)")[0])
+    texto = (proc.get("cmd") or "").strip()
     if texto.startswith("sshd:"):
         return "sshd"
     return os.path.basename(texto.split()[0]) if texto else ""
 
 
-def _e_o_proprio_agente(cmd):
-    """O agente le o shadow para o inventario de contas; nao e achado."""
-    return "main.py" in (cmd or "") and "--mode" in (cmd or "")
+def _e_o_proprio_agente(pid):
+    """
+    O agente le o shadow para o inventario de contas; nao e achado.
+
+    Pelo PID do proprio processo, e nao pela linha de comando: qualquer
+    programa com "main.py --mode" na linha escapava (AUD-058).
+    """
+    try:
+        return int(pid) == os.getpid()
+    except (TypeError, ValueError):
+        return False
 
 
 def collect_process_security(processos):
@@ -232,9 +271,9 @@ def collect_process_security(processos):
                 technique="T1548", confidence=CONF_CONFIRMED))
         abertos = [f for f in (proc.get("open_files") or [])
                    if str(f) in ARQUIVOS_DE_CREDENCIAL]
-        programa = _programa(proc.get("cmd"))
+        programa = _programa(proc)
         if abertos and programa not in MEDIADORES_DE_CREDENCIAL \
-                and not _e_o_proprio_agente(proc.get("cmd")):
+                and not _e_o_proprio_agente(pid):
             achados.append(Finding(
                 title="Credential file opened by an unexpected program (PID %s)"
                       % pid,

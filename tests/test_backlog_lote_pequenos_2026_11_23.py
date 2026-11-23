@@ -117,11 +117,25 @@ def test_shadow_aberto_por_programa_inesperado():
         "1": {"cmd": "python3 /tmp/dump.py", "open_files": ["/etc/shadow"]},
         "2": {"cmd": "sshd: root@pts/0", "open_files": ["/etc/shadow"]},
         "3": {"cmd": "/usr/bin/passwd ana", "open_files": ["/etc/shadow"]},
+        # Revisto em 2026-11-23 (AUD-058): so o PID do proprio agente e
+        # ignorado; "main.py --mode" na linha de outro processo nao basta.
         "4": {"cmd": "python3 main.py --mode daemon --config x",
+              "open_files": ["/etc/shadow"]},
+        str(os.getpid()): {"cmd": "python3 main.py --mode daemon",
+                           "open_files": ["/etc/shadow"]},
+        # argv[0] falsificado: o executavel real decide (AUD-058).
+        "6": {"cmd": "sshd: root@pts/0", "exe_path": "/tmp/.x/dump",
               "open_files": ["/etc/shadow"]},
         "5": {"cmd": "cat /etc/hosts", "open_files": ["/etc/hosts"]},
     }
     achados = [a for a in collect_process_security(procs)
                if a.category == "credentials"]
-    assert [a.target for a in achados] == ["pid:1"]
+    assert sorted(a.target for a in achados) == ["pid:1", "pid:4", "pid:6"]
     assert achados[0].technique == "T1003.008"
+
+
+def test_capabilities_de_leitura_e_de_troca_de_uid_sao_altas():
+    """AUD-058: CAP_DAC_READ_SEARCH (bit 2) e CAP_SETUID (bit 7)."""
+    from src.collectors.process_security import ler_status_seguranca
+    seg = ler_status_seguranca("CapEff:\t0000000000000084\n")
+    assert seg["caps_altas"] == ["CAP_DAC_READ_SEARCH", "CAP_SETUID"]

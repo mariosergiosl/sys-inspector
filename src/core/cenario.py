@@ -105,25 +105,37 @@ def estado_da_rodada(cmd, agora=None):
             "pedido_em": cmd.get("created_at"), "id": cmd.get("id")}
 
 
-def captura_da_rodada(cmd, capturas):
+def captura_da_rodada(cmd, capturas, ate=None):
     """
-    Id da captura que a rodada produziu: a primeira de tipo "chaos" do mesmo
-    agente gravada depois da entrega do comando. None quando ainda nao chegou.
+    Captura que a rodada produziu (dict com id e timestamp): a primeira de tipo
+    "chaos" do mesmo agente gravada depois da entrega do comando e antes da
+    rodada seguinte. None quando ainda nao chegou.
+
+    Rodada falha ou cancelada nao produz captura: ate 2026-11-23 ela era ligada
+    a captura da rodada seguinte (AUD-060).
 
     PARAMETER capturas: dicts com id, timestamp e capture_type do agente.
+    PARAMETER ate: entrega da rodada seguinte do mesmo agente, ou None.
     """
+    if cmd.get("status") in ("FAILED", "CANCELLED", "PENDING"):
+        return None
     inicio = cmd.get("delivered_at")
     if not inicio:
         return None
     candidatas = [c for c in capturas or []
                   if c.get("capture_type") == "chaos"
-                  and float(c.get("timestamp") or 0) >= float(inicio) - 5]
+                  and float(c.get("timestamp") or 0) >= float(inicio) - 5
+                  and (ate is None
+                       or float(c.get("timestamp") or 0) < float(ate) - 5)]
     if not candidatas:
         return None
-    return min(candidatas, key=lambda c: float(c.get("timestamp") or 0))["id"]
+    return min(candidatas, key=lambda c: float(c.get("timestamp") or 0))
 
 
 def _hora(epoch):
+    """HH:MM:SS de um instante; "?" quando o instante nao foi registrado."""
+    if epoch in (None, ""):
+        return "?"
     return datetime.datetime.fromtimestamp(float(epoch)).strftime("%H:%M:%S")
 
 
@@ -144,11 +156,15 @@ JS_CONTAGEM = (
     "document.querySelectorAll('[data-cen-ate]').forEach(function(e){"
     "var r=parseFloat(e.getAttribute('data-cen-ate'))-n;"
     "e.textContent=r>0?d(r):'encerrando';});}"
+    "if(!document.getElementById('cen-estilo')){var st=document.createElement"
+    "('style');st.id='cen-estilo';st.textContent='@keyframes cenPulso{0%{box-"
+    "shadow:0 0 0 0 rgba(255,140,66,.4)}70%{box-shadow:0 0 0 6px transparent}}'"
+    ";document.head.appendChild(st);}"
     "if(!window.__cenTick){window.__cenTick=1;setInterval(t,1000);}t();})();"
     "</script>")
 
 
-def render_faixa(est, agent_uuid, captura_id=None, host="", compacta=False):
+def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
     """
     Faixa do estado da rodada: o que acontece, ha quanto tempo, quanto falta e
     o link para o relatorio da captura do cenario.
@@ -159,11 +175,22 @@ def render_faixa(est, agent_uuid, captura_id=None, host="", compacta=False):
     e = est["estado"]
     cor = _COR.get(e, "#888")
     quem = (" em <b>%s</b>" % _esc(host)) if host else ""
+    # Aceita a captura como dict (id, timestamp) ou so o id.
+    captura_id = captura.get("id") if isinstance(captura, dict) else captura
+    captura_ts = captura.get("timestamp") if isinstance(captura, dict) else None
+    # Rodada entregue sem hora de entrega registrada: diz isso em vez de
+    # quebrar a pagina (AUD-053).
+    if e in (MONTANDO, ATIVO, ENCERRADO) and not est.get("inicio"):
+        texto = ("&#9760; Cenario%s: entregue ao agente, hora de entrega nao "
+                 "registrada" % quem)
+        e = "sem_hora"
     if e == AGUARDANDO:
         texto = ("&#9760; Cenario pedido%s: aguardando o agente buscar o "
                  "pedido (pedido ha <span data-cen-desde='%d'>%s</span>)"
                  % (quem, int(est["pedido_em"] or 0),
                     _dur(time.time() - float(est["pedido_em"] or 0))))
+    elif e == "sem_hora":
+        pass
     elif e == MONTANDO:
         texto = ("&#9760; Cenario%s MONTANDO e capturando: ha "
                  "<span data-cen-desde='%d'>%s</span>"
@@ -175,6 +202,12 @@ def render_faixa(est, agent_uuid, captura_id=None, host="", compacta=False):
                  % (quem, int(est["inicio"]), _dur(est["decorrido"]),
                     _dur(est["duracao"]), int(est["fim_previsto"]),
                     _dur(est["restante"]), _hora(est["fim_previsto"])))
+        # [F-366] A rodada tem UMA captura, feita logo depois de o cenario
+        # subir; o cenario segue de pe ate o fim, sem outra captura. Sem esta
+        # frase, "faltam 1m48s" ao lado de um relatorio pronto confundia.
+        if captura_ts:
+            texto += (" &middot; captura ja feita as %s (unica da rodada)"
+                      % _hora(captura_ts))
     elif e == ENCERRADO:
         texto = ("&#9760; Ultimo cenario%s: %s a %s (%s), encerrado"
                  % (quem, _hora(est["inicio"]), _hora(est["fim_previsto"]),
@@ -183,7 +216,7 @@ def render_faixa(est, agent_uuid, captura_id=None, host="", compacta=False):
         texto = "&#9760; Cenario%s FALHOU: ver o registro de comandos" % quem
     else:
         texto = "&#9760; Cenario%s cancelado" % quem
-    if captura_id:
+    if captura_id and e != "sem_hora":
         texto += (" &middot; <a href='/agent/%s?capture=%s' style='color:%s;"
                   "font-weight:bold'>abrir o relatorio do cenario</a>"
                   % (_esc(agent_uuid), _esc(captura_id), cor))
@@ -191,6 +224,7 @@ def render_faixa(est, agent_uuid, captura_id=None, host="", compacta=False):
         texto += " &middot; relatorio assim que a captura chegar"
     texto += (" &middot; <a href='/log?agent=%s' style='color:#888'>registro "
               "de comandos</a>" % _esc(agent_uuid))
+    cor = _COR.get(e, cor)
     destaque = e in (AGUARDANDO, MONTANDO, ATIVO)
     estilo = ("display:block;margin-top:4px;padding:%s;border-radius:4px;"
               "font-size:%s;border:1px solid %s;color:%s;%s"
@@ -198,10 +232,10 @@ def render_faixa(est, agent_uuid, captura_id=None, host="", compacta=False):
                  "11px" if compacta else "13px", cor, cor,
                  ("background:rgba(255,140,66,0.12);"
                   "animation:cenPulso 2s infinite;") if destaque else ""))
-    return ("<style>@keyframes cenPulso{0%%{box-shadow:0 0 0 0 %s66}"
-            "70%%{box-shadow:0 0 0 6px transparent}}</style>"
-            "<span class='faixa-cenario' style='%s'>%s</span>%s"
-            % (cor, estilo, texto, JS_CONTAGEM))
+    # A animacao vem do JS_CONTAGEM, uma vez por pagina: um <style> por faixa
+    # repetia o mesmo @keyframes (AUD-060).
+    return ("<span class='faixa-cenario' style='%s'>%s</span>%s"
+            % (estilo, texto, JS_CONTAGEM))
 
 
 # ------------------------------------------------------------------------------
@@ -276,7 +310,7 @@ def render_aferimento(afericao):
                SEM_ROTULO: ("visto sem o sinal esperado", "#ffd166")}
     linhas = ""
     for l in afericao["linhas"]:
-        rot, cor = simbolo.get(l["state"], (l["state"], "#888"))
+        rot, cor = simbolo.get(l["state"], (_esc(l["state"]), "#888"))
         obs = l["description"]
         if l["state"] == SEM_ROTULO:
             obs += " (esperava %s)" % l.get("expected_label")

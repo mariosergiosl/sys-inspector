@@ -253,7 +253,11 @@ def test_certificado_autoassinado_traz_ip(tmp_path):
     from src.core.tls import ensure_self_signed_cert
     cert, chave = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
     assert ensure_self_signed_cert(cert, chave)
-    c = x509.load_pem_x509_certificate(io.open(cert, "rb").read())
+    from cryptography.hazmat.backends import default_backend
+    # default_backend: o cryptography do SLE 15 (anterior ao 3.1) exige o
+    # argumento (AUD-062).
+    c = x509.load_pem_x509_certificate(io.open(cert, "rb").read(),
+                                       default_backend())
     san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName)
     assert [str(i) for i in san.value.get_values_for_type(x509.IPAddress)] == \
         ["127.0.0.1"]
@@ -522,7 +526,9 @@ def test_disco_e_contexto_do_host_saem_escapados():
         "name": "sda<img src=x>", "size": "1G", "model": "M'x",
         "children": [{"name": "sda1", "mountpoint": "/mnt/<b>",
                       "fstype": "xfs"}]}]})
-    assert "<img" not in disco and "<b>/" not in disco
+    # AUD-062: a conferencia antiga ("<b>/") nao pegava "/mnt/<b>".
+    assert "<img" not in disco and "/mnt/<b>" not in disco
+    assert "/mnt/&lt;b&gt;" in disco
     assert "toggleDisk(\"sda_img_src_x_\")" in disco
     ctx = H._format_security_context("u:r:<script>:s0")
     assert "<script>" not in ctx and "[SELinux]" in ctx
@@ -567,15 +573,44 @@ def test_duas_rodadas_de_cenario_no_mesmo_segundo_tem_logs_distintos(tmp_path,
     """
     Defeito do proprio lote, achado pela suite na .161 em 2026-11-23: com nome
     instante+pid e O_EXCL, a segunda rodada no mesmo segundo era abortada.
+    Revisto (AUD-062): exercita o DaemonController, com o relogio parado no
+    mesmo segundo, e nao o mkstemp da biblioteca padrao.
     """
-    import tempfile
-    nomes = []
-    for _ in range(2):
-        fd, caminho = tempfile.mkstemp(prefix="si_chaos_1-2-", suffix=".log",
-                                       dir=str(tmp_path))
-        os.close(fd)
-        nomes.append(caminho)
-    assert nomes[0] != nomes[1]
-    fonte = io.open(os.path.join(RAIZ, "src", "controllers",
-                                 "daemon_controller.py"), encoding="utf-8").read()
-    assert "tempfile.mkstemp(prefix=\"si_chaos_%s\" % marca" in fonte
+    import subprocess
+    import threading
+    from src.controllers import daemon_controller as D
+
+    class _Vivo(object):
+        returncode = None
+
+        def poll(self):
+            return None
+
+    def _popen(args, stdout=None, stderr=None, start_new_session=None, env=None):
+        stdout.write(D.DaemonController.CHAOS_READY_MARK + "\n")
+        stdout.flush()
+        return _Vivo()
+
+    class _Daemon(object):
+        CHAOS_READY_MARK = D.DaemonController.CHAOS_READY_MARK
+        CHAOS_SETUP_TIMEOUT = 2
+        CHAOS_LOG_DIR = str(tmp_path)
+        _run_chaos = D.DaemonController._run_chaos
+        _esperar_chaos_pronto = D.DaemonController._esperar_chaos_pronto
+        _log_tem_marcador = D.DaemonController._log_tem_marcador
+        _final_do_log = staticmethod(D.DaemonController._final_do_log)
+
+        def __init__(self):
+            self.shutdown_event = threading.Event()
+
+        def _limpar_logs_de_chaos_antigos(self):
+            pass
+
+    monkeypatch.setattr(subprocess, "Popen", _popen)
+    monkeypatch.setattr(D.time, "time", lambda: 1795455893.0)
+    daemon = _Daemon()
+    daemon._run_chaos({"duration": 30})
+    daemon._run_chaos({"duration": 30})
+    logs = sorted(os.listdir(str(tmp_path)))
+    assert len(logs) == 2 and logs[0] != logs[1]
+    assert all(n.startswith("si_chaos_1795455893-") for n in logs)

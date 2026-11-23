@@ -546,11 +546,16 @@ int kretprobe__inet_csk_accept(struct pt_regs *ctx) {
     // A familia decide o endereco: ate 2026-11-23 todo accept saia como IPv4, e
     // uma conexao v6 aceita chegava com endereco 0.0.0.0 (C-176).
     u16 familia = sk->__sk_common.skc_family;
+#if IS_ENABLED(CONFIG_IPV6)
+    // skc_v6_daddr so existe com IPv6 no kernel; sem a guarda a sonda nao
+    // compilava num kernel sem IPv6 (AUD-056).
     if (familia == AF_INET6) {
         data.ip_ver = 6;
         SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
                      &sk->__sk_common.skc_v6_daddr.in6_u.u6_addr8);
-    } else {
+    } else
+#endif
+    {
         data.ip_ver = 4;
         data.daddr = sk->__sk_common.skc_daddr;
         data.saddr = sk->__sk_common.skc_rcv_saddr;
@@ -823,7 +828,14 @@ int kprobe__tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
     // O rascunho e reaproveitado entre envios: sem zerar, o que sobra alem do
     // tamanho deste ClientHello e o final do anterior, de outra conexao (C-178).
+    // So a partir do 5.2 (limite de 1 milhao de instrucoes no verificador):
+    // em kernel e LLVM antigos os 512 bytes podiam virar chamada a memset ou
+    // estourar o limite e derrubar a carga de TODAS as sondas (AUD-056). Sem
+    // o zero, o resto do buffer nao chega ao relatorio: o lado Python corta
+    // pelo payload_len.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
     __builtin_memset(ev->payload, 0, sizeof(ev->payload));
+#endif
 
     // Tamanho vindo do ENVIO, nunca fixo: ver o comentario da struct.
     u32 n = (u32)tamanho;
@@ -942,11 +954,16 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
     // e portas de um evento de descarte inventado.
     if (SAFE_KREAD(&head, &skb->head) || !head) return 0;
     if (SAFE_KREAD(&network_header, &skb->network_header)) return 0;
+    // Cabecalho de rede nao definido (~0, o "unset" do sk_buff): ler a partir
+    // dele daria um iphdr inventado (AUD-056).
+    if (network_header == (u16)~0U) return 0;
 
     struct iphdr iph = {};
     if (SAFE_KREAD(&iph, head + network_header)) return 0;
     // So IPv4 e analisado; outro cabecalho lido como iphdr dava campos falsos.
     if (iph.version != 4) return 0;
+    // IHL abaixo de 5 palavras e cabecalho IP invalido (AUD-056).
+    if (iph.ihl < 5) return 0;
 
     // If protocol is TCP (6) or UDP (17), capture it
     if (iph.protocol == 6 || iph.protocol == 17) {
@@ -969,12 +986,14 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
         u8 ihl = iph.ihl * 4;
         
         // Read Transport Header (TCP/UDP ports are at the start)
-        struct tcphdr tcph = {};
-        // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility
-        if (SAFE_KREAD(&tcph, head + network_header + ihl)) return 0;
-        
-        data.sport = tcph.source;
-        data.dport = tcph.dest;
+        // So os 4 bytes das portas, que TCP e UDP tem no mesmo lugar: ler um
+        // tcphdr inteiro (20 bytes) num UDP (8 bytes) passava do pacote
+        // (AUD-056).
+        u16 portas[2] = {};
+        if (SAFE_KREAD(&portas, head + network_header + ihl)) return 0;
+
+        data.sport = portas[0];
+        data.dport = portas[1];
         
         // Submit individual Drop events to Perf Buffer.
         // The Python engine will filter or aggregate these to show "Process X had Y drops"

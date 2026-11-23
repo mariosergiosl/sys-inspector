@@ -145,11 +145,12 @@ fi
 if [ -f %{buildroot}/etc/systemd/system/sys-inspector-server.service ]; then
     mv %{buildroot}/etc/systemd/system/sys-inspector-server.service %{buildroot}%{_unitdir}/
 fi
-ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 # SUSE convention: rc symlink for the service (rcsys-inspector -> service),
-# fixes rpmlint suse-missing-rclink.
+# fixes rpmlint suse-missing-rclink. O diretorio vem antes dos dois links: o
+# link do servidor era criado antes dele e o rpmbuild parava (AUD-050).
 mkdir -p %{buildroot}%{_sbindir}
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}
+ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 
 %pre
 %service_add_pre sys-inspector.service

@@ -60,7 +60,8 @@ def endereco_para_a_frota(pela_rota, enderecos):
     nao seja loopback (C-147): 127.0.0.1 ao lado dos outros hosts e verdadeiro
     e inutil. Sem outro endereco, fica o da rota.
     """
-    if pela_rota and not pela_rota.startswith("127."):
+    # ::1 e o loopback IPv6: mesmo caso do 127.0.0.1 (AUD-063).
+    if pela_rota and not pela_rota.startswith("127.") and pela_rota != "::1":
         return pela_rota
     for addr in enderecos or []:
         if addr and ":" not in addr and not addr.startswith("127.") \

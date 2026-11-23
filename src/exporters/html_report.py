@@ -1059,11 +1059,17 @@ def render_rotas_arp(net_data):
                _contagem_ou_estado(net_data.get("routes6")),
                _contagem_ou_estado(net_data.get("arp"))))
     promisc = net_data.get("promiscuous")
+    virtuais = net_data.get("promiscuous_virtual")
+    if virtuais:
+        html += ("<div style='color:#888;font-size:11px' title='Interfaces "
+                 "virtuais (ponta de bridge de conteiner, veth, tun) ficam em "
+                 "modo promiscuo por construcao.'>Promiscuas virtuais "
+                 "(bridge/conteiner): %s</div>" % _esc(", ".join(virtuais)))
     if promisc:
         html += ("<div class='phys-alert' title='Interface em modo promiscuo "
                  "recebe trafego destinado a outras maquinas: captura de rede "
                  "(ATT&amp;CK T1040), ou ponte e conteiner que precisam disso.'>"
-                 "Interface(s) em modo promiscuo: %s</div>"
+                 "Interface(s) FISICA(S) em modo promiscuo: %s</div>"
                  % _esc(", ".join(promisc)))
     return html
 
@@ -1885,7 +1891,10 @@ def render_custodia_da_captura(dados):
     problemas = chk.get("problemas") or []
     evento = reg.get("agent_key_event")
     alerta = bool(problemas) or evento == "created"
-    cor = "#ff4d4d" if problemas else ("#ffd166" if alerta else "#6bcB77")
+    # Sem conferencia na gravacao nao ha o que chamar de "sem problema": verde
+    # so quando houve conferencia e ela nao achou nada (D-020, AUD-057).
+    cor = ("#ff4d4d" if problemas else "#ffd166" if alerta
+           else "#6bcB77" if chk else "#999")
     linhas = [
         ("digest", "<code>%s</code>" % _esc((reg.get("digest") or "")[:64])),
         ("elo com a anterior", "<code>%s</code>"
@@ -1917,7 +1926,9 @@ def render_custodia_da_captura(dados):
             % (cor, " open" if alerta else "",
                "com problema" if problemas else ("atencao" if alerta
                                                  else "sem problema na "
-                                                 "conferencia"),
+                                                 "conferencia" if chk
+                                                 else "nao conferida na "
+                                                 "gravacao"),
                aviso, corpo))
 
 

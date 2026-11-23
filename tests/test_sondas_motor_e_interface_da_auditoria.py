@@ -114,7 +114,7 @@ def test_stop_espera_a_thread_fora_do_lock():
     eng = SysInspectorEngine.__new__(SysInspectorEngine)
     eng.lock = threading.Lock()
     eng.running = True
-    eng._inicio_janela = time.time() - 15
+    eng._inicio_janela = time.monotonic() - 15
     duracoes = []
     eng._update_cpu_stats = lambda duration: duracoes.append(duration)
     eng._collect_network_counters = lambda: None

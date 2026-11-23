@@ -153,6 +153,9 @@ _RE_EXEC = re.compile(r"^\s*Exec[A-Za-z]*\s*=\s*(.+)$", re.M)
 _REPASSADORES = ("env", "nice", "nohup", "setsid", "stdbuf", "ionice",
                  "chrt", "timeout", "exec")
 _EXECUTA_ARQUIVO = (".", "source", "eval")
+# Opcoes dos repassadores que consomem o proximo token.
+_OPCOES_COM_ARGUMENTO = ("-u", "--unset", "-C", "--chdir", "-s", "--signal",
+                         "-k", "--kill-after", "-n", "--adjustment")
 _RE_ATRIBUICAO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -174,7 +177,12 @@ def _primeiro_comando_inseguro(script):
         while palavras and (palavras[0] in _PALAVRAS_SHELL
                             or _RE_ATRIBUICAO.match(palavras[0])
                             or _nome(palavras[0]) in _REPASSADORES
-                            or palavras[0].startswith("-")):
+                            or palavras[0].startswith("-")
+                            or re.match(r"^\d+[smhd]?$", palavras[0])):
+            # Opcao que leva argumento (env -u NOME) pula os dois; o numero
+            # do "timeout 5" tambem nao e o executado (AUD-063).
+            if palavras[0] in _OPCOES_COM_ARGUMENTO:
+                palavras.pop(0)
             palavras.pop(0)
         if not palavras:
             continue
@@ -218,6 +226,9 @@ def unit_executa_de_caminho_inseguro(conteudo):
             while tokens and (tokens[0].startswith("-")
                               or _RE_ATRIBUICAO.match(tokens[0])
                               or re.match(r"^\d+[smhd]?$", tokens[0])):
+                # env -u NOME /tmp/x: a opcao e o argumento dela (AUD-063).
+                if tokens[0] in _OPCOES_COM_ARGUMENTO:
+                    tokens = tokens[1:]
                 tokens = tokens[1:]
         if not tokens:
             continue
@@ -271,7 +282,9 @@ def _doas_sem_senha_sem_cmd(regra):
     (permit keepenv nopass maria); ate 2026-11-20 so "permit nopass" no
     inicio era reconhecido.
     """
-    palavras = regra.split()
+    # Comentario no fim da linha (permit nopass maria # x) sai antes: o doas
+    # nao tem outro uso para "#" (AUD-063).
+    palavras = regra.split("#", 1)[0].split()
     if not palavras or palavras[0] != "permit":
         return False
     return "nopass" in palavras and "cmd" not in palavras

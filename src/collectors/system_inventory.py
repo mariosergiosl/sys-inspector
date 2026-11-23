@@ -19,6 +19,7 @@ import subprocess
 import datetime
 import time
 import re
+import struct
 import threading
 
 # Prazo de cada consulta de nome (getfqdn, getaddrinfo, DNS reverso).
@@ -326,8 +327,16 @@ def get_net_info():
     net_data["routes"] = ler_rotas_v4(_le_proc("/proc/net/route"))
     net_data["routes6"] = ler_rotas_v6(_le_proc("/proc/net/ipv6_route"))
     net_data["arp"] = ler_arp(_le_proc("/proc/net/arp"))
-    net_data["promiscuous"] = interfaces_promiscuas(
-        [i["name"] for i in net_data["interfaces"]])
+    # [F-370] Fisicas e virtuais separadas: ponta de bridge de conteiner
+    # (veth, docker0, podman0) fica promiscua por construcao, e acusa-la junto
+    # com uma placa fisica em modo promiscuo era ruido.
+    promisc = interfaces_promiscuas([i["name"] for i in net_data["interfaces"]])
+    if promisc is None:
+        net_data["promiscuous"] = None
+        net_data["promiscuous_virtual"] = None
+    else:
+        net_data["promiscuous"] = [n for n in promisc if not _e_virtual(n)]
+        net_data["promiscuous_virtual"] = [n for n in promisc if _e_virtual(n)]
 
     # DNS
     try:
@@ -360,13 +369,19 @@ def _le_proc(caminho):
 
 
 def _ipv4_hex(valor):
-    """Endereco IPv4 de /proc/net/route (hex, ordem do host x86)."""
+    """
+    Endereco IPv4 de /proc/net/route.
+
+    O kernel escreve o valor de 32 bits na ordem NATIVA do host; empacotar com
+    "=I" devolve os bytes como estao na memoria, que e a ordem de rede do
+    endereco. A conta fixa em little-endian invertia os IPs em s390x
+    (AUD-059).
+    """
     try:
         n = int(valor, 16)
-    except ValueError:
+        return socket.inet_ntoa(struct.pack("=I", n))
+    except (ValueError, struct.error, OSError):
         return None
-    return "%d.%d.%d.%d" % (n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff,
-                            (n >> 24) & 0xff)
 
 
 def _ipv6_hex(valor):
@@ -381,7 +396,9 @@ def _ipv6_hex(valor):
 
 def enderecos_da_interface(saida_ip):
     """Enderecos (v4 e v6, sem prefixo) da saida de "ip -o addr show"."""
-    return re.findall(r"\binet6?\s+([0-9A-Fa-f:.]+)/", saida_ip or "")
+    # Prefixo opcional: em interface ponto a ponto (tun, ppp) o endereco local
+    # vem sem "/n" ("inet 10.0.0.2 peer 10.0.0.1/32") e era perdido (AUD-059).
+    return re.findall(r"\binet6?\s+([0-9A-Fa-f:.]+)(?:/|\s)", saida_ip or "")
 
 
 def ler_rotas_v4(texto):
@@ -434,6 +451,14 @@ def ler_arp(texto):
         vizinhos.append({"ip": c[0], "mac": c[3], "iface": c[5],
                          "complete": c[2] != "0x0"})
     return vizinhos
+
+
+def _e_virtual(nome, raiz="/sys/class/net"):
+    """
+    Interface sem dispositivo fisico (veth, bridge, tun): nao tem a entrada
+    "device" em /sys/class/net/<nome>.
+    """
+    return not os.path.exists(os.path.join(raiz, nome, "device"))
 
 
 def interfaces_promiscuas(nomes, raiz="/sys/class/net"):

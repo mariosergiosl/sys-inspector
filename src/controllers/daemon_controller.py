@@ -366,6 +366,19 @@ class DaemonController:
         diretamente em _handle_commands, que e o caminho "sob demanda" e
         continua valendo com o modo ocioso ligado.
         """
+        # [F-367] Cenario de teste de pe: a captura da rodada ja foi feita, e
+        # uma captura de cadencia agora mediria os artefatos plantados como se
+        # fossem o host. Terminado o cenario, a cadencia conta a partir do fim
+        # dele: nao sai uma captura convencional logo em seguida (decisao do
+        # Mario em 2026-11-23).
+        agora = time.time()
+        ate = getattr(self, "_cenario_ate", 0) or 0
+        if ate and agora < ate:
+            return None
+        if ate:
+            if self._ultima_captura is None or self._ultima_captura < ate:
+                self._ultima_captura = ate
+            self._cenario_ate = 0
         if not self.idle_mode:
             return "mode-off"
         if self._ultima_captura is None:
@@ -383,6 +396,11 @@ class DaemonController:
         simplesmente nao registra nada e indistinguivel de um agente travado,
         e quem olha o log as tres da manha nao tem como saber a diferenca.
         """
+        ate = getattr(self, "_cenario_ate", 0) or 0
+        if ate and time.time() < ate:
+            return ("cenario de teste de pe ate %s; a captura de cadencia "
+                    "espera o fim dele"
+                    % time.strftime("%H:%M:%S", time.localtime(ate)))
         if self.capture_every <= 0:
             return ("cadencia desligada (capture_every=0); a proxima captura "
                     "sai por comando do analista")
@@ -590,6 +608,10 @@ class DaemonController:
             # rodada para gravar a afericao.
             self._rodada_chaos = {"log_path": log_path,
                                   "duracao": int(duracao)}
+            # [F-367] Enquanto o cenario esta de pe nao ha captura de
+            # cadencia: ela sairia com os artefatos plantados e marcada como
+            # captura comum. Ver _motivo_para_capturar.
+            self._cenario_ate = time.time() + int(duracao)
             return "chaos rodando por %ss; pronto para captura (log %s)" % (
                 duracao, log_path)
 

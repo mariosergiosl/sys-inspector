@@ -453,6 +453,9 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
               camada S3: a biblioteca pre-carregada E a amostra, e ate aqui o
               achado mandava preserva-la sem preservar nada.
     """
+    # Indice de .ko refeito a cada captura: guardado pela vida do agente, um
+    # kernel atualizado ou um modulo instalado depois nao entrava (AUD-061).
+    _INDICE_KO.clear()
     achados = []
     agora = int(agora if agora is not None else time.time())
 

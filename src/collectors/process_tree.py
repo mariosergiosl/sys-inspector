@@ -669,8 +669,9 @@ class ProcessNode:
         try:
             from src.collectors.process_security import (
                 ler_namespaces, namespaces_diferentes)
+            from src.collectors.process_security import namespaces_do_init
             self.ns_diff = namespaces_diferentes(ler_namespaces(self.pid),
-                                                 ler_namespaces(1))
+                                                 namespaces_do_init())
         except Exception:
             self.ns_diff = None
 

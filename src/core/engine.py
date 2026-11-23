@@ -72,10 +72,11 @@ class SysInspectorEngine:
         if self.bpf: return  # Already initialized
 
         print("[*] Compiling eBPF probes...")
-        # [FIX] Pass filename string explicitly
-        source_code = load_probe_source("base_trace.c")
-
         try:
+            # Dentro do try (AUD-055): o carregador levanta quando o .c falta ou
+            # o marcador do PID nao e encontrado, e isso tem de virar falha
+            # registrada, nao excecao que derruba o start().
+            source_code = load_probe_source("base_trace.c")
             self.bpf = BPF(text=source_code)
 
             # Attach Probes (Syscalls)
@@ -160,11 +161,21 @@ class SysInspectorEngine:
             self.bpf.attach_kretprobe(event="vfs_write", fn_name="kretprobe__vfs_write")
 
             print("[+] eBPF Probes attached successfully.")
+            # Carga que deu certo apaga a falha de uma tentativa anterior.
+            self.falha_bpf = None
         except Exception as e:
             print(f"[ERROR] Failed to load eBPF: {e}")
             traceback.print_exc()
             # Don't exit here, allow Manager to handle it
             self.falha_bpf = str(e)[:200]
+            # Objeto parcial nao fica: com self.bpf preenchido o proximo ciclo
+            # nao tentaria de novo e a thread de leitura rodaria sobre ele.
+            if self.bpf is not None:
+                try:
+                    self.bpf.cleanup()
+                except Exception:
+                    pass
+            self.bpf = None
 
     def _attach_opcional(self, evento, funcao, descricao):
         """
@@ -566,7 +577,14 @@ class SysInspectorEngine:
             # 3. Start Thread
             print("[*] Starting BPF Engine (Threaded)...")
             self.running = True
-            self._inicio_janela = time.time()
+            # Relogio monotonico: o NTP pode recuar o relogio do host durante a
+            # janela e a CPU sairia negativa (AUD-055).
+            self._inicio_janela = time.monotonic()
+            if self.bpf is None:
+                # Sem sondas carregadas nao ha buffer a drenar; a janela segue
+                # com a leitura de /proc e a falha vai ao desfecho (AUD-055).
+                self.poll_thread = None
+                return
             self.poll_thread = threading.Thread(target=self._poll_loop)
             self.poll_thread.daemon = True
             self.poll_thread.start()
@@ -589,7 +607,7 @@ class SysInspectorEngine:
             thread.join(timeout=2.0)
 
         with self.lock:
-            duracao = (time.time() - self._inicio_janela
+            duracao = (time.monotonic() - self._inicio_janela
                        if self._inicio_janela else 0.0)
             self._update_cpu_stats(duration=duracao)
             self._collect_network_counters()
