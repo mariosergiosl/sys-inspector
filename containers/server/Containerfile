@@ -1,0 +1,38 @@
+# ==============================================================================
+# FILE: containers/server/Containerfile
+# DESCRIPTION: Container image of the sys-inspector SERVER role (ingestion and
+#              HTTPS dashboard). The agent is not containerized here: it needs
+#              eBPF, the host kernel and the host /proc.
+# USAGE:       podman build -f containers/server/Containerfile -t sys-inspector-server .
+#              (run from the repository root; see containers/server/README.md)
+# AUTHOR:      Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+FROM registry.opensuse.org/opensuse/leap:15.6
+
+# Same Python modules the server uses in the lab (Python 3.6 of Leap 15.6).
+# No bcc and no kernel headers: the server role never loads eBPF.
+RUN zypper -n --gpg-auto-import-keys in --no-recommends \
+        python3 python3-cryptography python3-PyYAML python3-Werkzeug \
+    && zypper -n clean -a
+
+# Unprivileged user: the server only listens on a TCP port and writes its own
+# volumes.
+RUN useradd --system --uid 990 --home-dir /var/lib/sys-inspector \
+        --shell /sbin/nologin siserver \
+    && mkdir -p /etc/sys-inspector /var/lib/sys-inspector /opt/sys-inspector \
+    && chown siserver: /etc/sys-inspector /var/lib/sys-inspector
+
+COPY main.py /opt/sys-inspector/main.py
+COPY src /opt/sys-inspector/src
+COPY conf /opt/sys-inspector/conf
+COPY containers/server/config.yaml.template /opt/sys-inspector/containers/server/config.yaml.template
+COPY containers/server/entrypoint.sh /usr/local/bin/sys-inspector-server-entrypoint
+RUN chmod 0755 /usr/local/bin/sys-inspector-server-entrypoint
+
+USER siserver
+WORKDIR /opt/sys-inspector
+VOLUME ["/etc/sys-inspector", "/var/lib/sys-inspector"]
+EXPOSE 8443
+
+ENTRYPOINT ["/usr/local/bin/sys-inspector-server-entrypoint"]

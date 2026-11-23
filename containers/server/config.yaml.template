@@ -1,0 +1,34 @@
+# ==============================================================================
+# FILE: containers/server/config.yaml.template
+# DESCRIPTION: Server configuration written by the container entrypoint on the
+#              first start, when /etc/sys-inspector/config.yaml does not exist.
+#              __AUTH_TOKEN__ is replaced by a random token; give the same token
+#              to the agents (daemon.auth_token in their config.yaml).
+# ==============================================================================
+general:
+  mode: "server"
+  log_level: "INFO"
+
+network:
+  bind_address: "0.0.0.0"
+  bind_port: 8443
+  auth:
+    enabled: false
+    username: "admin"
+    password_hash: ""
+
+storage:
+  type: "sqlite"
+  sqlite_path: "/var/lib/sys-inspector/server.db"
+
+security:
+  public_key_path: "/etc/sys-inspector/public_key.pem"
+  private_key_path: "/etc/sys-inspector/private_key.pem"
+
+server:
+  # Generated on first start if missing (self-signed). HTTPS is the only
+  # transport: the server refuses to start without TLS.
+  ssl_cert: "/etc/sys-inspector/server_cert.pem"
+  ssl_key: "/etc/sys-inspector/server_key.pem"
+  allowed_agents: []
+  auth_token: "__AUTH_TOKEN__"
