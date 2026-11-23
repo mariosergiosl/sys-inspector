@@ -2048,8 +2048,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "<td style='color:#888;width:70px'>%s</td>"
                     "<td><code>%s</code>%s</td>"
                     "<td style='width:150px;text-align:right'>%s</td></tr>"
-                    % (cor, p.get("pid"), selos, _esc(p.get("user") or "-"),
-                       _esc(p.get("duration") or "-"),
+                    % (cor, p.get("pid"), selos,
+                       _esc(p.get("user") or "nao registrado"),
+                       _esc(p.get("duration") or "nao registrado"),
                        _esc(p.get("cmd") or "(sem linha de comando)"),
                        motivos, selo))
 
@@ -2641,7 +2642,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             "Muda como conteiner e limite de recurso sao identificados"))
 
             if not caps:
-                cenario = "-"
+                # D-020: traco solto nao diz se e vazio ou nao medido (AUD-036B).
+                cenario = ("<span style='color:#666;font-size:11px'>capacidades "
+                           "nao informadas pelo agente</span>")
             elif faltando:
                 cenario = ("<span style='color:#ffd166;font-size:11px'>limitado: "
                            "falta %s</span>" % _esc(", ".join(faltando)))
@@ -2852,12 +2855,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         linhas = ""
         for r in registros:
             cor = cores.get(r["status"], "#888")
-            duracao = "-"
+            # D-020: o traco solto virou o estado de fato (AUD-036B).
+            cinza = "<span style='color:#666'>%s</span>"
             if r.get("delivered_at") and r.get("finished_at"):
                 duracao = "%ds" % int(r["finished_at"] - r["delivered_at"])
-            espera = "-"
+            elif r.get("delivered_at"):
+                duracao = cinza % "sem desfecho ainda"
+            else:
+                duracao = cinza % "nao entregue"
             if r.get("delivered_at"):
                 espera = "%ds" % int(r["delivered_at"] - r["created_at"])
+            else:
+                espera = cinza % "aguardando o agente"
 
             icone, explicacao, tecnica = ACOES.get(
                 r["command"], ("&#9881;", "Acao sem descricao nesta versao.", ""))
@@ -2922,7 +2931,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           _identifica_agente(frota.get(r["agent_uuid"]),
                                              r["agent_uuid"]),
                           cor, r["status"], _fmt_datahora(r["created_at"]),
-                          espera, duracao, _esc(r.get("requested_by") or "-"),
+                          espera, duracao,
+                          _esc(r.get("requested_by") or "nao registrado"),
                           resultado, atalhos))
 
         if not linhas:

@@ -233,7 +233,13 @@ class DatabaseManager:
                                      # diferentes, e numa peca forense e isso
                                      # que o amarra ao laudo.
                                      ("hostnames", "TEXT"),
-                                     ("ip_addresses", "TEXT")):
+                                     ("ip_addresses", "TEXT"),
+                                     # Capacidades do agente. A coluna era
+                                     # criada por ALTER dentro de cada leitura
+                                     # e gravacao (AUD-030): DDL num caminho de
+                                     # leitura, com trava de escrita a cada
+                                     # abertura da tela da frota.
+                                     ("capabilities", "TEXT")):
                     try:
                         conn.execute("ALTER TABLE agents ADD COLUMN %s %s"
                                      % (coluna, tipo))
@@ -542,10 +548,6 @@ class DatabaseManager:
             return
         try:
             with closing(self._get_conn()) as conn:
-                try:
-                    conn.execute("ALTER TABLE agents ADD COLUMN capabilities TEXT")
-                except Exception:
-                    pass
                 conn.execute("UPDATE agents SET capabilities = ? WHERE uuid = ?",
                              (json.dumps(capabilities), agent_uuid))
                 conn.commit()
@@ -556,11 +558,6 @@ class DatabaseManager:
         """Capacidades de um agente, ou de todos, para a tela da frota."""
         try:
             with closing(self._get_conn()) as conn:
-                try:
-                    conn.execute("ALTER TABLE agents ADD COLUMN capabilities TEXT")
-                    conn.commit()
-                except Exception:
-                    pass
                 if agent_uuid:
                     row = conn.execute(
                         "SELECT capabilities FROM agents WHERE uuid = ?",

@@ -95,10 +95,12 @@ def _run_cmd(cmd):
         str: Stdout content or "N/A" on failure.
     """
     try:
+        # timeout: sem ele um lsblk ou ip travado prendia a captura (AUD-021).
         return subprocess.check_output(
             cmd,
             stderr=subprocess.DEVNULL,
-            universal_newlines=True
+            universal_newlines=True,
+            timeout=10
         ).strip()
     except Exception:
         return "N/A"

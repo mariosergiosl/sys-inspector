@@ -315,6 +315,7 @@ def _scan_open_fds(pid):
 def _check_immutable_path(path):
     """Checks if a directory has immutable (i) or append-only (a) attributes."""
     if not shutil.which("lsattr"): return False
+    proc = None
     try:
         cmd = ["lsattr", "-d", path]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
@@ -323,8 +324,22 @@ def _check_immutable_path(path):
             attrs = out.split()[0]
             if 'i' in attrs or 'a' in attrs:
                 return attrs
-    except: pass
+    except Exception:
+        # No tempo esgotado o lsattr ficava vivo, e depois zumbi: matar e
+        # recolher (AUD-018B).
+        _encerra(proc)
     return False
+
+
+def _encerra(proc):
+    """Mata e recolhe um subprocesso que estourou o tempo (sem zumbi)."""
+    if proc is None:
+        return
+    try:
+        proc.kill()
+        proc.wait(timeout=1)
+    except Exception:
+        pass
 
 
 def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
@@ -373,9 +388,7 @@ def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
                 universal_newlines=True)
             out, _ = proc.communicate(timeout=1)
         except Exception:
-            if proc:
-                try: proc.kill()
-                except Exception: pass
+            _encerra(proc)
             return
         for line in (out or "").splitlines():
             partes = line.split(None, 1)

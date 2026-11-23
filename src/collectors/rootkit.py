@@ -388,9 +388,11 @@ def _tem_pacote(caminho):
     if not caminho or not os.path.exists(caminho):
         return None
     try:
+        # Com timeout, como as outras consultas ao rpm deste modulo: um banco
+        # rpm travado prendia a captura inteira (AUD-020).
         r = subprocess.call(["rpm", "-qf", caminho],
                             stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+                            stderr=subprocess.DEVNULL, timeout=10)
         return r == 0
     except (OSError, subprocess.SubprocessError):
         return None

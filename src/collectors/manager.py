@@ -169,6 +169,18 @@ def correlate_findings_with_processes(findings, processes):
                         matches.append(pid)
                         break
 
+        # --- 3. O proprio alvo e o executavel em execucao --------------------
+        # Ate 2026-11-23 o alvo do achado era ignorado (AUD-021): um achado
+        # sobre um binario (alvo = o caminho dele) so ganhava o atalho se o
+        # caminho tambem estivesse em evidence["reference"]. Aqui so a igualdade
+        # exata com o executavel conta; casar o alvo dentro da linha de comando
+        # ligaria um arquivo de configuracao a qualquer editor que o abrisse.
+        alvo = str(finding.get("target") or "")
+        if alvo.startswith("/") and len(alvo) >= 4:
+            for pid, proc in por_pid.items():
+                if str(proc.get("exe_path") or "") == alvo:
+                    matches.append(pid)
+
         if matches:
             finding["related_pids"] = sorted(set(matches))
 

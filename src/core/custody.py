@@ -117,14 +117,18 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
     digest = compute_digest(payload)
     prev = previous_digest or GENESIS
 
+    agora = time.time()
     record = {
         "digest": digest,
         "previous_digest": prev,
         "algorithm": "sha256",
         "agent_uuid": agent_uuid,
         "collector_version": collector_version,
-        "captured_at": time.time(),
-        "captured_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        # Um instante so para os dois campos: duas leituras do relogio podiam
+        # cair em segundos diferentes (AUD-024B).
+        "captured_at": agora,
+        "captured_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                         time.gmtime(agora)),
         "boot_id": _boot_id(),
         "machine_id": _machine_id(),
         "hostname": platform.node(),

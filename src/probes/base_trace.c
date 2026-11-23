@@ -73,6 +73,16 @@
     #define SAFE_KREAD_N(dst, n, src) bpf_probe_read(dst, n, src)
 #endif
 
+// Leitura de memoria de USUARIO (argumento de syscall que e ponteiro do
+// processo). Com bpf_probe_read_kernel num ponteiro de usuario a leitura falha
+// em kernels que separam os espacos (x86 com SMAP, e todo kernel >= 5.8 aqui):
+// o bind chegava sempre com familia 0, sem porta nem endereco.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0)
+    #define SAFE_UREAD_N(dst, n, src) bpf_probe_read_user(dst, n, src)
+#else
+    #define SAFE_UREAD_N(dst, n, src) bpf_probe_read(dst, n, src)
+#endif
+
 // Placeholder for the Python Agent PID (replaced at runtime by loader.py)
 #define FILTER_PID 00000
 
@@ -182,8 +192,10 @@ BPF_PERCPU_ARRAY(tls_rascunho, struct tls_event_t, 1);
 BPF_PERF_OUTPUT(tls_events);
 
 // 1. Latency Tracking Maps (Temporary storage for start times)
-// Key: PID, Value: Timestamp (ns)
-BPF_HASH(io_start, u32, u64);
+// Key: pid_tgid (thread), Value: Timestamp (ns). Era a chave do PROCESSO: duas
+// threads lendo ao mesmo tempo sobrescreviam o inicio uma da outra e a latencia
+// medida saia errada (C-175).
+BPF_HASH(io_start, u64, u64);
 
 // 2. Traffic Aggregation Maps (To avoid spamming perf buffer for every byte)
 // Key: PID, Value: Bytes
@@ -288,28 +300,30 @@ int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
 
 // Entry Probe: Record start timestamp
 int kprobe__vfs_read(struct pt_regs *ctx) {
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
-    
+
     u64 ts = bpf_ktime_get_ns();
-    io_start.update(&pid, &ts);
+    io_start.update(&id, &ts);
     return 0;
 }
 
 // Return Probe: Calculate Delta (Latency) and Bytes
 int kretprobe__vfs_read(struct pt_regs *ctx) {
     struct event_data_t data = {};
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
 
     // Calculate Latency
-    u64 *tsp = io_start.lookup(&pid);
+    u64 *tsp = io_start.lookup(&id);
     if (tsp) {
         u64 delta = bpf_ktime_get_ns() - *tsp;
         // Optimization: Only report if latency > 1ms (1,000,000ns) or large read
         // to reduce noise, unless it's critical.
         data.io_latency_ns = delta;
-        io_start.delete(&pid);
+        io_start.delete(&id);
     }
 
     ssize_t ret = PT_REGS_RC(ctx);
@@ -326,23 +340,28 @@ int kretprobe__vfs_read(struct pt_regs *ctx) {
 
 // Entry Probe: Record start timestamp for Write
 int kprobe__vfs_write(struct pt_regs *ctx) {
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
-    
+
     u64 ts = bpf_ktime_get_ns();
-    io_start.update(&pid, &ts);
+    io_start.update(&id, &ts);
     return 0;
 }
 
 // Return Probe: Write Latency
 int kretprobe__vfs_write(struct pt_regs *ctx) {
     struct event_data_t data = {};
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
-    
-    u64 *tsp = io_start.lookup(&pid);
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
+    // O retorno da escrita nao filtrava o proprio agente (a entrada filtrava):
+    // cada gravacao do agente no banco virava evento dele mesmo.
+    if (pid == FILTER_PID) return 0;
+
+    u64 *tsp = io_start.lookup(&id);
     if (tsp) {
         data.io_latency_ns = bpf_ktime_get_ns() - *tsp;
-        io_start.delete(&pid);
+        io_start.delete(&id);
     }
 
     ssize_t ret = PT_REGS_RC(ctx);
@@ -492,19 +511,20 @@ int syscall__bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
 
     data.type_id = 'L';
 
+    // O sockaddr e do processo (ponteiro de usuario): SAFE_UREAD_N (C-173).
     u16 familia = 0;
-    SAFE_KREAD_N(&familia, sizeof(familia), &endereco->sa_family);
+    SAFE_UREAD_N(&familia, sizeof(familia), &endereco->sa_family);
 
     if (familia == AF_INET) {
         struct sockaddr_in *v4 = (struct sockaddr_in *)endereco;
         data.ip_ver = 4;
-        SAFE_KREAD_N(&data.dport, sizeof(data.dport), &v4->sin_port);
-        SAFE_KREAD_N(&data.daddr, sizeof(data.daddr), &v4->sin_addr.s_addr);
+        SAFE_UREAD_N(&data.dport, sizeof(data.dport), &v4->sin_port);
+        SAFE_UREAD_N(&data.daddr, sizeof(data.daddr), &v4->sin_addr.s_addr);
     } else if (familia == AF_INET6) {
         struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)endereco;
         data.ip_ver = 6;
-        SAFE_KREAD_N(&data.dport, sizeof(data.dport), &v6->sin6_port);
-        SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
+        SAFE_UREAD_N(&data.dport, sizeof(data.dport), &v6->sin6_port);
+        SAFE_UREAD_N(&data.daddr6, sizeof(data.daddr6),
                      &v6->sin6_addr.in6_u.u6_addr8);
     } else {
         // AF_UNIX e demais familias: registra o bind sem endereco de rede.
@@ -523,9 +543,18 @@ int kretprobe__inet_csk_accept(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'A';
-    data.ip_ver = 4;
-    data.daddr = sk->__sk_common.skc_daddr;
-    data.saddr = sk->__sk_common.skc_rcv_saddr;
+    // A familia decide o endereco: ate 2026-11-23 todo accept saia como IPv4, e
+    // uma conexao v6 aceita chegava com endereco 0.0.0.0 (C-176).
+    u16 familia = sk->__sk_common.skc_family;
+    if (familia == AF_INET6) {
+        data.ip_ver = 6;
+        SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
+                     &sk->__sk_common.skc_v6_daddr.in6_u.u6_addr8);
+    } else {
+        data.ip_ver = 4;
+        data.daddr = sk->__sk_common.skc_daddr;
+        data.saddr = sk->__sk_common.skc_rcv_saddr;
+    }
     data.sport = sk->__sk_common.skc_num;
     events.perf_submit(ctx, &data, sizeof(data));
     return 0;
@@ -792,6 +821,9 @@ int kprobe__tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     ev->pid = bpf_get_current_pid_tgid() >> 32;
     if (ev->pid == FILTER_PID) return 0;
     bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
+    // O rascunho e reaproveitado entre envios: sem zerar, o que sobra alem do
+    // tamanho deste ClientHello e o final do anterior, de outra conexao (C-178).
+    __builtin_memset(ev->payload, 0, sizeof(ev->payload));
 
     // Tamanho vindo do ENVIO, nunca fixo: ver o comentario da struct.
     u32 n = (u32)tamanho;
@@ -902,18 +934,19 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
     struct sk_buff *skb = (struct sk_buff *)args->skbaddr;
     
     // Only proceed if we can read the network header
-    unsigned char *head;
-    u16 network_header;
-    
-    // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility (Reading sk_buff struct)
-    SAFE_KREAD(&head, &skb->head);
-    SAFE_KREAD(&network_header, &skb->network_header);
+    unsigned char *head = 0;
+    u16 network_header = 0;
 
-    // Assume IPv4 for now (version check usually needed but kept simple for perf)
-    struct iphdr iph;
-    
-    // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility (Reading packet data via ptr)
-    SAFE_KREAD(&iph, head + network_header);
+    // Leituras conferidas (AUD-009): ate 2026-11-23 o retorno era ignorado e uma
+    // leitura falha deixava lixo da pilha nas estruturas, que viravam enderecos
+    // e portas de um evento de descarte inventado.
+    if (SAFE_KREAD(&head, &skb->head) || !head) return 0;
+    if (SAFE_KREAD(&network_header, &skb->network_header)) return 0;
+
+    struct iphdr iph = {};
+    if (SAFE_KREAD(&iph, head + network_header)) return 0;
+    // So IPv4 e analisado; outro cabecalho lido como iphdr dava campos falsos.
+    if (iph.version != 4) return 0;
 
     // If protocol is TCP (6) or UDP (17), capture it
     if (iph.protocol == 6 || iph.protocol == 17) {
@@ -936,9 +969,9 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
         u8 ihl = iph.ihl * 4;
         
         // Read Transport Header (TCP/UDP ports are at the start)
-        struct tcphdr tcph;
+        struct tcphdr tcph = {};
         // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility
-        SAFE_KREAD(&tcph, head + network_header + ihl);
+        if (SAFE_KREAD(&tcph, head + network_header + ihl)) return 0;
         
         data.sport = tcph.source;
         data.dport = tcph.dest;
@@ -962,9 +995,7 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
  * * However, we can track 'fsnotify' calls to see volume of inspection.
  */
 
-int kprobe__fsnotify(struct pt_regs *ctx) {
-    // This function is called whenever a file event happens that is watched.
-    // It's too high volume to log everything, but we can verify if the current 
-    // process is triggering inspection.
-    return 0;
-}
+// kprobe__fsnotify saiu em 2026-11-23 (C-177): era uma sonda vazia, so
+// "return 0", presa a um caminho de altissima frequencia. Custava uma
+// interrupcao por evento de arquivo observado e nao entregava nada. A
+// deteccao de inspecao horizontal continua pelo wchan (process_tree.py).

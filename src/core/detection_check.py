@@ -66,15 +66,13 @@ def available_tools(candidatas=None):
     ou porque simplesmente nao estava em execucao. Sem isso o relatorio atribui
     a ausencia a uma causa que pode nao ser a verdadeira.
     """
-    import subprocess
+    # shutil.which: o shell por ferramenta nao tinha timeout e interpolava o
+    # nome na linha de comando (AUD-024B).
+    import shutil
     presentes = set()
     for ferramenta in (candidatas or set(DEPENDENCIAS.values())):
-        try:
-            subprocess.check_output(["sh", "-c", "command -v %s" % ferramenta],
-                                    stderr=subprocess.DEVNULL)
+        if shutil.which(ferramenta):
             presentes.add(ferramenta)
-        except Exception:
-            continue
     return presentes
 
 

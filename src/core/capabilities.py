@@ -51,12 +51,10 @@ TIMEOUT = 5
 
 def _tem(comando):
     """Se o comando existe e pode ser executado neste host."""
-    try:
-        subprocess.check_output(["sh", "-c", "command -v %s" % comando],
-                                stderr=subprocess.DEVNULL, timeout=TIMEOUT)
-        return True
-    except Exception:
-        return False
+    # shutil.which no lugar de um shell por consulta: sem processo, sem
+    # interpolar o nome numa linha de shell (AUD-024B).
+    import shutil
+    return shutil.which(comando) is not None
 
 
 def generation_capabilities():
@@ -80,7 +78,7 @@ def detection_capabilities():
     suposto.
     """
     caps = {"ebpf": False, "btf": os.path.exists(BTF_PATH),
-            "kernel": "", "cgroup_v2": False, "root": os.geteuid() == 0}
+            "kernel": "", "cgroup_v2": False, "root": getattr(os, "geteuid", lambda: -1)() == 0}
 
     try:
         caps["kernel"] = os.uname().release

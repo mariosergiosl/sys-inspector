@@ -257,8 +257,9 @@ def sort_findings(findings):
     Ordena achados do mais grave para o menos grave; empate resolvido por
     categoria e titulo, para a saida ser estavel entre execucoes.
     """
+    # "or ''": titulo None quebrava a comparacao com texto (AUD-024B).
     return sorted(findings,
-                  key=lambda f: (-f.rank, f.category, f.title))
+                  key=lambda f: (-f.rank, f.category or "", f.title or ""))
 
 
 def dedupe_findings(findings):

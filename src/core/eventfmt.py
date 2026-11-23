@@ -65,6 +65,18 @@ def formata_escuta(ip_ver, daddr, daddr6, dport_rede):
     return "local (nao IP)"
 
 
+def formata_aceita(ip_ver, daddr, daddr6, porta_local):
+    """
+    Descreve uma conexao ACEITA: de onde veio e em que porta local entrou.
+
+    A porta local vem de skc_num, ja em ordem do host. Ate 2026-11-23 a sonda
+    mandava toda conexao como IPv4 e o endereco v6 chegava como 0.0.0.0 (C-176).
+    """
+    if int(ip_ver or 4) == 6:
+        return "aceita de [%s] na porta %d" % (_ipv6(daddr6), int(porta_local))
+    return "aceita de %s na porta %d" % (_ipv4(daddr), int(porta_local))
+
+
 def decodifica_saida(exit_code_bruto):
     """
     Codigo de saida do processo.
@@ -109,7 +121,9 @@ def nome_dns(payload, tamanho=None):
     if not payload:
         return None
     dados = bytes(bytearray(payload))
-    if tamanho:
+    # Tamanho zero e "nada enviado", nao "sem limite": ate 2026-11-23 o zero
+    # caia no falso e o buffer inteiro era lido (AUD-024B).
+    if tamanho is not None:
         dados = dados[:int(tamanho)]
     if len(dados) <= _DNS_CABECALHO:
         return None
@@ -214,7 +228,9 @@ def nome_sni(payload, tamanho=None):
     if not payload:
         return None
     dados = bytes(bytearray(payload))
-    if tamanho:
+    # Tamanho zero e "nada enviado", nao "sem limite": ate 2026-11-23 o zero
+    # caia no falso e o buffer inteiro era lido (AUD-024B).
+    if tamanho is not None:
         dados = dados[:int(tamanho)]
 
     # Cabecalho de registro (5) + cabecalho de handshake (4) + versao (2) +

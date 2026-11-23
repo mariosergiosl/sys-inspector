@@ -1188,10 +1188,20 @@ def _report_help(titulo, corpo_html, largura=340):
     tooltip no hover). Existe para toda tela ganhar o mesmo facilitador de
     leitura, em vez de o analista ter de deduzir o que cada coluna significa.
     """
+    # Padrao CLICAVEL das demais legendas (toggleLegend, fundo e botao de
+    # fechar). Este "?" ficou no padrao antigo de hover quando o CSS passou a
+    # abrir so por clique, e os botoes de Findings e ATT&CK deixaram de abrir
+    # (AUD-032, UX-001).
+    fechar = "this.closest('.score-legend-wrapper').classList.remove('open')"
     return ("<span class='score-legend-wrapper'>"
-            "<span class='legend-icon'>?</span>"
+            "<span class='legend-icon' title='Ajuda' "
+            "onclick='toggleLegend(this)'>?</span>"
+            "<span class='legend-backdrop' onclick=\"%s\"></span>"
             "<span class='score-tooltip' style='width:%dpx'>"
-            "<h4>%s</h4>%s</span></span>" % (largura, titulo, corpo_html))
+            "<span class='legend-close' onclick=\"%s\" title='Fechar'>"
+            "&times;</span>"
+            "<h4>%s</h4>%s</span></span>"
+            % (fechar, largura, fechar, titulo, corpo_html))
 
 
 # Explicacao curta de cada chave de evidencia, para o analista saber "para que

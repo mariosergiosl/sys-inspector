@@ -743,6 +743,12 @@ class DaemonController:
 
         # Achados estaticos (persistencia), mesmo conjunto dos demais modos.
         desfecho = []
+        # Sondas que nao carregaram tornam a captura sem eventos de kernel; isso
+        # tem de aparecer junto dos demais desfechos, e nao so no console.
+        falha_bpf = getattr(engine, "falha_bpf", None)
+        desfecho.append({"coletor": "eBPF probes",
+                         "situacao": "falhou" if falha_bpf else "concluido",
+                         **({"motivo": falha_bpf} if falha_bpf else {})})
         findings = collect_findings(full_data['processes'], self.config,
                                     desfecho=desfecho)
         full_data['collector_outcome'] = desfecho

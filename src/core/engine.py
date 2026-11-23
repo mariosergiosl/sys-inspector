@@ -53,6 +53,13 @@ class SysInspectorEngine:
         # O buffer de perf e aberto uma unica vez por processo; ver _poll_loop.
         self._perf_buffer_aberto = False
         self.bpf = None
+        # Motivo da falha ao carregar as sondas, ou None. Ate 2026-11-23 a falha
+        # so ia para o console e a captura seguia sem eventos, indistinguivel de
+        # um host quieto; o agente passa a registrar no desfecho dos coletores.
+        self.falha_bpf = None
+        # Inicio da janela em andamento, para a CPU ser calculada sobre a duracao
+        # medida (era 30 s fixos, com capture_duration de 15 por padrao).
+        self._inicio_janela = None
         self.clk_tck = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
 
         # [v0.70] Threading Control
@@ -157,6 +164,7 @@ class SysInspectorEngine:
             print(f"[ERROR] Failed to load eBPF: {e}")
             traceback.print_exc()
             # Don't exit here, allow Manager to handle it
+            self.falha_bpf = str(e)[:200]
 
     def _attach_opcional(self, evento, funcao, descricao):
         """
@@ -228,7 +236,17 @@ class SysInspectorEngine:
         node.anomaly_score += score
 
     def _handle_bpf_event(self, cpu, data, size):
-        """Callback for eBPF perf buffer events (User Space processing)."""
+        """
+        Callback for eBPF perf buffer events (User Space processing).
+
+        Sob o mesmo lock dos canais DNS e SNI: ate 2026-11-23 este callback
+        alterava a arvore sem lock, ao mesmo tempo que eles (AUD-029).
+        """
+        with self.lock:
+            return self._trata_evento_bpf(cpu, data, size)
+
+    def _trata_evento_bpf(self, cpu, data, size):
+        """Processa um evento do canal principal (chamado com o lock)."""
         event = self.bpf["events"].event(data)
         pid = event.pid
 
@@ -319,9 +337,9 @@ class SysInspectorEngine:
 
         elif ev_type == 'A':  # Conexao ACEITA (alguem entrou)
             try:
-                origem = socket.inet_ntop(socket.AF_INET,
-                                          struct.pack("I", event.daddr))
-                marca = "aceita de %s na porta %d" % (origem, event.sport)
+                from src.core.eventfmt import formata_aceita
+                marca = formata_aceita(getattr(event, "ip_ver", 4),
+                                       event.daddr, event.daddr6, event.sport)
                 if marca not in node.accepted:
                     node.accepted.append(marca)
             except Exception as exc:
@@ -548,26 +566,32 @@ class SysInspectorEngine:
             # 3. Start Thread
             print("[*] Starting BPF Engine (Threaded)...")
             self.running = True
+            self._inicio_janela = time.time()
             self.poll_thread = threading.Thread(target=self._poll_loop)
             self.poll_thread.daemon = True
             self.poll_thread.start()
 
     def stop(self):
-        """Stops the engine and aggregates stats."""
+        """
+        Stops the engine and aggregates stats.
+
+        A espera pela thread acontece FORA do lock: os callbacks dela tomam o
+        mesmo lock, e com a espera dentro dele um callback parado no lock fazia o
+        join esgotar os 2 s e a thread seguir viva depois do stop (AUD-029).
+        """
         with self.lock:
             if not self.running: return
-
             print("[*] Stopping BPF Engine...")
             self.running = False
+            thread = self.poll_thread
 
-            if self.poll_thread:
-                self.poll_thread.join(timeout=2.0)
+        if thread:
+            thread.join(timeout=2.0)
 
-            # Finalize
-            # We assume duration=1 just to trigger the math;
-            # Manager might pass actual duration if we changed signature,
-            # but usually manager calls this at end of interval.
-            self._update_cpu_stats(duration=30)  # Default/Approx
+        with self.lock:
+            duracao = (time.time() - self._inicio_janela
+                       if self._inicio_janela else 0.0)
+            self._update_cpu_stats(duration=duracao)
             self._collect_network_counters()
             self.tree.aggregate_stats()
 

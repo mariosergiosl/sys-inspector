@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deleted-binary explanation; a test now requires a catalogue entry for every
   technique cited anywhere in `src/`.
 
+- The capture records the eBPF probe outcome next to the other collectors: a
+  probe set that failed to load no longer looks like a quiet host.
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
@@ -118,6 +121,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tombstone on the server counts as received when the agent asks which
   captures are stored, so the agent releases its local copy of a capture the
   server's retention already cleaned.
+
+- eBPF: disk I/O latency is tracked per thread instead of per process, and the
+  write return probe ignores the agent itself, like the other probes. The
+  empty `fsnotify` kprobe, attached to a very high frequency path and doing
+  nothing, was removed. The SNI scratch buffer is zeroed before each read.
+- The probe loader raises when the `FILTER_PID` marker is not found exactly
+  once (the agent would otherwise trace itself silently) instead of calling
+  `sys.exit` from inside a library.
+- The engine waits for the polling thread outside its lock, the main event
+  callback runs under the same lock as the DNS and SNI channels, and CPU
+  percentages use the measured window instead of a fixed 30 seconds.
+- Tool presence checks use `shutil.which` instead of a shell per tool.
+- A finding whose target is a running executable is linked to that process.
+- Empty states on the server screens: commands not yet delivered, without an
+  outcome yet, without the requester, and agents without reported
+  capabilities say so instead of showing a bare dash.
 
 ### Fixed
 
@@ -239,6 +258,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it now reads them by id.
 - The configuration loader shared dicts with the defaults, and a YAML root that
   is not a mapping failed far from the cause.
+- eBPF `bind` read the user `sockaddr` with the kernel read helper, so on
+  current kernels every listening socket arrived without family, port or
+  address; `inet_csk_accept` reported every accepted connection as IPv4;
+  `kfree_skb` ignored read failures and parsed non-IPv4 headers as IPv4.
+- The help buttons of the Findings and ATT&CK tabs did nothing (old hover
+  markup after the switch to click).
+- "View process" did not open the PID 1 branch for orphans adopted by it, and
+  expanded the ancestors of the first related PID only.
+- Printing the report cut it at the window height; the storage print button
+  failed silently when the browser blocked the window.
+- Subprocesses without timeout (`rpm -qf`, inventory commands) and killed
+  without being reaped (`lsattr`, `chronyc`).
+- Sorting findings with no title raised TypeError; a zero DNS or SNI length
+  read the whole buffer; the custody record took two clock readings.
+- The agents table created the capabilities column with `ALTER TABLE` on every
+  read and write; it is now part of the schema setup.
 
 ## [1.4.1] - 2026-10-10
 

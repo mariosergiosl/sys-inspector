@@ -728,6 +728,20 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .atk-desc { color: #ccc; font-size: 13.5px; margin-top: 8px; line-height: 1.65; }
 .atk-link { color: var(--acc); font-size: 10px; text-decoration: none; display: inline-block; margin-top: 6px; }
 .atk-link:hover { text-decoration: underline; }
+
+/* Impressao (botao Save PDF). A tela ocupa a janela e so a arvore rola; no
+   papel isso cortava o relatorio na altura da janela, porque html, body e as
+   caixas de rolagem tem altura fixa e overflow:hidden (AUD-035, UX-004). Na
+   impressao tudo volta ao fluxo normal e cresce o quanto precisar. */
+@media print {
+    html, body { height: auto !important; overflow: visible !important;
+                 display: block !important; }
+    .tabela-rolagem, .findings-container, .table-container, .list-box {
+        overflow: visible !important; max-height: none !important;
+        height: auto !important; flex: none !important; }
+    thead th { position: static !important; }
+    .legend-backdrop, .score-tooltip, .legend-icon { display: none !important; }
+}
 """
 
 # ------------------------------------------------------------------------------
@@ -976,6 +990,13 @@ function alternarInventario(){
     function printStorage() {
         var content = document.getElementById('storage-card').innerHTML;
         var win = window.open('', '', 'height=600,width=800');
+        // Bloqueador de janela devolve null: sem esta guarda o clique dava erro
+        // de script e nada acontecia, sem aviso (UX-004).
+        if (!win) {
+            alert('O navegador bloqueou a janela de impressao. Permita janelas '
+                  + 'para esta pagina e tente de novo.');
+            return;
+        }
         win.document.write('<html><head><title>Storage Topology</title>');
         win.document.write('<style>');
         win.document.write('body{font-family:sans-serif; background:#fff; color:#000;}');
@@ -1050,6 +1071,42 @@ function alternarInventario(){
 
     // Pivo: leva da aba Findings ate o processo que executa o caminho
     // denunciado pelo achado, revelando toda a cadeia de ancestrais.
+    // Pai EXIBIDO de uma linha: o data-ppid, ou, quando o pai verdadeiro nao
+    // esta na captura (orfao adotado e mostrado sob o PID 1), a classe c-<pai>
+    // que a arvore usa para agrupar. Ate 2026-11-23 a subida parava no orfao e
+    // o ramo do PID 1 nao abria: o pivo rolava ate uma linha escondida.
+    function paiExibido(linha) {
+        var ppid = linha.getAttribute('data-ppid');
+        if (ppid && ppid !== '0'
+                && document.querySelector('tr[data-pid="' + ppid + '"]')) {
+            return ppid;
+        }
+        var m = (linha.className || '').match(/(?:^|\s)c-(\d+)(?:\s|$)/);
+        return m ? m[1] : null;
+    }
+
+    function expandeAncestrais(linha) {
+        var chain = [];
+        var current = linha;
+        var guard = 0;
+        while (current && guard < 64) {
+            guard++;
+            var pai = paiExibido(current);
+            if (!pai) { break; }
+            var parent = document.querySelector('tr[data-pid="' + pai + '"]');
+            if (!parent || parent === current) { break; }
+            chain.push(pai);
+            current = parent;
+        }
+        chain.reverse();
+        for (var i = 0; i < chain.length; i++) {
+            var btn = document.getElementById('b-' + chain[i]);
+            if (btn && btn.innerText === '+' && !btn.classList.contains('disabled')) {
+                toggleBranch(chain[i]);
+            }
+        }
+    }
+
     function pivotToProcess(pidList) {
         var pids = String(pidList).split(',');
         var targetPid = pids[0];
@@ -1075,29 +1132,13 @@ function alternarInventario(){
             return;
         }
 
-        // 3. Monta a cadeia de ancestrais subindo por data-ppid.
-        var chain = [];
-        var current = row;
-        var guard = 0;
-        while (current && guard < 64) {
-            guard++;
-            var ppid = current.getAttribute('data-ppid');
-            if (!ppid || ppid === '0') { break; }
-            var parent = document.querySelector('tr[data-pid="' + ppid + '"]');
-            if (!parent || parent === current) { break; }
-            chain.push(ppid);
-            current = parent;
-        }
-
-        // 4. Expande da raiz para baixo usando a funcao da PROPRIA arvore, para
-        //    o estado (botoes +/- e state.expandedPids) continuar coerente e a
-        //    navegacao seguir funcionando depois do pivo.
-        chain.reverse();
-        for (var i = 0; i < chain.length; i++) {
-            var btn = document.getElementById('b-' + chain[i]);
-            if (btn && btn.innerText === '+' && !btn.classList.contains('disabled')) {
-                toggleBranch(chain[i]);
-            }
+        // 3 e 4. Expande os ancestrais do alvo E dos demais PIDs relacionados
+        //    (ate 2026-11-23 so o primeiro), da raiz para baixo, com a funcao da
+        //    PROPRIA arvore, para o estado (+/- e state.expandedPids) continuar
+        //    coerente depois do pivo.
+        for (var q = 0; q < pids.length; q++) {
+            var alvoRow = document.querySelector('tr[data-pid="' + pids[q] + '"]');
+            if (alvoRow) { expandeAncestrais(alvoRow); }
         }
 
         // 5. Rola descontando o cabecalho fixo; sem isso a linha para embaixo
