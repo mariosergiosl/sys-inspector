@@ -1,0 +1,200 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_rodada_b_detalhe_e_telas.py
+# DESCRIPTION: Rodada B (visual round), second block: process detail (probe
+#              signals, libraries, files, close button), collapsed inventory,
+#              reduced detail view, scenario-running notice, history and
+#              comparison screens, command status sentence, live Manager and
+#              keyboard access. Behaviour measured in headless Chrome where the
+#              defect is in JavaScript.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import pytest
+
+from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
+from tests.test_rodada_b_interface import _arvore, _laudo, VISIVEIS
+
+precisa_chrome = pytest.mark.skipif(caminho_do_chrome() is None,
+                                    reason="Chrome ausente nesta maquina")
+
+
+# ------------------------------------------------------------------------------
+# Detalhe do processo
+# ------------------------------------------------------------------------------
+def test_sinais_que_dispararam_ficam_no_topo_e_os_demais_recolhidos():
+    """UX-007, F-204: a lista inteira ocupava tres alturas de tela."""
+    from src.collectors.process_tree import ProcessNode
+    from src.exporters.html_report import _render_probe_signals, _PROBE_SIGNAL_ROWS
+    n = ProcessNode(10, 1, "x", 0)
+    n.listening = ["0.0.0.0:4444"]
+    html = _render_probe_signals(n)
+    topo, recolhido = html.split("<details class='probe-calados'>")
+    assert "Listening" in topo and "0.0.0.0:4444" in topo
+    assert "Credential Changes" not in topo
+    # D-020: todo campo continua na tela, recolhido com a contagem.
+    for _campo, rotulo, _modo, _chave in _PROBE_SIGNAL_ROWS:
+        if rotulo != "Listening":
+            assert rotulo in recolhido, rotulo
+    assert "sem disparo" in recolhido
+
+
+def test_bibliotecas_do_sistema_recolhidas_e_suspeitas_no_topo():
+    """UX-016."""
+    from src.collectors.process_tree import ProcessNode
+    from src.exporters.html_report import _get_details_html
+    n = ProcessNode(10, 1, "x", 0)
+    n.libs = ["/usr/lib64/libc.so.6", "/tmp/evil.so", "/opt/app/libx.so"]
+    n.open_files = ["socket:[123]", "/var/log/app.log", "pipe:[9]"]
+    html = _get_details_html(n, {})
+    topo, recolhido = html.split("Bibliotecas dos diretorios do sistema (1)")
+    assert "/tmp/evil.so" in topo and "/opt/app/libx.so" in topo
+    assert topo.index("/tmp/evil.so") < topo.index("/opt/app/libx.so")
+    assert "/usr/lib64/libc.so.6" in recolhido
+    assert "Sockets, pipes e descritores anonimos (2)" in html
+    arquivos = html.split("Active Files")[1]
+    assert arquivos.index("/var/log/app.log") < arquivos.index("socket:[123]")
+
+
+def test_detalhe_tem_botao_de_fechar():
+    html = _laudo()
+    assert "class='btn-fechar-det'" in html and "toggleDet(100)" in html
+
+
+def test_celulas_sem_largura_redundante():
+    """UX-010: o colgroup ja define as larguras."""
+    from src.exporters.html_report import render_process_rows
+    assert ' width="' not in render_process_rows(_arvore(), {})
+
+
+# ------------------------------------------------------------------------------
+# Visualizacao reduzida (F-236) e aviso de cenario (F-233)
+# ------------------------------------------------------------------------------
+def test_visualizacao_reduzida_omite_so_o_detalhe_sem_sinal():
+    from src.exporters.html_report import render_process_rows, DETALHE_OMITIDO
+    rows = render_process_rows(_arvore(), {}, so_com_sinal=True)
+    d100 = rows.split('id="d-100"')[1].split("</tr>")[0]
+    d101 = rows.split('id="d-101"')[1].split("</tr>")[0]
+    assert DETALHE_OMITIDO not in d100
+    assert DETALHE_OMITIDO in d101
+
+
+def test_relatorio_padrao_e_completo():
+    from src.exporters.html_report import DETALHE_OMITIDO
+    assert DETALHE_OMITIDO not in _laudo()
+
+
+def test_download_nao_usa_a_visualizacao_reduzida():
+    codigo = open("src/controllers/server_controller.py", encoding="utf-8").read()
+    rota = codigo.split("elif self.path.startswith('/download/'):")[1].split("elif self.path")[0]
+    assert "detalhe_completo" not in rota
+    assert "def _laudo_de(self, controller, agent_uuid, captura_pedida=None,\n" \
+           "                  detalhe_completo=True):" in codigo
+
+
+def test_aviso_de_cenario_pelo_nome_do_processo():
+    """F-233, D-034: so o nome do script e mapeado."""
+    from src.collectors.process_tree import ProcessTree, ProcessNode
+    from src.exporters.html_report import aviso_cenario_em_execucao
+    t = _arvore()
+    assert aviso_cenario_em_execucao(t) == ""
+    t.nodes[300] = ProcessNode(300, 1, "/bin/bash /opt/x/tools/chaos_maker.sh --all", 0)
+    aviso = aviso_cenario_em_execucao(t)
+    assert "PID 300" in aviso and "chaos_maker" in aviso
+    assert isinstance(ProcessTree(), ProcessTree)
+
+
+def test_inventario_tem_resumo_e_abre_recolhido():
+    """UX-017."""
+    from src.exporters.web_assets import JS_BLOCK
+    html = _laudo()
+    assert "class='inv-resumo'" in html and "nao informado" in html
+    assert "if (guardado !== '0') { alternarInventario(); }" in JS_BLOCK
+
+
+# ------------------------------------------------------------------------------
+# Servidor: historico, comparacao, estado do comando
+# ------------------------------------------------------------------------------
+def test_seletor_de_comparacao_entre_quaisquer_capturas():
+    """UX-009."""
+    from src.controllers.server_controller import seletor_de_comparacao
+    caps = [{"id": 30, "timestamp": 3000}, {"id": 20, "timestamp": 2000},
+            {"id": 10, "timestamp": 1000}]
+    html = seletor_de_comparacao("ag-1", caps)
+    assert "action='/diff/ag-1'" in html
+    assert "name='a'" in html and "name='b'" in html
+    a = html.split("name='a'>")[1].split("</select>")[0]
+    b = html.split("name='b'>")[1].split("</select>")[0]
+    assert "value='20' selected" in a and "value='30' selected" in b
+    assert seletor_de_comparacao("ag-1", []) == ""
+
+
+@pytest.mark.parametrize("status, esperado", [
+    ("PENDING", "aguardando o agente buscar"),
+    ("SENT", "em execucao no agente"),
+    ("DONE", "foi concluido"),
+    ("FAILED", "falhou"),
+    ("CANCELLED", "foi cancelado"),
+])
+def test_frase_diz_o_que_acontece_agora_ou_por_ultimo(status, esperado):
+    """F-229."""
+    from src.controllers.server_controller import frase_do_comando
+    cmd = {"command": "restart", "status": status, "created_at": 1000.0,
+           "delivered_at": 1010.0, "finished_at": 1020.0}
+    f = frase_do_comando(cmd, agora=1020.0 + 2400)
+    assert esperado in f and "reinicio do agente" in f
+    if status in ("DONE", "FAILED", "CANCELLED"):
+        assert "Nada em execucao agora" in f and "ha 40m" in f
+
+
+def test_manager_sem_recarga_inteira():
+    """UX-011: a atualizacao e parcial, por fetch."""
+    from src.controllers import server_controller as srv
+    codigo = open(srv.__file__, encoding="utf-8").read()
+    painel = codigo.split("def _serve_dashboard")[1]
+    assert 'http-equiv="refresh" content="30"' not in painel
+    assert "{JS_MANAGER_VIVO}" in painel
+    assert "fetch(" in srv.JS_MANAGER_VIVO and "\n" not in srv.JS_MANAGER_VIVO
+
+
+@precisa_chrome
+def test_manager_fixa_e_reordena_as_linhas():
+    """F-214: fixar no topo e subir/descer, guardado no navegador."""
+    from src.controllers import server_controller as srv
+    linha = ("<tr class='linha-agente' data-uuid='%s' data-nome='%s'><td>"
+             "<span class='ordem-ctl'><a href='#' class='fixar'>f</a>"
+             "<a href='#' class='mover' data-dir='up'>u</a>"
+             "<a href='#' class='mover' data-dir='down'>d</a></span>%s</td></tr>")
+    pagina = ("<html><body><table class='tab-manager'><tbody>%s%s%s</tbody></table>"
+              "%s</body></html>" % (linha % ("a", "alfa", "alfa"),
+                                    linha % ("b", "beta", "beta"),
+                                    linha % ("c", "gama", "gama"),
+                                    srv.JS_MANAGER_VIVO))
+    r = rodar_no_navegador(pagina, r"""
+      try { localStorage.clear(); } catch (e) {}
+      function ordem(){ return Array.from(document.querySelectorAll('tr.linha-agente')).map(function(t){return t.dataset.uuid;}); }
+      document.querySelector('tr[data-uuid="c"] .fixar').click();
+      var depoisFixar = ordem();
+      document.querySelector('tr[data-uuid="b"] .mover[data-dir="up"]').click();
+      siResultado({fixar: depoisFixar, mover: ordem()});
+    """)
+    assert r["fixar"] == ["c", "a", "b"]
+    assert r["mover"] == ["c", "b", "a"]
+
+
+# ------------------------------------------------------------------------------
+# Teclado (UX-012)
+# ------------------------------------------------------------------------------
+@precisa_chrome
+def test_controles_do_relatorio_respondem_ao_teclado():
+    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+      var aba = document.querySelector('.tab[data-tab="processes"]');
+      var foco = aba.getAttribute('tabindex');
+      aba.focus();
+      aba.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+      siResultado({foco: foco, papel: aba.getAttribute('role'),
+                   ativa: aba.classList.contains('tab-active')});
+    """)
+    assert r["foco"] == "0" and r["papel"] == "button"
+    assert r["ativa"] is True

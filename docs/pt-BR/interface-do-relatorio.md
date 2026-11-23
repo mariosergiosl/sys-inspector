@@ -56,12 +56,36 @@ teste (apenas laboratório) e reiniciar o agente. Ao lado, o número da fila de
 comandos daquele agente, clicável.
 
 Abaixo dos ícones aparece o estado do último comando, em etapas.
+Acima das etapas, uma frase diz o que o agente faz agora ou o que aconteceu por
+último ("Agora: cenário de teste em execução no agente, desde 14:02:10 (há 40s)";
+"Último pedido: reinício do agente foi concluído às 11:06:29 (há 38m). Nada em
+execução agora."), para um desfecho antigo não ser lido como estado atual.
+
+Os ícones de ação enviam o pedido por POST: abrir o endereço da ação numa aba,
+ou numa página de terceiros, não enfileira nada. O cenário de teste, o reinício do
+agente e a limpeza da fila pedem confirmação antes; a do cenário avisa que ele só
+roda em host de laboratório descartável, que planta artefatos e um módulo de
+kernel de demonstração (o kernel fica marcado até o próximo boot) e que, em host
+com EDR ou antivírus ativo, gera alertas reais. Depois da ação, a tela volta para
+onde estava, com um aviso do desfecho.
+
+A duração do cenário vem da configuração do servidor: `server.chaos_duration`
+(padrão 90 s) e, por agente, `server.chaos_duration_per_agent`. A faixa do cenário
+muda de cor conforme a rodada anda (azul aguardando o agente, amarelo montando,
+laranja ativo, verde encerrado, vermelho falhou, cinza cancelado); a dica da faixa
+e a tela Cenários trazem essa legenda.
 
 ### 1.5 Colunas ajustáveis
 
 Todas as colunas têm uma **divisa arrastável** na borda direita do título. O
 traço fica destacado ao passar o mouse, e o cursor muda para o de
 redimensionamento.
+
+**Ordem das linhas.** Cada linha tem, ao lado do nome do host, os controles de
+fixar no topo (📌) e de subir e descer (▲ ▼). A ordem fica guardada no navegador
+de quem olha. A tabela se atualiza sozinha a cada 30 s sem recarregar a página,
+mantendo a ordem e a rolagem; o horário da última atualização aparece ao lado da
+contagem de agentes.
 
 ### 1.6 Calendários: Linha do tempo e Capturas / Coletas
 
@@ -127,6 +151,15 @@ Botão **Manager** (volta para os hosts), o carimbo de quando a captura foi feit
 a idade dela, a navegação entre capturas, o botão de baixar o relatório e os mesmos
 comandos da tela anterior para aquele agente.
 
+Acima dela fica o mesmo menu das telas do servidor (Hosts, Linha do tempo,
+Capturas / Coletas, Fila, Registro de comandos, Cenários, Capacidades). Na barra
+do relatório, a caixa **Detalhe de todos os processos** escolhe o que a tela
+renderiza: por padrão, só o detalhe dos processos com algum sinal, porque o
+relatório passa de 10 MB e a maior parte é detalhe de processo de rotina. O
+arquivo baixado traz sempre o detalhe completo. Quando um processo do
+`chaos_maker` estava vivo na captura, uma faixa laranja no topo do relatório diz
+isso; o relatório não separa quais achados vieram do teste.
+
 **Navegação entre capturas.** Quatro controles: captura anterior (mais antiga),
 próxima (mais recente), ir para a mais recente, e a posição atual no formato
 "captura N de M". A contagem é cronológica, da mais antiga para a mais recente,
@@ -180,6 +213,10 @@ durante uma análise, enquanto a árvore de processos, que é onde se trabalha,
 ficava espremida. O estado é lembrado pelo navegador, então quem trabalha na
 árvore não precisa recolher o bloco a cada relatório que abre.
 
+O inventário abre recolhido. Ao lado do controle, uma linha resume o que está
+dentro: sistema operacional, kernel, número de discos e de interfaces; campo sem
+dado aparece como "não informado".
+
 ### 2.3 Abas
 
 ![Achado com o encaminhamento para análise](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
@@ -200,6 +237,22 @@ Um achado que não é sobre processo (um módulo de kernel, um arquivo, um padr�
 de todos os hosts) continua **sem** o botão, e essa ausência também informa: não há
 processo a que ir.
 
+Na aba **Findings**, um filtro ativo (severidade ou técnica) fica numa pílula
+amarela no topo, que o remove ao clicar; um filtro que não deixa nenhum achado
+diz isso ("Nenhum achado Critical nesta captura"). A evidência estruturada
+(caminhos, módulos, regiões de memória) aparece em tabela. O achado que pede
+reação diz, abaixo da ação recomendada, o que essa ação destrói: encerrar o
+processo apaga a memória dele; descarregar um módulo tira da memória o código
+do rootkit; parar uma unit executa o `ExecStop` e pode girar o log; desabilitar
+uma conta pode avisar o atacante; apagar ou mover um arquivo destrói inode e
+datas. Quando há achado de memória ou de processo oculto acima de Low, o topo da
+aba declara que o host pede aquisição de memória, com o PID e a região.
+
+A aba **ATT&CK** traz no rótulo o número de técnicas ("ATT&CK (7 técnicas)"). Cada
+técnica leva aos achados que a citam e, quando eles apontam processo, direto aos
+processos na árvore; a borda do cartão tem a cor da maior severidade entre esses
+achados.
+
 ### 2.4 Árvore de processos
 
 ![Árvore de processos](../Capturas/07_relatorio/processos_arvore.jpg)
@@ -211,6 +264,9 @@ processo a que ir.
   comando não ficar escondido atrás de reticências. É frequentemente ali que está
   o caminho de onde o binário foi lançado.
 - **ALERTS usa duas linhas** quando há muitos sinais.
+- **ALERTS mostra o nome dos sinais**, e não o número do campo de bits: até dois
+  nomes e "+N" para o resto, em fonte menor que os ícones. O número continua na
+  dica, junto com a explicação de cada sinal, e o "?" da tabela traz a legenda.
 
 ### 2.5 Painel de detalhe do processo
 
@@ -238,6 +294,13 @@ tirada da ausência. Por isso todo campo aparece, em um de três estados:
   com relatório gerado por agente anterior à versão que passou a capturar aquilo.
   Nada se pode concluir dessa ausência.
 
+No bloco Probe Signals, os sinais que dispararam vêm primeiro, com a explicação;
+os demais continuam na tela, num bloco recolhido que diz quantos estão sem disparo
+e quantos não foram medidos. Bibliotecas dos diretórios do sistema e descritores
+sem nome (sockets, pipes, inodes anônimos) ficam recolhidos da mesma forma, com a
+contagem no título; o que está fora do padrão aparece primeiro. O botão **Fechar
+detalhe**, no canto do painel, fecha sem rolar de volta até a linha.
+
 ### 2.6 Filtros e badges
 
 **O badge de falha de rede conta a subárvore.** O número ao lado do ❌ soma
@@ -264,6 +327,25 @@ reportado como defeito.
 
 O aviso fica no fluxo do documento e permanece até o filtro mudar, porque
 descreve o **estado atual** da tela e não um evento passageiro.
+
+**Filtro de badge é exato.** O ícone de um sinal isola os processos que têm aquele
+badge; a caixa de busca procura texto livre, e os dois se combinam. Clicar de novo
+no badge ativo desliga o filtro, e uma pílula amarela ao lado da busca mostra o
+filtro ligado. Cada botão de filtro traz quantos processos da captura têm o sinal,
+e os que não têm nenhum ficam atenuados. Ao lado da busca, "Exibindo X de Y
+processos". Filtro, ordenação e reset passam a respeitar uns aos outros: ordenar
+com filtro ligado mantém o filtro, limpar o filtro mantém a ordenação, e o reset
+volta à árvore e tira o aviso de filtro vazio.
+
+Os controles do relatório recebem foco pelo teclado (Tab) e respondem a Enter e
+Espaço.
+
+**Histórico e comparação.** Na tela de histórico do agente, um seletor "de / até"
+compara quaisquer duas capturas, o cabeçalho da tabela fica fixo ao rolar, e
+capturas seguidas iguais (mesmo risco e mesmo tipo) ficam agrupadas sob a
+primeira. Com mais de 100 capturas, um aviso diz quantas existem. Na comparação,
+cada tabela tem cabeçalho, e os processos que sumiram aparecem junto dos que
+surgiram.
 
 ## 3. Limitações conhecidas da interface
 

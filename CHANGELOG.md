@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Panel actions are POST only.** `/cmd`, `/cmdcancel`, `/cmdclear` and
+  `/priority` answer 405 to GET: a link opened in another tab, a browser
+  prefetch or an image on a third-party page queues nothing. The buttons stay
+  links in the HTML and a small script sends them as a form, still behind the
+  same-origin check. After the action the browser returns to the screen it
+  came from (same host only), with a one-time notice of the outcome.
+- **The test scenario asks for confirmation before it counts.** The dialog
+  says it must run only on a disposable lab host, that it plants attack
+  artifacts and a demo kernel module that taints the kernel until reboot, and
+  that it raises real alerts where an EDR or antivirus is active. Restarting
+  the agent and clearing its queue also ask first.
+
 - **Panel actions only from the panel itself.** `/cmd`, `/cmdcancel`, `/cmdclear`
   and `/priority` are links, and with Basic authentication the browser sends
   the credential on a request fired by any other page (a test scenario as
@@ -55,6 +67,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unescaped body.
 
 ### Added
+
+- **Report, Processes tab:** exact filter by badge, separate from the free
+  text search, with a pill showing the active badge filter; each filter button
+  shows how many processes carry that badge in this capture, and badges with
+  none are dimmed; "Showing X of Y processes" next to the search box; the search
+  waits 180 ms after typing; keyboard access (Tab, Enter, Space) to the
+  report controls.
+- **Report, Findings tab:** a fixed pill with the active severity or technique
+  filter, and an explicit "no finding" line when the filter leaves nothing;
+  structured evidence (paths, modules, memory regions) as small tables; for
+  each finding that calls for action, what that action destroys (killing the
+  process erases its memory, stopping a unit runs its ExecStop and may rotate
+  logs, and so on); a notice when the indicators call for memory acquisition,
+  with the process and the region.
+- **Report, ATT&CK tab:** "ATT&CK (N techniques)" label, a link from each
+  technique straight to the processes named by its findings, and the card
+  border coloured by the highest severity among them.
+- **Report:** a notice when a `chaos_maker` process was running during the
+  capture, by process name only, so a lab report cannot pass for one from a
+  host in use; the inventory opens collapsed, with a one-line summary.
+- **Report on the server:** the same top menu as the server screens, with the
+  capture context bar right below; a "detail of all processes" switch, with
+  the screen showing by default only the detail of processes with a signal
+  (the downloaded file is always complete).
+- **History and comparison:** compare any two captures ("from" and "to");
+  column headers on the comparison tables; a sticky header and grouping of
+  consecutive identical captures in the agent history; a clear notice when
+  more than 100 captures exist.
+- **Manager:** rows can be pinned to the top and moved up or down (kept in the
+  browser); the table refreshes itself every 30 s without reloading the page;
+  each agent shows one sentence with what it is doing now or what happened
+  last, above the command steps.
+- **Test scenario duration from the server configuration:** `server.chaos_duration`
+  (default 90 s) and `server.chaos_duration_per_agent`; the panel sends the value
+  with the request. The legend of the scenario banner colours is on the banner
+  tooltip and on the Scenarios screen.
 
 - **The chain of custody is checked.** It was built and never verified. The
   server now checks every stored capture: its content against the recorded
@@ -147,6 +195,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Processes tab alerts show the signal names** instead of the raw bit field
+  ("Info 4194304"): up to two names and "+N", in a smaller font; the number
+  stays in the tooltip and in the hidden searchable text.
+- Process detail: signals that fired come first with their explanation, the
+  others (nothing found, not measured) stay on screen inside a collapsed block
+  with the count; system-directory libraries and anonymous sockets and pipes
+  are collapsed the same way, and a fixed "close detail" button was added.
+- The sort icons for memory and network no longer repeat the badge icons of
+  memory access and DNS query.
+- The command log screen is named "Command log" in the menu.
+- The scenario button in the Manager: orange outline without a solid fill, so
+  the symbol is readable.
+- The agent default scenario duration, used only when the request carries
+  none, is 90 s (was 300 s).
+- Column resizing listens to the document only while a column is dragged.
+
 - **The Timeline list groups the same event repeated on every capture.** One
   hour of one host had 3,140 events, 1,367 of them the same finding raised again
   by each of 81 captures. The repeated event (same type, host, subject,
@@ -213,6 +277,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capture was taken.
 
 ### Fixed
+
+- **Processes tab filter, sort and reset worked against each other.** Sorting
+  while a filter was on showed every row again; clearing the filter after a sort
+  brought back a collapsed tree in the sorted order; resetting left the "no
+  process matches" notice on screen. The view is now computed from the whole
+  state (search, badge, sort) on every change.
+- Print and "Save PDF" released the fixed heights of the disk topology, the
+  library lists and the finding evidence, which were cut in the PDF; orphan CSS
+  declarations and a duplicated rule were removed, and the `t-unsafe` and
+  disabled expander styles that the report used were added.
 
 - **The capture count cap deleted rows and broke the chain of custody.**
   Above `max_snapshots`, each new capture deleted the oldest rows of that

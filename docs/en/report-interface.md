@@ -56,11 +56,35 @@ scenario (lab only) and restart the agent. Beside them, that agent's command
 queue count, clickable.
 
 Below the icons, the state of the last command, in stages.
+Above the stages, one sentence says what the agent is doing now or what happened
+last ("Agora: cenario de teste em execucao no agente, desde 14:02:10 (ha 40s)";
+"Ultimo pedido: reinicio do agente foi concluido as 11:06:29 (ha 38m). Nada em
+execucao agora."), so an old outcome is not read as the current state.
+
+The action icons send the request by POST: opening the action address in a tab,
+or from a third-party page, queues nothing. The test scenario, the agent restart
+and clearing the queue ask for confirmation first; the scenario dialog says it
+runs only on a disposable lab host, that it plants artifacts and a demo kernel
+module (the kernel stays tainted until the next boot) and that, on a host with an
+active EDR or antivirus, it raises real alerts. After the action the screen
+returns to where it was, with a notice of the outcome.
+
+The scenario duration comes from the server configuration: `server.chaos_duration`
+(default 90 s) and, per agent, `server.chaos_duration_per_agent`. The scenario
+banner changes colour as the round moves on (blue waiting for the agent, yellow
+setting up, orange active, green finished, red failed, grey cancelled); the banner
+tooltip and the Scenarios screen carry that legend.
 
 ### 1.5 Resizable columns
 
 Every column has a **draggable divider** on the right edge of its title. The mark
 highlights on hover and the cursor changes to the resize cursor.
+
+**Row order.** Each row has, next to the host name, controls to pin it to the top
+(📌) and to move it up and down (▲ ▼). The order is kept in the viewer's browser.
+The table refreshes itself every 30 s without reloading the page, keeping the
+order and the scroll position; the time of the last refresh is shown next to the
+agent count.
 
 ### 1.6 Calendars: Timeline and Captures / Collections
 
@@ -129,6 +153,15 @@ list.
 and how old it is, navigation between captures, the download button, and the
 same commands as the previous screen for that agent.
 
+Above it sits the same menu as the server screens (Hosts, Timeline, Captures /
+Collections, Queue, Command log, Scenarios, Capabilities). On the report bar, the
+**Detail of all processes** switch chooses what the screen renders: by default
+only the detail of processes with a signal, because the report exceeds 10 MB and
+most of it is detail of routine processes. The downloaded file always carries the
+complete detail. When a `chaos_maker` process was alive in the capture, an orange
+banner at the top of the report says so; the report does not separate which
+findings came from the test.
+
 **Navigation between captures.** Four controls: previous capture (older), next
 (more recent), jump to the latest, and the current position as "capture N of M".
 The count is chronological, oldest to newest, which is how a timeline reads; the
@@ -183,6 +216,10 @@ during an analysis, while the process tree, which is where the work happens, was
 squeezed. The state is remembered by the browser, so someone working in the tree
 does not have to collapse it on every report they open.
 
+The inventory opens collapsed. Next to the control, one line summarizes what is
+inside: operating system, kernel, number of disks and of interfaces; a field
+without data shows as "nao informado" (not informed).
+
 ### 2.3 Tabs
 
 ![Finding with the referral for analysis](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
@@ -204,6 +241,23 @@ A finding that is not about a process (a kernel module, a file, a fleet-wide
 pattern) still carries **no** button, and that absence informs as well: there is
 no process to go to.
 
+In the **Findings** tab, an active filter (severity or technique) stays in a
+yellow pill at the top, which removes it on click; a filter that leaves no finding
+says so ("Nenhum achado Critical nesta captura"). Structured evidence (paths,
+modules, memory regions) is shown as a table. A finding that calls for a reaction
+says, below the recommended action, what that action destroys: killing the
+process erases its memory; unloading a module removes the rootkit code from
+memory; stopping a unit runs its `ExecStop` and may rotate the log; disabling an
+account may warn the attacker; deleting or moving a file destroys the inode and
+the timestamps. When there is a memory or hidden-process finding above Low, the
+top of the tab states that the host calls for memory acquisition, with the PID
+and the region.
+
+The **ATT&CK** tab carries the number of techniques in its label ("ATT&CK (7
+tecnicas)"). Each technique leads to the findings that cite it and, when they name
+a process, straight to the processes in the tree; the card border has the colour
+of the highest severity among those findings.
+
 ### 2.4 Process tree
 
 ![Process tree](../Capturas/07_relatorio/processos_arvore.jpg)
@@ -215,6 +269,10 @@ no process to go to.
   line is not hidden behind an ellipsis. That is often where the path the binary
   was launched from lives.
 - **ALERTS uses two lines** when there are many signals.
+- **ALERTS shows the signal names**, not the bit-field number: up to two names and
+  "+N" for the rest, in a font smaller than the icons. The number stays in the
+  tooltip, with the explanation of each signal, and the "?" of the table carries
+  the legend.
 
 ### 2.5 Process detail panel
 
@@ -243,6 +301,14 @@ states:
   happens with a report generated by an agent older than the version that started
   collecting it. Nothing can be concluded from that absence.
 
+In the Probe Signals block, the signals that fired come first, with their
+explanation; the others stay on screen, in a collapsed block that says how many
+did not fire and how many were not measured. Libraries from the system
+directories and descriptors without a name (sockets, pipes, anonymous inodes) are
+collapsed the same way, with the count in the title; what is out of the ordinary
+comes first. The **Fechar detalhe** (close detail) button, in the corner of the
+panel, closes it without scrolling back to the row.
+
 ### 2.6 Filters and badges
 
 **The network failure badge counts the subtree.** The number next to ❌ sums TCP
@@ -269,6 +335,25 @@ filter reported as a defect.
 
 The notice sits in the document flow and stays until the filter changes, because
 it describes the **current state** of the screen and not a passing event.
+
+**A badge filter is exact.** A signal icon isolates the processes that carry that
+badge; the search box looks for free text, and the two combine. Clicking the
+active badge again turns its filter off, and a yellow pill next to the search box
+shows the filter that is on. Each filter button shows how many processes of the
+capture carry the signal, and the ones with none are dimmed. Next to the search
+box, "Exibindo X de Y processos" (showing X of Y processes). Filter, sort and
+reset now respect each other: sorting with a filter on keeps the filter, clearing
+the filter keeps the sort, and reset goes back to the tree and removes the
+empty-filter notice.
+
+The report controls take keyboard focus (Tab) and respond to Enter and Space.
+
+**History and comparison.** On the agent history screen, a "from / to" selector
+compares any two captures, the table header stays fixed while scrolling, and
+consecutive identical captures (same risk and same type) are grouped under the
+first. With more than 100 captures, a notice says how many exist. In the
+comparison, every table has a header, and the processes that disappeared are
+shown next to the ones that appeared.
 
 ## 3. Known interface limitations
 

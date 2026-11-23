@@ -52,6 +52,26 @@ def format_number(num):
     return str(num)
 
 
+# [UX-016] Diretorios de biblioteca do sistema. Biblioteca daqui, e fora da
+# lista suspeita, vai para o bloco recolhido do detalhe: continua na tela, com
+# a contagem, mas nao empurra para baixo o que e incomum.
+_DIRS_LIB_SISTEMA = ("/usr/lib/", "/usr/lib64/", "/lib/", "/lib64/",
+                     "/usr/libexec/")
+
+# Descritores que nao sao arquivo com nome: socket, pipe e inode anonimo.
+_PREFIXOS_SEM_NOME = ("socket:[", "pipe:[", "anon_inode:", "[eventfd]",
+                      "[eventpoll]", "[signalfd]", "[timerfd]")
+
+
+def _recolhido(titulo, itens_html):
+    """Bloco recolhido com a contagem no titulo (UX-016)."""
+    if not itens_html:
+        return ""
+    return ("<details class='det-recolhido'><summary>%s (%d)</summary>"
+            "<div class='list-box'>%s</div></details>"
+            % (titulo, len(itens_html), "\n".join(itens_html)))
+
+
 def is_suspicious_lib(libpath):
     """Checks if a library path is suspicious."""
     bad_prefixes = ("/tmp/", "/var/tmp/", "/dev/shm/", "/home/")
@@ -446,7 +466,7 @@ def _render_badges(node, tree=None):
         # que os icones: ate dois nomes e "+N" para o resto. O numero continua
         # no tooltip (o dado coletado) e no texto oculto, que a busca alcanca;
         # o "?" da tabela traz a legenda dos bits. Tirar o numero sem por o
-        # nome no lugar esconderia a evidencia (pedido do Mario, 2026-11-23).
+        # nome no lugar esconderia a evidencia (em 2026-11-23).
         if sinais:
             nomes = [s["label"] for s in sinais]
         else:
@@ -638,11 +658,14 @@ def _render_probe_signals(node):
         # estados da D-020.
         tem_chave = hasattr(node, campo)
         valor = getattr(node, campo, None)
+        estado = "disparou"
         if not tem_chave:
+            estado = "ausente"
             texto = ("<span style='color:%s' title=\"%s\">%s</span>"
                      % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
                         ESTADO_AUSENTE[0]))
         elif not valor:
+            estado = "vazio"
             texto = ("<span style='color:%s' title=\"%s\">%s</span>"
                      % (ESTADO_VAZIO[1], _esc(ESTADO_VAZIO[2]),
                         ESTADO_VAZIO[0]))
@@ -664,7 +687,7 @@ def _render_probe_signals(node):
         # exatamente com a chave de badges.TAG_MAP para os 13 sinais do
         # F-201 (cred_change -> CRED_CHANGE, etc.).
         icone = badges_reg.TAG_MAP.get(chave_risco.upper(), ("", "", "", ""))[0]
-        rows.append((icone, rotulo, texto, significado))
+        rows.append((icone, rotulo, texto, significado, estado))
 
     # [D-020] Quarta violacao encontrada olhando a tela com o Mario: o
     # bloco de sinais das sondas sumia inteiro quando nenhuma sonda
@@ -676,14 +699,39 @@ def _render_probe_signals(node):
             "Probe Signals",
             "nenhuma sonda eBPF disparou para este processo nesta captura")
 
+    # [UX-007, F-204] Os sinais que DISPARARAM vem no topo, com a explicacao
+    # completa; os demais (nada encontrado e nao medido) continuam todos na
+    # tela (D-020), agrupados num bloco recolhido com a contagem no titulo.
+    # Antes a lista inteira ocupava tres alturas de tela num unico processo.
+    disparados = [r for r in rows if r[4] == "disparou"]
+    calados = [r for r in rows if r[4] != "disparou"]
     body = "".join(
         f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val'>{val}"
         f"<div class='probe-sig'>{_esc(sig)}</div></td></tr>"
-        for icone, lbl, val, sig in rows)
+        for icone, lbl, val, sig, _e in disparados)
+    if not disparados:
+        body = ("<tr><td colspan='2' class='ctx-val' style='color:#888'>"
+                "Nenhuma sonda disparou para este processo nesta captura.</td></tr>")
+    resto = ""
+    if calados:
+        n_vazio = sum(1 for r in calados if r[4] == "vazio")
+        n_aus = len(calados) - n_vazio
+        partes = []
+        if n_vazio:
+            partes.append("%d sem disparo (a sonda olhou e nao havia)" % n_vazio)
+        if n_aus:
+            partes.append("%d nao medido(s) nesta captura" % n_aus)
+        linhas = "".join(
+            f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val' "
+            f"title=\"{_esc(sig)}\">{val}</td></tr>"
+            for icone, lbl, val, sig, _e in calados)
+        resto = ("<details class='probe-calados'><summary>Demais sinais: %s"
+                 "</summary><table class='ctx-tbl'>%s</table></details>"
+                 % (", ".join(partes), linhas))
     return ("<div class='det-blk'><span class='det-title'>Probe Signals "
             "<span style='font-weight:normal; color:#777; font-size:0.85em'>"
             "(dado bruto das sondas eBPF, nesta captura)</span></span>"
-            f"<table class='ctx-tbl'>{body}</table></div>")
+            f"<table class='ctx-tbl'>{body}</table>{resto}</div>")
 
 
 def _get_details_html(node, mounts, tree=None):
@@ -847,8 +895,12 @@ def _get_details_html(node, mounts, tree=None):
     html += "<div class='det-blk'><span class='det-title'>Loaded Libraries</span>"
     if node.libs:
         ls_html = []
+        ls_sistema = []
         is_cont = (node.container_id is not None)
-        for lib in sorted(node.libs):
+        # [UX-016] Fora do padrao primeiro: suspeitas, depois as que nao estao
+        # nos diretorios do sistema; as do sistema ficam recolhidas.
+        ordem = sorted(node.libs, key=lambda l: (not is_suspicious_lib(l), l))
+        for lib in ordem:
             dstr = build_disk_string(lib, mounts, is_cont)
             # Escapa o caminho ANTES de envolver na marcacao de destaque.
             safe_lib = _esc(lib)
@@ -856,10 +908,18 @@ def _get_details_html(node, mounts, tree=None):
                 icone_unsafe = badges_reg.TAG_MAP["UNSAFE"][0]
                 safe_lib = (f"<span style='color:var(--red);font-weight:bold'>{_esc(lib)} "
                             f"<span class='tag t-unsafe'>{icone_unsafe} [UNSAFE]</span></span>")
+            elif lib.startswith(_DIRS_LIB_SISTEMA):
+                ls_sistema.append(f"<div>{safe_lib} {dstr}</div>")
+                continue
             ls_html.append(f"<div>{safe_lib} {dstr}</div>")
 
         libs_content = '\n'.join(ls_html)
-        html += f"<div class='list-box'>{libs_content}</div>"
+        if ls_html:
+            html += f"<div class='list-box'>{libs_content}</div>"
+        else:
+            html += ("<div class='d-na' style='margin-left:10px'>Nenhuma "
+                     "biblioteca fora dos diretorios do sistema.</div>")
+        html += _recolhido("Bibliotecas dos diretorios do sistema", ls_sistema)
     else:
         html += "<span class='d-na'>N/A (No libs captured)</span>"
     html += "</div>"
@@ -867,8 +927,13 @@ def _get_details_html(node, mounts, tree=None):
     html += "<div class='det-blk'><span class='det-title'>Active Files</span>"
     if node.open_files:
         ls_files = []
+        ls_sem_nome = []
         is_cont = (node.container_id is not None)
         for f in sorted(node.open_files):
+            if str(f).startswith(_PREFIXOS_SEM_NOME):
+                ls_sem_nome.append("<div style='font-family:monospace; "
+                                   "font-size:11px'>%s</div>" % _esc(f))
+                continue
             dstr = build_disk_string(f, mounts, is_cont)
             meta = ""
             if hasattr(node, 'file_metadata') and f in node.file_metadata:
@@ -879,7 +944,12 @@ def _get_details_html(node, mounts, tree=None):
             ls_files.append(f"<div style='font-family:monospace; font-size:11px'>{_esc(f)} {meta} {dstr}</div>")
 
         files_content = '\n'.join(ls_files)
-        html += f"<div class='list-box'>{files_content}</div>"
+        if ls_files:
+            html += f"<div class='list-box'>{files_content}</div>"
+        else:
+            html += ("<div class='d-na' style='margin-left:10px'>Nenhum "
+                     "arquivo com nome aberto.</div>")
+        html += _recolhido("Sockets, pipes e descritores anonimos", ls_sem_nome)
     else:
         html += "<div class='d-na' style='margin-left:10px'>No file activity</div>"
     html += "</div>"
@@ -1127,7 +1197,28 @@ def render_disk_block(storage_data):
 # ------------------------------------------------------------------------------
 # PROCESS ROW RENDERER
 # ------------------------------------------------------------------------------
-def render_process_rows(tree, mounts):
+# [F-236] Texto do detalhe omitido na visualizacao reduzida.
+DETALHE_OMITIDO = (
+    "<div class='d-na' style='padding:6px 10px'>Detalhe deste processo omitido "
+    "nesta visualizacao, que mostra so o detalhe dos processos com sinal. Use "
+    "'Detalhe de todos os processos' na barra do relatorio. O arquivo baixado "
+    "traz sempre o detalhe completo.</div>")
+
+
+def _tem_sinal(node):
+    """Processo com algum badge ou sinal: o detalhe dele sempre e renderizado."""
+    return bool(getattr(node, "anomaly_score", 0) or getattr(node, "is_new", False)
+                or getattr(node, "context_tags", None)
+                or getattr(node, "tree_tcp_drops", 0)
+                or getattr(node, "tree_tcp_retrans", 0))
+
+
+def render_process_rows(tree, mounts, so_com_sinal=False):
+    """
+    Linhas da arvore. Com so_com_sinal, o detalhe dos processos SEM sinal sai
+    como aviso (F-236): o laudo passa de 10 MB, e a maior parte e detalhe de
+    processo de rotina. Afeta so a tela; o download e sempre completo.
+    """
     rows_html = ""
     all_pids = set(tree.nodes.keys())
 
@@ -1218,22 +1309,29 @@ def render_process_rows(tree, mounts):
         data_attrs = f'data-pid="{node.pid}" data-ppid="{node.ppid}" data-prio="{-nice_val}" data-cpu="{node.cpu_usage_pct}" data-mem="{node.rss}" data-io="{total_io}" data-net="{own_net_total}"'
 
         rows_html += f"""<tr class="{row_cls}" {data_attrs} onclick="toggleDet({node.pid})">
-            <td width="20%" style="{cmd_style}">{indent}{expander} {_esc(node.cmd)}</td>
-            <td width="60" style="{pid_style}">{node.pid}</td>
-            <td width="90">{_esc(getattr(node, 'duration_str', 'N/A'))}</td>
-            <td width="90">{_esc(node.username)}</td>
-            <td width="50" style="color:{prio_color}">{nice_val}</td>
-            <td width="60" class="{cpu_style}">{node.cpu_usage_pct:.1f}%</td>
-            <td width="80">{format_bytes(node.rss)}</td>
-            <td width="100">{io_hot_display}</td>
-            <td width="100">{tree_io_html}</td>
-            <td width="90">{net_tx}</td>
-            <td width="90">{net_rx}</td>
+            <td style="{cmd_style}">{indent}{expander} {_esc(node.cmd)}</td>
+            <td style="{pid_style}">{node.pid}</td>
+            <td>{_esc(getattr(node, 'duration_str', 'N/A'))}</td>
+            <td>{_esc(node.username)}</td>
+            <td style="color:{prio_color}">{nice_val}</td>
+            <td class="{cpu_style}">{node.cpu_usage_pct:.1f}%</td>
+            <td>{format_bytes(node.rss)}</td>
+            <td>{io_hot_display}</td>
+            <td>{tree_io_html}</td>
+            <td>{net_tx}</td>
+            <td>{net_rx}</td>
             <td>{alerts_html}</td>
         </tr>"""
 
-        det_content = _get_details_html(node, mounts, tree)
-        rows_html += f"""<tr id="d-{node.pid}" class="det-row"><td colspan="12" class="det-cell">{det_content}</td></tr>"""
+        if so_com_sinal and not _tem_sinal(node):
+            det_content = DETALHE_OMITIDO
+        else:
+            det_content = _get_details_html(node, mounts, tree)
+        # [UX-016] Fechar o detalhe sem rolar de volta ate a linha do processo.
+        fechar = (f"<span class='btn-fechar-det' role='button' tabindex='0' "
+                  f"onclick='toggleDet({node.pid})' "
+                  f"title='Fechar o detalhe do PID {node.pid}'>Fechar detalhe &#10005;</span>")
+        rows_html += f"""<tr id="d-{node.pid}" class="det-row"><td colspan="12" class="det-cell">{fechar}{det_content}</td></tr>"""
 
         for child in children:
             child_is_adopted = (node.pid == 1) and (child in orphans)
@@ -2148,15 +2246,70 @@ def render_desfecho_coletores(desfecho):
             % (_esc(texto), len(ruins), itens))
 
 
-def generate_report(inventory, process_tree, output_file, version):
-    """Full Static HTML Generator."""
+# [F-233, D-034] Nome do script do cenario de teste. E a UNICA coisa do
+# cenario mapeada diretamente: o aviso diz que ele rodava, e nao separa quais
+# achados vieram dele (se separasse, a afericao seria circular).
+NOME_DO_CENARIO = "chaos_maker"
+
+
+def aviso_cenario_em_execucao(process_tree):
+    """
+    Faixa no topo do laudo quando um processo do chaos_maker estava vivo na
+    captura, rodado pelo painel ou a mao. O laudo de laboratorio deixa de ser
+    indistinguivel de um laudo de host em uso.
+    """
+    pids = []
+    for pid, node in (getattr(process_tree, "nodes", {}) or {}).items():
+        if NOME_DO_CENARIO in str(getattr(node, "cmd", "") or ""):
+            pids.append(pid)
+    if not pids:
+        return ""
+    pids.sort()
+    return ("<div class='aviso-cenario' role='alert'>&#9888; Esta captura foi "
+            "feita com o cenario de teste (%s) em execucao, PID %s. Os achados "
+            "podem misturar artefatos plantados pelo teste com o que mais "
+            "acontecia no host; o relatorio nao separa uns dos outros.</div>"
+            % (NOME_DO_CENARIO, ", ".join(str(p) for p in pids[:5])))
+
+
+def resumo_do_inventario(inventory):
+    """
+    [UX-017] Linha unica que descreve o inventario recolhido: SO, kernel,
+    discos e interfaces. Campo sem dado aparece como "nao informado", e nao
+    some (D-020).
+    """
+    os_d = inventory.get("os") or {}
+    net = inventory.get("net") or {}
+    sto = inventory.get("storage") or {}
+
+    def _v(valor):
+        return _esc(valor) if valor not in (None, "") else "nao informado"
+    interfaces = net.get("interfaces")
+    n_if = ("%d" % len(interfaces)) if isinstance(interfaces, (list, dict)) else "nao informado"
+    raizes = sto.get("roots")
+    n_disco = ("%d" % len(raizes)) if isinstance(raizes, list) else "nao informado"
+    return ("<span class='inv-resumo'>%s &middot; kernel %s &middot; discos: %s "
+            "&middot; interfaces: %s</span>"
+            % (_v(os_d.get("os_pretty_name")), _v(os_d.get("kernel")),
+               n_disco, n_if))
+
+
+def generate_report(inventory, process_tree, output_file, version,
+                    detalhe_so_com_sinal=False):
+    """
+    Full Static HTML Generator.
+
+    detalhe_so_com_sinal: visualizacao reduzida da tela (F-236). Quem gera
+    arquivo para anexar nunca liga esta opcao.
+    """
     try:
         os_c = render_os_block(inventory['os'], inventory['hw'],
                                inventory.get('agent_uuid'))
         net_c = render_net_block(inventory['net'])
         disk_c = render_disk_block(inventory['storage'])
         mounts = inventory['storage'].get('mounts', {})
-        rows = render_process_rows(process_tree, mounts)
+        rows = render_process_rows(process_tree, mounts,
+                                   so_com_sinal=detalhe_so_com_sinal)
 
         # Achados normalizados capturados junto com a arvore (persistencia hoje,
         # demais fontes conforme forem implementadas).
@@ -2174,7 +2327,7 @@ def generate_report(inventory, process_tree, output_file, version):
         findings_badge = (f"<span class='tab-count'>{actionable}</span>" if actionable else "")
         # Quantas tecnicas ATT&CK distintas esta captura cita, no rotulo da aba.
         n_tec = len(used_techniques(findings))
-        # [F-029] Rotulo "ATT&CK (N tecnicas)", decidido pelo Mario em
+        # [F-029] Rotulo "ATT&CK (N tecnicas)", decidido em
         # 2026-11-23; zero tambem aparece, porque e resposta.
         attack_badge = ("<span class='tab-count-txt'>(%d t&eacute;cnica%s)</span>"
                         % (n_tec, "" if n_tec == 1 else "s"))
@@ -2211,6 +2364,14 @@ def generate_report(inventory, process_tree, output_file, version):
             ATTACK_BADGE=attack_badge,
             TABLE_ROWS=rows
         )
+        # [UX-017] Resumo do inventario ao lado do controle de recolher. Por
+        # substituicao, e nao placeholder novo: os testes que montam o
+        # template a mao continuam validos.
+        html = html.replace('<span id="inv-rotulo">',
+                            resumo_do_inventario(inventory) + '<span id="inv-rotulo">', 1)
+        aviso_cen = aviso_cenario_em_execucao(process_tree)
+        if aviso_cen:
+            html = html.replace('<div class="read-guide"', aviso_cen + '<div class="read-guide"', 1)
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(html)
         return True

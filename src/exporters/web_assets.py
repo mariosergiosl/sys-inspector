@@ -192,6 +192,20 @@ body {
 }
 .inv-toggle:hover { color:var(--cyn); }
 .inv.oculto { display:none; }
+/* [F-233] Captura feita com o cenario de teste rodando. */
+.aviso-cenario { margin:0 0 6px; padding:6px 12px; border:1px solid #ff8c42;
+    border-left:5px solid #ff8c42; background:rgba(255,140,66,0.10); color:#ffcfa8;
+    font-size:12px; border-radius:3px; }
+/* [UX-017] Resumo do inventario recolhido, ao lado do controle. */
+.inv-resumo { color:#9a9a9a; text-transform:none; letter-spacing:0; margin-right:10px; }
+/* [UX-016] Detalhe do processo: o que e padrao fica recolhido com contagem. */
+.det-recolhido, .probe-calados { margin:4px 0 2px; font-size:11px; color:#aaa; }
+.det-recolhido summary, .probe-calados summary { cursor:pointer; color:#8a8a8a; }
+.det-recolhido summary:hover, .probe-calados summary:hover { color:var(--cyn); }
+.btn-fechar-det { float:right; position:sticky; top:0; cursor:pointer; font-size:11px;
+    color:#ccc; border:1px solid #555; border-radius:3px; padding:2px 8px;
+    background:#2a2a2a; margin:2px 4px 4px 8px; z-index:2; }
+.btn-fechar-det:hover { color:#fff; border-color:var(--cyn); }
 
 /* [F-238] A arvore rola dentro da propria caixa, nos DOIS eixos. Sem isto a
    tabela era cortada e nao havia como alcancar o que passava da largura: o
@@ -779,6 +793,8 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .filter-btn .fb-n { font-size: 9px; color: #bbb; margin-left: 1px; }
 .filter-btn.fb-zero { opacity: .25; }
 .filter-btn.fb-zero:hover { opacity: .6; }
+/* [UX-012] Foco visivel para quem navega por teclado. */
+[role="button"]:focus-visible { outline: 2px solid var(--cyn); outline-offset: 2px; }
 """
 
 # ------------------------------------------------------------------------------
@@ -801,10 +817,12 @@ function alternarInventario(){
     try { localStorage.setItem('si_inv_oculto', oculto ? '1' : '0'); } catch (e) {}
 }
 (function(){
+    // [UX-017] Recolhido por padrao: o inventario quase nao muda durante a
+    // analise e tomava ~30% da altura. So abre sozinho quem pediu antes.
     function restaurar(){
         var guardado = null;
         try { guardado = localStorage.getItem('si_inv_oculto'); } catch (e) {}
-        if (guardado === '1') { alternarInventario(); }
+        if (guardado !== '0') { alternarInventario(); }
     }
     if (document.readyState === 'loading'){
         document.addEventListener('DOMContentLoaded', restaurar);
@@ -1387,6 +1405,30 @@ function alternarInventario(){
         }
     }
 
+    // [UX-012, F-063] Teclado: os controles do laudo sao <span> com onclick.
+    // Ganham foco (tabindex), papel de botao e ativacao por Enter e Espaco,
+    // sem trocar a marcacao que os testes e o CSS usam.
+    var SELETOR_CONTROLES = '.tab, .filter-btn, .btn-act, .btn-clear, .fnd-chip, '
+        + '.fnd-pivot, .fnd-tech, .atk-back, .legend-icon, .legend-close, .rg-step, '
+        + '.exp, .btn-fechar-det, .inv-toggle, .pilula-filtro, .fnd-filtro-ativo, '
+        + '.fnd-head, .btn-print-disk';
+    function prepararTeclado() {
+        document.querySelectorAll(SELETOR_CONTROLES).forEach(function (el) {
+            if (!el.hasAttribute('tabindex')) { el.setAttribute('tabindex', '0'); }
+            if (!el.hasAttribute('role')) { el.setAttribute('role', 'button'); }
+        });
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') { return; }
+        var el = e.target;
+        if (!el || !el.matches || !el.matches(SELETOR_CONTROLES)) { return; }
+        e.preventDefault();
+        el.click();
+    });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', prepararTeclado);
+    } else { prepararTeclado(); }
+
     // --- LEGENDAS DE AJUDA (score / badges) ---
     // [FIX] Eram :hover puro: em monitor pequeno o popup nasce perto do
     // icone "?" (que fica la embaixo, na barra de filtros ja rolada) e
@@ -1676,9 +1718,14 @@ _JS_COLUNAS_CORE = r"""
       ultima = linha.children[linha.children.length - 1];
       ultimaIni = medidas[medidas.length - 1];
       document.body.style.userSelect = 'none';
+      // [UX-010] Os ouvintes do documento existem so durante o arraste: eram
+      // dois por alca, fixos, 24 na aba Processes, rodando a cada movimento
+      // do mouse na pagina inteira.
+      document.addEventListener('mousemove', mover);
+      document.addEventListener('mouseup', soltar);
       e.preventDefault();
     });
-    document.addEventListener('mousemove', function(e){
+    function mover(e){
       if (!arrastando) return;
       var largura = iniW + (e.pageX - iniX);
       if (largura <= 40) return;
@@ -1694,12 +1741,14 @@ _JS_COLUNAS_CORE = r"""
         gravar(ultima, ultimaIni + Math.max(0, iniW - largura - folga));
       }
       gravar(alvo, largura);
-    });
-    document.addEventListener('mouseup', function(){
+    }
+    function soltar(){
+      document.removeEventListener('mousemove', mover);
+      document.removeEventListener('mouseup', soltar);
       if (!arrastando) return;
       arrastando = false;
       document.body.style.userSelect = '';
-    });
+    }
   }
   function iniciar(){
     var grips = document.getElementsByClassName('col-grip');

@@ -398,7 +398,7 @@ AVISOS_DA_ACAO = {
 }
 
 # Faixa aceita e valor padrao da duracao do cenario de teste, em segundos.
-# 90 s por decisao do Mario (2026-11-23): o cenario leva ~20 s para montar, a
+# 90 s por decisao de 2026-11-23: o cenario leva ~20 s para montar, a
 # captura sai em seguida, e o resto e folga para o rootkit ficar escondido
 # durante a captura. Configuravel: server.chaos_duration (global) e
 # server.chaos_duration_per_agent ({uuid: segundos}).
@@ -496,6 +496,53 @@ JS_ACOES_POST = (
     "})();</script>")
 
 
+# [UX-011, F-214] Manager viva sem recarregar a pagina, e linhas que o
+# operador fixa e reordena. A ordem fica no navegador (localStorage): e
+# preferencia de quem olha, nao dado da frota. A atualizacao troca so o corpo
+# da tabela e as faixas a cada 30 s, preservando rolagem, selecao e a ordem.
+JS_MANAGER_VIVO = (
+    "<script>(function(){"
+    "var CH='si_ordem_manager';"
+    "function ler(){try{return JSON.parse(localStorage.getItem(CH)||'{}')}catch(e){return {}}}"
+    "function gravar(o){try{localStorage.setItem(CH,JSON.stringify(o))}catch(e){}}"
+    "function aplicar(){var o=ler(),fix=o.fixos||[],ord=o.ordem||[];"
+    "var tb=document.querySelector('table.tab-manager tbody');if(!tb)return;"
+    "var ls=Array.from(tb.querySelectorAll('tr.linha-agente'));"
+    "function pos(u){var i=ord.indexOf(u);return i<0?1e6:i;}"
+    "ls.sort(function(a,b){var ua=a.dataset.uuid,ub=b.dataset.uuid;"
+    "var fa=fix.indexOf(ua)>=0?0:1,fb=fix.indexOf(ub)>=0?0:1;"
+    "if(fa!==fb)return fa-fb;var d=pos(ua)-pos(ub);"
+    "return d!==0?d:(a.dataset.nome||'').localeCompare(b.dataset.nome||'');});"
+    "ls.forEach(function(r){tb.appendChild(r);var f=r.querySelector('.fixar');"
+    "if(f){var on=fix.indexOf(r.dataset.uuid)>=0;f.classList.toggle('fixado',on);"
+    "f.title=on?'Linha fixada no topo: clique para soltar':'Fixar esta linha no topo';}});}"
+    "function atual(){return Array.from(document.querySelectorAll('table.tab-manager tr.linha-agente'))"
+    ".map(function(r){return r.dataset.uuid;});}"
+    "document.addEventListener('click',function(ev){var t=ev.target;"
+    "if(!t.closest)return;var b=t.closest('.fixar,.mover');if(!b)return;ev.preventDefault();"
+    "var u=b.closest('tr').dataset.uuid,o=ler();o.fixos=o.fixos||[];o.ordem=atual();"
+    "if(b.classList.contains('fixar')){var i=o.fixos.indexOf(u);"
+    "if(i>=0)o.fixos.splice(i,1);else o.fixos.push(u);}"
+    "else{var k=o.ordem.indexOf(u),d=b.dataset.dir==='up'?-1:1,j=k+d;"
+    "if(k>=0&&j>=0&&j<o.ordem.length){o.ordem[k]=o.ordem[j];o.ordem[j]=u;}}"
+    "gravar(o);aplicar();});"
+    "var falhas=0;"
+    "function atualizar(){fetch(location.pathname+location.search,{credentials:'same-origin'})"
+    ".then(function(r){if(!r.ok)throw new Error(r.status);return r.text();})"
+    ".then(function(t){var d=new DOMParser().parseFromString(t,'text/html');"
+    "['table.tab-manager tbody','#faixas-topo','#contagem-agentes'].forEach(function(sel){"
+    "var novo=d.querySelector(sel),velho=document.querySelector(sel);"
+    "if(novo&&velho)velho.innerHTML=novo.innerHTML;});"
+    "falhas=0;var e=document.getElementById('estado-atualizacao');"
+    "if(e){e.textContent='atualizado as '+new Date().toLocaleTimeString();e.style.color='#6a9955';}"
+    "aplicar();if(window.siTick)siTick();})"
+    ".catch(function(){falhas++;var e=document.getElementById('estado-atualizacao');"
+    "if(e){e.textContent='falha ao atualizar ('+falhas+'), tentando de novo';e.style.color='#ff8c42';}});}"
+    "setInterval(atualizar,30000);"
+    "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',aplicar);else aplicar();"
+    "})();</script>")
+
+
 # [F-313] Estilo dos links do menu unico, levado junto para a pagina do
 # relatorio, que nao tem o CSS das telas do servidor.
 _CSS_MENU_UNICO = (
@@ -511,6 +558,47 @@ def menu_unico(atual=""):
     """[F-313] A mesma barra das telas do servidor, para o relatorio."""
     return (_CSS_MENU_UNICO + "<nav class='si-menu' aria-label='Telas do "
             "servidor'>" + _barra_navegacao(atual) + "</nav>")
+
+
+def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
+    """
+    [UX-009] Comparacao entre QUAISQUER duas capturas: "de" e "ate", e nao so
+    a imediatamente anterior. Formulario GET para /diff/<uuid>?a=..&b=..
+    """
+    def _opcoes(escolhido):
+        return "".join(
+            "<option value='%s'%s>#%s %s</option>"
+            % (c["id"], " selected" if c["id"] == escolhido else "",
+               c["id"], _esc(_fmt_ts(c["timestamp"])))
+            for c in capturas)
+    if not capturas:
+        return ""
+    if id_b is None:
+        id_b = capturas[0]["id"]
+    if id_a is None:
+        id_a = capturas[1]["id"] if len(capturas) > 1 else capturas[0]["id"]
+    return ("<form class='seletor-comparacao' method='get' action='/diff/%s' "
+            "style='display:flex;gap:8px;align-items:center;flex-wrap:wrap;"
+            "margin:8px 0 12px;font-size:12px;color:#aaa'>"
+            "<b style='color:#ccc'>Comparar capturas:</b>"
+            "<label>de <select name='a'>%s</select></label>"
+            "<label>ate <select name='b'>%s</select></label>"
+            "<button type='submit' class='btn' style='cursor:pointer;"
+            "background:transparent'>&#8646; comparar</button></form>"
+            % (_esc(agent_uuid), _opcoes(id_a), _opcoes(id_b)))
+
+
+def controle_de_detalhe(agent_uuid, captura_id, todos):
+    """[F-236] Caixa que alterna entre o detalhe so dos processos com sinal e o de todos."""
+    destino = "/agent/%s?capture=%s%s" % (
+        _esc(agent_uuid), _esc(captura_id), "" if todos else "&detalhe=todos")
+    return ("<label title='Por padrao a tela traz so o detalhe dos processos "
+            "com sinal, para o relatorio grande abrir rapido. O arquivo "
+            "baixado e sempre completo.' style='margin-left:12px;font-size:11px;"
+            "color:#aaa;font-family:sans-serif;cursor:pointer'>"
+            "<input type='checkbox'%s onchange=\"location.href='%s'\"> "
+            "Detalhe de todos os processos</label>"
+            % (" checked" if todos else "", destino))
 
 
 def _barra_navegacao(atual=""):
@@ -835,8 +923,61 @@ def _selo_comando(ultimo):
         linha_result = ("<div style='color:#666; font-size:10px'>%s</div>"
                         % _esc(resultado[:70]))
 
-    return ("<div class='cmd-step'%s><span style='color:#888'>%s</span> %s%s</div>"
-            % (titulo, _esc(comando), trilha, linha_result))
+    return ("<div class='cmd-step'%s>%s<span style='color:#888'>%s</span> %s%s</div>"
+            % (titulo, frase_do_comando(ultimo), _esc(comando), trilha,
+               linha_result))
+
+
+# [F-229] Nome de cada pedido em portugues, para a frase de estado.
+_NOME_DO_PEDIDO = {"collect": "captura sob demanda",
+                   "chaos": "cenario de teste",
+                   "restart": "reinicio do agente"}
+
+
+def frase_do_comando(ultimo, agora=None):
+    """
+    [F-229] A frase que responde "o que este agente esta fazendo agora, e o
+    que aconteceu por ultimo". A trilha de etapas continua logo abaixo; sem
+    esta frase, um "reiniciando" ao lado de um "concluido" de quarenta
+    minutos atras nao dizia a qual pedido cada parte pertencia, nem que o
+    desfecho era antigo.
+    """
+    if not ultimo:
+        return ""
+    agora = time.time() if agora is None else agora
+    nome = _NOME_DO_PEDIDO.get(ultimo.get("command"), ultimo.get("command") or "pedido")
+    status = ultimo.get("status", "")
+
+    def _hora_e_idade(campo):
+        try:
+            epoch = float(ultimo.get(campo))
+        except (TypeError, ValueError):
+            return None
+        return "%s (ha %s)" % (
+            datetime.datetime.fromtimestamp(epoch).strftime("%H:%M:%S"),
+            _dur_humana(max(0.0, agora - epoch)))
+
+    if status == "PENDING":
+        quando = _hora_e_idade("created_at")
+        texto = ("<b>Agora:</b> %s aguardando o agente buscar o pedido%s"
+                 % (nome, (", pedido as " + quando) if quando else ""))
+        cor = "#7fb3d5"
+    elif status == "SENT":
+        quando = _hora_e_idade("delivered_at")
+        texto = ("<b>Agora:</b> %s em execucao no agente%s"
+                 % (nome, (", desde " + quando) if quando else
+                    ", hora de entrega nao registrada"))
+        cor = "#ffd166"
+    else:
+        desfecho = {"FAILED": "falhou", "CANCELLED": "foi cancelado"}.get(
+            status, "foi concluido")
+        quando = _hora_e_idade("finished_at")
+        texto = ("<b>Ultimo pedido:</b> %s %s%s. Nada em execucao agora."
+                 % (nome, desfecho, (" as " + quando) if quando else
+                    ", hora do desfecho nao registrada"))
+        cor = {"FAILED": "#ff4d4d", "CANCELLED": "#9aa0a6"}.get(status, "#8a8a8a")
+    return ("<div class='cmd-frase' style='color:%s;font-size:11px;"
+            "margin-bottom:2px'>%s</div>" % (cor, texto))
 
 
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
@@ -919,7 +1060,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             tree.nodes[int(pid)] = node
         return tree
 
-    def _laudo_de(self, controller, agent_uuid, captura_pedida=None):
+    def _laudo_de(self, controller, agent_uuid, captura_pedida=None,
+                  detalhe_completo=True):
         """
         Monta o laudo de um agente e devolve (html, captura, historico).
 
@@ -934,6 +1076,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         PARAMETER agent_uuid: identificador do agente, ja validado pelo chamador.
         PARAMETER captura_pedida: id de uma captura especifica, ou None para a
                   mais recente.
+        PARAMETER detalhe_completo: False so na tela, a pedido (F-236); a rota
+                  de download usa sempre o padrao, completo.
 
         Devolve (None, None, []) quando nao ha captura ou a decifragem falha.
         """
@@ -996,7 +1140,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                             suffix=".html")
         os.close(fd)
         try:
-            generate_report(data, tree, tmp_filename, __version__)
+            generate_report(data, tree, tmp_filename, __version__,
+                            detalhe_so_com_sinal=not detalhe_completo)
             with open(tmp_filename, "r", encoding="utf-8") as fh:
                 html_content = fh.read()
         finally:
@@ -1351,8 +1496,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             captura_pedida = (args.get("capture") or [None])[0]
             # Fonte unica com a rota de download (C-149): a peca que se anexa
             # ao processo tem que ser a mesma peca que o perito leu na tela.
+            # [F-236] Na tela, por padrao, so o detalhe dos processos com
+            # sinal; ?detalhe=todos traz o de todos. O download nao passa por
+            # aqui: e sempre completo.
+            detalhe_todos = (args.get("detalhe") or [""])[0] == "todos"
             html_content, escolhido, historico = self._laudo_de(
-                controller, agent_uuid, captura_pedida)
+                controller, agent_uuid, captura_pedida,
+                detalhe_completo=detalhe_todos)
 
             if html_content and escolhido:
                 snaps = [escolhido]  # o carimbo e a idade usam este
@@ -1426,7 +1576,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # tela Manager, e e o nome do DESTINO que o operador
                     # procura, nao um sinonimo do conceito.
                     "<div style=\"background:#1a1a1a; border-bottom:1px solid #333; "
-                    "padding:4px 16px; display:flex; align-items:center\">"
+                    # [UX-011] Quebra de linha em tela estreita, em vez de
+                    # empurrar os botoes para fora da janela.
+                    "padding:4px 16px; display:flex; align-items:center; "
+                    "flex-wrap:wrap; row-gap:4px\">"
                     # Mesmo desenho dos botoes Linha do tempo e Capturas /
                     # Coletas (pedido do Mario em 2026-10-10).
                     + ("<a href=\"/\" title=\"Voltar para a tela Manager\" "
@@ -1470,6 +1623,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "style=\"%s;margin-left:6px\">&#128197; Capturas / "
                        "Coletas</a>" % (agent_uuid, _ESTILO_BOTAO_BARRA,
                                         agent_uuid, _ESTILO_BOTAO_BARRA))
+                    + controle_de_detalhe(agent_uuid, escolhido.get("id"),
+                                          detalhe_todos)
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
@@ -1992,15 +2147,26 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         Um laudo isolado responde como o host estava num instante. A pergunta
         que a investigacao faz e outra: o que mudou entre dois instantes.
         """
-        capturas = controller.db.get_history(0, time.time(),
-                                             agent_filter=agent_uuid)[:100]
+        todas = controller.db.get_history(0, time.time(),
+                                          agent_filter=agent_uuid)
+        capturas = todas[:100]
         if not capturas:
             self._set_headers(status=404)
             self.wfile.write(b"No captures for this agent yet.")
             return
 
         linhas = ""
+        # [UX-018] Capturas consecutivas iguais (mesmo risco e mesmo tipo)
+        # ficam agrupadas sob a primeira, no padrao do Calendario: a lista
+        # longa de capturas identicas escondia a que mudou.
+        grupo = 0
+        chave_anterior = None
         for i, c in enumerate(capturas):
+            chave = (c.get("alert_score"), c.get("capture_type"))
+            repetida = (chave == chave_anterior)
+            if not repetida:
+                grupo += 1
+            chave_anterior = chave
             # Compara com a captura imediatamente anterior, que e a comparacao
             # pedida na esmagadora maioria das vezes. As demais ficam a um
             # clique, escolhendo outra linha de partida.
@@ -2028,19 +2194,42 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                       "href='/download/%s?capture=%s'>&#128190;</a>"
                       % (agent_uuid, c["id"]))
 
-            linhas += ("<tr class='item'><td style='color:#777;width:60px'>%s</td>"
-                       "<td>%s<br>%s</td><td style='color:#888;width:70px'>%s%%</td>"
+            iguais = 0
+            if not repetida:
+                for prox in capturas[i + 1:]:
+                    if (prox.get("alert_score"), prox.get("capture_type")) != chave:
+                        break
+                    iguais += 1
+            abre = ("<br><a href='#' class='grp-abre' data-grupo='%d' "
+                    "style='color:#7fb3d5;font-size:10px' "
+                    "onclick=\"document.querySelectorAll('tr.grp-%d').forEach("
+                    "function(t){t.classList.toggle('grp-oculta')});return false\">"
+                    "+%d captura(s) seguinte(s) iguais</a>" % (grupo, grupo, iguais)
+                    ) if iguais else ""
+            classe = ("item grp-%d grp-oculta" % grupo) if repetida else "item"
+            linhas += ("<tr class='" + classe + "'><td style='color:#777;width:60px'>%s</td>"
+                       "<td>%s<br>%s%s</td><td style='color:#888;width:70px'>%s%%</td>"
                        "<td style='width:170px'>%s</td>"
                        "<td style='width:70px'>%s</td>"
                        "<td style='width:70px'>%s</td></tr>"
-                       % (c["id"], _fmt_ts(c["timestamp"]), idade,
+                       % (c["id"], _fmt_ts(c["timestamp"]), idade, abre,
                           round(c.get("cpu_avg") or 0, 1),
                           _selo_risco(c.get("alert_score")), botao, baixar))
 
-        tabela = ("<p style='color:#777;font-size:12px'>%d capturas. "
+        limite = ""
+        if len(todas) > len(capturas):
+            limite = ("<p class='aviso-limite' style='color:#ffd166;font-size:12px;"
+                      "border:1px solid #ffd166;padding:6px 10px;border-radius:3px'>"
+                      "Exibindo as %d capturas mais recentes de %d guardadas. As "
+                      "mais antigas continuam no banco e entram na comparacao "
+                      "pelo endereco /diff.</p>" % (len(capturas), len(todas)))
+        tabela = (limite + seletor_de_comparacao(agent_uuid, capturas)
+                  + "<p style='color:#777;font-size:12px'>%d capturas. "
                   "A comparacao roda no servidor: o relatorio completo passa de "
                   "10MB e nao caberia no navegador.</p>"
-                  "<table><thead><tr><th>Captura</th>"
+                  "<style>.tab-historico thead th{position:sticky;top:0;"
+                  "background:#121212;z-index:3}tr.grp-oculta{display:none}</style>"
+                  "<table class='tab-historico'><thead><tr><th>Captura</th>"
                   "<th>Momento da captura</th><th>CPU media</th>"
                   "<th>Risco (pior processo)</th><th>Comparar</th>"
                   "<th>Baixar</th></tr></thead>"
@@ -2304,6 +2493,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        _esc(p.get("cmd") or "(sem linha de comando)"),
                        motivos, selo))
 
+        # [UX-009] Cabecalho de cada tabela da comparacao.
+        cab_proc = ("<thead><tr><th>PID</th><th>Sinais</th><th>Usuario</th>"
+                    "<th>Duracao</th><th>Comando e origem</th>"
+                    "<th style='text-align:right'>Risco</th></tr></thead>")
+        cab_achado = ("<thead><tr><th>Severidade</th><th>Fonte</th>"
+                      "<th>Achado</th></tr></thead>")
+
         def _secao(titulo, explicacao, itens, cor, render, pais=None):
             """
             Uma secao SEMPRE aparece, mesmo vazia.
@@ -2317,7 +2513,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 aviso = ("<p style='color:#ff4d4d;font-size:12px;margin:0 0 8px'>"
                          "&#128308; %d com risco alto.</p>" % criticos
                          ) if criticos else ""
-                corpo = aviso + "<table><tbody>%s</tbody></table>" % "".join(
+                cab = cab_proc if render is _linha_proc else cab_achado
+                corpo = aviso + ("<table>" + cab + "<tbody>%s</tbody></table>") % "".join(
                     render(i, cor, pais) if pais is not None else render(i, cor)
                     for i in itens[:300])
                 if len(itens) > 300:
@@ -2345,7 +2542,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "<div style='color:#777;font-size:10px;text-transform:uppercase'>"
                     "%s</div></div>" % (cor, cor, valor, rotulo))
 
-        cabecalho = (
+        lista_cap = controller.db.get_history(0, time.time(),
+                                              agent_filter=agent_uuid)[:100]
+        cabecalho = seletor_de_comparacao(agent_uuid, lista_cap, id_a, id_b) + (
             "<p style='color:#777;font-size:12px'>Captura #%s (%s) &rarr; #%s (%s)"
             "<br>%d processos antes, %d depois</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 26px'>"
@@ -3470,8 +3669,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             host = _esc(host)
             uuid = _esc(uuid)
             rows += f"""
-            <tr style='background:#252526; border-bottom:1px solid #333; {border_style}'>
+            <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}' style='background:#252526; border-bottom:1px solid #333; {border_style}'>
                 <td>
+                    <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a></span>
                     <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>
                     <br><small style='color:#666; font-family:monospace'>{uuid}</small>
                     {fqdn_html}{seen_html}
@@ -3496,7 +3696,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         cabecalho = _cabecalho_identidade(
             _barra_navegacao("/")
-            + ("<div style='margin-top:6px'>%d agente(s)</div>" % len(agents)),
+            + ("<div style='margin-top:6px'><span id='contagem-agentes'>%d "
+               "agente(s)</span> <span id='estado-atualizacao' "
+               "style='font-size:10px;color:#666;margin-left:8px' title='A "
+               "tabela se atualiza sozinha a cada 30 s, sem recarregar a "
+               "pagina'>atualiza a cada 30 s</span></div>" % len(agents)),
             nome_tela="Manager")
 
         # Cronometro vivo: atualiza o "ha Ns" das etapas em curso a cada segundo,
@@ -3521,9 +3725,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         html = f"""
         <html><head><meta charset="UTF-8">
         <title>Sys-Inspector v{__version__} | Manager</title>
-        <meta http-equiv="refresh" content="30">
         <style>
             {_CSS_IDENTIDADE}
+            .ordem-ctl {{ float:right; font-size:11px; }}
+            .ordem-ctl a {{ text-decoration:none; color:#555; margin-left:3px; }}
+            .ordem-ctl a:hover {{ color:#4ec9b0; }}
+            .ordem-ctl a.fixado {{ color:#ffd166; }}
             /* [F-230] A tabela ocupava 90% e ainda tinha 30px de margem: sobravam
                faixas largas dos dois lados numa tela cuja informacao e horizontal.
                [F-223] table-layout:fixed e o que permite a largura de coluna ser
@@ -3607,8 +3814,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         </head><body>
         {cabecalho}
         {aviso_da_acao(self.path)}
-        <div style="margin:6px 0">{''.join(faixas_topo)}</div>
-        <table>
+        <div id="faixas-topo" style="margin:6px 0">{''.join(faixas_topo)}</div>
+        <table class="tab-manager">
             <colgroup>
                 <col style="width:var(--m-w-host)">
                 <col style="width:var(--m-w-ip)">
@@ -3643,6 +3850,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         {js_ticker}
         {JS_COLUNAS_AJUSTAVEIS}
         {JS_ACOES_POST}
+        {JS_MANAGER_VIVO}
         </body></html>
         """
         self.wfile.write(html.encode('utf-8'))
