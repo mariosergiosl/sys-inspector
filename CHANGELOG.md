@@ -116,6 +116,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PID 1 (inventory only: services with `PrivateTmp` and containers differ by
   design).
 
+- **Test scenario flow on screen.** A run of the test scenario is shown on
+  the dashboard (top banner and the host row) and on the host report: waiting
+  for the agent, setting up, ACTIVE with elapsed and remaining time and the
+  end time, or finished, with a link to the report of the capture the run
+  produced. New "Cenarios" screen lists every run. The scenario capture
+  records the host process list and a summary of the run log, and its report
+  opens with the detection check: each artifact detected, not generated (with
+  the reason) or generated and NOT detected.
+- The scenario button runs everything, the demo kernel rootkit included; on
+  the lab gateway the network degradation goes to the loopback interface
+  instead of disabling the network and firewall modules. The skull button on
+  the dashboard is now clearly visible.
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
