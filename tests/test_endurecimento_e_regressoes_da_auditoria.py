@@ -294,6 +294,10 @@ class _BancoDoLaudo(object):
     def get_captured_at(self, i):
         return None
 
+    def get_custody_of(self, i):
+        # Custodia da captura no relatorio (C-160), chamada desde 2026-11-23.
+        return None, None
+
 
 def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
                                                           monkeypatch):
