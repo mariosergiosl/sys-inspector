@@ -145,7 +145,9 @@ def test_f235_laudo_identifica_o_host_como_a_manager():
     """F-235: o laudo e a peca que sai daqui; nao pode identificar o host com
     menos precisao que o painel."""
     src = _fonte("src/exporters/html_report.py")
-    assert "HOSTNAME=(inventory['os'].get('fqdn')" in src, (
+    # Desde 2026-11-23 o valor passa por _esc (SEC-002); o FQDN continua
+    # sendo a primeira escolha.
+    assert "HOSTNAME=_esc(inventory['os'].get('fqdn')" in src, (
         "o laudo voltou a mostrar so o nome curto (F-235)")
 
 

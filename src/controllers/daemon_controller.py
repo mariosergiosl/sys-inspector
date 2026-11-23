@@ -539,15 +539,17 @@ class DaemonController:
         # e a cena inteira se perdia. Truncar nao resolve, porque uma rodada
         # ainda viva segue escrevendo no mesmo caminho depois do truncamento.
         # Com um arquivo por rodada nao existe marcador alheio para confundir.
-        marca = "%d-%d" % (int(time.time()), os.getpid())
-        log_path = os.path.join(self.CHAOS_LOG_DIR, "si_chaos_%s.log" % marca)
+        marca = "%d-%d-" % (int(time.time()), os.getpid())
         try:
-            # O_EXCL e O_NOFOLLOW: o nome e previsivel (instante e pid) e o
-            # diretorio e o /tmp; open(..., "w") seguia um link plantado ali e
-            # o agente, como root, gravava onde o link apontasse.
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-            flags |= getattr(os, "O_NOFOLLOW", 0)
-            log_fh = os.fdopen(os.open(log_path, flags, 0o600), "w")
+            # mkstemp: nome com parte aleatoria, criado com O_EXCL e 0600. O nome
+            # era so instante e pid: previsivel no /tmp (um link plantado ali
+            # levava a gravacao do agente, como root, para onde apontasse) e
+            # repetido por duas rodadas no mesmo segundo e no mesmo processo.
+            import tempfile
+            fd, log_path = tempfile.mkstemp(prefix="si_chaos_%s" % marca,
+                                            suffix=".log",
+                                            dir=self.CHAOS_LOG_DIR)
+            log_fh = os.fdopen(fd, "w")
         except OSError as exc:
             # Sem log nao ha como saber quando o cenario ficou de pe. Capturar
             # assim mediria uma cena que talvez nem exista, e o laudo diria

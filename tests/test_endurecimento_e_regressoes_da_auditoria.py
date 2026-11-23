@@ -556,3 +556,22 @@ def test_toda_tecnica_citada_no_codigo_tem_verbete():
                 texto = io.open(os.path.join(base, nome), encoding="utf-8").read()
                 citadas.update(re.findall(r"\bT1\d{3}(?:\.\d{3})?\b", texto))
     assert sorted(citadas - set(TECHNIQUES)) == []
+
+
+def test_duas_rodadas_de_cenario_no_mesmo_segundo_tem_logs_distintos(tmp_path,
+                                                                    monkeypatch):
+    """
+    Defeito do proprio lote, achado pela suite na .161 em 2026-11-23: com nome
+    instante+pid e O_EXCL, a segunda rodada no mesmo segundo era abortada.
+    """
+    import tempfile
+    nomes = []
+    for _ in range(2):
+        fd, caminho = tempfile.mkstemp(prefix="si_chaos_1-2-", suffix=".log",
+                                       dir=str(tmp_path))
+        os.close(fd)
+        nomes.append(caminho)
+    assert nomes[0] != nomes[1]
+    fonte = io.open(os.path.join(RAIZ, "src", "controllers",
+                                 "daemon_controller.py"), encoding="utf-8").read()
+    assert "tempfile.mkstemp(prefix=\"si_chaos_%s\" % marca" in fonte
