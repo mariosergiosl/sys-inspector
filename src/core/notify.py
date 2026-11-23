@@ -32,12 +32,40 @@ import ssl
 import json
 import time
 import logging
+import urllib.error
 import urllib.parse
 import urllib.request
 
 from src.core.findings import SEVERITY_ORDER, SEV_HIGH
 
 LOG = logging.getLogger("Notify")
+
+
+class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
+    """
+    Recusa redirecionamento: o aviso vai para o endereco configurado e so para
+    ele. Seguir um 302 levava o corpo (host e achados) para onde o destino
+    mandasse, inclusive enderecos internos (SEC-006).
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code,
+                                     "redirect refused", headers, fp)
+
+
+def webhook_aceito(url):
+    """So http ou https com host; file:, ftp: e afins sao recusados."""
+    try:
+        partes = urllib.parse.urlparse(url or "")
+    except ValueError:
+        return False
+    return partes.scheme in ("http", "https") and bool(partes.netloc)
+
+
+def sem_segredo(texto, segredo):
+    """Tira o segredo de uma mensagem antes de ela ir para o log."""
+    texto = str(texto)
+    return texto.replace(segredo, "***") if segredo else texto
 
 # Silencio para o mesmo achado, em segundos. Uma hora e o intervalo em que
 # reavisar deixa de ser informacao e vira insistencia: quem recebeu ja sabe.
@@ -167,17 +195,24 @@ class Notifier(object):
         }).encode("utf-8")
         try:
             req = urllib.request.Request(url, data=dados, method="POST")
-            with urllib.request.urlopen(req, timeout=TIMEOUT,
-                                        context=self._contexto_tls()) as r:
+            # api.telegram.org tem certificado publico: a verificacao fica
+            # sempre ligada, mesmo com verify_tls desligado para o webhook de
+            # laboratorio. O token viaja na URL.
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 return r.status == 200
         except Exception as exc:
             # Falhar em avisar nunca pode derrubar a coleta: o dado ja esta
-            # guardado, e o aviso e acessorio ao registro.
-            LOG.error("Telegram delivery failed: %s", exc)
+            # guardado, e o aviso e acessorio ao registro. O token sai da
+            # mensagem, que pode trazer a URL.
+            LOG.error("Telegram delivery failed: %s",
+                      sem_segredo(exc, self.telegram_token))
             return False
 
     def _webhook(self, texto, host, selecao):
         if not self.webhook_url:
+            return False
+        if not webhook_aceito(self.webhook_url):
+            LOG.error("Webhook refused: only http and https URLs are accepted")
             return False
         corpo = json.dumps({"host": host, "text": texto,
                             "count": selecao["total_matching"]}).encode("utf-8")
@@ -185,8 +220,10 @@ class Notifier(object):
             req = urllib.request.Request(self.webhook_url, data=corpo,
                                          method="POST")
             req.add_header("Content-Type", "application/json")
-            with urllib.request.urlopen(req, timeout=TIMEOUT,
-                                        context=self._contexto_tls()) as r:
+            abridor = urllib.request.build_opener(
+                _SemRedirecionamento(),
+                urllib.request.HTTPSHandler(context=self._contexto_tls()))
+            with abridor.open(req, timeout=TIMEOUT) as r:
                 return 200 <= r.status < 300
         except Exception as exc:
             LOG.error("Webhook delivery failed: %s", exc)

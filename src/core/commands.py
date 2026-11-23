@@ -50,6 +50,11 @@ ST_FAILED = "FAILED"
 # rastro de quem pediu o que.
 ST_CANCELLED = "CANCELLED"
 
+# Texto gravado por expire_stuck; report() aceita substitui-lo pelo desfecho
+# que chegar atrasado.
+RESULTADO_SEM_RETORNO = ("sem retorno do agente (provavel reinicio durante a "
+                         "execucao)")
+
 # Um comando esquecido na fila nao pode ser executado dias depois, quando o
 # contexto que o motivou nao existe mais.
 DEFAULT_TTL = 3600
@@ -312,23 +317,36 @@ class CommandQueue(object):
 
         O resultado fecha o rastro: quem pediu, quando foi entregue e o que
         aconteceu, que e o minimo para uma acao ser auditavel.
+
+        So fecha comando ENTREGUE (SENT) ou o que expire_stuck fechou por falta
+        de retorno: o desfecho que chega atrasado substitui o "sem retorno".
+        Ate 2026-11-20 qualquer estado era sobrescrito (um DONE virava FAILED,
+        um CANCELLED virava DONE, um PENDING nunca entregue ganhava resultado).
+
+        Devolve True quando o desfecho foi gravado.
         """
         try:
             with closing(self._conn()) as conn:
                 sql = ("UPDATE agent_commands SET status = ?, finished_at = ?, "
-                       "result = ? WHERE id = ?")
+                       "result = ? WHERE id = ? AND (status = ? OR "
+                       "(status = ? AND result = ?))")
                 params = [ST_DONE if ok else ST_FAILED, time.time(),
-                          str(result)[:2000], command_id]
+                          str(result)[:2000], command_id, ST_SENT, ST_FAILED,
+                          RESULTADO_SEM_RETORNO]
                 if agent_uuid:
                     sql += " AND agent_uuid = ?"
                     params.append(agent_uuid)
                 cur = conn.execute(sql, params)
-                if agent_uuid and cur.rowcount == 0:
-                    LOG.warning("Outcome for command %s refused: it does not "
-                                "belong to agent %s", command_id, agent_uuid)
                 conn.commit()
+                if cur.rowcount == 0:
+                    LOG.warning("Outcome for command %s refused: not delivered, "
+                                "already closed or not of agent %s",
+                                command_id, agent_uuid)
+                    return False
+                return True
         except Exception as exc:
             LOG.error("Recording command %s outcome failed: %s", command_id, exc)
+            return False
 
     def expire_stuck(self, limite=STUCK_LIMIT):
         """
@@ -345,8 +363,7 @@ class CommandQueue(object):
                 cur = conn.execute(
                     "UPDATE agent_commands SET status = ?, finished_at = ?, "
                     "result = ? WHERE status = ? AND delivered_at < ?",
-                    (ST_FAILED, time.time(),
-                     "sem retorno do agente (provavel reinicio durante a execucao)",
+                    (ST_FAILED, time.time(), RESULTADO_SEM_RETORNO,
                      ST_SENT, limiar))
                 conn.commit()
                 return cur.rowcount

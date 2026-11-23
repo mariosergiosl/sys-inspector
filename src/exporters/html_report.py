@@ -63,8 +63,12 @@ def is_suspicious_lib(libpath):
 def _format_security_context(ctx):
     """Parses security context string to identify SELinux or AppArmor."""
     ctx = ctx.strip() if ctx else ""
+    # [SEC-002] O contexto vem do host analisado; a classificacao abaixo olha
+    # ":" "/" "(", que o escape nao altera.
+    ctx_bruto = ctx
+    ctx = _esc(ctx)
 
-    if not ctx or ctx == "N/A" or ctx == "unconfined":
+    if not ctx_bruto or ctx_bruto == "N/A" or ctx_bruto == "unconfined":
         tooltip = "Process is running without mandatory access control enforcement."
         return f"<span style='color:#777; cursor:help' title='{tooltip}'>[None] No SELinux Context / No AppArmor Confinement</span> <span style='font-size:0.9em;color:#555'>({ctx if ctx else 'Empty'})</span>"
 
@@ -101,10 +105,11 @@ def build_disk_string(path, mount_map, is_container=False):
 
     if info:
         meta = []
-        if info.get('fstype'): meta.append(f"FS:{info['fstype']}")
-        if info.get('name'): meta.append(f"DEV:/dev/{info['name']}")
-        if info.get('uuid'): meta.append(f"UUID:{info['uuid']}")
-        if info.get('hctl'): meta.append(f"<span class='hctl-tag'>HCTL:{info['hctl']}</span>")
+        # [SEC-002] Campos do lsblk do host analisado, escapados.
+        if info.get('fstype'): meta.append(f"FS:{_esc(info['fstype'])}")
+        if info.get('name'): meta.append(f"DEV:/dev/{_esc(info['name'])}")
+        if info.get('uuid'): meta.append(f"UUID:{_esc(info['uuid'])}")
+        if info.get('hctl'): meta.append(f"<span class='hctl-tag'>HCTL:{_esc(info['hctl'])}</span>")
         return f"<span class='disk-str'>({' '.join(meta)})</span>"
 
     if path.startswith(("/dev/shm", "/run", "/var/run", "/tmp")):
@@ -209,7 +214,8 @@ def _analyze_cgroup_path(path):
         runtime_name = svc
         category = "System"
 
-    html = f"<span style='color:{runtime_color}; font-weight:bold'>{runtime_name}</span>"
+    # [SEC-002] Nome do servico e caminho do cgroup vem do host analisado.
+    html = f"<span style='color:{runtime_color}; font-weight:bold'>{_esc(runtime_name)}</span>"
 
     full_id = path
     match = re.search(r'([a-f0-9]{64})', path)
@@ -220,7 +226,7 @@ def _analyze_cgroup_path(path):
         if category == "System":
             clean = path.strip("/")
             if not clean: clean = "/"
-            html += f" <span style='color:#777'>{clean}</span>"
+            html += f" <span style='color:#777'>{_esc(clean)}</span>"
 
     return category, html, full_id
 
@@ -682,8 +688,8 @@ def _get_details_html(node, mounts, tree=None):
     formatted_sec = _format_security_context(raw_sec)
     html += f"<tr><td class='ctx-lbl'>Security:</td><td class='ctx-val'>{formatted_sec}</td></tr>"
     # [v0.70 FEAT] Temporal Details
-    html += f"<tr><td class='ctx-lbl'>Started ON:</td><td class='ctx-val' style='color:var(--yel)'>{getattr(node, 'start_ts_abs', 'N/A')}</td></tr>"
-    html += f"<tr><td class='ctx-lbl'>Life Time:</td><td class='ctx-val' style='color:var(--grn)'>{getattr(node, 'duration_str', 'N/A')}</td></tr>"
+    html += f"<tr><td class='ctx-lbl'>Started ON:</td><td class='ctx-val' style='color:var(--yel)'>{_esc(getattr(node, 'start_ts_abs', 'N/A'))}</td></tr>"
+    html += f"<tr><td class='ctx-lbl'>Life Time:</td><td class='ctx-val' style='color:var(--grn)'>{_esc(getattr(node, 'duration_str', 'N/A'))}</td></tr>"
 
     is_sudo = "Yes" if "sudo" in node.cmd else "No"
     # [F-206] O detalhe le a MESMA decisao do badge, em vez de repetir a regra.
@@ -974,7 +980,7 @@ def render_net_block(net_data):
     phy_alert = ""
     if net_data.get('has_phy_issues'):
         errors = net_data.get('phy_errors', {})
-        err_details = ", ".join([f"{k}:{v}" for k, v in errors.items()])
+        err_details = ", ".join([f"{_esc(k)}:{_esc(v)}" for k, v in errors.items()])
         phy_alert = f"<div class='phys-alert'>⚠️ HARDWARE NETWORK DROPS DETECTED: {err_details} (Check Cables/SFP)</div>"
 
     html = f"{phy_alert}<div class='kv-list'>"
@@ -1024,22 +1030,26 @@ def render_disk_block(storage_data):
         block = ""
         for child in children:
             padding = level * 15
-            name = child.get('name', 'disk')
-            safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', name)
+            name_bruto = str(child.get('name', 'disk'))
+            safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', name_bruto)
+            # [SEC-002] Campos do lsblk do host analisado: escapados no texto, e
+            # o onclick recebe o nome ja saneado (o toggleDisk saneia de novo e
+            # chega ao mesmo id), sem o nome cru dentro do JavaScript.
+            name = _esc(name_bruto)
 
             if level == 0:
-                size = child.get('size', '')
-                model = child.get('model', 'HARDDISK')
-                hctl = f"<span class='hctl-tag'>HCTL: {child.get('hctl')}</span>" if child.get('hctl') else ""
-                block += f"<div class='disk-root'><div class='disk-header'><span id='db-{safe_name}' class='disk-icon' onclick='toggleDisk(\"{name}\")'>+</span><span>{name} ({size})</span><span style='font-weight:normal;color:#aaa'>{model}</span>{hctl}</div>"
+                size = _esc(child.get('size', ''))
+                model = _esc(child.get('model', 'HARDDISK'))
+                hctl = f"<span class='hctl-tag'>HCTL: {_esc(child.get('hctl'))}</span>" if child.get('hctl') else ""
+                block += f"<div class='disk-root'><div class='disk-header'><span id='db-{safe_name}' class='disk-icon' onclick='toggleDisk(\"{safe_name}\")'>+</span><span>{name} ({size})</span><span style='font-weight:normal;color:#aaa'>{model}</span>{hctl}</div>"
                 block += f"<div id='dd-{safe_name}' class='disk-details'>"
                 if child.get('children'): block += render_disk_recursive(child['children'], level + 1)
                 block += "</div></div>"
             else:
-                fstype = child.get('fstype', 'part')
-                size = child.get('size', '')
-                mount = f"MNT:{child.get('mountpoint')}" if child.get('mountpoint') else ""
-                uuid = f"UUID:{child.get('uuid')}" if child.get('uuid') else ""
+                fstype = _esc(child.get('fstype', 'part'))
+                size = _esc(child.get('size', ''))
+                mount = f"MNT:{_esc(child.get('mountpoint'))}" if child.get('mountpoint') else ""
+                uuid = f"UUID:{_esc(child.get('uuid'))}" if child.get('uuid') else ""
                 prefix = "&lfloor; " if level > 1 else ""
                 block += f"<div class='disk-part' style='padding-left:{padding}px'>{prefix}<b>{name}</b> ({fstype}) <span class='disk-meta'>{mount} Size:{size} {uuid}</span></div>"
                 if child.get('children'): block += render_disk_recursive(child['children'], level + 1)
@@ -1254,6 +1264,10 @@ def _custody_line(custody):
         escopo = dados.get("hash_scope", "full")
         if escopo == "full":
             rotulo = "sha256 do objeto inteiro"
+        elif escopo == "prefix":
+            rotulo = ("sha256 dos primeiros %s apenas (tamanho do objeto "
+                      "desconhecido, maior que o teto de leitura)"
+                      % format_bytes(dados.get("hash_bytes") or 0))
         else:
             rotulo = ("sha256 do RECORTE apenas (objeto grande demais para "
                       "varrer no host medido)")
@@ -1701,7 +1715,7 @@ def linha_desvio_relogio(inventory):
 
     PARAMETER inventory: captura decifrada; usa clock_offset e clock_measured,
               que o servidor acrescenta a partir do ultimo valor do agente.
-    Devolve HTML (vazio quando o desvio foi medido e e pequeno).
+    Devolve HTML; vazio so quando a captura nao traz a medida.
     """
     if "clock_measured" not in inventory:
         return ""
@@ -1713,7 +1727,10 @@ def linha_desvio_relogio(inventory):
     except (TypeError, ValueError):
         return ""
     if abs(off) < DESVIO_RELOGIO_AVISO_S:
-        return ""
+        # Medido e dentro da margem tambem e dito: vazio confundia "conferido e
+        # certo" com "nada a dizer" (D-020).
+        return ("<br><span style='color:#777'>relogio do host conferido "
+                "(desvio abaixo de %d s)</span>" % DESVIO_RELOGIO_AVISO_S)
     sentido = "adiantado" if off > 0 else "atrasado"
     return ("<br><span style='color:#ffd166' title='Horario pelo relogio do "
             "host. Ultimo desvio medido pelo servidor.'>&#9201; relogio do host "
@@ -1799,9 +1816,11 @@ def generate_report(inventory, process_tree, output_file, version):
             # daqui, nao pode identificar o host com menos precisao que o
             # painel. Quando nao ha dominio configurado, o nome curto
             # continua sendo a resposta certa.
-            HOSTNAME=(inventory['os'].get('fqdn')
-                      or inventory['os']['hostname']),
-            TIMESTAMP=inventory['generated'] + linha_desvio_relogio(inventory),
+            # [SEC-002] Nome e horario vem do host analisado: escapados.
+            HOSTNAME=_esc(inventory['os'].get('fqdn')
+                          or inventory['os']['hostname']),
+            TIMESTAMP=(_esc(inventory['generated'])
+                       + linha_desvio_relogio(inventory)),
             CSS_BLOCK=CSS_BASE,
             # [F-219] O nucleo do arraste de colunas entra AQUI, dentro do
             # <script> que o template ja tem, em vez de virar um placeholder

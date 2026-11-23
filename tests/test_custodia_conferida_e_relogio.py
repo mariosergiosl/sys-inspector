@@ -228,8 +228,9 @@ def test_relatorio_diz_o_desvio_do_relogio():
         {"clock_measured": True, "clock_offset": -46588884})
     assert "adiantado 12 s" in linha_desvio_relogio(
         {"clock_measured": True, "clock_offset": 12.0})
-    assert linha_desvio_relogio(
-        {"clock_measured": True, "clock_offset": 0.2}) == ""
+    # Revisto em 2026-11-23: medido e pequeno tambem e dito.
+    assert "conferido" in linha_desvio_relogio(
+        {"clock_measured": True, "clock_offset": 0.2})
     assert "nao medido" in linha_desvio_relogio({"clock_measured": False})
     assert linha_desvio_relogio({}) == ""
 

@@ -16,12 +16,46 @@
 
 import os
 import datetime
+import ipaddress
+import ssl
 
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.backends import default_backend
+
+
+def tls_minimo_12(context):
+    """
+    Recusa TLS 1.0 e 1.1 no contexto dado (servidor e agente).
+
+    minimum_version so existe a partir do Python 3.7; no 3.6 do laboratorio o
+    mesmo efeito vem das opcoes OP_NO_TLSv1 e OP_NO_TLSv1_1.
+    """
+    if hasattr(ssl, "TLSVersion") and hasattr(context, "minimum_version"):
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+    else:
+        context.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+    return context
+
+
+def nomes_alternativos(common_name):
+    """
+    Nomes do certificado autoassinado: o nome comum, localhost e o endereco
+    127.0.0.1 como IPAddress. Sem a entrada de IP, um cliente que conecta por
+    endereco e verifica o certificado recusa o par mesmo confiando nele. Quando
+    o nome comum ja e um endereco, ele entra como IPAddress.
+    """
+    nomes = []
+    try:
+        nomes.append(x509.IPAddress(ipaddress.ip_address(common_name)))
+    except ValueError:
+        nomes.append(x509.DNSName(common_name))
+    nomes.append(x509.DNSName("localhost"))
+    if common_name != "127.0.0.1":
+        nomes.append(x509.IPAddress(ipaddress.ip_address("127.0.0.1")))
+    return nomes
 
 
 def ensure_self_signed_cert(cert_path, key_path, common_name="sys-inspector", days=825):
@@ -69,10 +103,7 @@ def ensure_self_signed_cert(cert_path, key_path, common_name="sys-inspector", da
         .not_valid_before(now - datetime.timedelta(minutes=1))
         .not_valid_after(now + datetime.timedelta(days=days))
         .add_extension(
-            x509.SubjectAlternativeName([
-                x509.DNSName(common_name),
-                x509.DNSName("localhost"),
-            ]),
+            x509.SubjectAlternativeName(nomes_alternativos(common_name)),
             critical=False,
         )
         .add_extension(
@@ -83,13 +114,13 @@ def ensure_self_signed_cert(cert_path, key_path, common_name="sys-inspector", da
     )
 
     # Write the private key first (restricted), then the certificate.
-    with open(key_path, "wb") as f:
-        f.write(private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.TraditionalOpenSSL,
-            encryption_algorithm=serialization.NoEncryption(),
-        ))
-    os.chmod(key_path, 0o600)
+    # Chave criada ja com 0600 (SEC-004B), sem janela legivel pelo umask.
+    from src.core.crypto import grava_privado
+    grava_privado(key_path, private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.TraditionalOpenSSL,
+        encryption_algorithm=serialization.NoEncryption(),
+    ))
 
     with open(cert_path, "wb") as f:
         f.write(cert.public_bytes(serialization.Encoding.PEM))

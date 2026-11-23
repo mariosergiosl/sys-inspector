@@ -44,18 +44,16 @@ network:
   bind_port: 8080
 
   # [v0.90.16 NEW] Dashboard authentication (HTTP Basic Auth).
-  # Works over both HTTP and HTTPS. Disabled by default to preserve the current
-  # open behavior; set enabled: true and provide a password_hash to require login.
+  # Disabled by default to preserve the current open behavior; set
+  # enabled: true and provide a password_hash to require login.
   # Generate the hash with: python3 tools/gen_password.py
   auth:
     enabled: false
     username: "admin"
     password_hash: ""
 
-  # [v0.90.16 NEW] Serve the dashboard over HTTPS. Disabled by default (HTTP).
-  # When enabled, if the cert/key below are missing, a self-signed pair is
-  # generated automatically on first start (browsers will warn about the
-  # unknown issuer, which is expected). Basic Auth works over HTTP and HTTPS.
+  # Certificate and key of the dashboard. The server reads server.ssl_cert and
+  # server.ssl_key first (section 'server' below) and falls back to these.
   # HTTPS is the ONLY transport (D-033). There is no switch here any more: the
   # dashboard serves forensic evidence and the agent delivers captures together
   # with the ingestion token, so plaintext was removed from the code rather than

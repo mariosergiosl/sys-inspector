@@ -55,10 +55,10 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
   * **Custom Logo Support:** Embeds your organization's logo automatically.
   * **Visual Badges:** Instant identification of `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]`.
   * **Active-state Toolbar:** The report toolbar highlights the sort and filter currently applied.
-* **Dashboard Security (optional):**
-  * **HTTP Basic Authentication:** PBKDF2-hashed credentials, working over HTTP and HTTPS.
-  * **HTTPS with auto self-signed certificate:** Zero manual PKI; operator-provided certificates are honored.
-  * Both disabled by default (see the "Dashboard Security" section below).
+* **Dashboard Security:**
+  * **HTTPS always:** It is the server's only transport (D-033). Zero manual PKI, a self-signed pair is generated on first start; operator-provided certificates are honored. If TLS cannot be enabled, the server does not start.
+  * **HTTP Basic Authentication (optional, disabled by default):** PBKDF2-hashed credentials.
+  * Details in the "Dashboard Security" section below.
 
 ## Requirements
 
@@ -168,7 +168,7 @@ The application will automatically detect, resize (max-height: 40px), encode it 
 
 ## Dashboard Security (Authentication & HTTPS)
 
-Both are **optional and disabled by default**, so existing deployments are unaffected. Configure them in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section.
+HTTPS is mandatory: the server has no plaintext path and refuses to start if TLS fails. Responses use TLS 1.2 at minimum and carry the `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` and `Strict-Transport-Security` headers. Basic authentication is optional and disabled by default. Configure it in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section; the certificate and key are read from `server.ssl_cert` and `server.ssl_key` and, when absent, from `network.ssl_cert` and `network.ssl_key`.
 
 ### HTTP Basic Authentication
 

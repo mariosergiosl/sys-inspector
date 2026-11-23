@@ -1,0 +1,558 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_endurecimento_e_regressoes_da_auditoria.py
+# DESCRIPTION: Defeitos dos tres commits de 2026-11-20 apontados pela auditoria
+#              externa, e o endurecimento do servidor, do agente e do relatorio.
+#
+# WHY:         Lote de 2026-11-23. Cada teste exercita a funcao ou a rota, nao o
+#              texto do codigo: a auditoria mostrou que os testes que liam o
+#              fonte deixaram passar o .bashrc acusado como High, a alteracao
+#              recente que nunca subia de Info e o GENESIS aceito no meio da
+#              serie. Os casos de cada defeito reprovam o codigo anterior.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import io
+import os
+import re
+import sqlite3
+import time
+import zlib
+
+import pytest
+
+from src.collectors import persistence as P
+from src.core import custody as C
+from src.core.findings import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# ------------------------------------------------------------------------------
+# PERSISTENCIA: SEVERIDADE (auditoria AUD-038 e AUD-039)
+# ------------------------------------------------------------------------------
+def _meta(nome, recente=False):
+    agora = time.time()
+    quando = agora - 60 if recente else agora - 30 * 86400
+    return {"path": "/home/ana/" + nome, "mtime": quando, "ctime": quando,
+            "world_writable": False}
+
+
+def test_bashrc_da_conta_nao_e_nome_oculto(monkeypatch):
+    """REPROVA o codigo anterior: todo .bashrc saia High por 'hidden name'."""
+    monkeypatch.setattr(P, "_is_recent", lambda m: False)
+    sev, motivos = P._escalate(_meta(".bashrc"), base=SEV_INFO,
+                               nome_oculto_esperado=True)
+    assert sev == SEV_INFO and "hidden name" not in motivos
+    # Fora dos arquivos de shell, o ponto continua sendo sinal.
+    sev, motivos = P._escalate(_meta(".x"), base=SEV_INFO)
+    assert sev == SEV_HIGH and "hidden name" in motivos
+
+
+def test_alteracao_recente_sobe_a_partir_de_info(monkeypatch):
+    """REPROVA o codigo anterior: so a base Low subia para Medium."""
+    monkeypatch.setattr(P, "_is_recent", lambda m: True)
+    assert P._escalate(_meta("sudoers"), base=SEV_INFO)[0] == SEV_MEDIUM
+    assert P._escalate(_meta("sudoers"), base=SEV_LOW)[0] == SEV_MEDIUM
+    monkeypatch.setattr(P, "_is_recent", lambda m: False)
+    assert P._escalate(_meta("sudoers"), base=SEV_INFO)[0] == SEV_INFO
+
+
+def test_bashrc_limpo_nao_gera_achado_alem_do_inventario(monkeypatch, tmp_path):
+    """Confere o conjunto INTEIRO devolvido, nao so os titulos com 'unsafe'."""
+    home = tmp_path / "home" / "ana"
+    home.mkdir(parents=True)
+    (home / ".bashrc").write_text("alias ll='ls -l'\n")
+    (home / ".profile").write_text("PATH=$HOME/bin:$PATH\n")
+    monkeypatch.setattr(P, "_iter_user_homes",
+                        lambda: [("ana", str(home), "/bin/bash")])
+    monkeypatch.setattr(P, "ARQUIVOS_SHELL_SISTEMA", ())
+    monkeypatch.setattr(P, "_stat_info",
+                        lambda c: {"path": c, "world_writable": False})
+    monkeypatch.setattr(P, "_is_recent", lambda m: False)
+    achados = P._collect_user_shell_init()
+    assert [a.severity for a in achados] == [SEV_INFO]
+    assert achados[0].title == "Shell startup files inventoried"
+
+
+def test_bashrc_alterado_agora_e_dito_como_medium(monkeypatch, tmp_path):
+    home = tmp_path / "home" / "bia"
+    home.mkdir(parents=True)
+    (home / ".bashrc").write_text("alias ll='ls -l'\n")
+    monkeypatch.setattr(P, "_iter_user_homes",
+                        lambda: [("bia", str(home), "/bin/bash")])
+    monkeypatch.setattr(P, "ARQUIVOS_SHELL_SISTEMA", ())
+    monkeypatch.setattr(P, "_stat_info",
+                        lambda c: {"path": c, "world_writable": False})
+    monkeypatch.setattr(P, "_is_recent", lambda m: True)
+    alterados = [a for a in P._collect_user_shell_init()
+                 if "recently modified" in a.title]
+    assert [a.severity for a in alterados] == [SEV_MEDIUM]
+
+
+# ------------------------------------------------------------------------------
+# PERSISTENCIA: SUDO, DOAS E UNITS (auditoria AUD-047)
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("regra, esperado", [
+    ("permit nopass maria", True),
+    ("permit keepenv nopass maria", True),
+    ("permit persist keepenv nopass :wheel", True),
+    ("permit nopass ana cmd reboot", False),
+    ("permit maria", False),
+    ("deny nopass maria", False),
+])
+def test_doas_com_opcoes_antes_de_nopass(regra, esperado):
+    assert P._doas_sem_senha_sem_cmd(regra) is esperado
+
+
+def test_sudoers_sem_leitura_nao_conta_como_conferido(monkeypatch, tmp_path):
+    local = tmp_path / "sudoers"
+    local.write_text("")
+    monkeypatch.setattr(P.glob, "glob", lambda p: [])
+    monkeypatch.setattr(P.os.path, "isfile", lambda c: c == "/etc/sudoers")
+    monkeypatch.setattr(P.os, "access", lambda c, m: False)
+    monkeypatch.setattr(P, "_read_text", lambda c, limit=8192: "")
+    monkeypatch.setattr(P, "_stat_info", lambda c: {"path": c})
+    inv = [a for a in P._collect_sudoers() if a.title.endswith("inventoried")]
+    assert inv[0].evidence["unreadable"] == ["/etc/sudoers"]
+    assert inv[0].evidence["count"] == 0
+    assert "NOT checked" in inv[0].description
+
+
+@pytest.mark.parametrize("unit, esperado", [
+    ('ExecStart=/bin/sh -ec "/tmp/x"', "/tmp/x"),
+    ("ExecStart=/usr/bin/env /tmp/evil", "/tmp/evil"),
+    ("ExecStart=/usr/bin/env -i A=1 /dev/shm/e", "/dev/shm/e"),
+    ('ExecStart=/bin/sh -c ". /tmp/lib.sh"', "/tmp/lib.sh"),
+    ('ExecStart=/bin/sh -c "source /tmp/a"', "/tmp/a"),
+    ('ExecStart=/bin/sh -c "eval /tmp/a"', "/tmp/a"),
+    ("ExecStart=/usr/bin/timeout 5 /tmp/t", "/tmp/t"),
+    ("ExecStart=/bin/bash \\\n    /tmp/cont.sh", "/tmp/cont.sh"),
+    # Nao executa nada dos diretorios inseguros:
+    ("ExecStart=/usr/bin/env python3 /usr/lib/x.py", None),
+    ('ExecStart=/bin/sh -ec "cat /tmp/x > /var/log/y"', None),
+    ("ExecStart=/usr/bin/timeout 5 /usr/bin/true", None),
+])
+def test_formas_de_executar_que_escapavam(unit, esperado):
+    assert P.unit_executa_de_caminho_inseguro(unit) == esperado
+
+
+# ------------------------------------------------------------------------------
+# CUSTODIA NA INGESTAO E NA SERIE (auditoria AUD-040, AUD-041, AUD-047)
+# ------------------------------------------------------------------------------
+def test_genesis_com_anterior_guardada_e_cadeia_reiniciada():
+    """REPROVA o codigo anterior: elo 'primeira captura' e nenhum problema."""
+    r = C.conferir_na_ingestao({"digest": "d9", "previous_digest": C.GENESIS},
+                               None, {"digest": "d8"})
+    assert r["elo"] == "cadeia reiniciada"
+    assert any("inicio de cadeia" in p for p in r["problemas"])
+
+
+def test_genesis_sem_anterior_continua_primeira_captura():
+    r = C.conferir_na_ingestao({"digest": "d0", "previous_digest": C.GENESIS},
+                               None, None)
+    assert r["elo"] == "primeira captura" and not r["problemas"]
+
+
+def test_falha_de_decifragem_nao_vira_sem_chave():
+    """REPROVA o codigo anterior: o pacote corrompido passava calado."""
+    reg = {"digest": "d1", "previous_digest": C.GENESIS}
+    falha = C.conferir_na_ingestao(reg, None, None, falha_decifragem=True)
+    assert falha["conteudo"] == "falha ao decifrar"
+    assert any("nao conseguiu decifrar" in p for p in falha["problemas"])
+    sem = C.conferir_na_ingestao(reg, None, None)
+    assert sem["conteudo"].startswith("nao conferido") and not sem["problemas"]
+
+
+def test_troca_de_chave_escondida_atras_de_registro_sem_impressao():
+    """REPROVA o codigo anterior, que so comparava i com i-1."""
+    regs = [{"digest": "a", "previous_digest": C.GENESIS,
+             "agent_key_fingerprint": "K1"},
+            {"digest": "b", "previous_digest": "a"},
+            {"digest": "c", "previous_digest": "b",
+             "agent_key_fingerprint": "K2"}]
+    ok, problemas = C.conferir_serie(regs)
+    assert not ok and any("record 2" in p for p in problemas)
+    regs[2]["agent_key_event"] = "created"
+    assert C.conferir_serie(regs)[0] is True
+
+
+# ------------------------------------------------------------------------------
+# SERVIDOR: ENTRADAS (auditoria AUD-042, AUD-031, SEC-005)
+# ------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def srv():
+    from src.controllers import server_controller
+    return server_controller
+
+
+def test_id_com_quebra_de_linha_final_e_recusado(srv):
+    """REPROVA o padrao com $: 'abc' seguido de quebra passava."""
+    assert srv.id_valido("abc-123")
+    assert not srv.id_valido("abc\n")
+    assert not srv.id_valido("<script>")
+    assert srv.destino_do_log("/cmdcancel/3?agent=abc%0a") == "/log"
+    assert srv.destino_do_log("/cmdcancel/3?agent=abc") == "/log?agent=abc"
+
+
+@pytest.mark.parametrize("valor, esperado", [
+    ("10", 10), ("0", 0), ("", 0), (None, 0),
+    ("abc", None), ("-1", None), (str(300 * 1024 * 1024), None),
+])
+def test_tamanho_do_corpo(srv, valor, esperado):
+    cab = {} if valor is None else {"Content-Length": valor}
+    assert srv.tamanho_do_corpo(cab) == esperado
+
+
+def test_parametro_inteiro_da_timeline_nao_derruba_a_rota(srv):
+    assert srv.inteiro_da_consulta({"min": ["abc"]}, "min", 60, 1, 100) == 60
+    assert srv.inteiro_da_consulta({"min": ["-5"]}, "min", 60, 1, 100) == 1
+    assert srv.inteiro_da_consulta({"min": ["999"]}, "min", 60, 1, 100) == 100
+    assert srv.inteiro_da_consulta({}, "min", 60, 1, 100) == 60
+
+
+def test_descompressao_com_teto():
+    from src.core.crypto import descomprime_com_teto
+    pequeno = zlib.compress(b"x" * 1000)
+    assert descomprime_com_teto(pequeno, teto=1000) == b"x" * 1000
+    bomba = zlib.compress(b"\0" * (5 * 1024 * 1024))
+    assert len(bomba) < 64 * 1024
+    with pytest.raises(ValueError):
+        descomprime_com_teto(bomba, teto=1024 * 1024)
+
+
+# ------------------------------------------------------------------------------
+# SERVIDOR: CABECALHOS, TLS E ARQUIVO TEMPORARIO (SEC-007, AUD-004B, AUD-043)
+# ------------------------------------------------------------------------------
+def test_toda_resposta_leva_os_cabecalhos_de_seguranca(srv):
+    h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
+    h.request_version = "HTTP/1.1"
+    h._headers_buffer = []
+    h.wfile = io.BytesIO()
+    h.end_headers()
+    enviado = h.wfile.getvalue().decode("latin-1")
+    for nome in ("Content-Security-Policy", "X-Content-Type-Options",
+                 "X-Frame-Options", "Cache-Control", "Strict-Transport-Security"):
+        assert nome + ":" in enviado
+    assert "frame-ancestors 'none'" in enviado
+
+
+def test_tls_minimo_e_1_2():
+    import ssl
+    from src.core.tls import tls_minimo_12
+    ctx = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+    if hasattr(ctx, "minimum_version"):
+        assert ctx.minimum_version >= ssl.TLSVersion.TLSv1_2
+    else:
+        assert ctx.options & ssl.OP_NO_TLSv1 and ctx.options & ssl.OP_NO_TLSv1_1
+
+
+def test_certificado_autoassinado_traz_ip(tmp_path):
+    from cryptography import x509
+    from src.core.tls import ensure_self_signed_cert
+    cert, chave = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
+    assert ensure_self_signed_cert(cert, chave)
+    c = x509.load_pem_x509_certificate(io.open(cert, "rb").read())
+    san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+    assert [str(i) for i in san.value.get_values_for_type(x509.IPAddress)] == \
+        ["127.0.0.1"]
+    if os.name == "posix":
+        assert (os.stat(chave).st_mode & 0o777) == 0o600
+
+
+def test_par_tls_lido_de_server_e_depois_de_network(srv):
+    assert srv.caminhos_tls({"server": {"ssl_cert": "/a", "ssl_key": "/b"},
+                             "network": {"ssl_cert": "/x", "ssl_key": "/y"}}) \
+        == ("/a", "/b")
+    assert srv.caminhos_tls({"network": {"ssl_cert": "/x", "ssl_key": "/y"}}) \
+        == ("/x", "/y")
+    assert srv.caminhos_tls({})[0].endswith("server_cert.pem")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="modo de arquivo POSIX")
+def test_chave_privada_nasce_com_0600(tmp_path):
+    from src.core.crypto import grava_privado
+    alvo = tmp_path / "k.pem"
+    alvo.write_text("velho")
+    os.chmod(str(alvo), 0o644)
+    grava_privado(str(alvo), b"segredo")
+    assert (os.stat(str(alvo)).st_mode & 0o777) == 0o600
+    assert alvo.read_bytes() == b"segredo"
+
+
+class _BancoDoLaudo(object):
+    def get_history(self, *a, **k):
+        return [{"id": 7, "timestamp": time.time(), "agent_uuid": "ag"}]
+
+    def get_snapshot_details(self, i):
+        return {"bundle": 1}
+
+    def get_fleet_status(self):
+        return []
+
+    def get_captured_at(self, i):
+        return None
+
+
+def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
+                                                          monkeypatch):
+    """REPROVA o codigo anterior: o arquivo ficava no temporario."""
+    import tempfile
+
+    class _Ctl(object):
+        db = _BancoDoLaudo()
+
+        def decrypt(self, b):
+            return {"processes": {}, "os": {"hostname": "h"}}
+
+    def quebra(*a, **k):
+        raise RuntimeError("falha no meio da geracao")
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(srv, "generate_report", quebra)
+    h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
+    with pytest.raises(RuntimeError):
+        h._laudo_de(_Ctl(), "ag")
+    assert [n for n in os.listdir(str(tmp_path))
+            if n.startswith("si-relatorio-")] == []
+
+
+# ------------------------------------------------------------------------------
+# SERVIDOR: /diff SO COM CAPTURAS DO AGENTE DA URL (SEC-003B)
+# ------------------------------------------------------------------------------
+def test_diff_recusa_captura_de_outro_agente(srv):
+    respostas = []
+    decifradas = []
+
+    class _Db(object):
+        def get_history(self, a, b, agent_filter=None):
+            return [{"id": 1, "timestamp": 1.0}, {"id": 2, "timestamp": 2.0}]
+
+        def get_snapshot_details(self, i):
+            decifradas.append(i)
+            return {}
+
+    class _Ctl(object):
+        db = _Db()
+
+        def decrypt(self, b):
+            return None
+
+    h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
+    h._set_headers = lambda status=200, content_type="text/html": \
+        respostas.append(status)
+    h.wfile = io.BytesIO()
+    h.path = "/diff/ag-1?a=1&b=99"
+    h._serve_diff(_Ctl())
+    assert respostas == [404] and decifradas == []
+
+
+# ------------------------------------------------------------------------------
+# FILA DE COMANDOS (auditoria AUD-044)
+# ------------------------------------------------------------------------------
+def test_resultado_so_fecha_comando_entregue(tmp_path):
+    from src.core import commands as K
+    fila = K.CommandQueue(str(tmp_path / "c.db"))
+    cid = fila.enqueue("ag", "collect", requested_by="dashboard")
+    cid = cid if isinstance(cid, int) else cid.get("id", cid)
+    # PENDING (nunca entregue) nao aceita resultado.
+    assert fila.report(cid, True, "x", agent_uuid="ag") is False
+    fila.take_for("ag")
+    assert fila.report(cid, True, "ok", agent_uuid="ag") is True
+    # DONE nao e reescrito por um segundo desfecho.
+    assert fila.report(cid, False, "tarde", agent_uuid="ag") is False
+    conn = sqlite3.connect(str(tmp_path / "c.db"))
+    status, resultado = conn.execute(
+        "SELECT status, result FROM agent_commands WHERE id = ?",
+        (cid,)).fetchone()
+    conn.close()
+    assert (status, resultado) == (K.ST_DONE, "ok")
+
+
+def test_resultado_atrasado_substitui_o_sem_retorno(tmp_path):
+    from src.core import commands as K
+    fila = K.CommandQueue(str(tmp_path / "c.db"))
+    cid = fila.enqueue("ag", "collect")
+    cid = cid if isinstance(cid, int) else cid.get("id", cid)
+    fila.take_for("ag")
+    assert fila.expire_stuck(limite=-1) == 1
+    assert fila.report(cid, True, "chegou", agent_uuid="ag") is True
+    assert fila.report(cid, True, "outro", agent_uuid="outro") is False
+
+
+# ------------------------------------------------------------------------------
+# AVISO (auditoria SEC-006)
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("url, esperado", [
+    ("https://hooks.example/x", True), ("http://10.0.0.1:8080/h", True),
+    ("file:///etc/passwd", False), ("ftp://x/y", False),
+    ("gopher://x", False), ("https://", False), ("", False),
+])
+def test_webhook_so_http_e_https(url, esperado):
+    from src.core.notify import webhook_aceito
+    assert webhook_aceito(url) is esperado
+
+
+def test_token_do_telegram_nao_vai_para_o_log():
+    from src.core.notify import sem_segredo
+    msg = sem_segredo("erro em https://api.telegram.org/bot123:ABC/send",
+                      "123:ABC")
+    assert "123:ABC" not in msg and "***" in msg
+
+
+def test_redirecionamento_do_webhook_e_recusado():
+    import urllib.error
+    import urllib.request
+    from src.core.notify import _SemRedirecionamento
+    req = urllib.request.Request("https://hooks.example/x")
+    with pytest.raises(urllib.error.HTTPError):
+        _SemRedirecionamento().redirect_request(
+            req, None, 302, "Found", {}, "http://169.254.169.254/")
+
+
+# ------------------------------------------------------------------------------
+# AGENTE: CENARIO, PROCESSOS OCULTOS, MEMORIA, AQUISICAO
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("valor, esperado", [
+    (None, 300), ("", 300), ("abc", 300), ("5", 30), ("600", 600),
+    ("999999", 3600), (120, 120),
+])
+def test_duracao_do_cenario_limitada(valor, esperado):
+    from src.controllers.daemon_controller import duracao_do_cenario
+    assert duracao_do_cenario(valor) == esperado
+
+
+def test_faixa_cobre_pid_alto_depois_da_volta(monkeypatch):
+    """REPROVA o codigo anterior: com ns_last_pid baixo a faixa caia a 65536."""
+    from src.collectors import hidden
+    valores = {"pid_max": 4194304, "ns_last_pid": 300}
+    monkeypatch.setattr(hidden, "_le_inteiro",
+                        lambda c: valores[c.rsplit("/", 1)[-1]])
+    assert hidden.limite_da_faixa() == 65536
+    assert hidden.limite_da_faixa(3000000) == 3004096
+
+
+def test_thread_divergente_uma_vez_so_nao_e_acusada(monkeypatch):
+    from src.collectors import hidden
+    leituras = {"n": 0}
+
+    def divergencia(pid):
+        leituras["n"] += 1
+        if pid == 10:
+            return (3, 2)                       # diverge sempre
+        if pid == 20 and leituras["n"] <= 3:
+            return (5, 4)                       # so na primeira rodada
+        return None
+    monkeypatch.setattr(hidden, "_pids_listados", lambda: {10, 20, 30})
+    monkeypatch.setattr(hidden, "_divergencia_de_threads", divergencia)
+    assert [d["pid"] for d in hidden.find_hidden_threads()] == [10]
+
+
+def test_binario_trocado_por_cima_e_dito_substituido(monkeypatch):
+    """REPROVA o codigo anterior: '(deleted)' devolvia replaced=False."""
+    from src.collectors import memory_forensics as M
+
+    class _St(object):
+        st_ino = 222
+    monkeypatch.setattr(M.os, "readlink",
+                        lambda c: "/usr/sbin/svc (deleted)")
+    monkeypatch.setattr(M, "_ler_mapas", lambda pid: [
+        {"path": "/usr/sbin/svc (deleted)", "perms": "r-xp", "inode": 111}])
+    monkeypatch.setattr(M.os, "stat", lambda c: _St())
+    r = M.check_executable_backing(42)
+    assert r["replaced"] is True and r["deleted"] is True
+    assert (r["mapped_inode"], r["disk_inode"]) == (111, 222)
+
+
+def test_binario_apagado_sem_arquivo_novo_nao_e_substituicao(monkeypatch):
+    from src.collectors import memory_forensics as M
+
+    def sem_arquivo(c):
+        raise OSError("sumiu")
+    monkeypatch.setattr(M.os, "readlink", lambda c: "/tmp/x (deleted)")
+    monkeypatch.setattr(M.os, "stat", sem_arquivo)
+    r = M.check_executable_backing(42)
+    assert r["deleted"] is True and r["replaced"] is False
+
+
+def test_hash_de_objeto_sem_tamanho_que_estoura_o_teto_e_prefixo():
+    from src.core.acquisition import Acquirer
+    a = Acquirer.__new__(Acquirer)
+    a.cfg = {"hash_max_bytes": 1000, "excerpt_bytes": 100}
+    dados = io.BytesIO(b"a" * 5000)
+    _sha, escopo, _rec, lidos = a._digere(dados.read, 0)
+    assert escopo == "prefix" and lidos == 1000
+    pequeno = io.BytesIO(b"a" * 500)
+    assert a._digere(pequeno.read, 0)[1] == "full"
+
+
+# ------------------------------------------------------------------------------
+# CONFIGURACAO (auditoria AUD-003)
+# ------------------------------------------------------------------------------
+def test_configuracao_carregada_nao_divide_objeto_com_o_padrao(tmp_path):
+    from src.utils import config_loader as L
+    arq = tmp_path / "c.yaml"
+    arq.write_text("general:\n  mode: daemon\n")
+    cfg = L.load_config(str(arq))
+    chave = next(k for k, v in L.DEFAULT_CONFIG.items()
+                 if isinstance(v, dict) and k not in ("general",))
+    cfg[chave]["__marca__"] = 1
+    assert "__marca__" not in L.DEFAULT_CONFIG[chave]
+
+
+def test_yaml_que_nao_e_mapeamento_e_recusado(tmp_path):
+    from src.utils import config_loader as L
+    arq = tmp_path / "c.yaml"
+    arq.write_text("- so\n- uma lista\n")
+    with pytest.raises(SystemExit):
+        L.load_config(str(arq))
+
+
+# ------------------------------------------------------------------------------
+# RELATORIO E TELAS (auditoria SEC-002, AUD-046)
+# ------------------------------------------------------------------------------
+def test_disco_e_contexto_do_host_saem_escapados():
+    from src.exporters import html_report as H
+    disco = H.render_disk_block({"roots": [{
+        "name": "sda<img src=x>", "size": "1G", "model": "M'x",
+        "children": [{"name": "sda1", "mountpoint": "/mnt/<b>",
+                      "fstype": "xfs"}]}]})
+    assert "<img" not in disco and "<b>/" not in disco
+    assert "toggleDisk(\"sda_img_src_x_\")" in disco
+    ctx = H._format_security_context("u:r:<script>:s0")
+    assert "<script>" not in ctx and "[SELinux]" in ctx
+
+
+def test_estado_da_serie_nao_fica_verde_sem_medida(srv):
+    assert srv.estado_da_serie(True, 0, 0, 0)[0] != "#6bcB77"
+    assert srv.estado_da_serie(True, 5, 2, 0)[0] != "#6bcB77"
+    assert srv.estado_da_serie(True, 5, 0, 1)[0] == "#ff4d4d"
+    assert srv.estado_da_serie(False, 5, 0, 0)[1] == "<b>com ruptura</b>"
+    assert srv.estado_da_serie(True, 5, 0, 0) == ("#6bcB77", "integra")
+
+
+def test_calendario_anterior_traz_so_as_capturas_pedidas(tmp_path):
+    from src.core.database import DatabaseManager
+    db = DatabaseManager(db_path=str(tmp_path / "s.db"), max_snapshots=0)
+    for i in range(8):
+        db.insert_snapshot({"i": i}, agent_uuid="a",
+                           custody={"digest": "d%d" % i})
+    conn = sqlite3.connect(db.db_path)
+    conn.execute("UPDATE snapshots SET timestamp = id")
+    conn.commit()
+    conn.close()
+    linhas = db.get_calendar_rows_before(7, n=3, agent_filter="a")
+    assert [l["id"] for l in linhas] == [4, 5, 6]
+
+
+def test_toda_tecnica_citada_no_codigo_tem_verbete():
+    """Toda Txxxx citada em src/ (achado, texto ou comentario) existe no catalogo."""
+    from src.core.attack import TECHNIQUES
+    citadas = set()
+    for base, _d, nomes in os.walk(os.path.join(RAIZ, "src")):
+        for nome in nomes:
+            if nome.endswith(".py"):
+                texto = io.open(os.path.join(base, nome), encoding="utf-8").read()
+                citadas.update(re.findall(r"\bT1\d{3}(?:\.\d{3})?\b", texto))
+    assert sorted(citadas - set(TECHNIQUES)) == []

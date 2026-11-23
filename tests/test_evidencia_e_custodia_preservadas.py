@@ -142,10 +142,16 @@ def test_lapide_nao_e_entregue_para_decifrar(tmp_path):
     assert db.get_snapshot_details(ids[1]) == {"i": 1}
 
 
-def test_lapide_nao_conta_como_digest_guardado(tmp_path):
+def test_lapide_conta_como_recebida_e_digest_desconhecido_nao(tmp_path):
+    """
+    Revisto em 2026-11-23: a lapide e captura recebida cujo conteudo a retencao
+    do servidor removeu. Sem confirma-la, o agente nunca liberava a copia local
+    da captura que o servidor ja tinha limpado. Digest que o servidor nunca
+    recebeu continua sem confirmacao.
+    """
     db = _banco(tmp_path, teto=1)
     _inserir(db, 2)
-    assert db.digests_present(["d0", "d1"]) == ["d1"]
+    assert sorted(db.digests_present(["d0", "d1", "nunca"])) == ["d0", "d1"]
 
 
 def test_purga_do_agente_registra_quando(tmp_path):

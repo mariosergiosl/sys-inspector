@@ -110,11 +110,13 @@ class Outbox(object):
         return "https://%s:%s" % (self.server_ip, self.server_port)
 
     def _ssl_context(self):
+        # TLS 1.2 no minimo dos dois lados (SEC-007).
+        from src.core.tls import tls_minimo_12
         if self.verify_tls:
-            return ssl.create_default_context()
+            return tls_minimo_12(ssl.create_default_context())
         # Certificado autoassinado em laboratorio: a VERIFICACAO e desligada
         # apenas quando o operador pede explicitamente. A cifra permanece.
-        context = ssl.create_default_context()
+        context = tls_minimo_12(ssl.create_default_context())
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
         return context

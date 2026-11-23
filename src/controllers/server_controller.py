@@ -59,7 +59,10 @@ from src.core.attack import describe, technique_url
 # E allowlist, e nao lista de proibidos, de proposito: um uuid legitimo cabe
 # inteiro em letras, digitos e hifen, entao qualquer coisa fora disso e recusada
 # sem precisar prever a proxima forma de escapar.
-SAFE_ID_PATTERN = re.compile(r'^[A-Za-z0-9\-]{1,64}$')
+# \Z e nao $: em Python o $ tambem casa antes de um fim de linha final, e
+# "abc" seguido de quebra passava (a quebra chegava ao cabecalho Location de
+# /cmdcancel).
+SAFE_ID_PATTERN = re.compile(r'^[A-Za-z0-9\-]{1,64}\Z')
 
 
 def id_valido(valor):
@@ -67,11 +70,76 @@ def id_valido(valor):
     return bool(valor) and bool(SAFE_ID_PATTERN.match(str(valor)))
 
 
+# Teto do corpo de um pedido. Um lote de capturas cifradas e comprimidas fica
+# na casa de poucos MB; o teto existe para que um Content-Length enorme nao
+# faca o servidor tentar ler (e alocar) gigabytes por pedido.
+MAX_CORPO_BYTES = 256 * 1024 * 1024
+
+
+# Linhas exibidas na tabela da tela de custodia; a serie e conferida inteira.
+LINHAS_CUSTODIA = 300
+
+
+def estado_da_serie(ok, n_registros, sem_custodia, com_problema):
+    """
+    Cor e texto do resumo da tela de custodia.
+
+    Verde so quando ha o que conferir e tudo conferiu. Ate 2026-11-20 a barra
+    ficava verde com zero registros e com capturas sem custodia, dizendo
+    "integra" sobre o que nao tinha sido medido (D-020).
+    """
+    if not ok:
+        return "#ff4d4d", "<b>com ruptura</b>"
+    if n_registros == 0:
+        return "#ffd166", "nada a conferir (nenhum registro de custodia)"
+    if com_problema:
+        return "#ff4d4d", "elos integros, com problema na gravacao"
+    if sem_custodia:
+        return ("#ffd166", "integra nos registros existentes, com captura(s) "
+                "sem registro de custodia")
+    return "#6bcB77", "integra"
+
+
+def tamanho_do_corpo(headers):
+    """
+    Tamanho declarado do corpo, validado.
+
+    Devolve o inteiro (0 sem corpo), ou None quando o cabecalho nao e numero,
+    e negativo ou passa de MAX_CORPO_BYTES. Ate 2026-11-20 o valor ia direto
+    para rfile.read, sem teto.
+    """
+    try:
+        tamanho = int(headers.get('Content-Length', 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    if tamanho < 0 or tamanho > MAX_CORPO_BYTES:
+        return None
+    return tamanho
+
+
+def inteiro_da_consulta(consulta, nome, padrao, minimo=None, maximo=None):
+    """
+    Le um parametro inteiro da query string sem derrubar a rota.
+
+    Valor ausente ou que nao e numero vira o padrao; fora da faixa, e limitado.
+    Ate 2026-11-20 /timeline?min=abc respondia erro 500.
+    """
+    try:
+        valor = int((consulta.get(nome) or [padrao])[0])
+    except (TypeError, ValueError):
+        valor = padrao
+    if minimo is not None:
+        valor = max(minimo, valor)
+    if maximo is not None:
+        valor = min(maximo, valor)
+    return valor
+
+
 from src.version import __version__
 from src.core.correlation import (correlate, agrupar_conclusoes,
                                   agrupar_eventos)
 from src.core.commands import CommandQueue, ALLOWED, STUCK_LIMIT
-from src.core.tls import ensure_self_signed_cert
+from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
 from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
@@ -612,10 +680,50 @@ class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
 
+def caminhos_tls(config):
+    """
+    Certificado e chave do servidor: server.ssl_cert/ssl_key, e na falta deles
+    network.ssl_cert/ssl_key.
+
+    O config.yaml de exemplo documenta o par nas duas secoes, e ate 2026-11-20
+    so a server era lida: quem trocava o par em network continuava servindo o
+    autoassinado sem aviso.
+    """
+    srv = (config or {}).get('server') or {}
+    rede = (config or {}).get('network') or {}
+    cert = (srv.get('ssl_cert') or rede.get('ssl_cert')
+            or '/etc/sys-inspector/server_cert.pem')
+    key = (srv.get('ssl_key') or rede.get('ssl_key')
+           or '/etc/sys-inspector/server_key.pem')
+    return cert, key
+
+
+# Cabecalhos de seguranca em toda resposta. O relatorio usa script e estilo
+# embutidos, entao o CSP permite 'unsafe-inline', mas proibe qualquer carga de
+# outra origem, enquadramento por outra pagina e envio de formulario para fora.
+CABECALHOS_SEGURANCA = (
+    ("Content-Security-Policy",
+     "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+     "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "same-origin"),
+    ("Cache-Control", "no-store"),
+    ("Strict-Transport-Security", "max-age=31536000"),
+)
+
+
 class ServerHTTPHandler(BaseHTTPRequestHandler):
     """
     Handles API and Dashboard requests for the Server Mode.
     """
+
+    def end_headers(self):
+        """Acrescenta os cabecalhos de seguranca a toda resposta (SEC-007)."""
+        for nome, valor in CABECALHOS_SEGURANCA:
+            self.send_header(nome, valor)
+        BaseHTTPRequestHandler.end_headers(self)
 
     def _set_headers(self, content_type="text/html", status=200):
         self.send_response(status)
@@ -686,9 +794,6 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Arquivo temporario privado (mkstemp: nome imprevisivel, modo 0600).
         # Era /tmp/sys_server_<thread>.html: nome previsivel, legivel por
         # outros usuarios do servidor, com o relatorio decifrado dentro.
-        fd, tmp_filename = tempfile.mkstemp(prefix="si-relatorio-",
-                                            suffix=".html")
-        os.close(fd)
         # A versao do laudo e a do codigo que o produziu, lida da fonte unica.
         # Estava fixa em "0.61.00", entao todo laudo aberto pelo servidor se
         # declarava produzido por uma versao que nao existe mais: para quem for
@@ -713,8 +818,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             data = dict(data)
             data["generated"] = datetime.datetime.fromtimestamp(
                 capturado).strftime("%Y-%m-%d %H:%M:%S")
-        generate_report(data, tree, tmp_filename, __version__)
+        # O arquivo nasce aqui e o finally cobre a geracao: ate 2026-11-20 ele
+        # era criado antes das consultas ao banco e o finally so comecava depois
+        # do generate_report, entao qualquer excecao no meio deixava o relatorio
+        # decifrado no diretorio temporario.
+        fd, tmp_filename = tempfile.mkstemp(prefix="si-relatorio-",
+                                            suffix=".html")
+        os.close(fd)
         try:
+            generate_report(data, tree, tmp_filename, __version__)
             with open(tmp_filename, "r", encoding="utf-8") as fh:
                 html_content = fh.read()
         finally:
@@ -1182,8 +1294,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def _read_json(self):
         """Le o corpo da requisicao como JSON; None se invalido."""
+        length = tamanho_do_corpo(self.headers)
+        if length is None:
+            return None
         try:
-            length = int(self.headers.get('Content-Length', 0))
             return json.loads(self.rfile.read(length)) if length else {}
         except Exception:
             return None
@@ -1295,6 +1409,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
 
             agent_uuid = data.get('agent_uuid') or self.headers.get('X-Agent-Id') or 'remote'
+            # [SEC-002] O uuid vira chave no banco e aparece em links e textos
+            # de todas as telas. Recusado na entrada quando foge da allowlist
+            # (a mesma das rotas): ate 2026-11-23 qualquer texto do corpo era
+            # gravado, e quem tinha o token plantava marcacao no painel.
+            if not id_valido(agent_uuid):
+                self._reply({"status": "bad_agent_id"}, status=400)
+                return
 
             if self.path == PATH_SLOT:
                 resposta = controller.queue.grant_slots(agent_uuid, data.get('pending', 0))
@@ -1330,10 +1451,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             if self.path == PATH_COMMAND_RESULT:
                 # So o agente a quem o comando foi entregue fecha o comando.
-                controller.commands.report(data.get('id'), data.get('ok'),
-                                           data.get('result', ''),
-                                           agent_uuid=agent_uuid)
-                self._reply({"status": "recorded"})
+                # Recusa responde 409: ate 2026-11-20 era 200 "recorded" mesmo
+                # quando nada foi gravado.
+                gravado = controller.commands.report(
+                    data.get('id'), data.get('ok'), data.get('result', ''),
+                    agent_uuid=agent_uuid)
+                if gravado:
+                    self._reply({"status": "recorded"})
+                else:
+                    self._reply({"status": "refused"}, status=409)
                 return
 
             result = controller.queue.enqueue(agent_uuid, data, origin="remote")
@@ -1361,8 +1487,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if not self._authorized(controller):
                 self._reply({"status": "unauthorized"}, status=401)
                 return
+            content_len = tamanho_do_corpo(self.headers)
+            if content_len is None:
+                self._reply({"status": "bad_request"}, status=413)
+                return
             try:
-                content_len = int(self.headers.get('Content-Length', 0))
                 post_body = self.rfile.read(content_len)
                 data = json.loads(post_body)
 
@@ -1370,21 +1499,23 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # agent_uuid e as metricas quentes. O protocolo completo de
                 # ingestao distribuida (fila, ack, lote) e da Fase 2 (W6).
                 agent_uuid = data.get('agent_uuid', 'remote') if isinstance(data, dict) else 'remote'
+                if not id_valido(agent_uuid):
+                    self._reply({"status": "bad_agent_id"}, status=400)
+                    return
                 bundle = data.get('bundle', data) if isinstance(data, dict) else data
                 metrics = data.get('metrics', {}) if isinstance(data, dict) else {}
                 success = controller.db.insert_snapshot(bundle, agent_uuid=agent_uuid, metrics=metrics)
 
                 if success:
                     controller.logger.info(f"[API] Received Snapshot from {data.get('agent_uuid', 'unknown')}")
-                    self._set_headers(status=201, content_type="application/json")
-                    self.wfile.write(b'{"status": "received"}')
+                    self._reply({"status": "received"}, status=201)
                 else:
-                    self._set_headers(status=500, content_type="application/json")
-                    self.wfile.write(b'{"status": "db_error"}')
+                    self._reply({"status": "db_error"}, status=500)
             except Exception as e:
+                # A mensagem da excecao ia para o corpo montada a mao, como
+                # text/html e sem escape; o detalhe fica no log do servidor.
                 controller.logger.error(f"[API] Error: {e}")
-                self._set_headers(status=400)
-                self.wfile.write(f'{{"status": "error", "msg": "{str(e)}"}}'.encode())
+                self._reply({"status": "error"}, status=400)
         else:
             self._set_headers(status=404)
 
@@ -1762,7 +1893,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         conferidas = [l for l in linhas if l["check"]]
         com_problema = [l for l in conferidas if l["check"].get("problemas")]
 
-        cor = "#6bcB77" if ok and not com_problema else "#ff4d4d"
+        cor, estado = estado_da_serie(ok, len(registros), sem_custodia,
+                                      len(com_problema))
         resumo = (
             "<div style='border-left:4px solid %s;padding:8px 12px;"
             "background:#1b1b1b;margin:10px 0'>"
@@ -1773,7 +1905,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "problema. Capturas gravadas antes desta conferencia existir "
             "aparecem como nao conferidas.<br>"
             "<span style='color:#999'>Assinatura: %s.</span></div>"
-            % (cor, "integra" if ok else "<b>com ruptura</b>", len(registros),
+            % (cor, estado, len(registros),
                lapides, sem_custodia, len(conferidas), len(com_problema),
                _esc(ASSINATURA_NAO_CONFERIDA)))
         if problemas:
@@ -1781,10 +1913,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
                                                for p in problemas[:50]))
 
+        if len(linhas) > LINHAS_CUSTODIA:
+            resumo += ("<p style='color:#999'>Tabela com as %d capturas mais "
+                       "recentes de %d; a serie acima foi conferida inteira.</p>"
+                       % (LINHAS_CUSTODIA, len(linhas)))
         corpo_tab = ""
-        for l in reversed(linhas[-300:]):
+        for l in reversed(linhas[-LINHAS_CUSTODIA:]):
             c = l["check"] or {}
             probs = c.get("problemas") or []
+            # Sem conferencia na gravacao, a coluna diz isso; "nada encontrado"
+            # so quando houve conferencia e ela nao achou problema (D-020).
+            texto_probs = ("; ".join(probs) if probs
+                           else "nada encontrado" if l["check"]
+                           else "nao conferida")
             corpo_tab += (
                 "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                 "<td>%s</td><td style='color:%s'>%s</td></tr>"
@@ -1794,7 +1935,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                    _esc(c.get("elo", "nao conferida")),
                    _esc(c.get("chave", "nao conferida")),
                    "#ff4d4d" if probs else "#777",
-                   _esc("; ".join(probs)) if probs else "nada encontrado"))
+                   _esc(texto_probs)))
         tabela = ("<table><thead><tr><th>Captura</th><th>Gravada em</th>"
                   "<th>Guarda</th><th>Conteudo x digest</th><th>Elo</th>"
                   "<th>Chave</th><th>Problemas</th></tr></thead><tbody>%s"
@@ -1809,6 +1950,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """Mostra o que mudou entre duas capturas do mesmo agente."""
         caminho, _, consulta = self.path.partition("?")
         agent_uuid = caminho.strip("/").split("/")[-1]
+        if not id_valido(agent_uuid):
+            self._recusa_id(agent_uuid)
+            return
         args = urlparse.parse_qs(consulta or "")
 
         try:
@@ -1819,18 +1963,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"Informe as duas capturas a comparar.")
             return
 
+        # Momento de cada captura: comparar "#467 com #469" nao diz nada sobre
+        # o intervalo, e o intervalo e o que da sentido a diferenca.
+        momentos = dict((c["id"], c["timestamp"]) for c in
+                        controller.db.get_history(0, time.time(),
+                                                  agent_filter=agent_uuid))
+        # As duas capturas tem de ser do agente da URL. Ate 2026-11-20 a
+        # comparacao abria qualquer par de ids, inclusive de outro host, sob o
+        # nome do agente que estava no caminho.
+        if id_a not in momentos or id_b not in momentos:
+            self._set_headers(status=404)
+            self.wfile.write(b"Capture not found for this agent.")
+            return
+
         antes = controller.decrypt(controller.db.get_snapshot_details(id_a))
         depois = controller.decrypt(controller.db.get_snapshot_details(id_b))
         if not antes or not depois:
             self._set_headers(status=404)
             self.wfile.write(b"Capture not found or could not be decrypted.")
             return
-
-        # Momento de cada captura: comparar "#467 com #469" nao diz nada sobre
-        # o intervalo, e o intervalo e o que da sentido a diferenca.
-        momentos = dict((c["id"], c["timestamp"]) for c in
-                        controller.db.get_history(0, time.time(),
-                                                  agent_filter=agent_uuid))
         ts_a = momentos.get(id_a)
         ts_b = momentos.get(id_b)
 
@@ -2028,8 +2179,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # agentes, 300 eventos cobriam pouco mais de um minuto, de modo que um
         # cenario executado treze minutos antes ficava de fora e parecia nao ter
         # sido capturado.
-        minutos = int((args.get("min") or ["60"])[0])
-        limite = int((args.get("limit") or ["1500"])[0])
+        minutos = inteiro_da_consulta(args, "min", 60, 1, 60 * 24 * 366)
+        limite = inteiro_da_consulta(args, "limit", 1500, 1, 20000)
         desde = time.time() - (minutos * 60)
         # Tipos escolhidos pelo analista. Lista vazia significa "todos", e nao
         # "nenhum": a tela abre mostrando tudo.
@@ -2248,10 +2399,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             pivo = ""
             if detalhe.get("pid") and ev.get("agent_uuid"):
                 cap = ev.get("capture_id")
+                # [SEC-002] uuid e pid vem da captura do agente: escapados.
                 destino = ("/agent/%s%s#pid=%s"
-                           % (ev["agent_uuid"],
-                              ("?capture=%s" % cap) if cap else "",
-                              detalhe["pid"]))
+                           % (_esc(ev["agent_uuid"]),
+                              ("?capture=%s" % _esc(cap)) if cap else "",
+                              _esc(detalhe["pid"])))
                 pivo = ("<a href='%s' title='Abrir este processo na arvore da "
                         "captura de onde este evento saiu. Se ainda assim ele "
                         "nao aparecer, a propria tela avisa.' "
@@ -2770,7 +2922,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           _identifica_agente(frota.get(r["agent_uuid"]),
                                              r["agent_uuid"]),
                           cor, r["status"], _fmt_datahora(r["created_at"]),
-                          espera, duracao, r.get("requested_by") or "-",
+                          espera, duracao, _esc(r.get("requested_by") or "-"),
                           resultado, atalhos))
 
         if not linhas:
@@ -2988,7 +3140,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # deixa o operador sem saber se e zero ou se parou de reportar.
             sev_itens = ""
             for level, color in sev_colors.items():
-                qty = findings.get(level, 0)
+                qty = _esc(findings.get(level, 0))
                 style = (f"background:{color}; color:#1e1e1e"
                          if qty else "background:#2a2a2a; color:#555")
                 sev_itens += (f"<span class='sev-cel' style='{style}' "
@@ -3037,6 +3189,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                "servidor'>desde ha %s</div>" % desde)
             border_style = risk_border or ("border-left: 4px solid #51cf66;" if is_online else "border-left: 4px solid #ff6b6b;")
 
+            # [SEC-002] hostname e uuid vem do agente (o uuid, do corpo do
+            # pedido de ingestao) e entravam crus no HTML e no href: quem tinha
+            # o token plantava script no painel do analista. Escapados aqui,
+            # depois do ultimo uso como chave de consulta.
+            host = _esc(host)
+            uuid = _esc(uuid)
             rows += f"""
             <tr style='background:#252526; border-bottom:1px solid #333; {border_style}'>
                 <td>
@@ -3299,21 +3457,21 @@ class ServerController:
         Autoassinado e o padrao para nao exigir uma PKI antes do primeiro uso;
         num ambiente com CA propria basta apontar cert e key na configuracao.
         """
-        srv_cfg = self.config.get('server', {}) or {}
-        cert = srv_cfg.get('ssl_cert', '/etc/sys-inspector/server_cert.pem')
-        key = srv_cfg.get('ssl_key', '/etc/sys-inspector/server_key.pem')
+        cert, key = caminhos_tls(self.config)
 
         try:
             ensure_self_signed_cert(cert, key)
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
             context.load_cert_chain(certfile=cert, keyfile=key)
             server.socket = context.wrap_socket(server.socket, server_side=True)
             self.logger.info("[HTTPS] TLS enabled using %s", cert)
             return True
         except Exception as exc:
-            # Falhar aqui nao pode deixar o servidor mudo: ele volta a HTTP e
-            # avisa, para o operador decidir, em vez de simplesmente sumir.
-            self.logger.error("[HTTPS] Could not enable TLS (%s); serving plain HTTP", exc)
+            # Falha aqui faz run() recusar a subida (D-033). A mensagem dizia
+            # "serving plain HTTP", que nao acontece desde que o texto claro
+            # saiu do codigo.
+            self.logger.error("[HTTPS] Could not enable TLS with %s / %s: %s",
+                              cert, key, exc)
             return False
 
     def run(self):
@@ -3342,7 +3500,8 @@ class ServerController:
             self.logger.critical(
                 "[HTTPS] Nao foi possivel ativar TLS na porta %s. O servidor "
                 "NAO vai subir: esta ferramenta nao serve evidencia forense em "
-                "texto claro. Confira network.ssl_cert e network.ssl_key, ou "
+                "texto claro. Confira server.ssl_cert e server.ssl_key (ou "
+                "network.ssl_cert e network.ssl_key), ou "
                 "deixe os dois ausentes para que um par autoassinado seja "
                 "gerado automaticamente.", port)
             server.server_close()
@@ -3379,13 +3538,16 @@ class ServerController:
             decifrar tudo de novo a cada abertura da tela.
             """
             dados = self.decrypt(payload.get("bundle"))
+            falhou = bool(dados is None and self.priv_key
+                          and payload.get("bundle"))
             # [C-171] Confere a custodia na gravacao: conteudo contra o digest,
             # elo com a anterior do mesmo agente, continuidade da chave. Roda
             # mesmo sem a chave do analista (o conteudo fica "nao conferido").
             try:
                 resultado = conferir_na_ingestao(
                     payload.get("custody"), dados,
-                    self.db.get_previous_custody(agent_uuid, snap_id))
+                    self.db.get_previous_custody(agent_uuid, snap_id),
+                    falha_decifragem=falhou)
                 self.db.set_custody_check(snap_id, resultado)
                 if resultado.get("problemas"):
                     self.logger.warning("[CUSTODY] Capture %s of %s: %s",

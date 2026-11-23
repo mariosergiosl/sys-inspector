@@ -148,6 +148,11 @@ _INTERPRETADORES_UNIT = _SHELLS + ("python", "python2", "python3", "perl",
 _PALAVRAS_SHELL = ("if", "then", "else", "elif", "fi", "do", "done", "while",
                    "until", "for", "!", "exec", "nohup", "time", "command")
 _RE_EXEC = re.compile(r"^\s*Exec[A-Za-z]*\s*=\s*(.+)$", re.M)
+# Comandos que executam o argumento seguinte; ". " e "source" leem o arquivo e
+# o executam no proprio shell, e "eval" executa o texto.
+_REPASSADORES = ("env", "nice", "nohup", "setsid", "stdbuf", "ionice",
+                 "chrt", "timeout", "exec")
+_EXECUTA_ARQUIVO = (".", "source", "eval")
 _RE_ATRIBUICAO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -167,13 +172,21 @@ def _primeiro_comando_inseguro(script):
     for trecho in re.split(r";|&&|\|\||\||\n", script or ""):
         palavras = trecho.strip().split()
         while palavras and (palavras[0] in _PALAVRAS_SHELL
-                            or _RE_ATRIBUICAO.match(palavras[0])):
+                            or _RE_ATRIBUICAO.match(palavras[0])
+                            or _nome(palavras[0]) in _REPASSADORES
+                            or palavras[0].startswith("-")):
             palavras.pop(0)
         if not palavras:
             continue
         achado = _inseguro(palavras[0])
         if achado:
             return achado
+        if palavras[0] in _EXECUTA_ARQUIVO:
+            for arg in palavras[1:]:
+                achado = _inseguro(arg.strip("'\""))
+                if achado:
+                    return achado
+            continue
         if _nome(palavras[0]) in _INTERPRETADORES_UNIT:
             for arg in palavras[1:]:
                 if not arg.startswith("-"):
@@ -190,12 +203,22 @@ def unit_executa_de_caminho_inseguro(conteudo):
 
     PARAMETER conteudo: texto da unit.
     """
-    for valor in _RE_EXEC.findall(conteudo or ""):
+    # Linha terminada em barra invertida continua na seguinte (systemd.syntax).
+    texto = re.sub(r"\\\r?\n", " ", conteudo or "")
+    for valor in _RE_EXEC.findall(texto):
         valor = valor.strip().lstrip("-@:+!")
         try:
             tokens = shlex.split(valor)
         except ValueError:
             tokens = valor.split()
+        # Invocador que so repassa o comando (/usr/bin/env, nice, setsid):
+        # o executado de fato e o primeiro argumento depois das opcoes.
+        while tokens and _nome(tokens[0]) in _REPASSADORES:
+            tokens = tokens[1:]
+            while tokens and (tokens[0].startswith("-")
+                              or _RE_ATRIBUICAO.match(tokens[0])
+                              or re.match(r"^\d+[smhd]?$", tokens[0])):
+                tokens = tokens[1:]
         if not tokens:
             continue
         exe = tokens[0]
@@ -203,8 +226,11 @@ def unit_executa_de_caminho_inseguro(conteudo):
         if achado:
             return achado
         nome = _nome(exe)
-        if nome in _SHELLS and "-c" in tokens:
-            i = tokens.index("-c")
+        # -c pode vir agrupado com outras opcoes (sh -ec "...").
+        pos_c = [i for i, t in enumerate(tokens[1:], 1)
+                 if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", t)]
+        if nome in _SHELLS and pos_c:
+            i = pos_c[0]
             if i + 1 < len(tokens):
                 achado = _primeiro_comando_inseguro(tokens[i + 1])
                 if achado:
@@ -237,6 +263,20 @@ def _linhas_efetivas(texto):
             if l.strip() and not l.strip().startswith("#")]
 
 
+def _doas_sem_senha_sem_cmd(regra):
+    """
+    Regra do doas que permite sem senha e sem restringir o comando.
+
+    As opcoes vem entre permit e a identidade em qualquer ordem
+    (permit keepenv nopass maria); ate 2026-11-20 so "permit nopass" no
+    inicio era reconhecido.
+    """
+    palavras = regra.split()
+    if not palavras or palavras[0] != "permit":
+        return False
+    return "nopass" in palavras and "cmd" not in palavras
+
+
 def _collect_sudoers():
     """
     Regras de sudo e doas: quem pode virar root, e o que roda ao virar.
@@ -250,17 +290,23 @@ def _collect_sudoers():
     caminhos = ["/etc/sudoers"] + sorted(glob.glob("/etc/sudoers.d/*"))
     caminhos += ["/etc/doas.conf", "/usr/local/etc/doas.conf"]
     lidos = 0
+    ilegiveis = []
     for path in caminhos:
         if not os.path.isfile(path):
             continue
         lidos += 1
+        # _read_text devolve "" sem distinguir arquivo vazio de arquivo sem
+        # permissao de leitura; sem esta conferencia o inventario contava como
+        # lido um sudoers que ninguem leu.
+        if not os.access(path, os.R_OK):
+            ilegiveis.append(path)
         meta = _stat_info(path)
         content = _read_text(path)
         regras = _linhas_efetivas(content)
         unsafe = _has_unsafe_path("\n".join(regras), UNSAFE_PREFIXES_USUARIO)
         livres = [r for r in regras
                   if re.search(r"NOPASSWD\s*:\s*ALL\b", r)
-                  or re.match(r"^permit\s+nopass\b(?!.*\bcmd\b)", r)]
+                  or _doas_sem_senha_sem_cmd(r)]
         severity, reasons = _escalate(meta, base=SEV_INFO)
         if unsafe:
             findings.append(_apply_provenance(Finding(
@@ -296,8 +342,12 @@ def _collect_sudoers():
             title="Privilege rules inventoried", severity=SEV_INFO,
             source=SRC_PERSISTENCE, category="persistence",
             target="/etc/sudoers, /etc/sudoers.d, doas.conf",
-            description="sudo and doas rule files read in this capture.",
-            evidence={"count": lidos}))
+            description=("sudo and doas rule files read in this capture."
+                         if not ilegiveis else
+                         "sudo and doas rule files found; %d could not be read "
+                         "and were NOT checked." % len(ilegiveis)),
+            evidence={"count": lidos - len(ilegiveis),
+                      "unreadable": ilegiveis}))
     return findings
 
 
@@ -326,7 +376,8 @@ def _collect_user_shell_init():
         prefixos = UNSAFE_PREFIXES_USUARIO if usuario else UNSAFE_PREFIXES
         unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
                                   prefixos)
-        severity, reasons = _escalate(meta, base=SEV_INFO)
+        severity, reasons = _escalate(meta, base=SEV_INFO,
+                                      nome_oculto_esperado=bool(usuario))
         dono = (" of %s" % usuario) if usuario else ""
         if unsafe:
             finding = Finding(
@@ -407,7 +458,7 @@ def _apply_provenance(finding, path):
     return finding
 
 
-def _escalate(meta, base=SEV_LOW):
+def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
     """
     Ajusta a severidade de um item de persistencia conforme os indicadores
     forenses presentes nos metadados (gravacao por qualquer usuario, nome
@@ -419,11 +470,16 @@ def _escalate(meta, base=SEV_LOW):
         severity = SEV_HIGH
         reasons.append("world-writable")
     name = os.path.basename(meta.get("path", ""))
-    if name.startswith("."):
+    # Nome com ponto so e "oculto" quando o mecanismo nao espera ponto: o
+    # .bashrc e o .profile de cada conta SAO o nome esperado. Ate 2026-11-20
+    # todo arquivo de shell de usuario saia High por "hidden name".
+    if name.startswith(".") and not nome_oculto_esperado:
         severity = SEV_HIGH
         reasons.append("hidden name")
     if _is_recent(meta):
-        if severity == SEV_LOW:
+        # Base Info tambem sobe: sudoers e arquivos de shell partem de Info, e
+        # a alteracao recente deles ficava invisivel (so Low subia).
+        if severity in (SEV_INFO, SEV_LOW):
             severity = SEV_MEDIUM
         reasons.append("modified in the last 24h")
     return severity, reasons

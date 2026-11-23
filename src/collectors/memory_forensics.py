@@ -137,6 +137,19 @@ def check_executable_backing(pid):
                  "replaced": False, "mapped_inode": None, "disk_inode": None}
 
     if apagado:
+        # Apagado E com arquivo novo no mesmo caminho e substituicao (mv por
+        # cima, ou unlink e gravacao nova), nao so remocao. Ate 2026-11-20 este
+        # ramo devolvia replaced=False antes de comparar, e a troca mais comum
+        # nunca era dita aqui.
+        try:
+            resultado["disk_inode"] = os.stat(caminho).st_ino
+        except OSError:
+            return resultado
+        for r in _ler_mapas(pid):
+            if r["path"] == alvo and "x" in r["perms"]:
+                resultado["mapped_inode"] = r["inode"]
+                break
+        resultado["replaced"] = True
         return resultado
 
     inode_mapeado = None
@@ -244,7 +257,7 @@ def collect_memory_forensics(processos, acquirer=None):
 
             achados.append(Finding(
                 title="Memoria gravavel e executavel em %s (PID %d)"
-                      % (os.path.basename(cmd.split()[0]) if cmd else "?", pid),
+                      % (os.path.basename((cmd.split() or ["?"])[0]), pid),
                 severity=SEV_LOW if interpretador else SEV_HIGH,
                 source=SRC_HEURISTIC,
                 category="memory",
@@ -307,9 +320,26 @@ def collect_memory_forensics(processos, acquirer=None):
                 except Exception as exc:
                     LOG.error("[MEM] Aquisicao de %s falhou: %s",
                               lastro["path"], exc)
+            # Atualizacao de pacote tambem troca o arquivo com o servico no ar:
+            # o arquivo novo confere com o pacote, e o processo so precisa ser
+            # reiniciado. Esse caso desce para Low e diz isso; arquivo novo
+            # fora de pacote, ou divergente dele, continua High.
+            prov = {}
+            try:
+                from src.collectors.integrity import describe_provenance
+                prov = describe_provenance(lastro["path"]) or {}
+            except Exception:
+                prov = {}
+            lastro["provenance"] = prov
+            de_pacote = bool(prov.get("packaged")) and prov.get("verified") is True
+            nota_pacote = (
+                " O arquivo atual pertence ao pacote %s e confere com ele: o "
+                "mais provavel e uma atualizacao de pacote com o processo ainda "
+                "rodando a versao anterior, que precisa ser reiniciado."
+                % prov.get("package")) if de_pacote else ""
             achados.append(Finding(
                 title="Binario em execucao foi substituido no disco (PID %d)" % pid,
-                severity=SEV_HIGH,
+                severity=SEV_LOW if de_pacote else SEV_HIGH,
                 source=SRC_HEURISTIC,
                 category="memory",
                 target=lastro["path"],
@@ -318,8 +348,9 @@ def collect_memory_forensics(processos, acquirer=None):
                     "aponta hoje para o inode %s: o binario foi trocado com o "
                     "processo ainda rodando. Uma verificacao feita apenas no "
                     "disco nao perceberia, porque o disco ja mostra o arquivo "
-                    "novo, coerente consigo mesmo."
-                    % (lastro["mapped_inode"], lastro["disk_inode"])),
+                    "novo, coerente consigo mesmo.%s"
+                    % (lastro["mapped_inode"], lastro["disk_inode"],
+                       nota_pacote)),
                 evidence=lastro,
                 technique="T1036",
                 confidence=CONF_PROBABLE,

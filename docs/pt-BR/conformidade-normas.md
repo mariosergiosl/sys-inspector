@@ -31,7 +31,7 @@ primeiro o que some primeiro.
 | Item da norma | Situação | Evidência |
 |---|---|---|
 | Coletar antes registradores, cache e memória | **Fora de escopo** | Captura de memória bruta é análise aprofundada, fora do host (D-032). A ferramenta aponta a região suspeita e encaminha (`src/core/acquisition.py`, campo `referral` em `src/core/findings.py`) |
-| Tabela de rotas, cache ARP, tabela de processos, estatísticas de kernel | **Coberto** | `src/collectors/system_inventory.py` e `src/collectors/process_tree.py`; sondas eBPF em `src/probes/base_trace.c` |
+| Tabela de rotas, cache ARP, tabela de processos, estatísticas de kernel | **Parcial** | Tabela de processos e estatísticas: `src/collectors/process_tree.py` e sondas eBPF em `src/probes/base_trace.c`. Da tabela de rotas só a rota padrão é coletada (`ip route show default`, em `src/collectors/system_inventory.py`); a tabela completa e o cache ARP não são coletados (corrigido em 2026-11-23: a linha dizia Coberto) |
 | Sistemas de arquivos temporários | **Parcial** | Detecta execução a partir de `/tmp`, `/dev/shm`, `/var/tmp`, `/run/shm` (`UNSAFE_EXEC_PREFIXES`). Não preserva o conteúdo integral desses caminhos |
 | Disco | **Parcial** | Hash e recorte de arquivos suspeitos, com cópia integral quando cabe no teto (`Acquirer.acquire_file`). Imagem de disco é análise aprofundada, fora do host |
 | Registro remoto e monitoramento | **Coberto** | Entrega ao servidor central por HTTPS com token (`src/core/outbox.py`, decisão D-033) |

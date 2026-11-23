@@ -369,13 +369,15 @@ ASSINATURA_NAO_CONFERIDA = ("nao conferida: o servidor nao tem a chave publica "
                             "do agente, so a impressao digital")
 
 
-def conferir_na_ingestao(registro, conteudo, anterior):
+def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False):
     """
     Confere uma captura recem-gravada contra a propria custodia e a anterior.
 
     PARAMETER registro: custodia da captura (dict) ou None.
     PARAMETER conteudo: captura decifrada (dict) ou None, quando nao ha chave.
     PARAMETER anterior: custodia da captura anterior do MESMO agente, ou None.
+    PARAMETER falha_decifragem: True quando o servidor TEM a chave e mesmo
+              assim nao conseguiu decifrar (pacote corrompido ou adulterado).
     Devolve dict com conteudo, elo, chave, assinatura e a lista de problemas.
     """
     problemas = []
@@ -385,7 +387,14 @@ def conferir_na_ingestao(registro, conteudo, anterior):
                 "problemas": ["captura sem registro de custodia"],
                 "conferido_em": time.time()}
 
-    if conteudo is None:
+    # Decifragem que falha com a chave presente nao e "sem chave": ate
+    # 2026-11-20 os dois casos davam o mesmo None e o pacote corrompido passava
+    # como "nao conferido", sem problema registrado.
+    if conteudo is None and falha_decifragem:
+        estado_conteudo = "falha ao decifrar"
+        problemas.append("o servidor tem a chave e nao conseguiu decifrar a "
+                         "captura (pacote corrompido ou adulterado)")
+    elif conteudo is None:
         estado_conteudo = "nao conferido (sem a chave do analista)"
     elif verify_payload(conteudo, registro):
         estado_conteudo = "ok"
@@ -393,8 +402,17 @@ def conferir_na_ingestao(registro, conteudo, anterior):
         estado_conteudo = "divergente"
         problemas.append("o conteudo nao corresponde ao digest registrado")
 
-    if registro.get("previous_digest") == GENESIS:
+    # GENESIS so vale como primeira captura quando o servidor nao guarda
+    # nenhuma anterior do agente. Com anterior guardada, e a cadeia reiniciada
+    # no meio da serie (banco local do agente apagado ou trocado), que a
+    # conferencia da serie acusa como ruptura; a ingestao passava como valida.
+    tem_anterior = bool(anterior and anterior.get("digest"))
+    if registro.get("previous_digest") == GENESIS and not tem_anterior:
         estado_elo = "primeira captura"
+    elif registro.get("previous_digest") == GENESIS:
+        estado_elo = "cadeia reiniciada"
+        problemas.append("a captura declara inicio de cadeia, mas o servidor "
+                         "ja guarda capturas anteriores deste agente")
     elif not anterior or not anterior.get("digest"):
         estado_elo = "anterior nao guardada aqui"
         problemas.append("a captura anterior deste agente nao esta no servidor")
@@ -430,11 +448,16 @@ def conferir_serie(registros):
     tela de conferencia sob demanda.
     """
     ok, problemas = verify_chain(registros)
-    for i in range(1, len(registros or [])):
-        fp = registros[i].get("agent_key_fingerprint")
-        ant = registros[i - 1].get("agent_key_fingerprint")
-        if fp and ant and fp != ant and \
-                registros[i].get("agent_key_event") != "created":
+    # Compara com a ULTIMA impressao digital conhecida, nao so com o registro
+    # imediatamente anterior: um registro sem impressao no meio escondia a
+    # troca de chave entre o anterior a ele e o seguinte.
+    ant = None
+    for i, registro in enumerate(registros or []):
+        fp = registro.get("agent_key_fingerprint")
+        if not fp:
+            continue
+        if ant and fp != ant and registro.get("agent_key_event") != "created":
             problemas.append("record %d: agent key changed without a creation "
                              "event" % i)
+        ant = fp
     return (not problemas), problemas

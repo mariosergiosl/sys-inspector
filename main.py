@@ -152,7 +152,10 @@ def main():
             sys.exit(1)
 
     # 3. Argument Parsing
-    parser = argparse.ArgumentParser(description="Sys-Inspector v0.80 Agent")
+    # A descricao usa a versao da fonte unica; estava fixa em "v0.80 Agent".
+    from src.version import __version__ as versao_atual
+    parser = argparse.ArgumentParser(
+        description="Sys-Inspector %s (agent and server)" % versao_atual)
 
     # NOTE: default=None ensures we don't override config.yaml if flag is missing
     parser.add_argument("--mode", choices=['daemon', 'server'],
@@ -235,7 +238,9 @@ def main():
 
     # Override Interval if provided in CLI (applies to Snapshot duration or Daemon interval)
     if args.interval:
-        config['snapshot']['duration'] = args.interval
+        # A secao snapshot nao existe mais no config.yaml (o modo snapshot saiu
+        # em C-134); o acesso direto levantava KeyError com --interval.
+        config.setdefault('snapshot', {})['duration'] = args.interval
         # Note: For daemon, CLI interval usually overrides the sleep interval,
         # but config.yaml is preferred for complex duty cycles.
         if 'daemon' not in config: config['daemon'] = {}

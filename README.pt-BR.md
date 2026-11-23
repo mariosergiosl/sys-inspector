@@ -48,10 +48,10 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
   * **Suporte a Logo:** Embute o logo da sua organização automaticamente.
   * **Badges Visuais:** Identificação instantânea de `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]`.
   * **Barra com Estado Ativo:** A barra do relatório destaca a ordenação e o filtro aplicados no momento.
-* **Segurança do Dashboard (opcional):**
-  * **Autenticação HTTP Basic:** Credenciais com hash PBKDF2, funcionando em HTTP e HTTPS.
-  * **HTTPS com certificado autoassinado automático:** Sem PKI manual; certificados próprios são respeitados.
-  * Ambos desligados por padrão (veja a seção "Segurança do Dashboard" abaixo).
+* **Segurança do Dashboard:**
+  * **HTTPS sempre:** É o único transporte do servidor (D-033). Sem PKI manual, um par autoassinado é gerado na primeira subida; certificados próprios são respeitados. Se o TLS não puder ser ativado, o servidor não sobe.
+  * **Autenticação HTTP Basic (opcional, desligada por padrão):** Credenciais com hash PBKDF2.
+  * Detalhes na seção "Segurança do Dashboard" abaixo.
 
 ## Requisitos
 
@@ -160,7 +160,7 @@ A aplicação detecta, redimensiona (altura máxima de 40px), codifica em Base64
 
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
-Ambos são **opcionais e desligados por padrão**, então instalações existentes não são afetadas. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`).
+O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.
 
 ### Autenticação HTTP Basic
 

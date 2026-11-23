@@ -23,6 +23,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`mkstemp`, mode 0600) instead of a predictable name in `/tmp`.
 - The server listens on `network.bind_address` instead of always `0.0.0.0`.
 
+- **Agent ids are validated at ingestion.** The `agent_uuid` sent in the body
+  became a database key and appeared in links and text on every screen; any
+  text was accepted, so a token holder could plant markup in the analyst's
+  panel. Ids outside letters, digits and hyphen are refused with 400.
+- Host data in the dashboard and in the report is escaped: hostname and agent
+  id in the fleet table, the timeline pivot link, disk names, mount points,
+  models and HCTL from `lsblk`, security context, cgroup path, network error
+  counters, process start time and duration, and the host name in the report
+  corner. The disk toggle receives the sanitized name instead of the raw one.
+- The agent id check uses `\Z`: with `$`, an id followed by a line break
+  passed and the break reached the `Location` header.
+- Security headers on every response: `Content-Security-Policy`
+  (`frame-ancestors 'none'`, no external loads), `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Cache-Control: no-store` and
+  `Strict-Transport-Security`.
+- TLS 1.2 minimum on the server and on the agent.
+- Request bodies are capped (256 MB) and a decompressed capture is capped
+  (512 MB); a few KB that expanded to gigabytes no longer reach memory.
+- `/diff/<uuid>` only compares captures of the agent in the URL.
+- Private keys (agent identity, analyst key, TLS key) are created with mode
+  0600 from the first byte, instead of `open` followed by `chmod`.
+- The webhook accepts only `http` and `https`, does not follow redirects, and
+  the Telegram token is removed from log messages; certificate verification
+  for `api.telegram.org` is always on.
+- The test scenario log in `/tmp` is created with `O_EXCL` and `O_NOFOLLOW`,
+  and the scenario duration is limited to 30 to 3600 seconds.
+- The decrypted report temporary file is removed even when report generation
+  fails.
+- The legacy `/upload` route no longer echoes the exception text in an
+  unescaped body.
+
 ### Added
 
 - **The chain of custody is checked.** It was built and never verified. The
@@ -45,6 +76,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no command restriction), and the shell startup files of every account plus
   `/etc/bashrc` and zsh.
 
+- **systemd unit for the server role** (`sys-inspector-server.service`), in
+  the `server` subpackage, with `rcsys-inspector-server`.
+- The self-signed certificate carries `127.0.0.1` as an IP address SAN.
+- ATT&CK catalogue entry `T1070.004` (File Deletion), already cited by the
+  deleted-binary explanation; a test now requires a catalogue entry for every
+  technique cited anywhere in `src/`.
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
@@ -56,6 +94,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The CI runs on current GitHub actions** (`checkout` and `setup-python` v7,
   on Node.js 24), replacing v3, which ran on the Node.js 20 being retired.
+
+- **Recent modification raises persistence findings again.** Every
+  persistence collector starts from Info, and the 24h rule only raised Low, so
+  "recently modified" findings for systemd units, cron, startup scripts, module
+  autoload, PAM, `authorized_keys`, sudoers and shell files were never emitted
+  since August. Info now rises to Medium. Expect these findings after package
+  updates or configuration changes made in the last 24 hours.
+- A running binary replaced on disk is reported when the old file shows as
+  `(deleted)` and a new file exists at the same path. When the new file
+  belongs to a package and matches it, the finding is Low and says the process
+  needs a restart after the package update.
+- The server reads the TLS pair from `server.ssl_cert`/`ssl_key` and falls back
+  to `network.ssl_cert`/`ssl_key`, both documented in `config.yaml`; the error
+  message no longer says it serves plain HTTP.
+- The agent reloads `idle_mode` and `capture_every` with the rest of the
+  configuration.
+- The custody screen is green only when there is something to check and all of
+  it checks; with no records, or with captures lacking custody, it says so in
+  yellow. Rows without an ingestion check say "nao conferida" instead of
+  "nada encontrado", and the table says when it shows only the latest 300.
+- The report clock line says when the clock was measured and is within margin.
+- A tombstone on the server counts as received when the agent asks which
+  captures are stored, so the agent releases its local copy of a capture the
+  server's retention already cleaned.
 
 ### Fixed
 
@@ -146,6 +208,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pivot_root` loop created one with `mktemp -d` every 6 seconds and never
   removed it, about 50 per 300-second run. The mount point now lives in the
   scenario's own directory and is removed on every pass.
+- A user's `.bashrc`, `.profile` and other shell startup files were reported
+  as High for "hidden name" on every account.
+- A capture declaring the start of a chain while the server already holds
+  earlier captures of that agent passed the ingestion check as "primeira
+  captura"; it is now a chain restart with a problem recorded.
+- A capture the server holds the key for but cannot decrypt was recorded as
+  "sem a chave do analista"; it is now "falha ao decifrar" with a problem.
+- The custody series check missed a key change hidden behind a record without
+  fingerprint.
+- `doas` rules with options before `nopass` (`permit keepenv nopass user`) were
+  not recognised; a sudoers file that could not be read was counted as read.
+- The unit check missed `sh -ec`, `/usr/bin/env` and similar launchers,
+  `source`, `.` and `eval`, and continuation lines.
+- Command results: only a delivered command (or one expired without return)
+  is closed, a refused result answers 409 instead of 200, and a finished
+  command is no longer overwritten.
+- `/timeline?min=abc` answered 500.
+- `--interval` raised KeyError (the `snapshot` section no longer exists); the
+  argument parser described itself as "v0.80 Agent".
+- The package verification left a zombie process after a timeout.
+- A memory finding raised IndexError for a command line made only of spaces.
+- Hidden process scan: after PID wraparound the range shrank to 65536 and
+  skipped live high PIDs; thread count divergence is now confirmed in two
+  rounds, like hidden PIDs.
+- Acquisition: a hash of an object of unknown size that stopped at the ceiling
+  was labelled "whole object" (now "prefix"); the budget counts the bytes
+  actually copied; an invalid PID no longer raises inside the error handler.
+- The capture calendar read the whole history to pick a few previous captures;
+  it now reads them by id.
+- The configuration loader shared dicts with the defaults, and a YAML root that
+  is not a mapping failed far from the cause.
 
 ## [1.4.1] - 2026-10-10
 

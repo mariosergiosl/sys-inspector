@@ -283,10 +283,15 @@ of limitations is no use to anyone reading an older report.
 
 **Still open:**
 
-- the comparison between two captures shows processes that **appeared** and not
-  those that **disappeared**, which are often the more interesting ones;
 - the **capture-level custody record** is not shown in the report. The report
   shows custody per finding, what was preserved of that object, but the record
   for the capture itself, with its digest, its link to the previous capture, the
   signature and the fingerprint of the signing key, lives only in the database.
-  Whoever reads the exhibit does not see it.
+  Whoever reads the exhibit does not see it. The server shows that record,
+  checked, on the agent's custody screen (`/custodia/<uuid>`), but the
+  downloaded report does not carry it.
+
+**Correction, 2026-11-23.** This list said the comparison between two captures
+did not show processes that disappeared. The comparison has shown both the
+processes that appeared and those that disappeared since its first version
+(August 2026); the line was wrong and was removed.

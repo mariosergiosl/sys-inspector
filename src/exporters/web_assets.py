@@ -13,6 +13,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import html
 from src.core import risk
 from src.core import badges as badges_reg
 
@@ -72,7 +73,7 @@ def _botoes_filtro():
     for tag, (icone, _cls, tooltip, _sig) in badges_reg.TAG_MAP.items():
         linhas += ('<span class="filter-btn" onclick="setFilter(\'%s\', this)" '
                    'title="%s">%s</span>\n                    '
-                   % (tag, tooltip, icone))
+                   % (tag, html.escape(tooltip, quote=True), icone))
     return linhas
 
 

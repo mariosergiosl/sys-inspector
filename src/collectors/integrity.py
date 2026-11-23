@@ -58,7 +58,12 @@ def _run(cmd):
         try:
             out, _err = proc.communicate(timeout=_CMD_TIMEOUT)
         except Exception:
+            # kill sem wait deixava o filho zumbi ate o fim do agente.
             proc.kill()
+            try:
+                proc.wait(timeout=_CMD_TIMEOUT)
+            except Exception:
+                pass
             return 1, ""
         return proc.returncode, out.decode("utf-8", "replace")
     except Exception as exc:

@@ -50,6 +50,11 @@ TECHNIQUES = {
         "Codigo do atacante roda DENTRO de um processo legitimo, herdando a "
         "identidade e os privilegios dele e sem deixar um processo separado para "
         "notar."),
+    "T1070.004": (
+        "Indicator Removal: File Deletion",
+        "Defense Evasion",
+        "Apagar o proprio binario ou os artefatos depois de executar impede a "
+        "analise do arquivo e e tecnica corrente de anti-forense."),
     "T1071": (
         "Application Layer Protocol",
         "Command and Control",

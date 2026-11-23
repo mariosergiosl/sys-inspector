@@ -56,7 +56,8 @@ setup(
         ('/etc/sys-inspector', [
             'conf/config.yaml'
         ]),
-        ('/etc/systemd/system', ['systemd/sys-inspector.service'])
+        ('/etc/systemd/system', ['systemd/sys-inspector.service',
+                                 'systemd/sys-inspector-server.service'])
     ],
     # Entry Point (Creates the 'sys-inspector' command in /usr/bin)
     entry_points={

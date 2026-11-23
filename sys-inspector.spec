@@ -141,6 +141,11 @@ mkdir -p %{buildroot}%{_unitdir}
 if [ -f %{buildroot}/etc/systemd/system/sys-inspector.service ]; then
     mv %{buildroot}/etc/systemd/system/sys-inspector.service %{buildroot}%{_unitdir}/
 fi
+# Unit do papel de servidor (F-315), no subpacote server.
+if [ -f %{buildroot}/etc/systemd/system/sys-inspector-server.service ]; then
+    mv %{buildroot}/etc/systemd/system/sys-inspector-server.service %{buildroot}%{_unitdir}/
+fi
+ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 # SUSE convention: rc symlink for the service (rcsys-inspector -> service),
 # fixes rpmlint suse-missing-rclink.
 mkdir -p %{buildroot}%{_sbindir}
@@ -157,6 +162,18 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}
 
 %postun
 %service_del_postun sys-inspector.service
+
+%pre server
+%service_add_pre sys-inspector-server.service
+
+%post server
+%service_add_post sys-inspector-server.service
+
+%preun server
+%service_del_preun sys-inspector-server.service
+
+%postun server
+%service_del_postun sys-inspector-server.service
 
 # ------------------------------------------------------------------------------
 # ARQUIVOS
@@ -184,6 +201,8 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}
 
 %files server
 %defattr(-,root,root,-)
+%{_unitdir}/sys-inspector-server.service
+%{_sbindir}/rcsys-inspector-server
 
 %files scenarios
 %defattr(-,root,root,-)

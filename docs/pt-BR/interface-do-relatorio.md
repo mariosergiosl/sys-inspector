@@ -278,9 +278,14 @@ histórico de limitações apagado não serve a quem lê um relatório antigo.
 
 **Em aberto:**
 
-- a comparação entre duas capturas mostra os processos que **apareceram** e não
-  os que **desapareceram**, que são frequentemente os mais interessantes;
 - a **custódia da captura inteira** não aparece no relatório. O relatório mostra a
   custódia por achado, o que foi preservado daquele objeto, mas o registro da
   captura, com digest, elo com a captura anterior, assinatura e a impressão
-  digital da chave que assinou, vive só no banco. Quem lê a peça não o vê.
+  digital da chave que assinou, vive só no banco. Quem lê a peça não o vê. O
+  servidor mostra esse registro conferido na tela de custódia do agente
+  (`/custodia/<uuid>`), mas o relatório baixado não o leva.
+
+**Correção, 2026-11-23.** Esta lista dizia que a comparação entre duas capturas
+não mostrava os processos que desapareceram. A comparação mostra os que
+apareceram e os que sumiram desde a primeira versão dela (agosto de 2026); a
+linha estava errada e saiu da lista.

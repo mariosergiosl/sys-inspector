@@ -85,6 +85,23 @@ def cenario_observado(processos):
     return False
 
 
+# Faixa aceita para a duracao do cenario de teste, em segundos. O valor vem do
+# pedido do painel; sem limite, "duration=999999" deixava artefatos de teste
+# plantados no host por dias, e um valor nao numerico derrubava o comando.
+DURACAO_CENARIO_MIN = 30
+DURACAO_CENARIO_MAX = 3600
+DURACAO_CENARIO_PADRAO = 300
+
+
+def duracao_do_cenario(valor):
+    """Duracao pedida para o cenario, limitada a faixa aceita."""
+    try:
+        segundos = int(valor) if valor not in (None, "") else DURACAO_CENARIO_PADRAO
+    except (TypeError, ValueError):
+        segundos = DURACAO_CENARIO_PADRAO
+    return max(DURACAO_CENARIO_MIN, min(DURACAO_CENARIO_MAX, segundos))
+
+
 class DaemonController:
     def __init__(self, config, db_manager, shutdown_event, run_once=False):
         """
@@ -222,14 +239,25 @@ class DaemonController:
         self.interval = novo['daemon'].get('interval', self.interval)
         self.capture_duration = novo['daemon'].get('capture_duration',
                                                    self.capture_duration)
+        # Modo ocioso e cadencia tambem sao relidos: ate 2026-11-23 so um
+        # restart aplicava a troca, e o log dizia "Reloaded" sem aplica-la.
+        self.idle_mode = bool(novo['daemon'].get('idle_mode', self.idle_mode))
+        try:
+            self.capture_every = int(novo['daemon'].get(
+                'capture_every', self.capture_every) or 0)
+        except (TypeError, ValueError):
+            self.logger.error("[CONFIG] capture_every invalido; mantido %s",
+                              self.capture_every)
         # Substitui o transmissor inteiro em vez de remendar campo por campo:
         # um estado de backoff herdado do destino antigo atrasaria a primeira
         # tentativa contra o destino novo.
         self.outbox = Outbox(self.db, novo)
         depois = self.outbox._base_url() if self.outbox.enabled else "local only"
 
-        self.logger.info("[CONFIG] Reloaded: capture=%ss sleep=%ss transport=%s",
-                         self.capture_duration, self.interval, depois)
+        self.logger.info("[CONFIG] Reloaded: capture=%ss sleep=%ss idle=%s "
+                         "capture_every=%ss transport=%s",
+                         self.capture_duration, self.interval, self.idle_mode,
+                         self.capture_every, depois)
         if antes != depois:
             self.logger.warning("[CONFIG] Transport changed: %s -> %s",
                                 antes, depois)
@@ -492,7 +520,7 @@ class DaemonController:
         import os
         import subprocess
 
-        duracao = str(int(params.get("duration", 300) or 300))
+        duracao = str(duracao_do_cenario(params.get("duration")))
         # Alem dos caminhos de instalacao, procura ao lado do proprio codigo:
         # rodando a partir da arvore de fontes, que e o fluxo de teste do
         # laboratorio, o script vive em tools/ e nao em /opt nem /usr/bin.
@@ -514,7 +542,12 @@ class DaemonController:
         marca = "%d-%d" % (int(time.time()), os.getpid())
         log_path = os.path.join(self.CHAOS_LOG_DIR, "si_chaos_%s.log" % marca)
         try:
-            log_fh = open(log_path, "w")
+            # O_EXCL e O_NOFOLLOW: o nome e previsivel (instante e pid) e o
+            # diretorio e o /tmp; open(..., "w") seguia um link plantado ali e
+            # o agente, como root, gravava onde o link apontasse.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+            log_fh = os.fdopen(os.open(log_path, flags, 0o600), "w")
         except OSError as exc:
             # Sem log nao ha como saber quando o cenario ficou de pe. Capturar
             # assim mediria uma cena que talvez nem exista, e o laudo diria

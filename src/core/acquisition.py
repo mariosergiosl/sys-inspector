@@ -225,6 +225,11 @@ class Acquirer(object):
             if len(recorte) < teto_recorte:
                 recorte += pedaco[:teto_recorte - len(recorte)]
             lidos += len(pedaco)
+        # Tamanho desconhecido (0, como em /proc) e leitura parada no teto: o
+        # hash cobre so o comeco do objeto. Ate 2026-11-20 o escopo ficava
+        # "full" e o laudo dizia "objeto inteiro" sobre um hash truncado.
+        if escopo == "full" and not tamanho and lidos >= limite and leitor(1):
+            escopo = "prefix"
         return h.hexdigest(), escopo, recorte, lidos
 
     # --------------------------------------------------------------------------
@@ -314,6 +319,7 @@ class Acquirer(object):
                         bloco = origem.read(int(self.cfg["copy_max_bytes"]))
                         h_copia.update(bloco)
                         saida.write(bloco)
+                        copiados = len(bloco)
                 finally:
                     origem.close()
                 os.chmod(destino, 0o400)
@@ -327,7 +333,9 @@ class Acquirer(object):
                                 caminho)
                 # O recorte ja foi contado acima e esta dentro da copia: somar
                 # o tamanho inteiro de novo contava o recorte duas vezes.
-                self.gasto += max(0, st.st_size - len(recorte))
+                # Conta o que foi GRAVADO na copia, nao o tamanho lido no
+                # primeiro stat: o arquivo pode ter mudado entre os dois.
+                self.gasto += max(0, copiados - len(recorte))
             except (IOError, OSError) as exc:
                 # ObjetoNaoRegular herda de OSError e cai aqui de proposito: a
                 # copia falhar NAO invalida a aquisicao, porque o hash e o
@@ -360,6 +368,9 @@ class Acquirer(object):
         try:
             ini = int(str(inicio), 16)
             f = int(str(fim), 16)
+            # Convertido uma vez: o except abaixo chamava int(pid) de novo e,
+            # com pid invalido, levantava dentro do tratamento do erro.
+            pid = int(pid)
         except (TypeError, ValueError):
             return self._sem_aquisicao(ILEGIVEL, {"region": regiao})
         tamanho = max(0, f - ini)

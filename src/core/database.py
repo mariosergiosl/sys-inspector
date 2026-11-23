@@ -82,6 +82,12 @@ def eh_alerta(score, findings_summary):
     return risk.rank(score) >= risk.SEVERITY_ORDER[risk.SEV_MEDIUM]
 
 
+# Colunas que o calendario le de cada captura (get_calendar_rows e
+# get_calendar_rows_before usam a mesma montagem).
+CALENDARIO_SELECT = ("SELECT id, agent_uuid, timestamp, capture_type, "
+                     "findings_summary, custody FROM snapshots")
+
+
 class DatabaseManager:
     def __init__(self, db_path=None, max_snapshots=DEFAULT_RETENTION_COUNT):
         self.db_path = db_path if db_path else DEFAULT_DB_PATH
@@ -581,9 +587,14 @@ class DatabaseManager:
         try:
             with closing(self._get_conn()) as conn:
                 marcas = ",".join("?" * len(digests))
+                # Lapide conta como recebida: a captura chegou e o conteudo foi
+                # removido pela politica de retencao do servidor, que guarda o
+                # elo. Com o filtro HAS_PAYLOAD (ate 2026-11-20), uma captura
+                # que o servidor limpou antes de o agente perguntar nunca era
+                # confirmada, e o agente a guardava para sempre.
                 cursor = conn.execute(
-                    "SELECT digest FROM snapshots WHERE digest IN (%s) "
-                    "AND %s" % (marcas, HAS_PAYLOAD), list(digests))
+                    "SELECT digest FROM snapshots WHERE digest IN (%s)"
+                    % marcas, list(digests))
                 return [r[0] for r in cursor]
         except Exception as e:
             self.logger.error(f"Checking digests failed: {e}")
@@ -697,38 +708,38 @@ class DatabaseManager:
         PARAMETER end_ts: fim da janela (epoch, inclusivo).
         PARAMETER agent_filter: se informado, restringe a um agent_uuid.
         """
-        sql = """
-            SELECT id, agent_uuid, timestamp, capture_type,
-                   findings_summary, custody
-            FROM snapshots
-            WHERE timestamp BETWEEN ? AND ?
-        """
+        sql = CALENDARIO_SELECT + " WHERE timestamp BETWEEN ? AND ?"
         params = [start_ts, end_ts]
         if agent_filter:
             sql += " AND agent_uuid = ?"
             params.append(agent_filter)
-        linhas = []
         try:
-            with closing(self._get_conn()) as conn:
-                for sid, uuid, ts, tipo, resumo, custodia in conn.execute(
-                        sql, params):
-                    def _json(bruto):
-                        try:
-                            return json.loads(bruto) if bruto else {}
-                        except Exception:
-                            return {}
-                    capturado = _json(custodia).get("captured_at")
-                    try:
-                        capturado = float(capturado) if capturado else None
-                    except (TypeError, ValueError):
-                        capturado = None
-                    linhas.append({"id": sid, "agent_uuid": uuid,
-                                   "collected_at": ts,
-                                   "captured_at": capturado,
-                                   "capture_type": tipo,
-                                   "findings_summary": _json(resumo)})
+            return self._linhas_de_calendario(sql, params)
         except Exception as e:
             self.logger.error(f"Get Calendar Rows Failed: {e}")
+            return []
+
+    def _linhas_de_calendario(self, sql, params):
+        """Executa a consulta do calendario e monta os dicts (levanta)."""
+        linhas = []
+        with closing(self._get_conn()) as conn:
+            for sid, uuid, ts, tipo, resumo, custodia in conn.execute(
+                    sql, params):
+                def _json(bruto):
+                    try:
+                        return json.loads(bruto) if bruto else {}
+                    except Exception:
+                        return {}
+                capturado = _json(custodia).get("captured_at")
+                try:
+                    capturado = float(capturado) if capturado else None
+                except (TypeError, ValueError):
+                    capturado = None
+                linhas.append({"id": sid, "agent_uuid": uuid,
+                               "collected_at": ts,
+                               "captured_at": capturado,
+                               "capture_type": tipo,
+                               "findings_summary": _json(resumo)})
         return linhas
 
     def get_calendar_rows_before(self, start_ts, n=6, agent_filter=None):
@@ -762,9 +773,17 @@ class DatabaseManager:
                         (ag, start_ts, int(n)))]
             if not ids:
                 return []
-            linhas = self.get_calendar_rows(0, start_ts, agent_filter=agent_filter)
-            quero = set(ids)
-            return [l for l in linhas if l["id"] in quero]
+            # So as linhas pedidas, por id, em fatias. Ate 2026-11-20 o banco
+            # inteiro anterior ao mes era lido (e cada linha passava por dois
+            # json.loads) para filtrar meia duzia de ids em Python.
+            linhas = []
+            for i in range(0, len(ids), 500):
+                fatia = ids[i:i + 500]
+                linhas += self._linhas_de_calendario(
+                    CALENDARIO_SELECT + " WHERE id IN (%s)"
+                    % ",".join("?" * len(fatia)), fatia)
+            linhas.sort(key=lambda l: l["collected_at"] or 0)
+            return linhas
         except Exception as e:
             self.logger.error(f"Get Calendar Rows Before Failed: {e}")
             return []

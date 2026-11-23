@@ -4,3 +4,4 @@ recursive-include tools *
 include README.md
 include LICENSE.md
 include systemd/sys-inspector.service
+include systemd/sys-inspector-server.service
