@@ -228,7 +228,8 @@ def test_a_rota_legada_de_upload_tambem_exige_token(codigo):
     uma captura na base da frota, ou seja, PLANTAR evidencia -- numa ferramenta
     forense isso e pior do que ler sem autorizacao.
     """
-    bloco = codigo[codigo.index("if self.path == '/upload':"):]
-    trecho = bloco[:600]
-    assert "self._authorized(controller)" in trecho
-    assert "unauthorized" in trecho
+    # Revisto em 2026-11-23 (C-143): a rota saiu. O risco que este teste
+    # vigiava (gravar captura sem token) agora some com ela; o que se confere e
+    # que nenhum POST /upload volta a existir.
+    assert "self.path == '/upload'" not in codigo
+    assert "C-143] A rota legada /upload" in codigo

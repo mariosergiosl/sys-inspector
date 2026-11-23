@@ -167,6 +167,20 @@ def _eh_sessao_ssh(cmd):
     return os.path.basename(texto.split()[0]) == "ssh"
 
 
+def _eh_sudo(cmd):
+    """
+    [F-256] Se o processo e o sudo (ou sudoedit, sudo-rs), pelo argv[0].
+
+    O badge acendia por "sudo" em qualquer parte da linha: casava sudoers,
+    pseudo e qualquer texto que citasse sudo. Mesma correcao do SSH (F-206):
+    regra unica, lida pelo badge e pelo detalhe.
+    """
+    texto = (cmd or "").strip()
+    if not texto:
+        return False
+    return os.path.basename(texto.split()[0]) in ("sudo", "sudoedit", "sudo-rs")
+
+
 # [C-166] Formato do ID de conteiner na linha de cgroup, e nao substring.
 # Medido na .161 em 2026-10-09 (cgroup v2, Docker 28.5.1, Podman 4.9.5):
 #   conteiner Docker : 0::/system.slice/docker-<64 hex>.scope
@@ -720,7 +734,7 @@ class ProcessNode:
 
         if _eh_sessao_ssh(self.cmd):
             if "SSH" not in self.context_tags: self.context_tags.append("SSH")
-        if "sudo" in cmd_lower:
+        if _eh_sudo(self.cmd):
             if "SUDO" not in self.context_tags: self.context_tags.append("SUDO")
 
         self._collect_exe_provenance()
@@ -888,7 +902,7 @@ class ProcessTree:
             cmd_lower = cmd.lower()
             if _eh_sessao_ssh(cmd) and "SSH" not in node.context_tags:
                 node.context_tags.append("SSH")
-            if "sudo" in cmd_lower and "SUDO" not in node.context_tags:
+            if _eh_sudo(cmd) and "SUDO" not in node.context_tags:
                 node.context_tags.append("SUDO")
 
         return self.nodes[pid]

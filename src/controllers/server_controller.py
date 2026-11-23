@@ -842,6 +842,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             data = dict(data)
             data["clock_offset"] = agente_info.get("clock_offset")
             data["clock_measured"] = bool(agente_info.get("clock_measured"))
+        # [C-160] Custodia da captura inteira e a conferencia feita na
+        # gravacao, para o relatorio mostrar (vivia so no banco).
+        custodia, conferencia = controller.db.get_custody_of(escolhido["id"])
+        data = dict(data)
+        data["custody_capture"] = {"record": custodia, "check": conferencia,
+                                   "capture_id": escolhido["id"]}
         capturado = controller.db.get_captured_at(escolhido["id"])
         if capturado:
             data = dict(data)
@@ -1517,47 +1523,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._reply({"status": result}, status=201 if result == "received" else 200)
             return
 
-        if self.path == '/upload':
-            # [SEC, 2026-08-20] Rota LEGADA (v0.60), e ate aqui a unica de
-            # ingestao que nao conferia token: qualquer um que alcancasse a
-            # porta podia injetar uma captura na base da frota, isto e,
-            # PLANTAR evidencia. Numa ferramenta forense isso e pior que ler
-            # sem autorizacao. Passa a exigir o mesmo Bearer das rotas novas.
-            # A remocao da rota esta registrada como item proprio.
-            if not self._authorized(controller):
-                self._reply({"status": "unauthorized"}, status=401)
-                return
-            content_len = tamanho_do_corpo(self.headers)
-            if content_len is None:
-                self._reply({"status": "bad_request"}, status=413)
-                return
-            try:
-                post_body = self.rfile.read(content_len)
-                data = json.loads(post_body)
-
-                # Ingestao (minima): o agente envia o bundle cifrado, seu
-                # agent_uuid e as metricas quentes. O protocolo completo de
-                # ingestao distribuida (fila, ack, lote) e da Fase 2 (W6).
-                agent_uuid = data.get('agent_uuid', 'remote') if isinstance(data, dict) else 'remote'
-                if not id_valido(agent_uuid):
-                    self._reply({"status": "bad_agent_id"}, status=400)
-                    return
-                bundle = data.get('bundle', data) if isinstance(data, dict) else data
-                metrics = data.get('metrics', {}) if isinstance(data, dict) else {}
-                success = controller.db.insert_snapshot(bundle, agent_uuid=agent_uuid, metrics=metrics)
-
-                if success:
-                    controller.logger.info(f"[API] Received Snapshot from {data.get('agent_uuid', 'unknown')}")
-                    self._reply({"status": "received"}, status=201)
-                else:
-                    self._reply({"status": "db_error"}, status=500)
-            except Exception as e:
-                # A mensagem da excecao ia para o corpo montada a mao, como
-                # text/html e sem escape; o detalhe fica no log do servidor.
-                controller.logger.error(f"[API] Error: {e}")
-                self._reply({"status": "error"}, status=400)
-        else:
-            self._set_headers(status=404)
+        # [C-143] A rota legada /upload (v0.60) saiu em 2026-11-23: era um
+        # segundo caminho de ingestao, paralelo ao /api/v1/ingest, sem
+        # agente nenhum usando, e gravava fora da fila e da custodia.
+        # Qualquer POST fora das rotas da API cai no 404.
+        self._set_headers(status=404)
 
     # --------------------------------------------------------------------------
     # HISTORICO E COMPARACAO

@@ -22,6 +22,11 @@
 # ferramentas. A DESCRICAO, que e a explicacao em linguagem simples para quem le
 # o laudo, fica em PORTUGUES SEM ACENTO (regra de codigo US-ASCII do projeto).
 TECHNIQUES = {
+    "T1003.008": (
+        "OS Credential Dumping: /etc/passwd and /etc/shadow",
+        "Credential Access",
+        "Ler o /etc/shadow da os hashes de senha das contas, que podem ser "
+        "quebrados fora do host para reaproveitar as credenciais."),
     "T1014": (
         "Rootkit",
         "Defense Evasion",

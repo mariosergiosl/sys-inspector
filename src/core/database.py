@@ -317,6 +317,24 @@ class DatabaseManager:
             self.logger.error(f"Set Custody Check Failed: {e}")
             return False
 
+    def get_custody_of(self, snap_id):
+        """(custodia, conferencia na gravacao) de uma captura; Nones se nao ha."""
+        try:
+            with closing(self._get_conn()) as conn:
+                r = conn.execute("SELECT custody, custody_check FROM snapshots "
+                                 "WHERE id = ?", (snap_id,)).fetchone()
+            if not r:
+                return None, None
+            def _j(bruto):
+                try:
+                    return json.loads(bruto) if bruto else None
+                except Exception:
+                    return None
+            return _j(r[0]), _j(r[1])
+        except Exception as e:
+            self.logger.error(f"Get Custody Of Failed: {e}")
+            return None, None
+
     def get_custody_rows(self, agent_uuid):
         """
         Capturas de um agente para a tela de conferencia: id, quando o servidor

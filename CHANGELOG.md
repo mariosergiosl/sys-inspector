@@ -129,6 +129,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of disabling the network and firewall modules. The skull button on
   the dashboard is now clearly visible.
 
+- The report shows the custody record of the whole capture (digest, link to
+  the previous capture, agent key fingerprint, identity event and what the
+  server checked at ingestion), expanded and highlighted when there is a
+  problem or a newly created key.
+- Finding for a credential file (`/etc/shadow`, `/etc/gshadow`, `opasswd`)
+  opened during the capture by a program that is not an authentication or
+  account tool (ATT&CK `T1003.008`).
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
@@ -341,6 +349,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/lib/modules` tree again and compared file names without normalising
   hyphens, so `snd_hda_intel` never matched `snd-hda-intel.ko`; the tree is now
   indexed once per capture.
+- The agent logs the class and message of the first delivery failure in a
+  series (certificate refused, port closed, wrong token and server down all
+  produced the same line).
+- An agent installed on the server host showed 127.0.0.1 in the fleet; it now
+  reports the first non-loopback interface address.
+- The SUDO badge lit for any command line containing "sudo" (sudoers,
+  pseudo); it now looks at the program name.
+- The legacy `/upload` ingestion route was removed.
 
 ## [1.4.1] - 2026-10-10
 

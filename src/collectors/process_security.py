@@ -165,6 +165,33 @@ def coletar_do_processo(pid, raiz=PROC):
             ler_status_seguranca(_le("%s/%d/status" % (raiz, pid))))
 
 
+# Arquivos de credencial e quem tem motivo para abri-los (C-040). Programa
+# fora da lista que abre /etc/shadow na janela e leitura de hash de senha.
+ARQUIVOS_DE_CREDENCIAL = ("/etc/shadow", "/etc/gshadow", "/etc/security/opasswd")
+MEDIADORES_DE_CREDENCIAL = (
+    "sshd", "login", "su", "sudo", "sudo-rs", "sudoedit", "passwd", "chpasswd",
+    "chage", "useradd", "usermod", "userdel", "groupadd", "groupmod",
+    "groupdel", "gpasswd", "newgrp", "vipw", "vigr", "pwck", "grpck",
+    "pwconv", "pwunconv", "grpconv", "unix_chkpwd", "unix2_chkpwd", "sssd",
+    "sssd_be", "nscd", "systemd", "systemd-logind", "systemd-userdbd",
+    "gdm", "gdm-session-worker", "lightdm", "sddm", "polkitd", "cron",
+    "crond", "atd", "dovecot", "saslauthd", "shadow", "pam_tally2",
+    "faillock", "rpm", "zypper", "dnf", "yum", "apt", "dpkg")
+
+
+def _programa(cmd):
+    """Nome do executavel (argv[0] sem diretorio), sem o prefixo de sessao."""
+    texto = (cmd or "").strip()
+    if texto.startswith("sshd:"):
+        return "sshd"
+    return os.path.basename(texto.split()[0]) if texto else ""
+
+
+def _e_o_proprio_agente(cmd):
+    """O agente le o shadow para o inventario de contas; nao e achado."""
+    return "main.py" in (cmd or "") and "--mode" in (cmd or "")
+
+
 def collect_process_security(processos):
     """
     Achados a partir do que a arvore ja coletou (env_risco e seguranca).
@@ -203,6 +230,23 @@ def collect_process_security(processos):
                           "no_new_privs": seg.get("no_new_privs"),
                           "seccomp": seg.get("seccomp")},
                 technique="T1548", confidence=CONF_CONFIRMED))
+        abertos = [f for f in (proc.get("open_files") or [])
+                   if str(f) in ARQUIVOS_DE_CREDENCIAL]
+        programa = _programa(proc.get("cmd"))
+        if abertos and programa not in MEDIADORES_DE_CREDENCIAL \
+                and not _e_o_proprio_agente(proc.get("cmd")):
+            achados.append(Finding(
+                title="Credential file opened by an unexpected program (PID %s)"
+                      % pid,
+                severity=SEV_HIGH, source=SRC_HEURISTIC, category="credentials",
+                target="pid:%s" % pid,
+                description=("%s opened %s during the capture. Only "
+                             "authentication and account tools have a reason to "
+                             "read password hashes; any other program doing it "
+                             "is a credential dump candidate."
+                             % (programa or "?", ", ".join(sorted(set(abertos))))),
+                evidence={"pid": pid, "cmd": cmd, "files": sorted(set(abertos))},
+                technique="T1003.008", confidence=CONF_HEURISTIC))
         env = proc.get("env_risco") or {}
         injecao = dict((k, v) for k, v in env.items()
                        if k in AMBIENTE_DE_INJECAO and v)

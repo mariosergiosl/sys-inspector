@@ -692,7 +692,8 @@ def _get_details_html(node, mounts, tree=None):
     html += f"<tr><td class='ctx-lbl'>Started ON:</td><td class='ctx-val' style='color:var(--yel)'>{_esc(getattr(node, 'start_ts_abs', 'N/A'))}</td></tr>"
     html += f"<tr><td class='ctx-lbl'>Life Time:</td><td class='ctx-val' style='color:var(--grn)'>{_esc(getattr(node, 'duration_str', 'N/A'))}</td></tr>"
 
-    is_sudo = "Yes" if "sudo" in node.cmd else "No"
+    # [F-256] Pela mesma regra do badge (argv[0]), como o SSH.
+    is_sudo = "Yes" if "SUDO" in (getattr(node, "context_tags", None) or []) else "No"
     # [F-206] O detalhe le a MESMA decisao do badge, em vez de repetir a regra.
     is_ssh = "Yes" if "SSH" in (getattr(node, "context_tags", None) or []) else "No"
     html += f"<tr><td class='ctx-lbl'>Sudo/SSH:</td><td class='ctx-val'>Sudo:{is_sudo} / SSH:{is_ssh}</td></tr>"
@@ -1864,6 +1865,62 @@ def format_duracao_curta(segundos):
     return " ".join(partes)
 
 
+def render_custodia_da_captura(dados):
+    """
+    [C-160] Custodia da captura inteira: digest, elo com a anterior, impressao
+    da chave, evento de identidade e o que o servidor conferiu na gravacao.
+
+    Destaca o que importa para a peca: elo quebrado, cadeia reiniciada, chave
+    nova ou trocada, conteudo divergente. Relatorio gerado fora do servidor
+    (sem estes dados) nao ganha o bloco.
+    """
+    if not isinstance(dados, dict):
+        return ""
+    reg = dados.get("record") or {}
+    chk = dados.get("check") or {}
+    if not reg:
+        return ("<div style='color:#c586c0;font-size:11px;margin:4px 0'>"
+                "Custodia desta captura: sem registro (captura gravada sem "
+                "custodia).</div>")
+    problemas = chk.get("problemas") or []
+    evento = reg.get("agent_key_event")
+    alerta = bool(problemas) or evento == "created"
+    cor = "#ff4d4d" if problemas else ("#ffd166" if alerta else "#6bcB77")
+    linhas = [
+        ("digest", "<code>%s</code>" % _esc((reg.get("digest") or "")[:64])),
+        ("elo com a anterior", "<code>%s</code>"
+         % _esc((reg.get("previous_digest") or "")[:64])),
+        ("impressao da chave do agente", "<code>%s</code>"
+         % _esc(reg.get("agent_key_fingerprint") or "sem impressao")),
+        ("evento de identidade", _esc(evento or "nao registrado")),
+    ]
+    if chk:
+        linhas += [("conferido na gravacao: conteudo", _esc(chk.get("conteudo"))),
+                   ("conferido na gravacao: elo", _esc(chk.get("elo"))),
+                   ("conferido na gravacao: chave", _esc(chk.get("chave"))),
+                   ("assinatura", _esc(chk.get("assinatura")))]
+    else:
+        linhas.append(("conferencia na gravacao", "nao conferida (captura "
+                       "anterior a conferencia)"))
+    corpo = "".join("<tr><td style='color:#999;padding-right:10px'>%s</td>"
+                    "<td>%s</td></tr>" % (k, v) for k, v in linhas)
+    aviso = ""
+    if problemas:
+        aviso = ("<div style='color:#ff4d4d'>Problemas: %s</div>"
+                 % _esc("; ".join(problemas)))
+    elif evento == "created":
+        aviso = ("<div style='color:#ffd166'>Chave do agente CRIADA nesta "
+                 "captura: inicio de identidade nova.</div>")
+    return ("<details style='border-left:3px solid %s;padding:4px 10px;"
+            "margin:6px 0;font-size:12px'%s><summary>Custodia desta captura: "
+            "%s</summary>%s<table style='font-size:11px'>%s</table></details>"
+            % (cor, " open" if alerta else "",
+               "com problema" if problemas else ("atencao" if alerta
+                                                 else "sem problema na "
+                                                 "conferencia"),
+               aviso, corpo))
+
+
 def render_desfecho_coletores(desfecho):
     """
     [F-282] Linha que diz quais coletores rodaram nesta captura.
@@ -1910,7 +1967,8 @@ def generate_report(inventory, process_tree, output_file, version):
         # [F-361] Captura de cenario: a afericao do termometro vem antes de
         # tudo, porque e a resposta que essa captura existe para dar.
         from src.core.cenario import aferir, render_aferimento
-        findings_html = (render_aferimento(aferir(
+        findings_html = (render_custodia_da_captura(
+            inventory.get('custody_capture')) + render_aferimento(aferir(
             inventory.get('chaos_check'), inventory.get('processes'), findings))
             + render_desfecho_coletores(inventory.get('collector_outcome'))
             + render_findings_panel(findings))

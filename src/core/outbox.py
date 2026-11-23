@@ -51,6 +51,24 @@ BACKOFF_BASE = 5
 BACKOFF_MAX = 300
 
 
+def endereco_para_a_frota(pela_rota, enderecos):
+    """
+    Endereco que a frota deve mostrar para este host.
+
+    O endereco da rota ate o servidor e o preferido; quando ele e loopback
+    (agente e servidor na mesma maquina), vale o primeiro IPv4 de interface que
+    nao seja loopback (C-147): 127.0.0.1 ao lado dos outros hosts e verdadeiro
+    e inutil. Sem outro endereco, fica o da rota.
+    """
+    if pela_rota and not pela_rota.startswith("127."):
+        return pela_rota
+    for addr in enderecos or []:
+        if addr and ":" not in addr and not addr.startswith("127.") \
+                and addr != "N/A":
+            return addr
+    return pela_rota
+
+
 class Outbox(object):
     """
     Entrega as capturas pendentes ao servidor central.
@@ -124,7 +142,18 @@ class Outbox(object):
     def _should_wait(self):
         return time.time() < self._next_attempt
 
-    def _register_failure(self):
+    def _register_failure(self, exc=None):
+        """
+        Conta a falha e agenda a proxima tentativa.
+
+        Na PRIMEIRA falha da serie registra a classe e a mensagem do erro
+        (C-165): certificado recusado, porta fechada, token errado e servidor
+        fora do ar davam a mesma linha "Delivery failed". As seguintes ficam so
+        com a contagem, para nao inundar o log de um agente sem servidor.
+        """
+        if exc is not None and self._failures == 0:
+            LOG.warning("[OUTBOX] First delivery failure: %s: %s",
+                        type(exc).__name__, str(exc)[:300])
         self._failures += 1
         delay = min(BACKOFF_BASE * (2 ** (self._failures - 1)), BACKOFF_MAX)
         self._next_attempt = time.time() + delay
@@ -215,6 +244,7 @@ class Outbox(object):
             pass
         # O endereco da rota de saida vem PRIMEIRO: e o que o servidor de fato
         # ve, e o que o operador usa para alcancar o host.
+        address = endereco_para_a_frota(address, enderecos)
         if address and address in enderecos:
             enderecos.remove(address)
         if address:
@@ -344,7 +374,7 @@ class Outbox(object):
             self._register_success()
         except Exception as exc:
             LOG.debug("[OUTBOX] Check-in failed: %s", exc)
-            self._register_failure()
+            self._register_failure(exc)
 
         # Entrega para quem vai executar e esvazia: como o servidor nao repete um
         # comando ja entregue, deixa-lo na lista o executaria de novo a cada
@@ -392,7 +422,7 @@ class Outbox(object):
             slots, retry_after = self.request_slot(len(pending))
         except Exception as exc:
             LOG.debug("[OUTBOX] Slot request failed: %s", exc)
-            self._register_failure()
+            self._register_failure(exc)
             return 0
 
         if slots <= 0:
@@ -423,7 +453,7 @@ class Outbox(object):
             except Exception as exc:
                 LOG.debug("[OUTBOX] Delivery of snapshot %s failed: %s",
                           item.get("id"), exc)
-                self._register_failure()
+                self._register_failure(exc)
                 break
 
             # 'duplicate' tambem confirma: o servidor ja tem essa captura, e
