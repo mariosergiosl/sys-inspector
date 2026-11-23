@@ -146,7 +146,8 @@ from src.core.snapshot_diff import (diff_snapshots, classify,
 from src.exporters.html_report import _esc
 from src.core import calendario
 from src.core.cenario import (estado_da_rodada, captura_da_rodada,
-                              render_faixa, ATIVO, MONTANDO, AGUARDANDO)
+                              render_faixa, legenda_das_cores,
+                              ATIVO, MONTANDO, AGUARDANDO)
 
 
 def pedido_da_propria_origem(headers):
@@ -319,7 +320,7 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#128337;", "/timeline", "Linha do tempo"),
               ("&#128197;", "/calendario", "Capturas / Coletas"),
               ("&#128203;", "/queue", "Fila"),
-              ("&#128220;", "/log", "Comandos"),
+              ("&#128220;", "/log", "Registro de comandos"),
               ("&#9760;", "/cenarios", "Cenarios"),
               ("&#129513;", "/capacidades", "Capacidades"))
 
@@ -376,6 +377,140 @@ def _selo_tipo_captura(tipo):
 _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
                        "font-family:sans-serif;border:1px solid #2f4f4a;"
                        "border-radius:4px;padding:3px 10px;white-space:nowrap")
+
+
+# [UX-008] Acoes do operador: caminhos que mudam estado. So por POST, vindo
+# do proprio painel; o link continua no HTML e o JS_ACOES_POST o transforma
+# em envio de formulario, com confirmacao nos que tem risco.
+ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/')
+
+# Codigos do aviso de volta, e o texto de cada um. So estes chegam a tela: o
+# valor vem da URL e nunca e repetido cru.
+AVISOS_DA_ACAO = {
+    "enfileirado": ("Pedido enfileirado: o agente executa no proximo check-in.",
+                    "#6bcB77"),
+    "recusado": ("Pedido recusado: ja existe um igual em andamento para este "
+                 "agente, ou o comando nao e permitido.", "#ffd166"),
+    "cancelado": ("Pedido cancelado.", "#6bcB77"),
+    "fila_limpa": ("Pedidos que aguardavam foram cancelados.", "#6bcB77"),
+    "prioridade": ("Prioridade alterada.", "#6bcB77"),
+    "erro": ("A acao falhou no servidor: ver o log do servidor.", "#ff4d4d"),
+}
+
+# Faixa aceita e valor padrao da duracao do cenario de teste, em segundos.
+# 90 s por decisao do Mario (2026-11-23): o cenario leva ~20 s para montar, a
+# captura sai em seguida, e o resto e folga para o rootkit ficar escondido
+# durante a captura. Configuravel: server.chaos_duration (global) e
+# server.chaos_duration_per_agent ({uuid: segundos}).
+DURACAO_CENARIO_SERVIDOR = 90
+
+
+def duracao_do_cenario_para(config, agent_uuid):
+    """
+    Duracao do cenario pedida pelo painel para um agente: a do agente, se
+    configurada, senao a global, senao 90 s; sempre dentro de 30 a 3600.
+    """
+    srv = (config or {}).get("server") or {}
+    por_agente = srv.get("chaos_duration_per_agent") or {}
+    valor = por_agente.get(agent_uuid) if isinstance(por_agente, dict) else None
+    if valor in (None, ""):
+        valor = srv.get("chaos_duration", DURACAO_CENARIO_SERVIDOR)
+    try:
+        valor = int(valor)
+    except (TypeError, ValueError):
+        valor = DURACAO_CENARIO_SERVIDOR
+    return max(30, min(3600, valor))
+
+
+def volta_da_acao(headers, padrao, aviso):
+    """
+    Para onde o navegador volta depois de uma acao: a pagina de onde ela foi
+    disparada (Referer do MESMO host, so o caminho e a consulta), com o codigo
+    do aviso. Qualquer outra origem cai no padrao. Nunca devolve URL absoluta,
+    para o Location nao virar redirecionamento aberto.
+    """
+    destino = padrao
+    ref = (headers.get("Referer") or "").strip()
+    host = (headers.get("Host") or "").strip().lower()
+    if ref and host:
+        partes = urlparse.urlparse(ref)
+        if partes.netloc.lower() == host and partes.path.startswith("/") \
+                and not partes.path.startswith("//") \
+                and not partes.path.startswith(ACOES_DO_PAINEL):
+            destino = partes.path
+            consulta = [(k, v) for k, v in urlparse.parse_qsl(partes.query)
+                        if k != "aviso"]
+            if consulta:
+                destino += "?" + urlparse.urlencode(consulta)
+    if not re.match(r"^/[A-Za-z0-9_./?=&%-]*$", destino):
+        destino = padrao
+    if aviso in AVISOS_DA_ACAO:
+        destino += ("&" if "?" in destino else "?") + "aviso=" + aviso
+    return destino
+
+
+def aviso_da_acao(caminho):
+    """Faixa do aviso de volta (codigo conhecido) ou texto vazio."""
+    consulta = urlparse.parse_qs(urlparse.urlparse(caminho).query)
+    codigo = (consulta.get("aviso") or [""])[0]
+    if codigo not in AVISOS_DA_ACAO:
+        return ""
+    texto, cor = AVISOS_DA_ACAO[codigo]
+    return ("<div class='aviso-acao' role='status' style='margin:8px 0;"
+            "padding:7px 12px;border:1px solid %s;border-left:4px solid %s;"
+            "color:%s;background:#1a1a1a;border-radius:3px;font-size:12px'>"
+            "%s</div>" % (cor, cor, cor, texto))
+
+
+# [UX-008, F-027] Transforma os links de acao em POST e pede confirmacao nos
+# que tem risco. O aviso do cenario de teste aparece ANTES do clique valer, e
+# nao num tooltip: o cenario planta artefatos e um modulo de kernel no host.
+JS_ACOES_POST = (
+    "<script>(function(){"
+    "var PREF=['/cmd/','/cmdcancel/','/cmdclear/','/priority/'];"
+    "function eAcao(a){try{var u=new URL(a.href,location.href);"
+    "if(u.host!==location.host)return null;"
+    "for(var i=0;i<PREF.length;i++){if(u.pathname.indexOf(PREF[i])===0)return u;}"
+    "}catch(e){}return null;}"
+    "var AVISO={"
+    "'/cmd/chaos/':'CENARIO DE TESTE: so em host de laboratorio descartavel.\\n\\n"
+    "O cenario planta artefatos de ataque no host (processos, arquivos, trafego) "
+    "e carrega um modulo de kernel de demonstracao, que marca o kernel como "
+    "tingido ate o proximo boot. Em host com EDR/antivirus ativo ele dispara "
+    "alertas reais.\\n\\nConfirmar o cenario neste host?',"
+    "'/cmd/restart/':'Reiniciar o agente? Uma captura em andamento e "
+    "interrompida.',"
+    "'/cmdclear/':'Cancelar todos os pedidos que aguardam este agente?'};"
+    "document.addEventListener('click',function(ev){"
+    "var a=ev.target.closest?ev.target.closest('a'):null;if(!a)return;"
+    "var u=eAcao(a);if(!u)return;ev.preventDefault();"
+    "for(var k in AVISO){if(u.pathname.indexOf(k)===0&&!confirm(AVISO[k]))return;}"
+    "var f=document.createElement('form');f.method='POST';"
+    "f.action=u.pathname+u.search;f.style.display='none';"
+    "document.body.appendChild(f);f.submit();},true);"
+    # O aviso de volta aparece uma vez: tira o codigo da URL, para a recarga
+    # automatica da tela nao repeti-lo.
+    "try{var q=new URLSearchParams(location.search);if(q.has('aviso')){"
+    "q.delete('aviso');var r=q.toString();history.replaceState(null,'',"
+    "location.pathname+(r?'?'+r:'')+location.hash);}}catch(e){}"
+    "})();</script>")
+
+
+# [F-313] Estilo dos links do menu unico, levado junto para a pagina do
+# relatorio, que nao tem o CSS das telas do servidor.
+_CSS_MENU_UNICO = (
+    "<style>.si-menu{display:flex;flex-wrap:wrap;gap:4px;align-items:center;"
+    "padding:4px 16px;background:#141414;border-bottom:1px solid #2a2a2a;"
+    "font-family:sans-serif}"
+    ".si-menu .navlink{color:#4ec9b0;text-decoration:none;font-size:12px;"
+    "border:1px solid transparent;border-radius:4px;padding:3px 9px}"
+    ".si-menu .navlink:hover{background:#222;color:#fff}</style>")
+
+
+def menu_unico(atual=""):
+    """[F-313] A mesma barra das telas do servidor, para o relatorio."""
+    return (_CSS_MENU_UNICO + "<nav class='si-menu' aria-label='Telas do "
+            "servidor'>" + _barra_navegacao(atual) + "</nav>")
 
 
 def _barra_navegacao(atual=""):
@@ -974,6 +1109,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # pedido_da_propria_origem).
         if (self.path.split('?')[0].startswith(('/cmd/', '/cmdcancel/',
                                                  '/cmdclear/', '/priority/'))
+                and self.command != "POST"):
+            # [UX-008] Acao que muda estado nao vai por GET: link aberto em
+            # outra aba, pre-carregamento do navegador ou imagem em pagina de
+            # terceiro nao enfileiram nada.
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"Action requires POST from the panel buttons.")
+            return
+
+        if (self.path.split('?')[0].startswith(('/cmd/', '/cmdcancel/',
+                                                 '/cmdclear/', '/priority/'))
                 and not pedido_da_propria_origem(self.headers)):
             controller.logger.warning(
                 "[SECURITY] Action refused, not from this panel: %s",
@@ -998,13 +1146,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # /cmdcancel/<id>[?agent=<uuid>]: cancela UM pedido que aguarda.
             alvo = self.path.split('?')[0].strip('/').split('/')
             volta = destino_do_log(self.path)
+            aviso = "erro"
             try:
                 if len(alvo) == 2:
                     ok = controller.commands.cancel(int(alvo[1]),
                                                     requested_by="dashboard")
                     controller.logger.info("[CMD] cancel #%s -> %s", alvo[1], ok)
+                    aviso = "cancelado" if ok else "recusado"
             except Exception as e:
                 controller.logger.error("[CMD] Could not cancel: %s", e)
+            volta += ("&" if "?" in volta else "?") + "aviso=" + aviso
             self.send_response(302)
             self.send_header("Location", volta)
             self.end_headers()
@@ -1017,15 +1168,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if not id_valido(uuid_alvo):
                 self._recusa_id(uuid_alvo)
                 return
+            aviso = "erro"
             try:
                 n = controller.commands.clear_pending(uuid_alvo,
                                                       requested_by="dashboard")
                 controller.logger.info("[CMD] queue of %s cleared (%d)",
                                        uuid_alvo, n)
+                aviso = "fila_limpa"
             except Exception as e:
                 controller.logger.error("[CMD] Could not clear queue: %s", e)
             self.send_response(302)
-            self.send_header("Location", "/log?agent=" + uuid_alvo)
+            self.send_header("Location", "/log?agent=" + uuid_alvo
+                             + "&aviso=" + aviso)
             self.end_headers()
             return
 
@@ -1058,15 +1212,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if len(partes) >= 2 and not id_valido(partes[1]):
                 self._recusa_id(partes[1])
                 return
+            aviso = "erro"
             if len(partes) == 3:
                 try:
                     controller.queue.set_priority(partes[1], int(partes[2]))
                     controller.logger.info("[QUEUE] Priority of %s set to %s",
                                            partes[1], partes[2])
+                    aviso = "prioridade"
                 except Exception as e:
                     controller.logger.error("[QUEUE] Could not set priority: %s", e)
             self.send_response(302)
-            self.send_header("Location", "/queue")
+            self.send_header("Location", "/queue?aviso=" + aviso)
             self.end_headers()
             return
 
@@ -1093,16 +1249,26 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if len(partes) == 3 and not id_valido(partes[2]):
                 self._recusa_id(partes[2])
                 return
+            aviso = "recusado"
             if len(partes) == 3 and partes[1] in ALLOWED:
+                # [2026-11-23] Duracao do cenario vem da configuracao do
+                # servidor (global ou por agente), padrao 90 s.
+                params = None
+                if partes[1] == "chaos":
+                    params = {"duration": duracao_do_cenario_para(
+                        controller.config, partes[2])}
                 try:
                     controller.commands.enqueue(partes[2], partes[1],
+                                                params=params,
                                                 requested_by="dashboard")
                     controller.logger.info("[CMD] '%s' queued for %s",
                                            partes[1], partes[2])
+                    aviso = "enfileirado"
                 except Exception as e:
                     controller.logger.error("[CMD] Could not queue: %s", e)
+            # [UX-008] Volta para a tela de onde a acao saiu, com o aviso.
             self.send_response(302)
-            self.send_header("Location", "/")
+            self.send_header("Location", volta_da_acao(self.headers, "/", aviso))
             self.end_headers()
             return
 
@@ -1308,7 +1474,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
                     + _acao("chaos", "&#9760;",
-                            "APENAS LAB: cenario de teste por 300s, depois captura")
+                            "APENAS LAB: cenario de teste por %ds, depois captura"
+                            % duracao_do_cenario_para(controller.config,
+                                                      agent_uuid))
                     + _acao("restart", "&#128260;", "Restart the agent (queued)")
                     + "</div>")
                 # Ancora o link no primeiro elemento do corpo, e nao na
@@ -1324,6 +1492,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 if faixa_cen:
                     back += ("<div style='padding:2px 16px;background:#1a1a1a'>"
                              "%s</div>" % faixa_cen)
+                # [F-313] Menu unico: a barra das telas do servidor no topo,
+                # e a barra de contexto da captura logo abaixo. O arquivo
+                # baixado (C-149) nao leva nenhuma das duas.
+                back = (menu_unico("") + aviso_da_acao(self.path) + back
+                        + JS_ACOES_POST)
                 anchor = '<div class="sticky-wrapper">'
                 html_content = html_content.replace(anchor, back + anchor, 1)
 
@@ -1442,6 +1615,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # --- API INGESTION ---
         controller = self.server.controller
 
+        # [UX-008] Botoes do painel chegam aqui por POST e passam pela MESMA
+        # guarda e roteamento do do_GET (credencial, origem, allowlist).
+        if self.path.split('?')[0].startswith(ACOES_DO_PAINEL):
+            self.do_GET()
+            return
+
         # Rotas versionadas do transporte (Fase 2). O servidor controla a fila:
         # o agente pergunta quanto pode enviar antes de despejar o acumulo.
         if self.path in (PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT):
@@ -1559,12 +1738,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s"
                 "<div class='conteudo'>"
                 "<a class='btn' href='%s'>&larr; Voltar</a>"
-                "<h2 style='margin-top:16px'>%s</h2>%s</div></body></html>"
+                "<h2 style='margin-top:16px'>%s</h2>{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
                    _cabecalho_identidade(
                        _barra_navegacao(self.path.split("?")[0]),
                        nome_tela=titulo),
-                   voltar, titulo, corpo)).replace("{ATUALIZA}", atualiza)
+                   voltar, titulo, corpo)).replace("{ATUALIZA}", atualiza
+                   ).replace("{AVISO}", aviso_da_acao(self.path), 1
+                   # A ULTIMA ocorrencia: o corpo vem de dados do host e
+                   # poderia conter o mesmo texto.
+                   )[::-1].replace("{ACOES}"[::-1], JS_ACOES_POST[::-1], 1)[::-1]
 
     # Quantas capturas a linha do tempo percorre. Cada uma exige decifrar um
     # laudo inteiro, entao a janela e curta de proposito: cobre o passado
@@ -2003,6 +2186,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "e uma rodada: o cenario sobe no agente, a captura e feita com "
                  "ele de pe, e o relatorio dessa captura traz a afericao (o que "
                  "foi gerado contra o que foi detectado).</p>"
+                 + legenda_das_cores() +
                  "<table><thead><tr><th>Host</th><th>Pedido em</th>"
                  "<th>Estado</th><th>Rodada</th></tr></thead><tbody>%s"
                  "</tbody></table>" % linhas)
@@ -3403,8 +3587,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             .btn-ico:hover {{ opacity:1; transform:scale(1.25); filter:none; }}
             /* [F-358] A caveira do cenario era quase invisivel com a
                opacidade e o cinza dos demais icones. */
-            .btn-lab {{ opacity:1; filter:none; background:rgba(255,140,66,0.22);
-                        border:1px solid #ff8c42; border-radius:5px; padding:0 4px; }}
+            /* [F-364] Sem fundo cheio: com o fundo laranja o simbolo
+               sumia num quadrado. Contorno laranja e o simbolo claro, no
+               tamanho dos outros icones. */
+            .btn-lab {{ opacity:1; filter:none; background:transparent;
+                        color:#ffb37a; border:1px solid #ff8c42; border-radius:5px;
+                        padding:0 5px; font-size:18px; line-height:1.25; }}
             .btn-lab:hover {{ text-shadow:0 0 8px #ff8c42; }}
             .btn-warn:hover {{ text-shadow:0 0 8px var(--red); }}
             .cmd-badge {{ background:var(--acc); color:#fff; font-size:10px; padding:1px 7px; border-radius:8px; margin-left:4px; text-decoration:none; }}
@@ -3418,6 +3606,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         </style>
         </head><body>
         {cabecalho}
+        {aviso_da_acao(self.path)}
         <div style="margin:6px 0">{''.join(faixas_topo)}</div>
         <table>
             <colgroup>
@@ -3453,6 +3642,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         </table>
         {js_ticker}
         {JS_COLUNAS_AJUSTAVEIS}
+        {JS_ACOES_POST}
         </body></html>
         """
         self.wfile.write(html.encode('utf-8'))

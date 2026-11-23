@@ -242,3 +242,9 @@ server:
 
   # Access Control
   allowed_agents: [] # List of UUIDs. Empty = Allow All.
+
+  # Test scenario (chaos_maker) requested from the panel, in seconds (30 to
+  # 3600). The scenario takes ~20 s to come up, the capture runs right after,
+  # and the rest keeps it in place during the capture. Per-agent values win.
+  chaos_duration: 90
+  chaos_duration_per_agent: {} # {agent-uuid: seconds}

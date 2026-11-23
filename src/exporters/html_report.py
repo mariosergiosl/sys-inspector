@@ -20,7 +20,7 @@ from src.exporters.web_assets import (HTML_TEMPLATE, CSS_BASE, JS_BLOCK,
                                       _JS_COLUNAS_CORE,
                                       LEGEND_HTML, FILTER_BAR_HTML,
                                       BADGE_LEGEND_HTML)
-from src.core.findings import (SEV_INFO, SEVERITY_ORDER, confidence_label,
+from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_label,
                                custody_label, custody_level, has_referral,
                                CONF_CONFIRMED,
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
@@ -442,7 +442,21 @@ def _render_badges(node, tree=None):
                        % (severity, score_to_show, linhas_sinais))
         # Escape for safe use inside the title="" attribute (as razoes incluem
         # a cmdline do processo).
-        badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_esc(tooltip)}">⚠️ {severity} <span style="opacity:.7;font-weight:normal">{score_to_show}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
+        # [F-311] No lugar do numero cru, os NOMES dos sinais, em fonte menor
+        # que os icones: ate dois nomes e "+N" para o resto. O numero continua
+        # no tooltip (o dado coletado) e no texto oculto, que a busca alcanca;
+        # o "?" da tabela traz a legenda dos bits. Tirar o numero sem por o
+        # nome no lugar esconderia a evidencia (pedido do Mario, 2026-11-23).
+        if sinais:
+            nomes = [s["label"] for s in sinais]
+        else:
+            nomes = ["agregado de filho"]
+        visiveis = ", ".join(nomes[:2])
+        resto = len(nomes) - 2
+        if resto > 0:
+            visiveis += " +%d" % resto
+        tooltip += "\nCampo de bits: %d" % score_to_show
+        badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_esc(tooltip)}">⚠️ {severity} <span class="t-sinais">{_esc(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
 
     # [FIX] EDR-WAIT is already emitted by the context_tags loop above (it is in
     # tag_map), so the previous dedicated block here produced a duplicate badge.
@@ -1517,6 +1531,143 @@ def _pid_nomeado_pelo_achado(finding):
         return None
 
 
+def _pids_do_achado(finding):
+    """
+    PIDs que levam do achado a arvore: related_pids da correlacao ou, na falta
+    deles, o PID que o proprio achado nomeia. Lista vazia quando o achado nao
+    e sobre processo (resposta certa, e nao dado ausente).
+    """
+    related = []
+    for p in (finding.get("related_pids") or []):
+        try:
+            related.append(int(p))
+        except (TypeError, ValueError):
+            continue
+    if not related:
+        nomeado = _pid_nomeado_pelo_achado(finding)
+        if nomeado is not None:
+            related = [nomeado]
+    return related
+
+
+def _tabela_evidencia(valor):
+    """
+    [UX-014] Lista de dicionarios (caminhos, modulos, regioes) vira uma
+    mini-tabela com uma coluna por chave, em vez de "chave: valor" emendado
+    numa linha so. Devolve None quando o valor nao tem essa forma; o chamador
+    cai no texto do F-267.
+    """
+    if not isinstance(valor, (list, tuple)) or not valor:
+        return None
+    if not all(isinstance(v, dict) for v in valor):
+        return None
+    colunas = []
+    for item in valor:
+        for chave in item:
+            if chave not in colunas:
+                colunas.append(chave)
+    if not colunas or len(colunas) > 8:
+        return None
+    cab = "".join("<th>%s</th>" % _esc(c) for c in colunas)
+    linhas = []
+    for item in valor[:200]:
+        cels = "".join("<td>%s</td>" % _esc(_texto_evidencia(item.get(c, "")))
+                       for c in colunas)
+        linhas.append("<tr>%s</tr>" % cels)
+    resto = ""
+    if len(valor) > 200:
+        resto = ("<div class='fnd-ev-resto'>+%d linhas nao exibidas (a "
+                 "captura guarda todas)</div>" % (len(valor) - 200))
+    return ("<table class='fnd-ev-tab'><thead><tr>%s</tr></thead>"
+            "<tbody>%s</tbody></table>%s" % (cab, "".join(linhas), resto))
+
+
+# [F-200] Primeira acao com implicacao forense (D-031): o que a acao que o
+# operador tende a tomar DESTROI. Regra do laudo, aplicada no servidor sobre o
+# alvo do achado, sem aumentar o payload do agente.
+_IMPACTO_DA_ACAO = (
+    ("processo",
+     "Encerrar o processo apaga a memoria dele, que pode ser a unica copia do "
+     "codigo injetado ou do binario ja apagado do disco. Adquirir a memoria "
+     "(e o /proc/<pid>/exe) antes de encerrar."),
+    ("kmod",
+     "Descarregar o modulo (rmmod) tira da memoria o codigo que provaria o "
+     "rootkit, e um rootkit pode recusar ou falsear a descarga. Adquirir a "
+     "memoria do kernel antes."),
+    ("conta",
+     "Desabilitar ou apagar a conta pode avisar o atacante (sessao derrubada, "
+     "tarefa agendada falhando) e apaga o historico ligado a ela. Registrar "
+     "sessoes abertas, chaves autorizadas e tarefas da conta antes."),
+    ("unit",
+     "Parar ou desabilitar a unit executa o ExecStop dela e pode disparar "
+     "rotacao de log, levando o rastro junto. Copiar a unit, os drop-ins e o "
+     "journal dela antes."),
+    ("arquivo",
+     "Apagar, mover ou editar o arquivo destroi o inode e as datas (mtime, "
+     "ctime), que sustentam a linha do tempo. Copiar com hash e metadados "
+     "antes."),
+)
+
+
+def _impacto_da_acao(finding):
+    """Texto do F-200 para o achado, ou "" quando nao ha acao a ponderar."""
+    if (finding.get("severity") or SEV_INFO) == SEV_INFO:
+        return ""
+    alvo = str(finding.get("target") or "")
+    categoria = str(finding.get("category") or "")
+    if _ALVO_PID_LAUDO.match(alvo) or categoria in ("memory", "hidden", "process"):
+        tipo = "processo"
+    elif alvo.startswith("kmod:") or categoria == "rootkit":
+        tipo = "kmod"
+    elif categoria in ("accounts", "credentials"):
+        tipo = "conta"
+    elif re.search(r"\.(service|timer|socket|path)$", alvo):
+        tipo = "unit"
+    elif alvo.startswith("/"):
+        tipo = "arquivo"
+    else:
+        return ""
+    for chave, texto in _IMPACTO_DA_ACAO:
+        if chave == tipo:
+            return texto
+    return ""
+
+
+def render_apontamento_aquisicao(findings):
+    """
+    [C-046] Quando os indicadores justificam, o laudo DECLARA que o host pede
+    aquisicao de memoria, com o processo e a regiao que motivam. Indicadores:
+    achado de memoria (gravavel e executavel, binario trocado em execucao,
+    biblioteca de local nao confiavel) acima de Low, e processo oculto.
+    Sem indicador, nada e afirmado.
+    """
+    motivos = []
+    for f in findings or []:
+        sev = f.get("severity") or SEV_INFO
+        if sev in (SEV_INFO, SEV_LOW):
+            continue
+        cat = f.get("category")
+        if cat not in ("memory", "hidden"):
+            continue
+        pids = _pids_do_achado(f)
+        ev = f.get("evidence") or {}
+        regioes = []
+        for r in (ev.get("regions") or [])[:3]:
+            if isinstance(r, dict) and r.get("start"):
+                regioes.append("%s-%s" % (r.get("start"), r.get("end", "?")))
+        motivos.append((pids, f.get("title", ""), regioes))
+    if not motivos:
+        return ""
+    itens = []
+    for pids, titulo, regioes in motivos:
+        alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else "processo sem PID no achado"
+        reg = (" | regiao: " + ", ".join(regioes)) if regioes else ""
+        itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(titulo), _esc(reg)))
+    return ("<div class='aquisicao-aviso'><b>Este host pede aquisicao de "
+            "memoria</b> antes de qualquer acao de contencao. Motivos:"
+            "<ul>%s</ul></div>" % "".join(itens))
+
+
 def render_findings_panel(findings):
     """
     Monta a aba Findings: resumo por severidade e a lista ranqueada de achados.
@@ -1542,7 +1693,7 @@ def render_findings_panel(findings):
         qty = counts.get(sev, 0)
         cls = "fnd-chip" + ("" if qty else " fnd-chip-zero")
         chips.append(
-            f"<span class='{cls}' data-sev='{_esc(sev)}' onclick=\"filterFindings('{_esc(sev)}')\" "
+            f"<span class='{cls}' data-sev='{_esc(sev)}' data-qty='{qty}' onclick=\"filterFindings('{_esc(sev)}')\" "
             f"style='border-color:{SEVERITY_COLORS.get(sev, '#888')}'>"
             f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_esc(sev)}</span>")
 
@@ -1588,7 +1739,12 @@ def render_findings_panel(findings):
             "<span class='fnd-chip fnd-chip-all' onclick=\"filterFindings('')\" "
             "title='Limpa o filtro de severidade e volta a mostrar todos os "
             "achados desta captura'>Ver todos os niveis</span></div>"
-            + ajuda + "</div>" + legenda)
+            + ajuda + "</div>" + legenda
+            # [UX-015] Pilula fixa do filtro ativo e aviso de filtro sem item.
+            + "<div class='fnd-filtro-ativo' id='fnd-filtro-ativo' "
+              "onclick=\"filterFindings('')\" title='Remove o filtro'></div>"
+            + "<div class='fnd-vazio' id='fnd-vazio'></div>"
+            + render_apontamento_aquisicao(findings))
 
     # Lista ordenada: mais grave primeiro (rank), depois titulo, para ser estavel.
     ordered = sorted(findings,
@@ -1631,11 +1787,7 @@ def render_findings_panel(findings):
         # tela que o processo nao esta ali e manda procurar no historico. Isso
         # e resposta, e nao falha, e e a mesma D-020 aplicada ao atalho.
         pivot_html = ""
-        related = list(f.get("related_pids") or [])
-        if not related:
-            nomeado = _pid_nomeado_pelo_achado(f)
-            if nomeado is not None:
-                related = [nomeado]
+        related = _pids_do_achado(f)
         if related:
             pid_list = ",".join(str(p) for p in related)
             label = ("Ver processo" if len(related) == 1
@@ -1647,6 +1799,11 @@ def render_findings_panel(findings):
         # Evidencia bruta, exibida sob demanda (chave: valor).
         ev_rows = []
         for key, value in (f.get("evidence") or {}).items():
+            tabela = _tabela_evidencia(value)
+            if tabela:
+                ev_rows.append(f"<div class='fnd-ev-row'>{_evidence_key_html(key)}"
+                               f"{tabela}</div>")
+                continue
             text = _texto_evidencia(value)
             if len(text) > 2000:
                 text = text[:2000] + " ... [truncated]"
@@ -1672,6 +1829,10 @@ def render_findings_panel(findings):
         rec = f.get("recommendation") or ""
         rec_html = (f"<div class='fnd-rec'><b>Acao recomendada:</b> {_esc(rec)}</div>"
                     if rec else "")
+        impacto = _impacto_da_acao(f)
+        if impacto:
+            rec_html += (f"<div class='fnd-impacto'><b>Antes de agir, o que a "
+                         f"acao destroi:</b> {_esc(impacto)}</div>")
 
         refs = f.get("references") or []
         refs_html = (f"<div class='fnd-refs'><b>Referencias:</b> {_esc(', '.join(str(r) for r in refs))}</div>"
@@ -1724,10 +1885,19 @@ def render_attack_panel(findings):
 
     # Quantos achados citam cada tecnica, para o analista pesar o que investigar.
     counts = {}
+    pids_por_tec = {}
+    pior_sev = {}
     for f in findings or []:
         tech = f.get("technique")
         if tech:
             counts[tech] = counts.get(tech, 0) + 1
+            lista = pids_por_tec.setdefault(tech, [])
+            for p in _pids_do_achado(f):
+                if p not in lista:
+                    lista.append(p)
+            sev = f.get("severity") or SEV_INFO
+            if SEVERITY_ORDER.get(sev, 0) > SEVERITY_ORDER.get(pior_sev.get(tech), -1):
+                pior_sev[tech] = sev
 
     # Ordem canonica do kill chain, para apresentar as taticas na sequencia em
     # que um ataque as percorre (nao na ordem alfabetica do identificador). E o
@@ -1774,8 +1944,24 @@ def render_attack_panel(findings):
                     f"onclick=\"filterFindingsByTechnique('{_esc(tid)}')\" "
                     f"title='Filtra a aba Findings para os {qty} achado(s) que "
                     f"citam esta tecnica'>&#9664; Ver achados</span>")
+        # [C-146] Da tecnica direto aos processos: a tecnica nao carrega PID,
+        # quem carrega e o achado, entao a lista vem dos achados que a citam.
+        pids = pids_por_tec.get(tid) or []
+        if pids:
+            lista_pids = ",".join(str(p) for p in pids)
+            rotulo_p = ("Ver processo" if len(pids) == 1
+                        else "Ver %d processos" % len(pids))
+            back += (f"<span class='atk-back atk-proc' "
+                     f"onclick=\"pivotToProcess('{_esc(lista_pids)}')\" "
+                     f"title='Leva aos processos (PID {_esc(lista_pids)}) "
+                     f"apontados pelos achados desta tecnica'>&#9654; {rotulo_p}</span>")
+        elif qty:
+            back += ("<span class='atk-semproc' title='Os achados desta tecnica "
+                     "sao sobre arquivo, conta ou kernel, e nao sobre um "
+                     "processo'>achados sem processo</span>")
+        cor_borda = SEVERITY_COLORS.get(pior_sev.get(tid), "#444")
         rows.append(f"""
-        <div class="atk-item" id="atk-{_esc(tid)}">
+        <div class="atk-item" id="atk-{_esc(tid)}" style="border-left:4px solid {cor_borda}">
             <div class="atk-head">
                 <span class="atk-id">{_esc(tid)}</span>
                 <span class="atk-name">{_esc(name)}</span>
@@ -1988,7 +2174,10 @@ def generate_report(inventory, process_tree, output_file, version):
         findings_badge = (f"<span class='tab-count'>{actionable}</span>" if actionable else "")
         # Quantas tecnicas ATT&CK distintas esta captura cita, no rotulo da aba.
         n_tec = len(used_techniques(findings))
-        attack_badge = (f"<span class='tab-count'>{n_tec}</span>" if n_tec else "")
+        # [F-029] Rotulo "ATT&CK (N tecnicas)", decidido pelo Mario em
+        # 2026-11-23; zero tambem aparece, porque e resposta.
+        attack_badge = ("<span class='tab-count-txt'>(%d t&eacute;cnica%s)</span>"
+                        % (n_tec, "" if n_tec == 1 else "s"))
 
         html = HTML_TEMPLATE.format(
             VERSION=version,

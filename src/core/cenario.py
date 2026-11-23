@@ -27,6 +27,9 @@ import time
 from src.core.detection_check import (check_detection, OK, NAO_GERADO,
                                       NAO_VISTO, SEM_ROTULO)
 
+# Pedido SEM duracao registrada: e rodada anterior a 2026-11-23, quando o
+# servidor nao mandava a duracao e o agente usava 300 s. Pedido novo sempre
+# traz a duracao (server.chaos_duration, padrao 90 s).
 DURACAO_PADRAO = 300
 
 # Estados da rodada na tela.
@@ -39,6 +42,35 @@ CANCELADO = "cancelado"
 
 _COR = {AGUARDANDO: "#7fb3d5", MONTANDO: "#ffd166", ATIVO: "#ff8c42",
         ENCERRADO: "#6bcB77", FALHOU: "#ff4d4d", CANCELADO: "#9aa0a6"}
+
+# [F-365] O que cada cor da faixa quer dizer, na ordem em que a rodada anda.
+# A mesma tabela alimenta a dica da faixa e a legenda da tela Cenarios.
+SIGNIFICADO_DA_COR = (
+    (AGUARDANDO, "azul", "pedido na fila: o agente ainda nao buscou"),
+    (MONTANDO, "amarelo", "entregue ao agente: cenario subindo e captura em curso"),
+    (ATIVO, "laranja", "captura feita: o cenario segue de pe ate o fim previsto"),
+    (ENCERRADO, "verde", "o cenario terminou"),
+    (FALHOU, "vermelho", "a rodada falhou: o motivo esta no registro de comandos"),
+    (CANCELADO, "cinza", "pedido cancelado antes de rodar"),
+)
+
+
+def dica_das_cores():
+    """Texto da dica (title) da faixa, uma linha por cor."""
+    return "Cores da faixa:\n" + "\n".join(
+        "%s: %s" % (nome, texto) for _e, nome, texto in SIGNIFICADO_DA_COR)
+
+
+def legenda_das_cores():
+    """Legenda visivel das cores da faixa, para a tela Cenarios."""
+    itens = "".join(
+        "<span style='display:inline-flex;align-items:center;gap:4px;"
+        "margin-right:12px'><span style='width:10px;height:10px;border-radius:2px;"
+        "background:%s;display:inline-block'></span>%s</span>"
+        % (_COR[e], _esc(texto)) for e, _nome, texto in SIGNIFICADO_DA_COR)
+    return ("<div class='legenda-cores' style='font-size:11px;color:#aaa;"
+            "margin:4px 0 10px'><b style='color:#ccc'>Cores da faixa:</b> %s</div>"
+            % itens)
 
 # Nome do modulo no log do chaos_maker -> o que ele planta, para dizer em
 # portugues o que ficou de fora.
@@ -234,8 +266,8 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
                   "animation:cenPulso 2s infinite;") if destaque else ""))
     # A animacao vem do JS_CONTAGEM, uma vez por pagina: um <style> por faixa
     # repetia o mesmo @keyframes (AUD-060).
-    return ("<span class='faixa-cenario' style='%s'>%s</span>%s"
-            % (estilo, texto, JS_CONTAGEM))
+    return ("<span class='faixa-cenario' style='%s' title='%s'>%s</span>%s"
+            % (estilo, _esc(dica_das_cores()), texto, JS_CONTAGEM))
 
 
 # ------------------------------------------------------------------------------

@@ -422,8 +422,9 @@ def test_redirecionamento_do_webhook_e_recusado():
 # ------------------------------------------------------------------------------
 # AGENTE: CENARIO, PROCESSOS OCULTOS, MEMORIA, AQUISICAO
 # ------------------------------------------------------------------------------
+# Padrao 90 s desde 2026-11-23 (decisao do Mario); antes era 300 s.
 @pytest.mark.parametrize("valor, esperado", [
-    (None, 300), ("", 300), ("abc", 300), ("5", 30), ("600", 600),
+    (None, 90), ("", 90), ("abc", 90), ("5", 30), ("600", 600),
     ("999999", 3600), (120, 120),
 ])
 def test_duracao_do_cenario_limitada(valor, esperado):

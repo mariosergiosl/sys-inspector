@@ -90,7 +90,9 @@ def cenario_observado(processos):
 # plantados no host por dias, e um valor nao numerico derrubava o comando.
 DURACAO_CENARIO_MIN = 30
 DURACAO_CENARIO_MAX = 3600
-DURACAO_CENARIO_PADRAO = 300
+# 90 s desde 2026-11-23 (decisao do Mario); o servidor manda a duracao no
+# pedido (server.chaos_duration), e este valor so vale sem ela.
+DURACAO_CENARIO_PADRAO = 90
 
 
 def duracao_do_cenario(valor):

@@ -71,9 +71,11 @@ def _botoes_filtro():
     """
     linhas = ""
     for tag, (icone, _cls, tooltip, _sig) in badges_reg.TAG_MAP.items():
-        linhas += ('<span class="filter-btn" onclick="setFilter(\'%s\', this)" '
+        linhas += ('<span class="filter-btn" data-badge="%s" '
+                   'onclick="setFilter(\'%s\', this)" '
                    'title="%s">%s</span>\n                    '
-                   % (tag, html.escape(tooltip, quote=True), icone))
+                   % (html.escape(tag, quote=True), tag,
+                      html.escape(tooltip, quote=True), icone))
     return linhas
 
 
@@ -221,9 +223,6 @@ body {
     color: #aaa; font-weight: bold; padding: 8px 5px;
     border-bottom: 2px solid #444;
 }
-    position: sticky; top: 0; z-index: 6; background: var(--bg);
-    width: max-content;
-}
 /* A tabela nunca encolhe abaixo da soma das colunas: e o que garante que o
    corpo e o cabecalho rolem juntos, em vez de o corpo se comprimir. */
 /* A largura da tabela e a soma das colunas; a caixa rola quando nao cabe.
@@ -327,22 +326,6 @@ body {
 .list-box::-webkit-scrollbar-track { background: #222; }
 .list-box::-webkit-scrollbar-thumb { background: #444; border-radius: 4px; }
 .list-box::-webkit-scrollbar-thumb:hover { background: var(--acc); }
-
-/* --- PHYSICAL DROP ALERT (v0.70) --- */
-.phys-alert {
-    border: 1px solid var(--red);
-    background: rgba(255, 107, 107, 0.1);
-    color: var(--red);
-    padding: 8px;
-    margin-bottom: 15px;
-    border-radius: 4px;
-    font-weight: bold;
-    text-align: center;
-    animation: pulse 2s infinite;
-    font-family: 'Consolas', monospace;
-    font-size: 12px;
-}
-@keyframes pulse { 0% { opacity: 0.8; } 50% { opacity: 1; } 100% { opacity: 0.8; } }
 
 /* --- DISK TOPOLOGY SPECIFIC SCROLL (FIXED HEIGHT WRAPPER) --- */
 .disk-topology-wrapper {
@@ -491,6 +474,11 @@ td:last-child .tag { margin-right: 1px; margin-bottom: 2px; }
 .t-err  { background:var(--red); color:#000; padding:0 3px; margin-right:1px; }
 .t-warn { padding:0 3px; margin-right:1px; }
 .t-err span, .t-warn span { font-size:0.9em; }
+/* [F-311] Nomes dos sinais no lugar do numero cru: menores que os icones, para
+   o badge de severidade nao ficar maior que os outros. */
+.t-warn { font-size:12px; }
+.t-warn .t-sinais { font-size:10px; font-weight:normal; opacity:.85;
+                    margin-left:3px; white-space:normal; text-align:left; }
 
 .btn-clear { cursor:pointer; padding:2px 6px; border-radius:3px; border:1px solid #555; font-size:10px; font-weight:bold; color:#aaa; background:#333; }
 /* [UI] Sort buttons styled as bare icons, symmetric with .filter-btn (no gray box) */
@@ -607,6 +595,29 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     display: inline-block; min-width: 16px; padding: 1px 5px; margin-left: 5px;
     background: var(--red); color: #fff; border-radius: 8px; font-size: 10px;
 }
+/* [UX-015] Filtro ativo e filtro sem achado na aba Findings. */
+.fnd-filtro-ativo { display:none; cursor:pointer; margin:0 0 8px; font-size:11px;
+    font-weight:bold; color:#000; background:var(--yel); border-radius:10px; padding:2px 10px; }
+.fnd-vazio { display:none; margin:0 0 10px; padding:8px 10px; border:1px dashed #666;
+    color:#ccc; font-size:12px; border-radius:3px; }
+/* [C-046] O host pede aquisicao de memoria. */
+.aquisicao-aviso { margin:0 0 12px; padding:8px 12px; border:1px solid var(--red);
+    border-left:4px solid var(--red); background:rgba(255,107,107,0.08); color:#f0c0c0;
+    font-size:12px; border-radius:3px; }
+.aquisicao-aviso ul { margin:4px 0 0 18px; padding:0; }
+/* [F-200] O que a acao destroi. */
+.fnd-impacto { margin:6px 0; padding:6px 9px; border-left:3px solid var(--yel);
+    background:rgba(252,196,25,0.07); color:#e8d9a8; font-size:12px; }
+/* [UX-014] Evidencia estruturada em mini-tabela. */
+.fnd-ev-tab { border-collapse:collapse; font-size:11px; margin:2px 0 6px; }
+.fnd-ev-tab th { text-align:left; color:#9a9a9a; border-bottom:1px solid #444;
+    padding:2px 8px 2px 0; font-weight:bold; }
+.fnd-ev-tab td { padding:2px 8px 2px 0; color:#ddd; font-family:monospace;
+    white-space:normal; word-break:break-all; vertical-align:top; }
+.fnd-ev-resto { color:#888; font-size:10px; }
+/* [C-146] Pivo da tecnica para os processos. */
+.atk-semproc { color:#777; font-size:10px; margin-left:8px; font-style:italic; }
+.tab-count-txt { margin-left: 4px; font-size: 11px; color: #9a9a9a; text-transform: none; }
 
 /* --- FINDINGS PANEL --- */
 .findings-container { padding: 12px 16px 40px 16px; }
@@ -741,7 +752,33 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
         height: auto !important; flex: none !important; }
     thead th { position: static !important; }
     .legend-backdrop, .score-tooltip, .legend-icon { display: none !important; }
+    /* [AUD-035] Topologia de disco, listas de bibliotecas e evidencia dos
+       achados tinham altura fixa ou rolagem propria: o PDF cortava o resto. */
+    .disk-topology-wrapper, .disk-topology-box, .lib-list, .fnd-ev-v {
+        height: auto !important; max-height: none !important;
+        overflow: visible !important; }
+    .fnd-ev-v { white-space: pre-wrap !important; word-break: break-word; }
+    .inv.oculto { display: grid !important; }
+    .busca-linha, .inv-toggle, .read-guide, .col-grip, .pilula-filtro,
+    .btn-print-disk, .btn-fechar-det { display: none !important; }
 }
+
+/* [AUD-035] Classes usadas pelo laudo e sem estilo ate 2026-11-23. */
+.t-unsafe { border-color: var(--red); background: rgba(255,107,107,0.12);
+            color: var(--red); font-size: 11px; padding: 0 4px; }
+.exp.disabled { opacity: .35; cursor: not-allowed; }
+
+/* [UX-006] Linha da busca: contagem do que esta na tela e pilula do filtro de
+   badge ativo. */
+.busca-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.busca-linha #search { flex: 1 1 320px; }
+.contagem-processos { color: #9a9a9a; font-size: 11px; white-space: nowrap; }
+.pilula-filtro { display: none; cursor: pointer; font-size: 11px; font-weight: bold;
+                 color: #000; background: var(--yel); border-radius: 10px;
+                 padding: 2px 9px; white-space: nowrap; }
+.filter-btn .fb-n { font-size: 9px; color: #bbb; margin-left: 1px; }
+.filter-btn.fb-zero { opacity: .25; }
+.filter-btn.fb-zero:hover { opacity: .6; }
 """
 
 # ------------------------------------------------------------------------------
@@ -778,6 +815,10 @@ function alternarInventario(){
         expandedPids: new Set(),
         detailsOpenPids: new Set(),
         currentFilter: "",
+        // Filtro exato por badge (data-filter) e ordenacao ativa, separados da
+        // busca textual livre (AUD-034).
+        badgeFilter: "",
+        sortMetric: null,
         // Ordem original da arvore, guardada antes da primeira reordenacao para
         // que o botao de reset devolva a hierarquia pai-filho sem recarregar.
         originalOrder: null
@@ -820,55 +861,115 @@ function alternarInventario(){
     }
 
     function restoreTreeState() {
-        // Re-open branches
-        state.expandedPids.forEach(pid => {
+        // Re-open branches. Copia antes de iterar: toggleBranch mexe no Set.
+        Array.from(state.expandedPids).forEach(pid => {
             var btn = document.getElementById('b-'+pid);
             if(btn && btn.innerText === '+') toggleBranch(pid);
         });
-        // Re-apply Filter
-        if(state.currentFilter) {
-            document.getElementById("search").value = state.currentFilter;
-            filterTable();
-        }
     }
 
     // --- FILTERING ---
+    // [AUD-034 / UX-002] Uma vista so, calculada a partir do estado inteiro:
+    // busca textual livre (state.currentFilter), filtro exato por badge
+    // (state.badgeFilter, pelo data-filter) e ordenacao ativa
+    // (state.sortMetric). Antes cada funcao mexia nas linhas por conta propria:
+    // filtrar depois de ordenar devolvia a arvore escondida na ordem errada, e
+    // ordenar com filtro ligado mostrava tudo de novo.
     function filterTable() {
-        var v = document.getElementById("search").value.toUpperCase();
-        state.currentFilter = v;
+        var caixaBusca = document.getElementById("search");
+        state.currentFilter = caixaBusca ? caixaBusca.value.toUpperCase() : "";
+        // [F-244] aplicarVista conta o que casou (casaram) e chama
+        // avisaFiltroVazio( ) quando o resultado e zero.
+        var casaram = aplicarVista();
+        return casaram;
+    }
 
-        var isFiltering = v !== "";
-        // [F-244] Conta o que casou, para a tela poder DIZER que nao casou nada.
+    // [UX-010] Busca com atraso curto: no laudo de 10 MB cada tecla refazia a
+    // varredura de milhares de linhas.
+    function filtrarComAtraso() {
+        clearTimeout(window.__siBuscaTimer);
+        window.__siBuscaTimer = setTimeout(filterTable, 180);
+    }
+
+    // Texto pesquisavel da linha, calculado uma vez (UX-010). Inclui o texto
+    // oculto dos badges e o data-filter de cada um.
+    function textoDaLinha(r) {
+        if (r._siTxt === undefined) {
+            var txt = (r.textContent || '').toUpperCase();
+            r.querySelectorAll('.tag').forEach(function (b) {
+                if (b.dataset.filter) { txt += ' ' + b.dataset.filter.toUpperCase(); }
+            });
+            r._siTxt = txt;
+        }
+        return r._siTxt;
+    }
+
+    function linhaTemBadge(r, badge) {
+        return !!r.querySelector('.tag[data-filter="' + badge + '"]');
+    }
+
+    function aplicarVista() {
+        var termo = state.currentFilter || "";
+        var badge = state.badgeFilter || "";
+        var filtrando = (termo !== "" || badge !== "");
         var casaram = 0;
-        document.querySelectorAll(".proc-row").forEach(r => {
-            // Include hidden text (badge names) in search
-            var txt = r.innerText.toUpperCase();
-            // Also check data-filter attribute specifically
-            var badges = r.querySelectorAll('.tag');
-            badges.forEach(b => { if(b.dataset.filter) txt += b.dataset.filter.toUpperCase(); });
-
-            var pid = r.dataset.pid;
-            var btn = document.getElementById('b-'+pid);
-
-            var match = txt.indexOf(v) > -1;
-
-            if(isFiltering) {
-                if(btn) btn.classList.add('disabled');
-                if(match) { r.style.display=""; r.classList.remove('hidden'); casaram++; }
-                else r.style.display="none";
+        var linhas = document.querySelectorAll(".proc-row");
+        linhas.forEach(function (r) {
+            var btn = document.getElementById('b-' + r.dataset.pid);
+            if (filtrando) {
+                var ok = true;
+                if (badge && !linhaTemBadge(r, badge)) { ok = false; }
+                if (ok && termo && textoDaLinha(r).indexOf(termo) === -1) { ok = false; }
+                if (btn) { btn.classList.add('disabled'); }
+                if (ok) { r.style.display = ""; r.classList.remove('hidden'); casaram++; }
+                else { r.style.display = "none"; }
+            } else if (state.sortMetric) {
+                // Vista ordenada: lista plana, sem hierarquia.
+                r.style.display = ""; r.classList.remove('hidden');
+                if (btn) { btn.innerText = '•'; btn.classList.add('disabled'); }
             } else {
-                if(btn) btn.classList.remove('disabled');
-                r.style.display="";
-                if(r.classList.contains('root')) r.classList.remove('hidden');
-                else r.classList.add('hidden');
-                if(btn) btn.innerText='+';
+                if (btn) { btn.classList.remove('disabled'); btn.innerText = '+'; }
+                r.style.display = "";
+                if (r.classList.contains('root')) { r.classList.remove('hidden'); }
+                else { r.classList.add('hidden'); }
             }
         });
+        if (filtrando || state.sortMetric) {
+            document.querySelectorAll('.det-row').forEach(function (d) { d.classList.remove('show'); });
+        } else {
+            restoreTreeState();
+        }
+        var rotulo = badge ? ('badge ' + badge + (termo ? ' + "' + termo + '"' : '')) : termo;
+        avisaFiltroVazio(rotulo, casaram, filtrando);
+        atualizarPilula();
+        atualizarContagem();
+        return casaram;
+    }
 
-        if(isFiltering) document.querySelectorAll('.det-row').forEach(d => d.classList.remove('show'));
-        else restoreTreeState();
+    // "Exibindo X de Y processos" junto da busca (UX-006).
+    function atualizarContagem() {
+        var caixa = document.getElementById('contagem-processos');
+        if (!caixa) { return; }
+        var linhas = document.querySelectorAll('.proc-row');
+        var visiveis = 0;
+        linhas.forEach(function (r) {
+            if (r.style.display !== 'none' && !r.classList.contains('hidden')) { visiveis++; }
+        });
+        var modo = '';
+        if (!state.currentFilter && !state.badgeFilter) {
+            modo = state.sortMetric ? ' (ordenados)' : ' (arvore: ramos recolhidos nao contam)';
+        }
+        caixa.textContent = 'Exibindo ' + visiveis + ' de ' + linhas.length + ' processos' + modo;
+    }
 
-        avisaFiltroVazio(v, casaram, isFiltering);
+    // Pilula fixa do filtro de badge ativo, com o X para limpar.
+    function atualizarPilula() {
+        var p = document.getElementById('pilula-filtro');
+        if (!p) { return; }
+        if (!state.badgeFilter) { p.style.display = 'none'; p.textContent = ''; return; }
+        p.textContent = 'Filtro: ' + state.badgeFilter + ' ✕';
+        p.title = 'Clique para remover o filtro ' + state.badgeFilter;
+        p.style.display = 'inline-block';
     }
 
     // [F-244] Filtro sem resultado precisa DIZER que nao ha resultado.
@@ -903,13 +1004,51 @@ function alternarInventario(){
         caixa.style.display = 'block';
     }
 
+    // Filtro EXATO por badge (data-filter), separado da busca textual: clicar
+    // no icone de SSH nao deve casar um processo cujo comando contem "ssh".
+    // setFilter('') limpa os dois (botao CLEAR e pivo). Clicar de novo no
+    // badge ativo desliga o filtro dele.
     function setFilter(val, el) {
-        document.getElementById("search").value = val;
-        filterTable();
+        if (!val) {
+            state.badgeFilter = "";
+            var busca = document.getElementById("search");
+            if (busca) { busca.value = ""; }
+            state.currentFilter = "";
+        } else if (state.badgeFilter === val && el && el.classList.contains('active')) {
+            state.badgeFilter = "";
+            el = null;
+        } else {
+            state.badgeFilter = val;
+        }
         // [UI] Highlight the active filter badge (single active filter at a time)
         document.querySelectorAll(".filter-btn").forEach(function(b){ b.classList.remove("active"); });
-        if (el) el.classList.add("active");
+        if (el && state.badgeFilter) el.classList.add("active");
+        aplicarVista();
     }
+
+    // Conta, na carga, quantos processos tem cada badge e escreve no proprio
+    // botao; badge sem processo fica atenuado (UX-006). Clicar num atenuado
+    // continua valendo: a tela responde que nao ha processo com o sinal.
+    function contarBadges() {
+        document.querySelectorAll('.filter-btn[data-badge]').forEach(function (b) {
+            var tag = b.getAttribute('data-badge');
+            var n = 0;
+            document.querySelectorAll('.proc-row').forEach(function (r) {
+                if (linhaTemBadge(r, tag)) { n++; }
+            });
+            var sup = b.querySelector('.fb-n');
+            if (!sup) { sup = document.createElement('sup'); sup.className = 'fb-n'; b.appendChild(sup); }
+            sup.textContent = n;
+            if (n === 0) {
+                b.classList.add('fb-zero');
+                b.title = (b.title || tag) + ' (nenhum processo nesta captura)';
+            }
+        });
+        atualizarContagem();
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', contarBadges);
+    } else { contarBadges(); }
 
     // --- UTILS ---
     function toggleDisk(name) {
@@ -938,6 +1077,8 @@ function alternarInventario(){
         state.expandedPids.clear();
         state.detailsOpenPids.clear();
         state.currentFilter = "";
+        state.badgeFilter = "";
+        state.sortMetric = null;
 
         var busca = document.getElementById("search");
         if (busca) busca.value = "";
@@ -959,6 +1100,11 @@ function alternarInventario(){
         document.querySelectorAll(".btn-act").forEach(function (b) {
             b.classList.remove("sort-active");
         });
+        // [AUD-034] O aviso de filtro vazio descrevia um filtro que o reset
+        // acabou de tirar.
+        avisaFiltroVazio("", 0, false);
+        atualizarPilula();
+        atualizarContagem();
     }
 
     function sortView(metric, el) {
@@ -970,11 +1116,7 @@ function alternarInventario(){
         if (state.originalOrder === null) {
             state.originalOrder = Array.from(tbody.children);
         }
-        rows.forEach(r => {
-            r.classList.remove('hidden'); r.style.display="";
-            var btn=document.getElementById('b-'+r.dataset.pid);
-            if(btn){ btn.innerText='•'; btn.classList.add('disabled'); }
-        });
+        state.sortMetric = metric;
         rows.sort((a, b) => {
             var va = parseFloat(a.dataset[metric] || 0);
             var vb = parseFloat(b.dataset[metric] || 0);
@@ -984,6 +1126,9 @@ function alternarInventario(){
         // [UI] Highlight the active sort badge (independent from the filter highlight)
         document.querySelectorAll(".btn-act").forEach(function(b){ b.classList.remove("sort-active"); });
         if (el) el.classList.add("sort-active");
+        // [AUD-034] Ordenar com filtro ligado mantem o filtro: a vista e
+        // recalculada a partir do estado inteiro.
+        aplicarVista();
     }
 
     // Function to Print Storage Card content (Handles 100+ disks by removing Scroll)
@@ -1174,17 +1319,39 @@ function alternarInventario(){
         }
     }
 
+    // [UX-015] Pilula fixa do filtro ativo na aba Findings e aviso quando o
+    // filtro nao deixa nenhum achado. O aviso superior (avisaPivo) some em
+    // segundos; a pilula fica enquanto o filtro valer.
+    function marcaFiltroFindings(rotulo, visiveis) {
+        var p = document.getElementById('fnd-filtro-ativo');
+        var v = document.getElementById('fnd-vazio');
+        if (p) {
+            if (rotulo) { p.textContent = rotulo + ' \u2715'; p.style.display = 'inline-block'; }
+            else { p.textContent = ''; p.style.display = 'none'; }
+        }
+        if (v) {
+            if (rotulo && visiveis === 0) {
+                v.textContent = 'Nenhum achado ' + rotulo.replace(/^[^:]*: /, '')
+                    + ' nesta captura. Isto e resposta, e nao falha.';
+                v.style.display = 'block';
+            } else { v.textContent = ''; v.style.display = 'none'; }
+        }
+    }
+
     // Filtra a lista de achados por severidade ('' mostra todos).
     function filterFindings(sev) {
         var items = document.querySelectorAll('.fnd-item');
+        var visiveis = 0;
         for (var i = 0; i < items.length; i++) {
             var match = (!sev || items[i].getAttribute('data-sev') === sev);
             items[i].style.display = match ? '' : 'none';
+            if (match) { visiveis++; }
         }
         var chips = document.querySelectorAll('.fnd-chip');
         for (var k = 0; k < chips.length; k++) {
             chips[k].style.background = (sev && chips[k].getAttribute('data-sev') === sev) ? '#333' : '';
         }
+        marcaFiltroFindings(sev ? ('Severidade: ' + sev) : '', visiveis);
     }
 
     // Acoplamento entre abas (contrato D-022): do achado para a tecnica na aba
@@ -1206,12 +1373,14 @@ function alternarInventario(){
         showTab('findings', document.querySelector('.tab[data-tab="findings"]'));
         var items = document.querySelectorAll('.fnd-item');
         var achou = false;
+        var visiveis = 0;
         for (var i = 0; i < items.length; i++) {
             var t = items[i].getAttribute('data-technique') || '';
             var match = (t === tid);
             items[i].style.display = match ? '' : 'none';
-            if (match) { achou = true; }
+            if (match) { achou = true; visiveis++; }
         }
+        marcaFiltroFindings('Tecnica: ' + tid, visiveis);
         if (achou) {
             avisaPivo('Mostrando so os achados da tecnica ' + tid +
                       '. Use "Ver todos os niveis" para limpar o filtro.');
@@ -1340,16 +1509,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                     <span class="btn-act" onclick="resetTree()" title="Reset Tree View">⟳</span>
                     <span class="btn-act" onclick="sortView('cpu', this)" title="Top CPU Usage">🔥</span>
                     <span class="btn-act" onclick="sortView('io', this)" title="Top Disk I/O">💾</span>
-                    <span class="btn-act" onclick="sortView('mem', this)" title="Top Memory (RSS)">🧠</span>
-                    <span class="btn-act" onclick="sortView('net', this)" title="Top Network Activity">🌐</span>
+                    <span class="btn-act" onclick="sortView('mem', this)" title="Top Memory (RSS)">🐏</span>
+                    <span class="btn-act" onclick="sortView('net', this)" title="Top Network Activity">📶</span>
                     <span class="btn-act" onclick="sortView('prio', this)" title="Top Priority (Nice)">⚖️</span>
                 </div>
 
                 <div class="leg-grp" style="border:none; margin-left:auto; display:flex; align-items:center;">
                     <span class="leg-lbl">Filters</span>
-                    <span class="filter-btn" onclick="setFilter('NEW', this)" title="New Processes">✨</span>
+                    <span class="filter-btn" data-badge="NEW" onclick="setFilter('NEW', this)" title="New Processes">✨</span>
                     {FILTER_BAR_HTML}
-                    <span class="filter-btn" onclick="setFilter('NET ERR', this)" title="Network Errors">❌</span>
+                    <span class="filter-btn" data-badge="NET ERR" onclick="setFilter('NET ERR', this)" title="Network Errors">❌</span>
                     {BADGE_LEGEND_HTML}
 
                     <span class="btn-clear" onclick="setFilter('')">🧹 CLEAR</span>
@@ -1358,7 +1527,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                     {LEGEND_HTML}
                 </div>
             </div>
-            <input type="text" id="search" placeholder="Filter processes (PID, User, Disk, Alert)..." onkeyup="filterTable()">
+            <div class="busca-linha">
+            <input type="text" id="search" placeholder="Filter processes (PID, User, Disk, Alert)..." oninput="filtrarComAtraso()">
+            <span id="pilula-filtro" class="pilula-filtro" onclick="setFilter('')"></span>
+            <span id="contagem-processos" class="contagem-processos"></span>
+            </div>
         </div>
 
     </div>

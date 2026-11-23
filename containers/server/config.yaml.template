@@ -32,3 +32,9 @@ server:
   ssl_key: "/etc/sys-inspector/server_key.pem"
   allowed_agents: []
   auth_token: "__AUTH_TOKEN__"
+
+  # Test scenario (chaos_maker) requested from the panel, in seconds (30 to
+  # 3600). The scenario takes ~20 s to come up, the capture runs right after,
+  # and the rest keeps it in place during the capture. Per-agent values win.
+  chaos_duration: 90
+  chaos_duration_per_agent: {} # {agent-uuid: seconds}
