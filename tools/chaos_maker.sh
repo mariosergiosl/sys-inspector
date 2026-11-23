@@ -357,9 +357,13 @@ fi
 LAB_GATEWAY_IP="${LAB_GATEWAY_IP:-192.168.56.200}"
 if [ "${SAFE_ON_GATEWAY:-0}" = "1" ] \
    && ip -o addr 2>/dev/null | grep -q "${LAB_GATEWAY_IP}"; then
-    ENABLE_NET=false
-    ENABLE_FW=false
-    echo "--- SAFE_ON_GATEWAY: este host possui ${LAB_GATEWAY_IP}; rede e firewall DESLIGADOS ---"
+    # Revisto em 2026-11-23 (decisao do Mario: o cenario roda tudo). O unico
+    # passo que afeta os outros hosts e o atraso e a perda de pacotes (tc
+    # netem) na interface de saida; no gateway ele vai para a interface local.
+    # Os geradores de trafego miram 127.0.0.1 e a regra de firewall so derruba
+    # a porta 8888 de saida, entao rede e firewall continuam rodando.
+    NETEM_IFACE="lo"
+    echo "--- SAFE_ON_GATEWAY: este host possui ${LAB_GATEWAY_IP}; degradacao de rede so na interface local ---"
 fi
 
 # Visual Header
@@ -385,6 +389,7 @@ chmod 777 "$TEMP_DIR"
 if [ "$ENABLE_NET" = "true" ]; then
     IFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
     [ -z "$IFACE" ] && IFACE="lo"
+    [ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"
     
     log_msg "TYPE" "[NET] Network Fault Injection ($IFACE)"
     if command -v tc >/dev/null 2>&1; then

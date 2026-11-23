@@ -1907,8 +1907,12 @@ def generate_report(inventory, process_tree, output_file, version):
         # Achados normalizados capturados junto com a arvore (persistencia hoje,
         # demais fontes conforme forem implementadas).
         findings = inventory.get('findings', []) or []
-        findings_html = (render_desfecho_coletores(
-            inventory.get('collector_outcome'))
+        # [F-361] Captura de cenario: a afericao do termometro vem antes de
+        # tudo, porque e a resposta que essa captura existe para dar.
+        from src.core.cenario import aferir, render_aferimento
+        findings_html = (render_aferimento(aferir(
+            inventory.get('chaos_check'), inventory.get('processes'), findings))
+            + render_desfecho_coletores(inventory.get('collector_outcome'))
             + render_findings_panel(findings))
         # Contagem de achados que exigem atencao, exibida na propria aba.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)

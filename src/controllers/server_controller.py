@@ -145,6 +145,8 @@ from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
 from src.core import calendario
+from src.core.cenario import (estado_da_rodada, captura_da_rodada,
+                              render_faixa, ATIVO, MONTANDO, AGUARDANDO)
 
 
 def pedido_da_propria_origem(headers):
@@ -318,6 +320,7 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#128197;", "/calendario", "Capturas / Coletas"),
               ("&#128203;", "/queue", "Fila"),
               ("&#128220;", "/log", "Comandos"),
+              ("&#9760;", "/cenarios", "Cenarios"),
               ("&#129513;", "/capacidades", "Capacidades"))
 
 
@@ -578,6 +581,32 @@ def _human_age(seconds):
     if seconds < 86400:
         return "%dh ago" % (seconds // 3600)
     return "%dd ago" % (seconds // 86400)
+
+
+def faixa_do_ultimo_cenario(db, db_commands, agent_uuid, host="",
+                            compacta=False):
+    """
+    Faixa da rodada de cenario mais recente do agente (F-357, F-360), e o
+    estado dela; ("", None) quando o agente nunca rodou cenario.
+
+    A captura do cenario e procurada nas capturas gravadas a partir da entrega
+    do comando, para o link levar direto ao relatorio dela.
+    """
+    if not db_commands:
+        return "", None
+    rodadas = [c for c in (db_commands.list_for(agent_uuid, limit=20) or [])
+               if c.get("command") == "chaos"]
+    if not rodadas:
+        return "", None
+    ultima = rodadas[0]
+    est = estado_da_rodada(ultima)
+    captura = None
+    if ultima.get("delivered_at"):
+        captura = captura_da_rodada(ultima, db.get_history(
+            float(ultima["delivered_at"]) - 5, time.time(),
+            agent_filter=agent_uuid))
+    return (render_faixa(est, agent_uuid, captura, host=host,
+                         compacta=compacta), est)
 
 
 def _selo_comando(ultimo):
@@ -997,6 +1026,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif self.path.startswith('/timeline'):
             self._serve_timeline(controller)
 
+        elif self.path.split('?')[0] == '/cenarios':
+            self._serve_cenarios(controller)
+
         elif self.path.split('?')[0] == '/calendario':
             self._serve_calendario(controller)
 
@@ -1278,6 +1310,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # JavaScript do relatorio (win.document.write('</head><body>')),
                 # e injetar ali quebrava a sintaxe do script inteiro,
                 # derrubando as abas e todos os controles da arvore.
+                # [F-357, F-360] Rodada de cenario deste agente: em andamento
+                # ou a ultima, com o link para a captura dela, logo abaixo da
+                # barra; e a captura de cenario aberta ganha a marca.
+                faixa_cen, _est = faixa_do_ultimo_cenario(
+                    controller.db, controller.commands, agent_uuid)
+                if faixa_cen:
+                    back += ("<div style='padding:2px 16px;background:#1a1a1a'>"
+                             "%s</div>" % faixa_cen)
                 anchor = '<div class="sticky-wrapper">'
                 html_content = html_content.replace(anchor, back + anchor, 1)
 
@@ -1945,6 +1985,47 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self._set_headers()
         self.wfile.write(self._pagina("Cadeia de custodia",
                                       corpo).encode("utf-8"))
+
+    def _serve_cenarios(self, controller):
+        """
+        [F-363] Todas as rodadas de cenario, de todos os hosts: quando, quanto
+        durou, em que estado esta e o link para o relatorio da captura dela.
+        """
+        nomes = dict((a.get("uuid"), a.get("hostname") or a.get("uuid"))
+                     for a in (controller.db.get_agents() or []))
+        rodadas = [c for c in (controller.commands.list_for(None, limit=200)
+                               or []) if c.get("command") == "chaos"]
+        linhas = ""
+        for c in rodadas:
+            est = estado_da_rodada(c)
+            captura = None
+            if c.get("delivered_at"):
+                captura = captura_da_rodada(c, controller.db.get_history(
+                    float(c["delivered_at"]) - 5,
+                    float(c["delivered_at"]) + 3600,
+                    agent_filter=c.get("agent_uuid")))
+            linhas += (
+                "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+                % (_esc(nomes.get(c.get("agent_uuid"), c.get("agent_uuid"))),
+                   _esc(_fmt_datahora(c.get("created_at"))),
+                   _esc(est["estado"]),
+                   render_faixa(est, c.get("agent_uuid"), captura,
+                                compacta=True)))
+        if not linhas:
+            linhas = ("<tr><td colspan='4' style='color:#777;padding:20px'>"
+                      "Nenhuma rodada de cenario registrada.</td></tr>")
+        corpo = ("<p style='color:#999;font-size:12px'>Cada clique na caveira "
+                 "e uma rodada: o cenario sobe no agente, a captura e feita com "
+                 "ele de pe, e o relatorio dessa captura traz a afericao (o que "
+                 "foi gerado contra o que foi detectado).</p>"
+                 "<table><thead><tr><th>Host</th><th>Pedido em</th>"
+                 "<th>Estado</th><th>Rodada</th></tr></thead><tbody>%s"
+                 "</tbody></table>" % linhas)
+        self._set_headers()
+        # Recarrega a cada 15 s: o estado da rodada (montando, ativo,
+        # encerrado) muda sem o operador fazer nada.
+        self.wfile.write(self._pagina("Cenarios de teste", corpo,
+                                      refresh=15).encode("utf-8"))
 
     def _serve_diff(self, controller):
         """Mostra o que mudou entre duas capturas do mesmo agente."""
@@ -2996,6 +3077,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         agents = sorted(agents, key=_risk, reverse=True)
 
         rows = ""
+        faixas_topo = []
         for a in agents:
             uuid = a.get('uuid', '')
             host = a.get('hostname') or "Unknown Host"
@@ -3078,6 +3160,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # separado da cadencia automatica da coluna Next. Ver _selo_comando.
             historico = db_commands.list_for(uuid, limit=1) if db_commands else []
             cmd_state = _selo_comando(historico[0]) if historico else ""
+            # Rodada de cenario: faixa na linha e, se em andamento, no topo do
+            # painel (F-357). Some da linha so quando nunca houve cenario.
+            faixa, est_cen = faixa_do_ultimo_cenario(
+                db, db_commands, uuid, compacta=True)
+            cmd_state += faixa
+            if est_cen and est_cen["estado"] in (ATIVO, MONTANDO, AGUARDANDO):
+                faixas_topo.append(faixa_do_ultimo_cenario(
+                    db, db_commands, uuid, host=a.get('hostname') or uuid)[0])
 
             fqdn = a.get('fqdn') or ""
             # FQDN em COLUNA propria (pedido do Mario): SEMPRE mostra o valor
@@ -3321,6 +3411,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                destoavam da linguagem visual do laudo. */
             .btn-ico {{ display:inline-block; text-decoration:none; font-size:19px; margin:0 5px; opacity:0.65; transition:0.2s; filter:grayscale(25%); }}
             .btn-ico:hover {{ opacity:1; transform:scale(1.25); filter:none; }}
+            /* [F-358] A caveira do cenario era quase invisivel com a
+               opacidade e o cinza dos demais icones. */
+            .btn-lab {{ opacity:1; filter:none; background:rgba(255,140,66,0.22);
+                        border:1px solid #ff8c42; border-radius:5px; padding:0 4px; }}
             .btn-lab:hover {{ text-shadow:0 0 8px #ff8c42; }}
             .btn-warn:hover {{ text-shadow:0 0 8px var(--red); }}
             .cmd-badge {{ background:var(--acc); color:#fff; font-size:10px; padding:1px 7px; border-radius:8px; margin-left:4px; text-decoration:none; }}
@@ -3334,6 +3428,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         </style>
         </head><body>
         {cabecalho}
+        <div style="margin:6px 0">{''.join(faixas_topo)}</div>
         <table>
             <colgroup>
                 <col style="width:var(--m-w-host)">

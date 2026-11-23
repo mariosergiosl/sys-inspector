@@ -570,7 +570,12 @@ class DaemonController:
         # stdout num arquivo (nao DEVNULL) para poder esperar o marcador de
         # pronto sem bloquear o processo do chaos, que segue escrevendo la.
         processo = subprocess.Popen(
-            ["/bin/bash", script, "--all", "--duration", duracao],
+            # --rootkit junto do --all: decisao do Mario em 2026-11-23, "o
+            # cenario de teste tem que rodar tudo, senao como atestar o
+            # funcionamento". O modulo tinge o kernel ate o reboot (so
+            # laboratorio); sem o .ko compilado, o script registra o erro e a
+            # afericao mostra "nao gerado".
+            ["/bin/bash", script, "--all", "--rootkit", "--duration", duracao],
             stdout=log_fh, stderr=subprocess.STDOUT,
             start_new_session=True, env=ambiente)
         try:
@@ -581,6 +586,10 @@ class DaemonController:
         pronto = self._esperar_chaos_pronto(log_path, self.CHAOS_SETUP_TIMEOUT,
                                             processo)
         if pronto:
+            # A captura que vem em seguida (collect_and_store "chaos") le esta
+            # rodada para gravar a afericao.
+            self._rodada_chaos = {"log_path": log_path,
+                                  "duracao": int(duracao)}
             return "chaos rodando por %ss; pronto para captura (log %s)" % (
                 duracao, log_path)
 
@@ -601,6 +610,26 @@ class DaemonController:
             "chaos_maker nao confirmou o cenario em %ss e segue rodando; "
             "a captura nao vale porque a cena pode estar pela metade. "
             "Log %s: %s" % (self.CHAOS_SETUP_TIMEOUT, log_path, rabo))
+
+    def _dados_da_afericao(self):
+        """ps do host e resumo do log da rodada de cenario em andamento."""
+        import subprocess
+        from src.core.cenario import modulos_do_log
+        rodada = self._rodada_chaos or {}
+        try:
+            ps = subprocess.check_output(["ps", "-eo", "pid,args"],
+                                         universal_newlines=True, timeout=10)
+        except Exception as exc:
+            self.logger.error("[CHAOS] ps para a afericao falhou: %s", exc)
+            ps = ""
+        try:
+            with open(rodada.get("log_path") or "", "r",
+                      errors="replace") as fh:
+                log = modulos_do_log(fh.read(256 * 1024))
+        except (IOError, OSError):
+            log = None
+        return {"ps": ps[:512 * 1024], "log": log,
+                "duracao": rodada.get("duracao")}
 
     @staticmethod
     def _final_do_log(log_path, limite=400):
@@ -754,6 +783,13 @@ class DaemonController:
         findings = collect_findings(full_data['processes'], self.config,
                                     desfecho=desfecho)
         full_data['collector_outcome'] = desfecho
+        # Captura de cenario leva o que a afericao precisa (F-361): a lista de
+        # processos do host NESTE instante (verdade de referencia do que o
+        # cenario gerou) e o resumo do log da rodada (modulos pulados e com
+        # erro). Sem isso a tela nao separa "nao gerado" de "nao detectado".
+        if cycle_id == "chaos" and getattr(self, "_rodada_chaos", None):
+            full_data['chaos_check'] = self._dados_da_afericao()
+            self._rodada_chaos = None
         serialized = [f.to_dict() for f in findings]
         # Liga o achado estatico ao runtime, como no modo snapshot: sem isso a
         # captura do agente nunca oferece o atalho do achado para o processo
