@@ -112,6 +112,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and disabled address space randomization is a Medium finding. ATT&CK entries
   `T1136.001`, `T1078.003` and `T1562.001`.
 
+- The process details show the namespaces in which the process differs from
+  PID 1 (inventory only: services with `PrivateTmp` and containers differ by
+  design).
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One

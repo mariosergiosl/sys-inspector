@@ -216,3 +216,37 @@ def test_arvore_de_modulos_e_percorrida_uma_vez(tmp_path, monkeypatch):
     for nome in ("a", "b", "c"):
         R._caminho_do_ko(nome, base=str(tmp_path))
     assert len(chamadas) == 1
+
+
+# ------------------------------------------------------------------------------
+# NAMESPACES (Parte 4.1 A da auditoria)
+# ------------------------------------------------------------------------------
+def test_namespaces_que_divergem_do_init():
+    init = {"mnt": "mnt:[1]", "net": "net:[2]", "pid": "pid:[3]"}
+    proc = {"mnt": "mnt:[9]", "net": "net:[2]", "pid": "pid:[8]"}
+    assert P.namespaces_diferentes(proc, init) == ["mnt", "pid"]
+    assert P.namespaces_diferentes(dict(init), init) == []
+    assert P.namespaces_diferentes(None, init) is None
+
+
+def test_namespaces_lidos_de_links(tmp_path):
+    if not hasattr(os, "symlink") or os.name != "posix":
+        pytest.skip("links simbolicos POSIX")
+    pasta = tmp_path / "42" / "ns"
+    pasta.mkdir(parents=True)
+    os.symlink("mnt:[4026531840]", str(pasta / "mnt"))
+    assert P.ler_namespaces(42, str(tmp_path)) == {"mnt": "mnt:[4026531840]"}
+    assert P.ler_namespaces(43, str(tmp_path)) is None
+
+
+def test_relatorio_mostra_namespaces():
+    from src.exporters.html_report import render_privilegio_e_ambiente
+
+    class _No(object):
+        seguranca = None
+        env_risco = None
+    n = _No()
+    n.ns_diff = ["mnt"]
+    assert "Namespaces:" in render_privilegio_e_ambiente(n)
+    n.ns_diff = []
+    assert "os mesmos do PID 1" in render_privilegio_e_ambiente(n)

@@ -540,6 +540,7 @@ class ProcessNode:
         # nao lido, que nao e o mesmo que vazio (D-020).
         self.env_risco = None
         self.seguranca = None
+        self.ns_diff = None
 
         # Metrics (Own)
         self.read_bytes_delta = 0
@@ -649,6 +650,15 @@ class ProcessNode:
             self.env_risco, self.seguranca = coletar_do_processo(self.pid)
         except Exception:
             self.env_risco, self.seguranca = None, None
+        # Namespaces que divergem dos do PID 1 (inventario; ver
+        # process_security.namespaces_diferentes). None = nao lido.
+        try:
+            from src.collectors.process_security import (
+                ler_namespaces, namespaces_diferentes)
+            self.ns_diff = namespaces_diferentes(ler_namespaces(self.pid),
+                                                 ler_namespaces(1))
+        except Exception:
+            self.ns_diff = None
 
         # [FIX] Scan FDs correctly now
         static_files = _scan_open_fds(self.pid)

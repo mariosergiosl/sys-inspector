@@ -1265,6 +1265,18 @@ def render_privilegio_e_ambiente(node):
                "fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o "
                "resto do ambiente nao e lido.'>Risky env:</td>"
                "<td class='ctx-val'>%s</td></tr>" % valor)
+    if hasattr(node, "ns_diff"):
+        ns = getattr(node, "ns_diff", None)
+        if ns is None:
+            valor = "<span style='color:#c586c0'>nao capturado</span>"
+        elif not ns:
+            valor = ("<span style='color:#666'>os mesmos do PID 1</span>")
+        else:
+            valor = _esc(", ".join(ns))
+        linhas += ("<tr><td class='ctx-lbl' title='Namespaces em que o processo "
+                   "difere do PID 1. Servico com PrivateTmp e conteiner divergem "
+                   "por construcao; ler junto do contexto.'>Namespaces:</td>"
+                   "<td class='ctx-val'>%s</td></tr>" % valor)
     return linhas
 
 

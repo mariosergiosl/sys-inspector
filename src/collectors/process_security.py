@@ -19,6 +19,7 @@
 # ==============================================================================
 
 import logging
+import os
 
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
                                SRC_HEURISTIC, CONF_CONFIRMED, CONF_HEURISTIC)
@@ -122,6 +123,40 @@ def _le(caminho, binario=False):
             return fh.read(MAX_ENVIRON) if binario else fh.read()
     except (IOError, OSError):
         return None
+
+
+TIPOS_DE_NAMESPACE = ("user", "mnt", "net", "pid", "ipc", "uts", "cgroup")
+
+
+def ler_namespaces(pid, raiz=PROC):
+    """
+    Namespaces de um processo: tipo -> identificador ("mnt:[4026531840]").
+
+    Devolve None quando nenhum pode ser lido (processo encerrado, sem
+    permissao).
+    """
+    ns = {}
+    for tipo in TIPOS_DE_NAMESPACE:
+        try:
+            ns[tipo] = os.readlink("%s/%s/ns/%s" % (raiz, pid, tipo))
+        except (OSError, AttributeError):
+            continue
+    return ns or None
+
+
+def namespaces_diferentes(do_processo, do_init):
+    """
+    Tipos em que o processo esta num namespace diferente do PID 1.
+
+    Dado de inventario, sem achado: servicos do systemd com PrivateTmp ou
+    ProtectSystem ja rodam em namespace de montagem proprio, e conteiner
+    diverge em quase todos. O valor esta em ler junto com o contexto (Parte
+    4.1 A da auditoria). None quando um dos dois nao foi lido.
+    """
+    if not do_processo or not do_init:
+        return None
+    return sorted(t for t, v in do_processo.items()
+                  if t in do_init and do_init[t] != v)
 
 
 def coletar_do_processo(pid, raiz=PROC):
