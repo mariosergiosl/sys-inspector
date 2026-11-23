@@ -137,6 +137,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opened during the capture by a program that is not an authentication or
   account tool (ATT&CK `T1003.008`).
 
+- **Server container image** (`containers/server/`): openSUSE Leap 15.6, the
+  server role only (no eBPF), unprivileged user, volumes for configuration
+  and database, HTTPS on port 8443. On the first start the entrypoint writes
+  the configuration with a random ingestion token.
+- Physical and virtual interfaces in promiscuous mode are reported apart: a
+  container bridge end (veth) is promiscuous by design and no longer raises
+  the warning.
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
@@ -198,6 +206,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host name resolution in the inventory has a 3-second limit per lookup.
 - Physical network errors include transmit errors, FIFO and carrier, not only
   receive errors; the CPU model is read on ARM, POWER and s390x too.
+
+- No periodic capture runs while a test scenario is up (it would record the
+  planted artifacts as a normal capture); after the scenario ends, the
+  cadence counts from its end. The scenario banner says when the round's only
+  capture was taken.
 
 ### Fixed
 
@@ -357,6 +370,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SUDO badge lit for any command line containing "sudo" (sudoers,
   pseudo); it now looks at the program name.
 - The legacy `/upload` ingestion route was removed.
+- RPM build failed: the server `rc` link was created before its directory.
+- The test scenario left the network delay and loss on the loopback interface
+  of the lab gateway; a second run in a row failed to load the demo rootkit.
+- Zero severity counters on the dashboard were painted as non-zero.
+- The scenario banner crashed the dashboard and the report when a round had no
+  delivery time; a failed round was linked to the next round's capture.
+- `/etc/shadow` and `/etc/passwd` were read up to 64 KiB, so a cut line became
+  a false "empty password" (High) and later accounts were missed; an empty
+  password field in `/etc/passwd` itself is now reported.
+- eBPF engine: a probe load error before compilation stopped the agent start,
+  the polling thread ran without probes, and CPU used the wall clock.
+- eBPF probes: guards for kernels older than 5.2 and without IPv6; the packet
+  drop probe checks the headers and reads only the ports.
+- A capture custody record without ingestion check was shown green.
+- Credential file access is judged by the real executable and the agent's own
+  PID (argv[0] and command line could be forged); CAP_SETUID and
+  CAP_DAC_READ_SEARCH are high-impact capabilities.
+- Routes on big-endian hosts and point-to-point interface addresses.
 
 ## [1.4.1] - 2026-10-10
 
