@@ -555,18 +555,46 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
     return achados
 
 
-def _caminho_do_ko(nome):
-    """Caminho do arquivo .ko de um modulo carregado, quando descobrivel."""
-    try:
-        release = os.uname()[2]
-    except AttributeError:
-        return None
-    base = "/lib/modules/%s" % release
-    for raiz_dir, _dirs, arquivos in os.walk(base):
-        for arq in arquivos:
-            if arq.split(".")[0] == nome:
-                return os.path.join(raiz_dir, arq)
-    return None
+_INDICE_KO = {}
+
+
+def _nome_de_modulo(texto):
+    """Nome de modulo normalizado: o kernel troca "-" por "_" no nome."""
+    return texto.split(".")[0].replace("-", "_")
+
+
+def indice_de_modulos(base):
+    """
+    Nome normalizado -> caminho do .ko, montado UMA vez por diretorio base.
+
+    PARAMETER base: /lib/modules/<release>.
+    """
+    if base not in _INDICE_KO:
+        indice = {}
+        for raiz_dir, _dirs, arquivos in os.walk(base):
+            for arq in arquivos:
+                if ".ko" in arq:
+                    indice.setdefault(_nome_de_modulo(arq),
+                                      os.path.join(raiz_dir, arq))
+        _INDICE_KO[base] = indice
+    return _INDICE_KO[base]
+
+
+def _caminho_do_ko(nome, base=None):
+    """
+    Caminho do arquivo .ko de um modulo carregado, quando descobrivel.
+
+    Ate 2026-11-23 cada modulo percorria a arvore inteira de /lib/modules (custo
+    quadratico na S2) e o nome do arquivo era comparado sem normalizar: o
+    modulo snd_hda_intel mora em snd-hda-intel.ko e nunca era achado
+    (AUD-020).
+    """
+    if base is None:
+        try:
+            base = "/lib/modules/%s" % os.uname()[2]
+        except AttributeError:
+            return None
+    return indice_de_modulos(base).get(_nome_de_modulo(nome))
 
 
 def _camada_preload(raiz="", acquirer=None):

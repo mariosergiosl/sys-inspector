@@ -312,6 +312,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subtree badge.
 - A persistence `mtime` that is not a number no longer breaks event creation;
   a timestamp or clock offset of `None` no longer breaks timeline ordering.
+- Rootkit layer S2 looked for each loaded module by walking the whole
+  `/lib/modules` tree again and compared file names without normalising
+  hyphens, so `snd_hda_intel` never matched `snd-hda-intel.ko`; the tree is now
+  indexed once per capture.
 
 ## [1.4.1] - 2026-10-10
 

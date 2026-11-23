@@ -189,3 +189,30 @@ def test_ponto_somado_depois_sobe_para_a_subarvore():
     n = _No()
     _atualiza_alerta_da_arvore(n)
     assert n.tree_max_score == 256 and n.tree_has_alert is True
+
+
+# ------------------------------------------------------------------------------
+# ROOTKIT (auditoria AUD-020)
+# ------------------------------------------------------------------------------
+def test_modulo_com_sublinhado_acha_arquivo_com_hifen(tmp_path):
+    """REPROVA a busca anterior: comparava o nome sem normalizar."""
+    from src.collectors import rootkit as R
+    pasta = tmp_path / "kernel" / "sound"
+    pasta.mkdir(parents=True)
+    (pasta / "snd-hda-intel.ko.zst").write_text("")
+    (pasta / "README").write_text("")
+    assert R._caminho_do_ko("snd_hda_intel", base=str(tmp_path)) == \
+        str(pasta / "snd-hda-intel.ko.zst")
+    assert R._caminho_do_ko("nao_existe", base=str(tmp_path)) is None
+
+
+def test_arvore_de_modulos_e_percorrida_uma_vez(tmp_path, monkeypatch):
+    from src.collectors import rootkit as R
+    (tmp_path / "a.ko").write_text("")
+    chamadas = []
+    original = R.os.walk
+    monkeypatch.setattr(R.os, "walk",
+                        lambda b: chamadas.append(b) or original(b))
+    for nome in ("a", "b", "c"):
+        R._caminho_do_ko(nome, base=str(tmp_path))
+    assert len(chamadas) == 1
