@@ -38,6 +38,9 @@ SCORE_INSPECTOR = 16
 SCORE_GPU = 32
 SCORE_NET_ISSUE = 64
 SCORE_ZOMBIE = 128
+# Classes do fanotify que fazem o kernel esperar a decisao do inspetor
+# (FAN_CLASS_CONTENT | FAN_CLASS_PRE_CONTENT, uapi/linux/fanotify.h).
+FAN_CLASSES_QUE_BLOQUEIAM = 0x4 | 0x8
 SCORE_IMMUTABLE = 256
 
 # [F-201] Sinais das 18 sondas eBPF novas de 2026-08-17. Duas delas (conexao
@@ -255,10 +258,15 @@ def _check_fanotify(pid):
                         if match:
                             hex_flags = int(match.group(1), 16)
                             inspector_details["flags"] = hex(hex_flags)
-                            if hex_flags == 0:
-                                inspector_details["mode"] = "ASYNC (Log Only)"
-                            else:
+                            # So a CLASSE de conteudo bloqueia (fanotify_init(2):
+                            # FAN_CLASS_CONTENT 0x4, FAN_CLASS_PRE_CONTENT 0x8).
+                            # Ate 2026-11-23 qualquer bit ligado, inclusive
+                            # FAN_CLOEXEC (0x1) e FAN_NONBLOCK (0x2), virava
+                            # "SYNC" (AUD-018B).
+                            if hex_flags & FAN_CLASSES_QUE_BLOQUEIAM:
                                 inspector_details["mode"] = "SYNC (Blocking Inspection)"
+                            else:
+                                inspector_details["mode"] = "ASYNC (Log Only)"
                         return inspector_details
             except: continue
     except: pass
@@ -528,6 +536,10 @@ class ProcessNode:
         self.inspector_data = None
         self.is_inspected = False
         self.security_context = "N/A"
+        # Ambiente de risco e privilegio efetivo (process_security.py); None =
+        # nao lido, que nao e o mesmo que vazio (D-020).
+        self.env_risco = None
+        self.seguranca = None
 
         # Metrics (Own)
         self.read_bytes_delta = 0
@@ -630,6 +642,13 @@ class ProcessNode:
 
         self.cgroups = _get_raw_cgroups(self.pid)
         self.security_context = _read_security_context(self.pid)
+        # Ambiente de risco (lista fechada) e privilegio efetivo; ver
+        # src/collectors/process_security.py. None = nao lido.
+        try:
+            from src.collectors.process_security import coletar_do_processo
+            self.env_risco, self.seguranca = coletar_do_processo(self.pid)
+        except Exception:
+            self.env_risco, self.seguranca = None, None
 
         # [FIX] Scan FDs correctly now
         static_files = _scan_open_fds(self.pid)
@@ -752,7 +771,17 @@ class ProcessNode:
                 self.context_tags.append("UNSAFE")
 
         try:
-            if os.path.exists(exe):
+            if self.exe_deleted or self.exe_memfd:
+                # O binario em execucao so e alcancavel por /proc/PID/exe. Ate
+                # 2026-11-23, com o arquivo trocado por cima (mv ou rpm), o
+                # caminho existia de novo e o MD5 e os MAC times eram os do
+                # arquivo NOVO, atribuidos ao processo que roda o antigo
+                # (AUD-018B). O hash vem da imagem em execucao; os metadados do
+                # caminho nao descrevem esse objeto e ficam de fora.
+                hash_vivo = calculate_md5("/proc/%d/exe" % self.pid)
+                self.md5 = (hash_vivo if hash_vivo not in ("N/A", "ACCESS_DENIED")
+                            else "N/A (not on disk)")
+            elif os.path.exists(exe):
                 self.md5 = calculate_md5(exe)
                 st = os.stat(exe)
                 self.exe_size = st.st_size
@@ -764,6 +793,21 @@ class ProcessNode:
                 self.md5 = "N/A (not on disk)"
         except Exception:
             self.md5 = "N/A"
+
+
+def _atualiza_alerta_da_arvore(node):
+    """
+    Leva ao maximo da subarvore um ponto somado DEPOIS da primeira passada.
+
+    O arquivo imutavel (no PID 1) e o filho zumbi entram no anomaly_score ja
+    durante a acumulacao, quando tree_max_score e tree_has_alert do no ja
+    tinham sido fixados: o ponto existia e o badge da arvore nao o mostrava
+    (AUD-018B).
+    """
+    if node.anomaly_score > node.tree_max_score:
+        node.tree_max_score = node.anomaly_score
+    if node.anomaly_score > 0:
+        node.tree_has_alert = True
 
 
 class ProcessTree:
@@ -1131,6 +1175,7 @@ class ProcessTree:
                     node.detection_reasons.append(f"Filesystem Anomaly: {alert} [+{SCORE_IMMUTABLE}]")
                     node.anomaly_score |= SCORE_IMMUTABLE
                     node.tags_accumulated.add("UNSAFE")
+                _atualiza_alerta_da_arvore(node)
 
             if pid in children_map:
                 for child_pid in children_map[pid]:
@@ -1151,6 +1196,7 @@ class ProcessTree:
                             node.anomaly_score |= SCORE_ZOMBIE
                             if "ZOMBIE_PARENT" not in node.tags_accumulated:
                                 node.tags_accumulated.add("WARN")
+                            _atualiza_alerta_da_arvore(node)
 
                         if child.tree_max_score > node.tree_max_score:
                             node.tree_max_score = child.tree_max_score

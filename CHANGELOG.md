@@ -92,6 +92,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capturado" when a source could not be read, and warns about interfaces in
   promiscuous mode. ATT&CK catalogue entry `T1040` (Network Sniffing).
 
+- **Effective privilege and risky environment per process.** Each process
+  records its effective capabilities, `NoNewPrivs` and `Seccomp`, and only the
+  environment variables of a closed list (`LD_PRELOAD`, `LD_LIBRARY_PATH`,
+  `LD_AUDIT`, `PYTHONPATH`, `PROMPT_COMMAND`, `BASH_ENV`, `HISTFILE`,
+  `HISTSIZE`); any other variable, secrets included, is never read into the
+  capture. Findings: a non-root process with a root-equivalent capability
+  (High; Low when only network capabilities), and `LD_PRELOAD` or `LD_AUDIT` in
+  a process environment (Medium). Shown in the process details of the report;
+  ATT&CK catalogue entry `T1548`.
+- Every IPv4 and IPv6 address of each interface is recorded (the report shows
+  the first IPv4 and the others as a count with the list on hover).
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
@@ -143,6 +155,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Empty states on the server screens: commands not yet delivered, without an
   outcome yet, without the requester, and agents without reported
   capabilities say so instead of showing a bare dash.
+
+- Network connection events are dated at the capture in which they were seen,
+  not at the process start (a service started days earlier placed its
+  connections days back in the timeline).
+- The capture comparison identifies a process by PID and start time; a process
+  that rewrites its own command line now shows as changed instead of one that
+  disappeared and another that appeared.
+- Host name resolution in the inventory has a 3-second limit per lookup.
+- Physical network errors include transmit errors, FIFO and carrier, not only
+  receive errors; the CPU model is read on ARM, POWER and s390x too.
 
 ### Fixed
 
@@ -280,6 +302,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read the whole buffer; the custody record took two clock readings.
 - The agents table created the capabilities column with `ALTER TABLE` on every
   read and write; it is now part of the schema setup.
+- The MD5 and file times of a running binary replaced on disk were those of
+  the new file; the hash now comes from the running image
+  (`/proc/<pid>/exe`) and the path metadata is not attributed to it.
+- A fanotify inspector was reported as blocking whenever any init flag was
+  set, including `FAN_CLOEXEC` and `FAN_NONBLOCK`; only the content classes
+  block.
+- Points added late (immutable file on PID 1, zombie child) did not reach the
+  subtree badge.
+- A persistence `mtime` that is not a number no longer breaks event creation;
+  a timestamp or clock offset of `None` no longer breaks timeline ordering.
 
 ## [1.4.1] - 2026-10-10
 

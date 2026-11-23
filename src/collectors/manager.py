@@ -262,4 +262,16 @@ def collect_findings(processos=None, config=None, desfecho=None):
     else:
         _registra(desfecho, "memory forensics", "nao executado",
                   "captura sem arvore de processos")
+    if processos:
+        try:
+            from src.collectors.process_security import collect_process_security
+            findings.extend(collect_process_security(processos))
+            _registra(desfecho, "process privileges", "concluido")
+        except Exception as exc:
+            logging.getLogger("CollectorMgr").error(
+                f"[COLLECT] Process privileges failed: {exc}")
+            _registra(desfecho, "process privileges", "falhou", exc)
+    else:
+        _registra(desfecho, "process privileges", "nao executado",
+                  "captura sem arvore de processos")
     return sort_findings(dedupe_findings(findings))

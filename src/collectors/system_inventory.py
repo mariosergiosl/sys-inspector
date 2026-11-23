@@ -19,6 +19,10 @@ import subprocess
 import datetime
 import time
 import re
+import threading
+
+# Prazo de cada consulta de nome (getfqdn, getaddrinfo, DNS reverso).
+PRAZO_RESOLUCAO_S = 3.0
 # import glob
 
 
@@ -45,7 +49,10 @@ def collect_host_names():
 
     principal = ""
     try:
-        principal = socket.getfqdn()
+        # Resolucao com prazo (AUD-021): getfqdn e gethostbyaddr nao tem
+        # timeout proprio, e um DNS fora do ar segurava a captura por dezenas
+        # de segundos, um prazo do resolvedor por endereco.
+        principal = _com_prazo(socket.getfqdn) or ""
         if principal:
             nomes.add(principal)
     except Exception:
@@ -66,14 +73,15 @@ def collect_host_names():
 
     # DNS reverso dos enderecos das interfaces.
     try:
-        for info in socket.getaddrinfo(curto, None):
+        enderecos = _com_prazo(lambda: socket.getaddrinfo(curto, None)) or []
+        for info in enderecos[:16]:
             endereco = info[4][0]
-            try:
-                nome, aliases, _ = socket.gethostbyaddr(endereco)
-                nomes.add(nome)
-                nomes.update(aliases or [])
-            except Exception:
+            reverso = _com_prazo(lambda e=endereco: socket.gethostbyaddr(e))
+            if not reverso:
                 continue
+            nome, aliases, _ = reverso
+            nomes.add(nome)
+            nomes.update(aliases or [])
     except Exception:
         pass
 
@@ -82,6 +90,27 @@ def collect_host_names():
     if not principal:
         principal = curto
     return principal, sorted(nomes)
+
+
+def _com_prazo(funcao, prazo=PRAZO_RESOLUCAO_S):
+    """
+    Executa funcao numa thread e espera no maximo prazo segundos.
+
+    Devolve o resultado, ou None em erro ou tempo esgotado. A thread que ficar
+    presa no resolvedor e daemon e nao segura a saida do agente.
+    """
+    resultado = {}
+
+    def alvo():
+        try:
+            resultado["v"] = funcao()
+        except Exception:
+            pass
+    t = threading.Thread(target=alvo)
+    t.daemon = True
+    t.start()
+    t.join(prazo)
+    return resultado.get("v")
 
 
 def _run_cmd(cmd):
@@ -134,6 +163,13 @@ def _get_physical_net_errors():
                     rx_frame = int(stats[5])
 
                     hw_errors = rx_errs + rx_fifo + rx_frame
+                    # TX: [8]bytes [9]packets [10]errs [11]drop [12]fifo
+                    # [13]colls [14]carrier. So a recepcao era somada
+                    # (AUD-021); erro, fifo e portadora na transmissao tambem
+                    # sao falha de enlace ou de driver.
+                    if len(stats) >= 15:
+                        hw_errors += (int(stats[10]) + int(stats[12])
+                                      + int(stats[14]))
 
                     if hw_errors > 0:
                         phy_issues[iface] = hw_errors
@@ -189,6 +225,29 @@ def get_os_info():
     return d
 
 
+# Chaves do /proc/cpuinfo que nomeiam o processador, por arquitetura. So
+# "model name" era lido (x86), e ARM, POWER e s390x saiam "Unknown CPU"
+# (AUD-021).
+CHAVES_MODELO_CPU = ("model name", "Hardware", "Model", "cpu model", "cpu",
+                     "machine", "Processor")
+
+
+def modelo_da_cpu(texto):
+    """Nome do processador lido do /proc/cpuinfo, ou "" se nao houver."""
+    campos = {}
+    for linha in (texto or "").splitlines():
+        if ":" not in linha:
+            continue
+        chave, valor = linha.split(":", 1)
+        chave = chave.strip()
+        if chave not in campos and valor.strip():
+            campos[chave] = valor.strip()
+    for chave in CHAVES_MODELO_CPU:
+        if chave in campos:
+            return campos[chave]
+    return ""
+
+
 def get_hw_info():
     """Retrieves basic Hardware details (CPU/RAM)."""
     d = {"cpu": "Unknown CPU", "mem_mb": 0}
@@ -196,10 +255,7 @@ def get_hw_info():
     # CPU Model
     try:
         with open("/proc/cpuinfo", "r") as f:
-            for line in f:
-                if "model name" in line:
-                    d["cpu"] = line.split(":", 1)[1].strip()
-                    break
+            d["cpu"] = modelo_da_cpu(f.read()) or d["cpu"]
     except Exception: pass
 
     # Memory
@@ -242,13 +298,16 @@ def get_net_info():
                     iface = line.split(":")[0].strip()
                     if iface == "lo": continue
 
-                    ip_out = _run_cmd(["ip", "-4", "addr", "show", iface])
-                    ip = "N/A"
-                    match = re.search(r"inet\s+([0-9\.]+)", ip_out)
-                    if match:
-                        ip = match.group(1)
+                    # Todos os enderecos, v4 e v6 (AUD-021): era so o
+                    # primeiro IPv4, e o secundario ou o IPv6 da interface
+                    # nao apareciam. "ip" continua sendo o primeiro IPv4,
+                    # para os relatorios que ja o leem.
+                    ip_out = _run_cmd(["ip", "-o", "addr", "show", iface])
+                    enderecos = enderecos_da_interface(ip_out)
+                    ip = next((e for e in enderecos if ":" not in e), "N/A")
 
-                    net_data["interfaces"].append({"name": iface, "ip": ip})
+                    net_data["interfaces"].append({"name": iface, "ip": ip,
+                                                   "addresses": enderecos})
     except Exception: pass
 
     # Gateway
@@ -318,6 +377,11 @@ def _ipv6_hex(valor):
         return socket.inet_ntop(socket.AF_INET6, bytes.fromhex(valor))
     except (ValueError, OSError):
         return None
+
+
+def enderecos_da_interface(saida_ip):
+    """Enderecos (v4 e v6, sem prefixo) da saida de "ip -o addr show"."""
+    return re.findall(r"\binet6?\s+([0-9A-Fa-f:.]+)/", saida_ip or "")
 
 
 def ler_rotas_v4(texto):

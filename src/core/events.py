@@ -106,7 +106,9 @@ def corrected_ts(evento):
     hosts exige a correcao, senao 12 segundos de defasagem invertem a relacao
     entre causa e efeito.
     """
-    return float(evento.get("ts", 0)) - float(evento.get("clock_offset", 0.0))
+    # "or 0": ts ou clock_offset None levantava TypeError (AUD-024B).
+    return (float(evento.get("ts") or 0)
+            - float(evento.get("clock_offset") or 0.0))
 
 
 class EventStore(object):
@@ -374,10 +376,15 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
             severity=(risk_level(proc.get("anomaly_score")) or ""),
             clock_offset=clock_offset, capture_id=capture_id))
 
+        # Instante da CAPTURA, em que a conexao foi vista. Ate 2026-11-23 a
+        # conexao entrava com o inicio do processo: a de um servico iniciado
+        # ha dias aparecia dias antes na linha do tempo (AUD-024B). O instante
+        # exato da conexao nao e coletado; o detalhe diz isso.
         for conexao in (proc.get("connections") or [])[:10]:
             eventos.append(make_event(
-                inicio, EV_CONNECTION, agent_uuid, subject=str(conexao),
-                detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200]},
+                ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
+                detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
+                        "observed_at_capture": True},
                 clock_offset=clock_offset, capture_id=capture_id))
 
     for f in (payload.get("findings") or []):
@@ -405,8 +412,12 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         if f.get("source") == "persistence":
             meta = (f.get("evidence") or {}).get("meta") or {}
             quando = meta.get("mtime") or ts_captura
+            try:
+                quando = float(quando)
+            except (TypeError, ValueError):
+                quando = ts_captura      # mtime ilegivel nao derruba a captura
             eventos.append(make_event(
-                float(quando), EV_PERSISTENCE, agent_uuid,
+                quando, EV_PERSISTENCE, agent_uuid,
                 subject=(f.get("target") or f.get("title") or "")[:300],
                 detail={"technique": f.get("technique"),
                         "title": f.get("title"),

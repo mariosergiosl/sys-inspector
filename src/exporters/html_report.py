@@ -687,6 +687,7 @@ def _get_details_html(node, mounts, tree=None):
     raw_sec = getattr(node, 'security_context', 'N/A')
     formatted_sec = _format_security_context(raw_sec)
     html += f"<tr><td class='ctx-lbl'>Security:</td><td class='ctx-val'>{formatted_sec}</td></tr>"
+    html += render_privilegio_e_ambiente(node)
     # [v0.70 FEAT] Temporal Details
     html += f"<tr><td class='ctx-lbl'>Started ON:</td><td class='ctx-val' style='color:var(--yel)'>{_esc(getattr(node, 'start_ts_abs', 'N/A'))}</td></tr>"
     html += f"<tr><td class='ctx-lbl'>Life Time:</td><td class='ctx-val' style='color:var(--grn)'>{_esc(getattr(node, 'duration_str', 'N/A'))}</td></tr>"
@@ -1004,12 +1005,19 @@ def render_net_block(net_data):
                  "nenhuma alem de loopback</span></div>")
     else:
         for iface in interfaces:
+            # Demais enderecos (IPv6, secundarios) no title e em contagem, para
+            # a linha nao crescer; captura antiga nao traz "addresses".
+            outros = [e for e in (iface.get('addresses') or [])
+                      if e != iface.get('ip')]
+            extra = (" <span style='color:#888;font-size:11px' title='%s'>"
+                     "+%d</span>" % (_esc(", ".join(outros)), len(outros))
+                     if outros else "")
             html += ("<div class='kv'><span class='kv-k'>%s</span>"
-                     "<span class='kv-v'>%s</span></div>"
+                     "<span class='kv-v'>%s%s</span></div>"
                      % (_esc(iface.get('name')),
                         _esc(iface.get('ip')) or
                         "<span style='color:#666;font-style:italic'>sem "
-                        "endereco</span>"))
+                        "endereco</span>", extra))
 
     gw = net_data.get('gateway') or ""
     dns = ", ".join(net_data.get('dns') or [])
@@ -1219,6 +1227,47 @@ def render_process_rows(tree, mounts):
 # ------------------------------------------------------------------------------
 # ENTRY POINTS
 # ------------------------------------------------------------------------------
+def render_privilegio_e_ambiente(node):
+    """
+    Linhas de privilegio efetivo e de ambiente de risco no detalhe do processo.
+
+    Processo de captura anterior a esta coleta nao tem os campos e nao ganha
+    as linhas; campo lido e vazio e dito como tal (D-020).
+    """
+    if not hasattr(node, "seguranca") and not hasattr(node, "env_risco"):
+        return ""
+    linhas = ""
+    seg = getattr(node, "seguranca", None)
+    if seg is None:
+        valor = "<span style='color:#c586c0'>nao capturado</span>"
+    else:
+        altas = seg.get("caps_altas") or []
+        valor = ("<span style='color:var(--red)'>%s</span>"
+                 % _esc(", ".join(altas)) if altas
+                 else "<span style='color:#666'>nenhuma capability de alto "
+                      "impacto</span>")
+        valor += (" <span style='color:#888;font-size:11px'>CapEff %s, "
+                  "NoNewPrivs %s, Seccomp %s</span>"
+                  % (_esc(seg.get("cap_eff")), _esc(seg.get("no_new_privs")),
+                     _esc(seg.get("seccomp"))))
+    linhas += ("<tr><td class='ctx-lbl'>Capabilities:</td>"
+               "<td class='ctx-val'>%s</td></tr>" % valor)
+    env = getattr(node, "env_risco", None)
+    if env is None:
+        valor = "<span style='color:#c586c0'>nao capturado</span>"
+    elif not env:
+        valor = ("<span style='color:#666'>nenhuma variavel da lista "
+                 "verificada</span>")
+    else:
+        valor = "<br>".join("<code>%s=%s</code>" % (_esc(k), _esc(v))
+                            for k, v in sorted(env.items()))
+    linhas += ("<tr><td class='ctx-lbl' title='So variaveis de uma lista "
+               "fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o "
+               "resto do ambiente nao e lido.'>Risky env:</td>"
+               "<td class='ctx-val'>%s</td></tr>" % valor)
+    return linhas
+
+
 def _report_help(titulo, corpo_html, largura=340):
     """
     Bolha de ajuda "?" no MESMO padrao do "?" da tabela de score (legend-icon +

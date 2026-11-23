@@ -85,6 +85,11 @@ TECHNIQUES = {
         "Persistence",
         "Adicionar uma chave publica ao authorized_keys da acesso remoto "
         "silencioso e sem senha, que sobrevive a troca de senha."),
+    "T1548": (
+        "Abuse Elevation Control Mechanism",
+        "Privilege Escalation, Defense Evasion",
+        "Privilegio obtido por mecanismo do sistema em vez de credencial de "
+        "root, como uma capability de alto impacto numa conta comum."),
     "T1548.003": (
         "Abuse Elevation Control Mechanism: Sudo and Sudo Caching",
         "Privilege Escalation, Defense Evasion",
