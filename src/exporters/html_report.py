@@ -1018,7 +1018,44 @@ def render_net_block(net_data):
     html += ("<div class='net-gw-dns'><div><b>GW:</b> %s</div>"
              "<div><b>DNS:</b> %s</div></div>"
              % (_esc(gw) if gw else vazio, _esc(dns) if dns else vazio))
+    html += render_rotas_arp(net_data)
     html += "</div>"
+    return html
+
+
+def _contagem_ou_estado(lista):
+    """Numero de itens, ou o estado D-020 quando a fonte nao foi lida."""
+    if lista is None:
+        return ("<span style='color:%s;font-style:italic' title='%s'>%s</span>"
+                % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
+                   ESTADO_AUSENTE[0]))
+    return "%d" % len(lista)
+
+
+def render_rotas_arp(net_data):
+    """
+    Linha de rotas, vizinhos ARP e modo promiscuo (RFC 3227, AUD-037).
+
+    Captura anterior a esta coleta nao traz as chaves e nao ganha a linha: a
+    ausencia ali e de versao, nao de dado.
+    """
+    if not any(k in net_data for k in ("routes", "routes6", "arp",
+                                       "promiscuous")):
+        return ""
+    titulo = ("Rotas e vizinhos lidos de /proc/net/route, /proc/net/ipv6_route "
+              "e /proc/net/arp no instante da captura.")
+    html = ("<div class='net-gw-dns' title='%s'><div><b>Rotas:</b> %s IPv4, "
+            "%s IPv6</div><div><b>ARP:</b> %s vizinho(s)</div></div>"
+            % (_esc(titulo), _contagem_ou_estado(net_data.get("routes")),
+               _contagem_ou_estado(net_data.get("routes6")),
+               _contagem_ou_estado(net_data.get("arp"))))
+    promisc = net_data.get("promiscuous")
+    if promisc:
+        html += ("<div class='phys-alert' title='Interface em modo promiscuo "
+                 "recebe trafego destinado a outras maquinas: captura de rede "
+                 "(ATT&amp;CK T1040), ou ponte e conteiner que precisam disso.'>"
+                 "Interface(s) em modo promiscuo: %s</div>"
+                 % _esc(", ".join(promisc)))
     return html
 
 

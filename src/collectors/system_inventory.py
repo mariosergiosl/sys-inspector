@@ -259,6 +259,17 @@ def get_net_info():
             net_data["gateway"] = match.group(1)
     except Exception: pass
 
+    # [AUD-037, RFC 3227] Tabela de rotas completa, cache ARP e interfaces em
+    # modo promiscuo, lidos de /proc e /sys sem subprocesso. Ate 2026-11-23 so
+    # a rota padrao era coletada, e a conformidade dizia "Coberto". None quando
+    # a fonte nao pode ser lida (nao capturado), lista vazia quando foi lida e
+    # nao havia nada (D-020).
+    net_data["routes"] = ler_rotas_v4(_le_proc("/proc/net/route"))
+    net_data["routes6"] = ler_rotas_v6(_le_proc("/proc/net/ipv6_route"))
+    net_data["arp"] = ler_arp(_le_proc("/proc/net/arp"))
+    net_data["promiscuous"] = interfaces_promiscuas(
+        [i["name"] for i in net_data["interfaces"]])
+
     # DNS
     try:
         if os.path.exists("/etc/resolv.conf"):
@@ -271,6 +282,114 @@ def get_net_info():
     except Exception: pass
 
     return net_data
+
+
+# ------------------------------------------------------------------------------
+# ROTAS, ARP E MODO PROMISCUO (lidos de /proc e /sys)
+# ------------------------------------------------------------------------------
+IFF_PROMISC = 0x100
+_MAX_LINHAS_REDE = 4096
+
+
+def _le_proc(caminho):
+    """Texto de um arquivo de /proc, ou None quando nao pode ser lido."""
+    try:
+        with open(caminho, "r") as fh:
+            return fh.read()
+    except (IOError, OSError):
+        return None
+
+
+def _ipv4_hex(valor):
+    """Endereco IPv4 de /proc/net/route (hex, ordem do host x86)."""
+    try:
+        n = int(valor, 16)
+    except ValueError:
+        return None
+    return "%d.%d.%d.%d" % (n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff,
+                            (n >> 24) & 0xff)
+
+
+def _ipv6_hex(valor):
+    """Endereco IPv6 de /proc/net/ipv6_route (32 digitos hex)."""
+    if len(valor) != 32:
+        return None
+    try:
+        return socket.inet_ntop(socket.AF_INET6, bytes.fromhex(valor))
+    except (ValueError, OSError):
+        return None
+
+
+def ler_rotas_v4(texto):
+    """
+    Rotas IPv4 de /proc/net/route: interface, destino, mascara, gateway.
+
+    PARAMETER texto: conteudo do arquivo, ou None (devolve None).
+    """
+    if texto is None:
+        return None
+    rotas = []
+    for linha in texto.splitlines()[1:_MAX_LINHAS_REDE]:
+        c = linha.split()
+        if len(c) < 8:
+            continue
+        rotas.append({"iface": c[0], "destination": _ipv4_hex(c[1]),
+                      "gateway": _ipv4_hex(c[2]), "mask": _ipv4_hex(c[7]),
+                      "metric": int(c[6]) if c[6].isdigit() else None})
+    return rotas
+
+
+def ler_rotas_v6(texto):
+    """Rotas IPv6 de /proc/net/ipv6_route: destino/prefixo, proximo salto."""
+    if texto is None:
+        return None
+    rotas = []
+    for linha in texto.splitlines()[:_MAX_LINHAS_REDE]:
+        c = linha.split()
+        if len(c) < 10:
+            continue
+        try:
+            prefixo = int(c[1], 16)
+        except ValueError:
+            continue
+        rotas.append({"iface": c[9], "destination": "%s/%d"
+                      % (_ipv6_hex(c[0]), prefixo),
+                      "next_hop": _ipv6_hex(c[4])})
+    return rotas
+
+
+def ler_arp(texto):
+    """Cache ARP de /proc/net/arp: endereco, MAC e interface."""
+    if texto is None:
+        return None
+    vizinhos = []
+    for linha in texto.splitlines()[1:_MAX_LINHAS_REDE]:
+        c = linha.split()
+        if len(c) < 6:
+            continue
+        vizinhos.append({"ip": c[0], "mac": c[3], "iface": c[5],
+                         "complete": c[2] != "0x0"})
+    return vizinhos
+
+
+def interfaces_promiscuas(nomes, raiz="/sys/class/net"):
+    """
+    Interfaces com IFF_PROMISC ligado (captura de trafego alheio, ATT&CK T1040).
+
+    Devolve None quando nenhuma interface pode ser lida.
+    """
+    lidas = 0
+    promiscuas = []
+    for nome in nomes or []:
+        try:
+            with open(os.path.join(raiz, nome, "flags"), "r") as fh:
+                flags = int(fh.read().strip(), 16)
+        except (IOError, OSError, ValueError):
+            continue
+        lidas += 1
+        if flags & IFF_PROMISC:
+            promiscuas.append(nome)
+    return promiscuas if lidas else None
 
 
 # ------------------------------------------------------------------------------

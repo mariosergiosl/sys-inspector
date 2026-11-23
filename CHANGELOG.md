@@ -86,6 +86,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The capture records the eBPF probe outcome next to the other collectors: a
   probe set that failed to load no longer looks like a quiet host.
 
+- **Routing table, ARP cache and promiscuous interfaces** in the network
+  inventory, read from `/proc` and `/sys` without subprocesses (RFC 3227
+  volatile data). The report shows the route and neighbour counts, says "nao
+  capturado" when a source could not be read, and warns about interfaces in
+  promiscuous mode. ATT&CK catalogue entry `T1040` (Network Sniffing).
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One

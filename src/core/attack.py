@@ -50,6 +50,11 @@ TECHNIQUES = {
         "Codigo do atacante roda DENTRO de um processo legitimo, herdando a "
         "identidade e os privilegios dele e sem deixar um processo separado para "
         "notar."),
+    "T1040": (
+        "Network Sniffing",
+        "Credential Access, Discovery",
+        "Uma interface em modo promiscuo recebe trafego destinado a outras "
+        "maquinas, o que permite capturar credenciais e mapear a rede."),
     "T1070.004": (
         "Indicator Removal: File Deletion",
         "Defense Evasion",

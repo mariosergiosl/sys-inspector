@@ -31,7 +31,7 @@ disappears first.
 | Item | Status | Evidence |
 |---|---|---|
 | Registers, cache and memory first | **Out of scope** | Raw memory capture is in-depth analysis, off the host (D-032). The tool points at the suspect region and refers it onward (`src/core/acquisition.py`, `referral` field in `src/core/findings.py`) |
-| Routing table, ARP cache, process table, kernel statistics | **Partial** | Process table and statistics: `src/collectors/process_tree.py` and eBPF probes in `src/probes/base_trace.c`. Of the routing table only the default route is collected (`ip route show default`, in `src/collectors/system_inventory.py`); the full table and the ARP cache are not collected (corrected on 2026-11-23: the row said Covered) |
+| Routing table, ARP cache, process table, kernel statistics | **Covered** | Process table and statistics: `src/collectors/process_tree.py` and eBPF probes in `src/probes/base_trace.c`. Full IPv4 and IPv6 routes, ARP cache and promiscuous interfaces read from `/proc/net/route`, `/proc/net/ipv6_route`, `/proc/net/arp` and `/sys/class/net/*/flags` (`src/collectors/system_inventory.py`, since 2026-11-23; until then only the default route was collected and this row said Covered without being so) |
 | Temporary file systems | **Partial** | Detects execution from `/tmp`, `/dev/shm`, `/var/tmp`, `/run/shm` (`UNSAFE_EXEC_PREFIXES`). Does not preserve the full content of those paths |
 | Disk | **Partial** | Hash and excerpt of suspect files, with a full copy when it fits the byte ceiling (`Acquirer.acquire_file`). Disk imaging is in-depth analysis, off the host |
 | Remote logging and monitoring | **Covered** | Central delivery over HTTPS with a token (`src/core/outbox.py`, decision D-033) |
