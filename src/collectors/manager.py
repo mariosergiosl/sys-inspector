@@ -262,6 +262,18 @@ def collect_findings(processos=None, config=None, desfecho=None):
     else:
         _registra(desfecho, "memory forensics", "nao executado",
                   "captura sem arvore de processos")
+    # Contas locais e postura do kernel (C-040, C-041, Parte 4 da auditoria).
+    from src.collectors import host_posture
+    for rotulo, carregar in (("accounts", host_posture.collect_accounts),
+                             ("kernel posture",
+                              host_posture.collect_kernel_posture)):
+        try:
+            findings.extend(carregar())
+            _registra(desfecho, rotulo, "concluido")
+        except Exception as exc:
+            logging.getLogger("CollectorMgr").error(
+                f"[COLLECT] {rotulo} failed: {exc}")
+            _registra(desfecho, rotulo, "falhou", exc)
     if processos:
         try:
             from src.collectors.process_security import collect_process_security

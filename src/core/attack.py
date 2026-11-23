@@ -38,6 +38,21 @@ TECHNIQUES = {
         "Execution, Persistence, Privilege Escalation",
         "Um mecanismo de agendamento relanca o payload sozinho, o que transforma "
         "uma execucao pontual em algo que volta."),
+    "T1136.001": (
+        "Create Account: Local Account",
+        "Persistence",
+        "Uma conta local criada pelo atacante, como uma segunda conta com UID 0, "
+        "garante acesso que sobrevive a troca de senha das contas conhecidas."),
+    "T1078.003": (
+        "Valid Accounts: Local Accounts",
+        "Defense Evasion, Persistence, Privilege Escalation, Initial Access",
+        "Uma conta local utilizavel (sem senha, ou de servico com shell) e uma "
+        "porta de entrada que nao depende de malware."),
+    "T1562.001": (
+        "Impair Defenses: Disable or Modify Tools",
+        "Defense Evasion",
+        "Desligar uma protecao do sistema, como a aleatorizacao de enderecos, "
+        "torna a exploracao confiavel e e passo comum antes de um exploit."),
     "T1222.002": (
         "File and Directory Permissions Modification: Linux",
         "Defense Evasion",

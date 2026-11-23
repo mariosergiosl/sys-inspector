@@ -104,6 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every IPv4 and IPv6 address of each interface is recorded (the report shows
   the first IPv4 and the others as a count with the list on hover).
 
+- **Local accounts and kernel hardening posture.** Findings for an
+  additional UID 0 account, an unlocked system account with an interactive
+  shell, and an empty password in `/etc/shadow` (only the account state is
+  read, never the hash). The kernel posture (hardening sysctls, Lockdown mode,
+  active LSMs, FIPS, boot command line) is recorded as an inventory finding,
+  and disabled address space randomization is a Medium finding. ATT&CK entries
+  `T1136.001`, `T1078.003` and `T1562.001`.
+
 ### Changed
 
 - **The Timeline list groups the same event repeated on every capture.** One
