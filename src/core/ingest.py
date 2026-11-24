@@ -25,8 +25,9 @@
 import json
 import time
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 # Constante compartilhada em vez de literal: o tipo de captura e lido em quatro
 # pontos (agente, transporte, ingestao, limpeza) e um literal solto em qualquer
@@ -68,15 +69,13 @@ class IngestQueue(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         with closing(self._conn()) as conn:
-            conn.execute("""
+            conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS ingest_queue (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {ID_AUTO},
                     agent_uuid TEXT NOT NULL,
                     digest TEXT,
                     received_at REAL NOT NULL,
@@ -87,7 +86,7 @@ class IngestQueue(object):
                     payload TEXT NOT NULL,
                     error TEXT
                 )
-            """)
+            """))
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS agent_priority (
                     agent_uuid TEXT PRIMARY KEY,
@@ -190,7 +189,7 @@ class IngestQueue(object):
                      json.dumps(payload)))
                 conn.commit()
                 return "received"
-        except sqlite3.IntegrityError:
+        except sqldb.ErroDeIntegridade:
             return "duplicate"
         except Exception as exc:
             LOG.error("Enqueue failed: %s", exc)

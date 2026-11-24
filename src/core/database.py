@@ -15,7 +15,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import sqlite3
 import time
 import os
 import json
@@ -23,6 +22,7 @@ import logging
 from contextlib import closing
 
 from src.core import risk
+from src.core import sqldb
 
 # DEFAULT_DB_PATH = "data/sys_inspector.db"
 DEFAULT_DB_PATH = "/var/lib/sys-inspector/sys_inspector.db"
@@ -94,6 +94,9 @@ class DatabaseManager:
         self.max_snapshots = max_snapshots
         self.logger = logging.getLogger("DBManager")
 
+        # Motor do destino conferido antes de criar pasta ou arquivo.
+        sqldb.conferir_destino(self.db_path)
+
         # Ensure data directory exists
         db_dir = os.path.dirname(self.db_path)
         if db_dir and not os.path.exists(db_dir):
@@ -137,34 +140,31 @@ class DatabaseManager:
         """Creates a database connection with Row factory enabled."""
         # [FIX v0.90.02] Removed PRAGMA from here to avoid re-locking WAL mode
         # Timeout helps with concurrency
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_db(self):
         """Creates the schema if it does not exist."""
         try:
             with closing(self._get_conn()) as conn:
                 # [FIX v0.90.02] Set WAL mode ONCE during initialization
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("PRAGMA synchronous=NORMAL;")
+                sqldb.preparar(conn)
 
                 # 1. Agents Table
-                conn.execute("""
+                conn.execute(sqldb.ddl("""
                     CREATE TABLE IF NOT EXISTS agents (
                         uuid TEXT PRIMARY KEY,
                         hostname TEXT,
                         ip_address TEXT,
                         os_info TEXT,
                         status TEXT DEFAULT 'OFFLINE',
-                        last_seen DATETIME DEFAULT CURRENT_TIMESTAMP
+                        last_seen {DATA_HORA} DEFAULT CURRENT_TIMESTAMP
                     )
-                """)
+                """))
 
                 # 2. Snapshots Table
-                conn.execute("""
+                conn.execute(sqldb.ddl("""
                     CREATE TABLE IF NOT EXISTS snapshots (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        id {ID_AUTO},
                         agent_uuid TEXT NOT NULL,
                         timestamp REAL NOT NULL,
 
@@ -173,15 +173,15 @@ class DatabaseManager:
                         mem_used_mb INTEGER DEFAULT 0,
                         pids_count INTEGER DEFAULT 0,
                         alert_score INTEGER DEFAULT 0,
-                        is_alert BOOLEAN DEFAULT 0,
+                        is_alert {LOGICO} DEFAULT 0,
 
                         -- Payload
                         json_blob TEXT NOT NULL,
-                        synced BOOLEAN DEFAULT 0,
+                        synced {LOGICO} DEFAULT 0,
 
                         FOREIGN KEY(agent_uuid) REFERENCES agents(uuid)
                     )
-                """)
+                """))
 
                 # 2.1 Cadeia de custodia: digest da captura e do antecessor,
                 # em claro de proposito, para verificar a integridade e a
@@ -213,11 +213,14 @@ class DatabaseManager:
                                       # Resultado da conferencia da custodia
                                       # feita pelo servidor na gravacao.
                                       ("custody_check", "TEXT")):
+                    # Confere antes de alterar (sqldb.adicionar_coluna): o
+                    # ALTER so roda quando falta a coluna, e um erro de
+                    # verdade deixa de ser engolido como "ja existe".
                     try:
-                        conn.execute("ALTER TABLE snapshots ADD COLUMN %s %s"
-                                     % (column, ctype))
-                    except Exception:
-                        pass  # ja existe
+                        sqldb.adicionar_coluna(conn, "snapshots", column, ctype)
+                    except Exception as exc:
+                        self.logger.warning("Column snapshots.%s: %s"
+                                            % (column, exc))
 
                 # 3. Indexes
                 # FQDN do agente, em claro como os demais metadados de
@@ -244,10 +247,10 @@ class DatabaseManager:
                                      ("capture_every", "INTEGER"),
                                      ("idle_mode", "INTEGER")):
                     try:
-                        conn.execute("ALTER TABLE agents ADD COLUMN %s %s"
-                                     % (coluna, tipo))
-                    except Exception:
-                        pass
+                        sqldb.adicionar_coluna(conn, "agents", coluna, tipo)
+                    except Exception as exc:
+                        self.logger.warning("Column agents.%s: %s"
+                                            % (coluna, exc))
 
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_synced ON snapshots(synced)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_agent_ts ON snapshots(agent_uuid, timestamp)")
@@ -385,7 +388,7 @@ class DatabaseManager:
                 """, (agent_uuid, "unknown"))
 
                 # 2. Insert Snapshot
-                cur = conn.execute("""
+                snap_id = sqldb.inserir(conn, """
                     INSERT INTO snapshots (
                         agent_uuid, timestamp,
                         cpu_avg, mem_used_mb, pids_count, alert_score, is_alert,
@@ -409,7 +412,7 @@ class DatabaseManager:
                 ))
                 # Guarda o id da linha recem-inserida para retorno ao chamador
                 # (antes retornava True, o que fazia o log exibir "ID: True").
-                snap_id = cur.lastrowid
+                # O id vem de sqldb.inserir, que no SQLite e o lastrowid.
 
                 # 3. Teto por contagem, por LAPIDE. Ate 2026-11-20 era um
                 # DELETE da linha inteira: medido no laboratorio, cada agente

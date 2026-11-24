@@ -35,8 +35,9 @@ import json
 import time
 import hashlib
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 from src.core.risk import level as risk_level, summary as risk_summary
 
@@ -122,16 +123,14 @@ class EventStore(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         try:
             with closing(self._conn()) as conn:
-                conn.execute("""
+                conn.execute(sqldb.ddl("""
                     CREATE TABLE IF NOT EXISTS events (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        id {ID_AUTO},
                         fingerprint TEXT UNIQUE,
                         ts REAL NOT NULL,
                         corrected_ts REAL NOT NULL,
@@ -143,7 +142,7 @@ class EventStore(object):
                         clock_offset REAL DEFAULT 0,
                         capture_id INTEGER
                     )
-                """)
+                """))
                 # A consulta dominante e "o que aconteceu nesta janela, em
                 # ordem", entre um ou varios hosts. O indice segue essa forma.
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_tempo "
@@ -172,10 +171,13 @@ class EventStore(object):
                 for ev in eventos:
                     try:
                         cur = conn.execute(
-                            "INSERT OR IGNORE INTO events (fingerprint, ts, "
+                            "INSERT INTO events (fingerprint, ts, "
                             "corrected_ts, type, agent_uuid, subject, detail, "
                             "severity, clock_offset, capture_id) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                            # Forma comum ao SQLite e ao PostgreSQL; era
+                            # INSERT OR IGNORE, que so o SQLite conhece.
+                            "ON CONFLICT DO NOTHING",
                             (event_fingerprint(ev), ev.get("ts"),
                              corrected_ts(ev), ev.get("type"),
                              ev.get("agent_uuid"), ev.get("subject"),

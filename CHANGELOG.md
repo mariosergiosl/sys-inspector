@@ -285,6 +285,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One database layer (`src/core/sqldb.py`), first part of the PostgreSQL
+  work.** Six modules (`database`, `ingest`, `commands`, `events`, `executed`,
+  `retention`) opened SQLite each on its own and used constructions only
+  SQLite knows. They now open the connection and ask for anything engine
+  specific through the layer: connection with rows by name, WAL preparation,
+  DDL types, id of the inserted row, column check, database size, compaction
+  and the exception classes. `INSERT OR IGNORE` and `INSERT OR REPLACE` became
+  `ON CONFLICT`, a form both engines accept. Behavior is the same: the nine
+  behavior tests of the new suite also pass on the previous commit. Two
+  deliberate changes: a missing column is checked before the `ALTER`, so any
+  other error (read-only database, full disk) is logged instead of being taken
+  as "column already exists"; and a `postgresql://` destination is refused
+  with a clear message, without the password, before any folder or file is
+  created. The PostgreSQL engine itself comes in the second part.
+
 - **Network bytes, retransmissions and drops count the capture window**, not
   the time since the agent started: the kernel counters are zeroed when each
   window opens. Before, they never were, and the maps also filled with

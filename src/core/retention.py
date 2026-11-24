@@ -34,8 +34,9 @@
 
 import time
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 from src.core.database import TOMBSTONE, HAS_PAYLOAD
 
@@ -78,9 +79,7 @@ class RetentionPolicy(object):
 
     # --------------------------------------------------------------------------
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     @property
     def preserves_everything(self):
@@ -105,10 +104,7 @@ class RetentionPolicy(object):
                      [TOMBSTONE, time.time()] + list(ids))
 
     def _ensure_schema(self, conn):
-        try:
-            conn.execute("ALTER TABLE snapshots ADD COLUMN purged_at REAL")
-        except sqlite3.OperationalError:
-            pass   # ja existe
+        sqldb.adicionar_coluna(conn, "snapshots", "purged_at", "REAL")
 
     # --------------------------------------------------------------------------
     def apply(self):
@@ -211,7 +207,7 @@ class RetentionPolicy(object):
         """
         try:
             with closing(self._conn()) as conn:
-                conn.execute("VACUUM")
+                sqldb.compactar(conn)
             LOG.info("[RETENTION] Space reclaimed from the database")
             return True
         except Exception as exc:
@@ -229,15 +225,13 @@ class RetentionPolicy(object):
                     "SUM(CASE WHEN json_blob IS NULL OR json_blob = ? "
                     "THEN 1 ELSE 0 END) AS lapides "
                     "FROM snapshots", (TOMBSTONE,)).fetchone()
-                paginas = conn.execute("PRAGMA page_count").fetchone()[0]
-                livres = conn.execute("PRAGMA freelist_count").fetchone()[0]
-                tam = conn.execute("PRAGMA page_size").fetchone()[0]
+                ocupado, recuperavel = sqldb.tamanho(conn)
                 return {"mode": self.mode,
                         "snapshots": dados["n"],
                         "tombstones": dados["lapides"] or 0,
                         "payload_mb": round((dados["peso"] or 0) / 1048576.0, 1),
-                        "file_mb": round(paginas * tam / 1048576.0, 1),
-                        "reclaimable_mb": round(livres * tam / 1048576.0, 1)}
+                        "file_mb": round(ocupado / 1048576.0, 1),
+                        "reclaimable_mb": round(recuperavel / 1048576.0, 1)}
         except Exception as exc:
             LOG.error("Reading usage failed: %s", exc)
             return {}

@@ -27,8 +27,9 @@
 import json
 import time
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 LOG = logging.getLogger("Commands")
 
@@ -116,15 +117,13 @@ class CommandQueue(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         with closing(self._conn()) as conn:
-            conn.execute("""
+            conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS agent_commands (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {ID_AUTO},
                     agent_uuid TEXT NOT NULL,
                     command TEXT NOT NULL,
                     params TEXT,
@@ -135,7 +134,7 @@ class CommandQueue(object):
                     result TEXT,
                     requested_by TEXT
                 )
-            """)
+            """))
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cmd_agent "
                          "ON agent_commands(agent_uuid, status)")
             conn.commit()
@@ -187,13 +186,14 @@ class CommandQueue(object):
                     "limpe a fila antes de enfileirar outro"
                     % (aguardando, self.max_pending))
 
-            cur = conn.execute(
+            novo_id = sqldb.inserir(
+                conn,
                 "INSERT INTO agent_commands (agent_uuid, command, params, "
                 "status, created_at, requested_by) VALUES (?, ?, ?, ?, ?, ?)",
                 (agent_uuid, command, json.dumps(params or {}), ST_PENDING,
                  time.time(), requested_by or ""))
             conn.commit()
-            return cur.lastrowid
+            return novo_id
 
     def cancel(self, command_id, requested_by=""):
         """
