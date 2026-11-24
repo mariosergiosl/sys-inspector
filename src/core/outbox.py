@@ -292,6 +292,10 @@ class Outbox(object):
 
         return {"hostname": hostname, "ip_address": address,
                 "os_info": os_info, "fqdn": fqdn, "cycle_seconds": ciclo,
+                # [F-217] Cadencia em vigor, para a tela Manager mostrar e
+                # editar o valor que o agente de fato usa.
+                "capture_every": daemon_cfg.get("capture_every"),
+                "idle_mode": bool(daemon_cfg.get("idle_mode", False)),
                 "hostnames": nomes, "ip_addresses": enderecos,
                 "capabilities": capacidades,
                 "host_uptime": host_uptime, "agent_uptime": agent_uptime,

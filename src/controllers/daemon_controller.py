@@ -32,7 +32,9 @@ from src.version import __version__
 from src.core.crypto import load_public_key, encrypt_data
 from src.core.outbox import Outbox
 from src.core.custody import build_for_capture
-from src.core.commands import CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART
+from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
+                               CMD_CADENCE)
+from src.utils.cadencia import validar_cadencia, gravar_cadencia
 from src.core.executed import ExecutionLedger
 
 
@@ -461,6 +463,10 @@ class DaemonController:
                                    "%s; captura de %ss entregue"
                                    % (saida, self.capture_duration))
 
+                elif nome == CMD_CADENCE:
+                    self._concluir(ident, nome,
+                                   self._aplicar_cadencia(cmd.get("params") or {}))
+
                 elif nome == CMD_RESTART:
                     # Anota e confirma ANTES de sair: depois do exit nao ha quem
                     # relate, e sem o registro o pedido voltaria no proximo
@@ -476,6 +482,33 @@ class DaemonController:
             except Exception as exc:
                 self.logger.error("[CMD] '%s' failed: %s", nome, exc)
                 self.outbox.report_command(ident, False, str(exc))
+
+    def _aplicar_cadencia(self, params):
+        """
+        [F-217] Aplica a cadencia pedida pela tela Manager e grava no
+        config.yaml do agente (decisao de 2026-11-24), para o valor valer
+        depois de um reinicio. Valida de novo: o agente nao confia no servidor.
+        Sem arquivo de configuracao conhecido, nada e aplicado e o pedido falha,
+        em vez de valer so ate o proximo reinicio sem ninguem saber.
+        """
+        valores = validar_cadencia(params)
+        if not self.config_path:
+            raise RuntimeError("agente sem arquivo de configuracao conhecido; "
+                               "nada foi gravado")
+        gravar_cadencia(self.config_path, valores["capture_every"],
+                        valores["idle_mode"])
+        self.capture_every = valores["capture_every"]
+        if valores["idle_mode"] is not None:
+            self.idle_mode = valores["idle_mode"]
+        # A releitura refaz o transmissor, e o proximo check-in ja informa os
+        # valores novos ao servidor.
+        self.reload_config_if_changed()
+        self.logger.info("[CMD] Cadence written to %s: capture_every=%ss "
+                         "idle_mode=%s", self.config_path, self.capture_every,
+                         self.idle_mode)
+        return ("cadencia gravada em %s: capture_every=%ss, idle_mode=%s"
+                % (self.config_path, self.capture_every,
+                   "ligado" if self.idle_mode else "desligado"))
 
     def _concluir(self, ident, nome, resultado):
         """

@@ -50,6 +50,15 @@ O status é **do agente**, não do host. Um host pode estar de pé com o agente
 mudo, e essa é justamente a situação que interessa: por isso a coluna diz
 "agente ativo" ou "agente mudo", e não apenas uma cor.
 
+**Cadência.** Abaixo do próximo contato, a coluna Next mostra a cadência que o
+agente informa ("captura a cada 1h", "só por pedido", "captura a cada ciclo") e
+leva à página que a muda, para aquele agente ou para todos: captura a cada N
+segundos (0, ou de 60 a 604800) e o modo ocioso ligado ou desligado. A troca entra
+na fila de comandos como as demais ações; o agente valida de novo, grava
+`daemon.capture_every` e `daemon.idle_mode` no próprio `config.yaml` (só essas duas
+linhas, com troca atômica do arquivo e conferência do texto novo antes de gravar)
+e relê a configuração. O desfecho aparece no Registro de comandos.
+
 ### 1.4 Coluna Action
 
 Cinco ícones: abrir o relatório, capturas anteriores, pedir captura agora, cenário de
@@ -142,6 +151,18 @@ iguais e seguidas aparecem numa linha só ("N capturas iguais", do primeiro ao
 uma lacuna sempre começa um grupo novo. Cada captura leva ao relatório e à lista
 de eventos dela.
 
+### 1.7 Idioma, ajuda e páginas de erro
+
+O menu de toda tela traz **PT | EN**: o idioma escolhido fica num cookie
+(`si_lang`) e vale para o menu, os avisos das ações, as páginas de erro, os
+rótulos das colunas da Manager, a página de cadência e o relatório executivo.
+Também valem `?lang=en` no endereço, `general.language` na configuração do
+servidor e o idioma do navegador. Texto ainda sem tradução continua em português.
+
+As bolhas de ajuda **?** das telas do servidor abrem por clique, Enter ou Espaço e
+fecham pelo ✕ ou por Esc. Erros (identificador inválido, página inexistente, ação
+recusada) aparecem dentro da moldura das telas, com o menu para voltar.
+
 ## 2. Relatório (por agente)
 
 ![Relatório, aba Findings](../Capturas/07_relatorio/achados.jpg)
@@ -203,6 +224,16 @@ escrever no host inspecionado contaminaria o alvo, o agente cifra com a chave
 pública e não consegue ler o que coletou, e o agente não tem servidor web, só
 chamadas de saída, de modo que um download abriria porta no processo mais
 privilegiado entre os hosts.
+
+**Relatório executivo.** O botão 📄 da barra abre a página executiva da captura:
+a situação do host numa frase, a contagem por severidade, os achados que pedem
+ação com o que fazer e o que a ação destrói, se o host pede aquisição de memória
+antes de conter, a integridade da captura e o que não foi medido. A página se
+imprime em fundo branco e aponta para o relatório técnico.
+
+**Detalhe sob demanda.** Na visualização reduzida, o detalhe de um processo sem
+sinal vem do servidor quando a linha é aberta; se a busca falhar, o painel diz
+isso. O arquivo baixado continua completo.
 
 ### 2.2 Mostrar / ocultar inventário
 

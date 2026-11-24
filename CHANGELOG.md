@@ -95,6 +95,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Capture cadence managed from the Manager screen.** The Next / cadence
+  column shows the cadence the agent reports and leads to a page that changes
+  it, for one agent or for all: capture every N seconds (0 or 60 to 604800)
+  and idle mode on or off. The change goes through the command queue like the
+  other actions (POST from the panel, same-origin check, command log); the
+  agent validates it again, writes `daemon.capture_every` and
+  `daemon.idle_mode` to its own `config.yaml` (only those two lines, atomic
+  replace, file mode kept, written only after the new text parses back to the
+  requested values) and reloads. Without a known configuration file the
+  request fails instead of applying only until the next restart.
+- **Executive report** of each capture (`/executivo/<uuid>?capture=<id>`,
+  button on the report bar): the host status in one sentence, the count by
+  severity, the findings that call for action with what to do and what that
+  action destroys, whether the host calls for memory acquisition before
+  containment, the capture integrity, what was not measured and the test
+  scenario warning. Print friendly. It reads the same prepared capture data as
+  the technical report.
+- **Interface language, Portuguese and English.** PT / EN switch in the menu
+  (cookie `si_lang`), `?lang=` in the address, `general.language` in the
+  configuration, or `Accept-Language`. Translated: the menu, the action
+  notices, the error pages, the Manager column labels, the cadence page and
+  the executive report. Text with no translation stays in Portuguese.
+- **Detail on demand on the reduced report screen.** The detail of a process
+  without a signal is fetched from the server (`/detalhe/<uuid>/<pid>`) when
+  its row opens, so the screen no longer loads megabytes of routine detail. A
+  failed fetch says so on screen. The downloaded file stays complete.
+
 - **Report, Processes tab:** exact filter by badge, separate from the free
   text search, with a pill showing the active badge filter; each filter button
   shows how many processes carry that badge in this capture, and badges with
@@ -221,6 +248,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the warning.
 
 ### Changed
+
+- Server help bubbles (`?`) open by click, Enter or Space, close with the
+  close mark or Esc, like the report legends; hover alone served neither the
+  keyboard nor touch.
+- Error pages (400, 403, 404, 405 and the login prompt) come inside the frame
+  of the screens, with the menu, instead of a line of plain text.
+- Text colours of the screens and of the report reach at least 4.5:1 over the
+  page background (WCAG 2.2 AA): the greys `#555`, `#666` and `#777` gave 2.2,
+  2.9 and 3.7 to 1.
+- Manager action icons use the same size, spacing, opacity and hover scale as
+  the filter bar of the Processes tab, with a visible keyboard focus.
 
 - **Processes tab alerts show the signal names** instead of the raw bit field
   ("Info 4194304"): up to two names and "+N", in a smaller font; the number

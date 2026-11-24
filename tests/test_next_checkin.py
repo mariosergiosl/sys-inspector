@@ -67,7 +67,7 @@ def test_column_shows_the_cycle_used(codigo):
 
 def test_agent_without_cycle_does_not_break_the_view(codigo):
     """Agente antigo, que nao informa ciclo, nao quebra a tela."""
-    assert 'proximo_html = "<span style=\'color:#555\'>-</span>"' in codigo
+    assert 'proximo_html = "<span style=\'color:#949494\'>-</span>"' in codigo
 
 
 def test_next_column_exists(codigo):

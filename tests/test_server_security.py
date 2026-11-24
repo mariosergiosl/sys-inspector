@@ -100,8 +100,12 @@ def test_a_recusa_nao_ecoa_o_valor_recebido(codigo):
     Repetir na resposta uma entrada que ja se sabe hostil e como nasce um XSS
     refletido. A recusa responde texto fixo e registra so o TAMANHO.
     """
-    bloco = codigo[codigo.index("def _recusa_id"):codigo.index("def _authorized")]
-    assert 'b"Invalid identifier."' in bloco
+    # Revisto em 2026-11-24: a recusa passou a ser pagina na moldura das telas
+    # (F-063), com texto fixo; o pedido HTTP que prova que o valor nao volta
+    # esta em tests/test_telas_ajuda_erros_contraste_e_detalhe.py
+    # (test_recusa_nao_ecoa_o_valor). Aqui fica o registro so do tamanho.
+    bloco = codigo[codigo.index("def _recusa_id"):codigo.index("def _responde_erro")]
+    assert 'self._responde_erro(400, "Identificador invalido.")' in bloco
     assert "len(str(valor" in bloco
 
 

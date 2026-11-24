@@ -239,7 +239,10 @@ class DatabaseManager:
                                      # e gravacao (AUD-030): DDL num caminho de
                                      # leitura, com trava de escrita a cada
                                      # abertura da tela da frota.
-                                     ("capabilities", "TEXT")):
+                                     ("capabilities", "TEXT"),
+                                     # [F-217] Cadencia em vigor no agente.
+                                     ("capture_every", "INTEGER"),
+                                     ("idle_mode", "INTEGER")):
                     try:
                         conn.execute("ALTER TABLE agents ADD COLUMN %s %s"
                                      % (coluna, tipo))
@@ -445,7 +448,8 @@ class DatabaseManager:
                             os_info=None, fqdn=None, cycle_seconds=None,
                             host_uptime=None, agent_uptime=None,
                             clock_offset=None, clock_measured=None,
-                            hostnames=None, ip_addresses=None):
+                            hostnames=None, ip_addresses=None,
+                            capture_every=None, idle_mode=None):
         try:
             with closing(self._get_conn()) as conn:
                 sql = "UPDATE agents SET status=?, last_seen=CURRENT_TIMESTAMP"
@@ -490,6 +494,16 @@ class DatabaseManager:
                 if ip_addresses:
                     sql += ", ip_addresses=?"
                     params.append(json.dumps(list(ip_addresses)))
+                # [F-217] Zero e valor legitimo (cadencia desligada).
+                if capture_every is not None:
+                    try:
+                        sql += ", capture_every=?"
+                        params.append(int(capture_every))
+                    except (TypeError, ValueError):
+                        sql = sql[:-len(", capture_every=?")]
+                if idle_mode is not None:
+                    sql += ", idle_mode=?"
+                    params.append(1 if idle_mode else 0)
 
                 sql += " WHERE uuid=?"
                 params.append(uuid)
@@ -866,6 +880,7 @@ class DatabaseManager:
                            a.host_uptime, a.agent_uptime,
                            a.clock_offset, a.clock_measured,
                            a.hostnames, a.ip_addresses,
+                           a.capture_every, a.idle_mode,
                            s.timestamp AS last_capture,
                            s.alert_score, s.is_alert, s.cpu_avg,
                            s.mem_used_mb, s.pids_count, s.findings_summary

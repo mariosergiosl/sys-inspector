@@ -37,8 +37,11 @@ LOG = logging.getLogger("Commands")
 CMD_COLLECT = "collect"          # captura sob demanda
 CMD_CHAOS_COLLECT = "chaos"      # cenario de teste e captura (apenas em lab)
 CMD_RESTART = "restart"          # reinicia o proprio agente
+# [F-217] Troca da cadencia de captura (capture_every, idle_mode). O agente
+# valida de novo, grava no proprio config.yaml e rele a configuracao.
+CMD_CADENCE = "cadence"
 
-ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART)
+ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE)
 
 ST_PENDING = "PENDING"
 ST_SENT = "SENT"

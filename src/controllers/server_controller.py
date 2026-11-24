@@ -144,6 +144,9 @@ from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
 from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
+# [F-062] Idioma da interface por pedido (ver src/core/i18n.py).
+from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
+                           seletor_de_idioma)
 from src.core import calendario
 from src.core.cenario import (estado_da_rodada, captura_da_rodada,
                               render_faixa, legenda_das_cores,
@@ -236,7 +239,7 @@ def _selo_risco(score):
     nivel = risk.level(score)
     if not nivel:
         return ("<span title='Avaliado: nenhum sinal de risco levantado neste "
-                "processo' style='color:#555;font-size:11px'>nada encontrado"
+                "processo' style='color:#949494;font-size:11px'>nada encontrado"
                 "</span>")
 
     sinais = risk.summary(score)
@@ -247,7 +250,7 @@ def _selo_risco(score):
 
     return ("<span title='%s (score %s): %s' style='background:%s;color:#000;"
             "border-radius:3px;padding:1px 7px;font-size:10px;font-weight:bold'>"
-            "%s</span> <span style='color:#666;font-size:10px'>%s</span>"
+            "%s</span> <span style='color:#949494;font-size:10px'>%s</span>"
             % (_esc(nivel), _esc(score), _esc(sinais), risk.color(score),
                _esc(nivel), _esc(score)))
 
@@ -277,7 +280,7 @@ _CSS_IDENTIDADE = _PALETA + (
     "background:#1a1a1a;border-bottom:2px solid var(--acc);padding:14px 30px}"
     ".title h1{margin:0;font-weight:300;font-size:26px;color:var(--acc);"
     "letter-spacing:-0.5px}"
-    ".title h1 span{font-size:0.6em;color:#666;margin-left:10px}"
+    ".title h1 span{font-size:0.6em;color:#949494;margin-left:10px}"
     ".subtitle{color:var(--gry);font-size:0.85em;text-transform:uppercase;"
     "letter-spacing:2px;margin-top:4px;font-weight:bold}"
     ".meta{text-align:right;color:#888;font-size:0.9em}"
@@ -295,18 +298,24 @@ _CSS_IDENTIDADE = _PALETA + (
     ".controles{display:flex;align-items:center;flex-wrap:wrap;gap:6px;"
     "background:var(--drk);border:1px solid #444;border-radius:4px;"
     "padding:8px 12px;margin-bottom:10px}"
-    ".controles .rotulo{color:#777;font-size:10px;text-transform:uppercase;"
+    ".controles .rotulo{color:#a0a0a0;font-size:10px;text-transform:uppercase;"
     "letter-spacing:1px;margin-right:4px}"
     ".sep{color:#444;margin:0 6px}"
     # Bolha de ajuda, igual a do "?" na arvore de processos.
     ".ajuda{position:relative;display:inline-block}"
-    ".ajuda>.icone{cursor:help;border:1px solid #555;border-radius:50%;"
+    # [UX-011] Abre por clique (e Enter/Espaco), como as legendas do
+    # relatorio desde AUD-032; o hover sozinho nao servia ao teclado nem ao
+    # toque, e o balao sumia ao mover o mouse ate ele.
+    ".ajuda>.icone{cursor:pointer;border:1px solid #555;border-radius:50%;"
     "width:18px;height:18px;display:inline-flex;align-items:center;"
     "justify-content:center;color:#aaa;font-size:11px;background:#222}"
     ".ajuda>.balao{display:none;position:absolute;right:0;top:24px;z-index:50;"
     "background:#1a1a1a;border:1px solid #555;border-radius:4px;padding:12px;"
     "width:520px;box-shadow:0 8px 24px rgba(0,0,0,.6);text-align:left}"
-    ".ajuda:hover>.balao{display:block}"
+    ".ajuda.aberta>.balao{display:block}"
+    ".ajuda>.icone:focus-visible{outline:2px solid #4ec9b0;outline-offset:2px}"
+    ".ajuda .fechar-ajuda{float:right;cursor:pointer;color:#aaa;"
+    "margin-left:8px;font-size:13px}"
     ".ajuda table{width:100%;border-spacing:0}"
     ".ajuda td{padding:2px 6px;font-size:11px}"
     # Selo de tecnica ATT&CK, com a mesma forma em toda tela.
@@ -382,7 +391,8 @@ _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
 # [UX-008] Acoes do operador: caminhos que mudam estado. So por POST, vindo
 # do proprio painel; o link continua no HTML e o JS_ACOES_POST o transforma
 # em envio de formulario, com confirmacao nos que tem risco.
-ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/')
+ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/',
+                   '/cmdcadencia/')
 
 # Codigos do aviso de volta, e o texto de cada um. So estes chegam a tela: o
 # valor vem da URL e nunca e repetido cru.
@@ -394,6 +404,10 @@ AVISOS_DA_ACAO = {
     "cancelado": ("Pedido cancelado.", "#6bcB77"),
     "fila_limpa": ("Pedidos que aguardavam foram cancelados.", "#6bcB77"),
     "prioridade": ("Prioridade alterada.", "#6bcB77"),
+    "cadencia": ("Nova cadencia enfileirada: o agente aplica no proximo "
+                 "check-in e grava no config.yaml dele.", "#6bcB77"),
+    "cadencia_invalida": ("Cadencia recusada: capture_every precisa ser 0 ou "
+                          "de 60 a 604800 segundos.", "#ff4d4d"),
     "erro": ("A acao falhou no servidor: ver o log do servidor.", "#ff4d4d"),
 }
 
@@ -458,7 +472,7 @@ def celula_de_severidade(findings):
         except (TypeError, ValueError):
             qty = 0
         style = (f"background:{color}; color:#1e1e1e"
-                 if qty else "background:#2a2a2a; color:#555")
+                 if qty else "background:#2a2a2a; color:#949494")
         sev_itens += (f"<span class='sev-cel' style='{style}' "
                       f"title='{level}: {qty} achado(s) na ultima "
                       f"captura'>{qty}</span>")
@@ -499,6 +513,7 @@ def aviso_da_acao(caminho):
     if codigo not in AVISOS_DA_ACAO:
         return ""
     texto, cor = AVISOS_DA_ACAO[codigo]
+    texto = t(texto)
     return ("<div class='aviso-acao' role='status' style='margin:8px 0;"
             "padding:7px 12px;border:1px solid %s;border-left:4px solid %s;"
             "color:%s;background:#1a1a1a;border-radius:3px;font-size:12px'>"
@@ -640,8 +655,9 @@ def controle_de_detalhe(agent_uuid, captura_id, todos):
             "baixado e sempre completo.' style='margin-left:12px;font-size:11px;"
             "color:#aaa;font-family:sans-serif;cursor:pointer'>"
             "<input type='checkbox'%s onchange=\"location.href='%s'\"> "
-            "Detalhe de todos os processos</label>"
-            % (" checked" if todos else "", destino))
+            "%s</label>"
+            % (" checked" if todos else "", destino,
+               _esc(t("Detalhe de todos os processos"))))
 
 
 def _barra_navegacao(atual=""):
@@ -653,8 +669,9 @@ def _barra_navegacao(atual=""):
         marca = ("background:#222;border-color:#4ec9b0;"
                  if destino == atual else "")
         saida += ("<a class='navlink' href='%s' style='%s'>%s %s</a>"
-                  % (destino, marca, icone, rotulo))
-    return saida
+                  % (destino, marca, icone, t(rotulo)))
+    # [F-062] Troca de idioma em toda tela que tem o menu.
+    return saida + seletor_de_idioma()
 
 
 def _cabecalho_identidade(direita="", nome_tela=""):
@@ -705,10 +722,38 @@ def _selo_attck(tecnica, texto=None):
 
 def _bolha_ajuda(titulo, conteudo):
     """Bolha de ajuda no mesmo desenho do "?" da arvore de processos."""
-    return ("<span class='ajuda'><span class='icone'>?</span>"
-            "<span class='balao'>"
+    return ("<span class='ajuda'><span class='icone' role='button' "
+            "tabindex='0' aria-expanded='false' title='Ajuda' "
+            "onclick=\"alternarAjuda(this)\" "
+            "onkeydown=\"teclaAjuda(event, this)\">?</span>"
+            "<span class='balao' role='dialog'>"
+            "<span class='fechar-ajuda' role='button' tabindex='0' title='Fechar' "
+            "onclick=\"alternarAjuda(this.closest('.ajuda').firstChild, false)\""
+            ">&#10005;</span>"
             "<b style='color:#4ec9b0;font-size:11px'>%s</b>%s</span></span>"
             % (_esc(titulo), conteudo))
+
+
+# [UX-011] Funcoes da bolha de ajuda, entregues junto com JS_ACOES_POST em
+# todas as telas. Esc fecha a que estiver aberta.
+JS_AJUDA = (
+    "<script>"
+    "function alternarAjuda(icone, abrir){"
+    "var caixa = icone.parentNode;"
+    "var abre = (abrir === undefined) ? !caixa.classList.contains('aberta') : abrir;"
+    "document.querySelectorAll('.ajuda.aberta').forEach(function(a){"
+    "a.classList.remove('aberta');a.firstChild.setAttribute('aria-expanded','false');});"
+    "if (abre) { caixa.classList.add('aberta'); icone.setAttribute('aria-expanded','true'); }"
+    "}"
+    "function teclaAjuda(e, icone){"
+    "if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternarAjuda(icone); }"
+    "else if (e.key === 'Escape') { alternarAjuda(icone, false); }"
+    "}"
+    "document.addEventListener('keydown', function(e){"
+    "if (e.key === 'Escape') { document.querySelectorAll('.ajuda.aberta')"
+    ".forEach(function(a){ alternarAjuda(a.firstChild, false); }); }"
+    "});"
+    "</script>")
 
 
 def _identifica_agente(info, uuid=""):
@@ -735,7 +780,7 @@ def _identifica_agente(info, uuid=""):
 
     if not host:
         return ("<span style='color:#888'>agente ainda nao identificado</span>"
-                "<div style='color:#666;font-family:monospace;font-size:10px'>"
+                "<div style='color:#949494;font-family:monospace;font-size:10px'>"
                 "%s</div>" % _esc(uuid))
 
     detalhe = []
@@ -746,7 +791,7 @@ def _identifica_agente(info, uuid=""):
 
     return ("<b style='color:#4ec9b0'>%s</b>"
             "<div style='color:#888;font-size:10px'>%s</div>"
-            "<div style='color:#555;font-family:monospace;font-size:10px'>%s"
+            "<div style='color:#949494;font-family:monospace;font-size:10px'>%s"
             "</div>"
             % (_esc(host), " &middot; ".join(detalhe) or "sem FQDN e sem IP", _esc(uuid)))
 
@@ -766,14 +811,14 @@ def _legenda_risco():
                   "<span style='display:inline-block;width:74px;color:%s;"
                   "font-size:10px;font-weight:bold'>%s</span>"
                   "<span style='color:#bbb;font-size:11px'>%s</span>"
-                  "<span style='color:#666;font-size:11px'>: %s</span>"
+                  "<span style='color:#949494;font-size:11px'>: %s</span>"
                   "</div>"
                   % (risk.CORES.get(severidade, "#888"), _esc(severidade),
                      _esc(rotulo), _esc(explicacao)))
 
     return ("<div style='background:#1a1a1a;border-left:3px solid #333;"
             "padding:12px 16px;margin-top:8px'>"
-            "<p style='color:#777;font-size:11px;margin:0 0 10px'>"
+            "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
             "O numero ao lado do rotulo e um campo de bits: cada bit e um sinal "
             "observado, e o valor em si nao mede gravidade. O nivel exibido e o "
             "maior entre os sinais presentes, elevado um degrau quando dois ou "
@@ -802,13 +847,13 @@ def _fmt_datahora(epoch, compacto=True):
     try:
         valor = float(epoch)
     except (TypeError, ValueError):
-        return "<span style='color:#555'>sem data</span>"
+        return "<span style='color:#949494'>sem data</span>"
     local = datetime.datetime.fromtimestamp(valor).strftime("%Y-%m-%d %H:%M:%S")
     utc = datetime.datetime.utcfromtimestamp(valor).strftime("%Y-%m-%d %H:%M:%S")
     if compacto:
-        return ("<div>%s</div><div style='color:#666;font-family:monospace;"
+        return ("<div>%s</div><div style='color:#949494;font-family:monospace;"
                 "font-size:10px'>%s UTC</div>" % (local, utc))
-    return ("%s <span style='color:#666;font-size:10px'>%s UTC</span>"
+    return ("%s <span style='color:#949494;font-size:10px'>%s UTC</span>"
             % (local, utc))
 
 
@@ -932,9 +977,9 @@ def _selo_comando(ultimo):
             epoch = float(quando)
             if ativo == 2:
                 hora = datetime.datetime.fromtimestamp(epoch).strftime("%H:%M:%S")
-                tempo_html = " <span style='color:#666'>as %s</span>" % hora
+                tempo_html = " <span style='color:#949494'>as %s</span>" % hora
             else:
-                tempo_html = (" <span style='color:#666'>ha "
+                tempo_html = (" <span style='color:#949494'>ha "
                               "<span class='cmd-live' data-since='%d'>%s</span>"
                               "</span>" % (int(epoch), _dur_humana(time.time() - epoch)))
         except Exception:
@@ -950,20 +995,20 @@ def _selo_comando(ultimo):
     pecas = []
     for i, (rotulo, cor) in enumerate(paradas):
         if i < ativo:
-            pecas.append("<span style='color:#4a7a4a'>&#10003; %s</span>" % rotulo)
+            pecas.append("<span style='color:#70b070'>&#10003; %s</span>" % rotulo)
         elif i == ativo:
             marca = "&#9679; " if i != 2 else ""
             pecas.append("<span style='color:%s; font-weight:bold'>%s%s</span>%s"
                          % (cor, marca, rotulo, tempo_html))
         else:
-            pecas.append("<span style='color:#555'>%s</span>" % rotulo)
+            pecas.append("<span style='color:#949494'>%s</span>" % rotulo)
     trilha = " <span style='color:#444'>&rarr;</span> ".join(pecas)
 
     # Resultado completo no tooltip ("ver detalhes"), resumo visivel na linha.
     titulo = (" title='%s'" % _esc(resultado)) if resultado else ""
     linha_result = ""
     if resultado:
-        linha_result = ("<div style='color:#666; font-size:10px'>%s</div>"
+        linha_result = ("<div style='color:#949494; font-size:10px'>%s</div>"
                         % _esc(resultado[:70]))
 
     return ("<div class='cmd-step'%s>%s<span style='color:#888'>%s</span> %s%s</div>"
@@ -974,7 +1019,39 @@ def _selo_comando(ultimo):
 # [F-229] Nome de cada pedido em portugues, para a frase de estado.
 _NOME_DO_PEDIDO = {"collect": "captura sob demanda",
                    "chaos": "cenario de teste",
-                   "restart": "reinicio do agente"}
+                   "restart": "reinicio do agente",
+                   "cadence": "troca de cadencia"}
+
+
+_CABECALHOS_DA_MANAGER = ("Severidade", "Next / cadencia", "Status do agente")
+
+
+def _traduz_cabecalhos_da_manager(html):
+    """[F-062] Rotulos das colunas da Manager no idioma do pedido."""
+    for rotulo in _CABECALHOS_DA_MANAGER:
+        traducao = t(rotulo)
+        if traducao != rotulo:
+            html = html.replace(">%s<span class=\"col-grip\"" % rotulo,
+                                ">%s<span class=\"col-grip\"" % traducao)
+    return html
+
+
+def texto_da_cadencia(capture_every, idle_mode):
+    """
+    [F-217] O que a cadencia em vigor significa, em palavras. None quando o
+    agente ainda nao informou (versao anterior): nao medido, nao zero (D-020).
+    """
+    if capture_every is None or idle_mode is None:
+        return t("cadencia nao informada pelo agente")
+    if not idle_mode:
+        return t("captura a cada ciclo (modo ocioso desligado)")
+    try:
+        segundos = int(capture_every)
+    except (TypeError, ValueError):
+        return t("cadencia nao informada pelo agente")
+    if segundos <= 0:
+        return t("so por pedido (cadencia desligada)")
+    return "%s %s" % (t("captura a cada"), _dur_humana(segundos))
 
 
 def frase_do_comando(ultimo, agora=None):
@@ -1105,31 +1182,20 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             tree.nodes[int(pid)] = node
         return tree
 
-    def _laudo_de(self, controller, agent_uuid, captura_pedida=None,
-                  detalhe_completo=True):
+    def _dados_da_captura(self, controller, agent_uuid, captura_pedida=None):
         """
-        Monta o laudo de um agente e devolve (html, captura, historico).
+        Dados decifrados de uma captura, prontos para qualquer relatorio:
+        (data, arvore, captura, historico). FONTE UNICA do relatorio tecnico
+        (tela e arquivo) e do executivo (F-061), para as duas leituras nunca
+        partirem de preparacoes diferentes do mesmo dado.
 
-        FONTE UNICA das duas rotas que entregam laudo: a tela (`/agent/`) e o
-        arquivo (`/download/`). Manter duas montagens seria a mesma classe de
-        defeito que este projeto ja pagou caro: duas representacoes do mesmo
-        fato, mantidas em lugares distintos, que se afastam sem nada denunciar.
-        Aqui o custo seria maior que o normal, porque a peca que se anexa ao
-        processo deixaria de ser a peca que o perito leu na tela.
-
-        PARAMETER controller: o ServerController, de onde saem o banco e a chave.
-        PARAMETER agent_uuid: identificador do agente, ja validado pelo chamador.
-        PARAMETER captura_pedida: id de uma captura especifica, ou None para a
-                  mais recente.
-        PARAMETER detalhe_completo: False so na tela, a pedido (F-236); a rota
-                  de download usa sempre o padrao, completo.
-
-        Devolve (None, None, []) quando nao ha captura ou a decifragem falha.
+        Devolve (None, None, None, []) sem captura e (None, None, None,
+        historico) quando a decifragem falha.
         """
         historico = controller.db.get_history(0, time.time(),
                                               agent_filter=agent_uuid)
         if not historico:
-            return None, None, []
+            return None, None, None, []
 
         escolhido = None
         if captura_pedida:
@@ -1141,7 +1207,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         data = controller.decrypt(
             controller.db.get_snapshot_details(escolhido["id"]))
         if not data:
-            return None, None, historico
+            return None, None, None, historico
 
         tree = self._rehydrate_tree(data)
         # Arquivo temporario privado (mkstemp: nome imprevisivel, modo 0600).
@@ -1177,6 +1243,33 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             data = dict(data)
             data["generated"] = datetime.datetime.fromtimestamp(
                 capturado).strftime("%Y-%m-%d %H:%M:%S")
+        return data, tree, escolhido, historico
+
+    def _laudo_de(self, controller, agent_uuid, captura_pedida=None,
+                  detalhe_completo=True):
+        """
+        Monta o laudo de um agente e devolve (html, captura, historico).
+
+        FONTE UNICA das duas rotas que entregam laudo: a tela (`/agent/`) e o
+        arquivo (`/download/`). Manter duas montagens seria a mesma classe de
+        defeito que este projeto ja pagou caro: duas representacoes do mesmo
+        fato, mantidas em lugares distintos, que se afastam sem nada denunciar.
+        Aqui o custo seria maior que o normal, porque a peca que se anexa ao
+        processo deixaria de ser a peca que o perito leu na tela.
+
+        PARAMETER controller: o ServerController, de onde saem o banco e a chave.
+        PARAMETER agent_uuid: identificador do agente, ja validado pelo chamador.
+        PARAMETER captura_pedida: id de uma captura especifica, ou None para a
+                  mais recente.
+        PARAMETER detalhe_completo: False so na tela, a pedido (F-236); a rota
+                  de download usa sempre o padrao, completo.
+
+        Devolve (None, None, []) quando nao ha captura ou a decifragem falha.
+        """
+        data, tree, escolhido, historico = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            return None, escolhido, historico
         # O arquivo nasce aqui e o finally cobre a geracao: ate 2026-11-20 ele
         # era criado antes das consultas ao banco e o finally so comecava depois
         # do generate_report, entao qualquer excecao no meio deixava o relatorio
@@ -1221,7 +1314,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # Uma captura so nao tem navegacao, mas a contagem continua sendo
             # dita: "1 de 1" e resposta, e responde por que nao ha setas (D-020).
             return ("<span style=\"margin-left:12px; font-size:11px; "
-                    "font-family:sans-serif; color:#666\" title=\"Este agente "
+                    "font-family:sans-serif; color:#949494\" title=\"Este agente "
                     "tem uma unica captura armazenada, entao nao ha o que "
                     "navegar.\">captura 1 de 1</span>"
                     + (_selo_tipo_captura(historico[0].get("capture_type"))
@@ -1286,6 +1379,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         controller = self.server.controller
+        definir_idioma(idioma_do_pedido(self.path, self.headers,
+                                        getattr(controller, "config", None)))
 
         # [C-139] O painel inteiro exige credencial quando a auth esta ligada.
         # A guarda fica AQUI, antes do roteamento, e nao em cada rota: uma rota
@@ -1297,30 +1392,24 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         # Acoes que mudam estado so vindas do proprio painel (ver
         # pedido_da_propria_origem).
-        if (self.path.split('?')[0].startswith(('/cmd/', '/cmdcancel/',
-                                                 '/cmdclear/', '/priority/'))
+        if (self.path.split('?')[0].startswith(ACOES_DO_PAINEL)
                 and self.command != "POST"):
             # [UX-008] Acao que muda estado nao vai por GET: link aberto em
             # outra aba, pre-carregamento do navegador ou imagem em pagina de
             # terceiro nao enfileiram nada.
-            self.send_response(405)
-            self.send_header("Allow", "POST")
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(b"Action requires POST from the panel buttons.")
+            self._responde_erro(
+                405, "Esta acao so e aceita pelos botoes do painel (POST). "
+                "Abrir o endereco dela numa aba nao enfileira nada.",
+                cabecalhos=[("Allow", "POST")])
             return
 
-        if (self.path.split('?')[0].startswith(('/cmd/', '/cmdcancel/',
-                                                 '/cmdclear/', '/priority/'))
+        if (self.path.split('?')[0].startswith(ACOES_DO_PAINEL)
                 and not pedido_da_propria_origem(self.headers)):
             controller.logger.warning(
                 "[SECURITY] Action refused, not from this panel: %s",
                 self.path.split('?')[0])
-            self.send_response(403)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(b"Action refused: request did not come from "
-                             b"this panel.")
+            self._responde_erro(
+                403, "Acao recusada: o pedido nao saiu deste painel.")
             return
 
         # [AUD-064] Rota sem a consulta: a volta das acoes chega com
@@ -1420,6 +1509,40 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        elif rota.startswith('/executivo/'):
+            # [F-061] Relatorio executivo de uma captura.
+            alvo_ex = rota.strip('/').split('/')[-1]
+            if not id_valido(alvo_ex):
+                self._recusa_id(alvo_ex)
+                return
+            self._serve_executivo(controller, alvo_ex)
+
+        elif rota.startswith('/detalhe/'):
+            # [F-064] /detalhe/<uuid>/<pid>?capture=<id>: o detalhe de UM
+            # processo da captura, para a tela reduzida.
+            partes = rota.strip('/').split('/')
+            if len(partes) != 3 or not id_valido(partes[1]):
+                self._recusa_id(partes[1] if len(partes) > 1 else "")
+                return
+            self._serve_detalhe(controller, partes[1], partes[2])
+
+        elif rota.startswith('/cadencia/'):
+            alvo_cad = rota.strip('/').split('/')[-1]
+            if not id_valido(alvo_cad):
+                self._recusa_id(alvo_cad)
+                return
+            self._serve_cadencia(controller, alvo_cad)
+
+        elif rota.startswith('/cmdcadencia/'):
+            # [F-217] POST do formulario da tela de cadencia. Passou pelas
+            # guardas de cima (credencial, POST, mesma origem).
+            alvo_cad = rota.strip('/').split('/')[-1]
+            if not id_valido(alvo_cad):
+                self._recusa_id(alvo_cad)
+                return
+            self._enfileira_cadencia(controller, alvo_cad)
+            return
+
         elif self.path.startswith('/custodia/'):
             alvo_cust = self.path.split('?')[0].split('/')[-1]
             if not id_valido(alvo_cust):
@@ -1493,8 +1616,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 controller, agent_uuid, captura_pedida)
 
             if not html_content or not escolhido:
-                self._set_headers(status=404)
-                self.wfile.write(b"Agent not found or no data received yet.")
+                self._responde_erro(404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda.")
                 return
 
             # Nome do arquivo: host e instante da COLETA, nao do download. Quem
@@ -1674,6 +1796,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                         agent_uuid, _ESTILO_BOTAO_BARRA))
                     + controle_de_detalhe(agent_uuid, escolhido.get("id"),
                                           detalhe_todos)
+                    + ("<a href=\"/executivo/%s?capture=%d\" title=\"%s\" "
+                       "style=\"%s;margin-left:12px\">&#128196; %s</a>"
+                       % (agent_uuid, int(escolhido.get("id")),
+                          _esc(t("Relatorio executivo desta captura")),
+                          _ESTILO_BOTAO_BARRA, _esc(t("Relatorio executivo"))))
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
@@ -1700,7 +1827,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # e a barra de contexto da captura logo abaixo. O arquivo
                 # baixado (C-149) nao leva nenhuma das duas.
                 back = (menu_unico("") + aviso_da_acao(self.path) + back
-                        + JS_ACOES_POST)
+                        + JS_ACOES_POST + JS_AJUDA)
+                if not detalhe_todos:
+                    # [F-064] De onde a tela reduzida busca o detalhe que
+                    # deixou de vir junto. uuid validado, id inteiro.
+                    back += ("<script>window.SI_DETALHE_URL='/detalhe/%s/{pid}"
+                             "?capture=%d';</script>"
+                             % (agent_uuid, int(escolhido.get("id"))))
                 anchor = '<div class="sticky-wrapper">'
                 html_content = html_content.replace(anchor, back + anchor, 1)
 
@@ -1708,12 +1841,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self.wfile.write(html_content.encode('utf-8'))
                 return
 
-            self._set_headers(status=404)
-            self.wfile.write(b"Agent not found or no data received yet.")
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda.")
 
         else:
-            self._set_headers(status=404)
-            self.wfile.write(b"Not Found")
+            self._responde_erro(404, "Pagina nao encontrada.")
 
     def _read_json(self):
         """Le o corpo da requisicao como JSON; None se invalido."""
@@ -1776,11 +1907,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def _pede_credencial(self):
         """Resposta 401 com o desafio Basic."""
+        # Sem o menu: quem nao entrou ainda nao tem para onde ir.
+        corpo = ("<html><head><meta charset='UTF-8'><title>Sys-Inspector | "
+                 "Login</title></head><body style='background:#1e1e1e;"
+                 "color:#ccc;font-family:sans-serif;padding:40px'>"
+                 "<h2 style='font-weight:300'>Sys-Inspector</h2>"
+                 "<p>%s</p></body></html>" % _esc(t("Este painel exige usuario e senha."))
+                 ).encode("utf-8")
         self.send_response(401)
         self.send_header('WWW-Authenticate', 'Basic realm="Sys-Inspector"')
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
         self.end_headers()
-        self.wfile.write(b"Authentication required.")
+        self.wfile.write(corpo)
 
     def _recusa_id(self, valor):
         """
@@ -1794,10 +1933,30 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "[SEC] Identificador recusado em %s (%d caracteres)",
             self.path.split('/')[1] if '/' in self.path[1:] else self.path,
             len(str(valor or "")))
-        self.send_response(400)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        # Texto fixo: o valor recusado NUNCA volta na resposta.
+        self._responde_erro(400, "Identificador invalido.")
+
+    def _responde_erro(self, status, texto, cabecalhos=None):
+        """
+        [F-063] Pagina de erro na moldura das telas (menu, identidade), em vez
+        de uma linha de texto puro que deixava o operador sem caminho de volta.
+        O texto e sempre uma frase fixa do servidor, escapada mesmo assim.
+        """
+        corpo = ("<p style='color:#ccc;font-size:14px'>%s</p>"
+                 "<p style='color:#a0a0a0;font-size:12px'>%s %d.</p>"
+                 % (_esc(t(texto)), _esc(t("Codigo HTTP")), status))
+        try:
+            pagina = self._pagina("%s %d" % (t("Erro"), status), corpo)
+        except Exception:
+            pagina = "<html><body><p>%s</p></body></html>" % _esc(texto)
+        dados = pagina.encode("utf-8")
+        self.send_response(status)
+        for nome, valor in (cabecalhos or []):
+            self.send_header(nome, valor)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
         self.end_headers()
-        self.wfile.write(b"Invalid identifier.")
+        self.wfile.write(dados)
 
     def _authorized(self, controller):
         """
@@ -1818,6 +1977,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         # --- API INGESTION ---
         controller = self.server.controller
+        definir_idioma(idioma_do_pedido(self.path, self.headers,
+                                        getattr(controller, "config", None)))
 
         # [UX-008] Botoes do painel chegam aqui por POST e passam pela MESMA
         # guarda e roteamento do do_GET (credencial, origem, allowlist).
@@ -1878,7 +2039,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         host_uptime=host.get("host_uptime"),
                         agent_uptime=host.get("agent_uptime"),
                         clock_offset=host.get("clock_offset"),
-                        clock_measured=host.get("clock_measured"))
+                        clock_measured=host.get("clock_measured"),
+                        capture_every=host.get("capture_every"),
+                        idle_mode=host.get("idle_mode"))
                     controller.db.set_capabilities(agent_uuid,
                                                    host.get("capabilities"))
                 self._reply(resposta)
@@ -1938,7 +2101,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
                 "table{width:100%%;border-collapse:separate;border-spacing:0 6px}"
-                "th{text-align:left;color:#777;text-transform:uppercase;"
+                "th{text-align:left;color:#a0a0a0;text-transform:uppercase;"
                 "font-size:10px;padding:0 10px 8px}td{padding:8px 10px}"
                 "tr.item{background:var(--drk)}"
                 "a.btn{color:var(--cyn);text-decoration:none;"
@@ -1947,7 +2110,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "code{color:#ce9178;font-size:11px;word-break:break-all}"
                 "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s"
                 "<div class='conteudo'>"
-                "<a class='btn' href='%s'>&larr; Voltar</a>"
+                "<a class='btn' href='%s'>&larr; {VOLTAR}</a>"
                 "<h2 style='margin-top:16px'>%s</h2>{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
                    _cabecalho_identidade(
@@ -1957,7 +2120,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                    ).replace("{AVISO}", aviso_da_acao(self.path), 1
                    # A ULTIMA ocorrencia: o corpo vem de dados do host e
                    # poderia conter o mesmo texto.
-                   )[::-1].replace("{ACOES}"[::-1], JS_ACOES_POST[::-1], 1)[::-1]
+                   ).replace("{VOLTAR}", t("Voltar"), 1
+                   )[::-1].replace("{ACOES}"[::-1],
+                                   (JS_ACOES_POST + JS_AJUDA)[::-1], 1)[::-1]
 
     # Quantas capturas a linha do tempo percorre. Cada uma exige decifrar um
     # laudo inteiro, entao a janela e curta de proposito: cobre o passado
@@ -2013,7 +2178,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        else "visto em %d de %d capturas" % (r["count"], total))
 
             linhas += ("<tr class='item'><td style='width:230px'>%s"
-                       "<div style='color:#777;font-size:10px;margin-top:3px'>%s"
+                       "<div style='color:#a0a0a0;font-size:10px;margin-top:3px'>%s"
                        "</div></td>"
                        "<td style='width:170px'>%s</td>"
                        "<td><code>%s</code></td></tr>"
@@ -2028,7 +2193,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         return ("<h3 style='font-weight:300;color:#4ec9b0;margin-bottom:2px'>"
                 "Comportamento ao longo do tempo</h3>"
-                "<p style='color:#777;font-size:11px;margin:0 0 10px'>"
+                "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
                 "As %d capturas mais recentes, da mais antiga (esquerda) para a "
                 "mais nova (direita). Cada marca e uma captura em que o comando "
                 "estava presente. Reaparecer sempre indica persistencia ativa: o "
@@ -2181,7 +2346,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<style>%s</style>" % calendario.CSS
                  + self._seletor_hosts("/timeline", nomes, agente, ano, mes)
-                 + "<p style='color:#777;font-size:12px'>Clique num dia para a "
+                 + "<p style='color:#a0a0a0;font-size:12px'>Clique num dia para a "
                    "lista de eventos daquele dia. A lista por janela recente "
                    "continua em <a href='%s'>ultima hora</a>.</p>"
                  % _url(min=60))
@@ -2206,8 +2371,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                           agent_filter=agent_uuid)
         capturas = todas[:100]
         if not capturas:
-            self._set_headers(status=404)
-            self.wfile.write(b"No captures for this agent yet.")
+            self._responde_erro(404, "Nenhuma captura deste agente ainda.")
             return
 
         linhas = ""
@@ -2236,9 +2400,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                      ) if anterior else ("<span title='E a captura mais antiga "
                                          "guardada deste agente: nao ha anterior "
                                          "com que comparar' "
-                                         "style='color:#555'>nenhuma anterior</span>")
+                                         "style='color:#949494'>nenhuma anterior</span>")
 
-            idade = ("<span style='color:#666;font-size:10px'>%s</span>"
+            idade = ("<span style='color:#949494;font-size:10px'>%s</span>"
                      % _human_age(time.time() - float(c["timestamp"] or 0)))
 
             # [C-149] O laudo como arquivo, por captura. E aqui que se escolhe
@@ -2262,7 +2426,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "+%d captura(s) seguinte(s) iguais</a>" % (grupo, grupo, iguais)
                     ) if iguais else ""
             classe = ("item grp-%d grp-oculta" % grupo) if repetida else "item"
-            linhas += ("<tr class='" + classe + "'><td style='color:#777;width:60px'>%s</td>"
+            linhas += ("<tr class='" + classe + "'><td style='color:#a0a0a0;width:60px'>%s</td>"
                        "<td>%s<br>%s%s</td><td style='color:#888;width:70px'>%s%%</td>"
                        "<td style='width:170px'>%s</td>"
                        "<td style='width:70px'>%s</td>"
@@ -2279,7 +2443,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                       "mais antigas continuam no banco e entram na comparacao "
                       "pelo endereco /diff.</p>" % (len(capturas), len(todas)))
         tabela = (limite + seletor_de_comparacao(agent_uuid, capturas)
-                  + "<p style='color:#777;font-size:12px'>%d capturas. "
+                  + "<p style='color:#a0a0a0;font-size:12px'>%d capturas. "
                   "A comparacao roda no servidor: o relatorio completo passa de "
                   "10MB e nao caberia no navegador.</p>"
                   "<style>.tab-historico thead th{position:sticky;top:0;"
@@ -2383,6 +2547,147 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self.wfile.write(self._pagina("Cadeia de custodia",
                                       corpo).encode("utf-8"))
 
+    def _serve_executivo(self, controller, agent_uuid):
+        """[F-061] Pagina executiva da captura pedida (ou da mais recente)."""
+        from src.exporters.html_report import gerar_relatorio_executivo
+        captura_pedida = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                          .get("capture") or [None])[0]
+        data, tree, escolhido, _hist = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
+        dados = gerar_relatorio_executivo(data, tree, __version__,
+                                          link_tecnico=link).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _serve_detalhe(self, controller, agent_uuid, pid_texto):
+        """Detalhe de um processo de uma captura do agente (F-064)."""
+        from src.exporters.html_report import detalhe_de_um_processo
+        try:
+            pid = int(pid_texto)
+            captura = int((urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                           .get("capture") or [""])[0])
+        except (TypeError, ValueError):
+            self._responde_erro(400, "PID ou captura invalidos.")
+            return
+        # A captura tem de ser deste agente, como na comparacao.
+        ids = set(c["id"] for c in controller.db.get_history(
+            0, time.time(), agent_filter=agent_uuid))
+        if captura not in ids:
+            self._responde_erro(404, "Captura nao encontrada para este agente.")
+            return
+        data = controller.decrypt(controller.db.get_snapshot_details(captura))
+        if not data:
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi "
+                                "possivel decifra-la.")
+            return
+        html = detalhe_de_um_processo(data, self._rehydrate_tree(data), pid)
+        if html is None:
+            self._responde_erro(404, "Processo nao encontrado nesta captura.")
+            return
+        dados = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _serve_cadencia(self, controller, agent_uuid):
+        """
+        [F-217, F-225] Janela da cadencia de um agente: o valor em vigor, como
+        o agente informou, e o formulario que enfileira a troca. A troca vale
+        para este agente ou, marcada a caixa, para todos.
+        """
+        agente = next((a for a in (controller.db.get_fleet_status() or [])
+                       if a.get("uuid") == agent_uuid), None)
+        if agente is None:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        atual = agente.get("capture_every")
+        ocioso = agente.get("idle_mode")
+        ocioso = None if ocioso is None else bool(ocioso)
+        valor = "" if atual is None else str(int(atual))
+
+        def _opcao(v, rotulo):
+            marcado = ((v == "1" and ocioso is True)
+                       or (v == "0" and ocioso is False))
+            return "<option value='%s'%s>%s</option>" % (
+                v, " selected" if marcado else "", rotulo)
+
+        corpo = (
+            "<p style='color:#ccc'>Host <b>%s</b>: %s.</p>"
+            "<p style='color:#999;font-size:12px'>%s</p>"
+            "<form method='post' action='/cmdcadencia/%s' style='display:grid;"
+            "gap:10px;max-width:420px;font-size:13px;color:#ccc'>"
+            "<label>%s<br>"
+            "<input name='capture_every' type='number' min='0' max='604800' "
+            "required value='%s' style='width:160px'></label>"
+            "<label>%s<br><select name='idle_mode'>"
+            "<option value=''>%s</option>%s%s</select></label>"
+            "<label><input type='checkbox' name='todos' value='1'> %s</label>"
+            "<button type='submit' class='btn' style='cursor:pointer;"
+            "background:transparent;width:max-content'>%s</button>"
+            "</form>"
+            % (_esc(agente.get("hostname") or agent_uuid),
+               _esc(texto_da_cadencia(atual, ocioso)),
+               _esc(t("Com o modo ocioso ligado, o agente so conversa com o "
+                      "servidor a cada ciclo e faz a captura pesada na cadencia "
+                      "abaixo (0 desliga: so por pedido). Com ele desligado, "
+                      "captura a cada ciclo e a cadencia nao se aplica. O agente "
+                      "valida o pedido, grava daemon.capture_every e "
+                      "daemon.idle_mode no proprio config.yaml e rele a "
+                      "configuracao; o desfecho aparece no Registro de "
+                      "comandos.")),
+               agent_uuid, _esc(t("Captura a cada (segundos, 0 ou 60 a 604800)")),
+               _esc(valor), _esc(t("Modo ocioso")), _esc(t("manter como esta")),
+               _opcao("1", t("ligado")), _opcao("0", t("desligado")),
+               _esc(t("aplicar a todos os agentes")), _esc(t("enfileirar"))))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Cadencia de captura"), corpo
+                                      ).encode("utf-8"))
+
+    def _enfileira_cadencia(self, controller, agent_uuid):
+        """Le o formulario, valida e enfileira a troca (um agente ou todos)."""
+        from src.utils.cadencia import validar_cadencia
+        tamanho = tamanho_do_corpo(self.headers)
+        corpo = self.rfile.read(tamanho).decode("utf-8", "replace") if tamanho else ""
+        campos = dict((k, v[0]) for k, v in urlparse.parse_qs(corpo).items())
+        aviso = "erro"
+        try:
+            valores = validar_cadencia({"capture_every": campos.get("capture_every"),
+                                        "idle_mode": campos.get("idle_mode")})
+        except ValueError as exc:
+            controller.logger.warning("[CMD] Cadence refused: %s", exc)
+            valores = None
+            aviso = "cadencia_invalida"
+        if valores is not None:
+            alvos = [agent_uuid]
+            if campos.get("todos") == "1":
+                alvos = [str(a.get("uuid")) for a in (controller.db.get_agents() or [])
+                         if id_valido(str(a.get("uuid")))]
+            postos = 0
+            for alvo in alvos:
+                try:
+                    controller.commands.enqueue(alvo, "cadence", params=valores,
+                                                requested_by="dashboard")
+                    postos += 1
+                except Exception as exc:
+                    controller.logger.error("[CMD] Cadence not queued for %s: %s",
+                                            alvo, exc)
+            controller.logger.info("[CMD] cadence %s queued for %d of %d agent(s)",
+                                   valores, postos, len(alvos))
+            aviso = "cadencia" if postos else "recusado"
+        self.send_response(302)
+        self.send_header("Location", "/?aviso=" + aviso)
+        self.end_headers()
+
     def _serve_cenarios(self, controller):
         """
         [F-363] Todas as rodadas de cenario, de todos os hosts: quando, quanto
@@ -2424,7 +2729,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                    render_faixa(est, c.get("agent_uuid"), captura,
                                 compacta=True)))
         if not linhas:
-            linhas = ("<tr><td colspan='4' style='color:#777;padding:20px'>"
+            linhas = ("<tr><td colspan='4' style='color:#a0a0a0;padding:20px'>"
                       "Nenhuma rodada de cenario registrada.</td></tr>")
         corpo = ("<p style='color:#999;font-size:12px'>Cada clique na caveira "
                  "e uma rodada: o cenario sobe no agente, a captura e feita com "
@@ -2453,8 +2758,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             id_a = int(args.get("a", [""])[0])
             id_b = int(args.get("b", [""])[0])
         except (ValueError, IndexError):
-            self._set_headers(status=400)
-            self.wfile.write(b"Informe as duas capturas a comparar.")
+            self._responde_erro(400, "Informe as duas capturas a comparar.")
             return
 
         # Momento de cada captura: comparar "#467 com #469" nao diz nada sobre
@@ -2466,15 +2770,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # comparacao abria qualquer par de ids, inclusive de outro host, sob o
         # nome do agente que estava no caminho.
         if id_a not in momentos or id_b not in momentos:
-            self._set_headers(status=404)
-            self.wfile.write(b"Capture not found for this agent.")
+            self._responde_erro(404, "Captura nao encontrada para este agente.")
             return
 
         antes = controller.decrypt(controller.db.get_snapshot_details(id_a))
         depois = controller.decrypt(controller.db.get_snapshot_details(id_b))
         if not antes or not depois:
-            self._set_headers(status=404)
-            self.wfile.write(b"Capture not found or could not be decrypted.")
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi possivel decifra-la.")
             return
         ts_a = momentos.get(id_a)
         ts_b = momentos.get(id_b)
@@ -2515,7 +2817,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           "&#8627; criado por [%s] <code>%s</code></div>"
                           % (p.get("ppid"), _esc(pai[:110])))
             elif p.get("ppid"):
-                origem = ("<div style='color:#a06;font-size:11px'>"
+                origem = ("<div style='color:#e070b0;font-size:11px'>"
                           "&#8627; pai [%s] nao esta nesta captura: a origem se "
                           "perdeu</div>" % p.get("ppid"))
 
@@ -2526,7 +2828,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             motivos = origem + conexoes
             for r in (p.get("reasons") or []):
-                motivos += ("<div style='color:#a06; font-size:11px'>&bull; %s</div>"
+                motivos += ("<div style='color:#e070b0; font-size:11px'>&bull; %s</div>"
                             % _esc(r))
             for campo, val in (p.get("changes") or {}).items():
                 motivos += ("<div style='color:#7fb3d5;font-size:11px'>%s: "
@@ -2573,14 +2875,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     render(i, cor, pais) if pais is not None else render(i, cor)
                     for i in itens[:300])
                 if len(itens) > 300:
-                    corpo += ("<p style='color:#666;font-size:11px'>Exibindo 300 "
+                    corpo += ("<p style='color:#949494;font-size:11px'>Exibindo 300 "
                               "de %d.</p>" % len(itens))
             else:
-                corpo = ("<p style='color:#555;font-size:12px;padding:6px 10px'>"
+                corpo = ("<p style='color:#949494;font-size:12px;padding:6px 10px'>"
                          "Nenhum.</p>")
             return ("<h3 style='font-weight:300;color:%s;margin-bottom:2px'>%s "
-                    "<span style='color:#666'>(%d)</span></h3>"
-                    "<p style='color:#777;font-size:11px;margin:0 0 8px'>%s</p>%s"
+                    "<span style='color:#949494'>(%d)</span></h3>"
+                    "<p style='color:#a0a0a0;font-size:11px;margin:0 0 8px'>%s</p>%s"
                     % (cor, titulo, len(itens), explicacao, corpo))
 
         def _linha_finding(f, cor):
@@ -2594,13 +2896,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return ("<div style='background:#252526;border-left:3px solid %s;"
                     "padding:10px 16px;min-width:120px'>"
                     "<div style='font-size:22px;color:%s'>%s</div>"
-                    "<div style='color:#777;font-size:10px;text-transform:uppercase'>"
+                    "<div style='color:#a0a0a0;font-size:10px;text-transform:uppercase'>"
                     "%s</div></div>" % (cor, cor, valor, rotulo))
 
         lista_cap = controller.db.get_history(0, time.time(),
                                               agent_filter=agent_uuid)[:100]
         cabecalho = seletor_de_comparacao(agent_uuid, lista_cap, id_a, id_b) + (
-            "<p style='color:#777;font-size:12px'>Captura #%s (%s) &rarr; #%s (%s)"
+            "<p style='color:#a0a0a0;font-size:12px'>Captura #%s (%s) &rarr; #%s (%s)"
             "<br>%d processos antes, %d depois</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 26px'>"
             "%s%s%s%s%s</div>"
@@ -2813,7 +3115,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                              _esc(c.recommendation)))
             topo = ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
                     "Leitura da sequencia</h3>"
-                    "<p style='color:#777;font-size:11px;margin:0 0 10px'>"
+                    "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
                     "Sinais que isolados nao justificariam acao e que, juntos, "
                     "descrevem uma so coisa. Nenhuma destas afirmacoes conclui "
                     "comprometimento: dizem o que foi observado e o que "
@@ -2840,7 +3142,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if anterior is not None:
                 d = int(ev["corrected_ts"] - anterior)
                 if d:
-                    delta = ("<span style='color:#666;font-size:10px'>"
+                    delta = ("<span style='color:#949494;font-size:10px'>"
                              "+%ds</span>" % d)
             anterior = ev["corrected_ts"]
 
@@ -2889,7 +3191,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 contexto = ("<div style='color:#6a9955;font-size:10px'>%s</div>"
                             % " &middot; ".join(partes))
             if detalhe.get("signals"):
-                contexto += ("<div style='color:#a06;font-size:10px'>&bull; %s"
+                contexto += ("<div style='color:#e070b0;font-size:10px'>&bull; %s"
                              "</div>" % _esc(detalhe["signals"]))
             if detalhe.get("target"):
                 contexto += ("<div style='color:#888;font-size:10px'>"
@@ -2936,12 +3238,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         if not linhas:
             if tipos or agente:
-                linhas = ("<tr><td colspan='7' style='color:#555;padding:30px;"
+                linhas = ("<tr><td colspan='7' style='color:#949494;padding:30px;"
                           "text-align:center'>Nenhum evento com os filtros "
                           "ativos. Ha %d evento(s) nesta janela sem filtro "
                           "algum.</td></tr>" % total_janela)
             else:
-                linhas = ("<tr><td colspan='7' style='color:#555;padding:30px;"
+                linhas = ("<tr><td colspan='7' style='color:#949494;padding:30px;"
                           "text-align:center'>Nenhum evento nesta janela. A "
                           "linha do tempo e derivada das capturas conforme elas "
                           "chegam.</td></tr>")
@@ -3000,7 +3302,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             chips += ("<a href='%s' title='%s: %s' style='display:inline-block;"
                       "margin:0 6px 6px 0;padding:3px 9px;border-radius:12px;"
                       "font-size:11px;text-decoration:none;border:1px solid %s;"
-                      "color:%s;background:%s'>%s %s <span style='color:#777'>"
+                      "color:%s;background:%s'>%s %s <span style='color:#a0a0a0'>"
                       "%d</span></a>"
                       % (destino, _esc(nome),
                          "clique para remover este filtro" if ligado
@@ -3066,7 +3368,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = (voltar_cal + "<style>%s</style>" % calendario.CSS
                  + faixa_horas + barras + topo
-                 + "<p style='color:#777;font-size:12px'>%s; "
+                 + "<p style='color:#a0a0a0;font-size:12px'>%s; "
                    "%d %s, em %d linha(s): o evento repetido aparece uma "
                    "vez, com a contagem. Ordem cronologica corrigida "
                    "pelo desvio de relogio de cada host. A correlacao acima "
@@ -3132,7 +3434,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         % (_esc(titulo), cor, cor, texto))
 
             if not caps:
-                deteccao = ("<span style='color:#777;font-size:11px'>ainda nao "
+                deteccao = ("<span style='color:#a0a0a0;font-size:11px'>ainda nao "
                             "reportou (agente anterior a esta versao)</span>")
             else:
                 deteccao = (
@@ -3147,7 +3449,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             if not caps:
                 # D-020: traco solto nao diz se e vazio ou nao medido (AUD-036B).
-                cenario = ("<span style='color:#666;font-size:11px'>capacidades "
+                cenario = ("<span style='color:#949494;font-size:11px'>capacidades "
                            "nao informadas pelo agente</span>")
             elif faltando:
                 cenario = ("<span style='color:#ffd166;font-size:11px'>limitado: "
@@ -3158,7 +3460,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             linhas += ("<tr class='item'><td style='width:240px'>%s</td>"
                        "<td style='color:#888;font-size:11px'>%s"
-                       "<div style='color:#666;font-size:10px'>%s</div></td>"
+                       "<div style='color:#949494;font-size:10px'>%s</div></td>"
                        "<td>%s</td><td>%s</td></tr>"
                        % (_identifica_agente(a, uuid),
                           _esc(a.get("os_info") or "nao informado"),
@@ -3185,7 +3487,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<div class='controles'>"
                  "<span class='rotulo'>Capacidades dos hosts</span>"
-                 "<span style='color:#777;font-size:11px'>%d agente(s). "
+                 "<span style='color:#a0a0a0;font-size:11px'>%d agente(s). "
                  "Verde = disponivel; vermelho = ausente.</span>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  "<table><thead><tr><th>Agente</th><th>Sistema</th>"
@@ -3254,7 +3556,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return ("<div title='%s' style='background:var(--drk);"
                     "border-left:3px solid %s;padding:10px 16px;min-width:120px'>"
                     "<div style='font-size:22px;color:%s'>%s</div>"
-                    "<div style='color:#777;font-size:10px;"
+                    "<div style='color:#a0a0a0;font-size:10px;"
                     "text-transform:uppercase'>%s</div></div>"
                     % (_esc(titulo), cor, cor, valor, rotulo))
 
@@ -3273,7 +3575,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<div class='controles'>"
                  "<span class='rotulo'>Fila de ingestao</span>"
-                 "<span style='color:#777;font-size:11px'>Numero menor e "
+                 "<span style='color:#a0a0a0;font-size:11px'>Numero menor e "
                  "atendido primeiro. O padrao e 50.</span>"
                  "<span style='margin-left:auto'>%s</span></div>%s"
                  "<table><thead><tr><th>Agente</th>"
@@ -3335,7 +3637,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "font-size:12px'>"
                 "<b style='color:#4ec9b0'>Fila de comandos</b> de %s "
                 "&nbsp;&middot;&nbsp; <b>%d</b> aguardando o agente perguntar%s"
-                "<div style='color:#777;font-size:11px;margin-top:5px'>"
+                "<div style='color:#a0a0a0;font-size:11px;margin-top:5px'>"
                 "Esta e a fila de COMANDOS (pedidos esperando o agente). Nao "
                 "confundir com a fila de INGESTAO (capturas esperando gravacao "
                 "no servidor), que fica na tela Fila."
@@ -3360,7 +3662,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         for r in registros:
             cor = cores.get(r["status"], "#888")
             # D-020: o traco solto virou o estado de fato (AUD-036B).
-            cinza = "<span style='color:#666'>%s</span>"
+            cinza = "<span style='color:#949494'>%s</span>"
             if r.get("delivered_at") and r.get("finished_at"):
                 duracao = "%ds" % int(r["finished_at"] - r["delivered_at"])
             elif r.get("delivered_at"):
@@ -3385,7 +3687,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # isso, o registro diz que algo aconteceu e obriga o analista a
             # procurar o efeito em outra tela, a mao.
             resultado = _esc((r.get("result") or "")[:120]) or (
-                "<span style='color:#555'>sem resultado</span>")
+                "<span style='color:#949494'>sem resultado</span>")
             atalhos = ""
             if r.get("agent_uuid"):
                 quando = r.get("finished_at") or r.get("created_at") or 0
@@ -3422,7 +3724,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                            % (r["id"], _esc(r.get("agent_uuid") or ""))) + atalhos
 
             linhas += ("<tr class='item'>"
-                       "<td style='color:#777;width:40px'>%s</td>"
+                       "<td style='color:#a0a0a0;width:40px'>%s</td>"
                        "<td style='color:#4ec9b0;width:110px'>%s</td>"
                        "<td style='width:220px'>%s</td>"
                        "<td style='color:%s; font-weight:bold;width:80px'>%s</td>"
@@ -3440,7 +3742,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           resultado, atalhos))
 
         if not linhas:
-            linhas = ("<tr><td colspan='9' style='color:#555; padding:30px; "
+            linhas = ("<tr><td colspan='9' style='color:#949494; padding:30px; "
                       "text-align:center'>Nenhum pedido registrado.</td></tr>")
 
         ajuda = _bolha_ajuda(
@@ -3464,7 +3766,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         corpo = (recorte_html
                  + "<div class='controles'>"
                  "<span class='rotulo'>Registro de comandos</span>"
-                 "<span style='color:#777;font-size:11px'>%d pedido(s), do mais "
+                 "<span style='color:#a0a0a0;font-size:11px'>%d pedido(s), do mais "
                  "recente para o mais antigo. Recarrega sozinho a cada 15s."
                  "</span><span style='margin-left:auto'>%s</span></div>"
                  "<table><thead><tr><th>#</th><th>Acao</th><th>Agente</th>"
@@ -3525,7 +3827,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # coluna mostrava so a hora local curta ("22:01:23"), que nao diz
                 # o dia; a idade legivel ("35s ago") continua ao lado.
                 local_epoch = local.timestamp()
-                seen = ("%s<div style='color:#777;font-size:10px'>(%s)</div>"
+                seen = ("%s<div style='color:#a0a0a0;font-size:10px'>(%s)</div>"
                         % (_fmt_datahora(local_epoch), _human_age(idade)))
                 seen_full = ""
 
@@ -3546,14 +3848,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         proximo = "atrasado %s" % _human_age(-restante).replace(" ago", "")
                         cor = "#ffd166" if idade < ciclo * 2 else "#ff4d4d"
                     proximo_html = ("<div style='color:%s; font-size:11px'>%s</div>"
-                                    "<div style='color:#777; font-size:10px'>ciclo %ss</div>"
+                                    "<div style='color:#a0a0a0; font-size:10px'>ciclo %ss</div>"
                                     % (cor, proximo, ciclo))
                 else:
-                    proximo_html = "<span style='color:#555'>-</span>"
+                    proximo_html = "<span style='color:#949494'>-</span>"
+                # [F-225] A cadencia leva a janela onde ela se muda.
+                ocioso = a.get('idle_mode')
+                proximo_html += (
+                    "<a class='link-cadencia' href='/cadencia/%s' title='%s' "
+                    "style='color:#4ec9b0;font-size:10px;text-decoration:none'>"
+                    "&#9881; %s</a>"
+                    % (_esc(a.get('uuid')),
+                       _esc(t("Ver e mudar a cadencia de captura deste agente")),
+                       _esc(texto_da_cadencia(
+                        a.get('capture_every'),
+                        None if ocioso is None else bool(ocioso)))))
             except Exception:
                 is_online = str(a.get('status', '')).upper() == 'ONLINE'
                 seen_full = ""
-                proximo_html = "<span style='color:#555'>-</span>"
+                proximo_html = "<span style='color:#949494'>-</span>"
 
             # Quantos pedidos aguardam este agente perguntar. Deixa claro que a
             # acao foi enfileirada e ainda nao executada: o servidor nao alcanca
@@ -3611,15 +3924,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             % _esc(fqdn))
             else:
                 fqdn_col = ("<span title='host sem FQDN resolvivel (sem dominio "
-                            "configurado)' style='color:#555'>sem FQDN</span>")
+                            "configurado)' style='color:#949494'>sem FQDN</span>")
             if outros_nomes:
-                fqdn_col += ("<div style='color:#777;font-family:monospace;"
+                fqdn_col += ("<div style='color:#a0a0a0;font-family:monospace;"
                              "font-size:10px' title='Outros nomes pelos quais "
                              "este host e conhecido (aliases e DNS reverso)'>"
                              "%s</div>"
                              % "<br>".join(_esc(n) for n in outros_nomes[:4]))
                 if len(outros_nomes) > 4:
-                    fqdn_col += ("<div style='color:#555;font-size:10px'>+%d "
+                    fqdn_col += ("<div style='color:#949494;font-size:10px'>+%d "
                                  "outro(s)</div>" % (len(outros_nomes) - 4))
 
             # [F-227] Mesmo tratamento para os enderecos: o da rota de saida em
@@ -3629,12 +3942,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             ip_col = ("<span title='Endereco usado na rota ate o servidor'>%s"
                       "</span>" % _esc(ip))
             if outros_ips:
-                ip_col += ("<div style='color:#777;font-family:monospace;"
+                ip_col += ("<div style='color:#a0a0a0;font-family:monospace;"
                            "font-size:10px' title='Outros enderecos deste host'>"
                            "%s</div>"
                            % "<br>".join(_esc(x) for x in outros_ips[:4]))
                 if len(outros_ips) > 4:
-                    ip_col += ("<div style='color:#555;font-size:10px'>+%d "
+                    ip_col += ("<div style='color:#949494;font-size:10px'>+%d "
                                "outro(s)</div>" % (len(outros_ips) - 4))
             fqdn_html = ""
             seen_html = ""
@@ -3685,7 +3998,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                "font-size:18px'>&#9679;</span>"
                                "<span style='color:#51cf66;font-size:10px;"
                                "margin-left:5px'>agente ativo</span></div>"
-                               "<div style='color:#777;font-size:10px' "
+                               "<div style='color:#a0a0a0;font-size:10px' "
                                "title='Ultima vez que este AGENTE falou com o "
                                "servidor'>falou ha %s</div>" % desde)
             else:
@@ -3695,7 +4008,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                "font-size:18px'>&#9679;</span>"
                                "<span style='color:#ff6b6b;font-size:10px;"
                                "margin-left:5px'>agente mudo</span></div>"
-                               "<div style='color:#777;font-size:10px' "
+                               "<div style='color:#a0a0a0;font-size:10px' "
                                "title='Ultima vez que este AGENTE falou com o "
                                "servidor'>desde ha %s</div>" % desde)
             border_style = risk_border or ("border-left: 4px solid #51cf66;" if is_online else "border-left: 4px solid #ff6b6b;")
@@ -3711,7 +4024,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <td>
                     <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a></span>
                     <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>
-                    <br><small style='color:#666; font-family:monospace'>{uuid}</small>
+                    <br><small style='color:#949494; font-family:monospace'>{uuid}</small>
                     {fqdn_html}{seen_html}
                 </td>
                 <td style='color:#ccc'>{ip_col}</td>
@@ -3734,11 +4047,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         cabecalho = _cabecalho_identidade(
             _barra_navegacao("/")
+            # Formatacao inteira antes de concatenar: com o "+" no meio, o "%"
+            # valia so para o ultimo literal e a Manager quebrava (2026-11-24).
             + ("<div style='margin-top:6px'><span id='contagem-agentes'>%d "
-               "agente(s)</span> <span id='estado-atualizacao' "
-               "style='font-size:10px;color:#666;margin-left:8px' title='A "
+               "%s</span> <span id='estado-atualizacao' "
+               "style='font-size:10px;color:#949494;margin-left:8px' title='A "
                "tabela se atualiza sozinha a cada 30 s, sem recarregar a "
-               "pagina'>atualiza a cada 30 s</span></div>" % len(agents)),
+               "pagina'>atualiza a cada 30 s</span></div>"
+               % (len(agents), t("agente(s)"))),
             nome_tela="Manager")
 
         # Cronometro vivo: atualiza o "ha Ns" das etapas em curso a cada segundo,
@@ -3766,7 +4082,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         <style>
             {_CSS_IDENTIDADE}
             .ordem-ctl {{ float:right; font-size:11px; }}
-            .ordem-ctl a {{ text-decoration:none; color:#555; margin-left:3px; }}
+            .ordem-ctl a {{ text-decoration:none; color:#949494; margin-left:3px; }}
             .ordem-ctl a:hover {{ color:#4ec9b0; }}
             .ordem-ctl a.fixado {{ color:#ffd166; }}
             /* [F-230] A tabela ocupava 90% e ainda tinha 30px de margem: sobravam
@@ -3792,7 +4108,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             }}
             table {{ width: 100%; margin: 12px 0 30px 0; border-collapse: separate;
                      border-spacing: 0 8px; table-layout: fixed; }}
-            th {{ text-align: left; color: #777; text-transform: uppercase; font-size: 0.85em; padding: 0 15px 10px 15px; letter-spacing: 1px; position: relative; }}
+            th {{ text-align: left; color: #a0a0a0; text-transform: uppercase; font-size: 0.85em; padding: 0 15px 10px 15px; letter-spacing: 1px; position: relative; }}
             /* Sem `overflow:hidden`: era ele que cortava o texto de estado
                da coluna Action pela metade. Com largura declarada, o
                conteudo quebra em linha em vez de sumir. */
@@ -3828,8 +4144,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                Processes (.filter-btn): emoji "pelado", sem caixa, opacidade
                baixa que sobe e escala no hover. Antes tinham borda/caixa e
                destoavam da linguagem visual do laudo. */
-            .btn-ico {{ display:inline-block; text-decoration:none; font-size:19px; margin:0 5px; opacity:0.65; transition:0.2s; filter:grayscale(25%); }}
-            .btn-ico:hover {{ opacity:1; transform:scale(1.25); filter:none; }}
+            /* [F-005] Mesma geometria dos filtros da aba Processes (.filter-btn,
+               .btn-act): 16px, margem 0 4px, opacidade 0.7, escala 1.2. */
+            .btn-ico {{ display:inline-block; text-decoration:none; font-size:16px; margin:0 4px; opacity:0.7; transition:0.2s; line-height:1; vertical-align:middle; }}
+            .btn-ico:hover {{ opacity:1; transform:scale(1.2); }}
+            .btn-ico:focus-visible {{ opacity:1; outline:2px solid #4ec9b0; outline-offset:2px; border-radius:3px; }}
             /* [F-358] A caveira do cenario era quase invisivel com a
                opacidade e o cinza dos demais icones. */
             /* [F-364] Sem fundo cheio: com o fundo laranja o simbolo
@@ -3845,7 +4164,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             /* Zero continua VISIVEL (D-020), apenas discreto: um controle que
                some deixa o operador sem saber se a fila esta vazia ou se a tela
                parou de reportar. */
-            .cmd-badge-zero {{ background:transparent; color:#666; border:1px solid #3a3a3a; }}
+            .cmd-badge-zero {{ background:transparent; color:#949494; border:1px solid #3a3a3a; }}
             .cmd-step {{ margin-top:5px; font-size:10px; line-height:1.5; max-width:340px; }}
             .btn-view:hover {{ background: #0078d4; border-color: #0078d4; }}
         </style>
@@ -3888,10 +4207,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         {js_ticker}
         {JS_COLUNAS_AJUSTAVEIS}
         {JS_ACOES_POST}
+        {JS_AJUDA}
         {JS_MANAGER_VIVO}
         </body></html>
         """
-        self.wfile.write(html.encode('utf-8'))
+        self.wfile.write(_traduz_cabecalhos_da_manager(html).encode('utf-8'))
 
 
 class ServerController:

@@ -90,7 +90,7 @@ def _format_security_context(ctx):
 
     if not ctx_bruto or ctx_bruto == "N/A" or ctx_bruto == "unconfined":
         tooltip = "Process is running without mandatory access control enforcement."
-        return f"<span style='color:#777; cursor:help' title='{tooltip}'>[None] No SELinux Context / No AppArmor Confinement</span> <span style='font-size:0.9em;color:#555'>({ctx if ctx else 'Empty'})</span>"
+        return f"<span style='color:#a0a0a0; cursor:help' title='{tooltip}'>[None] No SELinux Context / No AppArmor Confinement</span> <span style='font-size:0.9em;color:#949494'>({ctx if ctx else 'Empty'})</span>"
 
     if ":" in ctx and len(ctx.split(":")) >= 3:
         tooltip = "SELinux Context:\nUser : Role : Type : Level"
@@ -241,12 +241,12 @@ def _analyze_cgroup_path(path):
     match = re.search(r'([a-f0-9]{64})', path)
     if match:
         full_id = match.group(1)
-        html += f" <span style='color:#666'>ID:</span> <span style='font-family:monospace; color:#ccc'>{full_id}</span>"
+        html += f" <span style='color:#949494'>ID:</span> <span style='font-family:monospace; color:#ccc'>{full_id}</span>"
     else:
         if category == "System":
             clean = path.strip("/")
             if not clean: clean = "/"
-            html += f" <span style='color:#777'>{_esc(clean)}</span>"
+            html += f" <span style='color:#a0a0a0'>{_esc(clean)}</span>"
 
     return category, html, full_id
 
@@ -288,7 +288,7 @@ def _process_cgroups_block(raw_cgroups):
         final_html += f"<div style='margin-bottom:6px; border-bottom:1px dashed #333; padding-bottom:4px'>"
         final_html += f"<div>{data['html']}</div>"
         final_html += f"<div style='margin-top:4px'>{ctrl_tags} {data['ver_html']}</div>"
-        final_html += f"<div style='font-size:9px; color:#555; margin-top:2px; word-break:break-all'>{_esc(path)}</div>"
+        final_html += f"<div style='font-size:9px; color:#949494; margin-top:2px; word-break:break-all'>{_esc(path)}</div>"
         final_html += "</div>"
 
     return final_html
@@ -505,7 +505,7 @@ def _bloco_vazio(titulo, motivo):
     e numa peca forense essas duas respostas sao muito diferentes.
     """
     return ("<div class='det-blk'><span class='det-title'>%s</span>"
-            "<div class='list-box' style='color:#666;font-style:italic'>"
+            "<div class='list-box' style='color:#949494;font-style:italic'>"
             "%s</div></div>" % (titulo, motivo))
 
 
@@ -546,9 +546,9 @@ def _render_ancestry(node, tree):
         is_self = (item.pid == node.pid)
         style = ("color:var(--acc); font-weight:bold"
                  if is_self else "color:#bbb")
-        arrow = "" if depth == 0 else "<span style='color:#555'> &rarr; </span>"
+        arrow = "" if depth == 0 else "<span style='color:#949494'> &rarr; </span>"
         parts.append(f"{arrow}<span style='{style}' title='PID {item.pid}'>"
-                     f"{_esc(item.cmd[:60])} <span style='color:#666'>[{item.pid}]</span></span>")
+                     f"{_esc(item.cmd[:60])} <span style='color:#949494'>[{item.pid}]</span></span>")
 
     return ("<div class='det-blk'><span class='det-title'>Process Ancestry</span>"
             "<div class='list-box' style='line-height:1.8'>" + "".join(parts) + "</div></div>")
@@ -729,7 +729,7 @@ def _render_probe_signals(node):
                  "</summary><table class='ctx-tbl'>%s</table></details>"
                  % (", ".join(partes), linhas))
     return ("<div class='det-blk'><span class='det-title'>Probe Signals "
-            "<span style='font-weight:normal; color:#777; font-size:0.85em'>"
+            "<span style='font-weight:normal; color:#a0a0a0; font-size:0.85em'>"
             "(dado bruto das sondas eBPF, nesta captura)</span></span>"
             f"<table class='ctx-tbl'>{body}</table>{resto}</div>")
 
@@ -834,7 +834,7 @@ def _get_details_html(node, mounts, tree=None):
              f"</span></div>")
 
     # [NEW] Active Connections Label
-    html += "<div style='font-size:10px; font-weight:bold; color:#777; margin-bottom:2px; text-transform:uppercase'>Active Connections:</div>"
+    html += "<div style='font-size:10px; font-weight:bold; color:#a0a0a0; margin-bottom:2px; text-transform:uppercase'>Active Connections:</div>"
     if node.connections:
         for c in node.connections:
             html += f"<div class='mono' style='color:#bbb; font-size:11px'>{_esc(c)}</div>"
@@ -862,7 +862,7 @@ def _get_details_html(node, mounts, tree=None):
             html += f"<div class='mono' style='color:#ff6b6b; font-size:11px; margin-left:5px'>{_esc(pair)} <span style='color:#fff;font-weight:bold'>[x{count}]</span></div>"
 
         if remainder > 0:
-            html += f"<div style='color:#777; font-style:italic; margin-left:5px; margin-top:2px'>... and {remainder} more unique blocked targets.</div>"
+            html += f"<div style='color:#a0a0a0; font-style:italic; margin-left:5px; margin-top:2px'>... and {remainder} more unique blocked targets.</div>"
 
         html += "</div></div>"
 
@@ -1086,7 +1086,7 @@ def render_net_block(net_data):
         html += ("<div class='kv'><span class='kv-k'>Interfaces</span>"
                  "<span class='kv-v' title='A enumeracao rodou e nao "
                  "encontrou interface alguma alem da de loopback.' "
-                 "style='color:#666;font-style:italic;font-size:11px'>"
+                 "style='color:#949494;font-style:italic;font-size:11px'>"
                  "nenhuma alem de loopback</span></div>")
     else:
         for iface in interfaces:
@@ -1101,12 +1101,12 @@ def render_net_block(net_data):
                      "<span class='kv-v'>%s%s</span></div>"
                      % (_esc(iface.get('name')),
                         _esc(iface.get('ip')) or
-                        "<span style='color:#666;font-style:italic'>sem "
+                        "<span style='color:#949494;font-style:italic'>sem "
                         "endereco</span>", extra))
 
     gw = net_data.get('gateway') or ""
     dns = ", ".join(net_data.get('dns') or [])
-    vazio = ("<span style='color:#666;font-style:italic' title='%s'>%s</span>"
+    vazio = ("<span style='color:#949494;font-style:italic' title='%s'>%s</span>"
              % (_esc(ESTADO_VAZIO[2]), ESTADO_VAZIO[0]))
     html += ("<div class='net-gw-dns'><div><b>GW:</b> %s</div>"
              "<div><b>DNS:</b> %s</div></div>"
@@ -1205,6 +1205,26 @@ DETALHE_OMITIDO = (
     "traz sempre o detalhe completo.</div>")
 
 
+def detalhe_sob_demanda(pid):
+    """
+    [F-064] Na tela reduzida, o detalhe de um processo sem sinal vem do
+    servidor quando a linha e aberta (window.SI_DETALHE_URL, posta pela rota
+    /agent/). Sem a URL, fica o aviso de omissao. O arquivo baixado e sempre
+    completo e nunca passa por aqui.
+    """
+    return ("<div class='det-sob-demanda' data-pid='%d'>%s</div>"
+            % (int(pid), DETALHE_OMITIDO))
+
+
+def detalhe_de_um_processo(inventory, process_tree, pid):
+    """HTML do detalhe de UM processo, igual ao da arvore completa, ou None."""
+    node = (getattr(process_tree, "nodes", {}) or {}).get(int(pid))
+    if node is None:
+        return None
+    mounts = ((inventory or {}).get("storage") or {}).get("mounts", {})
+    return _get_details_html(node, mounts, process_tree)
+
+
 def _tem_sinal(node):
     """Processo com algum badge ou sinal: o detalhe dele sempre e renderizado."""
     # [AUD-070] tree_max_score: o pai que mostra o alerta do filho tambem
@@ -1230,7 +1250,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
     roots.sort(key=lambda x: x.pid)
 
     if not roots:
-        return "<tr><td colspan='11' style='text-align:center; padding:20px; color:#777'>No process data captured. Check permissions or BPF status.</td></tr>"
+        return "<tr><td colspan='11' style='text-align:center; padding:20px; color:#a0a0a0'>No process data captured. Check permissions or BPF status.</td></tr>"
 
     system_root = None
     kernel_root = None
@@ -1289,7 +1309,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
             w_str = format_bytes(node.tree_write_delta)
             io_hot_display = f"<span class='io-r'>R:{r_str}</span><br><span class='io-w'>W:{w_str}</span>"
             if node.read_bytes_delta > 0:
-                io_hot_display += f"<br><span style='font-size:9px;color:#777'>(Own:{format_bytes(node.read_bytes_delta)})</span>"
+                io_hot_display += f"<br><span style='font-size:9px;color:#a0a0a0'>(Own:{format_bytes(node.read_bytes_delta)})</span>"
         else: io_hot_display = "<span class='d-na'>-</span>"
 
         tree_io = f"R:{format_bytes(node.tree_read)}<br>W:{format_bytes(node.tree_write)}"
@@ -1328,7 +1348,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
         </tr>"""
 
         if so_com_sinal and not _tem_sinal(node):
-            det_content = DETALHE_OMITIDO
+            det_content = detalhe_sob_demanda(node.pid)
         else:
             det_content = _get_details_html(node, mounts, tree)
         # [UX-016] Fechar o detalhe sem rolar de volta ate a linha do processo.
@@ -1367,7 +1387,7 @@ def render_privilegio_e_ambiente(node):
         altas = seg.get("caps_altas") or []
         valor = ("<span style='color:var(--red)'>%s</span>"
                  % _esc(", ".join(altas)) if altas
-                 else "<span style='color:#666'>nenhuma capability de alto "
+                 else "<span style='color:#949494'>nenhuma capability de alto "
                       "impacto</span>")
         valor += (" <span style='color:#888;font-size:11px'>CapEff %s, "
                   "NoNewPrivs %s, Seccomp %s</span>"
@@ -1379,7 +1399,7 @@ def render_privilegio_e_ambiente(node):
     if env is None:
         valor = "<span style='color:#c586c0'>nao capturado</span>"
     elif not env:
-        valor = ("<span style='color:#666'>nenhuma variavel da lista "
+        valor = ("<span style='color:#949494'>nenhuma variavel da lista "
                  "verificada</span>")
     else:
         valor = "<br>".join("<code>%s=%s</code>" % (_esc(k), _esc(v))
@@ -1393,7 +1413,7 @@ def render_privilegio_e_ambiente(node):
         if ns is None:
             valor = "<span style='color:#c586c0'>nao capturado</span>"
         elif not ns:
-            valor = ("<span style='color:#666'>os mesmos do PID 1</span>")
+            valor = ("<span style='color:#949494'>os mesmos do PID 1</span>")
         else:
             valor = _esc(", ".join(ns))
         linhas += ("<tr><td class='ctx-lbl' title='Namespaces em que o processo "
@@ -1833,7 +1853,7 @@ def render_findings_panel(findings):
         "captura, a tela diz isso: e resposta, nao falha.</div>", 420)
 
     # Legenda dos selos de prioridade, explicando que sao clicaveis (filtros).
-    legenda = ("<div style='color:#777;font-size:11px;margin:0 0 8px'>"
+    legenda = ("<div style='color:#a0a0a0;font-size:11px;margin:0 0 8px'>"
                "Prioridade (clique para filtrar):</div>")
 
     head = ("<div style='display:flex;align-items:center;justify-content:"
@@ -2136,7 +2156,7 @@ def linha_desvio_relogio(inventory):
     if abs(off) < DESVIO_RELOGIO_AVISO_S:
         # Medido e dentro da margem tambem e dito: vazio confundia "conferido e
         # certo" com "nada a dizer" (D-020).
-        return ("<br><span style='color:#777'>relogio do host conferido "
+        return ("<br><span style='color:#a0a0a0'>relogio do host conferido "
                 "(desvio abaixo de %d s)</span>" % DESVIO_RELOGIO_AVISO_S)
     sentido = "adiantado" if off > 0 else "atrasado"
     return ("<br><span style='color:#ffd166' title='Horario pelo relogio do "
@@ -2233,13 +2253,13 @@ def render_desfecho_coletores(desfecho):
     anterior a este registro diz que o desfecho nao foi registrado.
     """
     if desfecho is None:
-        return ("<div style='color:#777;font-size:11px;margin:4px 0'>"
+        return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>"
                 "Desfecho dos coletores nao registrado nesta captura.</div>")
     ok = [d for d in desfecho if d.get("situacao") == "concluido"]
     ruins = [d for d in desfecho if d.get("situacao") != "concluido"]
     texto = "Coletores nesta captura: %d concluido(s)" % len(ok)
     if not ruins:
-        return ("<div style='color:#777;font-size:11px;margin:4px 0'>%s, "
+        return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>%s, "
                 "nenhuma falha.</div>" % _esc(texto))
     itens = "".join(
         "<li>%s: %s%s</li>" % (_esc(d.get("coletor", "?")),
@@ -2396,3 +2416,182 @@ def generate_table_fragment(inventory, process_tree):
         return render_process_rows(process_tree, mounts)
     except Exception:
         return ""
+
+
+# ------------------------------------------------------------------------------
+# [F-061] RELATORIO EXECUTIVO
+# ------------------------------------------------------------------------------
+# Uma pagina por captura para quem decide: a situacao do host numa frase, os
+# achados que pedem acao com o que fazer e o que essa acao destroi, se o host
+# pede aquisicao de memoria antes de conter, a integridade da captura e o que
+# nao foi medido. Sem arvore de processos, sem evidencia bruta: isso fica no
+# relatorio tecnico, que esta pagina aponta. Mesmo dado, outra leitura; a
+# fonte continua sendo a captura cifrada no banco.
+MAX_ACHADOS_EXECUTIVO = 10
+
+_FRASE_DA_SITUACAO = (
+    ("Critical", "Acao imediata: ha achado critico."),
+    ("High", "Investigar hoje: ha achado de severidade alta."),
+    ("Medium", "Acompanhar: ha achados de severidade media."),
+)
+
+
+def _situacao_executiva(findings):
+    """(severidade que manda, frase) da pior severidade entre os achados."""
+    presentes = set(f.get("severity") for f in findings or [])
+    for sev, frase in _FRASE_DA_SITUACAO:
+        if sev in presentes:
+            return sev, frase
+    return None, "Sem achado que peca acao nesta captura."
+
+
+def _custodia_executiva(dados):
+    """Uma frase sobre a integridade da captura, com a cor do estado."""
+    from src.core.i18n import t
+    if not isinstance(dados, dict) or not dados.get("record"):
+        return "#c586c0", t("Captura gravada sem registro de custodia.")
+    chk = dados.get("check") or {}
+    if chk.get("problemas"):
+        return "#ff4d4d", t("A conferencia da custodia apontou problema: ver o "
+                            "relatorio tecnico.")
+    if not chk:
+        return "#a0a0a0", t("Custodia nao conferida na gravacao desta captura.")
+    return "#6bcB77", t("Assinatura e encadeamento conferidos na gravacao.")
+
+
+def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico=""):
+    """
+    HTML completo do relatorio executivo de uma captura, no idioma do pedido.
+
+    PARAMETER inventory: os dados decifrados da captura, como o relatorio
+              tecnico os recebe (findings, os, custody_capture,
+              collector_outcome, generated).
+    PARAMETER process_tree: a arvore, so para o aviso de cenario em execucao.
+    PARAMETER version: versao do codigo que gera a pagina.
+    PARAMETER link_tecnico: endereco do relatorio tecnico desta captura.
+    """
+    from src.core.i18n import t, atual
+    inventory = inventory or {}
+    findings = list(inventory.get("findings") or [])
+    os_data = inventory.get("os") or {}
+    host = os_data.get("fqdn") or os_data.get("hostname") or "?"
+    sev, frase = _situacao_executiva(findings)
+    cor = SEVERITY_COLORS.get(sev, "#6bcB77")
+
+    contagem = "".join(
+        "<span class='ex-sev' style='border-color:%s'><b style='color:%s'>%d</b> %s</span>"
+        % (SEVERITY_COLORS.get(s, "#999"), SEVERITY_COLORS.get(s, "#999"),
+           sum(1 for f in findings if f.get("severity") == s), _esc(s))
+        for s in ("Critical", "High", "Medium", "Low"))
+
+    acionaveis = sorted(
+        (f for f in findings if f.get("severity") in ("Critical", "High", "Medium")),
+        key=lambda f: (-SEVERITY_ORDER.get(f.get("severity"), 0), -(f.get("rank") or 0)))
+    linhas = ""
+    for f in acionaveis[:MAX_ACHADOS_EXECUTIVO]:
+        impacto = _impacto_da_acao(f)
+        linhas += (
+            "<tr><td><span class='ex-tag' style='background:%s'>%s</span></td>"
+            "<td>%s</td><td>%s%s</td></tr>"
+            % (SEVERITY_COLORS.get(f.get("severity"), "#999"), _esc(f.get("severity")),
+               _esc(f.get("title") or ""),
+               _esc(f.get("recommendation") or t("sem recomendacao registrada no achado")),
+               ("<div class='ex-impacto'><b>%s:</b> %s</div>"
+                % (_esc(t("O que a acao destroi")), _esc(impacto))) if impacto else ""))
+    resto = len(acionaveis) - MAX_ACHADOS_EXECUTIVO
+    if resto > 0:
+        linhas += ("<tr><td colspan='3' class='ex-nota'>%s</td></tr>"
+                   % _esc(t("e mais %d achado(s) no relatorio tecnico.") % resto))
+    tabela = ""
+    if linhas:
+        tabela = ("<h2>%s</h2><table class='ex-tab'><thead><tr><th>%s</th>"
+                  "<th>%s</th><th>%s</th></tr></thead><tbody>%s</tbody></table>"
+                  % (_esc(t("O que pede acao")), _esc(t("Severidade")),
+                     _esc(t("Achado")), _esc(t("O que fazer")), linhas))
+
+    aquisicao = ""
+    if render_apontamento_aquisicao(findings):
+        aquisicao = ("<h2>%s</h2><p class='ex-alerta'>%s</p>"
+                     % (_esc(t("Antes de conter")),
+                        _esc(t("O host pede aquisicao de memoria antes de "
+                               "qualquer acao de contencao."))))
+
+    cor_cust, texto_cust = _custodia_executiva(inventory.get("custody_capture"))
+
+    desfecho = inventory.get("collector_outcome")
+    if desfecho is None:
+        medido = "<p>%s</p>" % _esc(t("Desfecho dos coletores nao registrado nesta captura."))
+    else:
+        ruins = [d for d in desfecho if d.get("situacao") != "concluido"]
+        if not ruins:
+            medido = "<p>%s</p>" % _esc(t("Todos os coletores concluiram."))
+        else:
+            medido = ("<p>%d %s</p><ul>%s</ul>"
+                      % (len(ruins), _esc(t("coletor(es) nao concluiram; a ausencia "
+                                            "de achado deles nao significa nada "
+                                            "encontrado:")),
+                         "".join("<li>%s: %s</li>" % (_esc(d.get("coletor", "?")),
+                                                     _esc(d.get("situacao", "?")))
+                                 for d in ruins)))
+
+    cenario = ""
+    if aviso_cenario_em_execucao(process_tree):
+        cenario = ("<p class='ex-alerta'>%s</p>"
+                   % _esc(t("Captura feita com o cenario de teste em execucao: os "
+                            "achados misturam artefatos plantados pelo teste com o "
+                            "que mais acontecia no host.")))
+
+    link = ""
+    if link_tecnico:
+        link = ("<a class='ex-btn' href='%s'>%s</a>"
+                % (_esc(link_tecnico), _esc(t("Relatorio tecnico"))))
+
+    return (
+        "<!DOCTYPE html><html lang='%s'><head><meta charset='UTF-8'>"
+        "<title>Sys-Inspector | %s | %s</title><style>"
+        "body{background:#1e1e1e;color:#ddd;font-family:Segoe UI,Arial,sans-serif;"
+        "margin:0;padding:24px;max-width:960px}"
+        "h1{font-weight:300;margin:0 0 4px}h2{font-weight:400;font-size:16px;"
+        "margin:22px 0 8px;color:#4ec9b0}"
+        ".ex-meta{color:#a0a0a0;font-size:12px}"
+        ".ex-situacao{border-left:6px solid %s;padding:10px 14px;margin:16px 0;"
+        "font-size:18px;background:#252526}"
+        ".ex-sev{display:inline-block;border:1px solid;border-radius:3px;"
+        "padding:3px 9px;margin-right:6px;font-size:13px}"
+        ".ex-tab{width:100%%;border-collapse:collapse;font-size:13px}"
+        ".ex-tab th{text-align:left;color:#a0a0a0;border-bottom:1px solid #444;"
+        "padding:6px}.ex-tab td{padding:6px;border-bottom:1px solid #333;"
+        "vertical-align:top}"
+        ".ex-tag{color:#1e1e1e;border-radius:3px;padding:1px 6px;font-weight:bold;"
+        "font-size:11px}"
+        ".ex-impacto{color:#e8d9a8;font-size:12px;margin-top:4px}"
+        ".ex-nota{color:#a0a0a0;font-style:italic}"
+        ".ex-alerta{border-left:4px solid #ffd166;padding:6px 10px;"
+        "background:rgba(252,196,25,.07)}"
+        ".ex-btn{color:#4ec9b0;border:1px solid #4ec9b0;border-radius:4px;"
+        "padding:4px 12px;text-decoration:none;font-size:12px;margin-right:8px;"
+        "cursor:pointer;background:transparent}"
+        "@media print{body{background:#fff;color:#000}.ex-situacao{background:#fff}"
+        ".ex-btn{display:none}.ex-meta,.ex-nota,.ex-tab th{color:#000}"
+        "h2{color:#000}.ex-impacto{color:#000}}"
+        "</style></head><body>"
+        "<div>%s<button class='ex-btn' onclick='window.print()'>%s</button></div>"
+        "<h1>%s</h1>"
+        "<div class='ex-meta'>%s: <b>%s</b> | %s: %s | %s Sys-Inspector v%s</div>"
+        "<div class='ex-situacao' role='status'><b>%s:</b> %s</div>"
+        "<h2>%s</h2><div>%s</div>"
+        "%s%s%s"
+        "<h2>%s</h2><p style='border-left:4px solid %s;padding:4px 10px'>%s</p>"
+        "<h2>%s</h2>%s"
+        "</body></html>"
+        % (atual(), _esc(t("Relatorio executivo")), _esc(host), cor,
+           link, _esc(t("Imprimir / PDF")),
+           _esc(t("Relatorio executivo")),
+           _esc(t("Host")), _esc(host), _esc(t("Captura")),
+           _esc(inventory.get("generated") or "?"), _esc(t("Gerado por")),
+           _esc(version),
+           _esc(t("Situacao do host nesta captura")), _esc(t(frase)),
+           _esc(t("Achados por severidade")), contagem,
+           cenario, tabela, aquisicao,
+           _esc(t("Integridade da captura")), cor_cust, texto_cust,
+           _esc(t("O que nao foi medido")), medido))

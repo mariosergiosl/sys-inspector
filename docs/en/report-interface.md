@@ -50,6 +50,15 @@ The status is the **agent's**, not the host's. A host can be up with the agent
 mute, and that is precisely the interesting case: so the column says "agent
 active" or "agent silent", not just a colour.
 
+**Cadence.** Below the next contact, the Next column shows the cadence the
+agent reports ("captures every 1h", "on request only", "captures every cycle")
+and leads to the page that changes it, for that agent or for all: capture every
+N seconds (0, or 60 to 604800) and idle mode on or off. The change goes into the
+command queue like the other actions; the agent validates it again, writes
+`daemon.capture_every` and `daemon.idle_mode` to its own `config.yaml` (only
+those two lines, with an atomic replace and a check of the new text before
+writing) and reloads. The outcome shows in the Command log.
+
 ### 1.4 Action column
 
 Five icons: open the report, previous captures, request a capture now, test
@@ -144,6 +153,18 @@ time), which opens on demand; a capture that changed, or that follows a gap,
 always starts a new group. Each capture links to its report and to its event
 list.
 
+### 1.7 Language, help and error pages
+
+The menu of every screen carries **PT | EN**: the chosen language is kept in a
+cookie (`si_lang`) and applies to the menu, the action notices, the error pages,
+the Manager column labels, the cadence page and the executive report. `?lang=en`
+in the address, `general.language` in the server configuration and the browser
+language also work. Text not yet translated stays in Portuguese.
+
+The server help bubbles **?** open by click, Enter or Space and close with ✕ or
+Esc. Errors (invalid identifier, missing page, refused action) come inside the
+frame of the screens, with the menu to go back.
+
 ## 2. Report (per agent)
 
 ![Report, Findings tab](../Capturas/07_relatorio/achados.jpg)
@@ -206,6 +227,17 @@ an agent writing to the inspected host would contaminate the target, the agent
 encrypts with the public key and **cannot read** what it collected, and the agent
 has no web server, only outbound calls, so a download would mean opening a port
 on the most privileged process in the fleet.
+
+**Executive report.** The 📄 button of the bar opens the executive page of the
+capture: the host status in one sentence, the count by severity, the findings
+that call for action with what to do and what the action destroys, whether the
+host calls for memory acquisition before containment, the capture integrity and
+what was not measured. The page prints on a white background and points to the
+technical report.
+
+**Detail on demand.** In the reduced view, the detail of a process without a
+signal comes from the server when its row opens; if the fetch fails, the panel
+says so. The downloaded file stays complete.
 
 ### 2.2 Show / hide inventory
 

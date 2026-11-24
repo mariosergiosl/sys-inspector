@@ -128,7 +128,7 @@ BADGE_LEGEND_HTML = ("""
             o que isso costuma significar para seguranca e pericia.
         </div>
         <table class="badge-legend">%s</table>
-        <div style="font-size:9px; color:#777; margin-top:5px;
+        <div style="font-size:9px; color:#a0a0a0; margin-top:5px;
                     border-top:1px solid #333; padding-top:2px;">
             * Clique num icone da barra de Filters para isolar so os
             processos com aquele sinal. Esta lista e a mesma fonte que
@@ -147,7 +147,7 @@ LEGEND_HTML = ("""
         <span class="legend-close" onclick="this.closest('.score-legend-wrapper').classList.remove('open')" title="Fechar">&times;</span>
         <h4>Sinais do anomaly score (campo de bits)</h4>
         <table>%s</table>
-        <div style="font-size:9px; color:#777; margin-top:5px;
+        <div style="font-size:9px; color:#a0a0a0; margin-top:5px;
                     border-top:1px solid #333; padding-top:2px;">
             * Cada bit e um sinal observado. O VALOR somado nao mede gravidade:
             o nivel exibido vem dos sinais presentes, e sobe um degrau quando
@@ -298,7 +298,7 @@ body {
 }
 .hdr { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; }
 .title h1 { margin:0; font-weight:300; font-size:26px; color:var(--acc); letter-spacing:-0.5px; }
-.title span { font-size:0.6em; color:#666; margin-left:10px; }
+.title span { font-size:0.6em; color:#949494; margin-left:10px; }
 .subtitle { color:var(--gry); font-size:0.85em; text-transform:uppercase; letter-spacing:2px; margin-top:4px; font-weight:bold; }
 .meta { text-align:right; color:#888; font-size:0.9em; }
 
@@ -373,7 +373,7 @@ body {
 .disk-details { display: none; margin-left: 20px; margin-top: 5px; border-left: 1px solid #444; padding-left: 10px; font-size: 0.9em; color: #bbb; }
 .disk-details.show { display: block; }
 .disk-part { margin-top: 3px; }
-.disk-meta { font-size: 0.85em; color: #777; margin-left: 5px; }
+.disk-meta { font-size: 0.85em; color: #a0a0a0; margin-left: 5px; }
 .hctl-tag { background: #333; color: var(--cyn); padding: 1px 4px; border-radius: 2px; font-size: 0.85em; border: 1px solid #444; }
 .btn-print-disk { cursor: pointer; font-size: 10px; padding: 1px 5px; border: 1px solid #555; border-radius: 3px; background: #222; color: #aaa; }
 .btn-print-disk:hover { background: var(--acc); color: white; border-color: var(--acc); }
@@ -520,14 +520,14 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .det-blk { margin-bottom:15px; border-bottom:1px solid #333; padding-bottom:10px; }
 .det-title { color:var(--acc); font-weight:bold; margin-bottom:8px; display:block; font-size:1.1em; border-bottom:1px solid #444; padding-bottom:2px; }
 .ctx-tbl { width:100%; border-spacing:0; }
-.ctx-lbl { color:#666; width:150px; vertical-align:top; }
+.ctx-lbl { color:#949494; width:150px; vertical-align:top; }
 .ctx-val { color:#ccc; font-family:'Consolas',monospace; white-space: pre-wrap; word-break: break-all; }
 .hctl { color:var(--cyn); font-weight:bold; background:rgba(78, 201, 176, 0.1); padding:0 3px; border-radius:2px; }
 .disk-str { color:#888; font-size:0.9em; margin-left:10px; }
 .d-na { opacity:0.4; font-style:italic; }
 .io-r { color:var(--grn); } .io-w { color:var(--red); }
-.io-agg { color:#777; font-size:10px; display:block; margin-top:2px; }
-.net-agg { color:#777; font-size:9px; display:block; margin-top:2px; }
+.io-agg { color:#a0a0a0; font-size:10px; display:block; margin-top:2px; }
+.net-agg { color:#a0a0a0; font-size:9px; display:block; margin-top:2px; }
 .cpu-hi { color:var(--red); font-weight:bold; }
 .lib-list { max-height:150px; overflow-y:auto; background:#1a1a1a; padding:5px; border:1px solid #333; color:#bbb; }
 
@@ -633,12 +633,12 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     white-space:normal; word-break:break-all; vertical-align:top; }
 .fnd-ev-resto { color:#888; font-size:10px; }
 /* [C-146] Pivo da tecnica para os processos. */
-.atk-semproc { color:#777; font-size:10px; margin-left:8px; font-style:italic; }
+.atk-semproc { color:#a0a0a0; font-size:10px; margin-left:8px; font-style:italic; }
 .tab-count-txt { margin-left: 4px; font-size: 11px; color: #9a9a9a; text-transform: none; }
 
 /* --- FINDINGS PANEL --- */
 .findings-container { padding: 12px 16px 40px 16px; }
-.fnd-empty { color: #777; font-style: italic; padding: 20px; }
+.fnd-empty { color: #a0a0a0; font-style: italic; padding: 20px; }
 .fnd-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .fnd-chip {
     padding: 5px 12px; border: 1px solid #555; border-radius: 14px;
@@ -683,12 +683,12 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     margin: 10px 0 0; padding: 6px 12px; font-size: 11px; color: #aaa;
     background: #1f1f1f; border-radius: 4px;
 }
-.read-guide .rg-lbl { color: #777; text-transform: uppercase; letter-spacing: 1px; font-size: 10px; }
+.read-guide .rg-lbl { color: #a0a0a0; text-transform: uppercase; letter-spacing: 1px; font-size: 10px; }
 .read-guide .rg-step { cursor: pointer; padding: 2px 6px; border-radius: 3px; transition: 0.15s; }
 .read-guide .rg-step:hover { background: #2d2d2d; color: #eee; }
 .read-guide .rg-step b { color: var(--acc); margin-right: 4px; }
-.read-guide .rg-step em { color: #777; font-style: normal; margin-left: 4px; }
-.read-guide .rg-arrow { color: #555; }
+.read-guide .rg-step em { color: #a0a0a0; font-style: normal; margin-left: 4px; }
+.read-guide .rg-arrow { color: #949494; }
 /* Tecnica citada por um achado, clicada para pivotar de volta aos achados. */
 .atk-back {
     font-size: 10px; color: #7fb3d5; cursor: pointer; margin-left: 8px;
@@ -882,7 +882,35 @@ function alternarInventario(){
             el.classList.toggle('show');
             if(el.classList.contains('show')) state.detailsOpenPids.add(parseInt(pid));
             else state.detailsOpenPids.delete(parseInt(pid));
+            if (el.classList.contains('show')) { carregarDetalhe(el, pid); }
         }
+    }
+
+    // [F-064] Detalhe sob demanda na tela reduzida: o servidor manda o HTML
+    // do detalhe quando a linha abre, e o relatorio da tela deixa de carregar
+    // megabytes de detalhe de processo de rotina. Falha vira texto na tela,
+    // nunca um painel vazio.
+    function carregarDetalhe(el, pid) {
+        var caixa = el.querySelector('.det-sob-demanda');
+        if (!caixa || !window.SI_DETALHE_URL || caixa.dataset.estado) { return; }
+        caixa.dataset.estado = 'carregando';
+        caixa.textContent = 'Carregando o detalhe do PID ' + pid + '...';
+        fetch(window.SI_DETALHE_URL.replace('{pid}', String(parseInt(pid))),
+              {credentials: 'same-origin'})
+            .then(function (r) {
+                if (!r.ok) { throw new Error('HTTP ' + r.status); }
+                return r.text();
+            })
+            .then(function (html) {
+                caixa.outerHTML = html;
+                if (typeof prepararTeclado === 'function') { prepararTeclado(el); }
+            })
+            .catch(function (e) {
+                caixa.dataset.estado = '';
+                caixa.textContent = 'Nao foi possivel carregar o detalhe (' + e.message
+                    + '). Feche e abra a linha para tentar de novo, ou use '
+                    + '"Detalhe de todos os processos".';
+            });
     }
 
     function restoreTreeState() {

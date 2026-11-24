@@ -60,8 +60,12 @@ def test_a_guarda_vem_antes_das_quatro_acoes(codigo):
     despacho = codigo[codigo.index("def do_GET(self):"):
                       codigo.index("def do_POST(self):")]
     guarda = despacho.index("pedido_da_propria_origem(self.headers)")
-    for rota in ("'/cmd/'", "'/cmdcancel/'", "'/cmdclear/'", "'/priority/'"):
-        assert rota in despacho[guarda - 300:guarda], rota
+    # Revisto em 2026-11-24: a guarda usa a constante ACOES_DO_PAINEL, que
+    # ganhou a acao de cadencia (F-217); as quatro continuam nela.
+    assert "startswith(ACOES_DO_PAINEL)" in despacho[guarda - 300:guarda]
+    from src.controllers.server_controller import ACOES_DO_PAINEL
+    for rota in ("/cmd/", "/cmdcancel/", "/cmdclear/", "/priority/", "/cmdcadencia/"):
+        assert rota in ACOES_DO_PAINEL, rota
     for ramo in ("elif self.path.startswith('/cmdcancel/'):",
                  "elif self.path.startswith('/cmdclear/'):",
                  "elif self.path.startswith('/priority/'):",

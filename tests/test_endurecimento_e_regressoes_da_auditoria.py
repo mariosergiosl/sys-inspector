@@ -350,6 +350,8 @@ def test_diff_recusa_captura_de_outro_agente(srv):
     h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
     h._set_headers = lambda status=200, content_type="text/html": \
         respostas.append(status)
+    # Revisto em 2026-11-24 (F-063): o erro e pagina na moldura das telas.
+    h._responde_erro = lambda status, texto, cabecalhos=None: respostas.append(status)
     h.wfile = io.BytesIO()
     h.path = "/diff/ag-1?a=1&b=99"
     h._serve_diff(_Ctl())

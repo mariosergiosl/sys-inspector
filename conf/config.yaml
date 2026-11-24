@@ -33,6 +33,11 @@ general:
   # Logging Verbosity. Options: [DEBUG, INFO, WARN, ERROR]
   log_level: "INFO"
 
+  # Language of the server screens and of the executive report. Options:
+  # [pt-BR, en]. The PT / EN switch of the menu (cookie si_lang) and ?lang= in
+  # the address win over this value; without any of them, Accept-Language.
+  language: "pt-BR"
+
 # ------------------------------------------------------------------------------
 # 2. NETWORK SETTINGS (For Live, Daemon, and Server modes)
 # ------------------------------------------------------------------------------
