@@ -148,6 +148,19 @@ def test_nenhuma_leitura_de_usuario_sem_a_macro_com_guarda():
     assert "#define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)" in c
 
 
+def test_dns_e_sni_vao_direto_ao_vetor_antes_do_6_0():
+    """
+    REPROVA d34abc0. Medido no Leap 15.3 (kernel 5.3.18) em 2026-11-24: antes
+    do 5.5 a leitura de usuario le kernel tambem, o vetor iovec era lido como
+    se fosse o pacote, e DNS e SNI nunca saiam. Antes do 6.0 (sem ITER_UBUF) a
+    sonda vai direto ao vetor.
+    """
+    c = _c()
+    assert "#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)\n    #define SI_SO_VETOR 1" in c
+    for assinatura in ("int si_kp_udp_sendmsg(", "int si_kp_tcp_sendmsg("):
+        assert "SI_SO_VETOR ||" in _funcao(c, assinatura), assinatura
+
+
 def test_io_start_zerado_ao_abrir_a_janela():
     motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
     corpo = motor[motor.index("    def _zera_io(self):"):]

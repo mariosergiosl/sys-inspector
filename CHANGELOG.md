@@ -392,6 +392,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **DNS and TLS SNI captured nothing on kernels before 5.5.** The probes told
+  a direct buffer from an `iovec` vector by trying to read it as user memory;
+  before 5.5 that read also reads kernel memory, so the vector was taken as the
+  packet and dropped. Before 6.0, where the direct buffer (`ITER_UBUF`) does not
+  exist, the probes now go straight to the vector. Measured on openSUSE Leap
+  15.3 (kernel 5.3.18): the SNI of a `curl` to an outside host and the DNS
+  queries of `nscd` now come out; on 6.4 nothing changed. The whole program was
+  also loaded on 5.3.18 for the first time: the probes load, the user and
+  kernel memory reads with version guard work, and the name of the removed and
+  renamed file comes out with the `vfs_unlink` layout before 5.12.
+
 - Outside the capture window, disk reads and writes and the network counters
   kept being summed in the kernel maps in the capture and hybrid modes; a full
   map then refused new processes inside the window. Measured on the lab host:

@@ -351,8 +351,20 @@ static int populate_basic_info(struct event_data_t *data) {
 //
 // Quem chama resolve isso TENTANDO ler como buffer direto e caindo para o vetor
 // se falhar, e nao lendo `iter_type`: o valor do enum muda entre versoes de
-// kernel, e usar o resultado da propria leitura como discriminante vale em
-// qualquer versao, sem tabela para manter.
+// kernel.
+//
+// [2026-11-24] Correcao: o discriminante NAO vale em qualquer versao. Antes do
+// 5.5 a leitura de usuario e o bpf_probe_read, que le memoria de kernel tambem:
+// a tentativa sobre o vetor (memoria de kernel) "dava certo", o vetor era lido
+// como se fosse o pacote, e DNS e SNI nunca saiam. Medido no Leap 15.3 (kernel
+// 5.3.18): o tratador do SNI nao recebeu nenhum evento. O ITER_UBUF so existe do
+// 6.0 em diante; antes dele o envio de usuario e sempre um vetor, e SI_SO_VETOR
+// manda ir direto ao primeiro elemento.
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)
+    #define SI_SO_VETOR 1
+#else
+    #define SI_SO_VETOR 0
+#endif
 static void *ponteiro_do_msg_iter(struct msghdr *msg) {
     void *ponteiro = NULL;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,0)
@@ -935,8 +947,10 @@ int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     if (n > sizeof(dns.payload) - 1) n = sizeof(dns.payload) - 1;
     dns.payload_len = (u16)n;
 
-    // Leitura de USUARIO: o buffer pertence ao processo, nao ao kernel.
-    if (SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1), ponteiro)) {
+    // Leitura de USUARIO: o buffer pertence ao processo, nao ao kernel. Antes
+    // do 6.0 so ha vetor (SI_SO_VETOR).
+    if (SI_SO_VETOR || SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1),
+                                    ponteiro)) {
         // Nao era buffer direto: tratar como vetor e buscar o primeiro segmento.
         void *base = NULL;
         // [AUD-075] Pela macro: bpf_probe_read_kernel so existe do 5.5 em
@@ -995,7 +1009,7 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     // tres bytes, entao o degrau 2 do filtro e o proprio discriminante.
     void *base = ponteiro;
     u8 cabeca[3] = {};
-    if (SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) {
+    if (SI_SO_VETOR || SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) {
         // [AUD-075] Pela macro: bpf_probe_read_kernel so existe do 5.5 em
         // diante. O vetor iovec ja foi copiado pelo kernel, a leitura e de kernel.
         if (SAFE_KREAD_N(&base, sizeof(base),
