@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **`server.allowed_agents` now restricts the agents.** The key was in
+  `conf/config.yaml` ("Empty = Allow All") and no code read it. A non-empty
+  list now limits the agent API (check-in, ingestion, command result) to the
+  listed UUIDs: any other agent gets 403 and a `[SECURITY]` line in the log,
+  after the token check. An empty list keeps accepting every agent. The list
+  is read on each request, so a configuration reload applies it.
 - **The server container asks for a login from the first start.** The template
   had the panel authentication off and the guide published port 8443 on every
   interface. The entrypoint now writes the hash of a random dashboard password

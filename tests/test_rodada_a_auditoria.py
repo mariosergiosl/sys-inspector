@@ -60,9 +60,15 @@ def test_rootkit_de_rodada_anterior_nao_vira_erro():
 # AUD-052: contador zero apagado no painel
 # ------------------------------------------------------------------------------
 def test_contador_zero_nao_e_texto_verdadeiro():
-    fonte = _fonte("src", "controllers", "server_controller.py")
-    assert "qty = _esc(findings.get(level, 0))" not in fonte
-    assert "qty = int(findings.get(level, 0) or 0)" in fonte
+    """Revisto em 2026-11-24 (AUD-071): mede a celula, nao o texto do codigo."""
+    from src.controllers.server_controller import celula_de_severidade
+    html = celula_de_severidade({"Critical": 0, "High": "0", "Medium": 2,
+                                 "Low": "lixo"})
+    celulas = html.split("<span class='sev-cel' ")[1:]
+    assert len(celulas) == 4
+    apagadas = [c for c in celulas if "background:#2a2a2a" in c]
+    assert len(apagadas) == 3                    # 0, "0" e lixo ficam apagados
+    assert "background:#ffd166" in celulas[2] and ">2</span>" in celulas[2]
 
 
 # ------------------------------------------------------------------------------
@@ -101,16 +107,30 @@ def test_lsm_vazio_e_lista_vazia(tmp_path):
 # ------------------------------------------------------------------------------
 # AUD-055: motor
 # ------------------------------------------------------------------------------
-def test_motor_le_a_sonda_dentro_do_try_e_nao_inicia_thread_sem_bpf():
-    fonte = _fonte("src", "core", "engine.py")
-    corpo = fonte[fonte.index("def _init_bpf(self):"):]
-    corpo = corpo[:corpo.index("def _attach_opcional")]
-    assert corpo.index("try:") < corpo.index('load_probe_source("base_trace.c")')
-    assert "self.falha_bpf = None" in corpo and "self.bpf = None" in corpo
-    start = fonte[fonte.index("def start(self):"):fonte.index("def stop(self):")]
-    assert "if self.bpf is None:" in start
-    assert "time.monotonic()" in start
-    assert "time.time() - self._inicio_janela" not in fonte
+def test_motor_le_a_sonda_dentro_do_try_e_nao_inicia_thread_sem_bpf(monkeypatch):
+    """
+    Revisto em 2026-11-24 (AUD-071): o motor de verdade, com a leitura da sonda
+    falhando. A falha vira falha_bpf, nada de thread de leitura, e a janela
+    conta pelo relogio monotonico.
+    """
+    E = pytest.importorskip("src.core.engine", reason="engine importa bcc")
+
+    def _sem_sonda(nome):
+        raise FileNotFoundError("sonda %s ausente" % nome)
+
+    monkeypatch.setattr(E, "load_probe_source", _sem_sonda)
+    motor = E.SysInspectorEngine({"general": {}})
+    monkeypatch.setattr(motor.tree, "scan_proc_fs", lambda *a, **k: None)
+    antes = time.monotonic()
+    motor.start()
+    try:
+        assert motor.bpf is None
+        assert "ausente" in motor.falha_bpf
+        assert motor.poll_thread is None
+        assert antes <= motor._inicio_janela <= time.monotonic()
+    finally:
+        motor.stop()
+    assert motor.running is False
 
 
 # ------------------------------------------------------------------------------
@@ -157,10 +177,13 @@ def test_rota_na_ordem_nativa_e_endereco_ponto_a_ponto():
 # ------------------------------------------------------------------------------
 # AUD-061: caches
 # ------------------------------------------------------------------------------
-def test_indice_de_modulos_refeito_por_captura_e_init_lido_uma_vez(monkeypatch):
-    fonte = _fonte("src", "collectors", "rootkit.py")
-    corpo = fonte[fonte.index("def collect_rootkit("):]
-    assert "_INDICE_KO.clear()" in corpo[:corpo.index("achados = []") + 20]
+def test_indice_de_modulos_refeito_por_captura_e_init_lido_uma_vez(monkeypatch, tmp_path):
+    # Revisto em 2026-11-24 (AUD-071): o indice guardado de uma captura nao
+    # chega a seguinte; medido rodando a coleta, nao lendo o codigo.
+    from src.collectors import rootkit as K
+    K._INDICE_KO["/lib/modules/antigo"] = {"velho": "/lib/modules/antigo/velho.ko"}
+    K.collect_rootkit(raiz=str(tmp_path), agora=1000)
+    assert "/lib/modules/antigo" not in K._INDICE_KO
     from src.collectors import process_security as P
     lidas = []
     monkeypatch.setattr(P, "ler_namespaces",
@@ -195,12 +218,11 @@ def test_doas_com_comentario_no_fim_e_loopback_ipv6():
 # F-367: sem captura de cadencia com o cenario de pe
 # ------------------------------------------------------------------------------
 def test_cadencia_espera_o_fim_do_cenario_e_conta_a_partir_dele():
-    fonte = _fonte("src", "controllers", "daemon_controller.py")
-    ini = fonte.index("    def _motivo_para_capturar(self):")
-    fim = fonte.index("    def _handle_commands(", ini)
-    escopo = {"time": time}
-    exec("class _D(object):\n" + fonte[ini:fim], escopo)
-    d = escopo["_D"]()
+    # Revisto em 2026-11-24 (AUD-071): a classe de verdade, sem recortar o
+    # codigo-fonte por indice de texto.
+    D = pytest.importorskip("src.controllers.daemon_controller",
+                            reason="daemon_controller importa bcc")
+    d = object.__new__(D.DaemonController)
     d.idle_mode, d.capture_every, d._ultima_captura = True, 300, 100.0
     d._cenario_ate = time.time() + 120
     assert d._motivo_para_capturar() is None

@@ -85,12 +85,58 @@ def test_relatorio_padrao_e_completo():
     assert DETALHE_OMITIDO not in _laudo()
 
 
-def test_download_nao_usa_a_visualizacao_reduzida():
-    codigo = open("src/controllers/server_controller.py", encoding="utf-8").read()
-    rota = codigo.split("elif self.path.startswith('/download/'):")[1].split("elif self.path")[0]
-    assert "detalhe_completo" not in rota
-    assert "def _laudo_de(self, controller, agent_uuid, captura_pedida=None,\n" \
-           "                  detalhe_completo=True):" in codigo
+def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
+    """
+    Revisto em 2026-11-24 (AUD-071): pedido HTTP de verdade nas duas rotas,
+    registrando com que detalhe cada uma montou o relatorio.
+    """
+    import http.client
+    import logging
+    import threading
+    from http.server import HTTPServer
+    from src.controllers import server_controller as srv
+
+    pedidos = []
+
+    def _laudo_de(self, controller, agent_uuid, captura_pedida=None,
+                  detalhe_completo="PADRAO"):
+        pedidos.append((self.path.split("?")[0].split("/")[1], detalhe_completo))
+        return None, None, []
+
+    class _Db(object):
+        def get_agents(self):
+            return []
+
+    class _Ctl(object):
+        auth_enabled = False
+        auth_hash = auth_user = ""
+        logger = logging.getLogger("teste")
+        db = _Db()
+        config = {"server": {}}
+
+    srv_laudo_original = srv.ServerHTTPHandler._laudo_de
+    monkeypatch.setattr(srv.ServerHTTPHandler, "_laudo_de", _laudo_de)
+    httpd = HTTPServer(("127.0.0.1", 0), srv.ServerHTTPHandler)
+    httpd.controller = _Ctl()
+    t = threading.Thread(target=httpd.serve_forever)
+    t.daemon = True
+    t.start()
+    uuid = "7daf4613-bb13-46b2-b208-69b651fc1079"
+    try:
+        for caminho in ("/download/" + uuid, "/agent/" + uuid,
+                        "/agent/%s?detalhe=todos" % uuid):
+            c = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+            c.request("GET", caminho)
+            c.getresponse().read()
+            c.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    # O download nao escolhe: fica no padrao de _laudo_de, que e completo.
+    assert pedidos == [("download", "PADRAO"), ("agent", False), ("agent", True)]
+    import inspect
+    assert inspect.signature(srv_laudo_original).parameters[
+        "detalhe_completo"].default is True
 
 
 def test_aviso_de_cenario_pelo_nome_do_processo():

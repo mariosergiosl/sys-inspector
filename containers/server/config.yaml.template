@@ -33,6 +33,7 @@ server:
   # transport: the server refuses to start without TLS.
   ssl_cert: "/etc/sys-inspector/server_cert.pem"
   ssl_key: "/etc/sys-inspector/server_key.pem"
+  # UUIDs accepted on the agent API; empty = all (403 for any other).
   allowed_agents: []
   auth_token: "__AUTH_TOKEN__"
 

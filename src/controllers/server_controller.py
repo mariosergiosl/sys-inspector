@@ -422,6 +422,49 @@ def duracao_do_cenario_para(config, agent_uuid):
     return max(30, min(3600, valor))
 
 
+def agente_permitido(config, agent_uuid):
+    """
+    [F-396] server.allowed_agents: lista de UUIDs aceitos na API do agente.
+
+    Lista vazia ou ausente aceita todos (o comportamento de sempre). Ate
+    2026-11-24 a chave existia no config.yaml e nenhum codigo a lia: quem a
+    preenchia acreditava restringir os agentes e nada mudava. Lida a cada
+    pedido, para a recarga de configuracao valer sem reiniciar.
+    """
+    lista = ((config or {}).get("server") or {}).get("allowed_agents") or []
+    if not isinstance(lista, (list, tuple)) or not lista:
+        return True
+    aceitos = set(str(x).strip().lower() for x in lista)
+    return str(agent_uuid or "").strip().lower() in aceitos
+
+
+SEVERIDADES_DO_PAINEL = (('Critical', '#ff4d4d'), ('High', '#ff8c42'),
+                         ('Medium', '#ffd166'), ('Low', '#6bcB77'))
+
+
+def celula_de_severidade(findings):
+    """
+    [F-224] UMA celula com as quatro severidades lado a lado. O zero continua
+    VISIVEL, apenas apagado (D-020): um contador que some deixa o operador sem
+    saber se e zero ou se parou de reportar.
+    """
+    findings = findings or {}
+    sev_itens = ""
+    for level, color in SEVERIDADES_DO_PAINEL:
+        # Numero, e so o texto exibido e escapado: o "0" escapado e string nao
+        # vazia e o teste abaixo pintava o zero (AUD-052).
+        try:
+            qty = int(findings.get(level, 0) or 0)
+        except (TypeError, ValueError):
+            qty = 0
+        style = (f"background:{color}; color:#1e1e1e"
+                 if qty else "background:#2a2a2a; color:#555")
+        sev_itens += (f"<span class='sev-cel' style='{style}' "
+                      f"title='{level}: {qty} achado(s) na ultima "
+                      f"captura'>{qty}</span>")
+    return f"<td><div class='sev-bloco'>{sev_itens}</div></td>"
+
+
 def volta_da_acao(headers, padrao, aviso):
     """
     Para onde o navegador volta depois de uma acao: a pagina de onde ela foi
@@ -1801,6 +1844,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # gravado, e quem tinha o token plantava marcacao no painel.
             if not id_valido(agent_uuid):
                 self._reply({"status": "bad_agent_id"}, status=400)
+                return
+            if not agente_permitido(controller.config, agent_uuid):
+                controller.logger.warning(
+                    "[SECURITY] Agent not in server.allowed_agents: %s",
+                    agent_uuid)
+                self._reply({"status": "agent_not_allowed"}, status=403)
                 return
 
             if self.path == PATH_SLOT:
@@ -3606,26 +3655,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             # Contagem por severidade, vinda em claro com a captura.
             findings = a.get('findings') or {}
-            sev_colors = {'Critical': '#ff4d4d', 'High': '#ff8c42',
-                          'Medium': '#ffd166', 'Low': '#6bcB77'}
-            # [F-224] UMA celula com as quatro severidades lado a lado, em vez de
-            # quatro colunas largas para quatro numeros de um digito. O zero
-            # continua VISIVEL, apenas apagado (D-020): um contador que some
-            # deixa o operador sem saber se e zero ou se parou de reportar.
-            sev_itens = ""
-            for level, color in sev_colors.items():
-                # Numero, e so o texto exibido e escapado: o "0" escapado e
-                # string nao vazia e o teste abaixo pintava o zero (AUD-052).
-                try:
-                    qty = int(findings.get(level, 0) or 0)
-                except (TypeError, ValueError):
-                    qty = 0
-                style = (f"background:{color}; color:#1e1e1e"
-                         if qty else "background:#2a2a2a; color:#555")
-                sev_itens += (f"<span class='sev-cel' style='{style}' "
-                              f"title='{level}: {qty} achado(s) na ultima "
-                              f"captura'>{qty}</span>")
-            sev_cells = f"<td><div class='sev-bloco'>{sev_itens}</div></td>"
+            sev_colors = dict(SEVERIDADES_DO_PAINEL)
+            # Montada em celula_de_severidade (testavel sem o banco).
+            sev_cells = celula_de_severidade(findings)
 
             # A borda da linha acompanha a pior severidade encontrada.
             worst = next((c for lv, c in sev_colors.items() if findings.get(lv)), None)
