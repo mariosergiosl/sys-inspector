@@ -78,6 +78,12 @@
 // em kernels que separam os espacos (x86 com SMAP, e todo kernel >= 5.8 aqui):
 // o bind chegava sempre com familia 0, sem porta nem endereco.
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0)
+    #define SAFE_KREAD_STR(dst, n, src) bpf_probe_read_kernel_str(dst, n, src)
+#else
+    #define SAFE_KREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0)
     #define SAFE_UREAD_N(dst, n, src) bpf_probe_read_user(dst, n, src)
 #else
     #define SAFE_UREAD_N(dst, n, src) bpf_probe_read(dst, n, src)
@@ -130,7 +136,31 @@ struct event_data_t {
     // Security / Inspection Details
     u32 inspector_pid; // Who is inspecting this process?
     int prio;
+
+    // [F-211] Valor numerico do evento, com o significado por tipo, em vez
+    // de reaproveitar mem_vsz: 'T' mount = flags do mount; 'Z' mprotect =
+    // tamanho da regiao; 'J' truncate = tamanho final; 'V' mknod = modo.
+    u64 valor;
 };
+
+// [F-202] Evento 'U' (apagou ou renomeou): filename leva a pasta nos
+// primeiros SI_PASTA bytes e o nome do arquivo a partir dali. O campo ia
+// vazio nesse evento; dividi-lo evita crescer a estrutura, que vive na pilha
+// da sonda (limite de 512 bytes do verificador).
+#define SI_PASTA 64
+
+// [C-168] Argumentos do execve, num canal proprio: argv[1] a argv[4], 48
+// bytes cada, em posicoes fixas de um vetor unico (o BCC nao converte
+// char[4][48] para o Python). Montado num rascunho por CPU, fora da pilha,
+// como o SNI. mais = 1 quando havia argumentos alem dos quatro copiados.
+#define SI_ARG 48
+struct args_event_t {
+    u32 pid;
+    u8 mais;
+    char args[4 * SI_ARG];
+};
+BPF_PERCPU_ARRAY(args_rascunho, struct args_event_t, 1);
+BPF_PERF_OUTPUT(args_events);
 
 // ============================================================================
 // BPF MAPS (Storage)
@@ -239,11 +269,21 @@ static __always_inline int si_pode_enviar(char tipo) {
     switch (tipo) {
     case 'E': case 'S': case 'M': case 'P': case 'G': case 'Z':
     case 'B': case 'C': case 'T': case 'K': case 'L': case 'U':
+    case 'H': case 'J': case 'V':
         return 1;
     }
     return 0;
 }
 
+// [2026-11-24] Nenhuma funcao usa os prefixos kprobe__ e kretprobe__: o BCC
+// anexa sozinho toda funcao com esses nomes ao carregar o programa, e o motor
+// (engine.py) anexa de novo, explicitamente. As duas anexacoes ficavam ativas
+// no kernel e cada evento saia DOBRADO. Medido na .161 (kernel 6.4): um rm
+// contava dois arquivos apagados e o cat de 4 MB somava 8,4 MB lidos; uma
+// sonda minima fora do projeto contou 1 e 4,2 MB. Com o prefixo proprio
+// (si_kp_, si_kr_) so a anexacao explicita vale, e a guarda de sonda opcional
+// passa a funcionar de fato: antes, um simbolo ausente derrubava a carga
+// automatica inteira.
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
@@ -318,14 +358,39 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 // ============================================================================
 
 // 1. EXECVE: New Process Creation
-int syscall__execve(struct pt_regs *ctx, const char __user *filename) {
+int syscall__execve(struct pt_regs *ctx, const char __user *filename,
+                    const char __user *const __user *argv) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
     data.type_id = 'E';
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), (void *)filename);
-    
+
+    if (!si_pode_enviar(data.type_id)) return 0;
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+
+    // [C-168] argv[1..4]: comando de vida curta (base64 -d | sh, useradd)
+    // chegava so com o nome do binario. Laco fixo, desenrolado, para o
+    // verificador; a juncao fica no espaco de usuario (D-030).
+    int zero = 0;
+    struct args_event_t *ae = args_rascunho.lookup(&zero);
+    if (!ae) return 0;
+    __builtin_memset(ae, 0, sizeof(*ae));
+    ae->pid = data.pid;
+    const char *arg = NULL;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        arg = NULL;
+        if (bpf_probe_read_user(&arg, sizeof(arg), &argv[i + 1]) || !arg)
+            break;
+        bpf_probe_read_user_str(&ae->args[i * SI_ARG], SI_ARG, arg);
+    }
+    if (arg) {
+        const char *seguinte = NULL;
+        bpf_probe_read_user(&seguinte, sizeof(seguinte), &argv[5]);
+        ae->mais = seguinte ? 1 : 0;
+    }
+    if (ae->args[0]) args_events.perf_submit(ctx, ae, sizeof(*ae));
     return 0;
 }
 
@@ -346,7 +411,7 @@ int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
 // ============================================================================
 
 // Entry Probe: Record start timestamp
-int kprobe__vfs_read(struct pt_regs *ctx) {
+int si_kp_vfs_read(struct pt_regs *ctx) {
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
@@ -358,7 +423,7 @@ int kprobe__vfs_read(struct pt_regs *ctx) {
 }
 
 // Return Probe: Calculate Delta (Latency) and Bytes
-int kretprobe__vfs_read(struct pt_regs *ctx) {
+int si_kr_vfs_read(struct pt_regs *ctx) {
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
@@ -386,7 +451,7 @@ int kretprobe__vfs_read(struct pt_regs *ctx) {
 }
 
 // Entry Probe: Record start timestamp for Write
-int kprobe__vfs_write(struct pt_regs *ctx) {
+int si_kp_vfs_write(struct pt_regs *ctx) {
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
@@ -398,7 +463,7 @@ int kprobe__vfs_write(struct pt_regs *ctx) {
 }
 
 // Return Probe: Write Latency
-int kretprobe__vfs_write(struct pt_regs *ctx) {
+int si_kr_vfs_write(struct pt_regs *ctx) {
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     // O retorno da escrita nao filtrava o proprio agente (a entrada filtrava):
@@ -430,7 +495,7 @@ int kretprobe__vfs_write(struct pt_regs *ctx) {
 // ============================================================================
 
 // 1. TCP Connect (New Connections)
-int kprobe__tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
+int si_kp_tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
@@ -459,7 +524,7 @@ int kprobe__tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
 //
 // O simetrico do v4: o destino vem do sockaddr passado na chamada, e a porta de
 // origem do proprio socket.
-int kprobe__tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
+int si_kp_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
@@ -514,7 +579,7 @@ TRACEPOINT_PROBE(sched, sched_process_exit) {
 // Aqui so se COLETA o par (credencial que entrou, credencial que saiu). Julgar
 // se houve escalada e trabalho da regra, que precisa do loginuid e da arvore
 // para nao acusar todo sudo legitimo.
-int kprobe__commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
+int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
@@ -588,7 +653,7 @@ int syscall__bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
 
 // Conexao ACEITA. O par do bind: bind diz que abriu porta, accept diz que alguem
 // entrou. Sem isto uma escuta maliciosa parece inofensiva ate ser usada.
-int kretprobe__inet_csk_accept(struct pt_regs *ctx) {
+int si_kr_inet_csk_accept(struct pt_regs *ctx) {
     struct sock *sk = (struct sock *)PT_REGS_RC(ctx);
     if (!sk) return 0;
     struct event_data_t data = {};
@@ -664,7 +729,7 @@ int syscall__mprotect(struct pt_regs *ctx, unsigned long inicio,
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'Z';
-    data.mem_vsz = (u64)tamanho;
+    data.valor = (u64)tamanho;             // [F-211] tamanho da regiao
     data.prio = (int)prot;
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
@@ -683,20 +748,59 @@ int syscall__bpf(struct pt_regs *ctx, int cmd) {
 
 // Apagar e renomear: anti-forense. Log removido no meio de um incidente e o
 // proprio incidente. O diff entre capturas ve o arquivo sumir, mas nao ve QUEM.
-int kprobe__vfs_unlink(struct pt_regs *ctx) {
+// [F-202] Pasta (ultimo nivel) e nome a partir do dentry. Montar o caminho
+// inteiro exigiria percorrer d_parent num laco, caro numa sonda de volume
+// alto; pasta e nome bastam para dizer o que sumiu.
+static __always_inline void si_nome_do_dentry(struct dentry *de,
+                                              struct event_data_t *data) {
+    if (!de) return;
+    struct qstr nome = {};
+    SAFE_KREAD(&nome, &de->d_name);
+    if (nome.name)
+        SAFE_KREAD_STR(&data->filename[SI_PASTA], sizeof(data->filename) - SI_PASTA,
+                       nome.name);
+    struct dentry *pai = NULL;
+    SAFE_KREAD(&pai, &de->d_parent);
+    if (pai && pai != de) {
+        struct qstr nome_pai = {};
+        SAFE_KREAD(&nome_pai, &pai->d_name);
+        if (nome_pai.name)
+            SAFE_KREAD_STR(&data->filename[0], SI_PASTA, nome_pai.name);
+    }
+}
+
+int si_kp_vfs_unlink(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'U';
     data.prio = 0;                         // 0 = apagou
+    // [F-207] Posicao do dentry: antes do 5.12 vfs_unlink(dir, dentry, ...);
+    // do 5.12 em diante entrou o namespace/idmap do mount como 1o argumento.
+    // Medido no 6.4 da .161; o layout anterior ao 5.12 nao foi medido.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,12,0)
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM3(ctx), &data);
+#else
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), &data);
+#endif
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-int kprobe__vfs_rename(struct pt_regs *ctx) {
+int si_kp_vfs_rename(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'U';
     data.prio = 1;                         // 1 = renomeou
+    // Do 5.12 em diante vfs_rename(struct renamedata *); antes, o dentry de
+    // origem era o 2o argumento (F-207, layout antigo nao medido).
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,12,0)
+    struct renamedata *rd = (struct renamedata *)PT_REGS_PARM1(ctx);
+    struct dentry *origem = NULL;
+    SAFE_KREAD(&origem, &rd->old_dentry);
+    si_nome_do_dentry(origem, &data);
+#else
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), &data);
+#endif
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -746,7 +850,7 @@ int syscall__kexec_load(struct pt_regs *ctx) {
 // delimitados, o espaco de usuario interpreta. Decodificar aqui exigiria laco
 // sobre rotulos com compressao dentro do verificador, que e o que fazia este item
 // parecer o mais dificil da lista.
-int kprobe__udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
+int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
                         struct msghdr *msg, size_t tamanho) {
     // Interessa apenas o trafego de resolucao. A porta de destino vive no socket
     // quando ele esta conectado, e no endereco do msghdr quando nao.
@@ -842,7 +946,7 @@ int kprobe__udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
 //      de handshake TLS (0x16) da versao 3.x -- isso descarta TODO o trafego de
 //      dados ja cifrado, que e a esmagadora maioria dos envios numa conexao;
 //   3. so entao a copia do bloco maior, e ainda assim para o mapa de rascunho.
-int kprobe__tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
+int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
                         struct msghdr *msg, size_t tamanho) {
     u16 dport = sk->__sk_common.skc_dport;
     dport = ((dport >> 8) | (dport << 8));   // ordem de rede -> ordem do host
@@ -919,10 +1023,65 @@ int syscall__mount(struct pt_regs *ctx, const char __user *origem,
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'T';
     data.prio = 0;                          // 0 = mount
-    data.mem_vsz = (u64)flags;              // MS_BIND, MS_RDONLY, etc.
+    data.valor = (u64)flags;                // [F-211] MS_BIND, MS_RDONLY, etc.
     // O DESTINO e o que importa para a pericia: e onde o conteudo passou a
     // aparecer. A origem sem o destino nao diz onde o dado ficou acessivel.
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), destino);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+// [C-170] Antiforense de arquivo: mudar a data (utimensat: touch -d, cp -p),
+// zerar arquivo (truncate, ftruncate: apagar log sem apagar o arquivo) e criar
+// arquivo especial (mknod, mknodat: dispositivo ou fifo fora do lugar). Coleta
+// apenas; o julgamento fica na regra, com o contexto do processo.
+int syscall__utimensat(struct pt_regs *ctx, int dfd, const char __user *nome) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'H';
+    data.prio = dfd;                        // sem nome (futimens): o descritor
+    if (nome) bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__truncate(struct pt_regs *ctx, const char __user *caminho, long tamanho) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'J';
+    data.valor = (u64)tamanho;
+    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), caminho);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__ftruncate(struct pt_regs *ctx, unsigned int fd, long tamanho) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'J';
+    data.valor = (u64)tamanho;
+    data.prio = (int)fd;                    // sem caminho: o descritor
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__mknodat(struct pt_regs *ctx, int dfd, const char __user *nome,
+                     unsigned int modo) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'V';
+    data.valor = (u64)modo;
+    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__mknod(struct pt_regs *ctx, const char __user *nome, unsigned int modo) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'V';
+    data.valor = (u64)modo;
+    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }

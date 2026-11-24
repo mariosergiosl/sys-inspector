@@ -79,8 +79,10 @@ def test_todo_envio_das_sondas_passa_pelo_nivel():
     c = io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
     for linha in c.splitlines():
         if ".perf_submit(" in linha and not linha.strip().startswith("//"):
+            # dns, tls e args: filtrados por retorno antecipado na mesma
+            # funcao (si_pode_enviar('Q'), ('Y') e o do execve).
             assert "si_pode_enviar" in linha or "dns_events" in linha or \
-                "tls_events" in linha, linha
+                "tls_events" in linha or "args_events" in linha, linha
     assert c.count("si_pode_enviar('Q')") == 1 and c.count("si_pode_enviar('Y')") == 1
     assert "type_id = 'R'" not in c and "type_id = 'W'" not in c   # C-174
 

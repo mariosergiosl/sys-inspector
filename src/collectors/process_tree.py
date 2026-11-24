@@ -67,6 +67,9 @@ SCORE_DNS_QUERY = 2097152
 SCORE_TLS_SNI = 4194304
 SCORE_MOUNT_OP = 8388608
 SCORE_PIVOT_ROOT = 16777216
+SCORE_TIME_CHANGE = 33554432
+SCORE_FILE_TRUNCATED = 67108864
+SCORE_SPECIAL_FILE = 134217728
 
 # Diretorios de onde um binario legitimo normalmente NAO e executado.
 UNSAFE_EXEC_PREFIXES = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/shm/")
@@ -644,6 +647,17 @@ class ProcessNode:
         self.tls_sni = []               # nomes vistos no ClientHello TLS
         self.mount_ops = []             # montagens feitas por este processo
         self.pivot_roots = []           # trocas da raiz do sistema de arquivos
+        # [F-202] Nomes (pasta/nome) dos arquivos apagados e renomeados.
+        self.deleted_names = []
+        self.renamed_names = []
+        # [C-170] Data alterada, arquivo zerado ou cortado, arquivo especial.
+        self.time_changes = []
+        self.truncations = []
+        self.special_files = []
+        # [C-168] Argumentos do execve, quando o processo nao estava vivo
+        # para o /proc/<pid>/cmdline.
+        self.exec_args = ""
+        self._exec_caminho = ""         # caminho do ultimo execve (uso interno)
 
         self.detection_reasons = []
 
@@ -1097,6 +1111,20 @@ class ProcessTree:
             n.context_tags.append("PIVOT_ROOT")
         if "PIVOT_ROOT" in n.context_tags: n.anomaly_score |= SCORE_PIVOT_ROOT
 
+        # [C-170] Marcas escritas por extenso, como as demais: o teste do
+        # contrato procura quem produz cada rotulo desenhavel.
+        if n.time_changes and "TIME_CHANGE" not in n.context_tags:
+            n.context_tags.append("TIME_CHANGE")
+        if "TIME_CHANGE" in n.context_tags: n.anomaly_score |= SCORE_TIME_CHANGE
+
+        if n.truncations and "FILE_TRUNCATED" not in n.context_tags:
+            n.context_tags.append("FILE_TRUNCATED")
+        if "FILE_TRUNCATED" in n.context_tags: n.anomaly_score |= SCORE_FILE_TRUNCATED
+
+        if n.special_files and "SPECIAL_FILE" not in n.context_tags:
+            n.context_tags.append("SPECIAL_FILE")
+        if "SPECIAL_FILE" in n.context_tags: n.anomaly_score |= SCORE_SPECIAL_FILE
+
     def aggregate_stats(self):
         """Bubble up stats AND BADGES using Recursive DFS."""
 
@@ -1246,6 +1274,7 @@ class ProcessTree:
         for pid, node in self.nodes.items():
             d = vars(node).copy()
             if 'tags_accumulated' in d: del d['tags_accumulated']
+            d.pop('_exec_caminho', None)    # interno do motor, nao vai na captura
             if isinstance(d.get('open_files'), set): d['open_files'] = list(d['open_files'])
             if isinstance(d.get('connections'), set): d['connections'] = list(d['connections'])
             if 'network_drops_details' not in d: d['network_drops_details'] = []

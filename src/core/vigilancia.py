@@ -46,7 +46,7 @@ NIVEL_FORA_DA_JANELA = {MODO_CAPTURA: NIVEL_NADA, MODO_HIBRIDO: NIVEL_SEGURANCA,
                         MODO_CONTINUO: NIVEL_TUDO}
 
 # Tipos de evento de baixa frequencia (a mesma lista do si_pode_enviar do .c).
-TIPOS_SEGURANCA = "ESMPGZBCTKLU"
+TIPOS_SEGURANCA = "ESMPGZBCTKLUHJV"
 # No modo continuo, fora da janela, tambem viram registro.
 TIPOS_REGISTRO_CONTINUO = TIPOS_SEGURANCA + "NA"
 # Somados por processo, nunca guardados um a um.
@@ -59,6 +59,8 @@ NOME_DO_TIPO = {
     "B": "uso de bpf()", "C": "troca de namespace", "T": "montagem ou troca de raiz",
     "K": "kexec_load", "L": "socket passando a escutar", "U": "arquivo apagado ou renomeado",
     "N": "conexao de saida", "A": "conexao aceita",
+    "H": "data de arquivo alterada", "J": "arquivo zerado ou cortado",
+    "V": "arquivo especial criado",
 }
 
 # Teto de registros guardados entre duas capturas. Acima disso, conta-se o

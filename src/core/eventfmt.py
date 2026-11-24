@@ -149,13 +149,17 @@ def nome_dns(payload, tamanho=None):
         i += 1
         if i + tam > len(dados):
             return None
+        # [C-136] Estrito, como o SNI: byte fora do ASCII imprimivel recusa o
+        # nome inteiro. Ate 2026-11-24 o rotulo caia num decode tolerante e
+        # "exemplo.co\xff" virava "exemplo.co?", uma string que parece um
+        # dominio, entra no relatorio como fato e nao existe.
+        rotulo = dados[i:i + tam]
+        if any(b < 0x21 or b > 0x7e for b in bytearray(rotulo)):
+            return None
         try:
-            partes.append(dados[i:i + tam].decode("idna"))
+            partes.append(rotulo.decode("idna"))
         except Exception:
-            try:
-                partes.append(dados[i:i + tam].decode("ascii", "replace"))
-            except Exception:
-                return None
+            return None
         i += tam
     else:
         return None                # excedeu o teto de rotulos
@@ -295,3 +299,66 @@ def nome_sni(payload, tamanho=None):
             return None
         return bruto.decode("ascii")
     return None
+
+
+# ------------------------------------------------------------------------------
+# [C-168, F-202, C-170] Campos dos eventos novos
+# ------------------------------------------------------------------------------
+TAMANHO_DA_PASTA = 64      # SI_PASTA do base_trace.c
+TAMANHO_DO_ARGUMENTO = 48  # SI_ARG do base_trace.c
+MAX_NOMES_POR_PROCESSO = 50
+
+
+def _texto_c(bruto):
+    """Bytes de um campo char[] do C ate o primeiro zero, decodificados."""
+    if bruto is None:
+        return ""
+    dados = bytes(bytearray(bruto))
+    return dados.split(b"\0", 1)[0].decode("utf-8", "replace")
+
+
+def junta_argumentos(args, mais=0):
+    """argv[1..4] do execve numa linha; reticencias quando havia mais."""
+    partes = [_texto_c(a) for a in (args or [])]
+    partes = [p for p in partes if p]
+    texto = " ".join(partes)
+    if texto and mais:
+        texto += " ..."
+    return texto
+
+
+def pasta_e_nome(filename_bruto):
+    """Evento U: os primeiros TAMANHO_DA_PASTA bytes sao a pasta, o resto o nome."""
+    dados = bytes(bytearray(filename_bruto or b""))
+    pasta = _texto_c(dados[:TAMANHO_DA_PASTA])
+    nome = _texto_c(dados[TAMANHO_DA_PASTA:])
+    if not nome:
+        return ""
+    if pasta in ("", "/"):
+        return "/" + nome if pasta == "/" else nome
+    return "%s/%s" % (pasta, nome)
+
+
+_TIPOS_MKNOD = ((0o140000, "socket"), (0o060000, "dispositivo de bloco"),
+                (0o020000, "dispositivo de caractere"), (0o010000, "fifo"),
+                (0o100000, "arquivo comum"))
+
+
+def descreve_mknod(caminho, modo):
+    """Caminho e tipo do arquivo especial criado, a partir do modo."""
+    try:
+        formato = int(modo) & 0o170000
+    except (TypeError, ValueError):
+        formato = -1
+    tipo = next((nome for bits, nome in _TIPOS_MKNOD if bits == formato), "tipo %o" % max(formato, 0))
+    return "%s (%s)" % (caminho or "?", tipo)
+
+
+def descreve_truncate(caminho, tamanho, fd=None):
+    """Arquivo zerado ou cortado: caminho, ou descritor, e o tamanho final."""
+    alvo = caminho or ("descritor %s" % fd if fd is not None else "?")
+    try:
+        tam = int(tamanho)
+    except (TypeError, ValueError):
+        tam = -1
+    return "%s (%s)" % (alvo, "zerado" if tam == 0 else "cortado para %d bytes" % tam)

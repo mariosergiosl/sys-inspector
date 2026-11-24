@@ -136,6 +136,21 @@ SINAIS = (
     (262144, "file_renamed", "renomeou arquivo", SEV_LOW,
      "vfs_rename. Tao comum quanto apagar (rotacao de log, mv); mesma "
      "ressalva do sinal anterior."),
+    # [C-170, 2026-11-24] Antiforense de arquivo. LOW como apagar e
+    # renomear: touch, cp -p, tar, logrotate e mkfifo fazem o mesmo; o peso
+    # vem da regra que cruza com o restante do processo.
+    (33554432, "time_change", "alterou data de arquivo", SEV_LOW,
+     "utimensat: a data de acesso ou de modificacao de um arquivo foi "
+     "trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para "
+     "esconder quando um arquivo foi plantado (timestomp, T1070.006)."),
+    (67108864, "file_truncated", "zerou ou cortou arquivo", SEV_LOW,
+     "truncate ou ftruncate: o arquivo continua existindo e o conteudo some. "
+     "Rotacao de log por copytruncate faz isso; zerar um log de autenticacao "
+     "para apagar o rastro tambem (T1070.002)."),
+    (134217728, "special_file", "criou arquivo especial", SEV_LOW,
+     "mknod ou mknodat: dispositivo de bloco ou de caractere, fifo ou socket "
+     "criado por este processo. Fora do udev e de scripts com mkfifo, um "
+     "dispositivo criado a mao da acesso direto a disco ou memoria."),
     (2097152, "dns_query", "consulta DNS observada", SEV_INFO,
      "Dominio resolvido pelo processo, capturado no proprio pacote. Puro "
      "registro por enquanto; e o insumo da analise de periodicidade de "

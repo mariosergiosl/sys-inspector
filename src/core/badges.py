@@ -134,6 +134,13 @@ TAG_MAP = {
                  _sig("mount_op")),
     "PIVOT_ROOT": ("🌀", "t-pivot", "Trocou a raiz do sistema de arquivos (pivot_root)",
                    _sig("pivot_root")),
+    # [C-170] Icones montados por chr(): o codigo novo fica em US-ASCII.
+    "TIME_CHANGE": (chr(0x23F1) + chr(0xFE0F), "t-timechange",
+                    "Alterou data de arquivo (utimensat)", _sig("time_change")),
+    "FILE_TRUNCATED": (chr(0x2702) + chr(0xFE0F), "t-truncate",
+                       "Zerou ou cortou arquivo (truncate)", _sig("file_truncated")),
+    "SPECIAL_FILE": (chr(0x1F529), "t-specialfile",
+                     "Criou arquivo especial (mknod)", _sig("special_file")),
 }
 
 # Badges desenhados por caminho proprio em _render_badges (nao vem de uma

@@ -95,6 +95,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Arguments of programs that ended before the capture read them.** The
+  execve probe copies argv[1] to argv[4] (48 bytes each, "..." when there were
+  more) through its own channel, so a short-lived `base64 -d | sh` or
+  `useradd` shows its command line instead of only the binary name.
+- **Which files were removed or renamed**, not only how many: folder and name
+  of each one, read from the kernel dentry (layout guard for kernels before
+  5.12; measured on 6.4).
+- **File time changed, file emptied or cut, special file created.** New probes
+  on `utimensat`, `truncate`/`ftruncate` and `mknod`/`mknodat`, with their own
+  signals, badges and lines in the process detail (timestomp T1070.006, log
+  wiped T1070.002). When the program acts through a descriptor (`touch`,
+  `truncate`), the detail says which descriptor; the path is not read.
+- TLS SNI measured in traffic to an outside host (`download.opensuse.org`), not
+  only against the local test target.
+
 - **Probe modes between captures, with escalation.** `daemon.probe_mode`
   chooses what the eBPF probes do outside the capture window:
   `captura` (nothing, and the report says so), `hibrido` (the default: the
@@ -371,6 +386,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capture was taken.
 
 ### Fixed
+
+- **Every kprobe fired twice.** BCC attaches by itself any function named
+  `kprobe__...` or `kretprobe__...`, and the engine attached the same ones
+  again; both stayed active. Disk reads and writes, removed and renamed files,
+  outgoing connections, credential changes, DNS and SNI were counted twice
+  (measured on the lab host: one `rm` counted two removals, `cat` of a 4 MB
+  file summed 8.4 MB; a minimal probe outside the project counted 1 and 4.2 MB).
+  The probe functions now have their own prefix and only the explicit attach
+  counts, so an optional probe on a missing kernel symbol no longer brings the
+  whole load down.
+- A DNS name with a byte outside printable ASCII is refused instead of
+  appearing in the report as a domain with a replacement character.
 
 - After an action on the Manager or on the queue, the browser came back to
   `/?aviso=...` or `/queue?aviso=...` and got 404: the router compared the

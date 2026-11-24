@@ -51,15 +51,15 @@ def test_bind_le_o_sockaddr_como_memoria_de_usuario(fonte_c):
 
 def test_latencia_de_io_por_thread_e_sem_o_proprio_agente(fonte_c):
     assert "BPF_HASH(io_start, u64, u64);" in fonte_c
-    for funcao in ("int kprobe__vfs_read(", "int kretprobe__vfs_read(",
-                   "int kprobe__vfs_write(", "int kretprobe__vfs_write("):
+    for funcao in ("int si_kp_vfs_read(", "int si_kr_vfs_read(",
+                   "int si_kp_vfs_write(", "int si_kr_vfs_write("):
         corpo = _corpo(fonte_c, funcao)
         assert "io_start." in corpo and "&id" in corpo
         assert "FILTER_PID" in corpo, funcao
 
 
 def test_accept_distingue_ipv6(fonte_c):
-    corpo = _corpo(fonte_c, "int kretprobe__inet_csk_accept(")
+    corpo = _corpo(fonte_c, "int si_kr_inet_csk_accept(")
     assert "skc_family" in corpo and "skc_v6_daddr" in corpo
     assert "data.ip_ver = 6" in corpo
 

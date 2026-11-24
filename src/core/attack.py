@@ -75,6 +75,18 @@ TECHNIQUES = {
         "Credential Access, Discovery",
         "Uma interface em modo promiscuo recebe trafego destinado a outras "
         "maquinas, o que permite capturar credenciais e mapear a rede."),
+    # [C-170] Antiforense de arquivo observada pelas sondas de 2026-11-24.
+    "T1070.006": (
+        "Indicator Removal: Timestomp",
+        "Defense Evasion",
+        "Trocar a data de acesso ou de modificacao de um arquivo esconde quando "
+        "ele foi plantado ou alterado, e quebra a linha do tempo montada pelas "
+        "datas do sistema de arquivos."),
+    "T1070.002": (
+        "Indicator Removal: Clear Linux or Mac System Logs",
+        "Defense Evasion",
+        "Zerar ou cortar um log (truncate) apaga o rastro sem apagar o arquivo, "
+        "e por isso nao aparece como arquivo removido."),
     "T1070.004": (
         "Indicator Removal: File Deletion",
         "Defense Evasion",

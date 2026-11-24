@@ -21,6 +21,7 @@ import socket
 import struct
 import traceback
 import threading
+import ctypes
 from bcc import BPF
 
 # Internal Modules
@@ -30,6 +31,9 @@ from src.core.vigilancia import (Vigilancia, registro_do_evento, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO)
+from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
+                               descreve_truncate, MAX_NOMES_POR_PROCESSO,
+                               TAMANHO_DO_ARGUMENTO)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline
@@ -74,6 +78,9 @@ class SysInspectorEngine:
         # [C-026] Eventos que o kernel descartou por buffer cheio, contados
         # pelo aviso do BCC; vao para a captura seguinte.
         self.eventos_perdidos = 0
+        # [C-168] Argumentos do execve que chegaram pelo canal proprio antes
+        # do evento principal (canais diferentes nao garantem ordem).
+        self._args_pendentes = {}
         # Inicio da janela em andamento, para a CPU ser calculada sobre a duracao
         # medida (era 30 s fixos, com capture_duration de 15 por padrao).
         self._inicio_janela = None
@@ -101,20 +108,20 @@ class SysInspectorEngine:
             self.bpf.attach_kprobe(event=self.bpf.get_syscall_fnname("openat"), fn_name="syscall__openat")
 
             # Attach Probes (Network Connection Tracking)
-            self.bpf.attach_kprobe(event="tcp_v4_connect", fn_name="kprobe__tcp_v4_connect")
+            self.bpf.attach_kprobe(event="tcp_v4_connect", fn_name="si_kp_tcp_v4_connect")
             # IPv6 e OPCIONAL de proposito: um kernel sem a funcao (IPv6 compilado
             # fora) faria o attach levantar e derrubaria TODAS as sondas junto,
             # trocando um ponto cego por uma cegueira total. Falha aqui vira
             # capacidade ausente, registrada, nunca silencio.
             self._probes_opcionais = {}
-            self._attach_opcional("tcp_v6_connect", "kprobe__tcp_v6_connect",
+            self._attach_opcional("tcp_v6_connect", "si_kp_tcp_v6_connect",
                                   "conexao IPv6")
 
             # Credencial, modulo de kernel e escuta. Todas opcionais pelo mesmo
             # motivo: um simbolo ausente num kernel especifico nao pode derrubar
             # as demais sondas junto, e a ausencia precisa ficar REGISTRADA, nao
             # virar silencio indistinguivel de "nada aconteceu".
-            self._attach_opcional("commit_creds", "kprobe__commit_creds",
+            self._attach_opcional("commit_creds", "si_kp_commit_creds",
                                   "mudanca de credencial")
             for chamada, funcao, desc in (
                     ("init_module", "syscall__init_module",
@@ -140,27 +147,34 @@ class SysInspectorEngine:
                     ("mount", "syscall__mount",
                      "montagem de sistema de arquivos"),
                     ("pivot_root", "syscall__pivot_root",
-                     "troca da raiz do sistema de arquivos")):
+                     "troca da raiz do sistema de arquivos"),
+                    # [C-170] Antiforense de arquivo.
+                    ("utimensat", "syscall__utimensat", "data de arquivo alterada"),
+                    ("truncate", "syscall__truncate", "arquivo zerado ou cortado"),
+                    ("ftruncate", "syscall__ftruncate",
+                     "arquivo zerado ou cortado por descritor"),
+                    ("mknodat", "syscall__mknodat", "arquivo especial criado"),
+                    ("mknod", "syscall__mknod", "arquivo especial criado")):
                 self._attach_opcional(self.bpf.get_syscall_fnname(chamada),
                                       funcao, desc)
 
             # Sondas de funcao interna do kernel (sem prefixo de syscall).
             for evento, funcao, desc in (
-                    ("vfs_unlink", "kprobe__vfs_unlink", "arquivo apagado"),
-                    ("vfs_rename", "kprobe__vfs_rename", "arquivo renomeado"),
-                    ("udp_sendmsg", "kprobe__udp_sendmsg",
+                    ("vfs_unlink", "si_kp_vfs_unlink", "arquivo apagado"),
+                    ("vfs_rename", "si_kp_vfs_rename", "arquivo renomeado"),
+                    ("udp_sendmsg", "si_kp_udp_sendmsg",
                      "consulta DNS (nome do destino)"),
                     # [C-022] SNI: o nome dito PELA conexao TLS, que cobre o
                     # caso em que nao houve consulta DNS nenhuma (cache, IP
                     # fixo, DoH).
-                    ("tcp_sendmsg", "kprobe__tcp_sendmsg",
+                    ("tcp_sendmsg", "si_kp_tcp_sendmsg",
                      "SNI do ClientHello TLS (nome do destino)")):
                 self._attach_opcional(evento, funcao, desc)
 
             # Conexao aceita: e kretprobe, o socket so existe no retorno.
             try:
                 self.bpf.attach_kretprobe(event="inet_csk_accept",
-                                          fn_name="kretprobe__inet_csk_accept")
+                                          fn_name="si_kr_inet_csk_accept")
                 self._probes_opcionais["inet_csk_accept"] = True
                 print("[+] eBPF: inet_csk_accept (conexao aceita) anexada.")
             except Exception as exc:
@@ -171,11 +185,11 @@ class SysInspectorEngine:
             # nome da funcao, entao nao entra na lista de attach explicito.
 
             # Attach Probes (Disk I/O Latency)
-            self.bpf.attach_kprobe(event="vfs_read", fn_name="kprobe__vfs_read")
-            self.bpf.attach_kretprobe(event="vfs_read", fn_name="kretprobe__vfs_read")
+            self.bpf.attach_kprobe(event="vfs_read", fn_name="si_kp_vfs_read")
+            self.bpf.attach_kretprobe(event="vfs_read", fn_name="si_kr_vfs_read")
 
-            self.bpf.attach_kprobe(event="vfs_write", fn_name="kprobe__vfs_write")
-            self.bpf.attach_kretprobe(event="vfs_write", fn_name="kretprobe__vfs_write")
+            self.bpf.attach_kprobe(event="vfs_write", fn_name="si_kp_vfs_write")
+            self.bpf.attach_kretprobe(event="vfs_write", fn_name="si_kr_vfs_write")
 
             print("[+] eBPF Probes attached successfully.")
             # Carga que deu certo apaga a falha de uma tentativa anterior.
@@ -206,6 +220,63 @@ class SysInspectorEngine:
             self.nivel = int(nivel)
         except Exception as exc:
             print("[!] eBPF: falha ao ajustar o nivel das sondas: %s" % exc)
+
+    @staticmethod
+    def _filename_bruto(event):
+        """Os 256 bytes do filename, sem o corte no primeiro zero do ctypes."""
+        try:
+            deslocamento = type(event).filename.offset
+            return ctypes.string_at(ctypes.addressof(event) + deslocamento, 256)
+        except Exception:
+            return bytes(event.filename or b"")
+
+    def _texto_do_evento(self, event, ev_type, filename):
+        """Alvo legivel dos eventos novos (F-202, C-170); os demais, o filename."""
+        if ev_type == 'U':
+            return pasta_e_nome(self._filename_bruto(event))
+        if ev_type == 'J':
+            fd = int(event.prio) if not filename else None
+            return descreve_truncate(filename, int(getattr(event, "valor", 0)), fd)
+        if ev_type == 'V':
+            return descreve_mknod(filename, int(getattr(event, "valor", 0)))
+        if ev_type == 'H':
+            return filename or "descritor %d" % int(event.prio)
+        return filename
+
+    def _handle_args_event(self, cpu, data, size):
+        """[C-168] argv[1..4] de um execve: vai para o processo ou o registro."""
+        try:
+            ev = self.bpf["args_events"].event(data)
+            bruto = ctypes.string_at(ctypes.addressof(ev) + type(ev).args.offset,
+                                     4 * TAMANHO_DO_ARGUMENTO)
+            texto = junta_argumentos([bruto[i:i + TAMANHO_DO_ARGUMENTO] for i in
+                                      range(0, 4 * TAMANHO_DO_ARGUMENTO,
+                                            TAMANHO_DO_ARGUMENTO)], int(ev.mais))
+            if not texto:
+                return
+            pid = int(ev.pid)
+            with self.lock:
+                if self.em_janela:
+                    # So depois do evento principal do execve: antes dele, o
+                    # no pode ainda ter o nome do processo pai (medido na .161:
+                    # o touch saia como "python3 -d 2020-01-01 ...").
+                    no = self.tree.nodes.get(pid)
+                    caminho = getattr(no, "_exec_caminho", "") if no is not None else ""
+                    if caminho and not no.exec_args:
+                        no.cmd = "%s %s" % (caminho, texto)
+                        no.exec_args = texto
+                        return
+                else:
+                    for reg in reversed(list(self.vigilancia._registros)[-50:]):
+                        if reg.get("pid") == pid and reg.get("tipo") == "E":
+                            if not reg.get("args"):
+                                reg["args"] = texto
+                            return
+                if len(self._args_pendentes) > 1024:
+                    self._args_pendentes.clear()
+                self._args_pendentes[pid] = texto
+        except Exception as exc:
+            print("[!] eBPF: falha ao tratar argumentos do execve: %s" % exc)
 
     def _define_janela(self, aberta):
         """Indice 1 do si_nivel: janela de captura aberta (1) ou fechada (0)."""
@@ -243,6 +314,10 @@ class SysInspectorEngine:
         if ev_type not in tipos:
             return
         extra = {}
+        if ev_type in ('U', 'H', 'J', 'V'):
+            filename = self._texto_do_evento(event, ev_type, filename)
+        elif ev_type == 'E':
+            extra["args"] = self._args_pendentes.pop(int(event.pid), None)
         if ev_type == 'S':
             extra["uid_novo"] = int(getattr(event, "new_uid", -1))
         elif ev_type == 'P':
@@ -325,6 +400,11 @@ class SysInspectorEngine:
             thread.join(timeout=2.0)
         if self.bpf is not None:
             self._define_nivel(NIVEL_NADA)
+            try:
+                import atexit
+                atexit.unregister(self.bpf.cleanup)
+            except Exception:
+                pass
             try:
                 self.bpf.cleanup()
             except Exception as exc:
@@ -443,6 +523,12 @@ class SysInspectorEngine:
 
         if ev_type == 'E':  # Execve
             node.cmd = filename
+            node._exec_caminho = filename
+            node.exec_args = ""
+            pendente = self._args_pendentes.pop(pid, None)
+            if pendente:
+                node.cmd = "%s %s" % (filename, pendente)
+                node.exec_args = pendente
             node.is_new = True
             node.update_static_info()
             self._check_heuristics(node)
@@ -539,10 +625,23 @@ class SysInspectorEngine:
             node.bpf_calls += 1
 
         elif ev_type == 'U':  # apagou / renomeou (anti-forense)
+            # [F-202] pasta/nome do arquivo, alem da contagem.
+            alvo = self._texto_do_evento(event, ev_type, filename)
             if int(event.prio) == 1:
                 node.files_renamed += 1
+                lista = node.renamed_names
             else:
                 node.files_deleted += 1
+                lista = node.deleted_names
+            if alvo and alvo not in lista and len(lista) < MAX_NOMES_POR_PROCESSO:
+                lista.append(alvo)
+
+        elif ev_type in ('H', 'J', 'V'):  # [C-170] antiforense de arquivo
+            alvo = self._texto_do_evento(event, ev_type, filename)
+            lista = {'H': node.time_changes, 'J': node.truncations,
+                     'V': node.special_files}[ev_type]
+            if alvo and alvo not in lista and len(lista) < MAX_NOMES_POR_PROCESSO:
+                lista.append(alvo)
 
         elif ev_type == 'C':  # namespace (fuga de conteiner)
             node.ns_changes += 1
@@ -562,7 +661,9 @@ class SysInspectorEngine:
                 # As flags dizem MUITO sobre a intencao: MS_BIND (0x1000) e a
                 # forma corrente de trazer um caminho do host para dentro de um
                 # conteiner, e e o que uma montagem de rotina raramente usa.
-                marca = "%s (flags 0x%x)" % (alvo, int(getattr(event, "mem_vsz", 0)))
+                # [F-211] As flags vem no campo valor; prio separa mount (0)
+                # de pivot_root (1), como comentado no base_trace.c.
+                marca = "%s (flags 0x%x)" % (alvo, int(getattr(event, "valor", 0)))
                 if marca not in node.mount_ops:
                     node.mount_ops.append(marca)
 
@@ -712,6 +813,11 @@ class SysInspectorEngine:
                     self.bpf["tls_events"].open_perf_buffer(self._handle_tls_event)
                 except Exception as exc:
                     print("[!] eBPF: canal TLS/SNI indisponivel: %s" % exc)
+                # [C-168] Argumentos do execve, canal proprio.
+                try:
+                    self.bpf["args_events"].open_perf_buffer(self._handle_args_event)
+                except Exception as exc:
+                    print("[!] eBPF: canal de argumentos indisponivel: %s" % exc)
                 self._perf_buffer_aberto = True
 
             while self._poll_ativo:

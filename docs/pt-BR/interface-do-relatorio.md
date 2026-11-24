@@ -336,6 +336,14 @@ tirada da ausência. Por isso todo campo aparece, em um de três estados:
   com relatório gerado por agente anterior à versão que passou a capturar aquilo.
   Nada se pode concluir dessa ausência.
 
+No bloco Probe Signals entram também os nomes (pasta/nome) dos arquivos apagados e
+renomeados, as datas de arquivo alteradas (`utimensat`), os arquivos zerados ou
+cortados (`truncate`) e os arquivos especiais criados (`mknod`); quando o programa
+age por descritor, como o `touch` e o `truncate`, aparece o descritor e não o
+caminho. O comando de um processo que terminou antes da captura traz os
+argumentos copiados pela sonda do `execve` (até quatro, com "..." quando havia
+mais).
+
 No bloco Probe Signals, os sinais que dispararam vêm primeiro, com a explicação;
 os demais continuam na tela, num bloco recolhido que diz quantos estão sem disparo
 e quantos não foram medidos. Bibliotecas dos diretórios do sistema e descritores
