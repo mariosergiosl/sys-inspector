@@ -201,6 +201,12 @@ MEDIADORES_DE_CREDENCIAL = (
     "faillock", "rpm", "zypper", "dnf", "yum", "apt", "dpkg")
 
 
+# [AUD-058] So conta como mediador o executavel instalado num diretorio do
+# sistema. Um "sshd" copiado para /tmp ou /dev/shm tem o mesmo nome.
+DIRS_DE_MEDIADOR = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/",
+                    "/usr/lib64/", "/usr/libexec/", "/lib/", "/lib64/")
+
+
 def _programa(proc):
     """
     Nome do executavel que o processo de fato roda.
@@ -208,10 +214,17 @@ def _programa(proc):
     Vem do caminho do executavel (/proc/<pid>/exe, gravado como exe_path) e
     so na falta dele do argv[0]: o argv[0] e escolhido por quem executa
     (exec -a sshd ...) e bastava para entrar na lista de mediadores (AUD-058).
+
+    Com exe_path presente, devolve "" (nenhum mediador) quando o binario foi
+    apagado do disco, roda de memoria (/memfd:) ou fica fora de
+    DIRS_DE_MEDIADOR: nesses tres casos o nome nao prova o programa.
     """
     exe = (proc.get("exe_path") or "").strip()
-    if exe and not exe.startswith("/memfd:"):
-        return os.path.basename(exe.split(" (deleted)")[0])
+    if exe:
+        if (exe.startswith("/memfd:") or exe.endswith(" (deleted)")
+                or not exe.startswith(DIRS_DE_MEDIADOR)):
+            return ""
+        return os.path.basename(exe)
     texto = (proc.get("cmd") or "").strip()
     if texto.startswith("sshd:"):
         return "sshd"

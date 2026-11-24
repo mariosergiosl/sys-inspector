@@ -2,7 +2,8 @@
 
 > How to operate the tool's two screens, and why each control exists.
 >
-> This document covers what version 1.1.0 changed in the interface. It does not
+> This document covers the interface from version 1.1.0 on, with what the
+> following versions changed. It does not
 > repeat what each finding means (that is in the report itself, as tooltips) nor
 > the architecture (see `docs/en/`).
 
@@ -66,7 +67,7 @@ or from a third-party page, queues nothing. The test scenario, the agent restart
 and clearing the queue ask for confirmation first; the scenario dialog says it
 runs only on a disposable lab host, that it plants artifacts and a demo kernel
 module (the kernel stays tainted until the next boot) and that, on a host with an
-active EDR or antivirus, it raises real alerts. After the action the screen
+active EDR or antivirus, it fires that product's alerts. After the action the screen
 returns to where it was, with a notice of the outcome.
 
 The scenario duration comes from the server configuration: `server.chaos_duration`
@@ -366,15 +367,11 @@ report bar, and a filter with no results now gives feedback. The record stays
 here because it told the truth about the previous version, and an erased history
 of limitations is no use to anyone reading an older report.
 
-**Still open:**
-
-- the **capture-level custody record** is not shown in the report. The report
-  shows custody per finding, what was preserved of that object, but the record
-  for the capture itself, with its digest, its link to the previous capture, the
-  signature and the fingerprint of the signing key, lives only in the database.
-  Whoever reads the exhibit does not see it. The server shows that record,
-  checked, on the agent's custody screen (`/custodia/<uuid>`), but the
-  downloaded report does not carry it.
+**Resolved after 1.4.1.** The **capture-level custody record** (digest, link
+to the previous capture, signature and fingerprint of the signing key) is shown
+at the top of the Findings tab, on screen and in the downloaded report. Up to
+1.4.1 it lived only in the database and on the agent's custody screen
+(`/custodia/<uuid>`).
 
 **Correction, 2026-11-23.** This list said the comparison between two captures
 did not show processes that disappeared. The comparison has shown both the

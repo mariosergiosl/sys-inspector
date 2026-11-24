@@ -371,8 +371,8 @@ class DaemonController:
         # [F-367] Cenario de teste de pe: a captura da rodada ja foi feita, e
         # uma captura de cadencia agora mediria os artefatos plantados como se
         # fossem o host. Terminado o cenario, a cadencia conta a partir do fim
-        # dele: nao sai uma captura convencional logo em seguida (decisao do
-        # Mario em 2026-11-23).
+        # dele: nao sai uma captura convencional logo em seguida (decisao de
+        # 2026-11-23).
         agora = time.time()
         ate = getattr(self, "_cenario_ate", 0) or 0
         if ate and agora < ate:
@@ -590,9 +590,8 @@ class DaemonController:
         # stdout num arquivo (nao DEVNULL) para poder esperar o marcador de
         # pronto sem bloquear o processo do chaos, que segue escrevendo la.
         processo = subprocess.Popen(
-            # --rootkit junto do --all: decisao do Mario em 2026-11-23, "o
-            # cenario de teste tem que rodar tudo, senao como atestar o
-            # funcionamento". O modulo tinge o kernel ate o reboot (so
+            # --rootkit junto do --all: decisao de 2026-11-23, o cenario de
+            # teste roda tudo, para atestar o funcionamento de cada deteccao. O modulo tinge o kernel ate o reboot (so
             # laboratorio); sem o .ko compilado, o script registra o erro e a
             # afericao mostra "nao gerado".
             ["/bin/bash", script, "--all", "--rootkit", "--duration", duracao],

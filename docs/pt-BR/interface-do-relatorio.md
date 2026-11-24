@@ -2,7 +2,8 @@
 
 > Como operar as duas telas da ferramenta, e por que cada controle existe.
 >
-> Este documento cobre o que a versão 1.1.0 mudou na interface. Ele não repete o
+> Este documento cobre a interface a partir da versão 1.1.0, com o que as versões
+> seguintes mudaram. Ele não repete o
 > que cada achado significa (isso está no próprio relatório, em tooltip) nem a
 > arquitetura (ver `docs/pt-BR/`).
 
@@ -66,7 +67,7 @@ ou numa página de terceiros, não enfileira nada. O cenário de teste, o reiní
 agente e a limpeza da fila pedem confirmação antes; a do cenário avisa que ele só
 roda em host de laboratório descartável, que planta artefatos e um módulo de
 kernel de demonstração (o kernel fica marcado até o próximo boot) e que, em host
-com EDR ou antivírus ativo, gera alertas reais. Depois da ação, a tela volta para
+com EDR ou antivírus ativo, dispara os alertas desse produto. Depois da ação, a tela volta para
 onde estava, com um aviso do desfecho.
 
 A duração do cenário vem da configuração do servidor: `server.chaos_duration`
@@ -358,14 +359,10 @@ capturas entrou na barra do relatório, e filtro sem resultado passou a avisar. 
 registro fica aqui porque ele dizia a verdade sobre a versão anterior, e um
 histórico de limitações apagado não serve a quem lê um relatório antigo.
 
-**Em aberto:**
-
-- a **custódia da captura inteira** não aparece no relatório. O relatório mostra a
-  custódia por achado, o que foi preservado daquele objeto, mas o registro da
-  captura, com digest, elo com a captura anterior, assinatura e a impressão
-  digital da chave que assinou, vive só no banco. Quem lê a peça não o vê. O
-  servidor mostra esse registro conferido na tela de custódia do agente
-  (`/custodia/<uuid>`), mas o relatório baixado não o leva.
+**Resolvido depois da 1.4.1.** A **custódia da captura inteira** (digest, elo
+com a captura anterior, assinatura e impressão digital da chave que assinou)
+aparece no topo da aba Findings, na tela e no relatório baixado. Até a 1.4.1 ela
+vivia só no banco e na tela de custódia do agente (`/custodia/<uuid>`).
 
 **Correção, 2026-11-23.** Esta lista dizia que a comparação entre duas capturas
 não mostrava os processos que desapareceram. A comparação mostra os que

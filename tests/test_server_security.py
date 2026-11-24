@@ -150,7 +150,9 @@ def test_a_guarda_de_auth_fica_antes_do_roteamento(codigo):
     proteger e como esta classe de furo aparece.
     """
     despacho = codigo[codigo.index("def do_GET(self):"):]
-    antes_do_roteamento = despacho[:despacho.index("if self.path == '/':")]
+    # Revisto em 2026-11-24 (AUD-064): o roteamento compara a rota sem a
+    # consulta, e a primeira rota passou a ser "if rota == '/':".
+    antes_do_roteamento = despacho[:despacho.index("if rota == '/':")]
     assert "_painel_autorizado" in antes_do_roteamento
     assert "_pede_credencial" in antes_do_roteamento
 

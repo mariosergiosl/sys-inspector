@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The server container asks for a login from the first start.** The template
+  had the panel authentication off and the guide published port 8443 on every
+  interface. The entrypoint now writes the hash of a random dashboard password
+  (user `admin`, password in `/etc/sys-inspector/dashboard-password`, mode
+  0600, never in the log), the guide publishes on `127.0.0.1` and says when to
+  publish on another interface, the image carries `tools/gen_password.py`, and
+  `umask 077` holds on every start, not only the first. A `.dockerignore` keeps
+  local state (`.git`, `data/`, keys, `__pycache__`) out of the build context.
+- **Values from a finding no longer enter the JavaScript of a click handler.**
+  The ATT&CK technique, the severity and the PID list went inside
+  `onclick="f('...')"`; HTML escaping does not protect there, because the
+  browser decodes `&#x27;` back to a quote before the script runs, and a
+  technique like `T1');...//` executed code when clicked. The value now goes
+  in a `data-` attribute and the handler reads `this.dataset`. The command name
+  in the agent sentence of the Manager is escaped when it is not a known one.
+- **A program named like a credential tool is no longer trusted by name
+  alone.** Reading `/etc/shadow` was ignored when the executable was called
+  `sshd`, `passwd` and similar; a copy in `/tmp` or `/dev/shm`, a binary
+  deleted from disk or a `memfd` with `exec -a sshd` passed. The name counts
+  only for an executable in a system directory that is still on disk.
+
 - **Panel actions are POST only.** `/cmd`, `/cmdcancel`, `/cmdclear` and
   `/priority` answer 405 to GET: a link opened in another tab, a browser
   prefetch or an image on a third-party page queues nothing. The buttons stay
@@ -18,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The test scenario asks for confirmation before it counts.** The dialog
   says it must run only on a disposable lab host, that it plants attack
   artifacts and a demo kernel module that taints the kernel until reboot, and
-  that it raises real alerts where an EDR or antivirus is active. Restarting
+  that it fires the alerts of any active EDR or antivirus. Restarting
   the agent and clearing its queue also ask first.
 
 - **Panel actions only from the panel itself.** `/cmd`, `/cmdcancel`, `/cmdclear`
@@ -277,6 +298,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capture was taken.
 
 ### Fixed
+
+- After an action on the Manager or on the queue, the browser came back to
+  `/?aviso=...` or `/queue?aviso=...` and got 404: the router compared the
+  whole path, query included. The screens now open with the notice.
+- A unit with an option that takes an argument at the end of the command
+  (`sh -c "env -u"`) raised `IndexError` in the unit analysis.
+- Report screen: expanding a branch updates "Exibindo X de Y"; closing the
+  badge filter pill keeps the text typed in the search box; filtering the
+  findings by technique clears the severity chip marked before; the badge
+  counts are computed in one pass over the rows; the radioactive icon of the
+  ALERTS column is no longer shrunk by the style of the detail label; the
+  evidence table no longer splits its columns evenly; printing opens the
+  collapsed blocks (probe signals, libraries, descriptors) and closes them
+  again afterwards.
+- With the reduced view, a parent that shows the alert of a child keeps its
+  detail on screen.
 
 - **Processes tab filter, sort and reset worked against each other.** Sorting
   while a filter was on showed every row again; clearing the filter after a sort

@@ -181,7 +181,8 @@ def _primeiro_comando_inseguro(script):
                             or re.match(r"^\d+[smhd]?$", palavras[0])):
             # Opcao que leva argumento (env -u NOME) pula os dois; o numero
             # do "timeout 5" tambem nao e o executado (AUD-063).
-            if palavras[0] in _OPCOES_COM_ARGUMENTO:
+            # [AUD-065] Opcao no fim do trecho, sem argumento: nada a pular.
+            if palavras[0] in _OPCOES_COM_ARGUMENTO and len(palavras) > 1:
                 palavras.pop(0)
             palavras.pop(0)
         if not palavras:

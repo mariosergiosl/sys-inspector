@@ -213,7 +213,8 @@ def test_css_sem_declaracao_solta_e_sem_duplicata():
     from src.exporters.web_assets import CSS_BASE
     assert CSS_BASE.count(".phys-alert {") == 1
     assert "}\n    position: sticky; top: 0; z-index: 6;" not in CSS_BASE
-    for classe in (".t-unsafe {", ".exp.disabled {"):
+    # Revisto em 2026-11-24 (AUD-069): so o rotulo do detalhe, sem data-filter.
+    for classe in (".t-unsafe:not([data-filter]) {", ".exp.disabled {"):
         assert classe in CSS_BASE
 
 
@@ -247,7 +248,7 @@ def test_attack_leva_aos_processos_dos_achados_da_tecnica():
     from src.exporters.html_report import render_attack_panel
     html = render_attack_panel(_achados())
     t1055 = html.split('id="atk-T1055"')[1].split('class="atk-item"')[0]
-    assert "pivotToProcess('100')" in t1055
+    assert "data-pids='100'" in t1055
     t1053 = html.split('id="atk-T1053.003"')[1].split('class="atk-item"')[0]
     assert "pivotToProcess" not in t1053
     assert "achados sem processo" in t1053

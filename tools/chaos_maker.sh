@@ -1245,7 +1245,7 @@ if [ "$ENABLE_ROOTKIT" = "true" ]; then
             echo "      * sysinspector_demo_hide carregado (rodada anterior) e ESCONDIDO"
         elif insmod "$RK_KO" hide_seconds=${RK_HIDE} 2>/dev/null; then
             touch "${TEMP_DIR}/rootkit_carregado"
-            echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${DURATION}s"
+            echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${RK_HIDE}s"
             echo "      * confira: lsmod | grep sysinspector_demo_hide  (vazio)"
             echo "      *          ls -d /sys/module/sysinspector_demo_hide  (existe)"
         else

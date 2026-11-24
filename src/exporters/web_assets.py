@@ -623,7 +623,10 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .fnd-impacto { margin:6px 0; padding:6px 9px; border-left:3px solid var(--yel);
     background:rgba(252,196,25,0.07); color:#e8d9a8; font-size:12px; }
 /* [UX-014] Evidencia estruturada em mini-tabela. */
-.fnd-ev-tab { border-collapse:collapse; font-size:11px; margin:2px 0 6px; }
+/* [AUD-069] table-layout:auto: a regra geral de table e fixed, e aqui as
+   colunas dividiam a largura por igual e quebravam caminhos longos. */
+.fnd-ev-tab { border-collapse:collapse; font-size:11px; margin:2px 0 6px;
+    table-layout:auto; width:auto; max-width:100%; }
 .fnd-ev-tab th { text-align:left; color:#9a9a9a; border-bottom:1px solid #444;
     padding:2px 8px 2px 0; font-weight:bold; }
 .fnd-ev-tab td { padding:2px 8px 2px 0; color:#ddd; font-family:monospace;
@@ -777,8 +780,10 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     .btn-print-disk, .btn-fechar-det { display: none !important; }
 }
 
-/* [AUD-035] Classes usadas pelo laudo e sem estilo ate 2026-11-23. */
-.t-unsafe { border-color: var(--red); background: rgba(255,107,107,0.12);
+/* [AUD-035] Classes usadas pelo laudo e sem estilo ate 2026-11-23.
+   [AUD-069] So o rotulo do detalhe: o badge da coluna ALERTS usa a mesma
+   classe (badges.py) e tem data-filter; sem o :not o icone encolhia. */
+.t-unsafe:not([data-filter]) { border-color: var(--red); background: rgba(255,107,107,0.12);
             color: var(--red); font-size: 11px; padding: 0 4px; }
 .exp.disabled { opacity: .35; cursor: not-allowed; }
 
@@ -867,6 +872,8 @@ function alternarInventario(){
                 if(det) det.classList.remove('show');
             }
         });
+        // [AUD-068] Expandir ou recolher muda o que esta na tela.
+        atualizarContagem();
     }
 
     function toggleDet(pid) {
@@ -1044,16 +1051,29 @@ function alternarInventario(){
         aplicarVista();
     }
 
+    // [AUD-068] A pilula remove so o filtro de badge; a busca digitada fica.
+    function limparBadge() {
+        state.badgeFilter = "";
+        document.querySelectorAll(".filter-btn").forEach(function(b){ b.classList.remove("active"); });
+        aplicarVista();
+    }
+
     // Conta, na carga, quantos processos tem cada badge e escreve no proprio
     // botao; badge sem processo fica atenuado (UX-006). Clicar num atenuado
     // continua valendo: a tela responde que nao ha processo com o sinal.
+    // [AUD-068] Uma passada pelas linhas, e nao uma por botao.
     function contarBadges() {
+        var contagem = {};
+        document.querySelectorAll('.proc-row').forEach(function (r) {
+            var vistos = {};
+            r.querySelectorAll('.tag[data-filter]').forEach(function (t) {
+                var f = t.getAttribute('data-filter');
+                if (!vistos[f]) { vistos[f] = true; contagem[f] = (contagem[f] || 0) + 1; }
+            });
+        });
         document.querySelectorAll('.filter-btn[data-badge]').forEach(function (b) {
             var tag = b.getAttribute('data-badge');
-            var n = 0;
-            document.querySelectorAll('.proc-row').forEach(function (r) {
-                if (linhaTemBadge(r, tag)) { n++; }
-            });
+            var n = contagem[tag] || 0;
             var sup = b.querySelector('.fb-n');
             if (!sup) { sup = document.createElement('sup'); sup.className = 'fb-n'; b.appendChild(sup); }
             sup.textContent = n;
@@ -1067,6 +1087,20 @@ function alternarInventario(){
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', contarBadges);
     } else { contarBadges(); }
+
+    // [AUD-069] O CSS de impressao nao abre <details>: o conteudo de um bloco
+    // recolhido nao e desenhado. Abre na impressao e devolve o estado depois.
+    var detalhesAbertosNaImpressao = [];
+    window.addEventListener('beforeprint', function () {
+        detalhesAbertosNaImpressao = [];
+        document.querySelectorAll('details:not([open])').forEach(function (d) {
+            d.open = true; detalhesAbertosNaImpressao.push(d);
+        });
+    });
+    window.addEventListener('afterprint', function () {
+        detalhesAbertosNaImpressao.forEach(function (d) { d.open = false; });
+        detalhesAbertosNaImpressao = [];
+    });
 
     // --- UTILS ---
     function toggleDisk(name) {
@@ -1398,6 +1432,9 @@ function alternarInventario(){
             items[i].style.display = match ? '' : 'none';
             if (match) { achou = true; visiveis++; }
         }
+        // [AUD-068] O chip de severidade marcado antes deixa de valer.
+        var chips = document.querySelectorAll('.fnd-chip');
+        for (var k = 0; k < chips.length; k++) { chips[k].style.background = ''; }
         marcaFiltroFindings('Tecnica: ' + tid, visiveis);
         if (achou) {
             avisaPivo('Mostrando so os achados da tecnica ' + tid +
@@ -1571,7 +1608,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="busca-linha">
             <input type="text" id="search" placeholder="Filter processes (PID, User, Disk, Alert)..." oninput="filtrarComAtraso()">
-            <span id="pilula-filtro" class="pilula-filtro" onclick="setFilter('')"></span>
+            <span id="pilula-filtro" class="pilula-filtro" onclick="limparBadge()"></span>
             <span id="contagem-processos" class="contagem-processos"></span>
             </div>
         </div>

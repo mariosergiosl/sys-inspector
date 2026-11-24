@@ -1,0 +1,18 @@
+# Build context of containers/server/Containerfile (podman and docker read it).
+# Only what the COPY lines need goes in; local state never enters the image.
+.git
+.github
+.claude
+.agent_id
+.pytest_cache
+**/__pycache__
+**/*.pyc
+data
+dist
+build
+docs
+tests
+report
+conf/private_key.pem
+conf/public_key.pem
+conf/*.db

@@ -28,7 +28,7 @@ def _f(technique="T1053.003"):
 def test_technique_badge_is_clickable_to_attack_tab():
     """O badge da tecnica pivota para a aba ATT&CK, sem abrir/fechar o achado."""
     html = render_findings_panel([_f()])
-    assert "pivotToAttack('T1053.003')" in html
+    assert "data-tid='T1053.003'" in html and "pivotToAttack(this.dataset.tid)" in html
     assert "stopPropagation" in html
 
 
@@ -50,7 +50,7 @@ def test_attack_item_has_anchor_id():
 def test_attack_item_links_back_to_findings():
     """A tecnica citada oferece voltar aos achados que a citam."""
     html = render_attack_panel([_f("T1053.003")])
-    assert "filterFindingsByTechnique('T1053.003')" in html
+    assert "filterFindingsByTechnique(this.dataset.tid)" in html
     assert "Ver achados" in html
 
 

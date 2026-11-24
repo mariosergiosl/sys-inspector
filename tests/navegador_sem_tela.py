@@ -15,6 +15,7 @@
 
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -73,10 +74,14 @@ def rodar_no_navegador(html, cenario_js, espera_ms=4000):
         cmd = [chrome, "--headless", "--disable-gpu", "--no-sandbox",
                "--no-first-run", "--user-data-dir=" + os.path.join(pasta, "perfil"),
                "--virtual-time-budget=%d" % espera_ms, "--dump-dom",
-               "file://" + arq]
+               pathlib.Path(arq).as_uri()]
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               universal_newlines=True, timeout=120)
         dom = proc.stdout
+        # AUD-071: Chrome que saiu com erro nao produziu pagina para medir.
+        if proc.returncode != 0:
+            raise AssertionError("Chrome saiu com %d: %s"
+                                 % (proc.returncode, proc.stderr[-2000:]))
     finally:
         shutil.rmtree(pasta, ignore_errors=True)
     erros = re.search(r"<pre id=\"si-erros\">(.*?)</pre>", dom, re.S)

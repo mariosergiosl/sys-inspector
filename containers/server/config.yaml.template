@@ -4,6 +4,9 @@
 #              first start, when /etc/sys-inspector/config.yaml does not exist.
 #              __AUTH_TOKEN__ is replaced by a random token; give the same token
 #              to the agents (daemon.auth_token in their config.yaml).
+#              __PASSWORD_HASH__ is replaced by the hash of a random dashboard
+#              password, written to /etc/sys-inspector/dashboard-password:
+#              the panel is never published without authentication (AUD-066).
 # ==============================================================================
 general:
   mode: "server"
@@ -13,9 +16,9 @@ network:
   bind_address: "0.0.0.0"
   bind_port: 8443
   auth:
-    enabled: false
+    enabled: true
     username: "admin"
-    password_hash: ""
+    password_hash: "__PASSWORD_HASH__"
 
 storage:
   type: "sqlite"

@@ -26,6 +26,8 @@ RUN useradd --system --uid 990 --home-dir /var/lib/sys-inspector \
 COPY main.py /opt/sys-inspector/main.py
 COPY src /opt/sys-inspector/src
 COPY conf /opt/sys-inspector/conf
+# Hash of a new dashboard password (the server log points to this script).
+COPY tools/gen_password.py /opt/sys-inspector/tools/gen_password.py
 COPY containers/server/config.yaml.template /opt/sys-inspector/containers/server/config.yaml.template
 COPY containers/server/entrypoint.sh /usr/local/bin/sys-inspector-server-entrypoint
 RUN chmod 0755 /usr/local/bin/sys-inspector-server-entrypoint

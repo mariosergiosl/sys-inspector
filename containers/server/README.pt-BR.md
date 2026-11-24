@@ -19,7 +19,7 @@ Com Docker é igual (`docker build ...`).
 ## Rodar
 
 ```bash
-podman run -d --name sys-inspector-server -p 8443:8443 \
+podman run -d --name sys-inspector-server -p 127.0.0.1:8443:8443 \
     -v si-config:/etc/sys-inspector -v si-data:/var/lib/sys-inspector \
     sys-inspector-server
 ```
@@ -31,6 +31,16 @@ podman run -d --name sys-inspector-server -p 8443:8443 \
   o escreve a partir do `config.yaml.template`, com um token de ingestão
   aleatório em `server.auth_token`. O token nunca vai para o log; leia com
   `podman exec sys-inspector-server grep auth_token /etc/sys-inspector/config.yaml`.
+- O painel pede login desde a primeira subida: usuário `admin`, senha aleatória
+  gravada em `/etc/sys-inspector/dashboard-password` (modo 0600, nunca no log).
+  Leia com
+  `podman exec sys-inspector-server cat /etc/sys-inspector/dashboard-password`.
+  Para trocar a senha, gere o hash com
+  `podman exec -it sys-inspector-server python3 tools/gen_password.py` e ponha em
+  `network.auth.password_hash`.
+- O exemplo publica a porta só em `127.0.0.1`. Agentes em outros hosts precisam
+  da porta numa interface que eles alcancem: publique nela
+  (`-p <ip-do-host>:8443:8443`) só com o login do painel ativo.
 - HTTPS é o único transporte: um certificado autoassinado é gerado na primeira
   subida, e o servidor não sobe se o TLS não puder ser ativado.
 - O processo roda como usuário sem privilégio (`siserver`, uid 990).

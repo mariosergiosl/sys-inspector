@@ -1207,7 +1207,11 @@ DETALHE_OMITIDO = (
 
 def _tem_sinal(node):
     """Processo com algum badge ou sinal: o detalhe dele sempre e renderizado."""
-    return bool(getattr(node, "anomaly_score", 0) or getattr(node, "is_new", False)
+    # [AUD-070] tree_max_score: o pai que mostra o alerta do filho tambem
+    # tem o detalhe renderizado.
+    return bool(getattr(node, "anomaly_score", 0)
+                or getattr(node, "tree_max_score", 0)
+                or getattr(node, "is_new", False)
                 or getattr(node, "context_tags", None)
                 or getattr(node, "tree_tcp_drops", 0)
                 or getattr(node, "tree_tcp_retrans", 0))
@@ -1791,7 +1795,7 @@ def render_findings_panel(findings):
         qty = counts.get(sev, 0)
         cls = "fnd-chip" + ("" if qty else " fnd-chip-zero")
         chips.append(
-            f"<span class='{cls}' data-sev='{_esc(sev)}' data-qty='{qty}' onclick=\"filterFindings('{_esc(sev)}')\" "
+            f"<span class='{cls}' data-sev='{_esc(sev)}' data-qty='{qty}' onclick=\"filterFindings(this.dataset.sev)\" "
             f"style='border-color:{SEVERITY_COLORS.get(sev, '#888')}'>"
             f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_esc(sev)}</span>")
 
@@ -1864,7 +1868,8 @@ def render_findings_panel(findings):
             # Clicavel: pivota para a aba ATT&CK na tecnica, sem abrir/fechar o
             # achado (stopPropagation). E o acoplamento forte pedido.
             tech_html = (f"<span class='fnd-tech' title='{_esc(tip)}' "
-                         f"onclick=\"pivotToAttack('{_esc(technique)}'); event.stopPropagation();\">"
+                         f"data-tid='{_esc(technique)}' "
+                         f"onclick=\"pivotToAttack(this.dataset.tid); event.stopPropagation();\">"
                          f"{_esc(technique)}</span>")
 
         # Pivo para o runtime. DUAS origens, e a segunda foi o F-242.
@@ -1890,7 +1895,8 @@ def render_findings_panel(findings):
             pid_list = ",".join(str(p) for p in related)
             label = ("Ver processo" if len(related) == 1
                      else f"Ver {len(related)} processos")
-            pivot_html = (f"<span class='fnd-pivot' onclick=\"pivotToProcess('{_esc(pid_list)}'); event.stopPropagation();\" "
+            pivot_html = (f"<span class='fnd-pivot' data-pids='{_esc(pid_list)}' "
+                          f"onclick=\"pivotToProcess(this.dataset.pids); event.stopPropagation();\" "
                           f"title='Leva ao processo na arvore (PID {_esc(pid_list)}). Se ele nao estiver nesta captura, a tela diz isso em vez de falhar em silencio.'>"
                           f"&#9654; {label}</span>")
 
@@ -2039,7 +2045,8 @@ def render_attack_panel(findings):
         back = ""
         if qty:
             back = (f"<span class='atk-back' "
-                    f"onclick=\"filterFindingsByTechnique('{_esc(tid)}')\" "
+                    f"data-tid='{_esc(tid)}' "
+                    f"onclick=\"filterFindingsByTechnique(this.dataset.tid)\" "
                     f"title='Filtra a aba Findings para os {qty} achado(s) que "
                     f"citam esta tecnica'>&#9664; Ver achados</span>")
         # [C-146] Da tecnica direto aos processos: a tecnica nao carrega PID,
@@ -2050,7 +2057,8 @@ def render_attack_panel(findings):
             rotulo_p = ("Ver processo" if len(pids) == 1
                         else "Ver %d processos" % len(pids))
             back += (f"<span class='atk-back atk-proc' "
-                     f"onclick=\"pivotToProcess('{_esc(lista_pids)}')\" "
+                     f"data-pids='{_esc(lista_pids)}' "
+                     f"onclick=\"pivotToProcess(this.dataset.pids)\" "
                      f"title='Leva aos processos (PID {_esc(lista_pids)}) "
                      f"apontados pelos achados desta tecnica'>&#9654; {rotulo_p}</span>")
         elif qty:

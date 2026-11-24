@@ -477,7 +477,7 @@ JS_ACOES_POST = (
     "O cenario planta artefatos de ataque no host (processos, arquivos, trafego) "
     "e carrega um modulo de kernel de demonstracao, que marca o kernel como "
     "tingido ate o proximo boot. Em host com EDR/antivirus ativo ele dispara "
-    "alertas reais.\\n\\nConfirmar o cenario neste host?',"
+    "os alertas desse produto.\\n\\nConfirmar o cenario neste host?',"
     "'/cmd/restart/':'Reiniciar o agente? Uma captura em andamento e "
     "interrompida.',"
     "'/cmdclear/':'Cancelar todos os pedidos que aguardam este agente?'};"
@@ -945,7 +945,9 @@ def frase_do_comando(ultimo, agora=None):
     if not ultimo:
         return ""
     agora = time.time() if agora is None else agora
-    nome = _NOME_DO_PEDIDO.get(ultimo.get("command"), ultimo.get("command") or "pedido")
+    # [AUD-067] O nome vai para HTML: o que nao esta no mapa sai escapado.
+    nome = _NOME_DO_PEDIDO.get(ultimo.get("command"),
+                               _esc(ultimo.get("command") or "pedido"))
     status = ultimo.get("status", "")
 
     def _hora_e_idade(campo):
@@ -1278,7 +1280,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                              b"this panel.")
             return
 
-        if self.path == '/':
+        # [AUD-064] Rota sem a consulta: a volta das acoes chega com
+        # ?aviso=..., e a comparacao com self.path inteiro dava 404.
+        rota = self.path.split('?')[0]
+
+        if rota == '/':
             # --- DASHBOARD ---
             self._serve_dashboard(controller.db, controller.commands)
 
@@ -1337,10 +1343,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif self.path.split('?')[0] == '/calendario':
             self._serve_calendario(controller)
 
-        elif self.path == '/capabilities':
+        elif rota == '/capabilities':
             self._serve_capabilities(controller)
 
-        elif self.path == '/queue':
+        elif rota == '/queue':
             self._serve_queue(controller)
 
         elif self.path.startswith('/priority/'):
@@ -1353,7 +1359,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # porque nada e usado quando a aridade nao bate, mas deixava a
             # protecao dependente do formato da URL: o proximo ramo que alguem
             # acrescentar aqui nasceria sem validacao nenhuma.
-            partes = self.path.strip('/').split('/')
+            partes = rota.strip('/').split('/')
             if len(partes) >= 2 and not id_valido(partes[1]):
                 self._recusa_id(partes[1])
                 return
@@ -1390,7 +1396,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         elif self.path.startswith('/cmd/'):
             # /cmd/<acao>/<uuid>: o analista enfileira; nada e executado aqui.
-            partes = self.path.strip('/').split('/')
+            partes = rota.strip('/').split('/')
             if len(partes) == 3 and not id_valido(partes[2]):
                 self._recusa_id(partes[2])
                 return

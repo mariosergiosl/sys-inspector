@@ -102,7 +102,10 @@ def test_aviso_de_cenario_pelo_nome_do_processo():
     t.nodes[300] = ProcessNode(300, 1, "/bin/bash /opt/x/tools/chaos_maker.sh --all", 0)
     aviso = aviso_cenario_em_execucao(t)
     assert "PID 300" in aviso and "chaos_maker" in aviso
-    assert isinstance(ProcessTree(), ProcessTree)
+    # AUD-071: so o nome do script conta; outro processo que cita "chaos" nao.
+    t.nodes[301] = ProcessNode(301, 1, "/usr/bin/vim /root/chaos-notas.txt", 0)
+    assert "PID 300." in aviso_cenario_em_execucao(t)
+    assert isinstance(t, ProcessTree)
 
 
 def test_inventario_tem_resumo_e_abre_recolhido():

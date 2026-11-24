@@ -19,7 +19,7 @@ Docker works the same way (`docker build ...`).
 ## Run
 
 ```bash
-podman run -d --name sys-inspector-server -p 8443:8443 \
+podman run -d --name sys-inspector-server -p 127.0.0.1:8443:8443 \
     -v si-config:/etc/sys-inspector -v si-data:/var/lib/sys-inspector \
     sys-inspector-server
 ```
@@ -31,6 +31,16 @@ podman run -d --name sys-inspector-server -p 8443:8443 \
   writes it from `config.yaml.template` with a random ingestion token in
   `server.auth_token`. The token is never printed to the log; read it with
   `podman exec sys-inspector-server grep auth_token /etc/sys-inspector/config.yaml`.
+- The dashboard asks for a login from the first start: user `admin`, random
+  password written to `/etc/sys-inspector/dashboard-password` (mode 0600, never
+  in the log). Read it with
+  `podman exec sys-inspector-server cat /etc/sys-inspector/dashboard-password`.
+  To set another password, generate the hash with
+  `podman exec -it sys-inspector-server python3 tools/gen_password.py` and put it
+  in `network.auth.password_hash`.
+- The example publishes the port on `127.0.0.1` only. Agents on other hosts need
+  the port on an interface they reach: publish it there (`-p <host-ip>:8443:8443`)
+  only with the dashboard login in place.
 - HTTPS is the only transport: a self-signed certificate is generated on the
   first start, and the server refuses to start if TLS cannot be enabled.
 - The process runs as an unprivileged user (`siserver`, uid 990).
