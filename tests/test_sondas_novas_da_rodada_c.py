@@ -105,7 +105,9 @@ def test_sinais_novos_no_contrato():
 
 
 def test_listas_novas_viram_marca_e_bit():
-    from src.collectors.process_tree import ProcessTree, ProcessNode
+    pt = pytest.importorskip("src.collectors.process_tree",
+                             reason="process_tree importa pwd (so Linux)")
+    ProcessTree, ProcessNode = pt.ProcessTree, pt.ProcessNode
     t = ProcessTree()
     n = ProcessNode(10, 1, "touch", 0)
     n.time_changes = ["/etc/passwd"]
@@ -119,7 +121,9 @@ def test_listas_novas_viram_marca_e_bit():
 
 
 def test_caminho_interno_do_execve_nao_vai_na_captura():
-    from src.collectors.process_tree import ProcessTree, ProcessNode
+    pt = pytest.importorskip("src.collectors.process_tree",
+                             reason="process_tree importa pwd (so Linux)")
+    ProcessTree, ProcessNode = pt.ProcessTree, pt.ProcessNode
     t = ProcessTree()
     n = ProcessNode(10, 1, "/usr/bin/ls -la", 0)
     n._exec_caminho = "/usr/bin/ls"

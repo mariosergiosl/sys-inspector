@@ -398,8 +398,9 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
             continue
         eventos.append(make_event(
             reg.get("ts"), EV_KERNEL, agent_uuid,
-            subject=("%s: %s %s" % (reg.get("descricao") or reg.get("tipo"),
-                                    reg.get("comm") or "", reg.get("arquivo") or ""))[:300],
+            subject=("%s: %s %s %s" % (reg.get("descricao") or reg.get("tipo"),
+                                       reg.get("comm") or "", reg.get("arquivo") or "",
+                                       reg.get("args") or "")).strip()[:300],
             detail={"pid": reg.get("pid"), "ppid": reg.get("ppid"), "uid": reg.get("uid"),
                     "tipo": reg.get("tipo"), "gatilho": reg.get("gatilho"),
                     "fora_da_janela": True},

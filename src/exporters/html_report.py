@@ -2301,7 +2301,8 @@ def render_eventos_entre_capturas(bloco, perdidos=None):
         "<tr%s><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
         % (" style='color:#ff8c42'" if r.get("gatilho") else "",
            _esc(_fmt_epoch(r.get("ts"))), _esc(r.get("descricao") or r.get("tipo")),
-           _esc(r.get("pid")), _esc(r.get("comm") or ""), _esc(r.get("arquivo") or ""))
+           _esc(r.get("pid")), _esc(r.get("comm") or ""),
+           _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()))
         for r in sorted(regs, key=lambda r: (not r.get("gatilho"), r.get("ts") or 0)
                         )[:MAX_REGISTROS_NA_TELA])
     resto = len(regs) - MAX_REGISTROS_NA_TELA

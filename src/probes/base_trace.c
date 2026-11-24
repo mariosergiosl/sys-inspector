@@ -89,6 +89,16 @@
     #define SAFE_UREAD_N(dst, n, src) bpf_probe_read(dst, n, src)
 #endif
 
+// [AUD-075] Strings de memoria do usuario. bpf_probe_read_user_str so existe
+// do 5.5 em diante; antes, bpf_probe_read_str. Ate 2026-11-24 as sondas
+// chamavam a versao nova direto e o programa inteiro nao carregava em kernel
+// anterior ao 5.5 (SLE 15 SP1 a SP3).
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0)
+    #define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_user_str(dst, n, src)
+#else
+    #define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)
+#endif
+
 // Placeholder for the Python Agent PID (replaced at runtime by loader.py)
 #define FILTER_PID 00000
 
@@ -364,7 +374,7 @@ int syscall__execve(struct pt_regs *ctx, const char __user *filename,
     if (populate_basic_info(&data)) return 0;
 
     data.type_id = 'E';
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), (void *)filename);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)filename);
 
     if (!si_pode_enviar(data.type_id)) return 0;
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
@@ -375,22 +385,32 @@ int syscall__execve(struct pt_regs *ctx, const char __user *filename,
     int zero = 0;
     struct args_event_t *ae = args_rascunho.lookup(&zero);
     if (!ae) return 0;
-    __builtin_memset(ae, 0, sizeof(*ae));
+    // [AUD-075] Sem memset de 200 bytes (o __builtin_memset grande pede o
+    // kernel 5.2 ou mais): basta zerar o primeiro byte de cada posicao, porque
+    // o Python le cada uma ate o primeiro zero.
     ae->pid = data.pid;
+    ae->mais = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+        ae->args[i * SI_ARG] = 0;
     const char *arg = NULL;
+    int lidos = 0;
 #pragma unroll
     for (int i = 0; i < 4; i++) {
         arg = NULL;
-        if (bpf_probe_read_user(&arg, sizeof(arg), &argv[i + 1]) || !arg)
+        if (SAFE_UREAD_N(&arg, sizeof(arg), &argv[i + 1]) || !arg)
             break;
-        bpf_probe_read_user_str(&ae->args[i * SI_ARG], SI_ARG, arg);
+        SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg);
+        lidos++;
     }
     if (arg) {
         const char *seguinte = NULL;
-        bpf_probe_read_user(&seguinte, sizeof(seguinte), &argv[5]);
+        SAFE_UREAD_N(&seguinte, sizeof(seguinte), &argv[5]);
         ae->mais = seguinte ? 1 : 0;
     }
-    if (ae->args[0]) args_events.perf_submit(ctx, ae, sizeof(*ae));
+    // [AUD-077] Pelo numero de argumentos lidos, e nao pelo primeiro byte:
+    // um argv[1] vazio ("") descartava argv[2..4].
+    if (lidos > 0) args_events.perf_submit(ctx, ae, sizeof(*ae));
     return 0;
 }
 
@@ -400,7 +420,7 @@ int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
     if (populate_basic_info(&data)) return 0;
 
     data.type_id = 'O';
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), (void *)filename);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)filename);
     
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
@@ -435,6 +455,9 @@ int si_kr_vfs_read(struct pt_regs *ctx) {
         latencia = bpf_ktime_get_ns() - *tsp;
         io_start.delete(&id);
     }
+    // [AUD-073] Fora da janela nada e somado. A entrada da io_start e apagada
+    // antes, para nao sobrar entrada de uma leitura que comecou na janela.
+    if (!si_pode_enviar('R')) return 0;
 
     ssize_t ret = PT_REGS_RC(ctx);
     if (ret <= 0) return 0;
@@ -476,6 +499,9 @@ int si_kr_vfs_write(struct pt_regs *ctx) {
         latencia = bpf_ktime_get_ns() - *tsp;
         io_start.delete(&id);
     }
+    // [AUD-073] Fora da janela nada e somado. A entrada da io_start e apagada
+    // antes, para nao sobrar entrada de uma leitura que comecou na janela.
+    if (!si_pode_enviar('W')) return 0;
 
     ssize_t ret = PT_REGS_RC(ctx);
     if (ret <= 0) return 0;
@@ -611,7 +637,7 @@ int syscall__finit_module(struct pt_regs *ctx, int fd, const char __user *args_u
     data.type_id = 'M';
     // O nome do modulo nao vem no argumento; o que existe e o descritor do
     // arquivo. Guarda-se os parametros, que costumam identificar a carga.
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), args_u);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), args_u);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -710,7 +736,7 @@ int syscall__memfd_create(struct pt_regs *ctx, const char __user *nome) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'G';
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -852,6 +878,9 @@ int syscall__kexec_load(struct pt_regs *ctx) {
 // parecer o mais dificil da lista.
 int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
                         struct msghdr *msg, size_t tamanho) {
+    // [AUD-076] O nivel primeiro: antes, o pacote era copiado e so no fim se
+    // via que nada sairia. DNS so com nivel 2.
+    if (!si_pode_enviar('Q')) return 0;
     // Interessa apenas o trafego de resolucao. A porta de destino vive no socket
     // quando ele esta conectado, e no endereco do msghdr quando nao.
     u16 dport = sk->__sk_common.skc_dport;
@@ -907,18 +936,17 @@ int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     dns.payload_len = (u16)n;
 
     // Leitura de USUARIO: o buffer pertence ao processo, nao ao kernel.
-    if (bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), ponteiro)) {
+    if (SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1), ponteiro)) {
         // Nao era buffer direto: tratar como vetor e buscar o primeiro segmento.
         void *base = NULL;
         if (bpf_probe_read_kernel(&base, sizeof(base),
                                   &((const struct iovec *)ponteiro)->iov_base))
             return 0;
         if (!base) return 0;
-        if (bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), base))
+        if (SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1), base))
             return 0;
     }
 
-    if (!si_pode_enviar('Q')) return 0;   // DNS: so com nivel 2
     dns_events.perf_submit(ctx, &dns, sizeof(dns));
     return 0;
 }
@@ -948,6 +976,7 @@ int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
 //   3. so entao a copia do bloco maior, e ainda assim para o mapa de rascunho.
 int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
                         struct msghdr *msg, size_t tamanho) {
+    if (!si_pode_enviar('Y')) return 0;   // SNI: so com nivel 2 (AUD-076)
     u16 dport = sk->__sk_common.skc_dport;
     dport = ((dport >> 8) | (dport << 8));   // ordem de rede -> ordem do host
     if (dport != 443) return 0;
@@ -964,12 +993,12 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     // tres bytes, entao o degrau 2 do filtro e o proprio discriminante.
     void *base = ponteiro;
     u8 cabeca[3] = {};
-    if (bpf_probe_read_user(&cabeca, sizeof(cabeca), base)) {
+    if (SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) {
         if (bpf_probe_read_kernel(&base, sizeof(base),
                                   &((const struct iovec *)ponteiro)->iov_base))
             return 0;
         if (!base) return 0;
-        if (bpf_probe_read_user(&cabeca, sizeof(cabeca), base)) return 0;
+        if (SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) return 0;
     }
     // 0x16 = registro de handshake; 0x03 = familia TLS 1.x na camada de
     // registro (todas as versoes, inclusive a 1.3, se apresentam como 3.x aqui).
@@ -997,10 +1026,9 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     u32 n = (u32)tamanho;
     if (n > sizeof(ev->payload) - 1) n = sizeof(ev->payload) - 1;
     ev->payload_len = (u16)n;
-    if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base))
+    if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base))
         return 0;
 
-    if (!si_pode_enviar('Y')) return 0;   // SNI: so com nivel 2
     tls_events.perf_submit(ctx, ev, sizeof(*ev));
     return 0;
 }
@@ -1026,7 +1054,7 @@ int syscall__mount(struct pt_regs *ctx, const char __user *origem,
     data.valor = (u64)flags;                // [F-211] MS_BIND, MS_RDONLY, etc.
     // O DESTINO e o que importa para a pericia: e onde o conteudo passou a
     // aparecer. A origem sem o destino nao diz onde o dado ficou acessivel.
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), destino);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), destino);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -1040,7 +1068,7 @@ int syscall__utimensat(struct pt_regs *ctx, int dfd, const char __user *nome) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'H';
     data.prio = dfd;                        // sem nome (futimens): o descritor
-    if (nome) bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
+    if (nome) SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -1050,7 +1078,7 @@ int syscall__truncate(struct pt_regs *ctx, const char __user *caminho, long tama
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'J';
     data.valor = (u64)tamanho;
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), caminho);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), caminho);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -1071,7 +1099,7 @@ int syscall__mknodat(struct pt_regs *ctx, int dfd, const char __user *nome,
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'V';
     data.valor = (u64)modo;
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -1081,7 +1109,7 @@ int syscall__mknod(struct pt_regs *ctx, const char __user *nome, unsigned int mo
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'V';
     data.valor = (u64)modo;
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -1092,7 +1120,7 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'T';
     data.prio = 1;                          // 1 = pivot_root
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nova_raiz);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nova_raiz);
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
@@ -1101,10 +1129,13 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
 TRACEPOINT_PROBE(net, net_dev_xmit) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
     if (pid == FILTER_PID) return 0;
+    // [AUD-076] Contador da janela: fora dela nada e somado, e o
+    // agente zera o mapa ao abrir a janela seguinte.
+    if (!si_pode_enviar('R')) return 0;
 
     u64 len = args->len;
     u64 zero = 0, *val;
-    
+
     // Aggregate Total Bytes Sent
     val = net_bytes_sent.lookup_or_try_init(&pid, &zero);
     if (val) { (*val) += len; }
@@ -1116,6 +1147,9 @@ TRACEPOINT_PROBE(net, net_dev_xmit) {
 TRACEPOINT_PROBE(net, netif_receive_skb) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
     if (pid == FILTER_PID) return 0;
+    // [AUD-076] Contador da janela: fora dela nada e somado, e o
+    // agente zera o mapa ao abrir a janela seguinte.
+    if (!si_pode_enviar('R')) return 0;
 
     u64 len = args->len;
     u64 zero = 0, *val;
@@ -1131,11 +1165,14 @@ TRACEPOINT_PROBE(net, netif_receive_skb) {
 TRACEPOINT_PROBE(tcp, tcp_retransmit_skb) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
     if (pid == FILTER_PID) return 0;
+    // [AUD-076] Contador da janela: fora dela nada e somado, e o
+    // agente zera o mapa ao abrir a janela seguinte.
+    if (!si_pode_enviar('R')) return 0;
 
     u64 zero = 0, *val;
     val = tcp_retrans_map.lookup_or_try_init(&pid, &zero);
     if (val) (*val)++;
-    
+
     return 0;
 }
 
@@ -1143,11 +1180,13 @@ TRACEPOINT_PROBE(tcp, tcp_retransmit_skb) {
 // We now parse the SKB to see WHAT is being dropped (Source/Dest IP)
 TRACEPOINT_PROBE(skb, kfree_skb) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
-    
-    // Always count drops in the aggregated map for stats
+
+    // Contador de descartes da janela (AUD-076: fora dela nada e somado).
     u64 zero = 0, *val;
-    val = tcp_drop_map.lookup_or_try_init(&pid, &zero);
-    if (val) (*val)++;
+    if (si_pode_enviar('R')) {
+        val = tcp_drop_map.lookup_or_try_init(&pid, &zero);
+        if (val) (*val)++;
+    }
 
     // If it's the agent itself, don't analyze headers
     if (pid == FILTER_PID) return 0;

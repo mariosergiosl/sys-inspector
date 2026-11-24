@@ -55,7 +55,7 @@ Organiza o trabalho em quatro fases: **coleta, exame, análise e apresentação*
 | Coleta | **Coberto** | 33 pontos de instrumentação eBPF e 8 coletores estáticos |
 | Exame (extrair o relevante do volume) | **Coberto** | `src/core/findings.py` (modelo `Finding` com escala única e impressão digital estável), deduplicação e ordenação por severidade |
 | Análise (correlacionar entre fontes) | **Parcial** | `src/core/correlation.py` correlaciona achado estático com runtime e monta cadeias ATT&CK. A correlação **entre capturas** da mesma série é fraca (itens `C-156` e `F-218`) |
-| Apresentação | **Parcial** | Relatório HTML com abas Findings, Processes e ATT&CK. Falta o relatório como **arquivo** exportável (item `C-149`) e o relatório executivo (`F-061`) |
+| Apresentação | **Parcial** | Relatório HTML com abas Findings, Processes e ATT&CK, baixável como arquivo pelo servidor (`C-149`), e relatório executivo por captura (`F-061`). Falta formato além do HTML (PDF, Markdown: `F-060`) |
 | Timeline como produto da análise | **Parcial** | Existe tela de linha do tempo e `src/core/events.py`, mas os eventos são **derivados da captura** (`events_from_capture`), então herdam a cegueira do snapshot (item `C-155`) |
 
 ---

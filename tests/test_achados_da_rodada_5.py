@@ -1,0 +1,373 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_achados_da_rodada_5.py
+# DESCRIPTION: Findings of round 5 of the external audit (AUD-073 to AUD-080),
+#              over the Rodada C code (7263ddc). Each case names the finding
+#              it exists for; the kernel side (io_soma empty outside the
+#              window, network counters per window) was also measured on the
+#              .161 host (recorded in the backlog).
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import ctypes
+import http.client
+import io
+import logging
+import os
+import re
+import threading
+import time
+from http.server import HTTPServer
+
+import pytest
+
+from src.core import vigilancia as V
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UUID = "7daf4613-bb13-46b2-b208-69b651fc1079"
+
+
+def _c():
+    return io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
+
+
+def _funcao(c, assinatura):
+    corpo = c[c.index(assinatura):]
+    return corpo[:corpo.index("\n}\n")]
+
+
+# ------------------------------------------------------------------------------
+# AUD-073: retorno das sondas de disco pelo nivel
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("funcao, letra", [("int si_kr_vfs_read(", "R"),
+                                           ("int si_kr_vfs_write(", "W")])
+def test_retorno_de_disco_consulta_o_nivel_antes_de_somar(funcao, letra):
+    """REPROVA 7263ddc: fora da janela o retorno somava tudo no io_soma."""
+    corpo = _funcao(_c(), funcao)
+    gate = corpo.index("if (!si_pode_enviar('%s')) return 0;" % letra)
+    assert corpo.index("io_start.delete(&id);") < gate
+    assert gate < corpo.index("io_soma.lookup_or_try_init")
+
+
+# ------------------------------------------------------------------------------
+# AUD-074: trava da escalada e DNS/SNI fora da janela
+# ------------------------------------------------------------------------------
+def test_escalada_consistente_com_duas_threads():
+    """REPROVA 7263ddc: pedir (thread das sondas) e iniciar (laco) sem trava."""
+    e = V.Escalada({"daemon": {"escalation": {"min_interval": 30, "max_chain": 20}}},
+                   agora=lambda: 0.0)
+    assert hasattr(e, "_trava")
+    iniciadas = []
+    parar = threading.Event()
+
+    def sondas():
+        while not parar.is_set():
+            e.pedir({"regra": "x"})
+
+    t = threading.Thread(target=sondas)
+    t.start()
+    try:
+        for _ in range(2000):
+            if e.tem_pendente():
+                info = e.iniciar()
+                iniciadas.append(info)
+                e.encerrar_cadeia()
+    finally:
+        parar.set()
+        t.join()
+    assert iniciadas
+    assert all(i["gatilho"] is not None for i in iniciadas)
+
+
+class _EvNome(object):
+    def __init__(self, pid, payload):
+        self.pid = pid
+        self.comm = b"resolver\0"
+        self.payload = payload
+        self.payload_len = len(payload)
+
+
+def _consulta(nome):
+    import struct
+    cab = struct.pack(">HHHHHH", 1, 0x0100, 1, 0, 0, 0)
+    return cab + b"".join(bytes([len(p)]) + p for p in nome.split(b".")) + b"\0\0\1\0\1"
+
+
+def _motor(modo):
+    E = pytest.importorskip("src.core.engine", reason="engine importa bcc (so Linux)")
+    from src.collectors.process_tree import ProcessTree, ProcessNode
+    m = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    m.lock = threading.Lock()
+    m.tree = ProcessTree()
+    m.tree.nodes[300] = ProcessNode(300, 1, "/usr/bin/curl", 0)
+    m.modo = modo
+    m.vigilancia = V.Vigilancia()
+    m.eventos_perdidos = 0
+    m._args_pendentes = {}
+    return E, m
+
+
+def test_dns_fora_da_janela_nao_toca_a_arvore():
+    """REPROVA 7263ddc: no modo continuo o DNS mexia na arvore fora da janela."""
+    _E, m = _motor("continuo")
+    ev = _EvNome(300, _consulta(b"c2.exemplo.test"))
+    m.bpf = {"dns_events": type("C", (), {"event": staticmethod(lambda d: ev)})()}
+    m.em_janela = False
+    m._handle_dns_event(0, None, 0)
+    assert m.tree.nodes[300].dns_queries == []
+    regs = m.vigilancia.recolher("continuo")["registros"]
+    assert [(r["tipo"], r["arquivo"]) for r in regs] == [("Q", "c2.exemplo.test")]
+    m.em_janela = True
+    m._handle_dns_event(0, None, 0)
+    assert m.tree.nodes[300].dns_queries == ["c2.exemplo.test"]
+
+
+def test_dns_fora_da_janela_no_hibrido_nao_vira_registro():
+    _E, m = _motor("hibrido")
+    ev = _EvNome(300, _consulta(b"a.b"))
+    m.bpf = {"dns_events": type("C", (), {"event": staticmethod(lambda d: ev)})()}
+    m.em_janela = False
+    m._handle_dns_event(0, None, 0)
+    assert m.vigilancia.recolher("hibrido")["registros"] == []
+
+
+# ------------------------------------------------------------------------------
+# AUD-075: leitura de memoria do usuario com guarda de versao
+# ------------------------------------------------------------------------------
+def test_nenhuma_leitura_de_usuario_sem_a_macro_com_guarda():
+    """REPROVA 7263ddc: bpf_probe_read_user* direto, e o programa nao carrega < 5.5."""
+    c = _c()
+    corpo = c[c.index("// Placeholder for the Python Agent PID"):]
+    for linha in corpo.splitlines():
+        if linha.strip().startswith("//"):
+            continue
+        assert not re.search(r"\bbpf_probe_read_user(_str)?\(", linha), linha
+    assert "#define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)" in c
+
+
+def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
+    corpo = _funcao(_c(), "int syscall__execve(")
+    codigo = "\n".join(l for l in corpo.splitlines() if not l.strip().startswith("//"))
+    assert "__builtin_memset" not in codigo
+    assert "if (lidos > 0) args_events.perf_submit" in corpo   # AUD-077
+
+
+# ------------------------------------------------------------------------------
+# AUD-076: mapas, perdas, stop garantido
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("assinatura", ["TRACEPOINT_PROBE(net, net_dev_xmit) {",
+                                        "TRACEPOINT_PROBE(net, netif_receive_skb) {",
+                                        "TRACEPOINT_PROBE(tcp, tcp_retransmit_skb) {",
+                                        "TRACEPOINT_PROBE(skb, kfree_skb) {"])
+def test_contadores_de_rede_so_dentro_da_janela(assinatura):
+    corpo = _funcao(_c(), assinatura)
+    assert "si_pode_enviar('R')" in corpo
+    assert corpo.index("si_pode_enviar('R')") < corpo.index("lookup_or_try_init")
+
+
+@pytest.mark.parametrize("assinatura, letra", [("int si_kp_udp_sendmsg(", "Q"),
+                                               ("int si_kp_tcp_sendmsg(", "Y")])
+def test_dns_e_sni_consultam_o_nivel_antes_de_copiar(assinatura, letra):
+    corpo = _funcao(_c(), assinatura)
+    depois = corpo[corpo.index("{\n") + 2:]           # depois da assinatura
+    primeira = [l.strip() for l in depois.splitlines()
+                if l.strip() and not l.strip().startswith("//")][0]
+    assert primeira.startswith("if (!si_pode_enviar('%s')) return 0;" % letra)
+
+
+def test_perda_contada_nos_quatro_canais():
+    motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
+    assert motor.count("lost_cb=self._evento_perdido") == 4
+
+
+def test_perda_contada_com_a_trava():
+    _E, m = _motor("hibrido")
+    contou = []
+    m.lock.acquire()
+    t = threading.Thread(target=lambda: (m._evento_perdido(3), contou.append(1)))
+    t.start()
+    time.sleep(0.2)
+    assert contou == []          # esperou a trava
+    m.lock.release()
+    t.join(2)
+    assert m.eventos_perdidos == 3
+
+
+def test_soma_do_continuo_tem_teto_de_processos():
+    v = V.Vigilancia()
+    for pid in range(V.MAX_PROCESSOS_SOMADOS + 5):
+        v.somar(pid, "x", "R", 10)
+    v.somar(1, "x", "TX", 7)
+    bloco = v.recolher("continuo")
+    assert len(bloco["somados_por_processo"]) == V.MAX_PROCESSOS_SOMADOS
+    assert bloco["somados_descartados"] == 5
+    assert bloco["somados_por_processo"]["1"]["enviados"] == 7
+
+
+def test_janela_fecha_mesmo_com_falha_na_espera(monkeypatch):
+    """REPROVA 7263ddc: excecao na espera deixava a janela aberta."""
+    D = pytest.importorskip("src.controllers.daemon_controller",
+                            reason="daemon_controller importa bcc (so Linux)")
+    paradas = []
+
+    class _Motor(object):
+        class tree(object):
+            @staticmethod
+            def reset():
+                pass
+
+        def start(self):
+            pass
+
+        def stop(self):
+            paradas.append(1)
+
+    d = object.__new__(D.DaemonController)
+    d.logger = logging.getLogger("teste")
+    d.capture_duration = 5
+    d.shutdown_event = threading.Event()
+
+    def _falha(_s):
+        raise RuntimeError("falha na espera")
+    monkeypatch.setattr(D.time, "sleep", _falha)
+    with pytest.raises(RuntimeError):
+        d.collect_and_store(_Motor(), 1)
+    assert paradas == [1]
+
+
+# ------------------------------------------------------------------------------
+# AUD-077: heuristicas com os argumentos, argumentos visiveis
+# ------------------------------------------------------------------------------
+class _ArgsEv(ctypes.Structure):
+    _fields_ = [("pid", ctypes.c_uint32), ("mais", ctypes.c_uint8),
+                ("args", ctypes.c_char * 192)]
+
+
+def test_argumentos_tardios_passam_pelas_heuristicas_uma_vez():
+    """REPROVA 7263ddc: curl de vida curta perdia o NET_TOOL."""
+    _E, m = _motor("hibrido")
+    ev = _ArgsEv(pid=300, mais=0)
+    bruto = b"-s".ljust(48, b"\0") + b"http://x.test/a.sh"
+    ctypes.memmove(ctypes.addressof(ev) + _ArgsEv.args.offset, bruto, len(bruto))
+    m.bpf = {"args_events": type("C", (), {"event": staticmethod(lambda d: ev)})()}
+    m.em_janela = True
+    no = m.tree.nodes[300]
+    no._exec_caminho = "/usr/bin/curl"
+    m._handle_args_event(0, None, 0)
+    assert no.cmd == "/usr/bin/curl -s http://x.test/a.sh"
+    assert "NET_TOOL" in no.context_tags
+    score = no.anomaly_score
+    m._check_heuristics(no)
+    assert no.anomaly_score == score          # idempotente
+
+
+def test_argumentos_de_fora_da_janela_aparecem():
+    from src.core.events import events_from_capture, EV_KERNEL
+    from src.exporters.html_report import render_eventos_entre_capturas
+    reg = dict(V.registro_do_evento("E", 9, 1, 0, "sh", "/usr/bin/curl", agora=5.0),
+               args="-s http://x.test")
+    payload = {"timestamp": 10.0, "eventos_entre_capturas": {
+        "modo": "hibrido", "desde": 1.0, "ate": 10.0, "descartados": 0, "registros": [reg]}}
+    ev = [e for e in events_from_capture(payload, "ag") if e["type"] == EV_KERNEL][0]
+    assert "http://x.test" in ev["subject"]
+    assert "/usr/bin/curl -s http://x.test" in render_eventos_entre_capturas(
+        payload["eventos_entre_capturas"])
+
+
+# ------------------------------------------------------------------------------
+# AUD-078: cadencia relida mesmo no mesmo segundo; allowed_agents em texto
+# ------------------------------------------------------------------------------
+def test_cadencia_forca_a_releitura(tmp_path):
+    D = pytest.importorskip("src.controllers.daemon_controller",
+                            reason="daemon_controller importa bcc (so Linux)")
+    arq = tmp_path / "config.yaml"
+    arq.write_text("daemon:\n  capture_every: 3600\n  idle_mode: true\n")
+    d = object.__new__(D.DaemonController)
+    d.logger = logging.getLogger("teste")
+    d.config_path = str(arq)
+    d.capture_every, d.idle_mode = 3600, True
+    d._config_mtime = os.path.getmtime(str(arq)) + 999   # o que o mtime igual causaria
+    vistos = []
+    d.reload_config_if_changed = lambda: vistos.append(d._config_mtime)
+    d._aplicar_cadencia({"capture_every": 600})
+    assert vistos == [-1]
+
+
+@pytest.mark.parametrize("valor, uuid, esperado", [
+    (UUID, UUID, True),
+    ("%s, 11111111-2222-3333-4444-555555555555" % UUID, UUID, True),
+    (UUID, "11111111-2222-3333-4444-555555555555", False),
+    ("", "x", True),
+])
+def test_allowed_agents_escrito_como_texto(valor, uuid, esperado):
+    """REPROVA 7263ddc: texto valia como 'aceitar todos'."""
+    srv = pytest.importorskip("src.controllers.server_controller",
+                              reason="server_controller importa process_tree (pwd)")
+    assert srv.agente_permitido({"server": {"allowed_agents": valor}}, uuid) is esperado
+
+
+# ------------------------------------------------------------------------------
+# AUD-079: seletor com ?lang=, teclado no fechar e na Manager
+# ------------------------------------------------------------------------------
+def test_seletor_troca_o_lang_da_url():
+    from src.core.i18n import seletor_de_idioma
+    html = seletor_de_idioma()
+    assert "u.searchParams.set('lang','en')" in html
+    assert "u.searchParams.set('lang','pt-BR')" in html
+
+
+def test_fechar_da_ajuda_e_manager_pelo_teclado():
+    srv = pytest.importorskip("src.controllers.server_controller",
+                              reason="server_controller importa process_tree (pwd)")
+    bolha = srv._bolha_ajuda("t", "x")
+    fechar = bolha[bolha.index("class='fechar-ajuda'"):]
+    assert "onkeydown=" in fechar.split(">")[0]
+    assert "document.addEventListener('keydown'" in srv.JS_MANAGER_VIVO
+    assert "ev.key!=='Enter'&&ev.key!==' '" in srv.JS_MANAGER_VIVO
+
+
+# ------------------------------------------------------------------------------
+# AUD-080: Manager sem pedidos sobrepostos e parando no 401; rotas exatas
+# ------------------------------------------------------------------------------
+def test_manager_um_pedido_de_cada_vez_e_para_no_401():
+    srv = pytest.importorskip("src.controllers.server_controller",
+                              reason="server_controller importa process_tree (pwd)")
+    js = srv.JS_MANAGER_VIVO
+    assert "if(emCurso)return;emCurso=true;" in js
+    assert "r.status===401){clearInterval(relogio);" in js
+
+
+@pytest.fixture
+def servidor():
+    srv = pytest.importorskip("src.controllers.server_controller",
+                              reason="server_controller importa process_tree (pwd)")
+
+    class _Ctl(object):
+        auth_enabled = False
+        auth_hash = auth_user = ""
+        logger = logging.getLogger("teste")
+        config = {"server": {}}
+        db = None
+
+    httpd = HTTPServer(("127.0.0.1", 0), srv.ServerHTTPHandler)
+    httpd.controller = _Ctl()
+    t = threading.Thread(target=httpd.serve_forever)
+    t.daemon = True
+    t.start()
+    try:
+        yield httpd
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+@pytest.mark.parametrize("caminho", ["/executivo/lixo/%s" % UUID, "/cadencia/lixo/%s" % UUID])
+def test_rota_com_segmento_a_mais_e_recusada(servidor, caminho):
+    """REPROVA 7263ddc: split('/')[-1] aceitava /executivo/<lixo>/<uuid>."""
+    c = http.client.HTTPConnection("127.0.0.1", servidor.server_address[1], timeout=10)
+    c.request("GET", caminho)
+    r = c.getresponse()
+    r.read()
+    c.close()
+    assert r.status == 400

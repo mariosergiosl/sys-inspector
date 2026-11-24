@@ -110,7 +110,8 @@ def test_conexao_aceita_v4_e_v6():
 # ------------------------------------------------------------------------------
 def test_stop_espera_a_thread_fora_do_lock():
     """REPROVA o stop anterior: o join dentro do lock esgotava os 2 s."""
-    from src.core.engine import SysInspectorEngine
+    E = pytest.importorskip("src.core.engine", reason="engine importa bcc (so Linux)")
+    SysInspectorEngine = E.SysInspectorEngine
     eng = SysInspectorEngine.__new__(SysInspectorEngine)
     eng.lock = threading.Lock()
     eng.running = True

@@ -110,9 +110,13 @@ def seletor_de_idioma():
         partes.append(
             "<a href='#' class='navlink si-lang' data-lang='%s' style='%s' "
             "title='%s' onclick=\"document.cookie='%s=%s;path=/;samesite=strict';"
-            "location.reload();return false;\">%s</a>"
+            # [AUD-079] O ?lang= da URL vence o cookie: so recarregar mantinha
+            # o idioma antigo. Troca o parametro, se houver, e recarrega.
+            "var u=new URL(location.href);if(u.searchParams.has('lang'))"
+            "{u.searchParams.set('lang','%s');location.href=u.toString();}"
+            "else{location.reload();}return false;\">%s</a>"
             % (codigo, marca, t("Idioma da interface"), NOME_DO_COOKIE, codigo,
-               rotulo))
+               codigo, rotulo))
     return "<span class='si-idiomas' style='margin-left:8px'>%s</span>" % (
         "<span style='color:#a0a0a0'>|</span>".join(partes))
 

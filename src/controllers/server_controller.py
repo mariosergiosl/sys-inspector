@@ -456,6 +456,10 @@ def agente_permitido(config, agent_uuid):
     pedido, para a recarga de configuracao valer sem reiniciar.
     """
     lista = ((config or {}).get("server") or {}).get("allowed_agents") or []
+    # [AUD-078] Escrito como texto ("uuid1, uuid2") por engano, valia como
+    # "aceitar todos" sem aviso: o texto passa a ser lido como a lista.
+    if isinstance(lista, str):
+        lista = [p for p in re.split(r"[\s,;]+", lista) if p]
     if not isinstance(lista, (list, tuple)) or not lista:
         return True
     aceitos = set(str(x).strip().lower() for x in lista)
@@ -586,27 +590,41 @@ JS_MANAGER_VIVO = (
     "f.title=on?'Linha fixada no topo: clique para soltar':'Fixar esta linha no topo';}});}"
     "function atual(){return Array.from(document.querySelectorAll('table.tab-manager tr.linha-agente'))"
     ".map(function(r){return r.dataset.uuid;});}"
-    "document.addEventListener('click',function(ev){var t=ev.target;"
-    "if(!t.closest)return;var b=t.closest('.fixar,.mover');if(!b)return;ev.preventDefault();"
+    "function botao(ev){var t=ev.target;if(!t.closest)return null;return t.closest('.fixar,.mover');}"
+    # [AUD-079] Enter e Espaco nos controles de fixar e mover; o Espaco num
+    # <a href='#'> rolava a pagina.
+    "document.addEventListener('keydown',function(ev){if(ev.key!=='Enter'&&ev.key!==' ')return;"
+    "var b=botao(ev);if(!b)return;ev.preventDefault();acao(b);});"
+    "document.addEventListener('click',function(ev){var b=botao(ev);if(!b)return;"
+    "ev.preventDefault();acao(b);});"
+    "function acao(b){"
     "var u=b.closest('tr').dataset.uuid,o=ler();o.fixos=o.fixos||[];o.ordem=atual();"
     "if(b.classList.contains('fixar')){var i=o.fixos.indexOf(u);"
     "if(i>=0)o.fixos.splice(i,1);else o.fixos.push(u);}"
     "else{var k=o.ordem.indexOf(u),d=b.dataset.dir==='up'?-1:1,j=k+d;"
     "if(k>=0&&j>=0&&j<o.ordem.length){o.ordem[k]=o.ordem[j];o.ordem[j]=u;}}"
-    "gravar(o);aplicar();});"
-    "var falhas=0;"
-    "function atualizar(){fetch(location.pathname+location.search,{credentials:'same-origin'})"
-    ".then(function(r){if(!r.ok)throw new Error(r.status);return r.text();})"
+    "gravar(o);aplicar();}"
+    # [AUD-080] Um pedido de cada vez, e 401 para a atualizacao: com a
+    # sessao vencida, cada 30 s era mais um pedido recusado.
+    "var falhas=0,emCurso=false,relogio=null;"
+    "function atualizar(){if(emCurso)return;emCurso=true;"
+    "fetch(location.pathname+location.search,{credentials:'same-origin'})"
+    ".then(function(r){if(r.status===401){clearInterval(relogio);"
+    "var e=document.getElementById('estado-atualizacao');"
+    "if(e){e.textContent='sessao expirada: recarregue a pagina para entrar de novo';"
+    "e.style.color='#ff8c42';}throw new Error('401');}"
+    "if(!r.ok)throw new Error(r.status);return r.text();})"
     ".then(function(t){var d=new DOMParser().parseFromString(t,'text/html');"
     "['table.tab-manager tbody','#faixas-topo','#contagem-agentes'].forEach(function(sel){"
     "var novo=d.querySelector(sel),velho=document.querySelector(sel);"
     "if(novo&&velho)velho.innerHTML=novo.innerHTML;});"
     "falhas=0;var e=document.getElementById('estado-atualizacao');"
     "if(e){e.textContent='atualizado as '+new Date().toLocaleTimeString();e.style.color='#6a9955';}"
-    "aplicar();if(window.siTick)siTick();})"
-    ".catch(function(){falhas++;var e=document.getElementById('estado-atualizacao');"
+    "aplicar();if(window.siTick)siTick();emCurso=false;})"
+    ".catch(function(err){emCurso=false;if(String(err&&err.message)==='401')return;"
+    "falhas++;var e=document.getElementById('estado-atualizacao');"
     "if(e){e.textContent='falha ao atualizar ('+falhas+'), tentando de novo';e.style.color='#ff8c42';}});}"
-    "setInterval(atualizar,30000);"
+    "relogio=setInterval(atualizar,30000);"
     "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',aplicar);else aplicar();"
     "})();</script>")
 
@@ -738,7 +756,9 @@ def _bolha_ajuda(titulo, conteudo):
             "onkeydown=\"teclaAjuda(event, this)\">?</span>"
             "<span class='balao' role='dialog'>"
             "<span class='fechar-ajuda' role='button' tabindex='0' title='Fechar' "
-            "onclick=\"alternarAjuda(this.closest('.ajuda').firstChild, false)\""
+            "onclick=\"alternarAjuda(this.closest('.ajuda').firstChild, false)\" "
+            "onkeydown=\"if(event.key==='Enter'||event.key===' '){event.preventDefault();"
+            "alternarAjuda(this.closest('.ajuda').firstChild, false);}\""
             ">&#10005;</span>"
             "<b style='color:#4ec9b0;font-size:11px'>%s</b>%s</span></span>"
             % (_esc(titulo), conteudo))
@@ -1520,8 +1540,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return
 
         elif rota.startswith('/executivo/'):
-            # [F-061] Relatorio executivo de uma captura.
-            alvo_ex = rota.strip('/').split('/')[-1]
+            # [F-061] Relatorio executivo de uma captura. [AUD-080] Exatamente
+            # /executivo/<uuid>: segmento a mais e recusado.
+            partes_ex = rota.strip('/').split('/')
+            alvo_ex = partes_ex[1] if len(partes_ex) == 2 else ""
             if not id_valido(alvo_ex):
                 self._recusa_id(alvo_ex)
                 return
@@ -1537,7 +1559,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._serve_detalhe(controller, partes[1], partes[2])
 
         elif rota.startswith('/cadencia/'):
-            alvo_cad = rota.strip('/').split('/')[-1]
+            partes_cad = rota.strip('/').split('/')
+            alvo_cad = partes_cad[1] if len(partes_cad) == 2 else ""
             if not id_valido(alvo_cad):
                 self._recusa_id(alvo_cad)
                 return
@@ -1546,7 +1569,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif rota.startswith('/cmdcadencia/'):
             # [F-217] POST do formulario da tela de cadencia. Passou pelas
             # guardas de cima (credencial, POST, mesma origem).
-            alvo_cad = rota.strip('/').split('/')[-1]
+            partes_cad = rota.strip('/').split('/')
+            alvo_cad = partes_cad[1] if len(partes_cad) == 2 else ""
             if not id_valido(alvo_cad):
                 self._recusa_id(alvo_cad)
                 return

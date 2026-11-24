@@ -410,7 +410,7 @@ class DaemonController:
             self.logger.info("[ESCALATION] Gatilho ignorado (cenario de teste de pe): %s",
                              gatilho.get("descricao"))
             return
-        ja_pendente = self.escalada.pendente is not None
+        ja_pendente = self.escalada.tem_pendente()
         if self.escalada.pedir(gatilho):
             # Um aviso por escalada pedida; gatilhos que chegam com uma ja
             # pendente so entram no nivel de depuracao (visto na .161: uma
@@ -620,7 +620,10 @@ class DaemonController:
         if valores["idle_mode"] is not None:
             self.idle_mode = valores["idle_mode"]
         # A releitura refaz o transmissor, e o proximo check-in ja informa os
-        # valores novos ao servidor.
+        # valores novos ao servidor. [AUD-078] O mtime guardado e descartado:
+        # num sistema de arquivos de resolucao de 1 s, a gravacao no mesmo
+        # segundo da releitura anterior deixava o mtime igual e nada era relido.
+        self._config_mtime = -1
         self.reload_config_if_changed()
         self.logger.info("[CMD] Cadence written to %s: capture_every=%ss "
                          "idle_mode=%s", self.config_path, self.capture_every,
@@ -909,16 +912,19 @@ class DaemonController:
         # B. Start eBPF Polling
         engine.start()
 
-        # Wait for capture duration (responsive sleep)
-        elapsed = 0
-        while elapsed < duracao:
-            if self.shutdown_event.is_set():
-                break
-            time.sleep(1)
-            elapsed += 1
-
-        # B. Stop eBPF Polling
-        engine.stop()
+        # Wait for capture duration (responsive sleep). [AUD-076] O stop vem no
+        # finally: uma excecao na espera deixava a janela aberta, com o nivel 2
+        # no kernel ate a captura seguinte.
+        try:
+            elapsed = 0
+            while elapsed < duracao:
+                if self.shutdown_event.is_set():
+                    break
+                time.sleep(1)
+                elapsed += 1
+        finally:
+            # B. Stop eBPF Polling
+            engine.stop()
 
         if self.shutdown_event.is_set():
             return

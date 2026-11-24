@@ -285,6 +285,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Network bytes, retransmissions and drops count the capture window**, not
+  the time since the agent started: the kernel counters are zeroed when each
+  window opens. Before, they never were, and the maps also filled with
+  processes long gone.
+
 - Disk reads and writes are summed per process inside the kernel instead of
   one event per operation, which competed with the security events.
 - Outside the capture window, the processes the agent itself starts are not
@@ -386,6 +391,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capture was taken.
 
 ### Fixed
+
+- Outside the capture window, disk reads and writes and the network counters
+  kept being summed in the kernel maps in the capture and hybrid modes; a full
+  map then refused new processes inside the window. Measured on the lab host:
+  after 8 MB of disk and a download outside the window, the maps stay empty.
+- The probes called `bpf_probe_read_user` directly, which only exists from
+  kernel 5.5 on, so the program did not load on older kernels; every read of
+  user memory now goes through a version guard, and the large `memset` of the
+  execve arguments is gone.
+- The escalation state is changed under a lock (the trigger arrives on the
+  probe reading thread); DNS and SNI no longer touch the process tree outside
+  the window (in the continuous mode they become records).
+- Lost events are counted on all four probe channels, under the lock; DNS and
+  SNI check the probe level before copying the packet; the continuous mode
+  caps the processes it sums; the capture window always closes, even after an
+  error while waiting.
+- Arguments that arrive after the execve go through the command line
+  heuristics (a short-lived `curl ...` kept its network tool badge), the
+  heuristics add each weight once, the arguments of records outside the
+  window show in the report and the timeline, and an empty `argv[1]` no
+  longer drops the other arguments.
+- The cadence written by the Manager is always reloaded, even within the same
+  second as the previous reload; `server.allowed_agents` written as text is
+  read as the list instead of allowing every agent.
+- The PT / EN switch works when the address carries `?lang=`; the close mark of
+  the help bubbles and the pin and move controls of the Manager answer Enter
+  and Space; the Manager refresh sends one request at a time and stops on 401;
+  `/executivo/` and `/cadencia/` refuse an extra path segment.
 
 - **Every kprobe fired twice.** BCC attaches by itself any function named
   `kprobe__...` or `kretprobe__...`, and the engine attached the same ones

@@ -22,6 +22,7 @@ import struct
 import traceback
 import threading
 import ctypes
+import itertools
 from bcc import BPF
 
 # Internal Modules
@@ -265,9 +266,12 @@ class SysInspectorEngine:
                     if caminho and not no.exec_args:
                         no.cmd = "%s %s" % (caminho, texto)
                         no.exec_args = texto
+                        # [AUD-077] Com os argumentos, as heuristicas da linha
+                        # de comando valem de novo (curl, nc, /tmp no argumento).
+                        self._check_heuristics(no)
                         return
                 else:
-                    for reg in reversed(list(self.vigilancia._registros)[-50:]):
+                    for reg in itertools.islice(reversed(self.vigilancia._registros), 50):
                         if reg.get("pid") == pid and reg.get("tipo") == "E":
                             if not reg.get("args"):
                                 reg["args"] = texto
@@ -289,11 +293,14 @@ class SysInspectorEngine:
             print("[!] eBPF: falha ao marcar a janela: %s" % exc)
 
     def _evento_perdido(self, quantos):
-        """[C-026] Chamado pelo BCC quando o buffer transbordou."""
+        """[C-026] Chamado pelo BCC quando um dos buffers transbordou."""
         try:
-            self.eventos_perdidos += int(quantos)
+            quantos = int(quantos)
         except (TypeError, ValueError):
-            self.eventos_perdidos += 1
+            quantos = 1
+        # [AUD-076] Com a trava: recolher_vigilancia le e zera o contador.
+        with self.lock:
+            self.eventos_perdidos += quantos
 
     def _fora_da_janela(self, event, ev_type, filename):
         """
@@ -382,6 +389,16 @@ class SysInspectorEngine:
                     self.vigilancia.somar(k.value, "", 'R', int(v.lidos))
                     self.vigilancia.somar(k.value, "", 'W', int(v.gravados))
             tabela.clear()
+            # [AUD-076] Contadores de rede da janela: ate 2026-11-24 nunca eram
+            # zerados e somavam desde que o agente subiu, e o mapa enchia de
+            # processos ja encerrados. No continuo, o de fora vai para o somado.
+            for mapa, tipo in (("net_bytes_sent", "TX"), ("net_bytes_recv", "RX"),
+                               ("tcp_retrans_map", None), ("tcp_drop_map", None)):
+                rede = self.bpf[mapa]
+                if self.modo == MODO_CONTINUO and tipo:
+                    for k, v in rede.items():
+                        self.vigilancia.somar(k.value, "", tipo, int(v.value))
+                rede.clear()
         except Exception as exc:
             print("[!] eBPF: falha ao zerar a soma de I/O: %s" % exc)
 
@@ -464,20 +481,26 @@ class SysInspectorEngine:
                     pass
 
     def _check_heuristics(self, node):
-        """Applies static anomaly detection rules."""
+        """
+        Applies static anomaly detection rules.
+
+        Idempotente desde 2026-11-24 (AUD-077): pode ser rechamada quando os
+        argumentos do execve chegam depois, e cada marca soma o peso uma vez.
+        """
+        ja_tinha = set(node.context_tags)
         score = 0
         # Inspeciona a linha inteira: o payload pode estar num argumento,
         # executado por um interpretador legitimo.
         if unsafe_path_in_cmdline(node.cmd):
-            score += 10
+            if "UNSAFE" not in ja_tinha: score += 10
             if "UNSAFE" not in node.context_tags: node.context_tags.append("UNSAFE")
 
         if "(deleted)" in node.cmd:
-            score += 5
+            if "DELETED" not in ja_tinha: score += 5
             if "DELETED" not in node.context_tags: node.context_tags.append("DELETED")
 
         if any(x in node.cmd for x in ["nc ", "ncat", "socat", "curl ", "wget ", "nmap "]):
-            score += 5
+            if "NET_TOOL" not in ja_tinha: score += 5
             if "NET_TOOL" not in node.context_tags: node.context_tags.append("NET_TOOL")
 
         node.anomaly_score += score
@@ -746,6 +769,11 @@ class SysInspectorEngine:
             if not nome:
                 return
             with self.lock:
+                # [AUD-074] Fora da janela a arvore nao e tocada (o agente a
+                # zera e serializa sem a trava): vira registro, no modo continuo.
+                if not self.em_janela:
+                    self._registro_de_nome('Q', evento, nome)
+                    return
                 no = self.tree.nodes.get(evento.pid)
                 if no is not None and nome not in no.dns_queries:
                     no.dns_queries.append(nome)
@@ -769,11 +797,21 @@ class SysInspectorEngine:
             if not nome:
                 return
             with self.lock:
+                if not self.em_janela:
+                    self._registro_de_nome('Y', evento, nome)
+                    return
                 no = self.tree.nodes.get(evento.pid)
                 if no is not None and nome not in no.tls_sni:
                     no.tls_sni.append(nome)
         except Exception as exc:
             print("[!] eBPF: falha ao tratar evento TLS/SNI: %s" % exc)
+
+    def _registro_de_nome(self, tipo, evento, nome):
+        """DNS ('Q') ou SNI ('Y') fora da janela: registro, no modo continuo."""
+        if self.modo != MODO_CONTINUO or int(evento.pid) == os.getpid():
+            return
+        comm = bytes(bytearray(evento.comm)).split(b"\0", 1)[0].decode("utf-8", "replace")
+        self.vigilancia.registrar(registro_do_evento(tipo, evento.pid, 0, 0, comm, nome))
 
     def _poll_loop(self):
         """Background thread loop to drain perf buffers."""
@@ -804,18 +842,21 @@ class SysInspectorEngine:
                 # opcional: num kernel onde ela nao anexou, o mapa existe mas
                 # nunca recebe nada, e a falta do canal nao pode derrubar a coleta.
                 try:
-                    self.bpf["dns_events"].open_perf_buffer(self._handle_dns_event)
+                    self.bpf["dns_events"].open_perf_buffer(self._handle_dns_event,
+                                                            lost_cb=self._evento_perdido)
                 except Exception as exc:
                     print("[!] eBPF: canal DNS indisponivel: %s" % exc)
                 # Canal proprio do SNI, pelo mesmo motivo do DNS: buffer grande
                 # nao cabe no evento comum, e a sonda e opcional.
                 try:
-                    self.bpf["tls_events"].open_perf_buffer(self._handle_tls_event)
+                    self.bpf["tls_events"].open_perf_buffer(self._handle_tls_event,
+                                                            lost_cb=self._evento_perdido)
                 except Exception as exc:
                     print("[!] eBPF: canal TLS/SNI indisponivel: %s" % exc)
                 # [C-168] Argumentos do execve, canal proprio.
                 try:
-                    self.bpf["args_events"].open_perf_buffer(self._handle_args_event)
+                    self.bpf["args_events"].open_perf_buffer(self._handle_args_event,
+                                                             lost_cb=self._evento_perdido)
                 except Exception as exc:
                     print("[!] eBPF: canal de argumentos indisponivel: %s" % exc)
                 self._perf_buffer_aberto = True

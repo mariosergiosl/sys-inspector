@@ -418,6 +418,7 @@ def test_conteiner_sobe_com_login_do_painel():
     assert modelo["network"]["auth"]["password_hash"] == "__PASSWORD_HASH__"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="preexec_fn e umask so em POSIX (AUD-080)")
 def test_primeira_subida_grava_senha_e_hash_que_confere(tmp_path):
     werkzeug = pytest.importorskip("werkzeug.security")
     import yaml

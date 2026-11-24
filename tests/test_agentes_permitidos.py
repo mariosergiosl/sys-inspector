@@ -96,7 +96,9 @@ def test_lista_vazia_aceita_todos(servidor):
     ({}, OUTRO, True),
     ({"server": {}}, OUTRO, True),
     ({"server": {"allowed_agents": None}}, OUTRO, True),
-    ({"server": {"allowed_agents": "texto"}}, OUTRO, True),
+    # Revisto em 2026-11-24 (AUD-078): texto e lido como a lista; antes valia
+    # como "aceitar todos" sem aviso.
+    ({"server": {"allowed_agents": "texto"}}, OUTRO, False),
     ({"server": {"allowed_agents": [PERMITIDO]}}, PERMITIDO, True),
     ({"server": {"allowed_agents": [PERMITIDO]}}, " %s " % PERMITIDO.upper(), True),
     ({"server": {"allowed_agents": [PERMITIDO]}}, OUTRO, False),

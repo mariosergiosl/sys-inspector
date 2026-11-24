@@ -30,6 +30,7 @@
 
 import collections
 import os
+import threading
 import time
 
 MODO_CAPTURA = "captura"
@@ -48,7 +49,7 @@ NIVEL_FORA_DA_JANELA = {MODO_CAPTURA: NIVEL_NADA, MODO_HIBRIDO: NIVEL_SEGURANCA,
 # Tipos de evento de baixa frequencia (a mesma lista do si_pode_enviar do .c).
 TIPOS_SEGURANCA = "ESMPGZBCTKLUHJV"
 # No modo continuo, fora da janela, tambem viram registro.
-TIPOS_REGISTRO_CONTINUO = TIPOS_SEGURANCA + "NA"
+TIPOS_REGISTRO_CONTINUO = TIPOS_SEGURANCA + "NAQY"
 # Somados por processo, nunca guardados um a um.
 TIPOS_SOMADOS = "RWO"
 
@@ -61,12 +62,15 @@ NOME_DO_TIPO = {
     "N": "conexao de saida", "A": "conexao aceita",
     "H": "data de arquivo alterada", "J": "arquivo zerado ou cortado",
     "V": "arquivo especial criado",
+    "Q": "consulta DNS", "Y": "nome do destino TLS (SNI)",
 }
 
 # Teto de registros guardados entre duas capturas. Acima disso, conta-se o
 # que foi descartado: a perda fica dita, nunca silenciosa.
 MAX_REGISTROS = 5000
 MAX_ARQUIVOS_POR_PROCESSO = 50
+# [AUD-076] Teto de processos na soma do modo continuo; acima dele, contado.
+MAX_PROCESSOS_SOMADOS = 2000
 
 # Programas que trocam para root por oficio (regra "root sem sudo").
 TROCADORES_CONHECIDOS = frozenset((
@@ -141,6 +145,7 @@ class Vigilancia(object):
         self._registros = collections.deque()
         self._descartados = 0
         self._somados = {}
+        self._somados_descartados = 0
         self._desde = agora()
 
     def registrar(self, registro):
@@ -152,13 +157,19 @@ class Vigilancia(object):
         return regra_disparada(registro, self.regras)
 
     def somar(self, pid, comm, tipo, valor=0, arquivo=""):
-        """Modo continuo: I/O e arquivos abertos somados por processo."""
+        """Modo continuo: I/O, rede e arquivos abertos somados por processo."""
+        if int(pid) not in self._somados and len(self._somados) >= MAX_PROCESSOS_SOMADOS:
+            self._somados_descartados += 1
+            return
         item = self._somados.setdefault(int(pid), {"comm": comm, "lidos": 0,
                                                    "gravados": 0, "arquivos": []})
         if tipo == "R":
             item["lidos"] += int(valor or 0)
         elif tipo == "W":
             item["gravados"] += int(valor or 0)
+        elif tipo in ("TX", "RX"):
+            chave = "enviados" if tipo == "TX" else "recebidos"
+            item[chave] = item.get(chave, 0) + int(valor or 0)
         elif tipo == "O" and arquivo and arquivo not in item["arquivos"] \
                 and len(item["arquivos"]) < MAX_ARQUIVOS_POR_PROCESSO:
             item["arquivos"].append(arquivo)
@@ -172,9 +183,12 @@ class Vigilancia(object):
         if self._somados:
             bloco["somados_por_processo"] = dict(
                 (str(k), v) for k, v in self._somados.items())
+        if self._somados_descartados:
+            bloco["somados_descartados"] = self._somados_descartados
         self._registros.clear()
         self._descartados = 0
         self._somados = {}
+        self._somados_descartados = 0
         self._desde = agora
         return bloco
 
@@ -212,6 +226,9 @@ class Escalada(object):
         self.regras = (set(r for r in regras if r in REGRAS)
                        if isinstance(regras, (list, tuple)) else set(REGRAS))
         self._agora = agora
+        # [AUD-074] O gatilho chega pela thread de leitura das sondas e o laco
+        # principal consome: o estado da escalada so muda com a trava.
+        self._trava = threading.RLock()
         self.pendente = None
         self._ultima = 0.0
         self._cadeia = 0
@@ -225,42 +242,52 @@ class Escalada(object):
         """
         if not self.ligada:
             return False
-        agora = self._agora()
-        if self._inicio_cadeia and agora - self._inicio_cadeia > self.janela_da_cadeia:
-            self._cadeia = 0
-            self._inicio_cadeia = 0.0
-        if self._cadeia >= self.max_cadeia:
-            self.teto_atingido = {"quando": agora, "cadeia": self._cadeia,
-                                  "gatilho_recusado": gatilho}
-            return False
-        if self.pendente is None:
-            self.pendente = gatilho
-        return True
+        with self._trava:
+            agora = self._agora()
+            if self._inicio_cadeia and agora - self._inicio_cadeia > self.janela_da_cadeia:
+                self._cadeia = 0
+                self._inicio_cadeia = 0.0
+            if self._cadeia >= self.max_cadeia:
+                self.teto_atingido = {"quando": agora, "cadeia": self._cadeia,
+                                      "gatilho_recusado": gatilho}
+                return False
+            if self.pendente is None:
+                self.pendente = gatilho
+            return True
+
+    def tem_pendente(self):
+        """Ha escalada esperando (lida com a trava)."""
+        with self._trava:
+            return self.pendente is not None
 
     def pronta(self):
         """Gatilho a atender agora, respeitando o intervalo minimo, ou None."""
-        if self.pendente is None:
-            return None
-        if self._ultima and self._agora() - self._ultima < self.intervalo_minimo:
-            return None
-        return self.pendente
+        with self._trava:
+            if self.pendente is None:
+                return None
+            if self._ultima and self._agora() - self._ultima < self.intervalo_minimo:
+                return None
+            return self.pendente
 
     def iniciar(self):
         """A captura de escalada comecou: consome o pendente, avanca a cadeia."""
-        gatilho = self.pendente
-        self.pendente = None
-        agora = self._agora()
-        if not self._cadeia:
-            self._inicio_cadeia = agora
-        self._cadeia += 1
-        self._ultima = agora
-        return {"gatilho": gatilho, "cadeia": self._cadeia, "max_cadeia": self.max_cadeia,
+        with self._trava:
+            gatilho = self.pendente
+            self.pendente = None
+            agora = self._agora()
+            if not self._cadeia:
+                self._inicio_cadeia = agora
+            self._cadeia += 1
+            self._ultima = agora
+            cadeia = self._cadeia
+        return {"gatilho": gatilho, "cadeia": cadeia, "max_cadeia": self.max_cadeia,
                 "intervalo_minimo": self.intervalo_minimo, "duracao": self.duracao}
 
     def encerrar_cadeia(self):
         """Sem achado novo: a cadeia termina e a proxima escalada recomeca do 1."""
-        self._cadeia = 0
-        self._inicio_cadeia = 0.0
+        with self._trava:
+            self._cadeia = 0
+            self._inicio_cadeia = 0.0
 
 
 def chave_do_achado(achado):

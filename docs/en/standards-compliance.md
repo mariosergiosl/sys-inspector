@@ -57,7 +57,7 @@ reporting**.
 | Collection | **Covered** | 33 eBPF instrumentation points and 8 static collectors |
 | Examination (extract the relevant from the volume) | **Covered** | `src/core/findings.py` (`Finding` model with a single severity scale and a stable fingerprint), deduplication and severity ordering |
 | Analysis (correlate across sources) | **Partial** | `src/core/correlation.py` correlates static findings with runtime and builds ATT&CK chains. Correlation **across captures** of the same series is weak (items `C-156` and `F-218`) |
-| Reporting | **Partial** | HTML report with Findings, Processes and ATT&CK tabs. Missing the report as an exportable **file** (item `C-149`) and the executive report (`F-061`) |
+| Reporting | **Partial** | HTML report with Findings, Processes and ATT&CK tabs, downloadable as a file from the server (`C-149`), and an executive report per capture (`F-061`). Missing a report format other than HTML (PDF, Markdown: `F-060`) |
 | Timeline as a product of analysis | **Partial** | A timeline screen and `src/core/events.py` exist, but events are **derived from the capture** (`events_from_capture`), so they inherit the snapshot's blindness (item `C-155`) |
 
 ---

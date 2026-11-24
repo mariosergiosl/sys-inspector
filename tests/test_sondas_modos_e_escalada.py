@@ -258,6 +258,8 @@ def test_registros_entram_na_linha_do_tempo_com_o_instante_deles():
 
 
 def test_alerta_diz_a_origem_da_escalada():
+    pytest.importorskip("src.controllers.server_controller",
+                        reason="server_controller importa process_tree (pwd, so Linux)")
     from src.core.notify import Notifier
     from src.controllers.server_controller import origem_da_escalada
     origem = origem_da_escalada(_payload())
@@ -282,7 +284,9 @@ def test_relatorio_mostra_a_escalada_e_os_eventos_de_fora():
 
 
 def test_executivo_diz_que_a_captura_veio_de_escalada():
+    pt = pytest.importorskip("src.collectors.process_tree",
+                             reason="process_tree importa pwd (so Linux)")
     from src.exporters.html_report import gerar_relatorio_executivo
-    from src.collectors.process_tree import ProcessTree
+    ProcessTree = pt.ProcessTree
     html = gerar_relatorio_executivo(_payload(), ProcessTree(), "9")
     assert "Captura disparada por escalada 1/3: programa executado de /tmp" in html
