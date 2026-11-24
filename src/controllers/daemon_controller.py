@@ -17,7 +17,7 @@
 import os
 import time
 import logging
-# import threading
+import threading
 # import json
 
 # Imports from Core
@@ -35,6 +35,10 @@ from src.core.custody import build_for_capture
 from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
                                CMD_CADENCE)
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
+from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
+
+# Teto do conjunto de achados conhecidos (o que define "achado novo").
+MAX_ACHADOS_CONHECIDOS = 5000
 from src.core.executed import ExecutionLedger
 
 
@@ -286,6 +290,21 @@ class DaemonController:
             # Instantiating the correct class name
             engine = SysInspectorEngine(self.config)
             self.logger.info("[CORE] eBPF Engine initialized/compiled.")
+            # [F-241] Gatilhos da vigilancia e limites da escalada.
+            self.escalada = Escalada(self.config)
+            self._acorda = threading.Event()
+            self._achados_conhecidos = set()
+            # Motor sem vigilancia (versao anterior, ou motor de teste): o
+            # laco segue sem gatilho, em vez de o agente nao subir.
+            if getattr(engine, "vigilancia", None) is not None:
+                engine.vigilancia.regras = self.escalada.regras
+                engine.ao_gatilho = self._gatilho
+            self.logger.info("[PROBES] Modo das sondas: %s; escalada %s (intervalo "
+                             "minimo %ss, cadeia ate %d, duracao %ss)",
+                             getattr(engine, "modo", "?"),
+                             "ligada" if self.escalada.ligada else "desligada",
+                             self.escalada.intervalo_minimo, self.escalada.max_cadeia,
+                             self.escalada.duracao)
         except Exception as e:
             self.logger.critical(f"eBPF Engine Init Failed: {e}")
             return
@@ -309,8 +328,23 @@ class DaemonController:
             motivo = self._motivo_para_capturar()
             if motivo:
                 try:
-                    # Delegate collection logic, passing the persistent engine
-                    self.collect_and_store(engine, cycle_count)
+                    # Delegate collection logic, passing the persistent engine.
+                    # Um caminho de coleta so: a escalada muda o rotulo e a
+                    # duracao, nunca a rotina (o --once e os testes dependem
+                    # de ser a mesma).
+                    info = None
+                    if motivo == "escalation":
+                        info = self.escalada.iniciar()
+                        self.logger.warning("[ESCALATION] Captura de escalada %d/%d: %s",
+                                            info["cadeia"], info["max_cadeia"],
+                                            (info.get("gatilho") or {}).get("descricao"))
+                    # A escalada em curso vai por atributo: a chamada fica a
+                    # mesma de sempre.
+                    self._escalada_em_curso = info
+                    try:
+                        self.collect_and_store(engine, "escalation" if info else cycle_count)
+                    finally:
+                        self._escalada_em_curso = None
                     self._ultima_captura = time.time()
                 except Exception as e:
                     self.logger.error(f"[CYCLE #{cycle_count}] Critical Failure: {e}", exc_info=True)
@@ -340,11 +374,57 @@ class DaemonController:
             # 5. Sleep Interval (Idle Time)
             if not self.shutdown_event.is_set():
                 self.logger.info(f"[WAIT] Sleeping for {self.interval}s...")
-                self.shutdown_event.wait(self.interval)
+                self._dormir(self.interval)
 
-        # Cleanup on exit
-        # engine.cleanup()  # on future
+        # [C-130] Desmonta o motor: para a leitura, cala e desanexa as sondas.
+        try:
+            if hasattr(engine, "cleanup"):
+                engine.cleanup()
+        except Exception as exc:
+            self.logger.error("[CORE] Engine cleanup failed: %s", exc)
         self.logger.info("[DAEMON] Shutdown complete.")
+
+    def _dormir(self, segundos):
+        """
+        Pausa entre ciclos que acaba antes quando chega pedido de encerramento
+        ou um gatilho de escalada (F-241): a captura de escalada nao espera o
+        intervalo inteiro.
+        """
+        acorda = getattr(self, "_acorda", None)
+        limite = time.time() + float(segundos or 0)
+        while not self.shutdown_event.is_set() and time.time() < limite:
+            if acorda is not None and acorda.is_set():
+                acorda.clear()
+                return
+            self.shutdown_event.wait(min(1.0, max(0.0, limite - time.time())))
+
+    def _gatilho(self, gatilho):
+        """
+        [F-241] Chamado pelo motor quando um registro de fora da janela bate
+        numa regra. Rapido: so registra o pedido e acorda o laco principal.
+        Durante o cenario de teste o gatilho e anotado e ignorado, porque o
+        cenario planta exatamente o que as regras procuram (F-367).
+        """
+        ate = getattr(self, "_cenario_ate", 0) or 0
+        if ate and time.time() < ate:
+            self.logger.info("[ESCALATION] Gatilho ignorado (cenario de teste de pe): %s",
+                             gatilho.get("descricao"))
+            return
+        ja_pendente = self.escalada.pendente is not None
+        if self.escalada.pedir(gatilho):
+            # Um aviso por escalada pedida; gatilhos que chegam com uma ja
+            # pendente so entram no nivel de depuracao (visto na .161: uma
+            # rajada de execucoes de /tmp repetia o aviso a cada evento).
+            if ja_pendente:
+                self.logger.debug("[ESCALATION] Gatilho com escalada ja pendente: %s",
+                                  gatilho.get("descricao"))
+            else:
+                self.logger.warning("[ESCALATION] Gatilho: %s", gatilho.get("descricao"))
+            self._acorda.set()
+        elif self.escalada.teto_atingido:
+            self.logger.warning("[ESCALATION] Teto da cadeia atingido (%d); gatilho "
+                                "registrado sem nova captura: %s",
+                                self.escalada.max_cadeia, gatilho.get("descricao"))
 
     # --------------------------------------------------------------------------
     # [C-105] QUANDO A CAPTURA PESADA ACONTECE
@@ -383,6 +463,10 @@ class DaemonController:
             if self._ultima_captura is None or self._ultima_captura < ate:
                 self._ultima_captura = ate
             self._cenario_ate = 0
+        # [F-241] Gatilho pendente e fora do intervalo minimo: escalada.
+        escalada = getattr(self, "escalada", None)
+        if escalada is not None and escalada.pronta():
+            return "escalation"
         if not self.idle_mode:
             return "mode-off"
         if self._ultima_captura is None:
@@ -391,6 +475,41 @@ class DaemonController:
             if (time.time() - self._ultima_captura) >= self.capture_every:
                 return "schedule"
         return None
+
+    def _reescalar(self, full_data, achados, escalada):
+        """
+        [F-241] Depois de cada captura: numa captura de escalada, um achado
+        NOVO (Medium ou acima, ausente das capturas anteriores) pede a
+        escalada seguinte; sem achado novo, a cadeia termina. O conjunto de
+        achados conhecidos e atualizado em toda captura.
+        """
+        conhecidos = getattr(self, "_achados_conhecidos", None)
+        if conhecidos is None:
+            return
+        if escalada and getattr(self, "escalada", None) is not None:
+            novos = achados_novos(achados, conhecidos)
+            if novos:
+                pedido = {"regra": "achado_novo",
+                          "descricao": "achado novo na captura de escalada: %s"
+                                       % (novos[0].get("title") or "")[:120],
+                          "achado": {"title": novos[0].get("title"),
+                                     "severity": novos[0].get("severity")},
+                          "novos": len(novos)}
+                if self.escalada.pedir(pedido):
+                    self.logger.warning("[ESCALATION] %d achado(s) novo(s): nova "
+                                        "escalada pedida", len(novos))
+                    self._acorda.set()
+                else:
+                    full_data['escalation']['teto_atingido'] = True
+                    self.logger.warning("[ESCALATION] %d achado(s) novo(s), mas o teto "
+                                        "da cadeia (%d) foi atingido", len(novos),
+                                        self.escalada.max_cadeia)
+            else:
+                self.escalada.encerrar_cadeia()
+            full_data['escalation']['achados_novos'] = len(novos)
+        if len(conhecidos) > MAX_ACHADOS_CONHECIDOS:
+            conhecidos.clear()
+        conhecidos.update(chave_do_achado(a) for a in achados or [])
 
     def _porque_nao_capturou(self):
         """
@@ -769,11 +888,16 @@ class DaemonController:
         except OSError:
             return False
 
-    def collect_and_store(self, engine, cycle_id):
+    def collect_and_store(self, engine, cycle_id, escalada=None):
         """
         Performs a single capture cycle using the existing engine instance.
+
+        PARAMETER escalada: dados da escalada (Escalada.iniciar) quando a
+                  captura foi disparada por gatilho; a duracao e a dela.
         """
-        self.logger.info(f"[CYCLE #{cycle_id}] Starting Capture Phase ({self.capture_duration}s)...")
+        escalada = escalada or getattr(self, "_escalada_em_curso", None)
+        duracao = int(escalada["duracao"]) if escalada else self.capture_duration
+        self.logger.info(f"[CYCLE #{cycle_id}] Starting Capture Phase ({duracao}s)...")
 
         # A. Cada captura precisa descrever a janela dela, e nao a soma de tudo
         # que ja passou pelo agente. O motor e reaproveitado entre ciclos para
@@ -787,7 +911,7 @@ class DaemonController:
 
         # Wait for capture duration (responsive sleep)
         elapsed = 0
-        while elapsed < self.capture_duration:
+        while elapsed < duracao:
             if self.shutdown_event.is_set():
                 break
             time.sleep(1)
@@ -808,7 +932,15 @@ class DaemonController:
         # precisar conhecer formatos diferentes por modo.
         full_data = collect_full_inventory()
         full_data['processes'] = engine.tree.to_json()
-        full_data['capture_duration'] = self.capture_duration
+        full_data['capture_duration'] = duracao
+        # [F-241, C-155] O que as sondas viram desde a captura anterior, fora
+        # da janela, e quantos eventos o kernel descartou (C-026).
+        if hasattr(engine, "recolher_vigilancia"):
+            bloco = engine.recolher_vigilancia()
+            full_data['eventos_perdidos'] = bloco.pop("eventos_perdidos", 0)
+            full_data['eventos_entre_capturas'] = bloco
+        if escalada:
+            full_data['escalation'] = dict(escalada)
         full_data['mode'] = 'daemon'
         full_data['agent_uuid'] = self.agent_uuid
         full_data['cycle'] = cycle_id
@@ -853,6 +985,7 @@ class DaemonController:
         correlate_findings_with_processes(serialized, full_data['processes'])
         full_data['findings'] = serialized
         full_data['findings_summary'] = summarize_by_severity(findings)
+        self._reescalar(full_data, serialized, escalada)
 
         # D. Metricas quentes (mesmo helper compartilhado do snapshot).
         metrics = summarize_metrics(full_data['processes'])

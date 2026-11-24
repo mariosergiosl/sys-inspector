@@ -207,6 +207,43 @@ BPF_HASH(net_bytes_recv, u32, u64);
 BPF_HASH(tcp_retrans_map, u32, u64);
 BPF_HASH(tcp_drop_map, u32, u64);
 
+// 4. [C-174] Leitura e gravacao em disco SOMADAS por processo, dentro do
+// kernel. Ate 2026-11-24 cada vfs_read e vfs_write mandava um evento proprio,
+// milhares por segundo num host ocupado, disputando o canal com os eventos de
+// seguranca e causando o "Possibly lost N samples". O agente le o mapa ao
+// fechar a janela, como ja faz com os contadores de rede.
+struct io_soma_t {
+    u64 lidos;
+    u64 gravados;
+    u64 latencia_ns;
+    u64 operacoes;
+};
+BPF_HASH(io_soma, u32, struct io_soma_t, 10240);
+
+// 5. [F-241] Nivel de observacao, ajustado pelo agente (src/core/vigilancia.py):
+//    0 = nada sai; 1 = so os eventos de seguranca, de baixa frequencia;
+//    2 = tudo. Dentro da janela de captura o agente poe 2; fora dela, o nivel
+//    do modo escolhido (captura 0, hibrido 1, continuo 2).
+//    Indice 1: 1 com a janela de captura aberta, 0 fora dela.
+BPF_ARRAY(si_nivel, u32, 2);
+
+// Decide se um evento do tipo `tipo` sai para o espaco de usuario. Os tipos de
+// seguranca sao os mesmos de TIPOS_SEGURANCA em vigilancia.py. Sem o mapa
+// (nunca deveria acontecer), tudo sai: o comportamento de antes.
+static __always_inline int si_pode_enviar(char tipo) {
+    int zero = 0;
+    u32 *nivel = si_nivel.lookup(&zero);
+    if (!nivel) return 1;
+    if (*nivel >= 2) return 1;
+    if (*nivel == 0) return 0;
+    switch (tipo) {
+    case 'E': case 'S': case 'M': case 'P': case 'G': case 'Z':
+    case 'B': case 'C': case 'T': case 'K': case 'L': case 'U':
+        return 1;
+    }
+    return 0;
+}
+
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
@@ -222,6 +259,16 @@ static int populate_basic_info(struct event_data_t *data) {
     
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     data->ppid = task->real_parent->tgid;
+    // [F-241] Fora da janela, os filhos do proprio agente tambem calam. Medido
+    // na .161 em 2026-11-24: os coletores do agente rodam um lsattr por
+    // arquivo logo depois de a janela fechar, e esses execve e commit_creds
+    // encheram o teto de 5000 registros e fizeram o kernel perder ~9 mil
+    // eventos em 73 s.
+    if (data->ppid == FILTER_PID) {
+        int um = 1;
+        u32 *janela = si_nivel.lookup(&um);
+        if (!janela || *janela == 0) return 1;
+    }
     data->prio = task->prio;
     
     // [NEW] Capture LoginUID (Audit ID) - Tracks original user across sudo/screen
@@ -278,7 +325,7 @@ int syscall__execve(struct pt_regs *ctx, const char __user *filename) {
     data.type_id = 'E';
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), (void *)filename);
     
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -290,7 +337,7 @@ int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
     data.type_id = 'O';
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), (void *)filename);
     
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -303,6 +350,7 @@ int kprobe__vfs_read(struct pt_regs *ctx) {
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
+    if (!si_pode_enviar('R')) return 0;
 
     u64 ts = bpf_ktime_get_ns();
     io_start.update(&id, &ts);
@@ -311,29 +359,28 @@ int kprobe__vfs_read(struct pt_regs *ctx) {
 
 // Return Probe: Calculate Delta (Latency) and Bytes
 int kretprobe__vfs_read(struct pt_regs *ctx) {
-    struct event_data_t data = {};
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
 
     // Calculate Latency
+    u64 latencia = 0;
     u64 *tsp = io_start.lookup(&id);
     if (tsp) {
-        u64 delta = bpf_ktime_get_ns() - *tsp;
-        // Optimization: Only report if latency > 1ms (1,000,000ns) or large read
-        // to reduce noise, unless it's critical.
-        data.io_latency_ns = delta;
+        latencia = bpf_ktime_get_ns() - *tsp;
         io_start.delete(&id);
     }
 
     ssize_t ret = PT_REGS_RC(ctx);
-    if (ret > 0) {
-        if (populate_basic_info(&data)) return 0;
-        data.type_id = 'R';
-        data.io_bytes = ret;
-        
-        // Submit if we have significant data
-        if (data.io_bytes > 0) events.perf_submit(ctx, &data, sizeof(data));
+    if (ret <= 0) return 0;
+    // [C-174] Soma no mapa, nenhum evento por operacao.
+    struct io_soma_t zero = {};
+    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
+    if (!soma) return 0;
+    __sync_fetch_and_add(&soma->lidos, (u64)ret);
+    if (latencia > 0) {
+        __sync_fetch_and_add(&soma->latencia_ns, latencia);
+        __sync_fetch_and_add(&soma->operacoes, 1);
     }
     return 0;
 }
@@ -343,6 +390,7 @@ int kprobe__vfs_write(struct pt_regs *ctx) {
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
+    if (!si_pode_enviar('W')) return 0;
 
     u64 ts = bpf_ktime_get_ns();
     io_start.update(&id, &ts);
@@ -351,25 +399,28 @@ int kprobe__vfs_write(struct pt_regs *ctx) {
 
 // Return Probe: Write Latency
 int kretprobe__vfs_write(struct pt_regs *ctx) {
-    struct event_data_t data = {};
     u64 id = bpf_get_current_pid_tgid();
     u32 pid = id >> 32;
     // O retorno da escrita nao filtrava o proprio agente (a entrada filtrava):
     // cada gravacao do agente no banco virava evento dele mesmo.
     if (pid == FILTER_PID) return 0;
 
+    u64 latencia = 0;
     u64 *tsp = io_start.lookup(&id);
     if (tsp) {
-        data.io_latency_ns = bpf_ktime_get_ns() - *tsp;
+        latencia = bpf_ktime_get_ns() - *tsp;
         io_start.delete(&id);
     }
 
     ssize_t ret = PT_REGS_RC(ctx);
-    if (ret > 0) {
-        if (populate_basic_info(&data)) return 0;
-        data.type_id = 'W';
-        data.io_bytes = ret;
-        if (data.io_bytes > 0) events.perf_submit(ctx, &data, sizeof(data));
+    if (ret <= 0) return 0;
+    struct io_soma_t zero = {};
+    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
+    if (!soma) return 0;
+    __sync_fetch_and_add(&soma->gravados, (u64)ret);
+    if (latencia > 0) {
+        __sync_fetch_and_add(&soma->latencia_ns, latencia);
+        __sync_fetch_and_add(&soma->operacoes, 1);
     }
     return 0;
 }
@@ -395,7 +446,7 @@ int kprobe__tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
     data.saddr = sk->__sk_common.skc_rcv_saddr;
     data.sport = sk->__sk_common.skc_num;
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -425,7 +476,7 @@ int kprobe__tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
 
     data.sport = sk->__sk_common.skc_num;
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -447,7 +498,7 @@ TRACEPOINT_PROBE(sched, sched_process_exit) {
     struct task_struct *tarefa = (struct task_struct *)bpf_get_current_task();
     SAFE_KREAD_N(&data.exit_code, sizeof(data.exit_code), &tarefa->exit_code);
 
-    events.perf_submit(args, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(args, &data, sizeof(data));
     return 0;
 }
 
@@ -471,7 +522,7 @@ int kprobe__commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     SAFE_KREAD_N(&data.new_uid, sizeof(data.new_uid), &new_cred->uid.val);
     SAFE_KREAD_N(&data.new_euid, sizeof(data.new_euid), &new_cred->euid.val);
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -485,7 +536,7 @@ int syscall__init_module(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'M';
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -496,7 +547,7 @@ int syscall__finit_module(struct pt_regs *ctx, int fd, const char __user *args_u
     // O nome do modulo nao vem no argumento; o que existe e o descritor do
     // arquivo. Guarda-se os parametros, que costumam identificar a carga.
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), args_u);
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -531,7 +582,7 @@ int syscall__bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
         data.ip_ver = 0;
     }
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -561,7 +612,7 @@ int kretprobe__inet_csk_accept(struct pt_regs *ctx) {
         data.saddr = sk->__sk_common.skc_rcv_saddr;
     }
     data.sport = sk->__sk_common.skc_num;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -574,7 +625,7 @@ int syscall__ptrace(struct pt_regs *ctx, long request, long pid_alvo) {
     data.type_id = 'P';
     data.inspector_pid = (u32)pid_alvo;   // quem esta sendo lido
     data.prio = (int)request;             // operacao pedida
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -584,7 +635,7 @@ int syscall__process_vm_readv(struct pt_regs *ctx, long pid_alvo) {
     data.type_id = 'P';
     data.inspector_pid = (u32)pid_alvo;
     data.prio = -1;                       // marca a via alternativa do ptrace
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -595,7 +646,7 @@ int syscall__memfd_create(struct pt_regs *ctx, const char __user *nome) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'G';
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -615,7 +666,7 @@ int syscall__mprotect(struct pt_regs *ctx, unsigned long inicio,
     data.type_id = 'Z';
     data.mem_vsz = (u64)tamanho;
     data.prio = (int)prot;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -626,7 +677,7 @@ int syscall__bpf(struct pt_regs *ctx, int cmd) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'B';
     data.prio = cmd;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -637,7 +688,7 @@ int kprobe__vfs_unlink(struct pt_regs *ctx) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'U';
     data.prio = 0;                         // 0 = apagou
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -646,7 +697,7 @@ int kprobe__vfs_rename(struct pt_regs *ctx) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'U';
     data.prio = 1;                         // 1 = renomeou
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -658,7 +709,7 @@ int syscall__setns(struct pt_regs *ctx, int fd, int tipo_ns) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'C';
     data.prio = tipo_ns;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -667,7 +718,7 @@ int syscall__unshare(struct pt_regs *ctx, unsigned long flags) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'C';
     data.prio = (int)flags;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -677,7 +728,7 @@ int syscall__kexec_load(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'K';
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -763,6 +814,7 @@ int kprobe__udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
             return 0;
     }
 
+    if (!si_pode_enviar('Q')) return 0;   // DNS: so com nivel 2
     dns_events.perf_submit(ctx, &dns, sizeof(dns));
     return 0;
 }
@@ -844,6 +896,7 @@ int kprobe__tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base))
         return 0;
 
+    if (!si_pode_enviar('Y')) return 0;   // SNI: so com nivel 2
     tls_events.perf_submit(ctx, ev, sizeof(*ev));
     return 0;
 }
@@ -870,7 +923,7 @@ int syscall__mount(struct pt_regs *ctx, const char __user *origem,
     // O DESTINO e o que importa para a pericia: e onde o conteudo passou a
     // aparecer. A origem sem o destino nao diz onde o dado ficou acessivel.
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), destino);
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -881,7 +934,7 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
     data.type_id = 'T';
     data.prio = 1;                          // 1 = pivot_root
     bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nova_raiz);
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -997,7 +1050,7 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
         
         // Submit individual Drop events to Perf Buffer.
         // The Python engine will filter or aggregate these to show "Process X had Y drops"
-        events.perf_submit(args, &data, sizeof(data));
+        if (si_pode_enviar(data.type_id)) events.perf_submit(args, &data, sizeof(data));
     }
 
     return 0;

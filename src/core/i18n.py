@@ -255,5 +255,6 @@ INGLES = {
         "artifacts planted by the test with whatever else was happening on the "
         "host.",
     "Relatorio tecnico": "Technical report",
+    "Captura disparada por escalada": "Capture triggered by escalation",
     "Imprimir / PDF": "Print / PDF",
 }

@@ -235,6 +235,16 @@ imprime em fundo branco e aponta para o relatório técnico.
 sinal vem do servidor quando a linha é aberta; se a busca falhar, o painel diz
 isso. O arquivo baixado continua completo.
 
+**Entre as capturas.** No topo da aba Findings, um bloco diz o que as sondas
+viram fora da janela de captura desde a captura anterior, conforme o modo das
+sondas do agente (`daemon.probe_mode`): só na captura (nada observado, e o bloco
+diz isso), híbrido (os eventos de segurança, cada um com o próprio horário) ou
+contínuo (também conexões, e disco e arquivos somados por processo). Os que
+dispararam gatilho vêm primeiro, em laranja. Quando a captura nasceu de uma
+escalada, uma faixa laranja diz a regra, o evento, a posição na cadeia
+(“1 de 3”) e se o teto foi atingido. Eventos perdidos pelo kernel por buffer
+cheio aparecem contados.
+
 ### 2.2 Mostrar / ocultar inventário
 
 Os três blocos do topo (System, Storage Topology, Network Topology) recolhem no

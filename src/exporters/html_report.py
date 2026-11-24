@@ -2244,6 +2244,88 @@ def render_custodia_da_captura(dados):
                aviso, corpo))
 
 
+def render_escalada(esc):
+    """
+    [F-241] Faixa da captura disparada por gatilho: qual regra, que evento,
+    a posicao na cadeia e se o teto foi atingido.
+    """
+    if not isinstance(esc, dict) or not esc:
+        return ""
+    gat = esc.get("gatilho") or {}
+    reg = gat.get("registro") or {}
+    alvo = ""
+    if reg:
+        alvo = " (PID %s, %s %s)" % (reg.get("pid"), reg.get("comm") or "",
+                                    reg.get("arquivo") or "")
+    teto = (" Teto da cadeia atingido: o achado novo desta captura nao disparou "
+            "outra." if esc.get("teto_atingido") else "")
+    return ("<div class='aviso-escalada' style='border-left:4px solid #ff8c42;"
+            "padding:6px 10px;margin:6px 0;font-size:12px'><b>Captura de "
+            "escalada %s de %s</b>, %ss, disparada por: %s%s. Achados novos "
+            "nesta captura: %s.%s</div>"
+            % (_esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
+               _esc(esc.get("duracao", "?")), _esc(gat.get("descricao") or "?"),
+               _esc(alvo), _esc(esc.get("achados_novos", "?")), _esc(teto)))
+
+
+MAX_REGISTROS_NA_TELA = 200
+
+
+def render_eventos_entre_capturas(bloco, perdidos=None):
+    """
+    [F-241, C-155] O que as sondas viram fora da janela desde a captura
+    anterior. Sem o bloco (agente antigo ou modo captura), diz que nao foi
+    observado, que e diferente de nada ter acontecido (D-020).
+    """
+    perda = ""
+    try:
+        if int(perdidos or 0) > 0:
+            perda = (" <b style='color:#ff8c42'>%d evento(s) descartado(s) pelo "
+                     "kernel por buffer cheio.</b>" % int(perdidos))
+    except (TypeError, ValueError):
+        perda = ""
+    if not isinstance(bloco, dict):
+        return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Fora da "
+                "janela de captura: nao observado (agente sem a vigilancia entre "
+                "capturas).%s</div>" % perda)
+    if bloco.get("modo") == "captura":
+        return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Modo das "
+                "sondas: so na captura. Entre a captura anterior e esta, nada foi "
+                "observado.%s</div>" % perda)
+    regs = [r for r in (bloco.get("registros") or []) if isinstance(r, dict)]
+    gatilhos = sum(1 for r in regs if r.get("gatilho"))
+    linhas = "".join(
+        "<tr%s><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+        % (" style='color:#ff8c42'" if r.get("gatilho") else "",
+           _esc(_fmt_epoch(r.get("ts"))), _esc(r.get("descricao") or r.get("tipo")),
+           _esc(r.get("pid")), _esc(r.get("comm") or ""), _esc(r.get("arquivo") or ""))
+        for r in sorted(regs, key=lambda r: (not r.get("gatilho"), r.get("ts") or 0)
+                        )[:MAX_REGISTROS_NA_TELA])
+    resto = len(regs) - MAX_REGISTROS_NA_TELA
+    descartados = int(bloco.get("descartados") or 0)
+    notas = []
+    if resto > 0:
+        notas.append("%d registro(s) alem dos %d exibidos" % (resto, MAX_REGISTROS_NA_TELA))
+    if descartados:
+        notas.append("%d registro(s) acima do teto do agente, contados e nao "
+                     "guardados" % descartados)
+    somados = bloco.get("somados_por_processo") or {}
+    if somados:
+        notas.append("I/O e arquivos de %d processo(s) somados" % len(somados))
+    tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Quando</th><th>Evento</th>"
+              "<th>PID</th><th>Processo</th><th>Alvo</th></tr></thead><tbody>%s"
+              "</tbody></table>" % linhas) if linhas else ""
+    return ("<details style='border-left:3px solid %s;padding:4px 10px;margin:6px 0;"
+            "font-size:12px'%s><summary>Fora da janela (modo %s): %d evento(s) de "
+            "seguranca, %d com gatilho, de %s a %s.%s</summary>%s%s</details>"
+            % ("#ff8c42" if gatilhos else "#4ec9b0", " open" if gatilhos else "",
+               _esc(bloco.get("modo") or "?"), len(regs), gatilhos,
+               _esc(_fmt_epoch(bloco.get("desde"))), _esc(_fmt_epoch(bloco.get("ate"))),
+               perda, tabela,
+               ("<div style='color:#a0a0a0;font-size:11px'>%s.</div>"
+                % _esc("; ".join(notas))) if notas else ""))
+
+
 def render_desfecho_coletores(desfecho):
     """
     [F-282] Linha que diz quais coletores rodaram nesta captura.
@@ -2345,7 +2427,11 @@ def generate_report(inventory, process_tree, output_file, version,
         # [F-361] Captura de cenario: a afericao do termometro vem antes de
         # tudo, porque e a resposta que essa captura existe para dar.
         from src.core.cenario import aferir, render_aferimento
-        findings_html = (render_custodia_da_captura(
+        findings_html = (render_escalada(inventory.get('escalation'))
+            + render_eventos_entre_capturas(
+                inventory.get('eventos_entre_capturas'),
+                inventory.get('eventos_perdidos'))
+            + render_custodia_da_captura(
             inventory.get('custody_capture')) + render_aferimento(aferir(
             inventory.get('chaos_check'), inventory.get('processes'), findings))
             + render_desfecho_coletores(inventory.get('collector_outcome'))
@@ -2534,9 +2620,17 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
                                                      _esc(d.get("situacao", "?")))
                                  for d in ruins)))
 
-    cenario = ""
+    if isinstance(inventory.get("escalation"), dict) and inventory["escalation"]:
+        esc = inventory["escalation"]
+        frase_esc = ("<p class='ex-alerta'>%s %s/%s: %s</p>"
+                     % (_esc(t("Captura disparada por escalada")),
+                        _esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
+                        _esc((esc.get("gatilho") or {}).get("descricao") or "?")))
+    else:
+        frase_esc = ""
+    cenario = frase_esc
     if aviso_cenario_em_execucao(process_tree):
-        cenario = ("<p class='ex-alerta'>%s</p>"
+        cenario += ("<p class='ex-alerta'>%s</p>"
                    % _esc(t("Captura feita com o cenario de teste em execucao: os "
                             "achados misturam artefatos plantados pelo teste com o "
                             "que mais acontecia no host.")))

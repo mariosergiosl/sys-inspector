@@ -26,6 +26,10 @@ from bcc import BPF
 # Internal Modules
 from src.utils.config_loader import load_config
 from src.probes.loader import load_probe_source
+from src.core.vigilancia import (Vigilancia, registro_do_evento, modo_da_config,
+                                 MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
+                                 NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
+                                 TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline
@@ -57,6 +61,19 @@ class SysInspectorEngine:
         # so ia para o console e a captura seguia sem eventos, indistinguivel de
         # um host quieto; o agente passa a registrar no desfecho dos coletores.
         self.falha_bpf = None
+        # [F-241] Modo das sondas entre capturas (src/core/vigilancia.py) e o
+        # que elas registram fora da janela. em_janela separa o que vai para a
+        # arvore da captura do que vira registro duravel.
+        self.modo = modo_da_config(self.config)
+        self.vigilancia = Vigilancia()
+        self.ao_gatilho = None
+        self.em_janela = False
+        self._poll_ativo = False
+        self.poll_thread = None
+        self.nivel = None
+        # [C-026] Eventos que o kernel descartou por buffer cheio, contados
+        # pelo aviso do BCC; vao para a captura seguinte.
+        self.eventos_perdidos = 0
         # Inicio da janela em andamento, para a CPU ser calculada sobre a duracao
         # medida (era 30 s fixos, com capture_duration de 15 por padrao).
         self._inicio_janela = None
@@ -163,6 +180,8 @@ class SysInspectorEngine:
             print("[+] eBPF Probes attached successfully.")
             # Carga que deu certo apaga a falha de uma tentativa anterior.
             self.falha_bpf = None
+            # Fora da janela desde o carregamento: o nivel do modo escolhido.
+            self._define_nivel(NIVEL_FORA_DA_JANELA[self.modo])
         except Exception as e:
             print(f"[ERROR] Failed to load eBPF: {e}")
             traceback.print_exc()
@@ -176,6 +195,143 @@ class SysInspectorEngine:
                 except Exception:
                     pass
             self.bpf = None
+
+    def _define_nivel(self, nivel):
+        """[F-241] Ajusta o mapa si_nivel do kernel (0 nada, 1 seguranca, 2 tudo)."""
+        if self.bpf is None:
+            return
+        try:
+            tabela = self.bpf["si_nivel"]
+            tabela[tabela.Key(0)] = tabela.Leaf(int(nivel))
+            self.nivel = int(nivel)
+        except Exception as exc:
+            print("[!] eBPF: falha ao ajustar o nivel das sondas: %s" % exc)
+
+    def _define_janela(self, aberta):
+        """Indice 1 do si_nivel: janela de captura aberta (1) ou fechada (0)."""
+        if self.bpf is None:
+            return
+        try:
+            tabela = self.bpf["si_nivel"]
+            tabela[tabela.Key(1)] = tabela.Leaf(1 if aberta else 0)
+        except Exception as exc:
+            print("[!] eBPF: falha ao marcar a janela: %s" % exc)
+
+    def _evento_perdido(self, quantos):
+        """[C-026] Chamado pelo BCC quando o buffer transbordou."""
+        try:
+            self.eventos_perdidos += int(quantos)
+        except (TypeError, ValueError):
+            self.eventos_perdidos += 1
+
+    def _fora_da_janela(self, event, ev_type, filename):
+        """
+        [F-241, C-155] Evento observado fora da janela de captura: vira
+        registro duravel, passa pelas regras de gatilho e, no modo continuo,
+        o que e de alta frequencia e somado por processo.
+        """
+        # Filhos do proprio agente: o kernel ja os cala fora da janela; aqui
+        # fica a mesma regra para o evento que chegou na virada da janela.
+        if int(event.ppid) == os.getpid() or int(event.pid) == os.getpid():
+            return
+        comm = event.comm.decode('utf-8', 'replace')
+        tipos = TIPOS_REGISTRO_CONTINUO if self.modo == MODO_CONTINUO else TIPOS_SEGURANCA
+        if ev_type == 'O':
+            if self.modo == MODO_CONTINUO:
+                self.vigilancia.somar(event.pid, comm, 'O', arquivo=filename)
+            return
+        if ev_type not in tipos:
+            return
+        extra = {}
+        if ev_type == 'S':
+            extra["uid_novo"] = int(getattr(event, "new_uid", -1))
+        elif ev_type == 'P':
+            extra["pid_alvo"] = int(getattr(event, "inspector_pid", 0))
+        elif ev_type in ('N', 'A', 'L'):
+            try:
+                if ev_type == 'L':
+                    filename = formata_escuta(getattr(event, "ip_ver", 0), event.daddr,
+                                              getattr(event, "daddr6", b""), event.dport)
+                else:
+                    filename = formata_conexao(getattr(event, "ip_ver", 4), event.daddr,
+                                               getattr(event, "daddr6", b""), event.dport)
+            except Exception:
+                filename = ""
+        registro = registro_do_evento(ev_type, event.pid, event.ppid, event.uid,
+                                      comm, filename, **extra)
+        regra = self.vigilancia.registrar(registro)
+        if regra:
+            registro["gatilho"] = regra
+            if self.ao_gatilho is not None:
+                try:
+                    self.ao_gatilho({"regra": regra, "descricao": REGRAS.get(regra, regra),
+                                     "registro": registro})
+                except Exception as exc:
+                    print("[!] Escalada: falha ao avisar o gatilho: %s" % exc)
+
+    def recolher_vigilancia(self):
+        """Registros desde a captura anterior e os eventos perdidos; zera os dois."""
+        with self.lock:
+            bloco = self.vigilancia.recolher(self.modo)
+            bloco["eventos_perdidos"] = self.eventos_perdidos
+            self.eventos_perdidos = 0
+            return bloco
+
+    def _collect_io_counters(self):
+        """[C-174] Leitura e gravacao somadas no kernel, por processo."""
+        if not getattr(self, "bpf", None):
+            return
+        try:
+            for k, v in self.bpf["io_soma"].items():
+                node = self.tree.get(k.value)
+                if node:
+                    node.read_bytes_delta = int(v.lidos)
+                    node.write_bytes_delta = int(v.gravados)
+                    node.io_latency_tot = int(v.latencia_ns)
+                    node.io_ops_count = int(v.operacoes)
+        except Exception as exc:
+            print("[!] eBPF: falha ao ler a soma de I/O: %s" % exc)
+
+    def _zera_io(self):
+        """
+        Antes de abrir a janela: no modo continuo, o I/O de fora da janela vai
+        para os registros somados; nos outros modos o mapa esta vazio (as
+        sondas de I/O ficam caladas fora da janela). Depois zera o mapa.
+        """
+        if not self.bpf:
+            return
+        try:
+            tabela = self.bpf["io_soma"]
+            if self.modo == MODO_CONTINUO:
+                for k, v in tabela.items():
+                    self.vigilancia.somar(k.value, "", 'R', int(v.lidos))
+                    self.vigilancia.somar(k.value, "", 'W', int(v.gravados))
+            tabela.clear()
+        except Exception as exc:
+            print("[!] eBPF: falha ao zerar a soma de I/O: %s" % exc)
+
+    def cleanup(self):
+        """
+        [C-130] Desmonta o motor ao encerrar o agente: para a leitura, cala as
+        sondas e as desanexa. Ate 2026-11-24 o encerramento se apoiava no fim
+        do processo (a chamada estava comentada como "on future").
+        """
+        with self.lock:
+            self.running = False
+            self.em_janela = False
+            self._poll_ativo = False
+            thread = self.poll_thread
+        if thread:
+            thread.join(timeout=2.0)
+        if self.bpf is not None:
+            self._define_nivel(NIVEL_NADA)
+            try:
+                self.bpf.cleanup()
+            except Exception as exc:
+                print("[!] eBPF: falha ao desanexar as sondas: %s" % exc)
+        self.bpf = None
+        self.poll_thread = None
+        self._perf_buffer_aberto = False
 
     def _attach_opcional(self, evento, funcao, descricao):
         """
@@ -260,6 +416,13 @@ class SysInspectorEngine:
         """Processa um evento do canal principal (chamado com o lock)."""
         event = self.bpf["events"].event(data)
         pid = event.pid
+
+        if not self.em_janela:
+            # [F-241] Fora da janela a arvore nao e tocada: a proxima captura
+            # comeca de arvore limpa, e o evento vira registro duravel.
+            self._fora_da_janela(event, event.type_id.decode('utf-8', 'replace'),
+                                 event.filename.decode('utf-8', 'replace'))
+            return
 
         # Pass loginuid to process tree
         node = self.tree.add_or_update(
@@ -534,7 +697,8 @@ class SysInspectorEngine:
             # O objeto BPF sobrevive entre ciclos (_init_bpf tem guarda), entao o
             # buffer continua valido e uma unica abertura basta.
             if not self._perf_buffer_aberto:
-                self.bpf["events"].open_perf_buffer(self._handle_bpf_event)
+                self.bpf["events"].open_perf_buffer(self._handle_bpf_event,
+                                                    lost_cb=self._evento_perdido)
                 # Canal proprio das consultas DNS. Abre em try porque a sonda e
                 # opcional: num kernel onde ela nao anexou, o mapa existe mas
                 # nunca recebe nada, e a falta do canal nao pode derrubar a coleta.
@@ -550,8 +714,8 @@ class SysInspectorEngine:
                     print("[!] eBPF: canal TLS/SNI indisponivel: %s" % exc)
                 self._perf_buffer_aberto = True
 
-            while self.running:
-                # Poll with short timeout to check 'self.running'
+            while self._poll_ativo:
+                # Poll with short timeout to check '_poll_ativo'
                 self.bpf.perf_buffer_poll(timeout=200)
 
         except KeyboardInterrupt:
@@ -585,9 +749,18 @@ class SysInspectorEngine:
                 # com a leitura de /proc e a falha vai ao desfecho (AUD-055).
                 self.poll_thread = None
                 return
-            self.poll_thread = threading.Thread(target=self._poll_loop)
-            self.poll_thread.daemon = True
-            self.poll_thread.start()
+            # [F-241] Janela aberta: tudo sai do kernel e vai para a arvore.
+            self._zera_io()
+            self.em_janela = True
+            self._define_janela(True)
+            self._define_nivel(NIVEL_TUDO)
+            # Nos modos hibrido e continuo a thread de leitura segue viva entre
+            # as janelas; so nasce de novo se nao estiver rodando.
+            if self.poll_thread is None or not self.poll_thread.is_alive():
+                self._poll_ativo = True
+                self.poll_thread = threading.Thread(target=self._poll_loop)
+                self.poll_thread.daemon = True
+                self.poll_thread.start()
 
     def stop(self):
         """
@@ -601,7 +774,20 @@ class SysInspectorEngine:
             if not self.running: return
             print("[*] Stopping BPF Engine...")
             self.running = False
-            thread = self.poll_thread
+            self.em_janela = False
+            thread = None
+            # getattr: um motor montado sem __init__ (teste) segue o caminho
+            # do modo captura, o comportamento anterior.
+            bpf = getattr(self, "bpf", None)
+            modo = getattr(self, "modo", MODO_CAPTURA)
+            if bpf is not None:
+                # [F-241] Fora da janela, o nivel do modo. So no modo captura
+                # a leitura para; nos outros ela segue para os registros.
+                self._define_janela(False)
+                self._define_nivel(NIVEL_FORA_DA_JANELA[modo])
+            if modo == MODO_CAPTURA or bpf is None:
+                self._poll_ativo = False
+                thread = self.poll_thread
 
         if thread:
             thread.join(timeout=2.0)
@@ -611,6 +797,7 @@ class SysInspectorEngine:
                        if self._inicio_janela else 0.0)
             self._update_cpu_stats(duration=duracao)
             self._collect_network_counters()
+            self._collect_io_counters()
             self.tree.aggregate_stats()
 
     # --- Legacy Wrappers (Kept for compatibility) ---

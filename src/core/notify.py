@@ -146,7 +146,7 @@ class Notifier(object):
     # --------------------------------------------------------------------------
     # MENSAGEM
     # --------------------------------------------------------------------------
-    def compose(self, host, selecao, url=""):
+    def compose(self, host, selecao, url="", origem=""):
         """
         Monta o texto do aviso.
 
@@ -161,6 +161,10 @@ class Notifier(object):
 
         linhas = ["ALERTA Sys-Inspector", "", "Host: %s" % host,
                   "Achados graves: %d" % selecao["total_matching"], ""]
+        if origem:
+            # [F-241] Captura de escalada: diz a regra, nunca o comando nem o
+            # caminho (o destino e um servico de terceiro).
+            linhas.insert(3, "Origem: %s" % origem[:160])
         for f in enviar:
             linhas.append("- [%s] %s" % (f.get("severity", "?"),
                                          (f.get("title") or "")[:120]))
@@ -230,7 +234,7 @@ class Notifier(object):
             return False
 
     # --------------------------------------------------------------------------
-    def notify(self, host, findings, url="", agora=None):
+    def notify(self, host, findings, url="", agora=None, origem=""):
         """
         Avalia os achados e avisa, se houver o que avisar.
 
@@ -245,7 +249,7 @@ class Notifier(object):
         if not selecao["send"]:
             return {"sent": 0, "reason": "nothing new above threshold"}
 
-        texto = self.compose(host, selecao, url)
+        texto = self.compose(host, selecao, url, origem=origem)
         entregue = False
         entregue = self._telegram(texto) or entregue
         entregue = self._webhook(texto, host, selecao) or entregue

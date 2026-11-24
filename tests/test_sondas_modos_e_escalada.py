@@ -1,0 +1,286 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_sondas_modos_e_escalada.py
+# DESCRIPTION: Probe modes between captures and escalation (F-241, C-155,
+#              C-174, C-026, C-130). Decision of 2026-11-24: three modes
+#              (captura, hibrido, continuo), hybrid with escalation by trigger,
+#              each new finding of an escalation capture triggers the next one,
+#              within limits (minimum interval, chain length, chain window).
+#
+#              The kernel side (si_nivel map, I/O summed in io_soma) was
+#              measured on the .161 host, kernel 6.4 (recorded in the backlog,
+#              item F-241); here
+#              the rules, the limits, the agent decisions, the timeline, the
+#              alert and the report are measured on the real code.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import io
+import logging
+import os
+import re
+import threading
+
+import pytest
+
+from src.core import vigilancia as V
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _reg(tipo, comm="x", arquivo="", uid=1000, **extra):
+    return V.registro_do_evento(tipo, 10, 1, uid, comm, arquivo, agora=100.0, **extra)
+
+
+# ------------------------------------------------------------------------------
+# Modo e regras
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("config, esperado", [
+    ({}, "hibrido"), ({"daemon": {"probe_mode": "CAPTURA"}}, "captura"),
+    ({"daemon": {"probe_mode": "continuo"}}, "continuo"),
+    ({"daemon": {"probe_mode": "outro"}}, "hibrido"),
+])
+def test_modo_da_config(config, esperado):
+    assert V.modo_da_config(config) == esperado
+
+
+@pytest.mark.parametrize("registro, regra", [
+    (_reg("M", "insmod", "x.ko"), "modulo_de_kernel"),
+    (_reg("K"), "kexec"),
+    (_reg("P", "gdb", pid_alvo=1), "memoria_alheia"),
+    (_reg("S", "bash", uid_novo=0), "root_sem_trocador"),
+    (_reg("S", "sudo", uid_novo=0), None),             # trocador conhecido
+    (_reg("S", "bash", uid=0, uid_novo=0), None),      # ja era root
+    (_reg("S", "bash", uid_novo=1001), None),          # nao virou root
+    (_reg("E", "x", "/tmp/.a/x"), "executavel_inseguro"),
+    (_reg("E", "x", "/dev/shm/x"), "executavel_inseguro"),
+    (_reg("E", "useradd", "/usr/sbin/useradd"), "conta_alterada"),
+    (_reg("E", "ls", "/usr/bin/ls"), None),
+    (_reg("U", "rm", ""), None),
+])
+def test_regras_de_gatilho(registro, regra):
+    assert V.regra_disparada(registro) == regra
+
+
+def test_regra_desligada_nao_dispara():
+    assert V.regra_disparada(_reg("M"), ligadas={"kexec"}) is None
+
+
+def test_tipos_de_seguranca_iguais_no_kernel_e_no_python():
+    """O switch do si_pode_enviar no .c tem de ter os mesmos tipos."""
+    c = io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
+    corpo = c[c.index("static __always_inline int si_pode_enviar"):]
+    corpo = corpo[:corpo.index("return 0;\n}")]
+    assert sorted(re.findall(r"case '(\w)':", corpo)) == sorted(V.TIPOS_SEGURANCA)
+
+
+def test_todo_envio_das_sondas_passa_pelo_nivel():
+    c = io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
+    for linha in c.splitlines():
+        if ".perf_submit(" in linha and not linha.strip().startswith("//"):
+            assert "si_pode_enviar" in linha or "dns_events" in linha or \
+                "tls_events" in linha, linha
+    assert c.count("si_pode_enviar('Q')") == 1 and c.count("si_pode_enviar('Y')") == 1
+    assert "type_id = 'R'" not in c and "type_id = 'W'" not in c   # C-174
+
+
+# ------------------------------------------------------------------------------
+# Registros entre capturas
+# ------------------------------------------------------------------------------
+def test_vigilancia_guarda_conta_o_teto_e_zera():
+    relogio = [100.0]
+    v = V.Vigilancia(maximo=2, agora=lambda: relogio[0])
+    assert v.registrar(_reg("E", "ls", "/usr/bin/ls")) is None
+    assert v.registrar(_reg("M")) == "modulo_de_kernel"
+    v.registrar(_reg("E"))
+    v.somar(5, "dd", "W", 4096)
+    v.somar(5, "dd", "O", arquivo="/etc/x")
+    relogio[0] = 160.0
+    bloco = v.recolher("continuo")
+    assert len(bloco["registros"]) == 2 and bloco["descartados"] == 1
+    assert bloco["desde"] == 100.0 and bloco["ate"] == 160.0
+    assert bloco["somados_por_processo"]["5"]["gravados"] == 4096
+    assert bloco["somados_por_processo"]["5"]["arquivos"] == ["/etc/x"]
+    vazio = v.recolher("continuo")
+    assert vazio["registros"] == [] and vazio["descartados"] == 0 and vazio["desde"] == 160.0
+
+
+# ------------------------------------------------------------------------------
+# Limites da escalada
+# ------------------------------------------------------------------------------
+def _escalada(relogio, **cfg):
+    base = {"min_interval": 60, "max_chain": 2, "chain_window": 600}
+    base.update(cfg)
+    return V.Escalada({"daemon": {"escalation": base}}, agora=lambda: relogio[0])
+
+
+def test_escalada_respeita_intervalo_e_teto_da_cadeia():
+    relogio = [1000.0]
+    e = _escalada(relogio)
+    assert e.pedir({"regra": "a"}) and e.pronta()["regra"] == "a"
+    info = e.iniciar()
+    assert info["cadeia"] == 1 and e.pronta() is None
+    assert e.pedir({"regra": "achado_novo"})
+    assert e.pronta() is None                       # antes do intervalo minimo
+    relogio[0] += 61
+    assert e.pronta()["regra"] == "achado_novo"
+    assert e.iniciar()["cadeia"] == 2
+    assert e.pedir({"regra": "outro"}) is False     # teto: 2 por cadeia
+    assert e.teto_atingido["cadeia"] == 2
+
+
+def test_cadeia_recomeca_sem_achado_novo_e_depois_da_janela():
+    relogio = [1000.0]
+    e = _escalada(relogio, max_chain=1)
+    e.pedir({"regra": "a"})
+    e.iniciar()
+    assert e.pedir({"regra": "b"}) is False
+    e.encerrar_cadeia()
+    assert e.pedir({"regra": "b"}) is True
+    e.iniciar()
+    relogio[0] += 601                                # passou a janela da cadeia
+    assert e.pedir({"regra": "c"}) is True
+
+
+def test_escalada_desligada_e_limites_saneados():
+    e = V.Escalada({"daemon": {"escalation": {"enabled": False, "min_interval": 1,
+                                              "max_chain": 999, "rules": ["kexec", "x"]}}})
+    assert e.pedir({"regra": "a"}) is False
+    assert e.intervalo_minimo == 30 and e.max_cadeia == 20 and e.regras == {"kexec"}
+
+
+def test_achados_novos_so_medium_ou_acima_e_fora_dos_conhecidos():
+    conhecidos = {("A", "t")}
+    achados = [{"title": "A", "target": "t", "severity": "High"},
+               {"title": "B", "target": "t", "severity": "Low"},
+               {"title": "C", "target": "t", "severity": "Medium"}]
+    assert [a["title"] for a in V.achados_novos(achados, conhecidos)] == ["C"]
+
+
+# ------------------------------------------------------------------------------
+# O agente: gatilho, motivo, reescalada
+# ------------------------------------------------------------------------------
+def _agente(relogio=None):
+    D = pytest.importorskip("src.controllers.daemon_controller",
+                            reason="daemon_controller importa bcc")
+    d = object.__new__(D.DaemonController)
+    d.logger = logging.getLogger("teste")
+    d.escalada = V.Escalada({"daemon": {"escalation": {"min_interval": 30}}},
+                            **({"agora": (lambda: relogio[0])} if relogio else {}))
+    d._acorda = threading.Event()
+    d._achados_conhecidos = set()
+    d.shutdown_event = threading.Event()
+    d.idle_mode, d.capture_every, d._ultima_captura = True, 3600, 0.0
+    d._cenario_ate = 0
+    return d
+
+
+def test_gatilho_acorda_o_agente_e_vira_motivo_de_captura():
+    d = _agente()
+    d._ultima_captura = __import__("time").time()
+    assert d._motivo_para_capturar() is None
+    d._gatilho({"regra": "modulo_de_kernel", "descricao": "modulo"})
+    assert d._acorda.is_set()
+    assert d._motivo_para_capturar() == "escalation"
+
+
+def test_gatilho_durante_o_cenario_de_teste_e_ignorado():
+    d = _agente()
+    d._cenario_ate = __import__("time").time() + 60
+    d._gatilho({"regra": "modulo_de_kernel", "descricao": "modulo"})
+    assert d.escalada.pendente is None and not d._acorda.is_set()
+
+
+def test_achado_novo_na_escalada_pede_a_seguinte_e_sem_novo_a_cadeia_acaba():
+    relogio = [1000.0]
+    d = _agente(relogio)
+    d._achados_conhecidos = {("velho", "t")}
+    d.escalada.pedir({"regra": "modulo_de_kernel"})
+    info = d.escalada.iniciar()
+    dados = {"escalation": dict(info)}
+    d._reescalar(dados, [{"title": "velho", "target": "t", "severity": "High"},
+                         {"title": "novo", "target": "t", "severity": "High"}], info)
+    assert dados["escalation"]["achados_novos"] == 1
+    assert d.escalada.pendente["regra"] == "achado_novo" and d._acorda.is_set()
+    relogio[0] += 31
+    info2 = d.escalada.iniciar()
+    dados2 = {"escalation": dict(info2)}
+    d._reescalar(dados2, [{"title": "novo", "target": "t", "severity": "High"}], info2)
+    assert dados2["escalation"]["achados_novos"] == 0
+    assert d.escalada.pendente is None and d.escalada._cadeia == 0
+
+
+def test_teto_fica_registrado_na_captura():
+    relogio = [1000.0]
+    d = _agente(relogio)
+    d.escalada.max_cadeia = 1
+    d.escalada.pedir({"regra": "a"})
+    info = d.escalada.iniciar()
+    dados = {"escalation": dict(info)}
+    d._reescalar(dados, [{"title": "x", "target": "t", "severity": "Critical"}], info)
+    assert dados["escalation"]["teto_atingido"] is True
+
+
+def test_dormir_acaba_no_gatilho():
+    import time
+    d = _agente()
+    d._acorda.set()
+    inicio = time.time()
+    d._dormir(30)
+    assert time.time() - inicio < 2
+
+
+# ------------------------------------------------------------------------------
+# Servidor: linha do tempo, alerta, relatorio
+# ------------------------------------------------------------------------------
+def _payload():
+    return {"timestamp": 2000.0, "processes": {}, "findings": [],
+            "eventos_entre_capturas": {"modo": "hibrido", "desde": 1000.0, "ate": 2000.0,
+                                       "descartados": 0, "registros": [
+                dict(_reg("E", "x", "/tmp/x"), ts=1500.0, gatilho="executavel_inseguro"),
+                dict(_reg("U", "rm"), ts=1600.0)]},
+            "escalation": {"gatilho": {"regra": "executavel_inseguro",
+                                       "descricao": "programa executado de /tmp",
+                                       "registro": _reg("E", "x", "/tmp/x")},
+                           "cadeia": 1, "max_cadeia": 3, "duracao": 30, "achados_novos": 0},
+            "eventos_perdidos": 7}
+
+
+def test_registros_entram_na_linha_do_tempo_com_o_instante_deles():
+    from src.core.events import events_from_capture, EV_KERNEL
+    eventos = [e for e in events_from_capture(_payload(), "ag") if e["type"] == EV_KERNEL]
+    assert [e["ts"] for e in eventos] == [1500.0, 1600.0]
+    assert eventos[0]["severity"] == "Medium" and eventos[1]["severity"] == ""
+    assert eventos[0]["detail"]["fora_da_janela"] is True
+
+
+def test_alerta_diz_a_origem_da_escalada():
+    from src.core.notify import Notifier
+    from src.controllers.server_controller import origem_da_escalada
+    origem = origem_da_escalada(_payload())
+    assert origem == "captura de escalada (regra executavel_inseguro, 1 de 3)"
+    n = Notifier({})
+    texto = n.compose("lab", {"send": [{"severity": "High", "title": "t"}],
+                              "total_matching": 1, "suppressed": 0}, origem=origem)
+    assert "Origem: captura de escalada" in texto and "/tmp/x" not in texto
+    assert origem_da_escalada({"findings": []}) == ""
+
+
+def test_relatorio_mostra_a_escalada_e_os_eventos_de_fora():
+    from src.exporters.html_report import render_escalada, render_eventos_entre_capturas
+    p = _payload()
+    faixa = render_escalada(p["escalation"])
+    assert "Captura de escalada 1 de 3" in faixa and "/tmp/x" in faixa
+    bloco = render_eventos_entre_capturas(p["eventos_entre_capturas"], 7)
+    assert "2 evento(s) de seguranca, 1 com gatilho" in bloco
+    assert "7 evento(s) descartado(s)" in bloco and " open" in bloco
+    assert "nao observado" in render_eventos_entre_capturas(None)
+    assert "nada foi observado" in render_eventos_entre_capturas({"modo": "captura"})
+
+
+def test_executivo_diz_que_a_captura_veio_de_escalada():
+    from src.exporters.html_report import gerar_relatorio_executivo
+    from src.collectors.process_tree import ProcessTree
+    html = gerar_relatorio_executivo(_payload(), ProcessTree(), "9")
+    assert "Captura disparada por escalada 1/3: programa executado de /tmp" in html

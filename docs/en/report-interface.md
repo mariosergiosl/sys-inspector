@@ -239,6 +239,16 @@ technical report.
 signal comes from the server when its row opens; if the fetch fails, the panel
 says so. The downloaded file stays complete.
 
+**Between captures.** At the top of the Findings tab, a block says what the
+probes saw outside the capture window since the previous capture, according to
+the agent probe mode (`daemon.probe_mode`): capture only (nothing observed, and
+the block says so), hybrid (the security events, each with its own time) or
+continuous (connections too, and disk and files summed per process). The ones
+that fired a trigger come first, in orange. When the capture came from an
+escalation, an orange banner gives the rule, the event, the position in the
+chain ("1 of 3") and whether the ceiling was hit. Events dropped by the kernel
+because the buffer was full are counted.
+
 ### 2.2 Show / hide inventory
 
 The three top blocks (System, Storage Topology, Network Topology) collapse with

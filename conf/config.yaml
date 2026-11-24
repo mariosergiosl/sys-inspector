@@ -212,6 +212,35 @@ daemon:
   # captures to analyst commands only.
   capture_every: 3600
 
+  # What the eBPF probes do BETWEEN captures (see src/core/vigilancia.py).
+  #   captura:  report only during the capture window; nothing is observed
+  #             between captures, and the report says so.
+  #   hibrido:  between captures only the low frequency security events are
+  #             reported (program executed, kernel module, credential change,
+  #             reading another process memory, memfd, mount, bind, kexec,
+  #             file removed). Each one is stored and goes through the trigger
+  #             rules below; disk I/O and opened files only inside the window.
+  #   continuo: every probe all the time; between captures connections are
+  #             stored too, and disk I/O and opened files are summed per process.
+  probe_mode: hibrido
+
+  # Escalation (hibrido and continuo): a trigger rule hit starts a full capture
+  # at once, and each NEW finding (Medium or above) of an escalation capture
+  # asks for the next one. Limits: min_interval seconds between escalation
+  # captures, max_chain captures in one chain, chain_window seconds for a chain,
+  # capture_duration seconds for each escalation capture. The server alert of an
+  # escalation capture says which rule started it.
+  escalation:
+    enabled: true
+    min_interval: 120
+    max_chain: 3
+    chain_window: 3600
+    capture_duration: 30
+    # Trigger rules: modulo_de_kernel, root_sem_trocador, memoria_alheia,
+    # executavel_inseguro, conta_alterada, kexec. Omit the key for all.
+    rules: [modulo_de_kernel, root_sem_trocador, memoria_alheia,
+            executavel_inseguro, conta_alterada, kexec]
+
   # [FUTURE] Remote Server Config (Store-and-Forward)
   server_ip: "10.0.0.1"
   server_port: 443

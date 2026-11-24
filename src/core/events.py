@@ -59,10 +59,13 @@ EV_FINDING = "finding.raised"
 EV_AUTH = "auth.session"
 EV_CAPTURE = "capture.taken"
 EV_COMMAND = "command.executed"
+# [C-155] Evento de kernel visto pelas sondas FORA da janela de captura, com o
+# instante proprio dele (nao o da captura).
+EV_KERNEL = "kernel.observed"
 
 TIPOS = (EV_PROCESS_START, EV_PROCESS_END, EV_CONNECTION, EV_FILE_WRITE,
          EV_FILE_DELETE, EV_PERSISTENCE, EV_FINDING, EV_AUTH, EV_CAPTURE,
-         EV_COMMAND)
+         EV_COMMAND, EV_KERNEL)
 
 
 def make_event(ts, tipo, agent_uuid, subject="", detail=None,
@@ -386,6 +389,22 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
                 detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
                         "observed_at_capture": True},
                 clock_offset=clock_offset, capture_id=capture_id))
+
+    # [C-155] Registros de fora da janela: cada um com o instante em que o
+    # kernel o viu. O que disparou escalada sai como Medium.
+    bloco = payload.get("eventos_entre_capturas") or {}
+    for reg in (bloco.get("registros") or [])[:2000]:
+        if not isinstance(reg, dict) or not reg.get("ts"):
+            continue
+        eventos.append(make_event(
+            reg.get("ts"), EV_KERNEL, agent_uuid,
+            subject=("%s: %s %s" % (reg.get("descricao") or reg.get("tipo"),
+                                    reg.get("comm") or "", reg.get("arquivo") or ""))[:300],
+            detail={"pid": reg.get("pid"), "ppid": reg.get("ppid"), "uid": reg.get("uid"),
+                    "tipo": reg.get("tipo"), "gatilho": reg.get("gatilho"),
+                    "fora_da_janela": True},
+            severity="Medium" if reg.get("gatilho") else "",
+            clock_offset=clock_offset, capture_id=capture_id))
 
     for f in (payload.get("findings") or []):
         if not isinstance(f, dict):

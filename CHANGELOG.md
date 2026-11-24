@@ -95,6 +95,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Probe modes between captures, with escalation.** `daemon.probe_mode`
+  chooses what the eBPF probes do outside the capture window:
+  `captura` (nothing, and the report says so), `hibrido` (the default: the
+  low frequency security events, such as program executed, kernel module,
+  credential change, reading another process memory, memfd, mount, bind,
+  kexec and file removed, become stored records with their own time and go
+  through trigger rules) and `continuo` (everything, with disk I/O and opened
+  files summed per process). The level is set inside the kernel, so a quiet
+  probe sends nothing. A trigger rule hit (kernel module loaded, process that
+  became root without sudo or a known service, reading another process memory,
+  program executed from /tmp, /dev/shm or /var/tmp, account tool, kexec)
+  starts a full capture at once; each new finding (Medium or above) of an
+  escalation capture asks for the next one. Limits in `daemon.escalation`:
+  minimum interval, chain length, chain window and capture duration; hitting
+  the ceiling ends the chain and is recorded. Triggers during the test
+  scenario are ignored. The records go to the timeline (`kernel.observed`), the
+  report shows them with the escalation banner, the executive report says
+  when a capture came from escalation, and the server alert carries the rule.
+- Events dropped by the kernel because the buffer was full are counted and
+  shown in the report.
+
 - **Capture cadence managed from the Manager screen.** The Next / cadence
   column shows the cadence the agent reports and leads to a page that changes
   it, for one agent or for all: capture every N seconds (0 or 60 to 604800)
@@ -248,6 +269,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the warning.
 
 ### Changed
+
+- Disk reads and writes are summed per process inside the kernel instead of
+  one event per operation, which competed with the security events.
+- Outside the capture window, the processes the agent itself starts are not
+  reported. Measured on the lab host: the collectors' `lsattr` calls right
+  after the window filled the 5000 record ceiling and made the kernel drop
+  about 9 thousand events in 73 s; with the filter, 276 records and no loss.
+- The agent unloads the probes when it shuts down.
 
 - Server help bubbles (`?`) open by click, Enter or Space, close with the
   close mark or Esc, like the report legends; hover alone served neither the

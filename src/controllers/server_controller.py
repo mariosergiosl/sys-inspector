@@ -196,6 +196,16 @@ def destino_do_log(caminho):
     return "/log?agent=" + agente if id_valido(agente) else "/log"
 
 
+def origem_da_escalada(dados):
+    """[F-241] Frase curta da origem quando a captura veio de escalada."""
+    esc = (dados or {}).get("escalation") or {}
+    if not esc:
+        return ""
+    regra = ((esc.get("gatilho") or {}).get("regra")) or "?"
+    return "captura de escalada (regra %s, %s de %s)" % (
+        regra, esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))
+
+
 def itens_para_alerta(dados):
     """
     Achados de uma captura decifrada, no formato que o Notifier le.
@@ -4415,7 +4425,8 @@ class ServerController:
                 if itens:
                     r = self.notifier.notify(
                         host.get("hostname") or agent_uuid, itens,
-                        url="%s/agent/%s" % (self.public_url, agent_uuid))
+                        url="%s/agent/%s" % (self.public_url, agent_uuid),
+                        origem=origem_da_escalada(dados))
                     if r.get("sent"):
                         self.logger.info("[NOTIFY] %s", r)
             except Exception as e:
