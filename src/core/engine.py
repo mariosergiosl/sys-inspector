@@ -392,6 +392,10 @@ class SysInspectorEngine:
             # [AUD-076] Contadores de rede da janela: ate 2026-11-24 nunca eram
             # zerados e somavam desde que o agente subiu, e o mapa enchia de
             # processos ja encerrados. No continuo, o de fora vai para o somado.
+            # Inicio de leitura sem retorno (thread que morreu no meio) ficava
+            # para sempre na io_start; zerada aqui, a leitura em andamento na
+            # abertura perde so a latencia, nao os bytes.
+            self.bpf["io_start"].clear()
             for mapa, tipo in (("net_bytes_sent", "TX"), ("net_bytes_recv", "RX"),
                                ("tcp_retrans_map", None), ("tcp_drop_map", None)):
                 rede = self.bpf[mapa]

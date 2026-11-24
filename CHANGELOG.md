@@ -396,10 +396,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kept being summed in the kernel maps in the capture and hybrid modes; a full
   map then refused new processes inside the window. Measured on the lab host:
   after 8 MB of disk and a download outside the window, the maps stay empty.
-- The probes called `bpf_probe_read_user` directly, which only exists from
-  kernel 5.5 on, so the program did not load on older kernels; every read of
-  user memory now goes through a version guard, and the large `memset` of the
-  execve arguments is gone.
+- The probes called `bpf_probe_read_user` and, in the DNS and SNI probes,
+  `bpf_probe_read_kernel` directly; both only exist from kernel 5.5 on, so the
+  program did not load on older kernels. Every read of user and kernel memory
+  now goes through a version guard, and the large `memset` of the execve
+  arguments is gone. The disk read start map is also zeroed when each window
+  opens, so a read whose thread died midway no longer stays there.
 - The escalation state is changed under a lock (the trigger arrives on the
   probe reading thread); DNS and SNI no longer touch the process tree outside
   the window (in the continuous mode they become records).

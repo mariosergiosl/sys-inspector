@@ -142,8 +142,17 @@ def test_nenhuma_leitura_de_usuario_sem_a_macro_com_guarda():
     for linha in corpo.splitlines():
         if linha.strip().startswith("//"):
             continue
-        assert not re.search(r"\bbpf_probe_read_user(_str)?\(", linha), linha
+        # Revisto em 2026-11-24: as quatro formas sem guarda, de usuario e
+        # de kernel (sobravam duas bpf_probe_read_kernel no DNS e no SNI).
+        assert not re.search(r"\bbpf_probe_read_(user|kernel)(_str)?\(", linha), linha
     assert "#define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)" in c
+
+
+def test_io_start_zerado_ao_abrir_a_janela():
+    motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
+    corpo = motor[motor.index("    def _zera_io(self):"):]
+    corpo = corpo[:corpo.index("\n    def ")]
+    assert 'self.bpf["io_start"].clear()' in corpo
 
 
 def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():

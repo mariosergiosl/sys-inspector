@@ -939,8 +939,10 @@ int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     if (SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1), ponteiro)) {
         // Nao era buffer direto: tratar como vetor e buscar o primeiro segmento.
         void *base = NULL;
-        if (bpf_probe_read_kernel(&base, sizeof(base),
-                                  &((const struct iovec *)ponteiro)->iov_base))
+        // [AUD-075] Pela macro: bpf_probe_read_kernel so existe do 5.5 em
+        // diante. O vetor iovec ja foi copiado pelo kernel, a leitura e de kernel.
+        if (SAFE_KREAD_N(&base, sizeof(base),
+                         &((const struct iovec *)ponteiro)->iov_base))
             return 0;
         if (!base) return 0;
         if (SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1), base))
@@ -994,8 +996,10 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     void *base = ponteiro;
     u8 cabeca[3] = {};
     if (SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) {
-        if (bpf_probe_read_kernel(&base, sizeof(base),
-                                  &((const struct iovec *)ponteiro)->iov_base))
+        // [AUD-075] Pela macro: bpf_probe_read_kernel so existe do 5.5 em
+        // diante. O vetor iovec ja foi copiado pelo kernel, a leitura e de kernel.
+        if (SAFE_KREAD_N(&base, sizeof(base),
+                         &((const struct iovec *)ponteiro)->iov_base))
             return 0;
         if (!base) return 0;
         if (SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) return 0;
