@@ -255,6 +255,103 @@ def arquivos_em_uso(proc=PROC):
     return uso
 
 
+MAX_ENDERECOS = 10    # enderecos em escuta citados por processo
+
+
+def _endereco_hex(texto):
+    """
+    "0100007F:0016" de /proc/net/tcp em ("127.0.0.1", 22).
+
+    O endereco vem em palavras de 32 bits na ordem nativa do host (uma para
+    IPv4, quatro para IPv6); a porta, em hexadecimal comum.
+    """
+    import socket
+    import struct
+    ip_hex, porta_hex = texto.split(":")
+    palavras = [ip_hex[i:i + 8] for i in range(0, len(ip_hex), 8)]
+    crus = b"".join(struct.pack("=I", int(p, 16)) for p in palavras)
+    if len(crus) == 4:
+        ip = socket.inet_ntoa(crus)
+    elif len(crus) == 16:
+        ip = socket.inet_ntop(socket.AF_INET6, crus)
+    else:
+        raise ValueError("endereco de tamanho inesperado: %r" % texto)
+    return ip, int(porta_hex, 16)
+
+
+def ler_sockets_em_escuta(texto, protocolo):
+    """
+    {inode: "tcp 0.0.0.0:22"} das linhas de /proc/net/<protocolo>.
+
+    TCP: estado 0A (LISTEN). UDP: estado 07 com endereco remoto zerado, o
+    socket ligado a uma porta e esperando datagramas. Linha fora do formato e
+    ignorada.
+    """
+    escuta = {}
+    for linha in texto.splitlines()[1:]:
+        campos = linha.split()
+        if len(campos) < 10:
+            continue
+        local, remoto, estado, inode = campos[1], campos[2], campos[3], campos[9]
+        if protocolo.startswith("tcp") and estado != "0A":
+            continue
+        if protocolo.startswith("udp") and (estado != "07" or set(
+                remoto.split(":")[0]) != {"0"}):
+            continue
+        try:
+            ip, porta = _endereco_hex(local)
+        except (ValueError, OSError):
+            continue
+        nome = "%s %s:%d" % (protocolo.rstrip("6"), "[%s]" % ip if ":" in ip else ip, porta)
+        if inode != "0":
+            escuta[inode] = nome
+    return escuta
+
+
+def sockets_em_escuta(proc=PROC):
+    """
+    {pid: ["tcp 0.0.0.0:22", ...]} dos processos com socket em escuta agora.
+
+    Diferente do sinal 'listening' das sondas, que registra so o socket aberto
+    para escuta DURANTE a janela: aqui entram tambem os servicos que ja
+    escutavam antes (sshd, por exemplo). E o que diz se um pacote vulneravel em
+    uso esta exposto na rede.
+    """
+    por_inode = {}
+    for protocolo in ("tcp", "tcp6", "udp", "udp6"):
+        try:
+            with open(os.path.join(proc, "net", protocolo), "r") as arq:
+                por_inode.update(ler_sockets_em_escuta(arq.read(), protocolo))
+        except (IOError, OSError):
+            continue
+    if not por_inode:
+        return {}
+    resultado = {}
+    try:
+        nomes = os.listdir(proc)
+    except OSError:
+        return {}
+    for nome in nomes:
+        if not nome.isdigit():
+            continue
+        pasta = os.path.join(proc, nome, "fd")
+        try:
+            descritores = os.listdir(pasta)
+        except OSError:
+            continue
+        enderecos = set()
+        for fd in descritores:
+            try:
+                alvo = os.readlink(os.path.join(pasta, fd))
+            except OSError:
+                continue
+            if alvo.startswith("socket:[") and alvo[8:-1] in por_inode:
+                enderecos.add(por_inode[alvo[8:-1]])
+        if enderecos:
+            resultado[nome] = sorted(enderecos)[:MAX_ENDERECOS]
+    return resultado
+
+
 def ler_donos_rpm(caminhos, saida, marcador):
     """
     Dono de cada caminho na saida de
@@ -390,6 +487,11 @@ def collect_packages(config=None):
     except Exception as exc:   # o inventario nao derruba a captura
         bloco["in_use"] = {}
         erros.append("pacotes em uso: %s" % exc)
+    try:
+        bloco["listening"] = sockets_em_escuta()
+    except Exception as exc:
+        bloco["listening"] = {}
+        erros.append("sockets em escuta: %s" % exc)
     if erros:
         bloco["error"] = "; ".join(erros)
     bloco["duration_s"] = round(time.time() - inicio, 2)

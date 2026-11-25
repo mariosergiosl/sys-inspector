@@ -844,12 +844,18 @@ def cruzar(bloco_pacotes, fontes, config=None):
         cve = d.get("cve")
         nomes = [p["nome"] for p in achado["pacotes"]]
         uso_def = [dict(uso[n], pacote=n) for n in nomes if n in uso]
+        # Enderecos em escuta dos processos que usam o pacote, no momento da
+        # captura (bloco "listening" do agente): pacote vulneravel em uso E
+        # exposto na rede.
+        escutando = (bloco.get("listening") or {})
+        escuta = sorted(set(e for u in uso_def for p in u.get("pids", [])
+                            for e in escutando.get(str(p), [])))
         linha = {"cve": cve, "titulo": d.get("titulo"),
                  "categoria": achado.get("categoria", "vulneravel"),
                  "gravidade": d.get("gravidade"),
                  "cvss3": d.get("cvss3"), "cvss3_vetor": d.get("cvss3_vetor"),
                  "cvss4": d.get("cvss4"), "cvss4_vetor": d.get("cvss4_vetor"),
-                 "pacotes": achado["pacotes"], "em_uso": uso_def,
+                 "pacotes": achado["pacotes"], "em_uso": uso_def, "escuta": escuta,
                  "epss": None, "epss_percentil": None, "kev": None}
         if epss and cve in epss["scores"]:
             linha["epss"], linha["epss_percentil"] = epss["scores"][cve]

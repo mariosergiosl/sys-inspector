@@ -2057,7 +2057,10 @@ def _linha_vuln(linha, escutando):
     uso = linha.get("em_uso") or []
     pids = sorted(set(p for u in uso for p in u.get("pids", [])))
     n_proc = sum(u.get("n", 0) for u in uso)
-    rede = bool(set(pids) & escutando)
+    # Escuta medida pelo agente na captura (todos os servicos em escuta); o
+    # sinal 'listening' das sondas (socket aberto na janela) completa.
+    enderecos = linha.get("escuta") or []
+    rede = bool(enderecos) or bool(set(pids) & escutando)
     apagado = any(u.get("apagado") for u in uso)
     exe = any(u.get("exe") for u in uso)
     nota = linha.get("cvss4") or linha.get("cvss3")
@@ -2075,7 +2078,8 @@ def _linha_vuln(linha, escutando):
     if apagado:
         marcas.append("usa copia apagada")
     if rede:
-        marcas.append("escuta na rede")
+        marcas.append("escuta na rede" + ((" (%s)" % _esc(", ".join(enderecos[:3])))
+                                          if enderecos else ""))
     if n_proc:
         uso_txt = "%d processo(s)%s" % (n_proc, (": " + ", ".join(marcas)) if marcas else "")
         uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("

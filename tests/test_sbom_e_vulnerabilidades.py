@@ -698,3 +698,55 @@ def test_linha_de_comando_importa_e_lista(tmp_path, oval, capsys):
     ruim.write_text("{}")
     assert main.executar_comando_de_vulnerabilidade(
         args(vuln_importar=str(ruim), vuln_tipo="kev"), db) == 1
+
+
+# ------------------------------------------------------------------------------
+# Sockets em escuta no momento da captura
+# ------------------------------------------------------------------------------
+TCP = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1111 1
+   1: 0100007F:0019 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 2222 1
+   2: 0A38A8C0:0016 0138A8C0:D1F0 01 00000000:00000000 02:000A3E2B 00000000     0        0 3333 1
+"""
+TCP6 = """  sl  local_address                         remote_address                        st
+   0: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4444 1
+"""
+UDP = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops
+  1: 00000000:0044 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 5555 2
+  2: 0A38A8C0:A1B2 0138A8C0:0035 01 00000000:00000000 00:00000000 00000000     0        0 6666 2
+"""
+
+
+def test_sockets_em_escuta_lidos_do_proc():
+    tcp = packages.ler_sockets_em_escuta(TCP, "tcp")
+    assert tcp == {"1111": "tcp 0.0.0.0:22", "2222": "tcp 127.0.0.1:25"}   # 01 = conexao
+    assert packages.ler_sockets_em_escuta(TCP6, "tcp6") == {"4444": "tcp [::]:22"}
+    assert packages.ler_sockets_em_escuta(UDP, "udp") == {"5555": "udp 0.0.0.0:68"}
+
+
+def test_socket_ligado_ao_processo_pelo_descritor(tmp_path):
+    proc = tmp_path / "proc"
+    (proc / "net").mkdir(parents=True)
+    (proc / "net" / "tcp").write_text(TCP)
+    (proc / "net" / "tcp6").write_text(TCP6)
+    (proc / "77" / "fd").mkdir(parents=True)
+    os.symlink("socket:[1111]", str(proc / "77" / "fd" / "3"))
+    os.symlink("socket:[4444]", str(proc / "77" / "fd" / "4"))
+    os.symlink("socket:[3333]", str(proc / "77" / "fd" / "5"))   # conexao, nao escuta
+    os.symlink("/dev/null", str(proc / "77" / "fd" / "0"))
+    assert packages.sockets_em_escuta(str(proc)) == {"77": ["tcp 0.0.0.0:22", "tcp [::]:22"]}
+
+
+def test_vulnerabilidade_de_pacote_exposto_traz_o_endereco(tmp_path, oval):
+    from src.exporters import html_report as hr
+    fontes = vulndb.Fontes(str(tmp_path / "vuln"))
+    fontes.importar("oval", oval, produto="opensuse.leap.15.6")
+    bloco = _bloco(_inventario(), {"openssl": {"pids": [10], "n": 1, "exe": True,
+                                               "apagado": False}})
+    bloco["listening"] = {"10": ["tcp 0.0.0.0:443"]}
+    r = vulndb.cruzar(bloco, fontes)
+    linha = [l for l in r["linhas"] if l["cve"] == "CVE-2026-0001"][0]
+    assert linha["escuta"] == ["tcp 0.0.0.0:443"]
+    html, _ = hr.render_vulnerabilidades(r)
+    trecho = [l for l in html.split("<tr class='vuln-linha'") if "CVE-2026-0001" in l][0]
+    assert "data-rede='1'" in trecho and "escuta na rede (tcp 0.0.0.0:443)" in trecho

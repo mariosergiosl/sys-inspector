@@ -104,7 +104,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already removed from disk (an updated library still loaded in memory).
   Measured on openSUSE Leap 15.6: 2269 packages, 223 in use, 1.0 s on the first
   capture and 0.6 s on the next ones, 41 KB after the compression the capture
-  already applies. `packages.enabled: false` turns it off. File owners come
+  already applies. `packages.enabled: false` turns it off. The block also lists the sockets each process listens on
+  at capture time (TCP LISTEN and bound UDP, from `/proc/net` and the process
+  descriptors), including the services that were listening before the window;
+  it matched `ss -ltnup` on the lab host, in 8 ms. File owners come
   from `rpm -qf` in batches, with a marker file between paths, because rpm
   4.14 writes a missing path only to stderr and breaks the alignment.
 - **Vulnerability data and SBOM on the server, first part (C-067, C-068).**
@@ -123,7 +126,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the capture, by priority: severity, CVSS (4.0 when the source has it, else
   3.1), EPSS, KEV (with the CWE the catalog gives), installed and fixed
   version, and the use in that capture (processes, binary executed, removed
-  copy still in memory, process listening on the network), with the same
+  copy still in memory, process listening on the network, with the addresses), with the same
   "show process" jump of the findings. Quick filters for KEV, in use and
   listening. The sources used (product, content date, origin, SHA-256) and the
   attribution each one asks for are on the tab; packages signed by another key
