@@ -452,3 +452,64 @@ def test_ultimo_contato_mostra_o_utc_gravado(monkeypatch):
         time.tzset()
     assert "2026-11-24 10:00:00 UTC" in corpo
     assert "2026-11-24 07:00:00" in corpo
+
+
+# ------------------------------------------------------------------------------
+# Rodada 8 (notas de robustez): limpeza que falha em ler_em_lotes e
+# inserir_lote nao esconde o erro original nem deixa o autocommit desligado
+# ------------------------------------------------------------------------------
+class _ConexaoQueFalha(object):
+    """Delegacao para a conexao do psycopg2, com falhas escolhidas."""
+
+    def __init__(self, bruta, cursor_nomeado_falha=False):
+        object.__setattr__(self, "_bruta", bruta)
+        object.__setattr__(self, "_falha", cursor_nomeado_falha)
+
+    def cursor(self, *a, **k):
+        if self._falha and k.get("name"):
+            raise RuntimeError("cursor nomeado recusado")
+        return self._bruta.cursor(*a, **k)
+
+    def __getattr__(self, nome):
+        return getattr(self._bruta, nome)
+
+    def __setattr__(self, nome, valor):
+        setattr(self._bruta, nome, valor)
+
+
+@precisa_pg
+def test_falha_ao_criar_o_cursor_devolve_o_autocommit(pg):
+    """REPROVA fdfcb2c: o cursor era criado fora do try, e a conexao ficava
+    com o autocommit desligado depois da falha."""
+    conn = sqldb.conectar(pg)
+    bruta = conn._c
+    try:
+        conn._c = _ConexaoQueFalha(bruta, cursor_nomeado_falha=True)
+        with pytest.raises(RuntimeError, match="cursor nomeado"):
+            list(sqldb.ler_em_lotes(conn, "SELECT 1", (), 10))
+        assert bruta.autocommit is True
+    finally:
+        conn._c = bruta
+        conn.close()
+
+
+@precisa_pg
+def test_lote_que_falha_mantem_o_erro_original(pg):
+    """REPROVA fdfcb2c: com o ROLLBACK falhando, o erro da limpeza substituia
+    o da gravacao."""
+    conn = sqldb.conectar(pg)
+    original = conn._cru
+    try:
+        conn.execute("CREATE TABLE t (a BIGINT UNIQUE)")
+
+        def cai_no_rollback(sql):
+            if sql == "ROLLBACK":
+                raise RuntimeError("conexao caiu")
+            return original(sql)
+
+        conn._cru = cai_no_rollback
+        with pytest.raises(sqldb.ErroDeIntegridade):
+            conn.inserir_lote("INSERT INTO t (a) VALUES (?)", [(1,), (1,)])
+    finally:
+        conn._cru = original
+        conn.close()

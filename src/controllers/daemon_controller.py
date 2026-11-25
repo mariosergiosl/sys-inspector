@@ -24,6 +24,7 @@ import threading
 from src.core.engine import SysInspectorEngine
 # [FIXED] Importing the function directly, not a non-existent class
 from src.collectors.system_inventory import collect_full_inventory
+from src.collectors.packages import collect_packages
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
 from src.core.findings import summarize_by_severity
@@ -939,6 +940,13 @@ class DaemonController:
         full_data = collect_full_inventory()
         full_data['processes'] = engine.tree.to_json()
         full_data['capture_duration'] = duracao
+        # [C-067, C-069] Pacotes instalados e os que estao em uso, para o
+        # servidor montar o SBOM e cruzar com vulnerabilidades. Falha fica
+        # registrada no bloco; nunca derruba a captura.
+        try:
+            full_data['packages'] = collect_packages(self.config)
+        except Exception as exc:
+            full_data['packages'] = {"enabled": True, "error": str(exc)}
         # [F-241, C-155] O que as sondas viram desde a captura anterior, fora
         # da janela, e quantos eventos o kernel descartou (C-026).
         if hasattr(engine, "recolher_vigilancia"):

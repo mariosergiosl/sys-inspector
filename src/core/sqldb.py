@@ -418,10 +418,13 @@ class ConexaoPg(object):
             # O cursor nomeado precisa de transacao; fora da nossa, a do
             # proprio psycopg2, desligando o autocommit so durante a leitura.
             self._c.autocommit = False
-        cur = self._c.cursor(name="si_lote_%d" % id(self),
-                             cursor_factory=psycopg2.extras.DictCursor,
-                             withhold=not propria)
+        cur = None
         try:
+            # Dentro do try: se a criacao do cursor falhar, o finally ainda
+            # devolve o autocommit (antes a conexao ficava fora dele).
+            cur = self._c.cursor(name="si_lote_%d" % id(self),
+                                 cursor_factory=psycopg2.extras.DictCursor,
+                                 withhold=not propria)
             cur.itersize = pagina
             cur.execute(texto, args)
             while True:
@@ -430,14 +433,22 @@ class ConexaoPg(object):
                     break
                 yield lote
         finally:
+            # Limpeza que falha (conexao caida) nao substitui o erro da
+            # leitura, e o autocommit volta em qualquer caso.
             try:
-                cur.close()
-            finally:
-                if propria:
-                    try:
-                        self._c.rollback()
-                    finally:
-                        self._c.autocommit = True
+                if cur is not None:
+                    cur.close()
+            except Exception:
+                pass
+            if propria:
+                try:
+                    self._c.rollback()
+                except Exception:
+                    pass
+                try:
+                    self._c.autocommit = True
+                except Exception:
+                    pass
 
     def executemany(self, sql, linhas):
         total = 0
@@ -461,11 +472,19 @@ class ConexaoPg(object):
             psycopg2.extras.execute_batch(cur, traduzir(sql),
                                           (tuple(l) for l in linhas),
                                           page_size=pagina)
-        except Exception:
-            self.rollback()
-            raise
+        except Exception as erro:
+            # Com a conexao caida o ROLLBACK tambem falha; o erro que vale e o
+            # da gravacao.
+            try:
+                self.rollback()
+            except Exception:
+                self._em_transacao = False
+            raise erro
         finally:
-            cur.close()
+            try:
+                cur.close()
+            except Exception:
+                pass
 
     def commit(self):
         if self._em_transacao:

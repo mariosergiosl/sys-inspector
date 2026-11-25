@@ -95,6 +95,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Package inventory in every full capture (C-067, C-069).** The agent sends
+  the installed packages (rpm or dpkg: name, epoch, version, release,
+  architecture, vendor, license, install time and, for rpm, the key that
+  signed the package), the distribution identity from `/etc/os-release` (ID,
+  VERSION_ID, CPE_NAME) and, for each package, the processes running a binary
+  or a library of it, including the processes that still map a copy of a file
+  already removed from disk (an updated library still loaded in memory).
+  Measured on openSUSE Leap 15.6: 2269 packages, 223 in use, 1.0 s on the first
+  capture and 0.6 s on the next ones, 41 KB after the compression the capture
+  already applies. `packages.enabled: false` turns it off. File owners come
+  from `rpm -qf` in batches, with a marker file between paths, because rpm
+  4.14 writes a missing path only to stderr and breaks the alignment.
+- **Vulnerability data and SBOM on the server, first part (C-067, C-068).**
+  `src/core/vulndb.py` stores the OVAL of SUSE and openSUSE, the EPSS of FIRST
+  and the KEV catalog of CISA, downloaded on command or imported from a file,
+  with SHA-256, date, origin and the attribution each source asks for; the
+  data is never bundled. The OVAL is evaluated against the inventory: the
+  version comparison follows rpm and matched `rpm.labelCompare` of rpm 4.14.3
+  on 21636 pairs, 1540 of them real installed-versus-fixed pairs; the
+  evaluation matched `oscap` 1.3.5 on all 9139 definitions of openSUSE Leap
+  15.3 (8 true, 9129 false, 2 not evaluated) and on a sample of 1382 of Leap
+  15.6. Each finding carries CVSS 3 and 4, EPSS, KEV, the processes using the
+  package and a priority. `src/core/sbom.py` writes CycloneDX 1.5 and SPDX 2.3
+  JSON with a purl per package, validated against the official schemas. The
+  server screens and commands come next.
+
 - **PostgreSQL as the server database (C-092).** `storage.type: postgresql`
   with `storage.postgresql_dsn` puts the captures, the ingestion queue, the
   commands, the timeline and the retention on PostgreSQL; SQLite stays the
@@ -447,6 +473,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capture was taken.
 
 ### Fixed
+
+- **The explanation of each probe signal is back for the signals that did
+  not fire.** In the "Probe Signals" block, the signals without a hit (the
+  collapsed "other signals" block) showed only the name and "nothing found";
+  the explanation was only in the mouse tooltip. It is now a visible line
+  below the value, and the tooltip stays. The collapsed blocks stay collapsed
+  by default.
+- **Batch reading and batch insert on PostgreSQL keep the original error.** A
+  failure while cleaning up (closing the cursor, rolling back) no longer
+  replaces the error of the read or the insert, and the connection returns to
+  autocommit even when the server-side cursor cannot be created.
 
 - **Findings of the seventh audit round on the PostgreSQL work**, all with a
   test that fails on the previous commit:

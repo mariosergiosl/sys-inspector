@@ -724,9 +724,17 @@ def _render_probe_signals(node):
             partes.append("%d sem disparo (a sonda olhou e nao havia)" % n_vazio)
         if n_aus:
             partes.append("%d nao medido(s) nesta captura" % n_aus)
+        # [F-423] A explicacao de cada sinal volta a aparecer tambem nos que
+        # nao dispararam, numa linha abaixo do valor, mais discreta que a dos
+        # disparados. Desde a UX-007 ela so existia na dica (title), e quem
+        # abria o bloco via o nome e "nada encontrado", sem saber o que a
+        # sonda procura. A dica continua.
         linhas = "".join(
             f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val' "
-            f"title=\"{_esc(sig)}\">{val}</td></tr>"
+            f"title=\"{_esc(sig)}\">{val}"
+            + (f"<div class='probe-sig probe-sig-calado'>{_esc(sig)}</div>"
+               if sig else "")
+            + "</td></tr>"
             for icone, lbl, val, sig, _e in calados)
         resto = ("<details class='probe-calados'><summary>Demais sinais: %s"
                  "</summary><table class='ctx-tbl'>%s</table></details>"
