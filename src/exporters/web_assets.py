@@ -200,6 +200,9 @@ body {
 .inv-resumo { color:#9a9a9a; text-transform:none; letter-spacing:0; margin-right:10px; }
 /* [UX-016] Detalhe do processo: o que e padrao fica recolhido com contagem. */
 .det-recolhido, .probe-calados { margin:4px 0 2px; font-size:11px; color:#aaa; }
+.vuln-cab { margin:6px 0; font-size:13px; }
+.vuln-filtros { margin:6px 0; font-size:12px; color:#aaa; }
+.vuln-filtros label { margin-right:12px; cursor:pointer; }
 .det-recolhido summary, .probe-calados summary { cursor:pointer; color:#8a8a8a; }
 .det-recolhido summary:hover, .probe-calados summary:hover { color:var(--cyn); }
 .btn-fechar-det { float:right; position:sticky; top:0; cursor:pointer; font-size:11px;
@@ -1258,6 +1261,21 @@ function alternarInventario(){
             tabs[j].classList.remove('tab-active');
         }
         if (el) { el.classList.add('tab-active'); }
+    }
+
+    // [C-151] Filtros rapidos da aba de vulnerabilidades: cada caixa marcada
+    // esconde as linhas que nao tem a marca (KEV, em uso, escutando na rede).
+    function filtraVulnerabilidades() {
+        var marcados = [];
+        document.querySelectorAll('[data-vuln-filtro]').forEach(function (c) {
+            if (c.checked) { marcados.push(c.getAttribute('data-vuln-filtro')); }
+        });
+        document.querySelectorAll('tr.vuln-linha').forEach(function (tr) {
+            var mostra = marcados.every(function (m) {
+                return tr.getAttribute('data-' + m) === '1';
+            });
+            tr.style.display = mostra ? '' : 'none';
+        });
     }
 
     // Expande/recolhe a evidencia de um achado.

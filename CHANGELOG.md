@@ -118,8 +118,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   15.3 (8 true, 9129 false, 2 not evaluated) and on a sample of 1382 of Leap
   15.6. Each finding carries CVSS 3 and 4, EPSS, KEV, the processes using the
   package and a priority. `src/core/sbom.py` writes CycloneDX 1.5 and SPDX 2.3
-  JSON with a purl per package, validated against the official schemas. The
-  server screens and commands come next.
+  JSON with a purl per package, validated against the official schemas.
+- **"Vulnerabilities" tab in the capture report (C-151).** One row per CVE of
+  the capture, by priority: severity, CVSS (4.0 when the source has it, else
+  3.1), EPSS, KEV (with the CWE the catalog gives), installed and fixed
+  version, and the use in that capture (processes, binary executed, removed
+  copy still in memory, process listening on the network), with the same
+  "show process" jump of the findings. Quick filters for KEV, in use and
+  listening. The sources used (product, content date, origin, SHA-256) and the
+  attribution each one asks for are on the tab; packages signed by another key
+  are in a collapsed block, marked "to check". When the capture could not be
+  evaluated, the tab says why and the label says "not evaluated", never zero.
+  The server keeps the result per capture and source version.
+- **Commands for the vulnerability data:** `--vuln-baixar [PRODUCT ...]`
+  downloads EPSS, KEV and the OVAL of each product; `--vuln-importar FILE
+  --vuln-tipo {oval,epss,kev} [--vuln-produto P]` imports a file;
+  `--vuln-situacao` lists what is stored. A file that fails the check never
+  replaces the source already stored.
 
 - **PostgreSQL as the server database (C-092).** `storage.type: postgresql`
   with `storage.postgresql_dsn` puts the captures, the ingestion queue, the
@@ -474,6 +489,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A zombie process showed its reason twice in "Security Forensics".** The
+  process tree is aggregated twice per capture (engine and agent), and the
+  reason was appended without checking. Each reason in that block now also
+  shows its explanation below it, the same text of the badge.
 - **The explanation of each probe signal is back for the signals that did
   not fire.** In the "Probe Signals" block, the signals without a hit (the
   collapsed "other signals" block) showed only the name and "nothing found";

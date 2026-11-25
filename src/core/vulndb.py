@@ -406,7 +406,10 @@ def ler_kev(caminho):
             cves[cve] = {"dateAdded": v.get("dateAdded"),
                          "dueDate": v.get("dueDate"),
                          "ransomware": v.get("knownRansomwareCampaignUse"),
-                         "nome": v.get("vulnerabilityName")}
+                         "nome": v.get("vulnerabilityName"),
+                         # CWE da vulnerabilidade, quando o catalogo informa
+                         # (campo "cwes"); o OVAL da SUSE nao traz CWE.
+                         "cwes": [c for c in (v.get("cwes") or []) if isinstance(c, str)]}
     return {"meta": {"catalogVersion": dados.get("catalogVersion"),
                      "dateReleased": dados.get("dateReleased"),
                      "count": dados.get("count")},
@@ -563,16 +566,26 @@ class Fontes(object):
                 os.unlink(tmp)
 
     def indice(self, chave):
-        """Indice lido de uma fonte guardada, ou None."""
-        if chave in self._cache:
-            return self._cache[chave]
+        """
+        Indice lido de uma fonte guardada, ou None.
+
+        O cache vale enquanto o SHA-256 da fonte no manifesto e o mesmo: a
+        importacao e o download rodam em outro processo (linha de comando), e
+        o servidor no ar precisa enxergar a fonte nova sem reiniciar.
+        """
+        marca = (self.manifesto().get(chave) or {}).get("sha256")
+        if marca is None:
+            return None
+        guardado = self._cache.get(chave)
+        if guardado and guardado[0] == marca:
+            return guardado[1]
         caminho = os.path.join(self.pasta, chave + ".idx.json.gz")
         try:
             with gzip.open(caminho, "rt", encoding="utf-8") as arq:
                 dados = json.load(arq)
         except (OSError, ValueError):
             return None
-        self._cache[chave] = dados
+        self._cache[chave] = (marca, dados)
         return dados
 
 

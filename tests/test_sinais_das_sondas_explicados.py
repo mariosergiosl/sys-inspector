@@ -92,3 +92,36 @@ def test_eventos_fora_da_janela_recolhidos_sem_gatilho():
     bloco = {"modo": "hibrido", "desde": 1.0, "ate": 10.0, "descartados": 0,
              "registros": [reg]}
     assert _abertura(hr.render_eventos_entre_capturas(bloco)) is not None
+
+
+# ------------------------------------------------------------------------------
+# F-425: cada motivo do "Security Forensics" com a explicacao
+# ------------------------------------------------------------------------------
+def test_cada_trecho_de_motivo_tem_explicacao():
+    for trecho, tag in hr._ICONE_POR_TRECHO_DO_MOTIVO:
+        assert hr._explicacao_do_motivo("x " + trecho + " y"), trecho
+    assert hr._explicacao_do_motivo("motivo sem badge") == ""
+
+
+def test_motivo_de_zumbi_mostra_a_explicacao_do_badge():
+    from src.core import badges
+    explicacao = badges.TAG_MAP["ZOMBIE"][3]
+    motivo = "Process is ZOMBIE/DEFUNCT. Parent: 4120"
+    assert hr._explicacao_do_motivo(motivo) == explicacao
+
+
+def test_detalhe_do_zumbi_uma_linha_e_a_explicacao():
+    """F-424 e F-425 juntos, no detalhe renderizado de um processo zumbi."""
+    from src.collectors.process_tree import ProcessTree, ProcessNode
+    from src.core import badges
+    tree = ProcessTree()
+    for pid, ppid, cmd in ((1, 0, "systemd"), (4120, 1, "python3 artifact_zombie.py"),
+                           (4127, 4120, "python3")):
+        tree.nodes[pid] = ProcessNode(pid, ppid, cmd, 0)
+    tree.nodes[4127].state = "Z"
+    tree.aggregate_stats()
+    tree.aggregate_stats()
+    html = hr._get_details_html(tree.nodes[4127], {}, tree)
+    bloco = html.split("Security Forensics", 1)[1].split("det-blk", 1)[0]
+    assert bloco.count("Process is ZOMBIE/DEFUNCT") == 1
+    assert hr._esc(badges.TAG_MAP["ZOMBIE"][3]) in bloco

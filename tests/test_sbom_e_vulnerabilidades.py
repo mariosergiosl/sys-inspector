@@ -561,3 +561,140 @@ def test_spdx_valida_no_esquema_oficial():
     v = _validador("spdx-schema.json")
     erros = [e.message for e in v.iter_errors(sbom.spdx(_bloco_sbom(), {"hostname": "lab"}))]
     assert erros == []
+
+
+# ------------------------------------------------------------------------------
+# Aba de vulnerabilidades (C-151), servidor e linha de comando
+# ------------------------------------------------------------------------------
+def _resultado_avaliado(tmp_path, oval):
+    fontes = vulndb.Fontes(str(tmp_path / "vuln"))
+    fontes.importar("oval", oval, produto="opensuse.leap.15.6")
+    fontes.importar("epss", _epss(str(tmp_path / "e.csv.gz")))
+    fontes.importar("kev", _kev(str(tmp_path / "k.json")))
+    uso = {"openssl": {"pids": [10], "n": 1, "exe": False, "apagado": False},
+           "bash": {"pids": [20], "n": 1, "exe": True, "apagado": True}}
+    itens = _inventario(curl=_item("curl", "8.0", "1", chave="ffff999988887777"))
+    return vulndb.cruzar(_bloco(itens, uso), fontes)
+
+
+class _Arvore(object):
+    def __init__(self, escutando):
+        self.nodes = dict((pid, type("N", (), {"listening": ["0.0.0.0:443"] if pid in escutando
+                                                             else []})())
+                          for pid in (10, 20))
+
+
+def test_aba_lista_as_vulnerabilidades_com_uso_rede_e_salto(tmp_path, oval):
+    from src.exporters import html_report as hr
+    html, n = hr.render_vulnerabilidades(_resultado_avaliado(tmp_path, oval), _Arvore({10}))
+    assert n == 4
+    linha = [l for l in html.split("<tr class='vuln-linha'") if "CVE-2026-0001" in l][0]
+    assert "data-rede='1'" in linha and "data-uso='1'" in linha
+    assert "escuta na rede" in linha and "pivotToProcess(this.dataset.pids)" in linha
+    assert "data-pids='10'" in linha
+    assert "9.3 <span style='color:#a0a0a0'>(v4.0)</span>" in linha
+    bash = [l for l in html.split("<tr class='vuln-linha'") if "CVE-2026-0005" in l][0]
+    assert "data-kev='1'" in bash and "usa copia apagada" in bash
+    assert "CC-BY-4.0" in html and "Fontes e criterio" in html
+    assert "Processos que ainda usam a copia apagada" in html
+
+
+def test_aba_sem_avaliacao_diz_o_motivo_e_nao_conta_zero(tmp_path):
+    from src.exporters import html_report as hr
+    r = vulndb.cruzar(_bloco([]), vulndb.Fontes(str(tmp_path / "vazio")))
+    html, n = hr.render_vulnerabilidades(r)
+    assert n is None and "ainda nao obtido" in html
+    html, n = hr.render_vulnerabilidades(None)
+    assert n is None and "nao avaliadas nesta geracao" in html
+
+
+def test_aba_entra_no_relatorio_antes_da_attack(tmp_path, oval):
+    from src.exporters import html_report as hr
+    from src.exporters.web_assets import HTML_TEMPLATE
+    base = HTML_TEMPLATE.format(**dict((k, "") for k in (
+        "VERSION", "HOSTNAME", "TIMESTAMP", "CSS_BLOCK", "JS_BLOCK", "LEGEND_HTML",
+        "FILTER_BAR_HTML", "BADGE_LEGEND_HTML", "OS_CONTENT", "DISK_CONTENT",
+        "NET_CONTENT", "FINDINGS_CONTENT", "FINDINGS_BADGE", "ATTACK_CONTENT",
+        "ATTACK_BADGE", "TABLE_ROWS")))
+    html = hr._com_aba_de_vulnerabilidades(
+        base, {"vulnerabilidades": _resultado_avaliado(tmp_path, oval)}, _Arvore(set()))
+    assert html.index('data-tab="vulns"') < html.index('data-tab="attack"')
+    assert "Vulnerabilidades <span class='tab-count-txt'>(4)</span>" in html
+    # Antes da tabela de processos (o primeiro data-panel="processes" do modelo e
+    # a barra de controles, que fica acima das abas).
+    assert html.index('data-panel="vulns"') < html.index(
+        '<div class="table-container panel-hidden" data-panel="processes">')
+    sem = hr._com_aba_de_vulnerabilidades(base, {}, None)
+    assert "(nao avaliado)" in sem
+
+
+def test_kev_guarda_o_cwe(tmp_path):
+    caminho = str(tmp_path / "k.json")
+    with open(caminho, "w", encoding="utf-8") as arq:
+        json.dump({"vulnerabilities": [{"cveID": "CVE-1", "cwes": ["CWE-642"]}]}, arq)
+    assert vulndb.ler_kev(caminho)["cves"]["CVE-1"]["cwes"] == ["CWE-642"]
+
+
+def test_servidor_cruza_e_guarda_por_versao_da_fonte(tmp_path, oval, monkeypatch):
+    from src.controllers import server_controller as srv
+    chamadas = []
+    original = vulndb.cruzar
+
+    def conta(*a, **k):
+        chamadas.append(1)
+        return original(*a, **k)
+
+    monkeypatch.setattr(vulndb, "cruzar", conta)
+    ctl = type("Ctl", (), {})()
+    ctl.db = type("Db", (), {"estado_dir": str(tmp_path)})()
+    ctl.config = {}
+    fontes = vulndb.Fontes(str(tmp_path / "vuln"))
+    fontes.importar("oval", oval, produto="opensuse.leap.15.6")
+    bloco = _bloco(_inventario())
+    r1 = srv.vulnerabilidades_da_captura(ctl, 7, bloco)
+    r2 = srv.vulnerabilidades_da_captura(ctl, 7, bloco)
+    assert r1["situacao"] == "avaliado" and r1 is r2 and len(chamadas) == 1
+    fontes.importar("kev", _kev(str(tmp_path / "k.json")))   # fonte nova
+    r3 = srv.vulnerabilidades_da_captura(ctl, 7, bloco)
+    assert len(chamadas) == 2 and r3["fonte_kev"]
+
+
+def test_servidor_sem_pasta_de_estado_nao_avalia():
+    from src.controllers import server_controller as srv
+    ctl = type("Ctl", (), {"db": object()})()
+    assert srv.vulnerabilidades_da_captura(ctl, 1, {}) is None
+
+
+def test_indice_recarrega_quando_a_fonte_muda(tmp_path, oval):
+    fontes = vulndb.Fontes(str(tmp_path / "vuln"))
+    fontes.importar("epss", _epss(str(tmp_path / "e.csv.gz")))
+    primeiro = fontes.indice("epss")
+    outro = vulndb.Fontes(fontes.pasta)   # outro processo importando
+    with gzip.open(str(tmp_path / "e2.csv.gz"), "wt", encoding="utf-8") as arq:
+        arq.write("cve,epss,percentile\nCVE-2026-0009,0.5,0.9\n")
+    outro.importar("epss", str(tmp_path / "e2.csv.gz"))
+    assert "CVE-2026-0009" in fontes.indice("epss")["scores"]
+    assert "CVE-2026-0009" not in primeiro["scores"]
+
+
+def test_linha_de_comando_importa_e_lista(tmp_path, oval, capsys):
+    import main
+    db = type("Db", (), {"estado_dir": str(tmp_path)})()
+
+    def args(**k):
+        base = dict(vuln_baixar=None, vuln_importar=None, vuln_tipo=None,
+                    vuln_produto=None, vuln_situacao=False)
+        base.update(k)
+        return type("A", (), base)()
+
+    assert main.executar_comando_de_vulnerabilidade(args(vuln_importar=oval), db) == 2
+    assert main.executar_comando_de_vulnerabilidade(
+        args(vuln_importar=oval, vuln_tipo="oval"), db) == 2
+    assert main.executar_comando_de_vulnerabilidade(
+        args(vuln_importar=oval, vuln_tipo="oval", vuln_produto="opensuse.leap.15.6"), db) == 0
+    saida = capsys.readouterr().out
+    assert "[OK] oval importado: 6 itens" in saida and "oval-opensuse.leap.15.6" in saida
+    ruim = tmp_path / "ruim.json"
+    ruim.write_text("{}")
+    assert main.executar_comando_de_vulnerabilidade(
+        args(vuln_importar=str(ruim), vuln_tipo="kev"), db) == 1

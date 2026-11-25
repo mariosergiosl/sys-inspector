@@ -101,6 +101,55 @@ def signal_handler(sig, frame):
     SHUTDOWN_EVENT.set()
 
 
+def executar_comando_de_vulnerabilidade(args, db):
+    """
+    --vuln-baixar, --vuln-importar e --vuln-situacao. Devolve o codigo de
+    saida: 0 quando tudo deu certo, 1 quando alguma fonte falhou, 2 quando o
+    comando esta incompleto.
+    """
+    import datetime
+    import os as _os
+    from src.core import vulndb
+    fontes = vulndb.Fontes(_os.path.join(db.estado_dir, "vuln"))
+    codigo = 0
+    if args.vuln_importar:
+        if not args.vuln_tipo:
+            print("--vuln-importar pede --vuln-tipo (oval, epss ou kev)")
+            return 2
+        if args.vuln_tipo == "oval" and not args.vuln_produto:
+            print("OVAL importado pede --vuln-produto (ex.: opensuse.leap.15.6)")
+            return 2
+        try:
+            e = fontes.importar(args.vuln_tipo, args.vuln_importar, args.vuln_produto)
+            print("[OK] %s importado: %s itens, SHA-256 %s"
+                  % (args.vuln_tipo, e["itens"], e["sha256"]))
+        except Exception as exc:
+            print("[FALHA] importacao de %s: %s" % (args.vuln_importar, exc))
+            codigo = 1
+    if args.vuln_baixar is not None:
+        pedidos = [("epss", None), ("kev", None)] + [("oval", p) for p in args.vuln_baixar]
+        for tipo, produto in pedidos:
+            try:
+                e = fontes.baixar(tipo, produto)
+                print("[OK] %s%s: %s itens, conteudo de %s, SHA-256 %s"
+                      % (tipo, " " + produto if produto else "", e["itens"],
+                         e["conteudo_de"], e["sha256"]))
+            except Exception as exc:
+                print("[FALHA] %s%s: %s" % (tipo, " " + produto if produto else "", exc))
+                codigo = 1
+    if args.vuln_situacao or codigo == 0:
+        manifesto = fontes.manifesto()
+        if not manifesto:
+            print("Nenhuma fonte de vulnerabilidade guardada em %s" % fontes.pasta)
+        for chave in sorted(manifesto):
+            e = manifesto[chave]
+            print("%-45s %8s itens  conteudo de %-26s obtido %s  %s" % (
+                chave, e.get("itens"), e.get("conteudo_de"),
+                datetime.datetime.fromtimestamp(e.get("obtido_em") or 0).strftime(
+                    "%Y-%m-%d %H:%M"), e.get("origem")))
+    return codigo
+
+
 # ------------------------------------------------------------------------------
 # MAIN EXECUTION
 # ------------------------------------------------------------------------------
@@ -178,6 +227,20 @@ def main():
 
     parser.add_argument("--decrypt-snapshot", type=int, metavar="ID",
                         help="Utility: Decrypt and view a specific snapshot ID")
+    # [C-068, D-041] Dados de vulnerabilidade do servidor: download sob
+    # comando ou importacao de arquivo, guardados em <estado>/vuln.
+    parser.add_argument("--vuln-baixar", nargs="*", metavar="PRODUTO",
+                        help="Server: download EPSS, KEV and the SUSE OVAL of each "
+                             "product given (e.g. opensuse.leap.15.6, "
+                             "suse.linux.enterprise.15-sp6)")
+    parser.add_argument("--vuln-importar", metavar="ARQUIVO",
+                        help="Server: import a vulnerability file (with --vuln-tipo)")
+    parser.add_argument("--vuln-tipo", choices=["oval", "epss", "kev"],
+                        help="Type of the file given to --vuln-importar")
+    parser.add_argument("--vuln-produto", metavar="PRODUTO",
+                        help="Product of an OVAL file given to --vuln-importar")
+    parser.add_argument("--vuln-situacao", action="store_true",
+                        help="Server: list the vulnerability sources stored")
 
     args = parser.parse_args()
 
@@ -287,6 +350,10 @@ def main():
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI
     # --------------------------------------------------------------------------
+    if (args.vuln_baixar is not None or args.vuln_importar
+            or args.vuln_situacao):
+        sys.exit(executar_comando_de_vulnerabilidade(args, db))
+
     if args.decrypt_snapshot:
         logging.info(f"[*] Attempting to decrypt Snapshot ID: {args.decrypt_snapshot}")
 

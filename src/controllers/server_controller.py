@@ -46,6 +46,7 @@ from src.core.capabilities import missing_for_scenarios
 from src.core.events import EventStore, events_from_capture
 from src.core import risk
 from src.core import sqldb
+from src.core import vulndb
 from src.core.attack import describe, technique_url
 
 # ------------------------------------------------------------------------------
@@ -864,6 +865,48 @@ def _ajuda_risco():
                         _legenda_risco())
 
 
+MAX_CRUZAMENTOS_GUARDADOS = 20
+
+
+def fontes_de_vulnerabilidade(controller):
+    """As fontes guardadas pelo servidor, em <estado_dir>/vuln, ou None."""
+    estado = getattr(getattr(controller, "db", None), "estado_dir", None)
+    if not estado:
+        return None
+    fontes = getattr(controller, "_fontes_vuln", None)
+    if fontes is None:
+        fontes = vulndb.Fontes(os.path.join(estado, "vuln"))
+        controller._fontes_vuln = fontes
+    return fontes
+
+
+def vulnerabilidades_da_captura(controller, snap_id, bloco_pacotes):
+    """
+    vulndb.cruzar da captura, guardado por captura e versao das fontes: a
+    avaliacao do OVAL inteiro custa segundos, e a mesma captura e aberta
+    varias vezes (tela, arquivo, executivo). Falha vira situacao escrita,
+    nunca excecao no relatorio.
+    """
+    fontes = fontes_de_vulnerabilidade(controller)
+    if fontes is None:
+        return None
+    try:
+        manifesto = fontes.manifesto()
+        chave = (snap_id, tuple(sorted((k, v.get("sha256")) for k, v in manifesto.items())))
+        guardados = getattr(controller, "_cruzamentos", None)
+        if guardados is None:
+            guardados = controller._cruzamentos = {}
+        if chave not in guardados:
+            if len(guardados) >= MAX_CRUZAMENTOS_GUARDADOS:
+                guardados.pop(next(iter(guardados)))
+            guardados[chave] = vulndb.cruzar(bloco_pacotes, fontes,
+                                             getattr(controller, "config", None))
+        return guardados[chave]
+    except Exception as exc:
+        logging.getLogger("ServerCtrl").error("Cruzamento de vulnerabilidades falhou: %s", exc)
+        return {"situacao": "falha ao avaliar: %s" % exc, "linhas": []}
+
+
 def epoch_do_last_seen(texto):
     """
     Epoch (UTC) do last_seen gravado pelo CURRENT_TIMESTAMP, "AAAA-MM-DD HH:MM:SS"
@@ -1286,6 +1329,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             data = dict(data)
             data["generated"] = datetime.datetime.fromtimestamp(
                 capturado).strftime("%Y-%m-%d %H:%M:%S")
+        # [C-069] Vulnerabilidades da captura: o inventario que o agente
+        # mandou, cruzado com as fontes guardadas no servidor.
+        data = dict(data)
+        data["vulnerabilidades"] = vulnerabilidades_da_captura(
+            controller, escolhido["id"], data.get("packages"))
         return data, tree, escolhido, historico
 
     def _laudo_de(self, controller, agent_uuid, captura_pedida=None,

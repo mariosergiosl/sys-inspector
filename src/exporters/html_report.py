@@ -176,6 +176,19 @@ def _icone_do_motivo(motivo):
     return ""
 
 
+def _explicacao_do_motivo(motivo):
+    """
+    [F-425] O que este motivo significa: o significado do mesmo badge que da o
+    icone (TAG_MAP, quarto campo), fonte unica com a dica e o popup. "" quando
+    nenhum trecho bate.
+    """
+    for trecho, tag in _ICONE_POR_TRECHO_DO_MOTIVO:
+        if trecho in motivo:
+            entrada = badges_reg.TAG_MAP.get(tag)
+            return entrada[3] if entrada and len(entrada) > 3 else ""
+    return ""
+
+
 def _get_anomaly_reasons(node):
     reasons = []
     if hasattr(node, 'detection_reasons') and node.detection_reasons:
@@ -897,6 +910,12 @@ def _get_details_html(node, mounts, tree=None):
             icone = _icone_do_motivo(r)
             prefixo = f"{icone} " if icone else ""
             html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}{_esc(r)}</div>"
+            # [F-425] O que o motivo significa, abaixo dele, na mesma forma
+            # da explicacao dos sinais das sondas.
+            explicacao = _explicacao_do_motivo(r)
+            if explicacao:
+                html += (f"<div class='probe-sig' style='margin-left:22px'>"
+                         f"{_esc(explicacao)}</div>")
         html += "</div>"
     else:
         html += _bloco_vazio("Security Forensics",
@@ -2004,6 +2023,170 @@ def render_findings_panel(findings):
     return head + "<div class='fnd-list'>" + "".join(items) + "</div>"
 
 
+# ------------------------------------------------------------------------------
+# [C-151, C-069] ABA DE VULNERABILIDADES
+# ------------------------------------------------------------------------------
+_COR_PRIORIDADE = {"imediata": "#ff4d4d", "alta": "#ff8c42", "planejar": "#ffd166",
+                   "conferir": "#a0a0a0"}
+_TEXTO_PRIORIDADE = {
+    "imediata": "em uso e com exploracao registrada (KEV) ou provavel (EPSS)",
+    "alta": "em uso com CVSS alto, ou com exploracao registrada no KEV",
+    "planejar": "correcao publicada; sem uso observado ou sem sinal de exploracao",
+    "conferir": "versao menor que a corrigida, mas o pacote foi assinado por outra "
+                "chave e o OVAL do produto nao o avalia",
+}
+
+
+def pids_escutando(process_tree):
+    """PIDs com socket em escuta nesta captura (sinal 'listening' das sondas)."""
+    return set(pid for pid, node in (getattr(process_tree, "nodes", {}) or {}).items()
+               if getattr(node, "listening", None))
+
+
+def _fonte_vuln(entrada):
+    if not entrada:
+        return "nao obtida"
+    return ("%s; conteudo de %s; obtido %s; SHA-256 %s" % (
+        _esc(entrada.get("origem")), _esc(entrada.get("conteudo_de")),
+        _esc(datetime.datetime.fromtimestamp(entrada.get("obtido_em") or 0)
+             .strftime("%Y-%m-%d %H:%M")), _esc((entrada.get("sha256") or "")[:16])))
+
+
+def _linha_vuln(linha, escutando):
+    cve = linha.get("cve") or ""
+    uso = linha.get("em_uso") or []
+    pids = sorted(set(p for u in uso for p in u.get("pids", [])))
+    n_proc = sum(u.get("n", 0) for u in uso)
+    rede = bool(set(pids) & escutando)
+    apagado = any(u.get("apagado") for u in uso)
+    exe = any(u.get("exe") for u in uso)
+    nota = linha.get("cvss4") or linha.get("cvss3")
+    versao_cvss = "4.0" if linha.get("cvss4") else ("3.1" if linha.get("cvss3") else "")
+    vetor = linha.get("cvss4_vetor") or linha.get("cvss3_vetor") or ""
+    epss = linha.get("epss")
+    kev = linha.get("kev")
+    pacotes = "<br>".join(
+        "%s <span style='color:#a0a0a0'>%s &rarr; %s</span>" % (
+            _esc(p["nome"]), _esc(p["instalado"]), _esc(p["corrigido_em"]))
+        for p in linha.get("pacotes") or [])
+    marcas = []
+    if exe:
+        marcas.append("executa o binario")
+    if apagado:
+        marcas.append("usa copia apagada")
+    if rede:
+        marcas.append("escuta na rede")
+    if n_proc:
+        uso_txt = "%d processo(s)%s" % (n_proc, (": " + ", ".join(marcas)) if marcas else "")
+        uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
+                    "this.dataset.pids); event.stopPropagation();\" title='Leva ao processo "
+                    "na arvore (PID %s)'>&#9654; Ver processo</span>"
+                    % (_esc(",".join(str(p) for p in pids)), _esc(", ".join(str(p) for p in pids[:5]))))
+    else:
+        uso_txt = "<span style='color:#a0a0a0'>sem uso observado</span>"
+    prio = linha.get("prioridade") or "planejar"
+    url = "https://www.suse.com/security/cve/%s/" % cve
+    kev_txt = ("<span style='color:#ff4d4d'>sim, desde %s%s</span>%s" % (
+        _esc(kev.get("dateAdded")),
+        "; ransomware" if (kev.get("ransomware") or "").lower() == "known" else "",
+        ("<br><span style='color:#a0a0a0'>%s</span>" % _esc(", ".join(kev.get("cwes") or [])))
+        if kev.get("cwes") else "")
+        if kev else "<span style='color:#a0a0a0'>nao</span>")
+    epss_txt = ("%.3f <span style='color:#a0a0a0'>(percentil %.2f)</span>"
+                % (epss, linha.get("epss_percentil") or 0) if epss is not None
+                else "<span style='color:#a0a0a0'>sem dado</span>")
+    return ("<tr class='vuln-linha' data-kev='%d' data-uso='%d' data-rede='%d'>"
+            "<td><span class='vuln-prio' style='color:%s' title='%s'>%s</span></td>"
+            "<td><a href='%s' target='_blank' rel='noopener noreferrer'>%s</a></td>"
+            "<td>%s</td><td title='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (1 if kev else 0, 1 if n_proc else 0, 1 if rede else 0,
+               _COR_PRIORIDADE.get(prio, "#a0a0a0"), _esc(_TEXTO_PRIORIDADE.get(prio, "")),
+               _esc(prio), _esc(url), _esc(cve), _esc(linha.get("gravidade") or "sem dado"),
+               _esc(vetor), ("%.1f <span style='color:#a0a0a0'>(v%s)</span>" % (nota, versao_cvss))
+               if nota else "<span style='color:#a0a0a0'>sem dado</span>",
+               epss_txt, kev_txt, pacotes, uso_txt))
+
+
+def _tabela_vuln(linhas, escutando):
+    return ("<table class='fnd-ev-tab vuln-tab'><thead><tr><th>Prioridade</th><th>CVE</th>"
+            "<th>Gravidade</th><th>CVSS</th><th>EPSS</th><th>KEV</th>"
+            "<th>Pacote (instalado &rarr; corrigido)</th><th>Uso nesta captura</th></tr>"
+            "</thead><tbody>%s</tbody></table>"
+            % "".join(_linha_vuln(l, escutando) for l in linhas))
+
+
+def render_vulnerabilidades(resultado, process_tree=None):
+    """
+    Aba de vulnerabilidades (C-151) a partir de vulndb.cruzar. Devolve
+    (html, contagem para o rotulo). Quando nao deu para avaliar, diz o motivo e
+    a contagem e None: ausencia de avaliacao nao e "zero vulnerabilidades"
+    (D-020).
+    """
+    if not resultado:
+        return ("<div class='fnd-empty'>Vulnerabilidades nao avaliadas nesta geracao do "
+                "relatorio (sem dado de vulnerabilidade disponivel aqui).</div>", None)
+    if resultado.get("situacao") != "avaliado":
+        apagadas = _copias_apagadas(resultado.get("copias_apagadas"))
+        return ("<div class='fnd-empty'>Vulnerabilidades nao avaliadas: %s.</div>%s"
+                % (_esc(resultado.get("situacao") or "motivo nao informado"), apagadas), None)
+    escutando = pids_escutando(process_tree)
+    linhas = resultado.get("linhas") or []
+    vulneraveis = [l for l in linhas if l.get("categoria") == "vulneravel"]
+    conferir = [l for l in linhas if l.get("categoria") != "vulneravel"]
+    contagem = dict((p, sum(1 for l in vulneraveis if l.get("prioridade") == p))
+                    for p in ("imediata", "alta", "planejar"))
+    cab = ("<div class='vuln-cab'><b>%d vulnerabilidade(s)</b> com correcao publicada "
+           "no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. "
+           "%d definicao(oes) nao avaliada(s).</div>"
+           % (len(vulneraveis), _esc(resultado.get("produto")), contagem["imediata"],
+              contagem["alta"], contagem["planejar"], resultado.get("nao_avaliadas") or 0))
+    fontes = ("<details class='det-recolhido'><summary>Fontes e criterio</summary>"
+              "<div class='list-box'><div>OVAL: %s</div><div>EPSS: %s</div><div>KEV: %s</div>"
+              "<div style='margin-top:4px'>Prioridade (regra da ferramenta): imediata = %s; "
+              "alta = %s; planejar = %s; conferir = %s.</div>"
+              "<div style='margin-top:4px;color:#a0a0a0'>%s</div></div></details>"
+              % (_fonte_vuln(resultado.get("fonte_oval")), _fonte_vuln(resultado.get("fonte_epss")),
+                 _fonte_vuln(resultado.get("fonte_kev")), _TEXTO_PRIORIDADE["imediata"],
+                 _TEXTO_PRIORIDADE["alta"], _TEXTO_PRIORIDADE["planejar"],
+                 _TEXTO_PRIORIDADE["conferir"],
+                 _esc(" | ".join(e.get("atribuicao", "") for e in (
+                     resultado.get("fonte_oval"), resultado.get("fonte_epss"),
+                     resultado.get("fonte_kev")) if e))))
+    filtros = ("<div class='vuln-filtros'>Mostrar so: "
+               "<label><input type='checkbox' data-vuln-filtro='kev' "
+               "onchange='filtraVulnerabilidades()'> no KEV</label> "
+               "<label><input type='checkbox' data-vuln-filtro='uso' "
+               "onchange='filtraVulnerabilidades()'> em uso</label> "
+               "<label><input type='checkbox' data-vuln-filtro='rede' "
+               "onchange='filtraVulnerabilidades()'> escutando na rede</label></div>")
+    corpo = (_tabela_vuln(vulneraveis, escutando) if vulneraveis else
+             "<div class='fnd-empty'>Nenhuma definicao do OVAL deu verdadeira para os "
+             "pacotes desta captura.</div>")
+    extra = ""
+    if conferir:
+        extra = ("<details class='det-recolhido'><summary>A conferir: versao menor que a "
+                 "corrigida, pacote assinado por outra chave (%d)</summary>%s</details>"
+                 % (len(conferir), _tabela_vuln(conferir, escutando)))
+    return (cab + fontes + filtros + corpo + extra
+            + _copias_apagadas(resultado.get("copias_apagadas")), len(vulneraveis))
+
+
+def _copias_apagadas(lista):
+    """Processos que ainda usam a copia apagada de um arquivo do pacote."""
+    if not lista:
+        return ""
+    itens = "".join(
+        "<div>%s: %d processo(s) <span class='fnd-pivot' data-pids='%s' "
+        "onclick=\"pivotToProcess(this.dataset.pids); event.stopPropagation();\">"
+        "&#9654; Ver processo</span></div>"
+        % (_esc(c.get("pacote")), c.get("n") or 0,
+           _esc(",".join(str(p) for p in c.get("pids") or [])))
+        for c in lista)
+    return ("<details class='det-recolhido'><summary>Processos que ainda usam a copia "
+            "apagada de um arquivo do pacote, a versao antiga em memoria (%d)</summary>"
+            "<div class='list-box'>%s</div></details>" % (len(lista), itens))
+
+
 def render_attack_panel(findings):
     """
     Monta a aba ATT&CK: legenda das tecnicas presentes NESTA captura.
@@ -2498,6 +2681,7 @@ def generate_report(inventory, process_tree, output_file, version,
         aviso_cen = aviso_cenario_em_execucao(process_tree)
         if aviso_cen:
             html = html.replace('<div class="read-guide"', aviso_cen + '<div class="read-guide"', 1)
+        html = _com_aba_de_vulnerabilidades(html, inventory, process_tree)
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(html)
         return True
@@ -2505,6 +2689,31 @@ def generate_report(inventory, process_tree, output_file, version,
         import traceback
         traceback.print_exc()
         return False
+
+
+_ANCORA_ABA_ATTACK = '<span class="tab" data-tab="attack"'
+_ANCORA_PAINEL_PROCESSOS = '<div class="table-container panel-hidden" data-panel="processes">'
+
+
+def _com_aba_de_vulnerabilidades(html, inventory, process_tree):
+    """
+    [C-151] Aba "Vulnerabilidades" antes da ATT&CK, por substituicao: sem
+    placeholder novo no template, os testes que o montam a mao continuam
+    validos. O rotulo traz a contagem, ou "nao avaliado" quando o cruzamento
+    nao rodou (D-020: nao avaliado nao e zero).
+    """
+    conteudo, contagem = render_vulnerabilidades(inventory.get("vulnerabilidades"),
+                                                 process_tree)
+    rotulo = "(%d)" % contagem if contagem is not None else "(nao avaliado)"
+    aba = ("<span class=\"tab\" data-tab=\"vulns\" onclick=\"showTab('vulns', this)\">"
+           "Vulnerabilidades <span class='tab-count-txt'>%s</span></span>\n            "
+           % rotulo)
+    painel = ("<div class=\"findings-container panel-hidden\" data-panel=\"vulns\">"
+              "%s</div>\n\n    " % conteudo)
+    if _ANCORA_ABA_ATTACK not in html or _ANCORA_PAINEL_PROCESSOS not in html:
+        return html
+    html = html.replace(_ANCORA_ABA_ATTACK, aba + _ANCORA_ABA_ATTACK, 1)
+    return html.replace(_ANCORA_PAINEL_PROCESSOS, painel + _ANCORA_PAINEL_PROCESSOS, 1)
 
 
 def generate_table_fragment(inventory, process_tree):

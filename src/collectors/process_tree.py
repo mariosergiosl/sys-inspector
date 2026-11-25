@@ -1175,7 +1175,11 @@ class ProcessTree:
             if n.state == 'Z' or "<defunct>" in n.cmd:
                 n.anomaly_score |= SCORE_ZOMBIE
                 if "ZOMBIE" not in n.tags_accumulated: n.tags_accumulated.add("ZOMBIE")
-                n.detection_reasons.append(f"Process is ZOMBIE/DEFUNCT. Parent: {n.ppid}")
+                # [F-424] A agregacao roda duas vezes por captura (motor e
+                # agente); sem conferir, a linha saia em dobro no relatorio.
+                motivo = f"Process is ZOMBIE/DEFUNCT. Parent: {n.ppid}"
+                if motivo not in n.detection_reasons:
+                    n.detection_reasons.append(motivo)
 
             # [v0.70] EDR Horizontal (Propagate)
             if "EDR-WAIT" in n.context_tags:
