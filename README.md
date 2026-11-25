@@ -166,6 +166,43 @@ To include your company logo in the report header, simply place a PNG file at th
 
 The application will automatically detect, resize (max-height: 40px), encode it to Base64, and embed it in the HTML.
 
+### 5. Server database: SQLite or PostgreSQL
+
+The server keeps the captures, the ingestion queue, the commands and the
+timeline in SQLite by default. PostgreSQL is an option of the server only, set
+in `storage`; the agent always keeps its local queue in SQLite.
+
+```yaml
+storage:
+  type: "postgresql"
+  postgresql_dsn: "postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass"
+  # The folder of sqlite_path keeps the local state (.agent_id).
+  sqlite_path: "/var/lib/sys-inspector/sys_inspector.db"
+```
+
+- The password never goes in `config.yaml`: it comes from the `passfile=` file
+  (`.pgpass` format, mode 0600), from `PGPASSWORD` or from `~/.pgpass`.
+- The driver is `psycopg2` (`python3-psycopg2` on openSUSE and SLES). Without it,
+  a `postgresql` storage is refused at start with a clear message.
+- The schema is created on the first start, as with SQLite.
+- To move an existing server, or to have the same data on both engines, copy
+  the SQLite file with `tools/copiar_sqlite_para_postgres.py`. The copy keeps
+  the original ids, compares row count and SHA-256 of every table on both
+  sides, and exits 0 only when all of them match. It refuses a destination
+  that already has data, unless `--substituir`.
+
+```bash
+    sudo python3 tools/copiar_sqlite_para_postgres.py \
+        --origem /var/lib/sys-inspector/sys_inspector.db \
+        --destino 'postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass'
+```
+
+- One difference between the engines: on PostgreSQL an insert refused as a
+  duplicate still consumes a number of the id sequence, so ids may skip. The
+  custody chain links captures by digest, not by id.
+- `containers/server/docker-compose.yml` starts the server with a PostgreSQL
+  container (see `containers/server/README.md`).
+
 ## Dashboard Security (Authentication & HTTPS)
 
 HTTPS is mandatory: the server has no plaintext path and refuses to start if TLS fails. Responses use TLS 1.2 at minimum and carry the `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` and `Strict-Transport-Security` headers. Basic authentication is optional and disabled by default. Configure it in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section; the certificate and key are read from `server.ssl_cert` and `server.ssl_key` and, when absent, from `network.ssl_cert` and `network.ssl_key`.

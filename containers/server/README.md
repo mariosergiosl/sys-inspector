@@ -45,6 +45,30 @@ podman run -d --name sys-inspector-server -p 127.0.0.1:8443:8443 \
   first start, and the server refuses to start if TLS cannot be enabled.
 - The process runs as an unprivileged user (`siserver`, uid 990).
 
+## With PostgreSQL (docker-compose)
+
+`docker-compose.yml` starts the server with a PostgreSQL 16 container. The
+database is reachable only on the compose network (no published port), and its
+password is a compose secret read from `pg_password.txt`, next to the file,
+never from the environment or from the server configuration.
+
+```bash
+cd containers/server
+umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > pg_password.txt
+chmod 0644 pg_password.txt
+docker compose up -d --build        # or: podman-compose up -d --build
+```
+
+- On the first start the entrypoint writes `storage.type: postgresql` and
+  `storage.postgresql_dsn` to `config.yaml`, and on every start writes
+  `/var/lib/sys-inspector/pgpass` (mode 0600) from the secret, so a changed
+  password applies on restart.
+- `pg_password.txt` is in `.dockerignore`, so it never enters the image.
+- Without `SI_POSTGRESQL_DSN` (plain `podman run` above) the image keeps SQLite.
+- Validated in a lab environment with podman-compose 1.0.6: schema created by
+  the server, login required, a capture delivered by an agent stored in the
+  PostgreSQL container.
+
 ## Point an agent to it
 
 In the agent `config.yaml`, block `daemon`: `server_ip` and `server_port`

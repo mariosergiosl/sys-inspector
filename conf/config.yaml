@@ -83,7 +83,13 @@ collection:
 # 4. STORAGE SETTINGS (Local Persistence)
 # ------------------------------------------------------------------------------
 storage:
+  # sqlite (default) or postgresql. postgresql is for the SERVER only: the
+  # agent keeps its local queue in SQLite and refuses to start otherwise.
+  # With postgresql, set postgresql_dsn; the password comes from passfile=
+  # (.pgpass format, mode 0600), PGPASSWORD or ~/.pgpass, never from here.
+  # The sqlite_path folder keeps the local state (.agent_id) in both cases.
   type: "sqlite"
+  # postgresql_dsn: "postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass"
 
   # Path to the encrypted database
   # sqlite_path: "data/sys_inspector.db"

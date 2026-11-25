@@ -158,6 +158,43 @@ Para incluir o logo da sua empresa no cabeçalho do relatório, basta colocar um
 
 A aplicação detecta, redimensiona (altura máxima de 40px), codifica em Base64 e embute no HTML automaticamente.
 
+### 5. Banco do servidor: SQLite ou PostgreSQL
+
+O servidor guarda as capturas, a fila de ingestão, os pedidos e a linha do
+tempo em SQLite por padrão. O PostgreSQL é opção só do servidor, escolhida em
+`storage`; o agente guarda a fila local sempre em SQLite.
+
+```yaml
+storage:
+  type: "postgresql"
+  postgresql_dsn: "postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass"
+  # A pasta do sqlite_path guarda o estado local (.agent_id).
+  sqlite_path: "/var/lib/sys-inspector/sys_inspector.db"
+```
+
+- A senha nunca vai no `config.yaml`: vem do arquivo do `passfile=` (formato
+  `.pgpass`, modo 0600), de `PGPASSWORD` ou de `~/.pgpass`.
+- O driver é o `psycopg2` (`python3-psycopg2` no openSUSE e no SLES). Sem ele, o
+  armazenamento `postgresql` é recusado na subida, com mensagem clara.
+- O esquema é criado na primeira subida, como no SQLite.
+- Para levar um servidor existente, ou ter os mesmos dados nos dois motores,
+  copie o arquivo SQLite com `tools/copiar_sqlite_para_postgres.py`. A cópia
+  mantém os ids originais, compara a contagem e o SHA-256 de cada tabela nos
+  dois lados e só sai com 0 quando todas batem. Ela recusa destino que já tem
+  dados, salvo com `--substituir`.
+
+```bash
+    sudo python3 tools/copiar_sqlite_para_postgres.py \
+        --origem /var/lib/sys-inspector/sys_inspector.db \
+        --destino 'postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass'
+```
+
+- Uma diferença entre os motores: no PostgreSQL a inserção recusada por
+  duplicidade consome um número da sequência de ids, e os ids podem pular. A
+  cadeia de custódia liga as capturas pelo digest, não pelo id.
+- O `containers/server/docker-compose.yml` sobe o servidor com um contêiner de
+  PostgreSQL (ver `containers/server/README.pt-BR.md`).
+
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
 O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.

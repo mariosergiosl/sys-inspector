@@ -44,6 +44,7 @@ from src.core.notify import Notifier
 from src.core.capabilities import missing_for_scenarios
 from src.core.events import EventStore, events_from_capture
 from src.core import risk
+from src.core import sqldb
 from src.core.attack import describe, technique_url
 
 # ------------------------------------------------------------------------------
@@ -4261,16 +4262,16 @@ class ServerController:
         # Fila de ingestao: TODA captura passa por ela antes de virar evidencia
         # guardada, venha da rede ou da coleta local. Um so mecanismo para os
         # modos server e live.
-        self.queue = IngestQueue(config['storage']['sqlite_path'])
+        self.queue = IngestQueue(sqldb.destino_da_config(config['storage']))
         # Fila de comandos: o analista pede, o AGENTE recolhe quando fala com o
         # servidor. O servidor nunca inicia conexao com o host inspecionado.
-        self.commands = CommandQueue(config['storage']['sqlite_path'])
+        self.commands = CommandQueue(sqldb.destino_da_config(config['storage']))
 
         # Aviso ativo. Desligado por padrao: um alerta que sai sem alguem ter
         # pedido e um vazamento, nao uma comodidade.
         self.notifier = Notifier(config)
         # Linha do tempo, ao lado das capturas e no mesmo banco.
-        self.events = EventStore(config['storage']['sqlite_path'])
+        self.events = EventStore(sqldb.destino_da_config(config['storage']))
         rede = config.get('network', {}) or {}
         self.public_url = (rede.get('public_url')
                            or "https://%s:%s" % (rede.get('bind_address', 'localhost'),

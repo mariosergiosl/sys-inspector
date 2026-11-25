@@ -89,16 +89,25 @@ CALENDARIO_SELECT = ("SELECT id, agent_uuid, timestamp, capture_type, "
 
 
 class DatabaseManager:
-    def __init__(self, db_path=None, max_snapshots=DEFAULT_RETENTION_COUNT):
+    def __init__(self, db_path=None, max_snapshots=DEFAULT_RETENTION_COUNT,
+                 estado_dir=None):
         self.db_path = db_path if db_path else DEFAULT_DB_PATH
         self.max_snapshots = max_snapshots
         self.logger = logging.getLogger("DBManager")
+        # Pasta do estado local (.agent_id, chaves geradas). No SQLite e a do
+        # arquivo do banco, como sempre foi; com o PostgreSQL o destino e um
+        # endereco, e a pasta vem de quem cria o DatabaseManager.
+        self.motor = sqldb.motor_do_destino(self.db_path)
+        if self.motor == sqldb.MOTOR_SQLITE:
+            self.estado_dir = os.path.dirname(self.db_path) or "."
+        else:
+            self.estado_dir = estado_dir or os.path.dirname(DEFAULT_DB_PATH)
 
         # Motor do destino conferido antes de criar pasta ou arquivo.
         sqldb.conferir_destino(self.db_path)
 
         # Ensure data directory exists
-        db_dir = os.path.dirname(self.db_path)
+        db_dir = self.estado_dir
         if db_dir and not os.path.exists(db_dir):
             try:
                 os.makedirs(db_dir, exist_ok=True)
@@ -119,7 +128,7 @@ class DatabaseManager:
         agent_uuid usado por todos os modos.
         """
         import uuid
-        id_dir = os.path.dirname(self.db_path) or "."
+        id_dir = self.estado_dir
         id_file = os.path.join(id_dir, ".agent_id")
         try:
             if os.path.exists(id_file):
@@ -426,7 +435,7 @@ class DatabaseManager:
                         "UPDATE snapshots SET json_blob = ?, purged_at = ? "
                         "WHERE id IN (SELECT id FROM snapshots "
                         "WHERE agent_uuid = ? AND " + HAS_PAYLOAD + " "
-                        "ORDER BY id DESC LIMIT -1 OFFSET ?)",
+                        "ORDER BY id DESC LIMIT " + sqldb.SEM_LIMITE + " OFFSET ?)",
                         (TOMBSTONE, time.time(), agent_uuid,
                          self.max_snapshots))
 
@@ -624,9 +633,11 @@ class DatabaseManager:
                 # elo. Com o filtro HAS_PAYLOAD (ate 2026-11-20), uma captura
                 # que o servidor limpou antes de o agente perguntar nunca era
                 # confirmada, e o agente a guardava para sempre.
+                # ORDER BY: sem ele a ordem e a que o motor entregar, e muda
+                # do SQLite para o PostgreSQL.
                 cursor = conn.execute(
-                    "SELECT digest FROM snapshots WHERE digest IN (%s)"
-                    % marcas, list(digests))
+                    "SELECT digest FROM snapshots WHERE digest IN (%s) "
+                    "ORDER BY id" % marcas, list(digests))
                 return [r[0] for r in cursor]
         except Exception as e:
             self.logger.error(f"Checking digests failed: {e}")
@@ -745,6 +756,8 @@ class DatabaseManager:
         if agent_filter:
             sql += " AND agent_uuid = ?"
             params.append(agent_filter)
+        # Ordem explicita: sem ela cada motor entrega na sua.
+        sql += " ORDER BY timestamp, id"
         try:
             return self._linhas_de_calendario(sql, params)
         except Exception as e:
@@ -893,7 +906,7 @@ class DatabaseManager:
                         WHERE agent_uuid = a.uuid
                         ORDER BY id DESC LIMIT 1
                     )
-                    ORDER BY a.hostname COLLATE NOCASE, a.uuid
+                    ORDER BY COALESCE(LOWER(a.hostname), ''), a.uuid
                 """)
                 fleet = []
                 for row in cursor:

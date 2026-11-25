@@ -118,6 +118,7 @@ def main():
     try:
         from src.utils.config_loader import load_config
         from src.core.database import DatabaseManager
+        from src.core import sqldb
         from src.core.crypto import load_private_key, decrypt_data
         from src.version import __version__
     except ImportError as e:
@@ -255,10 +256,24 @@ def main():
         teto = config['storage'].get('max_snapshots', 100)
         if config['general'].get('mode') == 'server':
             teto = 0
+        # storage.type escolhe o motor: sqlite (padrao) ou postgresql, este
+        # so no servidor. O estado local (.agent_id) fica na pasta do
+        # sqlite_path nos dois casos.
+        destino = sqldb.destino_da_config(config['storage'])
+        if (sqldb.motor_do_destino(destino) != sqldb.MOTOR_SQLITE
+                and config['general'].get('mode') != 'server'):
+            raise sqldb.MotorIndisponivel(
+                "storage.type postgresql vale so no modo server; o agente "
+                "guarda a fila local em SQLite")
         db = DatabaseManager(
-            db_path=config['storage']['sqlite_path'],
-            max_snapshots=teto
+            db_path=destino,
+            max_snapshots=teto,
+            estado_dir=os.path.dirname(
+                config['storage'].get('sqlite_path') or '') or None
         )
+        if db.motor != sqldb.MOTOR_SQLITE:
+            logging.info("[DB] PostgreSQL em %s",
+                         sqldb.destino_sem_senha(destino))
     except Exception as e:
         logging.critical(f"Failed to initialize Database: {e}")
         sys.exit(1)

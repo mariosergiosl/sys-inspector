@@ -21,6 +21,10 @@ network:
     password_hash: "__PASSWORD_HASH__"
 
 storage:
+  # sqlite (default) or postgresql. With postgresql, postgresql_dsn holds the
+  # address (postgresql://user@host:port/database), and the password comes
+  # from passfile=, PGPASSWORD or ~/.pgpass, never from this file. The
+  # sqlite_path folder keeps the local state (.agent_id) in both cases.
   type: "sqlite"
   sqlite_path: "/var/lib/sys-inspector/server.db"
 

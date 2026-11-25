@@ -226,7 +226,10 @@ def build_for_capture(db, config, payload, collector_version=None):
             base_conf = caminho
             break
 
-    base_estado = os.path.dirname(getattr(db, "db_path", "") or "") or base_conf
+    # estado_dir: com o PostgreSQL o db_path e um endereco, nao um arquivo.
+    base_estado = (getattr(db, "estado_dir", None)
+                   or os.path.dirname(getattr(db, "db_path", "") or "")
+                   or base_conf)
 
     # O PAR mora junto, sempre.
     #

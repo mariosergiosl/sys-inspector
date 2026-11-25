@@ -1,0 +1,72 @@
+# ==============================================================================
+# FILE: containers/server/docker-compose.yml
+# DESCRIPTION: sys-inspector server with PostgreSQL storage.
+#
+#              Two services: the PostgreSQL database, reachable only on the
+#              compose network (no published port), and the sys-inspector
+#              server, which publishes the HTTPS dashboard and the ingestion
+#              API on 127.0.0.1:8443. The database password is a compose
+#              secret read from pg_password.txt, next to this file; it is
+#              never in this file, in the environment or in the server
+#              configuration.
+#
+# USAGE:       cd containers/server
+#              umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > pg_password.txt
+#              chmod 0644 pg_password.txt   # read by the container users
+#              docker compose up -d --build   (or: podman-compose up -d --build)
+#
+#              Without this file the server image keeps SQLite, as before.
+#
+# AUTHOR:      Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    environment:
+      POSTGRES_USER: sysinspector
+      POSTGRES_DB: sysinspector
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    secrets:
+      - pg_password
+    volumes:
+      - si-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sysinspector", "-d", "sysinspector"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ../..
+      dockerfile: containers/server/Containerfile
+    image: sys-inspector-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Address without the password; the entrypoint writes a pgpass file
+      # (0600) from the secret and appends passfile= to the address.
+      SI_POSTGRESQL_DSN: postgresql://sysinspector@postgres:5432/sysinspector
+      SI_POSTGRESQL_PASSWORD_FILE: /run/secrets/pg_password
+    secrets:
+      - pg_password
+    ports:
+      # Agents on other hosts need an interface they reach; publish there
+      # only with the dashboard login in place (see README.md).
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - si-config:/etc/sys-inspector
+      - si-data:/var/lib/sys-inspector
+    restart: unless-stopped
+
+secrets:
+  pg_password:
+    file: ./pg_password.txt
+
+volumes:
+  si-pg:
+  si-config:
+  si-data:

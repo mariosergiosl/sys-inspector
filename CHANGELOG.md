@@ -95,6 +95,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **PostgreSQL as the server database (C-092).** `storage.type: postgresql`
+  with `storage.postgresql_dsn` puts the captures, the ingestion queue, the
+  commands, the timeline and the retention on PostgreSQL; SQLite stays the
+  default, and the agent always keeps its local queue in SQLite (an agent
+  configured with `postgresql` refuses to start). The password never goes in
+  `config.yaml`: it comes from `passfile=`, `PGPASSWORD` or `~/.pgpass`, and
+  is removed from every message that shows the address. The modules keep their
+  SQL; the connection of `src/core/sqldb.py` behaves like the sqlite3 one
+  (implicit transaction only before writes, one savepoint per statement so a
+  failed statement does not invalidate the transaction, rollback on close
+  without commit, NUMERIC as int or float) and translates the schema (`REAL`
+  becomes `DOUBLE PRECISION`, which keeps the fraction of the epoch; the
+  `AUTOINCREMENT` key becomes an identity column; `CURRENT_TIMESTAMP` writes
+  the same UTC text SQLite writes; foreign keys, never enforced by SQLite, are
+  not created). Driver: `python3-psycopg2`. Measured on PostgreSQL 16.13 in the
+  lab: the same sequence of operations of the six database modules gives the
+  same answers on both engines, and 19 of the 20 dashboard pages, served from
+  the same data by a SQLite server and by a PostgreSQL server, came out
+  identical byte by byte (the twentieth differs by one second for a reason
+  unrelated to the engine, recorded as F-413); an agent delivered a capture to
+  the PostgreSQL server and it was stored with its events. The only accepted
+  difference: on PostgreSQL an insert refused as a duplicate consumes an id of
+  the sequence, so ids may skip; the custody chain links by digest.
+- **`tools/copiar_sqlite_para_postgres.py`**: one-shot, repeatable copy of the
+  server database from SQLite to PostgreSQL, to migrate a server or to have
+  the same data on both engines. It reads a consistent copy of the SQLite file
+  (the server may keep running), creates the schema with the server's own
+  modules, keeps the original ids and moves each id sequence past the largest
+  one, refuses a destination with data unless `--substituir` (which lists what
+  it removes), and compares row count and SHA-256 of every table on both
+  sides, exiting 0 only when all match. Measured on the lab server database:
+  711 captures, 875 queue entries, 8 commands and 90824 events in 8 seconds,
+  all tables identical.
+- **`containers/server/docker-compose.yml`**: the server with a PostgreSQL 16
+  container, reachable only on the compose network, password as a compose
+  secret (`pg_password.txt`, in `.dockerignore`). The entrypoint (1.2) writes
+  `storage.type: postgresql` on the first start and a `pgpass` file (0600) on
+  every start; without `SI_POSTGRESQL_DSN` the image keeps SQLite. The image
+  now carries `python3-psycopg2`.
+
 - **Arguments of programs that ended before the capture read them.** The
   execve probe copies argv[1] to argv[4] (48 bytes each, "..." when there were
   more) through its own channel, so a short-lived `base64 -d | sh` or

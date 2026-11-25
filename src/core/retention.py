@@ -162,7 +162,7 @@ class RetentionPolicy(object):
             ids = self._alvos(
                 conn,
                 "SELECT id FROM snapshots WHERE agent_uuid = ? "
-                "AND " + HAS_PAYLOAD + " ORDER BY id DESC LIMIT -1 OFFSET ?",
+                "AND " + HAS_PAYLOAD + " ORDER BY id DESC LIMIT " + sqldb.SEM_LIMITE + " OFFSET ?",
                 (uuid, self.max_per_agent))
             if ids:
                 self._tombstone(conn, ids)
