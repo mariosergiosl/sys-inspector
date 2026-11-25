@@ -22,6 +22,7 @@ import ssl
 import json
 import time
 import base64
+import calendar
 import hmac
 import tempfile
 import threading
@@ -861,6 +862,17 @@ def _ajuda_risco():
     """A legenda de risco na bolha "?", do mesmo jeito que a arvore explica."""
     return _bolha_ajuda("Sinais do anomaly score (campo de bits)",
                         _legenda_risco())
+
+
+def epoch_do_last_seen(texto):
+    """
+    Epoch (UTC) do last_seen gravado pelo CURRENT_TIMESTAMP, "AAAA-MM-DD HH:MM:SS"
+    em UTC nos dois motores. Conta exata, sem ler o relogio (F-413).
+
+    Levanta ValueError quando o texto nao esta nesse formato.
+    """
+    momento = datetime.datetime.strptime(texto, "%Y-%m-%d %H:%M:%S")
+    return float(calendar.timegm(momento.timetuple()))
 
 
 def _fmt_datahora(epoch, compacto=True):
@@ -3850,18 +3862,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # do tempo. O horario e comparado em UTC e exibido com o fuso
             # explicito, para nao restar ambiguidade.
             try:
-                last_ts = datetime.datetime.strptime(seen, "%Y-%m-%d %H:%M:%S")
-                idade = (datetime.datetime.utcnow() - last_ts).total_seconds()
+                # [F-413] O texto gravado (UTC) vira epoch direto, sem ler o
+                # relogio. Antes o fuso saia de now() - utcnow(), duas leituras
+                # em sequencia: a diferenca de microssegundos entre elas levava
+                # o resultado ao segundo anterior conforme o instante, e o
+                # carimbo UTC exibido ficava um segundo antes do gravado.
+                local_epoch = epoch_do_last_seen(seen)
+                idade = time.time() - local_epoch
                 is_online = idade < 90
                 # A coluna mostra a hora LOCAL curta, que e a que o analista
                 # compara com o relogio dele. O carimbo completo em UTC, que
                 # nao pode faltar num laudo, vai em letra miuda junto do host.
-                local = last_ts + (datetime.datetime.now() - datetime.datetime.utcnow())
                 # Data e hora completas, local e UTC, no MESMO formato das
                 # demais telas (linha do tempo, comandos, laudo). Antes esta
                 # coluna mostrava so a hora local curta ("22:01:23"), que nao diz
                 # o dia; a idade legivel ("35s ago") continua ao lado.
-                local_epoch = local.timestamp()
                 seen = ("%s<div style='color:#a0a0a0;font-size:10px'>(%s)</div>"
                         % (_fmt_datahora(local_epoch), _human_age(idade)))
                 seen_full = ""

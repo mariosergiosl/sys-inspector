@@ -49,13 +49,14 @@ podman run -d --name sys-inspector-server -p 127.0.0.1:8443:8443 \
 
 O `docker-compose.yml` sobe o servidor com um contêiner de PostgreSQL 16. O
 banco só é alcançável pela rede do compose (sem porta publicada), e a senha é
-um segredo do compose lido de `pg_password.txt`, ao lado do arquivo, nunca do
+um segredo do compose lido de `segredo/pg_password.txt`, ao lado do arquivo, nunca do
 ambiente nem da configuração do servidor.
 
 ```bash
 cd containers/server
-umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > pg_password.txt
-chmod 0644 pg_password.txt
+install -d -m 0700 segredo
+head -c 24 /dev/urandom | base64 | tr -d '/+=' > segredo/pg_password.txt
+chmod 0644 segredo/pg_password.txt
 docker compose up -d --build        # ou: podman-compose up -d --build
 ```
 
@@ -63,7 +64,12 @@ docker compose up -d --build        # ou: podman-compose up -d --build
   `storage.postgresql_dsn` no `config.yaml`, e a cada subida grava
   `/var/lib/sys-inspector/pgpass` (modo 0600) a partir do segredo, para que uma
   senha trocada valha no reinício.
-- O `pg_password.txt` está no `.dockerignore` e nunca entra na imagem.
+- É a pasta `segredo/` (modo 0700) que impede as outras contas do host de ler a
+  senha; o arquivo fica 0644 porque os dois usuários dos contêineres
+  (`postgres`, uid 999, e `siserver`, uid 990) o leem pela montagem, que não
+  passa pela permissão da pasta.
+- A pasta `segredo/` está no `.dockerignore` e no `.gitignore`, e nunca entra na
+  imagem nem no repositório.
 - Sem `SI_POSTGRESQL_DSN` (o `podman run` acima), a imagem continua no SQLite.
 - Validado em ambiente de laboratório com o podman-compose 1.0.6: esquema
   criado pelo servidor, login exigido, captura entregue por um agente e gravada

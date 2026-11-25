@@ -49,13 +49,14 @@ podman run -d --name sys-inspector-server -p 127.0.0.1:8443:8443 \
 
 `docker-compose.yml` starts the server with a PostgreSQL 16 container. The
 database is reachable only on the compose network (no published port), and its
-password is a compose secret read from `pg_password.txt`, next to the file,
+password is a compose secret read from `segredo/pg_password.txt`, next to the file,
 never from the environment or from the server configuration.
 
 ```bash
 cd containers/server
-umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > pg_password.txt
-chmod 0644 pg_password.txt
+install -d -m 0700 segredo
+head -c 24 /dev/urandom | base64 | tr -d '/+=' > segredo/pg_password.txt
+chmod 0644 segredo/pg_password.txt
 docker compose up -d --build        # or: podman-compose up -d --build
 ```
 
@@ -63,7 +64,12 @@ docker compose up -d --build        # or: podman-compose up -d --build
   `storage.postgresql_dsn` to `config.yaml`, and on every start writes
   `/var/lib/sys-inspector/pgpass` (mode 0600) from the secret, so a changed
   password applies on restart.
-- `pg_password.txt` is in `.dockerignore`, so it never enters the image.
+- The folder `segredo/` (mode 0700) is what keeps the other accounts of the host
+  away from the password; the file is 0644 because the two container users
+  (`postgres`, uid 999, and `siserver`, uid 990) read it through the bind mount,
+  which does not pass through the folder permission.
+- `segredo/` is in `.dockerignore` and `.gitignore`, so it never enters the image
+  nor the repository.
 - Without `SI_POSTGRESQL_DSN` (plain `podman run` above) the image keeps SQLite.
 - Validated in a lab environment with podman-compose 1.0.6: schema created by
   the server, login required, a capture delivered by an agent stored in the

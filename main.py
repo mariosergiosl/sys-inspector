@@ -303,34 +303,26 @@ def main():
 
         priv_key = load_private_key(priv_path)
 
-        # Fetch from DB logic
+        # Leitura pelo DatabaseManager ja aberto acima, e nao por um
+        # sqlite3.connect proprio no storage.sqlite_path: com storage.type
+        # postgresql o comando lia um arquivo SQLite que nao e o banco do
+        # servidor e falhava sempre (AUD-081); a conexao tambem nao era fechada.
         try:
-            import sqlite3
-            from contextlib import closing
-            conn = sqlite3.connect(config['storage']['sqlite_path'])
-            conn.row_factory = sqlite3.Row
-            with closing(conn.cursor()) as cursor:
-                cursor.execute(
-                    "SELECT json_blob FROM snapshots WHERE id = ?",
-                    (args.decrypt_snapshot,)
-                )
-                row = cursor.fetchone()
-                if row:
-                    encrypted_blob = row[0]
-                    import json
-                    blob_dict = json.loads(encrypted_blob)
+            import json
+            blob_dict = db.get_snapshot_details(args.decrypt_snapshot)
+            if blob_dict:
+                logging.info("Decrypting data...")
+                decrypted_json = decrypt_data(blob_dict, priv_key)
 
-                    logging.info("Decrypting data...")
-                    decrypted_json = decrypt_data(blob_dict, priv_key)
-
-                    if decrypted_json:
-                        print("\n--- DECRYPTED DATA START ---")
-                        print(json.dumps(decrypted_json, indent=2))
-                        print("--- DECRYPTED DATA END ---\n")
-                    else:
-                        logging.error("Decryption failed (Check key or data integrity).")
+                if decrypted_json:
+                    print("\n--- DECRYPTED DATA START ---")
+                    print(json.dumps(decrypted_json, indent=2))
+                    print("--- DECRYPTED DATA END ---\n")
                 else:
-                    logging.error(f"Snapshot ID {args.decrypt_snapshot} not found.")
+                    logging.error("Decryption failed (Check key or data integrity).")
+            else:
+                logging.error(f"Snapshot ID {args.decrypt_snapshot} not found "
+                              "(or its content was removed by retention).")
         except Exception as e:
             logging.error(f"Decryption Utility Error: {e}")
 

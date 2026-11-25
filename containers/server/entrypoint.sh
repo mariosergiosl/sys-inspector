@@ -16,18 +16,21 @@
 #               start, so a database or key created on a later start is not
 #               readable by other users either.
 # AUTHOR:       Mario Luz
-# VERSION:      1.2
+# VERSION:      1.3
 # CREATED:      2026-11-23
 # REVISION:     2026-11-24 1.1: panel auth on by default (random password in
 #               dashboard-password), umask 077 on every start (AUD-066)
 #               2026-11-24 1.2: PostgreSQL storage when SI_POSTGRESQL_DSN is
 #               set (docker-compose.yml); the password comes from the file in
 #               SI_POSTGRESQL_PASSWORD_FILE and goes to a pgpass file 0600
+#               2026-11-25 1.3: pgpass with the fields of the address and the
+#               format escapes, address checked before use, warning when the
+#               volume keeps an earlier storage (AUD-088, AUD-089)
 #=======================================================================
 
 set -e
 
-SCRIPT_VERSION="1.2"
+SCRIPT_VERSION="1.3"
 CONFIG_DIR="/etc/sys-inspector"
 CONFIG_FILE="${CONFIG_DIR}/config.yaml"
 PASSWORD_FILE="${CONFIG_DIR}/dashboard-password"
@@ -56,17 +59,64 @@ usage() {
 
 #=== FUNCTION ==========================================================
 # NAME:         write_pgpass
-# DESCRIPTION:  Writes the pgpass file (mode 0600) from the password file, on
-#               every start, so a changed password applies on restart. The
-#               password never goes to the configuration or to the log.
+# DESCRIPTION:  Checks SI_POSTGRESQL_DSN and writes the pgpass file (mode
+#               0600) from the password file, on every start, so a changed
+#               password applies on restart. The line names the host, port,
+#               database and user of the address (no wildcards), with ':' and
+#               '\' escaped as the pgpass format requires. The address is
+#               refused when it carries a password, a passfile= of its own,
+#               or a quote, backslash or line break (it goes to the YAML).
+#               The password never goes to the configuration or to the log.
 #=======================================================================
 write_pgpass() {
     if [ -z "${PG_PASSWORD_FILE}" ] || [ ! -r "${PG_PASSWORD_FILE}" ]; then
         echo "--- SI_POSTGRESQL_DSN set, but SI_POSTGRESQL_PASSWORD_FILE is not readable ---"
         exit 1
     fi
-    printf '*:*:*:*:%s\n' "$(head -n 1 "${PG_PASSWORD_FILE}" | tr -d '\r\n')" > "${PGPASS_FILE}"
-    chmod 0600 "${PGPASS_FILE}"
+    python3 - "${PG_DSN}" "${PG_PASSWORD_FILE}" "${PGPASS_FILE}" <<'PGPASSEOF'
+import os
+import sys
+from urllib.parse import unquote, urlsplit
+
+dsn, password_file, pgpass = sys.argv[1:4]
+
+
+def refuse(reason):
+    print("--- SI_POSTGRESQL_DSN refused: %s ---" % reason)
+    sys.exit(1)
+
+
+if any(c in dsn for c in ('"', "\\", "\n", "\r")):
+    refuse("quote, backslash or line break in the address")
+parts = urlsplit(dsn)
+if parts.scheme not in ("postgresql", "postgres"):
+    refuse("the address must start with postgresql://")
+names = [p.partition("=")[0].strip().lower() for p in parts.query.split("&") if p]
+if parts.password is not None or "password" in names:
+    refuse("the password must come from SI_POSTGRESQL_PASSWORD_FILE")
+if "passfile" in names:
+    refuse("passfile= is written by this entrypoint")
+if not parts.hostname or not parts.username:
+    refuse("the address needs user@host")
+
+
+def field(value):
+    return value.replace("\\", "\\\\").replace(":", "\\:")
+
+
+with open(password_file) as src:
+    secret = src.readline().rstrip("\r\n")
+if not secret:
+    refuse("empty password file")
+line = ":".join(field(v) for v in (
+    parts.hostname, str(parts.port or 5432),
+    unquote(parts.path.lstrip("/")) or unquote(parts.username),
+    unquote(parts.username), secret))
+fd = os.open(pgpass, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as dst:
+    dst.write(line + "\n")
+os.chmod(pgpass, 0o600)
+PGPASSEOF
 }
 
 #=== FUNCTION ==========================================================
@@ -117,6 +167,11 @@ if [ -n "${PG_DSN}" ]; then
 fi
 if [ ! -f "${CONFIG_FILE}" ]; then
     write_config
+elif [ -n "${PG_DSN}" ] && ! grep -q '^  type: "postgresql"' "${CONFIG_FILE}"; then
+    # The volume already holds a configuration from an earlier start; storage
+    # is decided there, not by the environment (AUD-089).
+    echo "--- SI_POSTGRESQL_DSN is set, but ${CONFIG_FILE} keeps its own storage ---"
+    echo "--- (written on an earlier start); edit storage.type there to change it ---"
 fi
 
 echo "========================================"

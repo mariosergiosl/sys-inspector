@@ -130,10 +130,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all tables identical.
 - **`containers/server/docker-compose.yml`**: the server with a PostgreSQL 16
   container, reachable only on the compose network, password as a compose
-  secret (`pg_password.txt`, in `.dockerignore`). The entrypoint (1.2) writes
-  `storage.type: postgresql` on the first start and a `pgpass` file (0600) on
-  every start; without `SI_POSTGRESQL_DSN` the image keeps SQLite. The image
-  now carries `python3-psycopg2`.
+  secret (`segredo/pg_password.txt`, the folder of mode 0700, in `.dockerignore`
+  and `.gitignore`). The entrypoint (1.3) writes `storage.type: postgresql` on
+  the first start and a `pgpass` file (0600) on every start; without
+  `SI_POSTGRESQL_DSN` the image keeps SQLite. The image now carries
+  `python3-psycopg2`.
 
 - **Arguments of programs that ended before the capture read them.** The
   execve probe copies argv[1] to argv[4] (48 bytes each, "..." when there were
@@ -446,6 +447,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capture was taken.
 
 ### Fixed
+
+- **Findings of the seventh audit round on the PostgreSQL work**, all with a
+  test that fails on the previous commit:
+  - `--decrypt-snapshot` read `storage.sqlite_path` with its own `sqlite3`
+    connection, never closed; with `storage.type: postgresql` it answered "not
+    found" for every capture. It now reads through the database manager of the
+    server.
+  - The compose instructions made the database password file readable by every
+    account of the host. The file now lives in `segredo/`, a folder of mode
+    0700; the file stays 0644 because the container users read it through the
+    bind mount. Measured with podman as root: another host account gets
+    "Permission denied", the uids of `postgres` and `siserver` read it.
+  - The copy tool and its check loaded whole tables in memory. Rows now go in
+    batches of 500, with a server-side cursor on PostgreSQL.
+  - A password given as `?password=` in the address appeared in logs and error
+    messages, and an `@` in the query string broke the masking. The address is
+    now parsed, and every password in it, as written and decoded, is hidden.
+  - A failure while cleaning up a savepoint or closing a broken connection
+    replaced the original error; result-less cursors are now closed at once.
+  - The copy tool created the schema before refusing a destination that already
+    had data, and checked only the tables of the source.
+  - The `pgpass` line did not escape `:` and the backslash and used wildcards; it
+    now carries the host, port, database and user of the address. The address
+    is refused when it carries a password, its own `passfile=`, a quote, a
+    backslash or a line break. The SQL translation no longer touches `?`, types
+    or `CURRENT_TIMESTAMP` inside literals and comments.
+  - The compose health check now uses TCP (`pg_isready -h 127.0.0.1`), and the
+    entrypoint warns when the volume keeps a configuration with another storage.
+- **Last contact time could show one second before the stored value.** The
+  dashboard converted the stored UTC text with `now() - utcnow()`, two clock
+  reads in a row; the microseconds between them could move the result to the
+  previous second, and the UTC stamp shown differed from the stored one. The
+  text now becomes an epoch by exact arithmetic, with no clock read.
 
 - **DNS and TLS SNI captured nothing on kernels before 5.5.** The probes told
   a direct buffer from an `iovec` vector by trying to read it as user memory;

@@ -95,8 +95,11 @@ def test_sem_driver_o_destino_postgresql_e_recusado(monkeypatch):
     assert "psycopg2" in str(erro.value) and "segredo" not in str(erro.value)
 
 
-def test_estado_do_postgresql_fora_do_endereco(tmp_path):
+def test_estado_do_postgresql_fora_do_endereco(tmp_path, monkeypatch):
     """O .agent_id nao pode ir para uma pasta chamada 'postgresql:'."""
+    # Driver presente ou nao, o caso nao abre conexao (_init_db substituido);
+    # sem esta troca ele reprovava onde o psycopg2 nao esta instalado (AUD-085).
+    monkeypatch.setattr(sqldb, "psycopg2", object())
     class Falso(DatabaseManager):
         def _init_db(self):
             pass
@@ -189,7 +192,7 @@ def _cenario(destino, estado, relogio):
     s["capturado_em"] = db.get_captured_at(ids[3])
     s["nomes"] = db.get_agent_names()
     s["detalhes"] = db.get_snapshot_details(ids[4])
-    s["frota"] = db.get_fleet_status()
+    s["hosts"] = db.get_fleet_status()
     s["agentes"] = sorted(db.get_agents(), key=lambda a: a["uuid"])
 
     fila = IngestQueue(destino)
@@ -240,7 +243,7 @@ def _cenario(destino, estado, relogio):
     s["uso"] = {k: uso.get(k) for k in ("mode", "snapshots", "tombstones",
                                          "payload_mb")}
     s["compactou"] = politica.reclaim_space()
-    s["frota_final"] = db.get_fleet_status()
+    s["hosts_final"] = db.get_fleet_status()
     s["cadeia_final"] = db.get_custody_chain("a2")
 
     s["processados"] = process_batch(fila, db)
@@ -275,7 +278,7 @@ def test_mesmas_respostas_no_sqlite_e_no_postgresql(pg, tmp_path, monkeypatch,
     assert diferentes == [], [(c, sqlite[c], postgres.get(c))
                               for c in diferentes]
     # O cenario nao pode ser vazio: cada parte respondeu algo.
-    assert len(sqlite["ids"]) == 6 and sqlite["frota"] and sqlite["lote"]
+    assert len(sqlite["ids"]) == 6 and sqlite["hosts"] and sqlite["lote"]
     assert sqlite["linha_do_tempo"] and sqlite["eventos"] == [4, 0]
 
 
@@ -407,10 +410,12 @@ def test_arquivo_de_senha_do_postgresql_0600_e_sem_quebra(tmp_path):
     segredo = tmp_path / "pg_password"
     segredo.write_bytes(b"abc123\r\n")
     destino = tmp_path / "pgpass"
-    roteiro = ("set -e\nPG_PASSWORD_FILE=%s\nPGPASS_FILE=%s\n%s\nwrite_pgpass\n"
+    roteiro = ("set -e\nPG_DSN=postgresql://sysinspector@postgres:5432/sysinspector\n"
+               "PG_PASSWORD_FILE=%s\nPGPASS_FILE=%s\n%s\nwrite_pgpass\n"
                % (segredo, destino, funcao))
     subprocess.check_call(["bash", "-c", roteiro])
-    assert destino.read_text() == "*:*:*:*:abc123\n"
+    # Os campos do endereco, sem curinga (AUD-088).
+    assert destino.read_text() == "postgres:5432:sysinspector:sysinspector:abc123\n"
     assert stat.S_IMODE(os.stat(str(destino)).st_mode) == 0o600
     # Sem arquivo de senha legivel a subida para, em vez de seguir sem banco.
     roteiro_ruim = roteiro.replace("PG_PASSWORD_FILE=%s" % segredo,
@@ -426,7 +431,7 @@ def test_compose_nao_publica_o_postgresql_nem_carrega_a_senha():
     dados = yaml.safe_load(texto)
     assert "ports" not in dados["services"]["postgres"]
     assert dados["services"]["server"]["ports"] == ["127.0.0.1:8443:8443"]
-    assert dados["secrets"]["pg_password"]["file"] == "./pg_password.txt"
+    assert dados["secrets"]["pg_password"]["file"] == "./segredo/pg_password.txt"
     for servico in dados["services"].values():
         for chave in (servico.get("environment") or {}):
             assert chave in ("POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD_FILE",
@@ -434,7 +439,7 @@ def test_compose_nao_publica_o_postgresql_nem_carrega_a_senha():
     # So o .dockerignore: o .gitignore deste repositorio ignora a si mesmo e nao
     # existe num clone.
     with open(os.path.join(RAIZ, ".dockerignore"), encoding="utf-8") as arq:
-        assert "containers/server/pg_password.txt" in arq.read()
+        assert "containers/server/segredo/" in arq.read()
 
 
 def test_imagem_traz_o_driver_do_postgresql():

@@ -40,6 +40,7 @@
 
 import re
 import sqlite3
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 try:
     import psycopg2
@@ -150,15 +151,70 @@ def destino_da_config(storage):
     return storage.get("sqlite_path")
 
 
-def destino_sem_senha(destino):
-    """Destino para mensagem e log, sem a senha de um endereco com usuario."""
+def _senhas_do_destino(destino):
+    """
+    Senhas presentes no endereco, como escritas e decodificadas: a do
+    usuario:senha@ e a do parametro password= da consulta.
+    """
     texto = str(destino or "")
-    if "://" in texto and "@" in texto:
-        esquema, resto = texto.split("://", 1)
-        credencial, local = resto.rsplit("@", 1)
-        usuario = credencial.split(":", 1)[0]
-        return "%s://%s@%s" % (esquema, usuario, local)
-    return texto
+    achadas = set()
+    if "://" not in texto:
+        return achadas
+    try:
+        partes = urlsplit(texto)
+    except ValueError:
+        return achadas
+    if "@" in partes.netloc:
+        credencial = partes.netloc.rsplit("@", 1)[0]
+        if ":" in credencial:
+            achadas.add(credencial.split(":", 1)[1])
+    for par in partes.query.split("&"):
+        nome, _, valor = par.partition("=")
+        if nome.strip().lower() == "password" and valor:
+            achadas.add(valor)
+    return {s for s in achadas | {unquote(s) for s in achadas} if s}
+
+
+def destino_sem_senha(destino):
+    """
+    Destino para mensagem e log, sem senha.
+
+    Tira a senha do usuario:senha@ e o parametro password= da consulta, que o
+    libpq tambem aceita (AUD-084). Desmontado por urlsplit, e nao por corte no
+    ultimo '@': um '@' na consulta deslocava o corte e deixava a senha.
+    """
+    texto = str(destino or "")
+    if "://" not in texto:
+        return texto
+    try:
+        partes = urlsplit(texto)
+    except ValueError:
+        return "<endereco ilegivel>"
+    local = partes.netloc
+    if "@" in local:
+        credencial, maquina = local.rsplit("@", 1)
+        local = "%s@%s" % (credencial.split(":", 1)[0], maquina)
+    consulta = "&".join(
+        par for par in partes.query.split("&")
+        if par and par.partition("=")[0].strip().lower() != "password")
+    limpo = urlunsplit((partes.scheme, local, partes.path, consulta,
+                        partes.fragment))
+    # Rede de seguranca: senha que sobrou em outra parte do texto (endereco
+    # mal formado) nao sai.
+    for senha in _senhas_do_destino(texto):
+        limpo = limpo.replace(senha, "***")
+    return limpo
+
+
+def ocultar_senha(texto, destino):
+    """
+    Mensagem (de erro do libpq, por exemplo) sem a senha do destino: troca o
+    endereco inteiro pela forma sem senha e cada senha restante por ***.
+    """
+    saida = str(texto).replace(str(destino), destino_sem_senha(destino))
+    for senha in _senhas_do_destino(destino):
+        saida = saida.replace(senha, "***")
+    return saida
 
 
 # Nome antigo, mantido para quem ja o chamava.
@@ -173,26 +229,40 @@ def motor_da_conexao(conn):
 # ------------------------------------------------------------------------------
 # Traducao de SQL para o PostgreSQL
 # ------------------------------------------------------------------------------
+# Trechos que a traducao nao toca: literal entre aspas simples (com '' dentro),
+# identificador entre aspas duplas, comentario de linha e de bloco.
+_PROTEGIDO = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/",
+                        re.S)
+
+
+def _partes(sql):
+    """Divide o comando em (protegido, texto): literais e comentarios a parte."""
+    pos = 0
+    for achado in _PROTEGIDO.finditer(sql):
+        if achado.start() > pos:
+            yield False, sql[pos:achado.start()]
+        yield True, achado.group(0)
+        pos = achado.end()
+    if pos < len(sql):
+        yield False, sql[pos:]
+
+
+def _marcadores_do_trecho(texto, protegido):
+    """'%' dobrado em todo lugar; '?' vira '%s' so fora de literal e comentario."""
+    texto = texto.replace("%", "%%")
+    return texto if protegido else texto.replace("?", "%s")
+
+
 def traduzir_marcadores(sql):
     """
-    Troca '?' por '%s' fora de literal entre aspas simples, e dobra o '%'.
+    Troca '?' por '%s' fora de literal e de comentario, e dobra o '%'.
 
-    O psycopg2 interpreta '%' como inicio de marcador; um LIKE '%x' do modulo
-    viraria erro de formatacao sem o dobro.
+    O psycopg2 interpreta '%' como inicio de marcador em qualquer parte do
+    texto, inclusive em literal e comentario; um LIKE '%x' do modulo viraria
+    erro de formatacao sem o dobro. Um '?' dentro de comentario ou literal nao
+    e marcador (AUD-088).
     """
-    saida = []
-    em_literal = False
-    for ch in sql:
-        if ch == "'":
-            em_literal = not em_literal
-            saida.append(ch)
-        elif ch == "%":
-            saida.append("%%")
-        elif ch == "?" and not em_literal:
-            saida.append("%s")
-        else:
-            saida.append(ch)
-    return "".join(saida)
+    return "".join(_marcadores_do_trecho(t, p) for p, t in _partes(sql))
 
 
 def _inicio(sql):
@@ -217,12 +287,23 @@ def traduzir_ddl(sql):
 
 
 def traduzir(sql):
-    """Comando escrito para o SQLite, pronto para o PostgreSQL."""
-    s = sql
-    if _inicio(s).startswith(_DDL):
-        s = traduzir_ddl(s)
-    s = re.sub(r"\bCURRENT_TIMESTAMP\b", AGORA_UTC_PG, s, flags=re.I)
-    return traduzir_marcadores(s)
+    """
+    Comando escrito para o SQLite, pronto para o PostgreSQL.
+
+    Tipos de DDL e CURRENT_TIMESTAMP sao trocados so fora de literal e de
+    comentario: o texto 'REAL' ou 'CURRENT_TIMESTAMP' gravado como valor
+    continua igual (AUD-088).
+    """
+    eh_ddl = _inicio(sql).startswith(_DDL)
+    saida = []
+    for protegido, texto in _partes(sql):
+        if not protegido:
+            if eh_ddl:
+                texto = traduzir_ddl(texto)
+            texto = re.sub(r"\bCURRENT_TIMESTAMP\b", AGORA_UTC_PG, texto,
+                           flags=re.I)
+        saida.append(_marcadores_do_trecho(texto, protegido))
+    return "".join(saida)
 
 
 # ------------------------------------------------------------------------------
@@ -244,22 +325,40 @@ class _CursorPg(object):
         self._cur = cursor
         self.lastrowid = lastrowid
         self.rowcount = cursor.rowcount if cursor is not None else -1
+        self._descricao = cursor.description if cursor is not None else None
+        # Comando sem resultado (INSERT, UPDATE, DDL): o cursor fecha ja. Antes
+        # nenhum era fechado, e um laco de gravacao (EventStore.add) acumulava
+        # cursores abertos ate a conexao fechar (AUD-086).
+        if cursor is not None and self._descricao is None:
+            cursor.close()
+            self._cur = None
 
     def _tem_resultado(self):
-        return self._cur is not None and self._cur.description is not None
+        return self._cur is not None and not self._cur.closed
 
     def fetchone(self):
         return self._cur.fetchone() if self._tem_resultado() else None
 
+    def fetchmany(self, quantos=500):
+        return self._cur.fetchmany(quantos) if self._tem_resultado() else []
+
     def fetchall(self):
-        return self._cur.fetchall() if self._tem_resultado() else []
+        if not self._tem_resultado():
+            return []
+        linhas = self._cur.fetchall()
+        self.close()
+        return linhas
 
     def __iter__(self):
         return iter(self.fetchall())
 
+    def close(self):
+        if self._cur is not None and not self._cur.closed:
+            self._cur.close()
+
     @property
     def description(self):
-        return self._cur.description if self._cur is not None else None
+        return self._descricao
 
 
 class ConexaoPg(object):
@@ -293,12 +392,52 @@ class ConexaoPg(object):
         self._cru("SAVEPOINT si_comando")
         try:
             cur.execute(texto, args)
-        except Exception:
-            self._cru("ROLLBACK TO SAVEPOINT si_comando")
-            self._cru("RELEASE SAVEPOINT si_comando")
-            raise
+        except Exception as erro:
+            cur.close()
+            # Com a conexao caida, o ROLLBACK TO tambem falha; o erro que vale
+            # e o do comando, nao o da limpeza (AUD-086).
+            try:
+                self._cru("ROLLBACK TO SAVEPOINT si_comando")
+                self._cru("RELEASE SAVEPOINT si_comando")
+            except Exception:
+                self._em_transacao = False
+            raise erro
         self._cru("RELEASE SAVEPOINT si_comando")
         return _CursorPg(cur)
+
+    def ler_em_lotes(self, sql, parametros=(), pagina=500):
+        """
+        Linhas de uma consulta em lotes de `pagina`, por cursor no servidor:
+        a memoria do processo guarda um lote por vez, nunca a tabela inteira
+        (o cursor comum do psycopg2 traz o resultado todo na execucao).
+        """
+        texto = traduzir(sql)
+        args = tuple(parametros) if parametros is not None else ()
+        propria = not self._em_transacao
+        if propria:
+            # O cursor nomeado precisa de transacao; fora da nossa, a do
+            # proprio psycopg2, desligando o autocommit so durante a leitura.
+            self._c.autocommit = False
+        cur = self._c.cursor(name="si_lote_%d" % id(self),
+                             cursor_factory=psycopg2.extras.DictCursor,
+                             withhold=not propria)
+        try:
+            cur.itersize = pagina
+            cur.execute(texto, args)
+            while True:
+                lote = cur.fetchmany(pagina)
+                if not lote:
+                    break
+                yield lote
+        finally:
+            try:
+                cur.close()
+            finally:
+                if propria:
+                    try:
+                        self._c.rollback()
+                    finally:
+                        self._c.autocommit = True
 
     def executemany(self, sql, linhas):
         total = 0
@@ -317,8 +456,10 @@ class ConexaoPg(object):
             self._em_transacao = True
         cur = self._c.cursor()
         try:
+            # Gerador, e nao lista: as linhas passam uma pagina por vez, sem
+            # uma segunda copia do lote inteiro na memoria (AUD-083).
             psycopg2.extras.execute_batch(cur, traduzir(sql),
-                                          [tuple(l) for l in linhas],
+                                          (tuple(l) for l in linhas),
                                           page_size=pagina)
         except Exception:
             self.rollback()
@@ -339,6 +480,10 @@ class ConexaoPg(object):
     def close(self):
         try:
             self.rollback()
+        except Exception:
+            # Conexao ja caida: o ROLLBACK falha, mas fechar e o que importa, e
+            # uma excecao aqui, dentro do closing(), esconderia a original.
+            self._em_transacao = False
         finally:
             self._c.close()
 
@@ -358,10 +503,9 @@ def conectar(destino):
         try:
             bruta = psycopg2.connect(destino, connect_timeout=int(ESPERA_TRAVA))
         except psycopg2.Error as exc:
-            # A mensagem do libpq pode repetir o endereco inteiro.
+            # A mensagem do libpq pode repetir o endereco, ou parte dele.
             raise MotorIndisponivel("conexao com %s falhou: %s" % (
-                destino_sem_senha(destino),
-                str(exc).replace(str(destino), destino_sem_senha(destino))))
+                destino_sem_senha(destino), ocultar_senha(exc, destino)))
         return ConexaoPg(bruta)
     conn = sqlite3.connect(destino, timeout=ESPERA_TRAVA)
     conn.row_factory = sqlite3.Row
@@ -478,6 +622,24 @@ def tamanho(conn):
 def compactar(conn):
     """Devolve ao sistema o espaco das linhas removidas (VACUUM)."""
     conn.execute("VACUUM")
+
+
+def ler_em_lotes(conn, sql, parametros=(), pagina=500):
+    """
+    Linhas de uma consulta em lotes de `pagina`, sem trazer a tabela inteira
+    para a memoria do processo (AUD-083). No SQLite, fetchmany do cursor; no
+    PostgreSQL, cursor no servidor.
+    """
+    if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
+        for lote in conn.ler_em_lotes(sql, parametros, pagina):
+            yield lote
+        return
+    cur = conn.execute(sql, parametros)
+    while True:
+        lote = cur.fetchmany(pagina)
+        if not lote:
+            break
+        yield lote
 
 
 def acertar_sequencia(conn, tabela, coluna="id"):

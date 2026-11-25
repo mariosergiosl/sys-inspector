@@ -13,17 +13,19 @@
 #              Steps:
 #              1. Takes a consistent copy of the SQLite file with the SQLite
 #                 backup API (the server may keep running) and reads only it.
-#              2. Creates the schema on PostgreSQL with the server's own
-#                 modules, the same way the server creates it.
-#              3. Refuses a destination with data, unless --substituir, which
+#              2. Refuses a destination with data in any sys-inspector table,
+#                 before changing anything in it, unless --substituir, which
 #                 lists what will be removed before removing it.
+#              3. Creates the schema on PostgreSQL with the server's own
+#                 modules, the same way the server creates it.
 #              4. Copies every table keeping the original ids (the custody
 #                 chain, the capture_id of the events and the commands point
 #                 to them), one transaction per table, and moves each id
-#                 sequence past the largest id copied.
+#                 sequence past the largest id copied. Rows go in batches of
+#                 500: memory holds one batch, never a whole table.
 #              5. Compares both sides table by table: row count and SHA-256
-#                 of all rows in primary key order. Exit 0 only when every
-#                 table matches.
+#                 of all rows in primary key order, also read in batches.
+#                 Exit 0 only when every table matches.
 #
 # USAGE:       python3 tools/copiar_sqlite_para_postgres.py \
 #                  --origem /var/lib/sys-inspector/sys_inspector.db \
@@ -62,6 +64,12 @@ TABELAS = (
     ("executed_commands", "command_id"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events")
+# Chave de texto: a ordem do ORDER BY muda entre os motores (idioma do banco no
+# PostgreSQL, binaria no SQLite), entao essas tabelas sao ordenadas em Python.
+# Sao as pequenas (um registro por agente); as grandes tem chave inteira e sao
+# lidas em lotes ja ordenadas pelo banco.
+CHAVE_DE_TEXTO = ("agents", "agent_priority")
+LOTE = 500
 
 SAIDA_OK = 0
 SAIDA_DIFERENCA = 1
@@ -114,20 +122,37 @@ def contar(conn, tabela):
 
 def resumo(conn, tabela, colunas, chave):
     """
-    SHA-256 de todas as linhas, ordenadas pela chave em Python.
+    SHA-256 de todas as linhas, em ordem de chave, e a contagem.
 
-    A ordem e feita aqui, e nao no ORDER BY, porque a ordenacao de texto do
-    PostgreSQL segue o idioma do banco e a do SQLite e binaria.
+    Tabela de chave inteira: lida em lotes ja ordenada pelo banco, um lote por
+    vez na memoria (AUD-083; antes a tabela inteira era carregada e ordenada em
+    Python). Tabela de chave de texto: ordenada em Python, porque a ordem de
+    texto difere entre os motores; sao as tabelas de um registro por agente.
     """
     lista = ", ".join(colunas)
-    linhas = [list(l) for l in conn.execute("SELECT %s FROM %s" % (lista, tabela))]
-    pos = colunas.index(chave)
-    linhas.sort(key=lambda l: (l[pos] is None, l[pos]))
     h = hashlib.sha256()
-    for linha in linhas:
-        h.update(json.dumps(linha, sort_keys=True, default=repr).encode("utf-8"))
+    total = 0
+
+    def soma(linha):
+        h.update(json.dumps(list(linha), sort_keys=True,
+                            default=repr).encode("utf-8"))
         h.update(b"\n")
-    return len(linhas), h.hexdigest()
+
+    if tabela in CHAVE_DE_TEXTO:
+        pos = colunas.index(chave)
+        linhas = [list(l) for lote in sqldb.ler_em_lotes(
+            conn, "SELECT %s FROM %s" % (lista, tabela), (), LOTE) for l in lote]
+        linhas.sort(key=lambda l: (l[pos] is None, l[pos]))
+        for linha in linhas:
+            soma(linha)
+        return len(linhas), h.hexdigest()
+    for lote in sqldb.ler_em_lotes(
+            conn, "SELECT %s FROM %s ORDER BY %s" % (lista, tabela, chave), (),
+            LOTE):
+        for linha in lote:
+            soma(linha)
+        total += len(lote)
+    return total, h.hexdigest()
 
 
 def copiar(origem, destino, substituir=False, saida=print):
@@ -145,7 +170,6 @@ def copiar(origem, destino, substituir=False, saida=print):
         copia = copia_consistente(origem, pasta)
         saida("--- Origem: %s (copia consistente em %s)" % (origem, copia))
         saida("--- Destino: %s" % sqldb.destino_sem_senha(destino))
-        criar_esquema(destino, pasta)
 
         orig = sqldb.conectar(copia)
         dest = sqldb.conectar(destino)
@@ -158,8 +182,15 @@ def copiar(origem, destino, substituir=False, saida=print):
                       "nao copiada" % sobra)
             plano = [(t, k) for t, k in TABELAS if t in presentes_o]
 
-            com_dados = [(t, contar(dest, t)) for t, _ in plano
-                         if t in presentes_d and contar(dest, t)]
+            # Conferido ANTES de criar o esquema, e em todas as tabelas do
+            # sys-inspector que o destino tenha, nao so nas que a origem tem:
+            # um destino recusado sai sem nenhuma alteracao (AUD-087).
+            com_dados = []
+            for t, _ in TABELAS:
+                if t in presentes_d:
+                    n = contar(dest, t)
+                    if n:
+                        com_dados.append((t, n))
             if com_dados and not substituir:
                 for t, n in com_dados:
                     saida("[RECUSA] destino ja tem %d linha(s) em %s" % (n, t))
@@ -172,6 +203,7 @@ def copiar(origem, destino, substituir=False, saida=print):
                     dest.execute("DELETE FROM %s" % t)
                 dest.commit()
 
+            criar_esquema(destino, pasta)
             for tabela, chave in plano:
                 cols_o = sqldb.colunas(orig, tabela)
                 cols_d = sqldb.colunas(dest, tabela)
@@ -181,15 +213,19 @@ def copiar(origem, destino, substituir=False, saida=print):
                           % (tabela, ", ".join(faltam)))
                 colunas = sorted(cols_o & cols_d)
                 lista = ", ".join(colunas)
-                linhas = orig.execute("SELECT %s FROM %s" % (lista, tabela)
-                                      ).fetchall()
                 sql = "INSERT INTO %s (%s) VALUES (%s)" % (
                     tabela, lista, ", ".join("?" * len(colunas)))
-                dest.inserir_lote(sql, linhas)
+                # Um lote por vez da origem para o destino, na mesma transacao
+                # da tabela: a memoria guarda LOTE linhas, nao a tabela (AUD-083).
+                copiadas = 0
+                for lote in sqldb.ler_em_lotes(
+                        orig, "SELECT %s FROM %s" % (lista, tabela), (), LOTE):
+                    dest.inserir_lote(sql, lote)
+                    copiadas += len(lote)
                 dest.commit()
                 if tabela in COM_SEQUENCIA:
                     sqldb.acertar_sequencia(dest, tabela)
-                saida("--- %s: %d linha(s) copiada(s)" % (tabela, len(linhas)))
+                saida("--- %s: %d linha(s) copiada(s)" % (tabela, copiadas))
 
             saida("--- Conferencia")
             iguais = True
@@ -208,8 +244,7 @@ def copiar(origem, destino, substituir=False, saida=print):
             orig.close()
             dest.close()
     except Exception as exc:
-        saida("[FALHA] %s" % str(exc).replace(destino,
-                                               sqldb.destino_sem_senha(destino)))
+        saida("[FALHA] %s" % sqldb.ocultar_senha(exc, destino))
         return SAIDA_DIFERENCA
     finally:
         shutil.rmtree(pasta, ignore_errors=True)

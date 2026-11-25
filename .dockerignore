@@ -18,4 +18,4 @@ conf/public_key.pem
 conf/*.db
 
 # Senha do PostgreSQL do docker-compose, nunca no contexto da imagem
-containers/server/pg_password.txt
+containers/server/segredo/

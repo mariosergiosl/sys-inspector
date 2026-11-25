@@ -40,6 +40,12 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _modulos_do_src():
+    """src/ inteiro e o main.py, que tambem fala com o banco (AUD-081).
+
+    tools/ fica de fora de proposito: a ferramenta de copia le o arquivo SQLite
+    de origem com sqlite3 (VACUUM INTO e backup), e isso e o trabalho dela.
+    """
+    yield os.path.join(RAIZ, "main.py")
     for base, _, arquivos in os.walk(os.path.join(RAIZ, "src")):
         for nome in arquivos:
             if nome.endswith(".py"):
@@ -80,7 +86,10 @@ def test_conexao_devolve_linha_por_nome_e_por_posicao(tmp_path):
         conn.close()
 
 
-def test_destino_postgresql_recusado_sem_mostrar_a_senha():
+def test_destino_postgresql_recusado_sem_mostrar_a_senha(monkeypatch):
+    # Sem o driver de proposito: com ele instalado, o caso tentava conectar na
+    # rede (AUD-085). O caminho com driver esta em test_banco_postgresql.py.
+    monkeypatch.setattr(sqldb, "psycopg2", None)
     with pytest.raises(sqldb.MotorIndisponivel) as erro:
         sqldb.conectar("postgresql://inspetor:segredo@db.lab/si")
     texto = str(erro.value)
@@ -90,6 +99,9 @@ def test_destino_postgresql_recusado_sem_mostrar_a_senha():
 
 def test_destino_postgresql_nao_cria_pasta_nem_arquivo(tmp_path, monkeypatch):
     """Sem a conferencia, o DatabaseManager criava 'postgresql:/...' no disco."""
+    # Sem o driver: com ele, o DatabaseManager seguia, criava a pasta de estado
+    # padrao (/var/lib/sys-inspector) e tentava a rede (AUD-085).
+    monkeypatch.setattr(sqldb, "psycopg2", None)
     monkeypatch.chdir(tmp_path)
     with pytest.raises(sqldb.MotorIndisponivel):
         DatabaseManager(db_path="postgresql://u@h/banco")
