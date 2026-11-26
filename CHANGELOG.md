@@ -146,6 +146,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. `vulndb.Fontes` now reads types, readers, addresses and attribution
   from class attributes, with the same values, so the control bases reuse its
   storage.
+- **Downloads with the tool's own User-Agent.** `--vuln-baixar` and
+  `--controles-baixar` send `sys-inspector/<version>`: csrc.nist.gov answered
+  403 to the default `Python-urllib` User-Agent (measured on 2026-11-26).
 - **"Collection and Custody" tab in the capture report (C-183, first layer).**
   `src/core/standards.py` is the central catalog of the standards the tool
   relates to. Its first layer lists what the collection and custody standards

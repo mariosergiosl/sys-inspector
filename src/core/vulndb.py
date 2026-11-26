@@ -442,6 +442,25 @@ def _gravar_json_gz(caminho, dados):
             os.unlink(tmp)
 
 
+def user_agent():
+    """Nome do cliente nos downloads: generico, sem dado de quem opera."""
+    try:
+        from src.version import __version__
+    except ImportError:
+        __version__ = "0"
+    return "sys-inspector/%s" % __version__
+
+
+def abrir_url_padrao(url, timeout=None):
+    """
+    urlopen com User-Agent proprio. Medido em 2026-11-26: o csrc.nist.gov
+    responde 403 ao User-Agent padrao do urllib ("Python-urllib/3.6") e 200
+    ao "sys-inspector/1.4"; o proxy do ambiente (https_proxy) continua valendo.
+    """
+    from urllib.request import Request, urlopen
+    return urlopen(Request(url, headers={"User-Agent": user_agent()}), timeout=timeout)
+
+
 def _nome_seguro(texto):
     if not re.match(r"^[A-Za-z0-9._-]+$", texto or ""):
         raise ValueError("nome de fonte invalido: %r" % texto)
@@ -555,7 +574,7 @@ class Fontes(object):
         if not url.startswith("https://"):
             raise ValueError("so endereco https:// e aceito: %r" % url)
         if abrir_url is None:
-            from urllib.request import urlopen as abrir_url
+            abrir_url = abrir_url_padrao
         os.makedirs(self.pasta, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".dl-")
         try:

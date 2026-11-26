@@ -303,7 +303,7 @@ class FontesDeControles(vulndb.Fontes):
         if not modelo.startswith("https://"):
             raise ValueError("so endereco https:// e aceito: %r" % modelo)
         if abrir_url is None:
-            from urllib.request import urlopen as abrir_url
+            abrir_url = vulndb.abrir_url_padrao
         respostas = {}
         for tid in tecnicas or tecnicas_para_d3fend():
             corpo = _ler_url(abrir_url, modelo.format(tecnica=tid))

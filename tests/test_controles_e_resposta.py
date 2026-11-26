@@ -235,6 +235,28 @@ def test_baixar_d3fend_um_pedido_por_tecnica(tmp_path):
         f.baixar("d3fend", url="http://x/{tecnica}", abrir_url=abrir)
 
 
+def test_download_sai_com_user_agent_proprio(tmp_path, monkeypatch):
+    """
+    Defeito medido em 2026-11-26: o csrc.nist.gov respondeu 403 ao User-Agent
+    padrao do urllib, e o --controles-baixar falhou na planilha do NIST.
+    """
+    import urllib.request
+    vistos = []
+
+    def falso_urlopen(pedido, timeout=None):
+        vistos.append(pedido.get_header("User-agent") if hasattr(pedido, "get_header")
+                      else None)
+        return _Resposta(b"{}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", falso_urlopen)
+    with pytest.raises(FonteInvalida):            # "{}" nao e mapeamento; so o pedido importa
+        controls.FontesDeControles(str(tmp_path / "c")).baixar("ctid_80053")
+    with pytest.raises(FonteInvalida):
+        vulndb.Fontes(str(tmp_path / "v")).baixar("kev")
+    assert vistos == [vulndb.user_agent()] * 2
+    assert vistos[0].startswith("sys-inspector/")
+
+
 def test_lista_para_o_d3fend_inclui_as_tecnicas_mae():
     ids = controls.tecnicas_para_d3fend()
     assert "T1053.003" in ids and "T1053" in ids and len(ids) == len(set(ids))
