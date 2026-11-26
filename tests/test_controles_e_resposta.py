@@ -291,6 +291,22 @@ def test_aba_no_relatorio(fontes):
     assert "<details class='det-recolhido'>" in painel              # D-044
 
 
+def test_tecnica_defensiva_uma_vez_com_os_artefatos():
+    """Visto em 2026-11-26 na .161: "D3-DF Decoy File" repetido por artefato."""
+    linha = {"tecnica": "T1014", "d3fend": [
+        ["D3-DF", "Decoy File", "Deceive", "Kernel Module", "File"],
+        ["D3-DF", "Decoy File", "Deceive", "Shared Library File", "File"],
+        ["D3-FIM", "File Integrity Monitoring", "Detect", "Kernel Module", "File"]],
+        "d3fend_estado": "ligado", "nist": None, "nist_estado": "fora da base",
+        "cis": None, "cis_estado": "fora da base", "csf": None}
+    bloco = hr._bloco_da_tecnica(linha, {})
+    assert bloco.count("D3-DF Decoy File") == 1
+    assert "(pelo artefato Kernel Module, Shared Library File)" in bloco
+    # Visto no mesmo dia: com as bases guardadas, a T1014 dizia "nao avaliado".
+    assert "sem controle do SP 800-53 para esta tecnica" in bloco
+    assert "nao avaliado" not in bloco
+
+
 def test_aba_nao_avaliada():
     html = hr._com_aba_de_controles(_base(), {})
     assert "Controles e Resposta <span class='tab-count-txt'>(nao avaliado)" in html

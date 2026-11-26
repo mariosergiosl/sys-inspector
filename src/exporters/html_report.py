@@ -2813,15 +2813,22 @@ def _bloco_da_tecnica(linha, subcategorias):
     tid = linha.get("tecnica") or ""
     info = describe(tid)
     nome = info[0] if info else ""
+    # Uma tecnica defensiva por tatica, com os artefatos juntos: o D3FEND
+    # devolve uma ligacao por artefato, e a lista repetia o mesmo nome.
     taticas = {}
     for item in linha.get("d3fend") or []:
-        taticas.setdefault(item[2] or "-", []).append(item)
+        por_def = taticas.setdefault(item[2] or "-", {})
+        nome_def, artefatos = por_def.setdefault(item[0], [item[1], []])
+        artefato = item[3] or item[4]
+        if artefato and artefato not in artefatos:
+            artefatos.append(artefato)
     if taticas:
         resposta = "".join(
             "<div><b>%s</b>: %s</div>" % (_esc(t), "; ".join(
                 "%s %s <span class='probe-sig'>(pelo artefato %s)</span>"
-                % (_esc(i[0]), _esc(i[1]), _esc(i[3] or i[4])) for i in itens))
-            for t, itens in sorted(taticas.items()))
+                % (_esc(d), _esc(v[0]), _esc(", ".join(v[1]) or "-"))
+                for d, v in sorted(defs.items())))
+            for t, defs in sorted(taticas.items()))
         if linha.get("d3fend_pela_mae"):
             resposta += "<div class='probe-sig'>(pela tecnica-mae)</div>"
     else:
@@ -2833,7 +2840,10 @@ def _bloco_da_tecnica(linha, subcategorias):
                            lambda i: "%s %s" % (_esc(i[0]), _esc(i[1])),
                            linha.get("cis_pela_mae"))
     csf = linha.get("csf")
-    if csf is None:
+    if csf is None and linha.get("nist_estado") == "fora da base":
+        via_csf = ("<span class='probe-sig'>sem controle do SP 800-53 para esta tecnica, "
+                   "logo sem caminho ao CSF 2.0</span>")
+    elif csf is None:
         via_csf = "<span class='probe-sig'>nao avaliado: depende do SP 800-53 e do NIST OLIR</span>"
     elif not csf:
         via_csf = "<span class='probe-sig'>nenhuma subcategoria ligada aos controles</span>"
