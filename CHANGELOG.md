@@ -133,6 +133,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are in a collapsed block, marked "to check". When the capture could not be
   evaluated, the tab says why and the label says "not evaluated", never zero.
   The server keeps the result per capture and source version.
+- **"Collection and Custody" tab in the capture report (C-183, first layer).**
+  `src/core/standards.py` is the central catalog of the standards the tool
+  relates to. Its first layer lists what the collection and custody standards
+  ask for (RFC 3227, ISO/IEC 27037, 27042 and 27043, NIST SP 800-86 and
+  800-92, Brazilian CPP arts. 158-A to 158-F), each with the section or
+  article and the excerpt read, and measures each requirement in the capture
+  in three states: met, with a problem, not measured. It is technical evidence
+  of the capture, never a statement of legal compliance. The record of who
+  opened a capture is not kept yet, and the tab says so.
 - **Commands for the vulnerability data:** `--vuln-baixar [PRODUCT ...]`
   downloads EPSS, KEV and the OVAL of each product; `--vuln-importar FILE
   --vuln-tipo {oval,epss,kev} [--vuln-produto P]` imports a file;

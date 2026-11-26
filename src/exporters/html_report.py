@@ -2686,6 +2686,7 @@ def generate_report(inventory, process_tree, output_file, version,
         if aviso_cen:
             html = html.replace('<div class="read-guide"', aviso_cen + '<div class="read-guide"', 1)
         html = _com_aba_de_vulnerabilidades(html, inventory, process_tree)
+        html = _com_aba_de_coleta(html, inventory)
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(html)
         return True
@@ -2717,6 +2718,70 @@ def _com_aba_de_vulnerabilidades(html, inventory, process_tree):
     if _ANCORA_ABA_ATTACK not in html or _ANCORA_PAINEL_PROCESSOS not in html:
         return html
     html = html.replace(_ANCORA_ABA_ATTACK, aba + _ANCORA_ABA_ATTACK, 1)
+    return html.replace(_ANCORA_PAINEL_PROCESSOS, painel + _ANCORA_PAINEL_PROCESSOS, 1)
+
+
+# ------------------------------------------------------------------------------
+# [C-183] ABA COLETA E CUSTODIA
+# ------------------------------------------------------------------------------
+_COR_ESTADO_COLETA = {"atendido": "#6bcB77", "com problema": "#ff4d4d",
+                      "nao medido": "#a0a0a0"}
+
+
+def render_coleta_e_custodia(data):
+    """
+    Cada requisito de coleta e custodia (standards.REQUISITOS_DE_COLETA)
+    medido nesta captura, com as normas que o pedem e o trecho lido. Devolve
+    (html, numero de requisitos com problema).
+    """
+    from src.core import standards
+    linhas = standards.avaliar_coleta(data)
+    problemas = sum(1 for l in linhas if l["estado"] == standards.PROBLEMA)
+    corpo = []
+    for l in linhas:
+        refs = "".join(
+            "<div class='probe-sig' style='font-style:normal'>"
+            "<a href='%s' target='_blank' rel='noopener noreferrer'>%s</a>, %s: "
+            "<em>%s</em></div>" % (_esc(r["url"]), _esc(r["nome"]), _esc(r["local"]),
+                                   _esc(r["trecho"]))
+            for r in l["refs"])
+        corpo.append(
+            "<tr><td>%s</td><td><span style='color:%s;font-weight:bold'>%s</span></td>"
+            "<td>%s</td><td>%s</td></tr>"
+            % (_esc(l["fato"]), _COR_ESTADO_COLETA.get(l["estado"], "#a0a0a0"),
+               _esc(l["estado"]), _esc(l["detalhe"]), refs))
+    fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(n["titulo"]),
+                                                 _esc(n["base"]))
+                     for n in standards.NORMAS.values())
+    html = ("<div class='vuln-cab'>Evidencia tecnica desta captura frente as normas de "
+            "coleta e custodia: o que cada uma pede e o que a captura registrou. Nao e "
+            "declaracao de conformidade juridica; os requisitos administrativos, fisicos "
+            "e de procedimento humano ficam fora do que o agente mede.</div>"
+            "<table class='fnd-ev-tab'><thead><tr><th>Requisito</th><th>Estado</th>"
+            "<th>Medido nesta captura</th><th>Normas que pedem</th></tr></thead>"
+            "<tbody>%s</tbody></table>"
+            "<details class='det-recolhido'><summary>Normas e base de cada uma (%d)</summary>"
+            "<div class='list-box'>%s</div></details>"
+            % ("".join(corpo), len(standards.NORMAS), fontes))
+    return html, problemas
+
+
+_ANCORA_ABA_ATTACK_COLETA = '<span class="tab" data-tab="attack"'
+
+
+def _com_aba_de_coleta(html, inventory):
+    """[C-183] Aba "Coleta e Custodia" antes da ATT&CK, por substituicao."""
+    if (_ANCORA_ABA_ATTACK_COLETA not in html
+            or _ANCORA_PAINEL_PROCESSOS not in html):
+        return html
+    conteudo, problemas = render_coleta_e_custodia(inventory)
+    rotulo = ("(%d com problema)" % problemas) if problemas else ""
+    aba = ("<span class=\"tab\" data-tab=\"coleta\" onclick=\"showTab('coleta', this)\">"
+           "Coleta e Cust&oacute;dia <span class='tab-count-txt'>%s</span></span>\n            "
+           % rotulo)
+    painel = ("<div class=\"findings-container panel-hidden\" data-panel=\"coleta\">"
+              "%s</div>\n\n    " % conteudo)
+    html = html.replace(_ANCORA_ABA_ATTACK_COLETA, aba + _ANCORA_ABA_ATTACK_COLETA, 1)
     return html.replace(_ANCORA_PAINEL_PROCESSOS, painel + _ANCORA_PAINEL_PROCESSOS, 1)
 
 

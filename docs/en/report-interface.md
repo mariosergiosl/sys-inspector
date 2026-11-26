@@ -267,8 +267,9 @@ without data shows as "nao informado" (not informed).
 
 ![Finding with the referral for analysis](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
 
-**Findings** (what is wrong), **Processes** (who executes) and **ATT&CK** (which
-technique). The "HOW TO READ" strip suggests that order.
+**Findings** (what is wrong), **Processes** (who executes), **Vulnerabilities**,
+**Collection and Custody** and **ATT&CK** (which technique). The "HOW TO READ" strip
+suggests the order of Findings, Processes and ATT&CK.
 
 A finding that concerns a process carries a **View process** button, which jumps
 to it in the tree and highlights it. This happens in two cases: when the finding
@@ -300,6 +301,40 @@ The **ATT&CK** tab carries the number of techniques in its label ("ATT&CK (7
 tecnicas)"). Each technique leads to the findings that cite it and, when they name
 a process, straight to the processes in the tree; the card border has the colour
 of the highest severity among those findings.
+
+The **Vulnerabilities** tab crosses the packages installed on the host (the
+inventory the agent sends with every full capture) with the SUSE or openSUSE OVAL of
+the product, the EPSS and the KEV catalog stored on the server. Each row is a CVE:
+priority, severity, CVSS (4.0 when the source has it, else 3.1), EPSS, KEV (with the
+CWE the catalog gives), package with the installed and the fixed version, and the use
+in this capture: how many processes, whether they run the binary, whether they still
+map the removed copy of an updated file and whether any of them listens on the
+network, with the address. **Show process** jumps to the tree. Quick filters: in KEV,
+in use, listening. The priority is a rule of the tool, written in the "Sources and
+criterion" block: immediate (in use and with exploitation recorded in KEV or EPSS of
+0.1 or more), high (in use with CVSS of 7 or more, or in KEV), plan (the rest, with a
+published fix). Packages with a version lower than the fixed one but signed by a key
+other than the one the product OVAL expects stay in a collapsed "to check" block,
+without an action priority. The same sources block says where each datum came from
+(product, content date, origin and SHA-256) and carries the attribution each source
+asks for. Without a stored source, or for a distribution without OVAL, the tab says
+why and the label shows "(not evaluated)", never zero.
+
+The vulnerability data is not shipped in the package: the server downloads it on
+command (`--vuln-baixar opensuse.leap.15.6`) or imports a file (`--vuln-importar FILE
+--vuln-tipo oval --vuln-produto opensuse.leap.15.6`); `--vuln-situacao` lists what is
+stored. The host SBOM, in CycloneDX and SPDX, comes from the same inventory.
+
+The **Collection and Custody** tab measures, in this capture, what the collection
+and custody standards ask for: equipment identification, instant and clock drift,
+integrity and chain of custody, order of volatility and losses, outcome of each
+collector, record of the method, minimal change to the host and record of who
+accessed the evidence. Each requirement shows one of three states (met in this
+capture, with a problem, not measured), with what was measured and the standards
+that ask for it (RFC 3227, ISO/IEC 27037, 27042 and 27043, NIST SP 800-86 and 800-92,
+Brazilian CPP arts. 158-A to 158-F), each with the section or article and the
+excerpt. It is technical evidence of the capture, not a statement of legal
+compliance.
 
 ### 2.4 Process tree
 
@@ -354,7 +389,9 @@ more).
 
 In the Probe Signals block, the signals that fired come first, with their
 explanation; the others stay on screen, in a collapsed block that says how many
-did not fire and how many were not measured. Libraries from the system
+did not fire and how many were not measured, each one also with the explanation of
+what the probe looks for. In the Security Forensics block, each reason carries the
+explanation of the matching badge below it. Libraries from the system
 directories and descriptors without a name (sockets, pipes, anonymous inodes) are
 collapsed the same way, with the count in the title; what is out of the ordinary
 comes first. The **Fechar detalhe** (close detail) button, in the corner of the

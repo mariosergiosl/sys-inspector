@@ -263,8 +263,9 @@ dado aparece como "não informado".
 
 ![Achado com o encaminhamento para análise](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
 
-**Findings** (o que está errado), **Processes** (quem executa) e **ATT&CK** (que
-técnica é). A faixa "COMO LER" sugere essa ordem.
+**Findings** (o que está errado), **Processes** (quem executa), **Vulnerabilidades**,
+**Coleta e Custódia** e **ATT&CK** (que técnica é). A faixa "COMO LER" sugere a ordem
+de Findings, Processes e ATT&CK.
 
 Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula
 para ele na árvore e o destaca. Isso acontece em dois casos: quando o achado
@@ -294,6 +295,38 @@ A aba **ATT&CK** traz no rótulo o número de técnicas ("ATT&CK (7 técnicas)")
 técnica leva aos achados que a citam e, quando eles apontam processo, direto aos
 processos na árvore; a borda do cartão tem a cor da maior severidade entre esses
 achados.
+
+A aba **Vulnerabilidades** cruza os pacotes instalados no host (inventário que o
+agente manda em cada captura completa) com o OVAL da SUSE ou do openSUSE do produto,
+o EPSS e o catálogo KEV guardados no servidor. Cada linha é um CVE: prioridade,
+gravidade, CVSS (4.0 quando a fonte traz, senão 3.1), EPSS, KEV (com o CWE que o
+catálogo informa), pacote com a versão instalada e a corrigida, e o uso nesta captura:
+quantos processos, se executam o binário, se ainda usam a cópia apagada de um arquivo
+atualizado e se algum deles escuta na rede, com o endereço. **Ver processo** leva à
+árvore. Filtros rápidos: no KEV, em uso, escutando na rede. A prioridade é uma regra
+da ferramenta, escrita no bloco "Fontes e critério": imediata (em uso e com exploração
+registrada no KEV ou EPSS de 0,1 ou mais), alta (em uso com CVSS de 7 ou mais, ou no
+KEV), planejar (o restante, com correção publicada). Os pacotes com versão menor que a
+corrigida, mas assinados por outra chave que a esperada pelo OVAL do produto, ficam
+num bloco recolhido, "a conferir", sem prioridade de ação. O mesmo bloco de fontes diz
+de onde veio cada dado (produto, data do conteúdo, origem e SHA-256) e traz a
+atribuição pedida por cada fonte. Sem fonte guardada, ou com distribuição sem OVAL, a
+aba diz o motivo e o rótulo mostra "(não avaliado)", nunca zero.
+
+Os dados de vulnerabilidade não vêm no pacote: o servidor baixa sob comando
+(`--vuln-baixar opensuse.leap.15.6`) ou importa um arquivo (`--vuln-importar ARQUIVO
+--vuln-tipo oval --vuln-produto opensuse.leap.15.6`); `--vuln-situacao` lista o que
+está guardado. O SBOM do host, em CycloneDX e SPDX, sai do mesmo inventário.
+
+A aba **Coleta e Custódia** mede, nesta captura, o que as normas de coleta e custódia
+pedem: identificação do equipamento, instante e desvio do relógio, integridade e cadeia
+de custódia, ordem de volatilidade e perdas, desfecho de cada coletor, registro do
+método, mínima alteração do host e registro de quem acessou a evidência. Cada
+requisito aparece em um de três estados (atendido nesta captura, com problema, não
+medido), com o que foi medido e as normas que o pedem (RFC 3227, ISO/IEC 27037, 27042 e
+27043, NIST SP 800-86 e 800-92, CPP arts. 158-A a 158-F), cada uma com a seção ou o
+artigo e o trecho. É evidência técnica da captura, não declaração de conformidade
+jurídica.
 
 ### 2.4 Árvore de processos
 
@@ -346,7 +379,9 @@ mais).
 
 No bloco Probe Signals, os sinais que dispararam vêm primeiro, com a explicação;
 os demais continuam na tela, num bloco recolhido que diz quantos estão sem disparo
-e quantos não foram medidos. Bibliotecas dos diretórios do sistema e descritores
+e quantos não foram medidos, cada um também com a explicação do que a sonda procura.
+No bloco Security Forensics, cada motivo traz abaixo dele a explicação do badge
+correspondente. Bibliotecas dos diretórios do sistema e descritores
 sem nome (sockets, pipes, inodes anônimos) ficam recolhidos da mesma forma, com a
 contagem no título; o que está fora do padrão aparece primeiro. O botão **Fechar
 detalhe**, no canto do painel, fecha sem rolar de volta até a linha.
