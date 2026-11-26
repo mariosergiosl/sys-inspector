@@ -459,7 +459,16 @@ class Fontes(object):
 
     A chave e o tipo, ou "oval-<produto>" para o OVAL, que e um por produto.
     Trocar uma fonte substitui as tres partes juntas.
+
+    Tipos, leitores, enderecos e atribuicao vem dos atributos da classe, para
+    que outra base guardada do mesmo jeito (src/core/controls.py) reaproveite
+    o armazenamento sem copiar o codigo.
     """
+
+    TIPOS = TIPOS
+    LEITORES = LEITORES
+    FONTES_PADRAO = FONTES_PADRAO
+    ATRIBUICAO = ATRIBUICAO
 
     def __init__(self, pasta):
         self.pasta = pasta
@@ -482,9 +491,9 @@ class Fontes(object):
             json.dump(dados, arq, indent=1, sort_keys=True)
         os.replace(tmp, self._manifesto_caminho())
 
-    @staticmethod
-    def chave(tipo, produto=None):
-        if tipo not in TIPOS:
+    @classmethod
+    def chave(cls, tipo, produto=None):
+        if tipo not in cls.TIPOS:
             raise ValueError("tipo de fonte invalido: %r" % tipo)
         if tipo == "oval":
             return "oval-" + _nome_seguro(produto)
@@ -503,7 +512,7 @@ class Fontes(object):
         if tamanho > TAMANHO_MAXIMO:
             raise FonteInvalida("arquivo de %d bytes, acima do teto de %d"
                                 % (tamanho, TAMANHO_MAXIMO))
-        indice = LEITORES[tipo](arquivo)
+        indice = self.LEITORES[tipo](arquivo)
         destino_raw = os.path.join(self.pasta, chave + ".raw")
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
         os.close(fd)
@@ -513,13 +522,15 @@ class Fontes(object):
         meta = indice.get("meta", {})
         entrada = {"tipo": tipo, "produto": produto, "origem": origem,
                    "sha256": _sha256(destino_raw), "tamanho": tamanho,
-                   "obtido_em": time.time(), "atribuicao": ATRIBUICAO[tipo],
+                   "obtido_em": time.time(), "atribuicao": self.ATRIBUICAO[tipo],
                    "conteudo_de": (meta.get("generated")
                                    or meta.get("score_date")
-                                   or meta.get("dateReleased")),
+                                   or meta.get("dateReleased")
+                                   or meta.get("conteudo_de")),
                    "itens": (meta.get("definitions")
                              or len(indice.get("scores", {}))
-                             or len(indice.get("cves", {})))}
+                             or len(indice.get("cves", {}))
+                             or meta.get("itens"))}
         manifesto = self.manifesto()
         manifesto[chave] = entrada
         self._gravar_manifesto(manifesto)
@@ -540,7 +551,7 @@ class Fontes(object):
         if url is None:
             # So o OVAL tem produto no endereco; EPSS e KEV sao um arquivo so.
             produto_url = _nome_seguro(produto) if tipo == "oval" else ""
-            url = FONTES_PADRAO[tipo].format(produto=produto_url)
+            url = self.FONTES_PADRAO[tipo].format(produto=produto_url)
         if not url.startswith("https://"):
             raise ValueError("so endereco https:// e aceito: %r" % url)
         if abrir_url is None:

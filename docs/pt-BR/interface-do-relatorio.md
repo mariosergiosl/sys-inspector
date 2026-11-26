@@ -264,7 +264,7 @@ dado aparece como "não informado".
 ![Achado com o encaminhamento para análise](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
 
 **Findings** (o que está errado), **Processes** (quem executa), **Vulnerabilidades**,
-**Coleta e Custódia** e **ATT&CK** (que técnica é). A faixa "COMO LER" sugere a ordem
+**Coleta e Custódia**, **Controles e Resposta** e **ATT&CK** (que técnica é). A faixa "COMO LER" sugere a ordem
 de Findings, Processes e ATT&CK.
 
 Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula
@@ -327,6 +327,24 @@ medido), com o que foi medido e as normas que o pedem (RFC 3227, ISO/IEC 27037, 
 27043, NIST SP 800-86 e 800-92, CPP arts. 158-A a 158-F), cada uma com a seção ou o
 artigo e o trecho. É evidência técnica da captura, não declaração de conformidade
 jurídica.
+
+A aba **Controles e Resposta** liga cada técnica ATT&CK da captura à resposta e aos
+controles, só por mapeamentos publicados pelos donos das bases: a resposta pelo MITRE
+D3FEND (técnica defensiva, tática e o artefato pelo qual ela se liga à técnica), os
+controles do NIST SP 800-53 Rev. 5 e dos CIS Controls 8.1.2 pelos mapeamentos do Center
+for Threat-Informed Defense e, pelos controles do 800-53, as subcategorias do NIST CSF
+2.0 e os itens da ISO/IEC 27001:2022 e do PCI DSS que o NIST liga a elas. A ligação diz
+que o controle mitiga a técnica, não que o host o atende. Sem ligação própria, a
+sub-técnica usa a da técnica-mãe, e a tela diz isso. Cada base tem três respostas
+possíveis: ligado, "a base cita a técnica sem controle ligado" e "a base não cita esta
+técnica"; base não guardada no servidor fica "não avaliado". A LGPD não tem mapeamento
+publicado a partir do ATT&CK: o bloco dela, recolhido, traz os artigos de segurança e de
+comunicação de incidente (arts. 6º, VIII, 46, 48 e 49) como referência da própria
+ferramenta, para o caso de o host tratar dados pessoais. As bases não vêm no pacote: o
+servidor baixa com `--controles-baixar` ou importa com `--controles-importar ARQUIVO
+--controles-tipo {ctid_80053,ctid_cis,olir,d3fend}`; `--controles-situacao` lista o que
+está guardado. O bloco "Fontes e atribuição" traz a data, a origem, o SHA-256 e a
+atribuição de cada base.
 
 ### 2.4 Árvore de processos
 

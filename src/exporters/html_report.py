@@ -2687,6 +2687,7 @@ def generate_report(inventory, process_tree, output_file, version,
             html = html.replace('<div class="read-guide"', aviso_cen + '<div class="read-guide"', 1)
         html = _com_aba_de_vulnerabilidades(html, inventory, process_tree)
         html = _com_aba_de_coleta(html, inventory)
+        html = _com_aba_de_controles(html, inventory)
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(html)
         return True
@@ -2782,6 +2783,141 @@ def _com_aba_de_coleta(html, inventory):
     painel = ("<div class=\"findings-container panel-hidden\" data-panel=\"coleta\">"
               "%s</div>\n\n    " % conteudo)
     html = html.replace(_ANCORA_ABA_ATTACK_COLETA, aba + _ANCORA_ABA_ATTACK_COLETA, 1)
+    return html.replace(_ANCORA_PAINEL_PROCESSOS, painel + _ANCORA_PAINEL_PROCESSOS, 1)
+
+
+# ------------------------------------------------------------------------------
+# [C-183] ABA CONTROLES E RESPOSTA
+# ------------------------------------------------------------------------------
+_NOME_DA_BASE = {"d3fend": "MITRE D3FEND", "ctid_80053": "NIST SP 800-53 Rev. 5 (CTID)",
+                 "ctid_cis": "CIS Controls 8.1.2 (CTID)",
+                 "olir": "NIST CSF 2.0, referencias informativas (NIST OLIR)"}
+_TEXTO_DO_ESTADO = {"nao avaliado": "nao avaliado: base nao guardada no servidor",
+                    "fora da base": "a base nao cita esta tecnica",
+                    "sem controle publicado": "a base cita a tecnica sem controle ligado"}
+
+
+def _lista_ou_estado(itens, estado, formato, mae=False):
+    """Itens formatados, ou a frase do estado quando nao ha ligacao (D-020)."""
+    if not itens:
+        return "<span class='probe-sig'>%s</span>" % _esc(
+            _TEXTO_DO_ESTADO.get(estado, estado or "nao avaliado"))
+    texto = "; ".join(formato(i) for i in itens)
+    if mae:
+        texto += " <span class='probe-sig'>(pela tecnica-mae)</span>"
+    return texto
+
+
+def _bloco_da_tecnica(linha, subcategorias):
+    """Um bloco por tecnica: resposta, controles e o que vem pelo CSF 2.0."""
+    tid = linha.get("tecnica") or ""
+    info = describe(tid)
+    nome = info[0] if info else ""
+    taticas = {}
+    for item in linha.get("d3fend") or []:
+        taticas.setdefault(item[2] or "-", []).append(item)
+    if taticas:
+        resposta = "".join(
+            "<div><b>%s</b>: %s</div>" % (_esc(t), "; ".join(
+                "%s %s <span class='probe-sig'>(pelo artefato %s)</span>"
+                % (_esc(i[0]), _esc(i[1]), _esc(i[3] or i[4])) for i in itens))
+            for t, itens in sorted(taticas.items()))
+        if linha.get("d3fend_pela_mae"):
+            resposta += "<div class='probe-sig'>(pela tecnica-mae)</div>"
+    else:
+        resposta = _lista_ou_estado(None, linha.get("d3fend_estado"), str)
+    nist = _lista_ou_estado(linha.get("nist"), linha.get("nist_estado"),
+                            lambda i: "%s %s" % (_esc(i[0]), _esc(i[1])),
+                            linha.get("nist_pela_mae"))
+    cis = _lista_ou_estado(linha.get("cis"), linha.get("cis_estado"),
+                           lambda i: "%s %s" % (_esc(i[0]), _esc(i[1])),
+                           linha.get("cis_pela_mae"))
+    csf = linha.get("csf")
+    if csf is None:
+        via_csf = "<span class='probe-sig'>nao avaliado: depende do SP 800-53 e do NIST OLIR</span>"
+    elif not csf:
+        via_csf = "<span class='probe-sig'>nenhuma subcategoria ligada aos controles</span>"
+    else:
+        subs = "".join("<div>%s %s</div>" % (_esc(s), _esc(((subcategorias or {}).get(s)
+                                                            or {}).get("texto") or ""))
+                       for s in csf)
+        via_csf = ("<details class='det-recolhido'><summary>%d subcategoria(s) do CSF 2.0, "
+                   "%d item(ns) da ISO/IEC 27001:2022, %d requisito(s) do PCI DSS</summary>"
+                   "<div class='list-box'>%s<div><b>ISO/IEC 27001:2022</b>: %s</div>"
+                   "<div><b>PCI DSS</b>: %s</div></div></details>"
+                   % (len(csf), len(linha.get("iso27001") or []), len(linha.get("pci") or []),
+                      subs, _esc("; ".join(linha.get("iso27001") or [])) or "-",
+                      _esc("; ".join(linha.get("pci") or [])) or "-"))
+    return ("<tr><td><b>%s</b><div class='probe-sig'>%s</div></td><td>%s</td><td>%s</td>"
+            "<td>%s</td><td>%s</td></tr>" % (_esc(tid), _esc(nome), resposta, nist, cis, via_csf))
+
+
+def render_controles(resultado):
+    """
+    Controles e resposta das tecnicas ATT&CK da captura. Devolve (html,
+    numero de tecnicas, ou None quando nao avaliado).
+    """
+    from src.core import controls
+    if not isinstance(resultado, dict):
+        return ("<div class='fnd-empty'>Controles nao avaliados: o servidor nao cruzou "
+                "esta captura com as bases de controles.</div>", None)
+    tecnicas = resultado.get("tecnicas") or []
+    situacao = resultado.get("situacao") or ""
+    corpo = "".join(_bloco_da_tecnica(l, resultado.get("subcategorias")) for l in tecnicas)
+    fontes = []
+    for tipo in controls.TIPOS:
+        e = (resultado.get("fontes") or {}).get(tipo)
+        if e:
+            fontes.append("<div><b>%s</b>: conteudo de %s, %s, SHA-256 %s. %s</div>" % (
+                _esc(_NOME_DA_BASE[tipo]), _esc(e.get("conteudo_de") or "-"),
+                _esc(e.get("origem") or ""), _esc((e.get("sha256") or "")[:16]),
+                _esc(e.get("atribuicao") or "")))
+        else:
+            fontes.append("<div><b>%s</b>: nao guardada no servidor "
+                          "(--controles-baixar).</div>" % _esc(_NOME_DA_BASE[tipo]))
+    lgpd = resultado.get("lgpd") or controls.referencia_lgpd()
+    itens_lgpd = "".join("<div>%s: <em>%s</em>%s</div>" % (
+        _esc(i["local"]), _esc(i["trecho"]), "" if i["literal"] else " (resumo)")
+        for i in lgpd["itens"])
+    cab = ("<div class='vuln-cab'>Para cada tecnica ATT&amp;CK desta captura: a resposta "
+           "(MITRE D3FEND), os controles que a mitigam (NIST SP 800-53 e CIS Controls, pelos "
+           "mapeamentos do Center for Threat-Informed Defense) e, pelos controles do 800-53, "
+           "as subcategorias do NIST CSF 2.0 e os itens da ISO/IEC 27001:2022 e do PCI DSS que "
+           "o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz "
+           "que o host o atende. Situacao: %s.</div>" % _esc(situacao))
+    if tecnicas:
+        tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Tecnica</th><th>Resposta "
+                  "(D3FEND)</th><th>NIST SP 800-53</th><th>CIS Controls</th>"
+                  "<th>CSF 2.0, ISO/IEC 27001, PCI DSS</th></tr></thead><tbody>%s</tbody>"
+                  "</table>" % corpo)
+    else:
+        tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
+    html = (cab + tabela
+            + "<details class='det-recolhido'><summary>LGPD (Lei 13.709/2018): referencia da "
+              "ferramenta, %s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
+              "mapeamento publicado da LGPD a partir do ATT&amp;CK; estes artigos sao a "
+              "referencia da propria ferramenta, nao do legislador. Texto em <a href='%s' "
+              "target='_blank' rel='noopener noreferrer'>planalto.gov.br</a>.</div>%s</div>"
+              "</details>" % (_esc(lgpd["aplica_se"]), _esc(lgpd["url"]), itens_lgpd)
+            + "<details class='det-recolhido'><summary>Fontes e atribuicao (%d)</summary>"
+              "<div class='list-box'>%s</div></details>" % (len(fontes), "".join(fontes)))
+    avaliado = situacao == "avaliado" or (not tecnicas and situacao.startswith("captura sem"))
+    return html, (len(tecnicas) if avaliado else None)
+
+
+def _com_aba_de_controles(html, inventory):
+    """[C-183] Aba "Controles e Resposta" antes da ATT&CK, por substituicao."""
+    if _ANCORA_ABA_ATTACK not in html or _ANCORA_PAINEL_PROCESSOS not in html:
+        return html
+    conteudo, contagem = render_controles(inventory.get("controles"))
+    rotulo = ("(%d t&eacute;cnica%s)" % (contagem, "" if contagem == 1 else "s")
+              if contagem is not None else "(nao avaliado)")
+    aba = ("<span class=\"tab\" data-tab=\"controles\" onclick=\"showTab('controles', this)\">"
+           "Controles e Resposta <span class='tab-count-txt'>%s</span></span>\n            "
+           % rotulo)
+    painel = ("<div class=\"findings-container panel-hidden\" data-panel=\"controles\">"
+              "%s</div>\n\n    " % conteudo)
+    html = html.replace(_ANCORA_ABA_ATTACK, aba + _ANCORA_ABA_ATTACK, 1)
     return html.replace(_ANCORA_PAINEL_PROCESSOS, painel + _ANCORA_PAINEL_PROCESSOS, 1)
 
 

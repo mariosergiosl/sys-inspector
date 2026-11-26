@@ -907,6 +907,33 @@ def vulnerabilidades_da_captura(controller, snap_id, bloco_pacotes):
         return {"situacao": "falha ao avaliar: %s" % exc, "linhas": []}
 
 
+def fontes_de_controles(controller):
+    """[C-183] As bases de controles do servidor, em <estado_dir>/controles, ou None."""
+    estado = getattr(getattr(controller, "db", None), "estado_dir", None)
+    if not estado:
+        return None
+    fontes = getattr(controller, "_fontes_controles", None)
+    if fontes is None:
+        from src.core import controls
+        fontes = controls.FontesDeControles(os.path.join(estado, "controles"))
+        controller._fontes_controles = fontes
+    return fontes
+
+
+def controles_da_captura(controller, findings):
+    """
+    [C-183] controls.cruzar das tecnicas ATT&CK da captura. E leitura de
+    indice, sem custo que peca cache por captura; falha vira situacao escrita.
+    """
+    from src.core import controls
+    from src.core.attack import used_techniques
+    try:
+        return controls.cruzar(used_techniques(findings), fontes_de_controles(controller))
+    except Exception as exc:
+        logging.getLogger("ServerCtrl").error("Cruzamento de controles falhou: %s", exc)
+        return {"situacao": "falha ao avaliar: %s" % exc, "tecnicas": []}
+
+
 def epoch_do_last_seen(texto):
     """
     Epoch (UTC) do last_seen gravado pelo CURRENT_TIMESTAMP, "AAAA-MM-DD HH:MM:SS"
@@ -1334,6 +1361,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         data = dict(data)
         data["vulnerabilidades"] = vulnerabilidades_da_captura(
             controller, escolhido["id"], data.get("packages"))
+        # [C-183] Controles e resposta das tecnicas ATT&CK da captura.
+        data["controles"] = controles_da_captura(controller, data.get("findings"))
         return data, tree, escolhido, historico
 
     def _laudo_de(self, controller, agent_uuid, captura_pedida=None,

@@ -133,6 +133,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are in a collapsed block, marked "to check". When the capture could not be
   evaluated, the tab says why and the label says "not evaluated", never zero.
   The server keeps the result per capture and source version.
+- **"Controls and Response" tab in the capture report (C-183, third layer).**
+  `src/core/controls.py` links each ATT&CK technique of the capture to MITRE
+  D3FEND countermeasures, to NIST SP 800-53 Rev. 5 and CIS Controls 8.1.2
+  (Center for Threat-Informed Defense mappings, Apache 2.0) and, through the
+  800-53 controls, to NIST CSF 2.0, ISO/IEC 27001:2022 and PCI DSS (NIST
+  informative references). Each base answers linked, no control published, or
+  outside the base; a base not stored is "not evaluated". LGPD has no published
+  mapping and appears as the tool's own reference. The server downloads the
+  bases on command (`--controles-baixar`) or imports a file
+  (`--controles-importar`, `--controles-tipo`); `--controles-situacao` lists
+  them. `vulndb.Fontes` now reads types, readers, addresses and attribution
+  from class attributes, with the same values, so the control bases reuse its
+  storage.
 - **"Collection and Custody" tab in the capture report (C-183, first layer).**
   `src/core/standards.py` is the central catalog of the standards the tool
   relates to. Its first layer lists what the collection and custody standards

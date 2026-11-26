@@ -150,6 +150,49 @@ def executar_comando_de_vulnerabilidade(args, db):
     return codigo
 
 
+def executar_comando_de_controles(args, db):
+    """
+    [C-183] --controles-baixar, --controles-importar e --controles-situacao,
+    com os mesmos codigos de saida do comando de vulnerabilidade.
+    """
+    import datetime
+    import os as _os
+    from src.core import controls
+    fontes = controls.FontesDeControles(_os.path.join(db.estado_dir, "controles"))
+    codigo = 0
+    if args.controles_importar:
+        if not args.controles_tipo:
+            print("--controles-importar pede --controles-tipo (%s)" % ", ".join(controls.TIPOS))
+            return 2
+        try:
+            e = fontes.importar(args.controles_tipo, args.controles_importar)
+            print("[OK] %s importado: %s itens, SHA-256 %s"
+                  % (args.controles_tipo, e["itens"], e["sha256"]))
+        except Exception as exc:
+            print("[FALHA] importacao de %s: %s" % (args.controles_importar, exc))
+            codigo = 1
+    if args.controles_baixar:
+        for tipo in controls.TIPOS:
+            try:
+                e = fontes.baixar(tipo)
+                print("[OK] %s: %s itens, conteudo de %s, SHA-256 %s"
+                      % (tipo, e["itens"], e["conteudo_de"], e["sha256"]))
+            except Exception as exc:
+                print("[FALHA] %s: %s" % (tipo, exc))
+                codigo = 1
+    if args.controles_situacao or codigo == 0:
+        manifesto = fontes.manifesto()
+        if not manifesto:
+            print("Nenhuma base de controles guardada em %s" % fontes.pasta)
+        for chave in sorted(manifesto):
+            e = manifesto[chave]
+            print("%-12s %8s itens  conteudo de %-12s obtido %s  %s" % (
+                chave, e.get("itens"), e.get("conteudo_de"),
+                datetime.datetime.fromtimestamp(e.get("obtido_em") or 0).strftime(
+                    "%Y-%m-%d %H:%M"), e.get("origem")))
+    return codigo
+
+
 # ------------------------------------------------------------------------------
 # MAIN EXECUTION
 # ------------------------------------------------------------------------------
@@ -241,6 +284,18 @@ def main():
                         help="Product of an OVAL file given to --vuln-importar")
     parser.add_argument("--vuln-situacao", action="store_true",
                         help="Server: list the vulnerability sources stored")
+    # [C-183] Bases de controles (CTID, NIST OLIR, D3FEND), guardadas em
+    # <estado>/controles do mesmo jeito.
+    parser.add_argument("--controles-baixar", action="store_true",
+                        help="Server: download the control mappings (CTID ATT&CK to "
+                             "NIST SP 800-53 and CIS Controls, NIST CSF 2.0 informative "
+                             "references, MITRE D3FEND)")
+    parser.add_argument("--controles-importar", metavar="ARQUIVO",
+                        help="Server: import a control mapping file (with --controles-tipo)")
+    parser.add_argument("--controles-tipo", choices=["ctid_80053", "ctid_cis", "olir", "d3fend"],
+                        help="Type of the file given to --controles-importar")
+    parser.add_argument("--controles-situacao", action="store_true",
+                        help="Server: list the control mappings stored")
 
     args = parser.parse_args()
 
@@ -353,6 +408,8 @@ def main():
     if (args.vuln_baixar is not None or args.vuln_importar
             or args.vuln_situacao):
         sys.exit(executar_comando_de_vulnerabilidade(args, db))
+    if args.controles_baixar or args.controles_importar or args.controles_situacao:
+        sys.exit(executar_comando_de_controles(args, db))
 
     if args.decrypt_snapshot:
         logging.info(f"[*] Attempting to decrypt Snapshot ID: {args.decrypt_snapshot}")

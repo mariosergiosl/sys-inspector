@@ -268,7 +268,7 @@ without data shows as "nao informado" (not informed).
 ![Finding with the referral for analysis](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
 
 **Findings** (what is wrong), **Processes** (who executes), **Vulnerabilities**,
-**Collection and Custody** and **ATT&CK** (which technique). The "HOW TO READ" strip
+**Collection and Custody**, **Controls and Response** and **ATT&CK** (which technique). The "HOW TO READ" strip
 suggests the order of Findings, Processes and ATT&CK.
 
 A finding that concerns a process carries a **View process** button, which jumps
@@ -335,6 +335,25 @@ that ask for it (RFC 3227, ISO/IEC 27037, 27042 and 27043, NIST SP 800-86 and 80
 Brazilian CPP arts. 158-A to 158-F), each with the section or article and the
 excerpt. It is technical evidence of the capture, not a statement of legal
 compliance.
+
+The **Controls and Response** tab links each ATT&CK technique of the capture to the
+response and to the controls, only through mappings published by the owners of each
+base: the response through MITRE D3FEND (defensive technique, tactic and the artifact
+that links it to the technique), the NIST SP 800-53 Rev. 5 and CIS Controls 8.1.2
+controls through the Center for Threat-Informed Defense mappings and, through the
+800-53 controls, the NIST CSF 2.0 subcategories and the ISO/IEC 27001:2022 and PCI DSS
+items NIST links to them. The link says the control mitigates the technique, not that
+the host meets it. Without its own link, a sub-technique uses its parent's, and the
+screen says so. Each base has three possible answers: linked, "the base cites the
+technique with no control linked" and "the base does not cite this technique"; a base
+not stored on the server is "not evaluated". LGPD (the Brazilian data protection law)
+has no published mapping from ATT&CK: its collapsed block lists the security and
+incident notice articles (arts. 6, VIII, 46, 48 and 49) as the tool's own reference,
+for hosts that process personal data. The bases are not shipped in the package: the
+server downloads them with `--controles-baixar` or imports a file with
+`--controles-importar FILE --controles-tipo {ctid_80053,ctid_cis,olir,d3fend}`;
+`--controles-situacao` lists what is stored. The "Sources and attribution" block gives
+the date, origin, SHA-256 and attribution of each base.
 
 ### 2.4 Process tree
 
