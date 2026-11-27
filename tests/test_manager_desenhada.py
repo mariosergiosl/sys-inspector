@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_manager_desenhada.py
-# DESCRIPTION: The Manager screen rendered by the real handler, in both
+# DESCRIPTION: The Manager screen rendered by the HTTP handler itself, in both
 #              languages, with a fake database.
 #
 # WHY:         2026-11-24. Measured on the .161 host: after the translation

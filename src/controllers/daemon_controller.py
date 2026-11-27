@@ -56,7 +56,7 @@ def cenario_observado(processos):
     Ate 2026-10-09 a captura so era marcada como cenario quando o COMANDO vinha
     da tela, e so a captura dedicada: medido na .161, das 7 capturas feitas com
     o cenario vivo (17:36:33 a 17:41:39) so 1 saiu marcada, e as outras 6
-    eram iguais as do ciclo normal. Decisao do Mario em 2026-08-20: o cenario
+    eram iguais as do ciclo normal. Decisao de 2026-08-20: o cenario
     se identifica sempre que estiver rodando, venha de onde vier.
 
     O script roda como "/bin/bash <caminho>/chaos_maker.sh --all ...", entao

@@ -103,4 +103,4 @@ to a config file.
 
 For a dashboard reachable beyond `localhost`, enable Basic Auth **as well**.
 HTTPS already protects the credential in transit; Basic Auth is what stops
-anyone who reaches the port from reading the whole fleet's collection.
+anyone who reaches the port from reading the collection of every host.

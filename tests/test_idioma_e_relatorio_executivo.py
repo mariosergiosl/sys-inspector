@@ -2,9 +2,9 @@
 # ==============================================================================
 # FILE: tests/test_idioma_e_relatorio_executivo.py
 # DESCRIPTION: Interface language (F-062) and executive report (F-061).
-#              The language is measured over HTTP on the real handler (cookie,
+#              The language is measured over HTTP on the handler itself (cookie,
 #              ?lang=, configuration, Accept-Language) and the executive report
-#              on the real renderer, with findings that cover each block.
+#              on the renderer itself, with findings that cover each block.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

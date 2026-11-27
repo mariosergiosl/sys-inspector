@@ -636,6 +636,29 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .fnd-ev-tab td { padding:2px 8px 2px 0; color:#ddd; font-family:monospace;
     white-space:normal; word-break:break-all; vertical-align:top; }
 .fnd-ev-resto { color:#888; font-size:10px; }
+/* [F-429, UX-019] Tabelas das abas de vulnerabilidades, coleta e controles na
+   largura toda; links claros sobre o fundo escuro; o estado nao quebra. */
+.vuln-tab, .coleta-tab, .controles-tab { width:100%; }
+[data-panel="vulns"] a, [data-panel="coleta"] a, [data-panel="controles"] a { color:#6cb6ff; }
+[data-panel="vulns"] a:visited, [data-panel="coleta"] a:visited,
+[data-panel="controles"] a:visited { color:#b99cff; }
+.fnd-ev-tab td.col-estado { white-space:nowrap; word-break:normal; }
+/* [F-430] Aba Controles e Resposta: colunas pela largura do colgroup, sem
+   partir palavra; tatica como titulo do grupo e um item por linha. */
+.controles-tab { table-layout:fixed; }
+.controles-tab td { word-break:normal; overflow-wrap:anywhere; font-family:inherit;
+    font-size:12px; padding:6px 10px 6px 0; border-bottom:1px solid #333; }
+.controles-tab .ctl-tatica { margin-top:6px; color:#ddd; }
+.controles-tab .ctl-tatica:first-child { margin-top:0; }
+.controles-tab .ctl-item { padding-left:10px; line-height:1.5; }
+/* [F-428] Botoes de ida a cada aba no achado, e o destaque na chegada. */
+.fnd-nav { margin:2px 0 4px 0; font-size:10px; display:flex; flex-wrap:wrap; gap:6px; }
+.fnd-nav .fnd-ir { color:#6cb6ff; border:1px solid #3a5a7a; border-radius:3px;
+    padding:1px 6px; cursor:pointer; }
+.fnd-nav .fnd-ir:hover { background:#23344a; }
+.fnd-nav .fnd-ir-off { color:#9a9a9a; border:1px dashed #555; border-radius:3px;
+    padding:1px 6px; cursor:help; }
+tr.vuln-destaque td { background:#23344a; }
 /* [C-146] Pivo da tecnica para os processos. */
 .atk-semproc { color:#a0a0a0; font-size:10px; margin-left:8px; font-style:italic; }
 .tab-count-txt { margin-left: 4px; font-size: 11px; color: #9a9a9a; text-transform: none; }
@@ -1497,11 +1520,73 @@ function alternarInventario(){
         }
     }
 
+    // [F-428] Do achado ao item ligado em cada aba, e de volta. A ligacao e
+    // pela chave que o item carrega: PID (processos e vulnerabilidades) e
+    // tecnica (controles e ATT&CK). Sem item ligado, a tela diz isso.
+    function _conjuntoDePids(lista) {
+        var conj = {};
+        String(lista || '').split(',').forEach(function (p) { if (p) { conj[p] = 1; } });
+        return conj;
+    }
+    function _casaPids(lista, conj) {
+        var ps = String(lista || '').split(',');
+        for (var j = 0; j < ps.length; j++) { if (conj[ps[j]]) { return true; } }
+        return false;
+    }
+    function pivotToVulns(pidList) {
+        showTab('vulns', document.querySelector('.tab[data-tab="vulns"]'));
+        var alvo = _conjuntoDePids(pidList);
+        var linhas = document.querySelectorAll('tr.vuln-linha');
+        var n = 0, primeira = null;
+        for (var i = 0; i < linhas.length; i++) {
+            var casa = _casaPids(linhas[i].getAttribute('data-pids'), alvo);
+            if (casa) { linhas[i].classList.add('vuln-destaque'); }
+            else { linhas[i].classList.remove('vuln-destaque'); }
+            if (casa) { n++; if (!primeira) { primeira = linhas[i]; } }
+        }
+        if (!n) {
+            avisaPivo('Nenhuma vulnerabilidade desta captura esta ligada aos processos '
+                      + 'deste achado (PID ' + pidList + ').');
+            return;
+        }
+        primeira.scrollIntoView({behavior: 'smooth', block: 'center'});
+        avisaPivo(n + ' vulnerabilidade(s) ligada(s) aos processos deste achado, em destaque.');
+    }
+    function pivotToControls(tid) {
+        showTab('controles', document.querySelector('.tab[data-tab="controles"]'));
+        var el = document.getElementById('ctl-' + tid);
+        if (!el) {
+            avisaPivo('A tecnica ' + tid + ' nao tem linha na aba Controles e Resposta '
+                      + 'desta captura.');
+            return;
+        }
+        el.scrollIntoView({behavior: 'smooth', block: 'center'});
+        el.classList.add('atk-flash');
+        setTimeout(function () { el.classList.remove('atk-flash'); }, 2000);
+    }
+    function filterFindingsByPids(pidList) {
+        showTab('findings', document.querySelector('.tab[data-tab="findings"]'));
+        var alvo = _conjuntoDePids(pidList);
+        var items = document.querySelectorAll('.fnd-item');
+        var visiveis = 0;
+        for (var i = 0; i < items.length; i++) {
+            var casa = _casaPids(items[i].getAttribute('data-pids'), alvo);
+            items[i].style.display = casa ? '' : 'none';
+            if (casa) { visiveis++; }
+        }
+        var chips = document.querySelectorAll('.fnd-chip');
+        for (var k = 0; k < chips.length; k++) { chips[k].style.background = ''; }
+        marcaFiltroFindings('Processos: ' + pidList, visiveis);
+        avisaPivo(visiveis ? ('Mostrando os ' + visiveis + ' achado(s) destes processos.')
+                           : ('Nenhum achado desta captura cita estes processos (PID '
+                              + pidList + ').'));
+    }
+
     // [UX-012, F-063] Teclado: os controles do laudo sao <span> com onclick.
     // Ganham foco (tabindex), papel de botao e ativacao por Enter e Espaco,
     // sem trocar a marcacao que os testes e o CSS usam.
     var SELETOR_CONTROLES = '.tab, .filter-btn, .btn-act, .btn-clear, .fnd-chip, '
-        + '.fnd-pivot, .fnd-tech, .atk-back, .legend-icon, .legend-close, .rg-step, '
+        + '.fnd-pivot, .fnd-ir, .fnd-tech, .atk-back, .legend-icon, .legend-close, .rg-step, '
         + '.exp, .btn-fechar-det, .inv-toggle, .pilula-filtro, .fnd-filtro-ativo, '
         + '.fnd-head, .btn-print-disk';
     function prepararTeclado() {
@@ -1620,7 +1705,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <span class="rg-arrow">&rarr;</span>
             <span class="rg-step" onclick="showTab('processes', document.querySelector('.tab[data-tab=processes]'))"><b>2</b> Processes <em>quem executa</em></span>
             <span class="rg-arrow">&rarr;</span>
-            <span class="rg-step" onclick="showTab('attack', document.querySelector('.tab[data-tab=attack]'))"><b>3</b> ATT&amp;CK <em>que tecnica e</em></span>
+            <span class="rg-step" onclick="showTab('vulns', document.querySelector('.tab[data-tab=vulns]'))"><b>3</b> Vulnerabilidades <em>o que esta exposto</em></span>
+            <span class="rg-arrow">&rarr;</span>
+            <span class="rg-step" onclick="showTab('coleta', document.querySelector('.tab[data-tab=coleta]'))"><b>4</b> Coleta e Cust&oacute;dia <em>como foi colhido</em></span>
+            <span class="rg-arrow">&rarr;</span>
+            <span class="rg-step" onclick="showTab('controles', document.querySelector('.tab[data-tab=controles]'))"><b>5</b> Controles <em>o que mitiga e responde</em></span>
+            <span class="rg-arrow">&rarr;</span>
+            <span class="rg-step" onclick="showTab('attack', document.querySelector('.tab[data-tab=attack]'))"><b>6</b> ATT&amp;CK <em>que tecnica e</em></span>
         </div>
 
         <div class="tabbar">

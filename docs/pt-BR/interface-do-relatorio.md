@@ -264,8 +264,14 @@ dado aparece como "não informado".
 ![Achado com o encaminhamento para análise](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
 
 **Findings** (o que está errado), **Processes** (quem executa), **Vulnerabilidades**,
-**Coleta e Custódia**, **Controles e Resposta** e **ATT&CK** (que técnica é). A faixa "COMO LER" sugere a ordem
-de Findings, Processes e ATT&CK.
+**Coleta e Custódia**, **Controles e Resposta** e **ATT&CK** (que técnica é). A faixa "COMO LER" segue as seis
+abas, na ordem em que aparecem, e cada passo abre a aba.
+
+Cada achado traz, abaixo do alvo, um botão para cada aba onde o mesmo caso aparece: Processes e Vulnerabilidades
+pelos processos do achado, Coleta e Custódia pela captura, Controles e Resposta e ATT&CK pela técnica. Destino sem
+ligação para aquele achado aparece apagado, com o motivo na dica (achado sem processo, achado sem técnica). Cada aba
+tem o caminho de volta: a linha de vulnerabilidade e a linha de controles levam aos achados, e o cartão da técnica
+leva aos controles dela.
 
 Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula
 para ele na árvore e o destaca. Isso acontece em dois casos: quando o achado
@@ -340,7 +346,9 @@ possíveis: ligado, "a base cita a técnica sem controle ligado" e "a base não 
 técnica"; base não guardada no servidor fica "não avaliado". A LGPD não tem mapeamento
 publicado a partir do ATT&CK: o bloco dela, recolhido, traz os artigos de segurança e de
 comunicação de incidente (arts. 6º, VIII, 46, 48 e 49) como referência da própria
-ferramenta, para o caso de o host tratar dados pessoais. As bases não vêm no pacote: o
+ferramenta, para o caso de o host tratar dados pessoais. Na coluna da resposta, as táticas do D3FEND seguem a
+ordem da matriz (Model, Harden, Detect, Isolate, Deceive, Evict, Restore), cada uma com o que ela quer dizer, e cada
+técnica defensiva, controle ou salvaguarda ocupa uma linha. As bases não vêm no pacote: o
 servidor baixa com `--controles-baixar` ou importa com `--controles-importar ARQUIVO
 --controles-tipo {ctid_80053,ctid_cis,olir,d3fend}`; `--controles-situacao` lista o que
 está guardado. O bloco "Fontes e atribuição" traz a data, a origem, o SHA-256 e a

@@ -551,7 +551,7 @@ JS_ACOES_POST = (
     "'/cmd/chaos/':'CENARIO DE TESTE: so em host de laboratorio descartavel.\\n\\n"
     "O cenario planta artefatos de ataque no host (processos, arquivos, trafego) "
     "e carrega um modulo de kernel de demonstracao, que marca o kernel como "
-    "tingido ate o proximo boot. Em host com EDR/antivirus ativo ele dispara "
+    "tainted ate o proximo boot. Em host com EDR/antivirus ativo ele dispara "
     "os alertas desse produto.\\n\\nConfirmar o cenario neste host?',"
     "'/cmd/restart/':'Reiniciar o agente? Uma captura em andamento e "
     "interrompida.',"

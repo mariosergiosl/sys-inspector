@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Navigation between the report tabs.** Each finding has one button per tab
+  where the same case appears (Processes, Vulnerabilities, Collection and
+  Custody, Controls and Response, ATT&CK); a destination with no link is shown
+  greyed out with the reason. The vulnerability rows, the controls rows and the
+  technique cards lead back. The "How to read" strip covers the six tabs. The
+  vulnerability, custody and controls tables use the full width, links are
+  lighter on the dark background, the state column no longer wraps, and the
+  controls tab lists one item per line, with the D3FEND tactics in matrix order
+  and their meaning.
+- **A process whose signal field has only bits this version cannot name now
+  shows a "signal not recognized" badge** with the value, instead of no badge.
+- **Wording.** The kernel taint finding says "tainted" instead of a
+  translation that read wrong in Portuguese, and the remaining wording outside
+  the project vocabulary and the personal references listed by the audit were
+  replaced.
 - **Vulnerability and control sources: limits and safe parsing.** Compressed
   files are read with a ceiling on the uncompressed content (2 GiB; the largest
   file measured, the SLE 15 SP6 OVAL, has 240 MB), each XML inside the NIST

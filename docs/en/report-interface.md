@@ -226,7 +226,7 @@ The report lives on the **server**, not on the agent. This is not convenience:
 an agent writing to the inspected host would contaminate the target, the agent
 encrypts with the public key and **cannot read** what it collected, and the agent
 has no web server, only outbound calls, so a download would mean opening a port
-on the most privileged process in the fleet.
+on the most privileged process of all hosts.
 
 **Executive report.** The 📄 button of the bar opens the executive page of the
 capture: the host status in one sentence, the count by severity, the findings
@@ -269,7 +269,13 @@ without data shows as "nao informado" (not informed).
 
 **Findings** (what is wrong), **Processes** (who executes), **Vulnerabilities**,
 **Collection and Custody**, **Controls and Response** and **ATT&CK** (which technique). The "HOW TO READ" strip
-suggests the order of Findings, Processes and ATT&CK.
+follows the six tabs in the order they appear, and each step opens its tab.
+
+Each finding carries, under its target, one button per tab where the same case appears: Processes and
+Vulnerabilities through the processes of the finding, Collection and Custody through the capture, Controls and
+Response and ATT&CK through the technique. A destination with no link for that finding is greyed out, with the reason
+in its tooltip (finding without a process, finding without a technique). Each tab has the way back: the
+vulnerability row and the controls row lead to the findings, and the technique card leads to its controls.
 
 A finding that concerns a process carries a **View process** button, which jumps
 to it in the tree and highlights it. This happens in two cases: when the finding
@@ -281,8 +287,8 @@ If the process is no longer in the capture, the screen **says so** and suggests
 looking in the agent's history, instead of simply not reacting. Absence is an
 answer.
 
-A finding that is not about a process (a kernel module, a file, a fleet-wide
-pattern) still carries **no** button, and that absence informs as well: there is
+A finding that is not about a process (a kernel module, a file, a pattern
+seen across hosts) still carries **no** button, and that absence informs as well: there is
 no process to go to.
 
 In the **Findings** tab, an active filter (severity or technique) stays in a
@@ -349,7 +355,9 @@ technique with no control linked" and "the base does not cite this technique"; a
 not stored on the server is "not evaluated". LGPD (the Brazilian data protection law)
 has no published mapping from ATT&CK: its collapsed block lists the security and
 incident notice articles (arts. 6, VIII, 46, 48 and 49) as the tool's own reference,
-for hosts that process personal data. The bases are not shipped in the package: the
+for hosts that process personal data. In the response column, the D3FEND tactics follow the matrix order
+(Model, Harden, Detect, Isolate, Deceive, Evict, Restore), each with what it means, and each defensive technique,
+control or safeguard takes its own line. The bases are not shipped in the package: the
 server downloads them with `--controles-baixar` or imports a file with
 `--controles-importar FILE --controles-tipo {ctid_80053,ctid_cis,olir,d3fend}`;
 `--controles-situacao` lists what is stored. The "Sources and attribution" block gives

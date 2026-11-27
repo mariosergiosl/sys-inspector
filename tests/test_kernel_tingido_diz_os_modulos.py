@@ -48,7 +48,7 @@ def _host(tmpdir, tainted, taint_por_modulo):
 
 def _achado(raiz):
     return [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-            if "tingido" in a.title][0]
+            if "tainted" in a.title][0]   # titulo desde 2026-11-27 (F-427)
 
 
 def test_le_a_marca_de_cada_modulo(tmpdir):

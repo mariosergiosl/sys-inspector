@@ -490,6 +490,18 @@ def _render_badges(node, tree=None):
             visiveis += " +%d" % resto
         tooltip += "\nCampo de bits: %d" % score_to_show
         badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_esc(tooltip)}">⚠️ {severity} <span class="t-sinais">{_esc(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
+    elif risk.unknown_bits(score_to_show):
+        # [F-397, AUD-070] So bits que esta versao nao sabe nomear: o nivel sai
+        # vazio e o processo ficava sem selo nenhum, como se nada houvesse. O
+        # sinal novo do coletor aparece como nao reconhecido, com o valor.
+        desconhecidos = risk.unknown_bits(score_to_show)
+        tooltip = ("Sinal que esta versao ainda nao sabe nomear: +%d no campo de bits "
+                   "(campo inteiro: %d). Pode vir de um agente mais novo que o servidor; "
+                   "a severidade nao e avaliada." % (desconhecidos, score_to_show))
+        badges.append('<b class="tag t-warn" data-filter="WARN" title="%s">&#9888; '
+                      '<span class="t-sinais">sinal nao reconhecido</span>'
+                      '<span class="visually-hidden">WARN sinal nao reconhecido score %d</span></b>'
+                      % (_esc(tooltip), score_to_show))
 
     # [FIX] EDR-WAIT is already emitted by the context_tags loop above (it is in
     # tag_map), so the previous dedicated block here produced a duplicate badge.
@@ -567,9 +579,59 @@ def _render_ancestry(node, tree):
             "<div class='list-box' style='line-height:1.8'>" + "".join(parts) + "</div></div>")
 
 
+def _botao_de_ir(rotulo, funcao, dica, atributo="", valor=""):
+    """
+    Botao de ida a outra aba. O valor do achado vai num atributo data- e a
+    funcao o le de this.dataset: nunca entra no texto do onclick, onde o
+    escape de HTML nao protege o JavaScript (test_onclick_nao_carrega_valor_do_achado).
+    """
+    dado = (" data-%s='%s'" % (atributo, _esc(valor))) if atributo else ""
+    chamada = ("%s(this.dataset.%s)" % (funcao, atributo)) if atributo else funcao
+    return ("<span class='fnd-ir'%s onclick=\"%s; event.stopPropagation();\" "
+            "title='%s'>&#9654; %s</span>" % (dado, chamada, _esc(dica), _esc(rotulo)))
+
+
+def _botao_sem_destino(rotulo, motivo):
+    """Destino sem ligacao para este achado: aparece apagado, com o motivo (D-020)."""
+    return "<span class='fnd-ir-off' title='%s'>%s</span>" % (_esc(motivo), _esc(rotulo))
+
+
+def _navegacao_do_achado(pids, tecnica):
+    """
+    [F-428] Um botao por aba de destino: processos e vulnerabilidades pelo PID,
+    controles e ATT&CK pela tecnica, coleta e custodia pela captura.
+    """
+    lista = ",".join(str(p) for p in pids or [])
+    botoes = []
+    if lista:
+        botoes.append(_botao_de_ir("Processes", "pivotToProcess",
+                                   "Leva ao processo na arvore (PID %s)" % lista, "pids", lista))
+        botoes.append(_botao_de_ir("Vulnerabilidades", "pivotToVulns",
+                                   "Destaca as vulnerabilidades dos pacotes usados por estes "
+                                   "processos (PID %s)" % lista, "pids", lista))
+    else:
+        botoes.append(_botao_sem_destino("Processes", "O achado nao aponta processo."))
+        botoes.append(_botao_sem_destino("Vulnerabilidades",
+                                         "Sem processo, nao ha pacote em uso a cruzar."))
+    botoes.append(_botao_de_ir("Coleta e Custodia",
+                               "showTab('coleta', document.querySelector('.tab[data-tab=coleta]'))",
+                               "Como esta captura foi colhida e conferida, frente as normas"))
+    if tecnica:
+        botoes.append(_botao_de_ir("Controles e Resposta", "pivotToControls",
+                                   "Resposta (D3FEND) e controles que mitigam a tecnica %s"
+                                   % tecnica, "tid", tecnica))
+        botoes.append(_botao_de_ir("ATT&CK", "pivotToAttack",
+                                   "Descricao da tecnica %s" % tecnica, "tid", tecnica))
+    else:
+        motivo = "O achado nao cita tecnica ATT&CK."
+        botoes.append(_botao_sem_destino("Controles e Resposta", motivo))
+        botoes.append(_botao_sem_destino("ATT&CK", motivo))
+    return "<div class='fnd-nav'>%s</div>" % "".join(botoes)
+
+
 def _render_exe_provenance(node):
     """
-    Bloco de proveniencia do executavel: caminho real, se foi apagado do disco
+    Bloco de proveniencia do executavel: caminho resolvido, se foi apagado do disco
     ou roda apenas em memoria, MAC times e tamanho. Um binario apagado em
     execucao e um dos indicadores mais fortes de anti-forense.
     """
@@ -1479,7 +1541,7 @@ def _report_help(titulo, corpo_html, largura=340):
 # serve esta informacao" (pergunta do Mario). Chave desconhecida nao ganha
 # tooltip, e isso e honesto: nao inventamos significado.
 _EVIDENCE_HELP = {
-    "reference": "O alvo real que o mecanismo dispara: o que de fato roda.",
+    "reference": "O alvo efetivo que o mecanismo dispara: o que de fato roda.",
     "content": "A linha literal encontrada no arquivo: a prova crua.",
     "meta": "Metadados do arquivo (dono, permissao, datas mtime/ctime/atime): "
             "permite datar o artefato e ver quem podia escrever.",
@@ -1630,7 +1692,7 @@ def _texto_evidencia(valor):
     [F-267] Valor de evidencia legivel: texto como esta, lista com um item por
     linha, dicionario como "chave: valor". Ate 2026-10-10 tudo que nao era
     texto saia como repr() do Python ("[{'bit': 12, 'flag': 'O', ...}]"),
-    visto pelo Mario no achado de kernel tingido.
+    visto em 2026-10-10 no achado de kernel tainted.
     """
     if isinstance(valor, str):
         return valor
@@ -1963,7 +2025,7 @@ def render_findings_panel(findings):
                 text = text[:2000] + " ... [truncated]"
             ev_rows.append(f"<div class='fnd-ev-row'>{_evidence_key_html(key)}"
                            f"<pre class='fnd-ev-v'>{_esc(text)}</pre></div>")
-        # [F-267] Captura de agente anterior a lista de modulos tingidos: o
+        # [F-267] Captura de agente anterior a lista de modulos tainted: o
         # campo nao existe, e a ausencia nao pode parecer "nenhum modulo"
         # (D-020). Pergunta do Mario em 2026-10-10: "nas capturas antigas
         # deveria mostrar?". Nao: o agente nao registrou isso naquela hora, e
@@ -1999,7 +2061,7 @@ def render_findings_panel(findings):
         referral_html = _referral_block(f.get("referral"))
 
         items.append(f"""
-        <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}">
+        <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}" data-pids="{_esc(','.join(str(p) for p in related))}">
             <div class="fnd-head" onclick="toggleFinding({idx})">
                 <span class="fnd-sev" style="background:{color}">{_esc(sev)}</span>
                 <span class="fnd-title">{_esc(f.get('title', ''))}</span>
@@ -2009,6 +2071,7 @@ def render_findings_panel(findings):
                 <span class="fnd-src" title="Qual coletor produziu este achado (ebpf, persistence, integrity, heuristic...)">{_esc(f.get('source', ''))}</span>
             </div>
             <div class="fnd-target" title="Objeto afetado: caminho de arquivo, unit, PID ou usuario">{_esc(f.get('target', ''))}</div>
+            {_navegacao_do_achado(related, technique)}
             <div class="fnd-det" id="fnd-{idx}">
                 <div class="fnd-desc">{_esc(f.get('description', ''))}</div>
                 {rec_html}
@@ -2097,6 +2160,11 @@ def _linha_vuln(linha, escutando):
                         "na arvore (PID %s)'>&#9654; Ver processo</span>"
                         % (_esc(",".join(str(p) for p in pids)),
                            _esc(", ".join(str(p) for p in pids[:5]))))
+            # [F-428] Volta aos achados destes processos.
+            uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"filterFindingsByPids("
+                        "this.dataset.pids); event.stopPropagation();\" title='Mostra os achados "
+                        "destes processos'>&#9664; Ver achados</span>"
+                        % _esc(",".join(str(p) for p in pids)))
     else:
         uso_txt = "<span style='color:#a0a0a0'>sem uso observado</span>"
     prio = linha.get("prioridade") or "planejar"
@@ -2110,11 +2178,12 @@ def _linha_vuln(linha, escutando):
     epss_txt = ("%.3f <span style='color:#a0a0a0'>(percentil %.2f)</span>"
                 % (epss, linha.get("epss_percentil") or 0) if epss is not None
                 else "<span style='color:#a0a0a0'>sem dado</span>")
-    return ("<tr class='vuln-linha' data-kev='%d' data-uso='%d' data-rede='%d'>"
+    return ("<tr class='vuln-linha' data-kev='%d' data-uso='%d' data-rede='%d' data-pids='%s'>"
             "<td><span class='vuln-prio' style='color:%s' title='%s'>%s</span></td>"
             "<td><a href='%s' target='_blank' rel='noopener noreferrer'>%s</a></td>"
             "<td>%s</td><td title='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
             % (1 if kev else 0, 1 if n_proc else 0, 1 if rede else 0,
+               _esc(",".join(str(p) for p in pids)),
                _COR_PRIORIDADE.get(prio, "#a0a0a0"), _esc(_TEXTO_PRIORIDADE.get(prio, "")),
                _esc(prio), _esc(url), _esc(cve), _esc(linha.get("gravidade") or "sem dado"),
                _esc(vetor), ("%.1f <span style='color:#a0a0a0'>(v%s)</span>" % (nota, versao_cvss))
@@ -2296,6 +2365,11 @@ def render_attack_panel(findings):
             back += ("<span class='atk-semproc' title='Os achados desta tecnica "
                      "sao sobre arquivo, conta ou kernel, e nao sobre um "
                      "processo'>achados sem processo</span>")
+        # [F-428] Da tecnica para a resposta e os controles que a mitigam.
+        back += (f"<span class='atk-back' data-tid='{_esc(tid)}' "
+                 f"onclick=\"pivotToControls(this.dataset.tid)\" "
+                 f"title='Resposta (D3FEND) e controles que mitigam esta tecnica'>"
+                 f"&#9654; Ver controles</span>")
         cor_borda = SEVERITY_COLORS.get(pior_sev.get(tid), "#444")
         rows.append(f"""
         <div class="atk-item" id="atk-{_esc(tid)}" style="border-left:4px solid {cor_borda}">
@@ -2315,7 +2389,7 @@ def render_attack_panel(findings):
         "O que e a matriz ATT&CK",
         "<div style='color:#bbb;font-size:12px;line-height:1.6'>"
         "MITRE ATT&CK e um catalogo publico de <b>tecnicas de ataque</b> "
-        "observadas em invasoes reais, organizadas por <b>tatica</b> (o objetivo "
+        "documentadas a partir de ataques observados, organizadas por <b>tatica</b> (o objetivo "
         "do atacante naquele passo: executar, persistir, evadir, exfiltrar...)."
         "<br><br>As tecnicas abaixo sao as que os achados desta captura citam, "
         "apresentadas na <b>ordem do kill chain</b> (das primeiras taticas as "
@@ -2328,7 +2402,7 @@ def render_attack_panel(findings):
     intro = ("<div class='atk-intro' style='display:flex;align-items:flex-start;"
              "justify-content:space-between;gap:12px'>"
              "<span>MITRE ATT&amp;CK e um catalogo publico de tecnicas de "
-             "adversarios observadas em invasoes reais. As tecnicas abaixo, na "
+             "adversarios documentadas a partir de ataques observados. As tecnicas abaixo, na "
              "ordem do kill chain, sao as citadas pelos achados desta captura. "
              "As descricoes ficam locais, para o relatorio ser legivel offline.</span>"
              + ajuda + "</div>")
@@ -2760,7 +2834,7 @@ def render_coleta_e_custodia(data):
                                    _esc(r["trecho"]))
             for r in l["refs"])
         corpo.append(
-            "<tr><td>%s</td><td><span style='color:%s;font-weight:bold'>%s</span></td>"
+            "<tr><td>%s</td><td class='col-estado'><span style='color:%s;font-weight:bold'>%s</span></td>"
             "<td>%s</td><td>%s</td></tr>"
             % (_esc(l["fato"]), _COR_ESTADO_COLETA.get(l["estado"], "#a0a0a0"),
                _esc(l["estado"]), _esc(l["detalhe"]), refs))
@@ -2771,7 +2845,7 @@ def render_coleta_e_custodia(data):
             "coleta e custodia: o que cada uma pede e o que a captura registrou. Nao e "
             "declaracao de conformidade juridica; os requisitos administrativos, fisicos "
             "e de procedimento humano ficam fora do que o agente mede.</div>"
-            "<table class='fnd-ev-tab'><thead><tr><th>Requisito</th><th>Estado</th>"
+            "<table class='fnd-ev-tab coleta-tab'><thead><tr><th>Requisito</th><th>Estado</th>"
             "<th>Medido nesta captura</th><th>Normas que pedem</th></tr></thead>"
             "<tbody>%s</tbody></table>"
             "<details class='det-recolhido'><summary>Normas e base de cada uma (%d)</summary>"
@@ -2815,9 +2889,10 @@ def _lista_ou_estado(itens, estado, formato, mae=False):
     if not itens:
         return "<span class='probe-sig'>%s</span>" % _esc(
             _TEXTO_DO_ESTADO.get(estado, estado or "nao avaliado"))
-    texto = "; ".join(formato(i) for i in itens)
+    # [F-430] Um item por linha: a lista corrida com ";" nao se lia.
+    texto = "".join("<div class='ctl-item'>%s</div>" % formato(i) for i in itens)
     if mae:
-        texto += " <span class='probe-sig'>(pela tecnica-mae)</span>"
+        texto += "<div class='probe-sig'>(pela tecnica-mae)</div>"
     return texto
 
 
@@ -2836,12 +2911,20 @@ def _bloco_da_tecnica(linha, subcategorias):
         if artefato and artefato not in artefatos:
             artefatos.append(artefato)
     if taticas:
+        # [F-430] Taticas na ordem da matriz do D3FEND, cada uma com o que ela
+        # quer dizer; uma tecnica defensiva por linha.
+        from src.core.controls import TATICAS_D3FEND
+        ordem = [t for t, _s in TATICAS_D3FEND]
+        sentido = dict(TATICAS_D3FEND)
         resposta = "".join(
-            "<div><b>%s</b>: %s</div>" % (_esc(t), "; ".join(
-                "%s %s <span class='probe-sig'>(pelo artefato %s)</span>"
-                % (_esc(d), _esc(v[0]), _esc(", ".join(v[1]) or "-"))
-                for d, v in sorted(defs.items())))
-            for t, defs in sorted(taticas.items()))
+            "<div class='ctl-tatica'><b>%s</b> <span class='probe-sig'>%s</span></div>%s" % (
+                _esc(t), _esc(sentido.get(t, "")), "".join(
+                    "<div class='ctl-item'>%s %s <span class='probe-sig'>(pelo artefato %s)</span>"
+                    "</div>" % (_esc(d), _esc(v[0]), _esc(", ".join(v[1]) or "-"))
+                    for d, v in sorted(defs.items())))
+            for t, defs in sorted(taticas.items(),
+                                  key=lambda kv: (ordem.index(kv[0]) if kv[0] in ordem else 99,
+                                                  kv[0])))
         if linha.get("d3fend_pela_mae"):
             resposta += "<div class='probe-sig'>(pela tecnica-mae)</div>"
     else:
@@ -2875,8 +2958,16 @@ def _bloco_da_tecnica(linha, subcategorias):
                    % (len(csf), len(linha.get("iso27001") or []), len(linha.get("pci") or []),
                       subs, _esc("; ".join(linha.get("iso27001") or [])) or "-",
                       _esc("; ".join(linha.get("pci") or [])) or "-"))
-    return ("<tr><td><b>%s</b><div class='probe-sig'>%s</div></td><td>%s</td><td>%s</td>"
-            "<td>%s</td><td>%s</td></tr>" % (_esc(tid), _esc(nome), resposta, nist, cis, via_csf))
+    # [F-428] Volta aos achados da tecnica e a ela na aba ATT&CK.
+    volta = ("<div class='fnd-nav'><span class='fnd-pivot' data-tid='%s' "
+             "onclick=\"filterFindingsByTechnique(this.dataset.tid); event.stopPropagation();\" "
+             "title='Mostra os achados que citam esta tecnica'>&#9664; Ver achados</span>"
+             "<span class='fnd-pivot' data-tid='%s' onclick=\"pivotToAttack(this.dataset.tid); "
+             "event.stopPropagation();\" title='Descricao da tecnica na aba ATT&amp;CK'>"
+             "&#9654; ATT&amp;CK</span></div>" % (_esc(tid), _esc(tid)))
+    return ("<tr id='ctl-%s'><td><b>%s</b><div class='probe-sig'>%s</div>%s</td><td>%s</td>"
+            "<td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (_esc(tid), _esc(tid), _esc(nome), volta, resposta, nist, cis, via_csf))
 
 
 def render_controles(resultado):
@@ -2913,7 +3004,9 @@ def render_controles(resultado):
            "o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz "
            "que o host o atende. Situacao: %s.</div>" % _esc(situacao))
     if tecnicas:
-        tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Tecnica</th><th>Resposta "
+        tabela = ("<table class='fnd-ev-tab controles-tab'><colgroup><col style='width:11%%'>"
+                  "<col style='width:33%%'><col style='width:21%%'><col style='width:15%%'>"
+                  "<col style='width:20%%'></colgroup><thead><tr><th>Tecnica</th><th>Resposta "
                   "(D3FEND)</th><th>NIST SP 800-53</th><th>CIS Controls</th>"
                   "<th>CSF 2.0, ISO/IEC 27001, PCI DSS</th></tr></thead><tbody>%s</tbody>"
                   "</table>" % corpo)

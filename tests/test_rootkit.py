@@ -237,7 +237,7 @@ def test_preload_apontando_para_arquivo_inexistente_sobe_a_confianca(tmpdir):
 def test_modulo_nao_assinado_tinge_o_kernel_e_vira_achado(tmpdir):
     raiz = _host(tmpdir, proc_modules="", sysfs={}, tainted=(1 << 13))
     achados = [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-               if "tingido" in a.title]
+               if "tainted" in a.title]
     assert len(achados) == 1
     assert achados[0].severity == "High"
 
@@ -250,7 +250,7 @@ def test_taint_apenas_proprietario_nao_gera_achado(tmpdir):
     """
     raiz = _host(tmpdir, proc_modules="", sysfs={}, tainted=(1 << 0))
     assert [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-            if "tingido" in a.title] == []
+            if "tainted" in a.title] == []
 
 
 def test_taint_cumulativo_e_declarado_como_tal(tmpdir):
@@ -261,7 +261,7 @@ def test_taint_cumulativo_e_declarado_como_tal(tmpdir):
     raiz = _host(tmpdir, proc_modules="", sysfs={},
                  tainted=(1 << 12) | (1 << 13))
     achado = [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-              if "tingido" in a.title][0]
+              if "tainted" in a.title][0]
     assert "CUMULATIVO" in achado.description
     assert len(achado.evidence["taint_bits"]) == 2
 

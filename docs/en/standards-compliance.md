@@ -7,7 +7,7 @@
 > backlog item) backing the claim. A compliance table without evidence is worse
 > than no table, because it promises what nobody checked.
 >
-> This is a **fleet forensics** tool, not a single-host in-depth analysis tool (decision D-024). It
+> This is a **multi-host forensics** tool, not a single-host in-depth analysis tool (decision D-024). It
 > collects enough to **identify and direct**, never the mass that proves
 > (decision D-032). Several "not covered" rows below are deliberate, and are
 > marked as such.

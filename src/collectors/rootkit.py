@@ -700,7 +700,7 @@ def _camada_taint(raiz=""):
     detalhe = "; ".join("%s (%s): %s" % (b[1], b[2], b[4]) for b in relevantes)
 
     # [F-267] Quais modulos carregados agora levam a marca. E o que transforma
-    # o achado de "o kernel esta tingido" em "estes modulos tingiram, vindos
+    # o achado de "o kernel esta tainted" em "estes modulos o marcaram, vindos
     # daqui". Quando a marca existe e NENHUM modulo carregado a carrega, o
     # responsavel entrou e saiu: e o caso mais grave, e o achado diz isso.
     letras_marca = {b[1] for b in relevantes}
@@ -732,7 +732,7 @@ def _camada_taint(raiz=""):
                                          or ["nenhum modulo carregado agora "
                                              "leva a marca"])}
     return [Finding(
-        title="Kernel tingido por modulo de procedencia irregular",
+        title="Kernel tainted por modulo de procedencia irregular",
         severity=pior[3],
         source=SRC_HEURISTIC,
         category="rootkit",

@@ -386,11 +386,12 @@ def test_pai_com_alerta_agregado_tem_detalhe():
     assert _tem_sinal(pai)
 
 
-def test_bit_sem_nome_sozinho_nao_desenha_alerta():
+def test_bit_sem_nome_sozinho_desenha_sinal_nao_reconhecido():
     """
-    AUD-070, segunda parte, NAO reproduzida em 2026-11-24: sem sinal conhecido,
-    risk.level devolve None e o alerta nem e desenhado, entao o texto
-    "agregado de filho" nao aparece. Fica registrado o comportamento medido.
+    AUD-070 e F-397: sem sinal conhecido, risk.level devolve None. Ate
+    2026-11-27 o alerta nem era desenhado (medido em 2026-11-24 e registrado
+    aqui como comportamento); agora o processo ganha o selo de sinal nao
+    reconhecido, com o valor do bit na dica, e nunca "agregado de filho".
     """
     from src.collectors.process_tree import ProcessNode
     from src.core import risk
@@ -399,7 +400,13 @@ def test_bit_sem_nome_sozinho_nao_desenha_alerta():
     assert bits
     n = ProcessNode(5, 1, "/usr/bin/x", 0)
     n.anomaly_score = n.tree_max_score = bits[0]
-    assert "t-warn" not in _render_badges(n)
+    selos = _render_badges(n)
+    assert "t-warn" in selos and "sinal nao reconhecido" in selos
+    assert "+%d no campo de bits" % bits[0] in selos and "agregado de filho" not in selos
+    # Com um sinal conhecido junto, vale o selo normal, com a linha do bit sem nome.
+    n.anomaly_score = n.tree_max_score = bits[0] | 4
+    selos = _render_badges(n)
+    assert "sinal nao reconhecido" not in selos and "ainda nao sabe nomear" in selos
 
 
 # ------------------------------------------------------------------------------

@@ -4,10 +4,10 @@
 # DESCRIPTION: Capture cadence managed from the Manager screen (F-217, F-225).
 #              Decision of 2026-11-24: the server queues the change, the agent
 #              validates it again, writes capture_every and idle_mode into its
-#              own config.yaml and reloads. Measured on the real pieces: the
+#              own config.yaml and reloads. Measured on the pieces themselves: the
 #              config.yaml of the repository edited in a temporary copy, the
-#              real DaemonController handling the command, the real HTTP
-#              handler serving the form and queueing, the real database.
+#              DaemonController itself handling the command, the HTTP
+#              handler itself serving the form and queueing, the database itself.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

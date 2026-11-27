@@ -367,6 +367,23 @@ class FontesDeControles(vulndb.Fontes):
                 os.unlink(tmp)
 
 
+# Taticas do D3FEND, na ordem da matriz, com o sentido de cada uma resumido da
+# definicao da propria ontologia (d3fend.json, campo d3f:definition, lido em
+# 2026-11-26 na copia guardada em sys-inspector-feeds/2026-11-26/d3fend/).
+TATICAS_D3FEND = (
+    ("Model", "entender o que se defende: engenharia de seguranca e analise de "
+              "vulnerabilidade, ameaca e risco dos sistemas"),
+    ("Harden", "aumentar o custo da exploracao, em geral antes de o sistema entrar "
+               "em operacao"),
+    ("Detect", "identificar acesso do adversario ou atividade nao autorizada"),
+    ("Isolate", "criar barreiras logicas ou fisicas que reduzem as chances de novos "
+                "acessos"),
+    ("Deceive", "oferecer ao atacante um ambiente observado ou controlado"),
+    ("Evict", "remover o adversario da rede ou do sistema"),
+    ("Restore", "devolver o sistema a um estado melhor"),
+)
+
+
 # ------------------------------------------------------------------------------
 # LGPD: referencia propria da ferramenta
 # ------------------------------------------------------------------------------
