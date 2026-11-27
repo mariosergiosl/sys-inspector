@@ -503,7 +503,8 @@ def _bloco_sbom():
 def test_purl():
     p = sbom.purl(_item("lib+x", "1.0", "2", epoch="1"), CAMPOS, "rpm",
                   {"id": "opensuse-leap", "version_id": "15.6"})
-    assert p == "pkg:rpm/opensuse/lib%2Bx@1.0-2?arch=x86_64&epoch=1&distro=opensuse-leap-15.6"
+    # [AUD-098] Qualificadores em ordem pela chave, como pede a especificacao do purl.
+    assert p == "pkg:rpm/opensuse/lib%2Bx@1.0-2?arch=x86_64&distro=opensuse-leap-15.6&epoch=1"
     d = sbom.purl(["vim", "2", "9.1", "1ubuntu7", "amd64", "", "", None, ""], CAMPOS, "dpkg",
                   {"id": "ubuntu", "version_id": "24.04"})
     assert d == "pkg:deb/ubuntu/vim@2%3A9.1-1ubuntu7?arch=amd64&distro=ubuntu-24.04"

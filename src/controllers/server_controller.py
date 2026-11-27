@@ -866,6 +866,9 @@ def _ajuda_risco():
 
 
 MAX_CRUZAMENTOS_GUARDADOS = 20
+# [AUD-095] O servidor atende cada pedido numa thread: a criacao das fontes e
+# o cache de cruzamentos passam por esta trava.
+_TRAVA_DAS_FONTES = threading.RLock()
 
 
 def fontes_de_vulnerabilidade(controller):
@@ -873,10 +876,11 @@ def fontes_de_vulnerabilidade(controller):
     estado = getattr(getattr(controller, "db", None), "estado_dir", None)
     if not estado:
         return None
-    fontes = getattr(controller, "_fontes_vuln", None)
-    if fontes is None:
-        fontes = vulndb.Fontes(os.path.join(estado, "vuln"))
-        controller._fontes_vuln = fontes
+    with _TRAVA_DAS_FONTES:
+        fontes = getattr(controller, "_fontes_vuln", None)
+        if fontes is None:
+            fontes = vulndb.Fontes(os.path.join(estado, "vuln"))
+            controller._fontes_vuln = fontes
     return fontes
 
 
@@ -893,15 +897,21 @@ def vulnerabilidades_da_captura(controller, snap_id, bloco_pacotes):
     try:
         manifesto = fontes.manifesto()
         chave = (snap_id, tuple(sorted((k, v.get("sha256")) for k, v in manifesto.items())))
-        guardados = getattr(controller, "_cruzamentos", None)
-        if guardados is None:
-            guardados = controller._cruzamentos = {}
-        if chave not in guardados:
-            if len(guardados) >= MAX_CRUZAMENTOS_GUARDADOS:
+        with _TRAVA_DAS_FONTES:
+            guardados = getattr(controller, "_cruzamentos", None)
+            if guardados is None:
+                guardados = controller._cruzamentos = {}
+            pronto = guardados.get(chave)
+        if pronto is not None:
+            return pronto
+        # O cruzamento roda fora da trava (custa segundos); dois pedidos da
+        # mesma captura ao mesmo tempo calculam duas vezes e guardam o mesmo.
+        resultado = vulndb.cruzar(bloco_pacotes, fontes, getattr(controller, "config", None))
+        with _TRAVA_DAS_FONTES:
+            while len(guardados) >= MAX_CRUZAMENTOS_GUARDADOS:
                 guardados.pop(next(iter(guardados)))
-            guardados[chave] = vulndb.cruzar(bloco_pacotes, fontes,
-                                             getattr(controller, "config", None))
-        return guardados[chave]
+            guardados[chave] = resultado
+        return resultado
     except Exception as exc:
         logging.getLogger("ServerCtrl").error("Cruzamento de vulnerabilidades falhou: %s", exc)
         return {"situacao": "falha ao avaliar: %s" % exc, "linhas": []}
@@ -912,11 +922,12 @@ def fontes_de_controles(controller):
     estado = getattr(getattr(controller, "db", None), "estado_dir", None)
     if not estado:
         return None
-    fontes = getattr(controller, "_fontes_controles", None)
-    if fontes is None:
-        from src.core import controls
-        fontes = controls.FontesDeControles(os.path.join(estado, "controles"))
-        controller._fontes_controles = fontes
+    from src.core import controls
+    with _TRAVA_DAS_FONTES:
+        fontes = getattr(controller, "_fontes_controles", None)
+        if fontes is None:
+            fontes = controls.FontesDeControles(os.path.join(estado, "controles"))
+            controller._fontes_controles = fontes
     return fontes
 
 

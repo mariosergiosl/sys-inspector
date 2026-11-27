@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Vulnerability and control sources: limits and safe parsing.** Compressed
+  files are read with a ceiling on the uncompressed content (2 GiB; the largest
+  file measured, the SLE 15 SP6 OVAL, has 240 MB), each XML inside the NIST
+  workbook has a 64 MiB ceiling, and any `DOCTYPE` or `ENTITY` declaration is
+  refused before parsing, which closes entity expansion on the older expat of
+  Python 3.6. Downloads follow redirects only to `https://`, every HTTP
+  response is closed, and the D3FEND technique id is checked before it goes
+  into the URL.
+- **The "Collection and Custody" tab no longer claims what was not measured.**
+  The integrity line said the capture was signed and checked on recording, but
+  the server holds only the fingerprint of the agent key and never checks the
+  signature; the line now lists content, chain link, key and signature states
+  as measured. Content not checked for lack of the analyst key, a clock offset
+  marked as measured with no value, and a capture without network data are
+  "not measured" instead of "met".
+
 - **`server.allowed_agents` now restricts the agents.** The key was in
   `conf/config.yaml` ("Empty = Allow All") and no code read it. A non-empty
   list now limits the agent API (check-in, ingestion, command result) to the
@@ -116,7 +132,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with SHA-256, date, origin and the attribution each source asks for; the
   data is never bundled. The OVAL is evaluated against the inventory: the
   version comparison follows rpm and matched `rpm.labelCompare` of rpm 4.14.3
-  on 21636 pairs, 1540 of them real installed-versus-fixed pairs; the
+  on 21636 pairs, 1540 of them pairs of an installed and a fixed version; the
   evaluation matched `oscap` 1.3.5 on all 9139 definitions of openSUSE Leap
   15.3 (8 true, 9129 false, 2 not evaluated) and on a sample of 1382 of Leap
   15.6. Each finding carries CVSS 3 and 4, EPSS, KEV, the processes using the
@@ -146,6 +162,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. `vulndb.Fontes` now reads types, readers, addresses and attribution
   from class attributes, with the same values, so the control bases reuse its
   storage.
+- **OVAL constructs the reader does not evaluate are "not evaluated".**
+  `extend_definition`, the `XOR` and `ONE` operators and a test with more than
+  one state made the definition true or were ignored; inventory definitions
+  are no longer listed as vulnerabilities. None of these appear in the SUSE
+  OVAL files of Leap 15.3, Leap 15.6 and SLE 15 SP6 (measured on 2026-11-26).
+- **Kernel definitions now carry the package.** SUSE marks the kernel with
+  `check="none satisfy"`; true, the definition came out without package, so
+  without use and listening data. The installed packages and the fixed version
+  are now the evidence.
+- **Listening addresses from every process of a package.** The agent keeps up
+  to 20 PIDs per package; the listening address now comes from all of them,
+  and the PIDs that listen come first. On Debian and Ubuntu the file owners are
+  looked up with one `dpkg -S` per batch instead of one per path.
+- **Vulnerabilities tab edges.** Processes shared by packages of the same CVE
+  are counted once, a cut list says "at least", CVSS 0.0 is shown, the
+  "Show process" button needs a PID, and the jump to the tree uses the first
+  PID still present in the capture.
+- **D3FEND download keeps partial results.** A technique that fails (404, 429,
+  network) no longer stops the others; it is stored as not obtained and the
+  tab shows "not evaluated" for it.
+- **Smaller fixes.** Temporary files of the source store are removed on
+  failure, product names cannot start with a dot, UDP sockets on port 0 are not
+  listed as listening, SBOM purls sort qualifiers by key and omit `@` without a
+  version, the batch insert of the PostgreSQL layer rolls back when the cursor
+  cannot be created, the source cache and the server source objects are
+  guarded by locks, and reading `/etc/os-release` and `/proc/<pid>/maps` no
+  longer fails on a byte that is not UTF-8.
 - **Downloads with the tool's own User-Agent.** `--vuln-baixar` and
   `--controles-baixar` send `sys-inspector/<version>`: csrc.nist.gov answered
   403 to the default `Python-urllib` User-Agent (measured on 2026-11-26).

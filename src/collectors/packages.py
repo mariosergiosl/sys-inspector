@@ -85,7 +85,7 @@ def ler_os_release(caminho="/etc/os-release"):
     """
     dados = {}
     try:
-        with open(caminho, "r") as arq:
+        with open(caminho, "r", encoding="utf-8", errors="replace") as arq:
             for linha in arq:
                 linha = linha.strip()
                 if "=" not in linha or linha.startswith("#"):
@@ -238,7 +238,8 @@ def arquivos_em_uso(proc=PROC):
         except OSError:
             pass
         try:
-            with open(os.path.join(proc, nome, "maps"), "r") as arq:
+            with open(os.path.join(proc, nome, "maps"), "r", encoding="utf-8",
+                      errors="replace") as arq:
                 for linha in arq:
                     partes = linha.split(None, 5)
                     if len(partes) < 6:
@@ -302,6 +303,9 @@ def ler_sockets_em_escuta(texto, protocolo):
             ip, porta = _endereco_hex(local)
         except (ValueError, OSError):
             continue
+        # [AUD-098] Porta 0 nao recebe nada: socket UDP ainda sem bind.
+        if porta == 0:
+            continue
         nome = "%s %s:%d" % (protocolo.rstrip("6"), "[%s]" % ip if ":" in ip else ip, porta)
         if inode != "0":
             escuta[inode] = nome
@@ -320,7 +324,8 @@ def sockets_em_escuta(proc=PROC):
     por_inode = {}
     for protocolo in ("tcp", "tcp6", "udp", "udp6"):
         try:
-            with open(os.path.join(proc, "net", protocolo), "r") as arq:
+            with open(os.path.join(proc, "net", protocolo), "r", encoding="utf-8",
+                      errors="replace") as arq:
                 por_inode.update(ler_sockets_em_escuta(arq.read(), protocolo))
         except (IOError, OSError):
             continue
@@ -415,6 +420,59 @@ def _consultar_donos_rpm(lote):
     return donos
 
 
+def ler_saida_dpkg_s(texto):
+    """
+    {caminho: pacote} da saida de "dpkg -S" com varios caminhos: uma linha
+    "pacote[:arq][, outro]: caminho" por caminho encontrado; linhas de
+    diversion ficam de fora (as mesmas que integrity._parse_dpkg_search ignora).
+    """
+    donos = {}
+    for linha in (texto or "").splitlines():
+        if not linha or linha.startswith("diversion") or ": " not in linha:
+            continue
+        esquerda, caminho = linha.split(": ", 1)
+        pacote = esquerda.split(",")[0].split(":")[0].strip()
+        if pacote and caminho.strip() and caminho.strip() not in donos:
+            donos[caminho.strip()] = pacote
+    return donos
+
+
+def _candidatos_dpkg(caminho):
+    """Mesmas grafias que integrity._dpkg_owner tenta: original, resolvido, usrmerge."""
+    from src.collectors.integrity import _usrmerge_variant
+    try:
+        real = os.path.realpath(caminho)
+    except Exception:
+        real = caminho
+    candidatos = []
+    for base in (caminho, real):
+        if not base:
+            continue
+        for cand in (base, _usrmerge_variant(base)):
+            if cand and cand not in candidatos:
+                candidatos.append(cand)
+    return candidatos
+
+
+def _consultar_donos_dpkg(lote):
+    """
+    Dono de cada caminho do lote numa chamada so de "dpkg -S" (AUD-096: antes
+    era um subprocesso por caminho, milhares por captura em Debian e Ubuntu).
+    """
+    por_caminho = dict((c, _candidatos_dpkg(c)) for c in lote)
+    todos = []
+    for cands in por_caminho.values():
+        for cand in cands:
+            if cand not in todos:
+                todos.append(cand)
+    # Caminho nao encontrado so aparece no stderr, e o codigo de saida vira 1
+    # mesmo com os outros encontrados: vale o que saiu no stdout.
+    _rc, saida = _rodar(["dpkg", "-S"] + todos)
+    achados = ler_saida_dpkg_s(saida)
+    return dict((c, next((achados[x] for x in cands if x in achados), None))
+                for c, cands in por_caminho.items())
+
+
 def donos_dos_arquivos(tipo, caminhos):
     """{caminho: pacote ou None}, consultando so o que nao esta no cache."""
     marca = marca_do_banco(tipo)
@@ -427,21 +485,24 @@ def donos_dos_arquivos(tipo, caminhos):
         if tipo == "rpm":
             _DONOS.update(_consultar_donos_rpm(lote))
         elif tipo == "dpkg":
-            from src.collectors.integrity import _dpkg_owner
-            for caminho in lote:
-                _DONOS[caminho] = _dpkg_owner(caminho)
+            _DONOS.update(_consultar_donos_dpkg(lote))
         for caminho in lote:
             _DONOS.setdefault(caminho, None)
     return {c: _DONOS.get(c) for c in caminhos}
 
 
-def pacotes_em_uso(tipo, uso):
+def pacotes_em_uso(tipo, uso, escutando=None):
     """
-    {pacote: {"pids": [..], "n": total, "exe": bool, "apagado": bool}}.
+    {pacote: {"pids": [..], "n": total, "exe": bool, "apagado": bool,
+    "escuta": [enderecos]}}.
 
     "exe": algum processo executa um binario do pacote. "apagado": algum
     processo ainda usa uma copia removida do disco de um arquivo do pacote.
+    "escuta": enderecos em escuta de TODOS os processos do pacote, nao so dos
+    MAX_PIDS citados; e os que escutam vem primeiro na lista de pids (AUD-096:
+    com o corte, servico em escuta de biblioteca comum sumia da aba).
     """
+    escutando = escutando or {}
     donos = donos_dos_arquivos(tipo, list(uso))
     por_pacote = {}
     for caminho, reg in uso.items():
@@ -455,9 +516,10 @@ def pacotes_em_uso(tipo, uso):
         alvo["apagado"] = alvo["apagado"] or reg["apagado"]
     saida = {}
     for pacote, reg in por_pacote.items():
-        pids = sorted(reg["pids"])
+        pids = sorted(reg["pids"], key=lambda p: (str(p) not in escutando, p))
+        escuta = sorted(set(e for p in pids for e in escutando.get(str(p), [])))
         saida[pacote] = {"pids": pids[:MAX_PIDS], "n": len(pids),
-                         "exe": reg["exe"], "apagado": reg["apagado"]}
+                         "exe": reg["exe"], "apagado": reg["apagado"], "escuta": escuta}
     return saida
 
 
@@ -482,16 +544,18 @@ def collect_packages(config=None):
         erros.append(erro)
     bloco["items"] = itens
     bloco["count"] = len(itens)
-    try:
-        bloco["in_use"] = pacotes_em_uso(tipo, arquivos_em_uso()) if tipo else {}
-    except Exception as exc:   # o inventario nao derruba a captura
-        bloco["in_use"] = {}
-        erros.append("pacotes em uso: %s" % exc)
+    # Escuta antes do uso: o uso por pacote precisa dela (AUD-096).
     try:
         bloco["listening"] = sockets_em_escuta()
     except Exception as exc:
         bloco["listening"] = {}
         erros.append("sockets em escuta: %s" % exc)
+    try:
+        bloco["in_use"] = (pacotes_em_uso(tipo, arquivos_em_uso(), bloco["listening"])
+                           if tipo else {})
+    except Exception as exc:   # o inventario nao derruba a captura
+        bloco["in_use"] = {}
+        erros.append("pacotes em uso: %s" % exc)
     if erros:
         bloco["error"] = "; ".join(erros)
     bloco["duration_s"] = round(time.time() - inicio, 2)

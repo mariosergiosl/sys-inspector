@@ -593,6 +593,7 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 /* Significado forense no bloco "Probe Signals" do detalhe do processo
    (mesmo texto de risk.SINAIS, ver _render_probe_signals). */
 .probe-sig { color: #888; font-size: 10px; font-style: italic; white-space: normal; margin-top: 2px; }
+.probe-sig-calado { border-left: 2px solid #444; padding-left: 4px; }
 
 /* --- TABS (Findings / Processes) --- */
 /* A troca de aba usa esta classe, nunca o estilo inline: o cabecalho da tabela
@@ -1352,7 +1353,15 @@ function alternarInventario(){
 
     function pivotToProcess(pidList) {
         var pids = String(pidList).split(',');
+        // [AUD-097] O alvo e o primeiro PID da lista que esta nesta captura;
+        // antes era sempre o primeiro, e o pivo desistia se ele tivesse saido.
         var targetPid = pids[0];
+        for (var a = 0; a < pids.length; a++) {
+            if (document.querySelector('tr[data-pid="' + pids[a] + '"]')) {
+                targetPid = pids[a];
+                break;
+            }
+        }
 
         // 1. Vai para a aba Processes.
         showTab('processes', document.querySelector('.tab[data-tab="processes"]'));

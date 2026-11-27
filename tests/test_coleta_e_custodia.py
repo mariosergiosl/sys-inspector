@@ -68,9 +68,31 @@ def test_captura_completa():
     ({"collector_outcome": None}, "coletores", st.NAO_MEDIDO),
     ({"capture_type": "chaos"}, "alteracao", st.PROBLEMA),
     ({"agent_uuid": None, "os": {}, "custody_capture": {}}, "identificacao", st.NAO_MEDIDO),
+    # AUD-090: conteudo nao conferido por falta da chave do analista nao e "atendido".
+    ({"custody_capture": {"record": {"digest": "x"},
+                          "check": {"conteudo": "nao conferido (sem a chave do analista)",
+                                    "elo": "ok", "problemas": []}}},
+     "integridade", st.NAO_MEDIDO),
+    ({"custody_capture": {"record": {"digest": "x"},
+                          "check": {"conteudo": "ok", "elo": "primeira captura",
+                                    "problemas": []}}},
+     "integridade", st.ATENDIDO),
+    # AUD-090: medido sem valor nao e desvio zero; rede ausente nao cumpre a ordem.
+    ({"clock_offset": None}, "relogio", st.NAO_MEDIDO),
+    ({"net": {}}, "volatilidade", st.NAO_MEDIDO),
 ])
 def test_cada_estado_medido(extra, requisito, estado):
     assert _estados(_captura(**extra))[requisito] == estado
+
+
+def test_integridade_nao_afirma_assinatura_conferida():
+    """AUD-090: o servidor so tem a impressao digital; a assinatura nao e conferida."""
+    from src.core.custody import ASSINATURA_NAO_CONFERIDA
+    cap = _captura()
+    cap["custody_capture"]["check"]["assinatura"] = ASSINATURA_NAO_CONFERIDA
+    d = dict((l["id"], l["detalhe"]) for l in st.avaliar_coleta(cap))["integridade"]
+    assert "assinado pela chave" not in d and "conferido na gravacao" not in d
+    assert "assinatura: nao conferida" in d and "elo com a anterior: ok" in d
 
 
 def test_detalhe_diz_o_que_foi_medido():

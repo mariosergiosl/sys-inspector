@@ -465,8 +465,11 @@ class ConexaoPg(object):
         if not self._em_transacao:
             self._cru("BEGIN")
             self._em_transacao = True
-        cur = self._c.cursor()
+        cur = None
         try:
+            # [AUD-098] O cursor nasce dentro do try: com a conexao caida, a
+            # falha dele tambem desfaz a transacao aberta acima.
+            cur = self._c.cursor()
             # Gerador, e nao lista: as linhas passam uma pagina por vez, sem
             # uma segunda copia do lote inteiro na memoria (AUD-083).
             psycopg2.extras.execute_batch(cur, traduzir(sql),
@@ -482,7 +485,8 @@ class ConexaoPg(object):
             raise erro
         finally:
             try:
-                cur.close()
+                if cur is not None:
+                    cur.close()
             except Exception:
                 pass
 

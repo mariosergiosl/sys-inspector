@@ -125,10 +125,33 @@ def ler_ctid(caminho):
             "grupos": meta.get("capability_groups") or {}}
 
 
+# Teto de cada XML dentro do .xlsx (AUD-099). Medido em 2026-11-26: o maior,
+# xl/sharedStrings.xml da planilha do NIST, tem 1.276.566 bytes descompactado.
+TETO_XML_XLSX = 64 * 1024 * 1024
+
+
+def _xml_do_zip(z, nome):
+    """
+    Le um XML de dentro do .xlsx com teto de tamanho descompactado e sem
+    declaracao de tipo ou entidade (AUD-099), e devolve a raiz.
+    """
+    info = z.getinfo(nome)
+    if info.file_size > TETO_XML_XLSX:
+        raise FonteInvalida("%s declara %d bytes, acima do teto de %d"
+                            % (nome, info.file_size, TETO_XML_XLSX))
+    with z.open(info) as arq:
+        # O tamanho declarado pode mentir: le no maximo um byte alem do teto.
+        dados = arq.read(TETO_XML_XLSX + 1)
+    if len(dados) > TETO_XML_XLSX:
+        raise FonteInvalida("%s passa do teto de %d bytes" % (nome, TETO_XML_XLSX))
+    vulndb.recusar_declaracoes_xml(dados)
+    return ET.fromstring(dados)
+
+
 def _celulas_xlsx(z, caminho, compartilhadas):
     """Linhas de uma planilha como lista de {coluna: texto}."""
     linhas = []
-    raiz = ET.fromstring(z.read(caminho))
+    raiz = _xml_do_zip(z, caminho)
     for row in raiz.findall(".//m:sheetData/m:row", _NS_XLSX):
         cel = {}
         for c in row.findall("m:c", _NS_XLSX):
@@ -155,36 +178,48 @@ def _data_excel(serial):
         return None
 
 
+def _abas_e_linhas(caminho):
+    """
+    Abre o .xlsx (fechado ao sair, AUD-100) e devolve ({aba: linhas}) das abas
+    "Introduction" e "CSF 2.0". Qualquer falha de leitura vira FonteInvalida.
+    """
+    try:
+        with zipfile.ZipFile(caminho) as z:
+            compartilhadas = []
+            if "xl/sharedStrings.xml" in z.namelist():
+                raiz = _xml_do_zip(z, "xl/sharedStrings.xml")
+                for si in raiz.findall("m:si", _NS_XLSX):
+                    compartilhadas.append("".join(t.text or ""
+                                                  for t in si.iter("{%s}t" % _NS_XLSX["m"])))
+            livro = _xml_do_zip(z, "xl/workbook.xml")
+            rels = _xml_do_zip(z, "xl/_rels/workbook.xml.rels")
+            alvo = dict((r.get("Id"), r.get("Target")) for r in rels)
+            abas = {}
+            for sh in livro.find("m:sheets", _NS_XLSX):
+                destino = alvo[sh.get(_RID)].lstrip("/")
+                abas[sh.get("name")] = destino if destino.startswith("xl/") else "xl/" + destino
+            if "CSF 2.0" not in abas:
+                raise FonteInvalida("planilha sem a aba 'CSF 2.0'")
+            return dict((nome, _celulas_xlsx(z, abas[nome], compartilhadas))
+                        for nome in ("Introduction", "CSF 2.0") if nome in abas)
+    except FonteInvalida:
+        raise
+    except (OSError, KeyError, ValueError, IndexError, TypeError, AttributeError,
+            zipfile.BadZipFile, ET.ParseError) as exc:
+        raise FonteInvalida("nao e a planilha do CSF 2.0 Reference Tool: %s" % exc)
+
+
 def ler_olir(caminho):
     """Planilha do CSF 2.0 Reference Tool: subcategorias e referencias."""
-    try:
-        z = zipfile.ZipFile(caminho)
-        compartilhadas = []
-        if "xl/sharedStrings.xml" in z.namelist():
-            raiz = ET.fromstring(z.read("xl/sharedStrings.xml"))
-            for si in raiz.findall("m:si", _NS_XLSX):
-                compartilhadas.append("".join(t.text or ""
-                                              for t in si.iter("{%s}t" % _NS_XLSX["m"])))
-        livro = ET.fromstring(z.read("xl/workbook.xml"))
-        rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
-        alvo = dict((r.get("Id"), r.get("Target")) for r in rels)
-        abas = {}
-        for sh in livro.find("m:sheets", _NS_XLSX):
-            destino = alvo[sh.get(_RID)].lstrip("/")
-            abas[sh.get("name")] = destino if destino.startswith("xl/") else "xl/" + destino
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile, ET.ParseError) as exc:
-        raise FonteInvalida("nao e a planilha do CSF 2.0 Reference Tool: %s" % exc)
-    if "CSF 2.0" not in abas:
-        raise FonteInvalida("planilha sem a aba 'CSF 2.0'")
+    planilha = _abas_e_linhas(caminho)
     gerado = None
-    if "Introduction" in abas:
-        for cel in _celulas_xlsx(z, abas["Introduction"], compartilhadas):
-            if (cel.get("A") or "").strip() == "Generated Date":
-                gerado = _data_excel(cel.get("B"))
+    for cel in planilha.get("Introduction", []):
+        if (cel.get("A") or "").strip() == "Generated Date":
+            gerado = _data_excel(cel.get("B"))
     subcategorias = {}
     por_80053 = {}
     funcao = ""
-    for cel in _celulas_xlsx(z, abas["CSF 2.0"], compartilhadas):
+    for cel in planilha["CSF 2.0"]:
         if (cel.get("A") or "").strip() and "(" in cel["A"]:
             funcao = cel["A"].split(":")[0].strip()
         m = re.match(r"^\s*([A-Z]{2}\.[A-Z]{2}-\d{2})\s*:\s*(.*)", cel.get("C") or "", re.S)
@@ -246,10 +281,12 @@ def ler_d3fend(caminho):
         por_tecnica[tid] = lista
     if not por_tecnica:
         raise FonteInvalida("nenhuma resposta da API do D3FEND reconhecida")
+    falhas = dados.get("falhas") if isinstance(dados.get("falhas"), dict) else {}
     return {"meta": {"conteudo_de": dados.get("obtido_em"),
                      "itens": sum(len(v) for v in por_tecnica.values()),
-                     "tecnicas": len(por_tecnica)},
-            "por_tecnica": por_tecnica, "na_base": sorted(por_tecnica)}
+                     "tecnicas": len(por_tecnica), "nao_obtidas": len(falhas)},
+            "por_tecnica": por_tecnica, "na_base": sorted(por_tecnica),
+            "nao_obtidas": sorted(str(t) for t in falhas)}
 
 
 LEITORES ={"ctid_80053": ler_ctid, "ctid_cis": ler_ctid, "olir": ler_olir,
@@ -267,20 +304,7 @@ def tecnicas_para_d3fend():
     return sorted(ids)
 
 
-def _ler_url(abrir_url, url):
-    """Corpo de uma resposta, com o teto de tamanho do vulndb."""
-    resposta = abrir_url(url, timeout=vulndb.PRAZO_DOWNLOAD_S)
-    partes = []
-    lidos = 0
-    while True:
-        bloco = resposta.read(1024 * 1024)
-        if not bloco:
-            break
-        lidos += len(bloco)
-        if lidos > vulndb.TAMANHO_MAXIMO:
-            raise FonteInvalida("download acima do teto de %d bytes" % vulndb.TAMANHO_MAXIMO)
-        partes.append(bloco)
-    return b"".join(partes)
+ID_TECNICA = re.compile(r"^T\d{4}(\.\d{3})?\Z")
 
 
 class FontesDeControles(vulndb.Fontes):
@@ -304,20 +328,39 @@ class FontesDeControles(vulndb.Fontes):
             raise ValueError("so endereco https:// e aceito: %r" % modelo)
         if abrir_url is None:
             abrir_url = vulndb.abrir_url_padrao
-        respostas = {}
-        for tid in tecnicas or tecnicas_para_d3fend():
-            corpo = _ler_url(abrir_url, modelo.format(tecnica=tid))
+        respostas, falhas = {}, {}
+        total = 0
+        lista = list(tecnicas or tecnicas_para_d3fend())
+        # O id entra na URL: so o formato de tecnica ATT&CK, conferido na lista
+        # inteira antes do primeiro pedido (AUD-100).
+        invalidos = [t for t in lista if not ID_TECNICA.match(str(t))]
+        if invalidos:
+            raise ValueError("identificador de tecnica invalido: %r" % invalidos[0])
+        for tid in lista:
+            # Uma tecnica que falha (404, 429, rede) nao derruba as outras: fica
+            # registrada e aparece como "nao avaliado" na tela (AUD-100).
             try:
+                corpo = vulndb.ler_resposta(abrir_url(modelo.format(tecnica=tid),
+                                                      timeout=vulndb.PRAZO_DOWNLOAD_S))
+                total += len(corpo)
+                if total > vulndb.TAMANHO_MAXIMO:
+                    raise FonteInvalida("respostas do D3FEND acima do teto de %d bytes"
+                                        % vulndb.TAMANHO_MAXIMO)
                 respostas[tid] = json.loads(corpo.decode("utf-8"))
-            except ValueError as exc:
-                raise FonteInvalida("resposta do D3FEND para %s nao e JSON: %s" % (tid, exc))
+            except FonteInvalida:
+                raise
+            except Exception as exc:
+                falhas[tid] = str(exc)[:200]
+        if not respostas:
+            raise FonteInvalida("nenhuma tecnica obtida do D3FEND; primeira falha: %s"
+                                % (next(iter(falhas.values()), "sem tecnica pedida")))
         os.makedirs(self.pasta, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".dl-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as destino:
                 json.dump({"formato": FORMATO_D3FEND,
                            "obtido_em": datetime.datetime.utcnow().strftime("%Y-%m-%d"),
-                           "tecnicas": respostas}, destino)
+                           "tecnicas": respostas, "falhas": falhas}, destino)
             return self.guardar("d3fend", tmp, "baixado de %s" % modelo)
         finally:
             if os.path.exists(tmp):
@@ -397,6 +440,10 @@ def cruzar(tecnicas, fontes):
         linha = {"tecnica": tid}
         for chave, tipo in (("d3fend", "d3fend"), ("nist", "ctid_80053"), ("cis", "ctid_cis")):
             if indices[tipo] is None:
+                linha[chave], linha[chave + "_estado"] = None, "nao avaliado"
+                linha[chave + "_pela_mae"] = False
+                continue
+            if tid in (indices[tipo].get("nao_obtidas") or []):
                 linha[chave], linha[chave + "_estado"] = None, "nao avaliado"
                 linha[chave + "_pela_mae"] = False
                 continue

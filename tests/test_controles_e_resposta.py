@@ -243,12 +243,16 @@ def test_download_sai_com_user_agent_proprio(tmp_path, monkeypatch):
     import urllib.request
     vistos = []
 
-    def falso_urlopen(pedido, timeout=None):
-        vistos.append(pedido.get_header("User-agent") if hasattr(pedido, "get_header")
-                      else None)
-        return _Resposta(b"{}")
+    class Abridor(object):
+        """Substitui o abridor do urllib; guarda o cabecalho de cada pedido."""
 
-    monkeypatch.setattr(urllib.request, "urlopen", falso_urlopen)
+        def open(self, pedido, timeout=None):
+            vistos.append(pedido.get_header("User-agent") if hasattr(pedido, "get_header")
+                          else None)
+            return _Resposta(b"{}")
+
+    # Desde AUD-094 o pedido sai por build_opener (redirecionamento so https).
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *tratadores: Abridor())
     with pytest.raises(FonteInvalida):            # "{}" nao e mapeamento; so o pedido importa
         controls.FontesDeControles(str(tmp_path / "c")).baixar("ctid_80053")
     with pytest.raises(FonteInvalida):

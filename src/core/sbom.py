@@ -62,13 +62,17 @@ def purl(item, campos, gerenciador, os_release):
                                   (os_release or {}).get("version_id")) if x)
     if distro:
         qualificadores.append("distro=" + quote(distro, safe=""))
-    base = "pkg:%s/%s/%s@%s" % (tipo, quote(ns, safe=""), quote(nome, safe=""),
-                                quote(completa, safe=""))
-    return base + ("?" + "&".join(qualificadores) if qualificadores else "")
+    # [AUD-098] A especificacao pede qualificadores em ordem pela chave e a
+    # versao opcional: sem versao, nada de "@" sozinho no fim.
+    base = "pkg:%s/%s/%s" % (tipo, quote(ns, safe=""), quote(nome, safe=""))
+    if completa:
+        base += "@" + quote(completa, safe="")
+    return base + ("?" + "&".join(sorted(qualificadores)) if qualificadores else "")
 
 
 def _quando(epoch):
-    momento = datetime.datetime.utcfromtimestamp(float(epoch or 0))
+    # [AUD-098] utcfromtimestamp e depreciada desde o Python 3.12.
+    momento = datetime.datetime.fromtimestamp(float(epoch or 0), datetime.timezone.utc)
     return momento.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

@@ -30,7 +30,9 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
+import urllib.request
 import xml.etree.ElementTree as ET
 
 # Endereco de cada fonte. {produto} e o nome do arquivo do OVAL sem extensao.
@@ -187,13 +189,66 @@ def _local(tag):
     return tag.split("}", 1)[-1]
 
 
-def _abrir(caminho):
-    """Arquivo cru ou compactado com gzip, pelo cabecalho e nao pelo nome."""
+# Teto do conteudo DESCOMPACTADO (AUD-092). Medido em 2026-11-26: o maior
+# arquivo, o OVAL do SLE 15 SP6, tem 239.812.896 bytes descompactado; o teto
+# deixa oito vezes isso de folga e barra o arquivo pequeno que infla sem fim.
+TETO_DESCOMPACTADO = 2 * 1024 * 1024 * 1024
+# Declaracao de tipo e de entidade nao aparecem nos arquivos da SUSE, do NIST
+# e do Mappings Explorer (medido em 2026-11-26); recusadas, fecham a expansao
+# de entidades no expat antigo do Python 3.6 (AUD-092, AUD-099).
+_PROIBIDO_XML = (b"<!DOCTYPE", b"<!ENTITY")
+
+
+def recusar_declaracoes_xml(dados):
+    """Levanta FonteInvalida se o trecho de XML declara tipo ou entidade."""
+    for marca in _PROIBIDO_XML:
+        if marca in dados:
+            raise FonteInvalida("XML com %s recusado" % marca.decode("ascii"))
+
+
+class _LeitorLimitado(io.RawIOBase):
+    """Leitura com teto de bytes e, para XML, recusa de DOCTYPE e ENTITY."""
+
+    def __init__(self, bruto, teto, xml=False):
+        super(_LeitorLimitado, self).__init__()
+        self._bruto = bruto
+        self._teto = teto
+        self._xml = xml
+        self._lidos = 0
+        self._cauda = b""
+
+    def readable(self):
+        return True
+
+    def readinto(self, destino):
+        dados = self._bruto.read(len(destino))
+        self._lidos += len(dados)
+        if self._lidos > self._teto:
+            raise FonteInvalida("conteudo descompactado acima do teto de %d bytes"
+                                % self._teto)
+        if self._xml and dados:
+            # A cauda cobre a marca partida entre dois blocos.
+            recusar_declaracoes_xml(self._cauda + dados)
+            self._cauda = dados[-16:]
+        destino[:len(dados)] = dados
+        return len(dados)
+
+    def close(self):
+        try:
+            self._bruto.close()
+        finally:
+            super(_LeitorLimitado, self).close()
+
+
+def _abrir(caminho, xml=False, teto=None):
+    """
+    Arquivo cru ou compactado com gzip, pelo cabecalho e nao pelo nome, lido
+    com teto do conteudo descompactado (AUD-092).
+    """
     with open(caminho, "rb") as arq:
         cabeca = arq.read(2)
-    if cabeca == b"\x1f\x8b":
-        return gzip.open(caminho, "rb")
-    return open(caminho, "rb")
+    bruto = gzip.open(caminho, "rb") if cabeca == b"\x1f\x8b" else open(caminho, "rb")
+    return io.BufferedReader(_LeitorLimitado(bruto, teto or TETO_DESCOMPACTADO, xml))
 
 
 def _cvss(texto):
@@ -222,7 +277,7 @@ def ler_oval(caminho):
     testes_por_id, objetos, estados = {}, {}, {}
     defs = []
     meta = {"generated": None, "product_name": None, "schema": None}
-    origem = _abrir(caminho)
+    origem = _abrir(caminho, xml=True)
     try:
         for _, el in ET.iterparse(origem, events=("end",)):
             t = _local(el.tag)
@@ -238,12 +293,16 @@ def ler_oval(caminho):
             elif t.endswith("_test") and el.get("id"):
                 if t == "rpminfo_test":
                     obj = est = None
+                    n_estados = 0
                     for filho in el:
                         if _local(filho.tag) == "object":
                             obj = filho.get("object_ref")
                         elif _local(filho.tag) == "state":
                             est = filho.get("state_ref")
-                    testes_por_id[el.get("id")] = {
+                            n_estados += 1
+                    # Mais de um state combina por state_operator, que nao e
+                    # avaliado aqui: o teste fica "nao avaliado" (AUD-091).
+                    testes_por_id[el.get("id")] = None if n_estados > 1 else {
                         "obj": obj, "est": est,
                         "check": el.get("check") or "all",
                         "existencia": el.get("check_existence")}
@@ -318,6 +377,13 @@ def _ler_criterios(el):
         elif t == "criterion":
             filhos.append(["T", filho.get("test_ref"),
                            filho.get("negate") == "true"])
+        elif t == "extend_definition":
+            # Referencia a outra definicao: nao e resolvida aqui, entao o ramo
+            # fica "nao avaliado" (D-039). Ignorada, deixava o AND vazio
+            # verdadeiro (AUD-091). Medido em 2026-11-26: nao aparece nos OVAL
+            # da SUSE do Leap 15.3, 15.6 e SLE 15 SP6.
+            filhos.append(["X", filho.get("definition_ref"),
+                           filho.get("negate") == "true"])
     return [el.get("operator") or "AND", el.get("negate") == "true", filhos]
 
 
@@ -326,6 +392,8 @@ def _numerar(arvore, numero):
         return None
     if arvore[0] == "T":
         return ["T", numero.get(arvore[1], -1), arvore[2]]
+    if arvore[0] == "X":
+        return arvore
     return [arvore[0], arvore[1], [_numerar(f, numero) for f in arvore[2]]]
 
 
@@ -457,12 +525,53 @@ def abrir_url_padrao(url, timeout=None):
     responde 403 ao User-Agent padrao do urllib ("Python-urllib/3.6") e 200
     ao "sys-inspector/1.4"; o proxy do ambiente (https_proxy) continua valendo.
     """
-    from urllib.request import Request, urlopen
-    return urlopen(Request(url, headers={"User-Agent": user_agent()}), timeout=timeout)
+    abridor = urllib.request.build_opener(RedirecionamentoSoHttps())
+    pedido = urllib.request.Request(url, headers={"User-Agent": user_agent()})
+    return abridor.open(pedido, timeout=timeout)
+
+
+class RedirecionamentoSoHttps(urllib.request.HTTPRedirectHandler):
+    """Segue redirecionamento so para https:// (AUD-094)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Recusa o destino que nao for https://; o resto segue o padrao do urllib."""
+        if not str(newurl).lower().startswith("https://"):
+            raise FonteInvalida("redirecionamento recusado para %r: so https:// e aceito"
+                                % newurl)
+        return urllib.request.HTTPRedirectHandler.redirect_request(
+            self, req, fp, code, msg, headers, newurl)
+
+
+def ler_resposta(resposta, destino=None):
+    """
+    Le a resposta HTTP inteira com o teto TAMANHO_MAXIMO e a fecha sempre
+    (AUD-094). Com destino, grava nele e devolve None; sem, devolve os bytes.
+    """
+    partes = []
+    lidos = 0
+    try:
+        while True:
+            bloco = resposta.read(1024 * 1024)
+            if not bloco:
+                break
+            lidos += len(bloco)
+            if lidos > TAMANHO_MAXIMO:
+                raise FonteInvalida("download acima do teto de %d bytes" % TAMANHO_MAXIMO)
+            if destino is not None:
+                destino.write(bloco)
+            else:
+                partes.append(bloco)
+    finally:
+        fechar = getattr(resposta, "close", None)
+        if fechar:
+            fechar()
+    return None if destino is not None else b"".join(partes)
 
 
 def _nome_seguro(texto):
-    if not re.match(r"^[A-Za-z0-9._-]+$", texto or ""):
+    """Nome de produto: letras, digitos, ponto, sublinhado e hifen, sem comecar por ponto."""
+    # [AUD-098] Sem ponto no inicio: "." e ".." passavam pelo filtro.
+    if not re.match(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$", texto or ""):
         raise ValueError("nome de fonte invalido: %r" % texto)
     return texto
 
@@ -492,6 +601,9 @@ class Fontes(object):
     def __init__(self, pasta):
         self.pasta = pasta
         self._cache = {}
+        # O servidor atende cada pedido numa thread (ThreadingHTTPServer):
+        # leitura e troca do cache passam por esta trava (AUD-095).
+        self._trava = threading.Lock()
 
     def _manifesto_caminho(self):
         return os.path.join(self.pasta, "fontes.json")
@@ -506,9 +618,14 @@ class Fontes(object):
     def _gravar_manifesto(self, dados):
         os.makedirs(self.pasta, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
-        with os.fdopen(fd, "w", encoding="utf-8") as arq:
-            json.dump(dados, arq, indent=1, sort_keys=True)
-        os.replace(tmp, self._manifesto_caminho())
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as arq:
+                json.dump(dados, arq, indent=1, sort_keys=True)
+            os.replace(tmp, self._manifesto_caminho())
+        finally:
+            # [AUD-098] Falha antes do replace nao deixa .tmp-* para tras.
+            if os.path.exists(tmp):
+                os.unlink(tmp)
 
     @classmethod
     def chave(cls, tipo, produto=None):
@@ -535,8 +652,12 @@ class Fontes(object):
         destino_raw = os.path.join(self.pasta, chave + ".raw")
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".tmp-")
         os.close(fd)
-        shutil.copyfile(arquivo, tmp)
-        os.replace(tmp, destino_raw)
+        try:
+            shutil.copyfile(arquivo, tmp)
+            os.replace(tmp, destino_raw)
+        finally:
+            if os.path.exists(tmp):        # [AUD-098]
+                os.unlink(tmp)
         _gravar_json_gz(os.path.join(self.pasta, chave + ".idx.json.gz"), indice)
         meta = indice.get("meta", {})
         entrada = {"tipo": tipo, "produto": produto, "origem": origem,
@@ -553,7 +674,8 @@ class Fontes(object):
         manifesto = self.manifesto()
         manifesto[chave] = entrada
         self._gravar_manifesto(manifesto)
-        self._cache.pop(chave, None)
+        with self._trava:
+            self._cache.pop(chave, None)
         return entrada
 
     def importar(self, tipo, arquivo, produto=None):
@@ -579,17 +701,7 @@ class Fontes(object):
         fd, tmp = tempfile.mkstemp(dir=self.pasta, prefix=".dl-")
         try:
             with os.fdopen(fd, "wb") as destino:
-                resposta = abrir_url(url, timeout=PRAZO_DOWNLOAD_S)
-                lidos = 0
-                while True:
-                    bloco = resposta.read(1024 * 1024)
-                    if not bloco:
-                        break
-                    lidos += len(bloco)
-                    if lidos > TAMANHO_MAXIMO:
-                        raise FonteInvalida("download acima do teto de %d bytes"
-                                            % TAMANHO_MAXIMO)
-                    destino.write(bloco)
+                ler_resposta(abrir_url(url, timeout=PRAZO_DOWNLOAD_S), destino)
             return self.guardar(tipo, tmp, "baixado de %s" % url, produto)
         finally:
             if os.path.exists(tmp):
@@ -606,7 +718,8 @@ class Fontes(object):
         marca = (self.manifesto().get(chave) or {}).get("sha256")
         if marca is None:
             return None
-        guardado = self._cache.get(chave)
+        with self._trava:
+            guardado = self._cache.get(chave)
         if guardado and guardado[0] == marca:
             return guardado[1]
         caminho = os.path.join(self.pasta, chave + ".idx.json.gz")
@@ -615,7 +728,8 @@ class Fontes(object):
                 dados = json.load(arq)
         except (OSError, ValueError):
             return None
-        self._cache[chave] = (marca, dados)
+        with self._trava:
+            self._cache[chave] = (marca, dados)
         return dados
 
 
@@ -682,7 +796,9 @@ def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
     if check == "all":
         return len(satisfazem) == len(itens), satisfazem
     if check == "none satisfy":
-        return not satisfazem, []
+        # Verdadeiro: nenhum instalado chega a versao do state; os instalados
+        # sao a evidencia (AUD-096, padrao do kernel no OVAL da SUSE).
+        return not satisfazem, ([] if satisfazem else itens)
     return None, []
 
 
@@ -723,18 +839,28 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False):
         else:
             valor, itens = _avaliar_teste(testes[idx], por_nome, relaxar)
             memo[idx] = (valor, itens)
-        if valor is True and not negar and itens and testes[idx][2].get("evr", [""])[0] == "less than":
+        op_evr = testes[idx][2].get("evr", [""])[0] if valor is True else ""
+        # "less than X" casa o instalado vulneravel; "none satisfy" com ">= X"
+        # diz que nenhum instalado chega a X. Nos dois, X e a versao corrigida.
+        if valor is True and not negar and itens and (
+                op_evr == "less than"
+                or (testes[idx][1] == "none satisfy" and op_evr == "greater than or equal")):
             evidencia.append((testes[idx][0], itens, testes[idx][2]["evr"][1]))
         if valor is None:
             return None
         return (not valor) if negar else valor
+    if arvore[0] == "X":
+        return None                       # extend_definition: nao resolvida
     operador, negar, filhos = arvore
     valores = [_avaliar(f, testes, por_nome, memo, evidencia, relaxar)
                for f in filhos]
     if operador == "OR":
         r = True if True in valores else (None if None in valores else False)
-    else:
+    elif operador == "AND":
         r = False if False in valores else (None if None in valores else True)
+    else:
+        # XOR e ONE nao sao avaliados aqui (AUD-091): antes caiam no AND.
+        return None
     if r is None:
         return None
     return (not r) if negar else r
@@ -747,6 +873,8 @@ def _usa_assinatura(arvore, testes):
     if arvore[0] == "T":
         t = testes[arvore[1]] if 0 <= arvore[1] < len(testes) else None
         return bool(t) and "signature_keyid" in t[2]
+    if arvore[0] == "X":
+        return False
     return any(_usa_assinatura(f, testes) for f in arvore[2])
 
 
@@ -775,6 +903,10 @@ def avaliar_oval(indice, itens):
     tem_chave = any(len(i) > 8 and i[8] for i in itens)
     rotulo_relaxado = "assinatura_diferente" if tem_chave else "assinatura_nao_conferida"
     for d in indice["defs"]:
+        # Definicao de inventario ou de conformidade nao e vulnerabilidade:
+        # verdadeira, ela diz que o produto esta instalado (AUD-091).
+        if d.get("classe") not in (None, "vulnerability", "patch"):
+            continue
         evidencia = []
         categoria = "vulneravel"
         r = _avaliar(d.get("arvore"), testes, por_nome, memo, evidencia)
@@ -877,9 +1009,12 @@ def cruzar(bloco_pacotes, fontes, config=None):
         # Enderecos em escuta dos processos que usam o pacote, no momento da
         # captura (bloco "listening" do agente): pacote vulneravel em uso E
         # exposto na rede.
+        # O agente novo manda "escuta" por pacote, de todos os processos dele;
+        # a busca pelos pids citados fica para captura anterior (AUD-096).
         escutando = (bloco.get("listening") or {})
         escuta = sorted(set(e for u in uso_def for p in u.get("pids", [])
-                            for e in escutando.get(str(p), [])))
+                            for e in escutando.get(str(p), []))
+                        | set(e for u in uso_def for e in (u.get("escuta") or [])))
         linha = {"cve": cve, "titulo": d.get("titulo"),
                  "categoria": achado.get("categoria", "vulneravel"),
                  "gravidade": d.get("gravidade"),

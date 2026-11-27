@@ -85,10 +85,11 @@ def _medir_identificacao(data):
 def _medir_relogio(data):
     registro, _ = _custodia(data)
     quando = (registro or {}).get("captured_at_utc") or (data or {}).get("generated")
-    if not (data or {}).get("clock_measured"):
+    desvio = (data or {}).get("clock_offset")
+    # Medido sem valor nao e desvio zero (AUD-090): fica "nao medido".
+    if not (data or {}).get("clock_measured") or not isinstance(desvio, (int, float)):
         return NAO_MEDIDO, ("instante %s; desvio do relogio do host nao medido nesta captura"
                             % (quando or "nao informado"))
-    desvio = (data or {}).get("clock_offset") or 0.0
     texto = "instante %s; desvio medido de %.3f s" % (quando or "nao informado", desvio)
     if abs(desvio) > LIMITE_DESVIO_S:
         return PROBLEMA, texto + " (acima de %.0f s)" % LIMITE_DESVIO_S
@@ -99,6 +100,13 @@ LIMITE_DESVIO_S = 1.0
 
 
 def _medir_integridade(data):
+    """
+    Diz o que a conferencia da gravacao (custody.conferir_na_ingestao) mediu,
+    campo a campo. A assinatura nunca e conferida pelo servidor (ele so tem a
+    impressao digital da chave do agente), e o texto diz isso. Conteudo nao
+    conferido por falta da chave do analista e "nao medido", nunca "atendido"
+    (AUD-090).
+    """
     registro, conferencia = _custodia(data)
     if not registro:
         return NAO_MEDIDO, "captura gravada sem registro de custodia"
@@ -108,10 +116,16 @@ def _medir_integridade(data):
         return NAO_MEDIDO, ("digest %s, chave %s; conferencia nao feita na gravacao"
                             % (digest, chave))
     problemas = conferencia.get("problemas") or []
+    conteudo = conferencia.get("conteudo") or "nao informado"
+    elo = conferencia.get("elo") or "nao informado"
+    texto = ("digest %s; conteudo: %s; elo com a anterior: %s; chave %s; assinatura: %s"
+             % (digest, conteudo, elo, chave,
+                conferencia.get("assinatura") or "nao conferida"))
     if problemas:
-        return PROBLEMA, "; ".join(str(p) for p in problemas)
-    return ATENDIDO, ("digest %s, encadeado a captura anterior, assinado pela chave %s; "
-                      "conferido na gravacao" % (digest, chave))
+        return PROBLEMA, texto + "; " + "; ".join(str(p) for p in problemas)
+    if conteudo != "ok" or elo not in ("ok", "primeira captura"):
+        return NAO_MEDIDO, texto
+    return ATENDIDO, texto
 
 
 def _medir_volatilidade(data):
@@ -131,6 +145,10 @@ def _medir_volatilidade(data):
     if perdidos:
         partes.append("%d evento(s) descartado(s) pelo kernel" % perdidos)
         return PROBLEMA, "; ".join(partes)
+    # Rede e o segundo item mais volatil (RFC 3227, 2.1): sem ela, a ordem de
+    # volatilidade nao foi cumprida inteira (AUD-090).
+    if not tem_rede:
+        return NAO_MEDIDO, "; ".join(partes)
     return ATENDIDO, "; ".join(partes)
 
 

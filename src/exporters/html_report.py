@@ -2056,15 +2056,22 @@ def _linha_vuln(linha, escutando):
     cve = linha.get("cve") or ""
     uso = linha.get("em_uso") or []
     pids = sorted(set(p for u in uso for p in u.get("pids", [])))
-    n_proc = sum(u.get("n", 0) for u in uso)
+    # [AUD-097] Pacotes da mesma definicao dividem processos: somar "n"
+    # contava o mesmo PID duas vezes. Com a lista inteira, conta a uniao; com
+    # a lista cortada pelo agente, o numero e um piso e o texto diz isso.
+    lista_inteira = all(len(u.get("pids") or []) >= (u.get("n") or 0) for u in uso)
+    n_proc = (len(pids) if lista_inteira
+              else max([len(pids)] + [u.get("n") or 0 for u in uso]))
     # Escuta medida pelo agente na captura (todos os servicos em escuta); o
     # sinal 'listening' das sondas (socket aberto na janela) completa.
     enderecos = linha.get("escuta") or []
     rede = bool(enderecos) or bool(set(pids) & escutando)
     apagado = any(u.get("apagado") for u in uso)
     exe = any(u.get("exe") for u in uso)
-    nota = linha.get("cvss4") or linha.get("cvss3")
-    versao_cvss = "4.0" if linha.get("cvss4") else ("3.1" if linha.get("cvss3") else "")
+    # [AUD-097] Nota 0.0 e dado (nada a explorar), nao ausencia de dado.
+    nota = linha.get("cvss4") if linha.get("cvss4") is not None else linha.get("cvss3")
+    versao_cvss = ("4.0" if linha.get("cvss4") is not None
+                   else ("3.1" if linha.get("cvss3") is not None else ""))
     vetor = linha.get("cvss4_vetor") or linha.get("cvss3_vetor") or ""
     epss = linha.get("epss")
     kev = linha.get("kev")
@@ -2081,11 +2088,15 @@ def _linha_vuln(linha, escutando):
         marcas.append("escuta na rede" + ((" (%s)" % _esc(", ".join(enderecos[:3])))
                                           if enderecos else ""))
     if n_proc:
-        uso_txt = "%d processo(s)%s" % (n_proc, (": " + ", ".join(marcas)) if marcas else "")
-        uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
-                    "this.dataset.pids); event.stopPropagation();\" title='Leva ao processo "
-                    "na arvore (PID %s)'>&#9654; Ver processo</span>"
-                    % (_esc(",".join(str(p) for p in pids)), _esc(", ".join(str(p) for p in pids[:5]))))
+        uso_txt = "%s%d processo(s)%s" % ("" if lista_inteira else "pelo menos ", n_proc,
+                                          (": " + ", ".join(marcas)) if marcas else "")
+        # [AUD-097] Sem PID citado, o botao levaria a lugar nenhum.
+        if pids:
+            uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
+                        "this.dataset.pids); event.stopPropagation();\" title='Leva ao processo "
+                        "na arvore (PID %s)'>&#9654; Ver processo</span>"
+                        % (_esc(",".join(str(p) for p in pids)),
+                           _esc(", ".join(str(p) for p in pids[:5]))))
     else:
         uso_txt = "<span style='color:#a0a0a0'>sem uso observado</span>"
     prio = linha.get("prioridade") or "planejar"
@@ -2107,7 +2118,7 @@ def _linha_vuln(linha, escutando):
                _COR_PRIORIDADE.get(prio, "#a0a0a0"), _esc(_TEXTO_PRIORIDADE.get(prio, "")),
                _esc(prio), _esc(url), _esc(cve), _esc(linha.get("gravidade") or "sem dado"),
                _esc(vetor), ("%.1f <span style='color:#a0a0a0'>(v%s)</span>" % (nota, versao_cvss))
-               if nota else "<span style='color:#a0a0a0'>sem dado</span>",
+               if nota is not None else "<span style='color:#a0a0a0'>sem dado</span>",
                epss_txt, kev_txt, pacotes, uso_txt))
 
 
@@ -2179,12 +2190,14 @@ def _copias_apagadas(lista):
     """Processos que ainda usam a copia apagada de um arquivo do pacote."""
     if not lista:
         return ""
+    # [AUD-097] Botao so com PID citado.
     itens = "".join(
-        "<div>%s: %d processo(s) <span class='fnd-pivot' data-pids='%s' "
-        "onclick=\"pivotToProcess(this.dataset.pids); event.stopPropagation();\">"
-        "&#9654; Ver processo</span></div>"
+        "<div>%s: %d processo(s)%s</div>"
         % (_esc(c.get("pacote")), c.get("n") or 0,
-           _esc(",".join(str(p) for p in c.get("pids") or [])))
+           (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
+            "this.dataset.pids); event.stopPropagation();\">&#9654; Ver processo</span>"
+            % _esc(",".join(str(p) for p in c.get("pids"))))
+           if c.get("pids") else "")
         for c in lista)
     return ("<details class='det-recolhido'><summary>Processos que ainda usam a copia "
             "apagada de um arquivo do pacote, a versao antiga em memoria (%d)</summary>"
@@ -2845,6 +2858,10 @@ def _bloco_da_tecnica(linha, subcategorias):
                    "logo sem caminho ao CSF 2.0</span>")
     elif csf is None:
         via_csf = "<span class='probe-sig'>nao avaliado: depende do SP 800-53 e do NIST OLIR</span>"
+    elif not csf and linha.get("nist_estado") == "sem controle publicado":
+        # [AUD-100] Sem controle ligado nao ha subcategoria a procurar.
+        via_csf = ("<span class='probe-sig'>o SP 800-53 cita a tecnica sem controle ligado, "
+                   "logo sem caminho ao CSF 2.0</span>")
     elif not csf:
         via_csf = "<span class='probe-sig'>nenhuma subcategoria ligada aos controles</span>"
     else:
