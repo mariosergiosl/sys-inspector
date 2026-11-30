@@ -87,7 +87,9 @@ def _medir_relogio(data):
     quando = (registro or {}).get("captured_at_utc") or (data or {}).get("generated")
     desvio = (data or {}).get("clock_offset")
     # Medido sem valor nao e desvio zero (AUD-090): fica "nao medido".
-    if not (data or {}).get("clock_measured") or not isinstance(desvio, (int, float)):
+    # [AUD-101] bool e subclasse de int: True nao e desvio medido.
+    if (not (data or {}).get("clock_measured") or isinstance(desvio, bool)
+            or not isinstance(desvio, (int, float))):
         return NAO_MEDIDO, ("instante %s; desvio do relogio do host nao medido nesta captura"
                             % (quando or "nao informado"))
     texto = "instante %s; desvio medido de %.3f s" % (quando or "nao informado", desvio)

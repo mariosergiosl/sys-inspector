@@ -279,6 +279,13 @@ server:
   ssl_cert: "/etc/sys-inspector/server_cert.pem"
   # ssl_key: "conf/server_key.pem"
   ssl_key: "/etc/sys-inspector/server_key.pem"
+  # Extra names and addresses for the self-signed certificate. The generated
+  # certificate already carries the host short name, its FQDN, localhost,
+  # 127.0.0.1, ::1 and the host addresses, and is valid for 398 days. Add here
+  # the names the browsers and agents use that the host does not know (an alias
+  # in DNS, a NAT address). To regenerate the pair after a change, run
+  # "main.py --mode server --regen-tls-cert"; the old pair is kept.
+  tls_san: []
 
   # Access Control
   # UUIDs accepted on the agent API (slot, ingest, command result). Empty =

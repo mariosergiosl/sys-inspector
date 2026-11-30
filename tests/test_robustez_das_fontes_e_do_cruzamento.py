@@ -413,3 +413,52 @@ def test_cursor_que_falha_desfaz_a_transacao():
     with pytest.raises(RuntimeError, match="conexao caiu"):
         conn.inserir_lote("INSERT INTO t (a) VALUES (?)", [(1,)])
     assert executados == ["BEGIN", "ROLLBACK"] and conn._em_transacao is False
+
+
+# ------------------------------------------------------------------------------
+# AUD-101 e AUD-103 (2026-11-27)
+# ------------------------------------------------------------------------------
+class _AosPoucos(io.BytesIO):
+    """Entrega no maximo 5 bytes por leitura, como um fluxo lento."""
+
+    def read(self, n=-1):
+        return io.BytesIO.read(self, 5 if n is None or n < 0 else min(n, 5))
+
+
+def test_marca_partida_em_leituras_curtas_e_recusada():
+    """A cauda guardava so o ultimo bloco: com blocos de 5 bytes a marca escapava."""
+    leitor = vulndb._LeitorLimitado(_AosPoucos(b"<?xml?><!DOCTYPE x><r/>"), 10 ** 6, xml=True)
+    with pytest.raises(FonteInvalida, match="DOCTYPE"):
+        while leitor.read(5):
+            pass
+
+
+def test_declaracao_em_utf16_recusada():
+    for cod in ("utf-16-le", "utf-16-be"):
+        with pytest.raises(FonteInvalida, match="ENTITY"):
+            vulndb.recusar_declaracoes_xml('<!ENTITY a "b">'.encode(cod))
+
+
+def test_nome_com_quebra_no_fim_recusado():
+    with pytest.raises(ValueError):
+        vulndb.Fontes.chave("oval", "sles.15\n")
+
+
+def test_desvio_booleano_nao_e_medido():
+    from src.core import standards as st
+    dados = {"clock_measured": True, "clock_offset": True}
+    linha = [l for l in st.avaliar_coleta(dados) if l["id"] == "relogio"][0]
+    assert linha["estado"] == st.NAO_MEDIDO
+
+
+def test_none_do_nist_nao_vira_item(tmp_path):
+    """O NIST escreve "Mandatory Clause: None" quando nao ha clausula (66 vezes em 26/11)."""
+    from tests.test_controles_e_resposta import _PLANILHA
+    planilha = dict(_PLANILHA)
+    linhas = list(planilha["CSF 2.0"])
+    linhas[2] = ("A", "", "C", "PR.PS-01: Configuration management practices",
+                 "E", "SP 800-53 Rev 5.2.0: CM-06\nISO/IEC 27001: 2022: Mandatory Clause: None\n"
+                      "ISO/IEC 27001: 2022: Annex A: 8.9")
+    planilha["CSF 2.0"] = linhas
+    ind = controls.ler_olir(_xlsx(tmp_path / "o.xlsx", planilha))
+    assert ind["subcategorias"]["PR.PS-01"]["refs"]["iso27001"] == ["2022: Annex A: 8.9"]

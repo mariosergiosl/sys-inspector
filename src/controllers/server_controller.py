@@ -1231,6 +1231,14 @@ class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
 
+def nomes_extras_tls(config):
+    """[AUD-102] server.tls_san: nomes e enderecos a mais no certificado autoassinado."""
+    valor = ((config or {}).get('server') or {}).get('tls_san') or []
+    if isinstance(valor, str):
+        valor = [valor]
+    return [str(v).strip() for v in valor if str(v).strip()]
+
+
 def caminhos_tls(config):
     """
     Certificado e chave do servidor: server.ssl_cert/ssl_key, e na falta deles
@@ -4449,7 +4457,8 @@ class ServerController:
         cert, key = caminhos_tls(self.config)
 
         try:
-            ensure_self_signed_cert(cert, key)
+            # [AUD-102] Nomes e enderecos extras do certificado autoassinado.
+            ensure_self_signed_cert(cert, key, extras=nomes_extras_tls(self.config))
             context = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
             context.load_cert_chain(certfile=cert, keyfile=key)
             server.socket = context.wrap_socket(server.socket, server_side=True)

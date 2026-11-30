@@ -238,6 +238,10 @@ def ler_olir(caminho):
                     if sub not in lista:
                         lista.append(sub)
                 continue
+            # [AUD-103] O NIST escreve "Mandatory Clause: None" quando nao ha
+            # clausula ligada (66 vezes na planilha de 2026-11-26): nao e item.
+            if item.rstrip().endswith(": None") or item.strip() == "None":
+                continue
             for chave, alvo_prefixo in PREFIXOS_POR_CSF:
                 if prefixo == alvo_prefixo and item not in refs[chave]:
                     refs[chave].append(item)
@@ -359,7 +363,7 @@ class FontesDeControles(vulndb.Fontes):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as destino:
                 json.dump({"formato": FORMATO_D3FEND,
-                           "obtido_em": datetime.datetime.utcnow().strftime("%Y-%m-%d"),
+                           "obtido_em": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
                            "tecnicas": respostas, "falhas": falhas}, destino)
             return self.guardar("d3fend", tmp, "baixado de %s" % modelo)
         finally:

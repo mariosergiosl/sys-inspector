@@ -73,6 +73,13 @@ Behaviour:
 - If either is missing, a self-signed RSA-2048 pair is generated automatically on
   first start. The browser warns about the unknown issuer, which is expected.
   **This is why defaulting TLS on does not break the first run.**
+- The generated certificate is issued to the host FQDN and lists, as subject
+  alternative names, the short name, the FQDN, `localhost`, `127.0.0.1`, `::1`,
+  the host addresses and the names in `server.tls_san`. It carries the key
+  usages of a server certificate and is valid for 398 days. To issue a new one
+  (new address, name added to `server.tls_san`, expiry), run
+  `main.py --mode server --regen-tls-cert`: the previous pair is kept with a
+  date suffix, and the server uses the new one after a restart.
 - If TLS cannot be enabled, the server **refuses to start**. It does not fall
   back to plaintext: a server that does not start is a visible problem in thirty
   seconds, while one serving in the clear believing itself encrypted can last for

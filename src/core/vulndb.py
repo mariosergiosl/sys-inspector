@@ -200,10 +200,15 @@ _PROIBIDO_XML = (b"<!DOCTYPE", b"<!ENTITY")
 
 
 def recusar_declaracoes_xml(dados):
-    """Levanta FonteInvalida se o trecho de XML declara tipo ou entidade."""
+    """
+    Levanta FonteInvalida se o trecho de XML declara tipo ou entidade, em
+    UTF-8 ou em UTF-16 (as duas ordens de bytes; AUD-101).
+    """
     for marca in _PROIBIDO_XML:
-        if marca in dados:
-            raise FonteInvalida("XML com %s recusado" % marca.decode("ascii"))
+        texto = marca.decode("ascii")
+        for forma in (marca, texto.encode("utf-16-le"), texto.encode("utf-16-be")):
+            if forma in dados:
+                raise FonteInvalida("XML com %s recusado" % texto)
 
 
 class _LeitorLimitado(io.RawIOBase):
@@ -229,7 +234,8 @@ class _LeitorLimitado(io.RawIOBase):
         if self._xml and dados:
             # A cauda cobre a marca partida entre dois blocos.
             recusar_declaracoes_xml(self._cauda + dados)
-            self._cauda = dados[-16:]
+            # [AUD-101] Blocos menores que 16 bytes nao apagam a cauda anterior.
+            self._cauda = (self._cauda + dados)[-32:]
         destino[:len(dados)] = dados
         return len(dados)
 
@@ -571,7 +577,7 @@ def ler_resposta(resposta, destino=None):
 def _nome_seguro(texto):
     """Nome de produto: letras, digitos, ponto, sublinhado e hifen, sem comecar por ponto."""
     # [AUD-098] Sem ponto no inicio: "." e ".." passavam pelo filtro.
-    if not re.match(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$", texto or ""):
+    if not re.match(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*\Z", texto or ""):
         raise ValueError("nome de fonte invalido: %r" % texto)
     return texto
 

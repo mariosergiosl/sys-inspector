@@ -259,8 +259,8 @@ def test_certificado_autoassinado_traz_ip(tmp_path):
     c = x509.load_pem_x509_certificate(io.open(cert, "rb").read(),
                                        default_backend())
     san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName)
-    assert [str(i) for i in san.value.get_values_for_type(x509.IPAddress)] == \
-        ["127.0.0.1"]
+    # Desde AUD-102 o SAN traz tambem ::1 e os enderecos da maquina.
+    assert "127.0.0.1" in [str(i) for i in san.value.get_values_for_type(x509.IPAddress)]
     if os.name == "posix":
         assert (os.stat(chave).st_mode & 0o777) == 0o600
 

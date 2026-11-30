@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Self-signed certificate issued to the host.** The certificate was issued to a
+  fixed name, valid for 825 days, without the host addresses, so the browser
+  refused the server reached by its IP. It is now issued to the host FQDN, lists
+  the short name, the FQDN, `localhost`, `127.0.0.1`, `::1`, the host addresses
+  and the names in the new `server.tls_san` key, carries the server key usages
+  and is valid for 398 days. `--regen-tls-cert` issues a new pair and keeps the
+  previous one with a date suffix.
+- **XML declarations split across short reads and in UTF-16 are refused**, a
+  product name ending in a line break is refused, and a boolean clock offset is
+  "not measured".
+- **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
+  NIST workbook writes "Mandatory Clause: None" when no clause applies; those
+  entries are no longer read as items.
 - **Navigation between the report tabs.** Each finding has one button per tab
   where the same case appears (Processes, Vulnerabilities, Collection and
   Custody, Controls and Response, ATT&CK); a destination with no link is shown

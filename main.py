@@ -193,6 +193,30 @@ def executar_comando_de_controles(args, db):
     return codigo
 
 
+def regerar_par_tls(config):
+    """
+    [AUD-102] --regen-tls-cert: gera um par autoassinado novo nos caminhos da
+    configuracao, guardando o anterior com sufixo de data. Devolve 0 ou 1.
+    """
+    from src.controllers.server_controller import caminhos_tls, nomes_extras_tls
+    from src.core.tls import regerar_certificado
+    cert, key = caminhos_tls(config)
+    try:
+        guardados, nomes, impressao = regerar_certificado(cert, key,
+                                                           extras=nomes_extras_tls(config))
+    except Exception as exc:
+        print("[FALHA] certificado nao gerado: %s" % exc)
+        return 1
+    for g in guardados:
+        print("[OK] par anterior guardado em %s" % g)
+    print("[OK] certificado novo em %s" % cert)
+    print("     nomes: %s" % ", ".join(nomes))
+    print("     SHA-256: %s" % impressao)
+    print("     Reinicie o servidor para usar o par novo. Agente que confere o "
+          "certificado (network.verify_tls) precisa confiar no novo.")
+    return 0
+
+
 # ------------------------------------------------------------------------------
 # MAIN EXECUTION
 # ------------------------------------------------------------------------------
@@ -296,6 +320,11 @@ def main():
                         help="Type of the file given to --controles-importar")
     parser.add_argument("--controles-situacao", action="store_true",
                         help="Server: list the control mappings stored")
+    # [AUD-102] Par TLS novo, com o nome e os enderecos da maquina.
+    parser.add_argument("--regen-tls-cert", action="store_true",
+                        help="Server: generate a new self-signed TLS pair with the host "
+                             "names and addresses; the previous pair is kept with a "
+                             "date suffix")
 
     args = parser.parse_args()
 
@@ -410,6 +439,8 @@ def main():
         sys.exit(executar_comando_de_vulnerabilidade(args, db))
     if args.controles_baixar or args.controles_importar or args.controles_situacao:
         sys.exit(executar_comando_de_controles(args, db))
+    if args.regen_tls_cert:
+        sys.exit(regerar_par_tls(config))
 
     if args.decrypt_snapshot:
         logging.info(f"[*] Attempting to decrypt Snapshot ID: {args.decrypt_snapshot}")

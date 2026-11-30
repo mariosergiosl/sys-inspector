@@ -75,6 +75,13 @@ Comportamento:
   automaticamente na primeira execução. O navegador avisa sobre o emissor
   desconhecido, o que é esperado. **Ligar TLS por padrão não quebra a primeira
   subida por causa disso.**
+- O certificado gerado é emitido para o FQDN da máquina e traz, como nomes
+  alternativos, o nome curto, o FQDN, `localhost`, `127.0.0.1`, `::1`, os
+  endereços da máquina e os nomes de `server.tls_san`. Tem os usos de chave de
+  um certificado de servidor e vale por 398 dias. Para emitir outro (endereço
+  novo, nome acrescentado em `server.tls_san`, vencimento), rode
+  `main.py --mode server --regen-tls-cert`: o par anterior fica guardado com
+  sufixo de data, e o servidor passa a usar o novo depois de reiniciar.
 - Se o TLS não puder ser ativado, o servidor **não sobe**. Ele não volta para
   HTTP puro: um servidor que não inicia é um problema visível em trinta
   segundos, enquanto um que serve em claro acreditando-se cifrado pode durar
