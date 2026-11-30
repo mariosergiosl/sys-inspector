@@ -130,3 +130,25 @@ def test_sbom_nome_do_arquivo_termina_em_z(servidor):  # noqa: F811
     _servidor_com(servidor, {"packages": _pacotes()})
     r, _c = _get(servidor, "/sbom/%s?formato=spdx" % UUID)
     assert r.getheader("Content-Disposition").endswith('Z_spdx.json"')
+
+
+def test_comandos_de_vulnerabilidade_e_controles_na_mesma_linha(tmp_path):
+    """
+    Ate 2026-11-30, --vuln-situacao --controles-situacao saia depois do
+    primeiro e ignorava o segundo sem aviso. Roda o main.py de fato.
+    """
+    import os
+    import subprocess
+    import sys
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("storage:\n  sqlite_path: \"%s/db.sqlite\"\nsecurity:\n"
+                   "  public_key_path: \"%s/pub.pem\"\n  private_key_path: \"%s/priv.pem\"\n"
+                   "server: {}\n" % (tmp_path, tmp_path, tmp_path))
+    r = subprocess.run([sys.executable, "main.py", "--mode", "server", "--config", str(cfg),
+                        "--vuln-situacao", "--controles-situacao"], cwd=raiz,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       universal_newlines=True, timeout=120)
+    assert r.returncode == 0, r.stdout[-800:]
+    assert "Nenhuma fonte de vulnerabilidade guardada" in r.stdout
+    assert "Nenhuma base de controles guardada" in r.stdout

@@ -15,6 +15,8 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
 
 ## Funcionalidades (v1.4.1)
 
+* **Próxima versão (ainda não publicada) - Vulnerabilidades pelo que está em execução:** O servidor cruza o inventário de pacotes de cada captura com o OVAL da SUSE do produto do host, o EPSS e o KEV da CISA, e prioriza pelo que está em uso e exposto. Abas novas mostram a coleta e a custódia frente à RFC 3227, à ISO/IEC 27037 e ao NIST SP 800-86, e a resposta do D3FEND e os controles do NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001 e PCI DSS de cada técnica ATT&CK. Uma página em três camadas liga fato, resposta e governança; uma página de pacotes mostra o inventário completo e baixa o SBOM (CycloneDX 1.5, SPDX 2.3); a tela Fontes lista os dados guardados. O certificado autoassinado passou a levar os nomes e endereços da máquina.
+
 * **Alterado na v1.4.1 - Todo campo vazio diz o que é:** Nenhuma tela mostra mais um traço sozinho. O estado "olhou e não havia" do relatório diz "nada encontrado", e as demais células vazias dizem o que aconteceu no contexto delas, como "sem captura" numa hora sem capturas. O bloco de encaminhamento de cada achado passou a se chamar "Encaminhamento para análise".
 * **Corrigido na v1.4.0 - A identidade que assina sobrevive ao deploy no agente bem configurado:** Três defeitos achados no laboratório dentro da correção da 1.3.0: a herança falhava no agente que tem só a chave pública do analista, declarar metade do par regerava a outra metade, e o agente sem a chave privada do analista era recusado na partida. A opção `verify_tls` passou a estar documentada no `conf/config.yaml`.
 * **Novo na v1.4.0 - Achar a captura que importa:** A barra de navegação mostra o tipo de cada captura, e a captura feita com o cenário de teste rodando sai marcada como tal, venha de onde vier. Os badges de SSH e de contêiner deixaram de acender em processos do host, e a interface passou a dizer Hosts e Relatório, com captura (agente) distinta de coleta (servidor).
@@ -195,6 +197,34 @@ storage:
 - O `containers/server/docker-compose.yml` sobe o servidor com um contêiner de
   PostgreSQL (ver `containers/server/README.pt-BR.md`).
 
+### 6. Vulnerabilidades, controles e SBOM (servidor)
+
+O servidor cruza cada captura com dados que ele guarda; o agente só manda o
+inventário de pacotes (`packages.enabled` no `config.yaml`) e nunca acessa a
+internet. Os dados são baixados ou importados no servidor, pelo comando, com o
+mesmo `--config` do servidor em execução, e não vêm no pacote:
+
+```bash
+    # EPSS, KEV e o OVAL da SUSE de cada produto que os agentes rodam
+    sudo sys-inspector --mode server --vuln-baixar opensuse.leap.15.6 suse.linux.enterprise.15-sp6
+    # Sem internet: importar um arquivo (oval pede --vuln-produto)
+    sudo sys-inspector --mode server --vuln-importar opensuse.leap.15.6.xml.gz --vuln-tipo oval --vuln-produto opensuse.leap.15.6
+    # Mapeamentos de controles: CTID (ATT&CK para NIST SP 800-53 e CIS), NIST OLIR (CSF 2.0), MITRE D3FEND
+    sudo sys-inspector --mode server --controles-baixar
+    # O que está guardado
+    sudo sys-inspector --mode server --vuln-situacao --controles-situacao
+```
+
+- A regra de prioridade (`imediata`, `alta`, `planejar`, `conferir`) e os dois
+  limites dela ficam na seção `vulnerability` do `config.yaml`.
+- No relatório: as abas Vulnerabilidades, Coleta e Custódia e Controles e
+  Resposta; na barra do relatório, **Visão em 3 camadas** (fato, resposta e
+  governança ligados pela técnica, pelo processo e pela CVE) e **Pacotes / SBOM**
+  (inventário completo, downloads CycloneDX e SPDX). A tela **Fontes** do
+  dashboard lista cada base guardada, com data, SHA-256, origem e atribuição.
+- O que não foi avaliado aparece escrito na tela ("não avaliado"), nunca em
+  branco.
+
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
 O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.
@@ -221,16 +251,42 @@ A autenticação funciona em HTTP e HTTPS. Se habilitada sem hash, o servidor fa
 
 ### HTTPS (TLS)
 
-Habilite o TLS no `config.yaml`. Se o certificado/chave abaixo faltarem, um par autoassinado é gerado automaticamente na primeira execução (o navegador avisará sobre o emissor desconhecido, o que é esperado):
+O TLS está sempre ligado; não há chave para desligar. O par é lido de
+`server.ssl_cert` e `server.ssl_key`. Sem os arquivos, um par autoassinado é
+gerado na primeira execução, emitido para o FQDN da máquina, com o nome curto,
+`localhost`, `127.0.0.1`, `::1`, os endereços da máquina e os nomes de
+`server.tls_san` no SAN, válido por 398 dias (o navegador avisa sobre o emissor
+desconhecido, o que é esperado):
 
 ```yaml
-    network:
-      tls_enabled: true
+    server:
       ssl_cert: "/etc/sys-inspector/server_cert.pem"
       ssl_key: "/etc/sys-inspector/server_key.pem"
+      tls_san: ["sys-inspector.exemplo.lab"]   # nomes que a máquina não conhece
 ```
 
-Para usar sua própria PKI, coloque o certificado e a chave nos caminhos configurados e eles serão usados no lugar de gerar um novo.
+Para emitir outro par autoassinado (endereço novo, nome acrescentado,
+vencimento), rode `sudo sys-inspector --mode server --regen-tls-cert` e reinicie
+o servidor; o par anterior fica guardado com sufixo de data e volta ao lugar se o
+novo não puder ser emitido.
+
+**Certificado assinado pela sua CA (recomendado).** Coloque o certificado e a
+chave nos caminhos configurados e eles são usados no lugar de gerar um novo. O
+caminho validado em laboratório: gerar a chave e o pedido no próprio servidor (a
+chave não sai dele), a CA assinar com o nome do servidor, o nome da máquina e o
+endereço no SAN e o uso estendido `serverAuth`, instalar o par e reiniciar.
+
+```bash
+    openssl req -new -newkey rsa:3072 -sha256 -nodes \
+        -keyout server_key.pem -out server.csr -subj "/CN=sys-inspector.exemplo.lab" \
+        -addext "subjectAltName=DNS:sys-inspector.exemplo.lab,IP:192.0.2.10"
+```
+
+Em cada agente, confiar na CA no repositório do sistema (no SLE e no openSUSE:
+`/etc/pki/trust/anchors/` e `update-ca-certificates`), apontar
+`daemon.server_ip` para o nome do certificado e ligar `daemon.verify_tls: true`.
+Com `verify_tls: false` o agente continua cifrando, mas não confere com quem
+fala, e diz isso no log.
 
 Veja [docs/pt-BR/seguranca_dashboard.md](docs/pt-BR/seguranca_dashboard.md) para detalhes.
 

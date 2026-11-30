@@ -79,4 +79,21 @@ docker compose up -d --build        # or: podman-compose up -d --build
 
 In the agent `config.yaml`, block `daemon`: `server_ip` and `server_port`
 (8443) of the container host, `auth_token` with the same token, and
-`verify_tls: false` while the certificate is self-signed.
+`verify_tls: false` while the certificate is self-signed. With a certificate
+signed by your CA in `/etc/sys-inspector` (`server_cert.pem` and
+`server_key.pem`), trust the CA on the agent host and use `verify_tls: true`
+with `server_ip` set to the name in the certificate (see the main README).
+
+## Vulnerability and control data
+
+The server crosses the captures with data it stores in the data volume. Download
+or import it inside the container, with the container configuration:
+
+```bash
+podman exec sys-inspector-server python3 main.py --mode server \
+    --config /etc/sys-inspector/config.yaml --vuln-baixar opensuse.leap.15.6
+podman exec sys-inspector-server python3 main.py --mode server \
+    --config /etc/sys-inspector/config.yaml --controles-baixar
+```
+
+The **Fontes** screen of the dashboard lists what is stored.

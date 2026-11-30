@@ -434,11 +434,15 @@ def main():
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI
     # --------------------------------------------------------------------------
+    # --vuln-* e --controles-* juntos rodam os dois (antes, o 2o era ignorado).
+    codigos = []
     if (args.vuln_baixar is not None or args.vuln_importar
             or args.vuln_situacao):
-        sys.exit(executar_comando_de_vulnerabilidade(args, db))
+        codigos.append(executar_comando_de_vulnerabilidade(args, db))
     if args.controles_baixar or args.controles_importar or args.controles_situacao:
-        sys.exit(executar_comando_de_controles(args, db))
+        codigos.append(executar_comando_de_controles(args, db))
+    if codigos:
+        sys.exit(max(codigos))
     if args.regen_tls_cert:
         sys.exit(regerar_par_tls(config))
 

@@ -117,6 +117,18 @@ features:
   security_inspection: true
 
 # ------------------------------------------------------------------------------
+# 5-A. PACKAGE INVENTORY (agent; C-067, C-069)
+# ------------------------------------------------------------------------------
+# Each capture carries the installed packages (rpm or dpkg), which processes use
+# each one and the listening addresses of those processes. The server crosses
+# this inventory with the vulnerability sources it stores, builds the SBOM
+# (CycloneDX and SPDX) and the packages page. Read-only on the host: rpm -qa,
+# dpkg-query and /proc. Turning it off leaves the Vulnerabilities tab and the
+# SBOM saying that the capture has no inventory.
+packages:
+  enabled: true
+
+# ------------------------------------------------------------------------------
 # 5-B. FORENSICS: DIRECTED ACQUISITION (C-043, decision D-032)
 # ------------------------------------------------------------------------------
 # When a finding is raised, preserve enough of the artifact to IDENTIFY it and
@@ -297,3 +309,30 @@ server:
   # and the rest keeps it in place during the capture. Per-agent values win.
   chaos_duration: 90
   chaos_duration_per_agent: {} # {agent-uuid: seconds}
+
+# ------------------------------------------------------------------------------
+# 8. VULNERABILITY PRIORITY (server; C-069)
+# ------------------------------------------------------------------------------
+# The server evaluates the SUSE OVAL of each agent product against the captured
+# inventory and adds EPSS and the CISA KEV. The sources are downloaded or
+# imported on the server by command, never by the agent (D-041), and are not
+# shipped in the package (D-042):
+#   main.py --mode server --vuln-baixar opensuse.leap.15.6   (EPSS, KEV, OVAL)
+#   main.py --mode server --vuln-importar FILE --vuln-tipo oval --vuln-produto P
+#   main.py --mode server --vuln-situacao
+# The control mappings (CTID, NIST OLIR, D3FEND) work the same way, with
+# --controles-baixar, --controles-importar FILE --controles-tipo T and
+# --controles-situacao. The Fontes screen of the dashboard lists what is stored.
+#
+# Priority rule (only for definitions true by the OVAL as published):
+#   imediata  package in use and exploitation recorded (KEV) or probable (EPSS)
+#   alta      package in use with CVSS >= cvss_high, or in the KEV without use
+#   planejar  the other vulnerable packages
+#   conferir  version below the fixed one, but the package is signed by a key
+#             other than the one the OVAL tests (D-043); never an action priority
+vulnerability:
+  priority:
+    # EPSS probability (0 to 1) from which exploitation counts as probable.
+    epss_probable: 0.1
+    # CVSS (v4 or v3) from which a package in use counts as high priority.
+    cvss_high: 7.0

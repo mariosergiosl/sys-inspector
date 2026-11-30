@@ -25,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
+- **Configuration and READMEs for the new server features.** `config.yaml`
+  gains the `packages` section (agent inventory) and the `vulnerability`
+  section (priority thresholds, with the rule written next to them). The
+  READMEs show the vulnerability and control commands, the new screens, the
+  certificate contents, `server.tls_san`, `--regen-tls-cert` and the path
+  with a certificate signed by your CA; the HTTPS section no longer shows
+  `network.tls_enabled`, which the code stopped reading.
+- **`--vuln-*` and `--controles-*` on the same command line both run.** The
+  first one used to exit and the second was ignored without notice.
 - **Packages page.** The report bar and the Vulnerabilities tab lead to
   `/pacotes/<uuid>`: the full package inventory of the capture with processes,
   listening addresses, CVEs, signing key, vendor and license, search, filters,
