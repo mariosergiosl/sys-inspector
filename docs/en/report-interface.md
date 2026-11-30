@@ -288,6 +288,13 @@ severity (Vulnerabilities) and state (Collection and Custody) show as coloured p
 and Response tab shows one card per technique, with the buttons in the header, the response on one side and the
 controls on the other. Every jump button has the same style, and the destination keeps an outline after the jump.
 
+The cards of the Controls and Response tab start collapsed, one line per technique: the identifier, the name, how
+many D3FEND defenses, NIST SP 800-53 controls, CIS safeguards and CSF 2.0 subcategories it has, and the jump buttons.
+A card opens when its line is clicked or when a button in another tab leads to it; "Expandir todas" and "Recolher
+todas", at the top of the tab, open or close all of them. In the Collection and Custody tab, "Normas e base de cada
+uma" sits at the top, collapsed. In a test scenario capture, the scenario check comes collapsed, with the verdict on
+the title line, and opens by itself when a generated artifact was not detected.
+
 A finding that concerns a process carries a **View process** button, which jumps
 to it in the tree and highlights it. This happens in two cases: when the finding
 **names the PID** (writable-and-executable memory, hidden process, thread count

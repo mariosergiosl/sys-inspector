@@ -284,6 +284,13 @@ aparecem em pílulas coloridas, sem perder o texto; a aba Controles e Resposta m
 botões no cabeçalho, a resposta de um lado e os controles do outro. Todo botão de salto tem o mesmo estilo, e o
 destino fica marcado com contorno depois do salto.
 
+Os cartões da aba Controles e Resposta vêm recolhidos, com uma linha por técnica: o identificador, o nome, quantas
+defesas D3FEND, controles do NIST SP 800-53, salvaguardas CIS e subcategorias do CSF 2.0 ela tem, e os botões de
+salto. O cartão abre ao clicar na linha ou quando se chega a ele por um botão de outra aba; "Expandir todas" e
+"Recolher todas", no topo da aba, abrem ou fecham todos. Na aba Coleta e Custódia, "Normas e base de cada uma" fica no
+topo, recolhido. Numa captura de cenário de teste, a aferição do cenário vem recolhida, com o veredito na linha do
+título, e abre sozinha quando algum artefato gerado não foi detectado.
+
 Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula
 para ele na árvore e o destaca. Isso acontece em dois casos: quando o achado
 **nomeia o PID** (memória gravável-e-executável, processo oculto, divergência de

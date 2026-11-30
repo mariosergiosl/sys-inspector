@@ -2938,12 +2938,14 @@ def render_coleta_e_custodia(data):
             "coleta e custodia: o que cada uma pede e o que a captura registrou. Nao e "
             "declaracao de conformidade juridica; os requisitos administrativos, fisicos "
             "e de procedimento humano ficam fora do que o agente mede.</div>"
+            # [UX-021] Normas no topo, recolhidas, como "Fontes e criterio" da
+            # aba Vulnerabilidades; no rodape ficavam fora da vista.
+            "<details class='det-recolhido'><summary>Normas e base de cada uma (%d)</summary>"
+            "<div class='list-box'>%s</div></details>"
             "<table class='fnd-ev-tab coleta-tab'><thead><tr><th>Requisito</th><th>Estado</th>"
             "<th>Medido nesta captura</th><th>Normas que pedem</th></tr></thead>"
             "<tbody>%s</tbody></table>"
-            "<details class='det-recolhido'><summary>Normas e base de cada uma (%d)</summary>"
-            "<div class='list-box'>%s</div></details>"
-            % ("".join(corpo), len(standards.NORMAS), fontes))
+            % (len(standards.NORMAS), fontes, "".join(corpo)))
     return html, problemas
 
 
@@ -3052,22 +3054,33 @@ def _bloco_da_tecnica(linha, subcategorias):
                       subs, _esc("; ".join(linha.get("iso27001") or [])) or "-",
                       _esc("; ".join(linha.get("pci") or [])) or "-"))
     # [F-428] Volta aos achados da tecnica e a ela na aba ATT&CK.
+    # [UX-021] Os botoes ficam no resumo do cartao recolhivel: preventDefault
+    # impede que o clique no botao abra ou feche o cartao.
     volta = ("<div class='fnd-nav'><span class='fnd-pivot' data-tid='%s' "
-             "onclick=\"filterFindingsByTechnique(this.dataset.tid); event.stopPropagation();\" "
+             "onclick=\"filterFindingsByTechnique(this.dataset.tid); event.preventDefault(); "
+             "event.stopPropagation();\" "
              "title='Mostra os achados que citam esta tecnica'>&#9664; Ver achados</span>"
              "<span class='fnd-pivot' data-tid='%s' onclick=\"pivotToAttack(this.dataset.tid); "
-             "event.stopPropagation();\" title='Descricao da tecnica na aba ATT&amp;CK'>"
+             "event.preventDefault(); event.stopPropagation();\" "
+             "title='Descricao da tecnica na aba ATT&amp;CK'>"
              "&#9654; ATT&amp;CK</span></div>" % (_esc(tid), _esc(tid)))
+    n_def = sum(len(defs) for defs in taticas.values())
+    contagem = ("D3FEND %d &middot; NIST %d &middot; CIS %d &middot; CSF %d"
+                % (n_def, len(linha.get("nist") or []), len(linha.get("cis") or []),
+                   len(csf or [])))
     # [UX-020] Um cartao por tecnica: cabecalho com a tecnica e os botoes,
     # grade de duas colunas (resposta de um lado, controles do outro).
-    return ("<div class='ctl-card' id='ctl-%s'><div class='ctl-cab'><b>%s</b> "
-            "<span class='ctl-nome'>%s</span>%s</div><div class='ctl-grade'>"
+    # [UX-021] Recolhido: o resumo de uma linha traz a tecnica, as contagens
+    # e os botoes; o salto de outra aba abre o cartao (pivotToControls).
+    return ("<details class='ctl-card' id='ctl-%s'><summary class='ctl-cab'><b>%s</b> "
+            "<span class='ctl-nome'>%s</span><span class='ctl-conta'>%s</span>%s</summary>"
+            "<div class='ctl-grade'>"
             "<div><div class='ctl-tit'>Resposta (D3FEND)</div>%s</div>"
             "<div><div class='ctl-tit'>NIST SP 800-53</div>%s"
             "<div class='ctl-tit'>CIS Controls</div>%s"
             "<div class='ctl-tit'>CSF 2.0, ISO/IEC 27001, PCI DSS (pelos controles do 800-53)</div>"
-            "%s</div></div></div>"
-            % (_esc(tid), _esc(tid), _esc(nome), volta, resposta, nist, cis, via_csf))
+            "%s</div></div></details>"
+            % (_esc(tid), _esc(tid), _esc(nome), contagem, volta, resposta, nist, cis, via_csf))
 
 
 def render_controles(resultado):
@@ -3104,7 +3117,13 @@ def render_controles(resultado):
            "o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz "
            "que o host o atende. Situacao: %s.</div>" % _esc(situacao))
     if tecnicas:
-        tabela = "<div class='controles-tab'>%s</div>" % corpo
+        # [UX-021] Abrir ou recolher todos os cartoes de uma vez.
+        botoes = ("<div class='fnd-nav ctl-todos'><span class='fnd-pivot' "
+                  "onclick=\"abreCartoesDeControle(true)\" title='Abre todos os cartoes'>"
+                  "Expandir todas</span><span class='fnd-pivot' "
+                  "onclick=\"abreCartoesDeControle(false)\" title='Recolhe todos os cartoes'>"
+                  "Recolher todas</span></div>")
+        tabela = "%s<div class='controles-tab'>%s</div>" % (botoes, corpo)
     else:
         tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
     html = (cab + tabela

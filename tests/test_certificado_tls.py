@@ -93,3 +93,57 @@ def test_nomes_extras_da_configuracao_e_comando(tmp_path, capsys):
     assert main.regerar_par_tls(cfg) == 0
     saida = capsys.readouterr().out
     assert "certificado novo" in saida and "c.lab" in saida
+
+
+# ------------------------------------------------------------------------------
+# AUD-104 (2026-11-30): bordas da regeneracao. Validade que passava 1 minuto do
+# teto, copia do par sobrescrita por duas regeracoes no mesmo segundo, servidor
+# sem par quando a geracao falhava e mensagem com a chave errada.
+# ------------------------------------------------------------------------------
+def test_vida_total_nao_passa_de_398_dias(tmp_path):
+    cert, chave = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
+    tls.ensure_self_signed_cert(cert, chave, ips=[])
+    c = _ler(cert)
+    assert (c.not_valid_after - c.not_valid_before).total_seconds() <= 398 * 86400
+
+
+def test_duas_regeracoes_no_mesmo_segundo_guardam_as_duas_copias(tmp_path, monkeypatch):
+    # Fixa so o formato do sufixo: a biblioteca cryptography do Python 3.6 usa
+    # time.strftime com outros formatos ao montar o certificado.
+    real = tls.time.strftime
+    monkeypatch.setattr(tls.time, "strftime",
+                        lambda f, *a: "20261130-120000" if f == "%Y%m%d-%H%M%S" else real(f, *a))
+    cert, chave = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
+    tls.ensure_self_signed_cert(cert, chave, ips=[])
+    primeiro = io.open(cert, "rb").read()
+    g1, _, _ = tls.regerar_certificado(cert, chave, ips=[])
+    segundo = io.open(cert, "rb").read()
+    g2, _, _ = tls.regerar_certificado(cert, chave, ips=[])
+    assert set(g1).isdisjoint(g2)
+    assert io.open(g1[0], "rb").read() == primeiro
+    assert io.open(g2[0], "rb").read() == segundo
+
+
+def test_falha_na_geracao_devolve_o_par_anterior(tmp_path, monkeypatch):
+    cert, chave = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
+    tls.ensure_self_signed_cert(cert, chave, ips=[])
+    antes = (io.open(cert, "rb").read(), io.open(chave, "rb").read())
+
+    def falha(c, k, **_kw):
+        io.open(k, "wb").write(b"metade")         # escrita pela metade
+        raise ValueError("tls_san invalido")
+    monkeypatch.setattr(tls, "ensure_self_signed_cert", falha)
+    try:
+        tls.regerar_certificado(cert, chave, ips=[])
+        assert False, "a falha precisa subir"
+    except ValueError:
+        pass
+    assert (io.open(cert, "rb").read(), io.open(chave, "rb").read()) == antes
+    assert sorted(os.listdir(str(tmp_path))) == ["c.pem", "k.pem"]
+
+
+def test_mensagem_cita_a_chave_do_agente():
+    import inspect
+    import main
+    fonte = inspect.getsource(main.regerar_par_tls)
+    assert "daemon.verify_tls" in fonte and "network.verify_tls" not in fonte

@@ -81,7 +81,10 @@ Comportamento:
   um certificado de servidor e vale por 398 dias. Para emitir outro (endereço
   novo, nome acrescentado em `server.tls_san`, vencimento), rode
   `main.py --mode server --regen-tls-cert`: o par anterior fica guardado com
-  sufixo de data, e o servidor passa a usar o novo depois de reiniciar.
+  sufixo de data, e o servidor passa a usar o novo depois de reiniciar. Duas
+  execuções no mesmo segundo guardam os dois pares anteriores (sufixo numerado),
+  e, se o par novo não puder ser emitido, o anterior volta ao lugar, para o
+  servidor nunca ficar sem certificado.
 - Se o TLS não puder ser ativado, o servidor **não sobe**. Ele não volta para
   HTTP puro: um servidor que não inicia é um problema visível em trinta
   segundos, enquanto um que serve em claro acreditando-se cifrado pode durar

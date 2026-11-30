@@ -176,14 +176,17 @@ def ensure_self_signed_cert(cert_path, key_path, common_name=None, days=VALIDADE
     ])
 
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    # [AUD-104] O fim conta a partir do inicio recuado em 1 minuto: a vida
+    # total fica em exatamente `days` dias, sem passar do teto de 398.
+    inicio = now - datetime.timedelta(minutes=1)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(issuer)
         .public_key(private_key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(minutes=1))
-        .not_valid_after(now + datetime.timedelta(days=days))
+        .not_valid_before(inicio)
+        .not_valid_after(inicio + datetime.timedelta(days=days))
         .add_extension(
             x509.SubjectAlternativeName(nomes_alternativos(common_name, extras, ips)),
             critical=False,
@@ -236,12 +239,29 @@ def regerar_certificado(cert_path, key_path, extras=(), ips=None):
     """
     marca = time.strftime("%Y%m%d-%H%M%S")
     guardados = []
-    for caminho in (cert_path, key_path):
-        if os.path.exists(caminho):
-            destino = "%s.ate-%s" % (caminho, marca)
-            os.rename(caminho, destino)
-            guardados.append(destino)
-    ensure_self_signed_cert(cert_path, key_path, extras=extras, ips=ips)
+    movidos = []                       # (original, guardado) para desfazer
+    try:
+        for caminho in (cert_path, key_path):
+            if os.path.exists(caminho):
+                # [AUD-104] Duas regeracoes no mesmo segundo nao sobrescrevem a
+                # copia anterior: o sufixo ganha um numero sequencial.
+                destino = "%s.ate-%s" % (caminho, marca)
+                n = 1
+                while os.path.exists(destino):
+                    destino = "%s.ate-%s-%d" % (caminho, marca, n)
+                    n += 1
+                os.rename(caminho, destino)
+                movidos.append((caminho, destino))
+                guardados.append(destino)
+        ensure_self_signed_cert(cert_path, key_path, extras=extras, ips=ips)
+    except Exception:
+        # [AUD-104] Falhou a geracao: remove o que ficou pela metade e devolve
+        # o par anterior ao lugar, para o servidor nao ficar sem TLS.
+        for original, guardado in movidos:
+            if os.path.exists(original):
+                os.remove(original)
+            os.rename(guardado, original)
+        raise
     with open(cert_path, "rb") as arq:
         cert = x509.load_pem_x509_certificate(arq.read(), default_backend())
     san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value

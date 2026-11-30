@@ -368,16 +368,19 @@ def render_aferimento(afericao):
     else:
         veredito = ("<b style='color:#6bcB77'>cenario completo: %d de %d "
                     "detectados</b>" % (n_ok, n_ger))
-    return ("<div class='termometro' style='border:1px solid #ff8c42;"
+    # [UX-021] Recolhido, com o veredito no resumo, para a aba abrir nos
+    # achados; abre sozinho so quando ha artefato gerado e nao detectado, a
+    # mesma regra do bloco "Fora da janela" (D-044).
+    return ("<details class='termometro'%s style='border:1px solid #ff8c42;"
             "border-radius:6px;padding:10px 14px;margin:8px 0;"
             "background:rgba(255,140,66,0.06)'>"
-            "<div style='font-size:14px;margin-bottom:6px'>&#9760; Afericao do "
-            "cenario de teste: %s</div>"
+            "<summary style='font-size:14px;cursor:pointer'>&#9760; Afericao do "
+            "cenario de teste: %s</summary><div style='margin-top:6px'>"
             "%s<table style='font-size:12px;width:100%%'><thead><tr>"
             "<th style='text-align:left'>Artefato</th><th style='text-align:"
             "left'>Resultado</th><th style='text-align:left'>O que e</th></tr>"
-            "</thead><tbody>%s</tbody></table></div>"
-            % (veredito,
+            "</thead><tbody>%s</tbody></table></div></details>"
+            % (" open" if afericao["falhas"] else "", veredito,
                ("<div style='font-size:12px;margin-bottom:6px'>Modulos que NAO "
                 "rodaram nesta rodada:<ul style='margin:4px 0'>%s</ul></div>"
                 % fora) if fora else "", linhas))

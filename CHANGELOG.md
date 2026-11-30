@@ -15,13 +15,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the short name, the FQDN, `localhost`, `127.0.0.1`, `::1`, the host addresses
   and the names in the new `server.tls_san` key, carries the server key usages
   and is valid for 398 days. `--regen-tls-cert` issues a new pair and keeps the
-  previous one with a date suffix.
+  previous one with a date suffix; two runs in the same second keep both
+  previous pairs, a failed issue puts the previous pair back, the total validity
+  no longer exceeds 398 days by one minute, and the message names the agent key
+  `daemon.verify_tls`.
 - **XML declarations split across short reads and in UTF-16 are refused**, a
   product name ending in a line break is refused, and a boolean clock offset is
   "not measured".
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
+- **Collapsed blocks where the tab opened on detail.** The control cards
+  start collapsed, one line per technique with the counts and the jump buttons,
+  and open when reached from another tab ("Expandir todas" and "Recolher todas"
+  at the top); the standards list moved to the top of the Collection and Custody
+  tab, collapsed; the test scenario check is collapsed and opens by itself when a
+  generated artifact was not detected.
 - **Findings and ATT&CK tabs on the pattern of the new tabs.** Findings
   opens with a summary line (findings, with process, with technique, sources)
   and shows "confidence not declared" when the collector did not declare it.

@@ -654,6 +654,13 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     border-radius:4px; margin:8px 0; padding:8px 12px; font-size:12px; }
 .ctl-cab { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:6px; }
 .ctl-cab .fnd-nav { margin:0 0 0 auto; }
+/* [UX-021] Cartao recolhivel: o resumo e a linha da tecnica, com seta. */
+summary.ctl-cab { cursor:pointer; list-style:none; margin-bottom:0; }
+summary.ctl-cab::-webkit-details-marker { display:none; }
+summary.ctl-cab::before { content:'\25B8'; color:#4ec9b0; }
+details.ctl-card[open] > summary.ctl-cab::before { content:'\25BE'; }
+details.ctl-card[open] > summary.ctl-cab { margin-bottom:6px; }
+.ctl-conta { color:#9a9a9a; font-size:11px; }
 .ctl-nome { color:#bbb; }
 .ctl-grade { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px 24px;
     overflow-wrap:break-word; }
@@ -1603,7 +1610,14 @@ function alternarInventario(){
             e.classList.remove('pivot-target');
         });
         el.classList.add('pivot-target');
+        el.open = true;                  // [UX-021] cartao recolhido abre no salto
         el.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+    // [UX-021] Abre ou recolhe todos os cartoes da aba Controles e Resposta.
+    function abreCartoesDeControle(abrir) {
+        document.querySelectorAll('details.ctl-card').forEach(function (d) {
+            d.open = !!abrir;
+        });
     }
     function filterFindingsByPids(pidList) {
         showTab('findings', document.querySelector('.tab[data-tab="findings"]'));

@@ -134,7 +134,7 @@ def test_controles_em_cartao_por_tecnica():
              "nist": None, "nist_estado": "fora da base", "cis": None,
              "cis_estado": "fora da base", "csf": None}
     bloco = hr._bloco_da_tecnica(linha, {})
-    assert bloco.startswith("<div class='ctl-card' id='ctl-T1014'>")
+    assert bloco.startswith("<details class='ctl-card' id='ctl-T1014'>")
     assert "<div class='ctl-grade'>" in bloco and bloco.count("class='ctl-tit'") == 4
     assert ".ctl-grade { display:grid;" in CSS_BASE
 
@@ -185,3 +185,76 @@ def test_explicacao_dos_sinais_uma_vez_por_relatorio():
     assert pagina.count("window.SI_SINAIS") == 1
     assert pagina.index("window.SI_SINAIS") > pagina.index("var s='</body>'")
     assert "function preencheSinais" in JS_BLOCK and "'beforeprint'" in JS_BLOCK
+
+
+# ------------------------------------------------------------------------------
+# UX-021 (2026-11-30): afericao do cenario recolhida, normas no topo da aba
+# Coleta e cartoes de controle recolhiveis, abertos pelo salto de outra aba.
+# ------------------------------------------------------------------------------
+def _afericao(falhas):
+    return {"linhas": [], "falhas": falhas, "pulados": {}, "erros": {},
+            "gateway": False, "duracao": 1}
+
+
+def test_afericao_recolhida_e_aberta_so_com_falha():
+    from src.core.cenario import render_aferimento
+    ok = render_aferimento(_afericao([]))
+    assert ok.startswith("<details class='termometro' style=")
+    assert "<summary" in ok and "cenario completo" in ok.split("</summary>")[0]
+    falha = render_aferimento(_afericao([{"artifact": "x", "state": "nao visto"}]))
+    assert falha.startswith("<details class='termometro' open")
+
+
+def test_normas_no_topo_da_aba_coleta():
+    html, _ = hr.render_coleta_e_custodia({})
+    assert html.index("Normas e base de cada uma") < html.index("<table")
+
+
+def _linha_ctl():
+    return {"tecnica": "T1014", "d3fend_estado": "ligado", "d3fend": [
+        ["D3-FEV", "File Eviction", "Evict", "Kernel Module", "File"],
+        ["D3-FIM", "File Integrity Monitoring", "Detect", "Kernel Module", "File"]],
+        "nist": [["CM-06", "Configuration Settings", "CM"]], "nist_estado": "ligado",
+        "cis": None, "cis_estado": "fora da base", "csf": ["PR.PS-01"]}
+
+
+def test_cartao_recolhivel_com_resumo_de_uma_linha():
+    bloco = hr._bloco_da_tecnica(_linha_ctl(), {})
+    resumo = bloco.split("</summary>", 1)[0]
+    assert "<summary class='ctl-cab'>" in resumo and " open" not in bloco.split(">", 1)[0]
+    assert "D3FEND 2 &middot; NIST 1 &middot; CIS 0 &middot; CSF 1" in resumo
+    assert "Ver achados" in resumo and "pivotToAttack" in resumo
+    assert resumo.count("event.preventDefault()") == 2
+    assert "el.open = true;" in JS_BLOCK.split("function pivotToControls", 1)[1][:800]
+    assert "function abreCartoesDeControle" in JS_BLOCK
+    r = {"tecnicas": [_linha_ctl()], "situacao": "avaliado", "fontes": {}}
+    html, _ = hr.render_controles(r)
+    assert "Expandir todas" in html and "Recolher todas" in html
+
+
+def test_cartao_no_navegador_abre_no_salto_e_botao_nao_alterna():
+    import pytest
+    from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
+    if caminho_do_chrome() is None:
+        pytest.skip("sem Chrome")
+    r = {"tecnicas": [_linha_ctl()], "situacao": "avaliado", "fontes": {}}
+    corpo, _ = hr.render_controles(r)
+    pagina = ("<html><body><span class='tab' data-tab='controles'></span>"
+              "<span class='tab' data-tab='attack'></span><span class='tab' data-tab='findings'>"
+              "</span><div data-panel='controles'>%s</div><script>"
+              "function showTab(){} function avisaPivo(){} function pivotToAttack(){}"
+              "function filterFindingsByTechnique(){}</script><script>%s</script>"
+              "</body></html>" % (corpo, JS_BLOCK))
+    cenario = """
+        var d = document.getElementById('ctl-T1014');
+        var antes = d.open;
+        d.querySelector('summary .fnd-pivot').click();
+        var depoisDoBotao = d.open;
+        pivotToControls('T1014');
+        var depoisDoSalto = d.open;
+        abreCartoesDeControle(false);
+        siResultado({antes: antes, botao: depoisDoBotao, salto: depoisDoSalto,
+                     recolhido: d.open});
+    """
+    res = rodar_no_navegador(pagina, cenario)
+    assert res == {"antes": False, "botao": False, "salto": True, "recolhido": False}

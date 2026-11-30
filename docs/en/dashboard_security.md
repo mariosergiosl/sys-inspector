@@ -79,7 +79,10 @@ Behaviour:
   usages of a server certificate and is valid for 398 days. To issue a new one
   (new address, name added to `server.tls_san`, expiry), run
   `main.py --mode server --regen-tls-cert`: the previous pair is kept with a
-  date suffix, and the server uses the new one after a restart.
+  date suffix, and the server uses the new one after a restart. Two runs in the
+  same second keep both previous pairs (numbered suffix), and when the new pair
+  cannot be issued the previous one goes back in place, so the server is never
+  left without a certificate.
 - If TLS cannot be enabled, the server **refuses to start**. It does not fall
   back to plaintext: a server that does not start is a visible problem in thirty
   seconds, while one serving in the clear believing itself encrypted can last for

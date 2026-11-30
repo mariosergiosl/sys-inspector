@@ -213,7 +213,7 @@ def regerar_par_tls(config):
     print("     nomes: %s" % ", ".join(nomes))
     print("     SHA-256: %s" % impressao)
     print("     Reinicie o servidor para usar o par novo. Agente que confere o "
-          "certificado (network.verify_tls) precisa confiar no novo.")
+          "certificado (daemon.verify_tls) precisa confiar no novo.")
     return 0
 
 
