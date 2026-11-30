@@ -354,6 +354,22 @@ def main():
     log_level_name = config.get('general', {}).get('log_level', 'INFO').upper()
     logging.getLogger().setLevel(getattr(logging, log_level_name, logging.INFO))
 
+    # [F-263] O agente confere o host ANTES de gerar chave ou banco: num host
+    # onde nao consegue capturar, recusa subir dizendo cada requisito, sem
+    # deixar nada gravado. Os comandos de servidor nao passam por aqui.
+    if (args.mode or (config.get('general') or {}).get('mode')) == 'daemon':
+        from src.core.requisitos import (SAIDA_HOST_SEM_SUPORTE, conferir_host,
+                                         texto_da_recusa)
+        recusas, avisos = conferir_host()
+        if recusas:
+            texto = texto_da_recusa(recusas, avisos)
+            print(texto)
+            logging.critical(texto.replace("\n", " | "))
+            sys.exit(SAIDA_HOST_SEM_SUPORTE)
+        for aviso in avisos:
+            logging.warning("[HOST] %s: %s, %s", aviso["requisito"],
+                            aviso["encontrado"], aviso["acao"])
+
     # --------------------------------------------------------------------------
     # AUTO-PROVISION CRYPTOGRAPHIC IDENTITY
     # --------------------------------------------------------------------------

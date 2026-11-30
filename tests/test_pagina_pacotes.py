@@ -33,7 +33,7 @@ def _bloco(manager="rpm"):
 
 def _vulns():
     return {"situacao": "avaliado", "linhas": [
-        {"cve": "CVE-2026-0001", "prioridade": "alta",
+        {"cve": "CVE-2026-0001", "prioridade": "alta", "cvss3": 7.5, "cvss4": None,
          "pacotes": [{"nome": "openssl", "instalado": "1.1.1", "corrigido_em": "1.1.2"}]},
         {"cve": "CVE-2026-0002", "prioridade": "conferir",
          "pacotes": [{"nome": "openssl"}]}]}
@@ -50,7 +50,7 @@ def test_inventario_sem_repeticao_com_uso_escuta_e_cves():
     o = linhas[0]
     assert o["versao"] == "1.1.1-150600.1" and o["pids"] == [42, 43] and o["n_proc"] == 5
     assert o["escuta"] == ["0.0.0.0:443"]
-    assert o["cves"] == [("CVE-2026-0001", "alta"), ("CVE-2026-0002", "conferir")]
+    assert o["cves"] == [("CVE-2026-0001", "alta", 7.5), ("CVE-2026-0002", "conferir", None)]
     assert linhas[1]["chave"] == "" and linhas[1]["cves"] == []
 
 
@@ -65,7 +65,8 @@ def test_pagina_resumo_links_sbom_e_escape():
     assert "/sbom/u-1?capture=7&amp;formato=cyclonedx" in html
     assert "/sbom/u-1?capture=7&amp;formato=spdx" in html
     assert "meu<pacote>" not in html and "meu&lt;pacote&gt;" in html
-    assert "<option value='b88b2fd43dbdc284'>" in html
+    assert "<option value='b88b2fd43dbdc284'>b88b2fd43dbdc284 (1)</option>" in html
+    assert "Chave GPG: <select" in html and "CVSS 7.5" in html and "sem CVSS" in html
 
 
 def test_estados_escritos_dpkg_e_sem_inventario():
@@ -154,3 +155,37 @@ def test_tabela_sem_quebrar_palavra_no_meio():
     assert "overflow-wrap:anywhere" not in html
     assert "<td class='pk-nq'>x86_64</td>" in html
     assert "<td class='pk-nq'><code>b88b2fd43dbdc284</code></td>" in html
+
+
+# ------------------------------------------------------------------------------
+# UX-024 e AUD-107 (2026-11-30): CVEs alem de 5 recolhidas com a maior nota;
+# link #cve= de CVE "conferir" abre o bloco recolhido da aba.
+# ------------------------------------------------------------------------------
+def test_mais_de_cinco_cves_recolhidas_com_a_maior_nota():
+    linhas = [{"cve": "CVE-2026-%04d" % i, "prioridade": "planejar", "cvss3": float(i),
+               "pacotes": [{"nome": "openssl"}]} for i in range(1, 8)]
+    html = gerar_pagina_pacotes(_inv(vulns={"situacao": "avaliado", "linhas": linhas}),
+                                "9.9", "u", 1)
+    linha = html.split("<td><b>openssl</b>", 1)[1].split("</tr>", 1)[0]
+    abertas = linha.split("<details>", 1)[0]
+    assert abertas.count("#cve=") == 5 and "CVE-2026-0007" in abertas   # maior nota primeiro
+    assert "<summary>Ver todas as 7 CVEs (maior CVSS: 7.0)</summary>" in linha
+    assert "CVE-2026-0001" in linha.split("<details>", 1)[1]
+
+
+def test_no_navegador_cve_conferir_abre_o_bloco():
+    from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
+    if caminho_do_chrome() is None:
+        pytest.skip("sem Chrome")
+    pagina = ("<html><body><span class='tab' data-tab='vulns'></span>"
+              "<details id='conf'><summary>A conferir</summary><table><tr class='vuln-linha' "
+              "data-cve='CVE-2020-14367'><td>x</td></tr></table></details>"
+              "<script>function showTab(){}</script><script>%s</script></body></html>" % JS_BLOCK)
+    cenario = """
+        pivotToCve('CVE-2020-14367');
+        var linha = document.querySelector("tr[data-cve='CVE-2020-14367']");
+        siResultado({aberto: document.getElementById('conf').open,
+                     destaque: linha.classList.contains('pivot-target')});
+    """
+    r = rodar_no_navegador(pagina, cenario)
+    assert r == {"aberto": True, "destaque": True}

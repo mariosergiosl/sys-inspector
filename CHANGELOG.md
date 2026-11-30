@@ -25,6 +25,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
+- **The agent refuses a host it cannot capture on, and says why.** Before
+  writing any key or database it checks Linux, Python 3.6, kernel 4.1 or newer
+  (eBPF with kprobes, per the BCC install guide), root, `python3-bcc` and the
+  running kernel headers (`kernel-devel` or the built-in kheaders); each missing
+  requirement is printed with what was found and what to do, the exit code is
+  78 and the systemd unit does not restart it in a loop. Kernels before 5.3
+  start with a warning: not validated in the lab.
+- **Who accessed the evidence is recorded.** Every time the server decrypts a
+  capture (report on screen or file, executive, three layers, packages, SBOM,
+  process detail, comparison, timeline) it records time, user, origin, route
+  and action, in rows chained by SHA-256. The Collection and Custody tab shows
+  the count, the last accesses and whether the chain checks; an altered or
+  deleted row shows as a problem (RFC 3227 4.2, CPP art. 158-E).
+- **Three-layer view and packages page, findings of the live test.** "Only
+  linked" turns on by itself on click, is disabled without a selection and no
+  longer empties the whole-capture blocks; a section without linked items says
+  so; single page scroll; the bar text separates title and detail. Packages
+  show the CVSS of each CVE and collapse beyond five; the key filter is "Chave
+  GPG" with the count per key; a `#cve=` link to a CVE to be checked opens
+  the collapsed block.
 - **PostgreSQL container on openSUSE.** `docker-compose.yml` now takes
   `registry.opensuse.org/opensuse/postgres:16`, like the server image; the
   data volume moves to `/var/lib/pgsql/data`. An existing `si-pg` volume

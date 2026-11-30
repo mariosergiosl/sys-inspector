@@ -14,6 +14,9 @@
 from src.exporters.html_report import _COR_PRIORIDADE, _esc, _pilula
 
 ORDEM_PRIORIDADE = ("imediata", "alta", "planejar", "conferir")
+# [UX-024] CVEs mostradas por pacote antes de recolher o resto: o kernel da
+# captura 937 tinha 175, numa linha de 5.611 px.
+MAX_CVES_ABERTAS = 5
 
 
 def _valor(item, campos, nome):
@@ -24,16 +27,23 @@ def _valor(item, campos, nome):
     return "" if v in (None, "(none)") else str(v)
 
 
+def _cvss(linha):
+    """Maior nota CVSS da linha (v4 ou v3), ou None quando o OVAL nao traz."""
+    notas = [n for n in (linha.get("cvss4"), linha.get("cvss3")) if n is not None]
+    return max(notas) if notas else None
+
+
 def _cves_por_pacote(vulns):
-    """{nome do pacote: [(cve, prioridade)]}, da avaliacao do servidor."""
+    """{nome do pacote: [(cve, prioridade, cvss)]}, da avaliacao do servidor."""
     saida = {}
     for l in ((vulns or {}).get("linhas") or []) if isinstance(vulns, dict) else []:
         for p in l.get("pacotes") or []:
             nome = p.get("nome")
             if nome and l.get("cve"):
                 lista = saida.setdefault(nome, [])
-                if (l["cve"], l.get("prioridade")) not in lista:
-                    lista.append((l["cve"], l.get("prioridade")))
+                item = (l["cve"], l.get("prioridade"), _cvss(l))
+                if item not in lista:
+                    lista.append(item)
     return saida
 
 
@@ -62,8 +72,10 @@ def linhas_do_inventario(bloco, vulns):
             "licenca": _valor(item, campos, "license"),
             "pids": list(u.get("pids") or []), "n_proc": int(u.get("n") or 0),
             "escuta": list(u.get("escuta") or []),
+            # Prioridade primeiro, depois a maior nota (UX-024).
             "cves": sorted(cves.get(nome, []), key=lambda c: (
-                ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9, c[0]))})
+                ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9,
+                -(c[2] if c[2] is not None else -1), c[0]))})
     return linhas
 
 
@@ -90,10 +102,20 @@ def _linha_html(l, link_tecnico):
                    % (_esc(link_tecnico), _esc(p), _esc(p)) for p in l["pids"])
     if l["n_proc"] > len(l["pids"]):
         pids += "<span class='pk-sub'>(%d no total)</span>" % l["n_proc"]
-    cves = "".join("<a href='%s#cve=%s' target='_blank' rel='noopener'>%s</a> %s<br>"
-                   % (_esc(link_tecnico), _esc(c), _esc(c),
-                      _pilula(p or "?", _COR_PRIORIDADE.get(p, "#a0a0a0")))
-                   for c, p in l["cves"])
+
+    def _uma(c, p, n):
+        return ("<a href='%s#cve=%s' target='_blank' rel='noopener'>%s</a> %s %s<br>"
+                % (_esc(link_tecnico), _esc(c), _esc(c),
+                   _pilula(p or "?", _COR_PRIORIDADE.get(p, "#a0a0a0")),
+                   ("<span class='pk-sub'>CVSS %.1f</span>" % n) if n is not None
+                   else "<span class='pk-sub'>sem CVSS</span>"))
+    cves = "".join(_uma(*c) for c in l["cves"][:MAX_CVES_ABERTAS])
+    resto = l["cves"][MAX_CVES_ABERTAS:]
+    if resto:
+        notas = [c[2] for c in l["cves"] if c[2] is not None]
+        cves += ("<details><summary>Ver todas as %d CVEs (maior CVSS: %s)</summary>%s"
+                 "</details>" % (len(l["cves"]), ("%.1f" % max(notas)) if notas else "sem CVSS",
+                                 "".join(_uma(*c) for c in resto)))
     return ("<tr data-uso='%d' data-cve='%d' data-sem='%d' data-chave='%s' data-busca='%s'>"
             "<td><b>%s</b></td><td>%s</td><td class='pk-nq'>%s</td><td class='pk-forn'>%s</td>"
             "<td class='pk-nq'><code>%s</code></td>"
@@ -101,7 +123,7 @@ def _linha_html(l, link_tecnico):
             % (1 if l["n_proc"] else 0, 1 if l["cves"] else 0, 0 if l["chave"] else 1,
                _esc(l["chave"]),
                _esc(("%s %s %s %s" % (l["nome"], l["versao"], l["fornecedor"],
-                                      " ".join(c for c, _p in l["cves"]))).lower()),
+                                      " ".join(c[0] for c in l["cves"]))).lower()),
                _esc(l["nome"]), _esc(l["versao"]), _esc(l["arch"]),
                _esc(l["fornecedor"] or "nao informado"),
                _esc(l["chave"] or "sem assinatura"), pids or "<span class='pk-sub'>nao</span>",
@@ -189,7 +211,11 @@ def gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnic
     linhas = linhas_do_inventario(bloco, vulns)
     os_data = inventory.get("os") or {}
     host = os_data.get("fqdn") or os_data.get("hostname") or "?"
-    chaves = sorted(set(l["chave"] for l in linhas if l["chave"]))
+    por_chave = {}
+    for l in linhas:
+        if l["chave"]:
+            por_chave[l["chave"]] = por_chave.get(l["chave"], 0) + 1
+    chaves = sorted(por_chave.items(), key=lambda kv: -kv[1])
     nota_vuln = ("" if isinstance(vulns, dict) and vulns.get("situacao") == "avaliado" else
                  "<div class='pk-sub'>Vulnerabilidades nao avaliadas nesta captura (%s): a "
                  "coluna CVE fica vazia por isso, nao por ausencia de CVE.</div>"
@@ -215,7 +241,9 @@ def gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnic
         "<label><input type='checkbox' id='pk-uso'> Em uso</label>"
         "<label><input type='checkbox' id='pk-cve'> Com CVE</label>"
         "<label><input type='checkbox' id='pk-sem'> Sem assinatura</label>"
-        "<label>Chave: <select id='pk-chave'><option value=''>todas</option>%s</select></label>"
+        "<label title='Chave GPG que assinou o pacote, lida da assinatura do cabecalho RPM "
+        "(Key ID); o numero entre parenteses e de pacotes'>Chave GPG: <select id='pk-chave'>"
+        "<option value=''>todas</option>%s</select></label>"
         "<span id='pk-conta' role='status' class='pk-sub'></span></div>"
         "<table><thead>%s</thead><tbody id='pk-corpo'>%s</tbody></table>"
         "<script>%s</script></body></html>"
@@ -224,5 +252,6 @@ def gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnic
            if link_tecnico else "", sbom,
            _esc(host), _esc(inventory.get("generated") or "?"), _esc(version),
            _resumo(linhas, bloco.get("manager")), nota_vuln,
-           "".join("<option value='%s'>%s</option>" % (_esc(k), _esc(k)) for k in chaves),
+           "".join("<option value='%s'>%s (%d)</option>" % (_esc(k), _esc(k), n)
+                   for k, n in chaves),
            cab, "".join(_linha_html(l, link_tecnico) for l in linhas), _JS))

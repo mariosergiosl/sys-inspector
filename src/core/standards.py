@@ -185,9 +185,31 @@ def _medir_alteracao(data):
     return NAO_MEDIDO, texto + "; nao ha medicao por captura"
 
 
-def _medir_acesso(_data):
-    return NAO_MEDIDO, ("o servidor ainda nao registra quem abriu ou baixou esta captura "
-                        "(C-184)")
+def _medir_acesso(data):
+    """
+    [C-184] Registro de quem decifrou esta captura no servidor. Sem o bloco
+    (relatorio gerado fora do servidor), nao medido; cadeia rompida e problema.
+    """
+    reg = (data or {}).get("acessos_registrados")
+    if not isinstance(reg, dict):
+        return NAO_MEDIDO, ("relatorio gerado fora do servidor: o registro de acessos so "
+                            "existe no servidor")
+    if reg.get("erro"):
+        return NAO_MEDIDO, "o registro de acessos nao pode ser lido: %s" % reg["erro"]
+    linhas = reg.get("linhas") or []
+    ok, valor = reg.get("cadeia") or (False, None)
+    if not ok:
+        return PROBLEMA, ("registro de acessos alterado: a cadeia rompe na linha %s; "
+                          "%d acesso(s) a esta captura registrados" % (valor, len(linhas)))
+    import datetime
+    ultimos = "; ".join(
+        "%s UTC, %s, %s, %s" % (
+            datetime.datetime.fromtimestamp(l["instante"], datetime.timezone.utc)
+            .strftime("%Y-%m-%d %H:%M:%S"), l["usuario"], l["origem"] or "origem nao informada",
+            l["acao"]) for l in linhas[-3:])
+    return ATENDIDO, ("%d acesso(s) a esta captura registrados no servidor, com usuario, "
+                      "origem e rota; cadeia de %d registro(s) conferida. Ultimos: %s"
+                      % (len(linhas), valor, ultimos or "nenhum"))
 
 
 # Cada requisito: o fato que a captura registra, a funcao que o mede, e as

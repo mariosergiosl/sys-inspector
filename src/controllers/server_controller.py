@@ -1401,6 +1401,46 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             tree.nodes[int(pid)] = node
         return tree
 
+    # [C-184] Nome do acesso pela rota que decifrou a captura.
+    _ACAO_DA_ROTA = (("/download/", "baixou o relatorio"), ("/agent/", "abriu o relatorio"),
+                     ("/executivo/", "abriu o executivo"),
+                     ("/normas/", "abriu a visao em 3 camadas"),
+                     ("/pacotes/", "abriu os pacotes"), ("/sbom/", "baixou o SBOM"),
+                     ("/detalhe/", "abriu o detalhe de processo"),
+                     ("/diff/", "comparou capturas"),
+                     ("/timeline", "leu para a linha do tempo"))
+
+    def _registrar_acesso(self, controller, agent_uuid, capture_id, acao=None):
+        """
+        [C-184] Grava quem decifrou a captura: o usuario do painel (com o
+        login ligado, so chega aqui quem passou por ele), o endereco de origem
+        e a rota. Sem login ligado, o registro diz isso no lugar do usuario.
+        """
+        registro = getattr(controller, "acessos", None)
+        if registro is None:
+            return
+        rota = self.path.split("?")[0]
+        if acao is None:
+            acao = next((a for prefixo, a in self._ACAO_DA_ROTA if rota.startswith(prefixo)),
+                        "decifrou a captura")
+        usuario = (getattr(controller, "auth_user", None)
+                   if getattr(controller, "auth_enabled", False)
+                   else "painel sem autenticacao")
+        origem = (self.client_address or ("",))[0] if hasattr(self, "client_address") else ""
+        registro.registrar(usuario, origem, self.path[:300], acao, agent_uuid, capture_id)
+
+    def _acessos_da_captura(self, controller, capture_id):
+        """Acessos a captura e a conferencia da cadeia, para a aba de custodia."""
+        registro = getattr(controller, "acessos", None)
+        if registro is None:
+            return None
+        try:
+            return {"linhas": registro.da_captura(capture_id),
+                    "cadeia": registro.conferir_cadeia()}
+        except Exception as exc:
+            controller.logger.error("[C-184] Leitura do registro de acessos falhou: %s", exc)
+            return {"erro": str(exc)}
+
     def _dados_da_captura(self, controller, agent_uuid, captura_pedida=None):
         """
         Dados decifrados de uma captura, prontos para qualquer relatorio:
@@ -1427,6 +1467,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             controller.db.get_snapshot_details(escolhido["id"]))
         if not data:
             return None, None, None, historico
+        # [C-184] Registra o acesso antes de montar a pagina, e leva a
+        # conferencia para a aba Coleta e Custodia (o acesso atual entra).
+        self._registrar_acesso(controller, agent_uuid, escolhido["id"])
+        data = dict(data)
+        data["acessos_registrados"] = self._acessos_da_captura(controller, escolhido["id"])
 
         tree = self._rehydrate_tree(data)
         # Arquivo temporario privado (mkstemp: nome imprevisivel, modo 0600).
@@ -2434,6 +2479,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             dados = controller.decrypt(controller.db.get_snapshot_details(c["id"]))
             if dados:
                 payloads.append(dados)
+                self._registrar_acesso(controller, c.get("agent_uuid"), c["id"])  # [C-184]
 
         linhas_tl = build_timeline(payloads)
         # So o que merece atencao: listar tudo que repete transformaria a tela
@@ -2901,6 +2947,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._responde_erro(404, "Captura nao encontrada, ou nao foi "
                                 "possivel decifra-la.")
             return
+        self._registrar_acesso(controller, agent_uuid, escolhido["id"])     # [C-184]
         host = ""
         for agente in (controller.db.get_agents() or []):
             if str(agente.get("uuid")) == agent_uuid:
@@ -2962,6 +3009,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._responde_erro(404, "Captura nao encontrada para este agente.")
             return
         data = controller.decrypt(controller.db.get_snapshot_details(captura))
+        if data:
+            self._registrar_acesso(controller, agent_uuid, captura)        # [C-184]
         if not data:
             self._responde_erro(404, "Captura nao encontrada, ou nao foi "
                                 "possivel decifra-la.")
@@ -3153,6 +3202,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         antes = controller.decrypt(controller.db.get_snapshot_details(id_a))
         depois = controller.decrypt(controller.db.get_snapshot_details(id_b))
+        for ident, dados in ((id_a, antes), (id_b, depois)):               # [C-184]
+            if dados:
+                self._registrar_acesso(controller, agent_uuid, ident)
         if not antes or not depois:
             self._responde_erro(404, "Captura nao encontrada, ou nao foi possivel decifra-la.")
             return
@@ -4618,6 +4670,9 @@ class ServerController:
         self.notifier = Notifier(config)
         # Linha do tempo, ao lado das capturas e no mesmo banco.
         self.events = EventStore(sqldb.destino_da_config(config['storage']))
+        # [C-184] Quem abriu ou baixou cada captura, no mesmo banco.
+        from src.core.acessos import RegistroDeAcessos
+        self.acessos = RegistroDeAcessos(sqldb.destino_da_config(config['storage']))
         rede = config.get('network', {}) or {}
         self.public_url = (rede.get('public_url')
                            or "https://%s:%s" % (rede.get('bind_address', 'localhost'),

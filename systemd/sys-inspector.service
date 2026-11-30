@@ -20,6 +20,9 @@ User=root
 ExecStart=/usr/bin/sys-inspector --mode daemon
 Restart=on-failure
 RestartSec=5s
+# [F-263] Host sem suporte: o agente sai com 78 e diz o motivo no journal;
+# reiniciar a cada 5 s nao muda o host.
+RestartPreventExitStatus=78
 LimitMEMLOCK=infinity
 
 [Install]

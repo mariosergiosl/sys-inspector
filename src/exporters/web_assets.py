@@ -1618,7 +1618,18 @@ function alternarInventario(){
             avisaPivo('A ' + cve + ' nao tem linha na aba Vulnerabilidades desta captura.');
             return;
         }
+        // [AUD-107] A linha de uma CVE "conferir" fica no bloco recolhido "A
+        // conferir": abre os blocos em volta e diz onde ela esta.
+        var bloco = achou.closest('details'), dentro = !!bloco;
+        while (bloco) {
+            bloco.open = true;
+            bloco = bloco.parentElement ? bloco.parentElement.closest('details') : null;
+        }
         achou.scrollIntoView({behavior: 'smooth', block: 'center'});
+        if (dentro) {
+            avisaPivo('A ' + cve + ' esta na lista "A conferir" (versao menor que a '
+                      + 'corrigida, pacote assinado por outra chave), aberta e em destaque.');
+        }
     }
     function pivotToControls(tid) {
         showTab('controles', document.querySelector('.tab[data-tab="controles"]'));

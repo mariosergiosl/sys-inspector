@@ -284,14 +284,18 @@ _CSS = (
     "@media (max-width:1000px){.tc-grade{grid-template-columns:minmax(0,1fr)}}"
     ".tc-col{background:#252526;border:1px solid #3a3a3a;border-radius:4px;padding:10px 12px;"
     "min-width:0;overflow-wrap:break-word}"
-    # [UX-022] Rolagem por coluna em tela larga: os itens ligados ficavam a
-    # ~3.000 px fora da vista, e a coluna curta deixava espaco vazio.
-    "@media (min-width:1001px){.tc-col{max-height:calc(100vh - 190px);overflow-y:auto}}"
+    # [UX-024] Rolagem unica da pagina: as tres barras internas por coluna
+    # (UX-022) atrapalhavam; com "So ligados" ligado sozinho no clique, as
+    # colunas encolhem para os itens ligados e ficam alinhadas no topo.
     ".tc-barra{position:sticky;top:0;z-index:5;background:#1e1e1e;border-bottom:1px solid #3a3a3a;"
     "padding:6px 0;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"
     "font-size:12px}#tc-sel{color:#ddd}#tc-contas{color:#a0a0a0}"
     ".tc-barra label{color:#ddd;cursor:pointer}"
-    "body.tc-so .tc-item:not(.tc-on),body.tc-so .tc-estado{display:none}"
+    "body.tc-foco.tc-so .tc-col>.tc-item:not(.tc-on),body.tc-foco.tc-so .tc-col>.tc-estado"
+    "{display:none}"
+    ".tc-vazio{display:none;color:#9a9a9a;font-style:italic;font-size:11px;margin:4px 0}"
+    "body.tc-foco.tc-so .tc-vazio.tc-mostra{display:block}"
+    ".tc-barra input:disabled+span{color:#777}"
     ".tc-det{margin:8px 0;font-size:12px}.tc-det summary{cursor:pointer;color:#9a9a9a;"
     "text-transform:uppercase;letter-spacing:1px;font-size:11px}"
     ".tc-item{border-left:3px solid #3a3a3a;padding:4px 8px;margin:4px 0;font-size:12px;"
@@ -314,24 +318,35 @@ _CSS = (
     "overflow:visible}.tc-btn,.tc-barra{display:none}"
     ".tc-sub,.tc-estado,.tc-meta,.tc-aviso,h3,.tc-det summary{color:#333}"
     ".tc-selo{color:#000;border-color:#000}h2{color:#000}"
-    "body.tc-foco .tc-item{opacity:1}body.tc-so .tc-item,body.tc-so .tc-estado{display:block}}"
+    "body.tc-foco .tc-item{opacity:1}body.tc-so .tc-item,body.tc-so .tc-estado{display:block}"
+    ".tc-vazio{display:none!important}}"
 )
 
 # Clicar num item destaca os que dividem alguma chave com ele (tecnica, PID,
-# CVE ou o proprio achado); clicar de novo, Esc ou "Limpar" limpa. [UX-022]
-# A barra fixa diz o que esta selecionado, por qual chave e quantos itens em
-# cada camada; "So ligados" esconde o resto; cada coluna rola ate o primeiro
-# item ligado. [AUD-105] Enter e Espaco ativam, aria-pressed acompanha.
+# CVE ou o proprio achado); clicar de novo, Esc ou "Limpar" limpa. A barra fixa
+# diz o que esta selecionado, por qual chave e quantos itens em cada camada.
+# [UX-024] "So ligados" liga sozinho no clique (o analista desliga na barra) e
+# fica desabilitado sem selecao. [AUD-107] Secao sem item ligado diz isso; a
+# coluna clicada nao rola; o texto da barra separa titulo e detalhe.
+# [AUD-105] Enter e Espaco ativam, aria-pressed acompanha.
 _JS = (
     "(function(){var ativo=null;var NOMES={t:'ATT&CK',p:'PID',c:'CVE',a:'achado'};"
     "function $(i){return document.getElementById(i);}"
-    "function limpa(){ativo=null;document.body.classList.remove('tc-foco');"
+    "function texto(el){return ((el.innerText||el.textContent)||'')"
+    ".replace(/\\s+/g,' ').trim();}"
+    "function vazias(){document.querySelectorAll('.tc-col>h3').forEach(function(h){"
+    "var tem=false,n=h.nextElementSibling;"
+    "while(n&&n.tagName!=='H3'&&n.tagName!=='DETAILS'){"
+    "if(n.classList.contains('tc-on')){tem=true;}n=n.nextElementSibling;}"
+    "var v=h.nextElementSibling;if(!v||!v.classList.contains('tc-vazio')){"
+    "v=document.createElement('div');v.className='tc-vazio';"
+    "v.textContent='Nenhum item ligado a esta selecao.';h.parentNode.insertBefore(v,"
+    "h.nextSibling);}v.classList.toggle('tc-mostra',!tem);});}"
+    "function limpa(){ativo=null;document.body.classList.remove('tc-foco','tc-so');"
     "document.querySelectorAll('.tc-on,.tc-ativo').forEach(function(e){"
     "e.classList.remove('tc-on','tc-ativo');e.setAttribute('aria-pressed','false');});"
+    "var so=$('tc-so');so.checked=false;so.disabled=true;"
     "$('tc-sel').textContent='Nenhum item selecionado.';$('tc-contas').textContent='';}"
-    "function rola(){document.querySelectorAll('.tc-col').forEach(function(col){"
-    "var p=col.querySelector('.tc-on');if(p&&col.scrollHeight>col.clientHeight){"
-    "col.scrollTop=Math.max(0,p.offsetTop-col.offsetTop-40);}});}"
     "function marca(el){if(ativo===el){limpa();return;}limpa();ativo=el;"
     "var ks=(el.getAttribute('data-k')||'').split(' ').filter(Boolean);"
     "var conta=[0,0,0];var cols=document.querySelectorAll('.tc-col');"
@@ -339,18 +354,20 @@ _JS = (
     "var ok=(o.getAttribute('data-k')||'').split(' ').some(function(k){"
     "return ks.indexOf(k)>=0;});if(ok){o.classList.add('tc-on');conta[ci]++;}});});"
     "el.classList.add('tc-ativo');el.setAttribute('aria-pressed','true');"
-    "document.body.classList.add('tc-foco');"
+    "var so=$('tc-so');so.disabled=false;so.checked=true;"
+    "document.body.classList.add('tc-foco','tc-so');vazias();"
     "var tipos=[];ks.forEach(function(k){var n=NOMES[k.charAt(0)];"
     "if(n&&tipos.indexOf(n)<0){tipos.push(n);}});"
-    "$('tc-sel').textContent='Selecionado: '+(el.textContent||'').trim().slice(0,90)"
+    "$('tc-sel').textContent='Selecionado: '+texto(el).slice(0,90)"
     "+' (ligado por '+tipos.join(', ')+')';"
-    "$('tc-contas').textContent='Fato '+conta[0]+' \u00b7 Resposta '+conta[1]"
-    "+' \u00b7 Governanca '+conta[2];rola();}"
+    "$('tc-contas').textContent='Fato '+conta[0]+' \\u00b7 Resposta '+conta[1]"
+    "+' \\u00b7 Governanca '+conta[2];"
+    "if(el.scrollIntoView){el.scrollIntoView({block:'nearest'});}}"
     "document.addEventListener('click',function(e){var el=e.target.closest('.tc-item[data-k]');"
     "if(el){marca(el);}});"
     "$('tc-limpa').addEventListener('click',limpa);"
     "$('tc-so').addEventListener('change',function(){"
-    "document.body.classList.toggle('tc-so',this.checked);rola();});"
+    "document.body.classList.toggle('tc-so',this.checked);});"
     "document.addEventListener('keydown',function(e){if(e.key==='Escape'){limpa();return;}"
     "var el=document.activeElement;if((e.key==='Enter'||e.key===' ')&&el&&el.matches&&"
     "el.matches('.tc-item[data-k]')){e.preventDefault();marca(el);}});limpa();})();"
@@ -392,7 +409,9 @@ def gerar_visao_tres_camadas(inventory, version, link_tecnico=""):
         "atendido.</div>"
         "<div class='tc-barra'><span id='tc-sel' role='status'></span>"
         "<span id='tc-contas'></span>"
-        "<label><input type='checkbox' id='tc-so'> So ligados</label>"
+        "<label title='Mostra so os itens ligados ao selecionado; liga sozinho ao "
+        "clicar num item'><input type='checkbox' id='tc-so' disabled><span> So ligados"
+        "</span></label>"
         "<button class='tc-btn' id='tc-limpa' type='button'>Limpar (Esc)</button></div>"
         "<div class='tc-grade'>"
         "<div class='tc-col'><h2>1. Fato tecnico</h2>%s</div>"

@@ -155,7 +155,8 @@ def test_item_e_botao_alternavel_e_impressao_legivel():
     impressao = html.split("@media print{", 1)[1].split("</style>", 1)[0]
     assert ".tc-sub,.tc-estado" in impressao and "color:#333" in impressao
     assert ".tc-selo{color:#000" in impressao and "max-height:none" in impressao
-    assert "@media (min-width:1001px){.tc-col{max-height:calc(100vh - 190px);" in html
+    # [UX-024] Rolagem unica da pagina: sem altura fixa por coluna.
+    assert "max-height:calc(100vh" not in html and "overflow-y:auto" not in html
 
 
 def test_nome_de_pacote_nulo_nao_vira_none():
@@ -199,10 +200,11 @@ def test_no_navegador_barra_so_ligados_espaco_e_item_ativo():
         var outroAtivo = document.querySelectorAll('.tc-ativo').length;
         var sel = document.getElementById('tc-sel').textContent;
         var contas = document.getElementById('tc-contas').textContent;
+        // [UX-024] "So ligados" liga sozinho no clique.
         var so = document.getElementById('tc-so');
-        so.checked = true; so.dispatchEvent(new Event('change'));
         var solto = document.querySelector(".tc-item[data-k='a:1']");
-        var escondido = getComputedStyle(solto).display === 'none';
+        var escondido = so.checked && !so.disabled
+            && getComputedStyle(solto).display === 'none';
         document.getElementById('tc-limpa').click();
         siResultado({ativo: ativo, pressionado: pressionado, n: outroAtivo, sel: sel,
                      contas: contas, escondido: escondido,
@@ -214,3 +216,41 @@ def test_no_navegador_barra_so_ligados_espaco_e_item_ativo():
     assert "ligado por ATT&CK, PID, achado" in r["sel"]
     assert r["contas"].startswith("Fato ") and "Governanca" in r["contas"]
     assert r["escondido"] and r["depois"] == 0 and r["pressDepois"] == "false"
+
+
+# ------------------------------------------------------------------------------
+# AUD-107 e UX-024 (2026-11-30): "So ligados" so com selecao, blocos de escopo
+# da captura fora do filtro, secao vazia dita, texto da barra separado.
+# ------------------------------------------------------------------------------
+def test_no_navegador_so_ligados_so_com_selecao_e_secao_vazia_dita():
+    from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
+    if caminho_do_chrome() is None:
+        pytest.skip("sem Chrome")
+    html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None), _vulns()), "9.9")
+    cenario = '''
+        var so = document.getElementById('tc-so');
+        var semSelecao = so.disabled && !so.checked;
+        so.disabled = false; so.checked = true; so.dispatchEvent(new Event('change'));
+        var itens = document.querySelectorAll('.tc-col>.tc-item');
+        var visiveisSemSelecao = Array.prototype.filter.call(itens, function (e) {
+            return getComputedStyle(e).display !== 'none'; }).length;
+        so.checked = false; so.dispatchEvent(new Event('change'));
+        var achado = document.querySelector(".tc-item[data-k='t:T1014 p:42 a:0']");
+        achado.click();
+        var det = Array.prototype.filter.call(document.querySelectorAll('details.tc-det'),
+            function (d) { return d.textContent.indexOf('Coleta e custodia') >= 0; })[0];
+        det.open = true;
+        var coletaVisivel = Array.prototype.filter.call(det.querySelectorAll('.tc-item'),
+            function (e) { return getComputedStyle(e).display !== 'none'; }).length;
+        var vazias = Array.prototype.filter.call(document.querySelectorAll('.tc-vazio'),
+            function (e) { return getComputedStyle(e).display !== 'none'; }).map(
+            function (e) { return e.previousElementSibling.textContent; });
+        siResultado({semSelecao: semSelecao, visiveis: visiveisSemSelecao, total: itens.length,
+                     coleta: coletaVisivel, vazias: vazias,
+                     sel: document.getElementById('tc-sel').textContent});
+    '''
+    r = rodar_no_navegador(html, cenario)
+    assert r["semSelecao"] and r["visiveis"] == r["total"]
+    assert r["coleta"] >= 1
+    assert "NIST SP 800-61" in r["vazias"] and "Conformidade SCAP" in r["vazias"]
+    assert "Modulo oculto ATT&CK T1014" in r["sel"]
