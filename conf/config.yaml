@@ -220,10 +220,26 @@ daemon:
   # Turning this on changes what an agent does in the field, which is a
   # decision for whoever operates it, not a side effect of an upgrade.
   #
-  # NOTE, so the gain is not overstated: this does not make the cycle cheap on
-  # its own. The check-in still probes the host every round (item C-106). What
-  # is solved here is the heavy capture no longer being mandatory every cycle.
+  # The check-in itself is cheap: the host capabilities and the clock offset
+  # (which fork commands) come from a cache, renewed every
+  # capabilities_refresh and clock_refresh seconds.
   idle_mode: false
+  capabilities_refresh: 21600
+  clock_refresh: 600
+
+  # Heartbeat sent on every check-in, of fixed cost and size: host vitals
+  # (load, memory, disk of /, /var and /tmp, boot time, open sessions), agent
+  # health (local queue, database size, age of the last heavy capture, own
+  # memory and descriptors, delivery failures), /proc/net/sockstat and the
+  # file alarms below. A file alarm is one stat per item; only what CHANGED
+  # since the previous check-in goes to the server (appeared, gone, changed).
+  # A folder is watched by its own stat (it changes when a file enters or
+  # leaves). Omit tripwires for the default list.
+  heartbeat:
+    enabled: true
+    tripwires: [/etc/ld.so.preload, /etc/crontab, /etc/cron.d, /etc/passwd,
+                /etc/shadow, /etc/ssh/sshd_config, /etc/sudoers, /etc/sudoers.d,
+                /root/.ssh/authorized_keys, /etc/systemd/system]
 
   # Seconds between scheduled heavy captures while idle_mode is on. Ignored
   # when idle_mode is off. Set to 0 to disable the cadence entirely, leaving
@@ -258,6 +274,20 @@ daemon:
     # executavel_inseguro, conta_alterada, kexec. Omit the key for all.
     rules: [modulo_de_kernel, root_sem_trocador, memoria_alheia,
             executavel_inseguro, conta_alterada, kexec]
+    # Heartbeat triggers, each one fired when the threshold is CROSSED: 5 min
+    # load per CPU, /var usage in percent, /etc/ld.so.preload appearing or
+    # changing, and a reboot without a clean stop of the agent.
+    load_per_cpu: 4.0
+    disk_percent: 95
+    # auto: a trigger starts the capture. suggest: the trigger becomes a
+    # suggestion on the agent screen (/ocioso/<agent>) and nothing is captured
+    # until someone asks; use it only with an operator watching the console
+    # around the clock. min_interval above is the mandatory cooldown.
+    mode: auto
+    # agora: one capture of capture_duration. rajada: 10 captures of 20 s.
+    recipe: agora
+    # Every key of this block can be overridden per agent on the server
+    # screen (/ocioso/<agent>); the override travels in the check-in answer.
 
   # [FUTURE] Remote Server Config (Store-and-Forward)
   server_ip: "10.0.0.1"
@@ -285,6 +315,23 @@ daemon:
   # retry_limit: 3
 
 # Settings for 'server' mode (Central Manager)
+# ------------------------------------------------------------------------------
+# RETENTION (server)
+# ------------------------------------------------------------------------------
+# mode: security (payloads leave by tombstone: digest, signature and stamp stay,
+# the custody chain stays verifiable) or forensic (nothing is ever removed).
+# One policy per capture type. Full and scenario (chaos) captures are expensive
+# evidence: automatic cleanup is OFF by default, because deleting evidence on
+# its own is not a software decision; the screen /retencao shows the usage and
+# cleans on request. Heartbeats (idle) are cheap and leave the custody chain
+# out: automatic, 7 days. The choice made on the screen prevails over this file.
+retention:
+  mode: security
+  by_type:
+    full: {auto: false, max_age_days: 90, max_total_mb: 10240, max_per_agent: 500}
+    chaos: {auto: false, max_age_days: 30, max_total_mb: 2048, max_per_agent: 100}
+    idle: {auto: true, max_age_days: 7}
+
 server:
   # TLS Configuration (Required for Server Mode)
   # ssl_cert: "conf/server_cert.pem"

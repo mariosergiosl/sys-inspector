@@ -88,6 +88,17 @@ CALENDARIO_SELECT = ("SELECT id, agent_uuid, timestamp, capture_type, "
                      "findings_summary, custody FROM snapshots")
 
 
+def _json_ou(bruto, padrao):
+    """JSON guardado em coluna de texto; ilegivel ou vazio devolve o padrao."""
+    if not bruto:
+        return padrao
+    try:
+        valor = json.loads(bruto)
+    except Exception:
+        return padrao
+    return valor if isinstance(valor, type(padrao)) or padrao is None else padrao
+
+
 class DatabaseManager:
     def __init__(self, db_path=None, max_snapshots=DEFAULT_RETENTION_COUNT,
                  estado_dir=None):
@@ -254,12 +265,39 @@ class DatabaseManager:
                                      ("capabilities", "TEXT"),
                                      # [F-217] Cadencia em vigor no agente.
                                      ("capture_every", "INTEGER"),
-                                     ("idle_mode", "INTEGER")):
+                                     ("idle_mode", "INTEGER"),
+                                     # [C-107 a C-113] Ultimo heartbeat,
+                                     # estado acumulado dos alarmes de arquivo
+                                     # e sugestoes de captura (modo suggest).
+                                     ("heartbeat", "TEXT"),
+                                     ("alarmes", "TEXT"),
+                                     ("sugestoes", "TEXT")):
                     try:
                         sqldb.adicionar_coluna(conn, "agents", coluna, tipo)
                     except Exception as exc:
                         self.logger.warning("Column agents.%s: %s"
                                             % (coluna, exc))
+
+                # [C-110, C-116] Serie dos heartbeats (vitais, saude, rede) e
+                # ajustes da escalada por agente (C-112).
+                conn.execute(sqldb.ddl("""
+                    CREATE TABLE IF NOT EXISTS heartbeats (
+                        id {ID_AUTO},
+                        agent_uuid TEXT NOT NULL,
+                        received_at REAL NOT NULL,
+                        data TEXT NOT NULL
+                    )
+                """))
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_hb_agent_ts "
+                             "ON heartbeats(agent_uuid, received_at)")
+                conn.execute(sqldb.ddl("""
+                    CREATE TABLE IF NOT EXISTS agent_settings (
+                        agent_uuid TEXT PRIMARY KEY,
+                        ajustes TEXT NOT NULL,
+                        updated_at REAL,
+                        updated_by TEXT
+                    )
+                """))
 
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_synced ON snapshots(synced)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_agent_ts ON snapshots(agent_uuid, timestamp)")
@@ -614,6 +652,134 @@ class DatabaseManager:
         except Exception as e:
             self.logger.error(f"Reading capabilities failed: {e}")
             return {} if agent_uuid else {}
+
+    # --------------------------------------------------------------------------
+    # [C-107 a C-113] HEARTBEAT, ALARMES DE ARQUIVO E AJUSTES POR AGENTE
+    # --------------------------------------------------------------------------
+    def record_heartbeat(self, agent_uuid, heartbeat, agora=None):
+        """
+        Guarda o heartbeat (serie e ultimo), acumula o estado dos alarmes de
+        arquivo e as sugestoes de captura. Nunca levanta: o check-in segue.
+        """
+        if not isinstance(heartbeat, dict):
+            return False
+        agora = time.time() if agora is None else agora
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT alarmes, sugestoes FROM agents WHERE uuid = ?",
+                                     (agent_uuid,)).fetchone()
+                alarmes = _json_ou(linha[0] if linha else None, {})
+                sugestoes = _json_ou(linha[1] if linha else None, [])
+                for item in heartbeat.get("alarmes_base") or []:
+                    caminho = str(item.get("caminho") or "")[:256]
+                    if caminho:
+                        atual = alarmes.get(caminho) or {}
+                        atual["existe"] = bool(item.get("existe"))
+                        atual.setdefault("base", agora)
+                        alarmes[caminho] = atual
+                for item in heartbeat.get("alarmes") or []:
+                    caminho = str(item.get("caminho") or "")[:256]
+                    mudanca = item.get("mudanca")
+                    if not caminho or mudanca not in ("apareceu", "sumiu", "alterado"):
+                        continue
+                    atual = alarmes.get(caminho) or {}
+                    atual["mudanca"] = mudanca
+                    atual["quando"] = float(item.get("quando") or agora)
+                    atual["existe"] = mudanca != "sumiu"
+                    atual["vezes"] = int(atual.get("vezes") or 0) + 1
+                    alarmes[caminho] = atual
+                for sug in heartbeat.get("sugestoes") or []:
+                    g = sug.get("gatilho") or {}
+                    sugestoes.append({"quando": float(sug.get("quando") or agora),
+                                      "regra": str(g.get("regra") or "")[:40],
+                                      "descricao": str(g.get("descricao") or "")[:200]})
+                sugestoes = sugestoes[-20:]
+                # O que vai para a coluna em claro e o que o agente mandou,
+                # sem os deltas (que ja foram para o estado acumulado).
+                ultimo = dict(heartbeat)
+                ultimo.pop("alarmes_base", None)
+                ultimo["recebido_em"] = agora
+                texto = json.dumps(ultimo)[:16384]
+                conn.execute("UPDATE agents SET heartbeat = ?, alarmes = ?, sugestoes = ? "
+                             "WHERE uuid = ?", (texto, json.dumps(alarmes),
+                                                json.dumps(sugestoes), agent_uuid))
+                serie = {"vitais": heartbeat.get("vitais"), "rede": heartbeat.get("rede"),
+                         "saude": heartbeat.get("saude")}
+                conn.execute("INSERT INTO heartbeats (agent_uuid, received_at, data) "
+                             "VALUES (?, ?, ?)", (agent_uuid, agora, json.dumps(serie)[:8192]))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Storing heartbeat failed: {e}")
+            return False
+
+    def get_idle_state(self, agent_uuid):
+        """Ultimo heartbeat, alarmes acumulados e sugestoes de um agente."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT heartbeat, alarmes, sugestoes FROM agents "
+                                     "WHERE uuid = ?", (agent_uuid,)).fetchone()
+        except Exception as e:
+            self.logger.error(f"Reading idle state failed: {e}")
+            linha = None
+        if not linha:
+            return {"heartbeat": None, "alarmes": {}, "sugestoes": []}
+        return {"heartbeat": _json_ou(linha[0], None), "alarmes": _json_ou(linha[1], {}),
+                "sugestoes": _json_ou(linha[2], [])}
+
+    def clear_suggestions(self, agent_uuid):
+        """O operador decidiu sobre as sugestoes: a lista recomeca."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("UPDATE agents SET sugestoes = NULL WHERE uuid = ?",
+                             (agent_uuid,))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Clearing suggestions failed: {e}")
+            return False
+
+    def get_heartbeats(self, agent_uuid, desde, limite=500):
+        """Serie de heartbeats de um agente desde um instante (mais antigo antes)."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linhas = conn.execute(
+                    "SELECT received_at, data FROM heartbeats WHERE agent_uuid = ? "
+                    "AND received_at >= ? ORDER BY received_at DESC LIMIT ?",
+                    (agent_uuid, float(desde), int(limite))).fetchall()
+        except Exception as e:
+            self.logger.error(f"Reading heartbeats failed: {e}")
+            return []
+        return [(r[0], _json_ou(r[1], {})) for r in reversed(linhas)]
+
+    def get_agent_settings(self, agent_uuid):
+        """Ajustes da escalada gravados para o agente (dict, vazio se nenhum)."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT ajustes, updated_at, updated_by FROM "
+                                     "agent_settings WHERE agent_uuid = ?",
+                                     (agent_uuid,)).fetchone()
+        except Exception as e:
+            self.logger.error(f"Reading agent settings failed: {e}")
+            return {}
+        return _json_ou(linha[0], {}) if linha else {}
+
+    def set_agent_settings(self, agent_uuid, ajustes, quem="dashboard"):
+        """Grava (substitui) os ajustes do agente. Dict vazio apaga a linha."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("DELETE FROM agent_settings WHERE agent_uuid = ?",
+                             (agent_uuid,))
+                if ajustes:
+                    conn.execute("INSERT INTO agent_settings (agent_uuid, ajustes, "
+                                 "updated_at, updated_by) VALUES (?, ?, ?, ?)",
+                                 (agent_uuid, json.dumps(ajustes), time.time(),
+                                  str(quem)[:64]))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Storing agent settings failed: {e}")
+            return False
 
     def digests_present(self, digests):
         """

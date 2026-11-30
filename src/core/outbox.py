@@ -112,6 +112,22 @@ class Outbox(object):
         # host recem-ligado com o agente de sempre, sao situacoes diferentes na
         # triagem, e so os dois numeros juntos as separam.
         self._agent_started = time.time()
+        # [C-106] O check-in deixou de forkar a cada volta: capacidades e
+        # desvio de relogio vem de cache, renovado de tempos em tempos.
+        dcfg = (config.get("daemon", {}) or {}) if isinstance(config, dict) else {}
+        self._cache_capacidades = None
+        self._capacidades_em = 0.0
+        self._renovar_capacidades = int(dcfg.get("capabilities_refresh", 21600) or 21600)
+        self._cache_relogio = None
+        self._relogio_em = 0.0
+        self._renovar_relogio = int(dcfg.get("clock_refresh", 600) or 600)
+        # [C-107 a C-110] Heartbeat do ciclo, montado pelo daemon; vai na
+        # conversa de check-in e e esvaziado quando o servidor responde.
+        self.heartbeat = None
+        self.ultimo_checkin_ok = False
+        # [C-112] Ajustes por agente que o servidor mandou na ultima resposta
+        # (None: servidor antigo, ou nada recebido ainda).
+        self.ajustes_recebidos = None
 
     # --------------------------------------------------------------------------
     # ESTADO
@@ -254,12 +270,7 @@ class Outbox(object):
         # isso, "o agente X nao acusou o cenario Y" fica ambiguo entre falha da
         # deteccao e incapacidade do host, e foi essa ambiguidade que atrasou um
         # diagnostico inteiro no laboratorio.
-        capacidades = {}
-        try:
-            from src.core.capabilities import describe_host
-            capacidades = describe_host()
-        except Exception:
-            capacidades = {}
+        capacidades = self._capacidades()
 
         # O agente informa seu proprio ciclo para o servidor conseguir prever
         # o proximo contato. Sem isso a frota so pode usar um timeout fixo, que
@@ -272,12 +283,7 @@ class Outbox(object):
         # Desvio de relogio MEDIDO deste host, para a linha do tempo entre hosts
         # ser ordenada por instante comparavel (D-019). Grava-se o valor E se ele
         # foi medido: 0.0 medido afirma sincronia, 0.0 assumido nao afirma nada.
-        clock = {"offset": 0.0, "measured": False, "source": "unavailable"}
-        try:
-            from src.core.clock import measure_offset
-            clock = measure_offset()
-        except Exception:
-            pass
+        clock = self._relogio()
 
         # Uptime do HOST (segundos desde o boot) e do AGENTE (desde que subiu).
         # Os dois separam casos que a triagem confunde: host recem-ligado com o
@@ -303,6 +309,34 @@ class Outbox(object):
                 "clock_measured": clock.get("measured", False),
                 "clock_source": clock.get("source", "unavailable")}
 
+    def _capacidades(self):
+        """[C-106] describe_host() forka varios comandos: cache de horas."""
+        agora = time.time()
+        if (self._cache_capacidades is None
+                or agora - self._capacidades_em >= self._renovar_capacidades):
+            try:
+                from src.core.capabilities import describe_host
+                self._cache_capacidades = describe_host()
+            except Exception:
+                self._cache_capacidades = self._cache_capacidades or {}
+            self._capacidades_em = agora
+        return self._cache_capacidades
+
+    def _relogio(self):
+        """[C-106] measure_offset() forka o chronyc: cache de minutos."""
+        agora = time.time()
+        if (self._cache_relogio is None
+                or agora - self._relogio_em >= self._renovar_relogio):
+            clock = {"offset": 0.0, "measured": False, "source": "unavailable"}
+            try:
+                from src.core.clock import measure_offset
+                clock = measure_offset()
+            except Exception:
+                pass
+            self._cache_relogio = clock
+            self._relogio_em = agora
+        return self._cache_relogio
+
     def request_slot(self, pending):
         """
         Pergunta ao servidor quantas capturas ele aceita agora.
@@ -321,12 +355,20 @@ class Outbox(object):
         except Exception:
             pass
 
-        answer = self._post(PATH_SLOT, {
+        pedido = {
             "agent_uuid": getattr(self.db, "agent_id", ""),
             "pending": pending,
             "host": self._host_identity(),
             "confirm_digests": [c["digest"] for c in candidatos],
-        })
+        }
+        if self.heartbeat:
+            pedido["heartbeat"] = self.heartbeat
+        answer = self._post(PATH_SLOT, pedido)
+        # Respondeu: o heartbeat foi entregue e nao vai de novo neste ciclo.
+        self.heartbeat = None
+        self.ultimo_checkin_ok = True
+        if isinstance(answer.get("settings"), dict):
+            self.ajustes_recebidos = answer.get("settings")
 
         # Libera localmente SOMENTE o que o servidor afirma ter guardado.
         # Entregue nao e o mesmo que guardado: a entrega termina na fila de
@@ -368,6 +410,7 @@ class Outbox(object):
         continua aparecendo vivo na frota e recebe ordens sem esperar o proximo
         dado a enviar.
         """
+        self.ultimo_checkin_ok = False
         if not self.enabled or self._should_wait():
             return []
         try:

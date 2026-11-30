@@ -120,4 +120,6 @@ def test_o_host_identity_inclui_o_offset_medido():
     fonte = inspect.getsource(Outbox._host_identity)
     assert "clock_offset" in fonte
     assert "clock_measured" in fonte
-    assert "measure_offset" in fonte
+    # [C-106] A medida vem do cache do outbox, renovado de tempos em tempos.
+    assert "self._relogio()" in fonte
+    assert "measure_offset" in inspect.getsource(Outbox._relogio)

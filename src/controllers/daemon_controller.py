@@ -37,6 +37,7 @@ from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
                                CMD_CADENCE)
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
 from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
+from src.core import heartbeat as hb
 
 # Teto do conjunto de achados conhecidos (o que define "achado novo").
 MAX_ACHADOS_CONHECIDOS = 5000
@@ -199,6 +200,23 @@ class DaemonController:
         self.config_path = config.get('_source_path')
         self._config_mtime = self._mtime_config()
 
+        # [C-107 a C-111] Heartbeat do agente ocioso: vitais, saude, alarmes de
+        # arquivo e contadores de rede, de custo fixo, a cada check-in.
+        hcfg = (config['daemon'].get('heartbeat') or {})
+        self.heartbeat_ligado = bool(hcfg.get('enabled', True))
+        self.tripwires = hb.Tripwires(hcfg.get('tripwires'))
+        ecfg = (config['daemon'].get('escalation') or {})
+        self.gatilhos_vitais = hb.GatilhosDosVitais(
+            ecfg.get('load_per_cpu', hb.CARGA_POR_CPU_PADRAO),
+            ecfg.get('disk_percent', hb.DISCO_PERCENTUAL_PADRAO))
+        banco = getattr(db_manager, "db_path", "") or ""
+        pasta = (os.path.dirname(os.path.abspath(banco))
+                 if banco and banco != ":memory:" else None)
+        self.estado = hb.EstadoDoAgente(pasta)
+        self._boot_avaliado = False
+        self._mudancas_nao_entregues = []
+        self._ajustes_aplicados = None
+
     # --------------------------------------------------------------------------
     # CONFIGURACAO EM TEMPO DE EXECUCAO
     # --------------------------------------------------------------------------
@@ -343,7 +361,13 @@ class DaemonController:
                     # mesma de sempre.
                     self._escalada_em_curso = info
                     try:
-                        self.collect_and_store(engine, "escalation" if info else cycle_count)
+                        # [C-115] A receita diz quantas capturas: "agora" e
+                        # uma; "rajada" sao varias curtas em sequencia.
+                        vezes = int((info or {}).get("capturas") or 1)
+                        for _vez in range(max(1, min(vezes, 10))):
+                            if self.shutdown_event.is_set():
+                                break
+                            self.collect_and_store(engine, "escalation" if info else cycle_count)
                     finally:
                         self._escalada_em_curso = None
                     self._ultima_captura = time.time()
@@ -359,8 +383,10 @@ class DaemonController:
             # A mesma conversa com o servidor entrega o que ha e recolhe o que
             # foi pedido, em vez de duas rotinas com relogios diferentes.
             try:
+                self._preparar_heartbeat()
                 self.outbox.deliver_once()
                 self._handle_commands(engine, self.outbox.check_in())
+                self._depois_do_checkin()
             except Exception as e:
                 self.logger.error(f"[SYNC] Unexpected sync error: {e}")
 
@@ -383,7 +409,107 @@ class DaemonController:
                 engine.cleanup()
         except Exception as exc:
             self.logger.error("[CORE] Engine cleanup failed: %s", exc)
+        # [C-111] Parada limpa registrada: o proximo boot sem esta marca e um
+        # reboot inesperado (queda de energia, travamento).
+        estado = getattr(self, "estado", None)
+        if estado is not None:
+            estado.marcar_parada_limpa()
         self.logger.info("[DAEMON] Shutdown complete.")
+
+    # --------------------------------------------------------------------------
+    # [C-107 a C-113] HEARTBEAT E AJUSTES POR AGENTE
+    # --------------------------------------------------------------------------
+    def _preparar_heartbeat(self):
+        """
+        Monta o heartbeat deste ciclo e o entrega ao outbox. Vitais que cruzam
+        limiar e alarmes que escalam viram gatilho da escalada (que, no modo
+        suggest, vira sugestao).
+        """
+        if not getattr(self, "heartbeat_ligado", False):
+            return
+        vitais = hb.ler_vitais()
+        boot = None
+        if not self._boot_avaliado:
+            boot = self.estado.avaliar_boot(vitais.get("boot"))
+            self._boot_avaliado = True
+        base, mudancas = self.tripwires.medir()
+        # Mudanca nao entregue (servidor fora) fica para o proximo check-in:
+        # o alarme so reporta o delta, e perder um delta e perder o fato.
+        if not base:
+            self._mudancas_nao_entregues.extend(dict(m, quando=time.time())
+                                                for m in mudancas)
+            del self._mudancas_nao_entregues[:-200]
+        try:
+            pendentes = len(self.db.get_pending_snapshots(limit=500))
+        except Exception:
+            pendentes = None
+        escalada = getattr(self, "escalada", None)
+        for gatilho in self.gatilhos_vitais.avaliar(vitais, mudancas, boot):
+            self.logger.warning("[HEARTBEAT] Gatilho dos vitais: %s", gatilho["descricao"])
+            if escalada is not None and escalada.pedir(gatilho):
+                acorda = getattr(self, "_acorda", None)
+                if acorda is not None:
+                    acorda.set()
+        bloco = {
+            "momento": time.time(),
+            "vitais": vitais,
+            "saude": hb.saude_do_agente(
+                pendentes=pendentes, banco=getattr(self.db, "db_path", None),
+                ultima_captura=self._ultima_captura,
+                falhas=getattr(self.outbox, "_failures", None)),
+            "rede": hb.ler_sockstat(),
+            "alarmes": list(self._mudancas_nao_entregues),
+            "boot": boot,
+        }
+        if base:
+            bloco["alarmes_base"] = mudancas
+        if escalada is not None:
+            bloco["sugestoes"] = escalada.recolher_sugestoes()
+            bloco["escalada"] = {"ligada": escalada.ligada, "modo": escalada.modo,
+                                 "receita": escalada.receita,
+                                 "intervalo_minimo": escalada.intervalo_minimo,
+                                 "max_cadeia": escalada.max_cadeia,
+                                 "duracao": escalada.duracao}
+        # O global (config.yaml) vai junto, para a tela mostrar de onde vem
+        # cada valor em vigor (C-112).
+        bloco["escalada_global"] = hb.validar_ajustes(
+            self.config['daemon'].get('escalation') or {})
+        self.outbox.heartbeat = bloco
+
+    def _depois_do_checkin(self):
+        """
+        Heartbeat entregue: esvazia os deltas guardados. Nao entregue: as
+        sugestoes voltam para a fila. Aplica os ajustes recebidos.
+        """
+        pendente = getattr(self.outbox, "heartbeat", None)
+        if not getattr(self, "heartbeat_ligado", False):
+            pass
+        elif pendente is None:
+            self._mudancas_nao_entregues = []
+        else:
+            if pendente.get("sugestoes") and getattr(self, "escalada", None) is not None:
+                self.escalada.sugestoes[:0] = pendente["sugestoes"]
+            self.outbox.heartbeat = None
+        ajustes = getattr(self.outbox, "ajustes_recebidos", None)
+        if ajustes is not None and ajustes != getattr(self, "_ajustes_aplicados", None):
+            self._aplicar_ajustes(ajustes)
+
+    def _aplicar_ajustes(self, recebidos):
+        """
+        [C-112] Por agente sobre global: o que o servidor mandou vale; chave
+        ausente volta ao valor do config.yaml.
+        """
+        global_cfg = dict(self.config['daemon'].get('escalation') or {})
+        efetivo = dict((k, v["valor"]) for k, v in
+                       hb.efetivos(global_cfg, recebidos).items())
+        escalada = getattr(self, "escalada", None)
+        if escalada is not None:
+            escalada.aplicar(efetivo)
+        self.gatilhos_vitais.carga_por_cpu = float(efetivo["load_per_cpu"])
+        self.gatilhos_vitais.disco_pct = int(efetivo["disk_percent"])
+        self._ajustes_aplicados = recebidos
+        self.logger.info("[ESCALATION] Ajustes em vigor: %s",
+                         ", ".join("%s=%s" % (k, efetivo[k]) for k in sorted(efetivo)))
 
     def _dormir(self, segundos):
         """

@@ -345,7 +345,8 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#128220;", "/log", "Registro de comandos"),
               ("&#9760;", "/cenarios", "Cenarios"),
               ("&#129513;", "/capacidades", "Capacidades"),
-              ("&#128230;", "/fontes", "Fontes"))
+              ("&#128230;", "/fontes", "Fontes"),
+              ("&#128465;", "/retencao", "Retencao"))
 
 
 # [F-255] Tipo de cada captura, como a barra de navegacao o diz. Os
@@ -406,7 +407,8 @@ _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
 # do proprio painel; o link continua no HTML e o JS_ACOES_POST o transforma
 # em envio de formulario, com confirmacao nos que tem risco.
 ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/',
-                   '/cmdcadencia/')
+                   '/cmdcadencia/', '/cmdescalada/', '/cmdsugestoes/',
+                   '/cmdretencao')
 
 # Codigos do aviso de volta, e o texto de cada um. So estes chegam a tela: o
 # valor vem da URL e nunca e repetido cru.
@@ -423,6 +425,11 @@ AVISOS_DA_ACAO = {
     "cadencia_invalida": ("Cadencia recusada: capture_every precisa ser 0 ou "
                           "de 60 a 604800 segundos.", "#ff4d4d"),
     "erro": ("A acao falhou no servidor: ver o log do servidor.", "#ff4d4d"),
+    "escalada": ("Ajustes da escalada gravados: o agente aplica no proximo "
+                 "check-in.", "#6bcB77"),
+    "sugestoes": ("Sugestoes dispensadas.", "#6bcB77"),
+    "retencao": ("Retencao: pedido aplicado; ver o resultado no log do "
+                 "servidor e os numeros abaixo.", "#6bcB77"),
 }
 
 # Faixa aceita e valor padrao da duracao do cenario de teste, em segundos.
@@ -1429,6 +1436,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         origem = (self.client_address or ("",))[0] if hasattr(self, "client_address") else ""
         registro.registrar(usuario, origem, self.path[:300], acao, agent_uuid, capture_id)
 
+    @staticmethod
+    def _usuario_do_pedido(controller):
+        """Quem fez a acao no painel, para o registro (mesma regra do C-184)."""
+        return (getattr(controller, "auth_user", None)
+                if getattr(controller, "auth_enabled", False)
+                else "painel sem autenticacao") or "dashboard"
+
     def _acessos_da_captura(self, controller, capture_id):
         """Acessos a captura e a conferencia da cadeia, para a aba de custodia."""
         registro = getattr(controller, "acessos", None)
@@ -1852,6 +1866,37 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self._recusa_id(alvo_cad)
                 return
             self._enfileira_cadencia(controller, alvo_cad)
+            return
+
+        elif rota.startswith('/ocioso/'):
+            # [C-107 a C-115] Painel do agente ocioso.
+            partes_oc = rota.strip('/').split('/')
+            alvo_oc = partes_oc[1] if len(partes_oc) == 2 else ""
+            if not id_valido(alvo_oc):
+                self._recusa_id(alvo_oc)
+                return
+            self._serve_ocioso(controller, alvo_oc)
+
+        elif rota.startswith('/cmdescalada/') or rota.startswith('/cmdsugestoes/'):
+            partes_oc = rota.strip('/').split('/')
+            alvo_oc = partes_oc[1] if len(partes_oc) == 2 else ""
+            if not id_valido(alvo_oc):
+                self._recusa_id(alvo_oc)
+                return
+            self._grava_escalada(controller, alvo_oc,
+                                 so_sugestoes=rota.startswith('/cmdsugestoes/'))
+            return
+
+        elif rota == '/retencao':
+            # [C-116 a C-118] Retencao por tipo de captura.
+            from src.exporters.tela_ocioso import corpo_da_retencao
+            uso = RetentionPolicy(controller.db.db_path, controller.config).usage()
+            self._set_headers()
+            self.wfile.write(self._pagina(t("Retencao"), corpo_da_retencao(uso)
+                                          ).encode("utf-8"))
+
+        elif rota == '/cmdretencao':
+            self._aplica_retencao(controller)
             return
 
         elif self.path.startswith('/custodia/'):
@@ -2373,6 +2418,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         idle_mode=host.get("idle_mode"))
                     controller.db.set_capabilities(agent_uuid,
                                                    host.get("capabilities"))
+                # [C-107 a C-113] Heartbeat do agente ocioso e, na volta, os
+                # ajustes da escalada deste agente (vazio: vale o global).
+                if isinstance(data.get("heartbeat"), dict):
+                    controller.db.record_heartbeat(agent_uuid, data["heartbeat"])
+                    controller.heartbeats_desde_limpeza += 1
+                    if controller.heartbeats_desde_limpeza >= 500:
+                        controller.heartbeats_desde_limpeza = 0
+                        RetentionPolicy(controller.db.db_path, controller.config).apply()
+                from src.core.heartbeat import validar_ajustes
+                resposta["settings"] = validar_ajustes(
+                    controller.db.get_agent_settings(agent_uuid))
                 self._reply(resposta)
                 return
 
@@ -3113,6 +3169,73 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             aviso = "cadencia" if postos else "recusado"
         self.send_response(302)
         self.send_header("Location", "/?aviso=" + aviso)
+        self.end_headers()
+
+    def _ler_formulario(self):
+        tamanho = tamanho_do_corpo(self.headers)
+        corpo = self.rfile.read(tamanho).decode("utf-8", "replace") if tamanho else ""
+        return dict((k, v[0]) for k, v in urlparse.parse_qs(corpo).items())
+
+    def _serve_ocioso(self, controller, agent_uuid):
+        """[C-107 a C-115] Vitais, alarmes, rede, sugestoes e ajustes de um agente."""
+        from src.exporters.tela_ocioso import corpo_do_agente_ocioso
+        agente = next((a for a in (controller.db.get_fleet_status() or [])
+                       if a.get("uuid") == agent_uuid), None)
+        if agente is None:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        estado = controller.db.get_idle_state(agent_uuid)
+        serie = controller.db.get_heartbeats(agent_uuid, time.time() - 86400)
+        global_cfg = ((estado.get("heartbeat") or {}).get("escalada_global") or {})
+        corpo = corpo_do_agente_ocioso(agente, estado, serie, global_cfg,
+                                       controller.db.get_agent_settings(agent_uuid))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Agente ocioso"), corpo, refresh=60
+                                      ).encode("utf-8"))
+
+    def _grava_escalada(self, controller, agent_uuid, so_sugestoes=False):
+        """Grava os ajustes do formulario (ou dispensa as sugestoes) e volta."""
+        from src.core.heartbeat import validar_ajustes
+        campos = self._ler_formulario()
+        aviso = "erro"
+        if so_sugestoes:
+            if controller.db.clear_suggestions(agent_uuid):
+                aviso = "sugestoes"
+        else:
+            ajustes = validar_ajustes(campos)
+            if controller.db.set_agent_settings(agent_uuid, ajustes,
+                                                quem=self._usuario_do_pedido(controller)):
+                controller.logger.info("[ESCALATION] Ajustes de %s gravados: %s",
+                                       agent_uuid, ajustes)
+                aviso = "escalada"
+        self.send_response(302)
+        self.send_header("Location", "/ocioso/%s?aviso=%s" % (agent_uuid, aviso))
+        self.end_headers()
+
+    def _aplica_retencao(self, controller):
+        """[C-116, C-118] Liga ou desliga o automatico, ou limpa agora."""
+        campos = self._ler_formulario()
+        tipo, acao = campos.get("tipo"), campos.get("acao")
+        quem = self._usuario_do_pedido(controller)
+        politica = RetentionPolicy(controller.db.db_path, controller.config)
+        aviso = "erro"
+        try:
+            if acao in ("ligar", "desligar"):
+                if politica.definir_automatico(tipo, acao == "ligar", quem=quem):
+                    aviso = "retencao"
+            elif acao == "limpar":
+                dias = campos.get("dias")
+                dias = int(dias) if dias not in (None, "") else None
+                if dias is None or 0 <= dias <= 36500:
+                    resultado = politica.limpar_agora(tipo, dias, quem=quem)
+                    controller.logger.warning("[RETENTION] Limpeza manual de %s: %s",
+                                              tipo, resultado)
+                    if "error" not in resultado:
+                        aviso = "retencao"
+        except (TypeError, ValueError) as exc:
+            controller.logger.warning("[RETENTION] Pedido recusado: %s", exc)
+        self.send_response(302)
+        self.send_header("Location", "/retencao?aviso=" + aviso)
         self.end_headers()
 
     def _serve_cenarios(self, controller):
@@ -4296,6 +4419,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        _esc(texto_da_cadencia(
                         a.get('capture_every'),
                         None if ocioso is None else bool(ocioso)))))
+                # [C-107 a C-115] Painel do agente ocioso.
+                proximo_html += (
+                    "<br><a class='link-ocioso' href='/ocioso/%s' title='%s' "
+                    "style='color:#4ec9b0;font-size:10px;text-decoration:none'>"
+                    "&#128147; %s</a>"
+                    % (_esc(a.get('uuid')),
+                       _esc(t("Vitais, alarmes de arquivo, rede e escalada deste agente")),
+                       _esc(t("vitais e escalada"))))
             except Exception:
                 is_online = str(a.get('status', '')).upper() == 'ONLINE'
                 seen_full = ""
@@ -4673,6 +4804,8 @@ class ServerController:
         # [C-184] Quem abriu ou baixou cada captura, no mesmo banco.
         from src.core.acessos import RegistroDeAcessos
         self.acessos = RegistroDeAcessos(sqldb.destino_da_config(config['storage']))
+        # [C-116] Heartbeats desde a ultima limpeza do tipo idle.
+        self.heartbeats_desde_limpeza = 0
         rede = config.get('network', {}) or {}
         self.public_url = (rede.get('public_url')
                            or "https://%s:%s" % (rede.get('bind_address', 'localhost'),

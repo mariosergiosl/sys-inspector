@@ -225,6 +225,11 @@ class Escalada(object):
         regras = cfg.get("rules")
         self.regras = (set(r for r in regras if r in REGRAS)
                        if isinstance(regras, (list, tuple)) else set(REGRAS))
+        # [C-113] auto: o gatilho vira captura; suggest: vira sugestao para o
+        # operador decidir na tela. [C-115] receita: quantas capturas.
+        self.modo = cfg.get("mode") if cfg.get("mode") in ("auto", "suggest") else "auto"
+        self.receita = cfg.get("recipe") if cfg.get("recipe") in ("agora", "rajada") else "agora"
+        self.sugestoes = []
         self._agora = agora
         # [AUD-074] O gatilho chega pela thread de leitura das sondas e o laco
         # principal consome: o estado da escalada so muda com a trava.
@@ -244,6 +249,12 @@ class Escalada(object):
             return False
         with self._trava:
             agora = self._agora()
+            if self.modo == "suggest":
+                # [C-113] Nada e capturado sozinho: o pedido fica como
+                # sugestao, enviada no heartbeat, e o operador decide.
+                self.sugestoes.append({"quando": agora, "gatilho": gatilho})
+                del self.sugestoes[:-20]
+                return False
             if self._inicio_cadeia and agora - self._inicio_cadeia > self.janela_da_cadeia:
                 self._cadeia = 0
                 self._inicio_cadeia = 0.0
@@ -254,6 +265,31 @@ class Escalada(object):
             if self.pendente is None:
                 self.pendente = gatilho
             return True
+
+    def aplicar(self, ajustes):
+        """
+        [C-112] Ajustes por agente vindos do servidor, ja validados (dict
+        chave -> valor). Chave ausente mantem o valor atual.
+        """
+        with self._trava:
+            if "enabled" in ajustes:
+                self.ligada = bool(ajustes["enabled"])
+            if ajustes.get("mode") in ("auto", "suggest"):
+                self.modo = ajustes["mode"]
+            if ajustes.get("recipe") in ("agora", "rajada"):
+                self.receita = ajustes["recipe"]
+            if "min_interval" in ajustes:
+                self.intervalo_minimo = _inteiro(ajustes["min_interval"], 120, 30, 86400)
+            if "max_chain" in ajustes:
+                self.max_cadeia = _inteiro(ajustes["max_chain"], 3, 1, 20)
+            if "capture_duration" in ajustes:
+                self.duracao = _inteiro(ajustes["capture_duration"], 30, 5, 600)
+
+    def recolher_sugestoes(self):
+        """Sugestoes acumuladas desde o ultimo heartbeat (e as esvazia)."""
+        with self._trava:
+            saida, self.sugestoes = self.sugestoes, []
+        return saida
 
     def tem_pendente(self):
         """Ha escalada esperando (lida com a trava)."""
@@ -280,8 +316,12 @@ class Escalada(object):
             self._cadeia += 1
             self._ultima = agora
             cadeia = self._cadeia
+        from src.core.heartbeat import RECEITAS
+        receita = RECEITAS.get(self.receita) or RECEITAS["agora"]
         return {"gatilho": gatilho, "cadeia": cadeia, "max_cadeia": self.max_cadeia,
-                "intervalo_minimo": self.intervalo_minimo, "duracao": self.duracao}
+                "intervalo_minimo": self.intervalo_minimo,
+                "duracao": receita["duracao"] or self.duracao,
+                "receita": self.receita, "capturas": receita["capturas"]}
 
     def encerrar_cadeia(self):
         """Sem achado novo: a cadeia termina e a proxima escalada recomeca do 1."""

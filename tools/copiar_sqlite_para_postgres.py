@@ -62,13 +62,18 @@ TABELAS = (
     ("agent_commands", "id"),
     ("events", "id"),
     ("executed_commands", "command_id"),
+    ("heartbeats", "id"),
+    ("agent_settings", "agent_uuid"),
+    ("retention_settings", "tipo"),
+    ("evidence_access", "id"),
 )
-COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events")
+COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
+                 "heartbeats", "evidence_access")
 # Chave de texto: a ordem do ORDER BY muda entre os motores (idioma do banco no
 # PostgreSQL, binaria no SQLite), entao essas tabelas sao ordenadas em Python.
 # Sao as pequenas (um registro por agente); as grandes tem chave inteira e sao
 # lidas em lotes ja ordenadas pelo banco.
-CHAVE_DE_TEXTO = ("agents", "agent_priority")
+CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings")
 LOTE = 500
 
 SAIDA_OK = 0
@@ -88,6 +93,14 @@ def criar_esquema(destino, pasta_estado):
     CommandQueue(destino)
     EventStore(destino)
     ExecutionLedger(destino)
+    from src.core.acessos import RegistroDeAcessos
+    from src.core.retention import RetentionPolicy
+    RegistroDeAcessos(destino)
+    pol = RetentionPolicy(destino)
+    from contextlib import closing
+    with closing(pol._conn()) as conn:
+        pol._ensure_schema(conn)
+        conn.commit()
 
 
 def copia_consistente(origem, pasta):
