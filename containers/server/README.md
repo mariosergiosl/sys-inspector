@@ -47,7 +47,8 @@ podman run -d --name sys-inspector-server -p 127.0.0.1:8443:8443 \
 
 ## With PostgreSQL (docker-compose)
 
-`docker-compose.yml` starts the server with a PostgreSQL 16 container. The
+`docker-compose.yml` starts the server with a PostgreSQL 16 container, from the
+openSUSE image (`registry.opensuse.org/opensuse/postgres:16`), as the server. The
 database is reachable only on the compose network (no published port), and its
 password is a compose secret read from `segredo/pg_password.txt`, next to the file,
 never from the environment or from the server configuration.
@@ -66,7 +67,7 @@ docker compose up -d --build        # or: podman-compose up -d --build
   password applies on restart.
 - The folder `segredo/` (mode 0700) is what keeps the other accounts of the host
   away from the password; the file is 0644 because the two container users
-  (`postgres`, uid 999, and `siserver`, uid 990) read it through the bind mount,
+  (`postgres`, uid 499, and `siserver`, uid 990) read it through the bind mount,
   which does not pass through the folder permission.
 - `segredo/` is in `.dockerignore` and `.gitignore`, so it never enters the image
   nor the repository.

@@ -47,7 +47,8 @@ podman run -d --name sys-inspector-server -p 127.0.0.1:8443:8443 \
 
 ## Com PostgreSQL (docker-compose)
 
-O `docker-compose.yml` sobe o servidor com um contêiner de PostgreSQL 16. O
+O `docker-compose.yml` sobe o servidor com um contêiner de PostgreSQL 16, da
+imagem do openSUSE (`registry.opensuse.org/opensuse/postgres:16`), como o servidor. O
 banco só é alcançável pela rede do compose (sem porta publicada), e a senha é
 um segredo do compose lido de `segredo/pg_password.txt`, ao lado do arquivo, nunca do
 ambiente nem da configuração do servidor.
@@ -66,7 +67,7 @@ docker compose up -d --build        # ou: podman-compose up -d --build
   senha trocada valha no reinício.
 - É a pasta `segredo/` (modo 0700) que impede as outras contas do host de ler a
   senha; o arquivo fica 0644 porque os dois usuários dos contêineres
-  (`postgres`, uid 999, e `siserver`, uid 990) o leem pela montagem, que não
+  (`postgres`, uid 499, e `siserver`, uid 990) o leem pela montagem, que não
   passa pela permissão da pasta.
 - A pasta `segredo/` está no `.dockerignore` e no `.gitignore`, e nunca entra na
   imagem nem no repositório.

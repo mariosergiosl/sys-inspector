@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
+- **PostgreSQL container on openSUSE.** `docker-compose.yml` now takes
+  `registry.opensuse.org/opensuse/postgres:16`, like the server image; the
+  data volume moves to `/var/lib/pgsql/data`. An existing `si-pg` volume
+  from the Docker Hub image is not read by the new one: copy the data with
+  `pg_dump` before switching.
 - **Configuration and READMEs for the new server features.** `config.yaml`
   gains the `packages` section (agent inventory) and the `vulnerability`
   section (priority thresholds, with the rule written next to them). The

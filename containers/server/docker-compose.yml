@@ -12,9 +12,16 @@
 #
 #              The file stays in a folder of mode 0700 (segredo/): the folder
 #              keeps the other accounts of the host out, and the file itself
-#              is 0644 so that the two container users (postgres, uid 999,
+#              is 0644 so that the two container users (postgres, uid 499,
 #              and siserver, uid 990) read it through the bind mount, which
 #              does not pass through the folder permission (AUD-082).
+#
+#              Both images are built on openSUSE (D-048: the server, its
+#              container and the PostgreSQL container run on SLE and openSUSE
+#              only). The PostgreSQL image of registry.opensuse.org takes the
+#              same POSTGRES_* variables as the Docker Hub one; it differs in
+#              the data folder (/var/lib/pgsql/data) and in the postgres uid
+#              (499), measured on 2026-11-30 with the 16.16 image.
 #
 # USAGE:       cd containers/server
 #              install -d -m 0700 segredo
@@ -29,7 +36,7 @@
 
 services:
   postgres:
-    image: docker.io/library/postgres:16
+    image: registry.opensuse.org/opensuse/postgres:16
     environment:
       POSTGRES_USER: sysinspector
       POSTGRES_DB: sysinspector
@@ -37,7 +44,7 @@ services:
     secrets:
       - pg_password
     volumes:
-      - si-pg:/var/lib/postgresql/data
+      - si-pg:/var/lib/pgsql/data
     healthcheck:
       # -h 127.0.0.1: during initdb the image answers on the Unix socket only;
       # over TCP the check passes only when the server takes connections (AUD-089).
