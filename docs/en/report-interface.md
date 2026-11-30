@@ -294,7 +294,16 @@ A card opens when its line is clicked or when a button in another tab leads to i
 todas", at the top of the tab, open or close all of them. In every tab, what explains the tab (sources, criteria,
 standards, the LGPD reference) sits at the top, collapsed, and the content comes after: "Normas e base de cada uma" in
 Collection and Custody, "Fontes e criterio" in Vulnerabilities, "LGPD" and "Fontes e atribuicao" in Controls and
-Response, "Fonte do catalogo" in ATT&CK. In a test scenario capture, the scenario check comes collapsed, with the verdict on
+Response, "Fonte do catalogo" in ATT&CK.
+
+The **Visao em 3 camadas** button, in the report bar, opens the page `/normas/<uuid>?capture=<id>` in a new tab, with
+the capture in three columns: the technical fact (findings with ATT&CK technique and PID, vulnerabilities with an
+action priority, with CWE when the KEV catalog gives it), the response (D3FEND defensive techniques by tactic,
+recommendation and referral of each finding, version that fixes each package) and custody and governance (collection
+requirements measured in the capture, NIST SP 800-53 controls, CIS Controls and CSF 2.0 subcategories, the LGPD
+reference). Clicking an item highlights, in the three columns, what links to it by technique (a sub-technique also
+links to its parent), by process or by CVE; clicking again, or Esc, clears it. What the tool does not measure is
+written as such: SCAP compliance, SSVC and the link to NIST SP 800-61, for which there is no published mapping. In a test scenario capture, the scenario check comes collapsed, with the verdict on
 the title line, and opens by itself when a generated artifact was not detected.
 
 A finding that concerns a process carries a **View process** button, which jumps

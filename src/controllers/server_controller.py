@@ -1658,6 +1658,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
             self._serve_executivo(controller, alvo_ex)
 
+        elif rota.startswith('/normas/'):
+            # [C-183] Visao em 3 camadas de uma captura. Exatamente
+            # /normas/<uuid>, como /executivo/: segmento a mais e recusado.
+            partes_tc = rota.strip('/').split('/')
+            alvo_tc = partes_tc[1] if len(partes_tc) == 2 else ""
+            if not id_valido(alvo_tc):
+                self._recusa_id(alvo_tc)
+                return
+            self._serve_tres_camadas(controller, alvo_tc)
+
         elif rota.startswith('/detalhe/'):
             # [F-064] /detalhe/<uuid>/<pid>?capture=<id>: o detalhe de UM
             # processo da captura, para a tela reduzida.
@@ -1944,6 +1954,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        % (agent_uuid, int(escolhido.get("id")),
                           _esc(t("Relatorio executivo desta captura")),
                           _ESTILO_BOTAO_BARRA, _esc(t("Relatorio executivo"))))
+                    # [C-183] Visao em 3 camadas, em nova aba.
+                    + ("<a href=\"/normas/%s?capture=%d\" target=\"_blank\" "
+                       "rel=\"noopener\" title=\"Fato tecnico, resposta e "
+                       "custodia desta captura, ligados entre si (nova aba)\" "
+                       "style=\"%s;margin-left:6px\">&#9776; Visao em 3 camadas</a>"
+                       % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
@@ -2704,6 +2720,26 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
         dados = gerar_relatorio_executivo(data, tree, __version__,
                                           link_tecnico=link).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _serve_tres_camadas(self, controller, agent_uuid):
+        """[C-183] Visao em 3 camadas da captura pedida (ou da mais recente)."""
+        from src.exporters.visao_tres_camadas import gerar_visao_tres_camadas
+        captura_pedida = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                          .get("capture") or [None])[0]
+        data, _tree, escolhido, _hist = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
+        dados = gerar_visao_tres_camadas(data, __version__,
+                                         link_tecnico=link).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))

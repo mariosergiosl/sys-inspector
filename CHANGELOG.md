@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
+- **Three-layer view of a capture.** A new page, opened in a new tab from the
+  report bar (`/normas/<uuid>?capture=<id>`), shows the technical fact, the
+  response and custody and governance side by side; clicking an item highlights
+  what links to it by technique, process or CVE in the other layers. What is
+  not measured (SCAP, SSVC, NIST SP 800-61) is written as such.
 - **Collapsed blocks where the tab opened on detail.** The control cards
   start collapsed, one line per technique with the counts and the jump buttons,
   and open when reached from another tab ("Expandir todas" and "Recolher todas"

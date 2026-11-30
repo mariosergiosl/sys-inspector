@@ -290,7 +290,16 @@ salto. O cartão abre ao clicar na linha ou quando se chega a ele por um botão 
 "Recolher todas", no topo da aba, abrem ou fecham todos. Em todas as abas, o que explica a aba (fontes, critério,
 normas, a referência da LGPD) fica no topo, recolhido, e o conteúdo vem depois: "Normas e base de cada uma" na Coleta e
 Custódia, "Fontes e critério" em Vulnerabilidades, "LGPD" e "Fontes e atribuição" em Controles e Resposta, "Fonte do
-catálogo" em ATT&CK. Numa captura de cenário de teste, a aferição do cenário vem recolhida, com o veredito na linha do
+catálogo" em ATT&CK.
+
+O botão **Visão em 3 camadas**, na barra do relatório, abre em nova aba a página `/normas/<uuid>?capture=<id>`, com a
+captura em três colunas: o fato técnico (achados com a técnica ATT&CK e o PID, vulnerabilidades com prioridade de
+ação, com CWE quando o catálogo KEV informa), a resposta (técnicas defensivas do D3FEND por tática, recomendação e
+encaminhamento de cada achado, versão que corrige cada pacote) e a custódia e governança (requisitos de coleta medidos
+na captura, controles do NIST SP 800-53, CIS Controls e subcategorias do CSF 2.0, referência da LGPD). Clicar num item
+destaca, nas três colunas, o que se liga a ele pela técnica (a subtécnica liga também à técnica-mãe), pelo processo ou
+pela CVE; clicar de novo, ou Esc, limpa. O que a ferramenta não mede aparece escrito: a conformidade SCAP, o SSVC e a
+ligação com o NIST SP 800-61, para a qual não há mapeamento publicado. Numa captura de cenário de teste, a aferição do cenário vem recolhida, com o veredito na linha do
 título, e abre sozinha quando algum artefato gerado não foi detectado.
 
 Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula
