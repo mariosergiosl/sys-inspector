@@ -299,7 +299,17 @@ encaminhamento de cada achado, versão que corrige cada pacote) e a custódia e 
 na captura, controles do NIST SP 800-53, CIS Controls e subcategorias do CSF 2.0, referência da LGPD). Clicar num item
 destaca, nas três colunas, o que se liga a ele pela técnica (a subtécnica liga também à técnica-mãe), pelo processo ou
 pela CVE; clicar de novo, ou Esc, limpa. O que a ferramenta não mede aparece escrito: a conformidade SCAP, o SSVC e a
-ligação com o NIST SP 800-61, para a qual não há mapeamento publicado. Numa captura de cenário de teste, a aferição do cenário vem recolhida, com o veredito na linha do
+ligação com o NIST SP 800-61, para a qual não há mapeamento publicado.
+
+Os botões **SBOM CycloneDX** e **SBOM SPDX**, na mesma barra, baixam o inventário de pacotes da captura como arquivo
+JSON (CycloneDX 1.5 ou SPDX 2.3), pela rota `/sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx`, com o nome do host e o
+instante da coleta no nome do arquivo. O servidor monta o documento a partir do que o agente mandou; captura sem o
+inventário de pacotes (agente anterior ao coletor, ou coletor desligado) responde que não há o que gerar.
+
+A tela **Fontes**, no menu do servidor (`/fontes`), mostra cada base que o servidor usa para cruzar as capturas (OVAL,
+EPSS e KEV; os mapeamentos do CTID, a planilha do NIST OLIR e o D3FEND): itens, data do conteúdo publicado, quando foi
+obtida e há quantos dias, SHA-256, origem (baixada ou importada) e atribuição. Tipo que falta aparece com o comando que
+o traz. A tela só mostra; baixar e importar continuam sendo feitos no servidor, pelo comando. Numa captura de cenário de teste, a aferição do cenário vem recolhida, com o veredito na linha do
 título, e abre sozinha quando algum artefato gerado não foi detectado.
 
 Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula

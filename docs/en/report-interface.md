@@ -303,7 +303,17 @@ recommendation and referral of each finding, version that fixes each package) an
 requirements measured in the capture, NIST SP 800-53 controls, CIS Controls and CSF 2.0 subcategories, the LGPD
 reference). Clicking an item highlights, in the three columns, what links to it by technique (a sub-technique also
 links to its parent), by process or by CVE; clicking again, or Esc, clears it. What the tool does not measure is
-written as such: SCAP compliance, SSVC and the link to NIST SP 800-61, for which there is no published mapping. In a test scenario capture, the scenario check comes collapsed, with the verdict on
+written as such: SCAP compliance, SSVC and the link to NIST SP 800-61, for which there is no published mapping.
+
+The **SBOM CycloneDX** and **SBOM SPDX** buttons, in the same bar, download the package inventory of the capture as a
+JSON file (CycloneDX 1.5 or SPDX 2.3), through `/sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx`, with the host name
+and the collection time in the file name. The server builds the document from what the agent sent; a capture without
+the package inventory (agent older than the collector, or collector disabled) answers that there is nothing to build.
+
+The **Fontes** screen, in the server menu (`/fontes`), shows each base the server uses to cross the captures (OVAL,
+EPSS and KEV; the CTID mappings, the NIST OLIR workbook and D3FEND): items, date of the published content, when it was
+obtained and how many days ago, SHA-256, origin (downloaded or imported) and attribution. A missing type shows the
+command that brings it. The screen only shows; downloading and importing are still done on the server, by command. In a test scenario capture, the scenario check comes collapsed, with the verdict on
 the title line, and opens by itself when a generated artifact was not detected.
 
 A finding that concerns a process carries a **View process** button, which jumps

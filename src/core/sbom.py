@@ -211,3 +211,18 @@ def spdx(bloco, host=None, momento=None, namespace=None):
         "packages": pacotes,
         "relationships": relacoes,
     }
+
+
+def documento_da_captura(data, formato, host=None):
+    """
+    [D-040] Documento SBOM (dict) do inventario de pacotes de uma captura, no
+    formato pedido ("cyclonedx" ou "spdx"), ou None quando a captura nao traz o
+    bloco "packages" com itens (agente anterior ao coletor, ou coletor
+    desligado). host vai para os metadados (hostname, agent_uuid, snap_id).
+    """
+    bloco = (data or {}).get("packages")
+    if not isinstance(bloco, dict) or not bloco.get("items"):
+        return None
+    if formato == "spdx":
+        return spdx(bloco, host=host)
+    return cyclonedx(bloco, host=host)

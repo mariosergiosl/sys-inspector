@@ -133,6 +133,7 @@ INGLES = {
     "Registro de comandos": "Command log",
     "Cenarios": "Scenarios",
     "Capacidades": "Capabilities",
+    "Fontes": "Sources",
     "Idioma da interface": "Interface language",
     "Voltar": "Back",
     # Avisos de volta das acoes

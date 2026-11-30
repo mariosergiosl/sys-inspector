@@ -344,7 +344,8 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#128203;", "/queue", "Fila"),
               ("&#128220;", "/log", "Registro de comandos"),
               ("&#9760;", "/cenarios", "Cenarios"),
-              ("&#129513;", "/capacidades", "Capacidades"))
+              ("&#129513;", "/capacidades", "Capacidades"),
+              ("&#128230;", "/fontes", "Fontes"))
 
 
 # [F-255] Tipo de cada captura, como a barra de navegacao o diz. Os
@@ -943,6 +944,78 @@ def controles_da_captura(controller, findings):
     except Exception as exc:
         logging.getLogger("ServerCtrl").error("Cruzamento de controles falhou: %s", exc)
         return {"situacao": "falha ao avaliar: %s" % exc, "tecnicas": []}
+
+
+# ------------------------------------------------------------------------------
+# [D-040] SBOM da captura e [C-069, C-183] tela de situacao das fontes
+# ------------------------------------------------------------------------------
+FORMATOS_SBOM = ("cyclonedx", "spdx")
+
+
+def sbom_da_captura(data, formato, host, agent_uuid, snap_id):
+    """[D-040] SBOM da captura, montado por src/core/sbom.py (ou None)."""
+    from src.core import sbom
+    return sbom.documento_da_captura(data, formato, {
+        "hostname": host, "agent_uuid": agent_uuid, "snap_id": snap_id})
+
+
+def _linha_da_fonte(chave, e, agora):
+    """Uma linha da tela das fontes, a partir da entrada do manifesto."""
+    obtido = e.get("obtido_em") or 0
+    dias = int((agora - obtido) // 86400) if obtido else None
+    # Data, itens e impressao sem quebra; a origem (URL longa) quebra nela.
+    return ("<tr class='item'><td><b>%s</b></td><td style='white-space:nowrap'>%s</td>"
+            "<td style='white-space:nowrap;font-size:12px'>%s</td>"
+            "<td style='white-space:nowrap'>%s%s</td>"
+            "<td style='white-space:nowrap'><code style='word-break:normal'>%s</code></td>"
+            "<td style='font-size:11px;word-break:break-all'>%s</td>"
+            "<td style='font-size:11px'>%s</td></tr>"
+            % (_esc(chave), _esc(e.get("itens")), _esc(e.get("conteudo_de") or "nao informado"),
+               _fmt_datahora(obtido) if obtido else "nao informada",
+               (" <span style='color:#a0a0a0;font-size:11px'>(%d dia(s))</span>" % dias)
+               if dias is not None else "",
+               _esc((e.get("sha256") or "")[:16]), _esc(e.get("origem") or "nao informada"),
+               _esc(e.get("atribuicao") or "")))
+
+
+def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None):
+    """
+    Corpo HTML da tela /fontes: cada base guardada no servidor (tipo, itens,
+    data do conteudo, quando foi obtida e ha quantos dias, SHA-256, origem e
+    atribuicao) e cada tipo que falta, com o comando que o traz. A tela so
+    le o manifesto; baixar e importar continuam no comando (D-041).
+    """
+    from src.core import controls, vulndb
+    agora = time.time() if agora is None else agora
+    cab = ("<tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
+           "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr>")
+    partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>Bases que o "
+              "servidor usa para cruzar as capturas. Esta tela so mostra o que esta "
+              "guardado; baixar e importar sao feitos no servidor, pelo comando, e a "
+              "data do conteudo e a do arquivo publicado, nao a do download.</div>"]
+    grupos = (("Vulnerabilidades (OVAL, EPSS, KEV)", fontes_vuln, vulndb.TIPOS,
+               "--vuln-baixar <produto>", "--vuln-importar <arquivo> --vuln-tipo <tipo>"),
+              ("Controles e resposta (CTID, NIST OLIR, D3FEND)", fontes_ctl, controls.TIPOS,
+               "--controles-baixar",
+               "--controles-importar <arquivo> --controles-tipo <tipo>"))
+    for titulo, fontes, tipos, baixar, importar in grupos:
+        manifesto = fontes.manifesto() if fontes is not None else {}
+        linhas = "".join(_linha_da_fonte(k, manifesto[k], agora) for k in sorted(manifesto))
+        presentes = set((e or {}).get("tipo") for e in manifesto.values())
+        faltam = [t for t in tipos if t not in presentes]
+        partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _esc(titulo))
+        if linhas:
+            partes.append("<table>%s%s</table>" % (cab, linhas))
+        else:
+            partes.append("<div class='aviso'>Nenhuma base guardada: as abas do relatorio "
+                          "mostram \"nao avaliado\".</div>")
+        if faltam:
+            partes.append("<div style='font-size:12px;color:#ffd166;margin:6px 0 14px'>"
+                          "Nao guardada(s): %s. Para trazer, no servidor: "
+                          "<code>main.py --mode server %s</code> ou "
+                          "<code>main.py --mode server %s</code>.</div>"
+                          % (_esc(", ".join(faltam)), _esc(baixar), _esc(importar)))
+    return "".join(partes)
 
 
 def epoch_do_last_seen(texto):
@@ -1617,6 +1690,23 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif rota == '/capabilities':
             self._serve_capabilities(controller)
 
+        elif rota == '/fontes':
+            # [C-069, C-183] Situacao das bases guardadas no servidor.
+            self._set_headers()
+            self.wfile.write(self._pagina(
+                t("Fontes"), corpo_da_tela_das_fontes(
+                    fontes_de_vulnerabilidade(controller),
+                    fontes_de_controles(controller))).encode("utf-8"))
+
+        elif rota.startswith('/sbom/'):
+            # [D-040] /sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx
+            partes_sb = rota.strip('/').split('/')
+            alvo_sb = partes_sb[1] if len(partes_sb) == 2 else ""
+            if not id_valido(alvo_sb):
+                self._recusa_id(alvo_sb)
+                return
+            self._serve_sbom(controller, alvo_sb)
+
         elif rota == '/queue':
             self._serve_queue(controller)
 
@@ -1960,6 +2050,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "custodia desta captura, ligados entre si (nova aba)\" "
                        "style=\"%s;margin-left:6px\">&#9776; Visao em 3 camadas</a>"
                        % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
+                    # [D-040] SBOM da captura nos dois formatos, como arquivo.
+                    + "".join("<a href=\"/sbom/%s?capture=%d&amp;formato=%s\" "
+                              "title=\"SBOM desta captura (%s, JSON)\" "
+                              "style=\"%s;margin-left:6px\">&#128230; SBOM %s</a>"
+                              % (agent_uuid, int(escolhido.get("id")), f, r,
+                                 _ESTILO_BOTAO_BARRA, r)
+                              for f, r in (("cyclonedx", "CycloneDX"), ("spdx", "SPDX")))
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
@@ -2725,6 +2822,56 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(dados)))
         self.end_headers()
         self.wfile.write(dados)
+
+    def _serve_sbom(self, controller, agent_uuid):
+        """[D-040] SBOM (CycloneDX 1.5 ou SPDX 2.3, JSON) de uma captura."""
+        import json as _json
+        args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        formato = (args.get("formato") or ["cyclonedx"])[0]
+        if formato not in FORMATOS_SBOM:
+            self._responde_erro(400, "Formato de SBOM invalido: use cyclonedx ou spdx.")
+            return
+        historico = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
+        if not historico:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        pedida = (args.get("capture") or [None])[0]
+        escolhido = historico[0]
+        if pedida is not None:
+            escolhido = next((c for c in historico if str(c.get("id")) == str(pedida)), None)
+            if escolhido is None:
+                self._responde_erro(404, "Captura nao encontrada para este agente.")
+                return
+        data = controller.decrypt(controller.db.get_snapshot_details(escolhido["id"]))
+        if not data:
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi "
+                                "possivel decifra-la.")
+            return
+        host = ""
+        for agente in (controller.db.get_agents() or []):
+            if str(agente.get("uuid")) == agent_uuid:
+                host = str(agente.get("hostname") or "")
+                break
+        documento = sbom_da_captura(data, formato, host or None, agent_uuid,
+                                    escolhido.get("id"))
+        if documento is None:
+            self._responde_erro(404, "Esta captura nao traz o inventario de pacotes "
+                                "(agente anterior ao coletor, ou coletor desligado).")
+            return
+        # Nome como o do relatorio: host e instante da coleta, so caracteres
+        # seguros para nome de arquivo e para o cabecalho.
+        host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
+        momento = datetime.datetime.fromtimestamp(
+            float(escolhido.get("timestamp") or 0)).strftime("%Y%m%d-%H%M%S")
+        nome = "sys-inspector_%s_%s_%s.json" % (host, momento, formato)
+        corpo = _json.dumps(documento, indent=1, sort_keys=True).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
 
     def _serve_tres_camadas(self, controller, agent_uuid):
         """[C-183] Visao em 3 camadas da captura pedida (ou da mais recente)."""
