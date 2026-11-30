@@ -277,6 +277,17 @@ Response and ATT&CK through the technique. A destination with no link for that f
 in its tooltip (finding without a process, finding without a technique). Each tab has the way back: the
 vulnerability row and the controls row lead to the findings, and the technique card leads to its controls.
 
+The Findings tab opens with a summary: how many findings, how many point to a process, how many cite a technique (and
+how many distinct techniques) and which collectors they come from. A finding whose collector did not declare the
+confidence shows "confidence not declared", in grey. The ATT&CK tab opens with the summary (techniques, tactics, how
+many linked to a process and how many with a published control or response) and with a compact matrix: the tactics in
+columns, in kill chain order, and the techniques of this capture in each column, coloured by the highest severity;
+clicking leads to the card. Each card says how many D3FEND defenses, NIST SP 800-53 controls and CIS safeguards the
+technique has, and the collapsed "Catalog source" block says where name, tactic and description come from. Priority and
+severity (Vulnerabilities) and state (Collection and Custody) show as coloured pills, keeping the text; the Controls
+and Response tab shows one card per technique, with the buttons in the header, the response on one side and the
+controls on the other. Every jump button has the same style, and the destination keeps an outline after the jump.
+
 A finding that concerns a process carries a **View process** button, which jumps
 to it in the tree and highlights it. This happens in two cases: when the finding
 **names the PID** (writable-and-executable memory, hidden process, thread count
@@ -417,7 +428,8 @@ more).
 In the Probe Signals block, the signals that fired come first, with their
 explanation; the others stay on screen, in a collapsed block that says how many
 did not fire and how many were not measured, each one also with the explanation of
-what the probe looks for. In the Security Forensics block, each reason carries the
+what the probe looks for. The explanation is the same for every process, so it comes once in the report and fills
+the line when the block is opened or when the page is printed. In the Security Forensics block, each reason carries the
 explanation of the matching badge below it. Libraries from the system
 directories and descriptors without a name (sockets, pipes, anonymous inodes) are
 collapsed the same way, with the count in the title; what is out of the ordinary

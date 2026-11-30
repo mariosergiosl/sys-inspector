@@ -113,3 +113,75 @@ def test_tainted_sem_traducao():
 def test_attack_sem_invasoes_reais():
     atk = hr.render_attack_panel([_achado(technique="T1014")])
     assert "reais" not in atk and "documentadas a partir de ataques observados" in atk
+
+
+# ------------------------------------------------------------------------------
+# UX-020, F-431 e F-426 (2026-11-30): unificacao visual, abas Findings e ATT&CK
+# no padrao das novas, explicacao dos sinais uma vez por relatorio.
+# ------------------------------------------------------------------------------
+def test_pilulas_de_prioridade_gravidade_e_estado():
+    vuln = hr._linha_vuln({"cve": "CVE-1", "pacotes": [], "escuta": [], "em_uso": [],
+                           "prioridade": "alta", "gravidade": "Important"}, set())
+    assert "<span class='pilula' style='background:#ff8c42'" in vuln
+    assert vuln.count("class='pilula'") == 2
+    html, _ = hr.render_coleta_e_custodia({})
+    assert "<td class='col-estado'><span class='pilula'" in html
+    assert ".pilula {" in CSS_BASE
+
+
+def test_controles_em_cartao_por_tecnica():
+    linha = {"tecnica": "T1014", "d3fend": None, "d3fend_estado": "fora da base",
+             "nist": None, "nist_estado": "fora da base", "cis": None,
+             "cis_estado": "fora da base", "csf": None}
+    bloco = hr._bloco_da_tecnica(linha, {})
+    assert bloco.startswith("<div class='ctl-card' id='ctl-T1014'>")
+    assert "<div class='ctl-grade'>" in bloco and bloco.count("class='ctl-tit'") == 4
+    assert ".ctl-grade { display:grid;" in CSS_BASE
+
+
+def test_um_estilo_para_os_botoes_de_salto():
+    assert ".atk-back, .fnd-nav .fnd-ir {" in CSS_BASE
+
+
+def test_layout_medido_ao_vivo():
+    assert ".legend .leg-grp { flex-wrap:wrap;" in CSS_BASE
+    assert "scroll-margin-top: 140px" in CSS_BASE
+    aviso = CSS_BASE.split(".aviso-pivo {", 1)[1][:200]
+    assert "bottom: 16px" in aviso and "top: 12px" not in aviso
+    assert "tr.pivot-target td { box-shadow:" in CSS_BASE
+    assert "td.col-quando, .fnd-ev-tab td.col-pid { white-space:nowrap; }" in CSS_BASE
+    assert "word-break:break-all" not in CSS_BASE.split(".fnd-ev-tab td {", 1)[1][:200]
+
+
+def test_texto_do_filtro_vazio_e_destaque_das_vulnerabilidades():
+    assert "'Nenhum achado para '" in JS_BLOCK and ".replace(/^PID /, 'o PID ')" in JS_BLOCK
+    assert "marcaFiltroFindings('PID ' + pidList" in JS_BLOCK
+    assert "classList.add('vuln-destaque', 'pivot-target')" in JS_BLOCK
+
+
+def test_resumo_e_confianca_nao_informada_na_aba_findings():
+    html = hr.render_findings_panel([_achado(technique="T1014", related_pids=[5]),
+                                     _achado(source="persistence")])
+    assert "<b>2 achado(s)</b>: 1 apontam processo, 1 citam tecnica" in html
+    assert "fonte(s): heuristic, persistence" in html
+    assert "confianca nao informada" in html
+
+
+def test_attack_com_resumo_matriz_controles_e_fonte():
+    from src.core import controls as ctl
+    r = ctl.cruzar(["T1014"], None)
+    atk = hr.render_attack_panel([_achado(technique="T1014", related_pids=[5])], r)
+    assert "<b>1 tecnica(s)</b> em 1 tatica(s): 1 ligada(s) a processo" in atk
+    assert "class='atk-matriz'" in atk and "class='atk-cel' data-tid='T1014'" in atk
+    assert "Controles e resposta:" in atk and "Fonte do catalogo" in atk
+    sem = hr.render_attack_panel([_achado(technique="T1014")])
+    assert "controles nao avaliados nesta captura" in sem
+
+
+def test_explicacao_dos_sinais_uma_vez_por_relatorio():
+    pagina = hr._com_dicionario_de_sinais("<html><body><script>var s='</body>';</script>"
+                                         "</body></html>")
+    # Inserido antes do ULTIMO </body>: o primeiro fica dentro de uma string.
+    assert pagina.count("window.SI_SINAIS") == 1
+    assert pagina.index("window.SI_SINAIS") > pagina.index("var s='</body>'")
+    assert "function preencheSinais" in JS_BLOCK and "'beforeprint'" in JS_BLOCK

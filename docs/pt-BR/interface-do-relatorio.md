@@ -273,6 +273,17 @@ ligação para aquele achado aparece apagado, com o motivo na dica (achado sem p
 tem o caminho de volta: a linha de vulnerabilidade e a linha de controles levam aos achados, e o cartão da técnica
 leva aos controles dela.
 
+A aba Findings abre com um resumo: quantos achados, quantos apontam processo, quantos citam técnica (e quantas técnicas
+distintas) e de quais coletores eles vêm. Achado cujo coletor não declarou a confiança mostra "confiança não
+informada", em cinza. A aba ATT&CK abre com o resumo (técnicas, táticas, quantas ligadas a processo e quantas com
+controle ou resposta publicada) e com uma matriz compacta: as táticas em colunas, na ordem do kill chain, e as técnicas
+desta captura em cada coluna, com a cor da maior severidade; clicar leva ao cartão. Cada cartão diz quantas defesas
+D3FEND, controles do NIST SP 800-53 e salvaguardas CIS a técnica tem, e o bloco recolhido "Fonte do catálogo" diz de
+onde vêm o nome, a tática e a descrição. Prioridade e gravidade (Vulnerabilidades) e estado (Coleta e Custódia)
+aparecem em pílulas coloridas, sem perder o texto; a aba Controles e Resposta mostra um cartão por técnica, com os
+botões no cabeçalho, a resposta de um lado e os controles do outro. Todo botão de salto tem o mesmo estilo, e o
+destino fica marcado com contorno depois do salto.
+
 Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula
 para ele na árvore e o destaca. Isso acontece em dois casos: quando o achado
 **nomeia o PID** (memória gravável-e-executável, processo oculto, divergência de
@@ -405,7 +416,8 @@ mais).
 
 No bloco Probe Signals, os sinais que dispararam vêm primeiro, com a explicação;
 os demais continuam na tela, num bloco recolhido que diz quantos estão sem disparo
-e quantos não foram medidos, cada um também com a explicação do que a sonda procura.
+e quantos não foram medidos, cada um também com a explicação do que a sonda procura. A explicação é a mesma em todo
+processo, então vem uma vez só no relatório e entra na linha quando o bloco é aberto ou quando a página é impressa.
 No bloco Security Forensics, cada motivo traz abaixo dele a explicação do badge
 correspondente. Bibliotecas dos diretórios do sistema e descritores
 sem nome (sockets, pipes, inodes anônimos) ficam recolhidos da mesma forma, com a

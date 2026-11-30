@@ -307,7 +307,7 @@ def test_filtro_de_severidade_zerado_diz_que_nao_ha_achado():
       siResultado({vazio: vazio, pilula: pilula,
                    depois: document.getElementById('fnd-filtro-ativo').style.display});
     """)
-    assert "Nenhum achado Critical" in r["vazio"]
+    assert "Nenhum achado para a severidade Critical" in r["vazio"]   # UX-020
     assert "Critical" in r["pilula"]
     assert r["depois"] == "none"
 

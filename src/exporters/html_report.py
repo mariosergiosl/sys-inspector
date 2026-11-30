@@ -765,7 +765,7 @@ def _render_probe_signals(node):
         # exatamente com a chave de badges.TAG_MAP para os 13 sinais do
         # F-201 (cred_change -> CRED_CHANGE, etc.).
         icone = badges_reg.TAG_MAP.get(chave_risco.upper(), ("", "", "", ""))[0]
-        rows.append((icone, rotulo, texto, significado, estado))
+        rows.append((icone, rotulo, texto, significado, estado, chave_risco))
 
     # [D-020] Quarta violacao encontrada olhando a tela com o Mario: o
     # bloco de sinais das sondas sumia inteiro quando nenhuma sonda
@@ -786,7 +786,7 @@ def _render_probe_signals(node):
     body = "".join(
         f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val'>{val}"
         f"<div class='probe-sig'>{_esc(sig)}</div></td></tr>"
-        for icone, lbl, val, sig, _e in disparados)
+        for icone, lbl, val, sig, _e, _k in disparados)
     if not disparados:
         body = ("<tr><td colspan='2' class='ctx-val' style='color:#888'>"
                 "Nenhuma sonda disparou para este processo nesta captura.</td></tr>")
@@ -804,13 +804,17 @@ def _render_probe_signals(node):
         # disparados. Desde a UX-007 ela so existia na dica (title), e quem
         # abria o bloco via o nome e "nada encontrado", sem saber o que a
         # sonda procura. A dica continua.
+        # [F-426] O texto e o mesmo em todo processo (risk.SINAIS): sai uma
+        # vez no relatorio (window.SI_SINAIS) e cada linha leva so a chave. A
+        # pagina preenche texto e dica ao abrir o bloco e antes de imprimir.
+        # Medido em 2026-11-27: repetido, era 18% de um relatorio de 39,7 MB.
         linhas = "".join(
             f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val' "
-            f"title=\"{_esc(sig)}\">{val}"
-            + (f"<div class='probe-sig probe-sig-calado'>{_esc(sig)}</div>"
+            f"data-sig='{_esc(chave)}'>{val}"
+            + (f"<div class='probe-sig probe-sig-calado' data-sig='{_esc(chave)}'></div>"
                if sig else "")
             + "</td></tr>"
-            for icone, lbl, val, sig, _e in calados)
+            for icone, lbl, val, sig, _e, chave in calados)
         resto = ("<details class='probe-calados'><summary>Demais sinais: %s"
                  "</summary><table class='ctx-tbl'>%s</table></details>"
                  % (", ".join(partes), linhas))
@@ -1573,9 +1577,13 @@ _CONFIDENCE_STYLE = {
 
 
 def _confidence_badge(confidence):
-    """Selo de confianca do achado, ou vazio quando o coletor nao declarou."""
+    """
+    Selo de confianca do achado. Quando o coletor nao declarou, um rotulo
+    cinza diz isso (D-020, F-431): nao e selo de certeza nenhuma.
+    """
     if confidence not in _CONFIDENCE_STYLE:
-        return ""
+        return ("<span class='conf-na' title='O coletor nao declarou a confianca "
+                "deste achado'>confianca nao informada</span>")
     cor, tip = _CONFIDENCE_STYLE[confidence]
     return ("<span class='fnd-conf' style='border-color:%s;color:%s' "
             "title='Confianca (%s): %s'>%s</span>"
@@ -1947,6 +1955,16 @@ def render_findings_panel(findings):
     # Legenda dos selos de prioridade, explicando que sao clicaveis (filtros).
     legenda = ("<div style='color:#a0a0a0;font-size:11px;margin:0 0 8px'>"
                "Prioridade (clique para filtrar):</div>")
+    # [F-431] Resumo no topo, como nas abas novas: quanto do caso cada achado
+    # ja liga a processo e a tecnica, e de que coletores ele vem.
+    com_proc = sum(1 for f in findings if _pids_do_achado(f))
+    tecnicas = set(f.get("technique") for f in findings if f.get("technique"))
+    com_tec = sum(1 for f in findings if f.get("technique"))
+    fontes = sorted(set(str(f.get("source") or "nao informada") for f in findings))
+    legenda = ("<div class='vuln-cab'><b>%d achado(s)</b>: %d apontam processo, %d citam "
+               "tecnica ATT&amp;CK (%d tecnica(s) distinta(s)); fonte(s): %s.</div>"
+               % (len(findings), com_proc, com_tec, len(tecnicas),
+                  _esc(", ".join(fontes)))) + legenda
 
     head = ("<div style='display:flex;align-items:center;justify-content:"
             "space-between'><div class='fnd-summary'>" + "".join(chips) +
@@ -2091,6 +2109,17 @@ def render_findings_panel(findings):
 # ------------------------------------------------------------------------------
 _COR_PRIORIDADE = {"imediata": "#ff4d4d", "alta": "#ff8c42", "planejar": "#ffd166",
                    "conferir": "#a0a0a0"}
+# [UX-020] Gravidade da SUSE em pilula, com as cores da escala de severidade.
+_COR_GRAVIDADE = {"critical": "#ff4d4d", "important": "#ff8c42", "moderate": "#ffd166",
+                  "low": "#6bcb77"}
+
+
+def _pilula(texto, fundo, dica=""):
+    """Pilula colorida com texto escuro; a cor so reforca o texto, que fica."""
+    return ("<span class='pilula' style='background:%s'%s>%s</span>"
+            % (fundo, (" title='%s'" % _esc(dica)) if dica else "", _esc(texto)))
+
+
 _TEXTO_PRIORIDADE = {
     "imediata": "em uso e com exploracao registrada (KEV) ou provavel (EPSS)",
     "alta": "em uso com CVSS alto, ou com exploracao registrada no KEV",
@@ -2179,13 +2208,16 @@ def _linha_vuln(linha, escutando):
                 % (epss, linha.get("epss_percentil") or 0) if epss is not None
                 else "<span style='color:#a0a0a0'>sem dado</span>")
     return ("<tr class='vuln-linha' data-kev='%d' data-uso='%d' data-rede='%d' data-pids='%s'>"
-            "<td><span class='vuln-prio' style='color:%s' title='%s'>%s</span></td>"
+            "<td>%s</td>"
             "<td><a href='%s' target='_blank' rel='noopener noreferrer'>%s</a></td>"
             "<td>%s</td><td title='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
             % (1 if kev else 0, 1 if n_proc else 0, 1 if rede else 0,
                _esc(",".join(str(p) for p in pids)),
-               _COR_PRIORIDADE.get(prio, "#a0a0a0"), _esc(_TEXTO_PRIORIDADE.get(prio, "")),
-               _esc(prio), _esc(url), _esc(cve), _esc(linha.get("gravidade") or "sem dado"),
+               _pilula(prio, _COR_PRIORIDADE.get(prio, "#a0a0a0"),
+                       _TEXTO_PRIORIDADE.get(prio, "")),
+               _esc(url), _esc(cve),
+               _pilula(linha.get("gravidade") or "sem dado",
+                       _COR_GRAVIDADE.get((linha.get("gravidade") or "").lower(), "#a0a0a0")),
                _esc(vetor), ("%.1f <span style='color:#a0a0a0'>(v%s)</span>" % (nota, versao_cvss))
                if nota is not None else "<span style='color:#a0a0a0'>sem dado</span>",
                epss_txt, kev_txt, pacotes, uso_txt))
@@ -2273,7 +2305,29 @@ def _copias_apagadas(lista):
             "<div class='list-box'>%s</div></details>" % (len(lista), itens))
 
 
-def render_attack_panel(findings):
+def _contagem_de_controles(tid, controles):
+    """
+    [F-431] Linha do cartao com quantas defesas e controles a tecnica tem, do
+    cruzamento da aba Controles e Resposta. Sem cruzamento, diz "nao avaliado".
+    """
+    linhas = (controles or {}).get("tecnicas") if isinstance(controles, dict) else None
+    linha = next((l for l in (linhas or []) if l.get("tecnica") == tid), None)
+    if linha is None:
+        return ("<div class='atk-ctl'>Controles e resposta: nao avaliados nesta captura."
+                "</div>")
+    partes = []
+    for chave, rotulo in (("d3fend", "defesa(s) D3FEND"), ("nist", "controle(s) do NIST SP 800-53"),
+                          ("cis", "salvaguarda(s) CIS")):
+        itens = linha.get(chave)
+        if itens is None:
+            partes.append("%s: %s" % (rotulo.split("(s) ", 1)[1] if "(s) " in rotulo else rotulo,
+                                      linha.get(chave + "_estado") or "nao avaliado"))
+        else:
+            partes.append("%d %s" % (len(set(i[0] for i in itens)), rotulo))
+    return "<div class='atk-ctl'>Controles e resposta: %s.</div>" % _esc("; ".join(partes))
+
+
+def render_attack_panel(findings, controles=None):
     """
     Monta a aba ATT&CK: legenda das tecnicas presentes NESTA captura.
 
@@ -2381,6 +2435,7 @@ def render_attack_panel(findings):
             </div>
             <div class="atk-tactic">Tatica(s): {taticas_selos or _esc(tactic)}</div>
             <div class="atk-desc">{_esc(desc)}</div>
+            {_contagem_de_controles(tid, controles)}
             <a class="atk-link" href="{_esc(url)}" target="_blank" rel="noopener noreferrer">
                 Referencia no MITRE: {_esc(url)}</a>
         </div>""")
@@ -2407,7 +2462,40 @@ def render_attack_panel(findings):
              "As descricoes ficam locais, para o relatorio ser legivel offline.</span>"
              + ajuda + "</div>")
 
-    return intro + "<div class='atk-list'>" + "".join(rows) + "</div>"
+    # [F-431] Resumo e matriz compacta: as taticas na ordem do kill chain, com
+    # as tecnicas desta captura em cada coluna. Clicar leva ao cartao.
+    por_tatica = {}
+    for tid in ids:
+        info = describe(tid)
+        for t in [x.strip() for x in ((info[1] if info else "") or "-").split(",") if x.strip()]:
+            por_tatica.setdefault(t, []).append(tid)
+    colunas = sorted(por_tatica, key=lambda t: (ordem_taticas.index(t)
+                                                 if t in ordem_taticas else 99, t))
+    matriz = ("<div class='atk-matriz'>%s</div>" % "".join(
+        "<div class='atk-col'><div class='atk-col-tit'>%s</div>%s</div>" % (
+            _esc(t), "".join(
+                "<span class='atk-cel' data-tid='%s' onclick=\"pivotToAttack(this.dataset.tid)\" "
+                "style='border-left-color:%s' title='%s'>%s</span>"
+                % (_esc(tid), SEVERITY_COLORS.get(pior_sev.get(tid), "#444"),
+                   _esc((describe(tid) or ("",))[0]), _esc(tid))
+                for tid in por_tatica[t]))
+        for t in colunas))
+    com_proc = sum(1 for tid in ids if pids_por_tec.get(tid))
+    linhas_ctl = ((controles or {}).get("tecnicas") or []) if isinstance(controles, dict) else []
+    com_ctl = sum(1 for l in linhas_ctl if l.get("d3fend") or l.get("nist") or l.get("cis"))
+    resumo = ("<div class='vuln-cab'><b>%d tecnica(s)</b> em %d tatica(s): %d ligada(s) a "
+              "processo, %s.</div>"
+              % (len(ids), len(colunas), com_proc,
+                 ("%d com controle ou resposta publicada" % com_ctl) if linhas_ctl
+                 else "controles nao avaliados nesta captura"))
+    fonte = ("<details class='det-recolhido'><summary>Fonte do catalogo</summary>"
+             "<div class='list-box'>Nome e tatica nos termos oficiais do MITRE ATT&amp;CK for "
+             "Enterprise; descricao curta em portugues, escrita para este relatorio a partir "
+             "de <a href='https://attack.mitre.org/' target='_blank' "
+             "rel='noopener noreferrer'>attack.mitre.org</a>. A versao do ATT&amp;CK de cada "
+             "verbete nao e registrada no catalogo local (src/core/attack.py).</div></details>")
+    return (intro + resumo + matriz + "<div class='atk-list'>" + "".join(rows) + "</div>"
+            + fonte)
 
 
 # [F-281] Desvio a partir do qual o relatorio avisa. Abaixo de 1 s e ruido de
@@ -2580,7 +2668,8 @@ def render_eventos_entre_capturas(bloco, perdidos=None):
     regs = [r for r in (bloco.get("registros") or []) if isinstance(r, dict)]
     gatilhos = sum(1 for r in regs if r.get("gatilho"))
     linhas = "".join(
-        "<tr%s><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+        "<tr%s><td class='col-quando'>%s</td><td>%s</td><td class='col-pid'>%s</td>"
+        "<td>%s</td><td>%s</td></tr>"
         % (" style='color:#ff8c42'" if r.get("gatilho") else "",
            _esc(_fmt_epoch(r.get("ts"))), _esc(r.get("descricao") or r.get("tipo")),
            _esc(r.get("pid")), _esc(r.get("comm") or ""),
@@ -2601,6 +2690,9 @@ def render_eventos_entre_capturas(bloco, perdidos=None):
     tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Quando</th><th>Evento</th>"
               "<th>PID</th><th>Processo</th><th>Alvo</th></tr></thead><tbody>%s"
               "</tbody></table>" % linhas) if linhas else ""
+    # D-044: recolhido por padrao, aberto so com evento de gatilho. A auditoria
+    # (AUD-103, 2026-11-27) pediu sempre recolhido; fica a decisao vigente ate
+    # nova decisao.
     return ("<details style='border-left:3px solid %s;padding:4px 10px;margin:6px 0;"
             "font-size:12px'%s><summary>Fora da janela (modo %s): %d evento(s) de "
             "seguranca, %d com gatilho, de %s a %s.%s</summary>%s%s</details>"
@@ -2760,7 +2852,7 @@ def generate_report(inventory, process_tree, output_file, version,
             NET_CONTENT=net_c,
             FINDINGS_CONTENT=findings_html,
             FINDINGS_BADGE=findings_badge,
-            ATTACK_CONTENT=render_attack_panel(findings),
+            ATTACK_CONTENT=render_attack_panel(findings, inventory.get('controles')),
             ATTACK_BADGE=attack_badge,
             TABLE_ROWS=rows
         )
@@ -2775,6 +2867,7 @@ def generate_report(inventory, process_tree, output_file, version,
         html = _com_aba_de_vulnerabilidades(html, inventory, process_tree)
         html = _com_aba_de_coleta(html, inventory)
         html = _com_aba_de_controles(html, inventory)
+        html = _com_dicionario_de_sinais(html)
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(html)
         return True
@@ -2834,10 +2927,10 @@ def render_coleta_e_custodia(data):
                                    _esc(r["trecho"]))
             for r in l["refs"])
         corpo.append(
-            "<tr><td>%s</td><td class='col-estado'><span style='color:%s;font-weight:bold'>%s</span></td>"
+            "<tr><td>%s</td><td class='col-estado'>%s</td>"
             "<td>%s</td><td>%s</td></tr>"
-            % (_esc(l["fato"]), _COR_ESTADO_COLETA.get(l["estado"], "#a0a0a0"),
-               _esc(l["estado"]), _esc(l["detalhe"]), refs))
+            % (_esc(l["fato"]), _pilula(l["estado"], _COR_ESTADO_COLETA.get(l["estado"], "#a0a0a0")),
+               _esc(l["detalhe"]), refs))
     fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(n["titulo"]),
                                                  _esc(n["base"]))
                      for n in standards.NORMAS.values())
@@ -2965,8 +3058,15 @@ def _bloco_da_tecnica(linha, subcategorias):
              "<span class='fnd-pivot' data-tid='%s' onclick=\"pivotToAttack(this.dataset.tid); "
              "event.stopPropagation();\" title='Descricao da tecnica na aba ATT&amp;CK'>"
              "&#9654; ATT&amp;CK</span></div>" % (_esc(tid), _esc(tid)))
-    return ("<tr id='ctl-%s'><td><b>%s</b><div class='probe-sig'>%s</div>%s</td><td>%s</td>"
-            "<td>%s</td><td>%s</td><td>%s</td></tr>"
+    # [UX-020] Um cartao por tecnica: cabecalho com a tecnica e os botoes,
+    # grade de duas colunas (resposta de um lado, controles do outro).
+    return ("<div class='ctl-card' id='ctl-%s'><div class='ctl-cab'><b>%s</b> "
+            "<span class='ctl-nome'>%s</span>%s</div><div class='ctl-grade'>"
+            "<div><div class='ctl-tit'>Resposta (D3FEND)</div>%s</div>"
+            "<div><div class='ctl-tit'>NIST SP 800-53</div>%s"
+            "<div class='ctl-tit'>CIS Controls</div>%s"
+            "<div class='ctl-tit'>CSF 2.0, ISO/IEC 27001, PCI DSS (pelos controles do 800-53)</div>"
+            "%s</div></div></div>"
             % (_esc(tid), _esc(tid), _esc(nome), volta, resposta, nist, cis, via_csf))
 
 
@@ -3004,12 +3104,7 @@ def render_controles(resultado):
            "o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz "
            "que o host o atende. Situacao: %s.</div>" % _esc(situacao))
     if tecnicas:
-        tabela = ("<table class='fnd-ev-tab controles-tab'><colgroup><col style='width:11%%'>"
-                  "<col style='width:33%%'><col style='width:21%%'><col style='width:15%%'>"
-                  "<col style='width:20%%'></colgroup><thead><tr><th>Tecnica</th><th>Resposta "
-                  "(D3FEND)</th><th>NIST SP 800-53</th><th>CIS Controls</th>"
-                  "<th>CSF 2.0, ISO/IEC 27001, PCI DSS</th></tr></thead><tbody>%s</tbody>"
-                  "</table>" % corpo)
+        tabela = "<div class='controles-tab'>%s</div>" % corpo
     else:
         tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
     html = (cab + tabela
@@ -3023,6 +3118,23 @@ def render_controles(resultado):
               "<div class='list-box'>%s</div></details>" % (len(fontes), "".join(fontes)))
     avaliado = situacao == "avaliado" or (not tecnicas and situacao.startswith("captura sem"))
     return html, (len(tecnicas) if avaliado else None)
+
+
+def _com_dicionario_de_sinais(html):
+    """
+    [F-426] Explicacao de cada sinal das sondas, uma vez por relatorio, para a
+    pagina preencher as linhas de sinal sem disparo (data-sig).
+    """
+    import json as _json
+    dados = _json.dumps(_EXPLICACAO_RISCO_POR_CHAVE, ensure_ascii=True,
+                        sort_keys=True).replace("</", "<\\/")
+    bloco = "<script>window.SI_SINAIS = %s;</script>\n" % dados
+    # A ULTIMA ocorrencia: o JavaScript do relatorio tem "</body>" dentro de
+    # uma string (printStorage), e inserir na primeira quebrava o script todo.
+    corte = html.rfind("</body>")
+    if corte >= 0:
+        return html[:corte] + bloco + html[corte:]
+    return html + bloco
 
 
 def _com_aba_de_controles(html, inventory):

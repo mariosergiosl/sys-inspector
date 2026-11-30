@@ -38,22 +38,55 @@ def _sem_atributos(html):
     return re.sub(r"<[^>]+>", " ", html)
 
 
-def test_sinal_sem_disparo_mostra_a_explicacao_visivel():
+def test_sinal_sem_disparo_leva_a_chave_e_o_relatorio_traz_a_explicacao():
+    """
+    F-426 (2026-11-27): a explicacao dos sinais sem disparo sai uma vez por
+    relatorio (window.SI_SINAIS); cada linha leva a chave dela.
+    """
     html = hr._render_probe_signals(_No())
-    visivel = _sem_atributos(html)
+    demais = html.split("<details", 1)[1]
     for campo, _rotulo, _modo, chave in hr._PROBE_SIGNAL_ROWS:
-        texto = hr._esc(_explicacao(chave))
-        assert texto in visivel, campo
+        if chave == "exec_mem_grant":
+            continue
+        assert "data-sig='%s'" % chave in demais, campo
+    pagina = hr._com_dicionario_de_sinais("<html><body>x</body></html>")
+    for _campo, _rotulo, _modo, chave in hr._PROBE_SIGNAL_ROWS:
+        assert _explicacao(chave).split(":")[0][:30] in pagina.replace("\/", "/")
 
 
-def test_disparado_continua_no_topo_com_explicacao_e_dica_dos_demais_fica():
+def test_disparado_continua_no_topo_com_explicacao():
     html = hr._render_probe_signals(_No())
     topo, demais = html.split("<details", 1)
     assert "Exec Mem Grants (mprotect)" in topo and ">8<" in topo
     assert hr._esc(_explicacao("exec_mem_grant")) in topo
     assert "Demais sinais: 18 sem disparo" in demais
-    # A dica do mouse nao se perdeu.
-    assert 'title="%s"' % hr._esc(_explicacao("bpf_use")) in demais
+
+
+def test_abrir_o_bloco_mostra_a_explicacao_e_a_dica_no_navegador():
+    """F-423 e F-426: aberto o bloco, cada sinal sem disparo mostra o texto e a dica."""
+    import pytest
+    from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
+    from src.exporters.web_assets import JS_BLOCK
+    if caminho_do_chrome() is None:
+        pytest.skip("sem Chrome")
+    pagina = hr._com_dicionario_de_sinais(
+        "<html><body>%s<script>%s</script></body></html>"
+        % (hr._render_probe_signals(_No()), JS_BLOCK))
+    cenario = """
+        var d = document.querySelector('details.probe-calados');
+        d.open = true;
+        setTimeout(function () {
+            var vazios = [], semDica = [];
+            d.querySelectorAll('.probe-sig-calado').forEach(function (e) {
+                if (!e.textContent) { vazios.push(e.getAttribute('data-sig')); } });
+            d.querySelectorAll('td[data-sig]').forEach(function (e) {
+                if (!e.title) { semDica.push(e.getAttribute('data-sig')); } });
+            siResultado({vazios: vazios, semDica: semDica,
+                         total: d.querySelectorAll('.probe-sig-calado').length});
+        }, 100);
+    """
+    r = rodar_no_navegador(pagina, cenario)
+    assert r["total"] >= 18 and r["vazios"] == [] and r["semDica"] == []
 
 
 # ------------------------------------------------------------------------------

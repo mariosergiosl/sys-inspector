@@ -22,6 +22,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
+- **Findings and ATT&CK tabs on the pattern of the new tabs.** Findings
+  opens with a summary line (findings, with process, with technique, sources)
+  and shows "confidence not declared" when the collector did not declare it.
+  ATT&CK opens with a summary and a compact matrix by tactic, each card counts
+  its D3FEND defenses, 800-53 controls and CIS safeguards, and a collapsed block
+  gives the catalog source.
+- **One visual language across the tabs.** Priority, severity and state are
+  coloured pills; the controls tab is one card per technique; every jump button
+  shares one style; the destination of a jump keeps an outline and stops below
+  the fixed header; the jump notice moved to the bottom of the page; the
+  processes filter bar wraps instead of hiding CLEAR; dates and PIDs no longer
+  break; the empty filter says "No finding for PID 1797".
+- **Smaller report.** The explanation of each quiet probe signal, the same for
+  every process, now comes once per report and fills the line when the block is
+  opened or printed. In the 39.7 MB report measured on 2026-11-27 it was 18% of
+  the file.
 - **Navigation between the report tabs.** Each finding has one button per tab
   where the same case appears (Processes, Vulnerabilities, Collection and
   Custody, Controls and Response, ATT&CK); a destination with no link is shown

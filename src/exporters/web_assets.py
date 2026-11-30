@@ -394,6 +394,9 @@ body {
 .legend { display:flex; gap:15px; background:#222; padding:8px 12px; border:1px solid #444; border-radius:3px; align-items:center; flex-wrap:wrap; width: 100%; box-sizing: border-box; }
 .leg-grp { display:flex; align-items:center; gap:10px; padding-right:15px; border-right:1px solid #444; }
 .leg-grp:last-child { border:none; }
+/* [UX-020] O grupo dos filtros quebra linha em vez de passar da largura da
+   tela e esconder o CLEAR. */
+.legend .leg-grp { flex-wrap:wrap; min-width:0; max-width:100%; row-gap:4px; }
 .leg-lbl { font-weight:bold; color:#aaa; font-size:11px; text-transform:uppercase; }
 
 /* LEGEND BARS (Restored) */
@@ -634,7 +637,9 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .fnd-ev-tab th { text-align:left; color:#9a9a9a; border-bottom:1px solid #444;
     padding:2px 8px 2px 0; font-weight:bold; }
 .fnd-ev-tab td { padding:2px 8px 2px 0; color:#ddd; font-family:monospace;
-    white-space:normal; word-break:break-all; vertical-align:top; }
+    white-space:normal; word-break:normal; overflow-wrap:break-word; vertical-align:top; }
+/* [UX-020] Data, hora e PID nunca partem no meio. */
+.fnd-ev-tab td.col-quando, .fnd-ev-tab td.col-pid { white-space:nowrap; }
 .fnd-ev-resto { color:#888; font-size:10px; }
 /* [F-429, UX-019] Tabelas das abas de vulnerabilidades, coleta e controles na
    largura toda; links claros sobre o fundo escuro; o estado nao quebra. */
@@ -645,20 +650,26 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .fnd-ev-tab td.col-estado { white-space:nowrap; word-break:normal; }
 /* [F-430] Aba Controles e Resposta: colunas pela largura do colgroup, sem
    partir palavra; tatica como titulo do grupo e um item por linha. */
-.controles-tab { table-layout:fixed; }
-.controles-tab td { word-break:normal; overflow-wrap:anywhere; font-family:inherit;
-    font-size:12px; padding:6px 10px 6px 0; border-bottom:1px solid #333; }
+.ctl-card { background:#252526; border:1px solid #3a3a3a; border-left:4px solid #4ec9b0;
+    border-radius:4px; margin:8px 0; padding:8px 12px; font-size:12px; }
+.ctl-cab { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:6px; }
+.ctl-cab .fnd-nav { margin:0 0 0 auto; }
+.ctl-nome { color:#bbb; }
+.ctl-grade { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px 24px;
+    overflow-wrap:break-word; }
+.ctl-tit { color:#9a9a9a; font-weight:bold; text-transform:uppercase; font-size:10px;
+    letter-spacing:1px; margin:6px 0 2px; }
+.ctl-grade > div > .ctl-tit:first-child { margin-top:0; }
+@media (max-width: 900px) { .ctl-grade { grid-template-columns:minmax(0,1fr); } }
 .controles-tab .ctl-tatica { margin-top:6px; color:#ddd; }
 .controles-tab .ctl-tatica:first-child { margin-top:0; }
 .controles-tab .ctl-item { padding-left:10px; line-height:1.5; }
 /* [F-428] Botoes de ida a cada aba no achado, e o destaque na chegada. */
 .fnd-nav { margin:2px 0 4px 0; font-size:10px; display:flex; flex-wrap:wrap; gap:6px; }
-.fnd-nav .fnd-ir { color:#6cb6ff; border:1px solid #3a5a7a; border-radius:3px;
-    padding:1px 6px; cursor:pointer; }
-.fnd-nav .fnd-ir:hover { background:#23344a; }
 .fnd-nav .fnd-ir-off { color:#9a9a9a; border:1px dashed #555; border-radius:3px;
     padding:1px 6px; cursor:help; }
-tr.vuln-destaque td { background:#23344a; }
+tr.vuln-destaque td { background:#23344a !important;
+    box-shadow: inset 0 2px 0 #4ec9b0, inset 0 -2px 0 #4ec9b0; }
 /* [C-146] Pivo da tecnica para os processos. */
 .atk-semproc { color:#a0a0a0; font-size:10px; margin-left:8px; font-style:italic; }
 .tab-count-txt { margin-left: 4px; font-size: 11px; color: #9a9a9a; text-transform: none; }
@@ -717,10 +728,29 @@ tr.vuln-destaque td { background:#23344a; }
 .read-guide .rg-step em { color: #a0a0a0; font-style: normal; margin-left: 4px; }
 .read-guide .rg-arrow { color: #949494; }
 /* Tecnica citada por um achado, clicada para pivotar de volta aos achados. */
-.atk-back {
-    font-size: 10px; color: #7fb3d5; cursor: pointer; margin-left: 8px;
+/* [UX-020] Um estilo so para todo botao de salto entre abas: o mesmo do
+   "Ver processo" dos achados. */
+.atk-back, .fnd-nav .fnd-ir {
+    font-size: 10px; color: var(--grn); border: 1px solid var(--grn);
+    padding: 2px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap;
+    margin-left: 8px;
 }
-.atk-back:hover { text-decoration: underline; }
+.fnd-nav .fnd-ir { margin-left: 0; }
+.atk-back:hover, .fnd-nav .fnd-ir:hover { background: var(--grn); color: #1e1e1e; }
+/* [F-431] Matriz compacta da aba ATT&CK e a contagem de controles no cartao. */
+.atk-matriz { display:flex; gap:8px; overflow-x:auto; margin:8px 0 12px; padding-bottom:4px; }
+.atk-col { min-width:130px; background:#252526; border:1px solid #3a3a3a; border-radius:4px;
+    padding:6px; }
+.atk-col-tit { font-size:10px; color:#9a9a9a; text-transform:uppercase; letter-spacing:1px;
+    margin-bottom:4px; }
+.atk-cel { display:block; font-family:monospace; font-size:11px; color:#ddd; cursor:pointer;
+    border-left:3px solid #444; padding:2px 6px; margin:2px 0; background:#1e1e1e; }
+.atk-cel:hover { background:#2d2d2d; }
+.atk-ctl { font-size:11px; color:#bbb; margin:4px 0; }
+.conf-na { font-size:10px; color:#a0a0a0; border:1px dashed #555; border-radius:3px;
+    padding:1px 6px; white-space:nowrap; }
+.pilula { display:inline-block; padding:1px 8px; border-radius:10px; color:#000;
+    font-weight:bold; font-size:10px; white-space:nowrap; font-family:inherit; }
 /* Destaque temporario da tecnica alvo, ao pivotar do achado para a aba ATT&CK. */
 .atk-flash { box-shadow: 0 0 0 2px var(--yel); transition: box-shadow 0.3s; }
 .fnd-ev-title { color: var(--acc); font-size: 10px; text-transform: uppercase; font-weight: bold; margin: 8px 0 4px 0; }
@@ -744,8 +774,14 @@ tr.vuln-destaque td { background:#23344a; }
     100% { background: transparent; }
 }
 .pivot-target { animation: pivotPulse 2.5s ease-out; }
+/* [UX-020] O alvo do salto fica marcado depois do pulso, com contorno que se
+   le tambem sobre a linha vermelha de severidade critica. */
+tr.pivot-target td { box-shadow: inset 0 2px 0 #4ec9b0, inset 0 -2px 0 #4ec9b0; }
+.atk-item.pivot-target, .ctl-card.pivot-target { outline: 2px solid #4ec9b0; outline-offset: 2px; }
+/* [UX-020] O salto para em linha que fica abaixo do cabecalho fixo. */
+tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top: 140px; }
 .aviso-pivo {
-    display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    display: none; position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
     z-index: 3000; background: #2a2a1a; border: 1px solid var(--yel);
     color: var(--yel); padding: 10px 18px; border-radius: 4px; font-size: 12px;
     max-width: 70%; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
@@ -1461,7 +1497,10 @@ function alternarInventario(){
         }
         if (v) {
             if (rotulo && visiveis === 0) {
-                v.textContent = 'Nenhum achado ' + rotulo.replace(/^[^:]*: /, '')
+                v.textContent = 'Nenhum achado para ' + rotulo
+                    .replace(/^Severidade: /, 'a severidade ')
+                    .replace(/^Tecnica: /, 'a tecnica ')
+                    .replace(/^PID /, 'o PID ')
                     + ' nesta captura. Isto e resposta, e nao falha.';
                 v.style.display = 'block';
             } else { v.textContent = ''; v.style.display = 'none'; }
@@ -1540,8 +1579,8 @@ function alternarInventario(){
         var n = 0, primeira = null;
         for (var i = 0; i < linhas.length; i++) {
             var casa = _casaPids(linhas[i].getAttribute('data-pids'), alvo);
-            if (casa) { linhas[i].classList.add('vuln-destaque'); }
-            else { linhas[i].classList.remove('vuln-destaque'); }
+            if (casa) { linhas[i].classList.add('vuln-destaque', 'pivot-target'); }
+            else { linhas[i].classList.remove('vuln-destaque', 'pivot-target'); }
             if (casa) { n++; if (!primeira) { primeira = linhas[i]; } }
         }
         if (!n) {
@@ -1560,9 +1599,11 @@ function alternarInventario(){
                       + 'desta captura.');
             return;
         }
-        el.scrollIntoView({behavior: 'smooth', block: 'center'});
-        el.classList.add('atk-flash');
-        setTimeout(function () { el.classList.remove('atk-flash'); }, 2000);
+        document.querySelectorAll('.ctl-card.pivot-target').forEach(function (e) {
+            e.classList.remove('pivot-target');
+        });
+        el.classList.add('pivot-target');
+        el.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
     function filterFindingsByPids(pidList) {
         showTab('findings', document.querySelector('.tab[data-tab="findings"]'));
@@ -1576,11 +1617,34 @@ function alternarInventario(){
         }
         var chips = document.querySelectorAll('.fnd-chip');
         for (var k = 0; k < chips.length; k++) { chips[k].style.background = ''; }
-        marcaFiltroFindings('Processos: ' + pidList, visiveis);
+        marcaFiltroFindings('PID ' + pidList, visiveis);
         avisaPivo(visiveis ? ('Mostrando os ' + visiveis + ' achado(s) destes processos.')
                            : ('Nenhum achado desta captura cita estes processos (PID '
                               + pidList + ').'));
     }
+
+    // [F-426] Explicacao dos sinais sem disparo: o texto vem uma vez em
+    // window.SI_SINAIS e entra na linha quando o bloco abre ou antes de
+    // imprimir (com o bloco fechado, nada precisa estar no documento).
+    function preencheSinais(raiz) {
+        var dic = window.SI_SINAIS || {};
+        (raiz || document).querySelectorAll('[data-sig]').forEach(function (el) {
+            var txt = dic[el.getAttribute('data-sig')];
+            if (!txt) { return; }
+            if (el.classList.contains('probe-sig-calado')) {
+                if (!el.textContent) { el.textContent = txt; }
+            } else if (!el.title) {
+                el.title = txt;
+            }
+        });
+    }
+    document.addEventListener('toggle', function (ev) {
+        var d = ev.target;
+        if (d && d.open && d.classList && d.classList.contains('probe-calados')) {
+            preencheSinais(d);
+        }
+    }, true);
+    window.addEventListener('beforeprint', function () { preencheSinais(document); });
 
     // [UX-012, F-063] Teclado: os controles do laudo sao <span> com onclick.
     // Ganham foco (tabindex), papel de botao e ativacao por Enter e Espaco,
