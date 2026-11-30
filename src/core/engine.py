@@ -21,13 +21,13 @@ import socket
 import struct
 import traceback
 import threading
-import ctypes
 import itertools
-from bcc import BPF
 
 # Internal Modules
 from src.utils.config_loader import load_config
-from src.probes.loader import load_probe_source
+# [C-025] O motor de sondas (BCC hoje; libbpf/CO-RE no C-024) fica atras
+# de uma interface; o motor nunca chama o BCC direto.
+from src.probes.backend import BackendBcc
 from src.core.vigilancia import (Vigilancia, registro_do_evento, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
@@ -60,8 +60,7 @@ class SysInspectorEngine:
         # Engine Components
         self.tree = ProcessTree()  # Engine owns the tree
         # O buffer de perf e aberto uma unica vez por processo; ver _poll_loop.
-        self._perf_buffer_aberto = False
-        self.bpf = None
+        self.backend = None
         # Motivo da falha ao carregar as sondas, ou None. Ate 2026-11-23 a falha
         # so ia para o console e a captura seguia sem eventos, indistinguivel de
         # um host quieto; o agente passa a registrar no desfecho dos coletores.
@@ -93,131 +92,35 @@ class SysInspectorEngine:
         self.lock = threading.Lock()
 
     def _init_bpf(self):
-        """Compiles and loads the eBPF programs into the Kernel."""
-        if self.bpf: return  # Already initialized
-
+        """Carrega e anexa as sondas pelo motor de sondas (C-025)."""
+        if self.backend is not None:
+            return  # Already initialized
         print("[*] Compiling eBPF probes...")
+        backend = BackendBcc()
         try:
-            # Dentro do try (AUD-055): o carregador levanta quando o .c falta ou
-            # o marcador do PID nao e encontrado, e isso tem de virar falha
-            # registrada, nao excecao que derruba o start().
-            source_code = load_probe_source("base_trace.c")
-            self.bpf = BPF(text=source_code)
-
-            # Attach Probes (Syscalls)
-            self.bpf.attach_kprobe(event=self.bpf.get_syscall_fnname("execve"), fn_name="syscall__execve")
-            self.bpf.attach_kprobe(event=self.bpf.get_syscall_fnname("openat"), fn_name="syscall__openat")
-
-            # Attach Probes (Network Connection Tracking)
-            self.bpf.attach_kprobe(event="tcp_v4_connect", fn_name="si_kp_tcp_v4_connect")
-            # IPv6 e OPCIONAL de proposito: um kernel sem a funcao (IPv6 compilado
-            # fora) faria o attach levantar e derrubaria TODAS as sondas junto,
-            # trocando um ponto cego por uma cegueira total. Falha aqui vira
-            # capacidade ausente, registrada, nunca silencio.
-            self._probes_opcionais = {}
-            self._attach_opcional("tcp_v6_connect", "si_kp_tcp_v6_connect",
-                                  "conexao IPv6")
-
-            # Credencial, modulo de kernel e escuta. Todas opcionais pelo mesmo
-            # motivo: um simbolo ausente num kernel especifico nao pode derrubar
-            # as demais sondas junto, e a ausencia precisa ficar REGISTRADA, nao
-            # virar silencio indistinguivel de "nada aconteceu".
-            self._attach_opcional("commit_creds", "si_kp_commit_creds",
-                                  "mudanca de credencial")
-            for chamada, funcao, desc in (
-                    ("init_module", "syscall__init_module",
-                     "carga de modulo de kernel"),
-                    ("finit_module", "syscall__finit_module",
-                     "carga de modulo por descritor"),
-                    ("bind", "syscall__bind", "socket passando a escutar"),
-                    ("ptrace", "syscall__ptrace",
-                     "leitura/injecao em processo alheio"),
-                    ("process_vm_readv", "syscall__process_vm_readv",
-                     "leitura de memoria alheia"),
-                    ("memfd_create", "syscall__memfd_create",
-                     "arquivo so em memoria (fileless)"),
-                    ("mprotect", "syscall__mprotect",
-                     "memoria virando executavel"),
-                    ("bpf", "syscall__bpf", "uso de eBPF por terceiros"),
-                    ("setns", "syscall__setns", "entrada em namespace alheio"),
-                    ("unshare", "syscall__unshare", "criacao de namespace"),
-                    ("kexec_load", "syscall__kexec_load", "troca de kernel"),
-                    # [C-023] Completam setns/unshare na fuga de conteiner: o
-                    # processo troca de namespace (ja coberto) e ENTAO monta o
-                    # sistema de arquivos do host, ou troca a propria raiz.
-                    ("mount", "syscall__mount",
-                     "montagem de sistema de arquivos"),
-                    ("pivot_root", "syscall__pivot_root",
-                     "troca da raiz do sistema de arquivos"),
-                    # [C-170] Antiforense de arquivo.
-                    ("utimensat", "syscall__utimensat", "data de arquivo alterada"),
-                    ("truncate", "syscall__truncate", "arquivo zerado ou cortado"),
-                    ("ftruncate", "syscall__ftruncate",
-                     "arquivo zerado ou cortado por descritor"),
-                    ("mknodat", "syscall__mknodat", "arquivo especial criado"),
-                    ("mknod", "syscall__mknod", "arquivo especial criado")):
-                self._attach_opcional(self.bpf.get_syscall_fnname(chamada),
-                                      funcao, desc)
-
-            # Sondas de funcao interna do kernel (sem prefixo de syscall).
-            for evento, funcao, desc in (
-                    ("vfs_unlink", "si_kp_vfs_unlink", "arquivo apagado"),
-                    ("vfs_rename", "si_kp_vfs_rename", "arquivo renomeado"),
-                    ("udp_sendmsg", "si_kp_udp_sendmsg",
-                     "consulta DNS (nome do destino)"),
-                    # [C-022] SNI: o nome dito PELA conexao TLS, que cobre o
-                    # caso em que nao houve consulta DNS nenhuma (cache, IP
-                    # fixo, DoH).
-                    ("tcp_sendmsg", "si_kp_tcp_sendmsg",
-                     "SNI do ClientHello TLS (nome do destino)")):
-                self._attach_opcional(evento, funcao, desc)
-
-            # Conexao aceita: e kretprobe, o socket so existe no retorno.
-            try:
-                self.bpf.attach_kretprobe(event="inet_csk_accept",
-                                          fn_name="si_kr_inet_csk_accept")
-                self._probes_opcionais["inet_csk_accept"] = True
-                print("[+] eBPF: inet_csk_accept (conexao aceita) anexada.")
-            except Exception as exc:
-                self._probes_opcionais["inet_csk_accept"] = False
-                print("[!] eBPF: inet_csk_accept INDISPONIVEL: %s" % exc)
-
-            # Fim de processo e tracepoint, nao kprobe: o BCC anexa sozinho pelo
-            # nome da funcao, entao nao entra na lista de attach explicito.
-
-            # Attach Probes (Disk I/O Latency)
-            self.bpf.attach_kprobe(event="vfs_read", fn_name="si_kp_vfs_read")
-            self.bpf.attach_kretprobe(event="vfs_read", fn_name="si_kr_vfs_read")
-
-            self.bpf.attach_kprobe(event="vfs_write", fn_name="si_kp_vfs_write")
-            self.bpf.attach_kretprobe(event="vfs_write", fn_name="si_kr_vfs_write")
-
-            print("[+] eBPF Probes attached successfully.")
-            # Carga que deu certo apaga a falha de uma tentativa anterior.
-            self.falha_bpf = None
-            # Fora da janela desde o carregamento: o nivel do modo escolhido.
-            self._define_nivel(NIVEL_FORA_DA_JANELA[self.modo])
+            # Dentro do try (AUD-055): a falha de carga vira falha registrada,
+            # nao excecao que derruba o start().
+            backend.carregar()
         except Exception as e:
             print(f"[ERROR] Failed to load eBPF: {e}")
             traceback.print_exc()
-            # Don't exit here, allow Manager to handle it
             self.falha_bpf = str(e)[:200]
-            # Objeto parcial nao fica: com self.bpf preenchido o proximo ciclo
-            # nao tentaria de novo e a thread de leitura rodaria sobre ele.
-            if self.bpf is not None:
-                try:
-                    self.bpf.cleanup()
-                except Exception:
-                    pass
-            self.bpf = None
+            self._probes_opcionais = dict(backend.opcionais)
+            return
+        self.backend = backend
+        self._probes_opcionais = dict(backend.opcionais)
+        print("[+] eBPF Probes attached successfully.")
+        # Carga que deu certo apaga a falha de uma tentativa anterior.
+        self.falha_bpf = None
+        # Fora da janela desde o carregamento: o nivel do modo escolhido.
+        self._define_nivel(NIVEL_FORA_DA_JANELA[self.modo])
 
     def _define_nivel(self, nivel):
         """[F-241] Ajusta o mapa si_nivel do kernel (0 nada, 1 seguranca, 2 tudo)."""
-        if self.bpf is None:
+        if self.backend is None:
             return
         try:
-            tabela = self.bpf["si_nivel"]
-            tabela[tabela.Key(0)] = tabela.Leaf(int(nivel))
+            self.backend.ajustar(0, nivel)
             self.nivel = int(nivel)
         except Exception as exc:
             print("[!] eBPF: falha ao ajustar o nivel das sondas: %s" % exc)
@@ -225,11 +128,7 @@ class SysInspectorEngine:
     @staticmethod
     def _filename_bruto(event):
         """Os 256 bytes do filename, sem o corte no primeiro zero do ctypes."""
-        try:
-            deslocamento = type(event).filename.offset
-            return ctypes.string_at(ctypes.addressof(event) + deslocamento, 256)
-        except Exception:
-            return bytes(event.filename or b"")
+        return BackendBcc.bytes_do_campo(event, "filename", 256)
 
     def _texto_do_evento(self, event, ev_type, filename):
         """Alvo legivel dos eventos novos (F-202, C-170); os demais, o filename."""
@@ -247,9 +146,8 @@ class SysInspectorEngine:
     def _handle_args_event(self, cpu, data, size):
         """[C-168] argv[1..4] de um execve: vai para o processo ou o registro."""
         try:
-            ev = self.bpf["args_events"].event(data)
-            bruto = ctypes.string_at(ctypes.addressof(ev) + type(ev).args.offset,
-                                     4 * TAMANHO_DO_ARGUMENTO)
+            ev = self.backend.evento("args_events", data)
+            bruto = self.backend.bytes_do_campo(ev, "args", 4 * TAMANHO_DO_ARGUMENTO)
             texto = junta_argumentos([bruto[i:i + TAMANHO_DO_ARGUMENTO] for i in
                                       range(0, 4 * TAMANHO_DO_ARGUMENTO,
                                             TAMANHO_DO_ARGUMENTO)], int(ev.mais))
@@ -284,11 +182,10 @@ class SysInspectorEngine:
 
     def _define_janela(self, aberta):
         """Indice 1 do si_nivel: janela de captura aberta (1) ou fechada (0)."""
-        if self.bpf is None:
+        if self.backend is None:
             return
         try:
-            tabela = self.bpf["si_nivel"]
-            tabela[tabela.Key(1)] = tabela.Leaf(1 if aberta else 0)
+            self.backend.ajustar(1, 1 if aberta else 0)
         except Exception as exc:
             print("[!] eBPF: falha ao marcar a janela: %s" % exc)
 
@@ -361,16 +258,16 @@ class SysInspectorEngine:
 
     def _collect_io_counters(self):
         """[C-174] Leitura e gravacao somadas no kernel, por processo."""
-        if not getattr(self, "bpf", None):
+        if not getattr(self, "backend", None):
             return
         try:
-            for k, v in self.bpf["io_soma"].items():
-                node = self.tree.get(k.value)
+            for pid, lidos, gravados, latencia, operacoes in self.backend.somas_de_io():
+                node = self.tree.get(pid)
                 if node:
-                    node.read_bytes_delta = int(v.lidos)
-                    node.write_bytes_delta = int(v.gravados)
-                    node.io_latency_tot = int(v.latencia_ns)
-                    node.io_ops_count = int(v.operacoes)
+                    node.read_bytes_delta = lidos
+                    node.write_bytes_delta = gravados
+                    node.io_latency_tot = latencia
+                    node.io_ops_count = operacoes
         except Exception as exc:
             print("[!] eBPF: falha ao ler a soma de I/O: %s" % exc)
 
@@ -380,29 +277,27 @@ class SysInspectorEngine:
         para os registros somados; nos outros modos o mapa esta vazio (as
         sondas de I/O ficam caladas fora da janela). Depois zera o mapa.
         """
-        if not self.bpf:
+        if not self.backend:
             return
         try:
-            tabela = self.bpf["io_soma"]
             if self.modo == MODO_CONTINUO:
-                for k, v in tabela.items():
-                    self.vigilancia.somar(k.value, "", 'R', int(v.lidos))
-                    self.vigilancia.somar(k.value, "", 'W', int(v.gravados))
-            tabela.clear()
+                for pid, lidos, gravados, _lat, _ops in self.backend.somas_de_io():
+                    self.vigilancia.somar(pid, "", 'R', lidos)
+                    self.vigilancia.somar(pid, "", 'W', gravados)
+            self.backend.zerar("io_soma")
             # [AUD-076] Contadores de rede da janela: ate 2026-11-24 nunca eram
             # zerados e somavam desde que o agente subiu, e o mapa enchia de
             # processos ja encerrados. No continuo, o de fora vai para o somado.
             # Inicio de leitura sem retorno (thread que morreu no meio) ficava
             # para sempre na io_start; zerada aqui, a leitura em andamento na
             # abertura perde so a latencia, nao os bytes.
-            self.bpf["io_start"].clear()
+            self.backend.zerar("io_start")
             for mapa, tipo in (("net_bytes_sent", "TX"), ("net_bytes_recv", "RX"),
                                ("tcp_retrans_map", None), ("tcp_drop_map", None)):
-                rede = self.bpf[mapa]
                 if self.modo == MODO_CONTINUO and tipo:
-                    for k, v in rede.items():
-                        self.vigilancia.somar(k.value, "", tipo, int(v.value))
-                rede.clear()
+                    for pid, valor in self.backend.por_pid(mapa):
+                        self.vigilancia.somar(pid, "", tipo, valor)
+                self.backend.zerar(mapa)
         except Exception as exc:
             print("[!] eBPF: falha ao zerar a soma de I/O: %s" % exc)
 
@@ -419,41 +314,11 @@ class SysInspectorEngine:
             thread = self.poll_thread
         if thread:
             thread.join(timeout=2.0)
-        if self.bpf is not None:
+        if self.backend is not None:
             self._define_nivel(NIVEL_NADA)
-            try:
-                import atexit
-                atexit.unregister(self.bpf.cleanup)
-            except Exception:
-                pass
-            try:
-                self.bpf.cleanup()
-            except Exception as exc:
-                print("[!] eBPF: falha ao desanexar as sondas: %s" % exc)
-        self.bpf = None
+            self.backend.descarregar()
+        self.backend = None
         self.poll_thread = None
-        self._perf_buffer_aberto = False
-
-    def _attach_opcional(self, evento, funcao, descricao):
-        """
-        Anexa uma sonda cuja ausencia e aceitavel, e REGISTRA o desfecho.
-
-        Nem todo kernel exporta todo simbolo. Anexar sem guarda faz uma unica
-        funcao ausente derrubar o motor inteiro; anexar com um except mudo cria
-        coisa pior, que e a ferramenta afirmar cobertura que nao tem. Uma sonda
-        que nao anexou produz o mesmo sintoma de uma sonda que nunca dispara:
-        nenhum evento. Sem este registro, nao ha como distinguir as duas.
-        """
-        try:
-            self.bpf.attach_kprobe(event=evento, fn_name=funcao)
-            self._probes_opcionais[evento] = True
-            print("[+] eBPF: %s (%s) anexada." % (evento, descricao))
-            return True
-        except Exception as exc:
-            self._probes_opcionais[evento] = False
-            print("[!] eBPF: %s (%s) INDISPONIVEL neste kernel: %s"
-                  % (evento, descricao, exc))
-            return False
 
     def probes_opcionais(self):
         """O que anexou e o que nao, para a tela de capacidades nao supor."""
@@ -521,7 +386,7 @@ class SysInspectorEngine:
 
     def _trata_evento_bpf(self, cpu, data, size):
         """Processa um evento do canal principal (chamado com o lock)."""
-        event = self.bpf["events"].event(data)
+        event = self.backend.evento("events", data)
         pid = event.pid
 
         if not self.em_janela:
@@ -733,23 +598,21 @@ class SysInspectorEngine:
 
     def _collect_network_counters(self):
         """Reads BPF Maps for high-volume metrics."""
-        if not self.bpf: return
+        if not self.backend: return
 
-        def get_map_val(bpf_map):
-            for k, v in bpf_map.items():
-                pid = k.value
-                val = v.value
+        def get_map_val(mapa):
+            for pid, val in self.backend.por_pid(mapa):
                 node = self.tree.get(pid)
                 if node: yield node, val
 
-        for node, val in get_map_val(self.bpf["net_bytes_sent"]): node.net_tx_bytes = val
-        for node, val in get_map_val(self.bpf["net_bytes_recv"]): node.net_rx_bytes = val
-        for node, val in get_map_val(self.bpf["tcp_retrans_map"]):
+        for node, val in get_map_val("net_bytes_sent"): node.net_tx_bytes = val
+        for node, val in get_map_val("net_bytes_recv"): node.net_rx_bytes = val
+        for node, val in get_map_val("tcp_retrans_map"):
             node.tcp_retrans = val
             if val > 0:
                 node.anomaly_score += 2
                 if "NET ERR" not in node.context_tags: node.context_tags.append("NET ERR")
-        for node, val in get_map_val(self.bpf["tcp_drop_map"]):
+        for node, val in get_map_val("tcp_drop_map"):
             node.tcp_drops = max(node.tcp_drops, val)
             if val > 0:
                 node.anomaly_score += 5
@@ -768,7 +631,7 @@ class SysInspectorEngine:
         datagrama truncado apenas devolve None em vez de virar problema no kernel.
         """
         try:
-            evento = self.bpf["dns_events"].event(data)
+            evento = self.backend.evento("dns_events", data)
             nome = nome_dns(evento.payload, evento.payload_len)
             if not nome:
                 return
@@ -796,7 +659,7 @@ class SysInspectorEngine:
         resposta "isto nao carrega nome".
         """
         try:
-            evento = self.bpf["tls_events"].event(data)
+            evento = self.backend.evento("tls_events", data)
             nome = nome_sni(evento.payload, evento.payload_len)
             if not nome:
                 return
@@ -839,35 +702,16 @@ class SysInspectorEngine:
             #
             # O objeto BPF sobrevive entre ciclos (_init_bpf tem guarda), entao o
             # buffer continua valido e uma unica abertura basta.
-            if not self._perf_buffer_aberto:
-                self.bpf["events"].open_perf_buffer(self._handle_bpf_event,
-                                                    lost_cb=self._evento_perdido)
-                # Canal proprio das consultas DNS. Abre em try porque a sonda e
-                # opcional: num kernel onde ela nao anexou, o mapa existe mas
-                # nunca recebe nada, e a falta do canal nao pode derrubar a coleta.
-                try:
-                    self.bpf["dns_events"].open_perf_buffer(self._handle_dns_event,
-                                                            lost_cb=self._evento_perdido)
-                except Exception as exc:
-                    print("[!] eBPF: canal DNS indisponivel: %s" % exc)
-                # Canal proprio do SNI, pelo mesmo motivo do DNS: buffer grande
-                # nao cabe no evento comum, e a sonda e opcional.
-                try:
-                    self.bpf["tls_events"].open_perf_buffer(self._handle_tls_event,
-                                                            lost_cb=self._evento_perdido)
-                except Exception as exc:
-                    print("[!] eBPF: canal TLS/SNI indisponivel: %s" % exc)
-                # [C-168] Argumentos do execve, canal proprio.
-                try:
-                    self.bpf["args_events"].open_perf_buffer(self._handle_args_event,
-                                                             lost_cb=self._evento_perdido)
-                except Exception as exc:
-                    print("[!] eBPF: canal de argumentos indisponivel: %s" % exc)
-                self._perf_buffer_aberto = True
-
+            # Os canais abrem uma vez na vida do processo (o motor de sondas
+            # guarda isso; ver BackendBcc.abrir_canais).
+            self.backend.abrir_canais({"events": self._handle_bpf_event,
+                                       "dns_events": self._handle_dns_event,
+                                       "tls_events": self._handle_tls_event,
+                                       "args_events": self._handle_args_event},
+                                      self._evento_perdido)
             while self._poll_ativo:
                 # Poll with short timeout to check '_poll_ativo'
-                self.bpf.perf_buffer_poll(timeout=200)
+                self.backend.sondar(200)
 
         except KeyboardInterrupt:
             pass
@@ -895,7 +739,7 @@ class SysInspectorEngine:
             # Relogio monotonico: o NTP pode recuar o relogio do host durante a
             # janela e a CPU sairia negativa (AUD-055).
             self._inicio_janela = time.monotonic()
-            if self.bpf is None:
+            if self.backend is None:
                 # Sem sondas carregadas nao ha buffer a drenar; a janela segue
                 # com a leitura de /proc e a falha vai ao desfecho (AUD-055).
                 self.poll_thread = None
@@ -929,7 +773,7 @@ class SysInspectorEngine:
             thread = None
             # getattr: um motor montado sem __init__ (teste) segue o caminho
             # do modo captura, o comportamento anterior.
-            bpf = getattr(self, "bpf", None)
+            bpf = getattr(self, "backend", None)
             modo = getattr(self, "modo", MODO_CAPTURA)
             if bpf is not None:
                 # [F-241] Fora da janela, o nivel do modo. So no modo captura

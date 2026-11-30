@@ -151,7 +151,8 @@ def test_nenhuma_funcao_com_prefixo_de_anexacao_automatica():
 def test_toda_funcao_de_sonda_do_c_e_anexada_pelo_motor():
     """Sem anexacao automatica, uma funcao esquecida no motor nunca dispararia."""
     c = _c()
-    motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
+    # C-025: a anexacao mora no motor de sondas (src/probes/backend.py).
+    motor = io.open(os.path.join(RAIZ, "src/probes/backend.py"), encoding="utf-8").read()
     for nome in re.findall(r"^int (si_k[pr]_\w+|syscall__\w+)\(", c, re.M):
         assert '"%s"' % nome in motor, nome
 

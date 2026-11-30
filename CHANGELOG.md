@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
+- **Probe engine behind an interface (internal).** The collector engine no
+  longer calls BCC directly: loading, attaching, channels, counters and
+  cleanup live in `src/probes/backend.py`, the first step to the libbpf/CO-RE
+  engine. No behaviour change: same 37 probes and 13 maps on kernels 6.4 and
+  5.3.18.
 - **The agent refuses a host it cannot capture on, and says why.** Before
   writing any key or database it checks Linux, Python 3.6, kernel 4.1 or newer
   (eBPF with kprobes, per the BCC install guide), root, `python3-bcc` and the

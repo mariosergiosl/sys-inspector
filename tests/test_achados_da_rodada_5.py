@@ -108,11 +108,23 @@ def _motor(modo):
     return E, m
 
 
+def _backend_falso(ev):
+    """[C-025] Motor de sondas simulado: devolve ev para qualquer canal."""
+    from src.probes.backend import BackendBcc
+
+    class _Falso(object):
+        bytes_do_campo = staticmethod(BackendBcc.bytes_do_campo)
+
+        def evento(self, canal, dados):
+            return ev
+    return _Falso()
+
+
 def test_dns_fora_da_janela_nao_toca_a_arvore():
     """REPROVA 7263ddc: no modo continuo o DNS mexia na arvore fora da janela."""
     _E, m = _motor("continuo")
     ev = _EvNome(300, _consulta(b"c2.exemplo.test"))
-    m.bpf = {"dns_events": type("C", (), {"event": staticmethod(lambda d: ev)})()}
+    m.backend = _backend_falso(ev)
     m.em_janela = False
     m._handle_dns_event(0, None, 0)
     assert m.tree.nodes[300].dns_queries == []
@@ -126,7 +138,7 @@ def test_dns_fora_da_janela_nao_toca_a_arvore():
 def test_dns_fora_da_janela_no_hibrido_nao_vira_registro():
     _E, m = _motor("hibrido")
     ev = _EvNome(300, _consulta(b"a.b"))
-    m.bpf = {"dns_events": type("C", (), {"event": staticmethod(lambda d: ev)})()}
+    m.backend = _backend_falso(ev)
     m.em_janela = False
     m._handle_dns_event(0, None, 0)
     assert m.vigilancia.recolher("hibrido")["registros"] == []
@@ -165,7 +177,7 @@ def test_io_start_zerado_ao_abrir_a_janela():
     motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
     corpo = motor[motor.index("    def _zera_io(self):"):]
     corpo = corpo[:corpo.index("\n    def ")]
-    assert 'self.bpf["io_start"].clear()' in corpo
+    assert 'self.backend.zerar("io_start")' in corpo
 
 
 def test_execve_sem_memset_grande_e_com_contagem_de_argumentos():
@@ -199,8 +211,21 @@ def test_dns_e_sni_consultam_o_nivel_antes_de_copiar(assinatura, letra):
 
 
 def test_perda_contada_nos_quatro_canais():
-    motor = io.open(os.path.join(RAIZ, "src/core/engine.py"), encoding="utf-8").read()
-    assert motor.count("lost_cb=self._evento_perdido") == 4
+    """Os quatro canais abrem com o contador de perda do motor (medido, C-025)."""
+    B = pytest.importorskip("src.probes.backend", reason="backend importa bcc")
+    abertos = []
+
+    class _Canal(object):
+        def __init__(self, nome):
+            self.nome = nome
+
+        def open_perf_buffer(self, tratador, lost_cb=None):
+            abertos.append((self.nome, lost_cb))
+    b = B.BackendBcc(log=lambda *_a: None)
+    b.bpf = {n: _Canal(n) for n in ("events", "dns_events", "tls_events", "args_events")}
+    perda = object()
+    b.abrir_canais(dict((n, None) for n in b.bpf), perda)
+    assert len(abertos) == 4 and all(l is perda for _n, l in abertos)
 
 
 def test_perda_contada_com_a_trava():
@@ -272,7 +297,7 @@ def test_argumentos_tardios_passam_pelas_heuristicas_uma_vez():
     ev = _ArgsEv(pid=300, mais=0)
     bruto = b"-s".ljust(48, b"\0") + b"http://x.test/a.sh"
     ctypes.memmove(ctypes.addressof(ev) + _ArgsEv.args.offset, bruto, len(bruto))
-    m.bpf = {"args_events": type("C", (), {"event": staticmethod(lambda d: ev)})()}
+    m.backend = _backend_falso(ev)
     m.em_janela = True
     no = m.tree.nodes[300]
     no._exec_caminho = "/usr/bin/curl"

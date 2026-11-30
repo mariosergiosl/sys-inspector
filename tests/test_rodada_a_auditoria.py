@@ -118,13 +118,14 @@ def test_motor_le_a_sonda_dentro_do_try_e_nao_inicia_thread_sem_bpf(monkeypatch)
     def _sem_sonda(nome):
         raise FileNotFoundError("sonda %s ausente" % nome)
 
-    monkeypatch.setattr(E, "load_probe_source", _sem_sonda)
+    import src.probes.backend as B                       # C-025: a carga mora la
+    monkeypatch.setattr(B, "load_probe_source", _sem_sonda)
     motor = E.SysInspectorEngine({"general": {}})
     monkeypatch.setattr(motor.tree, "scan_proc_fs", lambda *a, **k: None)
     antes = time.monotonic()
     motor.start()
     try:
-        assert motor.bpf is None
+        assert motor.backend is None
         assert "ausente" in motor.falha_bpf
         assert motor.poll_thread is None
         assert antes <= motor._inicio_janela <= time.monotonic()
