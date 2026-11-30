@@ -258,3 +258,23 @@ def test_cartao_no_navegador_abre_no_salto_e_botao_nao_alterna():
     """
     res = rodar_no_navegador(pagina, cenario)
     assert res == {"antes": False, "botao": False, "salto": True, "recolhido": False}
+
+
+# ------------------------------------------------------------------------------
+# F-444 (2026-11-30): blocos explicativos no topo das abas, recolhidos; o
+# conteudo segue na ordem. Padrao tirado de "Normas e base" da aba Coleta.
+# ------------------------------------------------------------------------------
+def test_attack_fonte_do_catalogo_antes_do_conteudo():
+    atk = hr.render_attack_panel([_achado(technique="T1014")])
+    i = atk.index("Fonte do catalogo")
+    assert i < atk.index("class='atk-matriz'") and i < atk.index("class='atk-list'")
+    assert "<details class='det-recolhido'><summary>Fonte do catalogo" in atk
+
+
+def test_controles_lgpd_e_fontes_antes_dos_cartoes():
+    r = {"tecnicas": [_linha_ctl()], "situacao": "avaliado", "fontes": {}}
+    html, _ = hr.render_controles(r)
+    cartoes = html.index("<details class='ctl-card'")
+    assert html.index("<summary>LGPD") < cartoes
+    assert html.index("<summary>Fontes e atribuicao") < cartoes
+    assert html.index("Expandir todas") < cartoes

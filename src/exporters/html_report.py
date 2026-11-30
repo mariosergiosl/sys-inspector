@@ -2494,8 +2494,9 @@ def render_attack_panel(findings, controles=None):
              "de <a href='https://attack.mitre.org/' target='_blank' "
              "rel='noopener noreferrer'>attack.mitre.org</a>. A versao do ATT&amp;CK de cada "
              "verbete nao e registrada no catalogo local (src/core/attack.py).</div></details>")
-    return (intro + resumo + matriz + "<div class='atk-list'>" + "".join(rows) + "</div>"
-            + fonte)
+    # [F-444] Explicacao no topo, recolhida; o conteudo segue na ordem.
+    return (intro + fonte + resumo + matriz + "<div class='atk-list'>" + "".join(rows)
+            + "</div>")
 
 
 # [F-281] Desvio a partir do qual o relatorio avisa. Abaixo de 1 s e ruido de
@@ -3126,7 +3127,9 @@ def render_controles(resultado):
         tabela = "%s<div class='controles-tab'>%s</div>" % (botoes, corpo)
     else:
         tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
-    html = (cab + tabela
+    # [F-444] LGPD e fontes sao explicacao: no topo, recolhidas; os cartoes
+    # das tecnicas (conteudo) vem depois.
+    html = (cab
             + "<details class='det-recolhido'><summary>LGPD (Lei 13.709/2018): referencia da "
               "ferramenta, %s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
               "mapeamento publicado da LGPD a partir do ATT&amp;CK; estes artigos sao a "
@@ -3134,7 +3137,8 @@ def render_controles(resultado):
               "target='_blank' rel='noopener noreferrer'>planalto.gov.br</a>.</div>%s</div>"
               "</details>" % (_esc(lgpd["aplica_se"]), _esc(lgpd["url"]), itens_lgpd)
             + "<details class='det-recolhido'><summary>Fontes e atribuicao (%d)</summary>"
-              "<div class='list-box'>%s</div></details>" % (len(fontes), "".join(fontes)))
+              "<div class='list-box'>%s</div></details>" % (len(fontes), "".join(fontes))
+            + tabela)
     avaliado = situacao == "avaliado" or (not tecnicas and situacao.startswith("captura sem"))
     return html, (len(tecnicas) if avaliado else None)
 

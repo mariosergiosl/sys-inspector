@@ -28,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Collapsed blocks where the tab opened on detail.** The control cards
   start collapsed, one line per technique with the counts and the jump buttons,
   and open when reached from another tab ("Expandir todas" and "Recolher todas"
-  at the top); the standards list moved to the top of the Collection and Custody
-  tab, collapsed; the test scenario check is collapsed and opens by itself when a
+  at the top); the blocks that explain a tab (standards, sources, criteria, the
+  LGPD reference, the ATT&CK catalog source) sit at the top of it, collapsed,
+  with the content after them; the test scenario check is collapsed and opens by itself when a
   generated artifact was not detected.
 - **Findings and ATT&CK tabs on the pattern of the new tabs.** Findings
   opens with a summary line (findings, with process, with technique, sources)
