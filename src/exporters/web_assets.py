@@ -1373,6 +1373,13 @@ function alternarInventario(){
     // processo com /agent/<uuid>#pid=1234. Sem isto, cruzar o evento com a
     // arvore era copiar um PID a mao e procurar na lista.
     window.addEventListener('load', function () {
+        // [UX-023] #cve=CVE-AAAA-NNNN, vindo da pagina de pacotes: abre a aba
+        // Vulnerabilidades e destaca a linha.
+        var c = /(?:^|[#&])cve=(CVE-\d{4}-\d+)/.exec(window.location.hash || '');
+        if (c) {
+            setTimeout(function () { pivotToCve(c[1]); }, 80);
+            return;
+        }
         var m = /(?:^|[#&])pid=(\d+)/.exec(window.location.hash || '');
         if (!m) { return; }
         // Espera a arvore terminar de montar antes de pivotar.
@@ -1597,6 +1604,21 @@ function alternarInventario(){
         }
         primeira.scrollIntoView({behavior: 'smooth', block: 'center'});
         avisaPivo(n + ' vulnerabilidade(s) ligada(s) aos processos deste achado, em destaque.');
+    }
+    function pivotToCve(cve) {
+        showTab('vulns', document.querySelector('.tab[data-tab="vulns"]'));
+        var achou = null;
+        document.querySelectorAll('tr.vuln-linha').forEach(function (l) {
+            var e = l.getAttribute('data-cve') === cve;
+            l.classList.toggle('vuln-destaque', e);
+            l.classList.toggle('pivot-target', e);
+            if (e && !achou) { achou = l; }
+        });
+        if (!achou) {
+            avisaPivo('A ' + cve + ' nao tem linha na aba Vulnerabilidades desta captura.');
+            return;
+        }
+        achou.scrollIntoView({behavior: 'smooth', block: 'center'});
     }
     function pivotToControls(tid) {
         showTab('controles', document.querySelector('.tab[data-tab="controles"]'));

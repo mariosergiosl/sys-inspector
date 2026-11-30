@@ -25,9 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
   NIST workbook writes "Mandatory Clause: None" when no clause applies; those
   entries are no longer read as items.
-- **SBOM download and sources screen.** The report bar downloads the SBOM of
-  the capture as CycloneDX 1.5 or SPDX 2.3 JSON (`/sbom/<uuid>`), named by host
-  and collection time. The new **Fontes** screen (`/fontes`) lists each stored
+- **Packages page.** The report bar and the Vulnerabilities tab lead to
+  `/pacotes/<uuid>`: the full package inventory of the capture with processes,
+  listening addresses, CVEs, signing key, vendor and license, search, filters,
+  sorting and the two SBOM downloads.
+- **Three-layer view: easier to follow.** Fixed selection bar with the counts
+  per layer, "only linked" toggle, per-column scrolling, the clicked item
+  distinct from the linked ones, repeated forensic actions grouped, keyboard
+  activation by Space and readable printing.
+- **Downloaded file names in UTC.** The report and the SBOM carry the
+  collection time in UTC (`...Z`) in their names.
+- **SBOM download and sources screen.** The SBOM of the capture downloads as
+  CycloneDX 1.5 or SPDX 2.3 JSON (`/sbom/<uuid>`), named by host and collection
+  time. The new **Fontes** screen (`/fontes`) lists each stored
   base with items, content date, age, SHA-256, origin and attribution, and the
   command for each missing type.
 - **Three-layer view of a capture.** A new page, opened in a new tab from the

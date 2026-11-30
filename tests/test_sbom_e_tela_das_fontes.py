@@ -70,10 +70,12 @@ def test_sbom_nome_do_arquivo_sem_caractere_perigoso():
     assert 're.sub(r"[^A-Za-z0-9._-]", "_", host)' in fonte
 
 
-def test_links_do_sbom_na_barra_do_relatorio():
+def test_barra_do_relatorio_leva_a_pagina_de_pacotes():
+    # [UX-023] Um botao so na barra; os dois downloads ficam na pagina.
     fonte = inspect.getsource(srv)
-    assert '<a href=\\"/sbom/%s?capture=%d&amp;formato=%s\\" ' in fonte
-    assert '(("cyclonedx", "CycloneDX"), ("spdx", "SPDX"))' in fonte
+    assert '<a href=\\"/pacotes/%s?capture=%d\\" target=\\"_blank\\" ' in fonte
+    assert "Pacotes / SBOM</a>" in fonte
+    assert "SBOM %s</a>" not in fonte
 
 
 def test_tela_das_fontes_com_base_guardada_e_base_faltando(tmp_path):
@@ -106,3 +108,25 @@ def test_tela_das_fontes_data_e_impressao_sem_quebra():
     html = srv._linha_da_fonte("kev", {"itens": 1, "obtido_em": 1796000000,
                                        "sha256": "ab" * 32, "origem": "baixado de x"}, 1796000000)
     assert html.count("white-space:nowrap") == 4 and "word-break:break-all'>baixado de x" in html
+
+
+# ------------------------------------------------------------------------------
+# AUD-106 (2026-11-30): itens vazios, idade negativa e nome do arquivo em UTC.
+# ------------------------------------------------------------------------------
+def test_tela_das_fontes_itens_vazios_e_idade_nunca_negativa():
+    html = srv._linha_da_fonte("kev", {"itens": None, "obtido_em": 1796000000}, 1795990000)
+    assert "<td style='white-space:nowrap'>nao informado</td>" in html
+    assert "(0 dia(s))" in html and "-1 dia" not in html
+
+
+def test_nome_dos_arquivos_baixados_em_utc():
+    assert srv._momento_utc_do_arquivo(0) == "19700101-000000Z"
+    assert srv._momento_utc_do_arquivo(1796000000) == "20261130-005320Z"
+    fonte = inspect.getsource(srv)
+    assert fonte.count("_momento_utc_do_arquivo(escolhido.get(\"timestamp\"))") == 2
+
+
+def test_sbom_nome_do_arquivo_termina_em_z(servidor):  # noqa: F811
+    _servidor_com(servidor, {"packages": _pacotes()})
+    r, _c = _get(servidor, "/sbom/%s?formato=spdx" % UUID)
+    assert r.getheader("Content-Disposition").endswith('Z_spdx.json"')

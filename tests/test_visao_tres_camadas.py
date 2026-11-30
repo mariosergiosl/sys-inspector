@@ -142,3 +142,75 @@ def test_sem_controle_do_800_53_nao_e_nao_avaliado():
     html = gerar_visao_tres_camadas(_inv({"tecnicas": [linha], "situacao": "avaliado"}), "9.9")
     assert "CSF 2.0: sem controle do SP 800-53, logo sem caminho ao CSF 2.0" in html
     assert "CSF 2.0: nao avaliado" not in html
+
+
+# ------------------------------------------------------------------------------
+# AUD-105 e UX-022 (2026-11-30): acessibilidade, impressao, nome nulo, acao
+# forense agrupada, coluna 3 reordenada, barra fixa, "So ligados", rolagem por
+# coluna e item clicado distinto dos ligados.
+# ------------------------------------------------------------------------------
+def test_item_e_botao_alternavel_e_impressao_legivel():
+    html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None), _vulns()), "9.9")
+    assert "role='button' aria-pressed='false' data-k=" in html
+    impressao = html.split("@media print{", 1)[1].split("</style>", 1)[0]
+    assert ".tc-sub,.tc-estado" in impressao and "color:#333" in impressao
+    assert ".tc-selo{color:#000" in impressao and "max-height:none" in impressao
+    assert "@media (min-width:1001px){.tc-col{max-height:calc(100vh - 190px);" in html
+
+
+def test_nome_de_pacote_nulo_nao_vira_none():
+    v = _vulns()
+    v["linhas"][0]["pacotes"][0]["nome"] = None
+    html = gerar_visao_tres_camadas(_inv(vulns=v), "9.9")
+    assert "None: de" not in html and "?: de 1.0 para 1.1" in html
+
+
+def test_acao_forense_agrupada_com_os_pids():
+    iguais = [_achado(title="Cron suspeito %d" % i, technique="T1053.003",
+                      related_pids=[100 + i], recommendation="Remover a entrada")
+              for i in range(3)]
+    html = gerar_visao_tres_camadas(_inv(findings=iguais), "9.9")
+    resposta = html.split("2. Resposta", 1)[1].split("3. Custodia", 1)[0]
+    assert resposta.count("Remover a entrada") == 1
+    assert "3 achado(s), PID 100, 101, 102" in resposta
+    assert "a:0 a:1 a:2" in resposta
+
+
+def test_coluna_3_lgpd_no_topo_controles_e_coleta_recolhida():
+    html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None)), "9.9")
+    col3 = html.split("3. Custodia e governanca", 1)[1]
+    i_lgpd = col3.index("<summary>LGPD: referencia da ferramenta")
+    i_ctl = col3.index("Controles tocados")
+    i_col = col3.index("<summary>Coleta e custodia desta captura (")
+    assert i_lgpd < i_ctl < i_col
+
+
+def test_no_navegador_barra_so_ligados_espaco_e_item_ativo():
+    from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
+    if caminho_do_chrome() is None:
+        pytest.skip("sem Chrome")
+    html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None), _vulns()), "9.9")
+    cenario = """
+        var achado = document.querySelector(".tc-item[data-k='t:T1014 p:42 a:0']");
+        achado.focus();
+        achado.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true}));
+        var ativo = achado.classList.contains('tc-ativo');
+        var pressionado = achado.getAttribute('aria-pressed');
+        var outroAtivo = document.querySelectorAll('.tc-ativo').length;
+        var sel = document.getElementById('tc-sel').textContent;
+        var contas = document.getElementById('tc-contas').textContent;
+        var so = document.getElementById('tc-so');
+        so.checked = true; so.dispatchEvent(new Event('change'));
+        var solto = document.querySelector(".tc-item[data-k='a:1']");
+        var escondido = getComputedStyle(solto).display === 'none';
+        document.getElementById('tc-limpa').click();
+        siResultado({ativo: ativo, pressionado: pressionado, n: outroAtivo, sel: sel,
+                     contas: contas, escondido: escondido,
+                     depois: document.querySelectorAll('.tc-on,.tc-ativo').length,
+                     pressDepois: achado.getAttribute('aria-pressed')});
+    """
+    r = rodar_no_navegador(html, cenario)
+    assert r["ativo"] and r["pressionado"] == "true" and r["n"] == 1
+    assert "ligado por ATT&CK, PID, achado" in r["sel"]
+    assert r["contas"].startswith("Fato ") and "Governanca" in r["contas"]
+    assert r["escondido"] and r["depois"] == 0 and r["pressDepois"] == "false"

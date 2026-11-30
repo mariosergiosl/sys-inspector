@@ -959,10 +959,23 @@ def sbom_da_captura(data, formato, host, agent_uuid, snap_id):
         "hostname": host, "agent_uuid": agent_uuid, "snap_id": snap_id})
 
 
+def _momento_utc_do_arquivo(epoch):
+    """
+    [AUD-106] Instante da coleta no nome dos arquivos baixados (relatorio e
+    SBOM), em UTC com o sufixo Z, como na custodia: o nome nao depende do fuso
+    do servidor que entregou o arquivo.
+    """
+    return datetime.datetime.fromtimestamp(float(epoch or 0), datetime.timezone.utc
+                                           ).strftime("%Y%m%d-%H%M%SZ")
+
+
 def _linha_da_fonte(chave, e, agora):
     """Uma linha da tela das fontes, a partir da entrada do manifesto."""
     obtido = e.get("obtido_em") or 0
-    dias = int((agora - obtido) // 86400) if obtido else None
+    # [AUD-106] Relogio do servidor atrasado depois do download nao vira
+    # idade negativa.
+    dias = max(0, int((agora - obtido) // 86400)) if obtido else None
+    itens = e.get("itens")
     # Data, itens e impressao sem quebra; a origem (URL longa) quebra nela.
     return ("<tr class='item'><td><b>%s</b></td><td style='white-space:nowrap'>%s</td>"
             "<td style='white-space:nowrap;font-size:12px'>%s</td>"
@@ -970,7 +983,8 @@ def _linha_da_fonte(chave, e, agora):
             "<td style='white-space:nowrap'><code style='word-break:normal'>%s</code></td>"
             "<td style='font-size:11px;word-break:break-all'>%s</td>"
             "<td style='font-size:11px'>%s</td></tr>"
-            % (_esc(chave), _esc(e.get("itens")), _esc(e.get("conteudo_de") or "nao informado"),
+            % (_esc(chave), _esc("nao informado" if itens is None else itens),
+               _esc(e.get("conteudo_de") or "nao informado"),
                _fmt_datahora(obtido) if obtido else "nao informada",
                (" <span style='color:#a0a0a0;font-size:11px'>(%d dia(s))</span>" % dias)
                if dias is not None else "",
@@ -1698,6 +1712,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     fontes_de_vulnerabilidade(controller),
                     fontes_de_controles(controller))).encode("utf-8"))
 
+        elif rota.startswith('/pacotes/'):
+            # [UX-023] /pacotes/<uuid>?capture=<id>: inventario e SBOM.
+            partes_pk = rota.strip('/').split('/')
+            alvo_pk = partes_pk[1] if len(partes_pk) == 2 else ""
+            if not id_valido(alvo_pk):
+                self._recusa_id(alvo_pk)
+                return
+            self._serve_pacotes(controller, alvo_pk)
+
         elif rota.startswith('/sbom/'):
             # [D-040] /sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx
             partes_sb = rota.strip('/').split('/')
@@ -1877,9 +1900,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # arquivo sobrevive, para nao haver travessia de caminho nem quebra
             # do cabecalho Content-Disposition.
             host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
-            momento = datetime.datetime.fromtimestamp(
-                float(escolhido.get("timestamp") or 0)
-            ).strftime("%Y%m%d-%H%M%S")
+            momento = _momento_utc_do_arquivo(escolhido.get("timestamp"))
             nome = "sys-inspector_%s_%s.html" % (host, momento)
 
             corpo = html_content.encode("utf-8")
@@ -2050,13 +2071,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "custodia desta captura, ligados entre si (nova aba)\" "
                        "style=\"%s;margin-left:6px\">&#9776; Visao em 3 camadas</a>"
                        % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
-                    # [D-040] SBOM da captura nos dois formatos, como arquivo.
-                    + "".join("<a href=\"/sbom/%s?capture=%d&amp;formato=%s\" "
-                              "title=\"SBOM desta captura (%s, JSON)\" "
-                              "style=\"%s;margin-left:6px\">&#128230; SBOM %s</a>"
-                              % (agent_uuid, int(escolhido.get("id")), f, r,
-                                 _ESTILO_BOTAO_BARRA, r)
-                              for f, r in (("cyclonedx", "CycloneDX"), ("spdx", "SPDX")))
+                    # [UX-023] Inventario de pacotes e os dois downloads do
+                    # SBOM numa pagina so, em nova aba.
+                    + ("<a href=\"/pacotes/%s?capture=%d\" target=\"_blank\" "
+                       "rel=\"noopener\" title=\"Inventario de pacotes desta captura "
+                       "e o SBOM (CycloneDX e SPDX) para baixar (nova aba)\" "
+                       "style=\"%s;margin-left:6px\">&#128230; Pacotes / SBOM</a>"
+                       % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
@@ -2092,6 +2113,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                              % (agent_uuid, int(escolhido.get("id"))))
                 anchor = '<div class="sticky-wrapper">'
                 html_content = html_content.replace(anchor, back + anchor, 1)
+                # [UX-023] Na aba Vulnerabilidades, o link para o inventario.
+                from src.exporters.html_report import MARCA_LINK_PACOTES
+                html_content = html_content.replace(
+                    MARCA_LINK_PACOTES,
+                    "<a href='/pacotes/%s?capture=%d' target='_blank' rel='noopener'>"
+                    "Ver todos os pacotes e baixar o SBOM</a>"
+                    % (agent_uuid, int(escolhido.get("id"))), 1)
 
                 self._set_headers()
                 self.wfile.write(html_content.encode('utf-8'))
@@ -2823,6 +2851,31 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dados)
 
+    def _serve_pacotes(self, controller, agent_uuid):
+        """[UX-023] Pagina do inventario de pacotes da captura (ou da mais recente)."""
+        from src.exporters.pagina_pacotes import gerar_pagina_pacotes
+        captura_pedida = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                          .get("capture") or [None])[0]
+        data, _tree, escolhido, _hist = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        ident = int(escolhido.get("id"))
+        html = gerar_pagina_pacotes(data, __version__, agent_uuid, ident,
+                                    link_tecnico="/agent/%s?capture=%d" % (agent_uuid, ident))
+        if html is None:
+            self._responde_erro(404, "Esta captura nao traz o inventario de pacotes "
+                                "(agente anterior ao coletor, ou coletor desligado).")
+            return
+        dados = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
     def _serve_sbom(self, controller, agent_uuid):
         """[D-040] SBOM (CycloneDX 1.5 ou SPDX 2.3, JSON) de uma captura."""
         import json as _json
@@ -2862,8 +2915,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Nome como o do relatorio: host e instante da coleta, so caracteres
         # seguros para nome de arquivo e para o cabecalho.
         host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
-        momento = datetime.datetime.fromtimestamp(
-            float(escolhido.get("timestamp") or 0)).strftime("%Y%m%d-%H%M%S")
+        momento = _momento_utc_do_arquivo(escolhido.get("timestamp"))
         nome = "sys-inspector_%s_%s_%s.json" % (host, momento, formato)
         corpo = _json.dumps(documento, indent=1, sort_keys=True).encode("utf-8")
         self.send_response(200)

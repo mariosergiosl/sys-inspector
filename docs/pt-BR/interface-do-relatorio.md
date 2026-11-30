@@ -298,13 +298,24 @@ ação, com CWE quando o catálogo KEV informa), a resposta (técnicas defensiva
 encaminhamento de cada achado, versão que corrige cada pacote) e a custódia e governança (requisitos de coleta medidos
 na captura, controles do NIST SP 800-53, CIS Controls e subcategorias do CSF 2.0, referência da LGPD). Clicar num item
 destaca, nas três colunas, o que se liga a ele pela técnica (a subtécnica liga também à técnica-mãe), pelo processo ou
-pela CVE; clicar de novo, ou Esc, limpa. O que a ferramenta não mede aparece escrito: a conformidade SCAP, o SSVC e a
+pela CVE; clicar de novo, Esc ou "Limpar" limpa. Uma barra fixa no topo diz o que está selecionado, por qual ligação
+e quantos itens há em cada camada; "Só ligados" esconde o resto, e cada coluna rola até o primeiro item ligado. O item
+clicado tem cor própria, diferente dos ligados a ele. Achados com a mesma técnica, a mesma recomendação e o mesmo
+encaminhamento aparecem uma vez só, com os PIDs juntos. Na terceira coluna, a referência da LGPD fica no topo,
+recolhida; depois vêm os controles tocados e, recolhida, a coleta e custódia da captura. O que a ferramenta não mede
+aparece escrito: a conformidade SCAP, o SSVC e a
 ligação com o NIST SP 800-61, para a qual não há mapeamento publicado.
 
-Os botões **SBOM CycloneDX** e **SBOM SPDX**, na mesma barra, baixam o inventário de pacotes da captura como arquivo
-JSON (CycloneDX 1.5 ou SPDX 2.3), pela rota `/sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx`, com o nome do host e o
-instante da coleta no nome do arquivo. O servidor monta o documento a partir do que o agente mandou; captura sem o
-inventário de pacotes (agente anterior ao coletor, ou coletor desligado) responde que não há o que gerar.
+O botão **Pacotes / SBOM**, na mesma barra (e o link "Ver todos os pacotes e baixar o SBOM", na aba
+Vulnerabilidades), abre em nova aba a página `/pacotes/<uuid>?capture=<id>`: o inventário completo da captura, com um
+resumo no topo (total, em uso, com CVE, em escuta e as chaves de assinatura) e uma linha por pacote com versão,
+arquitetura, fornecedor, chave de assinatura, processos que o usam (link para o processo no relatório), endereços em
+escuta, CVEs (link para a linha na aba Vulnerabilidades) e licença. A página tem busca, os filtros "Em uso", "Com CVE",
+"Sem assinatura" e por chave, ordenação pelo título de cada coluna e os botões **SBOM CycloneDX** e **SBOM SPDX**, que
+baixam o inventário como arquivo JSON (CycloneDX 1.5 ou SPDX 2.3) pela rota
+`/sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx`, com o nome do host e o instante da coleta em UTC no nome do
+arquivo. O relatório baixado também leva o instante da coleta em UTC no nome. Captura sem o inventário de pacotes
+(agente anterior ao coletor, ou coletor desligado) responde que não há o que mostrar.
 
 A tela **Fontes**, no menu do servidor (`/fontes`), mostra cada base que o servidor usa para cruzar as capturas (OVAL,
 EPSS e KEV; os mapeamentos do CTID, a planilha do NIST OLIR e o D3FEND): itens, data do conteúdo publicado, quando foi

@@ -2114,6 +2114,12 @@ _COR_GRAVIDADE = {"critical": "#ff4d4d", "important": "#ff8c42", "moderate": "#f
                   "low": "#6bcb77"}
 
 
+# [UX-023] Lugar do link para a pagina de pacotes na aba Vulnerabilidades.
+# Fica vazio no arquivo baixado (a peca nao aponta para o servidor); a tela do
+# servidor troca o marcador pelo link.
+MARCA_LINK_PACOTES = "<span class='si-link-pacotes'></span>"
+
+
 def _pilula(texto, fundo, dica=""):
     """Pilula colorida com texto escuro; a cor so reforca o texto, que fica."""
     return ("<span class='pilula' style='background:%s'%s>%s</span>"
@@ -2207,11 +2213,13 @@ def _linha_vuln(linha, escutando):
     epss_txt = ("%.3f <span style='color:#a0a0a0'>(percentil %.2f)</span>"
                 % (epss, linha.get("epss_percentil") or 0) if epss is not None
                 else "<span style='color:#a0a0a0'>sem dado</span>")
-    return ("<tr class='vuln-linha' data-kev='%d' data-uso='%d' data-rede='%d' data-pids='%s'>"
+    # [UX-023] data-cve: a pagina de pacotes aponta a linha por #cve=.
+    return ("<tr class='vuln-linha' data-cve='%s' data-kev='%d' data-uso='%d' data-rede='%d' "
+            "data-pids='%s'>"
             "<td>%s</td>"
             "<td><a href='%s' target='_blank' rel='noopener noreferrer'>%s</a></td>"
             "<td>%s</td><td title='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-            % (1 if kev else 0, 1 if n_proc else 0, 1 if rede else 0,
+            % (_esc(cve), 1 if kev else 0, 1 if n_proc else 0, 1 if rede else 0,
                _esc(",".join(str(p) for p in pids)),
                _pilula(prio, _COR_PRIORIDADE.get(prio, "#a0a0a0"),
                        _TEXTO_PRIORIDADE.get(prio, "")),
@@ -2253,9 +2261,10 @@ def render_vulnerabilidades(resultado, process_tree=None):
                     for p in ("imediata", "alta", "planejar"))
     cab = ("<div class='vuln-cab'><b>%d vulnerabilidade(s)</b> com correcao publicada "
            "no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. "
-           "%d definicao(oes) nao avaliada(s).</div>"
+           "%d definicao(oes) nao avaliada(s). %s</div>"
            % (len(vulneraveis), _esc(resultado.get("produto")), contagem["imediata"],
-              contagem["alta"], contagem["planejar"], resultado.get("nao_avaliadas") or 0))
+              contagem["alta"], contagem["planejar"], resultado.get("nao_avaliadas") or 0,
+              MARCA_LINK_PACOTES))
     fontes = ("<details class='det-recolhido'><summary>Fontes e criterio</summary>"
               "<div class='list-box'><div>OVAL: %s</div><div>EPSS: %s</div><div>KEV: %s</div>"
               "<div style='margin-top:4px'>Prioridade (regra da ferramenta): imediata = %s; "

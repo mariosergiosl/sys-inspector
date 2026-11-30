@@ -302,13 +302,24 @@ action priority, with CWE when the KEV catalog gives it), the response (D3FEND d
 recommendation and referral of each finding, version that fixes each package) and custody and governance (collection
 requirements measured in the capture, NIST SP 800-53 controls, CIS Controls and CSF 2.0 subcategories, the LGPD
 reference). Clicking an item highlights, in the three columns, what links to it by technique (a sub-technique also
-links to its parent), by process or by CVE; clicking again, or Esc, clears it. What the tool does not measure is
+links to its parent), by process or by CVE; clicking again, Esc or "Limpar" clears it. A fixed bar at the top says what is selected, by which
+link and how many items each layer has; "So ligados" hides the rest, and each column scrolls to its first linked item.
+The clicked item has its own colour, distinct from the items linked to it. Findings with the same technique, the same
+recommendation and the same referral show once, with their PIDs together. In the third column, the LGPD reference sits
+at the top, collapsed; then come the touched controls and, collapsed, the collection and custody of the capture. What
+the tool does not measure is
 written as such: SCAP compliance, SSVC and the link to NIST SP 800-61, for which there is no published mapping.
 
-The **SBOM CycloneDX** and **SBOM SPDX** buttons, in the same bar, download the package inventory of the capture as a
-JSON file (CycloneDX 1.5 or SPDX 2.3), through `/sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx`, with the host name
-and the collection time in the file name. The server builds the document from what the agent sent; a capture without
-the package inventory (agent older than the collector, or collector disabled) answers that there is nothing to build.
+The **Pacotes / SBOM** button, in the same bar (and the "Ver todos os pacotes e baixar o SBOM" link, in the
+Vulnerabilities tab), opens the page `/pacotes/<uuid>?capture=<id>` in a new tab: the full inventory of the capture,
+with a summary at the top (total, in use, with CVE, listening and the signing keys) and one line per package with
+version, architecture, vendor, signing key, processes using it (link to the process in the report), listening
+addresses, CVEs (link to the line in the Vulnerabilities tab) and license. The page has search, the "Em uso", "Com CVE",
+"Sem assinatura" and per-key filters, sorting by each column title and the **SBOM CycloneDX** and **SBOM SPDX**
+buttons, which download the inventory as a JSON file (CycloneDX 1.5 or SPDX 2.3) through
+`/sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx`, with the host name and the collection time in UTC in the file name.
+The downloaded report also carries the collection time in UTC in its name. A capture without the package inventory
+(agent older than the collector, or collector disabled) answers that there is nothing to show.
 
 The **Fontes** screen, in the server menu (`/fontes`), shows each base the server uses to cross the captures (OVAL,
 EPSS and KEV; the CTID mappings, the NIST OLIR workbook and D3FEND): items, date of the published content, when it was
