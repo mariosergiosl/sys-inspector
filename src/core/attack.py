@@ -38,6 +38,11 @@ TECHNIQUES = {
         "Defense Evasion",
         "O artefato assume o nome ou o local de um software legitimo para "
         "sobreviver a um olhar apressado na lista de processos."),
+    "T1036.003": (
+        "Rename System Utilities",
+        "Defense Evasion",
+        "Um utilitario do sistema e copiado com outro nome e executado assim, "
+        "para escapar de regras que procuram o nome original do programa."),
     "T1053": (
         "Scheduled Task/Job",
         "Execution, Persistence, Privilege Escalation",

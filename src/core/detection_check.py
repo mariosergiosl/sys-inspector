@@ -41,6 +41,22 @@ ARTEFATOS = (
     ("kryptominer", "MINER", "assinatura de mineracao"),
     ("fake_edr", "EDR/AV", "processo que se apresenta como seguranca"),
     ("victim_loader", "", "processo congelado pelo falso EDR"),
+    # [F-436] Sete sondas de baixa frequencia (MODULE 7.8 do cenario).
+    ("probe_f436_execveat", "EXECVEAT", "execucao por descritor (memfd)", ""),
+    ("probe_f436_setuid", "SETID_BIT", "bit setuid em arquivo do cenario", ""),
+    ("probe_f436_uring_uffd", "KERNEL_PRIMITIVE", "io_uring e userfaultfd", ""),
+    ("probe_f436_vm_writev", "MEM_ACCESS", "escrita na memoria de outro processo", ""),
+    # [F-279, F-071] Tecnicas do catalogo Atomic Red Team (MODULE 7.9),
+    # escritas no cenario, sem rodar os YAML do Atomic (D-036). A tecnica
+    # esperada e conferida nos ACHADOS da captura, alem da marca.
+    ("atomic_t1059_004_shell_reverso", "", "shell reverso para ouvinte local", "T1059.004"),
+    ("atomic_t1548_001_setuid", "SETID_BIT", "setuid numa copia propria", "T1548.001"),
+    ("si_chaos_renomeado", "", "utilitario renomeado (cp de /bin/sleep)", "T1036.003"),
+    ("atomic_t1070_003_historico", "FILE_TRUNCATED", "historico do shell apagado", ""),
+    ("atomic_t1070_006_data", "TIME_CHANGE", "data de arquivo alterada", ""),
+    ("atomic_t1140_decodifica", "", "base64 decodificado para o shell", ""),
+    ("atomic_t1552_004_chave", "", "chave privada falsa lida por programa alheio",
+     "T1552.004"),
 )
 
 # Modulos que dependem de ferramenta externa. Ausente a ferramenta, o cenario
@@ -76,7 +92,25 @@ def available_tools(candidatas=None):
     return presentes
 
 
-def check_detection(processos_do_host, arvore_capturada, ferramentas=None):
+def _artefato(item):
+    """(nome, marca, descricao, tecnica) de uma linha de ARTEFATOS (3 ou 4 campos)."""
+    nome, rotulo, descricao = item[:3]
+    return nome, rotulo, descricao, (item[3] if len(item) > 3 else "")
+
+
+def _tecnica_vista(tecnica, pid, nome, achados):
+    """[F-069] Algum achado da captura com a tecnica esperada e ligado ao artefato."""
+    import json
+    for f in achados or []:
+        if not isinstance(f, dict) or f.get("technique") != tecnica:
+            continue
+        texto = json.dumps(f, default=str)
+        if nome in texto or (pid is not None and str(pid) in texto):
+            return True
+    return False
+
+
+def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achados=None):
     """
     Compara a realidade do host com o que a captura registrou.
 
@@ -96,13 +130,14 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None):
     """
     resultados = []
 
-    for nome, rotulo_esperado, descricao in ARTEFATOS:
+    for item in ARTEFATOS:
+        nome, rotulo_esperado, descricao, tecnica = _artefato(item)
         no_host = nome in (processos_do_host or "")
 
-        visto = None
-        for dados in (arvore_capturada or {}).values():
+        visto, pid_visto = None, None
+        for pid, dados in (arvore_capturada or {}).items():
             if isinstance(dados, dict) and nome in (dados.get("cmd") or ""):
-                visto = dados
+                visto, pid_visto = dados, pid
                 break
 
         if not no_host:
@@ -112,6 +147,10 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None):
         elif rotulo_esperado and rotulo_esperado not in (
                 visto.get("context_tags") or []):
             estado = SEM_ROTULO
+        elif tecnica and achados is not None and not _tecnica_vista(
+                tecnica, pid_visto, nome, achados):
+            # [F-069] A marca existe, mas o achado com a tecnica esperada nao.
+            estado = SEM_ROTULO
         else:
             estado = OK
 
@@ -119,6 +158,7 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None):
             "artifact": nome,
             "description": descricao,
             "expected_label": rotulo_esperado,
+            "expected_technique": tecnica,
             "requires": DEPENDENCIAS.get(nome, ""),
             "tool_missing": bool(DEPENDENCIAS.get(nome)
                                  and ferramentas is not None

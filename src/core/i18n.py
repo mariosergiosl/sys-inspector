@@ -164,6 +164,8 @@ INGLES = {
     "arquivo vigiado mudou": "watched file changed",
     "sugestao(oes) de captura": "capture suggestion(s)",
     "heartbeat ha %s": "heartbeat %s ago",
+    "observado em": "observed at",
+    "Cobertura ATT&CK": "ATT&CK coverage",
     "dias": "days", "no total": "in total", "por agente": "per agent", "ou": "or",
     "sem limite": "no limit", "nao informado": "not informed",
     "Para que serve: controlar quanto do banco do servidor cada tipo de captura ocupa, e quando o conteudo antigo sai.":

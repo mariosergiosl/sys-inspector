@@ -267,6 +267,13 @@ daemon:
   probe_engine: auto
   probe_compare_captures: 3
 
+  # Test scenario (chaos_maker): the scenario capture lasts at least
+  # chaos_capture_min seconds, and after the scenario ends the next capture waits
+  # chaos_next_capture_after seconds (60 to 600), so it does not measure what the
+  # scenario left behind as if it were the host.
+  chaos_capture_min: 20
+  chaos_next_capture_after: 90
+
   # Escalation (hibrido and continuo): a trigger rule hit starts a full capture
   # at once, and each NEW finding (Medium or above) of an escalation capture
   # asks for the next one. Limits: min_interval seconds between escalation

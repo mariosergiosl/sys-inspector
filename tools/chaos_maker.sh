@@ -28,6 +28,12 @@
 #                execveat from a memfd, process_vm_writev on itself,
 #                kexec_file_load with invalid descriptors, setuid bit on a
 #                scenario file, io_uring_setup and userfaultfd
+#   --atomic     Techniques from the Atomic Red Team catalogue, written here and
+#                undone by the cleanup (F-279, D-036): reverse shell to a local
+#                listener (T1059.004), setuid on an own copy (T1548.001),
+#                renamed utility (T1036.003), shell history truncated
+#                (T1070.003), file date changed (T1070.006), base64 decoded to
+#                the shell (T1140), fake private key read (T1552.004)
 #   --rootkit    Load the DEMO kernel rootkit (C-037 layer S5). NOT included in
 #                --all: it taints the kernel until reboot and needs the module
 #                built by hand first (tools/rootkit_demo/, make). Read the
@@ -74,6 +80,7 @@ ENABLE_ROOTKIT=false
 ENABLE_GPU=false
 ENABLE_PROBES=false
 ENABLE_SONDAS_NOVAS=false
+ENABLE_ATOMIC=false
 ALL_MODE=false
 
 # --------------------------------------------------------------------------------------
@@ -200,6 +207,8 @@ cleanup() {
     pkill -f "probe_file_ops.py"
     pkill -f "probe_kexec_load.py"
     pkill -f "probe_f436_"
+    pkill -f "atomic_t"
+    pkill -f "si_chaos_renomeado"
     # probe_ns_change nao e python: e o "unshare --fork --pid -- sleep 2"
     # em loop; pkill -P $$ (item 1) ja mata o subshell que o gera, e cada
     # "sleep 2" some sozinho pelo --fork --pid ao perder o pai unshare.
@@ -339,6 +348,7 @@ while [[ "$#" -gt 0 ]]; do
         --probes) ENABLE_PROBES=true ;;
         --lote2) ENABLE_LOTE2=true ;;
         --sondas-novas) ENABLE_SONDAS_NOVAS=true ;;
+        --atomic) ENABLE_ATOMIC=true ;;
         --rootkit) ENABLE_ROOTKIT=true ;;
         --all) ALL_MODE=true ;;
         --duration) shift; DURATION="$1" ;;
@@ -356,7 +366,7 @@ check_root
 if [ "$ALL_MODE" = "true" ]; then
     ENABLE_NET=true; ENABLE_FW=true; ENABLE_DISK=true; ENABLE_PROC=true
     ENABLE_FANO=true; ENABLE_CONT=true; ENABLE_GPU=true; ENABLE_PROBES=true
-    ENABLE_LOTE2=true; ENABLE_SONDAS_NOVAS=true
+    ENABLE_LOTE2=true; ENABLE_SONDAS_NOVAS=true; ENABLE_ATOMIC=true
     # ENABLE_ROOTKIT fica DE FORA de --all deliberadamente: ele carrega codigo
     # no kernel, tinge o host ate o proximo boot e tem risco de corrida na
     # lista de modulos. Quem quiser tem que escrever --rootkit.
@@ -1414,6 +1424,118 @@ EOF
     fi
 else
     log_msg "TYPE" "[F-436] SKIPPED"
+fi
+
+# --------------------------------------------------------------------------------------
+# MODULE 7.9: TECNICAS DO CATALOGO ATOMIC RED TEAM (F-279, F-071, D-036)
+# --------------------------------------------------------------------------------------
+# Codigo proprio, nenhum YAML do Atomic e executado. Criterio de cada teste: so
+# o host local, desfeito pela limpeza, sem alcancar terceiros e sem tocar nas
+# defesas do host. Um processo por tecnica, com o nome da tecnica no comando,
+# para a afericao (detection_check.py) achar o artefato e conferir o sinal e o
+# achado esperados. Tecnica sem detector na ferramenta aparece como lacuna
+# medida, que e o objetivo (F-070).
+if [ "$ENABLE_ATOMIC" = "true" ]; then
+    log_msg "TYPE" "[ATOMIC] Tecnicas do catalogo Atomic Red Team (codigo proprio)"
+    mkdir -p "${TEMP_DIR}/home/.ssh"
+
+    # T1059.004: shell reverso para um ouvinte do proprio script, em 127.0.0.1.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1059_004_shell_reverso.py"
+import socket
+import subprocess
+import time
+
+ouvinte = socket.socket()
+ouvinte.bind(("127.0.0.1", 0))
+ouvinte.listen(1)
+cliente = socket.create_connection(ouvinte.getsockname())
+lado, _ = ouvinte.accept()
+shell = subprocess.Popen(["/bin/sh", "-s"], stdin=cliente.fileno(), stdout=cliente.fileno(),
+                         stderr=subprocess.DEVNULL)
+while shell.poll() is None:
+    lado.sendall(b"sleep 5\n")
+    time.sleep(5)
+EOF
+
+    # T1548.001: bit setuid numa copia de /bin/true dentro da pasta do cenario.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1548_001_setuid.py"
+import os
+import shutil
+import time
+
+ALVO = "/tmp/chaos_artifacts/atomic_true_copia"
+while True:
+    shutil.copy("/bin/true", ALVO)
+    os.chmod(ALVO, 0o4644)
+    time.sleep(1)
+    os.unlink(ALVO)
+    time.sleep(4)
+EOF
+
+    # T1070.003: historico de shell falso, zerado.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1070_003_historico.py"
+import os
+import time
+
+HIST = "/tmp/chaos_artifacts/home/.bash_history"
+while True:
+    with open(HIST, "w") as arq:
+        arq.write("ls\nid\n")
+    os.truncate(HIST, 0)
+    time.sleep(5)
+EOF
+
+    # T1070.006: data de um arquivo do cenario trocada para 2020.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1070_006_data.py"
+import os
+import time
+
+ALVO = "/tmp/chaos_artifacts/home/plantado.txt"
+while True:
+    with open(ALVO, "w") as arq:
+        arq.write("arquivo do cenario\n")
+    os.utime(ALVO, (1577836800, 1577836800))
+    time.sleep(5)
+EOF
+
+    # T1140: texto em base64 decodificado e entregue ao shell (o comando e um echo).
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1140_decodifica.py"
+import subprocess
+import time
+
+while True:
+    subprocess.call("echo ZWNobyBzaV9jaGFvc19kZWNvZGlmaWNhZG8gPiAvZGV2L251bGwK | base64 -d | sh",
+                    shell=True)
+    time.sleep(5)
+EOF
+
+    # T1552.004: chave privada FALSA, criada pelo cenario, lida por programa alheio.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1552_004_chave.py"
+import time
+
+CHAVE = "/tmp/chaos_artifacts/home/.ssh/id_rsa"
+with open(CHAVE, "w") as arq:
+    arq.write("-----BEGIN OPENSSH PRIVATE KEY-----\nchave falsa do cenario\n"
+              "-----END OPENSSH PRIVATE KEY-----\n")
+while True:
+    with open(CHAVE) as arq:
+        arq.read()
+    time.sleep(5)
+EOF
+
+    for f in atomic_t1059_004_shell_reverso atomic_t1548_001_setuid \
+             atomic_t1070_003_historico atomic_t1070_006_data atomic_t1140_decodifica \
+             atomic_t1552_004_chave; do
+        python3 "${TEMP_DIR}/${f}.py" &
+        echo "      * ${f} PID: $!"
+    done
+
+    # T1036.003: utilitario do sistema copiado com outro nome e executado.
+    cp /bin/sleep "${TEMP_DIR}/si_chaos_renomeado"
+    "${TEMP_DIR}/si_chaos_renomeado" 3600 &
+    echo "      * si_chaos_renomeado PID: $!"
+else
+    log_msg "TYPE" "[ATOMIC] SKIPPED"
 fi
 
 # --------------------------------------------------------------------------------------

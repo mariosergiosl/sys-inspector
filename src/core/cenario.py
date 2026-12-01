@@ -321,7 +321,7 @@ def aferir(chaos_check, processos, findings):
     if not isinstance(chaos_check, dict):
         return None
     conferencia = check_detection(chaos_check.get("ps") or "",
-                                  processos or {})
+                                  processos or {}, achados=findings or [])
     log = chaos_check.get("log") or {}
     linhas = list(conferencia["results"])
     # Rootkit: o artefato nao e um processo, e o modulo escondido que a camada

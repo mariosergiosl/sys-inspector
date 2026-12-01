@@ -604,6 +604,13 @@ class DaemonController:
             if self._ultima_captura is None or self._ultima_captura < ate:
                 self._ultima_captura = ate
             self._cenario_ate = 0
+            # [C-152] A captura seguinte espera alguns minutos depois do fim
+            # do cenario: a limpeza dele termina e a captura nao mede o
+            # residuo como se fosse o host.
+            self._nao_antes = ate + self._intervalo_depois_do_cenario()
+        nao_antes = getattr(self, "_nao_antes", 0) or 0
+        if nao_antes and agora < nao_antes:
+            return None
         # [F-241] Gatilho pendente e fora do intervalo minimo: escalada.
         escalada = getattr(self, "escalada", None)
         if escalada is not None and escalada.pronta():
@@ -616,6 +623,45 @@ class DaemonController:
             if (time.time() - self._ultima_captura) >= self.capture_every:
                 return "schedule"
         return None
+
+    def _ajuste_do_daemon(self, chave, padrao):
+        """Valor de daemon.<chave> na configuracao, ou o padrao."""
+        return ((getattr(self, 'config', None) or {}).get('daemon') or {}).get(chave, padrao)
+
+    def _intervalo_depois_do_cenario(self):
+        """[C-152] Segundos entre o fim do cenario e a captura seguinte (60 a 600)."""
+        try:
+            valor = int(self._ajuste_do_daemon('chaos_next_capture_after', 90))
+        except (TypeError, ValueError):
+            valor = 90
+        return max(60, min(600, valor))
+
+    def _duracao_da_captura_do_cenario(self):
+        """[C-152] Janela da captura do cenario: no minimo chaos_capture_min (20 s)."""
+        try:
+            minimo = int(self._ajuste_do_daemon('chaos_capture_min', 20))
+        except (TypeError, ValueError):
+            minimo = 20
+        return max(int(self.capture_duration), max(5, min(600, minimo)))
+
+    def _janela_do_cenario(self, observado, agora=None):
+        """
+        [C-153] Primeiro e ultimo instante em que o agente viu o cenario, entre
+        capturas: "o cenario rodou" e um intervalo, nao um ponto. Esquecida uma
+        hora depois do ultimo avistamento.
+        """
+        agora = time.time() if agora is None else agora
+        janela = getattr(self, "_cenario_visto", None) or {}
+        if observado:
+            janela = {"de": janela.get("de") or agora, "ate": agora}
+        elif janela.get("ate") and agora - janela["ate"] > 3600:
+            janela = {}
+        self._cenario_visto = janela
+        if not janela:
+            return None
+        return {"visto_de": janela["de"], "visto_ate": janela["ate"],
+                "ativo_agora": bool(observado),
+                "encerrado_ha": None if observado else int(agora - janela["ate"])}
 
     def _reescalar(self, full_data, achados, escalada):
         """
@@ -665,6 +711,11 @@ class DaemonController:
             return ("cenario de teste de pe ate %s; a captura de cadencia "
                     "espera o fim dele"
                     % time.strftime("%H:%M:%S", time.localtime(ate)))
+        nao_antes = getattr(self, "_nao_antes", 0) or 0
+        if nao_antes and time.time() < nao_antes:
+            return ("cenario de teste terminou; a proxima captura espera ate %s "
+                    "(daemon.chaos_next_capture_after)"
+                    % time.strftime("%H:%M:%S", time.localtime(nao_antes)))
         if self.capture_every <= 0:
             return ("cadencia desligada (capture_every=0); a proxima captura "
                     "sai por comando do analista")
@@ -721,7 +772,7 @@ class DaemonController:
                     self.outbox.deliver_once()
                     self._concluir(ident, nome,
                                    "%s; captura de %ss entregue"
-                                   % (saida, self.capture_duration))
+                                   % (saida, self._duracao_da_captura_do_cenario()))
 
                 elif nome == CMD_CADENCE:
                     self._concluir(ident, nome,
@@ -1041,6 +1092,8 @@ class DaemonController:
         """
         escalada = escalada or getattr(self, "_escalada_em_curso", None)
         duracao = int(escalada["duracao"]) if escalada else self.capture_duration
+        if cycle_id == "chaos":
+            duracao = self._duracao_da_captura_do_cenario()      # [C-152]
         self.logger.info(f"[CYCLE #{cycle_id}] Starting Capture Phase ({duracao}s)...")
 
         # A. Cada captura precisa descrever a janela dela, e nao a soma de tudo
@@ -1113,6 +1166,12 @@ class DaemonController:
                 else CAPTURE_ESCALATION if escalada else CAPTURE_FULL)
         full_data['capture_type'] = tipo
         full_data['scenario_observed'] = observado
+        # [C-153] Janela do cenario vista pelo agente entre capturas, e a
+        # origem quando conhecida (informacao, nunca condicao: D-034).
+        janela = self._janela_do_cenario(observado)
+        if janela:
+            janela["origem"] = "comando do painel" if cycle_id == "chaos" else "observado no host"
+            full_data['scenario_window'] = janela
 
         # Achados estaticos (persistencia), mesmo conjunto dos demais modos.
         desfecho = []

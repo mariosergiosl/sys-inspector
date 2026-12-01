@@ -1918,6 +1918,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                  so_sugestoes=rota.startswith('/cmdsugestoes/'))
             return
 
+        elif rota == '/cobertura':
+            # [F-070] Matriz de cobertura ATT&CK: cenario x deteccao.
+            from src.core import cobertura
+            self._set_headers()
+            self.wfile.write(self._pagina(
+                t("Cobertura ATT&CK"),
+                cobertura.corpo_da_tela(cobertura.matriz(), _esc, t)).encode("utf-8"))
+
         elif rota == '/retencao':
             # [C-116 a C-118] Retencao por tipo de captura.
             from src.exporters.tela_ocioso import corpo_da_retencao
@@ -3354,6 +3362,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "e uma rodada: o cenario sobe no agente, a captura e feita com "
                  "ele de pe, e o relatorio dessa captura traz a afericao (o que "
                  "foi gerado contra o que foi detectado).</p>"
+                 # [F-070] A matriz junta todas as rodadas: o que o cenario
+                 # exercita contra o que a ferramenta detecta.
+                 "<p style='font-size:12px'><a class='btn' href='/cobertura'>"
+                 "Cobertura ATT&amp;CK: cenario x deteccao</a></p>"
                  + legenda_das_cores() +
                  "<table><thead><tr><th>Host</th><th>Pedido em</th>"
                  "<th>Estado</th><th>Rodada</th></tr></thead><tbody>%s"
@@ -3772,6 +3784,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # so "14:01:17" nao diz o dia e nao cruza com log de outro sistema,
             # que quase sempre esta em UTC.
             momento = _fmt_datahora(ev["corrected_ts"])
+            # [C-157] O segundo tempo do fato: quando a ferramenta o observou,
+            # dito so quando difere do instante em que ocorreu.
+            try:
+                observado = float(ev.get("observed_at") or 0)
+            except (TypeError, ValueError):
+                observado = 0
+            if observado and abs(observado - float(ev.get("ts") or 0)) > 60:
+                momento += ("<div style='color:#949494;font-size:10px'>%s %s</div>"
+                            % (_esc(t("observado em")), _so_texto(_fmt_datahora(observado))))
 
             # Intervalo desde o evento anterior: e o que transforma uma lista em
             # sequencia legivel. "4s depois" diz mais que dois horarios.

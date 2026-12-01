@@ -2823,6 +2823,24 @@ def aviso_cenario_em_execucao(process_tree):
             % (NOME_DO_CENARIO, ", ".join(str(p) for p in pids[:5])))
 
 
+def aviso_cenario_encerrado(janela):
+    """
+    [C-153] Cenario que nao esta mais vivo, mas foi visto pelo agente ha pouco:
+    a captura pode trazer os artefatos dele sem o processo, e o relatorio diz.
+    """
+    if not isinstance(janela, dict) or janela.get("ativo_agora") or not janela.get("visto_ate"):
+        return ""
+    import datetime as _dt
+
+    def _f(ts):
+        return _dt.datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
+    return ("<div class='aviso-cenario' role='note'>&#9888; O cenario de teste (%s) "
+            "terminou ha %ss: o agente o viu de %s a %s (%s). Artefatos que ele "
+            "deixou ainda podem aparecer nesta captura.</div>"
+            % (NOME_DO_CENARIO, _esc(janela.get("encerrado_ha")), _f(janela["visto_de"]),
+               _f(janela["visto_ate"]), _esc(janela.get("origem") or "origem nao informada")))
+
+
 def resumo_do_inventario(inventory):
     """
     [UX-017] Linha unica que descreve o inventario recolhido: SO, kernel,
@@ -2927,7 +2945,8 @@ def generate_report(inventory, process_tree, output_file, version,
         # template a mao continuam validos.
         html = html.replace('<span id="inv-rotulo">',
                             resumo_do_inventario(inventory) + '<span id="inv-rotulo">', 1)
-        aviso_cen = aviso_cenario_em_execucao(process_tree)
+        aviso_cen = (aviso_cenario_em_execucao(process_tree)
+                     or aviso_cenario_encerrado(inventory.get('scenario_window')))
         if aviso_cen:
             html = html.replace('<div class="read-guide"', aviso_cen + '<div class="read-guide"', 1)
         html = _com_aba_de_vulnerabilidades(html, inventory, process_tree)

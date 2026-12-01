@@ -124,7 +124,8 @@ def test_signals_expected_from_the_scenario_are_real_labels():
         r'(?:context_tags\.append|context_tags\.add|tags_accumulated\.add)'
         r'\(\s*"([^"]+)"', fonte))
 
-    for _, rotulo, _d in ARTEFATOS:
+    for item in ARTEFATOS:
+        rotulo = item[1]
         if rotulo:
             assert rotulo in produzidos, "sinal inexistente cobrado: %s" % rotulo
 
