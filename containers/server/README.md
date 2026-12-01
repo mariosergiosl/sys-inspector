@@ -3,8 +3,8 @@
 Language / Idioma: English | [Português](README.pt-BR.md)
 
 Container image of the **server role only**: it receives the encrypted captures
-from the agents and serves the HTTPS dashboard. The agent is not containerized:
-it loads eBPF probes and reads the host `/proc`, so it runs on the host.
+from the agents and serves the HTTPS dashboard. The agent has its own image,
+which runs privileged against the host: see `containers/agent/README.md`.
 
 ## Build
 

@@ -3,8 +3,8 @@
 Language / Idioma: [English](README.md) | Português
 
 Imagem de contêiner **só do papel de servidor**: recebe as capturas cifradas
-dos agentes e serve o painel em HTTPS. O agente não vai para contêiner: ele
-carrega sondas eBPF e lê o `/proc` do host, então roda no host.
+dos agentes e serve o painel em HTTPS. O agente tem imagem própria, que roda
+privilegiada contra o host: ver `containers/agent/README.pt-BR.md`.
 
 ## Construir
 

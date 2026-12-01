@@ -1,8 +1,8 @@
 # ==============================================================================
 # FILE: containers/server/Containerfile
 # DESCRIPTION: Container image of the sys-inspector SERVER role (ingestion and
-#              HTTPS dashboard). The agent is not containerized here: it needs
-#              eBPF, the host kernel and the host /proc.
+#              HTTPS dashboard). The agent has its own image, privileged against
+#              the host: containers/agent/Containerfile.
 # USAGE:       podman build -f containers/server/Containerfile -t sys-inspector-server .
 #              (run from the repository root; see containers/server/README.md)
 # AUTHOR:      Mario Luz (Sys-Inspector Project)
