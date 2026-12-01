@@ -41,8 +41,11 @@ CMD_RESTART = "restart"          # reinicia o proprio agente
 # [F-217] Troca da cadencia de captura (capture_every, idle_mode). O agente
 # valida de novo, grava no proprio config.yaml e rele a configuracao.
 CMD_CADENCE = "cadence"
+# [C-060] Avaliacao de conformidade pelo OpenSCAP, com o perfil pedido; o
+# agente confere o perfil contra o conteudo instalado no host.
+CMD_SCAP = "scap"
 
-ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE)
+ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE, CMD_SCAP)
 
 ST_PENDING = "PENDING"
 ST_SENT = "SENT"

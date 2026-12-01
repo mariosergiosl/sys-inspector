@@ -34,7 +34,7 @@ from src.core.crypto import load_public_key, encrypt_data
 from src.core.outbox import Outbox
 from src.core.custody import build_for_capture
 from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
-                               CMD_CADENCE)
+                               CMD_CADENCE, CMD_SCAP)
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
 from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
@@ -624,6 +624,12 @@ class DaemonController:
                 return "schedule"
         return None
 
+    def _pasta_de_dados(self):
+        """Pasta do banco local do agente, onde o ARF da avaliacao fica guardado."""
+        banco = getattr(self.db, "db_path", "") or ""
+        pasta = os.path.dirname(os.path.abspath(banco)) if banco and banco != ":memory:" else ""
+        return pasta if pasta and os.path.isdir(pasta) else None
+
     def _ajuste_do_daemon(self, chave, padrao):
         """Valor de daemon.<chave> na configuracao, ou o padrao."""
         return ((getattr(self, 'config', None) or {}).get('daemon') or {}).get(chave, padrao)
@@ -777,6 +783,26 @@ class DaemonController:
                 elif nome == CMD_CADENCE:
                     self._concluir(ident, nome,
                                    self._aplicar_cadencia(cmd.get("params") or {}))
+
+                elif nome == CMD_SCAP:
+                    # [C-060] Avalia, e a captura seguinte leva o resultado.
+                    from src.core import scap
+                    self._resultado_scap = scap.avaliar(
+                        self.config, cmd.get("params") or {}, self._pasta_de_dados())
+                    self.collect_and_store(engine, "scap")
+                    self._ultima_captura = time.time()
+                    self.outbox.deliver_once()
+                    bloco = self._resultado_scap or {}
+                    self._resultado_scap = None
+                    resumo = ("avaliacao %s: %s" % (
+                        bloco.get("situacao"), bloco.get("motivo") or ", ".join(
+                            "%s %d" % (k, v) for k, v in sorted(
+                                (bloco.get("contagem") or {}).items()))))
+                    if bloco.get("situacao") == "concluido":
+                        self._concluir(ident, nome, resumo)
+                    else:
+                        self.ledger.remember(ident, nome, resumo)
+                        self.outbox.report_command(ident, False, resumo)
 
                 elif nome == CMD_RESTART:
                     # Anota e confirma ANTES de sair: depois do exit nao ha quem
@@ -1206,6 +1232,20 @@ class DaemonController:
         if cycle_id == "chaos" and getattr(self, "_rodada_chaos", None):
             full_data['chaos_check'] = self._dados_da_afericao()
             self._rodada_chaos = None
+        # [C-060, C-066] Avaliacao de conformidade pedida pelo painel: o
+        # resultado vai na captura, cruzado com o que esta captura observou.
+        bloco_scap = getattr(self, "_resultado_scap", None) if cycle_id == "scap" else None
+        if bloco_scap:
+            from src.core import scap
+            bloco_scap["cruzamentos"] = scap.cruzar_com_execucao(
+                bloco_scap, full_data['processes'])
+            full_data['scap'] = bloco_scap
+            findings.extend(scap.achados(bloco_scap))
+            desfecho.append({"coletor": "OpenSCAP",
+                             "situacao": ("concluido" if bloco_scap.get("situacao") ==
+                                          "concluido" else "falhou"),
+                             **({"motivo": bloco_scap["motivo"]}
+                                if bloco_scap.get("motivo") else {})})
         serialized = [f.to_dict() for f in findings]
         # Liga o achado estatico ao runtime, como no modo snapshot: sem isso a
         # captura do agente nunca oferece o atalho do achado para o processo

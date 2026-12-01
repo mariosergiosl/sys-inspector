@@ -984,6 +984,86 @@ def controles_da_captura(controller, findings):
 FORMATOS_SBOM = ("cyclonedx", "spdx")
 
 
+_PERFIL_SCAP = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
+
+
+def perfil_scap_pedido(caminho, config):
+    """
+    [C-061] Perfil do OpenSCAP: o da query (?perfil=), senao o da configuracao
+    do servidor (scap.profile), senao 'standard'. Fora do formato, o padrao.
+    """
+    padrao = str(((config or {}).get("scap") or {}).get("profile") or "standard")
+    if not _PERFIL_SCAP.match(padrao):
+        padrao = "standard"
+    consulta = urlparse.parse_qs(urlparse.urlparse(caminho or "").query)
+    pedido = (consulta.get("perfil") or [padrao])[0]
+    return pedido if _PERFIL_SCAP.match(pedido or "") else padrao
+
+
+def _lista_de_regras(nomes, teto=60):
+    """Regras em <code>, com o excedente declarado."""
+    if not nomes:
+        return "nenhuma"
+    texto = ", ".join("<code>%s</code>" % _esc(n) for n in nomes[:teto])
+    if len(nomes) > teto:
+        texto += " (e mais %d)" % (len(nomes) - teto)
+    return texto
+
+
+def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap):
+    """HTML da tela /conformidade/<uuid>."""
+    topo = ("<p style='color:#bbb;font-size:12px'>Avaliacao pelo OpenSCAP com o "
+            "conteudo SCAP instalado no host (scap-security-guide). O agente roda a "
+            "avaliacao so quando pedida aqui; o resultado chega na captura seguinte, "
+            "cruzado com o que ela observou em execucao. O script de correcao e o que "
+            "o proprio OpenSCAP gera: a ferramenta nao o executa.</p>"
+            "<p><a class='btn' href='/cmd/scap/%s?perfil=%s'>Avaliar agora (perfil "
+            "%s)</a></p>" % (_esc(agent_uuid), _esc(perfil_padrao), _esc(perfil_padrao)))
+    if not rodadas:
+        return topo + ("<p>Nenhuma avaliacao recebida deste agente. Se o pedido ja foi "
+                       "feito, o desfecho aparece na fila de comandos: sem o oscap ou "
+                       "sem o conteudo SCAP no host, o agente responde o motivo.</p>")
+    ultima = rodadas[0]
+    perfis = sorted(set(r["perfil"] for r in rodadas if r["perfil"]))
+    botoes = " ".join("<a class='btn' href='/cmd/scap/%s?perfil=%s'>%s</a>"
+                      % (_esc(agent_uuid), _esc(p), _esc(p)) for p in perfis)
+    linhas = "".join(
+        "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+        % (_esc(_fmt_ts(r["ts"])), _esc(r["perfil"]),
+           _esc(r["resumo"].get("datastream", "")),
+           _esc(", ".join("%s %s" % (k, v) for k, v in sorted(
+               (r["resumo"].get("contagem") or {}).items()))),
+           int(r["resumo"].get("cruzamentos") or 0),
+           " ".join("<a href='/scap-correcao/%s?rodada=%d&amp;tipo=%s'>%s</a>"
+                    % (_esc(agent_uuid), int(r["id"]), t, t)
+                    for t in scap.TIPOS_DE_CORRECAO))
+        for r in rodadas)
+    tabela = ("<h3>Rodadas</h3><table><tr><th>Quando</th><th>Perfil</th><th>Conteudo"
+              "</th><th>Resultado por regra</th><th>Violadas e vistas em execucao</th>"
+              "<th>Script de correcao do OpenSCAP</th></tr>%s</table>" % linhas)
+    anterior = next((r for r in rodadas[1:] if r["perfil"] == ultima["perfil"]), None)
+    if anterior:
+        d = scap.deriva(anterior["resumo"], ultima["resumo"])
+        deriva_html = ("<h3>Deriva desde a rodada de %s (perfil %s)</h3><ul>"
+                       "<li style='color:#ff4d4d'>Passaram a falhar: %s</li>"
+                       "<li style='color:#6bcb77'>Voltaram a passar: %s</li>"
+                       "<li>Novas no conteudo: %s</li><li>Removidas do conteudo: %s</li>"
+                       "</ul>" % (_esc(_fmt_ts(anterior["ts"])), _esc(ultima["perfil"]),
+                                  _lista_de_regras(d["passou_a_falhar"]),
+                                  _lista_de_regras(d["voltou_a_passar"]),
+                                  _lista_de_regras(d["novas"]),
+                                  _lista_de_regras(d["removidas"])))
+    else:
+        deriva_html = ("<p style='color:#999'>Deriva: so ha uma rodada do perfil %s; a "
+                       "comparacao comeca na segunda.</p>" % _esc(ultima["perfil"]))
+    falhas = sorted(r for r, v in (ultima["resumo"].get("regras") or {}).items()
+                    if v in scap.FALHAS)
+    falhas_html = ("<h3>Regras violadas na ultima rodada (%d)</h3><p style='font-size:12px'>"
+                   "%s</p>" % (len(falhas), _lista_de_regras(falhas, 400)))
+    outros = "<p>Perfis ja avaliados: %s</p>" % botoes if botoes else ""
+    return topo + outros + deriva_html + falhas_html + tabela
+
+
 def sbom_da_captura(data, formato, host, agent_uuid, snap_id):
     """[D-040] SBOM da captura, montado por src/core/sbom.py (ou None)."""
     from src.core import sbom
@@ -1811,6 +1891,22 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
             self._serve_pacotes(controller, alvo_pk)
 
+        elif rota.startswith('/conformidade/'):
+            # [C-061, C-064, C-065] /conformidade/<uuid>
+            alvo_cf = rota.strip('/').split('/')[-1]
+            if not id_valido(alvo_cf):
+                self._recusa_id(alvo_cf)
+                return
+            self._serve_conformidade(controller, alvo_cf)
+
+        elif rota.startswith('/scap-correcao/'):
+            # [C-064, D-050] /scap-correcao/<uuid>?rodada=<id>&tipo=bash|ansible
+            alvo_sc = rota.strip('/').split('/')[-1]
+            if not id_valido(alvo_sc):
+                self._recusa_id(alvo_sc)
+                return
+            self._serve_correcao_scap(controller, alvo_sc)
+
         elif rota.startswith('/sbom/'):
             # [D-040] /sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx
             partes_sb = rota.strip('/').split('/')
@@ -1969,6 +2065,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 if partes[1] == "chaos":
                     params = {"duration": duracao_do_cenario_para(
                         controller.config, partes[2])}
+                elif partes[1] == "scap":
+                    # [C-061] Perfil pedido na tela; o agente confere contra
+                    # o conteudo instalado no host.
+                    params = {"profile": perfil_scap_pedido(self.path, controller.config)}
                 try:
                     controller.commands.enqueue(partes[2], partes[1],
                                                 params=params,
@@ -2215,6 +2315,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             % duracao_do_cenario_para(controller.config,
                                                       agent_uuid))
                     + _acao("restart", "&#128260;", "Restart the agent (queued)")
+                    # [C-060] Conformidade pelo OpenSCAP: tela com as rodadas,
+                    # a deriva e o pedido de avaliacao por perfil.
+                    + ("<a href=\"/conformidade/%s\" title=\"Conformidade pelo "
+                       "OpenSCAP: rodadas, deriva entre elas e pedido de avaliacao "
+                       "por perfil\" style=\"%s;margin-left:6px\">&#9989; "
+                       "Conformidade</a>" % (agent_uuid, _ESTILO_BOTAO_BARRA))
                     + "</div>")
                 # Ancora o link no primeiro elemento do corpo, e nao na
                 # string "<body>": essa sequencia tambem aparece DENTRO do
@@ -3005,6 +3111,37 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self._set_headers()
         self.wfile.write(self._pagina("Cadeia de custodia",
                                       corpo).encode("utf-8"))
+
+    def _serve_conformidade(self, controller, agent_uuid):
+        """[C-061, C-064, C-065] Rodadas do OpenSCAP, deriva e pedido por perfil."""
+        from src.core import scap
+        rodadas = controller.scap.rodadas(agent_uuid)
+        corpo = corpo_da_conformidade(agent_uuid, rodadas,
+                                      perfil_scap_pedido("", controller.config), scap)
+        self._set_headers()
+        self.wfile.write(self._pagina("Conformidade (OpenSCAP)", corpo).encode("utf-8"))
+
+    def _serve_correcao_scap(self, controller, agent_uuid):
+        """[C-064, D-050] Script de correcao gerado pelo OpenSCAP, para baixar."""
+        args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        tipo = (args.get("tipo") or ["bash"])[0]
+        rodada = (args.get("rodada") or [""])[0]
+        if not rodada.isdigit():
+            self._responde_erro(400, "Rodada invalida.")
+            return
+        item = controller.scap.correcao(agent_uuid, int(rodada), tipo)
+        if not item or "texto" not in item:
+            self._responde_erro(404, "Esta rodada nao traz o script de correcao pedido.")
+            return
+        corpo = item["texto"].encode("utf-8")
+        nome = "openscap-correcao_%s_rodada-%s.%s" % (agent_uuid[:12], rodada,
+                                                       "sh" if tipo == "bash" else "yml")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
 
     def _serve_executivo(self, controller, agent_uuid):
         """[F-061] Pagina executiva da captura pedida (ou da mais recente)."""
@@ -4907,6 +5044,9 @@ class ServerController:
         # [C-184] Quem abriu ou baixou cada captura, no mesmo banco.
         from src.core.acessos import RegistroDeAcessos
         self.acessos = RegistroDeAcessos(sqldb.destino_da_config(config['storage']))
+        # [C-065] Rodadas de conformidade (OpenSCAP), gravadas na ingestao.
+        from src.core.scap import ScapStore
+        self.scap = ScapStore(sqldb.destino_da_config(config['storage']))
         # [C-116] Heartbeats desde a ultima limpeza do tipo idle.
         self.heartbeats_desde_limpeza = 0
         self.trava_da_limpeza = threading.Lock()
@@ -5098,6 +5238,12 @@ class ServerController:
             desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
             n = self.events.add(events_from_capture(dados, agent_uuid,
                                                     snap_id, desvio))
+            if isinstance(dados.get("scap"), dict):
+                try:
+                    self.scap.add(agent_uuid, snap_id, dados["scap"])
+                except Exception as e:
+                    self.logger.error("[SCAP] Run of capture %s not stored: %s",
+                                      snap_id, e)
             if n:
                 self.logger.debug("[EVENTS] %d event(s) from capture %s",
                                   n, snap_id)

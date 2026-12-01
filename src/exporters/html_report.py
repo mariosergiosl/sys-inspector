@@ -2767,6 +2767,81 @@ def render_mecanismos(deteccao):
             % (_esc(deteccao["versao"]), (" (" + _esc(modulos) + ")") if modulos else ""))
 
 
+def render_conformidade(bloco):
+    """
+    [C-060 a C-066] Avaliacao do OpenSCAP levada por esta captura: perfil,
+    conteudo, resultado por regra, regras violadas vistas em execucao, ARF
+    guardado no host e os scripts de correcao gerados pelo OpenSCAP (baixados
+    na tela de conformidade do servidor; a ferramenta nao os executa).
+    """
+    if not isinstance(bloco, dict):
+        return ""
+    estilo = "border-left:4px solid %s;padding:8px 12px;background:#1b1b1b;margin:10px 0"
+    if bloco.get("situacao") != "concluido":
+        return ("<div style='%s'><b>Conformidade (OpenSCAP):</b> %s. %s</div>"
+                % (estilo % "#ffd166", _esc(bloco.get("situacao", "")),
+                   _esc(bloco.get("motivo", ""))))
+    perfil = bloco.get("perfil") or {}
+    contagem = ", ".join("%s %s" % (k, v) for k, v in sorted(
+        (bloco.get("contagem") or {}).items()))
+    partes = ["<b>Conformidade (OpenSCAP):</b> perfil <code>%s</code> (%s), conteudo "
+              "<code>%s</code>, %s, em %ss. Resultado por regra: %s."
+              % (_esc(perfil.get("id")), _esc(perfil.get("titulo")),
+                 _esc(((bloco.get("datastream") or {}).get("caminho") or "").split("/")[-1]),
+                 _esc(bloco.get("oscap_versao", "")), _esc(bloco.get("duracao_s")),
+                 _esc(contagem or "nenhuma regra"))]
+    if not bloco.get("plataforma_aplicavel", True):
+        partes.append("<br><span style='color:#ffd166'>Nenhuma regra se aplica a este "
+                      "host: o conteudo e de outra plataforma (a conferencia de CPE do "
+                      "OpenSCAP marcou todas como notapplicable).</span>")
+    remotos = bloco.get("componentes_remotos_pulados") or []
+    if remotos:
+        partes.append("<br><span style='color:#ffd166'>Componentes remotos do conteudo "
+                      "nao avaliados (o agente nao busca na rede): %s</span>"
+                      % _esc(", ".join(remotos)))
+    arf = bloco.get("arf") or {}
+    if arf:
+        partes.append("<br><span style='color:#a0a0a0'>ARF: SHA-256 <code>%s</code>, %s "
+                      "bytes; %s</span>" % (
+                          _esc(arf.get("sha256")), _esc(arf.get("tamanho")),
+                          _esc("guardado comprimido no host em %s" % arf["guardado_em"])
+                          if arf.get("guardado_em") else "nao guardado no host "
+                          "(daemon.scap.keep_arf = 0)"))
+    correcoes = [t for t, c in (bloco.get("correcoes") or {}).items()
+                 if isinstance(c, dict) and "texto" in c]
+    if correcoes:
+        partes.append("<br>Scripts de correcao gerados pelo OpenSCAP (%s), para baixar "
+                      "na tela de conformidade do host; a ferramenta nao os executa."
+                      % _esc(", ".join(correcoes)))
+    cruz = bloco.get("cruzamentos") or []
+    falhas = [r for r in bloco.get("regras") or [] if r.get("resultado") in ("fail", "error")]
+    ordem = {"high": 0, "medium": 1, "low": 2}
+    falhas.sort(key=lambda r: (ordem.get(r.get("severidade"), 3), r.get("id", "")))
+    vistas = dict((c["regra"], c) for c in cruz)
+    linhas = "".join(
+        "<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+        % (_esc(r.get("id")), _esc(r.get("titulo")), _esc(r.get("severidade")),
+           _esc(r.get("resultado")),
+           _esc("%s (PID %s)" % (vistas[r["id"]]["observado"], ", ".join(
+               str(p) for p in vistas[r["id"]]["pids"]))) if r.get("id") in vistas else "")
+        for r in falhas)
+    tabela = ("<details%s><summary>%d regra(s) violada(s), %d vista(s) em execucao nesta "
+              "captura</summary><table class='ctx-tbl'><tr><th>Regra</th><th>Titulo</th>"
+              "<th>Severidade</th><th>Resultado</th><th>Observado em execucao</th></tr>"
+              "%s</table></details>" % (" open" if cruz else "", len(falhas), len(cruz),
+                                        linhas)) if falhas else ""
+    oval = bloco.get("oval") or {}
+    oval_html = ""
+    if oval:
+        oval_html = ("<div>OVAL (%s): %s</div>" % (
+            _esc(oval.get("arquivo") or ""),
+            _esc(oval.get("motivo") or "%s definicao(oes) verdadeira(s)"
+                 % oval.get("total_verdadeiras", 0))))
+    return ("<div style='%s'>%s%s%s</div>"
+            % (estilo % ("#ff4d4d" if cruz else "#4ec9b0"), "".join(partes), tabela,
+               oval_html))
+
+
 def render_motor_das_sondas(motor, comparacao=None):
     """
     [D-051, F-454] Linha com o motor de sondas que fez a captura e o motivo,
@@ -2897,6 +2972,7 @@ def generate_report(inventory, process_tree, output_file, version,
             + render_motor_das_sondas(inventory.get('probe_engine'),
                                       inventory.get('probe_engine_comparison'))
             + render_mecanismos(inventory.get('detections'))
+            + render_conformidade(inventory.get('scap'))
             + render_findings_panel(findings))
         # Contagem de achados que exigem atencao, exibida na propria aba.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)
