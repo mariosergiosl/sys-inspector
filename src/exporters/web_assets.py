@@ -1602,6 +1602,14 @@ function alternarInventario(){
                       + 'deste achado (PID ' + pidList + ').');
             return;
         }
+        // [UX-025] Linha dentro de bloco recolhido ("A conferir"): abre os
+        // blocos acima dela, como o pivotToCve ja faz.
+        for (var j = 0; j < linhas.length; j++) {
+            if (!linhas[j].classList.contains('vuln-destaque')) { continue; }
+            var bl = linhas[j].closest('details');
+            while (bl) { bl.open = true;
+                bl = bl.parentElement ? bl.parentElement.closest('details') : null; }
+        }
         primeira.scrollIntoView({behavior: 'smooth', block: 'center'});
         avisaPivo(n + ' vulnerabilidade(s) ligada(s) aos processos deste achado, em destaque.');
     }

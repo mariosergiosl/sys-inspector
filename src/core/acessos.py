@@ -42,6 +42,9 @@ def hash_da_linha(anterior, linha):
     return hashlib.sha256(texto.encode("ascii")).hexdigest()
 
 
+JANELA_DE_REPETICAO = 600
+
+
 class RegistroDeAcessos(object):
     """Registro encadeado de acessos as capturas, no banco do servidor."""
 
@@ -50,6 +53,11 @@ class RegistroDeAcessos(object):
         # O servidor atende cada pedido numa thread: ler o ultimo hash e
         # gravar a linha nova tem de ser uma coisa so.
         self._trava = threading.Lock()
+        # [AUD-114] O mesmo acesso repetido em seguida (mesmo usuario, origem,
+        # acao e captura, dentro de JANELA_DE_REPETICAO) nao gera linha nova:
+        # a linha do tempo decifra ate 12 capturas por visita, e cada
+        # atualizacao da tela repetia todas.
+        self._recentes = {}
         self._init_schema()
 
     def _conn(self):
@@ -85,6 +93,11 @@ class RegistroDeAcessos(object):
                  "origem": str(origem or "")[:100], "rota": str(rota or "")[:300],
                  "acao": str(acao)[:40], "agent_uuid": str(agent_uuid or "")[:64],
                  "capture_id": int(capture_id) if capture_id is not None else None}
+        chave = (linha["usuario"], linha["origem"], linha["acao"], linha["agent_uuid"],
+                 linha["capture_id"])
+        visto = self._recentes.get(chave)
+        if visto and 0 <= linha["instante"] - visto[0] < JANELA_DE_REPETICAO:
+            return visto[1]
         try:
             with self._trava, closing(self._conn()) as conn:
                 ultima = conn.execute("SELECT hash FROM evidence_access "
@@ -97,7 +110,10 @@ class RegistroDeAcessos(object):
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     tuple(linha[c] for c in _CAMPOS) + (anterior, atual))
                 conn.commit()
-                return atual
+            if len(self._recentes) > 5000:
+                self._recentes.clear()
+            self._recentes[chave] = (linha["instante"], atual)
+            return atual
         except Exception as exc:
             LOG.error("[C-184] Acesso NAO registrado (%s %s captura %s): %s",
                       linha["usuario"], linha["acao"], capture_id, exc)
@@ -120,14 +136,17 @@ class RegistroDeAcessos(object):
         anterior = INICIO_DA_CADEIA
         n = 0
         with closing(self._conn()) as conn:
-            # Iterar o cursor le aos poucos nos dois motores (SQLite e PostgreSQL).
-            for l in conn.execute(
-                    "SELECT id, instante, usuario, origem, rota, acao, agent_uuid, "
+            # Em lotes nos dois motores: no PostgreSQL iterar o cursor comum
+            # trazia a tabela inteira para a memoria (AUD-114).
+            nomes = ("id",) + _CAMPOS + ("hash_anterior", "hash")
+            for lote in sqldb.ler_em_lotes(
+                    conn, "SELECT id, instante, usuario, origem, rota, acao, agent_uuid, "
                     "capture_id, hash_anterior, hash FROM evidence_access ORDER BY id"):
-                linha = dict(zip(("id",) + _CAMPOS + ("hash_anterior", "hash"), l))
-                if (linha["hash_anterior"] != anterior
-                        or hash_da_linha(anterior, linha) != linha["hash"]):
-                    return False, linha["id"]
-                anterior = linha["hash"]
-                n += 1
+                for l in lote:
+                    linha = dict(zip(nomes, [l[i] for i in range(len(nomes))]))
+                    if (linha["hash_anterior"] != anterior
+                            or hash_da_linha(anterior, linha) != linha["hash"]):
+                        return False, linha["id"]
+                    anterior = linha["hash"]
+                    n += 1
         return True, n

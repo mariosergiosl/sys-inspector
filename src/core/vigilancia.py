@@ -291,6 +291,12 @@ class Escalada(object):
             saida, self.sugestoes = self.sugestoes, []
         return saida
 
+    def devolver_sugestoes(self, sugestoes):
+        """[AUD-116] Sugestoes nao entregues voltam a frente da fila, sob a trava."""
+        with self._trava:
+            self.sugestoes[:0] = list(sugestoes or [])
+            del self.sugestoes[:-20]
+
     def tem_pendente(self):
         """Ha escalada esperando (lida com a trava)."""
         with self._trava:

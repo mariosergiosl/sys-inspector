@@ -80,6 +80,46 @@ def cor_do_alarme(item, agora=None):
     return VERDE, t("inalterado")
 
 
+def selo_do_ocioso(agente, agora=None):
+    """
+    [F-452] Selo na linha do host (tela Hosts): cor do pior alarme de arquivo
+    das ultimas 24 h, sugestoes pendentes e idade do ultimo heartbeat. Leva a
+    /ocioso/<agente>.
+    """
+    agora = time.time() if agora is None else agora
+    cores = [cor_do_alarme(v, agora)[0] for v in (agente.get("alarmes") or {}).values()
+             if isinstance(v, dict)]
+    cor = (VERMELHO if VERMELHO in cores else AMBAR if AMBAR in cores
+           else VERDE if cores else CINZA)
+    partes = []
+    if cor == VERMELHO:
+        partes.append(t("arquivo vigiado apareceu ou sumiu"))
+    elif cor == AMBAR:
+        partes.append(t("arquivo vigiado mudou"))
+    n = len(agente.get("sugestoes") or [])
+    if n:
+        partes.append("%d %s" % (n, t("sugestao(oes) de captura")))
+    em = agente.get("heartbeat_em")
+    idade = ("%s %s" % (t("heartbeat ha"), _idade(agora - em))) if em else t("sem heartbeat")
+    texto = "; ".join(partes + [idade])
+    return ("<br><a class='link-ocioso' href='/ocioso/%s' title='%s' "
+            "style='color:%s;font-size:10px;text-decoration:none'>&#128147; %s%s</a>"
+            % (_esc(agente.get("uuid")),
+               _esc(t("Vitais, alarmes de arquivo, rede e escalada deste agente")),
+               cor, _esc(texto), (" <b>%d</b>" % n) if n else ""))
+
+
+def _idade(segundos):
+    s = max(0, int(segundos))
+    if s < 120:
+        return "%ds" % s
+    if s < 7200:
+        return "%dmin" % (s // 60)
+    if s < 172800:
+        return "%dh" % (s // 3600)
+    return "%dd" % (s // 86400)
+
+
 def bloco_alarmes(alarmes, agora=None):
     """Faixa dos alarmes de arquivo (C-109)."""
     if not alarmes:
@@ -145,10 +185,16 @@ def bloco_vitais(hb):
 def bloco_rede(serie):
     """Serie do sockstat (C-110): sockets TCP em uso, um ponto por heartbeat."""
     pontos = []
-    for ts, d in serie or []:
-        tcp = ((d or {}).get("rede") or {}).get("TCP") or {}
-        if "inuse" in tcp:
-            pontos.append((ts, tcp.get("inuse"), tcp.get("tw"), tcp.get("orphan")))
+    for item in serie or []:
+        # Defensivo (AUD-113): linha da serie com tipo errado e ignorada.
+        try:
+            ts, d = item
+            tcp = d["rede"]["TCP"]
+            inuse = tcp["inuse"]
+        except (TypeError, KeyError, ValueError):
+            continue
+        if isinstance(inuse, (int, float)) and not isinstance(inuse, bool):
+            pontos.append((ts, inuse, tcp.get("tw"), tcp.get("orphan")))
     if not pontos:
         return "<p style='color:#999'>%s</p>" % _esc(t("Sem contadores de rede ainda."))
     maior = max(p[1] for p in pontos) or 1
@@ -259,6 +305,7 @@ def corpo_do_agente_ocioso(agente, estado, serie, global_cfg, por_agente, agora=
 # ------------------------------------------------------------------------------
 ROTULO_DO_TIPO = {
     "full": "Capturas completas",
+    "escalation": "Capturas de escalada",
     "chaos": "Capturas de cenario de teste",
     "idle": "Heartbeats do agente ocioso",
 }
@@ -277,7 +324,7 @@ def corpo_da_retencao(uso):
                   "por linha. A limpeza automatica das capturas vem desligada: apagar "
                   "evidencia sozinho nao e decisao de software."))
     linhas = ""
-    for tipo in ("full", "chaos", "idle"):
+    for tipo in ("full", "escalation", "chaos", "idle"):
         d = por_tipo.get(tipo) or {}
         pol = d.get("politica") or {}
         limites = ", ".join("%s=%s" % (k, pol[k]) for k in
@@ -294,8 +341,9 @@ def corpo_da_retencao(uso):
             "<td><span style='color:#999;font-size:11px'>%s</span>"
             "<form method='post' action='/cmdretencao' style='margin-top:6px'>"
             "<input type='hidden' name='tipo' value='%s'><input type='hidden' "
-            "name='acao' value='limpar'>%s <input name='dias' type='number' min='0' "
-            "max='36500' style='width:70px'> %s <button class='btn' type='submit'>%s"
+            "name='acao' value='limpar'>%s <input name='dias' type='number' min='1' "
+            "max='36500' style='width:70px'> %s <button class='btn' type='submit' "
+            "onclick=\"return confirm(this.dataset.aviso)\" data-aviso='%s'>%s"
             "</button></form></td></tr>"
             % (_esc(t(ROTULO_DO_TIPO[tipo])), _esc(tipo),
                _esc("%s %s, %s %s" % (d.get("capturas", 0), t("registros"),
@@ -309,6 +357,8 @@ def corpo_da_retencao(uso):
                _esc(t("desligar o automatico") if auto else t("ligar o automatico")),
                _esc(t("Limites do tipo:") + " " + (limites or "-")), _esc(tipo),
                _esc(t("Limpar agora o anterior a")), _esc(t("dias (vazio: limites do tipo)")),
+               _esc(t("Limpar agora? Capturas viram lapide (o conteudo sai, digest e "
+                      "assinatura ficam); heartbeats saem de vez.")),
                _esc(t("limpar"))))
     return ("%s<p style='color:#999;font-size:11px'>%s</p><table><tr><th>%s</th><th>%s</th>"
             "<th>%s</th><th>%s</th></tr>%s</table>"

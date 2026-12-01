@@ -28,7 +28,7 @@ from src.collectors.packages import collect_packages
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
 from src.core.findings import summarize_by_severity
-from src.core.database import CAPTURE_FULL, CAPTURE_CHAOS
+from src.core.database import CAPTURE_FULL, CAPTURE_CHAOS, CAPTURE_ESCALATION
 from src.version import __version__
 from src.core.crypto import load_public_key, encrypt_data
 from src.core.outbox import Outbox
@@ -216,6 +216,8 @@ class DaemonController:
         self._boot_avaliado = False
         self._mudancas_nao_entregues = []
         self._ajustes_aplicados = None
+        self._base_nao_entregue = None
+        self._boot_nao_entregue = None
 
     # --------------------------------------------------------------------------
     # CONFIGURACAO EM TEMPO DE EXECUCAO
@@ -432,7 +434,12 @@ class DaemonController:
         if not self._boot_avaliado:
             boot = self.estado.avaliar_boot(vitais.get("boot"))
             self._boot_avaliado = True
+            # [AUD-116] O aviso de reboot e a base dos alarmes ficam guardados
+            # ate o servidor receber: o primeiro check-in apos o boot pode falhar.
+            self._boot_nao_entregue = boot
         base, mudancas = self.tripwires.medir()
+        if base:
+            self._base_nao_entregue = mudancas
         # Mudanca nao entregue (servidor fora) fica para o proximo check-in:
         # o alarme so reporta o delta, e perder um delta e perder o fato.
         if not base:
@@ -446,6 +453,9 @@ class DaemonController:
         escalada = getattr(self, "escalada", None)
         for gatilho in self.gatilhos_vitais.avaliar(vitais, mudancas, boot):
             self.logger.warning("[HEARTBEAT] Gatilho dos vitais: %s", gatilho["descricao"])
+            # [F-452] Vai ao servidor como evento da linha do tempo.
+            self._gatilhos_nao_entregues = (getattr(self, "_gatilhos_nao_entregues", [])
+                                            + [dict(gatilho, quando=time.time())])[-50:]
             if escalada is not None and escalada.pedir(gatilho):
                 acorda = getattr(self, "_acorda", None)
                 if acorda is not None:
@@ -459,10 +469,11 @@ class DaemonController:
                 falhas=getattr(self.outbox, "_failures", None)),
             "rede": hb.ler_sockstat(),
             "alarmes": list(self._mudancas_nao_entregues),
-            "boot": boot,
+            "boot": getattr(self, "_boot_nao_entregue", None),
+            "gatilhos": list(getattr(self, "_gatilhos_nao_entregues", [])),
         }
-        if base:
-            bloco["alarmes_base"] = mudancas
+        if getattr(self, "_base_nao_entregue", None) is not None:
+            bloco["alarmes_base"] = self._base_nao_entregue
         if escalada is not None:
             bloco["sugestoes"] = escalada.recolher_sugestoes()
             bloco["escalada"] = {"ligada": escalada.ligada, "modo": escalada.modo,
@@ -486,9 +497,12 @@ class DaemonController:
             pass
         elif pendente is None:
             self._mudancas_nao_entregues = []
+            self._base_nao_entregue = None
+            self._boot_nao_entregue = None
+            self._gatilhos_nao_entregues = []
         else:
             if pendente.get("sugestoes") and getattr(self, "escalada", None) is not None:
-                self.escalada.sugestoes[:0] = pendente["sugestoes"]
+                self.escalada.devolver_sugestoes(pendente["sugestoes"])
             self.outbox.heartbeat = None
         ajustes = getattr(self.outbox, "ajustes_recebidos", None)
         if ajustes is not None and ajustes != getattr(self, "_ajustes_aplicados", None):
@@ -1096,7 +1110,7 @@ class DaemonController:
         # origem fica registrada como informacao, nunca como condicao.
         observado = cenario_observado(full_data.get('processes'))
         tipo = (CAPTURE_CHAOS if cycle_id == "chaos" or observado
-                else CAPTURE_FULL)
+                else CAPTURE_ESCALATION if escalada else CAPTURE_FULL)
         full_data['capture_type'] = tipo
         full_data['scenario_observed'] = observado
 

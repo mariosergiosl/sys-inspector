@@ -306,7 +306,7 @@ _CSS = (
     ".tc-selo{border:1px solid #888;border-radius:3px;padding:0 4px;font-size:10px;color:#bbb}"
     ".pilula{color:#1e1e1e;border-radius:9px;padding:0 7px;font-size:10px;font-weight:bold;"
     "white-space:nowrap}"
-    "body.tc-foco .tc-item:not(.tc-on){opacity:.3}"
+    "body.tc-foco .tc-col>.tc-item:not(.tc-on){opacity:.3}"
     ".tc-item.tc-on{border-left-color:#4ec9b0;background:rgba(78,201,176,.10)}"
     # [UX-022] O item clicado se distingue dos ligados a ele.
     ".tc-item.tc-ativo{border-left-color:#ffd166;background:rgba(255,209,102,.14);"
@@ -319,6 +319,10 @@ _CSS = (
     ".tc-sub,.tc-estado,.tc-meta,.tc-aviso,h3,.tc-det summary{color:#333}"
     ".tc-selo{color:#000;border-color:#000}h2{color:#000}"
     "body.tc-foco .tc-item{opacity:1}body.tc-so .tc-item,body.tc-so .tc-estado{display:block}"
+    # [AUD-114] A regra de tela (so os ligados) e mais especifica; a impressao
+    # sai com tudo mesmo com um item selecionado.
+    "body.tc-foco.tc-so .tc-col>.tc-item:not(.tc-on),"
+    "body.tc-foco.tc-so .tc-col>.tc-estado{display:block!important}"
     ".tc-vazio{display:none!important}}"
 )
 

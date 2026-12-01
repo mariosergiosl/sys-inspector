@@ -464,7 +464,7 @@ def test_tela_de_retencao():
         "full": {"capturas": 3, "auto": False, "origem": "config.yaml",
                  "politica": {"max_age_days": 90}},
         "idle": {"capturas": 9, "auto": True, "origem": "tela", "politica": {}}}})
-    assert html.count("action='/cmdretencao'") == 6
+    assert html.count("action='/cmdretencao'") == 8     # 4 tipos, 2 formularios cada
     assert "ligar o automatico" in html and "desligar o automatico" in html
     assert "lapide" in html
 
@@ -481,6 +481,7 @@ class _Ctl(object):
         self.config = {"server": {"auth_token": "tok"}, "retention": {}}
         self.heartbeats_desde_limpeza = 0
         self.ingest_token = "tok"
+        self.trava_da_limpeza = threading.Lock()
 
         class _Fila(object):
             def grant_slots(self, uuid, pendentes):

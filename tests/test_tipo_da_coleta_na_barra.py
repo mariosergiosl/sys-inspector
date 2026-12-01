@@ -108,5 +108,7 @@ def test_todo_tipo_gravado_tem_rotulo_na_barra():
     """Colisao entre o agente/banco e a tela: um tipo novo em database.py sem
     rotulo aqui apareceria como 'desconhecido'. Contrato lido do codigo."""
     mod = _controlador()
-    assert set(mod._TIPOS_DE_CAPTURA) == {CAPTURE_IDLE, CAPTURE_FULL,
-                                          CAPTURE_CHAOS}
+    # 2026-12-01 (AUD-117): captura de escalada com tipo proprio.
+    from src.core.database import CAPTURE_TYPES
+    assert set(mod._TIPOS_DE_CAPTURA) == set(CAPTURE_TYPES) >= {
+        CAPTURE_IDLE, CAPTURE_FULL, CAPTURE_CHAOS}

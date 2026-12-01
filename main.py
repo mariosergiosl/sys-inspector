@@ -220,6 +220,27 @@ def regerar_par_tls(config):
 # ------------------------------------------------------------------------------
 # MAIN EXECUTION
 # ------------------------------------------------------------------------------
+def registrar_acesso_da_linha_de_comando(config, capture_id):
+    """
+    [AUD-114] Decifrar pela linha de comando entra no mesmo registro de
+    acessos do painel, com o usuario do sistema e a origem "linha de comando".
+    """
+    try:
+        import getpass
+        from src.core import sqldb
+        from src.core.acessos import RegistroDeAcessos
+        try:
+            usuario = getpass.getuser()
+        except Exception:
+            usuario = "uid %s" % os.getuid()
+        RegistroDeAcessos(sqldb.destino_da_config(config['storage'])).registrar(
+            "%s (linha de comando)" % usuario, "linha de comando",
+            "--decrypt-snapshot %s" % capture_id, "decifrou pela linha de comando",
+            "", capture_id)
+    except Exception as exc:
+        logging.error("[C-184] Acesso pela linha de comando NAO registrado: %s", exc)
+
+
 def main():
 
     # 1. Pre-flight Check (Bootstrap)
@@ -357,7 +378,15 @@ def main():
     # [F-263] O agente confere o host ANTES de gerar chave ou banco: num host
     # onde nao consegue capturar, recusa subir dizendo cada requisito, sem
     # deixar nada gravado. Os comandos de servidor nao passam por aqui.
-    if (args.mode or (config.get('general') or {}).get('mode')) == 'daemon':
+    # [AUD-108] Os utilitarios (decifrar, bases de vulnerabilidade e de
+    # controles, regerar o certificado) nao capturam: nao passam pela
+    # conferencia do host do agente, mesmo com mode: daemon no config.yaml.
+    utilitario = bool(args.decrypt_snapshot or args.regen_tls_cert
+                      or args.vuln_baixar is not None or args.vuln_importar
+                      or args.vuln_situacao or args.controles_baixar
+                      or args.controles_importar or args.controles_situacao)
+    if (not utilitario
+            and (args.mode or (config.get('general') or {}).get('mode')) == 'daemon'):
         from src.core.requisitos import (SAIDA_HOST_SEM_SUPORTE, conferir_host,
                                          texto_da_recusa)
         recusas, avisos = conferir_host()
@@ -490,6 +519,7 @@ def main():
                 decrypted_json = decrypt_data(blob_dict, priv_key)
 
                 if decrypted_json:
+                    registrar_acesso_da_linha_de_comando(config, args.decrypt_snapshot)
                     print("\n--- DECRYPTED DATA START ---")
                     print(json.dumps(decrypted_json, indent=2))
                     print("--- DECRYPTED DATA END ---\n")

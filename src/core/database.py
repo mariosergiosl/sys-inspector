@@ -36,7 +36,10 @@ DEFAULT_RETENTION_COUNT = 100
 CAPTURE_IDLE = "idle"      # heartbeat do estado ocioso, custo e tamanho fixos
 CAPTURE_FULL = "full"      # captura completa: eBPF, inventario, achados
 CAPTURE_CHAOS = "chaos"    # captura logo apos plantar o cenario de teste
-CAPTURE_TYPES = (CAPTURE_IDLE, CAPTURE_FULL, CAPTURE_CHAOS)
+# [AUD-117] Captura completa disparada por gatilho: guardada a parte, para a
+# limpeza das capturas periodicas nao leva-la junto.
+CAPTURE_ESCALATION = "escalation"
+CAPTURE_TYPES = (CAPTURE_IDLE, CAPTURE_FULL, CAPTURE_CHAOS, CAPTURE_ESCALATION)
 
 # Lapide: o conteudo de uma captura apagada pela retencao ou ja confirmado pelo
 # servidor. A LINHA fica, com digest, digest anterior e custodia, para a cadeia
@@ -661,7 +664,11 @@ class DatabaseManager:
         Guarda o heartbeat (serie e ultimo), acumula o estado dos alarmes de
         arquivo e as sugestoes de captura. Nunca levanta: o check-in segue.
         """
-        if not isinstance(heartbeat, dict):
+        # [AUD-111 a AUD-113] So a estrutura conhecida, com tipos conferidos:
+        # o JSON gravado nunca e cortado e a tela nunca recebe tipo errado.
+        from src.core.heartbeat import sanear_heartbeat, MAX_TRIPWIRES
+        heartbeat = sanear_heartbeat(heartbeat)
+        if heartbeat is None:
             return False
         agora = time.time() if agora is None else agora
         try:
@@ -678,35 +685,37 @@ class DatabaseManager:
                         atual.setdefault("base", agora)
                         alarmes[caminho] = atual
                 for item in heartbeat.get("alarmes") or []:
-                    caminho = str(item.get("caminho") or "")[:256]
-                    mudanca = item.get("mudanca")
-                    if not caminho or mudanca not in ("apareceu", "sumiu", "alterado"):
-                        continue
+                    caminho = item["caminho"]
+                    mudanca = item["mudanca"]
                     atual = alarmes.get(caminho) or {}
                     atual["mudanca"] = mudanca
                     atual["quando"] = float(item.get("quando") or agora)
                     atual["existe"] = mudanca != "sumiu"
                     atual["vezes"] = int(atual.get("vezes") or 0) + 1
                     alarmes[caminho] = atual
+                # Teto de chaves: fica o que mudou por ultimo (AUD-111).
+                if len(alarmes) > MAX_TRIPWIRES:
+                    ordem = sorted(alarmes, key=lambda c: (alarmes[c] or {}).get(
+                        "quando") or (alarmes[c] or {}).get("base") or 0, reverse=True)
+                    alarmes = dict((c, alarmes[c]) for c in ordem[:MAX_TRIPWIRES])
                 for sug in heartbeat.get("sugestoes") or []:
-                    g = sug.get("gatilho") or {}
                     sugestoes.append({"quando": float(sug.get("quando") or agora),
-                                      "regra": str(g.get("regra") or "")[:40],
-                                      "descricao": str(g.get("descricao") or "")[:200]})
+                                      "regra": sug["regra"], "descricao": sug["descricao"]})
                 sugestoes = sugestoes[-20:]
                 # O que vai para a coluna em claro e o que o agente mandou,
                 # sem os deltas (que ja foram para o estado acumulado).
                 ultimo = dict(heartbeat)
                 ultimo.pop("alarmes_base", None)
+                ultimo.pop("sugestoes", None)
                 ultimo["recebido_em"] = agora
-                texto = json.dumps(ultimo)[:16384]
+                texto = json.dumps(ultimo)
                 conn.execute("UPDATE agents SET heartbeat = ?, alarmes = ?, sugestoes = ? "
                              "WHERE uuid = ?", (texto, json.dumps(alarmes),
                                                 json.dumps(sugestoes), agent_uuid))
                 serie = {"vitais": heartbeat.get("vitais"), "rede": heartbeat.get("rede"),
                          "saude": heartbeat.get("saude")}
                 conn.execute("INSERT INTO heartbeats (agent_uuid, received_at, data) "
-                             "VALUES (?, ?, ?)", (agent_uuid, agora, json.dumps(serie)[:8192]))
+                             "VALUES (?, ?, ?)", (agent_uuid, agora, json.dumps(serie)))
                 conn.commit()
             return True
         except Exception as e:
@@ -724,8 +733,18 @@ class DatabaseManager:
             linha = None
         if not linha:
             return {"heartbeat": None, "alarmes": {}, "sugestoes": []}
-        return {"heartbeat": _json_ou(linha[0], None), "alarmes": _json_ou(linha[1], {}),
-                "sugestoes": _json_ou(linha[2], [])}
+        # Saneado tambem na leitura: linha gravada antes do saneamento, ou
+        # alterada no banco, nao derruba a tela (AUD-113).
+        from src.core.heartbeat import sanear_heartbeat, sanear_sugestoes
+        bruto = _json_ou(linha[0], None)
+        hb = sanear_heartbeat(bruto) if isinstance(bruto, dict) else None
+        if hb is not None:
+            recebido = bruto.get("recebido_em")
+            hb["recebido_em"] = recebido if isinstance(recebido, (int, float)) else None
+        alarmes = dict((c, v) for c, v in _json_ou(linha[1], {}).items()
+                       if isinstance(c, str) and isinstance(v, dict))
+        return {"heartbeat": hb, "alarmes": alarmes,
+                "sugestoes": sanear_sugestoes(_json_ou(linha[2], []))}
 
     def clear_suggestions(self, agent_uuid):
         """O operador decidiu sobre as sugestoes: a lista recomeca."""
@@ -1063,6 +1082,7 @@ class DatabaseManager:
                            a.clock_offset, a.clock_measured,
                            a.hostnames, a.ip_addresses,
                            a.capture_every, a.idle_mode,
+                           a.alarmes, a.sugestoes, a.heartbeat,
                            s.timestamp AS last_capture,
                            s.alert_score, s.is_alert, s.cpu_avg,
                            s.mem_used_mb, s.pids_count, s.findings_summary
@@ -1091,6 +1111,14 @@ class DatabaseManager:
                             item[campo] = json.loads(bruto) if bruto else []
                         except Exception:
                             item[campo] = []
+                    # [F-452] Resumo do agente ocioso para a linha do host: so
+                    # o instante do heartbeat sai do bloco inteiro.
+                    item["alarmes"] = _json_ou(item.get("alarmes"), {})
+                    item["sugestoes"] = _json_ou(item.get("sugestoes"), [])
+                    ultimo = _json_ou(item.pop("heartbeat", None), {})
+                    recebido = ultimo.get("recebido_em") if isinstance(ultimo, dict) else None
+                    item["heartbeat_em"] = (recebido if isinstance(recebido, (int, float))
+                                            else None)
                     fleet.append(item)
                 return fleet
         except Exception as e:

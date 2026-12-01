@@ -44,7 +44,7 @@ def test_alterar_ou_apagar_uma_linha_quebra_a_cadeia(tmp_path):
     assert r.conferir_cadeia() == (False, 2)
     r2 = RegistroDeAcessos(str(tmp_path / "b.db"))
     for i in range(3):
-        r2.registrar("admin", "x", "/agent/u", "abriu o relatorio", "u", 5)
+        r2.registrar("admin", "x%d" % i, "/agent/u", "abriu o relatorio", "u", 5)
     with closing(sqldb.conectar(r2.destino)) as conn:
         conn.execute("DELETE FROM evidence_access WHERE id = 2")
         conn.commit()
@@ -53,8 +53,8 @@ def test_alterar_ou_apagar_uma_linha_quebra_a_cadeia(tmp_path):
 
 def test_acessos_simultaneos_mantem_a_cadeia(tmp_path):
     r = _reg(tmp_path)
-    fios = [threading.Thread(target=lambda i=i: r.registrar("admin", "x", "/a", "abriu",
-                                                            "u", i % 3))
+    fios = [threading.Thread(target=lambda i=i: r.registrar("admin", "x%d" % i, "/a",
+                                                            "abriu", "u", i % 3))
             for i in range(20)]
     for f in fios:
         f.start()
@@ -91,3 +91,17 @@ def test_rota_do_servidor_registra_quem_abriu(servidor, monkeypatch, tmp_path): 
     assert linhas[0]["origem"] == "127.0.0.1"
     assert linhas[0]["usuario"] in ("painel sem autenticacao", "admin")
     assert servidor.controller.acessos.conferir_cadeia() == (True, 1)
+
+
+def test_repeticao_proxima_nao_gera_linha_nova(tmp_path):
+    """[AUD-114] A linha do tempo repetia o registro a cada atualizacao da tela."""
+    r = _reg(tmp_path)
+    h1 = r.registrar("admin", "x", "/timeline", "leu para a linha do tempo", "u", 5,
+                     instante=1000)
+    assert r.registrar("admin", "x", "/timeline", "leu para a linha do tempo", "u", 5,
+                       instante=1300) == h1
+    r.registrar("admin", "x", "/timeline", "leu para a linha do tempo", "u", 5,
+                instante=1000 + 601)
+    r.registrar("admin", "y", "/timeline", "leu para a linha do tempo", "u", 5,
+                instante=1302)
+    assert r.conferir_cadeia() == (True, 3)

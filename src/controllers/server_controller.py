@@ -144,6 +144,7 @@ from src.core.correlation import (correlate, agrupar_conclusoes,
 from src.core.commands import CommandQueue, ALLOWED, STUCK_LIMIT
 from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
+from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
 from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
@@ -361,6 +362,10 @@ _TIPOS_DE_CAPTURA = {
               "Captura feita logo depois de o chaos_maker montar o "
               "cenario de teste. Os achados desta captura foram "
               "PLANTADOS de proposito no laboratorio."),
+    "escalation": ("escalada", "#ff9f43",
+                   "Captura completa disparada por um gatilho (regra das sondas, "
+                   "vital do host ou alarme de arquivo); fica separada das "
+                   "periodicas na retencao."),
     "idle": ("ociosa", "#6a9fb5",
              "Heartbeat do modo ocioso: custo e tamanho fixos, sem a "
              "captura pesada."),
@@ -1485,7 +1490,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # conferencia para a aba Coleta e Custodia (o acesso atual entra).
         self._registrar_acesso(controller, agent_uuid, escolhido["id"])
         data = dict(data)
-        data["acessos_registrados"] = self._acessos_da_captura(controller, escolhido["id"])
+        # A conferencia percorre o registro inteiro: so nas paginas que a
+        # mostram (aba Coleta e Custodia) ou a medem (/normas), nao no
+        # executivo nem na de pacotes (AUD-114).
+        if not getattr(self, "path", "").startswith(("/executivo/", "/pacotes/", "/sbom/")):
+            data["acessos_registrados"] = self._acessos_da_captura(controller,
+                                                                   escolhido["id"])
 
         tree = self._rehydrate_tree(data)
         # Arquivo temporario privado (mkstemp: nome imprevisivel, modo 0600).
@@ -2220,10 +2230,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         else:
             self._responde_erro(404, "Pagina nao encontrada.")
 
-    def _read_json(self):
-        """Le o corpo da requisicao como JSON; None se invalido."""
+    def _read_json(self, limite=None):
+        """Le o corpo da requisicao como JSON; None se invalido ou acima do limite."""
         length = tamanho_do_corpo(self.headers)
-        if length is None:
+        if length is None or (limite is not None and length > limite):
             return None
         try:
             return json.loads(self.rfile.read(length)) if length else {}
@@ -2367,7 +2377,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self._reply({"status": "unauthorized"}, status=401)
                 return
 
-            data = self._read_json()
+            # [AUD-111] O check-in leva identidade e heartbeat: teto proprio,
+            # muito menor que o da entrega de captura.
+            data = self._read_json(limite=MAX_CORPO_DO_CHECKIN
+                                   if self.path == PATH_SLOT else None)
             if data is None:
                 self._reply({"status": "bad_request"}, status=400)
                 return
@@ -2422,9 +2435,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # ajustes da escalada deste agente (vazio: vale o global).
                 if isinstance(data.get("heartbeat"), dict):
                     controller.db.record_heartbeat(agent_uuid, data["heartbeat"])
-                    controller.heartbeats_desde_limpeza += 1
-                    if controller.heartbeats_desde_limpeza >= 500:
-                        controller.heartbeats_desde_limpeza = 0
+                    # [F-452] Alarmes, gatilhos e reboot na linha do tempo.
+                    eventos_hb = getattr(controller, "events", None)
+                    if eventos_hb is not None:
+                        from src.core.heartbeat import sanear_heartbeat
+                        from src.core.events import events_from_heartbeat
+                        eventos_hb.add(events_from_heartbeat(
+                            sanear_heartbeat(data["heartbeat"]), agent_uuid,
+                            clock_offset=float(host.get("clock_offset") or 0.0)
+                            if isinstance(host.get("clock_offset"), (int, float)) else 0.0))
+                    with controller.trava_da_limpeza:                     # [AUD-118]
+                        controller.heartbeats_desde_limpeza += 1
+                        limpar = controller.heartbeats_desde_limpeza >= 500
+                        if limpar:
+                            controller.heartbeats_desde_limpeza = 0
+                    if limpar:
                         RetentionPolicy(controller.db.db_path, controller.config).apply()
                 from src.core.heartbeat import validar_ajustes
                 resposta["settings"] = validar_ajustes(
@@ -2535,7 +2560,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             dados = controller.decrypt(controller.db.get_snapshot_details(c["id"]))
             if dados:
                 payloads.append(dados)
-                self._registrar_acesso(controller, c.get("agent_uuid"), c["id"])  # [C-184]
+                self._registrar_acesso(controller, c.get("agent_uuid"), c["id"],  # [C-184]
+                                       acao="leu para a linha do tempo")
 
         linhas_tl = build_timeline(payloads)
         # So o que merece atencao: listar tudo que repete transformaria a tela
@@ -3172,7 +3198,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _ler_formulario(self):
+        """Campos do formulario do painel; corpo acima de 64 KB e ignorado (AUD-118)."""
         tamanho = tamanho_do_corpo(self.headers)
+        if tamanho and tamanho > 65536:
+            return {}
         corpo = self.rfile.read(tamanho).decode("utf-8", "replace") if tamanho else ""
         return dict((k, v[0]) for k, v in urlparse.parse_qs(corpo).items())
 
@@ -3226,7 +3255,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             elif acao == "limpar":
                 dias = campos.get("dias")
                 dias = int(dias) if dias not in (None, "") else None
-                if dias is None or 0 <= dias <= 36500:
+                if dias is None or 1 <= dias <= 36500:
                     resultado = politica.limpar_agora(tipo, dias, quem=quem)
                     controller.logger.warning("[RETENTION] Limpeza manual de %s: %s",
                                               tipo, resultado)
@@ -3516,6 +3545,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         "capture.taken": ("&#128248;", "#555", "captura"),
         "auth.session": ("&#128273;", "#c586c0", "sessao/autenticacao"),
         "command.executed": ("&#9881;", "#c586c0", "comando executado"),
+        "kernel.observed": ("&#128065;", "#9cdcfe", "visto pelas sondas fora da janela"),
+        "host.signal": ("&#128147;", "#ff9f43", "sinal do agente ocioso"),
     }
 
     def _serve_timeline(self, controller):
@@ -4419,14 +4450,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        _esc(texto_da_cadencia(
                         a.get('capture_every'),
                         None if ocioso is None else bool(ocioso)))))
-                # [C-107 a C-115] Painel do agente ocioso.
-                proximo_html += (
-                    "<br><a class='link-ocioso' href='/ocioso/%s' title='%s' "
-                    "style='color:#4ec9b0;font-size:10px;text-decoration:none'>"
-                    "&#128147; %s</a>"
-                    % (_esc(a.get('uuid')),
-                       _esc(t("Vitais, alarmes de arquivo, rede e escalada deste agente")),
-                       _esc(t("vitais e escalada"))))
+                # [C-107 a C-115, F-452] Painel do agente ocioso, com o selo
+                # do pior alarme recente, as sugestoes e a idade do heartbeat.
+                from src.exporters.tela_ocioso import selo_do_ocioso
+                proximo_html += selo_do_ocioso(a)
             except Exception:
                 is_online = str(a.get('status', '')).upper() == 'ONLINE'
                 seen_full = ""
@@ -4806,6 +4833,7 @@ class ServerController:
         self.acessos = RegistroDeAcessos(sqldb.destino_da_config(config['storage']))
         # [C-116] Heartbeats desde a ultima limpeza do tipo idle.
         self.heartbeats_desde_limpeza = 0
+        self.trava_da_limpeza = threading.Lock()
         rede = config.get('network', {}) or {}
         self.public_url = (rede.get('public_url')
                            or "https://%s:%s" % (rede.get('bind_address', 'localhost'),

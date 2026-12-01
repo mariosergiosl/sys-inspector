@@ -436,6 +436,148 @@ def efetivos(global_cfg, por_agente):
     return saida
 
 
+# ------------------------------------------------------------------------------
+# SANEAMENTO NO SERVIDOR (AUD-111 a AUD-113)
+# ------------------------------------------------------------------------------
+# O heartbeat chega de um agente que pode estar comprometido: o servidor guarda
+# so a estrutura conhecida, com tipos conferidos e tamanho limitado. Assim o
+# JSON gravado nunca precisa ser cortado, e a tela nunca recebe tipo errado.
+MAX_CORPO_DO_CHECKIN = 65536      # bytes aceitos no POST do check-in
+MAX_SUGESTOES = 20
+MUDANCAS = ("apareceu", "sumiu", "alterado")
+BOOTS = ("reboot", "reboot_inesperado")
+
+
+def _num(valor, inteiro=False):
+    """Numero finito (int ou float) ou None. bool nao conta como numero."""
+    import math
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    if isinstance(valor, float) and not math.isfinite(valor):
+        return None
+    return int(valor) if inteiro else valor
+
+
+def _texto(valor, limite):
+    return valor[:limite] if isinstance(valor, str) else None
+
+
+def _dict_de_numeros(bruto, chaves=None, limite=16):
+    saida = {}
+    if not isinstance(bruto, dict):
+        return saida
+    for chave, valor in list(bruto.items())[:64]:
+        if not isinstance(chave, str) or (chaves and chave not in chaves):
+            continue
+        n = _num(valor)
+        if n is not None:
+            saida[chave[:32]] = n
+        if len(saida) >= limite:
+            break
+    return saida
+
+
+def sanear_vitais(bruto):
+    if not isinstance(bruto, dict):
+        return {}
+    carga = bruto.get("carga")
+    carga = ([_num(c) for c in carga[:3]] if isinstance(carga, list) and len(carga) >= 3
+             else None)
+    if carga and any(c is None for c in carga):
+        carga = None
+    discos = {}
+    if isinstance(bruto.get("discos"), dict):
+        for ponto, d in list(bruto["discos"].items())[:8]:
+            if isinstance(ponto, str) and ponto.startswith("/"):
+                discos[ponto[:64]] = _dict_de_numeros(d, ("total_mb", "livre_mb", "uso_pct"))
+    return {"carga": carga, "cpus": _num(bruto.get("cpus"), True),
+            "memoria": _dict_de_numeros(bruto.get("memoria"),
+                                        ("total_kb", "disponivel_kb", "swap_total_kb",
+                                         "swap_livre_kb")) or None,
+            "discos": discos, "boot": _num(bruto.get("boot"), True),
+            "sessoes": _num(bruto.get("sessoes"), True)}
+
+
+def sanear_saude(bruto):
+    return _dict_de_numeros(bruto, ("fila_pendente", "banco_mb", "idade_ultima_captura",
+                                    "rss_kb", "descritores", "falhas_de_entrega"))
+
+
+def sanear_rede(bruto):
+    if not isinstance(bruto, dict):
+        return None
+    saida = {}
+    for rotulo, valores in list(bruto.items())[:16]:
+        if isinstance(rotulo, str):
+            d = _dict_de_numeros(valores)
+            if d:
+                saida[rotulo[:16]] = d
+    return saida or None
+
+
+def sanear_alarmes(lista, base=False):
+    saida = []
+    if not isinstance(lista, list):
+        return saida
+    for item in lista[:MAX_TRIPWIRES]:
+        if not isinstance(item, dict):
+            continue
+        caminho = _texto(item.get("caminho"), 256)
+        if not caminho or not caminho.startswith("/"):
+            continue
+        if base:
+            saida.append({"caminho": caminho, "existe": bool(item.get("existe"))})
+        elif item.get("mudanca") in MUDANCAS:
+            quando = _num(item.get("quando"))
+            saida.append({"caminho": caminho, "mudanca": item["mudanca"],
+                          "quando": quando})
+    return saida
+
+
+def sanear_sugestoes(lista):
+    saida = []
+    if not isinstance(lista, list):
+        return saida
+    for s in lista[-MAX_SUGESTOES:]:
+        if not isinstance(s, dict):
+            continue
+        g = s.get("gatilho") if isinstance(s.get("gatilho"), dict) else s
+        saida.append({"quando": _num(s.get("quando")),
+                      "regra": _texto(g.get("regra"), 40) or "",
+                      "descricao": _texto(g.get("descricao"), 200) or ""})
+    return saida
+
+
+def sanear_heartbeat(bruto):
+    """Heartbeat recebido, reduzido a estrutura conhecida. None se nao for dict."""
+    if not isinstance(bruto, dict):
+        return None
+    esc = bruto.get("escalada") if isinstance(bruto.get("escalada"), dict) else {}
+    hb = {"momento": _num(bruto.get("momento")),
+          "vitais": sanear_vitais(bruto.get("vitais")),
+          "saude": sanear_saude(bruto.get("saude")),
+          "rede": sanear_rede(bruto.get("rede")),
+          "alarmes": sanear_alarmes(bruto.get("alarmes")),
+          "boot": bruto.get("boot") if bruto.get("boot") in BOOTS else None,
+          "sugestoes": sanear_sugestoes(bruto.get("sugestoes")),
+          "gatilhos": sanear_sugestoes(bruto.get("gatilhos")),
+          "escalada_global": validar_ajustes(bruto.get("escalada_global")
+                                             if isinstance(bruto.get("escalada_global"), dict)
+                                             else {}),
+          "escalada": {
+              "ligada": bool(esc.get("ligada")) if "ligada" in esc else None,
+              "modo": esc.get("modo") if esc.get("modo") in ("auto", "suggest") else None,
+              "receita": esc.get("receita") if esc.get("receita") in RECEITAS_VALIDAS else None,
+              "intervalo_minimo": _num(esc.get("intervalo_minimo"), True),
+              "max_cadeia": _num(esc.get("max_cadeia"), True),
+              "duracao": _num(esc.get("duracao"), True)}}
+    if "alarmes_base" in bruto:
+        hb["alarmes_base"] = sanear_alarmes(bruto.get("alarmes_base"), base=True)
+    return hb
+
+
+RECEITAS_VALIDAS = ("agora", "rajada")
+
 # Receitas da escalada (C-115): quantas capturas e de quanto tempo cada uma.
 RECEITAS = {
     "agora": {"capturas": 1, "duracao": None},       # duracao da escalada

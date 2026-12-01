@@ -32,7 +32,7 @@ from src.core import sqldb
 # Constante compartilhada em vez de literal: o tipo de captura e lido em quatro
 # pontos (agente, transporte, ingestao, limpeza) e um literal solto em qualquer
 # um deles reintroduz a divergencia que a coluna existe para evitar.
-from src.core.database import CAPTURE_FULL
+from src.core.database import CAPTURE_FULL, CAPTURE_TYPES
 
 LOG = logging.getLogger("Ingest")
 
@@ -311,7 +311,10 @@ def process_batch(queue, db, limit=None, on_stored=None):
                 # O tipo vem do agente. Um agente antigo nao envia o campo, e
                 # nesse caso o padrao do insert vale: captura completa, que e a
                 # suposicao conservadora (guarda a mais, nunca apaga a menos).
-                capture_type=payload.get("capture_type") or CAPTURE_FULL,
+                # Valor fora da lista conhecida tambem cai no conservador.
+                capture_type=(payload.get("capture_type")
+                              if payload.get("capture_type") in CAPTURE_TYPES
+                              else CAPTURE_FULL),
             )
             # insert_snapshot NAO levanta excecao: registra o erro e devolve
             # None. Ate 2026-11-20 esse None passava direto, a entrada era dada

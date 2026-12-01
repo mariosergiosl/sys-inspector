@@ -63,10 +63,48 @@ EV_COMMAND = "command.executed"
 # [C-155] Evento de kernel visto pelas sondas FORA da janela de captura, com o
 # instante proprio dele (nao o da captura).
 EV_KERNEL = "kernel.observed"
+# [F-452] Sinal do agente ocioso: alarme de arquivo, gatilho dos vitais, reboot
+# sem parada limpa. Vem do heartbeat, nao de uma captura.
+EV_HOST = "host.signal"
 
 TIPOS = (EV_PROCESS_START, EV_PROCESS_END, EV_CONNECTION, EV_FILE_WRITE,
          EV_FILE_DELETE, EV_PERSISTENCE, EV_FINDING, EV_AUTH, EV_CAPTURE,
-         EV_COMMAND, EV_KERNEL)
+         EV_COMMAND, EV_KERNEL, EV_HOST)
+
+
+def events_from_heartbeat(hb, agent_uuid, clock_offset=0.0, agora=None):
+    """
+    [F-452] Eventos da linha do tempo a partir de um heartbeat ja saneado
+    (src/core/heartbeat.sanear_heartbeat): mudancas de alarme de arquivo,
+    gatilhos dos vitais e reboot sem parada limpa. O preload aparecendo ou
+    mudando e High; o resto, Medium.
+    """
+    if not isinstance(hb, dict):
+        return []
+    agora = time.time() if agora is None else agora
+    eventos = []
+    for m in hb.get("alarmes") or []:
+        grave = m["caminho"] == "/etc/ld.so.preload" and m["mudanca"] != "sumiu"
+        eventos.append(make_event(
+            m.get("quando") or agora, EV_HOST, agent_uuid,
+            subject="arquivo vigiado %s: %s" % (m["mudanca"], m["caminho"]),
+            detail={"origem": "alarme de arquivo", "caminho": m["caminho"],
+                    "mudanca": m["mudanca"]},
+            severity="High" if grave else "Medium", clock_offset=clock_offset))
+    for g in hb.get("gatilhos") or []:
+        eventos.append(make_event(
+            g.get("quando") or agora, EV_HOST, agent_uuid,
+            subject="gatilho dos vitais: %s" % g.get("descricao"),
+            detail={"origem": "vitais do host", "regra": g.get("regra")},
+            severity="Medium", clock_offset=clock_offset))
+    if hb.get("boot") == "reboot_inesperado":
+        boot = ((hb.get("vitais") or {}).get("boot")) or agora
+        eventos.append(make_event(
+            boot, EV_HOST, agent_uuid,
+            subject="host reiniciou sem parada limpa do agente",
+            detail={"origem": "vitais do host", "regra": "reboot_inesperado"},
+            severity="Medium", clock_offset=clock_offset))
+    return eventos
 
 
 def make_event(ts, tipo, agent_uuid, subject="", detail=None,

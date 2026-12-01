@@ -61,17 +61,20 @@ DEFAULT_VACUUM_EVERY = 500       # a cada N remocoes, devolve espaco ao sistema
 # barato e abundante: automatico, 7 dias. O heartbeat nao entra na cadeia de
 # custodia (nao e captura assinada), entao sai por linha; as capturas saem
 # sempre por lapide (C-117).
-TIPOS_DE_CAPTURA = ("full", "chaos", "idle")
+TIPOS_DE_CAPTURA = ("full", "escalation", "chaos", "idle")
 PADRAO_POR_TIPO = {
     "full": {"auto": False, "max_age_days": DEFAULT_MAX_AGE_DAYS,
              "max_total_mb": DEFAULT_MAX_TOTAL_MB, "max_per_agent": DEFAULT_MAX_PER_AGENT},
+    "escalation": {"auto": False, "max_age_days": 365, "max_total_mb": 4096,
+                   "max_per_agent": 200},
     "chaos": {"auto": False, "max_age_days": 30, "max_total_mb": 2048,
               "max_per_agent": 100},
     "idle": {"auto": True, "max_age_days": 7},
 }
 # Capturas de cada tipo. Captura antiga sem tipo (NULL) e completa.
 FILTRO_DO_TIPO = {
-    "full": "(capture_type IS NULL OR capture_type NOT IN ('chaos', 'idle'))",
+    "full": "(capture_type IS NULL OR capture_type NOT IN ('chaos', 'idle', 'escalation'))",
+    "escalation": "capture_type = 'escalation'",
     "chaos": "capture_type = 'chaos'",
 }
 
@@ -140,9 +143,15 @@ class RetentionPolicy(object):
         # Marcador e nao NULL: json_blob e NOT NULL desde o esquema original, e
         # o NULL que estava aqui falhava com IntegrityError a cada aplicacao,
         # entao a retencao nunca tirou conteudo nenhum (medido em 2026-11-20).
-        conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ? "
-                     "WHERE id IN (%s)" % ",".join("?" * len(ids)),
-                     [TOMBSTONE, time.time()] + list(ids))
+        # Em lotes de 500: lista longa de parametros passa do limite do
+        # SQLite antigo (999) e pesa no PostgreSQL (AUD-118).
+        ids = list(ids)
+        agora = time.time()
+        for i in range(0, len(ids), 500):
+            lote = ids[i:i + 500]
+            conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ? "
+                         "WHERE id IN (%s)" % ",".join("?" * len(lote)),
+                         [TOMBSTONE, agora] + lote)
 
     def _ensure_schema(self, conn):
         sqldb.adicionar_coluna(conn, "snapshots", "purged_at", "REAL")
@@ -196,7 +205,7 @@ class RetentionPolicy(object):
         try:
             with closing(self._conn()) as conn:
                 self._ensure_schema(conn)
-                for tipo in ("full", "chaos"):
+                for tipo in ("full", "escalation", "chaos"):
                     if self.automatico(conn, tipo)[0]:
                         removidos += self._aplicar_tipo(conn, tipo)
                 if self.automatico(conn, "idle")[0]:
@@ -206,7 +215,8 @@ class RetentionPolicy(object):
             LOG.error("Applying retention failed: %s", exc)
             return {"mode": self.mode, "purged": 0, "error": str(exc)}
 
-        self._since_vacuum += removidos
+        # Linhas de heartbeat removidas tambem liberam paginas (AUD-118).
+        self._since_vacuum += removidos + heartbeats
         if self._since_vacuum >= self.vacuum_every:
             self.reclaim_space()
             self._since_vacuum = 0
@@ -363,7 +373,7 @@ class RetentionPolicy(object):
         """[C-118] Contagem, peso, lapides e automatico de cada tipo."""
         self._ensure_schema(conn)
         saida = {}
-        for tipo in ("full", "chaos"):
+        for tipo in ("full", "escalation", "chaos"):
             d = conn.execute(
                 "SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(json_blob)), 0) AS peso, "
                 "SUM(CASE WHEN json_blob = ? THEN 1 ELSE 0 END) AS lapides, "
