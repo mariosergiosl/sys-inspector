@@ -157,6 +157,9 @@ INGLES = {
     "usar o global": "use the global value",
     "Capturas completas": "Full captures",
     "Capturas de escalada": "Escalation captures",
+    "Relogio nao medido (sem chrony) em:": "Clock not measured (no chrony) on:",
+    "A ordem entre eventos de hosts diferentes pode estar errada por esse desvio.":
+        "The order between events of different hosts may be wrong by that offset.",
     "arquivo vigiado apareceu ou sumiu": "watched file appeared or vanished",
     "arquivo vigiado mudou": "watched file changed",
     "sugestao(oes) de captura": "capture suggestion(s)",

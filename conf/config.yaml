@@ -319,6 +319,11 @@ daemon:
   # cannot live only in the code.
   verify_tls: true
 
+  # Certificate of the server, or of the CA that signed it, trusted by the agent
+  # without touching the system CA store ("sys-inspector init-agent" writes it).
+  # Empty: the system CA store.
+  ca_cert: ""
+
   # [LEGACY v0.60] Direct Sender Options (Not used in v0.80 Local logic yet)
   # batch_size: 10
   # retry_limit: 3

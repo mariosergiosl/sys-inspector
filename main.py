@@ -243,6 +243,12 @@ def registrar_acesso_da_linha_de_comando(config, capture_id):
 
 def main():
 
+    # [6.7 da auditoria] Provisionamento por papel: sys-inspector init-server
+    # e init-agent, antes de qualquer outra coisa (nao leem config nem banco).
+    if len(sys.argv) > 1 and sys.argv[1] in ("init-server", "init-agent"):
+        from src.core.provisionamento import principal
+        sys.exit(principal(sys.argv[1:]))
+
     # 1. Pre-flight Check (Bootstrap)
     ensure_environment()
 

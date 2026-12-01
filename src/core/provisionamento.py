@@ -1,0 +1,634 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: src/core/provisionamento.py
+# DESCRIPTION: Provisionamento por papel (secao 6.7 da auditoria, D-049):
+#
+#              sys-inspector init-server  config de servidor, token dos agentes,
+#                                         senha do painel, par de chaves de
+#                                         custodia, certificado TLS, banco
+#                                         (PostgreSQL local por padrao, D-049;
+#                                         SQLite ou PostgreSQL remoto a pedido)
+#                                         e, a pedido, o pacote de entrada dos
+#                                         agentes.
+#              sys-inspector init-agent   config de agente apontando para o
+#                                         servidor, chave publica do analista,
+#                                         CA do servidor (daemon.ca_cert), teste
+#                                         de conexao e, a pedido, o servico.
+#
+#              Idempotente: o que ja existe fica, e o relatorio diz que ficou;
+#              --force regera token, senha e chaves (as antigas ficam com o
+#              sufixo da data). Segredos vao para arquivos 0600, nunca para a
+#              tela nem para a linha de comando (o token e a senha entram por
+#              arquivo). O config.yaml e editado no texto, chave a chave: os
+#              comentarios do arquivo do pacote continuam.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import ssl
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+PASTA = "/etc/sys-inspector"
+CONFIG = os.path.join(PASTA, "config.yaml")
+ARQ_TOKEN = "agent_token"            # token dos agentes (0600)
+ARQ_SENHA = "painel-senha"           # senha do painel em claro, para o operador (0600)
+ARQ_PGPASS = "pgpass"                # formato .pgpass (0600)
+ARQ_CA_DO_AGENTE = "server_ca.pem"
+PATH_PUBKEY = "/api/v1/pubkey"
+SAIDA_OK, SAIDA_FALHA, SAIDA_RECUSA = 0, 1, 2
+
+
+# ------------------------------------------------------------------------------
+# EDICAO DO CONFIG.YAML NO TEXTO
+# ------------------------------------------------------------------------------
+def valor_yaml(valor):
+    """Valor escrito em YAML: texto entre aspas duplas (JSON e YAML valido)."""
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    if isinstance(valor, (int, float)):
+        return str(valor)
+    return json.dumps(str(valor))
+
+
+def definir(texto, caminho, valor):
+    """
+    Troca o valor da chave `caminho` (ex.: ["daemon", "server_ip"] ou
+    ["network", "auth", "enabled"]) mantendo recuo e comentario da linha; sem a
+    chave, insere logo apos o cabecalho do bloco. Levanta ValueError sem o bloco.
+    """
+    nl = "\r\n" if "\r\n" in texto else "\n"
+    linhas = texto.split(nl)
+    ini, fim, recuo = 0, len(linhas), -1
+    for nivel, chave in enumerate(caminho[:-1]):
+        alvo = re.compile(r"^" + " " * (2 * nivel) + re.escape(chave) + r":\s*(#.*)?$")
+        achou = None
+        for i in range(ini, fim):
+            if alvo.match(linhas[i]):
+                achou = i
+                break
+        if achou is None:
+            raise ValueError("bloco %s ausente no config.yaml" % ".".join(caminho[:nivel + 1]))
+        ini, recuo = achou + 1, 2 * nivel
+        fim = len(linhas)
+        for i in range(ini, len(linhas)):
+            m = re.match(r"^(\s*)\S", linhas[i])
+            if m and not linhas[i].lstrip().startswith("#") and len(m.group(1)) <= recuo:
+                fim = i
+                break
+    dentro = " " * (2 * (len(caminho) - 1))
+    padrao = re.compile(r"^" + dentro + re.escape(caminho[-1]) + r":(\s*)([^#]*?)(\s*#.*)?$")
+    for i in range(ini, fim):
+        m = padrao.match(linhas[i])
+        if m:
+            linhas[i] = "%s%s: %s%s" % (dentro, caminho[-1], valor_yaml(valor), m.group(3) or "")
+            return nl.join(linhas)
+    linhas.insert(ini, "%s%s: %s" % (dentro, caminho[-1], valor_yaml(valor)))
+    return nl.join(linhas)
+
+
+def ler(caminho):
+    with io.open(caminho, encoding="utf-8", newline="") as arq:
+        return arq.read()
+
+
+def gravar(caminho, conteudo, modo=0o640, guardar_anterior=True):
+    """
+    Grava por arquivo temporario e rename. Conteudo diferente do anterior
+    deixa a copia anterior com o sufixo da data.
+    """
+    pasta = os.path.dirname(os.path.abspath(caminho))
+    os.makedirs(pasta, exist_ok=True)
+    if guardar_anterior and os.path.exists(caminho):
+        if ler_bytes(caminho) == (conteudo.encode("utf-8") if isinstance(conteudo, str)
+                                  else conteudo):
+            return False
+        shutil.copy2(caminho, "%s.bak-%s" % (caminho, time.strftime("%Y%m%d-%H%M%S")))
+    fd, tmp = tempfile.mkstemp(prefix=".si-", dir=pasta)
+    try:
+        with os.fdopen(fd, "wb") as arq:
+            arq.write(conteudo.encode("utf-8") if isinstance(conteudo, str) else conteudo)
+        os.chmod(tmp, modo)
+        os.replace(tmp, caminho)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    return True
+
+
+def ler_bytes(caminho):
+    with open(caminho, "rb") as arq:
+        return arq.read()
+
+
+def sha256_de(caminho):
+    return hashlib.sha256(ler_bytes(caminho)).hexdigest()
+
+
+def carregar_yaml(texto):
+    import yaml
+    return yaml.safe_load(texto) or {}
+
+
+# ------------------------------------------------------------------------------
+# RELATORIO DOS PASSOS
+# ------------------------------------------------------------------------------
+class Passos(object):
+    """Cada passo: o que foi feito, o que ja estava, o que falhou."""
+
+    def __init__(self, saida=print):
+        self.itens = []
+        self._saida = saida
+
+    def feito(self, texto):
+        self.itens.append(("feito", texto))
+        self._saida("[+] %s" % texto)
+
+    def mantido(self, texto):
+        self.itens.append(("mantido", texto))
+        self._saida("[=] %s" % texto)
+
+    def aviso(self, texto):
+        self.itens.append(("aviso", texto))
+        self._saida("[!] %s" % texto)
+
+    def falha(self, texto):
+        self.itens.append(("falha", texto))
+        self._saida("[X] %s" % texto)
+
+    @property
+    def falhou(self):
+        return any(t == "falha" for t, _x in self.itens)
+
+
+# ------------------------------------------------------------------------------
+# SERVIDOR
+# ------------------------------------------------------------------------------
+def _executar(comando, entrada=None):
+    """Roda um comando sem shell; devolve (codigo, saida)."""
+    try:
+        r = subprocess.run(comando, input=entrada, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return 124, "%s: sem resposta em 120 s" % " ".join(comando[:6])
+    return r.returncode, r.stdout
+
+
+def _identificador(nome):
+    if not re.match(r"^[a-z_][a-z0-9_]{0,62}$", nome or ""):
+        raise ValueError("nome de banco ou usuario invalido: %r" % nome)
+    return nome
+
+
+def preparar_postgresql_local(banco, usuario, pgpass, executar=_executar, passos=None):
+    """
+    Cria o usuario e o banco no PostgreSQL local, pela conta postgres, de
+    forma idempotente; a senha vai para o pgpass (0600). Devolve a DSN.
+    """
+    passos = passos or Passos()
+    banco, usuario = _identificador(banco), _identificador(usuario)
+
+    def psql(sql):
+        return executar(["runuser", "-u", "postgres", "--", "psql", "-v", "ON_ERROR_STOP=1",
+                         "-tAc", sql])
+    rc, saida = psql("SELECT 1 FROM pg_roles WHERE rolname = '%s'" % usuario)
+    if rc != 0:
+        raise RuntimeError("psql como postgres falhou (o PostgreSQL esta instalado e "
+                           "ativo?): %s" % saida.strip()[:300])
+    existe_usuario = saida.strip() == "1"
+    if not existe_usuario or not os.path.exists(pgpass):
+        senha = secrets.token_urlsafe(32)
+        verbo = "ALTER" if existe_usuario else "CREATE"
+        rc, saida = psql("%s ROLE %s LOGIN PASSWORD '%s'" % (verbo, usuario, senha))
+        if rc != 0:
+            raise RuntimeError("criar o usuario %s falhou: %s" % (usuario, saida.strip()[:300]))
+        gravar(pgpass, "127.0.0.1:5432:%s:%s:%s\n" % (banco, usuario, senha), modo=0o600,
+               guardar_anterior=False)
+        passos.feito("usuario %s do PostgreSQL %s; senha em %s (0600)"
+                     % (usuario, "com senha nova" if existe_usuario else "criado", pgpass))
+    else:
+        passos.mantido("usuario %s do PostgreSQL ja existe, com a senha em %s" % (usuario, pgpass))
+    rc, saida = psql("SELECT 1 FROM pg_database WHERE datname = '%s'" % banco)
+    if saida.strip() != "1":
+        rc, saida = psql("CREATE DATABASE %s OWNER %s" % (banco, usuario))
+        if rc != 0:
+            raise RuntimeError("criar o banco %s falhou: %s" % (banco, saida.strip()[:300]))
+        passos.feito("banco %s criado, dono %s" % (banco, usuario))
+    else:
+        passos.mantido("banco %s ja existe" % banco)
+    return "postgresql://%s@127.0.0.1:5432/%s?passfile=%s" % (usuario, banco, pgpass)
+
+
+def liberar_no_pg_hba(banco, usuario, executar=_executar, passos=None):
+    """
+    Acrescenta no topo do pg_hba.conf uma linha so para este banco e usuario
+    (senha scram-sha-256 em 127.0.0.1), com copia do arquivo antes, e recarrega
+    a configuracao. Medido em 2026-12-01 na .161 (openSUSE Leap 15.6,
+    PostgreSQL 16): o pg_hba do pacote autentica 127.0.0.1 por ident, e a senha
+    do pgpass nao vale sem esta linha.
+    """
+    passos = passos or Passos()
+    banco, usuario = _identificador(banco), _identificador(usuario)
+    rc, saida = executar(["runuser", "-u", "postgres", "--", "psql", "-tAc", "SHOW hba_file"])
+    hba = saida.strip()
+    if rc != 0 or not hba.startswith("/"):
+        raise RuntimeError("nao achei o pg_hba.conf: %s" % saida.strip()[:200])
+    linha = "host    %s    %s    127.0.0.1/32    scram-sha-256" % (banco, usuario)
+    texto = ler(hba)
+    if linha in texto:
+        passos.mantido("pg_hba.conf ja libera %s para %s" % (banco, usuario))
+        return False
+    copia = "%s.bak-%s" % (hba, time.strftime("%Y%m%d-%H%M%S"))
+    shutil.copy2(hba, copia)
+    novo = "\n".join(["# sys-inspector init-server (%s): senha para o banco do servidor"
+                      % time.strftime("%Y-%m-%d"), linha, texto])
+    with io.open(hba, "w", encoding="utf-8", newline="") as arq:
+        arq.write(novo)
+    rc, saida = executar(["runuser", "-u", "postgres", "--", "psql", "-tAc",
+                          "SELECT pg_reload_conf()"])
+    if rc != 0:
+        raise RuntimeError("recarregar o PostgreSQL falhou: %s" % saida.strip()[:200])
+    passos.feito("pg_hba.conf libera %s para %s por senha (copia anterior em %s)"
+                 % (banco, usuario, copia))
+    return True
+
+
+def sql_para_dba(banco, usuario):
+    """SQL de criacao para o DBA de um PostgreSQL remoto."""
+    return ("CREATE ROLE %s LOGIN PASSWORD '<senha do arquivo pgpass>';\n"
+            "CREATE DATABASE %s OWNER %s;\n" % (usuario, banco, usuario))
+
+
+def testar_banco(dsn):
+    """(True, "") quando a conexao abre; (False, motivo)."""
+    try:
+        from src.core import sqldb
+        conn = sqldb.conectar(dsn)
+        conn.execute("SELECT 1")
+        conn.close()
+        return True, ""
+    except Exception as exc:
+        return False, "%s: %s" % (type(exc).__name__, str(exc)[:300])
+
+
+def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testar_banco):
+    """Provisiona o papel de servidor. Devolve o codigo de saida."""
+    passos = Passos(saida)
+    config = os.path.join(pasta, "config.yaml")
+    if not os.path.exists(config):
+        passos.falha("%s ausente: instale o pacote sys-inspector-server" % config)
+        return SAIDA_RECUSA
+    texto = ler(config)
+    atual = carregar_yaml(texto)
+    texto = definir(texto, ["general", "mode"], "server")
+
+    # Chaves de custodia: a privada fica so no servidor.
+    seg = atual.get("security") or {}
+    privada = seg.get("private_key_path") or os.path.join(pasta, "private_key.pem")
+    publica = seg.get("public_key_path") or os.path.join(pasta, "public_key.pem")
+    if os.path.exists(privada) and os.path.exists(publica) and not args.force:
+        passos.mantido("par de chaves de custodia em %s e %s" % (privada, publica))
+    else:
+        from src.core.crypto import generate_key_pair
+        for velho in (privada, publica):
+            if os.path.exists(velho):
+                shutil.move(velho, "%s.bak-%s" % (velho, time.strftime("%Y%m%d-%H%M%S")))
+        generate_key_pair(privada, publica)
+        passos.feito("par de chaves de custodia RSA-4096 gerado (%s 0600, %s 0644)"
+                     % (privada, publica))
+    texto = definir(texto, ["security", "private_key_path"], privada)
+    texto = definir(texto, ["security", "public_key_path"], publica)
+
+    # Certificado TLS.
+    srv = atual.get("server") or {}
+    cert = srv.get("ssl_cert") or os.path.join(pasta, "server_cert.pem")
+    chave_tls = srv.get("ssl_key") or os.path.join(pasta, "server_key.pem")
+    if os.path.exists(cert) and os.path.exists(chave_tls):
+        passos.mantido("certificado TLS em %s" % cert)
+    else:
+        from src.core.tls import ensure_self_signed_cert
+        ensure_self_signed_cert(cert, chave_tls, extras=tuple(srv.get("tls_san") or ()))
+        passos.feito("certificado TLS autoassinado em %s (com os nomes e enderecos do host)"
+                     % cert)
+
+    # Token dos agentes.
+    arq_token = os.path.join(pasta, ARQ_TOKEN)
+    token = (srv.get("auth_token") or "").strip()
+    if token and token != "CHANGE_ME" and not args.force:
+        passos.mantido("token dos agentes ja definido (server.auth_token)")
+    else:
+        token = secrets.token_urlsafe(32)
+        passos.feito("token dos agentes novo em %s (0600)" % arq_token)
+    gravar(arq_token, token + "\n", modo=0o600, guardar_anterior=False)
+    texto = definir(texto, ["server", "auth_token"], token)
+
+    # Senha do painel (login ligado).
+    auth = ((atual.get("network") or {}).get("auth") or {})
+    arq_senha = os.path.join(pasta, ARQ_SENHA)
+    if auth.get("password_hash") and not args.force:
+        passos.mantido("senha do painel ja definida (network.auth.password_hash)")
+    else:
+        from werkzeug.security import generate_password_hash
+        senha = secrets.token_urlsafe(18)
+        gravar(arq_senha, senha + "\n", modo=0o600, guardar_anterior=False)
+        texto = definir(texto, ["network", "auth", "password_hash"],
+                        generate_password_hash(senha))
+        passos.feito("senha do painel nova em %s (0600); usuario %s"
+                     % (arq_senha, auth.get("username") or "admin"))
+    texto = definir(texto, ["network", "auth", "enabled"], True)
+
+    # Banco (D-049: PostgreSQL por padrao no servidor).
+    pgpass = os.path.join(pasta, ARQ_PGPASS)
+    if args.db == "sqlite":
+        texto = definir(texto, ["storage", "type"], "sqlite")
+        passos.feito("banco SQLite (storage.sqlite_path)")
+    elif args.pg_host:
+        if not args.pg_password_file:
+            passos.falha("PostgreSQL remoto pede --pg-password-file com a senha do usuario")
+            return SAIDA_RECUSA
+        senha_pg = ler(args.pg_password_file).strip()
+        gravar(pgpass, "%s:%d:%s:%s:%s\n" % (args.pg_host, args.pg_port, args.pg_db,
+                                              args.pg_user, senha_pg),
+               modo=0o600, guardar_anterior=False)
+        dsn = "postgresql://%s@%s:%d/%s?passfile=%s" % (args.pg_user, args.pg_host,
+                                                         args.pg_port, args.pg_db, pgpass)
+        texto = definir(texto, ["storage", "type"], "postgresql")
+        texto = definir(texto, ["storage", "postgresql_dsn"], dsn)
+        saida("--- SQL para o DBA do servidor %s ---\n%s" % (args.pg_host,
+                                                            sql_para_dba(args.pg_db, args.pg_user)))
+        ok, motivo = testar(dsn)
+        (passos.feito if ok else passos.aviso)(
+            "PostgreSQL remoto %s:%d: %s" % (args.pg_host, args.pg_port,
+                                             "conexao aberta" if ok else "sem conexao (%s); "
+                                             "aplicar o SQL acima e repetir" % motivo))
+    else:
+        try:
+            dsn = preparar_postgresql_local(args.pg_db, args.pg_user, pgpass,
+                                            executar=executar, passos=passos)
+        except Exception as exc:
+            passos.falha("PostgreSQL local: %s. Sem PostgreSQL neste host, use --db sqlite"
+                         % exc)
+            return SAIDA_FALHA
+        texto = definir(texto, ["storage", "type"], "postgresql")
+        texto = definir(texto, ["storage", "postgresql_dsn"], dsn)
+        ok, motivo = testar(dsn)
+        if not ok and "authentication failed" in motivo:
+            try:
+                liberar_no_pg_hba(args.pg_db, args.pg_user, executar=executar, passos=passos)
+                ok, motivo = testar(dsn)
+            except Exception as exc:
+                motivo = "%s; ajuste do pg_hba.conf falhou: %s" % (motivo, exc)
+        if ok:
+            passos.feito("conexao com o PostgreSQL local conferida")
+        else:
+            passos.falha("o servidor nao conecta no PostgreSQL local (%s). Confira no "
+                         "pg_hba.conf uma linha 'host %s %s 127.0.0.1/32 scram-sha-256' "
+                         "(ou md5) e recarregue o PostgreSQL" % (motivo, args.pg_db, args.pg_user))
+
+    if gravar(config, texto, modo=0o640):
+        passos.feito("config.yaml de servidor gravado em %s (a versao anterior ficou com "
+                     "o sufixo .bak-<data>)" % config)
+    else:
+        passos.mantido("config.yaml ja estava com estes valores")
+
+    if args.bundle_out:
+        exportar_pacote_do_agente(args.bundle_out, publica, cert, token, args,
+                                  ca=args.ca or cert)
+        passos.feito("pacote de entrada dos agentes em %s (0600; leva o token)"
+                     % args.bundle_out)
+    return SAIDA_FALHA if passos.falhou else SAIDA_OK
+
+
+def exportar_pacote_do_agente(destino, publica, cert, token, args, ca=None):
+    """
+    Pacote de entrada dos agentes: chave publica do analista, certificado (ou CA)
+    do servidor e o trecho daemon. NUNCA leva a chave privada.
+    """
+    trecho = {"daemon": {"server_ip": args.server_name or _nome_do_host(),
+                         "server_port": int(args.server_port), "auth_token": token,
+                         "verify_tls": True}}
+    manifesto = {"public_key_sha256": sha256_de(publica),
+                 "server_ca_sha256": sha256_de(ca or cert), "gerado_em": time.time()}
+    with tempfile.TemporaryDirectory() as tmp:
+        for nome, origem in (("public_key.pem", publica), (ARQ_CA_DO_AGENTE, ca or cert)):
+            shutil.copy2(origem, os.path.join(tmp, nome))
+        with io.open(os.path.join(tmp, "agent.json"), "w", encoding="utf-8") as arq:
+            json.dump(trecho, arq, indent=2)
+        with io.open(os.path.join(tmp, "manifesto.json"), "w", encoding="utf-8") as arq:
+            json.dump(manifesto, arq, indent=2)
+        fd, tmp_tar = tempfile.mkstemp(prefix=".si-bundle-",
+                                       dir=os.path.dirname(os.path.abspath(destino)) or ".")
+        os.close(fd)
+        with tarfile.open(tmp_tar, "w:gz") as tar:
+            for nome in ("public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json"):
+                tar.add(os.path.join(tmp, nome), arcname=nome)
+        os.chmod(tmp_tar, 0o600)
+        os.replace(tmp_tar, destino)
+
+
+def _nome_do_host():
+    import socket
+    return socket.getfqdn() or socket.gethostname()
+
+
+# ------------------------------------------------------------------------------
+# AGENTE
+# ------------------------------------------------------------------------------
+def contexto_tls(ca):
+    """Contexto que confia so na CA (ou certificado) dado, TLS 1.2 ou mais novo."""
+    from src.core.tls import tls_minimo_12
+    return tls_minimo_12(ssl.create_default_context(cafile=ca))
+
+
+def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
+    """
+    Busca a chave publica do analista no servidor (POST autenticado). Prova ao
+    mesmo tempo que o endereco, o certificado e o token valem.
+    """
+    abrir = abrir or (lambda req, ctx: urllib.request.urlopen(req, context=ctx, timeout=15))
+    req = urllib.request.Request(
+        "https://%s:%d%s" % (servidor, int(porta), PATH_PUBKEY), data=b"{}", method="POST",
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with abrir(req, contexto_tls(ca)) as resp:
+        dados = json.loads(resp.read().decode("utf-8"))
+    pem = dados.get("public_key_pem") or ""
+    if "BEGIN PUBLIC KEY" not in pem:
+        raise RuntimeError("o servidor nao devolveu uma chave publica")
+    return pem.encode("utf-8")
+
+
+def _abrir_pacote(caminho, pasta_tmp):
+    with tarfile.open(caminho, "r:gz") as tar:
+        nomes = tar.getnames()
+        esperados = {"public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json"}
+        if set(nomes) != esperados:
+            raise RuntimeError("pacote com conteudo inesperado: %s" % sorted(nomes))
+        for membro in tar.getmembers():
+            if not membro.isfile():
+                raise RuntimeError("pacote com membro que nao e arquivo: %s" % membro.name)
+            tar.extract(membro, pasta_tmp)
+    with io.open(os.path.join(pasta_tmp, "agent.json"), encoding="utf-8") as arq:
+        trecho = (json.load(arq) or {}).get("daemon") or {}
+    with io.open(os.path.join(pasta_tmp, "manifesto.json"), encoding="utf-8") as arq:
+        manifesto = json.load(arq) or {}
+    if sha256_de(os.path.join(pasta_tmp, "public_key.pem")) != manifesto.get("public_key_sha256"):
+        raise RuntimeError("chave publica do pacote nao bate com o manifesto")
+    return trecho
+
+
+def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, executar=_executar):
+    """Provisiona o papel de agente. Devolve o codigo de saida."""
+    passos = Passos(saida)
+    config = os.path.join(pasta, "config.yaml")
+    if not os.path.exists(config):
+        passos.falha("%s ausente: instale o pacote sys-inspector-agent" % config)
+        return SAIDA_RECUSA
+    texto = ler(config)
+    atual = carregar_yaml(texto)
+    seg = atual.get("security") or {}
+    publica = seg.get("public_key_path") or os.path.join(pasta, "public_key.pem")
+    ca_destino = os.path.join(pasta, ARQ_CA_DO_AGENTE)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        if args.bundle:
+            try:
+                trecho = _abrir_pacote(args.bundle, tmp)
+            except Exception as exc:
+                passos.falha("pacote %s recusado: %s" % (args.bundle, exc))
+                return SAIDA_RECUSA
+            servidor = args.server or trecho.get("server_ip")
+            porta = int(args.port or trecho.get("server_port") or 443)
+            token = trecho.get("auth_token") or ""
+            ca_origem = os.path.join(tmp, ARQ_CA_DO_AGENTE)
+            pem = ler_bytes(os.path.join(tmp, "public_key.pem"))
+            passos.feito("pacote de entrada %s conferido pelo manifesto" % args.bundle)
+        else:
+            if not (args.server and args.token_file and args.ca):
+                passos.falha("sem --bundle, informe --server, --token-file e --ca")
+                return SAIDA_RECUSA
+            servidor, porta = args.server, int(args.port or 443)
+            token = ler(args.token_file).strip()
+            ca_origem = args.ca
+            pem = None
+        if not servidor or not token:
+            passos.falha("servidor ou token ausentes")
+            return SAIDA_RECUSA
+
+        # Conexao, certificado e token, numa ida so; a chave vem junto.
+        try:
+            recebida = pedir(servidor, porta, token, ca_origem)
+            passos.feito("servidor %s:%d respondeu com TLS conferido pela CA e o token aceito"
+                         % (servidor, porta))
+        except Exception as exc:
+            recebida = None
+            (passos.falha if args.fetch_pubkey else passos.aviso)(
+                "servidor %s:%d sem resposta valida: %s" % (servidor, porta, exc))
+        if args.fetch_pubkey:
+            if recebida is None:
+                return SAIDA_FALHA
+            if not args.pubkey_sha256:
+                passos.falha("--fetch-pubkey exige --pubkey-sha256 (impressao conferida "
+                             "fora da rede)")
+                return SAIDA_RECUSA
+            if hashlib.sha256(recebida).hexdigest() != args.pubkey_sha256.lower():
+                passos.falha("chave publica recebida nao bate com --pubkey-sha256")
+                return SAIDA_RECUSA
+            pem = recebida
+        elif pem is not None and recebida is not None and recebida != pem:
+            passos.falha("a chave publica do servidor difere da do pacote")
+            return SAIDA_RECUSA
+        if pem is None:
+            if not args.public_key:
+                passos.falha("sem --bundle nem --fetch-pubkey, informe --public-key")
+                return SAIDA_RECUSA
+            pem = ler_bytes(args.public_key)
+
+        gravar(publica, pem, modo=0o644)
+        passos.feito("chave publica do analista em %s" % publica)
+        gravar(ca_destino, ler_bytes(ca_origem), modo=0o644)
+        passos.feito("certificado do servidor em %s (daemon.ca_cert)" % ca_destino)
+        gravar(os.path.join(pasta, ARQ_TOKEN), token + "\n", modo=0o600, guardar_anterior=False)
+
+    for caminho, valor in ((["general", "mode"], "daemon"),
+                           (["daemon", "server_ip"], servidor),
+                           (["daemon", "server_port"], porta),
+                           (["daemon", "auth_token"], token),
+                           (["daemon", "verify_tls"], True),
+                           (["daemon", "ca_cert"], ca_destino),
+                           (["security", "public_key_path"], publica),
+                           (["security", "private_key_path"], ""),
+                           (["storage", "type"], "sqlite")):
+        texto = definir(texto, caminho, valor)
+    if gravar(config, texto, modo=0o640):
+        passos.feito("config.yaml de agente gravado em %s" % config)
+    else:
+        passos.mantido("config.yaml ja estava com estes valores")
+    if args.enable:
+        rc, out = executar(["systemctl", "enable", "--now", "sys-inspector.service"])
+        (passos.feito if rc == 0 else passos.falha)(
+            "servico sys-inspector.service %s" % ("habilitado e iniciado" if rc == 0
+                                                  else "nao iniciou: %s" % out.strip()[:200]))
+    return SAIDA_FALHA if passos.falhou else SAIDA_OK
+
+
+# ------------------------------------------------------------------------------
+# LINHA DE COMANDO
+# ------------------------------------------------------------------------------
+def parser():
+    p = argparse.ArgumentParser(prog="sys-inspector", description="Provisionamento por papel")
+    sub = p.add_subparsers(dest="papel")
+    s = sub.add_parser("init-server", help="provisiona o servidor")
+    s.add_argument("--db", choices=("postgresql", "sqlite"), default="postgresql",
+                   help="banco do servidor (padrao: PostgreSQL local, D-049)")
+    s.add_argument("--pg-host", help="PostgreSQL remoto (sem: o local, criado aqui)")
+    s.add_argument("--pg-port", type=int, default=5432)
+    s.add_argument("--pg-db", default="sysinspector")
+    s.add_argument("--pg-user", default="sysinspector")
+    s.add_argument("--pg-password-file", help="arquivo com a senha do PostgreSQL remoto")
+    s.add_argument("--bundle-out", help="grava o pacote de entrada dos agentes (.tar.gz)")
+    s.add_argument("--server-name", help="nome do servidor que os agentes usam")
+    s.add_argument("--server-port", type=int, default=8443)
+    s.add_argument("--ca", help="CA que assinou o certificado do servidor (vai no pacote)")
+    s.add_argument("--force", action="store_true", help="regera token, senha e chaves")
+    a = sub.add_parser("init-agent", help="provisiona o agente")
+    a.add_argument("--bundle", help="pacote de entrada gerado pelo init-server")
+    a.add_argument("--server")
+    a.add_argument("--port", type=int)
+    a.add_argument("--token-file", help="arquivo com o token dos agentes")
+    a.add_argument("--ca", help="certificado do servidor ou a CA que o assinou")
+    a.add_argument("--public-key", help="chave publica do analista (arquivo)")
+    a.add_argument("--fetch-pubkey", action="store_true",
+                   help="busca a chave publica no servidor (exige --pubkey-sha256)")
+    a.add_argument("--pubkey-sha256", help="SHA-256 esperado da chave publica")
+    a.add_argument("--enable", action="store_true", help="habilita e inicia o servico")
+    return p
+
+
+def principal(argv=None):
+    args = parser().parse_args(argv)
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        print("[X] o provisionamento grava em %s e exige root" % PASTA)
+        return SAIDA_RECUSA
+    if args.papel == "init-server":
+        return init_server(args)
+    if args.papel == "init-agent":
+        return init_agent(args)
+    parser().print_help()
+    return SAIDA_RECUSA
+
+
+if __name__ == "__main__":
+    sys.exit(principal())

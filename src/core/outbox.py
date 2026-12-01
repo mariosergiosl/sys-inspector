@@ -97,6 +97,9 @@ class Outbox(object):
         # muda o quanto o laudo daquele agente vale -- por isso ela aparece no
         # log, sempre, em vez de ficar so no arquivo de configuracao.
         self.verify_tls = bool(daemon_cfg.get("verify_tls", True))
+        # [6.7 da auditoria] CA (ou certificado) do servidor que o agente aceita,
+        # sem mexer no repositorio de CAs do sistema. Vazio: o do sistema.
+        self.ca_cert = (daemon_cfg.get("ca_cert") or "").strip() or None
         if self.server_ip and not self.verify_tls:
             LOG.warning("[OUTBOX] TLS sem verificacao de certificado: protege "
                         "contra escuta passiva, NAO contra um interceptador "
@@ -148,7 +151,8 @@ class Outbox(object):
         # TLS 1.2 no minimo dos dois lados (SEC-007).
         from src.core.tls import tls_minimo_12
         if self.verify_tls:
-            return tls_minimo_12(ssl.create_default_context())
+            return tls_minimo_12(ssl.create_default_context(
+                cafile=getattr(self, "ca_cert", None)))
         # Certificado autoassinado em laboratorio: a VERIFICACAO e desligada
         # apenas quando o operador pede explicitamente. A cifra permanece.
         context = tls_minimo_12(ssl.create_default_context())

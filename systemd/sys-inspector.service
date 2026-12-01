@@ -24,6 +24,17 @@ RestartSec=5s
 # reiniciar a cada 5 s nao muda o host.
 RestartPreventExitStatus=78
 LimitMEMLOCK=infinity
+# [C-095] Teto de consumo no host inspecionado: o agente nao pode virar o
+# incidente. CPU ate meia CPU; memoria com teto de 768 MB (o BCC compila as
+# sondas na subida e passa de 200 MB; o CO-RE fica perto de 15 MB), e acima de
+# 512 MB o kernel recupera memoria do agente antes de tocar no resto do host.
+# Prioridade de CPU e de disco abaixo dos servicos do host.
+CPUQuota=50%
+MemoryHigh=512M
+MemoryMax=768M
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
 
 [Install]
 WantedBy=multi-user.target

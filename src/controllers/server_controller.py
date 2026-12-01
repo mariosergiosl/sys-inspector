@@ -24,6 +24,7 @@ import time
 import base64
 import calendar
 import hmac
+import hashlib
 import tempfile
 import threading
 import logging
@@ -145,6 +146,7 @@ from src.core.commands import CommandQueue, ALLOWED, STUCK_LIMIT
 from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
 from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
+from src.core.provisionamento import PATH_PUBKEY
 from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
@@ -2372,6 +2374,23 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         # Rotas versionadas do transporte (Fase 2). O servidor controla a fila:
         # o agente pergunta quanto pode enviar antes de despejar o acumulo.
+        if self.path == PATH_PUBKEY:
+            # [6.7 da auditoria] init-agent busca a chave publica do analista
+            # (nao e segredo) e prova endereco, certificado e token numa ida so.
+            if not self._authorized(controller):
+                self._reply({"status": "unauthorized"}, status=401)
+                return
+            caminho = ((controller.config.get("security") or {}).get("public_key_path") or "")
+            try:
+                with open(caminho, "r") as arq:
+                    pem = arq.read()
+            except Exception:
+                self._reply({"status": "no_public_key"}, status=404)
+                return
+            self._reply({"public_key_pem": pem,
+                         "sha256": hashlib.sha256(pem.encode("utf-8")).hexdigest()})
+            return
+
         if self.path in (PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT):
             if not self._authorized(controller):
                 self._reply({"status": "unauthorized"}, status=401)
@@ -3665,10 +3684,23 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             eventos = [ev for ev in eventos if ev["type"] in tipos]
 
         nomes = {}
+        relogio_nao_medido = set()
         for a in (controller.db.get_fleet_status() or []):
             nomes[a.get("uuid")] = a.get("hostname") or (a.get("uuid") or "")[:8]
+            if not a.get("clock_measured"):
+                relogio_nao_medido.add(a.get("uuid"))
 
         topo = ""
+        # [C-093] Host com relogio nao medido na janela: a ordem entre hosts
+        # pode estar errada, e a tela diz em quais.
+        sem_relogio = sorted(set(nomes.get(ev.get("agent_uuid"), (ev.get("agent_uuid") or "")[:8])
+                                 for ev in eventos if ev.get("agent_uuid") in relogio_nao_medido))
+        if sem_relogio:
+            topo += ("<p class='aviso-relogio' style='color:#ffd166;font-size:12px'>%s %s</p>"
+                     % (_esc(t("Relogio nao medido (sem chrony) em:")),
+                        _esc(", ".join(sem_relogio) + ". " + t(
+                            "A ordem entre eventos de hosts diferentes pode estar "
+                            "errada por esse desvio."))))
         if conclusoes:
             itens = ""
             # [F-260] A mesma conclusao, repetida a cada captura, vira um cartao
@@ -3697,7 +3729,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           "&#8627; %s</div></div>"
                           % (selos, _esc(c.title), _esc(c.description),
                              _esc(c.recommendation)))
-            topo = ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
+            topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
                     "Leitura da sequencia</h3>"
                     "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
                     "Sinais que isolados nao justificariam acao e que, juntos, "
