@@ -147,7 +147,9 @@ def test_postgresql_local_idempotente(tmp_path):
     estado = {"role": False, "db": False}
 
     def executar(cmd, entrada=None):
-        sql = cmd[-1]
+        # [AUD-119] O SQL chega pela entrada padrao, nunca na linha de comando.
+        assert not any("PASSWORD" in c for c in cmd)
+        sql = (entrada or "").rstrip(";" + chr(10)) or cmd[-1]
         chamadas.append(sql)
         if "FROM pg_roles" in sql:
             return 0, "1\n" if estado["role"] else "\n"

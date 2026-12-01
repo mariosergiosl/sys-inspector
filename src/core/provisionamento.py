@@ -27,6 +27,7 @@
 
 import argparse
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -48,6 +49,7 @@ ARQ_SENHA = "painel-senha"           # senha do painel em claro, para o operador
 ARQ_PGPASS = "pgpass"                # formato .pgpass (0600)
 ARQ_CA_DO_AGENTE = "server_ca.pem"
 PATH_PUBKEY = "/api/v1/pubkey"
+MAX_MEMBRO = 1048576                 # teto de cada arquivo do pacote e da resposta
 SAIDA_OK, SAIDA_FALHA, SAIDA_RECUSA = 0, 1, 2
 
 
@@ -115,7 +117,7 @@ def gravar(caminho, conteudo, modo=0o640, guardar_anterior=True):
         if ler_bytes(caminho) == (conteudo.encode("utf-8") if isinstance(conteudo, str)
                                   else conteudo):
             return False
-        shutil.copy2(caminho, "%s.bak-%s" % (caminho, time.strftime("%Y%m%d-%H%M%S")))
+        copiar_protegido(caminho, "%s.bak-%s" % (caminho, time.strftime("%Y%m%d-%H%M%S")))
     fd, tmp = tempfile.mkstemp(prefix=".si-", dir=pasta)
     try:
         with os.fdopen(fd, "wb") as arq:
@@ -127,6 +129,25 @@ def gravar(caminho, conteudo, modo=0o640, guardar_anterior=True):
             os.unlink(tmp)
         raise
     return True
+
+
+def copiar_protegido(origem, destino):
+    """
+    [AUD-122] Copia nascida em 0600 (O_EXCL), com o dono da origem: a copia de
+    um arquivo com token ou senha nunca existe legivel por outra conta.
+    """
+    dados = ler_bytes(origem)
+    fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, dados)
+    finally:
+        os.close(fd)
+    st = os.stat(origem)
+    try:
+        os.chown(destino, st.st_uid, st.st_gid)
+    except (PermissionError, AttributeError):
+        pass
+    return destino
 
 
 def ler_bytes(caminho):
@@ -187,6 +208,37 @@ def _executar(comando, entrada=None):
     return r.returncode, r.stdout
 
 
+def _campo_pgpass(valor):
+    """[AUD-120] Campo do .pgpass: \\ e : escapados; quebra de linha recusada."""
+    valor = str(valor)
+    if "\n" in valor or "\r" in valor:
+        raise ValueError("campo do pgpass com quebra de linha")
+    return valor.replace("\\", "\\\\").replace(":", "\\:")
+
+
+def linha_pgpass(host, porta, banco, usuario, senha):
+    """Uma linha do .pgpass (formato da libpq), com os campos escapados."""
+    return ":".join(_campo_pgpass(v) for v in (host, porta, banco, usuario, senha))
+
+
+def _host_valido(host):
+    """[AUD-124] Nome DNS ou endereco IPv4/IPv6, sem barra, espaco ou outro separador."""
+    import ipaddress
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return bool(re.match(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$",
+                             host or ""))
+
+
+def _porta_valida(porta):
+    try:
+        return 1 <= int(porta) <= 65535
+    except (TypeError, ValueError):
+        return False
+
+
 def _identificador(nome):
     if not re.match(r"^[a-z_][a-z0-9_]{0,62}$", nome or ""):
         raise ValueError("nome de banco ou usuario invalido: %r" % nome)
@@ -202,8 +254,10 @@ def preparar_postgresql_local(banco, usuario, pgpass, executar=_executar, passos
     banco, usuario = _identificador(banco), _identificador(usuario)
 
     def psql(sql):
+        # [AUD-119] O SQL vai pela entrada padrao: nunca na linha de comando
+        # (ps, /proc/<pid>/cmdline, auditd e a propria sonda de execve).
         return executar(["runuser", "-u", "postgres", "--", "psql", "-v", "ON_ERROR_STOP=1",
-                         "-tAc", sql])
+                         "-tA"], entrada=sql + ";\n")
     rc, saida = psql("SELECT 1 FROM pg_roles WHERE rolname = '%s'" % usuario)
     if rc != 0:
         raise RuntimeError("psql como postgres falhou (o PostgreSQL esta instalado e "
@@ -212,11 +266,13 @@ def preparar_postgresql_local(banco, usuario, pgpass, executar=_executar, passos
     if not existe_usuario or not os.path.exists(pgpass):
         senha = secrets.token_urlsafe(32)
         verbo = "ALTER" if existe_usuario else "CREATE"
-        rc, saida = psql("%s ROLE %s LOGIN PASSWORD '%s'" % (verbo, usuario, senha))
+        rc, _saida = psql("%s ROLE %s LOGIN PASSWORD '%s'" % (verbo, usuario, senha))
         if rc != 0:
-            raise RuntimeError("criar o usuario %s falhou: %s" % (usuario, saida.strip()[:300]))
-        gravar(pgpass, "127.0.0.1:5432:%s:%s:%s\n" % (banco, usuario, senha), modo=0o600,
-               guardar_anterior=False)
+            # A saida do psql pode repetir o comando, que leva a senha: nao entra.
+            raise RuntimeError("criar o usuario %s falhou (codigo %d; saida omitida por "
+                               "conter a senha)" % (usuario, rc))
+        gravar(pgpass, linha_pgpass("127.0.0.1", 5432, banco, usuario, senha) + "\n",
+               modo=0o600, guardar_anterior=False)
         passos.feito("usuario %s do PostgreSQL %s; senha em %s (0600)"
                      % (usuario, "com senha nova" if existe_usuario else "criado", pgpass))
     else:
@@ -251,12 +307,25 @@ def liberar_no_pg_hba(banco, usuario, executar=_executar, passos=None):
     if linha in texto:
         passos.mantido("pg_hba.conf ja libera %s para %s" % (banco, usuario))
         return False
-    copia = "%s.bak-%s" % (hba, time.strftime("%Y%m%d-%H%M%S"))
-    shutil.copy2(hba, copia)
+    copia = copiar_protegido(hba, "%s.bak-%s" % (hba, time.strftime("%Y%m%d-%H%M%S")))
     novo = "\n".join(["# sys-inspector init-server (%s): senha para o banco do servidor"
                       % time.strftime("%Y-%m-%d"), linha, texto])
-    with io.open(hba, "w", encoding="utf-8", newline="") as arq:
-        arq.write(novo)
+    # Gravacao atomica, com o dono e o modo do original (AUD-130).
+    st = os.stat(hba)
+    fd, tmp = tempfile.mkstemp(prefix=".si-hba-", dir=os.path.dirname(hba))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as arq:
+            arq.write(novo)
+        os.chmod(tmp, stat_modo(st))
+        try:
+            os.chown(tmp, st.st_uid, st.st_gid)
+        except PermissionError:
+            pass
+        os.replace(tmp, hba)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
     rc, saida = executar(["runuser", "-u", "postgres", "--", "psql", "-tAc",
                           "SELECT pg_reload_conf()"])
     if rc != 0:
@@ -264,6 +333,11 @@ def liberar_no_pg_hba(banco, usuario, executar=_executar, passos=None):
     passos.feito("pg_hba.conf libera %s para %s por senha (copia anterior em %s)"
                  % (banco, usuario, copia))
     return True
+
+
+def stat_modo(st):
+    import stat as _stat
+    return _stat.S_IMODE(st.st_mode)
 
 
 def sql_para_dba(banco, usuario):
@@ -356,13 +430,26 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
         texto = definir(texto, ["storage", "type"], "sqlite")
         passos.feito("banco SQLite (storage.sqlite_path)")
     elif args.pg_host:
+        try:
+            _identificador(args.pg_db)
+            _identificador(args.pg_user)
+        except ValueError as exc:
+            passos.falha(str(exc))
+            return SAIDA_RECUSA
+        if not _host_valido(args.pg_host) or not _porta_valida(args.pg_port):
+            passos.falha("--pg-host ou --pg-port invalido")
+            return SAIDA_RECUSA
         if not args.pg_password_file:
             passos.falha("PostgreSQL remoto pede --pg-password-file com a senha do usuario")
             return SAIDA_RECUSA
         senha_pg = ler(args.pg_password_file).strip()
-        gravar(pgpass, "%s:%d:%s:%s:%s\n" % (args.pg_host, args.pg_port, args.pg_db,
-                                              args.pg_user, senha_pg),
-               modo=0o600, guardar_anterior=False)
+        try:
+            conteudo = linha_pgpass(args.pg_host, args.pg_port, args.pg_db, args.pg_user,
+                                    senha_pg) + "\n"
+        except ValueError as exc:
+            passos.falha("senha do PostgreSQL remoto recusada: %s" % exc)
+            return SAIDA_RECUSA
+        gravar(pgpass, conteudo, modo=0o600, guardar_anterior=False)
         dsn = "postgresql://%s@%s:%d/%s?passfile=%s" % (args.pg_user, args.pg_host,
                                                          args.pg_port, args.pg_db, pgpass)
         texto = definir(texto, ["storage", "type"], "postgresql")
@@ -434,7 +521,12 @@ def exportar_pacote_do_agente(destino, publica, cert, token, args, ca=None):
         os.close(fd)
         with tarfile.open(tmp_tar, "w:gz") as tar:
             for nome in ("public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json"):
-                tar.add(os.path.join(tmp, nome), arcname=nome)
+                info = tar.gettarinfo(os.path.join(tmp, nome), arcname=nome)
+                info.mode = 0o600
+                info.uid = info.gid = 0
+                info.uname = info.gname = "root"
+                with open(os.path.join(tmp, nome), "rb") as dado:
+                    tar.addfile(info, dado)
         os.chmod(tmp_tar, 0o600)
         os.replace(tmp_tar, destino)
 
@@ -458,12 +550,17 @@ def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
     Busca a chave publica do analista no servidor (POST autenticado). Prova ao
     mesmo tempo que o endereco, o certificado e o token valem.
     """
+    if not _host_valido(servidor) or not _porta_valida(porta):
+        raise ValueError("servidor ou porta invalidos: %r:%r" % (servidor, porta))
     abrir = abrir or (lambda req, ctx: urllib.request.urlopen(req, context=ctx, timeout=15))
     req = urllib.request.Request(
         "https://%s:%d%s" % (servidor, int(porta), PATH_PUBKEY), data=b"{}", method="POST",
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     with abrir(req, contexto_tls(ca)) as resp:
-        dados = json.loads(resp.read().decode("utf-8"))
+        bruto = resp.read(MAX_MEMBRO + 1)
+    if len(bruto) > MAX_MEMBRO:
+        raise RuntimeError("resposta do servidor acima de %d bytes" % MAX_MEMBRO)
+    dados = json.loads(bruto.decode("utf-8"))
     pem = dados.get("public_key_pem") or ""
     if "BEGIN PUBLIC KEY" not in pem:
         raise RuntimeError("o servidor nao devolveu uma chave publica")
@@ -471,21 +568,36 @@ def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
 
 
 def _abrir_pacote(caminho, pasta_tmp):
+    """
+    Le o pacote de entrada sem tar.extract: so os quatro nomes esperados, cada
+    um um arquivo comum de no maximo MAX_MEMBRO bytes, e os dois SHA-256 do
+    manifesto conferidos (chave publica e certificado do servidor, AUD-123).
+    """
+    esperados = ("public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json")
+    conteudo = {}
     with tarfile.open(caminho, "r:gz") as tar:
-        nomes = tar.getnames()
-        esperados = {"public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json"}
-        if set(nomes) != esperados:
-            raise RuntimeError("pacote com conteudo inesperado: %s" % sorted(nomes))
-        for membro in tar.getmembers():
-            if not membro.isfile():
-                raise RuntimeError("pacote com membro que nao e arquivo: %s" % membro.name)
-            tar.extract(membro, pasta_tmp)
-    with io.open(os.path.join(pasta_tmp, "agent.json"), encoding="utf-8") as arq:
-        trecho = (json.load(arq) or {}).get("daemon") or {}
-    with io.open(os.path.join(pasta_tmp, "manifesto.json"), encoding="utf-8") as arq:
-        manifesto = json.load(arq) or {}
-    if sha256_de(os.path.join(pasta_tmp, "public_key.pem")) != manifesto.get("public_key_sha256"):
-        raise RuntimeError("chave publica do pacote nao bate com o manifesto")
+        membros = tar.getmembers()
+        if len(membros) != len(esperados) or set(m.name for m in membros) != set(esperados):
+            raise RuntimeError("pacote com conteudo inesperado: %s"
+                               % sorted(m.name for m in membros))
+        for membro in membros:
+            if not membro.isfile() or membro.size > MAX_MEMBRO:
+                raise RuntimeError("membro recusado: %s" % membro.name)
+            dados = tar.extractfile(membro).read(MAX_MEMBRO + 1)
+            if len(dados) > MAX_MEMBRO:
+                raise RuntimeError("membro acima do teto: %s" % membro.name)
+            conteudo[membro.name] = dados
+    for nome, dados in conteudo.items():
+        fd = os.open(os.path.join(pasta_tmp, nome), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as arq:
+            arq.write(dados)
+    trecho = (json.loads(conteudo["agent.json"].decode("utf-8")) or {}).get("daemon") or {}
+    manifesto = json.loads(conteudo["manifesto.json"].decode("utf-8")) or {}
+    for nome, chave in (("public_key.pem", "public_key_sha256"),
+                        (ARQ_CA_DO_AGENTE, "server_ca_sha256")):
+        if not hmac.compare_digest(hashlib.sha256(conteudo[nome]).hexdigest(),
+                                   str(manifesto.get(chave) or "")):
+            raise RuntimeError("%s do pacote nao bate com o manifesto" % nome)
     return trecho
 
 
@@ -501,6 +613,17 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
     seg = atual.get("security") or {}
     publica = seg.get("public_key_path") or os.path.join(pasta, "public_key.pem")
     ca_destino = os.path.join(pasta, ARQ_CA_DO_AGENTE)
+    # [AUD-130] Agente ja provisionado (token proprio no config) so muda com --force.
+    token_atual = ((atual.get("daemon") or {}).get("auth_token") or "").strip()
+    if token_atual and token_atual != "CHANGE_ME" and not args.force:
+        passos.falha("agente ja provisionado (daemon.auth_token definido); use --force "
+                     "para trocar servidor, token e chave")
+        return SAIDA_RECUSA
+    # [AUD-130] A impressao esperada e conferida ANTES de o token sair do host.
+    if args.fetch_pubkey and not re.match(r"^[0-9a-fA-F]{64}$", args.pubkey_sha256 or ""):
+        passos.falha("--fetch-pubkey exige --pubkey-sha256 com 64 digitos hexadecimais "
+                     "(impressao conferida fora da rede)")
+        return SAIDA_RECUSA
 
     with tempfile.TemporaryDirectory() as tmp:
         if args.bundle:
@@ -539,11 +662,8 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
         if args.fetch_pubkey:
             if recebida is None:
                 return SAIDA_FALHA
-            if not args.pubkey_sha256:
-                passos.falha("--fetch-pubkey exige --pubkey-sha256 (impressao conferida "
-                             "fora da rede)")
-                return SAIDA_RECUSA
-            if hashlib.sha256(recebida).hexdigest() != args.pubkey_sha256.lower():
+            if not hmac.compare_digest(hashlib.sha256(recebida).hexdigest(),
+                                       args.pubkey_sha256.lower()):
                 passos.falha("chave publica recebida nao bate com --pubkey-sha256")
                 return SAIDA_RECUSA
             pem = recebida
@@ -614,6 +734,8 @@ def parser():
                    help="busca a chave publica no servidor (exige --pubkey-sha256)")
     a.add_argument("--pubkey-sha256", help="SHA-256 esperado da chave publica")
     a.add_argument("--enable", action="store_true", help="habilita e inicia o servico")
+    a.add_argument("--force", action="store_true",
+                   help="reprovisiona um agente que ja tem servidor e token")
     return p
 
 

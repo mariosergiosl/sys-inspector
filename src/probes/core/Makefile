@@ -25,8 +25,10 @@ BPF_CFLAGS := -O2 -g -target bpf -D__TARGET_ARCH_$(ARCH) -Wall
 
 all: base_trace.bpf.o
 
+# Por arquivo temporario: um bpftool que falha nao deixa vmlinux.h vazio (AUD-130).
 vmlinux.h:
-	$(BPFTOOL) btf dump file /sys/kernel/btf/vmlinux format c > $@
+	$(BPFTOOL) btf dump file /sys/kernel/btf/vmlinux format c > $@.tmp
+	mv $@.tmp $@
 
 # DWARF stripped (-g); the .BTF and .BTF.ext sections that CO-RE needs stay.
 base_trace.bpf.o: base_trace.bpf.c common.h vmlinux.h

@@ -66,12 +66,20 @@ def _ou_traco(valor, sufixo=""):
 # ------------------------------------------------------------------------------
 # PAINEL DO AGENTE
 # ------------------------------------------------------------------------------
+def _numero(valor):
+    """[AUD-128] Numero finito, ou None (bool, texto, NaN e infinito ficam de fora)."""
+    import math
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    return valor if math.isfinite(valor) else None
+
+
 def cor_do_alarme(item, agora=None):
     """(cor, texto) de um alarme acumulado pelo servidor."""
     agora = time.time() if agora is None else agora
     mudanca = item.get("mudanca")
-    quando = item.get("quando") or 0
-    if mudanca and agora - float(quando) <= JANELA_DO_ALARME:
+    quando = _numero(item.get("quando")) or 0
+    if mudanca and agora - quando <= JANELA_DO_ALARME:
         if mudanca in ("apareceu", "sumiu"):
             return VERMELHO, t(mudanca)
         return AMBAR, t("alterado")
@@ -99,14 +107,15 @@ def selo_do_ocioso(agente, agora=None):
     n = len(agente.get("sugestoes") or [])
     if n:
         partes.append("%d %s" % (n, t("sugestao(oes) de captura")))
-    em = agente.get("heartbeat_em")
-    idade = ("%s %s" % (t("heartbeat ha"), _idade(agora - em))) if em else t("sem heartbeat")
+    em = _numero(agente.get("heartbeat_em"))
+    # [AUD-130] Frase inteira no catalogo: em ingles a idade vem antes de "ago".
+    idade = (t("heartbeat ha %s") % _idade(agora - em)) if em else t("sem heartbeat")
     texto = "; ".join(partes + [idade])
     return ("<br><a class='link-ocioso' href='/ocioso/%s' title='%s' "
             "style='color:%s;font-size:10px;text-decoration:none'>&#128147; %s%s</a>"
             % (_esc(agente.get("uuid")),
                _esc(t("Vitais, alarmes de arquivo, rede e escalada deste agente")),
-               cor, _esc(texto), (" <b>%d</b>" % n) if n else ""))
+               cor, _esc(texto), ""))
 
 
 def _idade(segundos):
@@ -193,7 +202,7 @@ def bloco_rede(serie):
             inuse = tcp["inuse"]
         except (TypeError, KeyError, ValueError):
             continue
-        if isinstance(inuse, (int, float)) and not isinstance(inuse, bool):
+        if _numero(inuse) is not None:
             pontos.append((ts, inuse, tcp.get("tw"), tcp.get("orphan")))
     if not pontos:
         return "<p style='color:#999'>%s</p>" % _esc(t("Sem contadores de rede ainda."))
@@ -311,12 +320,46 @@ ROTULO_DO_TIPO = {
 }
 
 
+def limites_legiveis(pol):
+    """[UX-027] Limites do tipo em palavras: "90 dias, 10 GB no total ou 500 por agente"."""
+    partes = []
+    if pol.get("max_age_days"):
+        partes.append("%d %s" % (pol["max_age_days"], t("dias")))
+    if pol.get("max_total_mb"):
+        mb = int(pol["max_total_mb"])
+        partes.append("%s %s" % (("%g GB" % (mb / 1024.0)) if mb >= 1024 else "%d MB" % mb,
+                                 t("no total")))
+    if pol.get("max_per_agent"):
+        partes.append("%d %s" % (pol["max_per_agent"], t("por agente")))
+    if not partes:
+        return t("sem limite")
+    return (", ".join(partes[:-1]) + " " + t("ou") + " " + partes[-1]) if len(partes) > 1         else partes[0]
+
+
+ESTILO_DA_RETENCAO = (
+    "<style>.ret input,.ret button{background:#222;color:#ddd;border:1px solid #555;"
+    "border-radius:4px;padding:3px 8px;font-size:12px}.ret button{cursor:pointer;"
+    "color:#4ec9b0;border-color:#2f4f4a}.ret button:hover{border-color:#4ec9b0}"
+    ".ret-intro{background:#1a1a1a;border-left:3px solid #4ec9b0;padding:8px 14px;"
+    "color:#bbb;font-size:12px;line-height:1.6;margin-bottom:12px}</style>")
+
+
 def corpo_da_retencao(uso):
     """Tela /retencao: uso por tipo, interruptor do automatico e limpeza manual."""
     modo = (uso or {}).get("mode")
     por_tipo = (uso or {}).get("por_tipo") or {}
-    topo = ("<p style='color:#ccc'>%s <b>%s</b>. %s</p>"
-            % (_esc(t("Modo da retencao:")), _esc(modo or "-"),
+    intro = ("<div class='ret-intro'>%s<ul style='margin:6px 0 0 18px;padding:0'>"
+             "<li>%s</li><li>%s</li><li>%s</li></ul></div>"
+             % (_esc(t("Para que serve: controlar quanto do banco do servidor cada tipo de "
+                       "captura ocupa, e quando o conteudo antigo sai.")),
+                _esc(t("Quando usar: o banco cresce mais que o disco aguenta, ou uma "
+                       "investigacao terminou e o conteudo dela nao precisa mais ficar.")),
+                _esc(t("Lapide: o conteudo pesado da captura sai; o digest, a assinatura e "
+                       "o carimbo ficam, e a cadeia de custodia continua conferivel.")),
+                _esc(t("Limpeza manual: com N dias, sai o que tem mais de N dias; com o "
+                       "campo vazio, valem os limites do tipo (idade, total e por agente)."))))
+    topo = ESTILO_DA_RETENCAO + intro + ("<p style='color:#ccc'>%s <b>%s</b>. %s</p>"
+            % (_esc(t("Modo da retencao:")), _esc(modo or t("nao informado")),
                _esc(t("No modo forensic nada e apagado, nem pela limpeza manual."))))
     nota = _esc(t("Capturas completas e de cenario saem sempre por lapide: o conteudo "
                   "vai embora, o digest, a assinatura e o carimbo ficam, e a cadeia de "
@@ -327,8 +370,7 @@ def corpo_da_retencao(uso):
     for tipo in ("full", "escalation", "chaos", "idle"):
         d = por_tipo.get(tipo) or {}
         pol = d.get("politica") or {}
-        limites = ", ".join("%s=%s" % (k, pol[k]) for k in
-                            ("max_age_days", "max_total_mb", "max_per_agent") if k in pol)
+        limites = limites_legiveis(pol)
         auto = d.get("auto")
         linhas += (
             "<tr class='item'><td><b>%s</b><br><code>%s</code></td>"
@@ -352,15 +394,15 @@ def corpo_da_retencao(uso):
                _esc(t("mais antigo:")), _esc(_quando(d.get("mais_antiga"))),
                VERDE if auto else AMBAR,
                _esc(t("automatico ligado") if auto else t("automatico desligado")),
-               _esc(t("origem:")), _esc(d.get("origem") or "-"), _esc(tipo),
+               _esc(t("origem:")), _esc(d.get("origem") or t("nao informado")), _esc(tipo),
                "desligar" if auto else "ligar",
                _esc(t("desligar o automatico") if auto else t("ligar o automatico")),
-               _esc(t("Limites do tipo:") + " " + (limites or "-")), _esc(tipo),
+               _esc(t("Limites do tipo:") + " " + limites), _esc(tipo),
                _esc(t("Limpar agora o anterior a")), _esc(t("dias (vazio: limites do tipo)")),
                _esc(t("Limpar agora? Capturas viram lapide (o conteudo sai, digest e "
                       "assinatura ficam); heartbeats saem de vez.")),
                _esc(t("limpar"))))
-    return ("%s<p style='color:#999;font-size:11px'>%s</p><table><tr><th>%s</th><th>%s</th>"
-            "<th>%s</th><th>%s</th></tr>%s</table>"
+    return ("%s<p style='color:#999;font-size:11px'>%s</p><table class='ret'><tr><th>%s</th>"
+            "<th>%s</th><th>%s</th><th>%s</th></tr>%s</table>"
             % (topo, nota, _esc(t("Tipo")), _esc(t("Uso")), _esc(t("Automatico")),
                _esc(t("Limpeza manual")), linhas))

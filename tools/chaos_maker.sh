@@ -1378,7 +1378,7 @@ ALVO = "/tmp/chaos_artifacts/si_chaos_setuid.txt"
 def toca():
     with open(ALVO, "w") as arq:
         arq.write("arquivo de texto do cenario; nao e executavel\n")
-    os.chmod(ALVO, 0o4755)
+    os.chmod(ALVO, 0o4644)
     os.chmod(ALVO, 0o644)
 
 
@@ -1391,10 +1391,10 @@ import sys
 sys.path.insert(0, "/tmp/chaos_artifacts")
 from f436_lib import libc, loop, NUMEROS
 
-params = ctypes.create_string_buffer(120)
-
-
 def toca():
+    # Buffer novo a cada chamada: o kernel preenche o anterior, e a segunda
+    # chamada com ele falharia com EINVAL (AUD-127).
+    params = ctypes.create_string_buffer(120)
     for fd in (libc.syscall(NUMEROS["io_uring_setup"], 4, params),
                libc.syscall(NUMEROS["userfaultfd"], os.O_CLOEXEC)):
         if fd >= 0:

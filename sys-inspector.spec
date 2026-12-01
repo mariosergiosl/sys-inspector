@@ -17,6 +17,8 @@ Source0:        %{name}-%{version}.tar.gz
 # [D-051, F-438] O pacote deixou de ser noarch: o objeto CO-RE das sondas
 # (base_trace.bpf.o) e compilado por arquitetura, e vai no subpacote agent. O
 # codigo Python continua o mesmo em todas; server e scenarios seguem noarch.
+# O pacote base tambem fica por arquitetura, mesmo so com Python: no RPM um
+# subpacote nao pode ser por arquitetura quando o principal e noarch (AUD-121).
 
 # Build Dependencies
 BuildRequires:  python3-devel
@@ -27,6 +29,10 @@ BuildRequires:  clang
 BuildRequires:  llvm
 BuildRequires:  bpftool
 BuildRequires:  libbpf-devel
+# BTF do kernel para o vmlinux.h, quando a maquina de construcao nao expoe
+# /sys/kernel/btf/vmlinux (AUD-121): o vmlinux do pacote do kernel tem a secao .BTF.
+BuildRequires:  kernel-default
+BuildRequires:  xz
 
 # ------------------------------------------------------------------------------
 # DEPENDENCIAS POR PAPEL
@@ -140,11 +146,22 @@ each scenario is declared alongside it.
 # [D-051] Objeto CO-RE das sondas. vmlinux.h vem do BTF do kernel da maquina de
 # construcao; o CO-RE ajusta os deslocamentos no host na hora da carga. Sem BTF
 # aqui o objeto nao e gerado e o agente usa o BCC (o log e o relatorio dizem).
+# [AUD-121] Sem BTF nenhum, a construcao PARA: um pacote agent sem o objeto
+# CO-RE passaria por bom e o agente cairia sempre no BCC sem ninguem saber.
 if [ -r /sys/kernel/btf/vmlinux ]; then
     make -C src/probes/core
 else
-    echo "WARNING: /sys/kernel/btf/vmlinux ausente; objeto CO-RE nao gerado"
+    VMLINUX_XZ=$(ls /boot/vmlinux-*.xz 2>/dev/null | head -n 1)
+    if [ -z "$VMLINUX_XZ" ]; then
+        echo "ERROR: sem /sys/kernel/btf/vmlinux e sem /boot/vmlinux-*.xz para gerar o vmlinux.h"
+        exit 1
+    fi
+    xz -dc "$VMLINUX_XZ" > vmlinux.bruto
+    bpftool btf dump file vmlinux.bruto format c > src/probes/core/vmlinux.h
+    rm -f vmlinux.bruto
+    make -C src/probes/core
 fi
+test -s src/probes/core/base_trace.bpf.o
 
 %install
 %python3_install
@@ -171,21 +188,20 @@ mkdir -p %{buildroot}%{_sbindir}
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}
 # Objeto CO-RE no subpacote agent (procurado tambem aqui por backend_core.py).
 mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
-if [ -f src/probes/core/base_trace.bpf.o ]; then
-    install -m 0644 src/probes/core/base_trace.bpf.o %{buildroot}%{_prefix}/lib/sys-inspector/
-fi
+install -m 0644 src/probes/core/base_trace.bpf.o %{buildroot}%{_prefix}/lib/sys-inspector/
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 
-%pre
+# A unit do agente e do subpacote agent (AUD-121).
+%pre agent
 %service_add_pre sys-inspector.service
 
-%post
+%post agent
 %service_add_post sys-inspector.service
 
-%preun
+%preun agent
 %service_del_preun sys-inspector.service
 
-%postun
+%postun agent
 %service_del_postun sys-inspector.service
 
 %pre server
@@ -218,12 +234,20 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 %{_bindir}/install_deps.sh
 %{_bindir}/install_service.bash
 %{_bindir}/generate_keys.py
-%{_sbindir}/rcsys-inspector
 %{python3_sitelib}/*
+# Configuracao e pastas de estado: comuns aos dois papeis (AUD-121: estavam
+# listadas depois da lista do subpacote de cenarios e caiam nele).
+%dir /etc/sys-inspector
+%config(noreplace) /etc/sys-inspector/config.yaml
+%dir %attr(0750,root,root) /var/lib/sys-inspector
+%dir %attr(0750,root,root) /var/log/sys-inspector
+%dir %attr(0750,root,root) /var/log/sys-inspector/reports
 
 %files agent
 %defattr(-,root,root,-)
 %{_prefix}/lib/sys-inspector/
+%{_unitdir}/sys-inspector.service
+%{_sbindir}/rcsys-inspector
 
 %files server
 %defattr(-,root,root,-)
@@ -233,19 +257,6 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 %files scenarios
 %defattr(-,root,root,-)
 %{_bindir}/chaos_maker.sh
-
-# ==============================================================================
-# Configuration and systemd files
-# ==============================================================================
-# Configuration Files (FHS)
-%dir /etc/sys-inspector
-%config(noreplace) /etc/sys-inspector/config.yaml
-# Systemd Unit File
-%{_unitdir}/sys-inspector.service
-# State and Log Directories (FHS)
-%dir %attr(0750,root,root) /var/lib/sys-inspector
-%dir %attr(0750,root,root) /var/log/sys-inspector
-%dir %attr(0750,root,root) /var/log/sys-inspector/reports
 
 %changelog
 * Sat Oct 10 2026 Mario Luz <mario.mssl@gmail.com> - 1.4.1-1

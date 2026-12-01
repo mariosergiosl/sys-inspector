@@ -326,8 +326,18 @@ def bolha(titulo, conteudo):
     estilo vem em toda pagina do servidor). Fica aqui para o calendario nao
     depender do controlador.
     """
-    return ("<span class='ajuda'><span class='icone'>?</span>"
-            "<span class='balao'><b style='color:#4ec9b0;font-size:11px'>%s"
+    # [AUD-129] Mesmo comportamento do "?" das outras telas: abre por clique,
+    # Enter ou Espaco, e fecha pelo X ou Esc (funcoes de JS_AJUDA).
+    return ("<span class='ajuda'><span class='icone' role='button' tabindex='0' "
+            "aria-expanded='false' title='Ajuda' onclick=\"alternarAjuda(this)\" "
+            "onkeydown=\"teclaAjuda(event, this)\">?</span>"
+            "<span class='balao' role='dialog'>"
+            "<span class='fechar-ajuda' role='button' tabindex='0' title='Fechar' "
+            "onclick=\"alternarAjuda(this.closest('.ajuda').firstChild, false)\" "
+            "onkeydown=\"if(event.key==='Enter'||event.key===' '){event.preventDefault();"
+            "alternarAjuda(this.closest('.ajuda').firstChild, false);}\""
+            ">&#10005;</span>"
+            "<b style='color:#4ec9b0;font-size:11px'>%s"
             "</b><div style='font-size:11px;color:#bbb;line-height:1.6;"
             "margin-top:6px'>%s</div></span></span>"
             % (html.escape(titulo), conteudo))
@@ -354,6 +364,28 @@ AJUDA_MARCAS = (
     "modo ocioso, so as primeiras capturas da cadencia nova sao marcadas. "
     "Achados Baixos variam com a atividade normal e "
     "nao disparam nenhuma destas marcas.")
+
+
+def resumo_das_siglas():
+    """
+    [UX-027] Como ler o calendario, no topo da tela: as siglas e marcas que
+    antes so apareciam dentro dos "?".
+    """
+    return (
+        "<div class='cal-resumo' style='background:#1a1a1a;border-left:3px solid "
+        "#4ec9b0;padding:8px 14px;color:#bbb;font-size:12px;line-height:1.6;"
+        "margin:8px 0 12px'><b style='color:#ddd'>Como ler:</b> cada dia mostra as "
+        "capturas e os achados delas por severidade, com a letra e a quantidade "
+        "(<b style='color:%s'>C</b> critico, <b style='color:%s'>A</b> alto, "
+        "<b style='color:%s'>M</b> medio, <b style='color:%s'>B</b> baixo; A15 sao 15 "
+        "achados altos). <b>cen</b> marca captura do cenario de teste. "
+        "<span class='cal-delta'>mudou</span>: achados Medio ou acima diferentes da "
+        "captura anterior do mesmo host. <span class='cal-desvio'>&ne; fora do "
+        "padrao</span>: total de achados diferente do comum no host. "
+        "<span class='cal-lacuna'>lacuna</span>: intervalo bem maior que o tipico. "
+        "<b>Capturado</b> e o instante no agente; <b>Coletado</b>, quando o servidor "
+        "recebeu.</div>"
+        % (CORES[SEV_CRITICAL], CORES[SEV_HIGH], CORES[SEV_MEDIUM], CORES[SEV_LOW]))
 
 
 def _marcas(r):

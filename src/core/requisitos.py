@@ -120,7 +120,8 @@ def conferir_host(release=None, euid=None, python=None, sistema=None,
         pode_core, motivo_core = (False, "motor BCC pedido na configuracao") \
             if motor == "bcc" else core()
         faltas_bcc = []
-        if motor != "core" and not pode_core:
+        # comparar (F-454) precisa dos dois: o BCC e conferido mesmo com o CO-RE.
+        if motor == "comparar" or (motor != "core" and not pode_core):
             erro_bcc = importar_bcc()
             if erro_bcc:
                 faltas_bcc.append(("modulo python3-bcc", erro_bcc,
@@ -137,7 +138,13 @@ def conferir_host(release=None, euid=None, python=None, sistema=None,
                     "instalar os cabecalhos do kernel %s (kernel-devel no SLE e "
                     "no openSUSE), ou carregar o modulo kheaders quando o kernel "
                     "o traz" % release))
-        if pode_core:
+        if motor == "comparar":
+            if not pode_core:
+                recusa("motor CO-RE (daemon.probe_engine: comparar)", motivo_core,
+                       "kernel com BTF (5.8 ou mais novo) e o pacote libbpf1")
+            for requisito, encontrado, acao in faltas_bcc:
+                recusa(requisito, encontrado, acao)
+        elif pode_core:
             pass
         elif motor == "core":
             recusa("motor CO-RE (daemon.probe_engine: core)", motivo_core,

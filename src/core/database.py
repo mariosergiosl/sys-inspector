@@ -741,8 +741,16 @@ class DatabaseManager:
         if hb is not None:
             recebido = bruto.get("recebido_em")
             hb["recebido_em"] = recebido if isinstance(recebido, (int, float)) else None
-        alarmes = dict((c, v) for c, v in _json_ou(linha[1], {}).items()
-                       if isinstance(c, str) and isinstance(v, dict))
+        from src.core.heartbeat import _num
+        alarmes = {}
+        for c, v in _json_ou(linha[1], {}).items():
+            if isinstance(c, str) and isinstance(v, dict):
+                # [AUD-128] Linha antiga ou alterada: so numero finito em quando.
+                v = dict(v)
+                for campo in ("quando", "base"):
+                    if campo in v:
+                        v[campo] = _num(v[campo])
+                alarmes[c] = v
         return {"heartbeat": hb, "alarmes": alarmes,
                 "sugestoes": sanear_sugestoes(_json_ou(linha[2], []))}
 
@@ -1116,9 +1124,9 @@ class DatabaseManager:
                     item["alarmes"] = _json_ou(item.get("alarmes"), {})
                     item["sugestoes"] = _json_ou(item.get("sugestoes"), [])
                     ultimo = _json_ou(item.pop("heartbeat", None), {})
+                    from src.core.heartbeat import _num
                     recebido = ultimo.get("recebido_em") if isinstance(ultimo, dict) else None
-                    item["heartbeat_em"] = (recebido if isinstance(recebido, (int, float))
-                                            else None)
+                    item["heartbeat_em"] = _num(recebido)
                     fleet.append(item)
                 return fleet
         except Exception as e:

@@ -228,6 +228,16 @@ def itens_para_alerta(dados):
     return [f for f in achados if isinstance(f, dict)]
 
 
+def _so_texto(html):
+    """
+    [AUD-129] Texto sem marcacao, para onde HTML nao cabe (option de select):
+    o formato de data das telas e HTML (local e UTC em linhas), e escapa-lo
+    mostrava as tags literais.
+    """
+    import html as _html
+    return " ".join(_html.unescape(re.sub(r"<[^>]+>", " ", html or "")).split())
+
+
 def _fmt_ts(valor):
     """
     Momento da captura, data e hora completas, local e UTC.
@@ -673,7 +683,7 @@ def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
         return "".join(
             "<option value='%s'%s>#%s %s</option>"
             % (c["id"], " selected" if c["id"] == escolhido else "",
-               c["id"], _esc(_fmt_ts(c["timestamp"])))
+               c["id"], _esc(_so_texto(_fmt_ts(c["timestamp"]))))
             for c in capturas)
     if not capturas:
         return ""
@@ -687,8 +697,11 @@ def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
             "<b style='color:#ccc'>Comparar capturas:</b>"
             "<label>de <select name='a'>%s</select></label>"
             "<label>ate <select name='b'>%s</select></label>"
+            # [AUD-129] Mesmo desenho do a.btn: o botao herdava texto preto.
             "<button type='submit' class='btn' style='cursor:pointer;"
-            "background:transparent'>&#8646; comparar</button></form>"
+            "background:transparent;color:#4ec9b0;border:1px solid #4ec9b0;"
+            "border-radius:4px;padding:5px 14px;font-size:12px'>&#8646; comparar"
+            "</button></form>"
             % (_esc(agent_uuid), _opcoes(id_a), _opcoes(id_b)))
 
 
@@ -791,7 +804,12 @@ JS_AJUDA = (
     "var abre = (abrir === undefined) ? !caixa.classList.contains('aberta') : abrir;"
     "document.querySelectorAll('.ajuda.aberta').forEach(function(a){"
     "a.classList.remove('aberta');a.firstChild.setAttribute('aria-expanded','false');});"
-    "if (abre) { caixa.classList.add('aberta'); icone.setAttribute('aria-expanded','true'); }"
+    "if (abre) { caixa.classList.add('aberta'); icone.setAttribute('aria-expanded','true');"
+    # [AUD-129] Balao que sairia pela esquerda (icone perto da margem) abre
+    # para a direita; nunca passa da largura da janela.
+    "var b = caixa.querySelector('.balao'); if (b) { b.style.left = ''; b.style.right = '';"
+    "b.style.maxWidth = (window.innerWidth - 24) + 'px';"
+    "var r = b.getBoundingClientRect(); if (r.left < 8) { b.style.right = 'auto'; b.style.left = '0'; } } }"
     "}"
     "function teclaAjuda(e, icone){"
     "if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternarAjuda(icone); }"
@@ -1301,7 +1319,8 @@ def frase_do_comando(ultimo, agora=None):
         except (TypeError, ValueError):
             return None
         return "%s (ha %s)" % (
-            datetime.datetime.fromtimestamp(epoch).strftime("%H:%M:%S"),
+            # [UX-026] Com a data: "concluido as 14:02:11 (ha 7d)" nao dizia o dia.
+            datetime.datetime.fromtimestamp(epoch).strftime("%Y-%m-%d %H:%M:%S"),
             _dur_humana(max(0.0, agora - epoch)))
 
     if status == "PENDING":
@@ -2727,7 +2746,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                     if base else "")
 
         corpo = ("<style>%s</style>" % calendario.CSS
-                 + self._seletor_hosts("/calendario", nomes, agente, ano, mes))
+                 + self._seletor_hosts("/calendario", nomes, agente, ano, mes)
+                 + calendario.resumo_das_siglas())
         corpo += calendario.render_mes(
             ano, mes, dias,
             link_dia=lambda d: _url(dia=d.isoformat()),
@@ -3322,7 +3342,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             linhas += (
                 "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
                 % (_esc(nomes.get(c.get("agent_uuid"), c.get("agent_uuid"))),
-                   _esc(_fmt_datahora(c.get("created_at"))),
+                   # [AUD-129] _fmt_datahora ja devolve HTML seguro (so a data).
+                   _fmt_datahora(c.get("created_at")),
                    _esc(est["estado"]),
                    render_faixa(est, c.get("agent_uuid"), captura,
                                 compacta=True)))
@@ -4657,12 +4678,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <td class='col-agente'>{proximo_html}</td>
                 <td class='col-agente' style='color:#aaa;font-size:12px'>{uptime_col}</td>
                 <td class='col-agente'>{status_cell}</td>
-                <td style='white-space:nowrap'>
+                <td class='col-acao' style='white-space:normal;overflow-wrap:break-word'>
+                    <span style='white-space:nowrap'>
                     <a href='/agent/{uuid}' class='btn-ico' title='Abrir o relatorio deste agente'>&#128269;</a>
                     <a href='/history/{uuid}' class='btn-ico' title='Capturas anteriores deste agente e comparacao entre duas: mostra o que mudou de uma para a outra'>&#128337;</a>
                     <a href='/cmd/collect/{uuid}' class='btn-ico' title='Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (ate ~1 ciclo); a captura leva o tempo configurado (capture_duration)'>&#128248;</a>
                     <a href='/cmd/chaos/{uuid}' class='btn-ico btn-lab' title='APENAS LAB: gera cenario de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in'>&#9760;</a>
                     <a href='/cmd/restart/{uuid}' class='btn-ico btn-warn' title='Reiniciar o agente (entra na fila)'>&#128260;</a>
+                    </span>
                     {cmd_badge}
                     {cmd_state}
                 </td>

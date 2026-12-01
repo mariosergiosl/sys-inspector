@@ -24,6 +24,7 @@
 
 import ctypes
 import ctypes.util
+import errno
 import os
 import platform
 import re
@@ -274,9 +275,10 @@ class BackendCore(object):
         self._prototipos()
         try:
             obj = self.lib.bpf_object__open_file(self.objeto.encode(), None)
-            if self._erro(obj):
+            erro = self._erro(obj)
+            if erro:
                 raise RuntimeError("bpf_object__open_file(%s) falhou: %s"
-                                   % (self.objeto, os.strerror(-self._erro(obj) or 1)))
+                                   % (self.objeto, os.strerror(-erro or 1)))
             self._obj = obj
             rc = self.lib.bpf_object__load(obj)
             if rc:
@@ -287,7 +289,10 @@ class BackendCore(object):
                 mapa = self.lib.bpf_object__find_map_by_name(obj, nome.encode())
                 if not mapa:
                     raise RuntimeError("mapa %s ausente no objeto" % nome)
-                self._fds[nome] = self.lib.bpf_map__fd(mapa)
+                fd = self.lib.bpf_map__fd(mapa)
+                if fd < 0:
+                    raise RuntimeError("mapa %s sem descritor: %s" % (nome, os.strerror(-fd)))
+                self._fds[nome] = fd
             self.opcionais = {}
             for prog, simbolo, desc, obrigatorio in PROGRAMAS:
                 ok = self._anexar(prog, desc)
@@ -376,7 +381,11 @@ class BackendCore(object):
     def sondar(self, ms=200):
         """Drena os canais; perda nova no kernel vai para ao_perder."""
         for rb in self._rings:
-            self.lib.ring_buffer__poll(rb, int(ms))
+            rc = self.lib.ring_buffer__poll(rb, int(ms))
+            # [AUD-125] Erro que nao e interrupcao por sinal sobe: o motor
+            # registra a leitura parada (falha_leitura) em vez de girar mudo.
+            if rc < 0 and rc != -errno.EINTR:
+                raise OSError(-rc, "ring_buffer__poll: %s" % os.strerror(-rc))
         perdidos = self._ler_u64("si_perdidos", 0)
         if perdidos > self._perdidos_vistos and self._ao_perder is not None:
             self._ao_perder(perdidos - self._perdidos_vistos)

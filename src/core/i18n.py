@@ -163,7 +163,17 @@ INGLES = {
     "arquivo vigiado apareceu ou sumiu": "watched file appeared or vanished",
     "arquivo vigiado mudou": "watched file changed",
     "sugestao(oes) de captura": "capture suggestion(s)",
-    "heartbeat ha": "heartbeat",
+    "heartbeat ha %s": "heartbeat %s ago",
+    "dias": "days", "no total": "in total", "por agente": "per agent", "ou": "or",
+    "sem limite": "no limit", "nao informado": "not informed",
+    "Para que serve: controlar quanto do banco do servidor cada tipo de captura ocupa, e quando o conteudo antigo sai.":
+        "What it is for: control how much of the server database each capture type takes, and when old content leaves.",
+    "Quando usar: o banco cresce mais que o disco aguenta, ou uma investigacao terminou e o conteudo dela nao precisa mais ficar.":
+        "When to use it: the database grows beyond what the disk holds, or an investigation ended and its content no longer needs to stay.",
+    "Lapide: o conteudo pesado da captura sai; o digest, a assinatura e o carimbo ficam, e a cadeia de custodia continua conferivel.":
+        "Tombstone: the heavy content of the capture leaves; the digest, the signature and the stamp stay, and the custody chain stays verifiable.",
+    "Limpeza manual: com N dias, sai o que tem mais de N dias; com o campo vazio, valem os limites do tipo (idade, total e por agente).":
+        "Manual cleanup: with N days, what is older than N days leaves; with the field empty, the limits of the type apply (age, total and per agent).",
     "sem heartbeat": "no heartbeat",
     "Capturas de cenario de teste": "Test scenario captures",
     "Heartbeats do agente ocioso": "Idle agent heartbeats",

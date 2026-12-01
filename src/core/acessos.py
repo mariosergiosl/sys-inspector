@@ -95,24 +95,28 @@ class RegistroDeAcessos(object):
                  "capture_id": int(capture_id) if capture_id is not None else None}
         chave = (linha["usuario"], linha["origem"], linha["acao"], linha["agent_uuid"],
                  linha["capture_id"])
-        visto = self._recentes.get(chave)
-        if visto and 0 <= linha["instante"] - visto[0] < JANELA_DE_REPETICAO:
-            return visto[1]
         try:
-            with self._trava, closing(self._conn()) as conn:
-                ultima = conn.execute("SELECT hash FROM evidence_access "
-                                      "ORDER BY id DESC LIMIT 1").fetchone()
-                anterior = ultima[0] if ultima else INICIO_DA_CADEIA
-                atual = hash_da_linha(anterior, linha)
-                conn.execute(
-                    "INSERT INTO evidence_access (instante, usuario, origem, rota, acao, "
-                    "agent_uuid, capture_id, hash_anterior, hash) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    tuple(linha[c] for c in _CAMPOS) + (anterior, atual))
-                conn.commit()
-            if len(self._recentes) > 5000:
-                self._recentes.clear()
-            self._recentes[chave] = (linha["instante"], atual)
+            # [AUD-128] A consulta e a atualizacao de _recentes ficam sob a
+            # mesma trava da gravacao: duas threads com o mesmo acesso nao
+            # gravam duas linhas.
+            with self._trava:
+                visto = self._recentes.get(chave)
+                if visto and 0 <= linha["instante"] - visto[0] < JANELA_DE_REPETICAO:
+                    return visto[1]
+                with closing(self._conn()) as conn:
+                    ultima = conn.execute("SELECT hash FROM evidence_access "
+                                          "ORDER BY id DESC LIMIT 1").fetchone()
+                    anterior = ultima[0] if ultima else INICIO_DA_CADEIA
+                    atual = hash_da_linha(anterior, linha)
+                    conn.execute(
+                        "INSERT INTO evidence_access (instante, usuario, origem, rota, acao, "
+                        "agent_uuid, capture_id, hash_anterior, hash) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        tuple(linha[c] for c in _CAMPOS) + (anterior, atual))
+                    conn.commit()
+                if len(self._recentes) > 5000:
+                    self._recentes.clear()
+                self._recentes[chave] = (linha["instante"], atual)
             return atual
         except Exception as exc:
             LOG.error("[C-184] Acesso NAO registrado (%s %s captura %s): %s",

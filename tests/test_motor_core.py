@@ -330,7 +330,13 @@ def test_core_carrega_ve_execucao_e_solta():
     b = BackendCore(log=lambda *_a: None)
     b.carregar()
     try:
-        assert all(b.opcionais.values()), [k for k, v in b.opcionais.items() if not v]
+        # chmod e mknod nao existem em aarch64 (so fchmodat e mknodat): ausencia
+        # esperada fora do x86_64 (AUD-130).
+        import platform
+        sem = [k for k, v in b.opcionais.items() if not v]
+        if platform.machine() != "x86_64":
+            sem = [k for k in sem if not k.endswith(("sys_chmod", "sys_mknod"))]
+        assert sem == [], sem
         b.definir_filtro(os.getpid())
         b.ajustar(1, 1)
         b.ajustar(0, 2)

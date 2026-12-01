@@ -165,10 +165,14 @@ def captura_da_rodada(cmd, capturas, ate=None):
 
 
 def _hora(epoch):
-    """HH:MM:SS de um instante; "?" quando o instante nao foi registrado."""
+    """
+    Data e hora de um instante (AAAA-MM-DD HH:MM:SS); "?" quando o instante
+    nao foi registrado. [UX-026] So a hora nao dizia o dia de um cenario
+    antigo.
+    """
     if epoch in (None, ""):
         return "?"
-    return datetime.datetime.fromtimestamp(float(epoch)).strftime("%H:%M:%S")
+    return datetime.datetime.fromtimestamp(float(epoch)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _dur(segundos):
@@ -258,10 +262,16 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
               "de comandos</a>" % _esc(agent_uuid))
     cor = _COR.get(e, cor)
     destaque = e in (AGUARDANDO, MONTANDO, ATIVO)
+    # [UX-026] Moldura so com o cenario em andamento; encerrado vira uma linha
+    # discreta com os links. O texto quebra linha: a tabela de Hosts nao ganha
+    # rolagem lateral por causa dele.
     estilo = ("display:block;margin-top:4px;padding:%s;border-radius:4px;"
-              "font-size:%s;border:1px solid %s;color:%s;%s"
+              "font-size:%s;border:1px solid %s;color:%s;white-space:normal;"
+              "overflow-wrap:break-word;%s"
               % ("3px 6px" if compacta else "8px 14px",
-                 "11px" if compacta else "13px", cor, cor,
+                 "11px" if compacta else "13px",
+                 cor if destaque else "transparent",
+                 cor if destaque else "#a0a0a0",
                  ("background:rgba(255,140,66,0.12);"
                   "animation:cenPulso 2s infinite;") if destaque else ""))
     # A animacao vem do JS_CONTAGEM, uma vez por pagina: um <style> por faixa

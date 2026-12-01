@@ -42,6 +42,12 @@ from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline
 # from src.collectors.system_inventory import collect_full_inventory
 
 
+def _com_sinal(valor):
+    """u64 do kernel lido como inteiro com sinal (AT_FDCWD e -100, nao 2**64 - 100)."""
+    v = int(valor or 0)
+    return v - (1 << 64) if v >= (1 << 63) else v
+
+
 class SysInspectorEngine:
     """
     The central controller for the Sys-Inspector agent.
@@ -159,12 +165,20 @@ class SysInspectorEngine:
             return descreve_mknod(filename, int(getattr(event, "valor", 0)))
         if ev_type == 'H':
             return filename or "descritor %d" % int(event.prio)
+        if ev_type == 'F':
+            return "%s (modo %o)" % (filename or "(caminho ilegivel)",
+                                     int(getattr(event, "valor", 0)) & 0o7777)
+        if ev_type == 'I':
+            valor = int(getattr(event, "valor", 0))
+            return ("userfaultfd (flags 0x%x)" % valor if int(event.prio) == 1
+                    else "io_uring_setup (%d entradas)" % valor)
+        if ev_type == 'E' and int(getattr(event, "proto", 0)) == 1 and not filename:
+            return "(descritor %d)" % _com_sinal(getattr(event, "valor", 0))
         return filename
 
     def _handle_args_event(self, ev):
         """[C-168] argv[1..4] de um execve: vai para o processo ou o registro."""
         try:
-            self._contar("principal", "args")
             bruto = bytes_do_campo(ev, "args", 4 * TAMANHO_DO_ARGUMENTO)
             texto = junta_argumentos([bruto[i:i + TAMANHO_DO_ARGUMENTO] for i in
                                       range(0, 4 * TAMANHO_DO_ARGUMENTO,
@@ -173,6 +187,7 @@ class SysInspectorEngine:
                 return
             pid = int(ev.pid)
             with self.lock:
+                self._contar("principal", "args")
                 if self.em_janela:
                     # So depois do evento principal do execve: antes dele, o
                     # no pode ainda ter o nome do processo pai (medido na .161:
@@ -238,9 +253,9 @@ class SysInspectorEngine:
         if ev_type not in tipos:
             return
         extra = {}
-        if ev_type in ('U', 'H', 'J', 'V'):
+        if ev_type in ('U', 'H', 'J', 'V', 'F', 'I', 'E'):
             filename = self._texto_do_evento(event, ev_type, filename)
-        elif ev_type == 'E':
+        if ev_type == 'E':
             extra["args"] = self._args_pendentes.pop(int(event.pid), None)
         if ev_type == 'S':
             extra["uid_novo"] = int(getattr(event, "new_uid", -1))
@@ -444,8 +459,12 @@ class SysInspectorEngine:
             return self._trata_evento_bpf(event)
 
     def _contar(self, motor, tipo):
-        """[F-454] Conta eventos por tipo enquanto os dois motores sao comparados."""
-        if getattr(self, "secundario", None) is not None:
+        """
+        [F-454] Conta eventos por tipo enquanto os dois motores sao comparados.
+        Chamado com a trava; so conta com a janela aberta, como o segundo motor
+        (AUD-126).
+        """
+        if getattr(self, "secundario", None) is not None and self.em_janela:
             conta = self._contagem[motor]
             conta[tipo] = conta.get(tipo, 0) + 1
 
@@ -490,7 +509,7 @@ class SysInspectorEngine:
 
         if ev_type == 'E':  # Execve (proto 1: execveat, F-436)
             if int(getattr(event, "proto", 0)) == 1:
-                alvo = filename or "(descritor %d)" % int(getattr(event, "valor", 0))
+                alvo = filename or "(descritor %d)" % _com_sinal(getattr(event, "valor", 0))
                 if (alvo not in node.execveat_calls
                         and len(node.execveat_calls) < MAX_NOMES_POR_PROCESSO):
                     node.execveat_calls.append(alvo)
@@ -737,7 +756,8 @@ class SysInspectorEngine:
         datagrama truncado apenas devolve None em vez de virar problema no kernel.
         """
         try:
-            self._contar("principal", "dns")
+            with self.lock:
+                self._contar("principal", "dns")
             nome = nome_dns(evento.payload, evento.payload_len)
             if not nome:
                 return
@@ -765,7 +785,8 @@ class SysInspectorEngine:
         resposta "isto nao carrega nome".
         """
         try:
-            self._contar("principal", "tls")
+            with self.lock:
+                self._contar("principal", "tls")
             nome = nome_sni(evento.payload, evento.payload_len)
             if not nome:
                 return

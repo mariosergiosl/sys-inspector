@@ -1164,8 +1164,8 @@ int syscall__execveat(struct pt_regs *ctx, int dirfd, const char __user *nome,
     data.proto = 1;
     data.valor = (u64)dirfd;
     SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)nome);
-    if (!si_pode_enviar(data.type_id)) return 0;
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    else return 0;
     int zero = 0;
     struct args_event_t *ae = args_rascunho.lookup(&zero);
     if (!ae) return 0;

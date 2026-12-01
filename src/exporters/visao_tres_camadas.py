@@ -318,7 +318,10 @@ _CSS = (
     "overflow:visible}.tc-btn,.tc-barra{display:none}"
     ".tc-sub,.tc-estado,.tc-meta,.tc-aviso,h3,.tc-det summary{color:#333}"
     ".tc-selo{color:#000;border-color:#000}h2{color:#000}"
-    "body.tc-foco .tc-item{opacity:1}body.tc-so .tc-item,body.tc-so .tc-estado{display:block}"
+    # [AUD-128] Com a mesma especificidade da regra de tela e !important: a
+    # impressao nao sai com os itens nao selecionados esmaecidos.
+    "body.tc-foco .tc-item,body.tc-foco .tc-col>.tc-item:not(.tc-on){opacity:1!important}"
+    "body.tc-so .tc-item,body.tc-so .tc-estado{display:block}"
     # [AUD-114] A regra de tela (so os ligados) e mais especifica; a impressao
     # sai com tudo mesmo com um item selecionado.
     "body.tc-foco.tc-so .tc-col>.tc-item:not(.tc-on),"
