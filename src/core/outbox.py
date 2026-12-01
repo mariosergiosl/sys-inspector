@@ -415,18 +415,25 @@ class Outbox(object):
         dado a enviar.
         """
         self.ultimo_checkin_ok = False
-        if not self.enabled or self._should_wait():
+        if getattr(self, "_conversou_no_ciclo", False):
+            # A entrega deste ciclo ja fez a ida e volta (vaga, heartbeat,
+            # comandos): repetir leria a fila e perguntaria a vaga de novo, a
+            # toa (AUD-030).
+            self._conversou_no_ciclo = False
+            self.ultimo_checkin_ok = True
+        elif not self.enabled or self._should_wait():
             return []
-        try:
-            pendentes = len(self.db.get_pending_snapshots(limit=self.batch_size))
-        except Exception:
-            pendentes = 0
-        try:
-            self.request_slot(pendentes)
-            self._register_success()
-        except Exception as exc:
-            LOG.debug("[OUTBOX] Check-in failed: %s", exc)
-            self._register_failure(exc)
+        else:
+            try:
+                pendentes = len(self.db.get_pending_snapshots(limit=self.batch_size))
+            except Exception:
+                pendentes = 0
+            try:
+                self.request_slot(pendentes)
+                self._register_success()
+            except Exception as exc:
+                LOG.debug("[OUTBOX] Check-in failed: %s", exc)
+                self._register_failure(exc)
 
         # Entrega para quem vai executar e esvazia: como o servidor nao repete um
         # comando ja entregue, deixa-lo na lista o executaria de novo a cada
@@ -476,6 +483,8 @@ class Outbox(object):
             LOG.debug("[OUTBOX] Slot request failed: %s", exc)
             self._register_failure(exc)
             return 0
+        # [AUD-030] O check_in seguinte, no mesmo ciclo, aproveita esta conversa.
+        self._conversou_no_ciclo = True
 
         if slots <= 0:
             # O servidor pediu para esperar; nao e falha, e controle de fluxo.

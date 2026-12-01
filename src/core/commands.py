@@ -159,6 +159,7 @@ class CommandQueue(object):
             raise ValueError("command not allowed: %s" % command)
 
         with closing(self._conn()) as conn:
+            sqldb.travar_para_escrita(conn, "agent_commands")      # [AUD-030]
             # Mesmo tipo ja em voo para o mesmo agente e quase sempre engano:
             # clique repetido, ou nova tentativa durante uma lentidao. O estado
             # SENT entra na checagem porque entregue nao e concluido; quando o
@@ -275,6 +276,9 @@ class CommandQueue(object):
         entregues = []
         try:
             with closing(self._conn()) as conn:
+                # [AUD-030] Dois check-ins simultaneos do mesmo agente liam os
+                # mesmos pendentes e entregavam o comando duas vezes.
+                sqldb.travar_para_escrita(conn, "agent_commands")
                 # Entrega o que nunca saiu E o que saiu mas nao teve desfecho ha
                 # mais de RETRY_AFTER. Sem a reentrega, um agente que morresse
                 # logo apos receber levaria o pedido junto, em silencio. A

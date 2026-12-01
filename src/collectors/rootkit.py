@@ -60,6 +60,7 @@ import os
 import re
 import time
 import logging
+import shutil
 import subprocess
 
 from src.core.findings import (Finding, SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM,
@@ -259,16 +260,34 @@ def _pacote_dono(caminho):
     """
     if not caminho or not os.path.exists(caminho):
         return None
-    try:
-        r = subprocess.run(["rpm", "-qf", "--qf", "%{NAME}-%{VERSION}\\n",
-                            caminho], stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, universal_newlines=True,
-                           timeout=10)
-    except (OSError, subprocess.SubprocessError):
+    perguntou = False
+    if shutil.which("rpm"):
+        try:
+            r = subprocess.run(["rpm", "-qf", "--qf", "%{NAME}-%{VERSION}\\n",
+                                caminho], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, universal_newlines=True,
+                               timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode == 0:
+            return (r.stdout.strip().splitlines() or [None])[0]
+        perguntou = True
+    dono = _dono_dpkg(caminho)
+    if dono:
+        return dono
+    return False if (perguntou or dono is False) else None
+
+
+def _dono_dpkg(caminho):
+    """
+    Pacote dpkg dono do arquivo; False se o dpkg responde que nenhum; None sem
+    dpkg. O rpm sozinho deixava sem resposta os hosts Debian e Ubuntu, e
+    respondia "sem pacote" num host com rpm de banco vazio (AUD-020).
+    """
+    if not shutil.which("dpkg"):
         return None
-    if r.returncode != 0:
-        return False
-    return (r.stdout.strip().splitlines() or [None])[0]
+    from src.collectors.integrity import _dpkg_owner
+    return _dpkg_owner(caminho) or False
 
 
 def _modinfo(campo, alvo):
@@ -387,15 +406,23 @@ def _tem_pacote(caminho):
     """
     if not caminho or not os.path.exists(caminho):
         return None
-    try:
-        # Com timeout, como as outras consultas ao rpm deste modulo: um banco
-        # rpm travado prendia a captura inteira (AUD-020).
-        r = subprocess.call(["rpm", "-qf", caminho],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, timeout=10)
-        return r == 0
-    except (OSError, subprocess.SubprocessError):
-        return None
+    perguntou = False
+    if shutil.which("rpm"):
+        try:
+            # Com timeout, como as outras consultas ao rpm deste modulo: um banco
+            # rpm travado prendia a captura inteira (AUD-020).
+            r = subprocess.call(["rpm", "-qf", caminho],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r == 0:
+            return True
+        perguntou = True
+    dono = _dono_dpkg(caminho)
+    if dono:
+        return True
+    return False if (perguntou or dono is False) else None
 
 
 # ------------------------------------------------------------------------------
@@ -619,11 +646,14 @@ def _camada_preload(raiz="", acquirer=None):
     if not texto or not texto.strip():
         return []
 
+    # O ld.so le o arquivo como lista separada por espaco em branco (ld.so(8)):
+    # duas bibliotecas na mesma linha sao duas bibliotecas, e a leitura por
+    # linha tratava "a.so b.so" como um caminho so, inexistente (AUD-020).
+    bibliotecas = [lib for linha in texto.splitlines()
+                   if not linha.strip().startswith("#")
+                   for lib in linha.split()]
     achados = []
-    for linha in texto.splitlines():
-        lib = linha.strip()
-        if not lib or lib.startswith("#"):
-            continue
+    for lib in bibliotecas:
         pertence = _tem_pacote(lib) if not raiz else None
         existe = os.path.exists(lib if not raiz
                                 else os.path.join(raiz, lib.lstrip("/")))

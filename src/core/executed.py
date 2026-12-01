@@ -84,10 +84,14 @@ class ExecutionLedger(object):
             return None
         try:
             with closing(self._conn()) as conn:
+                # Registro vencido nao conta, como na limpeza de remember(); e
+                # registro existente devolve sempre texto, mesmo com result
+                # nulo, para "ja executado" nunca virar "executar" (AUD-024B).
                 linha = conn.execute(
-                    "SELECT result FROM executed_commands WHERE command_id = ?",
-                    (command_id,)).fetchone()
-                return linha["result"] if linha else None
+                    "SELECT result FROM executed_commands "
+                    "WHERE command_id = ? AND finished_at >= ?",
+                    (command_id, time.time() - self.retencao)).fetchone()
+                return (linha["result"] or "") if linha else None
         except Exception as exc:
             LOG.error("Ledger lookup failed: %s", exc)
             # Na duvida, deixa executar. Perder um pedido e pior do que a

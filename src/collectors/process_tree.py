@@ -371,7 +371,64 @@ def _encerra(proc):
         pass
 
 
+_CACHE_IMUTAVEIS = {"chave": None, "quando": 0.0, "lista": []}
+VALIDADE_IMUTAVEIS = 30.0
+
+
 def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
+    """
+    Resultado da varredura abaixo, reaproveitado por 30 s para os mesmos
+    diretorios: a arvore de processos e a persistencia pediam a mesma varredura
+    na mesma captura, e o lsattr rodava duas vezes por arquivo (AUD-018B).
+    """
+    chave = (tuple(dirs), cap, max_scan)
+    agora = time.monotonic()
+    if (_CACHE_IMUTAVEIS["chave"] == chave
+            and agora - _CACHE_IMUTAVEIS["quando"] < VALIDADE_IMUTAVEIS):
+        return list(_CACHE_IMUTAVEIS["lista"])
+    lista = _varrer_imutaveis(dirs, cap, max_scan, budget_s)
+    _CACHE_IMUTAVEIS.update(chave=chave, quando=time.monotonic(), lista=list(lista))
+    return lista
+
+
+_FS_REMOTOS = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "glusterfs",
+               "sshfs", "afs", "lustre", "gpfs", "davfs")
+_CACHE_MONTAGENS = {"quando": 0.0, "pontos": ()}
+
+
+def _montagens_remotas(validade=30.0, caminho="/proc/self/mountinfo"):
+    """
+    Pontos de montagem de rede ou FUSE, lidos de /proc/self/mountinfo e
+    reaproveitados por 30 s. Um os.stat sobre um deles, com o servidor fora,
+    pode bloquear a captura inteira (AUD-018B).
+    """
+    agora = time.monotonic()
+    if agora - _CACHE_MONTAGENS["quando"] < validade:
+        return _CACHE_MONTAGENS["pontos"]
+    pontos = []
+    try:
+        with open(caminho) as arq:
+            for linha in arq:
+                antes, _sep, depois = linha.partition(" - ")
+                campos, tipo = antes.split(), (depois.split() or [""])[0]
+                if len(campos) > 4 and (tipo in _FS_REMOTOS or tipo.startswith("fuse")):
+                    pontos.append(campos[4].replace("\\040", " "))
+    except OSError:
+        pass
+    pontos.sort(key=len, reverse=True)
+    _CACHE_MONTAGENS.update(quando=agora, pontos=tuple(pontos))
+    return _CACHE_MONTAGENS["pontos"]
+
+
+def _em_montagem_remota(caminho, pontos=None):
+    """O caminho fica sob uma montagem de rede ou FUSE."""
+    for ponto in (_montagens_remotas() if pontos is None else pontos):
+        if ponto != "/" and (caminho == ponto or caminho.startswith(ponto + "/")):
+            return True
+    return False
+
+
+def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
     """
     Arquivos imutaveis (i) ou append-only (a) DENTRO dos diretorios gravaveis.
 
@@ -704,6 +761,10 @@ class ProcessNode:
         # Capture Metadata (Owner/Perms) for open files
         for f in self.open_files:
             if f.startswith("/"):
+                if _em_montagem_remota(f):
+                    # Sem stat em montagem de rede ou FUSE (AUD-018B).
+                    self.file_metadata[f] = ""
+                    continue
                 try:
                     st = os.stat(f)
                     mode = oct(st.st_mode & 0o777)[2:]
@@ -907,11 +968,22 @@ class ProcessTree:
             self.nodes[pid] = node
         else:
             node = self.nodes[pid]
-            # [FIX] Robust Command Logic
-            if node.cmd == "?" or node.cmd == "":
-                node.cmd = cmd
-            elif len(cmd) > len(node.cmd):
-                node.cmd = cmd
+            # [FIX] Robust Command Logic. O comando mais longo vence quando
+            # um e o outro truncado (comm de 15 caracteres contra cmdline);
+            # comando DIFERENTE, que nao e prefixo do anterior, e um novo
+            # execve no mesmo PID e substitui (AUD-018B).
+            if cmd and cmd != "?":
+                if node.cmd in ("?", "") or len(cmd) > len(node.cmd):
+                    node.cmd = cmd
+                elif not node.cmd.startswith(cmd):
+                    node.cmd = cmd
+            # Troca de pai (orfao adotado) e de usuario (setuid) entram
+            # tambem, e nao so na primeira vez que o PID aparece (AUD-018B).
+            if ppid is not None and ppid != node.ppid:
+                node.ppid = ppid
+            if uid is not None and uid != node.uid:
+                node.uid = uid
+                node.username = get_username(uid)
 
             node.state = state
             # Update dynamic metrics

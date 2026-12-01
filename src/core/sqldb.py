@@ -550,6 +550,29 @@ def preparar(conn):
     conn.execute("PRAGMA synchronous=NORMAL;")
 
 
+def travar_para_escrita(conn, tabela):
+    """
+    Abre a transacao ja com a trava de escrita, antes das leituras que decidem
+    a gravacao (conferir duplicata e teto, escolher o que entregar). Sem isto
+    a transacao so comecava no primeiro INSERT ou UPDATE, e dois pedidos
+    simultaneos passavam ambos pela conferencia (AUD-030).
+
+    SQLite: BEGIN IMMEDIATE, que trava o banco para outros gravadores e deixa
+    os leitores seguirem. PostgreSQL: trava da tabela no modo SHARE ROW
+    EXCLUSIVE, que conflita consigo mesmo e nao bloqueia SELECT; solta no
+    COMMIT ou ROLLBACK.
+    """
+    _nome_valido(tabela, "tabela")
+    if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
+        if not conn._em_transacao:
+            conn._cru("BEGIN")
+            conn._em_transacao = True
+        conn._cru("LOCK TABLE %s IN SHARE ROW EXCLUSIVE MODE" % tabela)
+        return
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+
+
 def ddl(texto, motor=MOTOR_SQLITE):
     """
     Troca os marcadores {ID_AUTO}, {DATA_HORA} e {LOGICO} pelo tipo do motor.
