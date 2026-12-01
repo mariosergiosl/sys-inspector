@@ -75,6 +75,33 @@ TECHNIQUES = {
         "Credential Access, Discovery",
         "Uma interface em modo promiscuo recebe trafego destinado a outras "
         "maquinas, o que permite capturar credenciais e mapear a rede."),
+    # [C-039 a C-047] Modulos de deteccao de 2026-12-01 (src/detections).
+    "T1059.004": (
+        "Command and Scripting Interpreter: Unix Shell",
+        "Execution",
+        "Comandos executados por um interpretador de shell. Num shell reverso, "
+        "o interpretador recebe os comandos pela rede, de quem controla o host."),
+    "T1552.004": (
+        "Unsecured Credentials: Private Keys",
+        "Credential Access",
+        "Leitura de chaves privadas (SSH, GnuPG) guardadas em arquivo, para "
+        "entrar em outros hosts com a identidade do dono da chave."),
+    "T1555": (
+        "Credentials from Password Stores",
+        "Credential Access",
+        "Leitura de chaveiros do sistema ou do ambiente grafico, onde ficam "
+        "senhas e tokens salvos pelo usuario."),
+    "T1555.003": (
+        "Credentials from Password Stores: Credentials from Web Browsers",
+        "Credential Access",
+        "Leitura do banco de senhas salvas pelo navegador, que guarda o login de "
+        "sites e sistemas internos do usuario."),
+    "T1611": (
+        "Escape to Host",
+        "Privilege Escalation",
+        "Processo de dentro de um conteiner que alcanca o host: troca de "
+        "namespace, montagem do sistema de arquivos do host, nova raiz ou "
+        "carga de modulo de kernel."),
     # [F-436] Sinais das sondas de 2026-12-01.
     "T1548.001": (
         "Abuse Elevation Control Mechanism: Setuid and Setgid",

@@ -17,6 +17,7 @@
 import os
 # import sys
 import time
+import re
 import socket
 import struct
 import traceback
@@ -40,6 +41,9 @@ from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline
 # from src.collectors.system_inventory import collect_full_inventory
+
+
+_PROC_MEM = re.compile(r"^/proc/(\d+)/mem$")
 
 
 def _com_sinal(valor):
@@ -528,6 +532,14 @@ class SysInspectorEngine:
         elif ev_type == 'O':  # OpenAt
             if not filename.startswith(("/proc", "/sys", "/dev", "/run")):
                 node.open_files.add(filename)
+            else:
+                # [C-040] Ler /proc/<pid>/mem de outro processo e acesso a memoria
+                # alheia, o mesmo sinal do ptrace e do process_vm_readv.
+                m = _PROC_MEM.match(filename)
+                if m and int(m.group(1)) != int(pid):
+                    marca = "leitura de /proc/%s/mem" % m.group(1)
+                    if marca not in node.mem_access:
+                        node.mem_access.append(marca)
 
         elif ev_type == 'N':  # Network Connect
             # [FIX] Era "except: pass": foi ESTE bloco que engoliu por meses

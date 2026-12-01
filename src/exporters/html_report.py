@@ -2750,6 +2750,23 @@ def render_desfecho_coletores(desfecho):
 NOME_DO_MOTOR = {"core": "CO-RE (libbpf)", "bcc": "BCC"}
 
 
+def render_mecanismos(deteccao):
+    """
+    [C-122] Versao do conjunto de mecanismos de deteccao e de cada modulo,
+    ao lado do motor: quem reproduzir a analise sabe o que a produziu.
+    """
+    if not isinstance(deteccao, dict) or not deteccao.get("versao"):
+        return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>"
+                "Mecanismos de deteccao nao registrados nesta captura.</div>")
+    modulos = ", ".join("%s %s%s" % (m.get("nome"), m.get("versao"),
+                                     "" if m.get("situacao") == "concluido"
+                                     else " (%s)" % m.get("situacao"))
+                        for m in deteccao.get("modulos") or [])
+    return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Mecanismos de "
+            "deteccao: <b style='color:#ddd'>%s</b>%s</div>"
+            % (_esc(deteccao["versao"]), (" (" + _esc(modulos) + ")") if modulos else ""))
+
+
 def render_motor_das_sondas(motor, comparacao=None):
     """
     [D-051, F-454] Linha com o motor de sondas que fez a captura e o motivo,
@@ -2861,6 +2878,7 @@ def generate_report(inventory, process_tree, output_file, version,
             + render_desfecho_coletores(inventory.get('collector_outcome'))
             + render_motor_das_sondas(inventory.get('probe_engine'),
                                       inventory.get('probe_engine_comparison'))
+            + render_mecanismos(inventory.get('detections'))
             + render_findings_panel(findings))
         # Contagem de achados que exigem atencao, exibida na propria aba.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)

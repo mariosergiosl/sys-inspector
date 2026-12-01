@@ -33,7 +33,8 @@ import errno
 import logging
 
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SRC_HEURISTIC,
-                               CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
+                               CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE,
+                               make_referral)
 
 LOG = logging.getLogger("Hidden")
 
@@ -274,7 +275,12 @@ def collect_hidden():
                     "Preservar a memoria do host ANTES de qualquer intervencao: "
                     "matar o processo destroi a evidencia. Comparar com uma "
                     "listagem obtida por outro caminho e verificar a integridade "
-                    "dos binarios de ps, top e do proprio modulo de /proc.")))
+                    "dos binarios de ps, top e do proprio modulo de /proc."),
+                # [C-135] Ocultacao so se explica com a memoria do host.
+                referral=make_referral(
+                    "Aquisicao de memoria do host e analise do que oculta o processo",
+                    "a ocultacao acontece no kernel ou na biblioteca, fora do alcance da captura",
+                    "pid:%d" % pid)))
     except Exception as exc:
         LOG.error("Hidden PID scan failed: %s", exc)
 

@@ -1133,9 +1133,13 @@ class DaemonController:
         comparacao = getattr(engine, "comparacao", None)
         if comparacao:
             full_data['probe_engine_comparison'] = comparacao
+        deteccao = {}
         findings = collect_findings(full_data['processes'], self.config,
-                                    desfecho=desfecho)
+                                    desfecho=desfecho, deteccao=deteccao)
         full_data['collector_outcome'] = desfecho
+        # [C-122] Versao do conjunto de mecanismos de deteccao e de cada modulo:
+        # quem reproduzir a analise sabe qual motor E quais mecanismos a fizeram.
+        full_data['detections'] = deteccao
         # Captura de cenario leva o que a afericao precisa (F-361): a lista de
         # processos do host NESTE instante (verdade de referencia do que o
         # cenario gerou) e o resumo do log da rodada (modulos pulados e com

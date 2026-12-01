@@ -435,8 +435,74 @@ def rule_attack_chain(eventos):
 # ------------------------------------------------------------------------------
 # COMPOSICAO
 # ------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
+# REGRA 5: CONEXAO PERIODICA (C-038)
+# ------------------------------------------------------------------------------
+MIN_REPETICOES_BEACON = 5
+INTERVALO_MINIMO_BEACON = 10.0     # segundos: abaixo disso e rajada, nao batimento
+VARIACAO_MAXIMA_BEACON = 0.15      # desvio padrao / media dos intervalos
+
+
+def rule_beacon_periodicity(eventos):
+    """
+    A mesma conexao de saida, do mesmo programa no mesmo host, repetida em
+    intervalos regulares: o batimento de um canal de comando (beacon).
+
+    So entram conexoes com o instante do KERNEL (kernel.observed, tipo N, do
+    modo continuo): as conexoes vistas na captura carregam o instante da
+    captura, e a regularidade delas seria a da cadencia do agente, nao a do
+    programa. O limiar de variacao segue a pratica de deteccao de beacon por
+    dispersao dos intervalos; jitter alto de proposito escapa, e o relatorio
+    diz que a regra e de regularidade.
+    """
+    series = {}
+    for ev in eventos or []:
+        if ev.get("type") != "kernel.observed":
+            continue
+        detalhe = ev.get("detail") or {}
+        if detalhe.get("tipo") != "N":
+            continue
+        chave = (ev.get("agent_uuid"), (ev.get("subject") or "")[:200])
+        ts = ev.get("corrected_ts", ev.get("ts"))
+        if ts:
+            series.setdefault(chave, []).append(float(ts))
+    achados = []
+    for (agente, assunto), instantes in series.items():
+        instantes = sorted(set(instantes))
+        if len(instantes) < MIN_REPETICOES_BEACON:
+            continue
+        intervalos = [b - a for a, b in zip(instantes, instantes[1:])]
+        media = sum(intervalos) / len(intervalos)
+        if media < INTERVALO_MINIMO_BEACON:
+            continue
+        desvio = (sum((i - media) ** 2 for i in intervalos) / len(intervalos)) ** 0.5
+        variacao = desvio / media
+        if variacao > VARIACAO_MAXIMA_BEACON:
+            continue
+        achados.append(Finding(
+            title="Conexao de saida periodica (possivel beacon)",
+            severity=SEV_HIGH, source=SRC_HEURISTIC, category="correlation",
+            target=assunto,
+            description=(
+                "A mesma conexao se repetiu %d vezes, a cada %.0f s em media, com "
+                "variacao de %.0f%% entre os intervalos. Programa legitimo que "
+                "consulta um servidor faz isso (atualizador, monitor); um canal de "
+                "comando tambem, e e o padrao classico do beacon."
+                % (len(instantes), media, variacao * 100)),
+            evidence={"agente": agente, "repeticoes": len(instantes),
+                      "intervalo_medio_s": round(media, 1),
+                      "variacao": round(variacao, 3),
+                      "primeira": instantes[0], "ultima": instantes[-1]},
+            technique="T1071",
+            recommendation=(
+                "Conferir o destino em listas de ameaca e o dono do programa; se "
+                "nao for software conhecido, preservar a memoria do processo e "
+                "bloquear o destino.")))
+    return achados
+
+
 REGRAS = (rule_active_c2, rule_persistence_after_activity, rule_fleet_campaign,
-          rule_attack_chain)
+          rule_attack_chain, rule_beacon_periodicity)
 
 
 def correlate(eventos):

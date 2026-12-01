@@ -197,7 +197,7 @@ def _registra(desfecho, coletor, situacao, motivo=None):
     desfecho.append(item)
 
 
-def collect_findings(processos=None, config=None, desfecho=None):
+def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     """
     Executa os coletores de achados estaticos e devolve a lista normalizada,
     deduplicada e ordenada por severidade (mais grave primeiro).
@@ -286,4 +286,21 @@ def collect_findings(processos=None, config=None, desfecho=None):
     else:
         _registra(desfecho, "process privileges", "nao executado",
                   "captura sem arvore de processos")
+    # [C-120 a C-122] Mecanismos de deteccao em modulos (src/detections),
+    # descobertos na carga, com versao propria. deteccao recebe o inventario
+    # (versao do conjunto e de cada modulo) que vai na captura.
+    try:
+        from src import detections
+        banco = ((config or {}).get("storage") or {}).get("sqlite_path") or ""
+        estado = os.path.dirname(os.path.abspath(banco)) if banco else None
+        novos, inventario = detections.executar(
+            detections.Contexto(processos=processos, config=config, estado_dir=estado,
+                                acquirer=acquirer), desfecho)
+        findings.extend(novos)
+        if deteccao is not None:
+            deteccao.update({"versao": detections.VERSAO_DOS_MECANISMOS,
+                             "modulos": inventario})
+    except Exception as exc:
+        logging.getLogger("CollectorMgr").error(f"[COLLECT] Detection modules failed: {exc}")
+        _registra(desfecho, "detection modules", "falhou", exc)
     return sort_findings(dedupe_findings(findings))
