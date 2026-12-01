@@ -75,6 +75,19 @@ TECHNIQUES = {
         "Credential Access, Discovery",
         "Uma interface em modo promiscuo recebe trafego destinado a outras "
         "maquinas, o que permite capturar credenciais e mapear a rede."),
+    # [F-436] Sinais das sondas de 2026-12-01.
+    "T1548.001": (
+        "Abuse Elevation Control Mechanism: Setuid and Setgid",
+        "Privilege Escalation, Defense Evasion",
+        "Ligar o bit setuid ou setgid num executavel faz ele rodar com o dono do "
+        "arquivo, normalmente root: e uma porta de volta ao privilegio que "
+        "sobrevive a troca de senha."),
+    "T1620": (
+        "Reflective Code Loading",
+        "Defense Evasion",
+        "Carregar e executar codigo direto da memoria (memfd_create seguido de "
+        "execveat) evita gravar o binario em disco, onde o antivirus e a pericia "
+        "o encontrariam."),
     # [C-170] Antiforense de arquivo observada pelas sondas de 2026-11-24.
     "T1070.006": (
         "Indicator Removal: Timestomp",

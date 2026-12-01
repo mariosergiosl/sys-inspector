@@ -25,9 +25,10 @@ import itertools
 
 # Internal Modules
 from src.utils.config_loader import load_config
-# [C-025] O motor de sondas (BCC hoje; libbpf/CO-RE no C-024) fica atras
-# de uma interface; o motor nunca chama o BCC direto.
-from src.probes.backend import BackendBcc
+# [C-025, D-051] O motor de sondas (CO-RE ou BCC) fica atras de uma
+# interface; o motor nunca chama o BCC direto e nao o importa (AUD-109).
+from src.probes.backend import bytes_do_campo
+from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
 from src.core.vigilancia import (Vigilancia, registro_do_evento, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
@@ -89,27 +90,41 @@ class SysInspectorEngine:
         # [v0.70] Threading Control
         self.running = False
         self.poll_thread = None
-        self.lock = threading.Lock()
+        # RLock (AUD-115): _fora_da_janela avisa o gatilho com a trava tomada.
+        self.lock = threading.RLock()
+        # [D-051] Motor usado e por que; [F-454] segundo motor so contando.
+        self.motor_info = None
+        self.secundario = None
+        self._contagem = {"principal": {}, "secundario": {}}
+        self._capturas_comparadas = 0
+        self.comparacao = None
+        self.falha_leitura = None
 
     def _init_bpf(self):
         """Carrega e anexa as sondas pelo motor de sondas (C-025)."""
         if self.backend is not None:
             return  # Already initialized
-        print("[*] Compiling eBPF probes...")
-        backend = BackendBcc()
-        try:
-            # Dentro do try (AUD-055): a falha de carga vira falha registrada,
-            # nao excecao que derruba o start().
-            backend.carregar()
-        except Exception as e:
-            print(f"[ERROR] Failed to load eBPF: {e}")
-            traceback.print_exc()
-            self.falha_bpf = str(e)[:200]
-            self._probes_opcionais = dict(backend.opcionais)
+        print("[*] Loading eBPF probes...")
+        # [D-051] CO-RE primeiro, BCC de reserva; a escolha nunca levanta
+        # (AUD-055): sem motor, a falha fica registrada e a captura segue.
+        backend, info, secundario = criar_motor(self.config, log=print)
+        self.motor_info = info
+        if backend is None:
+            print("[ERROR] Failed to load eBPF: %s" % info.get("motivo"))
+            self.falha_bpf = (info.get("motivo") or "")[:300]
+            # [AUD-115] Sem motor, nenhuma sonda opcional esta anexada.
+            self._probes_opcionais = {}
             return
+        try:
+            backend.definir_filtro(os.getpid())
+        except Exception as exc:
+            print("[!] eBPF: falha ao filtrar o proprio agente: %s" % exc)
         self.backend = backend
+        self.secundario = secundario
+        if secundario is not None:
+            secundario.definir_filtro(os.getpid())
         self._probes_opcionais = dict(backend.opcionais)
-        print("[+] eBPF Probes attached successfully.")
+        print("[+] eBPF Probes attached successfully (%s)." % info.get("motor"))
         # Carga que deu certo apaga a falha de uma tentativa anterior.
         self.falha_bpf = None
         # Fora da janela desde o carregamento: o nivel do modo escolhido.
@@ -122,13 +137,16 @@ class SysInspectorEngine:
         try:
             self.backend.ajustar(0, nivel)
             self.nivel = int(nivel)
+            # [F-454] O segundo motor segue o mesmo nivel, senao nao ve nada.
+            if getattr(self, "secundario", None) is not None:
+                self.secundario.ajustar(0, nivel)
         except Exception as exc:
             print("[!] eBPF: falha ao ajustar o nivel das sondas: %s" % exc)
 
     @staticmethod
     def _filename_bruto(event):
         """Os 256 bytes do filename, sem o corte no primeiro zero do ctypes."""
-        return BackendBcc.bytes_do_campo(event, "filename", 256)
+        return bytes_do_campo(event, "filename", 256)
 
     def _texto_do_evento(self, event, ev_type, filename):
         """Alvo legivel dos eventos novos (F-202, C-170); os demais, o filename."""
@@ -143,11 +161,11 @@ class SysInspectorEngine:
             return filename or "descritor %d" % int(event.prio)
         return filename
 
-    def _handle_args_event(self, cpu, data, size):
+    def _handle_args_event(self, ev):
         """[C-168] argv[1..4] de um execve: vai para o processo ou o registro."""
         try:
-            ev = self.backend.evento("args_events", data)
-            bruto = self.backend.bytes_do_campo(ev, "args", 4 * TAMANHO_DO_ARGUMENTO)
+            self._contar("principal", "args")
+            bruto = bytes_do_campo(ev, "args", 4 * TAMANHO_DO_ARGUMENTO)
             texto = junta_argumentos([bruto[i:i + TAMANHO_DO_ARGUMENTO] for i in
                                       range(0, 4 * TAMANHO_DO_ARGUMENTO,
                                             TAMANHO_DO_ARGUMENTO)], int(ev.mais))
@@ -186,6 +204,8 @@ class SysInspectorEngine:
             return
         try:
             self.backend.ajustar(1, 1 if aberta else 0)
+            if getattr(self, "secundario", None) is not None:
+                self.secundario.ajustar(1, 1 if aberta else 0)
         except Exception as exc:
             print("[!] eBPF: falha ao marcar a janela: %s" % exc)
 
@@ -313,12 +333,50 @@ class SysInspectorEngine:
             self._poll_ativo = False
             thread = self.poll_thread
         if thread:
-            thread.join(timeout=2.0)
-        if self.backend is not None:
-            self._define_nivel(NIVEL_NADA)
-            self.backend.descarregar()
-        self.backend = None
+            # 10 s: desanexar as sondas do BCC (segundo motor do modo
+            # comparar, solto pela propria thread) leva alguns segundos.
+            thread.join(timeout=10.0)
+        if thread is not None and thread.is_alive():
+            # [AUD-110] A leitura ainda roda dentro do motor: soltar o objeto
+            # agora seria liberar memoria em uso. O fim do processo solta.
+            print("[!] eBPF: leitura das sondas nao parou em 10 s; o objeto fica "
+                  "para o fim do processo")
+            return
+        with self.lock:
+            backend, self.backend = self.backend, None
+            secundario, self.secundario = self.secundario, None
+            if backend is not None:
+                try:
+                    backend.ajustar(0, NIVEL_NADA)
+                except Exception:
+                    pass
+        for motor in (secundario, backend):
+            if motor is not None:
+                motor.descarregar()
         self.poll_thread = None
+
+    def _fecha_comparacao(self):
+        """
+        [F-454] Fim da janela no modo comparar: guarda as duas contagens e,
+        passadas as capturas pedidas, solta o segundo motor.
+        """
+        if getattr(self, "secundario", None) is None:
+            self.comparacao = None
+            return
+        p, s = self._contagem["principal"], self._contagem["secundario"]
+        tipos = sorted(set(p) | set(s))
+        self.comparacao = {
+            "principal": (self.motor_info or {}).get("motor"), "secundario": "bcc",
+            "por_tipo": dict((t, {"principal": p.get(t, 0), "secundario": s.get(t, 0)})
+                             for t in tipos),
+            "diferencas": [t for t in tipos if p.get(t, 0) != s.get(t, 0)]}
+        self._capturas_comparadas += 1
+        limite = int(((self.config or {}).get("daemon") or {}).get(
+            "probe_compare_captures") or CAPTURAS_COMPARADAS_PADRAO)
+        if self._capturas_comparadas >= limite:
+            secundario, self.secundario = self.secundario, None
+            self._motor_a_soltar = secundario
+            print("[*] Comparacao de motores encerrada depois de %d captura(s)" % limite)
 
     def probes_opcionais(self):
         """O que anexou e o que nao, para a tela de capacidades nao supor."""
@@ -374,19 +432,36 @@ class SysInspectorEngine:
 
         node.anomaly_score += score
 
-    def _handle_bpf_event(self, cpu, data, size):
+    def _handle_bpf_event(self, event):
         """
-        Callback for eBPF perf buffer events (User Space processing).
+        Evento do canal principal, ja decodificado pelo motor de sondas.
 
         Sob o mesmo lock dos canais DNS e SNI: ate 2026-11-23 este callback
         alterava a arvore sem lock, ao mesmo tempo que eles (AUD-029).
         """
         with self.lock:
-            return self._trata_evento_bpf(cpu, data, size)
+            self._contar("principal", event.type_id.decode('utf-8', 'replace'))
+            return self._trata_evento_bpf(event)
 
-    def _trata_evento_bpf(self, cpu, data, size):
+    def _contar(self, motor, tipo):
+        """[F-454] Conta eventos por tipo enquanto os dois motores sao comparados."""
+        if getattr(self, "secundario", None) is not None:
+            conta = self._contagem[motor]
+            conta[tipo] = conta.get(tipo, 0) + 1
+
+    def _contar_secundario(self, canal):
+        """Tratador do segundo motor no modo comparar: so conta, nunca toca a arvore."""
+        def trata(ev):
+            tipo = (ev.type_id.decode('utf-8', 'replace') if canal == "events"
+                    else {"args_events": "args", "dns_events": "dns",
+                          "tls_events": "tls"}[canal])
+            with self.lock:
+                if self.em_janela:
+                    self._contar("secundario", tipo)
+        return trata
+
+    def _trata_evento_bpf(self, event):
         """Processa um evento do canal principal (chamado com o lock)."""
-        event = self.backend.evento("events", data)
         pid = event.pid
 
         if not self.em_janela:
@@ -413,7 +488,13 @@ class SysInspectorEngine:
         ev_type = event.type_id.decode('utf-8', 'replace')
         filename = event.filename.decode('utf-8', 'replace')
 
-        if ev_type == 'E':  # Execve
+        if ev_type == 'E':  # Execve (proto 1: execveat, F-436)
+            if int(getattr(event, "proto", 0)) == 1:
+                alvo = filename or "(descritor %d)" % int(getattr(event, "valor", 0))
+                if (alvo not in node.execveat_calls
+                        and len(node.execveat_calls) < MAX_NOMES_POR_PROCESSO):
+                    node.execveat_calls.append(alvo)
+                filename = filename or alvo
             node.cmd = filename
             node._exec_caminho = filename
             node.exec_args = ""
@@ -500,7 +581,9 @@ class SysInspectorEngine:
 
         elif ev_type == 'P':  # ptrace / process_vm_readv
             alvo_pid = int(event.inspector_pid)
-            via = "process_vm_readv" if int(event.prio) < 0 else "ptrace"
+            # prio -1 leitura, -2 escrita (F-436), 0 ptrace.
+            via = {-1: "process_vm_readv", -2: "process_vm_writev"}.get(
+                int(event.prio), "ptrace")
             marca = "%s -> pid %d" % (via, alvo_pid)
             if marca not in node.mem_access:
                 node.mem_access.append(marca)
@@ -559,8 +642,23 @@ class SysInspectorEngine:
                 if marca not in node.mount_ops:
                     node.mount_ops.append(marca)
 
-        elif ev_type == 'K':  # kexec_load
+        elif ev_type == 'K':  # kexec_load (prio 1: kexec_file_load, F-436)
             node.kexec_calls += 1
+
+        elif ev_type == 'F':  # [F-436] setuid ou setgid ligado
+            marca = "%s (modo %o)" % (filename or "(caminho ilegivel)",
+                                     int(getattr(event, "valor", 0)) & 0o7777)
+            if (marca not in node.setid_changes
+                    and len(node.setid_changes) < MAX_NOMES_POR_PROCESSO):
+                node.setid_changes.append(marca)
+
+        elif ev_type == 'I':  # [F-436] io_uring ou userfaultfd
+            valor = int(getattr(event, "valor", 0))
+            marca = ("userfaultfd (flags 0x%x)" % valor if int(event.prio) == 1
+                     else "io_uring_setup (%d entradas)" % valor)
+            if (marca not in node.kernel_primitives
+                    and len(node.kernel_primitives) < MAX_NOMES_POR_PROCESSO):
+                node.kernel_primitives.append(marca)
 
         elif ev_type == 'R':  # Read
             node.read_bytes_delta += event.io_bytes
@@ -599,6 +697,14 @@ class SysInspectorEngine:
     def _collect_network_counters(self):
         """Reads BPF Maps for high-volume metrics."""
         if not self.backend: return
+        try:
+            self._le_contadores_de_rede()
+        except Exception as exc:
+            # [AUD-115] Falha no mapa nao aborta o stop() e a captura.
+            print("[!] eBPF: falha ao ler os contadores de rede: %s" % exc)
+
+    def _le_contadores_de_rede(self):
+        """Leitura dos mapas de rede (chamada protegida em _collect_network_counters)."""
 
         def get_map_val(mapa):
             for pid, val in self.backend.por_pid(mapa):
@@ -622,7 +728,7 @@ class SysInspectorEngine:
     # [v0.70] NEW THREADING MODEL (Non-Blocking)
     # --------------------------------------------------------------------------
 
-    def _handle_dns_event(self, cpu, data, size):
+    def _handle_dns_event(self, evento):
         """
         Consulta DNS: o kernel entregou bytes crus, o nome sai aqui.
 
@@ -631,7 +737,7 @@ class SysInspectorEngine:
         datagrama truncado apenas devolve None em vez de virar problema no kernel.
         """
         try:
-            evento = self.backend.evento("dns_events", data)
+            self._contar("principal", "dns")
             nome = nome_dns(evento.payload, evento.payload_len)
             if not nome:
                 return
@@ -650,7 +756,7 @@ class SysInspectorEngine:
             # sonda ficava "anexada e entregando zero" sem ninguem perceber.
             print("[!] eBPF: falha ao tratar evento DNS: %s" % exc)
 
-    def _handle_tls_event(self, cpu, data, size):
+    def _handle_tls_event(self, evento):
         """
         ClientHello TLS: o kernel entregou bytes crus, o nome (SNI) sai aqui.
 
@@ -659,7 +765,7 @@ class SysInspectorEngine:
         resposta "isto nao carrega nome".
         """
         try:
-            evento = self.backend.evento("tls_events", data)
+            self._contar("principal", "tls")
             nome = nome_sni(evento.payload, evento.payload_len)
             if not nome:
                 return
@@ -704,19 +810,39 @@ class SysInspectorEngine:
             # buffer continua valido e uma unica abertura basta.
             # Os canais abrem uma vez na vida do processo (o motor de sondas
             # guarda isso; ver BackendBcc.abrir_canais).
-            self.backend.abrir_canais({"events": self._handle_bpf_event,
-                                       "dns_events": self._handle_dns_event,
-                                       "tls_events": self._handle_tls_event,
-                                       "args_events": self._handle_args_event},
-                                      self._evento_perdido)
+            backend = self.backend
+            backend.abrir_canais({"events": self._handle_bpf_event,
+                                  "dns_events": self._handle_dns_event,
+                                  "tls_events": self._handle_tls_event,
+                                  "args_events": self._handle_args_event},
+                                 self._evento_perdido)
+            secundario = self.secundario
+            if secundario is not None:
+                secundario.abrir_canais(dict((c, self._contar_secundario(c)) for c in
+                                             ("events", "dns_events", "tls_events",
+                                              "args_events")), lambda _n: None)
+            self.falha_leitura = None
             while self._poll_ativo:
                 # Poll with short timeout to check '_poll_ativo'
-                self.backend.sondar(200)
+                backend.sondar(200 if secundario is None else 100)
+                secundario = self.secundario
+                if secundario is not None:
+                    secundario.sondar(100)
+                # [F-454] Fim da comparacao: o segundo motor e solto aqui, na
+                # mesma thread que o le, sem corrida com a leitura.
+                soltar = getattr(self, "_motor_a_soltar", None)
+                if soltar is not None:
+                    self._motor_a_soltar = None
+                    soltar.descarregar()
 
         except KeyboardInterrupt:
             pass
         except Exception as e:
+            # [AUD-115] A leitura que para tem de aparecer: vai ao log e ao
+            # desfecho da captura seguinte, e a proxima janela tenta de novo.
+            self.falha_leitura = "%s: %s" % (type(e).__name__, str(e)[:200])
             print(f"[ERROR] BPF Poll Loop Error: {e}")
+            traceback.print_exc()
         finally:
             print("[DEBUG] BPF Polling Thread Stopped.")
 
@@ -744,6 +870,8 @@ class SysInspectorEngine:
                 # com a leitura de /proc e a falha vai ao desfecho (AUD-055).
                 self.poll_thread = None
                 return
+            # [F-454] Contagem da comparacao recomeca a cada janela.
+            self._contagem = {"principal": {}, "secundario": {}}
             # [F-241] Janela aberta: tudo sai do kernel e vai para a arvore.
             self._zera_io()
             self.em_janela = True
@@ -790,6 +918,7 @@ class SysInspectorEngine:
         with self.lock:
             duracao = (time.monotonic() - self._inicio_janela
                        if self._inicio_janela else 0.0)
+            self._fecha_comparacao()
             self._update_cpu_stats(duration=duracao)
             self._collect_network_counters()
             self._collect_io_counters()

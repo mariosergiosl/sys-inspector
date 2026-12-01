@@ -145,7 +145,8 @@ def test_falha_das_sondas_entra_no_desfecho():
     assert '"coletor": "eBPF probes"' in fonte
     motor = io.open(os.path.join(RAIZ, "src", "core", "engine.py"),
                     encoding="utf-8").read()
-    assert "self.falha_bpf = str(e)[:200]" in motor
+    # D-051: a falha vem do motivo da escolha do motor (CO-RE e BCC).
+    assert 'self.falha_bpf = (info.get("motivo") or "")[:300]' in motor
 
 
 # ------------------------------------------------------------------------------

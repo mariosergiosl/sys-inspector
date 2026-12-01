@@ -389,7 +389,8 @@ def main():
             and (args.mode or (config.get('general') or {}).get('mode')) == 'daemon'):
         from src.core.requisitos import (SAIDA_HOST_SEM_SUPORTE, conferir_host,
                                          texto_da_recusa)
-        recusas, avisos = conferir_host()
+        from src.probes.selecao import modo_do_motor
+        recusas, avisos = conferir_host(motor=modo_do_motor(config))
         if recusas:
             texto = texto_da_recusa(recusas, avisos)
             print(texto)

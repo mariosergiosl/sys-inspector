@@ -47,7 +47,7 @@ NIVEL_FORA_DA_JANELA = {MODO_CAPTURA: NIVEL_NADA, MODO_HIBRIDO: NIVEL_SEGURANCA,
                         MODO_CONTINUO: NIVEL_TUDO}
 
 # Tipos de evento de baixa frequencia (a mesma lista do si_pode_enviar do .c).
-TIPOS_SEGURANCA = "ESMPGZBCTKLUHJV"
+TIPOS_SEGURANCA = "ESMPGZBCTKLUHJVFI"
 # No modo continuo, fora da janela, tambem viram registro.
 TIPOS_REGISTRO_CONTINUO = TIPOS_SEGURANCA + "NAQY"
 # Somados por processo, nunca guardados um a um.
@@ -62,6 +62,7 @@ NOME_DO_TIPO = {
     "N": "conexao de saida", "A": "conexao aceita",
     "H": "data de arquivo alterada", "J": "arquivo zerado ou cortado",
     "V": "arquivo especial criado",
+    "F": "bit setuid ou setgid ligado", "I": "io_uring ou userfaultfd criado",
     "Q": "consulta DNS", "Y": "nome do destino TLS (SNI)",
 }
 

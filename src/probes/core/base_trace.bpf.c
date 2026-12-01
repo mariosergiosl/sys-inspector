@@ -1,0 +1,1379 @@
+/* SPDX-License-Identifier: GPL-2.0-only OR AGPL-3.0-only */
+/*
+ * ==============================================================================
+ * FILE: src/probes/core/base_trace.bpf.c
+ * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
+ *              Provides 100% parity with src/probes/base_trace.c (37 probes,
+ *              13 BPF maps) plus 7 extended low-frequency security probes
+ *              (44 probes total):
+ *                - 27 syscall probes (ksyscall: 20 BCC parity + 7 extended)
+ *                - 12 kernel function probes (kprobe and kretprobe)
+ *                - 5 kernel tracepoints (tp)
+ *
+ *              Zero compile-time LINUX_VERSION_CODE conditionals: all kernel
+ *              struct/enum/type differences are resolved at load time via
+ *              libbpf CO-RE BTF relocations (bpf_core_field_exists,
+ *              bpf_core_type_exists, bpf_core_enum_value_exists).
+ *
+ * SECURITY CONTRACT:
+ *   Trust boundary: Kernel-side observer running on a potentially compromised
+ *                   host. Reads user pointers exclusively via
+ *                   bpf_probe_read_user* and kernel pointers via BPF_CORE_READ
+ *                   or bpf_probe_read_kernel*. Never parses complex protocol
+ *                   structures in kernel space (D-030: raw bounded slices only).
+ *   Host effects:   Read-only observation. No file writes, no packet drops,
+ *                   no process termination, no mutation of kernel state.
+ *   Privilege:      Requires CAP_BPF + CAP_PERFMON (or root) at load/attach.
+ *   Failure mode:   Per-probe isolation. Optional syscalls absent on a given
+ *                   kernel fail only their own attach without blocking the
+ *                   remaining probes. Scratch buffers live in per-CPU maps to
+ *                   stay safely under the 512-byte BPF stack limit.
+ *
+ * CHANGES FOR THE AGENT (D-051, 2026-12-01), from the audit study:
+ *   - events travel in BPF ring buffers (one ordered stream for every CPU);
+ *     a full ring increments the si_perdidos counter instead of failing quietly;
+ *   - the agent PID comes from si_nivel[2], written by the agent before the
+ *     window opens, instead of a .rodata constant patched before load;
+ *   - the loader is the agent itself, through libbpf (src/probes/backend_core.py).
+ *
+ * AUTHOR: Mario Luz
+ * ==============================================================================
+ */
+
+#include "vmlinux.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+#include <bpf/bpf_core_read.h>
+#include <bpf/bpf_endian.h>
+
+#include "common.h"
+
+#ifndef AF_INET
+#define AF_INET    2
+#endif
+#ifndef AF_INET6
+#define AF_INET6   10
+#endif
+#ifndef PROT_EXEC
+#define PROT_EXEC  0x4
+#endif
+#ifndef PROT_WRITE
+#define PROT_WRITE 0x2
+#endif
+
+/** Dual-compatible GPL license required by the kernel BPF verifier for kprobes. */
+char LICENSE[] SEC("license") = "GPL";
+
+
+/**
+ * struct iov_iter___old - CO-RE compatibility flavor for kernels older than 6.4.
+ *
+ * Linux 6.4 renamed struct iov_iter.iov to struct iov_iter.__iov. Declaring a
+ * local ___old flavor allows bpf_core_field_exists() to select the right member
+ * at load time without #if LINUX_VERSION_CODE.
+ */
+struct iov_iter___old {
+    const struct iovec *iov;
+} __attribute__((preserve_access_index));
+
+/* ============================================================================
+ * BPF MAPS (13 ABI-compatible maps + 1 per-CPU event scratch map)
+ *
+ * Note: Map names 'si_nivel' and 'io_soma' preserve exact parity with
+ * src/core/engine.py and src/core/vigilancia.py for Stage-1 integration.
+ * ============================================================================ */
+
+/** Primary ring buffer for structured event_data_t security/telemetry events. */
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 22);
+} events SEC(".maps");
+
+/** Dedicated ring buffer for execve/execveat argv[1..4] captures (C-168). */
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 20);
+} args_events SEC(".maps");
+
+/** Dedicated ring buffer for raw UDP/53 DNS query prefixes (D-030). */
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 20);
+} dns_events SEC(".maps");
+
+/** Dedicated ring buffer for raw TLS ClientHello prefixes for SNI parsing (C-022). */
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 21);
+} tls_events SEC(".maps");
+
+/** Per-CPU scratch buffer for args_event_t (off-stack, lock-free). */
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct args_event_t);
+} args_scratch SEC(".maps");
+
+/** Per-CPU scratch buffer for tls_event_t (536 bytes, exceeds 512-byte stack cap). */
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct tls_event_t);
+} tls_scratch SEC(".maps");
+
+/** Per-CPU scratch buffer for event_data_t to keep every probe well below 512 B stack. */
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct event_data_t);
+} event_scratch SEC(".maps");
+
+/** Per-thread VFS entry timestamps (key: pid_tgid, value: ktime_ns) for latency (C-175). */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u64);
+    __type(value, __u64);
+} io_start SEC(".maps");
+
+/** Per-PID transmitted network bytes aggregated in kernel space (net_dev_xmit). */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u32);
+    __type(value, __u64);
+} net_bytes_sent SEC(".maps");
+
+/** Per-PID received network bytes aggregated in kernel space (netif_receive_skb). */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u32);
+    __type(value, __u64);
+} net_bytes_recv SEC(".maps");
+
+/** Per-PID TCP retransmission counter (tcp_retransmit_skb). */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u32);
+    __type(value, __u64);
+} tcp_retrans_map SEC(".maps");
+
+/** Per-PID packet drop counter (kfree_skb). */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u32);
+    __type(value, __u64);
+} tcp_drop_map SEC(".maps");
+
+/** Per-PID VFS read/write bytes and latency totals (C-174; name kept for ABI parity). */
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u32);
+    __type(value, struct io_soma_t);
+} io_soma SEC(".maps");
+
+/**
+ * si_nivel - Runtime observation gate controlled by the agent (F-241).
+ *
+ * Index 0: observation level (0 = silent, 1 = low-frequency security events only,
+ *          2 = full capture including high-frequency I/O, openat, DNS, SNI).
+ * Index 1: capture window state (1 = capture window open, 0 = outside window).
+ * Index 2: agent PID, excluded from observation (written by the agent).
+ */
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 3);
+    __type(key, __u32);
+    __type(value, __u32);
+} si_nivel SEC(".maps");
+
+/** Events that did not fit in a ring buffer (reported by the agent as lost, C-026). */
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, __u64);
+} si_perdidos SEC(".maps");
+
+/**
+ * si_filtro() - PID of the agent, excluded from observation (si_nivel index 2).
+ *
+ * Return: the agent PID, or 0 before the agent writes it (nothing filtered).
+ */
+static __always_inline __u32 si_filtro(void) {
+    __u32 idx = 2;
+    __u32 *pid = bpf_map_lookup_elem(&si_nivel, &idx);
+    return pid ? *pid : 0;
+}
+
+/**
+ * si_do_agente() - True for the agent PID (never for PID 0 or before it is set).
+ */
+static __always_inline int si_do_agente(__u32 pid) {
+    __u32 f = si_filtro();
+    return f && pid == f;
+}
+
+/**
+ * si_saida() - Copy a record into a ring buffer; a full ring is counted.
+ */
+static __always_inline void si_saida(void *ring, void *dado, __u64 tamanho) {
+    if (bpf_ringbuf_output(ring, dado, tamanho, 0) != 0) {
+        __u32 zero = 0;
+        __u64 *n = bpf_map_lookup_elem(&si_perdidos, &zero);
+        if (n)
+            __sync_fetch_and_add(n, 1);
+    }
+}
+
+/* ============================================================================
+ * INTERNAL HELPERS
+ * ============================================================================ */
+
+/**
+ * si_should_emit() - Decide whether an event of @event_type passes the current gate.
+ * @event_type: Single-character event discriminator.
+ *
+ * Return: 1 if the event should be emitted, 0 if suppressed by si_nivel.
+ */
+static __always_inline int si_should_emit(char event_type) {
+    __u32 idx = 0;
+    __u32 *level = bpf_map_lookup_elem(&si_nivel, &idx);
+    if (!level)
+        return 1;
+    if (*level >= 2)
+        return 1;
+    if (*level == 0)
+        return 0;
+    switch (event_type) {
+    case 'E': case 'S': case 'M': case 'P': case 'G': case 'Z':
+    case 'B': case 'C': case 'T': case 'K': case 'L': case 'U':
+    case 'H': case 'J': case 'V': case 'F': case 'I':
+        return 1;
+    }
+    return 0;
+}
+
+/**
+ * alloc_and_populate_event() - Obtain per-CPU scratch record and fill common fields.
+ *
+ * Filters out events generated by the agent itself (si_filtro()) and, outside an
+ * open capture window, suppresses events from direct child helpers spawned by
+ * the agent (F-241).
+ *
+ * Return: Pointer to initialized event_data_t in per-CPU map, or NULL if filtered.
+ */
+static __always_inline struct event_data_t *alloc_and_populate_event(void) {
+    __u32 idx = 0;
+    struct event_data_t *data = bpf_map_lookup_elem(&event_scratch, &idx);
+    if (!data)
+        return NULL;
+
+    __u64 id = bpf_get_current_pid_tgid();
+    __u32 pid = (__u32)(id >> 32);
+    if (si_do_agente(pid))
+        return NULL;
+
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    __u32 ppid = BPF_CORE_READ(task, real_parent, tgid);
+    if (si_do_agente(ppid)) {
+        __u32 win_idx = 1;
+        __u32 *win_open = bpf_map_lookup_elem(&si_nivel, &win_idx);
+        if (!win_open || *win_open == 0)
+            return NULL;
+    }
+
+    __builtin_memset(data, 0, sizeof(*data));
+    data->pid = pid;
+    data->ppid = ppid;
+    data->uid = (__u32)bpf_get_current_uid_gid();
+    data->prio = BPF_CORE_READ(task, prio);
+
+    /* Guard against kernels built without CONFIG_AUDITSYSCALL. */
+    if (bpf_core_field_exists(task->loginuid)) {
+        data->loginuid = BPF_CORE_READ(task, loginuid.val);
+    } else {
+        data->loginuid = 0xffffffff;
+    }
+
+    bpf_get_current_comm(&data->comm, sizeof(data->comm));
+
+    struct mm_struct *mm = BPF_CORE_READ(task, mm);
+    if (mm) {
+        data->mem_vsz = BPF_CORE_READ(mm, total_vm) << 12;
+        data->mem_peak_rss = BPF_CORE_READ(mm, hiwater_rss) << 12;
+    }
+    return data;
+}
+
+/**
+ * msg_iter_ptr() - Extract the iov/ubuf base pointer from struct msghdr.
+ * @msg: Kernel msghdr pointer passed to udp_sendmsg/tcp_sendmsg.
+ *
+ * Uses CO-RE field existence to support both __iov (Linux >= 6.4) and iov (< 6.4).
+ *
+ * Return: Raw union pointer (user buffer for ITER_UBUF or struct iovec* for ITER_IOVEC).
+ */
+static __always_inline void *msg_iter_ptr(struct msghdr *msg) {
+    if (bpf_core_field_exists(msg->msg_iter.__iov))
+        return (void *)BPF_CORE_READ(msg, msg_iter.__iov);
+    struct iov_iter___old *old_iter = (struct iov_iter___old *)&msg->msg_iter;
+    return (void *)BPF_CORE_READ(old_iter, iov);
+}
+
+/**
+ * read_dentry_name() - Copy parent directory and basename from a VFS dentry (F-202).
+ * @de:   Target struct dentry pointer.
+ * @data: Destination event_data_t; filename[0..63]=parent dir, filename[64..255]=name.
+ */
+static __always_inline void read_dentry_name(struct dentry *de,
+                                             struct event_data_t *data) {
+    if (!de)
+        return;
+    const unsigned char *name_ptr = BPF_CORE_READ(de, d_name.name);
+    if (name_ptr)
+        bpf_probe_read_kernel_str(&data->filename[SI_DIR_PREFIX_LEN],
+                                  sizeof(data->filename) - SI_DIR_PREFIX_LEN,
+                                  name_ptr);
+    struct dentry *parent = BPF_CORE_READ(de, d_parent);
+    if (parent && parent != de) {
+        const unsigned char *parent_ptr = BPF_CORE_READ(parent, d_name.name);
+        if (parent_ptr)
+            bpf_probe_read_kernel_str(&data->filename[0], SI_DIR_PREFIX_LEN,
+                                      parent_ptr);
+    }
+}
+
+/**
+ * map_add_u64() - Atomically increment a per-PID u64 counter in a BPF hash map.
+ * @map:   Target BPF_MAP_TYPE_HASH map pointer.
+ * @pid:   Process ID key.
+ * @delta: Value to add.
+ */
+static __always_inline void map_add_u64(void *map, __u32 pid, __u64 delta) {
+    __u64 *val = bpf_map_lookup_elem(map, &pid);
+    if (val) {
+        __sync_fetch_and_add(val, delta);
+    } else {
+        bpf_map_update_elem(map, &pid, &delta, BPF_NOEXIST);
+    }
+}
+
+/**
+ * emit_exec_args() - Capture argv[1..4] into args_events for execve/execveat (C-168).
+ * @ctx:  BPF probe context.
+ * @pid:  Process ID matching the companion 'E' event.
+ * @argv: User-space argument vector pointer.
+ */
+static __always_inline void emit_exec_args(void *ctx, __u32 pid,
+                                           const char *const *argv) {
+    if (!argv)
+        return;
+    __u32 idx = 0;
+    struct args_event_t *ae = bpf_map_lookup_elem(&args_scratch, &idx);
+    if (!ae)
+        return;
+
+    ae->pid = pid;
+    ae->mais = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+        ae->args[i * SI_ARG_SLOT_LEN] = 0;
+
+    const char *arg = NULL;
+    int count = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        arg = NULL;
+        if (bpf_probe_read_user(&arg, sizeof(arg), &argv[i + 1]) != 0 || !arg)
+            break;
+        bpf_probe_read_user_str(&ae->args[i * SI_ARG_SLOT_LEN], SI_ARG_SLOT_LEN, arg);
+        count++;
+    }
+    if (arg) {
+        const char *next_arg = NULL;
+        if (bpf_probe_read_user(&next_arg, sizeof(next_arg), &argv[5]) == 0 && next_arg)
+            ae->mais = 1;
+    }
+    if (count > 0)
+        si_saida(&args_events, ae, sizeof(*ae));
+}
+
+/* ============================================================================
+ * PROBES 1..2: PROCESS EXECUTION & FILE ACCESS
+ * ============================================================================ */
+
+/** Probe 1: execve() syscall -> emits 'E' event plus argv[1..4] in args_events. */
+SEC("ksyscall/execve")
+int BPF_KPROBE_SYSCALL(si_sys_execve, const char *filename,
+                       const char *const *argv) {
+    if (!si_should_emit('E'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'E';
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_saida(&events, data, sizeof(*data));
+    emit_exec_args(ctx, data->pid, argv);
+    return 0;
+}
+
+/** Probe 2: openat() syscall -> emits 'O' file access event (active window only). */
+SEC("ksyscall/openat")
+int BPF_KPROBE_SYSCALL(si_sys_openat, int dfd, const char *filename) {
+    (void)dfd;
+    if (!si_should_emit('O'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'O';
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 3..6: VFS DISK I/O LATENCY & AGGREGATION (C-174, C-175)
+ * ============================================================================ */
+
+/** Probe 3: vfs_read() entry -> records per-thread start timestamp in io_start. */
+SEC("kprobe/vfs_read")
+int BPF_KPROBE(si_kp_vfs_read) {
+    (void)ctx;
+    __u64 id = bpf_get_current_pid_tgid();
+    __u32 pid = (__u32)(id >> 32);
+    if (si_do_agente(pid))
+        return 0;
+    if (!si_should_emit('R'))
+        return 0;
+
+    __u64 ts = bpf_ktime_get_ns();
+    bpf_map_update_elem(&io_start, &id, &ts, BPF_ANY);
+    return 0;
+}
+
+/** Probe 4: vfs_read() return -> aggregates bytes read and latency into io_soma. */
+SEC("kretprobe/vfs_read")
+int BPF_KRETPROBE(si_kr_vfs_read, long ret) {
+    (void)ctx;
+    __u64 id = bpf_get_current_pid_tgid();
+    __u32 pid = (__u32)(id >> 32);
+    if (si_do_agente(pid))
+        return 0;
+
+    __u64 latency = 0;
+    __u64 *start_ts = bpf_map_lookup_elem(&io_start, &id);
+    if (start_ts) {
+        latency = bpf_ktime_get_ns() - *start_ts;
+        bpf_map_delete_elem(&io_start, &id);
+    }
+    if (!si_should_emit('R') || ret <= 0)
+        return 0;
+
+    struct io_soma_t *agg = bpf_map_lookup_elem(&io_soma, &pid);
+    if (!agg) {
+        struct io_soma_t init = {
+            .lidos = (__u64)ret,
+            .gravados = 0,
+            .latencia_ns = latency,
+            .operacoes = latency > 0 ? 1 : 0,
+        };
+        bpf_map_update_elem(&io_soma, &pid, &init, BPF_NOEXIST);
+        return 0;
+    }
+    __sync_fetch_and_add(&agg->lidos, (__u64)ret);
+    if (latency > 0) {
+        __sync_fetch_and_add(&agg->latencia_ns, latency);
+        __sync_fetch_and_add(&agg->operacoes, 1);
+    }
+    return 0;
+}
+
+/** Probe 5: vfs_write() entry -> records per-thread start timestamp in io_start. */
+SEC("kprobe/vfs_write")
+int BPF_KPROBE(si_kp_vfs_write) {
+    (void)ctx;
+    __u64 id = bpf_get_current_pid_tgid();
+    __u32 pid = (__u32)(id >> 32);
+    if (si_do_agente(pid))
+        return 0;
+    if (!si_should_emit('W'))
+        return 0;
+
+    __u64 ts = bpf_ktime_get_ns();
+    bpf_map_update_elem(&io_start, &id, &ts, BPF_ANY);
+    return 0;
+}
+
+/** Probe 6: vfs_write() return -> aggregates bytes written and latency into io_soma. */
+SEC("kretprobe/vfs_write")
+int BPF_KRETPROBE(si_kr_vfs_write, long ret) {
+    (void)ctx;
+    __u64 id = bpf_get_current_pid_tgid();
+    __u32 pid = (__u32)(id >> 32);
+    if (si_do_agente(pid))
+        return 0;
+
+    __u64 latency = 0;
+    __u64 *start_ts = bpf_map_lookup_elem(&io_start, &id);
+    if (start_ts) {
+        latency = bpf_ktime_get_ns() - *start_ts;
+        bpf_map_delete_elem(&io_start, &id);
+    }
+    if (!si_should_emit('W') || ret <= 0)
+        return 0;
+
+    struct io_soma_t *agg = bpf_map_lookup_elem(&io_soma, &pid);
+    if (!agg) {
+        struct io_soma_t init = {
+            .lidos = 0,
+            .gravados = (__u64)ret,
+            .latencia_ns = latency,
+            .operacoes = latency > 0 ? 1 : 0,
+        };
+        bpf_map_update_elem(&io_soma, &pid, &init, BPF_NOEXIST);
+        return 0;
+    }
+    __sync_fetch_and_add(&agg->gravados, (__u64)ret);
+    if (latency > 0) {
+        __sync_fetch_and_add(&agg->latencia_ns, latency);
+        __sync_fetch_and_add(&agg->operacoes, 1);
+    }
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 7..8: OUTBOUND TCP CONNECTIONS (IPv4 & IPv6)
+ * ============================================================================ */
+
+/** Probe 7: tcp_v4_connect() -> emits 'N' event with IPv4 destination and port. */
+SEC("kprobe/tcp_v4_connect")
+int BPF_KPROBE(si_kp_tcp_v4_connect, struct sock *sk, struct sockaddr *uaddr) {
+    if (!si_should_emit('N'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'N';
+    data->ip_ver = 4;
+    struct sockaddr_in *dst = (struct sockaddr_in *)uaddr;
+    bpf_probe_read_kernel(&data->daddr, sizeof(data->daddr), &dst->sin_addr.s_addr);
+    bpf_probe_read_kernel(&data->dport, sizeof(data->dport), &dst->sin_port);
+    data->saddr = BPF_CORE_READ(sk, __sk_common.skc_rcv_saddr);
+    data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 8: tcp_v6_connect() -> emits 'N' event with IPv6 destination and port. */
+SEC("kprobe/tcp_v6_connect")
+int BPF_KPROBE(si_kp_tcp_v6_connect, struct sock *sk, struct sockaddr *uaddr) {
+    if (!si_should_emit('N'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'N';
+    data->ip_ver = 6;
+    struct sockaddr_in6 *dst = (struct sockaddr_in6 *)uaddr;
+    bpf_probe_read_kernel(&data->daddr6, sizeof(data->daddr6),
+                          &dst->sin6_addr.in6_u.u6_addr8);
+    bpf_probe_read_kernel(&data->dport, sizeof(data->dport), &dst->sin6_port);
+    data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 9..24: LIFECYCLE, CREDENTIALS, MODULES, LISTEN/ACCEPT, MEMORY, VFS
+ * ============================================================================ */
+
+/** Probe 9: sched_process_exit tracepoint -> emits 'X' process termination event. */
+SEC("tp/sched/sched_process_exit")
+int si_tp_sched_process_exit(void *ctx) {
+    if (!si_should_emit('X'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    data->type_id = 'X';
+    data->exit_code = BPF_CORE_READ(task, exit_code);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 10: commit_creds() -> emits 'S' credential transition (covers exploits too). */
+SEC("kprobe/commit_creds")
+int BPF_KPROBE(si_kp_commit_creds, struct cred *new_cred) {
+    if (!si_should_emit('S'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'S';
+    data->new_uid = BPF_CORE_READ(new_cred, uid.val);
+    data->new_euid = BPF_CORE_READ(new_cred, euid.val);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 11: init_module() syscall -> emits 'M' kernel module load event. */
+SEC("ksyscall/init_module")
+int BPF_KPROBE(si_sys_init_module) {
+    if (!si_should_emit('M'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'M';
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 12: finit_module() syscall -> emits 'M' kernel module load with args string. */
+SEC("ksyscall/finit_module")
+int BPF_KPROBE_SYSCALL(si_sys_finit_module, int fd, const char *mod_args) {
+    (void)fd;
+    if (!si_should_emit('M'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'M';
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), mod_args);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 13: bind() syscall -> emits 'L' socket bind/listen event (IPv4, IPv6, other). */
+SEC("ksyscall/bind")
+int BPF_KPROBE_SYSCALL(si_sys_bind, int fd, struct sockaddr *addr) {
+    (void)fd;
+    if (!si_should_emit('L'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'L';
+    __u16 family = 0;
+    bpf_probe_read_user(&family, sizeof(family), &addr->sa_family);
+
+    if (family == AF_INET) {
+        struct sockaddr_in *v4 = (struct sockaddr_in *)addr;
+        data->ip_ver = 4;
+        bpf_probe_read_user(&data->dport, sizeof(data->dport), &v4->sin_port);
+        bpf_probe_read_user(&data->daddr, sizeof(data->daddr), &v4->sin_addr.s_addr);
+    } else if (family == AF_INET6) {
+        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)addr;
+        data->ip_ver = 6;
+        bpf_probe_read_user(&data->dport, sizeof(data->dport), &v6->sin6_port);
+        bpf_probe_read_user(&data->daddr6, sizeof(data->daddr6),
+                            &v6->sin6_addr.in6_u.u6_addr8);
+    } else {
+        data->ip_ver = 0;
+    }
+
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 14: inet_csk_accept() return -> emits 'A' accepted inbound connection (C-176). */
+SEC("kretprobe/inet_csk_accept")
+int BPF_KRETPROBE(si_kr_inet_csk_accept, struct sock *sk) {
+    if (!sk || !si_should_emit('A'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'A';
+    __u16 family = BPF_CORE_READ(sk, __sk_common.skc_family);
+    if (bpf_core_field_exists(sk->__sk_common.skc_v6_daddr) && family == AF_INET6) {
+        data->ip_ver = 6;
+        BPF_CORE_READ_INTO(&data->daddr6, sk, __sk_common.skc_v6_daddr.in6_u.u6_addr8);
+    } else {
+        data->ip_ver = 4;
+        data->daddr = BPF_CORE_READ(sk, __sk_common.skc_daddr);
+        data->saddr = BPF_CORE_READ(sk, __sk_common.skc_rcv_saddr);
+    }
+    data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 15: ptrace() syscall -> emits 'P' cross-process inspection/injection event. */
+SEC("ksyscall/ptrace")
+int BPF_KPROBE_SYSCALL(si_sys_ptrace, long request, long target_pid) {
+    if (!si_should_emit('P'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'P';
+    data->inspector_pid = (__u32)target_pid;
+    data->prio = (__s32)request;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 16: process_vm_readv() syscall -> emits 'P' (prio=-1) remote memory read. */
+SEC("ksyscall/process_vm_readv")
+int BPF_KPROBE_SYSCALL(si_sys_process_vm_readv, long target_pid) {
+    if (!si_should_emit('P'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'P';
+    data->inspector_pid = (__u32)target_pid;
+    data->prio = -1;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 17: memfd_create() syscall -> emits 'G' anonymous in-memory file creation. */
+SEC("ksyscall/memfd_create")
+int BPF_KPROBE_SYSCALL(si_sys_memfd_create, const char *name) {
+    if (!si_should_emit('G'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'G';
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), name);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 18: mprotect() syscall -> emits 'Z' only when PROT_EXEC is requested (F-211). */
+SEC("ksyscall/mprotect")
+int BPF_KPROBE_SYSCALL(si_sys_mprotect, unsigned long addr,
+                       size_t len, unsigned long prot) {
+    (void)addr;
+    if (!(prot & PROT_EXEC) || !si_should_emit('Z'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'Z';
+    data->valor = (__u64)len;
+    data->prio = (__s32)prot;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 19: bpf() syscall -> emits 'B' third-party eBPF activity event. */
+SEC("ksyscall/bpf")
+int BPF_KPROBE_SYSCALL(si_sys_bpf, int cmd) {
+    if (!si_should_emit('B'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'B';
+    data->prio = cmd;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 20: vfs_unlink() -> emits 'U' (prio=0) file deletion with parent/name (F-202). */
+SEC("kprobe/vfs_unlink")
+int BPF_KPROBE(si_kp_vfs_unlink) {
+    if (!si_should_emit('U'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'U';
+    data->prio = 0;
+    /* Linux >= 5.12 added idmap/mnt_userns as arg1 (same release as struct renamedata). */
+    if (bpf_core_type_exists(struct renamedata)) {
+        read_dentry_name((struct dentry *)PT_REGS_PARM3(ctx), data);
+    } else {
+        read_dentry_name((struct dentry *)PT_REGS_PARM2(ctx), data);
+    }
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 21: vfs_rename() -> emits 'U' (prio=1) file rename with origin parent/name. */
+SEC("kprobe/vfs_rename")
+int BPF_KPROBE(si_kp_vfs_rename) {
+    if (!si_should_emit('U'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'U';
+    data->prio = 1;
+    if (bpf_core_type_exists(struct renamedata)) {
+        struct renamedata *rd = (struct renamedata *)PT_REGS_PARM1(ctx);
+        struct dentry *src_dentry = BPF_CORE_READ(rd, old_dentry);
+        read_dentry_name(src_dentry, data);
+    } else {
+        read_dentry_name((struct dentry *)PT_REGS_PARM2(ctx), data);
+    }
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 22: setns() syscall -> emits 'C' namespace join event (container escape). */
+SEC("ksyscall/setns")
+int BPF_KPROBE_SYSCALL(si_sys_setns, int fd, int nstype) {
+    (void)fd;
+    if (!si_should_emit('C'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'C';
+    data->prio = nstype;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 23: unshare() syscall -> emits 'C' namespace creation event. */
+SEC("ksyscall/unshare")
+int BPF_KPROBE_SYSCALL(si_sys_unshare, unsigned long flags) {
+    if (!si_should_emit('C'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'C';
+    data->prio = (__s32)flags;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 24: kexec_load() syscall -> emits 'K' (prio=0) kernel replacement attempt. */
+SEC("ksyscall/kexec_load")
+int BPF_KPROBE(si_sys_kexec_load) {
+    if (!si_should_emit('K'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'K';
+    data->prio = 0;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 25..26: DNS & TLS/SNI METADATA CAPTURE (C-022, D-030)
+ * ============================================================================ */
+
+/** Probe 25: udp_sendmsg() -> captures raw UDP/53 query prefix into dns_events. */
+SEC("kprobe/udp_sendmsg")
+int BPF_KPROBE(si_kp_udp_sendmsg, struct sock *sk, struct msghdr *msg, size_t size) {
+    if (!si_should_emit('Q'))
+        return 0;
+
+    __u16 dport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
+    if (dport != 53) {
+        struct sockaddr_in *dst = (struct sockaddr_in *)BPF_CORE_READ(msg, msg_name);
+        if (!dst)
+            return 0;
+        __u16 msg_port = 0;
+        bpf_probe_read_kernel(&msg_port, sizeof(msg_port), &dst->sin_port);
+        if (bpf_ntohs(msg_port) != 53)
+            return 0;
+    }
+
+    struct dns_event_t dns = {};
+    dns.pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(dns.pid))
+        return 0;
+    bpf_get_current_comm(&dns.comm, sizeof(dns.comm));
+
+    void *iter_ptr = msg_iter_ptr(msg);
+    if (!iter_ptr)
+        return 0;
+
+    __u32 n = (__u32)size;
+    if (n > sizeof(dns.payload) - 1)
+        n = sizeof(dns.payload) - 1;
+    dns.payload_len = (__u16)n;
+
+    int has_ubuf = bpf_core_enum_value_exists(enum iter_type, ITER_UBUF);
+    if (!has_ubuf || bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), iter_ptr) != 0) {
+        void *base = NULL;
+        if (bpf_probe_read_kernel(&base, sizeof(base),
+                                  &((const struct iovec *)iter_ptr)->iov_base) != 0 || !base)
+            return 0;
+        if (bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), base) != 0)
+            return 0;
+    }
+
+    si_saida(&dns_events, &dns, sizeof(dns));
+    return 0;
+}
+
+/** Probe 26: tcp_sendmsg() -> captures TLS ClientHello prefix on port 443 into tls_events. */
+SEC("kprobe/tcp_sendmsg")
+int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t size) {
+    if (!si_should_emit('Y'))
+        return 0;
+
+    __u16 dport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
+    if (dport != 443 || size < 44)
+        return 0;
+
+    void *iter_ptr = msg_iter_ptr(msg);
+    if (!iter_ptr)
+        return 0;
+
+    void *base = iter_ptr;
+    __u8 hdr[3] = {};
+    int has_ubuf = bpf_core_enum_value_exists(enum iter_type, ITER_UBUF);
+    if (!has_ubuf || bpf_probe_read_user(&hdr, sizeof(hdr), base) != 0) {
+        if (bpf_probe_read_kernel(&base, sizeof(base),
+                                  &((const struct iovec *)iter_ptr)->iov_base) != 0 || !base)
+            return 0;
+        if (bpf_probe_read_user(&hdr, sizeof(hdr), base) != 0)
+            return 0;
+    }
+    /* 0x16 = TLS handshake record; 0x03 = TLS 1.x record layer version prefix. */
+    if (hdr[0] != 0x16 || hdr[1] != 0x03)
+        return 0;
+
+    __u32 idx = 0;
+    struct tls_event_t *ev = bpf_map_lookup_elem(&tls_scratch, &idx);
+    if (!ev)
+        return 0;
+
+    ev->pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(ev->pid))
+        return 0;
+    bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
+    __builtin_memset(ev->payload, 0, sizeof(ev->payload));
+
+    __u32 n = (__u32)size;
+    if (n > sizeof(ev->payload) - 1)
+        n = sizeof(ev->payload) - 1;
+    ev->payload_len = (__u16)n;
+    if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base) != 0)
+        return 0;
+
+    si_saida(&tls_events, ev, sizeof(*ev));
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 27..33: CONTAINER ESCAPE & ANTI-FORENSICS SYSCALLS (C-023, C-170)
+ * ============================================================================ */
+
+/** Probe 27: mount() syscall -> emits 'T' (prio=0) with target path and mount flags. */
+SEC("ksyscall/mount")
+int BPF_KPROBE_SYSCALL(si_sys_mount, const char *source, const char *target,
+                       const char *fstype, unsigned long flags) {
+    (void)source;
+    (void)fstype;
+    if (!si_should_emit('T'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'T';
+    data->prio = 0;
+    data->valor = (__u64)flags;
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), target);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 28: utimensat() syscall -> emits 'H' timestomping event. */
+SEC("ksyscall/utimensat")
+int BPF_KPROBE_SYSCALL(si_sys_utimensat, int dfd, const char *pathname) {
+    if (!si_should_emit('H'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'H';
+    data->prio = dfd;
+    if (pathname)
+        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 29: truncate() syscall -> emits 'J' log/file truncation event by path. */
+SEC("ksyscall/truncate")
+int BPF_KPROBE_SYSCALL(si_sys_truncate, const char *path, long length) {
+    if (!si_should_emit('J'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'J';
+    data->valor = (__u64)length;
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), path);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 30: ftruncate() syscall -> emits 'J' log/file truncation event by fd. */
+SEC("ksyscall/ftruncate")
+int BPF_KPROBE_SYSCALL(si_sys_ftruncate, unsigned int fd, long length) {
+    if (!si_should_emit('J'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'J';
+    data->valor = (__u64)length;
+    data->prio = (__s32)fd;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 31: mknodat() syscall -> emits 'V' special device/FIFO creation event. */
+SEC("ksyscall/mknodat")
+int BPF_KPROBE_SYSCALL(si_sys_mknodat, int dfd, const char *pathname, unsigned int mode) {
+    (void)dfd;
+    if (!si_should_emit('V'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'V';
+    data->valor = (__u64)mode;
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 32: mknod() syscall -> emits 'V' special device/FIFO creation event. */
+SEC("ksyscall/mknod")
+int BPF_KPROBE_SYSCALL(si_sys_mknod, const char *pathname, unsigned int mode) {
+    if (!si_should_emit('V'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'V';
+    data->valor = (__u64)mode;
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 33: pivot_root() syscall -> emits 'T' (prio=1) root filesystem swap event. */
+SEC("ksyscall/pivot_root")
+int BPF_KPROBE_SYSCALL(si_sys_pivot_root, const char *new_root, const char *put_old) {
+    (void)put_old;
+    if (!si_should_emit('T'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'T';
+    data->prio = 1;
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), new_root);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 34..37: NETWORK TRACEPOINTS (TX, RX, TCP RETRANSMIT, SKB DROP)
+ * ============================================================================ */
+
+/** Probe 34: net_dev_xmit tracepoint -> aggregates TX bytes per PID. */
+SEC("tp/net/net_dev_xmit")
+int si_tp_net_dev_xmit(struct trace_event_raw_net_dev_xmit *args) {
+    __u32 pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(pid) || !si_should_emit('R'))
+        return 0;
+
+    __u64 len = BPF_CORE_READ(args, len);
+    map_add_u64(&net_bytes_sent, pid, len);
+    return 0;
+}
+
+/** Probe 35: netif_receive_skb tracepoint -> aggregates RX bytes per PID. */
+SEC("tp/net/netif_receive_skb")
+int si_tp_netif_receive_skb(struct trace_event_raw_net_dev_template *args) {
+    __u32 pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(pid) || !si_should_emit('R'))
+        return 0;
+
+    __u64 len = BPF_CORE_READ(args, len);
+    map_add_u64(&net_bytes_recv, pid, len);
+    return 0;
+}
+
+/** Probe 36: tcp_retransmit_skb tracepoint -> counts TCP retransmissions per PID. */
+SEC("tp/tcp/tcp_retransmit_skb")
+int si_tp_tcp_retransmit_skb(void *args) {
+    (void)args;
+    __u32 pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(pid) || !si_should_emit('R'))
+        return 0;
+
+    map_add_u64(&tcp_retrans_map, pid, 1);
+    return 0;
+}
+
+/** Probe 37: kfree_skb tracepoint -> counts drops and emits IPv4 TCP/UDP 'D' details. */
+SEC("tp/skb/kfree_skb")
+int si_tp_kfree_skb(struct trace_event_raw_kfree_skb *args) {
+    __u32 pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_should_emit('R'))
+        map_add_u64(&tcp_drop_map, pid, 1);
+
+    if (si_do_agente(pid) || !si_should_emit('D'))
+        return 0;
+
+    struct sk_buff *skb = (struct sk_buff *)BPF_CORE_READ(args, skbaddr);
+    if (!skb)
+        return 0;
+
+    unsigned char *head = BPF_CORE_READ(skb, head);
+    __u16 network_header = BPF_CORE_READ(skb, network_header);
+    if (!head || network_header == (__u16)~0U)
+        return 0;
+
+    struct iphdr iph = {};
+    if (bpf_probe_read_kernel(&iph, sizeof(iph), head + network_header) != 0)
+        return 0;
+    if (iph.version != 4 || iph.ihl < 5)
+        return 0;
+
+    if (iph.protocol == 6 || iph.protocol == 17) {
+        __u32 idx = 0;
+        struct event_data_t *data = bpf_map_lookup_elem(&event_scratch, &idx);
+        if (!data)
+            return 0;
+
+        __builtin_memset(data, 0, sizeof(*data));
+        data->pid = pid;
+        data->uid = (__u32)bpf_get_current_uid_gid();
+        bpf_get_current_comm(&data->comm, sizeof(data->comm));
+
+        data->type_id = 'D';
+        data->ip_ver = 4;
+        data->saddr = iph.saddr;
+        data->daddr = iph.daddr;
+        data->proto = iph.protocol;
+        data->net_len = BPF_CORE_READ(skb, len);
+
+        __u8 ihl_bytes = iph.ihl * 4;
+        __u16 ports[2] = {};
+        if (bpf_probe_read_kernel(&ports, sizeof(ports),
+                                  head + network_header + ihl_bytes) != 0)
+            return 0;
+
+        data->sport = ports[0];
+        data->dport = ports[1];
+        si_saida(&events, data, sizeof(*data));
+    }
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 38..44: EXTENDED CO-RE SECURITY PROBES (ROUND K)
+ *   - execveat:          fileless execution via memfd_create + execveat ('E', proto=1)
+ *   - process_vm_writev: cross-process memory write injection ('P', prio=-2)
+ *   - kexec_file_load:   UEFI/Secure Boot kernel replacement ('K', prio=1)
+ *   - chmod / fchmodat:  SUID/SGID bit assignment (mode & 06000) ('F')
+ *   - io_uring_setup:    potential syscall-monitoring bypass primitive ('I', prio=0)
+ *   - userfaultfd:       kernel race-condition exploit primitive ('I', prio=1)
+ * ============================================================================ */
+
+/** Probe 38: execveat() syscall -> emits 'E' (proto=1, valor=dirfd) + argv[1..4]. */
+SEC("ksyscall/execveat")
+int BPF_KPROBE_SYSCALL(si_sys_execveat, int dirfd, const char *pathname,
+                       const char *const *argv) {
+    if (!si_should_emit('E'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'E';
+    /* proto 1 marks execveat: in an 'E' event prio is the task priority. */
+    data->proto = 1;
+    data->valor = (__u64)dirfd;
+    if (pathname)
+        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), pathname);
+    si_saida(&events, data, sizeof(*data));
+    emit_exec_args(ctx, data->pid, argv);
+    return 0;
+}
+
+/** Probe 39: process_vm_writev() syscall -> emits 'P' (prio=-2) remote memory write. */
+SEC("ksyscall/process_vm_writev")
+int BPF_KPROBE_SYSCALL(si_sys_process_vm_writev, long target_pid) {
+    if (!si_should_emit('P'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'P';
+    data->inspector_pid = (__u32)target_pid;
+    data->prio = -2;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 40: kexec_file_load() syscall -> emits 'K' (prio=1) UEFI/Secure Boot kexec. */
+SEC("ksyscall/kexec_file_load")
+int BPF_KPROBE_SYSCALL(si_sys_kexec_file_load, int kernel_fd, int initrd_fd,
+                       unsigned long cmdline_len, const char *cmdline) {
+    (void)kernel_fd;
+    (void)initrd_fd;
+    if (!si_should_emit('K'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'K';
+    data->prio = 1;
+    data->valor = (__u64)cmdline_len;
+    if (cmdline)
+        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), cmdline);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 41: chmod() syscall -> emits 'F' only when SUID (04000) or SGID (02000) is set. */
+SEC("ksyscall/chmod")
+int BPF_KPROBE_SYSCALL(si_sys_chmod, const char *filename, unsigned int mode) {
+    if (!(mode & 06000) || !si_should_emit('F'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'F';
+    data->prio = 0;
+    data->valor = (__u64)mode;
+    if (filename)
+        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 42: fchmodat() syscall -> emits 'F' only when SUID (04000) or SGID (02000) is set. */
+SEC("ksyscall/fchmodat")
+int BPF_KPROBE_SYSCALL(si_sys_fchmodat, int dfd, const char *filename, unsigned int mode) {
+    if (!(mode & 06000) || !si_should_emit('F'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'F';
+    data->prio = dfd;
+    data->valor = (__u64)mode;
+    if (filename)
+        bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 43: io_uring_setup() syscall -> emits 'I' (prio=0, valor=entries). */
+SEC("ksyscall/io_uring_setup")
+int BPF_KPROBE_SYSCALL(si_sys_io_uring_setup, __u32 entries) {
+    if (!si_should_emit('I'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'I';
+    data->prio = 0;
+    data->valor = (__u64)entries;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 44: userfaultfd() syscall -> emits 'I' (prio=1, valor=flags). */
+SEC("ksyscall/userfaultfd")
+int BPF_KPROBE_SYSCALL(si_sys_userfaultfd, int flags) {
+    if (!si_should_emit('I'))
+        return 0;
+
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+
+    data->type_id = 'I';
+    data->prio = 1;
+    data->valor = (__u64)flags;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}

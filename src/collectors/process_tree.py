@@ -70,6 +70,10 @@ SCORE_PIVOT_ROOT = 16777216
 SCORE_TIME_CHANGE = 33554432
 SCORE_FILE_TRUNCATED = 67108864
 SCORE_SPECIAL_FILE = 134217728
+# [F-436] Sondas de 2026-12-01, iguais nos dois motores.
+SCORE_EXECVEAT = 268435456
+SCORE_SETID_BIT = 536870912
+SCORE_KERNEL_PRIMITIVE = 1073741824
 
 # Diretorios de onde um binario legitimo normalmente NAO e executado.
 UNSAFE_EXEC_PREFIXES = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/shm/")
@@ -654,6 +658,10 @@ class ProcessNode:
         self.time_changes = []
         self.truncations = []
         self.special_files = []
+        # [F-436] execveat, bit setuid/setgid ligado, io_uring e userfaultfd.
+        self.execveat_calls = []
+        self.setid_changes = []
+        self.kernel_primitives = []
         # [C-168] Argumentos do execve, quando o processo nao estava vivo
         # para o /proc/<pid>/cmdline.
         self.exec_args = ""
@@ -1124,6 +1132,19 @@ class ProcessTree:
         if n.special_files and "SPECIAL_FILE" not in n.context_tags:
             n.context_tags.append("SPECIAL_FILE")
         if "SPECIAL_FILE" in n.context_tags: n.anomaly_score |= SCORE_SPECIAL_FILE
+
+        # [F-436] Marcas por extenso, como as demais.
+        if n.execveat_calls and "EXECVEAT" not in n.context_tags:
+            n.context_tags.append("EXECVEAT")
+        if "EXECVEAT" in n.context_tags: n.anomaly_score |= SCORE_EXECVEAT
+
+        if n.setid_changes and "SETID_BIT" not in n.context_tags:
+            n.context_tags.append("SETID_BIT")
+        if "SETID_BIT" in n.context_tags: n.anomaly_score |= SCORE_SETID_BIT
+
+        if n.kernel_primitives and "KERNEL_PRIMITIVE" not in n.context_tags:
+            n.context_tags.append("KERNEL_PRIMITIVE")
+        if "KERNEL_PRIMITIVE" in n.context_tags: n.anomaly_score |= SCORE_KERNEL_PRIMITIVE
 
     def aggregate_stats(self):
         """Bubble up stats AND BADGES using Recursive DFS."""

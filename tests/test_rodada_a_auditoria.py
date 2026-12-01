@@ -120,7 +120,8 @@ def test_motor_le_a_sonda_dentro_do_try_e_nao_inicia_thread_sem_bpf(monkeypatch)
 
     import src.probes.backend as B                       # C-025: a carga mora la
     monkeypatch.setattr(B, "load_probe_source", _sem_sonda)
-    motor = E.SysInspectorEngine({"general": {}})
+    # D-051: forcado o BCC, cuja carga falha aqui; o CO-RE nao entra.
+    motor = E.SysInspectorEngine({"general": {}, "daemon": {"probe_engine": "bcc"}})
     monkeypatch.setattr(motor.tree, "scan_proc_fs", lambda *a, **k: None)
     antes = time.monotonic()
     motor.start()

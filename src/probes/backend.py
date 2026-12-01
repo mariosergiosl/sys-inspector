@@ -4,17 +4,21 @@
 # DESCRIPTION: Interface entre o motor (src/core/engine.py) e quem carrega as
 #              sondas eBPF (C-025, D-010, D-047). O motor fala em sondas,
 #              canais de eventos, mapas por processo e no nivel de observacao;
-#              nunca chama o BCC direto. Hoje ha um motor de sondas, o BCC
-#              (compila base_trace.c na hora); o libbpf/CO-RE (C-024) entra
-#              como outra implementacao do mesmo contrato.
+#              nunca chama o BCC direto. Dois motores cumprem o contrato: o
+#              BCC (compila base_trace.c na hora, este arquivo) e o CO-RE
+#              (objeto ja compilado, src/probes/backend_core.py, C-024). Quem
+#              escolhe e src/probes/selecao.py (D-051).
 #
 #              Contrato (o que o motor usa):
+#                nome                          "bcc" ou "core"
 #                carregar()                    compila e anexa; levanta se falhar
 #                opcionais                     {simbolo: anexou (bool)}
 #                ajustar(indice, valor)        mapa si_nivel (0 nivel, 1 janela)
-#                abrir_canais(tratadores, ao_perder)   uma vez na vida do processo
+#                definir_filtro(pid)           o agente sai das sondas
+#                abrir_canais(tratadores, ao_perder)   uma vez na vida do objeto;
+#                                              tratador(evento) recebe o evento
+#                                              JA decodificado (AUD-110)
 #                sondar(ms)                    drena os canais, chama os tratadores
-#                evento(canal, dados)          evento decodificado, campos nomeados
 #                bytes_do_campo(ev, campo, n)  n bytes crus de um campo do evento
 #                somas_de_io()                 (pid, lidos, gravados, latencia, ops)
 #                por_pid(mapa)                 (pid, valor) de um mapa de contagem
@@ -25,10 +29,6 @@
 # ==============================================================================
 
 import ctypes
-
-# No topo, como estava no motor: sem o python3-bcc a importacao falha e o
-# main.py da a dica de instalacao, em vez de o agente subir sem sondas.
-from bcc import BPF
 
 from src.probes.loader import load_probe_source
 
@@ -57,6 +57,14 @@ SYSCALLS_OPCIONAIS = (
     ("ftruncate", "syscall__ftruncate", "arquivo zerado ou cortado por descritor"),
     ("mknodat", "syscall__mknodat", "arquivo especial criado"),
     ("mknod", "syscall__mknod", "arquivo especial criado"),
+    # [F-436] Sete sondas de baixa frequencia, iguais nos dois motores.
+    ("execveat", "syscall__execveat", "execucao por descritor (sem arquivo)"),
+    ("process_vm_writev", "syscall__process_vm_writev", "escrita em memoria alheia"),
+    ("kexec_file_load", "syscall__kexec_file_load", "troca de kernel por arquivo"),
+    ("chmod", "syscall__chmod", "bit setuid ou setgid ligado"),
+    ("fchmodat", "syscall__fchmodat", "bit setuid ou setgid ligado"),
+    ("io_uring_setup", "syscall__io_uring_setup", "io_uring criado"),
+    ("userfaultfd", "syscall__userfaultfd", "userfaultfd criado"),
 )
 
 # Sondas de funcao interna do kernel (sem prefixo de syscall), opcionais.
@@ -75,6 +83,24 @@ FUNCOES_OPCIONAIS = (
 CANAL_PRINCIPAL = "events"
 CANAIS_OPCIONAIS = (("dns_events", "DNS"), ("tls_events", "TLS/SNI"),
                     ("args_events", "argumentos do execve"))
+
+
+def bytes_do_campo(evento, campo, tamanho):
+    """
+    tamanho bytes crus de um campo do evento, sem o corte no primeiro zero
+    que o ctypes faz ao ler um vetor de char. Serve aos dois motores.
+    """
+    try:
+        deslocamento = getattr(type(evento), campo).offset
+        return ctypes.string_at(ctypes.addressof(evento) + deslocamento, tamanho)
+    except Exception:
+        return bytes(getattr(evento, campo, b"") or b"")[:tamanho]
+
+
+def bcc_importa():
+    """O modulo bcc importado, ou levanta ImportError (so quando o BCC for usado)."""
+    from bcc import BPF   # [AUD-109] Importacao so no motor BCC.
+    return BPF
 
 
 class BackendBcc(object):
@@ -102,6 +128,7 @@ class BackendBcc(object):
         nao tentaria de novo e a leitura rodaria sobre ele).
         """
         try:
+            BPF = bcc_importa()
             self.bpf = BPF(text=load_probe_source("base_trace.c"))
             b = self.bpf
             b.attach_kprobe(event=b.get_syscall_fnname("execve"), fn_name="syscall__execve")
@@ -154,24 +181,35 @@ class BackendBcc(object):
         tabela = self.bpf["si_nivel"]
         tabela[tabela.Key(int(indice))] = tabela.Leaf(int(valor))
 
+    def definir_filtro(self, pid):
+        """No BCC o PID do agente vai compilado no fonte (loader.py)."""
+        return None
+
     # ------------------------------------------------------------------
     # CANAIS DE EVENTOS
     # ------------------------------------------------------------------
+    def _decodifica(self, canal, tratador):
+        """[AUD-110] O tratador recebe o evento decodificado, nunca (cpu, dados, tamanho)."""
+        tabela = self.bpf[canal]
+        return lambda _cpu, dados, _tam: tratador(tabela.event(dados))
+
     def abrir_canais(self, tratadores, ao_perder):
         """
         Abre os canais uma vez na vida do processo. tratadores: {canal:
-        funcao(cpu, dados, tamanho)}; ao_perder(quantos) recebe o aviso de
-        buffer cheio (C-026).
+        funcao(evento)}; ao_perder(quantos) recebe o aviso de buffer cheio
+        (C-026).
         """
         if self._canais_abertos:
             return
-        self.bpf[CANAL_PRINCIPAL].open_perf_buffer(tratadores[CANAL_PRINCIPAL],
-                                                   lost_cb=ao_perder)
+        self.bpf[CANAL_PRINCIPAL].open_perf_buffer(
+            self._decodifica(CANAL_PRINCIPAL, tratadores[CANAL_PRINCIPAL]),
+            lost_cb=ao_perder)
         for canal, desc in CANAIS_OPCIONAIS:
             if canal not in tratadores:
                 continue
             try:
-                self.bpf[canal].open_perf_buffer(tratadores[canal], lost_cb=ao_perder)
+                self.bpf[canal].open_perf_buffer(self._decodifica(canal, tratadores[canal]),
+                                                 lost_cb=ao_perder)
             except Exception as exc:
                 self._log("[!] eBPF: canal %s indisponivel: %s" % (desc, exc))
         self._canais_abertos = True
@@ -184,17 +222,7 @@ class BackendBcc(object):
         """Evento decodificado (estrutura com os campos de base_trace.c)."""
         return self.bpf[canal].event(dados)
 
-    @staticmethod
-    def bytes_do_campo(evento, campo, tamanho):
-        """
-        tamanho bytes crus de um campo do evento, sem o corte no primeiro zero
-        que o ctypes faz ao ler um vetor de char.
-        """
-        try:
-            deslocamento = getattr(type(evento), campo).offset
-            return ctypes.string_at(ctypes.addressof(evento) + deslocamento, tamanho)
-        except Exception:
-            return bytes(getattr(evento, campo, b"") or b"")[:tamanho]
+    bytes_do_campo = staticmethod(bytes_do_campo)
 
     # ------------------------------------------------------------------
     # MAPAS POR PROCESSO

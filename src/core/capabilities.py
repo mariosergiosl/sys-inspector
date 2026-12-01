@@ -87,11 +87,19 @@ def detection_capabilities():
 
     # A presenca do modulo bcc e o que separa um agente capaz de instrumentar o
     # kernel de um que so consegue ler /proc.
+    # [D-051] Dois motores: o CO-RE (objeto pronto, libbpf) e o BCC. O host
+    # instrumenta o kernel quando qualquer um dos dois pode rodar.
     try:
         import bcc            # noqa: F401
-        caps["ebpf"] = True
+        caps["bcc"] = True
     except Exception:
-        caps["ebpf"] = False
+        caps["bcc"] = False
+    try:
+        from src.probes.backend_core import disponivel
+        caps["core"] = bool(disponivel()[0])
+    except Exception:
+        caps["core"] = False
+    caps["ebpf"] = caps["bcc"] or caps["core"]
 
     # cgroup v2 muda como se identifica conteiner e limite de recurso.
     try:
@@ -137,6 +145,8 @@ def summarize(capacidades):
     detectar = capacidades.get("detect") or {}
     partes = []
     partes.append("eBPF" if detectar.get("ebpf") else "SEM eBPF")
+    if detectar.get("core"):
+        partes.append("CO-RE")
     if detectar.get("btf"):
         partes.append("BTF")
     if not detectar.get("root", True):

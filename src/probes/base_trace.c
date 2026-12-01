@@ -279,7 +279,7 @@ static __always_inline int si_pode_enviar(char tipo) {
     switch (tipo) {
     case 'E': case 'S': case 'M': case 'P': case 'G': case 'Z':
     case 'B': case 'C': case 'T': case 'K': case 'L': case 'U':
-    case 'H': case 'J': case 'V':
+    case 'H': case 'J': case 'V': case 'F': case 'I':
         return 1;
     }
     return 0;
@@ -1139,6 +1139,122 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
     data.type_id = 'T';
     data.prio = 1;                          // 1 = pivot_root
     SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nova_raiz);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+// ============================================================================
+// [F-436] SETE SONDAS DE BAIXA FREQUENCIA (2026-12-01), IGUAIS NOS DOIS MOTORES
+// (base_trace.bpf.c no CO-RE, D-047). Mesmos tipos e o mesmo significado de prio:
+//   execveat          'E' proto 1, valor = descritor da pasta (execucao sem
+//                     arquivo: memfd_create seguido de execveat com AT_EMPTY_PATH)
+//   process_vm_writev 'P' prio -2 (escrita na memoria de outro processo)
+//   kexec_file_load   'K' prio 1, valor = tamanho da linha de comando
+//   chmod, fchmodat   'F' so quando o modo liga setuid ou setgid (mode & 06000)
+//   io_uring_setup    'I' prio 0, valor = entradas (caminho que nao passa
+//                     pelas chamadas de sistema que as outras sondas veem)
+//   userfaultfd       'I' prio 1, valor = flags (primitiva de corrida no kernel)
+// ============================================================================
+int syscall__execveat(struct pt_regs *ctx, int dirfd, const char __user *nome,
+                      const char __user *const __user *argv) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'E';
+    // proto 1 marca o execveat: prio, no 'E', e a prioridade do processo.
+    data.proto = 1;
+    data.valor = (u64)dirfd;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)nome);
+    if (!si_pode_enviar(data.type_id)) return 0;
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    int zero = 0;
+    struct args_event_t *ae = args_rascunho.lookup(&zero);
+    if (!ae) return 0;
+    ae->pid = data.pid;
+    ae->mais = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+        ae->args[i * SI_ARG] = 0;
+    const char *arg = NULL;
+    int lidos = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        arg = NULL;
+        if (SAFE_UREAD_N(&arg, sizeof(arg), &argv[i + 1]) || !arg)
+            break;
+        SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg);
+        lidos++;
+    }
+    if (arg) {
+        const char *seguinte = NULL;
+        SAFE_UREAD_N(&seguinte, sizeof(seguinte), &argv[5]);
+        ae->mais = seguinte ? 1 : 0;
+    }
+    if (lidos > 0) args_events.perf_submit(ctx, ae, sizeof(*ae));
+    return 0;
+}
+
+int syscall__process_vm_writev(struct pt_regs *ctx, long pid_alvo) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'P';
+    data.inspector_pid = (u32)pid_alvo;
+    data.prio = -2;                         // -2 = escrita (writev)
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__kexec_file_load(struct pt_regs *ctx, int kernel_fd, int initrd_fd,
+                             unsigned long tamanho, const char __user *linha) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'K';
+    data.prio = 1;                          // 1 = kexec_file_load
+    data.valor = (u64)tamanho;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), linha);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__chmod(struct pt_regs *ctx, const char __user *nome, unsigned int modo) {
+    if (!(modo & 06000)) return 0;          // so setuid ou setgid
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'F';
+    data.valor = (u64)modo;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__fchmodat(struct pt_regs *ctx, int dfd, const char __user *nome,
+                      unsigned int modo) {
+    if (!(modo & 06000)) return 0;
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'F';
+    data.prio = 1;                          // 1 = fchmodat
+    data.valor = (u64)modo;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__io_uring_setup(struct pt_regs *ctx, u32 entradas) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'I';
+    data.prio = 0;                          // 0 = io_uring_setup
+    data.valor = (u64)entradas;
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__userfaultfd(struct pt_regs *ctx, int flags) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'I';
+    data.prio = 1;                          // 1 = userfaultfd
+    data.valor = (u64)flags;
     if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }

@@ -692,6 +692,9 @@ _PROBE_SIGNAL_ROWS = (
     ("time_changes", "File Times Changed (utimensat)", "list", "time_change"),
     ("truncations", "Files Truncated", "list", "file_truncated"),
     ("special_files", "Special Files Created (mknod)", "list", "special_file"),
+    ("execveat_calls", "Executed by Descriptor (execveat)", "list", "execveat"),
+    ("setid_changes", "Setuid/Setgid Bit Set (chmod)", "list", "setid_bit"),
+    ("kernel_primitives", "io_uring / userfaultfd", "list", "kernel_primitive"),
     ("ns_changes", "Namespace Changes", "count", "ns_change"),
     ("kexec_calls", "Kexec Calls", "count", "kexec_load"),
     ("dns_queries", "DNS Queries", "list", "dns_query"),
@@ -2744,6 +2747,39 @@ def render_desfecho_coletores(desfecho):
             % (_esc(texto), len(ruins), itens))
 
 
+NOME_DO_MOTOR = {"core": "CO-RE (libbpf)", "bcc": "BCC"}
+
+
+def render_motor_das_sondas(motor, comparacao=None):
+    """
+    [D-051, F-454] Linha com o motor de sondas que fez a captura e o motivo,
+    e, no modo comparar, a contagem de eventos de cada motor por tipo.
+    Captura anterior ao registro diz isso.
+    """
+    if not isinstance(motor, dict):
+        return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>"
+                "Motor das sondas nao registrado nesta captura.</div>")
+    nome = NOME_DO_MOTOR.get(motor.get("motor"), motor.get("motor") or "nenhum")
+    linha = ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Motor das sondas: "
+             "<b style='color:#ddd'>%s</b> (%s)</div>"
+             % (_esc(nome), _esc(motor.get("motivo") or "")))
+    if not isinstance(comparacao, dict) or not comparacao.get("por_tipo"):
+        return linha
+    linhas = "".join(
+        "<tr><td>%s</td><td>%s</td><td>%s</td></tr>"
+        % (_esc(t), _esc(v.get("principal")), _esc(v.get("secundario")))
+        for t, v in sorted(comparacao["por_tipo"].items()))
+    dif = comparacao.get("diferencas") or []
+    resumo = ("as contagens batem em todos os tipos" if not dif else
+              "diferenca nos tipos: %s" % ", ".join(dif))
+    return linha + (
+        "<details style='font-size:11px;color:#a0a0a0;margin:4px 0'><summary>"
+        "Comparacao dos motores nesta janela: %s</summary><table class='ctx-tbl'>"
+        "<tr><th>tipo</th><th>%s</th><th>%s</th></tr>%s</table></details>"
+        % (_esc(resumo), _esc(NOME_DO_MOTOR.get(comparacao.get("principal"), "principal")),
+           _esc(NOME_DO_MOTOR.get(comparacao.get("secundario"), "secundario")), linhas))
+
+
 # [F-233, D-034] Nome do script do cenario de teste. E a UNICA coisa do
 # cenario mapeada diretamente: o aviso diz que ele rodava, e nao separa quais
 # achados vieram dele (se separasse, a afericao seria circular).
@@ -2823,6 +2859,8 @@ def generate_report(inventory, process_tree, output_file, version,
             inventory.get('custody_capture')) + render_aferimento(aferir(
             inventory.get('chaos_check'), inventory.get('processes'), findings))
             + render_desfecho_coletores(inventory.get('collector_outcome'))
+            + render_motor_das_sondas(inventory.get('probe_engine'),
+                                      inventory.get('probe_engine_comparison'))
             + render_findings_panel(findings))
         # Contagem de achados que exigem atencao, exibida na propria aba.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)

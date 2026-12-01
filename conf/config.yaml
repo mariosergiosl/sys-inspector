@@ -258,6 +258,15 @@ daemon:
   #             stored too, and disk I/O and opened files are summed per process.
   probe_mode: hibrido
 
+  # Probe engine (D-051). auto: CO-RE first (kernel with BTF, 5.8 or newer, and
+  # the libbpf1 package; no compiler and no kernel headers on the host), BCC when
+  # CO-RE cannot run or fails to load. core or bcc force one engine. comparar:
+  # CO-RE feeds the capture and BCC runs alongside only counting events, for the
+  # first probe_compare_captures captures (lab validation, SLE and openSUSE only).
+  # The engine used and the reason go to the log and to the report.
+  probe_engine: auto
+  probe_compare_captures: 3
+
   # Escalation (hibrido and continuo): a trigger rule hit starts a full capture
   # at once, and each NEW finding (Medium or above) of an escalation capture
   # asks for the next one. Limits: min_interval seconds between escalation

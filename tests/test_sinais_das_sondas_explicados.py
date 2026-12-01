@@ -59,7 +59,7 @@ def test_disparado_continua_no_topo_com_explicacao():
     topo, demais = html.split("<details", 1)
     assert "Exec Mem Grants (mprotect)" in topo and ">8<" in topo
     assert hr._esc(_explicacao("exec_mem_grant")) in topo
-    assert "Demais sinais: 18 sem disparo" in demais
+    assert "Demais sinais: 21 sem disparo" in demais
 
 
 def test_abrir_o_bloco_mostra_a_explicacao_e_a_dica_no_navegador():

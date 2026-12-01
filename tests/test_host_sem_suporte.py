@@ -27,7 +27,9 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def _conferir(**k):
     base = dict(release="6.4.0-150600.23.103-default", euid=0, python=(3, 6),
                 sistema="Linux", existe=lambda p: True, importar_bcc=lambda: None,
-                existe_arquivo=lambda p: False)
+                existe_arquivo=lambda p: False,
+                # D-051: host bom tem o CO-RE; os casos do BCC o tiram.
+                core=lambda: (True, ""))
     base.update(k)
     return rq.conferir_host(**base)
 
@@ -56,17 +58,17 @@ def test_kernel_anterior_ao_validado_so_avisa():
 
 def test_sem_root_sem_bcc_sem_cabecalhos_cada_um_dito():
     recusas, _a = _conferir(euid=1000, importar_bcc=lambda: "ImportError: No module named bcc",
-                            existe=lambda p: False)
-    assert _requisitos(recusas) == ["execucao como root", "modulo python3-bcc",
+                            existe=lambda p: False, core=lambda: (False, "kernel sem BTF"))
+    assert _requisitos(recusas) == ["execucao como root", "motor CO-RE", "modulo python3-bcc",
                                     "cabecalhos do kernel em uso"]
     texto = rq.texto_da_recusa(recusas)
-    assert texto.startswith("[RECUSA] O agente nao sobe neste host: 3 requisito(s)")
+    assert texto.startswith("[RECUSA] O agente nao sobe neste host: 4 requisito(s)")
     assert "uid efetivo 1000" in texto and "No module named bcc" in texto
     assert "/lib/modules/6.4.0-150600.23.103-default/build" in texto
 
 
 def test_cabecalhos_embutidos_no_kernel_bastam():
-    recusas, _a = _conferir(existe=lambda p: False,
+    recusas, _a = _conferir(existe=lambda p: False, core=lambda: (False, "kernel sem BTF"),
                             existe_arquivo=lambda p: p == rq.KHEADERS)
     assert recusas == []
 
@@ -79,7 +81,7 @@ def test_python_antigo_e_sistema_que_nao_e_linux():
 def test_main_confere_antes_de_gravar_e_unit_nao_reinicia():
     with open(os.path.join(RAIZ, "main.py"), encoding="utf-8") as arq:
         fonte = arq.read()
-    assert fonte.index("conferir_host()") < fonte.index("ensure_crypto_environment")
+    assert fonte.index("conferir_host(") < fonte.index("ensure_crypto_environment")
     assert "sys.exit(SAIDA_HOST_SEM_SUPORTE)" in fonte
     with open(os.path.join(RAIZ, "systemd", "sys-inspector.service"), encoding="utf-8") as arq:
         assert "RestartPreventExitStatus=%d" % rq.SAIDA_HOST_SEM_SUPORTE in arq.read()

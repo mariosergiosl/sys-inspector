@@ -15,6 +15,7 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
 
 ## Funcionalidades (v1.4.1)
 
+* **Próxima versão (ainda não publicada): Dois motores de sondas, CO-RE primeiro:** Em kernel com BTF (5.8 ou mais novo) o agente carrega um objeto CO-RE já compilado pela libbpf, sem compilador e sem cabeçalhos do kernel no host; em kernel mais antigo, ou quando o CO-RE não carrega, usa o BCC. O relatório diz com qual motor cada captura foi feita e por quê. Um modo de comparação roda os dois motores na mesma janela e conta os eventos de cada um, para validação em laboratório. Sete sondas novas nos dois motores: execveat, process_vm_writev, kexec_file_load, bit setuid ou setgid (chmod), io_uring_setup e userfaultfd. O agente ocioso envia um heartbeat de tamanho fixo (vitais do host, saúde do agente, alarmes de arquivos vigiados, contadores de socket) que pode disparar uma captura, com ajustes da escalada por agente e retenção por tipo de captura.
 * **Próxima versão (ainda não publicada): Vulnerabilidades pelo que está em execução:** O servidor cruza o inventário de pacotes de cada captura com o OVAL da SUSE do produto do host, o EPSS e o KEV da CISA, e prioriza pelo que está em uso e exposto. Abas novas mostram a coleta e a custódia frente à RFC 3227, à ISO/IEC 27037 e ao NIST SP 800-86, e a resposta do D3FEND e os controles do NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001 e PCI DSS de cada técnica ATT&CK. Uma página em três camadas liga fato, resposta e governança; uma página de pacotes mostra o inventário completo e baixa o SBOM (CycloneDX 1.5, SPDX 2.3); a tela Fontes lista os dados guardados. O certificado autoassinado passou a levar os nomes e endereços da máquina.
 
 * **Alterado na v1.4.1 - Todo campo vazio diz o que é:** Nenhuma tela mostra mais um traço sozinho. O estado "olhou e não havia" do relatório diz "nada encontrado", e as demais células vazias dizem o que aconteceu no contexto delas, como "sem captura" numa hora sem capturas. O bloco de encaminhamento de cada achado passou a se chamar "Encaminhamento para análise".
@@ -57,10 +58,12 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
 
 ## Requisitos
 
-* Kernel Linux 4.15+ (5.x+ recomendado para suporte a BTF).
+* Kernel Linux 4.15+.
 * Privilégios de root (`sudo`).
 * Python 3.6+.
-* BCC Tools (`python3-bcc`).
+* Motor de sondas, um dos dois (o agente escolhe na subida, CO-RE primeiro):
+  * CO-RE: kernel com BTF (`/sys/kernel/btf/vmlinux`, 5.8 ou mais novo) e `libbpf1` (1.0 ou mais nova). Sem compilador e sem cabeçalhos do kernel no host.
+  * BCC: `python3-bcc` mais os cabeçalhos do kernel em uso (`kernel-devel` no SLE e no openSUSE).
 * `iproute2` (para o comando `tc`, necessário apenas para o Chaos Maker).
 * Bibliotecas Python adicionais: `flask`, `cryptography`, `pyyaml`.
 

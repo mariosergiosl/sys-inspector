@@ -1,4 +1,6 @@
 include src/probes/base_trace.c
+# [D-051] Fontes do objeto CO-RE, compilado no %build do RPM.
+include src/probes/core/base_trace.bpf.c src/probes/core/common.h src/probes/core/Makefile
 recursive-include conf *
 recursive-include tools *
 include README.md

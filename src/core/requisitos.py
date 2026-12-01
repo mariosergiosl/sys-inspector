@@ -51,9 +51,18 @@ def _bcc_importa():
         return "%s: %s" % (type(exc).__name__, exc)
 
 
+def _core_disponivel():
+    """(True, "") quando o motor CO-RE pode carregar; (False, motivo) quando nao."""
+    try:
+        from src.probes.backend_core import disponivel
+        return disponivel()
+    except Exception as exc:
+        return False, "conferencia do CO-RE falhou: %s" % exc
+
+
 def conferir_host(release=None, euid=None, python=None, sistema=None,
                   existe=os.path.isdir, importar_bcc=_bcc_importa,
-                  existe_arquivo=os.path.isfile):
+                  existe_arquivo=os.path.isfile, core=_core_disponivel, motor="auto"):
     """
     Confere se o agente pode capturar neste host.
 
@@ -65,6 +74,9 @@ def conferir_host(release=None, euid=None, python=None, sistema=None,
         existe (callable): teste de pasta (trocado nos testes).
         existe_arquivo (callable): teste de arquivo (trocado nos testes).
         importar_bcc (callable): devolve o erro da importacao do bcc ou None.
+        core (callable): (pode, motivo) do motor CO-RE (trocado nos testes).
+        motor (str): daemon.probe_engine; auto aceita o host que roda qualquer
+                     um dos dois motores (D-051).
 
     Returns:
         tuple: (recusas, avisos). Cada item e um dict com "requisito",
@@ -101,22 +113,46 @@ def conferir_host(release=None, euid=None, python=None, sistema=None,
         recusa("execucao como root", "uid efetivo %s" % euid,
                "carregar sondas eBPF exige root; rode o agente como root "
                "(a unit sys-inspector.service ja roda)")
-    if versao is not None and versao >= KERNEL_MINIMO:
-        erro_bcc = importar_bcc()
-        if erro_bcc:
-            recusa("modulo python3-bcc", erro_bcc,
-                   "instalar o pacote python3-bcc da distribuicao")
-        # O BCC compila as sondas contra os cabecalhos do kernel em uso: a
-        # pasta build do kernel-devel, ou os embutidos no proprio kernel
-        # (CONFIG_IKHEADERS, /sys/kernel/kheaders.tar.xz), segundo o INSTALL.md
-        # do BCC (lido em 2026-11-30).
-        cabecalhos = "/lib/modules/%s/build" % release
-        if not existe(cabecalhos) and not existe_arquivo(KHEADERS):
-            recusa("cabecalhos do kernel em uso",
-                   "%s e %s ausentes" % (cabecalhos, KHEADERS),
-                   "instalar os cabecalhos do kernel %s (kernel-devel no SLE e "
-                   "no openSUSE), ou carregar o modulo kheaders quando o kernel "
-                   "o traz" % release)
+    # [AUD-118] Kernel de versao nao reconhecida tambem passa pela conferencia
+    # dos motores (antes pulava a do BCC).
+    if versao is None or versao >= KERNEL_MINIMO:
+        # [D-051] CO-RE primeiro; o BCC so e exigido quando o CO-RE nao pode.
+        pode_core, motivo_core = (False, "motor BCC pedido na configuracao") \
+            if motor == "bcc" else core()
+        faltas_bcc = []
+        if motor != "core" and not pode_core:
+            erro_bcc = importar_bcc()
+            if erro_bcc:
+                faltas_bcc.append(("modulo python3-bcc", erro_bcc,
+                                   "instalar o pacote python3-bcc da distribuicao"))
+            # O BCC compila as sondas contra os cabecalhos do kernel em uso: a
+            # pasta build do kernel-devel, ou os embutidos no proprio kernel
+            # (CONFIG_IKHEADERS, /sys/kernel/kheaders.tar.xz), segundo o
+            # INSTALL.md do BCC (lido em 2026-11-30).
+            cabecalhos = "/lib/modules/%s/build" % release
+            if not existe(cabecalhos) and not existe_arquivo(KHEADERS):
+                faltas_bcc.append((
+                    "cabecalhos do kernel em uso",
+                    "%s e %s ausentes" % (cabecalhos, KHEADERS),
+                    "instalar os cabecalhos do kernel %s (kernel-devel no SLE e "
+                    "no openSUSE), ou carregar o modulo kheaders quando o kernel "
+                    "o traz" % release))
+        if pode_core:
+            pass
+        elif motor == "core":
+            recusa("motor CO-RE (daemon.probe_engine: core)", motivo_core,
+                   "kernel com BTF (5.8 ou mais novo) e o pacote libbpf1; ou "
+                   "probe_engine: auto para usar o BCC")
+        elif faltas_bcc:
+            if motor != "bcc":
+                recusa("motor CO-RE", motivo_core,
+                       "kernel com BTF (5.8 ou mais novo) e o pacote libbpf1, ou "
+                       "o motor BCC abaixo")
+            for requisito, encontrado, acao in faltas_bcc:
+                recusa(requisito, encontrado, acao)
+        elif motor != "bcc":
+            avisos.append({"requisito": "motor CO-RE", "encontrado": motivo_core,
+                           "acao": "o agente usa o BCC neste host"})
     return recusas, avisos
 
 

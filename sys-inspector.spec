@@ -14,13 +14,19 @@ License:        AGPL-3.0-only
 URL:            https://github.com/mariosergiosl/sys-inspector
 Source0:        %{name}-%{version}.tar.gz
 
-BuildArch:      noarch
+# [D-051, F-438] O pacote deixou de ser noarch: o objeto CO-RE das sondas
+# (base_trace.bpf.o) e compilado por arquitetura, e vai no subpacote agent. O
+# codigo Python continua o mesmo em todas; server e scenarios seguem noarch.
 
 # Build Dependencies
 BuildRequires:  python3-devel
 BuildRequires:  python3-setuptools
 BuildRequires:  fdupes
 BuildRequires:  systemd-rpm-macros
+BuildRequires:  clang
+BuildRequires:  llvm
+BuildRequires:  bpftool
+BuildRequires:  libbpf-devel
 
 # ------------------------------------------------------------------------------
 # DEPENDENCIAS POR PAPEL
@@ -63,9 +69,12 @@ Designed for SREs and Forensic Analysts.
 %package agent
 Summary:        Sys-Inspector collection agent (eBPF)
 Requires:       %{name} = %{version}-%{release}
-Requires:       python3-bcc
-Requires:       kernel-devel
+# [D-051] CO-RE e o motor padrao: libbpf e o objeto pronto, sem compilador e sem
+# cabecalhos no host. BCC e kernel-devel ficam como reserva para kernel sem BTF.
+Requires:       libbpf1
 Requires:       binutils
+Recommends:     python3-bcc
+Recommends:     kernel-devel
 %if 0%{?suse_version}
 Recommends:     %{name}-scenarios = %{version}-%{release}
 %endif
@@ -87,6 +96,7 @@ already been collected on it.
 # ------------------------------------------------------------------------------
 %package server
 Summary:        Sys-Inspector central server (fleet, ingestion, reports)
+BuildArch:      noarch
 Requires:       %{name} = %{version}-%{release}
 Requires:       python3-Flask
 
@@ -103,6 +113,7 @@ no listening service.
 # ------------------------------------------------------------------------------
 %package scenarios
 Summary:        Sys-Inspector detection test scenarios (laboratory only)
+BuildArch:      noarch
 Requires:       %{name} = %{version}-%{release}
 
 %description scenarios
@@ -126,6 +137,14 @@ each scenario is declared alongside it.
 
 %build
 %python3_build
+# [D-051] Objeto CO-RE das sondas. vmlinux.h vem do BTF do kernel da maquina de
+# construcao; o CO-RE ajusta os deslocamentos no host na hora da carga. Sem BTF
+# aqui o objeto nao e gerado e o agente usa o BCC (o log e o relatorio dizem).
+if [ -r /sys/kernel/btf/vmlinux ]; then
+    make -C src/probes/core
+else
+    echo "WARNING: /sys/kernel/btf/vmlinux ausente; objeto CO-RE nao gerado"
+fi
 
 %install
 %python3_install
@@ -150,6 +169,11 @@ fi
 # link do servidor era criado antes dele e o rpmbuild parava (AUD-050).
 mkdir -p %{buildroot}%{_sbindir}
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}
+# Objeto CO-RE no subpacote agent (procurado tambem aqui por backend_core.py).
+mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
+if [ -f src/probes/core/base_trace.bpf.o ]; then
+    install -m 0644 src/probes/core/base_trace.bpf.o %{buildroot}%{_prefix}/lib/sys-inspector/
+fi
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 
 %pre
@@ -199,6 +223,7 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 
 %files agent
 %defattr(-,root,root,-)
+%{_prefix}/lib/sys-inspector/
 
 %files server
 %defattr(-,root,root,-)

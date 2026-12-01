@@ -22,6 +22,7 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
 
 ## Features (v1.4.1)
 
+* **Next version (not released yet): Two probe engines, CO-RE first:** On a kernel with BTF (5.8 or newer) the agent loads a prebuilt CO-RE object through libbpf, with no compiler and no kernel headers on the host; on an older kernel, or when CO-RE fails to load, it falls back to BCC. The report says which engine made each capture and why. A comparison mode runs both engines on the same window and counts the events of each, for lab validation. Seven new probes in both engines: execveat, process_vm_writev, kexec_file_load, setuid or setgid bit (chmod), io_uring_setup and userfaultfd. The idle agent sends a fixed-size heartbeat (host vitals, agent health, watched-file alarms, socket counters) that can start a capture, with per-agent escalation settings and retention per capture type.
 * **Next version (not released yet): Vulnerabilities by what is running:** The server crosses each capture's package inventory with the SUSE OVAL of the host product, EPSS and the CISA KEV, and ranks by what is in use and exposed. New tabs show collection and custody against RFC 3227, ISO/IEC 27037 and NIST SP 800-86, and the D3FEND response and the NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001 and PCI DSS controls of each ATT&CK technique. A three-layer page links fact, response and governance; a packages page shows the full inventory and downloads the SBOM (CycloneDX 1.5, SPDX 2.3); a Fontes screen lists the stored data. The self-signed certificate now carries the host names and addresses.
 
 * **Changed in v1.4.1 - Every empty field says what it is:** No screen shows a bare dash any more. The report's "looked and found nothing" state reads "nada encontrado" (nothing found), and other empty cells say what happened in their context, such as "sem captura" for an hour without captures. The referral block of every finding is now "Encaminhamento para analise".
@@ -64,10 +65,12 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
 
 ## Requirements
 
-* Linux Kernel 4.15+ (5.x+ recommended for BTF support).
+* Linux Kernel 4.15+.
 * Root privileges (`sudo`).
 * Python 3.6+.
-* BCC Tools (`python3-bcc`).
+* Probe engine, one of the two (the agent picks at start, CO-RE first):
+  * CO-RE: kernel with BTF (`/sys/kernel/btf/vmlinux`, 5.8 or newer) and `libbpf1` (1.0 or newer). No compiler and no kernel headers on the host.
+  * BCC: `python3-bcc` plus the headers of the running kernel (`kernel-devel` on SLE and openSUSE).
 * `iproute2` (for `tc` command, required only for Chaos Maker).
 * Additional Python libs: `flask`, `cryptography`, `pyyaml`.
 

@@ -85,7 +85,8 @@ def test_the_bpf_object_is_also_created_only_once(monkeypatch):
     motor = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
     vivo = object()
     motor.backend = vivo
-    monkeypatch.setattr(E, "BackendBcc", lambda *a, **k: (_ for _ in ()).throw(
+    # D-051: o motor de sondas nasce em criar_motor (CO-RE ou BCC).
+    monkeypatch.setattr(E, "criar_motor", lambda *a, **k: (_ for _ in ()).throw(
         AssertionError("recriou o motor de sondas")))
     motor._init_bpf()
     assert motor.backend is vivo

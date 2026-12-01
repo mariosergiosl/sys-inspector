@@ -1119,9 +1119,20 @@ class DaemonController:
         # Sondas que nao carregaram tornam a captura sem eventos de kernel; isso
         # tem de aparecer junto dos demais desfechos, e nao so no console.
         falha_bpf = getattr(engine, "falha_bpf", None)
+        # [AUD-115] Leitura que parou no meio tambem e falha da coleta eBPF.
+        falha_leitura = getattr(engine, "falha_leitura", None)
+        motivo_bpf = falha_bpf or (falha_leitura and "leitura das sondas parou: %s"
+                                   % falha_leitura)
         desfecho.append({"coletor": "eBPF probes",
-                         "situacao": "falhou" if falha_bpf else "concluido",
-                         **({"motivo": falha_bpf} if falha_bpf else {})})
+                         "situacao": "falhou" if motivo_bpf else "concluido",
+                         **({"motivo": motivo_bpf} if motivo_bpf else {})})
+        # [D-051, F-454] Qual motor fez a captura, por que, e a comparacao.
+        motor = getattr(engine, "motor_info", None)
+        if isinstance(motor, dict):
+            full_data['probe_engine'] = dict(motor)
+        comparacao = getattr(engine, "comparacao", None)
+        if comparacao:
+            full_data['probe_engine_comparison'] = comparacao
         findings = collect_findings(full_data['processes'], self.config,
                                     desfecho=desfecho)
         full_data['collector_outcome'] = desfecho
