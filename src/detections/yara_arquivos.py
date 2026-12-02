@@ -13,10 +13,47 @@
 # ==============================================================================
 
 import hashlib
+import logging
 import os
+import stat
 
 from src.core.findings import Finding, SEV_HIGH, SRC_HEURISTIC, CONF_PROBABLE, make_referral
 from src.detections._comum import NaoExecutado, caminho, descricao_do_processo
+
+LOG = logging.getLogger("Deteccao")
+
+
+def ler_executavel(contexto, pid, exe, teto):
+    """
+    Bytes do executavel do processo: pelo /proc/<pid>/exe (o que roda, mesmo
+    apagado do disco). [AUD-138] Na falta dele, o caminho em disco so quando
+    nao e link simbolico nem outra coisa que arquivo regular, e nunca para
+    executavel marcado "(deleted)" (o nome no disco ja pode ser outro arquivo).
+    None quando nao ha o que ler ou passa do teto.
+    """
+    arquivo = caminho(contexto, "/proc", str(pid), "exe")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    if not os.path.exists(arquivo):
+        if not exe or exe.endswith(" (deleted)") or exe.startswith("/memfd:"):
+            return None
+        arquivo = caminho(contexto, exe)
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(arquivo, flags)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > teto:
+            return None
+        with os.fdopen(fd, "rb") as arq:
+            fd = None
+            return arq.read(teto)
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 META = {
     "nome": "yara_arquivos",
@@ -74,19 +111,19 @@ def detectar(contexto, yara_mod=None):
             raise NaoExecutado("modulo yara-python nao instalado")
     regras, nomes = carregar_regras(pasta, yara_mod)
     teto = int(cfg.get("max_mb", 20)) * 1048576
+    tempo = max(1, int(cfg.get("timeout_s", 10)))
     achados = []
     for pid, no, exe in alvos(contexto, int(cfg.get("max_files", 50))):
-        arquivo = caminho(contexto, "/proc", str(pid), "exe")
-        if not os.path.exists(arquivo):
-            arquivo = caminho(contexto, exe)
-        try:
-            if os.path.getsize(arquivo) > teto:
-                continue
-            with open(arquivo, "rb") as arq:
-                dados = arq.read(teto)
-        except OSError:
+        dados = ler_executavel(contexto, pid, exe, teto)
+        if dados is None:
             continue
-        for casou in regras.match(data=dados):
+        try:
+            # [AUD-132] Regra com retrocesso caro nao prende a captura.
+            casados = regras.match(data=dados, timeout=tempo)
+        except Exception as exc:
+            LOG.warning("[YARA] pid %s (%s): %s: %s", pid, exe, type(exc).__name__, exc)
+            continue
+        for casou in casados:
             achados.append(Finding(
                 title="YARA rule %s matched %s" % (casou.rule, exe),
                 severity=SEV_HIGH, source=SRC_HEURISTIC, category="ioc", target=exe,

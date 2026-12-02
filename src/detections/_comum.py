@@ -62,5 +62,29 @@ def nome_do_programa(no):
     return os.path.basename(cmd[0]) if cmd else ""
 
 
+# [AUD-131] Diretorios onde fica o programa instalado pelo sistema: os do
+# AUD-058 (src/collectors/process_security.py) mais /opt, onde navegadores
+# empacotados pelo fabricante se instalam (so root escreve ali).
+DIRS_DE_PROGRAMA_INSTALADO = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/",
+                              "/usr/lib64/", "/usr/libexec/", "/lib/", "/lib64/", "/opt/")
+
+
+def programa_instalado(no):
+    """
+    [AUD-131] Nome do programa so quando o executavel prova quem ele e:
+    instalado num diretorio do sistema, ainda no disco e fora de /memfd:.
+    Senao "" (nenhum dono legitimo). Sem exe_path, o nome do comando (captura
+    antiga), como antes.
+    """
+    exe = (no.get("exe_path") or "").strip()
+    if exe:
+        if (exe.startswith("/memfd:") or exe.endswith(" (deleted)")
+                or not exe.startswith(DIRS_DE_PROGRAMA_INSTALADO)):
+            return ""
+        return os.path.basename(exe)
+    cmd = (no.get("cmd") or "").split()
+    return os.path.basename(cmd[0]) if cmd else ""
+
+
 def descricao_do_processo(pid, no):
     return "pid %s (%s)" % (pid, (no.get("cmd") or nome_do_programa(no) or "?")[:120])

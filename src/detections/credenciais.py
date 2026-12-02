@@ -14,7 +14,8 @@
 import re
 
 from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_EBPF, CONF_PROBABLE
-from src.detections._comum import nome_do_programa, descricao_do_processo
+from src.detections._comum import (nome_do_programa, descricao_do_processo,
+                                    programa_instalado)
 
 META = {
     "nome": "credenciais",
@@ -49,9 +50,12 @@ def detectar(contexto):
         if not isinstance(no, dict):
             continue
         programa = nome_do_programa(no)
+        # [AUD-131] Dono legitimo so pelo executavel instalado: "ssh" copiado
+        # para /tmp ou rodando apagado nao passa pela lista.
+        dono = programa_instalado(no)
         for arquivo in sorted(no.get("open_files") or []):
             for padrao, oque, tecnica, severidade, donos in ALVOS:
-                if not padrao.search(arquivo) or programa in donos:
+                if not padrao.search(arquivo) or (dono and dono in donos):
                     continue
                 achados.append(Finding(
                     title="Credential file opened by %s: %s" % (programa or "?", oque),

@@ -144,7 +144,7 @@ def test_yara_desligado_sem_regras_e_com_regra(tmp_path):
     (raiz / "tmp" / "x").write_bytes(b"MZ conteudo")
 
     class _Regras(object):
-        def match(self, data=None):
+        def match(self, data=None, timeout=None):
             return [types.SimpleNamespace(rule="X", tags=["teste"])] if b"MZ" in data else []
     falso = types.SimpleNamespace(compile=lambda filepaths=None: _Regras())
     achados = yara_arquivos.detectar(_ctx(tmp_path, procs, cfg, raiz=raiz), yara_mod=falso)

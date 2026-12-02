@@ -57,8 +57,27 @@ class TestScriptDeSubida(unittest.TestCase):
 
     def test_espacos_do_host(self):
         texto = ler("run-agent.sh")
-        for opcao in ("--privileged", "--pid=host", "--network=host"):
+        for opcao in ("--pid=host", "--network=host"):
             self.assertIn(opcao, texto)
+
+    @unittest.skipUnless(TEM_BASH, "precisa de bash")
+    def test_aud_137_capacidades_no_lugar_de_privileged(self):
+        """REPROVA ef86dc5: --privileged irrestrito e BTF em leitura e escrita."""
+        saida = subprocess.run(["bash", os.path.join(PASTA, "run-agent.sh"), "-n"],
+                               stdout=subprocess.PIPE, universal_newlines=True, timeout=30).stdout
+        self.assertNotIn("--privileged", saida)
+        for cap in ("BPF", "PERFMON", "SYS_PTRACE"):
+            self.assertIn("--cap-add %s" % cap, saida)
+        if os.path.isdir("/sys/kernel/btf"):
+            self.assertIn("-v /sys/kernel/btf:/sys/kernel/btf:ro", saida)
+        com_p = subprocess.run(["bash", os.path.join(PASTA, "run-agent.sh"), "-n", "-P"],
+                               stdout=subprocess.PIPE, universal_newlines=True, timeout=30).stdout
+        self.assertIn("--privileged", com_p)
+
+    def test_aud_137_copia_do_pacote_sob_selinux(self):
+        texto = ler("run-agent.sh")
+        bloco = texto[texto.index("Preparing the volumes"):texto.index("Starting the agent")]
+        self.assertIn("--security-opt label=disable", bloco)
 
     def test_caminhos_do_host_so_leitura(self):
         texto = ler("run-agent.sh")
@@ -108,8 +127,23 @@ class TestScriptDeEntrada(unittest.TestCase):
         self.assertIn("no entry bundle", saida.stdout)
         self.assertEqual(os.listdir(os.path.join(self.tmp, "config")), [])
 
+    def test_aud_135_provisionamento_que_falhou_e_refeito(self):
+        """REPROVA ef86dc5: o config.yaml nascia antes do init-agent e travava o laco."""
+        btf = os.path.join(self.tmp, "btf")
+        open(btf, "w").close()
+        config = os.path.join(self.tmp, "config")
+        os.makedirs(config)
+        with open(os.path.join(config, "agent-bundle.tar.gz"), "wb") as arq:
+            arq.write(b"nao e um pacote")
+        for _ in range(2):
+            saida = self._rodar(SI_BTF=btf)
+            self.assertEqual(saida.returncode, 1, saida.stdout)
+            self.assertIn("Provisioning failed", saida.stdout)
+            self.assertFalse(os.path.exists(os.path.join(config, ".provisioned")))
+            self.assertTrue(os.path.exists(os.path.join(config, "agent-bundle.tar.gz")))
+
     def test_ajuda_e_versao(self):
-        for opcao, trecho in (("--help", "--pid=host"), ("--version", "1.0")):
+        for opcao, trecho in (("--help", "--pid=host"), ("--version", "1.1")):
             saida = subprocess.run(["bash", os.path.join(PASTA, "entrypoint.sh"), opcao],
                                    stdout=subprocess.PIPE, universal_newlines=True, timeout=30)
             self.assertEqual(saida.returncode, 0)

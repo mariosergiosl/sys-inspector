@@ -12,6 +12,7 @@
 
 import hashlib
 import os
+import stat
 
 from src.core.findings import (Finding, SEV_HIGH, SEV_INFO, SEV_MEDIUM, SRC_HEURISTIC,
                                CONF_CONFIRMED)
@@ -49,16 +50,39 @@ def ler_contas(contexto):
     return contas
 
 
+def ler_arquivo_comum(arquivo, teto):
+    """
+    [AUD-133] Texto de um arquivo controlado por usuario local, lido como root:
+    sem seguir link simbolico no ultimo componente, sem bloquear em FIFO e so
+    se for arquivo regular. None quando nao da para ler assim.
+    """
+    try:
+        fd = os.open(arquivo, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with os.fdopen(fd, "rb") as arq:
+            fd = None
+            return arq.read(teto).decode("utf-8", "replace")
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def ler_chaves(contexto, home):
     """{arquivo: [linhas de chave]} dos authorized_keys da conta (so os que existem)."""
     saida = {}
     for rel in ARQUIVOS_DE_CHAVE:
         arquivo = os.path.join(home or "/nonexistent", rel)
-        try:
-            with open(caminho(contexto, arquivo), "r", errors="replace") as arq:
-                linhas = [l.strip() for l in arq.read(1024 * 1024).splitlines()]
-        except OSError:
+        texto = ler_arquivo_comum(caminho(contexto, arquivo), 1024 * 1024)
+        if texto is None:
             continue
+        linhas = [l.strip() for l in texto.splitlines()]
         saida[arquivo] = sorted(hashlib.sha256(l.encode()).hexdigest()[:16]
                                 for l in linhas if l and not l.startswith("#"))
     return saida

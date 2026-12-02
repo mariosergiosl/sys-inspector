@@ -66,9 +66,19 @@ TABELAS = (
     ("agent_settings", "agent_uuid"),
     ("retention_settings", "tipo"),
     ("evidence_access", "id"),
+    # [AUD-134] Conformidade (OpenSCAP), conferencia do registro de acessos,
+    # usuarios do painel e certificados dos agentes. Sessoes e tentativas de
+    # login nao sao copiadas: quem entra de novo no servidor novo abre outra.
+    ("scap_runs", "id"),
+    ("evidence_access_conferencia", "id"),
+    ("painel_usuarios", "id"),
+    ("agent_certificates", "id"),
+    ("agent_enrollment_tokens", "id"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
-                 "heartbeats", "evidence_access")
+                 "heartbeats", "evidence_access", "scap_runs",
+                 "evidence_access_conferencia", "painel_usuarios",
+                 "agent_certificates", "agent_enrollment_tokens")
 # Chave de texto: a ordem do ORDER BY muda entre os motores (idioma do banco no
 # PostgreSQL, binaria no SQLite), entao essas tabelas sao ordenadas em Python.
 # Sao as pequenas (um registro por agente); as grandes tem chave inteira e sao
@@ -96,6 +106,13 @@ def criar_esquema(destino, pasta_estado):
     from src.core.acessos import RegistroDeAcessos
     from src.core.retention import RetentionPolicy
     RegistroDeAcessos(destino)
+    from src.core.scap import ScapStore
+    from src.core.autenticacao import Autenticacao, Cofre
+    from src.core.mtls import Certificados
+    ScapStore(destino)
+    # Cofre sem uso aqui: so o esquema das tabelas do login.
+    Autenticacao(destino, Cofre(os.path.join(pasta_estado, "auth-secret.key")))
+    Certificados(destino)
     pol = RetentionPolicy(destino)
     from contextlib import closing
     with closing(pol._conn()) as conn:
@@ -213,7 +230,18 @@ def copiar(origem, destino, substituir=False, saida=print):
                 for t, n in com_dados:
                     saida("--- Removendo do destino: %d linha(s) de %s" % (n, t))
                 for t, _ in com_dados:
-                    dest.execute("DELETE FROM %s" % t)
+                    if t == "evidence_access" and sqldb.motor_da_conexao(dest) ==                             sqldb.MOTOR_POSTGRESQL:
+                        # O registro de acessos e so de acrescimo (gatilho);
+                        # --substituir e a ordem explicita de apagar.
+                        saida("--- Gatilho de so-acrescimo de evidence_access "
+                              "suspenso para a substituicao")
+                        dest.execute("ALTER TABLE evidence_access DISABLE TRIGGER "
+                                     "trg_evidence_access_so_acrescimo")
+                        dest.execute("DELETE FROM %s" % t)
+                        dest.execute("ALTER TABLE evidence_access ENABLE TRIGGER "
+                                     "trg_evidence_access_so_acrescimo")
+                    else:
+                        dest.execute("DELETE FROM %s" % t)
                 dest.commit()
 
             criar_esquema(destino, pasta)

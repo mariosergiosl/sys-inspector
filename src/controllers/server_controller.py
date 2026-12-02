@@ -1015,7 +1015,31 @@ def _lista_de_regras(nomes, teto=60):
     return texto
 
 
-def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap):
+def _falhas_da_rodada(rodada):
+    """Regras violadas (fail e error) da contagem da rodada."""
+    contagem = (rodada.get("resumo") or {}).get("contagem") or {}
+    return sum(int(contagem.get(k) or 0) for k in ("fail", "error"))
+
+
+def estado_do_ultimo_pedido_scap(pedidos):
+    """
+    [AUD-136, UX-029] Linha com o estado do ultimo pedido 'scap' do agente
+    (aguardando, entregue, falhou), para o botao Avaliar agora ter retorno.
+    """
+    scap_pedidos = [p for p in (pedidos or []) if p.get("command") == "scap"]
+    if not scap_pedidos:
+        return ""
+    p = max(scap_pedidos, key=lambda x: x.get("id") or 0)
+    estado = str(p.get("status") or "")
+    cor = {"PENDING": "#ffd166", "DELIVERED": "#4ec9b0", "DONE": "#6bcb77",
+           "FAILED": "#ff4d4d"}.get(estado, "#a0a0a0")
+    detalhe = (p.get("result") or "")[:300]
+    return ("<p style='color:%s'>Ultimo pedido de avaliacao: <b>%s</b>%s</p>"
+            % (cor, _esc(estado or "sem estado"),
+               (" &mdash; %s" % _esc(detalhe)) if detalhe else ""))
+
+
+def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None):
     """HTML da tela /conformidade/<uuid>."""
     topo = ("<p style='color:#bbb;font-size:12px'>Avaliacao pelo OpenSCAP com o "
             "conteudo SCAP instalado no host (scap-security-guide). O agente roda a "
@@ -1024,6 +1048,7 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap):
             "o proprio OpenSCAP gera: a ferramenta nao o executa.</p>"
             "<p><a class='btn' href='/cmd/scap/%s?perfil=%s'>Avaliar agora (perfil "
             "%s)</a></p>" % (_esc(agent_uuid), _esc(perfil_padrao), _esc(perfil_padrao)))
+    topo += estado_do_ultimo_pedido_scap(pedidos)
     if not rodadas:
         return topo + ("<p>Nenhuma avaliacao recebida deste agente. Se o pedido ja foi "
                        "feito, o desfecho aparece na fila de comandos: sem o oscap ou "
@@ -1033,15 +1058,19 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap):
     botoes = " ".join("<a class='btn' href='/cmd/scap/%s?perfil=%s'>%s</a>"
                       % (_esc(agent_uuid), _esc(p), _esc(p)) for p in perfis)
     linhas = "".join(
-        "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (_esc(_fmt_ts(r["ts"])), _esc(r["perfil"]),
+        "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+        "</tr>"
+        % (_fmt_ts(r["ts"]), _esc(r["perfil"]),
            _esc(r["resumo"].get("datastream", "")),
            _esc(", ".join("%s %s" % (k, v) for k, v in sorted(
                (r["resumo"].get("contagem") or {}).items()))),
            int(r["resumo"].get("cruzamentos") or 0),
-           " ".join("<a href='/scap-correcao/%s?rodada=%d&amp;tipo=%s'>%s</a>"
-                    % (_esc(agent_uuid), int(r["id"]), t, t)
-                    for t in scap.TIPOS_DE_CORRECAO))
+           (" ".join("<a class='btn' href='/scap-correcao/%s?rodada=%d&amp;tipo=%s'>%s</a>"
+                     % (_esc(agent_uuid), int(r["id"]), t, t)
+                     for t in scap.TIPOS_DE_CORRECAO)
+            if _falhas_da_rodada(r) else
+            "<span style='color:#6bcb77'>Nenhuma regra violada (sem correcao necessaria)"
+            "</span>"))
         for r in rodadas)
     tabela = ("<h3>Rodadas</h3><table><tr><th>Quando</th><th>Perfil</th><th>Conteudo"
               "</th><th>Resultado por regra</th><th>Violadas e vistas em execucao</th>"
@@ -1053,7 +1082,7 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap):
                        "<li style='color:#ff4d4d'>Passaram a falhar: %s</li>"
                        "<li style='color:#6bcb77'>Voltaram a passar: %s</li>"
                        "<li>Novas no conteudo: %s</li><li>Removidas do conteudo: %s</li>"
-                       "</ul>" % (_esc(_fmt_ts(anterior["ts"])), _esc(ultima["perfil"]),
+                       "</ul>" % (_fmt_ts(anterior["ts"]), _esc(ultima["perfil"]),
                                   _lista_de_regras(d["passou_a_falhar"]),
                                   _lista_de_regras(d["voltou_a_passar"]),
                                   _lista_de_regras(d["novas"]),
@@ -3239,7 +3268,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             corpo_tab += (
                 "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                 "<td>%s</td><td style='color:%s'>%s</td></tr>"
-                % (l["id"], _esc(_fmt_ts(l["collected_at"])),
+                % (l["id"], _fmt_ts(l["collected_at"]),
                    "conteudo" if l["has_payload"] else "lapide",
                    _esc(c.get("conteudo", "nao conferida")),
                    _esc(c.get("elo", "nao conferida")),
@@ -3260,10 +3289,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """[C-061, C-064, C-065] Rodadas do OpenSCAP, deriva e pedido por perfil."""
         from src.core import scap
         rodadas = controller.scap.rodadas(agent_uuid)
+        try:
+            pedidos = controller.commands.list_for(agent_uuid, limit=50)
+        except Exception:
+            pedidos = []
         corpo = corpo_da_conformidade(agent_uuid, rodadas,
-                                      perfil_scap_pedido("", controller.config), scap)
+                                      perfil_scap_pedido("", controller.config), scap,
+                                      pedidos)
         self._set_headers()
-        self.wfile.write(self._pagina("Conformidade (OpenSCAP)", corpo).encode("utf-8"))
+        self.wfile.write(self._pagina("Conformidade (OpenSCAP)", corpo,
+                                      voltar="/agent/%s" % agent_uuid).encode("utf-8"))
 
     def _serve_correcao_scap(self, controller, agent_uuid):
         """[C-064, D-050] Script de correcao gerado pelo OpenSCAP, para baixar."""

@@ -36,6 +36,7 @@ import lzma
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -143,12 +144,17 @@ def _rodar(cmd, timeout):
     """(rc, stdout, stderr), com prioridade baixa; mata e recolhe no tempo esgotado."""
     if shutil.which("nice"):
         cmd = ["nice", "-n", "10"] + list(cmd)
+    # [AUD-136] Grupo de processos proprio: no tempo esgotado o sinal vai ao
+    # grupo inteiro (o oscap e as sondas que ele abriu), nao so ao primeiro.
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            universal_newlines=True)
+                            universal_newlines=True, start_new_session=True)
     try:
         saida, erro = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, AttributeError):
+            proc.kill()
         try:
             proc.wait(timeout=10)
         except Exception:
@@ -215,6 +221,16 @@ def _ler_correcao(caminho):
             else _sha256(caminho)}
 
 
+def _soltar(elem, pilha):
+    """Limpa o elemento e o tira do pai (iterparse com pilha de abertos)."""
+    elem.clear()
+    if pilha:
+        try:
+            pilha[-1].remove(elem)
+        except ValueError:
+            pass
+
+
 def ler_arf(caminho):
     """
     Resultado por regra do ARF (C-063): {regras, contagem, inicio, fim,
@@ -223,7 +239,14 @@ def ler_arf(caminho):
     titulos, idents, regras = {}, {}, []
     inicio = fim = pontuacao = None
     tag = lambda nome: "{%s}%s" % (NS_XCCDF, nome)
-    for _evento, elem in ET.iterparse(caminho, events=("end",)):
+    pilha = []
+    for evento, elem in ET.iterparse(caminho, events=("start", "end")):
+        # [AUD-136] O pai continua guardando o filho limpo; sem tirar o filho
+        # do pai, o ARF inteiro (7 a 23 MB) ficava na memoria.
+        if evento == "start":
+            pilha.append(elem)
+            continue
+        pilha.pop()
         if elem.tag == tag("Rule"):
             ident = elem.get("id")
             t = elem.find(tag("title"))
@@ -231,12 +254,12 @@ def ler_arf(caminho):
             cce = [i.text for i in elem.findall(tag("ident"))
                    if (i.get("system") or "").endswith("cce") and i.text]
             idents[ident] = cce[0] if cce else ""
-            elem.clear()
+            _soltar(elem, pilha)
         elif elem.tag == tag("rule-result"):
             r = elem.find(tag("result"))
             regras.append([elem.get("idref"), (r.text or "").strip() if r is not None else "",
                            elem.get("severity") or "unknown"])
-            elem.clear()
+            _soltar(elem, pilha)
         elif elem.tag == tag("TestResult"):
             inicio, fim = elem.get("start-time"), elem.get("end-time")
             s = elem.find(tag("score"))
@@ -261,15 +284,21 @@ def ler_resultado_oval(caminho):
     ns_res = "http://oval.mitre.org/XMLSchema/oval-results-5"
     ns_def = "http://oval.mitre.org/XMLSchema/oval-definitions-5"
     definicoes, verdadeiras = {}, []
-    for _evento, elem in ET.iterparse(caminho, events=("end",)):
+    pilha = []
+    for evento, elem in ET.iterparse(caminho, events=("start", "end")):
+        if evento == "start":
+            pilha.append(elem)
+            continue
+        pilha.pop()
         if elem.tag == "{%s}definition" % ns_def:
             t = elem.find("{%s}metadata/{%s}title" % (ns_def, ns_def))
             definicoes[elem.get("id")] = (elem.get("class") or "",
                                           (t.text or "").strip() if t is not None else "")
-            elem.clear()
-        elif elem.tag == "{%s}definition" % ns_res and elem.get("result") == "true":
-            verdadeiras.append(elem.get("definition_id"))
-            elem.clear()
+            _soltar(elem, pilha)
+        elif elem.tag == "{%s}definition" % ns_res:
+            if elem.get("result") == "true":
+                verdadeiras.append(elem.get("definition_id"))
+            _soltar(elem, pilha)
     return [{"id": d, "classe": definicoes.get(d, ("", ""))[0],
              "titulo": definicoes.get(d, ("", ""))[1]} for d in verdadeiras]
 

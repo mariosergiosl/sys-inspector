@@ -18,19 +18,23 @@
 #               umask 077 holds for every start: token, keys and database are
 #               readable only by root.
 # AUTHOR:       Mario Luz
-# VERSION:      1.0
+# VERSION:      1.1
 # CREATED:      2026-12-01
-# REVISION:     ---
+# REVISION:     2026-12-02 1.1: provisioning retried until it succeeds
+#               (marker file), config 0600, bundle removed after use
+#               (AUD-135, AUD-140)
 #=======================================================================
 
 set -e
 
-SCRIPT_VERSION="1.0"
+SCRIPT_VERSION="1.1"
 CONFIG_DIR="${SI_CONFIG_DIR:-/config}"
 CONFIG_FILE="${CONFIG_DIR}/config.yaml"
 BUNDLE="${SI_AGENT_BUNDLE:-${CONFIG_DIR}/agent-bundle.tar.gz}"
 APP_DIR="${SI_APP_DIR:-/usr/share/sys-inspector}"
 TEMPLATE="${APP_DIR}/conf/config.yaml"
+# Written only after a provisioning that succeeded (AUD-135).
+MARKER="${CONFIG_DIR}/.provisioned"
 BTF="${SI_BTF:-/sys/kernel/btf/vmlinux}"
 
 umask 077
@@ -75,20 +79,34 @@ check_host_view() {
 #=======================================================================
 provision() {
     if [ ! -r "${BUNDLE}" ]; then
-        echo "--- No ${CONFIG_FILE} and no entry bundle at ${BUNDLE} ---"
+        echo "--- Agent not provisioned and no entry bundle at ${BUNDLE} ---"
         echo "--- Copy the bundle of 'sys-inspector init-server --bundle-out' to the /config volume ---"
         exit 1
     fi
-    install -m 0640 "${TEMPLATE}" "${CONFIG_FILE}"
-    python3 - "${CONFIG_DIR}" "${BUNDLE}" "${APP_DIR}" <<'PYEOF'
+    # The template is copied again on every attempt, and init-agent runs with
+    # --force: a first start that failed is retried from scratch on the next
+    # start, instead of keeping a config.yaml with CHANGE_ME (AUD-135).
+    install -m 0600 "${TEMPLATE}" "${CONFIG_FILE}"
+    if ! python3 - "${CONFIG_DIR}" "${BUNDLE}" "${APP_DIR}" <<'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[3])
 from src.core import provisionamento as prov
 
 pasta, bundle = sys.argv[1:3]
-args = prov.parser().parse_args(["init-agent", "--bundle", bundle])
+args = prov.parser().parse_args(["init-agent", "--bundle", bundle, "--force"])
 sys.exit(prov.init_agent(args, pasta=pasta))
 PYEOF
+    then
+        echo "--- Provisioning failed; it is retried on the next start ---"
+        exit 1
+    fi
+    chmod 0600 "${CONFIG_FILE}"
+    touch "${MARKER}"
+    # The bundle carries the agent token: it does not stay in the volume
+    # once the token is in ${CONFIG_DIR}/agent_token (AUD-140).
+    if [ "${BUNDLE}" = "${CONFIG_DIR}/agent-bundle.tar.gz" ]; then
+        /usr/bin/rm -f "${BUNDLE}"
+    fi
     echo "--- First start: agent provisioned in ${CONFIG_DIR} ---"
 }
 
@@ -108,7 +126,7 @@ texto = prov.ler(config)
 for caminho, valor in ((["daemon", "probe_engine"], "core"),
                        (["storage", "sqlite_path"], "/var/lib/sys-inspector/sys_inspector.db")):
     texto = prov.definir(texto, caminho, valor)
-prov.gravar(config, texto, modo=0o640)
+prov.gravar(config, texto, modo=0o600)
 PYEOF
 }
 
@@ -121,7 +139,7 @@ echo "--- Checking the view of the host ---"
 check_host_view
 
 echo "--- Checking configuration ---"
-if [ ! -f "${CONFIG_FILE}" ]; then
+if [ ! -f "${MARKER}" ]; then
     provision
 fi
 force_core_engine
