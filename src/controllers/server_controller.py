@@ -2442,7 +2442,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     + ("<a href=\"/conformidade/%s\" title=\"Conformidade pelo "
                        "OpenSCAP: rodadas, deriva entre elas e pedido de avaliacao "
                        "por perfil\" style=\"%s;margin-left:6px\">&#9989; "
-                       "Conformidade</a>" % (agent_uuid, _ESTILO_BOTAO_BARRA))
+                       "Conformidade (OpenSCAP)</a>" % (agent_uuid, _ESTILO_BOTAO_BARRA))
                     + "</div>")
                 # Ancora o link no primeiro elemento do corpo, e nao na
                 # string "<body>": essa sequencia tambem aparece DENTRO do
@@ -5164,11 +5164,37 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             .cmd-badge-zero {{ background:transparent; color:#949494; border:1px solid #3a3a3a; }}
             .cmd-step {{ margin-top:5px; font-size:10px; line-height:1.5; max-width:340px; }}
             .btn-view:hover {{ background: #0078d4; border-color: #0078d4; }}
+            /* [UX-028] Modo compacto: cada host numa faixa de uma linha (o
+               conteudo principal de cada celula); as linhas secundarias
+               voltam com um clique no host ou com o modo detalhado. */
+            body.hosts-compacto table.tab-manager tr.linha-agente td:not(:last-child) div,
+            body.hosts-compacto table.tab-manager tr.linha-agente td:not(:last-child) br {{ display:none; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente.expandido td div {{ display:block; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente.expandido td br {{ display:inline; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td:first-child {{ cursor:pointer; }}
+            #alterna-densidade {{ background:transparent; color:#4ec9b0; border:1px solid #4ec9b0;
+                                 border-radius:4px; padding:3px 10px; font-size:11px; cursor:pointer; }}
         </style>
         </head><body>
         {cabecalho}
         {aviso_da_acao(self.path)}
         <div id="faixas-topo" style="margin:6px 0">{''.join(faixas_topo)}</div>
+        <div style="margin:4px 0 6px"><button type="button" id="alterna-densidade"
+             title="Compacto: uma linha por host; clique no host para ver os detalhes dele">Compacto / Detalhado</button></div>
+        <script>(function(){{
+          var chave='si_hosts_compacto';
+          function ler(){{try{{return localStorage.getItem(chave)==='1';}}catch(e){{return false;}}}}
+          function gravar(v){{try{{localStorage.setItem(chave,v?'1':'0');}}catch(e){{}}}}
+          function aplicar(v){{document.body.classList.toggle('hosts-compacto',v);}}
+          aplicar(ler());
+          document.getElementById('alterna-densidade').addEventListener('click',function(){{
+            var v=!document.body.classList.contains('hosts-compacto');aplicar(v);gravar(v);}});
+          document.addEventListener('click',function(ev){{
+            if(!document.body.classList.contains('hosts-compacto'))return;
+            var td=ev.target.closest&&ev.target.closest('table.tab-manager tr.linha-agente td:first-child');
+            if(!td||ev.target.closest('a,button'))return;
+            td.parentNode.classList.toggle('expandido');}});
+        }})();</script>
         <table class="tab-manager">
             <colgroup>
                 <col style="width:var(--m-w-host)">
@@ -5185,7 +5211,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             <tr class="grp-linha">
                 <th colspan="3" class="grp-vazio"></th>
                 <th class="grp-vazio"></th>
-                <th colspan="4" class="grp-agente">Agente: presenca e ritmo</th>
+                <th colspan="4" class="grp-agente">Estado do agente</th>
                 <th class="grp-vazio"></th>
             </tr>
             <tr>

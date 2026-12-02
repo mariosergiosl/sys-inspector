@@ -333,3 +333,26 @@ def test_aud_140_rota_da_correcao_com_aridade_e_digitos_ascii():
     assert "if len(partes_sc) != 2 or not id_valido(alvo_sc):" in codigo
     assert 're.match(r"^[0-9]{1,12}$", rodada)' in codigo
     assert 'acao="baixou correcao do OpenSCAP")' in codigo
+
+
+# ------------------------------------------------------------------------------
+# UX-028: densidade de Hosts e blocos recolhiveis nos resultados
+# ------------------------------------------------------------------------------
+def test_ux_028_hosts_compacto_e_blocos_recolhidos():
+    from src.controllers import server_controller as srv
+    from src.exporters import html_report
+    codigo = open(srv.__file__, encoding="utf-8").read()
+    assert 'id="alterna-densidade"' in codigo and "si_hosts_compacto" in codigo
+    assert "td:not(:last-child) div" in codigo
+    assert "Agente: presenca e ritmo" not in codigo
+    assert "Conformidade (OpenSCAP)</a>" in codigo
+    ok = html_report.render_desfecho_coletores([{"coletor": "pacotes", "situacao": "concluido"}])
+    assert ok.startswith("<details") and "nenhuma falha" in ok
+    ruim = html_report.render_desfecho_coletores([{"coletor": "x", "situacao": "falhou"}])
+    assert not ruim.startswith("<details")
+    bloco = {"situacao": "concluido", "perfil": {"id": "stig"}, "contagem": {"fail": 1},
+             "regras": [{"id": "r", "resultado": "fail"}], "cruzamentos": []}
+    html = html_report.render_conformidade(bloco)
+    assert html.startswith("<details class='blk-conformidade'") and " open" not in html[:40]
+    bloco["cruzamentos"] = [{"regra": "r", "observado": "x", "pids": [1]}]
+    assert html_report.render_conformidade(bloco).startswith("<details class='blk-conformidade' open")

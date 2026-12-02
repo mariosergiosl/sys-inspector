@@ -2732,8 +2732,10 @@ def render_desfecho_coletores(desfecho):
     ruins = [d for d in desfecho if d.get("situacao") != "concluido"]
     texto = "Coletores nesta captura: %d concluido(s)" % len(ok)
     if not ruins:
-        return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>%s, "
-                "nenhuma falha.</div>" % _esc(texto))
+        # [UX-028] Recolhido, com o resumo de uma linha: so abre se pedido.
+        return ("<details class='blk-coletores' style='color:#a0a0a0;font-size:11px;"
+                "margin:4px 0'><summary>%s, nenhuma falha.</summary><div>%s</div></details>"
+                % (_esc(texto), _esc(", ".join(d.get("coletor", "?") for d in ok))))
     itens = "".join(
         "<li>%s: %s%s</li>" % (_esc(d.get("coletor", "?")),
                                _esc(d.get("situacao", "?")),
@@ -2837,9 +2839,14 @@ def render_conformidade(bloco):
             _esc(oval.get("arquivo") or ""),
             _esc(oval.get("motivo") or "%s definicao(oes) verdadeira(s)"
                  % oval.get("total_verdadeiras", 0))))
-    return ("<div style='%s'>%s%s%s</div>"
-            % (estilo % ("#ff4d4d" if cruz else "#4ec9b0"), "".join(partes), tabela,
-               oval_html))
+    # [UX-028] Recolhido como os outros blocos, com o resumo no titulo; abre
+    # sozinho quando ha regra violada vista em execucao.
+    resumo = ("Conformidade (OpenSCAP): perfil %s, %s"
+              % (_esc((perfil or {}).get("id")), _esc(contagem or "nenhuma regra")))
+    return ("<details class='blk-conformidade'%s style='%s'><summary>%s</summary>%s%s%s"
+            "</details>"
+            % (" open" if cruz else "", estilo % ("#ff4d4d" if cruz else "#4ec9b0"), resumo,
+               "".join(partes), tabela, oval_html))
 
 
 def render_motor_das_sondas(motor, comparacao=None):

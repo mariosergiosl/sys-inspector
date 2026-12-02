@@ -112,7 +112,8 @@ def test_f228_bloco_do_agente_tem_identificacao_propria():
     liam-se como colunas independentes."""
     src = _fonte("src/controllers/server_controller.py")
     assert 'class="grp-agente"' in src
-    assert "Agente: presenca e ritmo" in src
+    # [UX-028] Revisto em 2026-12-02: rotulo objetivo.
+    assert "Estado do agente" in src
     assert src.count('class="col-agente"') >= 4, (
         "as colunas do bloco perderam a marcacao comum")
 
