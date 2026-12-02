@@ -1,0 +1,577 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: src/controllers/painel_acesso.py
+# DESCRIPTION: Entrada no painel e telas de acesso (F-037, F-449, F-450):
+#              login (senha local com segundo fator, ou OIDC), saida, a conta
+#              do proprio usuario, a gestao de usuarios, o registro de acessos
+#              e os certificados dos agentes. O servidor (server_controller)
+#              chama porteiro() antes de qualquer rota: sem sessao valida, o
+#              navegador vai para /login; sem a permissao do perfil, 403.
+#
+#              Sessao em cookie HttpOnly, Secure, SameSite=Lax; o banco guarda
+#              so o hash. Os formularios que mudam estado passam pela mesma
+#              conferencia de origem das acoes do painel.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import base64
+import time
+import urllib.parse as urlparse
+
+from src.core import autenticacao as aut
+from src.exporters.html_report import _esc
+
+COOKIE = "si_sessao"
+LIMITE_DO_FORMULARIO = 16384
+ROTULO_DO_PERFIL = {aut.ADMIN: "administrador", aut.ANALISTA: "analista",
+                    aut.AUDITOR: "auditor"}
+_FRASE_DE_RECUSA = "Usuario, senha ou codigo invalidos, ou acesso temporariamente travado."
+
+
+def _hora(instante):
+    if not instante:
+        return "-"
+    return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(float(instante)))
+
+
+def volta_segura(valor):
+    """Destino depois do login: so caminho local ('/x'), nunca '//host' ou URL."""
+    valor = str(valor or "/")
+    if not valor.startswith("/") or valor.startswith("//") or "\\" in valor:
+        return "/"
+    if any(ord(c) < 32 for c in valor):
+        return "/"
+    return valor[:500]
+
+
+def cookie_do_pedido(headers):
+    """Valor do cookie de sessao no pedido, ou ''."""
+    for parte in (headers.get("Cookie") or "").split(";"):
+        nome, _, valor = parte.strip().partition("=")
+        if nome == COOKIE:
+            return valor.strip()
+    return ""
+
+
+def ler_formulario(h):
+    """Campos de um formulario urlencoded (primeiro valor de cada), ou None."""
+    try:
+        tamanho = int(h.headers.get("Content-Length") or 0)
+    except ValueError:
+        return None
+    if tamanho < 0 or tamanho > LIMITE_DO_FORMULARIO:
+        return None
+    corpo = h.rfile.read(tamanho).decode("utf-8", "replace") if tamanho else ""
+    return dict((k, v[0]) for k, v in urlparse.parse_qs(corpo, keep_blank_values=True).items())
+
+
+def _endereco(h):
+    return (getattr(h, "client_address", None) or ("",))[0]
+
+
+def _navegador(h):
+    return (h.headers.get("User-Agent") or "")[:200]
+
+
+def _redireciona(h, destino, cookie=None):
+    h.send_response(303)
+    h.send_header("Location", destino)
+    if cookie is not None:
+        h.send_header("Set-Cookie", cookie)
+    h.send_header("Content-Length", "0")
+    h.end_headers()
+
+
+def _cookie(valor, apagar=False):
+    if apagar:
+        return "%s=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0" % COOKIE
+    return "%s=%s; Path=/; HttpOnly; Secure; SameSite=Lax" % (COOKIE, valor)
+
+
+def _html(h, status, corpo, cookie=None):
+    dados = corpo.encode("utf-8")
+    h.send_response(status)
+    h.send_header("Content-Type", "text/html; charset=utf-8")
+    h.send_header("Content-Length", str(len(dados)))
+    if cookie is not None:
+        h.send_header("Set-Cookie", cookie)
+    h.end_headers()
+    h.wfile.write(dados)
+
+
+# ------------------------------------------------------------------------------
+# QUEM ESTA PEDINDO
+# ------------------------------------------------------------------------------
+def principal_do_pedido(h, controller):
+    """
+    Usuario do pedido pela sessao (cookie) ou, para scripts, por Basic com
+    usuario local sem segundo fator. None quando nao identificado.
+    """
+    autz = controller.autenticacao
+    sessao = autz.sessao(cookie_do_pedido(h.headers))
+    if sessao:
+        return sessao
+    cabecalho = h.headers.get("Authorization") or ""
+    if cabecalho.startswith("Basic "):
+        try:
+            nome, _, senha = base64.b64decode(cabecalho[6:].strip()).decode(
+                "utf-8", "replace").partition(":")
+        except Exception:
+            return None
+        usuario, _ = autz.entrar(nome, senha, endereco=_endereco(h), navegador=_navegador(h))
+        if usuario and not usuario["totp_ligado"] and not usuario["trocar_senha"]:
+            return {"id": usuario["id"], "nome": usuario["nome"], "perfil": usuario["perfil"],
+                    "origem": usuario["origem"], "trocar_senha": False,
+                    "emergencia": bool(usuario["emergencia"]), "totp_ligado": False,
+                    "sessao_hash": None}
+    return None
+
+
+def porteiro(h, controller):
+    """
+    Confere quem pede e se pode. Devolve o principal (dict) para seguir, ou
+    None quando a resposta ja foi enviada (ida ao login, 401 ou 403).
+    """
+    rota = h.path.split("?")[0]
+    if getattr(controller, "autenticacao", None) is None:
+        # Controlador sem o nucleo de login (dubles dos testes de tela): a
+        # regra antiga, um usuario so.
+        if h._painel_autorizado(controller):
+            return {"id": 0, "nome": h._usuario_do_pedido_legado(controller),
+                    "perfil": aut.ADMIN, "origem": "legado", "trocar_senha": False,
+                    "emergencia": False, "totp_ligado": False, "sessao_hash": None}
+        h._pede_credencial()
+        return None
+    principal = principal_do_pedido(h, controller)
+    if principal is None:
+        if (h.headers.get("Authorization") or "").startswith("Basic "):
+            h.send_response(401)
+            h.send_header("Content-Length", "0")
+            h.end_headers()
+        else:
+            _redireciona(h, "/login?volta=" + urlparse.quote(volta_segura(h.path), safe=""))
+        return None
+    if principal["trocar_senha"] and not rota.startswith(("/conta", "/logout")):
+        _redireciona(h, "/conta?aviso_conta=trocar")
+        return None
+    permissao = aut.permissao_da_rota(rota)
+    if not aut.pode(principal["perfil"], permissao, controller.autenticacao.analista_com_risco):
+        controller.logger.warning("[AUTH] %s (%s) sem permissao %s em %s", principal["nome"],
+                                  principal["perfil"], permissao, rota)
+        h._responde_erro(403, "Seu perfil nao tem permissao para esta acao.")
+        return None
+    return principal
+
+
+# ------------------------------------------------------------------------------
+# LOGIN E SAIDA
+# ------------------------------------------------------------------------------
+def tela_login(h, controller, erro=""):
+    """GET /login: formulario local e, se configurado, o botao do OIDC."""
+    consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
+    volta = volta_segura((consulta.get("volta") or ["/"])[0])
+    oidc = ""
+    if getattr(controller, "oidc", None) is not None:
+        oidc = ("<p style='margin-top:18px'><a href='/auth/oidc/login?volta=%s' "
+                "style='color:#4ec9b0'>Entrar pelo provedor corporativo (OIDC)</a></p>"
+                % _esc(urlparse.quote(volta, safe="")))
+    aviso = ("<p style='color:#ff8c42'>%s</p>" % _esc(erro)) if erro else ""
+    estilo_campo = ("display:block;width:260px;margin:4px 0 12px;padding:6px;background:#111;"
+                    "color:#eee;border:1px solid #444;border-radius:4px")
+    corpo = ("<html><head><meta charset='UTF-8'><title>Sys-Inspector | Login</title></head>"
+             "<body style='background:#1e1e1e;color:#ccc;font-family:sans-serif;padding:40px'>"
+             "<h2 style='font-weight:300'>Sys-Inspector</h2>%s"
+             "<form method='post' action='/login' autocomplete='off'>"
+             "<input type='hidden' name='volta' value='%s'>"
+             "<label>Usuario<input name='usuario' style='%s' autofocus></label>"
+             "<label>Senha<input name='senha' type='password' style='%s'></label>"
+             "<label>Codigo do segundo fator (se ligado)<input name='codigo' "
+             "inputmode='numeric' maxlength='6' style='%s'></label>"
+             "<button type='submit' style='background:transparent;color:#4ec9b0;"
+             "border:1px solid #4ec9b0;border-radius:4px;padding:6px 18px;cursor:pointer'>"
+             "Entrar</button></form>%s</body></html>"
+             % (aviso, _esc(volta), estilo_campo, estilo_campo, estilo_campo, oidc))
+    _html(h, 401 if erro else 200, corpo)
+
+
+def entrar(h, controller):
+    """POST /login."""
+    from src.controllers.server_controller import pedido_da_propria_origem
+    if not pedido_da_propria_origem(h.headers):
+        h._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
+        return
+    campos = ler_formulario(h) or {}
+    usuario, _ = controller.autenticacao.entrar(
+        campos.get("usuario"), campos.get("senha"), campos.get("codigo"),
+        endereco=_endereco(h), navegador=_navegador(h))
+    if not usuario:
+        h.path = "/login?volta=" + urlparse.quote(volta_segura(campos.get("volta")), safe="")
+        tela_login(h, controller, erro=_FRASE_DE_RECUSA)
+        return
+    token = controller.autenticacao.abrir_sessao(usuario, _endereco(h), _navegador(h))
+    destino = "/conta?aviso_conta=trocar" if usuario["trocar_senha"] else \
+        volta_segura(campos.get("volta"))
+    _redireciona(h, destino, cookie=_cookie(token))
+
+
+def sair(h, controller):
+    """POST /logout: revoga a sessao e apaga o cookie."""
+    from src.controllers.server_controller import pedido_da_propria_origem
+    if not pedido_da_propria_origem(h.headers):
+        h._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
+        return
+    token = cookie_do_pedido(h.headers)
+    sessao = controller.autenticacao.sessao(token)
+    controller.autenticacao.encerrar_sessao(token)
+    if sessao:
+        controller.autenticacao._registrar(sessao["nome"], "logout", "ok", _endereco(h),
+                                           _navegador(h), perfil=sessao["perfil"])
+    _redireciona(h, "/login", cookie=_cookie("", apagar=True))
+
+
+def oidc_iniciar(h, controller):
+    """GET /auth/oidc/login: manda o navegador ao provedor."""
+    if getattr(controller, "oidc", None) is None:
+        h._responde_erro(404, "Pagina nao encontrada.")
+        return
+    consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
+    try:
+        destino = controller.oidc.iniciar(volta_segura((consulta.get("volta") or ["/"])[0]))
+    except Exception as exc:
+        controller.logger.error("[OIDC] Falha ao iniciar: %s", exc)
+        tela_login(h, controller, erro="Provedor corporativo indisponivel.")
+        return
+    _redireciona(h, destino)
+
+
+def oidc_retorno(h, controller):
+    """GET /auth/oidc/callback: troca o codigo, confere o id_token e abre a sessao."""
+    if getattr(controller, "oidc", None) is None:
+        h._responde_erro(404, "Pagina nao encontrada.")
+        return
+    consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
+    try:
+        ident = controller.oidc.concluir((consulta.get("state") or [""])[0],
+                                         (consulta.get("code") or [""])[0])
+        usuario = controller.autenticacao.entrar_federado(
+            aut.ORIGEM_OIDC, ident["sub"], ident["nome"], ident["perfil"], ident["exibicao"],
+            ident["email"], _endereco(h), _navegador(h))
+    except Exception as exc:
+        controller.logger.warning("[OIDC] Login recusado: %s", exc)
+        controller.autenticacao._registrar("oidc", "login", "recusado", _endereco(h),
+                                           _navegador(h), detalhe=str(exc)[:200])
+        h.path = "/login"
+        tela_login(h, controller, erro="Login pelo provedor corporativo recusado.")
+        return
+    if not usuario:
+        h.path = "/login"
+        tela_login(h, controller, erro="Conta desativada neste painel.")
+        return
+    token = controller.autenticacao.abrir_sessao(usuario, _endereco(h), _navegador(h))
+    _redireciona(h, volta_segura(ident.get("volta")), cookie=_cookie(token))
+
+
+# ------------------------------------------------------------------------------
+# TELAS
+# ------------------------------------------------------------------------------
+def _botao(rotulo, cor="#4ec9b0"):
+    return ("<button type='submit' style='background:transparent;color:%s;border:1px solid %s;"
+            "border-radius:4px;padding:4px 12px;cursor:pointer;font-size:12px'>%s</button>"
+            % (cor, cor, _esc(rotulo)))
+
+
+def _form(acao, campos, rotulo, cor="#4ec9b0", destino="/conta"):
+    ocultos = "".join("<input type='hidden' name='%s' value='%s'>" % (_esc(k), _esc(v))
+                      for k, v in campos)
+    return ("<form method='post' action='%s' style='display:inline'>"
+            "<input type='hidden' name='acao' value='%s'>%s%s</form>"
+            % (destino, _esc(acao), ocultos, _botao(rotulo, cor)))
+
+
+_AVISOS_DA_CONTA = {
+    "trocar": "Troque a senha antes de continuar.",
+    "senha": "Senha trocada; as outras sessoes desta conta foram encerradas.",
+    "totp": "Segundo fator ligado.",
+    "totp_off": "Segundo fator desligado.",
+}
+
+
+def tela_conta(h, controller, principal, aviso="", segredo=None):
+    """GET /conta: identidade, troca de senha, segundo fator, links por perfil."""
+    consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
+    aviso = aviso or _AVISOS_DA_CONTA.get((consulta.get("aviso_conta") or [""])[0], "")
+    partes = ["<p>Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.</p>"
+              % (_esc(principal["nome"]), _esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
+                 _esc(principal["origem"]),
+                 ", conta de emergencia" if principal.get("emergencia") else "")]
+    if aviso:
+        partes.append("<p style='color:#ffd166'>%s</p>" % _esc(aviso))
+    links = []
+    if aut.pode(principal["perfil"], aut.GERIR_USUARIOS):
+        links.append("<a class='btn' href='/admin/usuarios'>Usuarios</a>")
+        links.append("<a class='btn' href='/admin/certificados'>Certificados dos agentes</a>")
+    if aut.pode(principal["perfil"], aut.VER_ACESSOS):
+        links.append("<a class='btn' href='/admin/acessos'>Registro de acessos</a>")
+    if links:
+        partes.append("<p>%s</p>" % " ".join(links))
+    campo = ("style='display:block;width:260px;margin:4px 0 10px;padding:5px;background:#111;"
+             "color:#eee;border:1px solid #444;border-radius:4px'")
+    if principal["origem"] == aut.ORIGEM_LOCAL:
+        partes.append(
+            "<h3>Trocar a senha</h3><form method='post' action='/conta'>"
+            "<input type='hidden' name='acao' value='senha'>"
+            "<label>Senha atual<input type='password' name='atual' %s></label>"
+            "<label>Senha nova (ao menos %d caracteres)<input type='password' name='nova' %s>"
+            "</label>%s</form>" % (campo, controller.autenticacao.senha_minima, campo,
+                                   _botao("Trocar a senha")))
+        if segredo:
+            partes.append(
+                "<h3>Segundo fator</h3><p>Cadastre no aplicativo autenticador e confirme com "
+                "o primeiro codigo. O segredo aparece so agora.</p><p><code>%s</code></p>"
+                "<p><code>%s</code></p><form method='post' action='/conta'>"
+                "<input type='hidden' name='acao' value='totp_confirmar'>"
+                "<label>Codigo<input name='codigo' inputmode='numeric' maxlength='6' %s></label>"
+                "%s</form>" % (_esc(segredo[0]), _esc(segredo[1]), campo, _botao("Confirmar")))
+        elif principal.get("totp_ligado"):
+            partes.append("<h3>Segundo fator</h3><p>Ligado.</p>"
+                          + _form("totp_desligar", [], "Desligar o segundo fator", "#ff8c42"))
+        else:
+            partes.append("<h3>Segundo fator</h3><p>Desligado.</p>"
+                          + _form("totp_iniciar", [], "Ligar o segundo fator"))
+    partes.append("<h3>Sessao</h3><form method='post' action='/logout'>%s</form>"
+                  % _botao("Sair", "#ff8c42"))
+    _html(h, 200, h._pagina("Conta", "".join(partes)))
+
+
+def acao_da_conta(h, controller, principal):
+    """POST /conta."""
+    campos = ler_formulario(h) or {}
+    acao = campos.get("acao")
+    autz = controller.autenticacao
+    try:
+        if acao == "senha":
+            autz.trocar_senha(principal["id"], campos.get("atual"), campos.get("nova"),
+                              principal.get("sessao_hash"))
+            _redireciona(h, "/conta?aviso_conta=senha")
+            return
+        if acao == "totp_iniciar":
+            segredo = autz.iniciar_totp(principal["id"])
+            h.path = "/conta"
+            tela_conta(h, controller, principal, segredo=segredo)
+            return
+        if acao == "totp_confirmar":
+            autz.confirmar_totp(principal["id"], campos.get("codigo"))
+            _redireciona(h, "/conta?aviso_conta=totp")
+            return
+        if acao == "totp_desligar":
+            autz.desligar_totp(principal["id"], principal["nome"])
+            _redireciona(h, "/conta?aviso_conta=totp_off")
+            return
+    except ValueError as exc:
+        h.path = "/conta"
+        tela_conta(h, controller, principal, aviso=str(exc))
+        return
+    h._responde_erro(400, "Acao desconhecida.")
+
+
+def tela_usuarios(h, controller, principal, aviso=""):
+    """GET /admin/usuarios."""
+    autz = controller.autenticacao
+    sessoes = autz.sessoes_ativas()
+    linhas = []
+    for u in autz.usuarios():
+        acoes = [_form("perfil", [("id", u["id"]), ("perfil", p)], ROTULO_DO_PERFIL[p],
+                       destino="/admin/usuarios")
+                 for p in aut.PERFIS if p != u["perfil"]]
+        acoes.append(_form("reativar" if u["desativado"] else "desativar", [("id", u["id"])],
+                           "reativar" if u["desativado"] else "desativar", "#ff8c42",
+                           destino="/admin/usuarios"))
+        if u["origem"] == aut.ORIGEM_LOCAL:
+            acoes.append(_form("senha", [("id", u["id"])], "nova senha", "#ffd166",
+                               destino="/admin/usuarios"))
+        if u["totp_ligado"]:
+            acoes.append(_form("totp_desligar", [("id", u["id"])], "desligar 2o fator",
+                               "#ffd166", destino="/admin/usuarios"))
+        if sessoes.get(u["id"]):
+            acoes.append(_form("sessoes", [("id", u["id"])], "encerrar sessoes", "#ff8c42",
+                               destino="/admin/usuarios"))
+        linhas.append(
+            "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+            "<td>%d</td><td>%s</td></tr>"
+            % (_esc(u["nome"]), _esc(ROTULO_DO_PERFIL.get(u["perfil"], u["perfil"])),
+               _esc(u["origem"]), "desativada" if u["desativado"] else
+               ("travada" if float(u["travado_ate"] or 0) > time.time() else "ativa"),
+               "sim" if u["totp_ligado"] else "nao",
+               _esc(_hora(u["ultimo_login"])), sessoes.get(u["id"], 0), " ".join(acoes)))
+    campo = ("style='margin:0 8px 0 4px;padding:4px;background:#111;color:#eee;"
+             "border:1px solid #444;border-radius:4px'")
+    corpo = ("%s<table><tr><th>Usuario</th><th>Perfil</th><th>Entrada</th><th>Situacao</th>"
+             "<th>2o fator</th><th>Ultimo login</th><th>Sessoes</th><th>Acoes</th></tr>%s</table>"
+             "<h3>Novo usuario local</h3><form method='post' action='/admin/usuarios'>"
+             "<input type='hidden' name='acao' value='criar'>"
+             "<label>Nome<input name='nome' %s></label>"
+             "<label>Perfil<select name='perfil' %s>%s</select></label>%s</form>"
+             "<p style='color:#a0a0a0;font-size:12px'>A senha inicial aparece uma vez e a troca "
+             "e exigida no primeiro login. Usuarios do provedor corporativo (OIDC) entram sem "
+             "cadastro, com o perfil dos grupos dele.</p>"
+             % (("<p style='color:#ffd166'>%s</p>" % aviso) if aviso else "", "".join(linhas),
+                campo, campo, "".join("<option value='%s'>%s</option>"
+                                      % (p, ROTULO_DO_PERFIL[p]) for p in aut.PERFIS),
+                _botao("Criar")))
+    _html(h, 200, h._pagina("Usuarios", corpo, voltar="/conta"))
+
+
+def acao_de_usuarios(h, controller, principal):
+    """POST /admin/usuarios."""
+    campos = ler_formulario(h) or {}
+    acao = campos.get("acao")
+    autz = controller.autenticacao
+    quem = principal["nome"]
+    aviso = ""
+    try:
+        alvo = int(campos.get("id") or 0)
+        if acao == "criar":
+            senha = aut.senha_aleatoria()
+            autz.criar_local(campos.get("nome"), senha, campos.get("perfil"),
+                             trocar_senha=True, quem=quem)
+            aviso = ("Usuario %s criado. Senha inicial (aparece so agora): %s"
+                     % (_esc(campos.get("nome")), "<code>%s</code>" % _esc(senha)))
+        elif acao == "perfil":
+            autz.alterar_perfil(alvo, campos.get("perfil"), quem)
+            aviso = "Perfil alterado; as sessoes abertas do usuario foram encerradas."
+        elif acao in ("desativar", "reativar"):
+            if acao == "desativar" and alvo == principal["id"]:
+                raise ValueError("Nao desative a propria conta.")
+            autz.desativar(alvo, acao == "desativar", quem)
+            aviso = "Conta %s." % ("desativada" if acao == "desativar" else "reativada")
+        elif acao == "senha":
+            senha = autz.redefinir_senha(alvo, quem)
+            aviso = ("Senha temporaria (aparece so agora; troca exigida no login): <code>%s"
+                     "</code>" % _esc(senha))
+        elif acao == "totp_desligar":
+            autz.desligar_totp(alvo, quem)
+            aviso = "Segundo fator desligado."
+        elif acao == "sessoes":
+            autz.encerrar_sessoes_do_usuario(alvo, quem)
+            aviso = "Sessoes encerradas."
+        else:
+            raise ValueError("Acao desconhecida.")
+    except ValueError as exc:
+        aviso = _esc(str(exc))
+    h.path = "/admin/usuarios"
+    tela_usuarios(h, controller, principal, aviso=aviso)
+
+
+def tela_acessos(h, controller, principal):
+    """GET /admin/acessos[?tipo=&usuario=&antes=&conferir=1]."""
+    consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
+    tipo = (consulta.get("tipo") or [""])[0]
+    usuario = (consulta.get("usuario") or [""])[0][:200]
+    antes = (consulta.get("antes") or [""])[0]
+    registro = controller.acessos
+    completa = (consulta.get("conferir") or [""])[0] == "1"
+    ok, valor = registro.conferir_cadeia(completa=completa)
+    cadeia = ("<p style='color:%s'>Cadeia %s: %s.</p>"
+              % ("#6bcb77" if ok else "#ff4d4d", "completa" if completa else
+                 "desde o ultimo ponto conferido",
+                 ("%d registro(s) conferidos" % valor) if ok
+                 else "rompida na linha %s" % _esc(valor)))
+    linhas = registro.recentes(200, tipo=tipo or None, usuario=usuario or None,
+                               antes_de=int(antes) if antes.isdigit() else None)
+    corpo_linhas = "".join(
+        "<tr class='item'><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+        "<td>%s</td><td>%s</td><td>%s</td></tr>"
+        % (int(l["id"]), _esc(_hora(l["instante"])), _esc(l.get("tipo") or "evidencia"),
+           _esc(l["usuario"]), _esc(l.get("perfil") or ""), _esc(l["origem"] or ""),
+           _esc(l["acao"]), _esc(l.get("resultado") or ""),
+           _esc((l.get("detalhe") or "") + ((" captura %s" % l["capture_id"])
+                                            if l.get("capture_id") else "")))
+        for l in linhas)
+    mais = ("<p><a class='btn' href='/admin/acessos?tipo=%s&amp;usuario=%s&amp;antes=%d'>"
+            "Mais antigos</a></p>" % (_esc(tipo), _esc(urlparse.quote(usuario)),
+                                      int(linhas[-1]["id"]))) if len(linhas) == 200 else ""
+    filtros = " ".join("<a class='btn' href='/admin/acessos?tipo=%s'>%s</a>" % (v, r)
+                       for v, r in (("", "todos"), ("evidencia", "evidencia"),
+                                    ("autenticacao", "login"),
+                                    ("administracao", "administracao")))
+    corpo = ("%s<p>%s <a class='btn' href='/admin/acessos?conferir=1'>Conferir a cadeia "
+             "inteira</a></p><table><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Usuario</th>"
+             "<th>Perfil</th><th>Origem</th><th>Acao</th><th>Resultado</th><th>Detalhe</th></tr>"
+             "%s</table>%s" % (cadeia, filtros, corpo_linhas, mais))
+    _html(h, 200, h._pagina("Registro de acessos", corpo, voltar="/conta"))
+
+
+def tela_certificados(h, controller, principal, aviso=""):
+    """GET /admin/certificados: tokens de registro e certificados emitidos."""
+    cert = getattr(controller, "certificados", None)
+    if cert is None:
+        corpo = ("<p>A identidade por certificado esta desligada: os agentes usam o token "
+                 "compartilhado (server.agent_auth_mode = token). Para ligar, defina "
+                 "server.agent_port e server.agent_auth_mode (hibrido ou mtls).</p>")
+        _html(h, 200, h._pagina("Certificados dos agentes", corpo, voltar="/conta"))
+        return
+    linhas = "".join(
+        "<tr class='item'><td><code>%s</code></td><td><code>%s</code></td><td>%s</td><td>%s</td>"
+        "<td>%s</td></tr>"
+        % (_esc(c["agent_uuid"]), _esc(c["serial"][:16]), _esc(c["situacao"]),
+           _esc(_hora(c["ate"])),
+           _form("revogar", [("serial", c["serial"])], "revogar", "#ff4d4d",
+                 destino="/admin/certificados") if c["situacao"] != "revogado" else
+           _esc(c.get("motivo") or ""))
+        for c in cert.do_agente())
+    tokens = "".join(
+        "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%d de %d</td><td>%s</td></tr>"
+        % (_esc(t["rotulo"]), _esc(t["so_uuid"] or "qualquer"), int(t["usos"]),
+           int(t["usos_max"]), _esc(_hora(t["vence"]))) for t in cert.tokens()[:50])
+    campo = ("style='margin:0 8px 0 4px;padding:4px;background:#111;color:#eee;"
+             "border:1px solid #444;border-radius:4px'")
+    corpo = ("%s<p>Modo: <b>%s</b>, porta dos agentes %s.</p>"
+             "<h3>Certificados emitidos</h3><table><tr><th>Agente</th><th>Serie</th>"
+             "<th>Situacao</th><th>Vence</th><th>Acao</th></tr>%s</table>"
+             "<h3>Token de registro</h3><form method='post' action='/admin/certificados'>"
+             "<input type='hidden' name='acao' value='token'>"
+             "<label>Rotulo<input name='rotulo' %s></label>"
+             "<label>So para o agente (uuid, opcional)<input name='so_uuid' %s></label>"
+             "<label>Usos<input name='usos' value='1' size='3' %s></label>"
+             "<label>Validade (min)<input name='validade' value='60' size='4' %s></label>%s"
+             "</form><table><tr><th>Rotulo</th><th>Agente</th><th>Usos</th><th>Vence</th></tr>"
+             "%s</table>"
+             % (("<p style='color:#ffd166'>%s</p>" % aviso) if aviso else "",
+                _esc(controller.modo_dos_agentes), _esc(controller.porta_dos_agentes), linhas,
+                campo, campo, campo, campo, _botao("Gerar"), tokens))
+    _html(h, 200, h._pagina("Certificados dos agentes", corpo, voltar="/conta"))
+
+
+def acao_de_certificados(h, controller, principal):
+    """POST /admin/certificados."""
+    cert = getattr(controller, "certificados", None)
+    campos = ler_formulario(h) or {}
+    aviso = ""
+    try:
+        if cert is None:
+            raise ValueError("Identidade por certificado desligada.")
+        if campos.get("acao") == "token":
+            bruto = cert.criar_token(principal["nome"], campos.get("rotulo") or "",
+                                     (campos.get("so_uuid") or "").strip(),
+                                     int(campos.get("usos") or 1),
+                                     int(campos.get("validade") or 60))
+            controller.acessos.registrar(principal["nome"], _endereco(h), "", "token de registro "
+                                         "criado", None, None, tipo="administracao",
+                                         resultado="ok", detalhe=campos.get("rotulo") or "",
+                                         perfil=principal["perfil"])
+            aviso = "Token (aparece so agora): <code>%s</code>" % _esc(bruto)
+        elif campos.get("acao") == "revogar":
+            ok = cert.revogar(campos.get("serial") or "", principal["nome"])
+            controller.acessos.registrar(principal["nome"], _endereco(h), "", "certificado "
+                                         "revogado", None, None, tipo="administracao",
+                                         resultado="ok" if ok else "sem efeito",
+                                         detalhe=(campos.get("serial") or "")[:40],
+                                         perfil=principal["perfil"])
+            aviso = "Certificado revogado." if ok else "Nada a revogar."
+        else:
+            raise ValueError("Acao desconhecida.")
+    except Exception as exc:
+        aviso = _esc(str(exc))
+    h.path = "/admin/certificados"
+    tela_certificados(h, controller, principal, aviso=aviso)

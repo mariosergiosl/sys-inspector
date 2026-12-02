@@ -1,60 +1,77 @@
 # Dashboard Security (Authentication & HTTPS)
 
-> **Updated 2026-08-20.** Two things changed and are worth reading first:
-> **HTTPS is no longer optional** (decision D-033), and the authentication that
-> used to live in the `local-live` panel was **reimplemented in the server**
-> when that mode was removed.
+> **Updated on 2026-12-02.** The dashboard now has several users with roles, and login is always required,
+> also on `127.0.0.1`. HTTPS is still the only transport (decision D-033).
 
-The server dashboard supports **optional** HTTP Basic authentication and always
-serves over **HTTPS**. Configure it under the `network` section of
-`conf/config.yaml` (or `/etc/sys-inspector/config.yaml`).
+The server dashboard requires login on every screen and is **always** served over HTTPS. The settings are in the
+`network.auth` section of `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`); users live in the server database
+and are managed on the **Account > Users** screen.
 
-## HTTP Basic Authentication
+## Login and roles
 
-Credentials are stored as a PBKDF2 hash (never in plain text) and verified with
-`werkzeug`.
+The guard sits **before routing**, not inside each route: a new route is protected by default. It checks the session
+and then whether the user role may use the route.
 
-The guard sits **before routing**, not inside each route, so a new route is born
-protected instead of born open until someone remembers to protect it. The
-username is compared in constant time (`hmac.compare_digest`), because `==`
-returns on the first differing character and leaks, through response timing, how
-many leading characters match.
+| Role | May |
+| --- | --- |
+| auditor | view screens and reports and the access log |
+| analista | view screens and reports and request capture, cadence, priority, compliance and manage the queue |
+| admin | everything, including test scenario, agent restart, retention, users and agent certificates |
 
-Two cases fail **closed**, deliberately: auth enabled with no `password_hash`,
-and a missing `werkzeug` library. In both the operator asked for protection, and
-staying open would leave them believing they are protected - worse than
-refusing.
+`network.auth.analyst_can_run_destructive: true` gives the analista role the test scenario and agent restart.
 
-### 1. Generate the password hash
+- **Server-side session**: the browser keeps only a random identifier in the `si_sessao` cookie (`HttpOnly`,
+  `Secure`, `SameSite=Lax`); the database keeps its hash. The session expires on inactivity
+  (`session_idle_minutes`, 30) and on age (`session_max_hours`, 8), and ends when the user role changes, when the
+  password is changed or when the account is disabled.
+- **Password**: PBKDF2-SHA256 hash, in the same format as `tools/gen_password.py`; at least 12 characters.
+- **Second factor**: 6-digit code (TOTP, RFC 6238) turned on by the user on **Account**. The secret is encrypted in
+  the database, with the key in a 0600 file (`secret_key_path`), and the same code is never accepted twice.
+- **Wrong attempts**: a wrong password or code counts the same; after `max_attempts` errors the account is locked for
+  `lockout_minutes`. The local emergency account is never locked as a whole: the lock applies only to the address
+  the attempts came from, so nobody outside can lock it.
+- **Same answer for everything**: missing user, wrong password, wrong code and locked account show the same sentence,
+  and a missing user costs the same hash computation as a wrong password.
+- **Scripts**: `curl -u user:password` (HTTP Basic) works for a local user without a second factor; without a valid
+  credential the answer is 401, with no browser challenge.
+- **Actions**: everything that changes state goes by `POST` and only when the request comes from the dashboard itself
+  (`Sec-Fetch-Site`, `Origin` or `Referer` check). Each queued command records the user who asked for it.
 
-Run the helper **on the host that will serve the dashboard**, so the hash is
-compatible with that host's `werkzeug` version:
+### First start
 
-```bash
-    python3 tools/gen_password.py
-```
+- With `network.auth.username` and `password_hash` (the old single-user login), that user becomes the local
+  emergency admin, with the same password.
+- Without them, the server creates the `admin` user with a random password written to `dashboard-password`, next to
+  the server certificate (mode 0600, never in the log). The password must be changed on the first login.
+- `network.auth.enabled: false` no longer turns anything off: the server logs a warning and requires login.
+- The last active local admin cannot be disabled or demoted.
 
-It prompts for the password twice and prints a `pbkdf2:sha256:...` hash.
+### Login through the corporate identity provider (OIDC)
 
-### 2. Enable it in config.yaml
+`network.auth.oidc` turns on the **Sign in with the corporate provider** button (Keycloak, Dex, Entra ID and others;
+LDAP and Active Directory come through them, without the password passing through Sys-Inspector). The flow is the
+authorization code with PKCE; the `id_token` signature is checked against the provider keys, together with issuer,
+client, validity and `nonce`; the client does not follow redirects out of HTTPS. The role comes from the groups
+(`groups_claim` and `role_map`); without a mapped group the login is refused unless `default_role` says otherwise.
 
 ```yaml
     network:
       auth:
-        enabled: true
-        username: "admin"
-        password_hash: "pbkdf2:sha256:600000$...$..."
+        oidc:
+          enabled: true
+          issuer: "https://idp.example/realms/forensics"
+          client_id: "sys-inspector"
+          client_secret_file: "/etc/sys-inspector/oidc-secret"
+          redirect_uri: "https://server:8443/auth/oidc/callback"
+          role_map: {admin: [si-admin], analista: [si-analista], auditor: [si-auditor]}
 ```
 
-Notes:
+### Access log
 
-- The username defaults to `admin` if omitted.
-- If `enabled: true` but no `password_hash` is set, the server **fails closed**:
-  it rejects every request until a hash is provided. This prevents accidentally
-  exposing an unauthenticated dashboard.
-- The bind address stays configurable (`network.bind_address`); authentication
-  does not force `127.0.0.1`, so you can keep the dashboard reachable on the LAN
-  while requiring login.
+Opening or downloading a capture, signing in, signing out, a wrong password and every action on users and agent
+certificates go to the same SHA-256 chained log, with user, role, address, browser and result. The database refuses
+`UPDATE` and `DELETE` on that table. The **Account > Access log** screen (admin and auditor) filters by type and
+checks the whole chain on demand.
 
 ## HTTPS: the only transport, with no switch to turn it off
 
@@ -111,6 +128,5 @@ to a config file.
 
 ## Recommendation
 
-For a dashboard reachable beyond `localhost`, enable Basic Auth **as well**.
-HTTPS already protects the credential in transit; Basic Auth is what stops
-anyone who reaches the port from reading the collection of every host.
+For a dashboard reachable beyond `localhost`, turn on the second factor of the local accounts, use OIDC when there is
+a corporate provider, and give each person the smallest role that covers their work.

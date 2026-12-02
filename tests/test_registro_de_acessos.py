@@ -39,6 +39,9 @@ def test_alterar_ou_apagar_uma_linha_quebra_a_cadeia(tmp_path):
     for i in range(3):
         r.registrar("admin", "10.0.0.%d" % i, "/agent/u", "abriu o relatorio", "u", 5)
     with closing(sqldb.conectar(r.destino)) as conn:
+        # [F-450, ponto 12] O banco recusa a alteracao; quem tem acesso ao
+        # arquivo pode tirar o gatilho, e a conferencia continua acusando.
+        conn.execute("DROP TRIGGER trg_evidence_access_sem_update")
         conn.execute("UPDATE evidence_access SET usuario = 'outro' WHERE id = 2")
         conn.commit()
     assert r.conferir_cadeia() == (False, 2)
@@ -46,6 +49,7 @@ def test_alterar_ou_apagar_uma_linha_quebra_a_cadeia(tmp_path):
     for i in range(3):
         r2.registrar("admin", "x%d" % i, "/agent/u", "abriu o relatorio", "u", 5)
     with closing(sqldb.conectar(r2.destino)) as conn:
+        conn.execute("DROP TRIGGER trg_evidence_access_sem_delete")
         conn.execute("DELETE FROM evidence_access WHERE id = 2")
         conn.commit()
     assert r2.conferir_cadeia() == (False, 3)

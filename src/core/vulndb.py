@@ -22,6 +22,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import bz2
 import gzip
 import hashlib
 import io
@@ -145,6 +146,73 @@ def rpmvercmp(a, b):
     return -1 if i >= la else 1
 
 
+def _ordem_deb(c):
+    """Peso de um caractere na parte nao numerica (dpkg, lib/dpkg/version.c)."""
+    if c == "~":
+        return -1
+    if _digito(c):
+        return 0
+    if not c:
+        return 0
+    if ("a" <= c <= "z") or ("A" <= c <= "Z"):
+        return ord(c)
+    return ord(c) + 256
+
+
+def _debvercmp_parte(a, b):
+    i, j = 0, 0
+    while i < len(a) or j < len(b):
+        diferenca = 0
+        while (i < len(a) and not _digito(a[i])) or (j < len(b) and not _digito(b[j])):
+            ca = a[i] if i < len(a) and not _digito(a[i]) else ""
+            cb = b[j] if j < len(b) and not _digito(b[j]) else ""
+            oa, ob = _ordem_deb(ca), _ordem_deb(cb)
+            if oa != ob:
+                return -1 if oa < ob else 1
+            if ca:
+                i += 1
+            if cb:
+                j += 1
+        while i < len(a) and a[i] == "0":
+            i += 1
+        while j < len(b) and b[j] == "0":
+            j += 1
+        while i < len(a) and _digito(a[i]) and j < len(b) and _digito(b[j]):
+            if not diferenca:
+                diferenca = ord(a[i]) - ord(b[j])
+            i += 1
+            j += 1
+        if i < len(a) and _digito(a[i]):
+            return 1
+        if j < len(b) and _digito(b[j]):
+            return -1
+        if diferenca:
+            return -1 if diferenca < 0 else 1
+    return 0
+
+
+def debvercmp(a, b):
+    """
+    [F-442] Compara duas versoes do Debian ([epoch:]upstream[-revisao]) como o
+    dpkg: -1, 0 ou 1. '~' ordena antes de tudo, inclusive do fim.
+    """
+    def partes(v):
+        v = str(v or "")
+        epoch, resto = ("0", v)
+        if ":" in v:
+            epoch, resto = v.split(":", 1)
+        up, rev = (resto.rsplit("-", 1) if "-" in resto else (resto, "0"))
+        try:
+            return int(epoch or 0), up, rev
+        except ValueError:
+            return 0, up, rev
+    ea, ua, ra = partes(a)
+    eb, ub, rb = partes(b)
+    if ea != eb:
+        return -1 if ea < eb else 1
+    return _debvercmp_parte(ua, ub) or _debvercmp_parte(ra, rb)
+
+
 def ler_evr(texto):
     """'[epoch:]versao[-release]' em (epoch, versao, release)."""
     epoch, resto = "0", texto or ""
@@ -252,8 +320,14 @@ def _abrir(caminho, xml=False, teto=None):
     com teto do conteudo descompactado (AUD-092).
     """
     with open(caminho, "rb") as arq:
-        cabeca = arq.read(2)
-    bruto = gzip.open(caminho, "rb") if cabeca == b"\x1f\x8b" else open(caminho, "rb")
+        cabeca = arq.read(3)
+    if cabeca[:2] == b"\x1f\x8b":
+        bruto = gzip.open(caminho, "rb")
+    elif cabeca == b"BZh":
+        # [F-442] Red Hat, Oracle, Debian e Ubuntu publicam o OVAL em bzip2.
+        bruto = bz2.open(caminho, "rb")
+    else:
+        bruto = open(caminho, "rb")
     return io.BufferedReader(_LeitorLimitado(bruto, teto or TETO_DESCOMPACTADO, xml))
 
 
@@ -280,7 +354,7 @@ def ler_oval(caminho):
     teste. Lido por iterparse: o arquivo do SLE 15 tem centenas de MB
     descompactado.
     """
-    testes_por_id, objetos, estados = {}, {}, {}
+    testes_por_id, objetos, estados, arquivos = {}, {}, {}, {}
     defs = []
     meta = {"generated": None, "product_name": None, "schema": None}
     origem = _abrir(caminho, xml=True)
@@ -297,7 +371,7 @@ def ler_oval(caminho):
                 defs.append(_ler_definicao(el))
                 el.clear()
             elif t.endswith("_test") and el.get("id"):
-                if t == "rpminfo_test":
+                if t in ("rpminfo_test", "dpkginfo_test"):
                     obj = est = None
                     n_estados = 0
                     for filho in el:
@@ -311,11 +385,21 @@ def ler_oval(caminho):
                     testes_por_id[el.get("id")] = None if n_estados > 1 else {
                         "obj": obj, "est": est,
                         "check": el.get("check") or "all",
-                        "existencia": el.get("check_existence")}
+                        "existencia": el.get("check_existence"),
+                        "deb": t == "dpkginfo_test"}
+                elif t in ("family_test", "textfilecontent54_test"):
+                    obj = next((f.get("object_ref") for f in el
+                                if _local(f.tag) == "object"), None)
+                    testes_por_id[el.get("id")] = {"plataforma": t, "obj": obj}
                 else:
                     testes_por_id[el.get("id")] = None
                 el.clear()
-            elif t == "rpminfo_object" and el.get("id"):
+            elif t == "textfilecontent54_object" and el.get("id"):
+                caminho = next(((f.text or "").strip() for f in el
+                                if _local(f.tag) == "filepath"), "")
+                arquivos[el.get("id")] = caminho
+                el.clear()
+            elif t in ("rpminfo_object", "dpkginfo_object") and el.get("id"):
                 nome = None
                 outro = False
                 for filho in el:
@@ -325,7 +409,7 @@ def ler_oval(caminho):
                         outro = True
                 objetos[el.get("id")] = None if outro else nome
                 el.clear()
-            elif t == "rpminfo_state" and el.get("id"):
+            elif t in ("rpminfo_state", "dpkginfo_state") and el.get("id"):
                 estado = {}
                 for filho in el:
                     nome = _local(filho.tag)
@@ -343,6 +427,8 @@ def ler_oval(caminho):
                     else:
                         estado = None
                         break
+                if estado is not None and t == "dpkginfo_state":
+                    estado["deb"] = True
                 estados[el.get("id")] = estado
                 el.clear()
     except (ET.ParseError, OSError, EOFError) as exc:
@@ -356,12 +442,18 @@ def ler_oval(caminho):
     for ident, teste in testes_por_id.items():
         if teste is None:
             compacto = None
+        elif "plataforma" in teste:
+            # [F-442] Familia ou arquivo de versao do sistema: atendido, porque o
+            # OVAL foi escolhido pelo sistema do host. Outro arquivo: nao avaliado.
+            atendido = (teste["plataforma"] == "family_test"
+                        or arquivos.get(teste["obj"]) in ARQUIVOS_DE_VERSAO)
+            compacto = [PLATAFORMA, "", {}] if atendido else None
         else:
             nome = objetos.get(teste["obj"])
             if not nome or teste["existencia"] not in (None, "at_least_one_exists"):
                 compacto = None
             elif teste["est"] is None:
-                compacto = [nome, teste["check"], {}]
+                compacto = [nome, teste["check"], {"deb": True} if teste["deb"] else {}]
             else:
                 estado = estados.get(teste["est"])
                 compacto = None if estado is None else [nome, teste["check"], estado]
@@ -697,8 +789,10 @@ class Fontes(object):
         """
         if url is None:
             # So o OVAL tem produto no endereco; EPSS e KEV sao um arquivo so.
-            produto_url = _nome_seguro(produto) if tipo == "oval" else ""
-            url = self.FONTES_PADRAO[tipo].format(produto=produto_url)
+            if tipo == "oval":
+                url = url_do_oval(produto)
+            else:
+                url = self.FONTES_PADRAO[tipo].format(produto="")
         if not url.startswith("https://"):
             raise ValueError("so endereco https:// e aceito: %r" % url)
         if abrir_url is None:
@@ -742,6 +836,31 @@ class Fontes(object):
 # ------------------------------------------------------------------------------
 # Produto da captura
 # ------------------------------------------------------------------------------
+# [F-442] Endereco do OVAL de cada distribuicao. Os enderecos fora da SUSE foram
+# escritos a partir da documentacao de cada fornecedor e ainda nao foram baixados
+# e lidos pela ferramenta: a primeira importacao de cada um e a conferencia.
+CODINOMES_DEBIAN = {"11": "bullseye", "12": "bookworm", "13": "trixie"}
+CODINOMES_UBUNTU = {"20.04": "focal", "22.04": "jammy", "24.04": "noble"}
+
+
+def url_do_oval(produto):
+    """Endereco do OVAL do produto (nome devolvido por produto_oval)."""
+    produto = str(produto or "")
+    if produto.startswith("rhel-"):
+        n = produto[5:]
+        return ("https://security.access.redhat.com/data/oval/v2/RHEL%s/rhel-%s.oval.xml.bz2"
+                % (n, n))
+    if re.match(r"^ol\d+$", produto):
+        return "https://linux.oracle.com/security/oval/com.oracle.elsa-%s.xml.bz2" % produto
+    if produto.startswith("debian-") and produto[7:] in CODINOMES_DEBIAN:
+        return ("https://www.debian.org/security/oval/oval-definitions-%s.xml.bz2"
+                % CODINOMES_DEBIAN[produto[7:]])
+    if produto.startswith("ubuntu-") and produto[7:] in CODINOMES_UBUNTU:
+        return ("https://security-metadata.canonical.com/oval/com.ubuntu.%s.cve.oval.xml.bz2"
+                % CODINOMES_UBUNTU[produto[7:]])
+    return FONTES_PADRAO["oval"].format(produto=_nome_seguro(produto))
+
+
 def produto_oval(os_release):
     """
     Nome do arquivo OVAL da SUSE para o sistema da captura, ou None.
@@ -756,6 +875,18 @@ def produto_oval(os_release):
         return None
     if ident == "opensuse-leap":
         return "opensuse.leap." + versao
+    principal = versao.split(".")[0]
+    # [F-442] Outras distribuicoes. Rocky e AlmaLinux usam o OVAL da Red Hat:
+    # mesmas versoes de pacote, chave de assinatura diferente (o achado sai como
+    # "assinatura diferente", D-043).
+    if ident in ("rhel", "rocky", "almalinux", "centos"):
+        return "rhel-" + principal
+    if ident == "ol":
+        return "ol" + principal
+    if ident == "debian":
+        return "debian-" + principal
+    if ident == "ubuntu" and re.match(r"^\d{2}\.\d{2}$", versao):
+        return "ubuntu-" + versao
     if ident in ("sles", "sled", "sles_sap", "sle_hpc", "sle-micro", "sl-micro"):
         if ident in ("sle-micro", "sl-micro"):
             return None   # SLE Micro tem arquivo proprio, ainda nao mapeado
@@ -770,6 +901,11 @@ def produto_oval(os_release):
 # ------------------------------------------------------------------------------
 # Avaliacao do OVAL e cruzamento
 # ------------------------------------------------------------------------------
+PLATAFORMA = "__plataforma__"
+ARQUIVOS_DE_VERSAO = ("/etc/debian_version", "/etc/lsb-release", "/etc/os-release",
+                      "/etc/redhat-release", "/etc/oracle-release", "/etc/system-release")
+
+
 def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
     """
     True, False ou None (nao avaliado) para um rpminfo_test.
@@ -787,6 +923,8 @@ def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
     """
     if teste is None:
         return None, []
+    if teste[0] == PLATAFORMA:
+        return True, []
     nome, check, estado = teste
     if relaxar_assinatura and "signature_keyid" in estado:
         estado = dict((k, v) for k, v in estado.items() if k != "signature_keyid")
@@ -822,7 +960,10 @@ def _satisfaz(item, estado):
             return False
     if "evr" in estado:
         op, valor = estado["evr"]
-        r = comparar_evr(evr_do_pacote(item), ler_evr(valor))
+        if estado.get("deb"):
+            r = debvercmp(texto_evr(evr_do_pacote(item)), valor)
+        else:
+            r = comparar_evr(evr_do_pacote(item), ler_evr(valor))
         if op == "less than" and not r < 0:
             return False
         if op == "greater than or equal" and not r >= 0:

@@ -26,6 +26,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import os
 import ssl
 import json
 import time
@@ -86,6 +87,22 @@ class Outbox(object):
         self.server_ip = daemon_cfg.get("server_ip", "")
         self.server_port = daemon_cfg.get("server_port", 443)
         self.token = daemon_cfg.get("auth_token", "")
+        # [F-043] Token num arquivo proprio (0600), que vence o do config.yaml.
+        arquivo_token = (daemon_cfg.get("auth_token_file") or "").strip()
+        if arquivo_token:
+            try:
+                with open(arquivo_token, "r") as arq:
+                    self.token = arq.readline().strip()
+            except OSError as exc:
+                LOG.error("[OUTBOX] daemon.auth_token_file ilegivel: %s", exc)
+        # [F-035, F-036] Certificado de cliente do agente: par em disco (a
+        # chave nasce aqui e nunca sai do host), registro com token de uso
+        # unico e troca antes de vencer.
+        self.client_cert = (daemon_cfg.get("client_cert") or "").strip()
+        self.client_key = (daemon_cfg.get("client_key") or "").strip()
+        self.enroll_token_file = (daemon_cfg.get("enroll_token_file") or "").strip()
+        self.renew_days = float(daemon_cfg.get("cert_renew_days", 30) or 30)
+        self._certificado_conferido_em = 0.0
         self.batch_size = int(daemon_cfg.get("batch_size", 10) or 10)
         self.timeout = int(daemon_cfg.get("timeout", 15) or 15)
         # HTTPS e o UNICO transporte. Nao ha opcao de texto claro: ver D-033.
@@ -141,7 +158,14 @@ class Outbox(object):
         O envio so acontece quando o operador configurou um destino e um token.
         O valor de exemplo do arquivo de configuracao nao conta como configurado.
         """
-        return bool(self.server_ip and self.token and self.token != "CHANGE_ME")
+        tem_token = bool(self.token and self.token != "CHANGE_ME")
+        return bool(self.server_ip and (tem_token or self._tem_certificado()
+                                        or getattr(self, "enroll_token_file", "")))
+
+    def _tem_certificado(self):
+        cert = getattr(self, "client_cert", "")
+        chave = getattr(self, "client_key", "")
+        return bool(cert and chave and os.path.exists(cert) and os.path.exists(chave))
 
     def _base_url(self):
         # Sem ramo: o esquema nao e uma escolha (D-033).
@@ -151,13 +175,17 @@ class Outbox(object):
         # TLS 1.2 no minimo dos dois lados (SEC-007).
         from src.core.tls import tls_minimo_12
         if self.verify_tls:
-            return tls_minimo_12(ssl.create_default_context(
+            context = tls_minimo_12(ssl.create_default_context(
                 cafile=getattr(self, "ca_cert", None)))
-        # Certificado autoassinado em laboratorio: a VERIFICACAO e desligada
-        # apenas quando o operador pede explicitamente. A cifra permanece.
-        context = tls_minimo_12(ssl.create_default_context())
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
+        else:
+            # Certificado autoassinado em laboratorio: a VERIFICACAO e desligada
+            # apenas quando o operador pede explicitamente. A cifra permanece.
+            context = tls_minimo_12(ssl.create_default_context())
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        # [F-035] Certificado de cliente, quando o agente ja tem o par.
+        if getattr(self, "client_cert", "") and self._tem_certificado():
+            context.load_cert_chain(certfile=self.client_cert, keyfile=self.client_key)
         return context
 
     def _should_wait(self):
@@ -197,7 +225,8 @@ class Outbox(object):
         request = urllib.request.Request(
             self._base_url() + path, data=data, method="POST")
         request.add_header("Content-Type", "application/json")
-        request.add_header("Authorization", "Bearer " + self.token)
+        if self.token and self.token != "CHANGE_ME":
+            request.add_header("Authorization", "Bearer " + self.token)
         request.add_header("X-Agent-Id", str(getattr(self.db, "agent_id", "")))
 
         with urllib.request.urlopen(request, timeout=self.timeout,
@@ -400,6 +429,63 @@ class Outbox(object):
             return 0, int(answer.get("retry_after", BACKOFF_BASE) or BACKOFF_BASE)
         return int(answer.get("slots", self.batch_size) or self.batch_size), 0
 
+    def garantir_certificado(self, agora=None):
+        """
+        [F-035, F-036] Sem certificado e com daemon.enroll_token_file: registra
+        (CSR com o token de uso unico, que e apagado do arquivo depois do
+        aceite). Com certificado a menos de cert_renew_days de vencer: troca,
+        autenticado pelo atual. Confere no maximo uma vez por hora. Nunca levanta.
+        """
+        agora = time.time() if agora is None else agora
+        if (not getattr(self, "client_cert", "") or not getattr(self, "client_key", "")
+                or not self.server_ip):
+            return None
+        if agora - getattr(self, "_certificado_conferido_em", 0.0) < 3600:
+            return None
+        self._certificado_conferido_em = agora
+        from src.core import mtls
+        uuid = str(getattr(self.db, "agent_id", ""))
+        try:
+            if not self._tem_certificado():
+                if not self.enroll_token_file or not os.path.exists(self.enroll_token_file):
+                    return None
+                with open(self.enroll_token_file, "r") as arq:
+                    token = arq.readline().strip()
+                csr, chave = mtls.gerar_pedido(uuid)
+                pedido = urllib.request.Request(
+                    self._base_url() + "/api/v1/enroll",
+                    data=json.dumps({"agent_uuid": uuid, "csr_pem": csr.decode("ascii")}
+                                    ).encode("utf-8"), method="POST")
+                pedido.add_header("Content-Type", "application/json")
+                pedido.add_header("Authorization", "Bearer " + token)
+                with urllib.request.urlopen(pedido, timeout=self.timeout,
+                                            context=self._ssl_context()) as resp:
+                    resposta = json.loads(resp.read().decode("utf-8"))
+                mtls._gravar_privado(self.client_key, chave)
+                mtls._gravar_publico(self.client_cert, resposta["cert_pem"].encode("ascii"))
+                # Token de uso unico: nao fica no disco depois de usado.
+                with open(self.enroll_token_file, "w") as arq:
+                    arq.write("")
+                LOG.info("[MTLS] Agent certificate enrolled (%s)", self.client_cert)
+                return "registrado"
+            with open(self.client_cert, "rb") as arq:
+                atual = arq.read()
+            if mtls.dias_restantes(atual) > self.renew_days:
+                return None
+            csr, chave = mtls.gerar_pedido(uuid)
+            resposta = self._post("/api/v1/cert/renew", {"csr_pem": csr.decode("ascii")})
+            mtls._gravar_privado(self.client_key + ".novo", chave)
+            mtls._gravar_publico(self.client_cert + ".novo", resposta["cert_pem"].encode("ascii"))
+            os.rename(self.client_key + ".novo", self.client_key)
+            os.rename(self.client_cert + ".novo", self.client_cert)
+            LOG.info("[MTLS] Agent certificate renewed")
+            return "trocado"
+        except Exception as exc:
+            LOG.warning("[MTLS] Certificate enrollment or renewal failed: %s: %s",
+                        type(exc).__name__, str(exc)[:200])
+            self._certificado_conferido_em = agora - 3000
+            return None
+
     def check_in(self):
         """
         Conversa periodica com o servidor: informa o que ha para entregar e
@@ -415,6 +501,7 @@ class Outbox(object):
         dado a enviar.
         """
         self.ultimo_checkin_ok = False
+        self.garantir_certificado()
         if getattr(self, "_conversou_no_ciclo", False):
             # A entrega deste ciclo ja fez a ida e volta (vaga, heartbeat,
             # comandos): repetir leria a fila e perguntaria a vaga de novo, a

@@ -154,6 +154,8 @@ from src.exporters.html_report import _esc
 from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
                            seletor_de_idioma)
 from src.core import calendario
+from src.controllers import painel_acesso
+from src.controllers import agentes_mtls
 from src.core.cenario import (estado_da_rodada, captura_da_rodada,
                               render_faixa, legenda_das_cores,
                               ATIVO, MONTANDO, AGUARDANDO)
@@ -359,7 +361,10 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#9760;", "/cenarios", "Cenarios"),
               ("&#129513;", "/capacidades", "Capacidades"),
               ("&#128230;", "/fontes", "Fontes"),
-              ("&#128465;", "/retencao", "Retencao"))
+              ("&#128465;", "/retencao", "Retencao"),
+              # [F-037] Conta do usuario (senha, segundo fator, saida) e, por
+              # perfil, usuarios, registro de acessos e certificados.
+              ("&#128100;", "/conta", "Conta"))
 
 
 # [F-255] Tipo de cada captura, como a barra de navegacao o diz. Os
@@ -1426,6 +1431,52 @@ def frase_do_comando(ultimo, agora=None):
             "margin-bottom:2px'>%s</div>" % (cor, texto))
 
 
+def selo_da_distribuicao(os_info):
+    """
+    [F-443] Selo com o nome e a versao da distribuicao do agente (PRETTY_NAME
+    do /etc/os-release), so texto: logotipo de distribuicao nao e de uso livre.
+    """
+    texto = " ".join(str(os_info or "").split())[:48]
+    if not texto or texto.lower() == "linux":
+        return ("<div><span class='selo-distro' title='Distribuicao nao informada pelo "
+                "agente' style='color:#949494;font-size:10px'>distribuicao nao informada"
+                "</span></div>")
+    return ("<div><span class='selo-distro' title='Distribuicao do host (/etc/os-release)' "
+            "style='display:inline-block;margin-top:3px;padding:1px 6px;border:1px solid "
+            "#3a5f7a;border-radius:8px;color:#9cdcfe;font-size:10px'>%s</span></div>"
+            % _esc(texto))
+
+
+def ler_segredo(arquivo, padrao=""):
+    """
+    [F-043] Segredo lido de arquivo (primeira linha), quando o caminho e dado;
+    senao o valor direto. Arquivo legivel por outros usuarios gera aviso.
+    """
+    if not arquivo:
+        return str(padrao or "")
+    modo = os.stat(arquivo).st_mode
+    if modo & 0o077:
+        logging.getLogger("ServerCtrl").warning(
+            "[SECRETS] %s legivel por outros usuarios (modo %o); use 0600", arquivo,
+            modo & 0o777)
+    with open(arquivo, "r") as arq:
+        return arq.readline().strip()
+
+
+def instante_iso(valor):
+    """Data ISO 8601 (2026-12-31 ou 2026-12-31T12:00:00) em epoch UTC; 0 se vazia."""
+    if not valor:
+        return 0.0
+    import calendar
+    texto = str(valor).strip().rstrip("Z")
+    for formato in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return float(calendar.timegm(time.strptime(texto, formato)))
+        except ValueError:
+            continue
+    raise RuntimeError("data invalida: %s" % valor)
+
+
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     """Multi-threaded HTTP Server."""
     daemon_threads = True
@@ -1536,15 +1587,27 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if acao is None:
             acao = next((a for prefixo, a in self._ACAO_DA_ROTA if rota.startswith(prefixo)),
                         "decifrou a captura")
-        usuario = (getattr(controller, "auth_user", None)
-                   if getattr(controller, "auth_enabled", False)
-                   else "painel sem autenticacao")
+        usuario = self._usuario_do_pedido(controller)
         origem = (self.client_address or ("",))[0] if hasattr(self, "client_address") else ""
-        registro.registrar(usuario, origem, self.path[:300], acao, agent_uuid, capture_id)
+        principal = getattr(self, "principal", None) or {}
+        registro.registrar(usuario, origem, self.path[:300], acao, agent_uuid, capture_id,
+                           navegador=(self.headers.get("User-Agent") or "")[:200]
+                           if getattr(self, "headers", None) is not None else "",
+                           perfil=principal.get("perfil", ""))
+
+    def _usuario_do_pedido(self, controller):
+        """
+        Quem fez a acao no painel, para o registro (C-184) e a fila de
+        comandos (requested_by): o usuario da sessao (F-037).
+        """
+        principal = getattr(self, "principal", None)
+        if principal and principal.get("nome"):
+            return principal["nome"]
+        return self._usuario_do_pedido_legado(controller)
 
     @staticmethod
-    def _usuario_do_pedido(controller):
-        """Quem fez a acao no painel, para o registro (mesma regra do C-184)."""
+    def _usuario_do_pedido_legado(controller):
+        """Regra de antes do login por usuario (controladores sem o nucleo)."""
         return (getattr(controller, "auth_user", None)
                 if getattr(controller, "auth_enabled", False)
                 else "painel sem autenticacao") or "dashboard"
@@ -1556,7 +1619,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return None
         try:
             return {"linhas": registro.da_captura(capture_id),
-                    "cadeia": registro.conferir_cadeia()}
+                    "cadeia": registro.conferir_cadeia(completa=False)}
         except Exception as exc:
             controller.logger.error("[C-184] Leitura do registro de acessos falhou: %s", exc)
             return {"erro": str(exc)}
@@ -1778,12 +1841,28 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         definir_idioma(idioma_do_pedido(self.path, self.headers,
                                         getattr(controller, "config", None)))
 
-        # [C-139] O painel inteiro exige credencial quando a auth esta ligada.
-        # A guarda fica AQUI, antes do roteamento, e nao em cada rota: uma rota
-        # nova nasce protegida por omissao, em vez de nascer aberta ate alguem
-        # lembrar. Foi o desenho do controlador removido, e vale mante-lo.
-        if not self._painel_autorizado(controller):
-            self._pede_credencial()
+        rota_pedida = self.path.split('?')[0]
+        # [F-035] Porta so dos agentes: nenhuma tela.
+        if getattr(self.server, "papel", "ambos") == "agentes":
+            self._responde_erro(404, "Pagina nao encontrada.")
+            return
+        # [F-037] Entrada no painel: as unicas rotas sem sessao.
+        if rota_pedida == '/login' and self.command == "GET":
+            painel_acesso.tela_login(self, controller)
+            return
+        if rota_pedida == '/auth/oidc/login':
+            painel_acesso.oidc_iniciar(self, controller)
+            return
+        if rota_pedida == '/auth/oidc/callback':
+            painel_acesso.oidc_retorno(self, controller)
+            return
+
+        # [C-139, F-449] O painel inteiro exige login, sempre (inclusive em
+        # 127.0.0.1). A guarda fica AQUI, antes do roteamento, e nao em cada
+        # rota: uma rota nova nasce protegida por omissao. O porteiro tambem
+        # confere a permissao do perfil para a rota (F-037).
+        self.principal = painel_acesso.porteiro(self, controller)
+        if self.principal is None:
             return
 
         # Acoes que mudam estado so vindas do proprio painel (ver
@@ -1812,7 +1891,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # ?aviso=..., e a comparacao com self.path inteiro dava 404.
         rota = self.path.split('?')[0]
 
-        if rota == '/':
+        if rota == '/conta':
+            painel_acesso.tela_conta(self, controller, self.principal)
+
+        elif rota == '/admin/usuarios':
+            painel_acesso.tela_usuarios(self, controller, self.principal)
+
+        elif rota == '/admin/acessos':
+            painel_acesso.tela_acessos(self, controller, self.principal)
+
+        elif rota == '/admin/certificados':
+            painel_acesso.tela_certificados(self, controller, self.principal)
+
+        elif rota == '/':
             # --- DASHBOARD ---
             self._serve_dashboard(controller.db, controller.commands)
 
@@ -1829,7 +1920,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             try:
                 if len(alvo) == 2:
                     ok = controller.commands.cancel(int(alvo[1]),
-                                                    requested_by="dashboard")
+                                                    requested_by=self._usuario_do_pedido(controller))
                     controller.logger.info("[CMD] cancel #%s -> %s", alvo[1], ok)
                     aviso = "cancelado" if ok else "recusado"
             except Exception as e:
@@ -1850,7 +1941,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             aviso = "erro"
             try:
                 n = controller.commands.clear_pending(uuid_alvo,
-                                                      requested_by="dashboard")
+                                                      requested_by=self._usuario_do_pedido(controller))
                 controller.logger.info("[CMD] queue of %s cleared (%d)",
                                        uuid_alvo, n)
                 aviso = "fila_limpa"
@@ -2072,7 +2163,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 try:
                     controller.commands.enqueue(partes[2], partes[1],
                                                 params=params,
-                                                requested_by="dashboard")
+                                                requested_by=self._usuario_do_pedido(controller))
                     controller.logger.info("[CMD] '%s' queued for %s",
                                            partes[1], partes[2])
                     aviso = "enfileirado"
@@ -2484,14 +2575,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         Sem token configurado no servidor a ingestao fica ABERTA, o que so faz
         sentido em laboratorio; o log avisa para isso nao passar despercebido.
         """
+        # [F-035] Certificado de cliente (modos hibrido e mtls, porta dos
+        # agentes): vale quando conhecido, nao revogado e dentro da validade.
+        if agentes_mtls.autorizado_pelo_certificado(self, controller):
+            return True
+        if getattr(controller, "modo_dos_agentes", "token") == "mtls":
+            return False
         expected = controller.ingest_token
         if not expected:
             return True
         header = self.headers.get('Authorization', '')
         # Tempo constante: com == a comparacao para no primeiro caractere
         # diferente, e o tempo de resposta vaza o prefixo certo.
-        return hmac.compare_digest(header.encode('utf-8'),
-                                   ('Bearer ' + expected).encode('utf-8'))
+        if hmac.compare_digest(header.encode('utf-8'),
+                               ('Bearer ' + expected).encode('utf-8')):
+            return True
+        # [F-036] Token anterior, aceito ate o fim da janela de troca.
+        anterior, ate = getattr(controller, "token_anterior", ("", 0))
+        return bool(anterior and time.time() < ate and hmac.compare_digest(
+            header.encode('utf-8'), ('Bearer ' + anterior).encode('utf-8')))
 
     def do_POST(self):
         # --- API INGESTION ---
@@ -2499,10 +2601,45 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         definir_idioma(idioma_do_pedido(self.path, self.headers,
                                         getattr(controller, "config", None)))
 
-        # [UX-008] Botoes do painel chegam aqui por POST e passam pela MESMA
-        # guarda e roteamento do do_GET (credencial, origem, allowlist).
-        if self.path.split('?')[0].startswith(ACOES_DO_PAINEL):
-            self.do_GET()
+        rota_post = self.path.split('?')[0]
+        papel = getattr(self.server, "papel", "ambos")
+        if papel != "agentes":
+            # [F-037] Login e saida; formularios da conta e da administracao
+            # passam pelo porteiro (sessao e perfil) e pela origem.
+            if rota_post == '/login':
+                painel_acesso.entrar(self, controller)
+                return
+            if rota_post == '/logout':
+                painel_acesso.sair(self, controller)
+                return
+            formularios = {'/conta': painel_acesso.acao_da_conta,
+                           '/admin/usuarios': painel_acesso.acao_de_usuarios,
+                           '/admin/certificados': painel_acesso.acao_de_certificados}
+            if rota_post in formularios:
+                if not pedido_da_propria_origem(self.headers):
+                    self._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
+                    return
+                self.principal = painel_acesso.porteiro(self, controller)
+                if self.principal is None:
+                    return
+                formularios[rota_post](self, controller, self.principal)
+                return
+
+            # [UX-008] Botoes do painel chegam aqui por POST e passam pela MESMA
+            # guarda e roteamento do do_GET (credencial, origem, allowlist).
+            if rota_post.startswith(ACOES_DO_PAINEL):
+                self.do_GET()
+                return
+
+        # [F-035] Com porta propria dos agentes, a do painel nao recebe a API.
+        if papel == "painel" and rota_post.startswith("/api/"):
+            self._reply({"status": "use_agent_port"}, status=404)
+            return
+        if rota_post == agentes_mtls.PATH_ENROLL:
+            agentes_mtls.registrar_agente(self, controller)
+            return
+        if rota_post == agentes_mtls.PATH_RENEW:
+            agentes_mtls.renovar_certificado(self, controller)
             return
 
         # Rotas versionadas do transporte (Fase 2). O servidor controla a fila:
@@ -2544,6 +2681,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # gravado, e quem tinha o token plantava marcacao no painel.
             if not id_valido(agent_uuid):
                 self._reply({"status": "bad_agent_id"}, status=400)
+                return
+            do_cert = getattr(self, "agente_do_certificado", None)
+            if do_cert and do_cert != agent_uuid:
+                # [F-035] Um agente nao fala em nome de outro.
+                controller.logger.warning("[MTLS] Certificate of %s used for %s", do_cert,
+                                          agent_uuid)
+                self._reply({"status": "agent_mismatch"}, status=403)
                 return
             if not agente_permitido(controller.config, agent_uuid):
                 controller.logger.warning(
@@ -3369,7 +3513,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             for alvo in alvos:
                 try:
                     controller.commands.enqueue(alvo, "cadence", params=valores,
-                                                requested_by="dashboard")
+                                                requested_by=self._usuario_do_pedido(controller))
                     postos += 1
                 except Exception as exc:
                     controller.logger.error("[CMD] Cadence not queued for %s: %s",
@@ -4737,6 +4881,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     fqdn_col += ("<div style='color:#949494;font-size:10px'>+%d "
                                  "outro(s)</div>" % (len(outros_nomes) - 4))
 
+            # [F-443] Distribuicao do agente, por selo de texto (sem logotipo).
+            fqdn_col += selo_da_distribuicao(a.get('os_info'))
+
             # [F-227] Mesmo tratamento para os enderecos: o da rota de saida em
             # destaque (e o que o servidor ve), os demais abaixo.
             todos_ips = [x for x in (a.get('ip_addresses') or []) if x]
@@ -5057,32 +5204,78 @@ class ServerController:
         if self.notifier.enabled:
             self.logger.info("[NOTIFY] Alerts enabled from severity %s",
                              self.notifier.min_severity)
-        # [C-139] Autenticacao do PAINEL, recuperada do web_controller removido
-        # em 2026-08-19. Ela protege o acesso humano; as rotas de ingestao
-        # continuam usando o token Bearer do agente, que e outra conversa.
+        # [C-139, F-037, F-449, F-450] Login do PAINEL: varios usuarios, tres
+        # perfis, sessao no servidor. Sempre ligado, inclusive em 127.0.0.1:
+        # nao existe mais painel aberto. O network.auth antigo (um usuario so,
+        # com hash) vira o administrador local de emergencia na primeira
+        # subida; sem ele, o 'admin' nasce com senha aleatoria num arquivo 0600.
+        # As rotas de ingestao continuam com a credencial do agente.
         auth_cfg = (rede.get('auth') or {})
-        self.auth_enabled = bool(auth_cfg.get('enabled', False))
+        self.auth_enabled = True
         self.auth_user = auth_cfg.get('username', 'admin')
         self.auth_hash = auth_cfg.get('password_hash', '') or ''
-        if self.auth_enabled and not self.auth_hash:
-            # FALHA FECHADA. Sem hash nao ha como conferir senha alguma; seguir
-            # aberto seria pior que recusar, porque o operador PEDIU protecao e
-            # acreditaria estar protegido.
-            self.logger.error(
-                "[AUTH] network.auth.enabled esta ligado e nao ha "
-                "password_hash: o painel vai RECUSAR todo acesso. Gere o hash "
-                "com tools/gen_password.py.")
-        elif not self.auth_enabled:
-            self.logger.warning(
-                "[AUTH] Painel SEM autenticacao: quem alcancar a porta le "
-                "tudo o que foi coletado de todos os hosts. Ligue network.auth "
-                "para exigir credencial.")
+        pasta_segredos = os.path.dirname(os.path.abspath(caminhos_tls(config)[0]))
+        from src.core.autenticacao import Autenticacao, Cofre
+        self.autenticacao = Autenticacao(
+            sqldb.destino_da_config(config['storage']),
+            Cofre(auth_cfg.get('secret_key_path')
+                  or os.path.join(pasta_segredos, 'auth-secret.key')),
+            self.acessos, auth_cfg)
+        feito = self.autenticacao.garantir_admin_inicial(
+            auth_cfg, auth_cfg.get('initial_password_file')
+            or os.path.join(pasta_segredos, 'dashboard-password'))
+        if feito != "mantido":
+            self.logger.warning("[AUTH] Administrador do painel %s", feito)
+        if auth_cfg.get('enabled') is False:
+            self.logger.warning("[AUTH] network.auth.enabled=false ignorado: o painel "
+                                "sempre exige login (F-449).")
+        self.oidc = None
+        oidc_cfg = auth_cfg.get('oidc') or {}
+        if oidc_cfg.get('enabled'):
+            try:
+                from src.core.oidc import ClienteOidc
+                self.oidc = ClienteOidc(oidc_cfg, ler_segredo(
+                    oidc_cfg.get('client_secret_file'), ''))
+                self.logger.info("[OIDC] Login pelo provedor %s ligado", oidc_cfg.get('issuer'))
+            except Exception as e:
+                self.logger.error("[OIDC] Configuracao recusada, login so local: %s", e)
 
-        self.ingest_token = (config.get('server', {}) or {}).get('auth_token', '') or ''
+        # [F-043] Token dos agentes direto no arquivo de configuracao ou num
+        # arquivo proprio (server.auth_token_file, 0600), que vence o primeiro.
+        srv_cfg = config.get('server', {}) or {}
+        self.ingest_token = ler_segredo(srv_cfg.get('auth_token_file'),
+                                        srv_cfg.get('auth_token', '') or '')
+        # [F-036] Troca do token sem derrubar agentes: o anterior vale ate a data.
+        self.token_anterior = (ler_segredo(srv_cfg.get('auth_token_previous_file'),
+                                           srv_cfg.get('auth_token_previous', '') or ''),
+                               instante_iso(srv_cfg.get('auth_token_previous_until')))
         if not self.ingest_token:
             self.logger.warning(
                 "[INGEST] No auth_token configured: ingestion is OPEN. Set "
                 "server.auth_token before using this outside a lab.")
+
+        # [F-035] Identidade por agente: porta propria e CA dos agentes.
+        self.modo_dos_agentes = str(srv_cfg.get('agent_auth_mode') or 'token').lower()
+        self.porta_dos_agentes = int(srv_cfg.get('agent_port') or 0)
+        self.validade_do_certificado = int(srv_cfg.get('agent_cert_days') or 90)
+        self.certificados = None
+        self.ca_dos_agentes = (
+            srv_cfg.get('agent_ca_cert') or os.path.join(pasta_segredos, 'agent_ca_cert.pem'),
+            srv_cfg.get('agent_ca_key') or os.path.join(pasta_segredos, 'agent_ca_key.pem'))
+        if self.modo_dos_agentes not in ('token', 'hibrido', 'mtls'):
+            raise RuntimeError("server.agent_auth_mode invalido: %s (token, hibrido ou mtls)"
+                               % self.modo_dos_agentes)
+        if self.modo_dos_agentes != 'token':
+            if not self.porta_dos_agentes:
+                raise RuntimeError("server.agent_auth_mode=%s exige server.agent_port: o "
+                                   "certificado de cliente nao vai na porta do painel"
+                                   % self.modo_dos_agentes)
+            from src.core.mtls import Certificados, garantir_ca
+            if garantir_ca(*self.ca_dos_agentes):
+                self.logger.warning("[MTLS] CA dos agentes criada em %s", self.ca_dos_agentes[0])
+            self.certificados = Certificados(
+                sqldb.destino_da_config(config['storage']),
+                int(srv_cfg.get('agent_cert_transition_hours') or 24))
 
         # Modelo unico cifrado: para renderizar o snapshot de um agente, o
         # server descriptografa com a chave privada local, se presente. Num
@@ -5173,9 +5366,36 @@ class ServerController:
             raise RuntimeError("TLS indisponivel: o servidor nao sobe em claro")
         self.scheme = "https"
 
+        # [F-035] Porta do painel x porta dos agentes.
+        server.papel = "painel" if self.porta_dos_agentes else "ambos"
         t_server = threading.Thread(target=server.serve_forever)
         t_server.daemon = True
         t_server.start()
+        servidor_agentes = None
+        if self.porta_dos_agentes:
+            servidor_agentes = ThreadingHTTPServer((endereco, self.porta_dos_agentes),
+                                                   ServerHTTPHandler)
+            servidor_agentes.controller = self
+            servidor_agentes.papel = "agentes"
+            try:
+                cert, key = caminhos_tls(self.config)
+                if self.certificados is not None:
+                    from src.core.mtls import contexto_da_porta_dos_agentes
+                    contexto = contexto_da_porta_dos_agentes(cert, key, self.ca_dos_agentes[0])
+                else:
+                    contexto = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+                    contexto.load_cert_chain(certfile=cert, keyfile=key)
+                servidor_agentes.socket = contexto.wrap_socket(servidor_agentes.socket,
+                                                               server_side=True)
+            except Exception as exc:
+                servidor_agentes.server_close()
+                server.shutdown()
+                raise RuntimeError("TLS da porta dos agentes indisponivel: %s" % exc)
+            t_agentes = threading.Thread(target=servidor_agentes.serve_forever)
+            t_agentes.daemon = True
+            t_agentes.start()
+            self.logger.info("[HTTPS] Agent API on port %s (mode %s)", self.porta_dos_agentes,
+                             self.modo_dos_agentes)
 
         # Processador da fila: drena para o armazenamento definitivo em ritmo
         # proprio, para uma rajada de entregas nao bloquear quem esta recebendo.
@@ -5289,3 +5509,5 @@ class ServerController:
         finally:
             self.logger.info("[MODE] Stopping Server...")
             server.shutdown()
+            if servidor_agentes is not None:
+                servidor_agentes.shutdown()

@@ -156,9 +156,11 @@ def test_a_guarda_de_auth_fica_antes_do_roteamento(codigo):
     despacho = codigo[codigo.index("def do_GET(self):"):]
     # Revisto em 2026-11-24 (AUD-064): o roteamento compara a rota sem a
     # consulta, e a primeira rota passou a ser "if rota == '/':".
-    antes_do_roteamento = despacho[:despacho.index("if rota == '/':")]
-    assert "_painel_autorizado" in antes_do_roteamento
-    assert "_pede_credencial" in antes_do_roteamento
+    # Revisto em 2026-12-02 (F-037): a guarda e o porteiro do login por
+    # usuario, que confere sessao e perfil; a primeira rota passou a ser /conta.
+    antes_do_roteamento = despacho[:despacho.index("if rota == '/conta':")]
+    assert "painel_acesso.porteiro(self, controller)" in antes_do_roteamento
+    assert "if self.principal is None:" in antes_do_roteamento
 
 
 def test_auth_ligada_sem_hash_falha_fechada(codigo):
@@ -207,10 +209,12 @@ def test_sem_werkzeug_o_painel_recusa_em_vez_de_abrir(codigo):
 
 def test_painel_sem_auth_avisa_no_log(codigo):
     """
-    Painel aberto continua sendo possivel (era o comportamento anterior), mas
-    nao pode ser silencioso: quem alcanca a porta le a coleta inteira da frota.
+    Revisto em 2026-12-02 (F-449): painel aberto deixou de existir. Pedir
+    network.auth.enabled=false so gera aviso no log, e o login continua.
     """
-    assert "[AUTH] Painel SEM autenticacao" in codigo
+    assert "[AUTH] Painel SEM autenticacao" not in codigo
+    assert "network.auth.enabled=false ignorado" in codigo
+    assert "self.auth_enabled = True" in codigo
 
 
 # ------------------------------------------------------------------------------

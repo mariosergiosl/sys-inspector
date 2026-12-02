@@ -346,7 +346,8 @@ def test_download_acima_do_teto_e_recusado(tmp_path, monkeypatch):
     ({"id": "sled", "version_id": "15.7"}, "suse.linux.enterprise.15-sp7"),
     ({"id": "sles", "version_id": "15"}, "suse.linux.enterprise.15"),
     ({"id": "sles", "version_id": "16.0"}, "suse.linux.enterprise.16.0"),
-    ({"id": "ubuntu", "version_id": "24.04"}, None),
+    # [F-442, 2026-12-02] Ubuntu passou a ter OVAL (o da Canonical).
+    ({"id": "ubuntu", "version_id": "24.04"}, "ubuntu-24.04"),
     ({"id": "opensuse-leap", "version_id": "15.6; rm"}, None),
 ])
 def test_produto_do_oval(osr, esperado):

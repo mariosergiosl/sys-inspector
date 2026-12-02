@@ -48,14 +48,51 @@ network:
   # Port for the Web Interface (Live/Server mode)
   bind_port: 8080
 
-  # [v0.90.16 NEW] Dashboard authentication (HTTP Basic Auth).
-  # Disabled by default to preserve the current open behavior; set
-  # enabled: true and provide a password_hash to require login.
-  # Generate the hash with: python3 tools/gen_password.py
+  # Dashboard login (F-037, F-449). ALWAYS on, also on 127.0.0.1: there is no
+  # open dashboard any more, and "enabled: false" is ignored with a warning.
+  # Several users with three roles: admin (everything), analista (screens and
+  # agent commands, no test scenario, restart or retention) and auditor (read
+  # only, plus the access log). Users are managed on the /admin/usuarios screen.
+  #
+  # First start: username/password_hash below (the old single-user login,
+  # hash from tools/gen_password.py) becomes the local emergency admin. Without
+  # them, the server creates "admin" with a random password written to
+  # initial_password_file (mode 0600, never to the log); the password must be
+  # changed on the first login.
   auth:
-    enabled: false
     username: "admin"
     password_hash: ""
+    # Default: dashboard-password next to the server certificate.
+    initial_password_file: ""
+    # AES key (0600) that encrypts the second-factor (TOTP) secrets in the
+    # database. Default: auth-secret.key next to the server certificate.
+    secret_key_path: ""
+    session_idle_minutes: 30
+    session_max_hours: 8
+    # Wrong passwords and wrong second-factor codes count the same. The local
+    # emergency account is never locked as a whole: the lock applies to the
+    # address the attempts came from, so nobody can lock it from outside.
+    max_attempts: 5
+    lockout_minutes: 15
+    min_password_length: 12
+    # true lets the analista role run the test scenario and restart agents.
+    analyst_can_run_destructive: false
+    # Login through a corporate identity provider (Keycloak, Dex, Entra ID and
+    # others; LDAP and Active Directory reach the dashboard through them).
+    # Authorization code with PKCE; the id_token signature is checked against
+    # the provider keys. The role comes from the groups claim; a user with no
+    # mapped group is refused unless default_role is set.
+    oidc:
+      enabled: false
+      issuer: ""             # https://idp.example/realms/x
+      client_id: ""
+      client_secret_file: "" # file with the client secret (0600), if any
+      redirect_uri: ""       # https://<server>:<port>/auth/oidc/callback
+      scopes: [openid, profile, email]
+      groups_claim: groups
+      role_map: {admin: [], analista: [], auditor: []}
+      default_role: ""
+      ca_cert: ""            # CA of the provider, when not in the system store
 
   # Certificate and key of the dashboard. The server reads server.ssl_cert and
   # server.ssl_key first (section 'server' below) and falls back to these.
@@ -319,8 +356,20 @@ daemon:
 
   # [FUTURE] Remote Server Config (Store-and-Forward)
   server_ip: "10.0.0.1"
+  # With server.agent_port set on the server, this is that port.
   server_port: 443
   auth_token: "CHANGE_ME"
+  # File (0600) with the token; wins over auth_token (F-043).
+  auth_token_file: ""
+  # Agent certificate (F-035, modes hibrido and mtls on the server). The key
+  # is generated here and never leaves the host. With enroll_token_file (the
+  # one-time token from the /admin/certificados screen), the agent enrolls on
+  # its own and empties that file; the certificate is renewed cert_renew_days
+  # before it expires, authenticated by the current one.
+  client_cert: ""
+  client_key: ""
+  enroll_token_file: ""
+  cert_renew_days: 30
 
   # Verify the server's TLS certificate chain. ON by default, and it should
   # stay on: the agent is delivering forensic evidence, and a certificate it
@@ -383,6 +432,31 @@ server:
   # UUIDs accepted on the agent API (slot, ingest, command result). Empty =
   # allow all. Any other agent gets 403 and a [SECURITY] line in the log.
   allowed_agents: []
+
+  # Agent credential (F-035, F-036, F-043).
+  # auth_token: token shared by the agents; auth_token_file (0600) wins.
+  # To change it without cutting agents off, put the old one in
+  # auth_token_previous (or auth_token_previous_file) with the date it stops
+  # being accepted in auth_token_previous_until (2026-12-31 or
+  # 2026-12-31T12:00:00, UTC).
+  auth_token_file: ""
+  auth_token_previous: ""
+  auth_token_previous_file: ""
+  auth_token_previous_until: ""
+  # agent_auth_mode: token (shared token only), hibrido (certificate or
+  # token, to migrate) or mtls (certificate only). hibrido and mtls need
+  # agent_port: the agent API moves to its own port, so the dashboard port
+  # never asks the browser for a client certificate. The agent CA is created
+  # on first start next to the server certificate (agent_ca_cert.pem and
+  # agent_ca_key.pem, 0600) unless agent_ca_cert/agent_ca_key point to one.
+  # A certificate replaced on renewal stays valid only for
+  # agent_cert_transition_hours.
+  agent_auth_mode: token
+  agent_port: 0
+  agent_cert_days: 90
+  agent_cert_transition_hours: 24
+  agent_ca_cert: ""
+  agent_ca_key: ""
 
   # Test scenario (chaos_maker) requested from the panel, in seconds (30 to
   # 3600). The scenario takes ~20 s to come up, the capture runs right after,
