@@ -214,3 +214,122 @@ def test_aud_139_recebido_em_so_numero_finito():
     from src.core import database
     codigo = open(database.__file__, encoding="utf-8").read()
     assert 'hb["recebido_em"] = _num(bruto.get("recebido_em"))' in codigo
+
+
+# ------------------------------------------------------------------------------
+# AUD-138: robustez e falsos positivos dos detectores
+# ------------------------------------------------------------------------------
+def test_aud_138_meta_torto_vira_recusa():
+    modulo = types.SimpleNamespace(META=["nao", "dict"], detectar=lambda c: [])
+    achados, inventario = detections.executar(
+        detections.Contexto(processos={}, config={}, estado_dir=None, raiz="/"),
+        modulos=[("torto", modulo, [])], so_custo="captura")
+    assert achados == [] and inventario[0]["situacao"] == "recusado"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="link simbolico do Linux")
+def test_aud_138_shell_com_socket_unix_nao_e_reverso(tmp_path):
+    from src.detections import shell_reverso
+    raiz = tmp_path / "raiz"
+    fd = raiz / "proc" / "50" / "fd"
+    fd.mkdir(parents=True)
+    for n in ("0", "1"):
+        os.symlink("socket:[777]", str(fd / n))
+    net = raiz / "proc" / "net"
+    net.mkdir(parents=True)
+    cab = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+    (net / "tcp").write_text(cab + "   0: 0100007F:0016 00000000:0000 0A 0:0 00:0 0 0 0 999 1 x\n")
+    procs = {"50": {"exe_path": "/usr/bin/bash", "cmd": "bash"}}
+    assert shell_reverso.detectar(_ctx(tmp_path, procs, raiz=raiz)) == []
+    (net / "tcp").write_text(cab + "   0: 0100007F:0016 0200007F:1F90 01 0:0 00:0 0 0 0 777 1 x\n")
+    assert len(shell_reverso.detectar(_ctx(tmp_path, procs, raiz=raiz))) == 1
+
+
+def test_aud_138_fuga_traz_o_pid_e_prova_dos_nove_casa_o_valor():
+    from src.detections import fuga_de_conteiner
+    from src.core import detection_check
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        ctx = detections.Contexto(processos={"5": {"container_id": "c", "ns_changes": 1}},
+                                  config={}, estado_dir=d, raiz="/")
+        f = fuga_de_conteiner.detectar(ctx)[0]
+    assert f.evidence["pid"] == 5
+    achado = {"technique": "T1611", "target": "pid 1234 (x)", "evidence": {"porta": 12}}
+    assert detection_check._tecnica_vista("T1611", 1234, "nada", [achado])
+    assert not detection_check._tecnica_vista("T1611", 12, "nada", [achado])
+    assert not detection_check._tecnica_vista("T1611", 123, "nada", [achado])
+
+
+def test_aud_138_primeira_execucao_tira_o_mais_antigo(tmp_path, monkeypatch):
+    from src.detections import primeira_execucao, _comum
+    monkeypatch.setattr(primeira_execucao, "MAX_VISTOS", 3)
+    ctx = _ctx(tmp_path)
+    _comum.gravar_estado(ctx, "primeira_execucao",
+                         {"capturas": 9, "vistos": ["/usr/bin/z", "/bin/a", "/usr/bin/m"]})
+    ctx.processos = {"1": {"exe_path": "/bin/a"}, "2": {"exe_path": "/opt/novo"}}
+    primeira_execucao.detectar(ctx)
+    vistos = _comum.ler_estado(ctx, "primeira_execucao", {})["vistos"]
+    assert "/bin/a" in vistos and "/usr/bin/z" not in vistos
+
+
+def test_aud_138_cobertura_sem_caminho_duplicado_e_chaos_restrito():
+    from src.core import cobertura
+    for arquivos in cobertura.tecnicas_detectadas().values():
+        assert len(arquivos) == len(set(arquivos)) and all("\\" not in a for a in arquivos)
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    texto = open(os.path.join(raiz, "tools", "chaos_maker.sh"), encoding="utf-8").read()
+    assert 'pkill -f "${TEMP_DIR}/atomic_t"' in texto and 'pkill -f "atomic_t"' not in texto
+
+
+@pytest.mark.skipif(os.name == "nt", reason="link simbolico do Linux")
+def test_aud_138_tabela_de_rede_vazia_ainda_filtra(tmp_path):
+    from src.detections import shell_reverso
+    raiz = tmp_path / "raiz"
+    fd = raiz / "proc" / "51" / "fd"
+    fd.mkdir(parents=True)
+    for n in ("0", "1"):
+        os.symlink("socket:[888]", str(fd / n))
+    (raiz / "proc" / "net").mkdir(parents=True)
+    (raiz / "proc" / "net" / "tcp").write_text("  sl  local_address\n")
+    procs = {"51": {"exe_path": "/usr/bin/bash", "cmd": "bash"}}
+    assert shell_reverso.detectar(_ctx(tmp_path, procs, raiz=raiz)) == []
+
+
+# ------------------------------------------------------------------------------
+# AUD-140: bordas do OpenSCAP
+# ------------------------------------------------------------------------------
+def test_aud_140_scap_runs_com_retencao(tmp_path, monkeypatch):
+    from src.core import scap
+    monkeypatch.setattr(scap, "MAX_RODADAS", 3)
+    loja = scap.ScapStore(str(tmp_path / "s.db"))
+    bloco = {"situacao": scap.SITUACAO_CONCLUIDO, "perfil": {"id": "stig"}, "regras": [],
+             "contagem": {"pass": 1}}
+    for _ in range(5):
+        assert loja.add("ag", 1, dict(bloco))
+    assert len(loja.rodadas("ag")) == 3
+    loja.add("outro", 2, dict(bloco))
+    assert len(loja.rodadas("ag")) == 3 and len(loja.rodadas("outro")) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="link simbolico do Linux")
+def test_aud_140_arf_nao_segue_link_plantado(tmp_path, monkeypatch):
+    from src.core import scap
+    arf = tmp_path / "arf.xml"
+    arf.write_text("<x/>")
+    pasta = tmp_path / "dados"
+    (pasta / "scap").mkdir(parents=True)
+    alvo = tmp_path / "vitima"
+    alvo.write_text("intacto")
+    monkeypatch.setattr(scap.time, "strftime", lambda f: "20261202T000000")
+    os.symlink(str(alvo), str(pasta / "scap" / "20261202T000000-stig.arf.xml.xz"))
+    with pytest.raises(OSError):
+        scap._guardar_arf(str(arf), str(pasta), "stig", 3)
+    assert alvo.read_text() == "intacto"
+
+
+def test_aud_140_rota_da_correcao_com_aridade_e_digitos_ascii():
+    from src.controllers import server_controller as srv
+    codigo = open(srv.__file__, encoding="utf-8").read()
+    assert "if len(partes_sc) != 2 or not id_valido(alvo_sc):" in codigo
+    assert 're.match(r"^[0-9]{1,12}$", rodada)' in codigo
+    assert 'acao="baixou correcao do OpenSCAP")' in codigo

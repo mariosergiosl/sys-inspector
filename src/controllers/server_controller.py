@@ -2021,8 +2021,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         elif rota.startswith('/scap-correcao/'):
             # [C-064, D-050] /scap-correcao/<uuid>?rodada=<id>&tipo=bash|ansible
-            alvo_sc = rota.strip('/').split('/')[-1]
-            if not id_valido(alvo_sc):
+            partes_sc = rota.strip('/').split('/')
+            alvo_sc = partes_sc[-1]
+            # [AUD-140] Aridade fixa: /scap-correcao/<uuid> e nada mais.
+            if len(partes_sc) != 2 or not id_valido(alvo_sc):
                 self._recusa_id(alvo_sc)
                 return
             self._serve_correcao_scap(controller, alvo_sc)
@@ -3305,7 +3307,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
         tipo = (args.get("tipo") or ["bash"])[0]
         rodada = (args.get("rodada") or [""])[0]
-        if not rodada.isdigit():
+        # [AUD-140] So digitos ASCII: isdigit() aceita digitos de outros alfabetos.
+        if not re.match(r"^[0-9]{1,12}$", rodada):
             self._responde_erro(400, "Rodada invalida.")
             return
         item = controller.scap.correcao(agent_uuid, int(rodada), tipo)
@@ -3315,6 +3318,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         corpo = item["texto"].encode("utf-8")
         nome = "openscap-correcao_%s_rodada-%s.%s" % (agent_uuid[:12], rodada,
                                                        "sh" if tipo == "bash" else "yml")
+        # [AUD-140] O script sai da evidencia do host: o download vai ao registro.
+        self._registrar_acesso(controller, agent_uuid, None,
+                               acao="baixou correcao do OpenSCAP")
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
@@ -4107,6 +4113,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 observado = 0
             if observado and abs(observado - float(ev.get("ts") or 0)) > 60:
+                # [AUD-138] Mesmo desvio de relogio do host aplicado ao fato.
+                try:
+                    observado -= float(ev.get("clock_offset") or 0)
+                except (TypeError, ValueError):
+                    pass
                 momento += ("<div style='color:#949494;font-size:10px'>%s %s</div>"
                             % (_esc(t("observado em")), _so_texto(_fmt_datahora(observado))))
 

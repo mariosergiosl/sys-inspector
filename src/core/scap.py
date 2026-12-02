@@ -198,9 +198,13 @@ def _guardar_arf(arf, pasta_dados, perfil_curto, manter):
     nome = "%s-%s.arf.xml.xz" % (time.strftime("%Y%m%dT%H%M%S"),
                                  re.sub(r"[^A-Za-z0-9_.-]", "_", perfil_curto))
     destino = os.path.join(destino_dir, nome)
-    with open(arf, "rb") as origem, lzma.open(destino, "wb") as saida:
+    # [AUD-140] Criado aqui, 0600, sem seguir link plantado com o mesmo nome:
+    # o lzma.open por caminho abria o que estivesse no lugar.
+    fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                 0o600)
+    with open(arf, "rb") as origem, os.fdopen(fd, "wb") as bruto, \
+            lzma.open(bruto, "wb") as saida:
         shutil.copyfileobj(origem, saida, 1 << 20)
-    os.chmod(destino, 0o600)
     guardados = sorted(n for n in os.listdir(destino_dir) if n.endswith(".arf.xml.xz"))
     for antigo in guardados[:-manter]:
         try:
@@ -573,6 +577,9 @@ def deriva(anterior, atual):
             "removidas": sorted(set(antes) - set(agora))}
 
 
+MAX_RODADAS = 100
+
+
 class ScapStore(object):
     """Rodadas de conformidade por agente, gravadas na ingestao."""
 
@@ -614,6 +621,11 @@ class ScapStore(object):
                          "correcoes) VALUES (?, ?, ?, ?, ?, ?)",
                          (agent_uuid, capture_id, float(bloco.get("pedido_em") or time.time()),
                           resumo["perfil"], json.dumps(resumo), json.dumps(correcoes)))
+            # [AUD-140] Retencao: o scap_runs crescia sem limite (cada rodada leva
+            # os scripts de correcao, ate 512 KB cada).
+            conn.execute("DELETE FROM scap_runs WHERE agent_uuid = ? AND id NOT IN "
+                         "(SELECT id FROM scap_runs WHERE agent_uuid = ? ORDER BY id DESC "
+                         "LIMIT %d)" % MAX_RODADAS, (agent_uuid, agent_uuid))
             conn.commit()
         finally:
             conn.close()

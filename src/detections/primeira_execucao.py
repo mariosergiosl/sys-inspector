@@ -32,7 +32,8 @@ MAX_NA_LISTA = 30
 
 def detectar(contexto):
     estado = ler_estado(contexto, "primeira_execucao", {})
-    vistos = set(estado.get("vistos") or [])
+    ordem = [v for v in (estado.get("vistos") or []) if isinstance(v, str)]
+    vistos = set(ordem)
     capturas = int(estado.get("capturas") or 0)
     agora = set()
     for no in (contexto.processos or {}).values():
@@ -41,8 +42,11 @@ def detectar(contexto):
             if exe.startswith("/"):
                 agora.add(exe)
     novos = sorted(agora - vistos)
+    # [AUD-138] Ordem de chegada: os vistos agora vao para o fim, e o corte
+    # tira os que nao aparecem ha mais tempo.
+    atualizada = [v for v in ordem if v not in agora] + sorted(agora)
     gravar_estado(contexto, "primeira_execucao", {
-        "capturas": capturas + 1, "vistos": sorted(vistos | agora)[-MAX_VISTOS:]})
+        "capturas": capturas + 1, "vistos": atualizada[-MAX_VISTOS:]})
     if capturas < CAPTURAS_PARA_A_BASE or not novos:
         return []
     return [Finding(

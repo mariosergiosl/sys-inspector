@@ -43,8 +43,33 @@ def descritores_em_socket(contexto, pid):
     return saida
 
 
+def inodes_de_rede(contexto):
+    """
+    [AUD-138] Inodes dos sockets TCP e UDP (IPv4 e IPv6) do host, de
+    /proc/net. None quando nenhuma tabela pode ser lida (sem como separar).
+    """
+    inodes, leu = set(), False
+    for tabela in ("tcp", "tcp6", "udp", "udp6"):
+        try:
+            with open(caminho(contexto, "/proc/net", tabela), "r") as arq:
+                linhas = arq.read(8 * 1024 * 1024).splitlines()[1:]
+        except OSError:
+            continue
+        leu = True
+        for linha in linhas:
+            partes = linha.split()
+            if len(partes) > 9 and partes[9].isdigit():
+                inodes.add(partes[9])
+    return inodes if leu else None
+
+
+def _inode(alvo):
+    return alvo[len("socket:["):-1] if alvo.startswith("socket:[") else ""
+
+
 def detectar(contexto):
     achados = []
+    rede, lida = None, False
     for pid, no in (contexto.processos or {}).items():
         if not isinstance(no, dict) or no.get("exited"):
             continue
@@ -52,6 +77,12 @@ def detectar(contexto):
         if programa not in SHELLS:
             continue
         sockets = descritores_em_socket(contexto, pid)
+        if sockets and not lida:
+            rede, lida = inodes_de_rede(contexto), True
+        if rede is not None:
+            # Socket local (AF_UNIX, o do systemd e do journald) nao e shell
+            # reverso: so conta o que esta nas tabelas de rede.
+            sockets = dict((fd, a) for fd, a in sockets.items() if _inode(a) in rede)
         # Entrada E saida no socket: um shell interativo de terminal nunca tem.
         if "0" not in sockets or "1" not in sockets:
             continue

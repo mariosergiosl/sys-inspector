@@ -37,11 +37,17 @@ def tecnicas_detectadas(raiz=RAIZ_SRC):
                      if n.endswith(".py")] if os.path.isdir(caminho) else [])
         for arquivo in arquivos:
             try:
-                texto = open(arquivo, encoding="utf-8").read()
+                with open(arquivo, encoding="utf-8") as arq:
+                    texto = arq.read()
             except (OSError, UnicodeDecodeError):
                 continue
+            # [AUD-138] Barra normal em qualquer sistema: no Windows o mesmo
+            # arquivo aparecia duas vezes (com \\ e com /).
+            relativo = os.path.relpath(arquivo, raiz).replace(os.sep, "/")
             for tecnica in set(_PADRAO.findall(texto)):
-                saida.setdefault(tecnica, []).append(os.path.relpath(arquivo, raiz))
+                lista = saida.setdefault(tecnica, [])
+                if relativo not in lista:
+                    lista.append(relativo)
     try:
         from src import detections
         for nome, modulo, problemas in detections.descobrir():

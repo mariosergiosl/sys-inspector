@@ -50,7 +50,8 @@ def detectar(contexto):
                          "boundary: entering another namespace, mounting, swapping the root "
                          "or loading a kernel module. Container runtimes do this while "
                          "starting a container; a process already running inside one, not."),
-            evidence={"container_id": no.get("container_id"),
+            evidence={"pid": int(pid) if str(pid).isdigit() else pid,
+                      "container_id": no.get("container_id"),
                       "container_type": no.get("container_type"), "sinais": sinais},
             technique="T1611", confidence=CONF_PROBABLE,
             referral=make_referral("Exame do conteiner e do host a partir da imagem e das montagens",

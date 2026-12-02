@@ -115,10 +115,14 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
     achados, inventario = [], []
     for nome, modulo, problemas in (modulos if modulos is not None else descobrir()):
         meta = getattr(modulo, "META", {}) or {}
+        if not isinstance(meta, dict):
+            # [AUD-138] META torto vira recusa do modulo, nao excecao no laco.
+            problemas = list(problemas or []) + ["META nao e um dicionario"]
+            meta = {}
         item = {"nome": meta.get("nome", nome), "versao": meta.get("versao")}
         if problemas:
             item.update(situacao="recusado", motivo="; ".join(problemas))
-        elif so_custo and meta["custo"] != so_custo:
+        elif so_custo and meta.get("custo") != so_custo:
             continue
         elif _versao(meta["motor_minimo"]) > _versao(versao_do_motor):
             item.update(situacao="nao executado",

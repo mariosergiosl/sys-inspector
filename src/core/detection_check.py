@@ -105,9 +105,24 @@ def _tecnica_vista(tecnica, pid, nome, achados):
         if not isinstance(f, dict) or f.get("technique") != tecnica:
             continue
         texto = json.dumps(f, default=str)
-        if nome in texto or (pid is not None and str(pid) in texto):
+        if nome in texto or (pid is not None and _pid_no_achado(f, pid)):
             return True
     return False
+
+
+def _pid_no_achado(achado, pid):
+    """
+    [AUD-138] O pid aparece no achado como valor (evidence.pid, related_pids
+    ou "pid N" no alvo), e nao como pedaco de outro numero: 12 nao casa 1234.
+    """
+    import re
+    alvo = str(pid)
+    ev = achado.get("evidence") or {}
+    if isinstance(ev, dict) and str(ev.get("pid")) == alvo:
+        return True
+    if alvo in [str(p) for p in (achado.get("related_pids") or [])]:
+        return True
+    return bool(re.search(r"\bpid %s\b" % re.escape(alvo), str(achado.get("target") or "")))
 
 
 def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achados=None):

@@ -207,7 +207,7 @@ cleanup() {
     pkill -f "probe_file_ops.py"
     pkill -f "probe_kexec_load.py"
     pkill -f "probe_f436_"
-    pkill -f "atomic_t"
+    pkill -f "${TEMP_DIR}/atomic_t"
     pkill -f "si_chaos_renomeado"
     # probe_ns_change nao e python: e o "unshare --fork --pid -- sleep 2"
     # em loop; pkill -P $$ (item 1) ja mata o subshell que o gera, e cada

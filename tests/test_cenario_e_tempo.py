@@ -118,7 +118,8 @@ def test_cenario_atomic_completo_e_desfeito():
                  "atomic_t1070_003_historico", "atomic_t1070_006_data",
                  "atomic_t1140_decodifica", "atomic_t1552_004_chave"):
         assert chaos.count(nome) >= 2, nome
-    assert 'pkill -f "atomic_t"' in chaos and 'pkill -f "si_chaos_renomeado"' in chaos
+    # [AUD-138] Revisto em 2026-12-02: o pkill so casa os scripts do cenario.
+    assert 'pkill -f "${TEMP_DIR}/atomic_t"' in chaos and 'pkill -f "si_chaos_renomeado"' in chaos
     assert "ENABLE_ATOMIC=true" in chaos and "--atomic) ENABLE_ATOMIC=true" in chaos
     assert re.search(r'socket\.socket\(\)\nouvinte\.bind\(\("127\.0\.0\.1", 0\)\)', chaos)
     from src.core.detection_check import ARTEFATOS, _artefato
