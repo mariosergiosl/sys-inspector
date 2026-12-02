@@ -142,3 +142,75 @@ def test_aud_136_arf_solta_os_filhos_ja_lidos():
     filho = raiz[0]
     scap._soltar(filho, [raiz])
     assert len(raiz) == 1 and raiz[0].tag == "b"
+
+
+# ------------------------------------------------------------------------------
+# F-081: integridade em Debian e Ubuntu pelo dpkg --verify
+# ------------------------------------------------------------------------------
+def _dpkg(monkeypatch, saida, caminho, dono="openssh-server"):
+    from src.collectors import integrity
+    integrity.clear_cache()
+    chamados = []
+    monkeypatch.setattr(integrity, "_rpm_owns", lambda p: False)
+    monkeypatch.setattr(integrity, "_dpkg_owner", lambda p: dono)
+    monkeypatch.setattr(integrity.shutil, "which", lambda n: "/usr/bin/dpkg" if n == "dpkg" else None)
+    monkeypatch.setattr(integrity, "_run", lambda cmd: chamados.append(cmd) or (1, saida))
+    monkeypatch.setattr(integrity.os.path, "realpath", lambda p: p)
+    try:
+        return integrity.verify_file(caminho), chamados
+    finally:
+        integrity.clear_cache()
+
+
+def test_dpkg_verify_acusa_conteudo_alterado(monkeypatch):
+    """REPROVA ef86dc5: sem rpm dono, o arquivo do Debian ficava sem conferencia (None)."""
+    issues, chamados = _dpkg(monkeypatch, "??5??????   /usr/sbin/sshd\n", "/usr/sbin/sshd")
+    assert issues == ["content digest differs"]
+    assert chamados == [["dpkg", "--verify", "openssh-server"]]
+
+
+def test_dpkg_verify_usrmerge_apagado_e_integro(monkeypatch):
+    issues, _ = _dpkg(monkeypatch, "missing   c /etc/ssh/sshd_config\n", "/etc/ssh/sshd_config")
+    assert issues == ["file is missing from disk"]
+    issues, _ = _dpkg(monkeypatch, "??5??????   /bin/ls\n", "/usr/bin/ls", dono="coreutils")
+    assert issues == ["content digest differs"]
+    issues, _ = _dpkg(monkeypatch, "??5??????   /usr/bin/outro\n", "/usr/bin/ls", dono="coreutils")
+    assert issues == []
+    issues, _ = _dpkg(monkeypatch, "", "/tmp/x", dono=None)
+    assert issues is None
+
+
+# ------------------------------------------------------------------------------
+# AUD-139: IPv6 na URL, endereco invalido e instante do heartbeat
+# ------------------------------------------------------------------------------
+def test_aud_139_ipv6_entre_colchetes():
+    from src.core import provisionamento as prov
+    assert prov.host_na_url("fd00::5") == "[fd00::5]"
+    assert prov.host_na_url("10.0.0.1") == "10.0.0.1"
+    assert prov.host_na_url("srv.lab") == "srv.lab"
+    from src.core.outbox import Outbox
+
+    class _Db(object):
+        agent_id = "a"
+    o = Outbox(_Db(), {"daemon": {"server_ip": "fd00::5", "server_port": 8444}})
+    assert o._base_url() == "https://[fd00::5]:8444"
+
+
+def test_aud_139_init_agent_recusa_servidor_invalido_sem_gravar(tmp_path):
+    from src.core import provisionamento as prov
+    (tmp_path / "config.yaml").write_text("daemon:\n  server_ip: x\n")
+    token = tmp_path / "t"
+    token.write_text("abc\n")
+    ca = tmp_path / "ca.pem"
+    ca.write_text("x")
+    args = prov.parser().parse_args(["init-agent", "--server", "srv/../x", "--token-file",
+                                     str(token), "--ca", str(ca), "--public-key", str(ca)])
+    assert prov.init_agent(args, pasta=str(tmp_path), saida=lambda *a: None,
+                           pedir=lambda *a: b"pem") == prov.SAIDA_RECUSA
+    assert "srv/../x" not in (tmp_path / "config.yaml").read_text()
+
+
+def test_aud_139_recebido_em_so_numero_finito():
+    from src.core import database
+    codigo = open(database.__file__, encoding="utf-8").read()
+    assert 'hb["recebido_em"] = _num(bruto.get("recebido_em"))' in codigo

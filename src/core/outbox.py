@@ -169,7 +169,8 @@ class Outbox(object):
 
     def _base_url(self):
         # Sem ramo: o esquema nao e uma escolha (D-033).
-        return "https://%s:%s" % (self.server_ip, self.server_port)
+        from src.core.provisionamento import host_na_url
+        return "https://%s:%s" % (host_na_url(str(self.server_ip)), self.server_port)
 
     def _ssl_context(self):
         # TLS 1.2 no minimo dos dois lados (SEC-007).
@@ -552,6 +553,9 @@ class Outbox(object):
         uma falha de rede nao pode derrubar o laco de coleta do agente, que e a
         funcao principal.
         """
+        # [F-035] Registro ou troca do certificado antes da primeira ida: no
+        # --once a entrega vem antes de qualquer check-in.
+        self.garantir_certificado()
         if not self.enabled or self._should_wait():
             return 0
 

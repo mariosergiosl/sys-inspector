@@ -232,6 +232,17 @@ def _host_valido(host):
                              host or ""))
 
 
+def host_na_url(host):
+    """[AUD-139] Endereco IPv6 entre colchetes na URL; nome e IPv4 como estao."""
+    import ipaddress
+    try:
+        if ipaddress.ip_address(host).version == 6:
+            return "[%s]" % host
+    except ValueError:
+        pass
+    return host
+
+
 def _porta_valida(porta):
     try:
         return 1 <= int(porta) <= 65535
@@ -450,7 +461,7 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
             passos.falha("senha do PostgreSQL remoto recusada: %s" % exc)
             return SAIDA_RECUSA
         gravar(pgpass, conteudo, modo=0o600, guardar_anterior=False)
-        dsn = "postgresql://%s@%s:%d/%s?passfile=%s" % (args.pg_user, args.pg_host,
+        dsn = "postgresql://%s@%s:%d/%s?passfile=%s" % (args.pg_user, host_na_url(args.pg_host),
                                                          args.pg_port, args.pg_db, pgpass)
         texto = definir(texto, ["storage", "type"], "postgresql")
         texto = definir(texto, ["storage", "postgresql_dsn"], dsn)
@@ -554,7 +565,8 @@ def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
         raise ValueError("servidor ou porta invalidos: %r:%r" % (servidor, porta))
     abrir = abrir or (lambda req, ctx: urllib.request.urlopen(req, context=ctx, timeout=15))
     req = urllib.request.Request(
-        "https://%s:%d%s" % (servidor, int(porta), PATH_PUBKEY), data=b"{}", method="POST",
+        "https://%s:%d%s" % (host_na_url(servidor), int(porta), PATH_PUBKEY), data=b"{}",
+        method="POST",
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     with abrir(req, contexto_tls(ca)) as resp:
         bruto = resp.read(MAX_MEMBRO + 1)
@@ -648,6 +660,11 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
             pem = None
         if not servidor or not token:
             passos.falha("servidor ou token ausentes")
+            return SAIDA_RECUSA
+        # [AUD-139] Endereco invalido nao chega ao config.yaml, com ou sem
+        # --fetch-pubkey.
+        if not _host_valido(servidor) or not _porta_valida(porta):
+            passos.falha("servidor ou porta invalidos: %r:%r" % (servidor, porta))
             return SAIDA_RECUSA
 
         # Conexao, certificado e token, numa ida so; a chave vem junto.

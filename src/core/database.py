@@ -738,10 +738,10 @@ class DatabaseManager:
         from src.core.heartbeat import sanear_heartbeat, sanear_sugestoes
         bruto = _json_ou(linha[0], None)
         hb = sanear_heartbeat(bruto) if isinstance(bruto, dict) else None
-        if hb is not None:
-            recebido = bruto.get("recebido_em")
-            hb["recebido_em"] = recebido if isinstance(recebido, (int, float)) else None
         from src.core.heartbeat import _num
+        if hb is not None:
+            # [AUD-139] bool, NaN e infinito nao sao instante.
+            hb["recebido_em"] = _num(bruto.get("recebido_em"))
         alarmes = {}
         for c, v in _json_ou(linha[1], {}).items():
             if isinstance(c, str) and isinstance(v, dict):

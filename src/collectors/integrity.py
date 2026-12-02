@@ -231,9 +231,44 @@ def verify_file(path):
                     if code in attrs:
                         issues.append(meaning)
             result = issues
+    elif shutil.which("dpkg"):
+        result = _verificar_pelo_dpkg(path, real)
 
     _verify_cache[real] = result
     return result
+
+
+def _verificar_pelo_dpkg(path, real):
+    """
+    [F-081] Conferencia em host Debian/Ubuntu: "dpkg --verify <pacote>".
+    O dpkg so confere o resumo do conteudo (posicao 3 da linha, o "5") e o
+    arquivo apagado ("missing"); a linha so aparece quando ha diferenca.
+    None sem pacote dono; lista vazia quando o pacote nao acusa o arquivo.
+    """
+    pacote = _dpkg_owner(path)
+    if not pacote:
+        return None
+    rc, out = _run(["dpkg", "--verify", pacote.split(":")[0]])
+    if rc not in (0, 1):
+        return None
+    problemas = []
+    for linha in out.splitlines():
+        lido = parse_verify_line(linha)
+        if not lido:
+            continue
+        attrs, fname = lido
+        candidatos = {fname, _usrmerge_variant(fname) or fname}
+        try:
+            candidatos.add(os.path.realpath(fname))
+        except Exception:
+            pass
+        if real not in candidatos and path not in candidatos:
+            continue
+        if attrs == "missing":
+            problemas.append("file is missing from disk")
+        elif len(attrs) >= 3 and attrs[2] == "5":
+            problemas.append(_VERIFY_MEANING["5"])
+    return problemas
 
 
 def parse_verify_line(line):
