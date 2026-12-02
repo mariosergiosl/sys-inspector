@@ -169,3 +169,66 @@ def test_selo_da_distribuicao_sem_logotipo():
     assert "&lt;b&gt;" in srv.selo_da_distribuicao("<b>x</b>")
     codigo = open(srv.__file__, encoding="utf-8").read()
     assert "fqdn_col += selo_da_distribuicao(a.get('os_info'))" in codigo
+
+
+# ------------------------------------------------------------------------------
+# Formatos medidos nos OVAL publicados em 2026-12-02
+# ------------------------------------------------------------------------------
+OVAL_MEDIDO = """<?xml version="1.0"?>
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5"
+  xmlns:ind="http://oval.mitre.org/XMLSchema/oval-definitions-5#independent"
+  xmlns:linux="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux">
+ <definitions>
+  <definition id="def:inv" class="inventory" version="1"><metadata><title>Ubuntu 24.04</title></metadata>
+   <criteria><criterion test_ref="tst:plat"/></criteria></definition>
+  <definition id="def:1" class="vulnerability" version="1">
+   <metadata><title>CVE-2026-1 x</title><reference source="CVE" ref_id="CVE-2026-1"/></metadata>
+   <criteria operator="AND"><extend_definition definition_ref="def:inv"/>
+    <criterion test_ref="tst:var"/></criteria></definition>
+  <definition id="def:2" class="patch" version="1">
+   <metadata><title>CVE-2026-2 y</title><reference source="CVE" ref_id="CVE-2026-2"/></metadata>
+   <criteria operator="AND"><criterion test_ref="tst:rhel"/><criterion test_ref="tst:arq"/>
+    <criterion test_ref="tst:ver"/></criteria></definition>
+ </definitions>
+ <tests>
+  <ind:textfilecontent54_test id="tst:plat" check="all" version="1"><ind:object object_ref="obj:plat"/></ind:textfilecontent54_test>
+  <linux:dpkginfo_test id="tst:var" check="at least one" version="1"><linux:object object_ref="obj:var"/><linux:state state_ref="ste:var"/></linux:dpkginfo_test>
+  <linux:rpmverifyfile_test id="tst:rhel" check="at least one" version="1"><linux:object object_ref="obj:x"/></linux:rpmverifyfile_test>
+  <linux:rpminfo_test id="tst:arq" check="at least one" version="1"><linux:object object_ref="obj:k"/><linux:state state_ref="ste:arq"/></linux:rpminfo_test>
+  <linux:rpminfo_test id="tst:ver" check="at least one" version="1"><linux:object object_ref="obj:rel"/><linux:state state_ref="ste:ver"/></linux:rpminfo_test>
+ </tests>
+ <objects>
+  <ind:textfilecontent54_object id="obj:plat" version="1"><ind:filepath>/etc/lsb-release</ind:filepath></ind:textfilecontent54_object>
+  <linux:dpkginfo_object id="obj:var" version="1"><linux:name var_ref="var:nomes" var_check="at least one"/></linux:dpkginfo_object>
+  <linux:rpminfo_object id="obj:k" version="1"><linux:name>kpkg</linux:name></linux:rpminfo_object>
+  <linux:rpminfo_object id="obj:rel" version="1"><linux:name>oraclelinux-release</linux:name></linux:rpminfo_object>
+ </objects>
+ <states>
+  <linux:dpkginfo_state id="ste:var" version="1"><linux:evr datatype="debian_evr_string" operation="less than">2.0-1</linux:evr></linux:dpkginfo_state>
+  <linux:rpminfo_state id="ste:arq" version="1"><linux:arch operation="equals">x86_64</linux:arch><linux:evr datatype="evr_string" operation="less than">0:2-1</linux:evr></linux:rpminfo_state>
+  <linux:rpminfo_state id="ste:ver" version="1"><linux:version operation="pattern match">^9</linux:version></linux:rpminfo_state>
+ </states>
+ <variables>
+  <constant_variable id="var:nomes" version="1" datatype="string"><value>libx1</value><value>libx-dev</value></constant_variable>
+ </variables>
+</oval_definitions>
+"""
+
+
+def test_formatos_medidos_ubuntu_rhel_e_oracle(tmp_path):
+    """REPROVA d23e582: var_ref, extend_definition, arch equals, version por padrao e
+    rpmverifyfile deixavam as definicoes sem avaliacao (medido nos arquivos publicados)."""
+    caminho = tmp_path / "o.xml"
+    caminho.write_text(OVAL_MEDIDO)
+    indice = vulndb.ler_oval(str(caminho))
+    dpkg = [_item("libx-dev", "1.5-1")]
+    achados, nao = vulndb.avaliar_oval(indice, dpkg)
+    assert [a["definicao"]["cve"] for a in achados] == ["CVE-2026-1"]
+    assert achados[0]["pacotes"][0]["nome"] == "libx-dev"
+    rpm = [["kpkg", "0", "1", "1", "x86_64", "", "", None, ""],
+           ["oraclelinux-release", "0", "9.5", "1", "x86_64", "", "", None, ""]]
+    achados, nao = vulndb.avaliar_oval(indice, rpm)
+    assert "CVE-2026-2" in [a["definicao"]["cve"] for a in achados] and nao == 0
+    rpm[0][4] = "aarch64"
+    achados, _ = vulndb.avaliar_oval(indice, rpm)
+    assert "CVE-2026-2" not in [a["definicao"]["cve"] for a in achados]

@@ -354,7 +354,7 @@ def ler_oval(caminho):
     teste. Lido por iterparse: o arquivo do SLE 15 tem centenas de MB
     descompactado.
     """
-    testes_por_id, objetos, estados, arquivos = {}, {}, {}, {}
+    testes_por_id, objetos, estados, arquivos, variaveis = {}, {}, {}, {}, {}
     defs = []
     meta = {"generated": None, "product_name": None, "schema": None}
     origem = _abrir(caminho, xml=True)
@@ -387,12 +387,26 @@ def ler_oval(caminho):
                         "check": el.get("check") or "all",
                         "existencia": el.get("check_existence"),
                         "deb": t == "dpkginfo_test"}
+                elif t == "rpmverifyfile_test":
+                    # [F-442] "Red Hat Enterprise Linux N is installed" (check
+                    # at least one) e "must be installed" (none satisfy): o
+                    # OVAL foi escolhido pelo /etc/os-release, entao o
+                    # primeiro conta como atendido e o segundo como falso.
+                    testes_por_id[el.get("id")] = {
+                        "plataforma": t, "obj": None,
+                        "nega": (el.get("check") or "") == "none satisfy"}
                 elif t in ("family_test", "textfilecontent54_test"):
                     obj = next((f.get("object_ref") for f in el
                                 if _local(f.tag) == "object"), None)
                     testes_por_id[el.get("id")] = {"plataforma": t, "obj": obj}
                 else:
                     testes_por_id[el.get("id")] = None
+                el.clear()
+            elif t == "constant_variable" and el.get("id"):
+                # [F-442] Ubuntu: o nome do pacote vem de uma variavel com um
+                # ou mais valores (pacotes binarios do mesmo fonte).
+                variaveis[el.get("id")] = [(f.text or "").strip() for f in el
+                                           if _local(f.tag) == "value" and (f.text or "").strip()]
                 el.clear()
             elif t == "textfilecontent54_object" and el.get("id"):
                 caminho = next(((f.text or "").strip() for f in el
@@ -405,6 +419,9 @@ def ler_oval(caminho):
                 for filho in el:
                     if _local(filho.tag) == "name" and not filho.attrib:
                         nome = (filho.text or "").strip()
+                    elif (_local(filho.tag) == "name" and filho.get("var_ref")
+                          and (filho.get("var_check") or "at least one") == "at least one"):
+                        nome = ("VAR", filho.get("var_ref"))
                     else:
                         outro = True
                 objetos[el.get("id")] = None if outro else nome
@@ -420,8 +437,15 @@ def ler_oval(caminho):
                         estado["evr"] = [op, valor]
                     elif nome == "arch" and op == "pattern match":
                         estado["arch"] = valor
+                    elif nome == "arch" and op == "equals":
+                        # [F-442] Medido em 2026-12-02: 593 estados do OVAL do
+                        # RHEL 9 comparam a arquitetura por igualdade.
+                        estado["arch"] = "^%s$" % re.escape(valor)
                     elif nome == "version" and op == "equals":
                         estado["version"] = ["equals", valor]
+                    elif nome in ("version", "release") and op == "pattern match":
+                        # [F-442] Oracle Linux: "^9" na versao do pacote de release.
+                        estado[nome + "_padrao"] = valor
                     elif nome == "signature_keyid" and op == "equals":
                         estado["signature_keyid"] = valor.lower()
                     else:
@@ -445,11 +469,16 @@ def ler_oval(caminho):
         elif "plataforma" in teste:
             # [F-442] Familia ou arquivo de versao do sistema: atendido, porque o
             # OVAL foi escolhido pelo sistema do host. Outro arquivo: nao avaliado.
-            atendido = (teste["plataforma"] == "family_test"
-                        or arquivos.get(teste["obj"]) in ARQUIVOS_DE_VERSAO)
-            compacto = [PLATAFORMA, "", {}] if atendido else None
+            if teste["plataforma"] == "rpmverifyfile_test":
+                compacto = [NAO_PLATAFORMA if teste.get("nega") else PLATAFORMA, "", {}]
+            else:
+                atendido = (teste["plataforma"] == "family_test"
+                            or arquivos.get(teste["obj"]) in ARQUIVOS_DE_VERSAO)
+                compacto = [PLATAFORMA, "", {}] if atendido else None
         else:
             nome = objetos.get(teste["obj"])
+            if isinstance(nome, tuple):
+                nome = variaveis.get(nome[1]) or None
             if not nome or teste["existencia"] not in (None, "at_least_one_exists"):
                 compacto = None
             elif teste["est"] is None:
@@ -902,6 +931,7 @@ def produto_oval(os_release):
 # Avaliacao do OVAL e cruzamento
 # ------------------------------------------------------------------------------
 PLATAFORMA = "__plataforma__"
+NAO_PLATAFORMA = "__nao_plataforma__"
 ARQUIVOS_DE_VERSAO = ("/etc/debian_version", "/etc/lsb-release", "/etc/os-release",
                       "/etc/redhat-release", "/etc/oracle-release", "/etc/system-release")
 
@@ -925,10 +955,15 @@ def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
         return None, []
     if teste[0] == PLATAFORMA:
         return True, []
+    if teste[0] == NAO_PLATAFORMA:
+        return False, []
     nome, check, estado = teste
     if relaxar_assinatura and "signature_keyid" in estado:
         estado = dict((k, v) for k, v in estado.items() if k != "signature_keyid")
-    itens = por_nome.get(nome, [])
+    if isinstance(nome, list):
+        itens = [i for n in nome for i in por_nome.get(n, [])]
+    else:
+        itens = por_nome.get(nome, [])
     if not itens:
         return False, []
     resultados = [(_satisfaz(i, estado), i) for i in itens]
@@ -951,6 +986,10 @@ def _satisfaz(item, estado):
     if "arch" in estado and not re.search(estado["arch"], item[4] or ""):
         return False
     if "version" in estado and (item[2] or "") != estado["version"][1]:
+        return False
+    if "version_padrao" in estado and not re.search(estado["version_padrao"], item[2] or ""):
+        return False
+    if "release_padrao" in estado and not re.search(estado["release_padrao"], item[3] or ""):
         return False
     if "signature_keyid" in estado:
         chave = item[8] if len(item) > 8 else None
@@ -997,7 +1036,25 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False):
             return None
         return (not valor) if negar else valor
     if arvore[0] == "X":
-        return None                       # extend_definition: nao resolvida
+        # [F-442] extend_definition: avalia a definicao citada (o Ubuntu cita a
+        # de inventario "Ubuntu 24.04 esta instalado" em toda definicao).
+        # Definicao desconhecida ou referencia circular: nao avaliado.
+        defs = memo.get("__defs__") or {}
+        pilha = memo.setdefault("__pilha__", [])
+        alvo = defs.get(arvore[1])
+        if alvo is None or arvore[1] in pilha:
+            return None
+        chave = "__x__" + arvore[1]
+        if chave not in memo:
+            pilha.append(arvore[1])
+            try:
+                memo[chave] = _avaliar(alvo, testes, por_nome, memo, [], relaxar)
+            finally:
+                pilha.pop()
+        valor = memo[chave]
+        if valor is None:
+            return None
+        return (not valor) if arvore[2] else valor
     operador, negar, filhos = arvore
     valores = [_avaliar(f, testes, por_nome, memo, evidencia, relaxar)
                for f in filhos]
@@ -1043,7 +1100,8 @@ def avaliar_oval(indice, itens):
     for item in itens:
         por_nome.setdefault(item[0], []).append(item)
     testes = indice["testes"]
-    memo, memo_relaxado = {}, {}
+    referencias = dict((d.get("id"), d.get("arvore")) for d in indice["defs"] if d.get("id"))
+    memo, memo_relaxado = {"__defs__": referencias}, {"__defs__": referencias}
     achados, nao_avaliadas = [], 0
     # Inventario sem chave nenhuma (agente anterior a 25/11/2026): a segunda
     # avaliacao nao sabe se a chave e outra, so que nao foi conferida.
@@ -1068,13 +1126,13 @@ def avaliar_oval(indice, itens):
         elif r:
             pacotes = []
             vistos = set()
-            for nome, casados, corrigido in evidencia:
+            for _nome, casados, corrigido in evidencia:
                 for item in casados:
-                    chave = (nome, item[4])
+                    chave = (item[0], item[4])
                     if chave in vistos:
                         continue
                     vistos.add(chave)
-                    pacotes.append({"nome": nome, "arch": item[4],
+                    pacotes.append({"nome": item[0], "arch": item[4],
                                     "instalado": texto_evr(evr_do_pacote(item)),
                                     "corrigido_em": texto_evr(ler_evr(corrigido))})
             achados.append({"definicao": d, "categoria": categoria,
@@ -1124,7 +1182,7 @@ def cruzar(bloco_pacotes, fontes, config=None):
     if not bloco or bloco.get("enabled") is False:
         resposta["situacao"] = "captura sem inventario de pacotes"
         return resposta
-    if bloco.get("manager") != "rpm":
+    if bloco.get("manager") not in ("rpm", "dpkg"):
         resposta["situacao"] = ("sem fonte de vulnerabilidade para o gerenciador %s"
                                 % (bloco.get("manager") or "desconhecido"))
         return resposta

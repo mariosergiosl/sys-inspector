@@ -406,7 +406,10 @@ def test_assinatura_diferente_nao_recebe_prioridade_de_acao(tmp_path, oval):
 @pytest.mark.parametrize("bloco, trecho", [
     (None, "sem inventario"),
     ({"enabled": False}, "sem inventario"),
-    (_bloco([], gerenciador="dpkg"), "gerenciador dpkg"),
+    # [F-442] Revisto em 2026-12-02: o dpkg passou a ser cruzado; o que falta
+    # num bloco do Debian sem fonte e o OVAL dele.
+    (_bloco([], gerenciador="dpkg", os_rel={"id": "debian", "version_id": "13"}),
+     "OVAL de debian-13 ainda nao obtido"),
     (_bloco([], os_rel={"id": "arch", "version_id": "1"}), "sem fonte OVAL"),
     (_bloco([]), "ainda nao obtido"),
 ])
