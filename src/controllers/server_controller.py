@@ -1036,7 +1036,7 @@ def estado_do_ultimo_pedido_scap(pedidos):
     detalhe = (p.get("result") or "")[:300]
     return ("<p style='color:%s'>Ultimo pedido de avaliacao: <b>%s</b>%s</p>"
             % (cor, _esc(estado or "sem estado"),
-               (" &mdash; %s" % _esc(detalhe)) if detalhe else ""))
+               (": %s" % _esc(detalhe)) if detalhe else ""))
 
 
 def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None):

@@ -773,7 +773,10 @@ class Fontes(object):
         # leitura, e o caminho no servidor de cada base (UX-030).
         for chave, entrada in (dados.items() if isinstance(dados, dict) else []):
             if isinstance(entrada, dict) and entrada.get("tipo"):
-                entrada["atribuicao"] = atribuicao(entrada["tipo"], entrada.get("produto"))
+                if entrada["tipo"] == "oval":
+                    entrada["atribuicao"] = atribuicao("oval", entrada.get("produto"))
+                elif entrada["tipo"] in self.ATRIBUICAO:
+                    entrada["atribuicao"] = self.ATRIBUICAO[entrada["tipo"]]
                 entrada["caminho"] = os.path.join(self.pasta, chave + ".raw")
         return dados
 
@@ -824,7 +827,9 @@ class Fontes(object):
         meta = indice.get("meta", {})
         entrada = {"tipo": tipo, "produto": produto, "origem": origem,
                    "sha256": _sha256(destino_raw), "tamanho": tamanho,
-                   "obtido_em": time.time(), "atribuicao": atribuicao(tipo, produto),
+                   "obtido_em": time.time(),
+                   "atribuicao": (atribuicao(tipo, produto) if tipo == "oval"
+                                  else self.ATRIBUICAO[tipo]),
                    "conteudo_de": (meta.get("generated")
                                    or meta.get("score_date")
                                    or meta.get("dateReleased")

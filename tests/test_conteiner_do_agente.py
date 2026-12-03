@@ -84,7 +84,8 @@ class TestScriptDeSubida(unittest.TestCase):
         bloco = re.search(r'HOST_PATHS="([^"]+)"', texto).group(1).split()
         for caminho in ("/etc", "/var/lib/rpm", "/var/lib/dpkg", "/home", "/root"):
             self.assertIn(caminho, bloco)
-        self.assertIn('echo "-v ${p}:${p}:ro"', texto)
+        # [AUD-137] Revisto em 2026-12-02: argumentos em lista (array do bash).
+        self.assertIn('ARGS+=(-v "${p}:${p}:ro")', texto)
 
     @unittest.skipUnless(TEM_BASH, "precisa de bash")
     def test_dry_run_monta_etc_so_leitura(self):
