@@ -158,3 +158,131 @@ def test_aud_144_padroes_publicados_continuam_valendo():
     assert vulndb._satisfaz(item, {"arch": "^x86_64$"}) is True
     assert vulndb._satisfaz(item, {"version_padrao": "^9"}) is True
     assert vulndb._satisfaz(item, {"release_padrao": "el8"}) is False
+
+
+# ------------------------------------------------------------------------------
+# AUD-145: OIDC
+# ------------------------------------------------------------------------------
+def _cliente():
+    from src.core import oidc
+    c = oidc.ClienteOidc({"issuer": "https://idp.test/r", "client_id": "si",
+                          "redirect_uri": "https://si.test/auth/oidc/callback"})
+    c._descoberta = {"issuer": "https://idp.test/r",
+                     "authorization_endpoint": "https://idp.test/r/auth",
+                     "token_endpoint": "https://idp.test/r/token", "jwks_uri": "https://idp.test/r/j"}
+    return c
+
+
+def test_aud_145_estados_cheios_tiram_o_mais_antigo(monkeypatch):
+    from src.core import oidc
+    monkeypatch.setattr(oidc, "MAX_ESTADOS", 3)
+    c = _cliente()
+    for _ in range(5):
+        c.iniciar("/")
+    assert len(c._estados) == 3
+
+
+def test_aud_145_retorno_exige_o_cookie_do_mesmo_navegador():
+    from src.controllers import painel_acesso
+    codigo = open(painel_acesso.__file__, encoding="utf-8").read()
+    assert 'raise ValueError("state sem o cookie de correlacao deste navegador")' in codigo
+    assert "si_oidc=%s; Path=/auth/oidc/; HttpOnly; Secure" in codigo
+    url, estado = _cliente().iniciar_com_estado("/x")
+    assert "state=" + estado in url
+
+
+# ------------------------------------------------------------------------------
+# AUD-146: segundo fator com senha e sessoes; migracao limpa sessoes
+# ------------------------------------------------------------------------------
+def test_aud_146_segundo_fator_derruba_as_outras_sessoes(tmp_path):
+    destino = str(tmp_path / "s.db")
+    a = aut.Autenticacao(destino, aut.Cofre(str(tmp_path / "k")), RegistroDeAcessos(destino))
+    uid = a.criar_local("ana", SENHA, aut.ADMIN)
+    u, _ = a.entrar("ana", SENHA)
+    minha, outra = a.abrir_sessao(u), a.abrir_sessao(u)
+    hash_minha = a.sessao(minha)["sessao_hash"]
+    segredo, _ = a.iniciar_totp(uid)
+    a.confirmar_totp(uid, aut.codigo_totp(segredo, int(time.time() // 30)), hash_minha)
+    assert a.sessao(minha) is not None and a.sessao(outra) is None
+
+
+def test_aud_146_tela_pede_senha_e_migracao_limpa_sessoes():
+    import os
+    from src.controllers import painel_acesso
+    codigo = open(painel_acesso.__file__, encoding="utf-8").read()
+    assert 'if acao in ("totp_iniciar", "totp_desligar"):' in codigo
+    assert '_form_com_senha("totp_iniciar"' in codigo
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ferramenta = open(os.path.join(raiz, "tools", "copiar_sqlite_para_postgres.py")).read()
+    assert 'SEM_COPIA = ("painel_sessoes", "painel_tentativas")' in ferramenta
+
+
+# ------------------------------------------------------------------------------
+# AUD-147, AUD-148, AUD-149, AUD-151
+# ------------------------------------------------------------------------------
+def test_aud_147_recusa_de_registro_uma_vez_por_janela():
+    from src.controllers import agentes_mtls
+    agentes_mtls._RECUSAS.clear()
+    assert agentes_mtls._registrar_recusa("10.0.0.9", agora=1000)
+    assert not agentes_mtls._registrar_recusa("10.0.0.9", agora=1100)
+    assert agentes_mtls._registrar_recusa("10.0.0.10", agora=1100)
+    assert agentes_mtls._registrar_recusa("10.0.0.9", agora=1000 + 601)
+
+
+def test_aud_147_zap_reprova_aviso():
+    import os
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    texto = open(os.path.join(raiz, ".github", "workflows", "security.yml")).read()
+    linha = [l for l in texto.splitlines() if "zap-report.html" in l and "-t " in l][0]
+    assert " -I " not in linha
+
+
+def test_aud_148_profundidade_com_teto():
+    from src.core import vulndb
+    arvore = ["T", 0, False]
+    for _ in range(200):
+        arvore = ["AND", False, [arvore]]
+    testes = [["p", "all", {}]]
+    assert vulndb._avaliar(arvore, testes, {"p": [["p", "0", "1", "1", "x", "", "", None, ""]]},
+                           {}, []) is None
+
+
+def test_aud_149_uri_do_totp_codificada():
+    uri = aut.uri_totp("ABC", "ana maria:x&y")
+    assert "ana%20maria%3Ax%26y" in uri and "secret=ABC" in uri
+
+
+def test_aud_151_atribuicao_por_fornecedor(tmp_path):
+    from src.core import vulndb
+    assert "Red Hat" in vulndb.atribuicao("oval", "rhel-9")
+    assert "Oracle" in vulndb.atribuicao("oval", "ol9")
+    assert "Debian" in vulndb.atribuicao("oval", "debian-13")
+    assert "Canonical" in vulndb.atribuicao("oval", "ubuntu-24.04")
+    assert "SUSE" in vulndb.atribuicao("oval", "opensuse.leap.15.6")
+    import json
+    import os
+    pasta = tmp_path / "vuln"
+    pasta.mkdir()
+    (pasta / "fontes.json").write_text(json.dumps({"oval-rhel-9": {
+        "tipo": "oval", "produto": "rhel-9", "atribuicao": vulndb.ATRIBUICAO["oval"]}}))
+    e = vulndb.Fontes(str(pasta)).manifesto()["oval-rhel-9"]
+    assert "Red Hat" in e["atribuicao"] and e["caminho"].endswith("oval-rhel-9.raw")
+
+
+def test_qr_na_tela_do_segundo_fator():
+    from src.controllers import painel_acesso
+    codigo = open(painel_acesso.__file__, encoding="utf-8").read()
+    assert "qr_svg(segredo[1])" in codigo
+
+
+def test_aud_148_rpmverifyfile_de_outro_arquivo_fica_nao_avaliado(tmp_path):
+    from src.core import vulndb
+    from tests.test_multidistro import OVAL_MEDIDO
+    caminho = tmp_path / "o.xml"
+    caminho.write_text(OVAL_MEDIDO.replace("<linux:filepath>/etc/redhat-release",
+                                           "<linux:filepath>/etc/outro"))
+    indice = vulndb.ler_oval(str(caminho))
+    rpm = [["kpkg", "0", "1", "1", "x86_64", "", "", None, ""],
+           ["oraclelinux-release", "0", "9.5", "1", "x86_64", "", "", None, ""]]
+    achados, nao = vulndb.avaliar_oval(indice, rpm)
+    assert "CVE-2026-2" not in [a["definicao"]["cve"] for a in achados] and nao >= 1

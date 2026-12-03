@@ -85,6 +85,10 @@ COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
 # lidas em lotes ja ordenadas pelo banco.
 CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings")
 LOTE = 500
+# [AUD-146] Sessoes e tentativas de login nao sao copiadas, mas no destino sao
+# apagadas junto no --substituir: sessao antiga nao pode valer para o usuario
+# de mesmo id que a copia gravar.
+SEM_COPIA = ("painel_sessoes", "painel_tentativas")
 
 SAIDA_OK = 0
 SAIDA_DIFERENCA = 1
@@ -206,7 +210,7 @@ def copiar(origem, destino, substituir=False, saida=print):
         try:
             presentes_o = sqldb.tabelas(orig)
             presentes_d = sqldb.tabelas(dest)
-            conhecidas = {t for t, _ in TABELAS}
+            conhecidas = {t for t, _ in TABELAS} | set(SEM_COPIA)
             for sobra in sorted(presentes_o - conhecidas):
                 saida("[AVISO] tabela %s da origem nao e do sys-inspector; "
                       "nao copiada" % sobra)
@@ -216,7 +220,7 @@ def copiar(origem, destino, substituir=False, saida=print):
             # sys-inspector que o destino tenha, nao so nas que a origem tem:
             # um destino recusado sai sem nenhuma alteracao (AUD-087).
             com_dados = []
-            for t, _ in TABELAS:
+            for t in [t for t, _ in TABELAS] + list(SEM_COPIA):
                 if t in presentes_d:
                     n = contar(dest, t)
                     if n:
@@ -230,7 +234,8 @@ def copiar(origem, destino, substituir=False, saida=print):
                 for t, n in com_dados:
                     saida("--- Removendo do destino: %d linha(s) de %s" % (n, t))
                 for t, _ in com_dados:
-                    if t == "evidence_access" and sqldb.motor_da_conexao(dest) ==                             sqldb.MOTOR_POSTGRESQL:
+                    if (t == "evidence_access"
+                            and sqldb.motor_da_conexao(dest) == sqldb.MOTOR_POSTGRESQL):
                         # O registro de acessos e so de acrescimo (gatilho);
                         # --substituir e a ordem explicita de apagar.
                         saida("--- Gatilho de so-acrescimo de evidence_access "

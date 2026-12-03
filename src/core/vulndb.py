@@ -392,8 +392,12 @@ def ler_oval(caminho):
                     # at least one) e "must be installed" (none satisfy): o
                     # OVAL foi escolhido pelo /etc/os-release, entao o
                     # primeiro conta como atendido e o segundo como falso.
+                    # [AUD-148] So quando o objeto e o arquivo de versao do
+                    # sistema; outro arquivo fica nao avaliado.
+                    obj = next((f.get("object_ref") for f in el
+                                if _local(f.tag) == "object"), None)
                     testes_por_id[el.get("id")] = {
-                        "plataforma": t, "obj": None,
+                        "plataforma": t, "obj": obj,
                         "nega": (el.get("check") or "") == "none satisfy"}
                 elif t in ("family_test", "textfilecontent54_test"):
                     obj = next((f.get("object_ref") for f in el
@@ -407,6 +411,10 @@ def ler_oval(caminho):
                 # ou mais valores (pacotes binarios do mesmo fonte).
                 variaveis[el.get("id")] = [(f.text or "").strip() for f in el
                                            if _local(f.tag) == "value" and (f.text or "").strip()]
+                el.clear()
+            elif t == "rpmverifyfile_object" and el.get("id"):
+                arquivos[el.get("id")] = next(((f.text or "").strip() for f in el
+                                               if _local(f.tag) == "filepath"), "")
                 el.clear()
             elif t == "textfilecontent54_object" and el.get("id"):
                 caminho = next(((f.text or "").strip() for f in el
@@ -470,7 +478,10 @@ def ler_oval(caminho):
             # [F-442] Familia ou arquivo de versao do sistema: atendido, porque o
             # OVAL foi escolhido pelo sistema do host. Outro arquivo: nao avaliado.
             if teste["plataforma"] == "rpmverifyfile_test":
-                compacto = [NAO_PLATAFORMA if teste.get("nega") else PLATAFORMA, "", {}]
+                if arquivos.get(teste["obj"]) in ARQUIVOS_DE_VERSAO:
+                    compacto = [NAO_PLATAFORMA if teste.get("nega") else PLATAFORMA, "", {}]
+                else:
+                    compacto = None
             else:
                 atendido = (teste["plataforma"] == "family_test"
                             or arquivos.get(teste["obj"]) in ARQUIVOS_DE_VERSAO)
@@ -738,9 +749,16 @@ class Fontes(object):
     def manifesto(self):
         try:
             with open(self._manifesto_caminho(), "r", encoding="utf-8") as arq:
-                return json.load(arq)
+                dados = json.load(arq)
         except (OSError, ValueError):
             return {}
+        # [AUD-151] Entradas gravadas antes da correcao: atribuicao refeita na
+        # leitura, e o caminho no servidor de cada base (UX-030).
+        for chave, entrada in (dados.items() if isinstance(dados, dict) else []):
+            if isinstance(entrada, dict) and entrada.get("tipo"):
+                entrada["atribuicao"] = atribuicao(entrada["tipo"], entrada.get("produto"))
+                entrada["caminho"] = os.path.join(self.pasta, chave + ".raw")
+        return dados
 
     def _gravar_manifesto(self, dados):
         os.makedirs(self.pasta, exist_ok=True)
@@ -789,7 +807,7 @@ class Fontes(object):
         meta = indice.get("meta", {})
         entrada = {"tipo": tipo, "produto": produto, "origem": origem,
                    "sha256": _sha256(destino_raw), "tamanho": tamanho,
-                   "obtido_em": time.time(), "atribuicao": self.ATRIBUICAO[tipo],
+                   "obtido_em": time.time(), "atribuicao": atribuicao(tipo, produto),
                    "conteudo_de": (meta.get("generated")
                                    or meta.get("score_date")
                                    or meta.get("dateReleased")
@@ -870,6 +888,28 @@ class Fontes(object):
 # e lidos pela ferramenta: a primeira importacao de cada um e a conferencia.
 CODINOMES_DEBIAN = {"11": "bullseye", "12": "bookworm", "13": "trixie"}
 CODINOMES_UBUNTU = {"20.04": "focal", "22.04": "jammy", "24.04": "noble"}
+
+
+FORNECEDOR_DO_OVAL = (
+    ("rhel-", "OVAL data provided by Red Hat (https://security.access.redhat.com/data/oval/v2/)"),
+    ("ol", "OVAL data provided by Oracle (https://linux.oracle.com/security/oval/)"),
+    ("debian-", "OVAL data provided by the Debian Security Team "
+                "(https://www.debian.org/security/oval/)"),
+    ("ubuntu-", "OVAL data provided by Canonical (https://security-metadata.canonical.com/oval/)"),
+)
+
+
+def atribuicao(tipo, produto=None):
+    """
+    [AUD-151] Atribuicao da fonte pelo fornecedor: o OVAL de outra
+    distribuicao saia com a atribuicao da SUSE.
+    """
+    if tipo == "oval" and produto:
+        for prefixo, texto in FORNECEDOR_DO_OVAL:
+            if str(produto).startswith(prefixo) and (prefixo != "ol"
+                                                     or re.match(r"^ol\d+$", str(produto))):
+                return texto
+    return ATRIBUICAO[tipo]
 
 
 def url_do_oval(produto):
@@ -1040,9 +1080,13 @@ def _satisfaz(item, estado):
     return True
 
 
-def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False):
+PROFUNDIDADE_MAXIMA = 64
+
+
+def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
     """Logica de tres valores do OVAL: True, False ou None (nao avaliado)."""
-    if arvore is None:
+    if arvore is None or nivel > PROFUNDIDADE_MAXIMA:
+        # [AUD-148] Arvore funda demais: nao avaliado, sem RecursionError.
         return None
     if arvore[0] == "T":
         idx, negar = arvore[1], arvore[2]
@@ -1076,7 +1120,7 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False):
         if chave not in memo:
             pilha.append(arvore[1])
             try:
-                memo[chave] = _avaliar(alvo, testes, por_nome, memo, [], relaxar)
+                memo[chave] = _avaliar(alvo, testes, por_nome, memo, [], relaxar, nivel + 1)
             finally:
                 pilha.pop()
         valor = memo[chave]
@@ -1084,7 +1128,7 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False):
             return None
         return (not valor) if arvore[2] else valor
     operador, negar, filhos = arvore
-    valores = [_avaliar(f, testes, por_nome, memo, evidencia, relaxar)
+    valores = [_avaliar(f, testes, por_nome, memo, evidencia, relaxar, nivel + 1)
                for f in filhos]
     if operador == "OR":
         r = True if True in valores else (None if None in valores else False)

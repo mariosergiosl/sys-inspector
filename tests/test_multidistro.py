@@ -200,6 +200,7 @@ OVAL_MEDIDO = """<?xml version="1.0"?>
  <objects>
   <ind:textfilecontent54_object id="obj:plat" version="1"><ind:filepath>/etc/lsb-release</ind:filepath></ind:textfilecontent54_object>
   <linux:dpkginfo_object id="obj:var" version="1"><linux:name var_ref="var:nomes" var_check="at least one"/></linux:dpkginfo_object>
+  <linux:rpmverifyfile_object id="obj:x" version="1"><linux:behaviors/><linux:name operation="pattern match"/><linux:epoch operation="pattern match"/><linux:version operation="pattern match"/><linux:release operation="pattern match"/><linux:arch operation="pattern match"/><linux:filepath>/etc/redhat-release</linux:filepath></linux:rpmverifyfile_object>
   <linux:rpminfo_object id="obj:k" version="1"><linux:name>kpkg</linux:name></linux:rpminfo_object>
   <linux:rpminfo_object id="obj:rel" version="1"><linux:name>oraclelinux-release</linux:name></linux:rpminfo_object>
  </objects>

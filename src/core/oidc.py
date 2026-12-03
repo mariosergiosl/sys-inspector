@@ -39,6 +39,8 @@ ALGORITMOS = ("RS256", "RS384", "RS512", "ES256", "ES384", "ES512")
 CURVAS = {"P-256": "SECP256R1", "P-384": "SECP384R1", "P-521": "SECP521R1"}
 ORDEM_DOS_PERFIS = ("admin", "analista", "auditor")
 VALIDADE_DO_ESTADO = 600
+MAX_ESTADOS = 1000
+COOKIE_DO_ESTADO = "si_oidc"
 
 
 class ErroOidc(RuntimeError):
@@ -196,6 +198,10 @@ class ClienteOidc(object):
 
     def iniciar(self, volta="/"):
         """URL do provedor para onde mandar o navegador; guarda o estado."""
+        return self.iniciar_com_estado(volta)[0]
+
+    def iniciar_com_estado(self, volta="/"):
+        """(URL do provedor, state): o state vai tambem no cookie de correlacao."""
         doc = self.descobrir()
         estado = b64url(secrets.token_bytes(32))
         nonce = b64url(secrets.token_bytes(32))
@@ -204,8 +210,10 @@ class ClienteOidc(object):
         with self._trava:
             for k in [k for k, v in self._estados.items() if v["ate"] < agora]:
                 del self._estados[k]
-            if len(self._estados) > 1000:
-                raise ErroOidc("estados demais pendentes")
+            while len(self._estados) >= MAX_ESTADOS:
+                # [AUD-145] Cheio, sai o mais antigo: pedidos publicos em massa
+                # nao derrubam o login dos outros por 10 minutos.
+                del self._estados[min(self._estados, key=lambda k: self._estados[k]["ate"])]
             self._estados[hashlib.sha256(estado.encode("ascii")).hexdigest()] = {
                 "nonce": nonce, "verificador": verificador, "volta": volta,
                 "ate": agora + VALIDADE_DO_ESTADO}
@@ -214,7 +222,7 @@ class ClienteOidc(object):
                   "state": estado, "nonce": nonce, "code_challenge": desafio,
                   "code_challenge_method": "S256"}
         sep = "&" if "?" in doc["authorization_endpoint"] else "?"
-        return doc["authorization_endpoint"] + sep + urllib.parse.urlencode(params)
+        return doc["authorization_endpoint"] + sep + urllib.parse.urlencode(params), estado
 
     def _estado(self, estado):
         chave = hashlib.sha256(str(estado or "").encode("utf-8")).hexdigest()

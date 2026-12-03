@@ -175,8 +175,12 @@ def segredo_totp():
 
 def uri_totp(segredo, usuario, emissor="Sys-Inspector"):
     """URI otpauth:// para o aplicativo autenticador."""
+    # [AUD-149] Rotulo e emissor codificados: nome com espaco, ':' ou '&'
+    # quebrava a URI (e o QR code).
+    from urllib.parse import quote
     return ("otpauth://totp/%s:%s?secret=%s&issuer=%s&algorithm=SHA1&digits=6&period=30"
-            % (emissor, usuario, segredo, emissor))
+            % (quote(emissor, safe=""), quote(str(usuario), safe=""), segredo,
+               quote(emissor, safe="")))
 
 
 def codigo_totp(segredo, passo):
@@ -526,8 +530,8 @@ class Autenticacao(object):
             conn.commit()
         return segredo, uri_totp(segredo, alvo["nome"])
 
-    def confirmar_totp(self, usuario_id, codigo):
-        """Liga o segundo fator com o primeiro codigo certo."""
+    def confirmar_totp(self, usuario_id, codigo, hash_da_sessao=None):
+        """Liga o segundo fator com o primeiro codigo certo; as outras sessoes caem."""
         alvo = self.usuario(usuario_id)
         if not alvo or not alvo["totp_cifrado"]:
             raise ValueError("Inicie o segundo fator antes.")
@@ -538,11 +542,14 @@ class Autenticacao(object):
         with closing(self._conn()) as conn:
             conn.execute("UPDATE painel_usuarios SET totp_ligado = 1, totp_ultimo_passo = ?, "
                          "atualizado = ? WHERE id = ?", (passo, time.time(), int(usuario_id)))
+            # [AUD-146] Sessoes abertas antes do segundo fator nao continuam.
+            self._revogar_do_usuario(conn, usuario_id, "segundo fator ligado",
+                                     menos_hash=hash_da_sessao)
             conn.commit()
         self._registrar(alvo["nome"], "segundo fator ligado", "ok")
 
-    def desligar_totp(self, usuario_id, quem):
-        """Desliga o segundo fator (o proprio usuario ou um administrador)."""
+    def desligar_totp(self, usuario_id, quem, hash_da_sessao=None):
+        """Desliga o segundo fator (o proprio usuario ou um administrador); sessoes caem."""
         alvo = self.usuario(usuario_id)
         if not alvo:
             raise ValueError("Usuario nao encontrado.")
@@ -550,6 +557,9 @@ class Autenticacao(object):
             conn.execute("UPDATE painel_usuarios SET totp_ligado = 0, totp_cifrado = '', "
                          "totp_ultimo_passo = 0, atualizado = ? WHERE id = ?",
                          (time.time(), int(usuario_id)))
+            # [AUD-146] Quem desligou fica; as outras sessoes do usuario caem.
+            self._revogar_do_usuario(conn, usuario_id, "segundo fator desligado",
+                                     menos_hash=hash_da_sessao)
             conn.commit()
         self._registrar(quem, "segundo fator desligado", "ok", detalhe=alvo["nome"])
 

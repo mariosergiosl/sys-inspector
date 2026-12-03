@@ -16,6 +16,7 @@
 # ==============================================================================
 
 import json
+import time
 
 from src.core import mtls
 
@@ -61,6 +62,25 @@ def autorizado_pelo_certificado(h, controller):
     return True
 
 
+_RECUSAS = {}
+JANELA_DAS_RECUSAS = 600
+
+
+def _registrar_recusa(endereco, agora=None):
+    """
+    [AUD-147] Recusa de registro vai ao registro encadeado no maximo uma vez
+    por endereco a cada JANELA_DAS_RECUSAS: o pedido e publico, e cada linha
+    gravada fica para sempre. O log do servidor continua com todas.
+    """
+    agora = time.time() if agora is None else agora
+    if len(_RECUSAS) > 5000:
+        _RECUSAS.clear()
+    if agora - _RECUSAS.get(endereco, 0) < JANELA_DAS_RECUSAS:
+        return False
+    _RECUSAS[endereco] = agora
+    return True
+
+
 def _corpo(h):
     try:
         tamanho = int(h.headers.get("Content-Length") or 0)
@@ -100,10 +120,11 @@ def registrar_agente(h, controller):
         return
     if not controller.certificados.consumir_token(token, agent_uuid):
         controller.logger.warning("[MTLS] Enrollment refused for %s", agent_uuid)
-        controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "",
-                                     "registro de agente", agent_uuid, None,
-                                     tipo="administracao", resultado="recusado",
-                                     detalhe="token invalido, vencido ou esgotado")
+        if _registrar_recusa(h.client_address[0]):
+            controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "",
+                                         "registro de agente", agent_uuid, None,
+                                         tipo="administracao", resultado="recusado",
+                                         detalhe="token invalido, vencido ou esgotado")
         h._reply({"status": "unauthorized"}, status=401)
         return
     try:

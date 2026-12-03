@@ -16,6 +16,7 @@
 # ==============================================================================
 
 import base64
+import hmac
 import time
 import urllib.parse as urlparse
 
@@ -45,13 +46,18 @@ def volta_segura(valor):
     return valor[:500]
 
 
-def cookie_do_pedido(headers):
-    """Valor do cookie de sessao no pedido, ou ''."""
+def _cookie_nomeado(headers, alvo):
+    """Valor do cookie de nome 'alvo' no pedido, ou ''."""
     for parte in (headers.get("Cookie") or "").split(";"):
         nome, _, valor = parte.strip().partition("=")
-        if nome == COOKIE:
+        if nome == alvo:
             return valor.strip()
     return ""
+
+
+def cookie_do_pedido(headers):
+    """Valor do cookie de sessao no pedido, ou ''."""
+    return _cookie_nomeado(headers, COOKIE)
 
 
 def ler_formulario(h):
@@ -237,12 +243,16 @@ def oidc_iniciar(h, controller):
         return
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     try:
-        destino = controller.oidc.iniciar(volta_segura((consulta.get("volta") or ["/"])[0]))
+        destino, estado = controller.oidc.iniciar_com_estado(
+            volta_segura((consulta.get("volta") or ["/"])[0]))
     except Exception as exc:
         controller.logger.error("[OIDC] Falha ao iniciar: %s", exc)
         tela_login(h, controller, erro="Provedor corporativo indisponivel.")
         return
-    _redireciona(h, destino)
+    # [AUD-145] O state fica preso a este navegador (RFC 9700, secao 2.1):
+    # o retorno so vale com o mesmo valor no cookie.
+    _redireciona(h, destino, cookie="si_oidc=%s; Path=/auth/oidc/; HttpOnly; Secure; "
+                 "SameSite=Lax; Max-Age=600" % estado)
 
 
 def oidc_retorno(h, controller):
@@ -251,9 +261,11 @@ def oidc_retorno(h, controller):
         h._responde_erro(404, "Pagina nao encontrada.")
         return
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
+    estado = (consulta.get("state") or [""])[0]
     try:
-        ident = controller.oidc.concluir((consulta.get("state") or [""])[0],
-                                         (consulta.get("code") or [""])[0])
+        if not estado or not hmac.compare_digest(estado, _cookie_nomeado(h.headers, "si_oidc")):
+            raise ValueError("state sem o cookie de correlacao deste navegador")
+        ident = controller.oidc.concluir(estado, (consulta.get("code") or [""])[0])
         usuario = controller.autenticacao.entrar_federado(
             aut.ORIGEM_OIDC, ident["sub"], ident["nome"], ident["perfil"], ident["exibicao"],
             ident["email"], _endereco(h), _navegador(h))
@@ -279,6 +291,13 @@ def _botao(rotulo, cor="#4ec9b0"):
     return ("<button type='submit' style='background:transparent;color:%s;border:1px solid %s;"
             "border-radius:4px;padding:4px 12px;cursor:pointer;font-size:12px'>%s</button>"
             % (cor, cor, _esc(rotulo)))
+
+
+def _form_com_senha(acao, rotulo, campo, cor="#4ec9b0"):
+    """[AUD-146] Formulario da conta que pede a senha atual antes da acao."""
+    return ("<form method='post' action='/conta'><input type='hidden' name='acao' value='%s'>"
+            "<label>Senha atual<input type='password' name='senha' %s></label>%s</form>"
+            % (_esc(acao), campo, _botao(rotulo, cor)))
 
 
 def _form(acao, campos, rotulo, cor="#4ec9b0", destino="/conta"):
@@ -326,19 +345,25 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
             "</label>%s</form>" % (campo, controller.autenticacao.senha_minima, campo,
                                    _botao("Trocar a senha")))
         if segredo:
+            from src.core.qrcode_svg import svg as qr_svg
             partes.append(
-                "<h3>Segundo fator</h3><p>Cadastre no aplicativo autenticador e confirme com "
-                "o primeiro codigo. O segredo aparece so agora.</p><p><code>%s</code></p>"
-                "<p><code>%s</code></p><form method='post' action='/conta'>"
+                "<h3>Segundo fator</h3><p>Leia o QR code no aplicativo autenticador (Ente Auth, "
+                "por exemplo) e confirme com o primeiro codigo. O QR e o segredo aparecem so "
+                "agora.</p><div style='margin:8px 0'>%s</div>"
+                "<p style='font-size:12px;color:#a0a0a0'>Entrada manual: segredo <code>%s</code>, "
+                "TOTP, SHA1, 6 digitos, 30 segundos.</p><form method='post' action='/conta'>"
                 "<input type='hidden' name='acao' value='totp_confirmar'>"
                 "<label>Codigo<input name='codigo' inputmode='numeric' maxlength='6' %s></label>"
-                "%s</form>" % (_esc(segredo[0]), _esc(segredo[1]), campo, _botao("Confirmar")))
+                "%s</form>" % (qr_svg(segredo[1]), _esc(segredo[0]), campo,
+                               _botao("Confirmar")))
         elif principal.get("totp_ligado"):
             partes.append("<h3>Segundo fator</h3><p>Ligado.</p>"
-                          + _form("totp_desligar", [], "Desligar o segundo fator", "#ff8c42"))
+                          + _form_com_senha("totp_desligar", "Desligar o segundo fator",
+                                            campo, "#ff8c42"))
         else:
-            partes.append("<h3>Segundo fator</h3><p>Desligado.</p>"
-                          + _form("totp_iniciar", [], "Ligar o segundo fator"))
+            partes.append("<h3>Segundo fator</h3><p>Desligado. Codigo de 6 digitos de um "
+                          "aplicativo autenticador, pedido a cada login.</p>"
+                          + _form_com_senha("totp_iniciar", "Ligar o segundo fator", campo))
     partes.append("<h3>Sessao</h3><form method='post' action='/logout'>%s</form>"
                   % _botao("Sair", "#ff8c42"))
     _html(h, 200, h._pagina("Conta", "".join(partes)))
@@ -355,17 +380,23 @@ def acao_da_conta(h, controller, principal):
                               principal.get("sessao_hash"))
             _redireciona(h, "/conta?aviso_conta=senha")
             return
+        if acao in ("totp_iniciar", "totp_desligar"):
+            # [AUD-146] Mexer no segundo fator pede a senha atual.
+            alvo = autz.usuario(principal["id"]) or {}
+            if not aut.confere_senha(alvo.get("hash_senha", ""), campos.get("senha")):
+                raise ValueError("Senha atual errada.")
         if acao == "totp_iniciar":
             segredo = autz.iniciar_totp(principal["id"])
             h.path = "/conta"
             tela_conta(h, controller, principal, segredo=segredo)
             return
         if acao == "totp_confirmar":
-            autz.confirmar_totp(principal["id"], campos.get("codigo"))
+            autz.confirmar_totp(principal["id"], campos.get("codigo"),
+                                principal.get("sessao_hash"))
             _redireciona(h, "/conta?aviso_conta=totp")
             return
         if acao == "totp_desligar":
-            autz.desligar_totp(principal["id"], principal["nome"])
+            autz.desligar_totp(principal["id"], principal["nome"], principal.get("sessao_hash"))
             _redireciona(h, "/conta?aviso_conta=totp_off")
             return
     except ValueError as exc:
