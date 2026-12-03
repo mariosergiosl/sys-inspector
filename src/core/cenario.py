@@ -176,7 +176,16 @@ def _hora(epoch):
 
 
 def _dur(segundos):
+    """
+    Duracao legivel. Ate uma hora em minutos e segundos; depois em horas e
+    minutos, e a partir de um dia em dias e horas (em 2026-12-03 um pedido
+    de 31 horas aparecia como "1902m27s").
+    """
     s = int(max(0, segundos or 0))
+    if s >= 86400:
+        return "%dd %dh" % (s // 86400, (s % 86400) // 3600)
+    if s >= 3600:
+        return "%dh %02dm" % (s // 3600, (s % 3600) // 60)
     m, s = divmod(s, 60)
     return "%dm%02ds" % (m, s) if m else "%ds" % s
 
@@ -185,6 +194,9 @@ def _dur(segundos):
 # Autocontido: a pagina do relatorio nao carrega o JS do painel.
 JS_CONTAGEM = (
     "<script>(function(){function d(s){s=Math.max(0,Math.floor(s));"
+    "if(s>=86400)return Math.floor(s/86400)+'d '+Math.floor(s%86400/3600)+'h';"
+    "if(s>=3600){var mm=Math.floor(s%3600/60);"
+    "return Math.floor(s/3600)+'h '+(mm<10?'0':'')+mm+'m';}"
     "var m=Math.floor(s/60),x=s%60;return m?m+'m'+(x<10?'0':'')+x+'s':x+'s';}"
     "function t(){var n=Date.now()/1000;"
     "document.querySelectorAll('[data-cen-desde]').forEach(function(e){"

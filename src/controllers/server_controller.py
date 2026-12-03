@@ -5238,37 +5238,33 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             .cmd-badge-zero {{ background:transparent; color:#949494; border:1px solid #3a3a3a; }}
             .cmd-step {{ margin-top:5px; font-size:10px; line-height:1.5; max-width:340px; }}
             .btn-view:hover {{ background: #0078d4; border-color: #0078d4; }}
-            /* [UX-028] Modo compacto: cada host numa faixa de uma linha (o
-               conteudo principal de cada celula); as linhas secundarias
-               voltam com um clique no host ou com o modo detalhado. */
+            /* [UX-028, revisto em 2026-12-03] Hosts recolhidos: cada host numa
+               faixa de uma linha (o conteudo principal de cada celula). Uma
+               setinha unica, ao lado do titulo Hostname / UUID, recolhe ou
+               expande todos. */
             body.hosts-compacto table.tab-manager tr.linha-agente td:not(:last-child) div,
             body.hosts-compacto table.tab-manager tr.linha-agente td:not(:last-child) br {{ display:none; }}
-            body.hosts-compacto table.tab-manager tr.linha-agente.expandido td div {{ display:block; }}
-            body.hosts-compacto table.tab-manager tr.linha-agente.expandido td br {{ display:inline; }}
-            body.hosts-compacto table.tab-manager tr.linha-agente td:first-child {{ cursor:pointer; }}
-            #alterna-densidade {{ background:transparent; color:#4ec9b0; border:1px solid #4ec9b0;
-                                 border-radius:4px; padding:3px 10px; font-size:11px; cursor:pointer; }}
+            #alterna-densidade {{ cursor:pointer; color:#ffd166; font-size:13px; user-select:none;
+                                 display:inline-block; width:12px; }}
         </style>
         </head><body>
         {cabecalho}
         {aviso_da_acao(self.path)}
         <div id="faixas-topo" style="margin:6px 0">{faixas_agrupadas(faixas_topo)}</div>
-        <div style="margin:4px 0 6px"><button type="button" id="alterna-densidade"
-             title="Compacto: uma linha por host; clique no host para ver os detalhes dele">Compacto / Detalhado</button></div>
-        <script>(function(){{
+        <script>document.addEventListener('DOMContentLoaded',function(){{
           var chave='si_hosts_compacto';
+          var el=document.getElementById('alterna-densidade');
+          if(!el)return;
           function ler(){{try{{return localStorage.getItem(chave)==='1';}}catch(e){{return false;}}}}
           function gravar(v){{try{{localStorage.setItem(chave,v?'1':'0');}}catch(e){{}}}}
-          function aplicar(v){{document.body.classList.toggle('hosts-compacto',v);}}
+          function aplicar(v){{document.body.classList.toggle('hosts-compacto',v);
+            el.innerHTML=v?'&#9656;':'&#9662;';
+            el.title=v?'Expandir os detalhes de todos os hosts':'Recolher os detalhes de todos os hosts';}}
+          function alternar(ev){{ev.stopPropagation();var v=!document.body.classList.contains('hosts-compacto');aplicar(v);gravar(v);}}
           aplicar(ler());
-          document.getElementById('alterna-densidade').addEventListener('click',function(){{
-            var v=!document.body.classList.contains('hosts-compacto');aplicar(v);gravar(v);}});
-          document.addEventListener('click',function(ev){{
-            if(!document.body.classList.contains('hosts-compacto'))return;
-            var td=ev.target.closest&&ev.target.closest('table.tab-manager tr.linha-agente td:first-child');
-            if(!td||ev.target.closest('a,button'))return;
-            td.parentNode.classList.toggle('expandido');}});
-        }})();</script>
+          el.addEventListener('click',alternar);
+          el.addEventListener('keydown',function(ev){{if(ev.key==='Enter'||ev.key===' '){{ev.preventDefault();alternar(ev);}}}});
+        }});</script>
         <table class="tab-manager">
             <colgroup>
                 <col style="width:var(--m-w-host)">
@@ -5289,7 +5285,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <th class="grp-vazio"></th>
             </tr>
             <tr>
-                <th title="Nome curto e UUID estavel da origem da captura">Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
+                <th title="Nome curto e UUID estavel da origem da captura"><span id="alterna-densidade" role="button" tabindex="0" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
                 <th title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
                 <th title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
                 <th title="Achados da ultima captura, por severidade: Critical, High, Medium, Low">Severidade<span class="col-grip" data-col="--m-w-sev"></span></th>

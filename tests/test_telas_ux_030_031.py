@@ -94,3 +94,12 @@ def test_ux_031_login_centralizado_com_segundo_fator_opcional(painel):
     assert r.status == 200 and "justify-content:center" in corpo
     assert "(opcional: so se estiver ligado na conta)" in corpo
     assert corpo.count("<div") == corpo.count("</div>")
+
+
+def test_duracao_do_pedido_em_dias_e_horas():
+    # Em 2026-12-03 um pedido de 31 horas aparecia como "1902m27s".
+    from src.core import cenario
+    assert cenario._dur(1902 * 60 + 27) == "1d 7h"
+    assert cenario._dur(2 * 3600 + 5 * 60) == "2h 05m"
+    assert cenario._dur(125) == "2m05s" and cenario._dur(9) == "9s"
+    assert "Math.floor(s/86400)+'d '" in cenario.JS_CONTAGEM

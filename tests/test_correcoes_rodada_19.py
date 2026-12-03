@@ -343,6 +343,10 @@ def test_ux_028_hosts_compacto_e_blocos_recolhidos():
     from src.exporters import html_report
     codigo = open(srv.__file__, encoding="utf-8").read()
     assert 'id="alterna-densidade"' in codigo and "si_hosts_compacto" in codigo
+    # Revisto em 2026-12-03: setinha unica, sem botao nem clique por host.
+    assert "Compacto / Detalhado" not in codigo and "expandido');" not in codigo
+    assert '<span id="alterna-densidade" role="button" tabindex="0" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID' in codigo
+    assert "&#9656;" in codigo
     assert "td:not(:last-child) div" in codigo
     assert "Agente: presenca e ritmo" not in codigo
     assert "Conformidade (OpenSCAP)</a>" in codigo
