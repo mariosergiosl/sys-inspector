@@ -118,6 +118,11 @@ def registrar_agente(h, controller):
     if not mtls.UUID_SEGURO.match(agent_uuid) or not dados.get("csr_pem"):
         h._reply({"status": "bad_request"}, status=400)
         return
+    from src.controllers.server_controller import agente_permitido
+    if not agente_permitido(controller.config, agent_uuid):
+        # [AUD-149] O registro segue a mesma lista de agentes da ingestao.
+        h._reply({"status": "agent_not_allowed"}, status=403)
+        return
     if not controller.certificados.consumir_token(token, agent_uuid):
         controller.logger.warning("[MTLS] Enrollment refused for %s", agent_uuid)
         if _registrar_recusa(h.client_address[0]):
@@ -145,6 +150,12 @@ def renovar_certificado(h, controller):
     """POST /api/v1/cert/renew: troca autenticada pelo certificado atual."""
     if not autorizado_pelo_certificado(h, controller):
         h._reply({"status": "unauthorized"}, status=401)
+        return
+    ident = mtls.identidade(_peer_der(h))
+    if controller.certificados.situacao(ident["serial"]) != mtls.ATIVO:
+        # [AUD-149] Certificado ja trocado so vale na janela de transicao; nao
+        # pede outra troca.
+        h._reply({"status": "certificate_not_active"}, status=409)
         return
     dados = _corpo(h) or {}
     try:

@@ -109,7 +109,7 @@ Behaviour:
 
 The previous default was worse than it looked. In the agent, the transport was
 decided by the **port number** (`use_tls = server_port == 443`): any other port
-- 8080, the common case in a lab or on an internal network - made the agent
+(8080, the common case in a lab or on an internal network) made the agent
 speak plaintext without telling anyone, carrying the capture and the
 `Authorization: Bearer <token>` header with it.
 
@@ -123,7 +123,7 @@ Certificate **verification** (`daemon.verify_tls`, on the agent), because it
 depends on infrastructure not every environment has: a CA that signs the
 server's certificate. Turning it off protects against passive eavesdropping and
 **not** against an active interceptor, and that difference changes how much that
-agent's report is worth - so it is written to the **log**, every time, not just
+agent's report is worth, so it is written to the **log**, every time, not just
 to a config file.
 
 ## Recommendation

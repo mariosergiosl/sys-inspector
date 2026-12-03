@@ -126,7 +126,13 @@ def principal_do_pedido(h, controller):
         except Exception:
             return None
         usuario, _ = autz.entrar(nome, senha, endereco=_endereco(h), navegador=_navegador(h))
-        if usuario and not usuario["totp_ligado"] and not usuario["trocar_senha"]:
+        if usuario and (usuario["totp_ligado"] or usuario["trocar_senha"]):
+            # [AUD-149] A senha conferiu, mas o Basic nao serve a esta conta.
+            autz._registrar(usuario["nome"], "login por Basic", "recusado", _endereco(h),
+                            _navegador(h), detalhe="segundo fator ligado ou troca de senha "
+                            "pendente: so pela tela de login")
+            return None
+        if usuario:
             return {"id": usuario["id"], "nome": usuario["nome"], "perfil": usuario["perfil"],
                     "origem": usuario["origem"], "trocar_senha": False,
                     "emergencia": bool(usuario["emergencia"]), "totp_ligado": False,
@@ -378,7 +384,10 @@ def acao_da_conta(h, controller, principal):
         if acao == "senha":
             autz.trocar_senha(principal["id"], campos.get("atual"), campos.get("nova"),
                               principal.get("sessao_hash"))
-            _redireciona(h, "/conta?aviso_conta=senha")
+            # [AUD-149] Identificador de sessao novo depois da troca de senha.
+            autz.encerrar_sessao(cookie_do_pedido(h.headers), motivo="senha trocada")
+            novo = autz.abrir_sessao(autz.usuario(principal["id"]), _endereco(h), _navegador(h))
+            _redireciona(h, "/conta?aviso_conta=senha", cookie=_cookie(novo))
             return
         if acao in ("totp_iniciar", "totp_desligar"):
             # [AUD-146] Mexer no segundo fator pede a senha atual.
@@ -552,9 +561,13 @@ def tela_certificados(h, controller, principal, aviso=""):
            _esc(c.get("motivo") or ""))
         for c in cert.do_agente())
     tokens = "".join(
-        "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%d de %d</td><td>%s</td></tr>"
+        "<tr class='item'><td>%s</td><td><code>%s</code></td><td>%d de %d</td><td>%s</td>"
+        "<td>%s</td></tr>"
         % (_esc(t["rotulo"]), _esc(t["so_uuid"] or "qualquer"), int(t["usos"]),
-           int(t["usos_max"]), _esc(_hora(t["vence"]))) for t in cert.tokens()[:50])
+           int(t["usos_max"]), _esc(_hora(t["vence"])),
+           "revogado" if t["revogado"] else _form("revogar_token", [("id", t["id"])], "revogar",
+                                                  "#ff4d4d", destino="/admin/certificados"))
+        for t in cert.tokens()[:50])
     campo = ("style='margin:0 8px 0 4px;padding:4px;background:#111;color:#eee;"
              "border:1px solid #444;border-radius:4px'")
     corpo = ("%s<p>Modo: <b>%s</b>, porta dos agentes %s.</p>"
@@ -566,7 +579,8 @@ def tela_certificados(h, controller, principal, aviso=""):
              "<label>So para o agente (uuid, opcional)<input name='so_uuid' %s></label>"
              "<label>Usos<input name='usos' value='1' size='3' %s></label>"
              "<label>Validade (min)<input name='validade' value='60' size='4' %s></label>%s"
-             "</form><table><tr><th>Rotulo</th><th>Agente</th><th>Usos</th><th>Vence</th></tr>"
+             "</form><table><tr><th>Rotulo</th><th>Agente</th><th>Usos</th><th>Vence</th><th>Acao</th>"
+             "</tr>"
              "%s</table>"
              % (("<p style='color:#ffd166'>%s</p>" % aviso) if aviso else "",
                 _esc(controller.modo_dos_agentes), _esc(controller.porta_dos_agentes), linhas,
@@ -592,6 +606,13 @@ def acao_de_certificados(h, controller, principal):
                                          resultado="ok", detalhe=campos.get("rotulo") or "",
                                          perfil=principal["perfil"])
             aviso = "Token (aparece so agora): <code>%s</code>" % _esc(bruto)
+        elif campos.get("acao") == "revogar_token":
+            ok = cert.revogar_token(int(campos.get("id") or 0))
+            controller.acessos.registrar(principal["nome"], _endereco(h), "", "token de registro "
+                                         "revogado", None, None, tipo="administracao",
+                                         resultado="ok" if ok else "sem efeito",
+                                         detalhe=str(campos.get("id")), perfil=principal["perfil"])
+            aviso = "Token revogado." if ok else "Nada a revogar."
         elif campos.get("acao") == "revogar":
             ok = cert.revogar(campos.get("serial") or "", principal["nome"])
             controller.acessos.registrar(principal["nome"], _endereco(h), "", "certificado "

@@ -219,8 +219,14 @@ class Cofre(object):
     def __init__(self, caminho):
         self.caminho = caminho
         self._chave = None
+        self._trava_da_chave = threading.Lock()
 
     def _carregar(self):
+        # [AUD-149] Duas threads na primeira carga nao criam duas chaves.
+        with self._trava_da_chave:
+            return self._carregar_sem_trava()
+
+    def _carregar_sem_trava(self):
         if self._chave is None:
             if not os.path.exists(self.caminho):
                 pasta = os.path.dirname(os.path.abspath(self.caminho))
@@ -698,6 +704,11 @@ class Autenticacao(object):
         agora = time.time() if agora is None else agora
         token = secrets.token_urlsafe(32)
         with closing(self._conn()) as conn:
+            # [AUD-149] Expurgo das sessoes vencidas ha mais de um dia e das
+            # tentativas de enderecos sem trava vigente.
+            conn.execute("DELETE FROM painel_sessoes WHERE expira < ?", (agora - 86400,))
+            conn.execute("DELETE FROM painel_tentativas WHERE travado_ate < ? AND tentativas = 0",
+                         (agora,))
             sqldb.inserir(
                 conn, "INSERT INTO painel_sessoes (hash, usuario_id, perfil, origem, endereco, "
                 "navegador, criada, vista, expira) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

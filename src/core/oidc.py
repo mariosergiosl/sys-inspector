@@ -236,8 +236,9 @@ class ClienteOidc(object):
         for forcar in (False, True):
             if forcar or not self._chaves or time.time() - self._chaves_em > 300:
                 doc = self._json(self.descobrir()["jwks_uri"])
+                # [AUD-149] So chave de assinatura (use ausente ou "sig").
                 self._chaves = dict((str(k["kid"]), k) for k in (doc.get("keys") or [])
-                                    if k.get("kid"))
+                                    if k.get("kid") and k.get("use", "sig") == "sig")
                 self._chaves_em = time.time()
             if kid in self._chaves:
                 return self._chaves[kid]
@@ -256,6 +257,10 @@ class ClienteOidc(object):
         aud = rei.get("aud")
         if self.cliente not in (aud if isinstance(aud, list) else [aud]):
             raise ErroOidc("id_token de outro cliente")
+        if isinstance(aud, list) and len(aud) > 1 and rei.get("azp") != self.cliente:
+            # [AUD-149] OIDC Core 1.0, secao 3.1.3.7: com varios publicos, o azp
+            # tem de ser este cliente.
+            raise ErroOidc("id_token com varios publicos sem azp deste cliente")
         exp, nbf = rei.get("exp"), rei.get("nbf")
         if not isinstance(exp, (int, float)) or agora >= exp + self.folga:
             raise ErroOidc("id_token vencido")

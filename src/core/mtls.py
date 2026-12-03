@@ -138,6 +138,18 @@ def assinar_pedido(csr_pem, ca_cert_pem, ca_chave_pem, agent_uuid, dias=90):
         raise ErroMtls("CSR ilegivel")
     if not pedido.is_signature_valid:
         raise ErroMtls("assinatura do CSR invalida")
+    # [AUD-149] Chave fraca recusada: RSA com menos de 2048 bits, curva menor
+    # que P-256, ou outro tipo.
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+    chave_pub = pedido.public_key()
+    if isinstance(chave_pub, rsa.RSAPublicKey):
+        if chave_pub.key_size < 2048:
+            raise ErroMtls("chave RSA do CSR menor que 2048 bits")
+    elif isinstance(chave_pub, ec.EllipticCurvePublicKey):
+        if chave_pub.curve.key_size < 256:
+            raise ErroMtls("curva da chave do CSR menor que P-256")
+    else:
+        raise ErroMtls("tipo de chave do CSR nao aceito")
     cns = pedido.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
     if not cns or str(cns[0].value) != uid:
         raise ErroMtls("CN do CSR diferente do uuid do agente")
@@ -283,6 +295,21 @@ class Certificados(object):
                 (hashlib.sha256(str(bruto).encode("utf-8")).hexdigest(), agora, str(agent_uuid)))
             conn.commit()
             return (cur.rowcount or 0) == 1
+
+    def revogar_token(self, ident):
+        """[AUD-149] Revoga um token de registro pelo id. Devolve se havia o que revogar."""
+        with closing(self._conn()) as conn:
+            cur = conn.execute("UPDATE agent_enrollment_tokens SET revogado = 1 WHERE id = ? AND "
+                               "revogado = 0", (int(ident),))
+            conn.commit()
+            return (cur.rowcount or 0) > 0
+
+    def situacao(self, serial):
+        """Situacao do certificado pelo serial (ativo, trocado, revogado) ou None."""
+        with closing(self._conn()) as conn:
+            linha = conn.execute("SELECT situacao FROM agent_certificates WHERE serial = ?",
+                                 (str(serial),)).fetchone()
+        return linha[0] if linha else None
 
     def tokens(self):
         """Tokens de registro, sem o valor."""

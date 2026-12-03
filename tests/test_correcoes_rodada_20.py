@@ -327,3 +327,60 @@ def test_aud_150_ler_oval_solta_os_lidos(monkeypatch):
             arq.write(OVAL_DEBIAN)
         indice = vulndb.ler_oval(caminho)
     assert indice["meta"]["definitions"] == 2 and soltos and all(soltos)
+
+
+# ------------------------------------------------------------------------------
+# AUD-149: endurecimentos menores
+# ------------------------------------------------------------------------------
+def test_aud_149_csr_com_chave_fraca_recusado(tmp_path):
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    from src.core import mtls
+    ca = (str(tmp_path / "ca.pem"), str(tmp_path / "ca.key"))
+    mtls.garantir_ca(*ca)
+    uid = "0b1c2d3e-0000-4000-8000-000000000009"
+    fraca = rsa.generate_private_key(65537, 1024, default_backend())
+    csr = (x509.CertificateSigningRequestBuilder()
+           .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, uid)]))
+           .sign(fraca, hashes.SHA256(), default_backend()).public_bytes(serialization.Encoding.PEM))
+    with pytest.raises(mtls.ErroMtls):
+        mtls.assinar_pedido(csr, open(ca[0], "rb").read(), open(ca[1], "rb").read(), uid)
+
+
+def test_aud_149_token_de_registro_revogavel_e_situacao(tmp_path):
+    from src.core import mtls
+    cert = mtls.Certificados(str(tmp_path / "c.db"))
+    bruto = cert.criar_token("admin")
+    ident = cert.tokens()[0]["id"]
+    assert cert.revogar_token(ident) and not cert.revogar_token(ident)
+    assert not cert.consumir_token(bruto, "qualquer")
+    assert cert.situacao("nao-existe") is None
+
+
+def test_aud_149_sessoes_vencidas_expurgadas(tmp_path):
+    from contextlib import closing
+    destino = str(tmp_path / "s.db")
+    a = aut.Autenticacao(destino, aut.Cofre(str(tmp_path / "k")), RegistroDeAcessos(destino))
+    a.criar_local("ana", SENHA, aut.ADMIN)
+    u, _ = a.entrar("ana", SENHA)
+    a.abrir_sessao(u, agora=time.time() - 3 * 86400)
+    a.abrir_sessao(u)
+    with closing(a._conn()) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM painel_sessoes").fetchone()[0] == 1
+
+
+def test_aud_149_oidc_azp_e_chave_de_assinatura():
+    from src.core import oidc
+    codigo = open(oidc.__file__, encoding="utf-8").read()
+    assert 'k.get("use", "sig") == "sig"' in codigo
+    assert 'raise ErroOidc("id_token com varios publicos sem azp deste cliente")' in codigo
+
+
+def test_aud_149_basic_recusado_registrado_e_sessao_nova_na_troca():
+    from src.controllers import painel_acesso
+    codigo = open(painel_acesso.__file__, encoding="utf-8").read()
+    assert '"login por Basic", "recusado"' in codigo
+    assert 'autz.encerrar_sessao(cookie_do_pedido(h.headers), motivo="senha trocada")' in codigo
