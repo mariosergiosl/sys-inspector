@@ -361,11 +361,10 @@ def corpo_da_retencao(uso):
     topo = ESTILO_DA_RETENCAO + intro + ("<p style='color:#ccc'>%s <b>%s</b>. %s</p>"
             % (_esc(t("Modo da retencao:")), _esc(modo or t("nao informado")),
                _esc(t("No modo forensic nada e apagado, nem pela limpeza manual."))))
-    nota = _esc(t("Capturas completas e de cenario saem sempre por lapide: o conteudo "
-                  "vai embora, o digest, a assinatura e o carimbo ficam, e a cadeia de "
-                  "custodia continua conferivel. Heartbeats nao entram na cadeia e saem "
-                  "por linha. A limpeza automatica das capturas vem desligada: apagar "
-                  "evidencia sozinho nao e decisao de software."))
+    # [UX-031] A lapide ja esta no quadro de abertura; aqui so o que ele nao diz.
+    nota = _esc(t("Heartbeats nao entram na cadeia e saem por linha. A limpeza automatica "
+                  "das capturas vem desligada: apagar evidencia sozinho nao e decisao de "
+                  "software."))
     linhas = ""
     for tipo in ("full", "escalation", "chaos", "idle"):
         d = por_tipo.get(tipo) or {}

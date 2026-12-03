@@ -589,6 +589,7 @@ JS_ACOES_POST = (
     "document.addEventListener('click',function(ev){"
     "var a=ev.target.closest?ev.target.closest('a'):null;if(!a)return;"
     "var u=eAcao(a);if(!u)return;ev.preventDefault();"
+    "var mudo=a.getAttribute('data-mudo');if(mudo&&!confirm(mudo))return;"
     "for(var k in AVISO){if(u.pathname.indexOf(k)===0&&!confirm(AVISO[k]))return;}"
     "var f=document.createElement('form');f.method='POST';"
     "f.action=u.pathname+u.search;f.style.display='none';"
@@ -1190,6 +1191,10 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None):
         partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _esc(titulo))
         if linhas:
             partes.append("<table>%s%s</table>" % (cab, linhas))
+            # [UX-031] Como atualizar o que ja esta guardado.
+            partes.append("<div style='font-size:12px;color:#a0a0a0;margin:4px 0 14px'>"
+                          "Para atualizar, no servidor: <code>main.py --mode server %s</code>."
+                          "</div>" % _esc(baixar))
         else:
             partes.append("<div class='aviso'>Nenhuma base guardada: as abas do relatorio "
                           "mostram \"nao avaliado\".</div>")
@@ -3062,9 +3067,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return "/calendario" + ("?" + urlparse.urlencode(base)
                                     if base else "")
 
+        hoje = datetime.date.today()
+        atalhos = ("<div style='margin:4px 0 8px;font-size:12px'>"
+                   "<a class='btn' href='%s'>Hoje</a> <a class='btn' href='%s'>Mes atual</a>"
+                   "</div>" % (_url(dia=hoje.isoformat(), mes="%04d-%02d" % (hoje.year,
+                                                                             hoje.month)),
+                               _url(mes="%04d-%02d" % (hoje.year, hoje.month))))
         corpo = ("<style>%s</style>" % calendario.CSS
                  + self._seletor_hosts("/calendario", nomes, agente, ano, mes)
-                 + calendario.resumo_das_siglas())
+                 + atalhos + calendario.resumo_das_siglas())
         corpo += calendario.render_mes(
             ano, mes, dias,
             link_dia=lambda d: _url(dia=d.isoformat()),
@@ -3708,10 +3719,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if not linhas:
             linhas = ("<tr><td colspan='4' style='color:#a0a0a0;padding:20px'>"
                       "Nenhuma rodada de cenario registrada.</td></tr>")
-        corpo = ("<p style='color:#999;font-size:12px'>Cada clique na caveira "
-                 "e uma rodada: o cenario sobe no agente, a captura e feita com "
-                 "ele de pe, e o relatorio dessa captura traz a afericao (o que "
-                 "foi gerado contra o que foi detectado).</p>"
+        corpo = ("<p style='color:#999;font-size:12px'>Cada linha e uma rodada do "
+                 "gerador de cenarios de teste, usada para provar que as deteccoes "
+                 "funcionam: o cenario sobe no agente, a captura e feita com ele de pe, e o "
+                 "relatorio dessa captura traz a afericao (o que foi gerado contra o que foi "
+                 "detectado).</p>"
                  # [F-070] A matriz junta todas as rodadas: o que o cenario
                  # exercita contra o que a ferramenta detecta.
                  "<p style='font-size:12px'><a class='btn' href='/cobertura'>"
@@ -4500,8 +4512,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<div class='controles'>"
                  "<span class='rotulo'>Capacidades dos hosts</span>"
-                 "<span style='color:#a0a0a0;font-size:11px'>%d agente(s). "
-                 "Verde = disponivel; vermelho = ausente.</span>"
+                 "<span style='color:#a0a0a0;font-size:11px'>%d agente(s). O que cada "
+                 "host consegue medir (BTF verde: motor CO-RE, sem compilador) e exercitar. "
+                 "Cenario de teste limitado so diz que faltam ferramentas para as "
+                 "simulacoes; a captura normal nao muda. Verde = disponivel; vermelho = "
+                 "ausente.</span>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  "<table><thead><tr><th>Agente</th><th>Sistema</th>"
                  "<th>Deteccao</th><th>Cenario de teste</th></tr></thead>"
@@ -4590,8 +4605,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<div class='controles'>"
                  "<span class='rotulo'>Fila de ingestao</span>"
-                 "<span style='color:#a0a0a0;font-size:11px'>Numero menor e "
-                 "atendido primeiro. O padrao e 50.</span>"
+                 "<span style='color:#a0a0a0;font-size:11px'>Ordem em que o servidor grava "
+                 "as capturas quando varios hosts enviam ao mesmo tempo: numero menor e "
+                 "atendido primeiro (padrao 50). Os botoes so mudam algo quando ha "
+                 "capturas aguardando.</span>"
                  "<span style='margin-left:auto'>%s</span></div>%s"
                  "<table><thead><tr><th>Agente</th>"
                  "<th>Na fila</th><th>Prioridade</th><th>Ordem</th></tr></thead>"
@@ -4620,6 +4637,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if "agent=" in self.path:
             agente_filtro = self.path.split("agent=")[1].split("&")[0].strip()
         registros = commands.list_for(agente_filtro or None, limit=200)
+        # [UX-031] Filtro rapido por estado (?estado=pendentes|concluidos|falhas).
+        filtro_estado = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                         .get("estado") or [""])[0]
+        estados_do_filtro = {"pendentes": ("PENDING", "SENT"), "concluidos": ("DONE",),
+                             "falhas": ("FAILED", "CANCELLED")}
+        if filtro_estado in estados_do_filtro:
+            registros = [r for r in registros
+                         if r.get("status") in estados_do_filtro[filtro_estado]]
+        base_filtro = "/log?" + (("agent=%s&amp;" % _esc(agente_filtro)) if agente_filtro else "")
+        chips_html = (
+            "<div style='color:#a0a0a0;font-size:12px;margin:0 0 8px'>Todos os pedidos "
+            "enviados do servidor aos agentes (captura, cenario de teste, OpenSCAP, cadencia, "
+            "reinicio), com quem pediu e o desfecho.</div><div style='margin:0 0 10px'>"
+            + " ".join("<a class='btn' href='%sestado=%s' style='%s'>%s</a>"
+                       % (base_filtro, v, "background:#333;" if filtro_estado == v else "",
+                          r) for v, r in (("", "Todos"), ("pendentes", "Pendentes"),
+                                          ("concluidos", "Concluidos"),
+                                          ("falhas", "Falhas")))
+            + "</div>")
 
         # Identidade legivel de cada agente, buscada uma vez.
         frota = {}
@@ -4778,7 +4814,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "relatorio, a lista de capturas e a janela da linha do tempo que cobre "
             "aquele momento.</div>" % STUCK_LIMIT)
 
-        corpo = (recorte_html
+        corpo = (recorte_html + chips_html
                  + "<div class='controles'>"
                  "<span class='rotulo'>Registro de comandos</span>"
                  "<span style='color:#a0a0a0;font-size:11px'>%d pedido(s), do mais "
@@ -5044,6 +5080,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # depois do ultimo uso como chave de consulta.
             host = _esc(host)
             uuid = _esc(uuid)
+            # [UX-031] Agente mudo: o pedido fica na fila ate ele voltar; a
+            # confirmacao diz isso antes de enfileirar.
+            mudo_attr = ""
+            if not is_online:
+                mudo_attr = (" data-mudo='%s'" % _esc(
+                    "Este agente esta mudo (ultimo contato: %s). O pedido fica na fila e so "
+                    "roda quando ele voltar a falar com o servidor. Enfileirar mesmo assim?"
+                    % _so_texto(str(a.get('last_seen') or "nao registrado"))))
             rows += f"""
             <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}' style='background:#252526; border-bottom:1px solid #333; {border_style}'>
                 <td>
@@ -5063,9 +5107,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     <span style='white-space:nowrap'>
                     <a href='/agent/{uuid}' class='btn-ico' title='Abrir o relatorio deste agente'>&#128269;</a>
                     <a href='/history/{uuid}' class='btn-ico' title='Capturas anteriores deste agente e comparacao entre duas: mostra o que mudou de uma para a outra'>&#128337;</a>
-                    <a href='/cmd/collect/{uuid}' class='btn-ico' title='Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (ate ~1 ciclo); a captura leva o tempo configurado (capture_duration)'>&#128248;</a>
-                    <a href='/cmd/chaos/{uuid}' class='btn-ico btn-lab' title='APENAS LAB: gera cenario de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in'>&#9760;</a>
-                    <a href='/cmd/restart/{uuid}' class='btn-ico btn-warn' title='Reiniciar o agente (entra na fila)'>&#128260;</a>
+                    <a href='/cmd/collect/{uuid}'{mudo_attr} class='btn-ico' title='Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (ate ~1 ciclo); a captura leva o tempo configurado (capture_duration)'>&#128248;</a>
+                    <a href='/cmd/chaos/{uuid}'{mudo_attr} class='btn-ico btn-lab' title='APENAS LAB: gera cenario de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in'>&#9760;</a>
+                    <a href='/cmd/restart/{uuid}'{mudo_attr} class='btn-ico btn-warn' title='Reiniciar o agente (entra na fila)'>&#128260;</a>
                     </span>
                     {cmd_badge}
                     {cmd_state}

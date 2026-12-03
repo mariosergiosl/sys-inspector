@@ -480,13 +480,9 @@ def render_mes(ano, mes, dias, link_dia, link_mes, geral, dia_sel=None):
         return (_cor_borda(r["pior"]), link_dia(d), interno,
                 "Composicao da pior captura do dia; clique para listar as "
                 "capturas")
-    legenda = (LEGENDA_CORES + "Aqui a faixa e a da pior captura do dia. "
-               "<span class='cal-delta'>&Delta;</span> capturas que mudaram em "
-               "relacao a anterior do mesmo host. "
-               "<span class='cal-desvio'>&ne;</span> capturas fora do padrao do "
-               "host. <span class='cal-lacuna'>&#9888;</span> lacunas sem "
-               "captura. Capturado = agente; coletado = servidor.")
-    return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel)
+    # [UX-031] A leitura das siglas ja esta no topo da tela (resumo_das_siglas);
+    # no rodape fica so o "?" de ajuda.
+    return _grade(ano, mes, dias, link_mes, celula, "", dia_sel)
 
 
 # Tipo de evento dos achados e da captura, como gravados pela EventStore.

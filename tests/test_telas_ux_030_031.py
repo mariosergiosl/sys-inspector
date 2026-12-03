@@ -9,9 +9,15 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import re
+
 from src.controllers import server_controller as srv
+from tests.test_login_perfis_e_certificados import painel  # noqa: F401  (fixture)
 
 CODIGO = open(srv.__file__, encoding="utf-8").read()
+# Codigo com as strings literais vizinhas unidas, para conferir frases
+# quebradas em varias linhas.
+PLANO = re.sub(r'"\s*\n\s*"', "", CODIGO)
 
 
 def test_ux_030_densidade_e_divisor():
@@ -40,3 +46,51 @@ def test_ux_030_fontes_com_caminho():
     linha = srv._linha_da_fonte("oval-rhel-9", {"caminho": "/var/lib/x/vuln/oval-rhel-9.raw",
                                                 "atribuicao": "Red Hat"}, 0)
     assert "no servidor: <code>/var/lib/x/vuln/oval-rhel-9.raw</code>" in linha
+
+
+def test_ux_031_aviso_de_agente_mudo_antes_de_enfileirar():
+    for rota in ("collect", "chaos", "restart"):
+        assert "<a href='/cmd/%s/{uuid}'{mudo_attr} " % rota in CODIGO
+    assert "var mudo=a.getAttribute('data-mudo');if(mudo&&!confirm(mudo))return;" in CODIGO
+    assert "so roda quando ele voltar a falar com o servidor" in PLANO
+
+
+def test_ux_031_log_com_filtro_por_estado_e_textos_de_abertura():
+    assert "corpo = (recorte_html + chips_html" in CODIGO
+    for v in ("pendentes", "concluidos", "falhas"):
+        assert '"%s":' % v in CODIGO
+    assert "Ordem em que o servidor grava" in CODIGO
+    assert "gerador de cenarios de teste" in CODIGO
+    assert "Cenario de teste limitado so diz" in CODIGO
+    assert "Para atualizar, no servidor:" in CODIGO
+    assert ">Hoje</a>" in PLANO and ">Mes atual</a>" in PLANO
+
+
+def test_ux_031_calendario_e_retencao_sem_texto_repetido():
+    from src.core import calendario
+    from src.exporters import tela_ocioso
+    cal = open(calendario.__file__, encoding="utf-8").read()
+    assert 'return _grade(ano, mes, dias, link_mes, celula, "", dia_sel)' in cal
+    ret = open(tela_ocioso.__file__, encoding="utf-8").read()
+    assert "Capturas completas e de cenario saem sempre por lapide" not in ret
+
+
+def test_ux_031_conta_com_administracao_separada_e_cartoes_fechados(painel):
+    from tests.test_login_perfis_e_certificados import _login, _pedido
+    for nome, admin in (("chefe", True), ("leitor", False)):
+        cookie = _login(painel, nome)
+        r, corpo = _pedido(painel, "GET", "/conta", cab={"Cookie": cookie})
+        assert r.status == 200
+        assert "<b style='color:#ddd'>Administracao</b>" in corpo
+        assert ("/admin/usuarios" in corpo) is admin
+        assert "O perfil " in corpo and " permite: " in corpo
+        assert corpo.count("<div") == corpo.count("</div>"), nome
+        assert corpo.index("Trocar a senha") < corpo.index("Segundo fator") < corpo.index("Sessao")
+
+
+def test_ux_031_login_centralizado_com_segundo_fator_opcional(painel):
+    from tests.test_login_perfis_e_certificados import _pedido
+    r, corpo = _pedido(painel, "GET", "/login")
+    assert r.status == 200 and "justify-content:center" in corpo
+    assert "(opcional: so se estiver ligado na conta)" in corpo
+    assert corpo.count("<div") == corpo.count("</div>")

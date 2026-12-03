@@ -24,6 +24,8 @@ from src.core import autenticacao as aut
 from src.exporters.html_report import _esc
 
 COOKIE = "si_sessao"
+CARTAO = ("background:#1a1a1a;border:1px solid #333;border-radius:6px;padding:10px 14px;"
+          "min-width:280px;flex:1")
 LIMITE_DO_FORMULARIO = 16384
 ROTULO_DO_PERFIL = {aut.ADMIN: "administrador", aut.ANALISTA: "analista",
                     aut.AUDITOR: "auditor"}
@@ -192,17 +194,23 @@ def tela_login(h, controller, erro=""):
     estilo_campo = ("display:block;width:260px;margin:4px 0 12px;padding:6px;background:#111;"
                     "color:#eee;border:1px solid #444;border-radius:4px")
     corpo = ("<html><head><meta charset='UTF-8'><title>Sys-Inspector | Login</title></head>"
-             "<body style='background:#1e1e1e;color:#ccc;font-family:sans-serif;padding:40px'>"
-             "<h2 style='font-weight:300'>Sys-Inspector</h2>%s"
+             "<body style='background:#1e1e1e;color:#ccc;font-family:sans-serif;margin:0;"
+             "min-height:100vh;display:flex;align-items:center;justify-content:center'>"
+             "<div style='background:#252526;border:1px solid #333;border-radius:8px;"
+             "padding:24px 30px'>"
+             "<h2 style='font-weight:300;margin:0'>Sys-Inspector</h2>"
+             "<div style='color:#888;font-size:12px;margin:2px 0 16px'>Observability suite: "
+             "painel do servidor</div>%s"
              "<form method='post' action='/login' autocomplete='off'>"
              "<input type='hidden' name='volta' value='%s'>"
              "<label>Usuario<input name='usuario' style='%s' autofocus></label>"
              "<label>Senha<input name='senha' type='password' style='%s'></label>"
-             "<label>Codigo do segundo fator (se ligado)<input name='codigo' "
+             "<label>Codigo do segundo fator <span style='color:#888'>(opcional: so se "
+             "estiver ligado na conta)</span><input name='codigo' "
              "inputmode='numeric' maxlength='6' style='%s'></label>"
              "<button type='submit' style='background:transparent;color:#4ec9b0;"
              "border:1px solid #4ec9b0;border-radius:4px;padding:6px 18px;cursor:pointer'>"
-             "Entrar</button></form>%s</body></html>"
+             "Entrar</button></form>%s</div></body></html>"
              % (aviso, _esc(volta), estilo_campo, estilo_campo, estilo_campo, oidc))
     _html(h, 401 if erro else 200, corpo)
 
@@ -338,18 +346,30 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
         links.append("<a class='btn' href='/admin/certificados'>Certificados dos agentes</a>")
     if aut.pode(principal["perfil"], aut.VER_ACESSOS):
         links.append("<a class='btn' href='/admin/acessos'>Registro de acessos</a>")
+    escopo = {aut.ADMIN: "tudo, inclusive usuarios, certificados e acoes de risco",
+              aut.ANALISTA: "telas, relatorios e pedidos aos agentes",
+              aut.AUDITOR: "leitura das telas e do registro de acessos"}
+    partes.append("<p style='color:#a0a0a0;font-size:12px'>O perfil %s permite: %s.</p>"
+                  % (_esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
+                     _esc(escopo.get(principal["perfil"], ""))))
     if links:
-        partes.append("<p>%s</p>" % " ".join(links))
+        # [UX-031] Administracao separada dos dados da propria conta.
+        partes.append("<div style='border:1px solid #333;border-radius:6px;padding:8px 12px;"
+                      "margin:8px 0 14px'><b style='color:#ddd'>Administracao</b>"
+                      "<p style='margin:6px 0 0'>%s</p></div>" % " ".join(links))
+    partes.append("<div style='display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start'>")
     campo = ("style='display:block;width:260px;margin:4px 0 10px;padding:5px;background:#111;"
              "color:#eee;border:1px solid #444;border-radius:4px'")
     if principal["origem"] == aut.ORIGEM_LOCAL:
         partes.append(
-            "<h3>Trocar a senha</h3><form method='post' action='/conta'>"
+            "<div style='%s'><h3 style='margin-top:0'>Trocar a senha</h3>"
+            "<form method='post' action='/conta'>" % CARTAO + ""
             "<input type='hidden' name='acao' value='senha'>"
             "<label>Senha atual<input type='password' name='atual' %s></label>"
             "<label>Senha nova (ao menos %d caracteres)<input type='password' name='nova' %s>"
-            "</label>%s</form>" % (campo, controller.autenticacao.senha_minima, campo,
-                                   _botao("Trocar a senha")))
+            "</label>%s</form></div>" % (campo, controller.autenticacao.senha_minima, campo,
+                                         _botao("Trocar a senha")))
+        partes.append("<div style='%s'>" % CARTAO)
         if segredo:
             from src.core.qrcode_svg import svg as qr_svg
             partes.append(
@@ -370,6 +390,9 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
             partes.append("<h3>Segundo fator</h3><p>Desligado. Codigo de 6 digitos de um "
                           "aplicativo autenticador, pedido a cada login.</p>"
                           + _form_com_senha("totp_iniciar", "Ligar o segundo fator", campo))
+    if principal["origem"] == aut.ORIGEM_LOCAL:
+        partes.append("</div>")
+    partes.append("</div>")
     partes.append("<h3>Sessao</h3><form method='post' action='/logout'>%s</form>"
                   % _botao("Sair", "#ff8c42"))
     _html(h, 200, h._pagina("Conta", "".join(partes)))
