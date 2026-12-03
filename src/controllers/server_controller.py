@@ -828,6 +828,17 @@ JS_AJUDA = (
     "</script>")
 
 
+def celulas_recortaveis(linha):
+    """
+    [UX-028, revisto em 2026-12-03] Envolve o conteudo de cada celula da linha
+    de Hosts num bloco 'cel', que o modo recolhido corta na altura de uma
+    linha: cada coluna mostra a primeira linha dela (nome, IP, severidade,
+    ultimo contato, estado, botoes) e o resto volta ao expandir.
+    """
+    linha = re.sub(r"(<td\b[^>]*>)", r"\1<div class='cel'>", linha)
+    return linha.replace("</td>", "</div></td>")
+
+
 def faixas_agrupadas(faixas, limite=2):
     """
     [UX-030] Faixas de cenario do topo de Hosts: ate 'limite' aparecem como
@@ -5088,7 +5099,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "Este agente esta mudo (ultimo contato: %s). O pedido fica na fila e so "
                     "roda quando ele voltar a falar com o servidor. Enfileirar mesmo assim?"
                     % _so_texto(str(a.get('last_seen') or "nao registrado"))))
-            rows += f"""
+            rows += celulas_recortaveis(f"""
             <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}' style='background:#252526; border-bottom:1px solid #333; {border_style}'>
                 <td>
                     <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a></span>
@@ -5114,7 +5125,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     {cmd_badge}
                     {cmd_state}
                 </td>
-            </tr>"""
+            </tr>""")
 
         cabecalho = _cabecalho_identidade(
             _barra_navegacao("/")
@@ -5242,8 +5253,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                faixa de uma linha (o conteudo principal de cada celula). Uma
                setinha unica, ao lado do titulo Hostname / UUID, recolhe ou
                expande todos. */
-            body.hosts-compacto table.tab-manager tr.linha-agente td:not(:last-child) div,
-            body.hosts-compacto table.tab-manager tr.linha-agente td:not(:last-child) br {{ display:none; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td {{ padding-top:4px; padding-bottom:4px;
+                                                                       vertical-align:top; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ max-height:26px; overflow:hidden; }}
             #alterna-densidade {{ cursor:pointer; color:#ffd166; font-size:13px; user-select:none;
                                  display:inline-block; width:12px; }}
         </style>
