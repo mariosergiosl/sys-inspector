@@ -122,7 +122,7 @@ def test_aud_143_sem_resposta_e_desconhecido(monkeypatch, gerenciador):
     from src.collectors import integrity
     integrity.clear_cache()
     monkeypatch.setattr(integrity, "_rpm_owns", lambda p: gerenciador == "rpm")
-    monkeypatch.setattr(integrity, "_dpkg_owner", lambda p: "pacote")
+    monkeypatch.setattr(integrity, "_dpkg_owner", lambda p, **k: "pacote")
     monkeypatch.setattr(integrity.shutil, "which", lambda n: "/usr/bin/" + n)
     monkeypatch.setattr(integrity, "_run", lambda cmd: (integrity.RC_SEM_RESPOSTA, ""))
     monkeypatch.setattr(integrity.os.path, "realpath", lambda p: p)
@@ -286,3 +286,44 @@ def test_aud_148_rpmverifyfile_de_outro_arquivo_fica_nao_avaliado(tmp_path):
            ["oraclelinux-release", "0", "9.5", "1", "x86_64", "", "", None, ""]]
     achados, nao = vulndb.avaliar_oval(indice, rpm)
     assert "CVE-2026-2" not in [a["definicao"]["cve"] for a in achados] and nao >= 1
+
+
+# ------------------------------------------------------------------------------
+# AUD-150: dpkg por pacote, arquitetura e arquivo de configuracao; OVAL sem
+# reter os elementos lidos
+# ------------------------------------------------------------------------------
+def test_aud_150_dpkg_com_arquitetura_cache_e_configuracao(monkeypatch):
+    from src.collectors import integrity
+    assert integrity._parse_dpkg_search("libc6:amd64: /lib/x\n", True) == "libc6:amd64"
+    assert integrity._parse_dpkg_search("libc6:amd64: /lib/x\n") == "libc6"
+    integrity.clear_cache()
+    chamados = []
+    saida = "??5??????   /usr/bin/a\n??5?????? c /etc/a.conf\n"
+    monkeypatch.setattr(integrity, "_rpm_owns", lambda p: False)
+    monkeypatch.setattr(integrity, "_dpkg_owner", lambda p, **k: "pac:amd64")
+    monkeypatch.setattr(integrity.shutil, "which", lambda n: "/usr/bin/dpkg" if n == "dpkg" else None)
+    monkeypatch.setattr(integrity, "_run", lambda cmd: chamados.append(cmd) or (1, saida))
+    monkeypatch.setattr(integrity.os.path, "realpath", lambda p: p)
+    try:
+        assert integrity.verify_file("/usr/bin/a") == ["content digest differs"]
+        assert integrity.verify_file("/etc/a.conf") == ["configuration file differs from the package"]
+    finally:
+        integrity.clear_cache()
+    assert chamados == [["dpkg", "--verify", "pac:amd64"]]
+
+
+def test_aud_150_ler_oval_solta_os_lidos(monkeypatch):
+    from src.core import vulndb
+    soltos = []
+    original = vulndb._soltar
+    monkeypatch.setattr(vulndb, "_soltar", lambda el, pilha: soltos.append(bool(pilha))
+                        or original(el, pilha))
+    import tempfile
+    import os
+    from tests.test_multidistro import OVAL_DEBIAN
+    with tempfile.TemporaryDirectory() as d:
+        caminho = os.path.join(d, "o.xml")
+        with open(caminho, "w") as arq:
+            arq.write(OVAL_DEBIAN)
+        indice = vulndb.ler_oval(caminho)
+    assert indice["meta"]["definitions"] == 2 and soltos and all(soltos)

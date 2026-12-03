@@ -152,7 +152,7 @@ def _dpkg(monkeypatch, saida, caminho, dono="openssh-server"):
     integrity.clear_cache()
     chamados = []
     monkeypatch.setattr(integrity, "_rpm_owns", lambda p: False)
-    monkeypatch.setattr(integrity, "_dpkg_owner", lambda p: dono)
+    monkeypatch.setattr(integrity, "_dpkg_owner", lambda p, **k: dono)
     monkeypatch.setattr(integrity.shutil, "which", lambda n: "/usr/bin/dpkg" if n == "dpkg" else None)
     monkeypatch.setattr(integrity, "_run", lambda cmd: chamados.append(cmd) or (1, saida))
     monkeypatch.setattr(integrity.os.path, "realpath", lambda p: p)

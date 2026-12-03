@@ -342,6 +342,16 @@ def _cvss(texto):
         return None, texto
 
 
+def _soltar(el, pilha):
+    """Limpa o elemento lido e o tira do pai (iterparse com pilha de abertos)."""
+    el.clear()
+    if pilha:
+        try:
+            pilha[-1].remove(el)
+        except ValueError:
+            pass
+
+
 def ler_oval(caminho):
     """
     Indice compacto de um OVAL da SUSE.
@@ -359,7 +369,14 @@ def ler_oval(caminho):
     meta = {"generated": None, "product_name": None, "schema": None}
     origem = _abrir(caminho, xml=True)
     try:
-        for _, el in ET.iterparse(origem, events=("end",)):
+        pilha = []
+        for evento, el in ET.iterparse(origem, events=("start", "end")):
+            # [AUD-150] Com a pilha dos abertos, o elemento ja lido sai do pai:
+            # so limpar deixava o esqueleto de cada um preso na raiz.
+            if evento == "start":
+                pilha.append(el)
+                continue
+            pilha.pop()
             t = _local(el.tag)
             if t == "timestamp" and meta["generated"] is None:
                 meta["generated"] = (el.text or "").strip()
@@ -369,7 +386,7 @@ def ler_oval(caminho):
                 meta["schema"] = (el.text or "").strip()
             elif t == "definition":
                 defs.append(_ler_definicao(el))
-                el.clear()
+                _soltar(el, pilha)
             elif t.endswith("_test") and el.get("id"):
                 if t in ("rpminfo_test", "dpkginfo_test"):
                     obj = est = None
@@ -405,22 +422,22 @@ def ler_oval(caminho):
                     testes_por_id[el.get("id")] = {"plataforma": t, "obj": obj}
                 else:
                     testes_por_id[el.get("id")] = None
-                el.clear()
+                _soltar(el, pilha)
             elif t == "constant_variable" and el.get("id"):
                 # [F-442] Ubuntu: o nome do pacote vem de uma variavel com um
                 # ou mais valores (pacotes binarios do mesmo fonte).
                 variaveis[el.get("id")] = [(f.text or "").strip() for f in el
                                            if _local(f.tag) == "value" and (f.text or "").strip()]
-                el.clear()
+                _soltar(el, pilha)
             elif t == "rpmverifyfile_object" and el.get("id"):
                 arquivos[el.get("id")] = next(((f.text or "").strip() for f in el
                                                if _local(f.tag) == "filepath"), "")
-                el.clear()
+                _soltar(el, pilha)
             elif t == "textfilecontent54_object" and el.get("id"):
                 caminho = next(((f.text or "").strip() for f in el
                                 if _local(f.tag) == "filepath"), "")
                 arquivos[el.get("id")] = caminho
-                el.clear()
+                _soltar(el, pilha)
             elif t in ("rpminfo_object", "dpkginfo_object") and el.get("id"):
                 nome = None
                 outro = False
@@ -433,7 +450,7 @@ def ler_oval(caminho):
                     else:
                         outro = True
                 objetos[el.get("id")] = None if outro else nome
-                el.clear()
+                _soltar(el, pilha)
             elif t in ("rpminfo_state", "dpkginfo_state") and el.get("id"):
                 estado = {}
                 for filho in el:
@@ -462,7 +479,7 @@ def ler_oval(caminho):
                 if estado is not None and t == "dpkginfo_state":
                     estado["deb"] = True
                 estados[el.get("id")] = estado
-                el.clear()
+                _soltar(el, pilha)
     except (ET.ParseError, OSError, EOFError) as exc:
         raise FonteInvalida("OVAL ilegivel: %s" % exc)
     finally:

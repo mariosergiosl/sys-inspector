@@ -146,16 +146,24 @@ def _usrmerge_variant(path):
     return None
 
 
-def _parse_dpkg_search(out):
-    """Nome do pacote na saida de 'dpkg -S', ignorando linhas de diversion."""
+def _parse_dpkg_search(out, com_arquitetura=False):
+    """
+    Nome do pacote na saida de 'dpkg -S', ignorando linhas de diversion. A
+    linha e "pacote[:arq][, outro]: caminho"; com_arquitetura mantem o ":arq".
+    """
     for line in out.splitlines():
         if not line or "diversion" in line or ":" not in line:
             continue
+        if com_arquitetura and ": " in line:
+            return line.split(": ", 1)[0].split(",")[0].strip()
         return line.split(":", 1)[0].split(",")[0].strip()
     return None
 
 
-def _dpkg_owner(path):
+_dpkg_verify_cache = {}
+
+
+def _dpkg_owner(path, com_arquitetura=False):
     """
     Dono via dpkg, resiliente a usrmerge e a symlinks de alternativa.
 
@@ -180,7 +188,7 @@ def _dpkg_owner(path):
     for cand in candidates:
         rc, out = _run(["dpkg", "-S", cand])
         if rc == 0:
-            pkg = _parse_dpkg_search(out)
+            pkg = _parse_dpkg_search(out, com_arquitetura)
             if pkg:
                 return pkg
     return None
@@ -253,10 +261,15 @@ def _verificar_pelo_dpkg(path, real):
     arquivo apagado ("missing"); a linha so aparece quando ha diferenca.
     None sem pacote dono; lista vazia quando o pacote nao acusa o arquivo.
     """
-    pacote = _dpkg_owner(path)
+    pacote = _dpkg_owner(path, com_arquitetura=True)
     if not pacote:
         return None
-    rc, out = _run(["dpkg", "--verify", pacote.split(":")[0]])
+    # [AUD-150] Uma execucao por pacote na captura (os arquivos do mesmo pacote
+    # reaproveitam a saida), e o nome com a arquitetura (pkg:amd64): sem ela o
+    # dpkg recusa pacote instalado em mais de uma arquitetura.
+    if pacote not in _dpkg_verify_cache:
+        _dpkg_verify_cache[pacote] = _run(["dpkg", "--verify", pacote])
+    rc, out = _dpkg_verify_cache[pacote]
     if rc not in (0, 1):
         return None
     problemas = []
@@ -264,6 +277,7 @@ def _verificar_pelo_dpkg(path, real):
         lido = parse_verify_line(linha)
         if not lido:
             continue
+        configuracao = bool(re.match(r"^\S+\s+c\s+/", linha))
         attrs, fname = lido
         candidatos = {fname, _usrmerge_variant(fname) or fname}
         try:
@@ -275,7 +289,10 @@ def _verificar_pelo_dpkg(path, real):
         if attrs == "missing":
             problemas.append("file is missing from disk")
         elif len(attrs) >= 3 and attrs[2] == "5":
-            problemas.append(_VERIFY_MEANING["5"])
+            # Arquivo de configuracao editado e rotina de administracao; o
+            # binario alterado nao. As duas frases separam os casos.
+            problemas.append("configuration file differs from the package" if configuracao
+                             else _VERIFY_MEANING["5"])
     return problemas
 
 
@@ -333,3 +350,4 @@ def clear_cache():
     """Limpa a memorizacao (usado em teste e entre capturas longas)."""
     _owner_cache.clear()
     _verify_cache.clear()
+    _dpkg_verify_cache.clear()
