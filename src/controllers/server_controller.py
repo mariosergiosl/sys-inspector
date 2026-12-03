@@ -2610,11 +2610,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # agentes): vale quando conhecido, nao revogado e dentro da validade.
         if agentes_mtls.autorizado_pelo_certificado(self, controller):
             return True
-        if getattr(controller, "modo_dos_agentes", "token") == "mtls":
+        modo = getattr(controller, "modo_dos_agentes", "token")
+        if modo == "mtls" or getattr(self, "certificado_recusado", False):
+            # [AUD-141] Certificado recusado nao tem segunda chance pelo token.
             return False
         expected = controller.ingest_token
         if not expected:
-            return True
+            # [AUD-141] Fora do modo token, sem token configurado nao ha
+            # ingestao aberta.
+            return modo == "token"
         header = self.headers.get('Authorization', '')
         # Tempo constante: com == a comparacao para no primeiro caractere
         # diferente, e o tempo de resposta vaza o prefixo certo.

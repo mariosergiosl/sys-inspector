@@ -37,6 +37,7 @@ def autorizado_pelo_certificado(h, controller):
     do certificado em h.agente_do_certificado, para conferir contra o corpo.
     """
     h.agente_do_certificado = None
+    h.certificado_recusado = False
     cert = getattr(controller, "certificados", None)
     if cert is None or getattr(h.server, "papel", "ambos") != "agentes":
         return False
@@ -46,9 +47,13 @@ def autorizado_pelo_certificado(h, controller):
     try:
         ident = mtls.identidade(der)
     except Exception:
+        h.certificado_recusado = True
         return False
     ok, motivo = cert.autorizar(ident)
     if not ok:
+        # [AUD-141] Certificado apresentado e recusado (revogado, vencido,
+        # trocado fora da janela): o pedido nao cai no token compartilhado.
+        h.certificado_recusado = True
         controller.logger.warning("[MTLS] Certificate of %s refused: %s",
                                   ident.get("agent_uuid"), motivo)
         return False

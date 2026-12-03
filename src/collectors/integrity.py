@@ -50,6 +50,9 @@ _VERIFY_MEANING = {
 }
 
 
+RC_SEM_RESPOSTA = -1
+
+
 def _run(cmd):
     """Executa um comando curto e devolve (rc, stdout). Nunca levanta."""
     try:
@@ -64,11 +67,13 @@ def _run(cmd):
                 proc.wait(timeout=_CMD_TIMEOUT)
             except Exception:
                 pass
-            return 1, ""
+            # [AUD-143] Codigo proprio (nao 1): "nao respondeu" nao pode ser
+            # lido como resposta do comando.
+            return RC_SEM_RESPOSTA, ""
         return proc.returncode, out.decode("utf-8", "replace")
     except Exception as exc:
         LOG.debug("command failed %s: %s", cmd, exc)
-        return 1, ""
+        return RC_SEM_RESPOSTA, ""
 
 
 def has_package_manager():
@@ -210,7 +215,10 @@ def verify_file(path):
     # None (desconhecido), que e a resposta honesta.
     if _rpm_owns(real):
         rc, out = _run(["rpm", "-Vf", real])
-        if rc == 0 and not out.strip():
+        if rc == RC_SEM_RESPOSTA:
+            # [AUD-143] Sem resposta do rpm: desconhecido, nunca integro.
+            result = None
+        elif rc == 0 and not out.strip():
             result = []  # integro
         else:
             issues = []

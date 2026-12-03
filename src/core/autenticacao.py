@@ -592,18 +592,25 @@ class Autenticacao(object):
         agora = time.time() if agora is None else agora
         nome = str(nome or "").strip()[:64]
         endereco = str(endereco or "")[:64]
+        # [AUD-142] O hash (PBKDF2, 600 mil iteracoes) e calculado fora da trava
+        # e sem conexao aberta: tentativas simultaneas nao enfileiram os outros
+        # logins. Usuario inexistente ou desativado custa o mesmo calculo.
+        with closing(self._conn()) as conn:
+            previo = self._usuario(conn, "nome = ? AND origem = ?", (nome, ORIGEM_LOCAL))
+        hash_previo = previo["hash_senha"] if previo and not previo["desativado"] else ""
+        senha_ok = confere_senha(hash_previo, senha)
         with self._trava, closing(self._conn()) as conn:
             alvo = self._usuario(conn, "nome = ? AND origem = ?", (nome, ORIGEM_LOCAL))
+            if alvo is not None and alvo["hash_senha"] != hash_previo:
+                # A senha mudou entre as duas leituras: a conferencia nao vale.
+                senha_ok = False
             if alvo is None:
-                confere_senha("", senha)            # [F-450, ponto 3] mesmo custo
                 motivo = "credencial"
             elif alvo["desativado"]:
-                confere_senha("", senha)
                 motivo = "desativado"
             elif self._travado(conn, alvo, endereco, agora):
-                confere_senha("", senha)
                 motivo = "travado"
-            elif not confere_senha(alvo["hash_senha"], senha):
+            elif not senha_ok:
                 motivo = "travado" if self._falhou(conn, alvo, endereco, agora) else "credencial"
             elif alvo["totp_ligado"]:
                 try:

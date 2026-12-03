@@ -930,6 +930,32 @@ def produto_oval(os_release):
 # ------------------------------------------------------------------------------
 # Avaliacao do OVAL e cruzamento
 # ------------------------------------------------------------------------------
+_PADROES = {}
+TETO_DO_PADRAO = 200
+# Repeticao aninhada ("(a+)+", "(.*)*"): a forma classica de retrocesso
+# exponencial. Recusada antes de compilar.
+_ANINHADO = re.compile(r"\([^()]*[+*][^()]*\)\s*[+*{]")
+
+
+def padrao_seguro(texto):
+    """
+    [AUD-144] Expressao regular vinda do OVAL, compilada uma vez; None quando
+    passa do tamanho, tem repeticao aninhada ou nao compila. O teste que a usa
+    fica nao avaliado (None), sem derrubar o cruzamento inteiro.
+    """
+    if texto in _PADROES:
+        return _PADROES[texto]
+    compilado = None
+    if isinstance(texto, str) and len(texto) <= TETO_DO_PADRAO and not _ANINHADO.search(texto):
+        try:
+            compilado = re.compile(texto)
+        except (re.error, RecursionError, OverflowError):
+            compilado = None
+    if len(_PADROES) < 10000:
+        _PADROES[texto] = compilado
+    return compilado
+
+
 PLATAFORMA = "__plataforma__"
 NAO_PLATAFORMA = "__nao_plataforma__"
 ARQUIVOS_DE_VERSAO = ("/etc/debian_version", "/etc/lsb-release", "/etc/os-release",
@@ -983,14 +1009,16 @@ def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
 
 def _satisfaz(item, estado):
     """True, False, ou None quando o inventario nao traz o dado pedido."""
-    if "arch" in estado and not re.search(estado["arch"], item[4] or ""):
-        return False
+    for chave, campo in (("arch", 4), ("version_padrao", 2), ("release_padrao", 3)):
+        if chave in estado:
+            padrao = padrao_seguro(estado[chave])
+            if padrao is None:
+                return None
+            if not padrao.search(item[campo] or ""):
+                return False
     if "version" in estado and (item[2] or "") != estado["version"][1]:
         return False
-    if "version_padrao" in estado and not re.search(estado["version_padrao"], item[2] or ""):
-        return False
-    if "release_padrao" in estado and not re.search(estado["release_padrao"], item[3] or ""):
-        return False
+
     if "signature_keyid" in estado:
         chave = item[8] if len(item) > 8 else None
         if not chave:
