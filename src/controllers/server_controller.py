@@ -5253,9 +5253,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                faixa de uma linha (o conteudo principal de cada celula). Uma
                setinha unica, ao lado do titulo Hostname / UUID, recolhe ou
                expande todos. */
-            body.hosts-compacto table.tab-manager tr.linha-agente td {{ padding-top:4px; padding-bottom:4px;
-                                                                       vertical-align:top; }}
-            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ max-height:26px; overflow:hidden; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td {{ padding-top:3px; padding-bottom:3px;
+                                                                       vertical-align:middle; }}
+            /* Altura de linha fixa em todas as colunas: o corte cai sempre no fim
+               da primeira linha (sem meia linha a mostra) e os textos de tamanhos
+               diferentes ficam centralizados na mesma faixa. So o eixo vertical e
+               cortado: os selos de severidade passam da largura da coluna. */
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ line-height:24px; max-height:24px;
+                                                                                 overflow-x:visible; overflow-y:clip; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel * {{ line-height:24px; }}
             #alterna-densidade {{ cursor:pointer; color:#ffd166; font-size:13px; user-select:none;
                                  display:inline-block; width:12px; }}
         </style>

@@ -347,7 +347,8 @@ def test_ux_028_hosts_compacto_e_blocos_recolhidos():
     assert "Compacto / Detalhado" not in codigo and "expandido');" not in codigo
     assert '<span id="alterna-densidade" role="button" tabindex="0" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID' in codigo
     assert "&#9656;" in codigo
-    assert "td > div.cel { max-height:26px" in codigo.replace("{{", "{")
+    assert "td > div.cel { line-height:24px; max-height:24px;" in codigo.replace("{{", "{")
+    assert "overflow-y:clip" in codigo
     linha = srv.celulas_recortaveis("<tr><td a=1>x<div>y</div></td><td>z</td></tr>")
     assert linha == "<tr><td a=1><div class='cel'>x<div>y</div></div></td><td><div class='cel'>z</div></td></tr>"
     assert "Agente: presenca e ritmo" not in codigo
