@@ -827,7 +827,19 @@ JS_AJUDA = (
     "</script>")
 
 
-def _identifica_agente(info, uuid=""):
+def faixas_agrupadas(faixas, limite=2):
+    """
+    [UX-030] Faixas de cenario do topo de Hosts: ate 'limite' aparecem como
+    estao; mais que isso viram uma barra recolhivel com a contagem.
+    """
+    if len(faixas) <= limite:
+        return "".join(faixas)
+    return ("<details class='faixas-agrupadas'><summary style='cursor:pointer;color:#ffd166;"
+            "font-size:12px'>%d cenarios pendentes ou em andamento: expandir</summary>%s"
+            "</details>" % (len(faixas), "".join(faixas)))
+
+
+def _identifica_agente(info, uuid="", compacto=False):
     """
     Um agente identificado por nome, e nao por oito digitos de UUID.
 
@@ -849,6 +861,15 @@ def _identifica_agente(info, uuid=""):
     fqdn = info.get("fqdn")
     ip = info.get("ip_address")
 
+    if compacto:
+        # [UX-030] Uma linha: nome, endereco e o UUID curto (o completo, e o
+        # FQDN, no balao), para a tabela nao empilhar tres linhas por host.
+        titulo = " | ".join(x for x in (fqdn, ip, uuid) if x)
+        return ("<span title='%s'><b style='color:#4ec9b0'>%s</b>%s "
+                "<code style='color:#949494;font-size:10px'>%s</code></span>"
+                % (_esc(titulo), _esc(host or "agente ainda nao identificado"),
+                   (" <span style='color:#888;font-size:11px'>&middot; %s</span>" % _esc(ip))
+                   if ip else "", _esc(uuid[:8])))
     if not host:
         return ("<span style='color:#888'>agente ainda nao identificado</span>"
                 "<div style='color:#949494;font-family:monospace;font-size:10px'>"
@@ -1127,7 +1148,7 @@ def _linha_da_fonte(chave, e, agora):
             "<td style='white-space:nowrap;font-size:12px'>%s</td>"
             "<td style='white-space:nowrap'>%s%s</td>"
             "<td style='white-space:nowrap'><code style='word-break:normal'>%s</code></td>"
-            "<td style='font-size:11px;word-break:break-all'>%s</td>"
+            "<td style='font-size:11px;word-break:break-all'>%s%s</td>"
             "<td style='font-size:11px'>%s</td></tr>"
             % (_esc(chave), _esc("nao informado" if itens is None else itens),
                _esc(e.get("conteudo_de") or "nao informado"),
@@ -1135,6 +1156,9 @@ def _linha_da_fonte(chave, e, agora):
                (" <span style='color:#a0a0a0;font-size:11px'>(%d dia(s))</span>" % dias)
                if dias is not None else "",
                _esc((e.get("sha256") or "")[:16]), _esc(e.get("origem") or "nao informada"),
+               # [UX-030] Onde a base esta guardada no servidor.
+               ("<div style='color:#a0a0a0'>no servidor: <code>%s</code></div>"
+                % _esc(e["caminho"])) if e.get("caminho") else "",
                _esc(e.get("atribuicao") or "")))
 
 
@@ -2841,9 +2865,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         return ("<html><head><meta charset='UTF-8'><title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
-                "table{width:100%%;border-collapse:separate;border-spacing:0 6px}"
+                "table{width:100%%;border-collapse:separate;border-spacing:0 3px}"
                 "th{text-align:left;color:#a0a0a0;text-transform:uppercase;"
-                "font-size:10px;padding:0 10px 8px}td{padding:8px 10px}"
+                "font-size:10px;padding:0 8px 6px}td{padding:5px 8px}"
                 "tr.item{background:var(--drk)}"
                 "a.btn{color:var(--cyn);text-decoration:none;"
                 "border:1px solid var(--cyn);border-radius:4px;padding:5px 14px;"
@@ -3674,7 +3698,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 c, capturas_por_agente.get(c.get("agent_uuid")),
                 ate=seguinte.get(c.get("id")))
             linhas += (
-                "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+                "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
                 % (_esc(nomes.get(c.get("agent_uuid"), c.get("agent_uuid"))),
                    # [AUD-129] _fmt_datahora ja devolve HTML seguro (so a data).
                    _fmt_datahora(c.get("created_at")),
@@ -4451,7 +4475,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='color:#888;font-size:11px'>%s"
                        "<div style='color:#949494;font-size:10px'>%s</div></td>"
                        "<td>%s</td><td>%s</td></tr>"
-                       % (_identifica_agente(a, uuid),
+                       % (_identifica_agente(a, uuid, compacto=True),
                           _esc(a.get("os_info") or "nao informado"),
                           _esc(detectar.get("kernel") or "kernel nao reportado"),
                           deteccao, cenario))
@@ -4520,7 +4544,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             linhas += ("<tr class='item'><td style='width:240px'>%s</td>"
                        "<td style='color:%s;font-weight:bold'>%s</td>"
                        "<td>%s</td><td>%s</td></tr>"
-                       % (_identifica_agente(a, uuid),
+                       % (_identifica_agente(a, uuid, compacto=True),
                           "#ffd166" if pendentes else "#666", pendentes,
                           prioridade, botoes))
 
@@ -4542,15 +4566,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Os tres blocos respondem de imediato se a fila esta em dia. "0 na
         # fila" espalhado por quatro linhas nao responde isso.
         def _bloco(rotulo, valor, cor, titulo):
+            # [UX-030] Barra compacta: numero e rotulo na mesma linha.
             return ("<div title='%s' style='background:var(--drk);"
-                    "border-left:3px solid %s;padding:10px 16px;min-width:120px'>"
-                    "<div style='font-size:22px;color:%s'>%s</div>"
-                    "<div style='color:#a0a0a0;font-size:10px;"
-                    "text-transform:uppercase'>%s</div></div>"
+                    "border-left:3px solid %s;padding:4px 12px;display:flex;"
+                    "align-items:baseline;gap:8px'>"
+                    "<span style='font-size:16px;color:%s'>%s</span>"
+                    "<span style='color:#a0a0a0;font-size:10px;"
+                    "text-transform:uppercase'>%s</span></div>"
                     % (_esc(titulo), cor, cor, valor, rotulo))
 
-        painel = ("<div style='display:flex;gap:10px;flex-wrap:wrap;"
-                  "margin:0 0 18px'>%s%s%s</div>"
+        painel = ("<div style='display:flex;gap:8px;flex-wrap:wrap;"
+                  "margin:0 0 10px'>%s%s%s</div>"
                   % (_bloco("aguardando", stats["pending"],
                             "#ffd166" if stats["pending"] else "#666",
                             "Capturas recebidas e ainda nao gravadas"),
@@ -4611,7 +4637,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         recorte_html = ""
         if agente_filtro:
             aguardando = commands.pending_count(agente_filtro)
-            nome = _identifica_agente(frota.get(agente_filtro), agente_filtro)
+            nome = _identifica_agente(frota.get(agente_filtro), agente_filtro, compacto=True)
             botao = ""
             if aguardando:
                 botao = ("<a href='/cmdclear/%s' class='btn-warn' "
@@ -4723,7 +4749,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='color:#888;width:90px'>%s</td>"
                        "<td style='color:#aaa; font-size:11px'>%s%s</td></tr>"
                        % (r["id"], acao,
-                          _identifica_agente(frota.get(r["agent_uuid"]),
+                          _identifica_agente(frota.get(r["agent_uuid"]), compacto=True, uuid=
                                              r["agent_uuid"]),
                           cor, r["status"], _fmt_datahora(r["created_at"]),
                           espera, duracao,
@@ -5182,7 +5208,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         </head><body>
         {cabecalho}
         {aviso_da_acao(self.path)}
-        <div id="faixas-topo" style="margin:6px 0">{''.join(faixas_topo)}</div>
+        <div id="faixas-topo" style="margin:6px 0">{faixas_agrupadas(faixas_topo)}</div>
         <div style="margin:4px 0 6px"><button type="button" id="alterna-densidade"
              title="Compacto: uma linha por host; clique no host para ver os detalhes dele">Compacto / Detalhado</button></div>
         <script>(function(){{
