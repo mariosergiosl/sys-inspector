@@ -4933,7 +4933,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         faixas_topo = []
         # [UX-032] Capacidades de todos, lidas uma vez: dizem se o agente roda
         # em conteiner, para o selo na linha.
-        capacidades_todos = db.get_capabilities() or {}
+        # Falha na leitura so tira o selo; a tela continua.
+        try:
+            capacidades_todos = db.get_capabilities() or {}
+        except Exception:
+            capacidades_todos = {}
         for a in agents:
             uuid = a.get('uuid', '')
             host = a.get('hostname') or "Unknown Host"
