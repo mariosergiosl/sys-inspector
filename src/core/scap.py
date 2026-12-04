@@ -42,6 +42,8 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
+from src.core import pacotes_requisitos
+
 LOG = logging.getLogger("Scap")
 
 DIR_SSG = "/usr/share/xml/scap/ssg/content"
@@ -94,7 +96,13 @@ def candidatos_de_datastream(os_release):
         nomes = ["slmicro%s" % maior]
     elif ident == "ubuntu":
         nomes = ["ubuntu%s" % versao.replace(".", "")]
-    elif ident in ("rhel", "centos", "almalinux", "rocky", "ol", "fedora", "debian"):
+    elif ident == "rocky":
+        # O scap-security-guide do Rocky publica 'ssg-rl9-ds.xml' (medido no Rocky 9.9).
+        nomes = ["rl%s" % maior, "rocky%s" % maior, "rocky"]
+    elif ident == "amzn":
+        # Amazon Linux 2023: 'ssg-al2023-ds.xml' (medido em 2026-12-04).
+        nomes = ["al%s" % maior, "amzn"]
+    elif ident in ("rhel", "centos", "almalinux", "ol", "fedora", "debian"):
         nomes = ["%s%s" % (ident, maior), ident]
     else:
         nomes = [ident] if ident else []
@@ -317,16 +325,24 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
     cfg = _config(config)
     params = params or {}
     bloco = {"situacao": SITUACAO_NAO_EXECUTADO, "pedido_em": time.time()}
+    os_release = os_release if os_release is not None else ler_os_release()
+    distro = "%s %s" % (os_release.get("id") or "", os_release.get("id_like") or "")
     oscap = shutil.which("oscap")
     if not oscap:
-        bloco["motivo"] = "oscap ausente no host (pacote openscap-utils)"
+        bloco["motivo"] = "oscap ausente no host (comando nao encontrado no PATH)"
+        bloco["instrucao"] = pacotes_requisitos.instrucao("oscap", distro)
         return bloco
-    os_release = os_release if os_release is not None else ler_os_release()
     ds = cfg.get("datastream") or datastream_do_host(os_release, dir_ssg)
     if not ds or not os.path.isfile(ds):
-        bloco["motivo"] = ("conteudo SCAP ausente: nenhum de %s em %s (pacote "
-                           "scap-security-guide)" % (", ".join(candidatos_de_datastream(
-                               os_release)) or "-", dir_ssg))
+        try:
+            presentes = sorted(n for n in os.listdir(dir_ssg) if n.endswith("-ds.xml"))
+        except OSError:
+            presentes = []
+        bloco["motivo"] = ("conteudo SCAP ausente: nenhum de %s em %s; %s" % (
+            ", ".join(candidatos_de_datastream(os_release)) or "nenhum arquivo previsto",
+            dir_ssg, ("presentes, de outras versoes ou distribuicoes: %s" % ", ".join(presentes))
+            if presentes else "a pasta nao tem nenhum conteudo SCAP"))
+        bloco["instrucao"] = pacotes_requisitos.instrucao("conteudo-scap", distro)
         return bloco
     bloco["datastream"] = {"caminho": ds, "sha256": _sha256(ds)}
     try:

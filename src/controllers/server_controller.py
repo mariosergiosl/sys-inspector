@@ -424,7 +424,7 @@ def _selo_tipo_captura(tipo):
 # carrega o CSS das telas do servidor.
 _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
                        "font-family:sans-serif;border:1px solid #2f4f4a;"
-                       "border-radius:4px;padding:3px 10px;white-space:nowrap")
+                       "border-radius:4px;padding:2px 7px;white-space:nowrap")
 
 
 # [UX-008] Acoes do operador: caminhos que mudam estado. So por POST, vindo
@@ -598,6 +598,9 @@ JS_ACOES_POST = (
     "e carrega um modulo de kernel de demonstracao, que marca o kernel como "
     "tainted ate o proximo boot. Em host com EDR/antivirus ativo ele dispara "
     "os alertas desse produto.\\n\\nConfirmar o cenario neste host?',"
+    "'/cmd/scap/':'Avaliar a conformidade com o OpenSCAP neste host?\\n\\n"
+    "O agente roda o oscap no proximo check-in, com uso de CPU e disco por "
+    "alguns minutos. O resultado sai na tela Conformidade.',"
     "'/cmd/restart/':'Reiniciar o agente? Uma captura em andamento e "
     "interrompida.',"
     "'/cmdclear/todos':'Cancelar todos os pedidos que aguardam, em todos os agentes? "
@@ -1306,21 +1309,129 @@ def estado_do_ultimo_pedido_scap(pedidos):
     estado = str(p.get("status") or "")
     cor = {"PENDING": "#ffd166", "DELIVERED": "#4ec9b0", "DONE": "#6bcb77",
            "FAILED": "#ff4d4d"}.get(estado, "#a0a0a0")
-    detalhe = (p.get("result") or "")[:300]
-    return ("<p style='color:%s'>Ultimo pedido de avaliacao: <b>%s</b>%s</p>"
-            % (cor, _esc(estado or "sem estado"),
-               (": %s" % _esc(detalhe)) if detalhe else ""))
+    detalhe = (p.get("result") or "")[:1500]
+    linha = ("<p style='color:%s'>Ultimo pedido de avaliacao: <b>%s</b>%s</p>"
+             % (cor, _esc(estado or "sem estado"),
+                (": %s" % _esc(detalhe)) if detalhe else ""))
+    if estado == "FAILED":
+        motivo, _sep, como = detalhe.partition(". Como resolver: ")
+        linha += ("<div class='scap-falha' style='border:1px solid #ff4d4d;background:#3a1d1d;"
+                  "padding:8px 12px;margin:6px 0;border-radius:4px'><b style='color:#ff4d4d'>"
+                  "A avaliacao nao rodou.</b><br>Motivo exato: %s%s</div>"
+                  % (_esc(motivo or "o agente nao informou o motivo"),
+                     ("<br>Como resolver: <code>%s</code>" % _esc(como)) if como else ""))
+    return linha
 
 
-def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None):
+def coletas_com_instalacao(caps, distro):
+    """
+    Celula da tela Capabilities: cada coleta sob demanda que depende de pacote
+    (OpenSCAP), se o host tem, e, faltando, o pacote e o comando de instalacao.
+    """
+    from src.core import pacotes_requisitos
+    coletas = (caps or {}).get("coletas")
+    if coletas is None:
+        return ("<span style='color:#949494;font-size:11px'>nao informado pelo agente "
+                "(versao anterior)</span>")
+    partes = []
+    for nome in sorted(coletas):
+        coleta = "YARA" if nome == "yara" else "OpenSCAP"
+        if coletas[nome]:
+            partes.append("<div style='color:#6bcB77;font-size:11px'>%s: %s instalado"
+                          "</div>" % (coleta, _esc(nome)))
+        else:
+            partes.append("<div class='coleta-falta' style='color:#ffd166;font-size:11px'>"
+                          "%s: falta %s<div style='color:#c8d6e5;font-size:10px'>%s"
+                          "</div></div>" % (coleta, _esc(nome), _esc(pacotes_requisitos.instrucao(
+                              nome, distro))))
+    return "".join(partes)
+
+
+def nome_do_script_scap(host, ts, agent_uuid, rodada, tipo):
+    """
+    Nome do arquivo do script de correcao: openscap-correcao_<host>_<data e hora
+    UTC da rodada>_<uuid>_rodada-<n>.<sh|yml>. So caracteres seguros no nome.
+    """
+    host = re.sub(r"[^A-Za-z0-9.-]", "-", host or "") or "host-desconhecido"
+    quando = (time.strftime("%Y%m%d-%H%M%SZ", time.gmtime(ts)) if ts else "sem-data")
+    uuid = re.sub(r"[^A-Za-z0-9-]", "", agent_uuid or "")
+    return "openscap-correcao_%s_%s_%s_rodada-%s.%s" % (
+        host[:64], quando, uuid, rodada, "sh" if tipo == "bash" else "yml")
+
+
+def uuid_do_caminho(caminho):
+    """UUID do agente quando a tela e de um host so (/<tela>/<uuid>[/...])."""
+    m = re.match(r"^/[A-Za-z0-9_-]+/([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})(?:[/?]|$)",
+                 caminho or "")
+    return m.group(1) if m else ""
+
+
+def faixa_do_host(info, uuid):
+    """Faixa com o host da tela: nome, IP, sistema e UUID."""
+    sistema = (info or {}).get("os_info") or ""
+    return ("<div class='faixa-host' style='border-left:3px solid #4ec9b0;background:#1e2a2a;"
+            "padding:6px 12px;margin:0 0 12px'>Host: %s%s</div>"
+            % (_identifica_agente(info, uuid, compacto=True),
+               (" <span style='color:#a0a0a0;font-size:11px'>&middot; %s</span>" % _esc(sistema))
+               if sistema else ""))
+
+
+def requisitos_scap_html(distro, coletas=None):
+    """
+    Caixa fixa da tela Conformidade: o que o host precisa ter instalado para o
+    OpenSCAP rodar e, pelo que o agente reportou, se ja tem; faltando, o comando
+    de instalacao para a distribuicao dele.
+    """
+    from src.core import pacotes_requisitos
+    coletas = coletas or {}
+
+    def _item(i):
+        if coletas.get(i) is True:
+            return ("<li style='color:#6bcB77'>%s: presente no host (reportado pelo agente)"
+                    "</li>" % _esc(i))
+        texto = _esc(pacotes_requisitos.instrucao(i, distro))
+        if coletas.get(i) is False:
+            if i == "conteudo-scap" and coletas.get("oscap"):
+                texto += (" O pacote pode estar instalado sem trazer o arquivo desta versao "
+                          "da distribuicao; o motivo do pedido lista os arquivos presentes.")
+            return "<li style='color:#ffd166'>Falta no host: %s</li>" % texto
+        return "<li>%s</li>" % texto
+    itens = "".join(_item(i) for i in ("oscap", "conteudo-scap"))
+    return ("<div class='scap-requisitos' style='border:1px solid #555;padding:6px 12px;"
+            "margin:6px 0;border-radius:4px;font-size:12px'><b>Requisitos neste host "
+            "(%s)</b>: o agente so avalia se os dois estiverem instalados nele; sem "
+            "eles o pedido volta com o motivo.<ul>%s</ul></div>"
+            % (_esc(distro or "distribuicao nao informada"), itens))
+
+
+def scap_em_andamento(pedidos):
+    """Ha pedido 'scap' aguardando ou entregue ao agente sem desfecho."""
+    return any(p.get("command") == "scap" and p.get("status") in ("PENDING", "SENT")
+               for p in (pedidos or []))
+
+
+def _botao_scap(agent_uuid, perfil, rotulo, em_andamento):
+    """Link de pedido de avaliacao; desligado enquanto outro pedido esta em curso."""
+    if em_andamento:
+        return ("<span class='btn btn-desligado' aria-disabled='true' style='opacity:.45;"
+                "cursor:not-allowed' title='Ja ha uma avaliacao aguardando ou em execucao "
+                "neste agente; recarregue a tela para ver o desfecho'>%s</span>" % rotulo)
+    return ("<a class='btn' href='/cmd/scap/%s?perfil=%s'>%s</a>"
+            % (_esc(agent_uuid), _esc(perfil), rotulo))
+
+
+def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None,
+                          distro="", coletas=None):
     """HTML da tela /conformidade/<uuid>."""
+    em_andamento = scap_em_andamento(pedidos)
     topo = ("<p style='color:#bbb;font-size:12px'>Avaliacao pelo OpenSCAP com o "
             "conteudo SCAP instalado no host (scap-security-guide). O agente roda a "
             "avaliacao so quando pedida aqui; o resultado chega na captura seguinte, "
             "cruzado com o que ela observou em execucao. O script de correcao e o que "
             "o proprio OpenSCAP gera: a ferramenta nao o executa.</p>"
-            "<p><a class='btn' href='/cmd/scap/%s?perfil=%s'>Avaliar agora (perfil "
-            "%s)</a></p>" % (_esc(agent_uuid), _esc(perfil_padrao), _esc(perfil_padrao)))
+            "<p>%s</p>" % _botao_scap(agent_uuid, perfil_padrao, "Avaliar agora (perfil %s)"
+                                      % _esc(perfil_padrao), em_andamento))
+    topo += requisitos_scap_html(distro, coletas)
     topo += estado_do_ultimo_pedido_scap(pedidos)
     if not rodadas:
         return topo + ("<p>Nenhuma avaliacao recebida deste agente. Se o pedido ja foi "
@@ -1328,8 +1439,7 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None
                        "sem o conteudo SCAP no host, o agente responde o motivo.</p>")
     ultima = rodadas[0]
     perfis = sorted(set(r["perfil"] for r in rodadas if r["perfil"]))
-    botoes = " ".join("<a class='btn' href='/cmd/scap/%s?perfil=%s'>%s</a>"
-                      % (_esc(agent_uuid), _esc(p), _esc(p)) for p in perfis)
+    botoes = " ".join(_botao_scap(agent_uuid, p, _esc(p), em_andamento) for p in perfis)
     linhas = "".join(
         "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
         "</tr>"
@@ -2729,8 +2839,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # Manager. A caixa em volta de cada emoji criava seis
                     # retangulos concorrendo com o laudo por atencao.
                     return ("<a href=\"/cmd/%s/%s\" title=\"%s\" "
-                            "style=\"color:#4ec9b0; padding:4px 6px; "
-                            "margin-left:6px; opacity:0.75; "
+                            "style=\"color:#4ec9b0; padding:2px 3px; "
+                            "margin-left:3px; opacity:0.75; "
                             "text-decoration:none; font-size:17px;%s\">%s</a>"
                             % (caminho, agent_uuid, titulo, extra, icone))
 
@@ -3265,6 +3375,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """
         atualiza = ("<meta http-equiv='refresh' content='%d'>" % refresh
                     ) if refresh else ""
+        # Tela de um host so: o host fica dito abaixo do titulo e na aba.
+        faixa = ""
+        uuid_da_tela = uuid_do_caminho(self.path)
+        if uuid_da_tela:
+            try:
+                info = next((a for a in self.server.controller.db.get_fleet_status() or []
+                             if a.get("uuid") == uuid_da_tela), None)
+            except Exception:
+                info = None
+            faixa = faixa_do_host(info, uuid_da_tela)
+            if info and info.get("hostname"):
+                titulo = "%s: %s" % (titulo, _esc(info["hostname"]))
+        corpo = faixa + corpo
         return ("<html><head><meta charset='UTF-8'><title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
@@ -3738,9 +3861,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             pedidos = controller.commands.list_for(agent_uuid, limit=50)
         except Exception:
             pedidos = []
+        try:
+            distro = next((a.get("os_info") or "" for a in controller.db.get_fleet_status() or []
+                           if a.get("uuid") == agent_uuid), "")
+        except Exception:
+            distro = ""
+        try:
+            coletas = ((controller.db.get_capabilities() or {}).get(agent_uuid) or {}).get(
+                "coletas")
+        except Exception:
+            coletas = None
         corpo = corpo_da_conformidade(agent_uuid, rodadas,
                                       perfil_scap_pedido("", controller.config), scap,
-                                      pedidos)
+                                      pedidos, distro, coletas)
         self._set_headers()
         self.wfile.write(self._pagina("Conformidade (OpenSCAP)", corpo,
                                       voltar="/agent/%s" % agent_uuid).encode("utf-8"))
@@ -3759,8 +3892,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._responde_erro(404, "Esta rodada nao traz o script de correcao pedido.")
             return
         corpo = item["texto"].encode("utf-8")
-        nome = "openscap-correcao_%s_rodada-%s.%s" % (agent_uuid[:12], rodada,
-                                                      "sh" if tipo == "bash" else "yml")
+        try:
+            host = next((a.get("hostname") or "" for a in controller.db.get_fleet_status() or []
+                         if a.get("uuid") == agent_uuid), "")
+            ts = next((r["ts"] for r in controller.scap.rodadas(agent_uuid)
+                       if int(r["id"]) == int(rodada)), None)
+        except Exception:
+            host, ts = "", None
+        nome = nome_do_script_scap(host, ts, agent_uuid, rodada, tipo)
         # [AUD-140] O script sai da evidencia do host: o download vai ao registro.
         self._registrar_acesso(controller, agent_uuid, None,
                                acao="baixou correcao do OpenSCAP")
@@ -5154,8 +5293,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 cenario = ("<span style='color:#949494;font-size:11px'>capacidades "
                            "nao informadas pelo agente</span>")
             elif faltando:
+                from src.core import pacotes_requisitos
                 cenario = ("<span style='color:#ffd166;font-size:11px'>limitado: "
-                           "falta %s</span>" % _esc(", ".join(faltando)))
+                           "falta %s</span><ul class='como-instalar' style='font-size:10px;"
+                           "color:#c8d6e5;margin:2px 0 0 14px;padding:0'>%s</ul>"
+                           % (_esc(", ".join(faltando)), "".join(
+                               "<li>%s</li>" % _esc(pacotes_requisitos.instrucao(f, a.get("os_info")))
+                               for f in faltando)))
             else:
                 cenario = ("<span style='color:#6bcB77;font-size:11px'>"
                            "completo</span>")
@@ -5163,11 +5307,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             linhas += ("<tr class='item'><td style='width:240px'>%s</td>"
                        "<td style='color:#888;font-size:11px'>%s"
                        "<div style='color:#949494;font-size:10px'>%s</div></td>"
-                       "<td>%s</td><td>%s</td></tr>"
+                       "<td>%s</td><td>%s</td><td>%s</td></tr>"
                        % (_identifica_agente(a, uuid, compacto=True),
                           _esc(a.get("os_info") or "nao informado"),
                           _esc(detectar.get("kernel") or "kernel nao reportado"),
-                          deteccao, cenario))
+                          deteccao, cenario, coletas_com_instalacao(caps, a.get("os_info"))))
 
         ajuda = _bolha_ajuda(
             "Duas perguntas diferentes",
@@ -5196,7 +5340,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "ausente.</span>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  "<table><thead><tr><th>Agente</th><th>Sistema</th>"
-                 "<th>Deteccao</th><th>Cenario de teste</th></tr></thead>"
+                 "<th>Deteccao</th><th>Cenario de teste</th>"
+                 "<th title='Coletas pedidas sob demanda que dependem de pacote no host'>"
+                 "Coletas que dependem de instalacao</th></tr></thead>"
                  "<tbody>%s</tbody></table>" % (len(agentes), ajuda, linhas))
 
         self._set_headers()
@@ -5851,6 +5997,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     <a href='/history/{uuid}' class='btn-ico' title='Capturas anteriores deste agente e comparacao entre duas: mostra o que mudou de uma para a outra'>&#128337;</a>
                     <a href='/cmd/collect/{uuid}'{mudo_attr} class='btn-ico' title='Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (ate ~1 ciclo); a captura leva o tempo configurado (capture_duration)'>&#128248;</a>
                     <a href='/cmd/chaos/{uuid}'{mudo_attr} class='btn-ico btn-lab' title='APENAS LAB: gera cenario de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in'>&#9760;</a>
+                    <a href='/cmd/scap/{uuid}'{mudo_attr} class='btn-ico' title='Avaliar a conformidade com o OpenSCAP (perfil padrao do servidor). Entra na fila; o agente executa no proximo check-in. Exige oscap e o conteudo SCAP no host; o resultado sai na tela Conformidade'>&#9989;</a>
+                    <a href='/conformidade/{uuid}' class='btn-ico' title='Conformidade (OpenSCAP): rodadas, deriva entre elas e pedido por perfil'>&#128203;</a>
                     <a href='/cmd/restart/{uuid}'{mudo_attr} class='btn-ico btn-warn' title='Reiniciar o agente (entra na fila)'>&#128260;</a>
                     </span>
                     {cmd_badge}
@@ -5995,9 +6143,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             /* [F-364] Sem fundo cheio: com o fundo laranja o simbolo
                sumia num quadrado. Contorno laranja e o simbolo claro, no
                tamanho dos outros icones. */
+            /* [UX-037] Sem borda: so a caveira laranja. */
             .btn-lab {{ opacity:1; filter:none; background:transparent;
-                        color:#ffb37a; border:1px solid #ff8c42; border-radius:5px;
-                        padding:0 5px; font-size:18px; line-height:1.25; }}
+                        color:#ff8c42; border:0; padding:0; font-size:17px; }}
             .btn-lab:hover {{ text-shadow:0 0 8px #ff8c42; }}
             .btn-warn:hover {{ text-shadow:0 0 8px var(--red); }}
             .cmd-badge {{ background:var(--acc); color:#fff; font-size:10px; padding:1px 7px; border-radius:8px; margin-left:4px; text-decoration:none; }}

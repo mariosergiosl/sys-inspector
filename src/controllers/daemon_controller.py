@@ -794,10 +794,15 @@ class DaemonController:
                     self.outbox.deliver_once()
                     bloco = self._resultado_scap or {}
                     self._resultado_scap = None
+                    situacao = bloco.get("situacao")
                     resumo = ("avaliacao %s: %s" % (
-                        bloco.get("situacao"), bloco.get("motivo") or ", ".join(
+                        {"nao_executado": "nao executada", "falhou": "falhou",
+                         "concluido": "concluida"}.get(situacao, situacao),
+                        bloco.get("motivo") or ", ".join(
                             "%s %d" % (k, v) for k, v in sorted(
                                 (bloco.get("contagem") or {}).items()))))
+                    if bloco.get("instrucao"):
+                        resumo += ". Como resolver: %s" % bloco["instrucao"]
                     if bloco.get("situacao") == "concluido":
                         self._concluir(ident, nome, resumo)
                     else:

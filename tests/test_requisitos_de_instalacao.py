@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_requisitos_de_instalacao.py
+# DESCRIPTION: What a host needs installed for OpenSCAP and the test scenarios,
+#              with the package and install command per distribution family;
+#              the reason the agent returns names the right package for the
+#              host, and the Compliance and Capabilities screens show what is
+#              missing, where, and how to install it.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+from src.controllers import server_controller as srv
+from src.core import pacotes_requisitos as requisitos
+from src.core import scap
+
+
+def test_familia_por_id_do_os_release_e_por_nome():
+    assert requisitos.familia("opensuse-leap suse") == requisitos.SUSE
+    assert requisitos.familia("rocky rhel centos fedora") == requisitos.RPM
+    assert requisitos.familia("Amazon Linux 2023") == requisitos.RPM
+    assert requisitos.familia("ubuntu debian") == requisitos.UBUNTU
+    assert requisitos.familia("Debian GNU/Linux 13") == requisitos.DEBIAN
+    assert requisitos.familia("") is None
+
+
+def test_instrucao_com_pacote_e_comando_da_distribuicao():
+    assert "dnf install openscap-scanner" in requisitos.instrucao("oscap", "Rocky Linux 9.9")
+    assert "zypper install openscap-utils" in requisitos.instrucao("oscap", "openSUSE Leap 15.6")
+    assert "apt install ssg-base ssg-debderived" in requisitos.instrucao(
+        "conteudo-scap", "Ubuntu 24.04")
+    assert "dnf install iproute-tc" in requisitos.instrucao("tc", "AlmaLinux 10.3")
+    assert "nao publica o podman" in requisitos.instrucao("podman", "Amazon Linux 2023")
+    # Distribuicao desconhecida: lista os nomes por familia.
+    assert "openscap-utils em suse" in requisitos.instrucao("oscap", "")
+
+
+def test_motivo_do_agente_nomeia_o_pacote_da_distribuicao(monkeypatch):
+    monkeypatch.setattr(scap.shutil, "which", lambda n: None)
+    bloco = scap.avaliar({}, os_release={"id": "rocky", "id_like": "rhel centos fedora"})
+    assert bloco["situacao"] == scap.SITUACAO_NAO_EXECUTADO
+    assert "openscap-utils" not in bloco["motivo"]
+    assert "dnf install openscap-scanner" in bloco["instrucao"]
+
+
+def test_conteudo_ausente_traz_a_instrucao(monkeypatch, tmp_path):
+    monkeypatch.setattr(scap.shutil, "which", lambda n: "/usr/bin/oscap")
+    bloco = scap.avaliar({}, os_release={"id": "debian", "version_id": "13"},
+                         dir_ssg=str(tmp_path))
+    assert "conteudo SCAP ausente" in bloco["motivo"]
+    assert "apt install ssg-base ssg-debian" in bloco["instrucao"]
+
+
+def test_conformidade_mostra_requisitos_e_falha_destacada():
+    pedidos = [{"id": 9, "command": "scap", "status": "FAILED",
+                "result": "avaliacao nao_executado: oscap ausente no host. Como resolver: "
+                          "oscap (x): instalar no host com 'dnf install openscap-scanner'."}]
+    corpo = srv.corpo_da_conformidade("u-1", [], "stig", scap, pedidos, "Rocky Linux 9.9")
+    assert "class='scap-requisitos'" in corpo and "Rocky Linux 9.9" in corpo
+    assert "dnf install scap-security-guide" in corpo
+    assert "class='scap-falha'" in corpo and "Motivo exato: avaliacao nao_executado" in corpo
+    assert "Como resolver: <code>" in corpo
+    sem_falha = srv.corpo_da_conformidade("u-1", [], "stig", scap, [], "")
+    assert "scap-falha" not in sem_falha and "distribuicao nao informada" in sem_falha
+
+
+def test_resultado_longo_nao_e_cortado_em_300():
+    longo = "x" * 900
+    html = srv.estado_do_ultimo_pedido_scap([{"id": 1, "command": "scap",
+                                              "status": "FAILED", "result": longo}])
+    assert longo in html
+
+
+def test_capabilities_mostra_como_instalar_o_que_falta():
+    import inspect
+    fonte = inspect.getsource(srv.ServerHTTPHandler._serve_capabilities)
+    assert "class='como-instalar'" in fonte
+    assert 'pacotes_requisitos.instrucao(f, a.get("os_info"))' in fonte
+
+
+def test_daemon_leva_a_instrucao_no_resultado_do_pedido():
+    from src.controllers import daemon_controller
+    import inspect
+    fonte = inspect.getsource(daemon_controller)
+    assert '". Como resolver: %s" % bloco["instrucao"]' in fonte
+
+
+def test_todo_item_de_cenario_tem_requisito():
+    from src.core.capabilities import FERRAMENTAS_DE_CENARIO
+    for item in FERRAMENTAS_DE_CENARIO:
+        assert item in requisitos.REQUISITOS
+
+
+def test_botao_de_avaliar_desligado_com_pedido_em_curso():
+    for st in ("PENDING", "SENT"):
+        corpo = srv.corpo_da_conformidade("u-1", [], "standard", scap,
+                                          [{"id": 2, "command": "scap", "status": st}])
+        assert "href='/cmd/scap/u-1" not in corpo and "aria-disabled='true'" in corpo
+    livre = srv.corpo_da_conformidade("u-1", [], "standard", scap,
+                                      [{"id": 2, "command": "scap", "status": "FAILED"}])
+    assert "href='/cmd/scap/u-1?perfil=standard'" in livre
+
+
+def test_conteudo_scap_do_rocky_e_do_amazon_com_o_nome_publicado():
+    assert scap.candidatos_de_datastream({"id": "rocky", "version_id": "9.9"})[0] == "ssg-rl9-ds.xml"
+    assert scap.candidatos_de_datastream({"id": "amzn", "version_id": "2023"})[0] == \
+        "ssg-al2023-ds.xml"
+
+
+def test_capabilities_mostra_coletas_que_dependem_de_instalacao():
+    from src.core import capabilities
+    assert set(capabilities.describe_host()["coletas"]) == {"oscap", "conteudo-scap", "yara"}
+    falta = srv.coletas_com_instalacao({"coletas": {"oscap": False, "conteudo-scap": True}},
+                                       "Rocky Linux 9.9")
+    assert "OpenSCAP: falta oscap" in falta and "dnf install openscap-scanner" in falta
+    assert "conteudo-scap instalado" in falta
+    assert "nao informado pelo agente" in srv.coletas_com_instalacao({}, "")
+    assert capabilities.missing_for_collections({"coletas": {"oscap": False}}) == ["oscap"]
+
+
+def test_resultado_do_pedido_sem_sublinhado_na_situacao():
+    import inspect
+    from src.controllers import daemon_controller
+    fonte = inspect.getsource(daemon_controller)
+    assert '{"nao_executado": "nao executada"' in fonte
+
+
+def test_nome_do_script_de_correcao_com_host_data_e_uuid():
+    nome = srv.nome_do_script_scap("fedora45.lab", 1796406411.0,
+                                   "528e7f27-7390-457d-9be7-9c7ab3874b69", "2", "bash")
+    assert nome == ("openscap-correcao_fedora45.lab_20261204-174651Z_"
+                    "528e7f27-7390-457d-9be7-9c7ab3874b69_rodada-2.sh")
+    assert srv.nome_do_script_scap("a/b c", None, "x;y", "1", "ansible") == \
+        "openscap-correcao_a-b-c_sem-data_xy_rodada-1.yml"
+
+
+def test_yara_na_capabilities_com_instrucao_por_distribuicao():
+    html = srv.coletas_com_instalacao({"coletas": {"yara": False}}, "Fedora Linux 45")
+    assert "YARA: falta yara" in html and "dnf install python3-yara" in html
+    assert "nao publica o python3-yara" in requisitos.instrucao("yara", "Amazon Linux 2023")
+    assert "repositorios padrao do Rocky" in requisitos.instrucao("yara", "Rocky Linux 9.9")
+
+
+def test_yara_sem_modulo_diz_como_resolver(monkeypatch):
+    import builtins
+    from src.detections import yara_arquivos
+    real = builtins.__import__
+
+    def falso(nome, *a, **k):
+        if nome == "yara":
+            raise ImportError(nome)
+        return real(nome, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", falso)
+    monkeypatch.setattr(yara_arquivos.os.path, "isdir", lambda p: True)
+    import pytest
+    with pytest.raises(Exception, match="Como resolver"):
+        from types import SimpleNamespace
+        yara_arquivos.detectar(SimpleNamespace(config={"forensics": {"yara": {
+            "enabled": True, "rules_dir": "/x"}}}))
+
+
+def test_pedido_de_openscap_pede_confirmacao():
+    assert "'/cmd/scap/':'Avaliar a conformidade com o OpenSCAP" in srv.JS_ACOES_POST
+
+
+def test_caixa_de_requisitos_usa_o_que_o_agente_reportou():
+    html = srv.corpo_da_conformidade("u-1", [], "standard", scap, [], "Debian GNU/Linux 13",
+                                     {"oscap": True, "conteudo-scap": False})
+    assert "oscap: presente no host" in html
+    assert "Falta no host: conteudo-scap" in html and "arquivos presentes" in html
+
+
+def test_conteudo_ausente_lista_os_arquivos_presentes(monkeypatch, tmp_path):
+    (tmp_path / "ssg-debian12-ds.xml").write_text("x")
+    monkeypatch.setattr(scap.shutil, "which", lambda n: "/usr/bin/oscap")
+    bloco = scap.avaliar({}, os_release={"id": "debian", "version_id": "13"},
+                         dir_ssg=str(tmp_path))
+    assert "ssg-debian13-ds.xml" in bloco["motivo"] and "ssg-debian12-ds.xml" in bloco["motivo"]
+
+
+def test_tela_de_um_host_identifica_o_host():
+    u = "5279b3a7-c357-4b0f-b84a-4cfad57b9ab7"
+    assert srv.uuid_do_caminho("/conformidade/%s" % u) == u
+    assert srv.uuid_do_caminho("/scap-correcao/%s?rodada=1" % u) == u
+    assert srv.uuid_do_caminho("/timeline") == ""
+    faixa = srv.faixa_do_host({"uuid": u, "hostname": "debian138", "ip_address": "192.168.56.177",
+                               "os_info": "Debian GNU/Linux 13"}, u)
+    assert "debian138" in faixa and "Debian GNU/Linux 13" in faixa and "192.168.56.177" in faixa

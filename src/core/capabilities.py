@@ -139,7 +139,33 @@ def describe_host():
     """
     return {"detect": detection_capabilities(),
             "generate": generation_capabilities(),
+            "coletas": collection_requirements(),
             "execucao": {"conteiner": em_conteiner()}}
+
+
+def collection_requirements():
+    """
+    Coletas pedidas sob demanda que dependem de pacote instalado no host
+    (o OpenSCAP: comando oscap e conteudo SCAP; o YARA: modulo yara-python).
+    A tela Capabilities diz o que falta e como instalar antes do pedido.
+    """
+    try:
+        from src.core import scap
+        conteudo = scap.datastream_do_host(scap.ler_os_release()) is not None
+    except Exception:
+        conteudo = False
+    try:
+        __import__("yara")
+        yara_ok = True
+    except Exception:
+        yara_ok = False
+    return {"oscap": _tem("oscap"), "conteudo-scap": conteudo, "yara": yara_ok}
+
+
+def missing_for_collections(capacidades):
+    """Itens de coleta sob demanda ausentes neste host (vazio se nao informado)."""
+    coletas = (capacidades or {}).get("coletas") or {}
+    return sorted(nome for nome, presente in coletas.items() if not presente)
 
 
 def missing_for_scenarios(capacidades):

@@ -109,7 +109,11 @@ def detectar(contexto, yara_mod=None):
         try:
             import yara as yara_mod
         except ImportError:
-            raise NaoExecutado("modulo yara-python nao instalado")
+            from src.core import pacotes_requisitos, scap
+            rel = scap.ler_os_release()
+            raise NaoExecutado("modulo yara-python nao instalado. Como resolver: %s" % (
+                pacotes_requisitos.instrucao("yara", "%s %s" % (
+                    rel.get("id") or "", rel.get("id_like") or ""))))
     regras, nomes = carregar_regras(pasta, yara_mod)
     teto = int(cfg.get("max_mb", 20)) * 1048576
     tempo = max(1, int(cfg.get("timeout_s", 10)))

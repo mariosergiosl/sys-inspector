@@ -185,7 +185,8 @@ def test_avaliacao_recusa_e_explica(oscap_falso, monkeypatch):
     assert b["situacao"] == "nao_executado" and "ssg-sle12-ds.xml" in b["motivo"]
     monkeypatch.setattr(scap.shutil, "which", lambda n: None)
     b = scap.avaliar({}, {}, None, rel, oscap_falso["ssg"])
-    assert b["situacao"] == "nao_executado" and "openscap-utils" in b["motivo"]
+    assert b["situacao"] == "nao_executado" and "oscap ausente" in b["motivo"]
+    assert "zypper install openscap-utils" in b["instrucao"]
 
 
 def test_rodadas_e_deriva_no_servidor(tmp_path):
