@@ -337,4 +337,30 @@ INGLES = {
     "Rotulos": "Labels",
     "Valor": "Value",
     "Descricao": "Description",
+    # [UX-034] Severidade com os nomes do filtro de criticidade.
+    "Critica": "Critical",
+    "Alta": "High",
+    "Media": "Medium",
+    "Baixa": "Low",
+    "Nenhum host tem etiquetas ainda: cadastre pelo icone de etiqueta na linha do host "
+    "(coluna Hostname / UUID).":
+        "No host has labels yet: add them with the label icon on the host row "
+        "(Hostname / UUID column).",
+    "Host(s):": "Host(s):",
+    "nao identificado": "not identified",
+    "todos os hosts": "all hosts",
+    "todas": "all",
+    "Busca": "Search",
+    "comando, caminho, usuario": "command, path, user",
+    "Filtrar": "Filter",
+    "Pagina": "Page",
+    "de": "of",
+    "linhas": "rows",
+    "capturas": "captures",
+    "pior severidade:": "worst severity:",
+    "ultima captura": "latest capture",
+    "calendario deste host": "calendar of this host",
+    "linha do tempo deste host": "timeline of this host",
+    "Hosts neste mes": "Hosts this month",
+    "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
 }

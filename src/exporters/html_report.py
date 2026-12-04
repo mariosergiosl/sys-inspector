@@ -1492,7 +1492,13 @@ def render_privilegio_e_ambiente(node):
                   "NoNewPrivs %s, Seccomp %s</span>"
                   % (_esc(seg.get("cap_eff")), _esc(seg.get("no_new_privs")),
                      _esc(seg.get("seccomp"))))
-    linhas += ("<tr><td class='ctx-lbl'>Capabilities:</td>"
+    linhas += ("<tr><td class='ctx-lbl' title='Capabilities de alto impacto que o processo "
+               "tem efetivas (CapEff), como CAP_SYS_ADMIN, CAP_SYS_PTRACE e CAP_NET_ADMIN, "
+               "que dao poder de root parcial. NoNewPrivs 1 impede ganhar privilegio por "
+               "setuid; Seccomp 2 indica filtro de chamadas de sistema ligado.'>Capabilities "
+               "<span style='cursor:help;font-size:10px;border:1px solid #555;"
+               "border-radius:50%%;width:12px;height:12px;display:inline-flex;"
+               "align-items:center;justify-content:center'>?</span>:</td>"
                "<td class='ctx-val'>%s</td></tr>" % valor)
     env = getattr(node, "env_risco", None)
     if env is None:
@@ -1515,6 +1521,16 @@ def render_privilegio_e_ambiente(node):
             valor = ("<span style='color:#949494'>os mesmos do PID 1</span>")
         else:
             valor = _esc(", ".join(ns))
+        # [UX-035] Quais namespaces foram comparados e, no PID 1, os ids.
+        lidos = getattr(node, "ns_lidos", None) or (
+            ["cgroup", "ipc", "mnt", "net", "pid", "user", "uts"] if ns is not None else [])
+        if lidos:
+            valor += (" <span style='color:#888;font-size:11px'>(verificados: %s)</span>"
+                      % _esc(", ".join(lidos)))
+        ids = getattr(node, "ns_ids", None)
+        if ids:
+            valor += ("<div style='color:#888;font-size:11px;font-family:monospace'>%s</div>"
+                      % "<br>".join(_esc(ids[k]) for k in sorted(ids)))
         linhas += ("<tr><td class='ctx-lbl' title='Namespaces em que o processo "
                    "difere do PID 1. Servico com PrivateTmp e conteiner divergem "
                    "por construcao; ler junto do contexto.'>Namespaces:</td>"
@@ -2078,6 +2094,11 @@ def render_findings_panel(findings):
         # Confianca (na cabeca, pois modula como ler a severidade) e custodia (no
         # detalhe, junto da evidencia). Vem do contrato de resposta do achado.
         conf_html = _confidence_badge(f.get("confidence"))
+        # [UX-035] Alvo (PID, caminho, unit) na primeira linha, a frente do
+        # titulo, como selo: o cartao fecha numa linha so.
+        alvo = str(f.get("target") or "")
+        alvo_html = (f"<span class='fnd-target' title='Objeto afetado: caminho de arquivo, unit, "
+                     f"PID ou usuario. {_esc(alvo)}'>{_esc(alvo)}</span>" if alvo else "")
         custody_html = _custody_line(f.get("custody"))
         referral_html = _referral_block(f.get("referral"))
 
@@ -2085,13 +2106,14 @@ def render_findings_panel(findings):
         <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}" data-pids="{_esc(','.join(str(p) for p in related))}">
             <div class="fnd-head" onclick="toggleFinding({idx})">
                 <span class="fnd-sev" style="background:{color}">{_esc(sev)}</span>
+                {alvo_html}
                 <span class="fnd-title">{_esc(f.get('title', ''))}</span>
                 {conf_html}
                 {tech_html}
                 {pivot_html}
                 <span class="fnd-src" title="Qual coletor produziu este achado (ebpf, persistence, integrity, heuristic...)">{_esc(f.get('source', ''))}</span>
             </div>
-            <div class="fnd-target" title="Objeto afetado: caminho de arquivo, unit, PID ou usuario">{_esc(f.get('target', ''))}</div>
+
             {_navegacao_do_achado(related, technique)}
             <div class="fnd-det" id="fnd-{idx}">
                 <div class="fnd-desc">{_esc(f.get('description', ''))}</div>
@@ -2441,6 +2463,7 @@ def render_attack_panel(findings, controles=None):
         <div class="atk-item" id="atk-{_esc(tid)}" style="border-left:4px solid {cor_borda}">
             <div class="atk-head">
                 <span class="atk-id">{_esc(tid)}</span>
+                <a class="atk-link atk-link-inline" href="{_esc(url)}" target="_blank" rel="noopener noreferrer" title="Referencia no MITRE: {_esc(url)}">MITRE &#8599;</a>
                 <span class="atk-name">{_esc(name)}</span>
                 <span class="atk-qty" title="Quantos achados citam esta tecnica">{qty}x</span>
                 {back}
@@ -2448,8 +2471,6 @@ def render_attack_panel(findings, controles=None):
             <div class="atk-tactic">Tatica(s): {taticas_selos or _esc(tactic)}</div>
             <div class="atk-desc">{_esc(desc)}</div>
             {_contagem_de_controles(tid, controles)}
-            <a class="atk-link" href="{_esc(url)}" target="_blank" rel="noopener noreferrer">
-                Referencia no MITRE: {_esc(url)}</a>
         </div>""")
 
     ajuda = _report_help(
@@ -2483,7 +2504,15 @@ def render_attack_panel(findings, controles=None):
             por_tatica.setdefault(t, []).append(tid)
     colunas = sorted(por_tatica, key=lambda t: (ordem_taticas.index(t)
                                                 if t in ordem_taticas else 99, t))
-    matriz = ("<div class='atk-matriz'>%s</div>" % "".join(
+    # [UX-035] Legenda curta logo acima dos quadradinhos.
+    legenda = ("<div class='atk-legenda'>Cada coluna e uma tatica, na ordem do kill chain; "
+               "cada quadrado e uma tecnica citada pelos achados. A cor da borda e a pior "
+               "severidade entre esses achados: <span style='color:%s'>Critical</span>, "
+               "<span style='color:%s'>High</span>, <span style='color:%s'>Medium</span>, "
+               "<span style='color:%s'>Low</span>. Clique para ir ao cartao.</div>"
+               % tuple(SEVERITY_COLORS.get(s, "#888")
+                       for s in ("Critical", "High", "Medium", "Low")))
+    matriz = legenda + ("<div class='atk-matriz'>%s</div>" % "".join(
         "<div class='atk-col'><div class='atk-col-tit'>%s</div>%s</div>" % (
             _esc(t), "".join(
                 "<span class='atk-cel' data-tid='%s' onclick=\"pivotToAttack(this.dataset.tid)\" "

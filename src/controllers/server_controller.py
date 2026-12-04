@@ -36,6 +36,7 @@ import urllib.parse as urlparse
 # Internal Modules
 from src.exporters.html_report import generate_report
 from src.exporters.web_assets import JS_COLUNAS_AJUSTAVEIS
+from src.exporters import estilo_comum
 from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.crypto import load_private_key, decrypt_data
 from src.core.ingest import IngestQueue, process_batch
@@ -523,9 +524,21 @@ def celula_de_severidade(findings):
         style = (f"background:{color}; color:#1e1e1e"
                  if qty else "background:#2a2a2a; color:#949494")
         sev_itens += (f"<span class='sev-cel' style='{style}' "
-                      f"title='{level}: {qty} achado(s) na ultima "
-                      f"captura'>{qty}</span>")
+                      f"title='{_esc(t(NOME_DA_SEVERIDADE[level]))}: {qty} achado(s) na "
+                      f"ultima captura'>{qty}</span>")
     return f"<td><div class='sev-bloco'>{sev_itens}</div></td>"
+
+
+# [UX-034] Os mesmos nomes do filtro de criticidade (Critica, Alta, Media,
+# Baixa; em ingles Critical, High, Medium, Low).
+NOME_DA_SEVERIDADE = {"Critical": "Critica", "High": "Alta", "Medium": "Media", "Low": "Baixa"}
+
+
+def rotulos_de_severidade():
+    """Cabecalho da coluna Severidade: um rotulo sobre cada contador."""
+    return ("<div class='sev-bloco sev-rotulos'>%s</div>"
+            % "".join("<span class='sev-cel sev-rotulo'>%s</span>"
+                      % _esc(t(NOME_DA_SEVERIDADE[nivel])) for nivel, _c in SEVERIDADES_DO_PAINEL))
 
 
 def volta_da_acao(headers, padrao, aviso):
@@ -686,20 +699,17 @@ JS_MANAGER_VIVO = (
 
 
 # [F-313] Estilo dos links do menu unico, levado junto para a pagina do
-# relatorio, que nao tem o CSS das telas do servidor.
-_CSS_MENU_UNICO = (
-    "<style>.si-menu{display:flex;flex-wrap:wrap;gap:4px;align-items:center;"
-    "padding:4px 16px;background:#141414;border-bottom:1px solid #2a2a2a;"
-    "font-family:sans-serif}"
-    ".si-menu .navlink{color:#4ec9b0;text-decoration:none;font-size:12px;"
-    "border:1px solid transparent;border-radius:4px;padding:3px 9px}"
-    ".si-menu .navlink:hover{background:#222;color:#fff}</style>")
+# relatorio, que nao tem o CSS das telas do servidor. [UX-033] Vem do CSS
+# comum (src/exporters/estilo_comum.py), o mesmo de todas as telas.
+_CSS_MENU_UNICO = estilo_comum.estilo()
 
 
 def menu_unico(atual=""):
-    """[F-313] A mesma barra das telas do servidor, para o relatorio."""
-    return (_CSS_MENU_UNICO + "<nav class='si-menu' aria-label='Telas do "
-            "servidor'>" + _barra_navegacao(atual) + "</nav>")
+    """
+    [F-313] [UX-033] A barra superior de todas as telas: largura total, acima
+    do cabecalho, alinhada a esquerda e com a mesma altura em toda rota.
+    """
+    return _CSS_MENU_UNICO + estilo_comum.barra_superior(_barra_navegacao(atual))
 
 
 def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
@@ -753,10 +763,9 @@ def _barra_navegacao(atual=""):
     for icone, destino, rotulo in _NAVEGACAO:
         # /capabilities e a rota real; o rotulo e que e traduzido.
         destino = "/capabilities" if destino == "/capacidades" else destino
-        marca = ("background:#222;border-color:#4ec9b0;"
-                 if destino == atual else "")
-        saida += ("<a class='navlink' href='%s' style='%s'>%s %s</a>"
-                  % (destino, marca, icone, t(rotulo)))
+        marca = " atual" if destino == atual else ""
+        saida += ("<a class='navlink%s' href='%s'>%s %s</a>"
+                  % (marca, destino, icone, t(rotulo)))
     # [F-062] Troca de idioma em toda tela que tem o menu.
     return saida + seletor_de_idioma()
 
@@ -872,6 +881,85 @@ def celulas_recortaveis(linha):
         pos = m.end()
     partes.append(linha[pos:])
     return "".join(partes)
+
+
+# [UX-036] Linha do tempo: linhas por pagina, barra de filtros presa ao
+# topo (abaixo da barra superior) e clique em linha ou cartao abrindo o destino.
+POR_PAGINA_TIMELINE = 50
+CSS_TIMELINE = (
+    ".barra-filtros-timeline{position:sticky;top:var(--si-menu-altura,34px);z-index:20;"
+    "display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:#121212;"
+    "padding:6px 0;margin-bottom:8px;border-bottom:1px solid #2a2a2a;font-size:12px;"
+    "color:#aaa}"
+    ".barra-filtros-timeline .btn{padding:3px 12px;cursor:pointer;background:transparent}"
+    ".paginacao{margin:10px 0;font-size:12px;color:#aaa;display:flex;gap:10px;"
+    "align-items:center}"
+    "tr.linha-clicavel,.cartao-leitura[data-href]{cursor:pointer}"
+    "tr.linha-clicavel:hover td{background:#2a2d2e}")
+JS_LINHA_CLICAVEL = (
+    "<script>document.addEventListener('click',function(ev){"
+    "if(ev.target.closest('a,button,input,select,summary,details'))return;"
+    "var el=ev.target.closest('[data-href]');if(!el)return;"
+    "var d=el.getAttribute('data-href');if(d&&d.charAt(0)==='/'&&d.charAt(1)!=='/')"
+    "location.href=d;});</script>")
+
+
+def hosts_da_conclusao(conclusao):
+    """UUIDs dos hosts citados na evidencia de uma conclusao da correlacao."""
+    evid = getattr(conclusao, "evidence", None) or {}
+    hosts = []
+    for chave in ("hosts", "host", "agente"):
+        valor = evid.get(chave)
+        for h in (valor if isinstance(valor, (list, tuple)) else [valor]):
+            if h and isinstance(h, str) and h not in hosts and id_valido(h):
+                hosts.append(h)
+    return hosts
+
+
+def resumo_por_host(itens, minutos_do_mes=44640):
+    """[UX-036] Calendario de todos os hosts: um bloco recolhido por host.
+
+    O cabecalho traz a quantidade de capturas, a pior severidade vista e o
+    atalho para a captura mais recente; o corpo leva ao calendario e a linha
+    do tempo daquele host.
+    """
+    grupos = {}
+    for it in itens or []:
+        u = it.get("agent_uuid")
+        if u and id_valido(u):
+            grupos.setdefault(u, []).append(it)
+    if not grupos:
+        return ""
+    ordem = ("Critical", "High", "Medium", "Low")
+    blocos = []
+    for u, lista in sorted(grupos.items(),
+                           key=lambda kv: str(kv[1][0].get("host") or kv[0]).lower()):
+        pior = ""
+        for s_ in ordem:
+            if any((i.get("sev") or {}).get(s_) for i in lista):
+                pior = s_
+                break
+        ultima = max(lista, key=lambda i: i.get("captured_at") or 0)
+        cor = risk.CORES.get(pior, "#6bcB77") if pior else "#555"
+        blocos.append(
+            "<details class='cal-host'><summary><b>%s</b> &middot; %d %s &middot; "
+            "%s <span style='color:%s'>%s</span> &middot; "
+            "<a href='/agent/%s?capture=%s'>%s #%s</a></summary>"
+            "<div style='padding:4px 0 8px 16px;font-size:12px;color:#aaa'>"
+            "<a href='/calendario?agent=%s'>%s</a> &middot; "
+            "<a href='/timeline?agent=%s&amp;min=%d'>%s</a></div></details>"
+            % (_esc(lista[0].get("host") or u), len(lista), _esc(t("capturas")),
+               _esc(t("pior severidade:")), cor,
+               _esc(t(NOME_DA_SEVERIDADE.get(pior, pior))) if pior else "-",
+               _esc(u), _esc(ultima.get("id")), _esc(t("ultima captura")),
+               _esc(ultima.get("id")),
+               _esc(u), _esc(t("calendario deste host")),
+               _esc(u), minutos_do_mes, _esc(t("linha do tempo deste host"))))
+    return ("<h3 style='font-size:14px;margin:14px 0 4px'>%s</h3>"
+            "<p style='color:#a0a0a0;font-size:12px;margin:0 0 6px'>%s</p>%s"
+            % (_esc(t("Hosts neste mes")),
+               _esc(t("Clique no host para abrir o resumo; o atalho leva a captura mais "
+                      "recente dele.")), "".join(blocos)))
 
 
 def faixas_agrupadas(faixas, limite=2):
@@ -1387,13 +1475,17 @@ def faixa_do_ultimo_cenario(db, db_commands, agent_uuid, host="",
                          compacta=compacta), est)
 
 
-def _filtro_de_etiquetas(filtro, valores):
-    """Linha de filtro da tela Hosts por ambiente, criticidade e dono."""
+def _filtro_de_etiquetas(filtro, valores, ha_etiquetas=True):
+    """
+    Linha de filtro da tela Hosts por ambiente, criticidade e dono. [UX-034]
+    Campos no tema escuro; sem nenhum host etiquetado, um aviso diz onde
+    cadastrar, em vez de listas vazias que parecem nao filtrar.
+    """
     from src.core.etiquetas import CAMPOS, CRITICIDADES
     partes = []
     for campo in CAMPOS:
         opcoes = CRITICIDADES if campo == "criticidade" else valores.get(campo) or []
-        partes.append("%s <select name='%s' onchange='this.form.submit()'>"
+        partes.append("%s <select class='si-campo' name='%s' onchange='this.form.submit()'>"
                       "<option value=''>%s</option>%s</select>"
                       % (_esc(t(campo.capitalize())), campo, _esc(t("todos")),
                          "".join("<option value='%s'%s>%s</option>"
@@ -1401,8 +1493,13 @@ def _filtro_de_etiquetas(filtro, valores):
                                     _esc(v)) for v in opcoes)))
     limpar = (" <a href='/' style='color:#4ec9b0'>%s</a>" % _esc(t("limpar filtro"))
               if filtro else "")
+    aviso = ("" if ha_etiquetas else
+             "<div class='aviso-etiquetas' style='margin-top:4px;color:#ffd166;font-size:11px'>"
+             "%s</div>" % _esc(t("Nenhum host tem etiquetas ainda: cadastre pelo icone de "
+                                 "etiqueta na linha do host (coluna Hostname / UUID).")))
     return ("<form method='get' action='/' class='filtro-etiquetas' "
-            "style='margin-top:6px;font-size:12px'>%s%s</form>" % (" ".join(partes), limpar))
+            "style='margin-top:6px;font-size:12px'>%s%s%s</form>"
+            % (" ".join(partes), limpar, aviso))
 
 
 def _selo_comando(ultimo):
@@ -3043,14 +3140,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "border:1px solid var(--cyn);border-radius:4px;padding:5px 14px;"
                 "font-size:12px}"
                 "code{color:#ce9178;font-size:11px;word-break:break-all}"
-                "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s"
+                "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s%s"
                 "<div class='conteudo'>"
                 "<a class='btn' href='%s'>&larr; {VOLTAR}</a>"
                 "<h2 style='margin-top:16px'>%s</h2>{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
-                   _cabecalho_identidade(
-                       _barra_navegacao(self.path.split("?")[0]),
-                       nome_tela=titulo),
+                   menu_unico(self.path.split("?")[0]),
+                   _cabecalho_identidade("", nome_tela=titulo),
                    voltar, titulo, corpo)).replace("{ATUALIZA}", atualiza
                                                    ).replace("{AVISO}", aviso_da_acao(self.path), 1
                                                              # A ULTIMA ocorrencia: o corpo vem de dados do host e
@@ -3246,6 +3342,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             link_dia=lambda d: _url(dia=d.isoformat()),
             link_mes=lambda a, m_: _url(mes="%04d-%02d" % (a, m_)),
             geral=not agente, dia_sel=dia_sel)
+        if not agente:
+            corpo += resumo_por_host(itens, minutos_do_mes=60 * 24 * 31)
         if dia_sel:
             corpo += calendario.render_lista_do_dia(
                 dia_sel, itens, _selo_tipo_captura,
@@ -4288,6 +4386,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Tipos escolhidos pelo analista. Lista vazia significa "todos", e nao
         # "nenhum": a tela abre mostrando tudo.
         tipos = [t for t in (args.get("type") or []) if t]
+        # [UX-036] Filtros da barra fixa (severidade e busca) e pagina.
+        sev_filtro = (args.get("sev") or [""])[0]
+        if sev_filtro not in ("Critical", "High", "Medium", "Low", "Info"):
+            sev_filtro = ""
+        busca = (args.get("q") or [""])[0].strip()[:120]
+        pagina = inteiro_da_consulta(args, "pag", 1, 1, 100000)
 
         # [F-258] Sem recorte escolhido (janela, tipo, dia ou captura), a tela
         # abre no calendario de achados. Os botoes de janela continuam levando
@@ -4375,6 +4479,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         if tipos:
             eventos = [ev for ev in eventos if ev["type"] in tipos]
+        if sev_filtro:
+            eventos = [ev for ev in eventos if (ev.get("severity") or "") == sev_filtro]
+        if busca:
+            b = busca.lower()
+            eventos = [ev for ev in eventos
+                       if b in (ev.get("subject") or "").lower()
+                       or b in json.dumps(ev.get("detail") or {}, default=str).lower()]
+        # [UX-036] Ultima captura de cada host na janela: destino dos cartoes
+        # da leitura da sequencia.
+        ultima_captura = {}
+        for ev in eventos:
+            if ev.get("capture_id") and ev.get("agent_uuid"):
+                atual = ultima_captura.get(ev["agent_uuid"])
+                if atual is None or ev["corrected_ts"] >= atual[0]:
+                    ultima_captura[ev["agent_uuid"]] = (ev["corrected_ts"], ev["capture_id"])
 
         nomes = {}
         relogio_nao_medido = set()
@@ -4413,15 +4532,38 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           "font-weight:bold;margin-right:6px'>%s</span>"
                           % (risk.CORES.get(c.severity, "#888"), _esc(c.severity)))
                 selos += _selo_attck(c.technique)
-                itens += ("<div style='background:#2a1a1a;border-left:3px solid "
-                          "#ff4d4d;padding:10px 14px;margin-bottom:8px'>"
+                # [UX-036] Hosts da conclusao, cada um levando a linha do tempo
+                # dele e a captura mais recente dele nesta janela.
+                hosts_c = hosts_da_conclusao(c)
+                links_h = []
+                for h_uuid in hosts_c:
+                    nome_h = nomes.get(h_uuid, h_uuid[:8])
+                    cap = (ultima_captura.get(h_uuid) or (0, None))[1]
+                    links_h.append(
+                        "<a href='/timeline?agent=%s&amp;min=%d' style='color:#4ec9b0'>%s</a>%s"
+                        % (_esc(h_uuid), minutos, _esc(nome_h),
+                           (" <a href='/agent/%s?capture=%s' title='Abrir a captura #%s "
+                            "deste host' style='color:#9cdcfe;font-size:11px'>&#128269; "
+                            "#%s</a>" % (_esc(h_uuid), _esc(cap), _esc(cap), _esc(cap)))
+                           if cap else ""))
+                destino_c = ""
+                if len(hosts_c) == 1:
+                    cap = (ultima_captura.get(hosts_c[0]) or (0, None))[1]
+                    destino_c = ("/agent/%s?capture=%s" % (hosts_c[0], cap) if cap
+                                 else "/timeline?agent=%s&min=%d" % (hosts_c[0], minutos))
+                itens += ("<div class='cartao-leitura'%s style='background:#2a1a1a;"
+                          "border-left:3px solid #ff4d4d;padding:10px 14px;margin-bottom:8px'>"
                           "<div style='float:right'>%s</div>"
                           "<b style='color:#ff4d4d'>%s</b>"
+                          "<div style='font-size:11px;margin-top:3px;color:#a0a0a0'>%s %s</div>"
                           "<div style='color:#bbb;font-size:12px;margin-top:4px'>%s</div>"
                           "<div style='color:#6a9955;font-size:11px;margin-top:6px'>"
                           "&#8627; %s</div></div>"
-                          % (selos, _esc(c.title), _esc(c.description),
-                             _esc(c.recommendation)))
+                          % ((" data-href='%s' title='Abrir a captura deste achado'"
+                              % _esc(destino_c)) if destino_c else "",
+                             selos, _esc(c.title), _esc(t("Host(s):")),
+                             ", ".join(links_h) or _esc(t("nao identificado")),
+                             _esc(c.description), _esc(c.recommendation)))
             topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
                      "Leitura da sequencia</h3>"
                      "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
@@ -4436,6 +4578,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # [F-266] O mesmo evento repetido a cada captura vira uma linha so,
         # na primeira ocorrencia, com "visto N vezes" abrivel.
         grupos_ev = agrupar_eventos(eventos)
+        total_linhas = len(grupos_ev)
+        paginas = max(1, (total_linhas + POR_PAGINA_TIMELINE - 1) // POR_PAGINA_TIMELINE)
+        pagina = min(pagina, paginas)
+        grupos_ev = grupos_ev[(pagina - 1) * POR_PAGINA_TIMELINE:pagina * POR_PAGINA_TIMELINE]
         for grupo in grupos_ev:
             ev = grupo[0]
             icone, cor, nome_tipo = self.ICONE_EVENTO.get(
@@ -4546,7 +4692,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                   % (e["agent_uuid"], e["capture_id"])
                                   if e.get("capture_id") else None))
 
-            linhas += ("<tr class='item'>"
+            destino_linha = ("/agent/%s?capture=%s" % (ev["agent_uuid"], ev["capture_id"])
+                             if ev.get("capture_id") and ev.get("agent_uuid") else "")
+            linhas += ("<tr class='item'%%s>"
                        "<td style='width:90px;color:#888'>%s %s</td>"
                        "<td style='width:30px;color:%s' title='%s'>%s</td>"
                        "<td style='width:130px;color:#4ec9b0;font-size:11px'>%s</td>"
@@ -4558,6 +4706,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           _esc(nomes.get(ev["agent_uuid"], ev["agent_uuid"][:8])),
                           _esc((ev.get("subject") or "")[:150]), contexto,
                           attck, risco, pivo, desvio))
+            if destino_linha:
+                linhas = linhas.replace(
+                    "<tr class='item'%s>", "<tr class='item linha-clicavel' data-href='%s' "
+                    "title='Abrir a captura de onde este evento saiu'>"
+                    % _esc(destino_linha), 1)
+            else:
+                linhas = linhas.replace("<tr class='item'%s>", "<tr class='item'>", 1)
 
         if not linhas:
             if tipos or agente:
@@ -4599,7 +4754,57 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 params.append(("agent", agent))
             for tipo in (types or []):
                 params.append(("type", tipo))
+            if sev_filtro:
+                params.append(("sev", sev_filtro))
+            if busca:
+                params.append(("q", busca))
             return "/timeline?" + urlparse.urlencode(params)
+
+        # [UX-036] Barra fixa: host, severidade e busca, mantendo o recorte.
+        ocultos = ""
+        if captura_txt.isdigit():
+            ocultos += "<input type='hidden' name='capture' value='%s'>" % _esc(captura_txt)
+        elif dia_txt:
+            ocultos += "<input type='hidden' name='dia' value='%s'>" % _esc(dia_txt)
+            if hora_ev is not None:
+                ocultos += "<input type='hidden' name='hora' value='%d'>" % hora_ev
+        else:
+            ocultos += "<input type='hidden' name='min' value='%d'>" % minutos
+        ocultos += "".join("<input type='hidden' name='type' value='%s'>" % _esc(tp)
+                           for tp in tipos)
+        opcoes_host = "<option value=''>%s</option>" % _esc(t("todos os hosts"))
+        opcoes_host += "".join("<option value='%s'%s>%s</option>"
+                               % (_esc(u), " selected" if u == agente else "", _esc(n))
+                               for u, n in sorted(nomes.items(), key=lambda kv: kv[1].lower()))
+        opcoes_sev = "<option value=''>%s</option>" % _esc(t("todas"))
+        opcoes_sev += "".join("<option value='%s'%s>%s</option>"
+                              % (s, " selected" if s == sev_filtro else "",
+                                 _esc(t(NOME_DA_SEVERIDADE.get(s, s))))
+                              for s in ("Critical", "High", "Medium", "Low"))
+        barra_fixa = ("<form method='get' action='/timeline' class='barra-filtros-timeline'>%s"
+                      "<label>%s <select class='si-campo' name='agent' "
+                      "onchange='this.form.submit()'>%s</select></label>"
+                      "<label>%s <select class='si-campo' name='sev' "
+                      "onchange='this.form.submit()'>%s</select></label>"
+                      "<label>%s <input class='si-campo' type='search' name='q' value='%s' "
+                      "placeholder='%s'></label><button type='submit' class='btn'>%s</button>"
+                      "</form>"
+                      % (ocultos, _esc(t("Host")), opcoes_host, _esc(t("Severidade")),
+                         opcoes_sev, _esc(t("Busca")), _esc(busca),
+                         _esc(t("comando, caminho, usuario")), _esc(t("Filtrar"))))
+
+        def _url_pagina(p):
+            base = _url(agent=agente, types=tipos)
+            return base + "&pag=%d" % p
+        paginacao = ""
+        if paginas > 1:
+            paginacao = ("<div class='paginacao'>%s %s %d %s %d (%d %s) %s</div>"
+                         % (("<a class='btn' href='%s'>&larr;</a>" % _url_pagina(pagina - 1))
+                            if pagina > 1 else "",
+                            _esc(t("Pagina")), pagina, _esc(t("de")), paginas, total_linhas,
+                            _esc(t("linhas")),
+                            ("<a class='btn' href='%s'>&rarr;</a>" % _url_pagina(pagina + 1))
+                            if pagina < paginas else ""))
 
         atalhos = ""
         for m, rotulo in ((15, "15min"), (60, "1h"), (360, "6h"), (1440, "24h")):
@@ -4689,8 +4894,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                   "<span style='margin-left:auto'>%s</span></div>%s"
                   % (atalhos, chips, _ajuda_risco(), limpar))
 
-        corpo = (voltar_cal + "<style>%s</style>" % calendario.CSS
-                 + faixa_horas + barras + topo
+        corpo = (voltar_cal + "<style>%s%s</style>" % (calendario.CSS, CSS_TIMELINE)
+                 + barra_fixa + faixa_horas + barras + topo + paginacao
                  + "<p style='color:#a0a0a0;font-size:12px'>%s; "
                    "%d %s, em %d linha(s): o evento repetido aparece uma "
                    "vez, com a contagem. Ordem cronologica corrigida "
@@ -4702,7 +4907,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                       if stats.get("total") is not None
                       else "total de eventos nao pode ser lido (ver o log do "
                            "servidor)", total_janela, recorte,
-                      len(grupos_ev), cabecalho_tabela, linhas))
+                      total_linhas, cabecalho_tabela, linhas)
+                 + paginacao + JS_LINHA_CLICAVEL)
 
         # [F-258] Quando o recorte tem mais eventos do que o limite exibido,
         # dizer. Ate 2026-10-10 a tela dizia "1500 no dia" num dia com mais,
@@ -5316,7 +5522,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                  "outro(s)</div>" % (len(outros_nomes) - 4))
 
             # [F-443] Distribuicao do agente, por selo de texto (sem logotipo).
-            fqdn_col += selo_da_distribuicao(a.get('os_info'))
+            # [UX-034] Na coluna Hostname / UUID, logo acima do UUID.
+            selo_distro = selo_da_distribuicao(a.get('os_info'))
 
             # [F-227] Mesmo tratamento para os enderecos: o da rota de saida em
             # destaque (e o que o servidor ve), os demais abaixo.
@@ -5434,13 +5641,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <td>
                     <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a>{ocultar_html}</span>
                     <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>{selo_conteiner}
-                    <br><small style='color:#949494; font-family:monospace'>{uuid}</small>
+                    {selo_distro}<small style='color:#949494; font-family:monospace'>{uuid}</small>
                     {fqdn_html}{seen_html}
                 </td>
-                <td style='color:#ccc'>{ip_col}</td>
+                <td style='color:#ccc;font-size:12px'>{ip_col}</td>
                 <td>{fqdn_col}</td>
                 {sev_cells}
-                <td class='col-agente' style='color:#aaa'>{seen}</td>
+                <td class='col-agente' style='color:#aaa;font-size:12px'>{seen}</td>
                 <td class='col-agente'>{proximo_html}</td>
                 <td class='col-agente' style='color:#aaa;font-size:12px'>{uptime_col}</td>
                 <td class='col-agente'>{status_cell}</td>
@@ -5457,17 +5664,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 </td>
             </tr>""")
 
-        cabecalho = _cabecalho_identidade(
-            _barra_navegacao("/")
+        cabecalho = menu_unico("/") + _cabecalho_identidade(
             # Formatacao inteira antes de concatenar: com o "+" no meio, o "%"
             # valia so para o ultimo literal e a Manager quebrava (2026-11-24).
-            + ("<div style='margin-top:6px'><span id='contagem-agentes'>%d "
-               "%s</span> <span id='estado-atualizacao' "
-               "style='font-size:10px;color:#949494;margin-left:8px' title='A "
-               "tabela se atualiza sozinha a cada 30 s, sem recarregar a "
-               "pagina'>atualiza a cada 30 s</span></div>"
-               % (len(agents), t("agente(s)")))
-            + _filtro_de_etiquetas(filtro_et, valores_et),
+            ("<div style='margin-top:6px'><span id='contagem-agentes'>%d "
+             "%s</span> <span id='estado-atualizacao' "
+             "style='font-size:10px;color:#949494;margin-left:8px' title='A "
+             "tabela se atualiza sozinha a cada 30 s, sem recarregar a "
+             "pagina'>atualiza a cada 30 s</span></div>"
+             % (len(agents), t("agente(s)")))
+            + _filtro_de_etiquetas(filtro_et, valores_et, bool(etiquetas_todos)),
             nome_tela="Manager")
 
         # Cronometro vivo: atualiza o "ha Ns" das etapas em curso a cada segundo,
@@ -5524,11 +5730,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             }}
             table {{ width: 100%; margin: 12px 0 30px 0; border-collapse: separate;
                      border-spacing: 0 8px; table-layout: fixed; }}
-            th {{ text-align: left; color: #a0a0a0; text-transform: uppercase; font-size: 0.85em; padding: 0 15px 10px 15px; letter-spacing: 1px; position: relative; }}
+            th {{ text-align: left; color: #a0a0a0; text-transform: uppercase; font-size: 10px; padding: 4px 10px 6px 10px; letter-spacing: 1px; position: relative; }}
+            /* [UX-034] Cabecalho preso logo abaixo da barra superior ao rolar,
+               com fundo opaco para as linhas nao aparecerem por tras. */
+            table.tab-manager thead {{ position: sticky; top: var(--si-menu-altura, 34px); z-index: 5; }}
+            table.tab-manager thead th {{ background: #121212; }}
+            .sev-rotulos {{ margin-top: 3px; }}
+            .sev-rotulo {{ background: transparent; color: #8a8a8a; font-size: 9px !important;
+                           font-weight: normal !important; padding: 0 !important;
+                           letter-spacing: 0; text-transform: none; }}
             /* Sem `overflow:hidden`: era ele que cortava o texto de estado
                da coluna Action pela metade. Com largura declarada, o
                conteudo quebra em linha em vez de sumir. */
-            td {{ padding: 12px 15px; vertical-align: top; word-break: break-word; }}
+            td {{ padding: 6px 10px; vertical-align: top; word-break: break-word; }}
             /* [F-222] Sem animacao de tamanho nem de posicao. `transform:scale`
                movia a linha inteira sob o cursor, deslocando o alvo do clique no
                instante em que se vai clicar. A mudanca de cor basta para dizer
@@ -5542,7 +5756,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             /* [F-224] As quatro severidades num bloco so, em vez de quatro colunas
                largas para quatro numeros de um digito. */
             .sev-bloco {{ display:flex; gap:3px; align-items:center; }}
-            .sev-cel {{ min-width:26px; text-align:center; padding:2px 5px;
+            .sev-cel {{ width:34px; box-sizing:border-box; text-align:center; padding:2px 0;
                         border-radius:3px; font-size:11px; font-weight:bold; }}
             /* [F-228] Last Seen, Next, Uptime e Status respondem a MESMA
                pergunta (o agente esta vivo e em que ritmo). Lidas como quatro
@@ -5587,14 +5801,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                faixa de uma linha (o conteudo principal de cada celula). Uma
                setinha unica, ao lado do titulo Hostname / UUID, recolhe ou
                expande todos. */
-            body.hosts-compacto table.tab-manager tr.linha-agente td {{ padding-top:3px; padding-bottom:3px;
-                                                                       vertical-align:middle; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td {{ padding-top:0; padding-bottom:0;
+                                                                       height:28px; vertical-align:middle; }}
             /* Altura de linha fixa em todas as colunas: o corte cai sempre no fim
                da primeira linha (sem meia linha a mostra) e os textos de tamanhos
                diferentes ficam centralizados na mesma faixa. So o eixo vertical e
                cortado: os selos de severidade passam da largura da coluna. */
-            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ line-height:28px; max-height:28px;
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ line-height:28px; height:28px; max-height:28px;
                                                                                  overflow-x:visible; overflow-y:clip; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente .ordem-ctl {{ line-height:28px; }}
             body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel * {{ line-height:28px; }}
             #alterna-densidade {{ cursor:pointer; color:#ffd166; font-size:13px; user-select:none;
                                  display:inline-block; width:12px; }}
@@ -5646,7 +5861,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <th title="Nome curto e UUID estavel da origem da captura"><span id="alterna-densidade" role="button" tabindex="0" aria-expanded="true" aria-label="Recolher os detalhes de todos os hosts" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
                 <th title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
                 <th title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
-                <th title="Achados da ultima captura, por severidade: Critical, High, Medium, Low">Severidade<span class="col-grip" data-col="--m-w-sev"></span></th>
+                <th title="Achados da ultima captura, por severidade">Severidade{rotulos_de_severidade()}<span class="col-grip" data-col="--m-w-sev"></span></th>
                 <th class="col-agente" title="Momento da ultima captura recebida, hora local e UTC">Last Seen<span class="col-grip" data-col="--m-w-seen"></span></th>
                 <th class="col-agente" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Next / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
                 <th class="col-agente" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Uptime<span class="col-grip" data-col="--m-w-up"></span></th>

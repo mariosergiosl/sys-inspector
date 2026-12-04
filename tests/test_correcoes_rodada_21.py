@@ -177,7 +177,7 @@ def test_ux_032_rotulo_da_barra_de_cenarios_e_divisor_da_custodia():
 
 
 def test_ux_032_altura_do_recolhido_cabe_os_selos():
-    assert "line-height:28px; max-height:28px;" in _codigo()
+    assert "line-height:28px; height:28px; max-height:28px;" in _codigo()
 
 
 def test_ux_032_conta_oidc_sem_div_vazio():

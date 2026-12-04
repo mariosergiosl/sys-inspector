@@ -168,7 +168,8 @@ def test_selo_da_distribuicao_sem_logotipo():
     assert "nao informada" in srv.selo_da_distribuicao("Linux")
     assert "&lt;b&gt;" in srv.selo_da_distribuicao("<b>x</b>")
     codigo = open(srv.__file__, encoding="utf-8").read()
-    assert "fqdn_col += selo_da_distribuicao(a.get('os_info'))" in codigo
+    assert "selo_distro = selo_da_distribuicao(a.get('os_info'))" in codigo
+    assert "{selo_distro}<small" in codigo
 
 
 # ------------------------------------------------------------------------------

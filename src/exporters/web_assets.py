@@ -172,6 +172,9 @@ CSS_BASE = r"""
    `window.scrollTo` levava a viewport para 1844px de area vazia. A tela
    ficava EM BRANCO e parecia que a pagina tinha quebrado. */
 html { height: 100%; overflow: hidden; }
+/* [UX-033] A barra superior comum ocupa a largura toda, sem o respiro
+   lateral do corpo desta pagina. */
+body > .si-menu { margin: 0 -8px; width: calc(100% + 16px); flex: 0 0 auto; }
 body {
     font-family:'Segoe UI', 'Roboto', monospace; background:var(--bg);
     color:var(--fg); padding:0 8px; font-size:13px; margin:0;
@@ -237,7 +240,7 @@ body {
 .tabela-rolagem thead th {
     position: sticky; top: 0; background: var(--drk); z-index: 5;
     text-align: center; text-transform: uppercase; font-size: 11px;
-    color: #aaa; font-weight: bold; padding: 8px 5px;
+    color: #aaa; font-weight: bold; padding: 3px 5px; line-height: 14px;
     border-bottom: 2px solid #444;
 }
 /* A tabela nunca encolhe abaixo da soma das colunas: e o que garante que o
@@ -712,7 +715,10 @@ tr.vuln-destaque td { background:#23344a !important;
     font-size: 10px; color: #888; text-transform: uppercase;
     border: 1px dashed #555; padding: 1px 6px; border-radius: 3px;
 }
-.fnd-target { font-family: monospace; font-size: 11px; color: #999; margin: 4px 0 0 70px; word-break: break-all; }
+/* [UX-035] Alvo na linha do titulo, como selo, cortado com reticencias. */
+.fnd-target { font-family: monospace; font-size: 11px; color: #bbb; flex: 0 1 auto;
+    max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    border: 1px solid #444; border-radius: 3px; padding: 0 6px; background: #1b1b1b; }
 .fnd-det { display: none; margin: 8px 0 4px 70px; padding-top: 8px; border-top: 1px dashed #444; }
 .fnd-desc { color: #bbb; font-size: 12px; margin-bottom: 6px; }
 .fnd-rec { color: var(--grn); font-size: 12px; margin-bottom: 6px; }
@@ -745,6 +751,8 @@ tr.vuln-destaque td { background:#23344a !important;
 .fnd-nav .fnd-ir { margin-left: 0; }
 .atk-back:hover, .fnd-nav .fnd-ir:hover { background: var(--grn); color: #1e1e1e; }
 /* [F-431] Matriz compacta da aba ATT&CK e a contagem de controles no cartao. */
+.atk-legenda { color:#9a9a9a; font-size:11px; margin:6px 0 2px; }
+.atk-link-inline { font-size:11px; margin:0 4px; white-space:nowrap; }
 .atk-matriz { display:flex; gap:8px; overflow-x:auto; margin:8px 0 12px; padding-bottom:4px; }
 .atk-col { min-width:130px; background:#252526; border:1px solid #3a3a3a; border-radius:4px;
     padding:6px; }

@@ -750,8 +750,13 @@ class ProcessNode:
             from src.collectors.process_security import (
                 ler_namespaces, namespaces_diferentes)
             from src.collectors.process_security import namespaces_do_init
-            self.ns_diff = namespaces_diferentes(ler_namespaces(self.pid),
-                                                 namespaces_do_init())
+            proprios = ler_namespaces(self.pid)
+            self.ns_diff = namespaces_diferentes(proprios, namespaces_do_init())
+            # [UX-035] Quais tipos foram de fato comparados; o PID 1 guarda
+            # tambem os identificadores (uma vez so na captura).
+            self.ns_lidos = sorted(proprios) if proprios else None
+            if self.pid == 1 and proprios:
+                self.ns_ids = dict(proprios)
         except Exception:
             self.ns_diff = None
 
