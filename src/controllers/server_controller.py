@@ -635,10 +635,26 @@ JS_MANAGER_VIVO = (
     "var tb=document.querySelector('table.tab-manager tbody');if(!tb)return;"
     "var ls=Array.from(tb.querySelectorAll('tr.linha-agente'));"
     "function pos(u){var i=ord.indexOf(u);return i<0?1e6:i;}"
+    # [UX-037] Ordenacao pelo cabecalho: fixados continuam no topo; dentro de
+    # cada grupo vale a coluna escolhida, e na falta dela a ordem manual.
+    "var so=o.sort||null;"
+    "function chave(r,c){var v=r.getAttribute('data-k-'+c);if(v===null)return '';"
+    "if(c==='host'||c==='ip'||c==='fqdn')return v;var x=parseFloat(v);return isNaN(x)?0:x;}"
     "ls.sort(function(a,b){var ua=a.dataset.uuid,ub=b.dataset.uuid;"
     "var fa=fix.indexOf(ua)>=0?0:1,fb=fix.indexOf(ub)>=0?0:1;"
-    "if(fa!==fb)return fa-fb;var d=pos(ua)-pos(ub);"
+    "if(fa!==fb)return fa-fb;"
+    "if(so&&so.col){var x=chave(a,so.col),y=chave(b,so.col),c=x<y?-1:(x>y?1:0);"
+    "if(c!==0)return so.dir==='desc'?-c:c;}"
+    "var d=pos(ua)-pos(ub);"
     "return d!==0?d:(a.dataset.nome||'').localeCompare(b.dataset.nome||'');});"
+    "marcarCab(so);"
+    # [UX-037] Filtros operacionais da lista.
+    "var fl=o.filtro||{},lim={crit:4,alta:3,media:2,com:1}[fl.sev],vis=0;"
+    "function passa(r){if(fl.st==='on'&&r.dataset.inativo==='1')return false;"
+    "if(fl.st==='off'&&r.dataset.inativo!=='1')return false;"
+    "if(lim&&parseInt(r.getAttribute('data-k-sevmax')||'0',10)<lim)return false;"
+    "if(fl.q&&(r.getAttribute('data-busca')||'').indexOf(fl.q.toLowerCase())<0)return false;"
+    "return true;}"
     "var ocu=o.ocultos||[],n=0;"
     "ls.forEach(function(r){tb.appendChild(r);var f=r.querySelector('.fixar');"
     "if(f){var on=fix.indexOf(r.dataset.uuid)>=0;f.classList.toggle('fixado',on);"
@@ -646,12 +662,36 @@ JS_MANAGER_VIVO = (
     # [UX-032] Host inativo oculto: some da lista; um aviso diz quantos e
     # deixa mostrar de novo. Agente que volta a falar reaparece sozinho.
     "var esc=r.dataset.inativo==='1'&&ocu.indexOf(r.dataset.uuid)>=0;if(esc)n++;"
-    "r.style.display=esc&&!mostrarOcultos?'none':'';r.classList.toggle('oculto-visivel',esc&&mostrarOcultos);"
+    "var ok=passa(r);if(ok&&!(esc&&!mostrarOcultos))vis++;"
+    "r.style.display=(esc&&!mostrarOcultos)||!ok?'none':'';r.classList.toggle('oculto-visivel',esc&&mostrarOcultos);"
     "var h=r.querySelector('.ocultar');if(h)h.title=esc?'Voltar a mostrar este host':"
     "'Ocultar este host inativo da lista';});"
     "var av=document.getElementById('ocultos-aviso');if(av){av.innerHTML=n?n+' host(s) inativo(s) "
     "oculto(s): <a href=\\'#\\' id=\\'mostra-ocultos\\' style=\\'color:#ffd166\\'>'+"
-    "(mostrarOcultos?'esconder':'mostrar')+'</a>':'';}}"
+    "(mostrarOcultos?'esconder':'mostrar')+'</a>':'';}"
+    "var fc=document.getElementById('filtro-contagem');if(fc)fc.textContent="
+    "(fl.st||fl.sev||fl.q)?vis+' / '+ls.length:'';}"
+    "function marcarCab(so){document.querySelectorAll('table.tab-manager th[data-ordem]')"
+    ".forEach(function(th){var on=!!(so&&so.col===th.dataset.ordem);"
+    "th.classList.toggle('ord-asc',on&&so.dir!=='desc');th.classList.toggle('ord-desc',on&&so.dir==='desc');"
+    "th.setAttribute('aria-sort',on?(so.dir==='desc'?'descending':'ascending'):'none');});}"
+    "function ordenarPor(th){var o=ler(),c=th.dataset.ordem;"
+    "o.sort=(o.sort&&o.sort.col===c&&o.sort.dir!=='desc')?{col:c,dir:'desc'}:{col:c,dir:'asc'};"
+    "gravar(o);aplicar();}"
+    "document.addEventListener('click',function(ev){var th=ev.target.closest&&"
+    "ev.target.closest('table.tab-manager th[data-ordem]');"
+    "if(!th||ev.target.closest('.col-grip,#alterna-densidade'))return;ordenarPor(th);});"
+    "document.addEventListener('keydown',function(ev){if(ev.key!=='Enter')return;"
+    "var th=ev.target.closest&&ev.target.closest('table.tab-manager th[data-ordem]');"
+    "if(th&&ev.target===th){ev.preventDefault();ordenarPor(th);}});"
+    "function salvaFiltro(){var o=ler();o.filtro={st:(document.getElementById('f-status')||{}).value||'',"
+    "sev:(document.getElementById('f-sev')||{}).value||'',q:(document.getElementById('f-busca')||{}).value||''};"
+    "gravar(o);aplicar();}"
+    "document.addEventListener('change',function(ev){if(ev.target.closest&&ev.target.closest('.filtros-lista'))salvaFiltro();});"
+    "document.addEventListener('input',function(ev){if(ev.target.id==='f-busca')salvaFiltro();});"
+    "function lerFiltros(){var f=ler().filtro||{},s=document.getElementById('f-status'),"
+    "v=document.getElementById('f-sev'),q=document.getElementById('f-busca');"
+    "if(s)s.value=f.st||'';if(v)v.value=f.sev||'';if(q)q.value=f.q||'';}"
     "var mostrarOcultos=false;"
     "document.addEventListener('click',function(ev){var m=ev.target.closest&&ev.target.closest('#mostra-ocultos');"
     "if(!m)return;ev.preventDefault();mostrarOcultos=!mostrarOcultos;aplicar();});"
@@ -670,7 +710,7 @@ JS_MANAGER_VIVO = (
     "if(i>=0)o.fixos.splice(i,1);else o.fixos.push(u);}"
     "else if(b.classList.contains('ocultar')){o.ocultos=o.ocultos||[];var x=o.ocultos.indexOf(u);"
     "if(x>=0)o.ocultos.splice(x,1);else o.ocultos.push(u);}"
-    "else{var k=o.ordem.indexOf(u),d=b.dataset.dir==='up'?-1:1,j=k+d;"
+    "else{o.sort=null;var k=o.ordem.indexOf(u),d=b.dataset.dir==='up'?-1:1,j=k+d;"
     "if(k>=0&&j>=0&&j<o.ordem.length){o.ordem[k]=o.ordem[j];o.ordem[j]=u;}}"
     "gravar(o);aplicar();}"
     # [AUD-080] Um pedido de cada vez, e 401 para a atualizacao: com a
@@ -694,7 +734,8 @@ JS_MANAGER_VIVO = (
     "falhas++;var e=document.getElementById('estado-atualizacao');"
     "if(e){e.textContent='falha ao atualizar ('+falhas+'), tentando de novo';e.style.color='#ff8c42';}});}"
     "relogio=setInterval(atualizar,30000);"
-    "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',aplicar);else aplicar();"
+    "function inicio(){lerFiltros();aplicar();}"
+    "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inicio);else inicio();"
     "})();</script>")
 
 
@@ -950,7 +991,7 @@ def resumo_por_host(itens, minutos_do_mes=44640):
             "<a href='/timeline?agent=%s&amp;min=%d'>%s</a></div></details>"
             % (_esc(lista[0].get("host") or u), len(lista), _esc(t("capturas")),
                _esc(t("pior severidade:")), cor,
-               _esc(t(NOME_DA_SEVERIDADE.get(pior, pior))) if pior else "-",
+               _esc(t(NOME_DA_SEVERIDADE.get(pior, pior))) if pior else _esc(t("sem achados")),
                _esc(u), _esc(ultima.get("id")), _esc(t("ultima captura")),
                _esc(ultima.get("id")),
                _esc(u), _esc(t("calendario deste host")),
@@ -960,6 +1001,77 @@ def resumo_por_host(itens, minutos_do_mes=44640):
             % (_esc(t("Hosts neste mes")),
                _esc(t("Clique no host para abrir o resumo; o atalho leva a captura mais "
                       "recente dele.")), "".join(blocos)))
+
+
+# [UX-037] Tela Saude: cartoes de resumo, tabela de contato e metricas.
+CSS_SAUDE = (
+    ".saude-cartoes{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 14px}"
+    ".saude-cartao{background:#1e1e1e;border:1px solid #333;border-radius:6px;"
+    "padding:8px 12px;min-width:170px;flex:1}"
+    ".saude-cartao .rot{color:#949494;font-size:11px;text-transform:uppercase;letter-spacing:.4px}"
+    ".saude-cartao .val{font-size:20px;color:#e0e0e0;margin-top:2px}"
+    ".saude-cartao .det{color:#a0a0a0;font-size:11px;margin-top:2px}"
+    ".saude-titulo{font-size:14px;font-weight:400;margin:10px 0 6px;color:#ccc}"
+    ".saude-tabela{border-collapse:collapse;width:100%;font-size:12px}"
+    ".saude-tabela th{text-align:left;color:#949494;font-weight:400;font-size:11px;"
+    "border-bottom:1px solid #333;padding:4px 8px}"
+    ".saude-tabela td{border-bottom:1px solid #2a2a2a;padding:4px 8px;color:#ccc}"
+    ".saude-tabela a{color:#4ec9b0;text-decoration:none}"
+    ".saude-estado.ok{color:#51cf66}.saude-estado.mudo{color:#ff6b6b}"
+    ".saude-fraco{color:#949494;font-size:11px}"
+    ".saude-mono{font-family:monospace}.saude-num{text-align:right;white-space:nowrap}"
+    ".saude-tecnicas{margin-top:18px}.saude-tecnicas>summary{cursor:pointer;color:#aaa;"
+    "font-size:12px}")
+
+
+def cartoes_da_saude(metricas):
+    """Cartoes de resumo da tela Saude, lidos da lista de metricas."""
+    from src.core.metricas import PREFIXO
+
+    def valor(nome, **rotulos):
+        for m in metricas:
+            if m.nome == PREFIXO + nome and all(m.rotulos.get(k) == v for k, v in rotulos.items()):
+                return m.valor
+        return None
+
+    def cartao(rotulo, val, det=""):
+        return ("<div class='saude-cartao'><div class='rot'>%s</div><div class='val'>%s</div>"
+                "<div class='det'>%s</div></div>" % (_esc(rotulo), val, det))
+    inicio = valor("start_time_seconds")
+    versao = next((m.rotulos.get("version") for m in metricas if m.nome == PREFIXO + "build_info"), "")
+    saida = cartao(t("Servidor"), _esc(versao or t("nao informada")),
+                   _esc("%s %s" % (t("no ar ha"), _dur_humana(time.time() - inicio)))
+                   if inicio else "")
+    on, off = valor("agents", state="online"), valor("agents", state="offline")
+    saida += cartao(t("Agentes"), "%d / %d" % (on or 0, (on or 0) + (off or 0)),
+                    _esc("%d %s, %d %s" % (on or 0, t("ativos"), off or 0, t("mudos"))))
+    partes = []
+    for s_ in ("Critical", "High", "Medium", "Low"):
+        n = valor("findings", severity=s_)
+        partes.append("<span style='color:%s'>%s %d</span>"
+                      % (risk.CORES.get(s_, "#888"), _esc(t(NOME_DA_SEVERIDADE[s_])), n or 0))
+    saida += cartao(t("Achados (ultima captura de cada host)"), " ".join(partes[:2]),
+                    " ".join(partes[2:]))
+    cap = valor("captures")
+    pend, falha = valor("ingest_queue", state="pending"), valor("ingest_queue", state="failed")
+    saida += cartao(t("Capturas guardadas"), "%d" % (cap or 0),
+                    _esc("%s: %d %s, %d %s" % (t("fila de ingestao"), pend or 0, t("pendentes"),
+                                               falha or 0, t("com falha"))))
+    enviados = valor("siem_events_sent_total")
+    if enviados is None:
+        saida += cartao(t("SIEM"), _esc(t("desligado")))
+    else:
+        saida += cartao(t("SIEM"), "%d" % enviados,
+                        _esc("%s, %d %s, %d %s" % (t("eventos enviados"),
+                                                   valor("siem_send_errors_total") or 0,
+                                                   t("erros"),
+                                                   valor("siem_events_dropped_total") or 0,
+                                                   t("descartados"))))
+    tam, livre = valor("database_size_bytes"), valor("disk_free_bytes")
+    saida += cartao(t("Banco"), _esc("%.1f MB" % (tam / 1048576.0)) if tam is not None else _esc(t("nao medido")),
+                    _esc("%s: %.1f GB" % (t("livre no disco"), livre / 1073741824.0))
+                    if livre is not None else "")
+    return "<div class='saude-cartoes'>%s</div>" % saida
 
 
 def faixas_agrupadas(faixas, limite=2):
@@ -1482,12 +1594,16 @@ def _filtro_de_etiquetas(filtro, valores, ha_etiquetas=True):
     cadastrar, em vez de listas vazias que parecem nao filtrar.
     """
     from src.core.etiquetas import CAMPOS, CRITICIDADES
+    # [UX-037] "Criticidade" se confundia com a coluna Severidade dos achados:
+    # o bloco diz que sao etiquetas cadastradas do host, e o campo se chama
+    # Importancia na tela (o nome interno continua 'criticidade').
+    rotulos = {"ambiente": t("Ambiente"), "criticidade": t("Importancia"), "dono": t("Dono")}
     partes = []
     for campo in CAMPOS:
         opcoes = CRITICIDADES if campo == "criticidade" else valores.get(campo) or []
         partes.append("%s <select class='si-campo' name='%s' onchange='this.form.submit()'>"
                       "<option value=''>%s</option>%s</select>"
-                      % (_esc(t(campo.capitalize())), campo, _esc(t("todos")),
+                      % (_esc(rotulos.get(campo, campo)), campo, _esc(t("todos")),
                          "".join("<option value='%s'%s>%s</option>"
                                  % (_esc(v), " selected" if filtro.get(campo) == v else "",
                                     _esc(v)) for v in opcoes)))
@@ -1498,8 +1614,28 @@ def _filtro_de_etiquetas(filtro, valores, ha_etiquetas=True):
              "%s</div>" % _esc(t("Nenhum host tem etiquetas ainda: cadastre pelo icone de "
                                  "etiqueta na linha do host (coluna Hostname / UUID).")))
     return ("<form method='get' action='/' class='filtro-etiquetas' "
-            "style='margin-top:6px;font-size:12px'>%s%s%s</form>"
-            % (" ".join(partes), limpar, aviso))
+            "style='margin-top:6px;font-size:12px'><b style='color:#c8a2ff'>%s</b> %s%s%s</form>"
+            % (_esc(t("Etiquetas do host:")), " | ".join(partes), limpar, aviso))
+
+
+def _filtros_da_lista():
+    """
+    [UX-037] Filtros operacionais da lista de hosts: estado do agente, pior
+    severidade dos achados e busca por nome, IP ou FQDN. Aplicados no
+    navegador (sobrevivem a atualizacao de 30 s), sem ida ao servidor.
+    """
+    return ("<div class='filtros-lista' style='margin-top:6px;font-size:12px'>"
+            "<label>%s <select class='si-campo' id='f-status'><option value=''>%s</option>"
+            "<option value='on'>%s</option><option value='off'>%s</option></select></label> "
+            "<label>%s <select class='si-campo' id='f-sev'><option value=''>%s</option>"
+            "<option value='crit'>%s</option><option value='alta'>%s</option>"
+            "<option value='media'>%s</option><option value='com'>%s</option></select></label> "
+            "<label>%s <input class='si-campo' type='search' id='f-busca' placeholder='%s'></label>"
+            " <span id='filtro-contagem' style='color:#949494;font-size:11px'></span></div>"
+            % (_esc(t("Status")), _esc(t("Todos")), _esc(t("Ativos")), _esc(t("Mudos")),
+               _esc(t("Severidade dos achados")), _esc(t("Todas")), _esc(t("Critica")),
+               _esc(t("Alta+")), _esc(t("Media+")), _esc(t("Com achados")),
+               _esc(t("Busca")), _esc(t("hostname, IP ou FQDN"))))
 
 
 def _selo_comando(ultimo):
@@ -3943,11 +4079,44 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                       ).encode("utf-8"))
 
     def _serve_saude(self, controller):
-        """Tela Saude: as mesmas metricas do /metrics, em tabela."""
-        from src.core.metricas import coletar
+        """
+        Tela Saude [UX-037]: cartoes de resumo em palavras, ultimo contato de
+        cada host e, recolhidas no rodape, as mesmas metricas do /metrics.
+        """
+        from src.core.metricas import coletar, _agente_ativo
+        metricas = coletar(controller, __version__, epoch_do_last_seen=epoch_do_last_seen)
+        corpo = ("<style>%s</style>" % CSS_SAUDE) + cartoes_da_saude(metricas)
+        # (b) Ultimo contato por host, com a mesma regra de ativo da tela Hosts.
         linhas = ""
-        for m in coletar(controller, __version__, epoch_do_last_seen=epoch_do_last_seen):
-            # _fmt_datahora ja devolve HTML escapado; o resto e texto.
+        try:
+            agora = time.time()
+            frota = sorted(controller.db.get_fleet_status() or [],
+                           key=lambda a: str(a.get("hostname") or "").lower())
+            for a in frota:
+                u = str(a.get("uuid") or "")
+                if not id_valido(u):
+                    continue
+                idade, ativo = _agente_ativo(a, agora, epoch_do_last_seen)
+                linhas += ("<tr><td><a href='/agent/%s'>%s</a></td>"
+                           "<td><span class='saude-estado %s'>%s</span></td>"
+                           "<td>%s <span class='saude-fraco'>(%s)</span></td></tr>"
+                           % (_esc(u), _esc(a.get("hostname") or u[:8]),
+                              "ok" if ativo else "mudo",
+                              _esc(t("agente ativo") if ativo else t("agente mudo")),
+                              _fmt_datahora(agora - idade),
+                              _esc(_human_age(max(0.0, idade)))))
+        except Exception as exc:
+            controller.logger.warning("[SAUDE] lista de hosts indisponivel: %s", exc)
+        corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela'>"
+                  "<thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>%s</tbody>"
+                  "</table>"
+                  % (_esc(t("Ultimo contato por host")), _esc(t("Host")), _esc(t("Estado")),
+                     _esc(t("Ultimo contato")),
+                     linhas or "<tr><td colspan='3' class='saude-fraco'>%s</td></tr>"
+                     % _esc(t("Nenhum agente registrado."))))
+        # (c) Metricas tecnicas, recolhidas.
+        tecnicas = ""
+        for m in metricas:
             if m.nome.endswith("_start_time_seconds"):
                 valor = "%s (%s)" % (_fmt_datahora(m.valor),
                                      _esc(_human_age(time.time() - m.valor)))
@@ -3958,21 +4127,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             else:
                 valor = _esc(str(m.valor))
             rot = ", ".join("%s=%s" % (k, v) for k, v in sorted(m.rotulos.items()))
-            linhas += ("<tr><td style='font-family:monospace'>%s</td><td>%s</td>"
-                       "<td style='text-align:right;white-space:nowrap'>%s</td>"
-                       "<td style='color:#949494'>%s</td></tr>"
-                       % (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda)))
-        corpo = ("<h2>%s</h2><p style='color:#aaa;font-size:12px'>%s</p>"
-                 "<table class='tabela'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"
-                 "%s</table>"
-                 % (_esc(t("Saude do servidor")),
-                    _esc(t("As mesmas metricas saem em /metrics, no formato do Prometheus "
-                           "(lido tambem pelo OpenTelemetry Collector), com um token da "
-                           "tela Conta no cabecalho Authorization: Bearer.")),
-                    _esc(t("Metrica")), _esc(t("Rotulos")), _esc(t("Valor")),
-                    _esc(t("Descricao")), linhas))
+            tecnicas += ("<tr><td class='saude-mono'>%s</td><td class='saude-fraco'>%s</td>"
+                         "<td class='saude-num'>%s</td><td class='saude-fraco'>%s</td></tr>"
+                         % (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda)))
+        corpo += ("<details class='saude-tecnicas'><summary>%s</summary>"
+                  "<p class='saude-fraco'>%s</p><table class='saude-tabela'><thead><tr>"
+                  "<th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead>"
+                  "<tbody>%s</tbody></table></details>"
+                  % (_esc(t("Metricas tecnicas (/metrics)")),
+                     _esc(t("As mesmas metricas saem em /metrics, no formato do Prometheus "
+                            "(lido tambem pelo OpenTelemetry Collector), com um token da "
+                            "tela Conta no cabecalho Authorization: Bearer.")),
+                     _esc(t("Metrica")), _esc(t("Rotulos")), _esc(t("Valor")),
+                     _esc(t("Descricao")), tecnicas))
         self._set_headers()
-        self.wfile.write(self._pagina(t("Saude"), corpo, refresh=60).encode("utf-8"))
+        self.wfile.write(self._pagina(t("Saude do servidor"), corpo, refresh=60).encode("utf-8"))
 
     def _serve_etiquetas(self, controller, agent_uuid):
         """Formulario das etiquetas de um agente (ambiente, criticidade, dono)."""
@@ -4780,7 +4949,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         opcoes_sev += "".join("<option value='%s'%s>%s</option>"
                               % (s, " selected" if s == sev_filtro else "",
                                  _esc(t(NOME_DA_SEVERIDADE.get(s, s))))
-                              for s in ("Critical", "High", "Medium", "Low"))
+                              for s in ("Critical", "High", "Medium", "Low", "Info"))
         barra_fixa = ("<form method='get' action='/timeline' class='barra-filtros-timeline'>%s"
                       "<label>%s <select class='si-campo' name='agent' "
                       "onchange='this.form.submit()'>%s</select></label>"
@@ -5387,6 +5556,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             host = a.get('hostname') or "Unknown Host"
             ip = a.get('ip_address') or "Unknown IP"
             seen = a.get('last_seen', '')
+            # [UX-037] Chaves de ordenacao da linha (o texto exibido nao ordena).
+            chave_seen = 0.0
+            chave_next = 1e12
 
             # last_seen vem do CURRENT_TIMESTAMP do SQLite, que e UTC. O resto
             # do laudo usa a hora local do host, e misturar fusos numa
@@ -5401,6 +5573,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # carimbo UTC exibido ficava um segundo antes do gravado.
                 local_epoch = epoch_do_last_seen(seen)
                 idade = time.time() - local_epoch
+                chave_seen = local_epoch
                 is_online = idade < 90
                 # A coluna mostra a hora LOCAL curta, que e a que o analista
                 # compara com o relogio dele. O carimbo completo em UTC, que
@@ -5420,6 +5593,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 ciclo = int(a.get('cycle_seconds') or 0)
                 if ciclo:
                     restante = ciclo - idade
+                    chave_next = restante
                     # Atrasar um ciclo inteiro ainda e tolerado; dois ja indica
                     # que o agente parou de conversar.
                     is_online = idade < (ciclo * 2)
@@ -5621,9 +5795,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 " <a class='selo-etiqueta' href='/?%s=%s' title='%s: %s (filtrar)'>%s</a>"
                 % (c, _esc(urlparse.quote(et[c])), c, _esc(et[c]), _esc(et[c]))
                 for c in _CAMPOS_ET if et.get(c))
+            # [UX-037] Botao legivel; sem etiqueta, convida a cadastrar.
             selo_conteiner += (" <a href='/etiquetas/%s' class='selo-etiqueta-editar' "
-                               "title='Editar as etiquetas deste agente'>&#127991;</a>"
-                               % _esc(uuid))
+                               "title='Editar as etiquetas deste agente'>%s</a>"
+                               % (_esc(uuid),
+                                  _esc(t("+ etiqueta")) if not any(et.get(c) for c in _CAMPOS_ET)
+                                  else "&#9998; " + _esc(t("etiquetas"))))
+            sev_n = [int(findings.get(s_) or 0) for s_ in ("Critical", "High", "Medium", "Low")]
+            sev_max = next((4 - i for i, n_ in enumerate(sev_n) if n_), 0)
+            nomes_busca = [a.get('hostname') or "", a.get('fqdn') or ""] + list(
+                a.get('ip_addresses') or []) + [ip] + list(a.get('fqdns') or [])
+            ord_attrs = (" data-k-host='%s' data-k-ip='%s' data-k-fqdn='%s' data-k-sev='%d'"
+                         " data-k-sevmax='%d' data-k-seen='%.0f' data-k-next='%.0f'"
+                         " data-k-uptime='%.0f' data-k-status='%d' data-busca='%s'"
+                         % (_esc(str(a.get('hostname') or "").lower()), _esc(str(ip)),
+                            _esc(str(a.get('fqdn') or "").lower()),
+                            sev_n[0] * 10 ** 9 + sev_n[1] * 10 ** 6 + sev_n[2] * 10 ** 3 + sev_n[3],
+                            sev_max, chave_seen, chave_next,
+                            float(a.get('host_uptime') or -1), 1 if is_online else 0,
+                            _esc(" ".join(str(x) for x in nomes_busca if x).lower())))
             inativo_attr = "" if is_online else " data-inativo='1'"
             ocultar_html = ("" if is_online else
                             "<a href='#' class='ocultar' role='button' title='Ocultar este "
@@ -5637,7 +5827,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "roda quando ele voltar a falar com o servidor. Enfileirar mesmo assim?"
                     % _so_texto(str(a.get('last_seen') or "nao registrado"))))
             rows += celulas_recortaveis(f"""
-            <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}'{inativo_attr} style='background:#252526; border-bottom:1px solid #333; {border_style}'>
+            <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}'{inativo_attr}{ord_attrs} style='background:#252526; border-bottom:1px solid #333; {border_style}'>
                 <td>
                     <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a>{ocultar_html}</span>
                     <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>{selo_conteiner}
@@ -5673,6 +5863,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
              "tabela se atualiza sozinha a cada 30 s, sem recarregar a "
              "pagina'>atualiza a cada 30 s</span></div>"
              % (len(agents), t("agente(s)")))
+            + _filtros_da_lista()
             + _filtro_de_etiquetas(filtro_et, valores_et, bool(etiquetas_todos)),
             nome_tela="Manager")
 
@@ -5703,7 +5894,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             .ordem-ctl {{ float:right; font-size:11px; }}
             .selo-etiqueta {{ font-size:10px; color:#c8a2ff; border:1px solid #6b4fa0;
                               border-radius:3px; padding:0 4px; text-decoration:none; }}
-            .selo-etiqueta-editar {{ font-size:11px; text-decoration:none; }}
+            .selo-etiqueta-editar {{ font-size:10px; text-decoration:none; color:#c8d6e5;
+                                     background:#1e1e1e; border:1px solid #444; border-radius:9px;
+                                     padding:0 6px; white-space:nowrap; }}
+            .selo-etiqueta-editar:hover {{ color:#4ec9b0; border-color:#4ec9b0; }}
+            table.tab-manager th[data-ordem] {{ cursor:pointer; }}
+            table.tab-manager th.ord-asc::after {{ content:" \25B2"; color:#4ec9b0; font-size:9px; }}
+            table.tab-manager th.ord-desc::after {{ content:" \25BC"; color:#4ec9b0; font-size:9px; }}
             .ordem-ctl a {{ text-decoration:none; color:#949494; margin-left:3px; }}
             .ordem-ctl a:hover {{ color:#4ec9b0; }}
             .ordem-ctl a.fixado {{ color:#ffd166; }}
@@ -5858,14 +6055,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <th class="grp-vazio"></th>
             </tr>
             <tr>
-                <th title="Nome curto e UUID estavel da origem da captura"><span id="alterna-densidade" role="button" tabindex="0" aria-expanded="true" aria-label="Recolher os detalhes de todos os hosts" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
-                <th title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
-                <th title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
-                <th title="Achados da ultima captura, por severidade">Severidade{rotulos_de_severidade()}<span class="col-grip" data-col="--m-w-sev"></span></th>
-                <th class="col-agente" title="Momento da ultima captura recebida, hora local e UTC">Last Seen<span class="col-grip" data-col="--m-w-seen"></span></th>
-                <th class="col-agente" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Next / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
-                <th class="col-agente" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Uptime<span class="col-grip" data-col="--m-w-up"></span></th>
-                <th class="col-agente" title="Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar">Status do agente<span class="col-grip" data-col="--m-w-stat"></span></th>
+                <th data-ordem="host" tabindex="0" title="Nome curto e UUID estavel da origem da captura"><span id="alterna-densidade" role="button" tabindex="0" aria-expanded="true" aria-label="Recolher os detalhes de todos os hosts" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
+                <th data-ordem="ip" tabindex="0" title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
+                <th data-ordem="fqdn" tabindex="0" title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
+                <th data-ordem="sev" tabindex="0" title="Achados da ultima captura, por severidade">Severidade{rotulos_de_severidade()}<span class="col-grip" data-col="--m-w-sev"></span></th>
+                <th class="col-agente" data-ordem="seen" tabindex="0" title="Momento da ultima captura recebida, hora local e UTC">Last Seen<span class="col-grip" data-col="--m-w-seen"></span></th>
+                <th class="col-agente" data-ordem="next" tabindex="0" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Next / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
+                <th class="col-agente" data-ordem="uptime" tabindex="0" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Uptime<span class="col-grip" data-col="--m-w-up"></span></th>
+                <th class="col-agente" data-ordem="status" tabindex="0" title="Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar">Status do agente<span class="col-grip" data-col="--m-w-stat"></span></th>
                 <th title="Abrir relatorio, historico, pedir captura agora, cenario de teste (lab), reiniciar">Action</th>
             </tr></thead>
             <tbody>{rows}</tbody>

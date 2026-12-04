@@ -42,6 +42,8 @@ def ler_membro(tar, nome, teto=TETO_DO_MEMBRO):
         raise ErroDeTar("Membro ausente: %s" % nome)
     if not info.isfile():
         raise ErroDeTar("Membro que nao e arquivo regular: %s" % nome)
+    if info.size < 0:
+        raise ErroDeTar("Membro com tamanho negativo: %s" % nome)
     if info.size > teto:
         raise ErroDeTar("Membro maior que o teto (%d bytes): %s" % (teto, nome))
     # Le o tamanho declarado (ja dentro do teto): read(teto + 1) faz o Python
@@ -64,8 +66,13 @@ def gravar_exclusivo(caminho, dado, modo=0o600):
     try:
         with os.fdopen(fd, "wb") as arq:
             fd = None
+            # Modo final pelo descritor, antes de fechar: sem janela em que o
+            # caminho possa ser trocado entre o fechamento e o chmod.
+            if hasattr(os, "fchmod"):
+                os.fchmod(arq.fileno(), modo)
             arq.write(dado)
     finally:
         if fd is not None:
             os.close(fd)
-    os.chmod(caminho, modo)
+    if not hasattr(os, "fchmod"):
+        os.chmod(caminho, modo)

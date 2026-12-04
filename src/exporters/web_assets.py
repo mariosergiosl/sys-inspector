@@ -628,7 +628,8 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .aquisicao-aviso { margin:0 0 12px; padding:8px 12px; border:1px solid var(--red);
     border-left:4px solid var(--red); background:rgba(255,107,107,0.08); color:#f0c0c0;
     font-size:12px; border-radius:3px; }
-.aquisicao-aviso ul { margin:4px 0 0 18px; padding:0; }
+.aquisicao-aviso ul { margin:4px 0 0 18px; padding:0; max-height:40vh; overflow:auto; }
+.aquisicao-aviso > summary { cursor:pointer; }
 /* [F-200] O que a acao destroi. */
 .fnd-impacto { margin:6px 0; padding:6px 9px; border-left:3px solid var(--yel);
     background:rgba(252,196,25,0.07); color:#e8d9a8; font-size:12px; }

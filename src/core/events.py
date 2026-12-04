@@ -392,8 +392,10 @@ def _merece_linha_do_tempo(proc):
 
 def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
     """Uma entrada do bloco logs_do_host como evento da linha do tempo."""
+    # Mascara de novo no servidor: agente antigo manda a mensagem sem mascara.
+    from src.collectors.logs_do_host import mascarar
     if entrada.get("fonte") == "auditd":
-        campos = entrada.get("campos") or {}
+        campos = dict((k, mascarar(v)) for k, v in (entrada.get("campos") or {}).items())
         tipos = [str(t) for t in entrada.get("tipos") or []]
         falhou = (campos.get("res") in ("failed", "0", "no")
                   or campos.get("success") == "no")
@@ -405,7 +407,7 @@ def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
             entrada["ts"], EV_LOG_AUDITD, agent_uuid,
             subject=("%s %s" % ("/".join(tipos), quem)).strip()[:300],
             detail={"fonte": "auditd", "serie": entrada.get("serie"), "campos": campos,
-                    "mensagem": entrada.get("mensagem") or ""},
+                    "mensagem": mascarar(entrada.get("mensagem") or "")},
             severity="Medium" if grave else "", clock_offset=clock_offset,
             capture_id=capture_id)
     prioridade = int(entrada.get("prioridade") if entrada.get("prioridade") is not None else 6)
@@ -413,7 +415,7 @@ def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
     return make_event(
         entrada["ts"], EV_LOG_JOURNALD, agent_uuid,
         subject=("%s%s: %s" % (origem, "[%s]" % entrada["pid"] if entrada.get("pid") else "",
-                               entrada.get("mensagem") or ""))[:300],
+                               mascarar(entrada.get("mensagem") or "")))[:300],
         detail={"fonte": "journald", "prioridade": prioridade,
                 "unidade": entrada.get("unidade"), "ident": entrada.get("ident"),
                 "pid": entrada.get("pid"), "uid": entrada.get("uid")},

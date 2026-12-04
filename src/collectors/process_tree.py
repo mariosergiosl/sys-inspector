@@ -620,6 +620,10 @@ class ProcessNode:
         self.env_risco = None
         self.seguranca = None
         self.ns_diff = None
+        # Tipos de namespace comparados e, no PID 1, os identificadores. Sem a
+        # inicializacao, a reconstrucao no servidor (hasattr) os descartava.
+        self.ns_lidos = []
+        self.ns_ids = {}
 
         # Metrics (Own)
         self.read_bytes_delta = 0

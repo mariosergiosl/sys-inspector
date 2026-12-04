@@ -147,4 +147,7 @@ def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
         saida.append(Metrica("siem_send_errors_total", "counter",
                              "Falhas de envio ao SIEM desde o inicio.",
                              int(getattr(siem, "erros_total", 0))))
+        saida.append(Metrica("siem_events_dropped_total", "counter",
+                             "Eventos descartados com a fila do SIEM cheia desde o inicio.",
+                             int(getattr(siem, "descartados_total", 0))))
     return saida

@@ -1904,9 +1904,13 @@ def render_apontamento_aquisicao(findings):
         alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else "processo sem PID no achado"
         reg = (" | regiao: " + ", ".join(regioes)) if regioes else ""
         itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(titulo), _esc(reg)))
-    return ("<div class='aquisicao-aviso'><b>Este host pede aquisicao de "
-            "memoria</b> antes de qualquer acao de contencao. Motivos:"
-            "<ul>%s</ul></div>" % "".join(itens))
+    # [UX-037] Bloco retratil: com mais de 3 motivos nasce recolhido, para
+    # nao empurrar os achados para fora da tela.
+    return ("<details class='aquisicao-aviso'%s><summary><b>Este host pede aquisicao de "
+            "memoria</b> antes de qualquer acao de contencao (%d %s)</summary>"
+            "<ul>%s</ul></details>"
+            % ("" if len(itens) > 3 else " open", len(itens),
+               "motivo" if len(itens) == 1 else "motivos", "".join(itens)))
 
 
 def render_findings_panel(findings):

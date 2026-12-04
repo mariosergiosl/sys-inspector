@@ -18,6 +18,7 @@
 import base64
 import hmac
 import json
+import threading
 import time
 import urllib.parse as urlparse
 
@@ -33,6 +34,8 @@ ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics")
 JANELA_DE_RECUSAS = 60.0
 MAXIMO_DE_RECUSAS = 20
 _recusas = {}
+# O servidor atende em varias threads: a contagem passa por uma trava.
+_trava_recusas = threading.Lock()
 
 
 def e_rota_de_token(rota):
@@ -44,14 +47,15 @@ def e_rota_de_token(rota):
 def _recusas_demais(endereco, agora=None, somar=False):
     """Conta recusas de token por endereco na janela; True quando passou do maximo."""
     agora = time.time() if agora is None else agora
-    inicio, n = _recusas.get(endereco, (agora, 0))
-    if agora - inicio > JANELA_DE_RECUSAS:
-        inicio, n = agora, 0
-    if somar:
-        n += 1
-        _recusas[endereco] = (inicio, n)
-        if len(_recusas) > 10000:
-            _recusas.clear()
+    with _trava_recusas:
+        inicio, n = _recusas.get(endereco, (agora, 0))
+        if agora - inicio > JANELA_DE_RECUSAS:
+            inicio, n = agora, 0
+        if somar:
+            n += 1
+            _recusas[endereco] = (inicio, n)
+            if len(_recusas) > 10000:
+                _recusas.clear()
     return n > MAXIMO_DE_RECUSAS
 
 

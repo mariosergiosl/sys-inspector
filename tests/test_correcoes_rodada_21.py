@@ -210,7 +210,7 @@ def test_ux_032_agente_em_conteiner(tmp_path, monkeypatch):
 def test_ux_032_selo_e_ocultar_inativo_na_tela_hosts():
     codigo = _codigo()
     assert '.get("execucao") or {}).get("conteiner")' in codigo
-    assert "data-nome='{host}'{inativo_attr} style=" in codigo
+    assert "data-nome='{host}'{inativo_attr}{ord_attrs} style=" in codigo
     assert "&#9660;</a>{ocultar_html}</span>" in codigo and "{host}</a>{selo_conteiner}" in codigo
     assert "t.closest('.fixar,.mover,.ocultar')" in codigo
     assert "r.dataset.inativo==='1'&&ocu.indexOf(r.dataset.uuid)>=0" in codigo

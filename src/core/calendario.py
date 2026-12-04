@@ -298,7 +298,7 @@ CSS = (
     ".cal-marca{display:inline-block;margin-right:6px}"
     ".cal-delta{color:#4ec9b0}.cal-desvio{color:#ffd166}"
     ".cal-lacuna{color:#ff6b6b}"
-    ".cal-legenda{font-size:11px;color:#888;margin:10px 0 18px;line-height:1.7}"
+    ".cal-legenda{font-size:11px;color:#888;margin:4px 0 8px;line-height:1.7}"
     ".cal-horas{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;"
     "margin:10px 0}"
     ".cal-hora{background:var(--drk);border:1px solid #333;border-top-width:4px;"
@@ -422,6 +422,11 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
              "<a href='%s'>&#9654;</a></div>"
              % (link_mes(*anterior), NOMES_MES[mes - 1], ano,
                 link_mes(*proximo)))
+    # [UX-037] Legenda e ajuda acima da grade: no rodape o balao da ajuda
+    # ficava cortado pela borda de baixo da janela.
+    ajuda = bolha("Como ler o calendario",
+                  AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
+    saida += ("<div class='cal-legenda cal-titulo'>%s %s</div>" % (ajuda, legenda))
     saida += "<div class='cal-grade'>"
     saida += "".join("<div class='cal-sem'>%s</div>" % d for d in DIAS_SEMANA)
     for semana in calendar.Calendar(firstweekday=0).monthdatescalendar(ano, mes):
@@ -439,10 +444,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
             saida += ("<a class='%s' href='%s' style='border-left-color:%s' "
                       "title='%s'><div class='cal-num'>%d</div>%s</a>"
                       % (classes, url, cor, dica, d.day, interno))
-    ajuda = bolha("Como ler o calendario",
-                  AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
-    saida += ("</div><div class='cal-legenda cal-titulo'>%s %s</div>"
-              % (ajuda, legenda))
+    saida += "</div>"
     return saida
 
 
