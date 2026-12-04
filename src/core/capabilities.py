@@ -140,6 +140,7 @@ def describe_host():
     return {"detect": detection_capabilities(),
             "generate": generation_capabilities(),
             "coletas": collection_requirements(),
+            "scap_conteudo": _conteudo_scap(),
             "execucao": {"conteiner": em_conteiner()}}
 
 
@@ -160,6 +161,14 @@ def collection_requirements():
     except Exception:
         yara_ok = False
     return {"oscap": _tem("oscap"), "conteudo-scap": conteudo, "yara": yara_ok}
+
+
+def _conteudo_scap():
+    try:
+        from src.core import scap
+        return scap.conteudo_do_host()
+    except Exception:
+        return {}
 
 
 def missing_for_collections(capacidades):

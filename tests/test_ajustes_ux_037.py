@@ -142,7 +142,8 @@ def _achado_memoria(pid):
 def test_aviso_de_aquisicao_e_retratil_e_recolhe_com_mais_de_3_motivos():
     poucos = html_report.render_apontamento_aquisicao([_achado_memoria(i) for i in (1, 2)])
     assert poucos.startswith("<details class='aquisicao-aviso' open>")
-    assert "(2 motivos)" in poucos and "pede aquisicao de memoria" in poucos
+    assert "(2 motivos)" in poucos and "Copiar a memoria antes de conter" in poucos
+    assert "2 processos" in poucos and "se perde" in poucos
     muitos = html_report.render_apontamento_aquisicao([_achado_memoria(i) for i in range(1, 6)])
     assert muitos.startswith("<details class='aquisicao-aviso'><summary>")
     assert "(5 motivos)" in muitos

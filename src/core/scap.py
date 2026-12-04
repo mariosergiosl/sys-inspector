@@ -109,6 +109,31 @@ def candidatos_de_datastream(os_release):
     return ["ssg-%s-ds.xml" % n for n in nomes if n]
 
 
+def conteudo_do_host(os_release=None, dir_ssg=DIR_SSG):
+    """Arquivos de conteudo que o agente procura e os que a pasta tem."""
+    os_release = os_release if os_release is not None else ler_os_release()
+    try:
+        presentes = sorted(n for n in os.listdir(dir_ssg) if n.endswith("-ds.xml"))
+    except OSError:
+        presentes = []
+    return {"esperados": candidatos_de_datastream(os_release), "presentes": presentes,
+            "pasta": dir_ssg}
+
+
+def sem_conteudo_da_versao(esperados, presentes, dir_ssg=DIR_SSG):
+    """
+    Frase para o caso em que o pacote de conteudo esta instalado mas nao traz o
+    arquivo desta versao da distribuicao (Debian 13 com ssg-debian 0.1.76, que
+    traz so Debian 11 e 12, medido em 2026-12-04): reinstalar nao resolve.
+    """
+    return ("o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao "
+            "da distribuicao (procurado: %s; presentes em %s: %s). Reinstalar o pacote nao "
+            "resolve. Sem conteudo oficial para esta versao, a alternativa e apontar "
+            "daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais "
+            "proxima, sabendo que as regras sao de outra versao e o resultado e aproximado."
+            % (", ".join(esperados) or "nenhum", dir_ssg, ", ".join(presentes)))
+
+
 def datastream_do_host(os_release, dir_ssg=DIR_SSG):
     """Caminho do datastream do host, ou None quando o conteudo nao esta instalado."""
     for nome in candidatos_de_datastream(os_release):
@@ -342,7 +367,10 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
             ", ".join(candidatos_de_datastream(os_release)) or "nenhum arquivo previsto",
             dir_ssg, ("presentes, de outras versoes ou distribuicoes: %s" % ", ".join(presentes))
             if presentes else "a pasta nao tem nenhum conteudo SCAP"))
-        bloco["instrucao"] = pacotes_requisitos.instrucao("conteudo-scap", distro)
+        bloco["instrucao"] = (sem_conteudo_da_versao(candidatos_de_datastream(os_release),
+                                                     presentes, dir_ssg)
+                              if presentes else
+                              pacotes_requisitos.instrucao("conteudo-scap", distro))
         return bloco
     bloco["datastream"] = {"caminho": ds, "sha256": _sha256(ds)}
     try:
@@ -576,6 +604,13 @@ def resumo_para_guardar(bloco):
             "contagem": bloco.get("contagem") or {},
             "regras": dict((r["id"], r["resultado"]) for r in bloco.get("regras") or []),
             "cruzamentos": len(bloco.get("cruzamentos") or []),
+            # Titulo e severidade so das violadas, para a tabela da tela sem
+            # guardar o texto das centenas de regras aprovadas.
+            "detalhes": dict((r["id"], {"t": r.get("titulo") or "",
+                                        "s": r.get("severidade") or "unknown"})
+                             for r in bloco.get("regras") or [] if r.get("resultado") in FALHAS),
+            "vistas": sorted(set(c.get("regra") for c in bloco.get("cruzamentos") or []
+                                 if c.get("regra"))),
             "pontuacao": bloco.get("pontuacao")}
 
 

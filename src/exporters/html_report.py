@@ -1900,16 +1900,28 @@ def render_apontamento_aquisicao(findings):
     if not motivos:
         return ""
     itens = []
+    todos_pids = set()
     for pids, titulo, regioes in motivos:
+        todos_pids.update(pids)
         alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else "processo sem PID no achado"
         reg = (" | regiao: " + ", ".join(regioes)) if regioes else ""
         itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(titulo), _esc(reg)))
     # [UX-037] Bloco retratil: com mais de 3 motivos nasce recolhido, para
-    # nao empurrar os achados para fora da tela.
-    return ("<details class='aquisicao-aviso'%s><summary><b>Este host pede aquisicao de "
-            "memoria</b> antes de qualquer acao de contencao (%d %s)</summary>"
-            "<ul>%s</ul></details>"
-            % ("" if len(itens) > 3 else " open", len(itens),
+    # nao empurrar os achados para fora da tela. O resumo diz o que fazer e
+    # por que, sem depender de abrir a lista.
+    n_proc = len(todos_pids)
+    return ("<details class='aquisicao-aviso'%s><summary><b>Copiar a memoria antes de "
+            "conter</b>: %s com sinal de codigo em memoria (regiao gravavel e executavel, "
+            "binario trocado em execucao, biblioteca fora de local confiavel ou processo "
+            "oculto) (%d %s)</summary>"
+            "<p style='margin:6px 0'>Antes de isolar o host, encerrar esses processos ou "
+            "reiniciar, faca a aquisicao da memoria deles: o que esta so em memoria se perde "
+            "com o processo. Em programas com compilacao em tempo de execucao (navegadores, "
+            "Java, Node.js) a regiao gravavel e executavel pode ser normal; confira o "
+            "processo de cada item.</p><ul>%s</ul></details>"
+            % ("" if len(itens) > 3 else " open",
+               ("%d processo" % n_proc if n_proc == 1 else "%d processos" % n_proc)
+               if n_proc else "achados", len(itens),
                "motivo" if len(itens) == 1 else "motivos", "".join(itens)))
 
 
@@ -1975,9 +1987,10 @@ def render_findings_panel(findings):
         "sendo executado por alguem. Se o processo ja nao estiver nesta "
         "captura, a tela diz isso: e resposta, nao falha.</div>", 420)
 
-    # Legenda dos selos de prioridade, explicando que sao clicaveis (filtros).
-    legenda = ("<div style='color:#a0a0a0;font-size:11px;margin:0 0 8px'>"
-               "Prioridade (clique para filtrar):</div>")
+    # Legenda dos selos de prioridade, acima deles: sao clicaveis (filtros).
+    rotulo_prio = ("<div class='fnd-rotulo-prio' style='color:#a0a0a0;font-size:11px;"
+                   "margin:0 0 4px'>Prioridade (clique para filtrar):</div>")
+    legenda = ""
     # [F-431] Resumo no topo, como nas abas novas: quanto do caso cada achado
     # ja liga a processo e a tecnica, e de que coletores ele vem.
     com_proc = sum(1 for f in findings if _pids_do_achado(f))
@@ -1989,7 +2002,7 @@ def render_findings_panel(findings):
                % (len(findings), com_proc, com_tec, len(tecnicas),
                   _esc(", ".join(fontes)))) + legenda
 
-    head = ("<div style='display:flex;align-items:center;justify-content:"
+    head = (rotulo_prio + "<div style='display:flex;align-items:center;justify-content:"
             "space-between'><div class='fnd-summary'>" + "".join(chips) +
             "<span class='fnd-chip fnd-chip-all' onclick=\"filterFindings('')\" "
             "title='Limpa o filtro de severidade e volta a mostrar todos os "

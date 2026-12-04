@@ -265,7 +265,7 @@ def test_laudo_declara_que_o_host_pede_aquisicao_de_memoria():
     """C-046: processo e regiao que motivam."""
     from src.exporters.html_report import render_apontamento_aquisicao
     html = render_apontamento_aquisicao(_achados())
-    assert "pede aquisicao de memoria" in html
+    assert "Copiar a memoria antes de conter" in html
     assert "PID 100" in html and "7f00-7f10" in html
     assert render_apontamento_aquisicao(_achados()[1:]) == ""
 

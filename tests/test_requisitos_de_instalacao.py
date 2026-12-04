@@ -95,7 +95,7 @@ def test_botao_de_avaliar_desligado_com_pedido_em_curso():
     for st in ("PENDING", "SENT"):
         corpo = srv.corpo_da_conformidade("u-1", [], "standard", scap,
                                           [{"id": 2, "command": "scap", "status": st}])
-        assert "href='/cmd/scap/u-1" not in corpo and "aria-disabled='true'" in corpo
+        assert "<a id='scap-avaliar'" not in corpo and "aria-disabled='true'" in corpo
     livre = srv.corpo_da_conformidade("u-1", [], "standard", scap,
                                       [{"id": 2, "command": "scap", "status": "FAILED"}])
     assert "href='/cmd/scap/u-1?perfil=standard'" in livre
@@ -167,7 +167,29 @@ def test_caixa_de_requisitos_usa_o_que_o_agente_reportou():
     html = srv.corpo_da_conformidade("u-1", [], "standard", scap, [], "Debian GNU/Linux 13",
                                      {"oscap": True, "conteudo-scap": False})
     assert "oscap: presente no host" in html
-    assert "Falta no host: conteudo-scap" in html and "arquivos presentes" in html
+    assert "Falta no host: conteudo-scap" in html and "apt install ssg-base ssg-debian" in html
+
+
+def test_pacote_instalado_sem_o_arquivo_da_versao_diz_que_reinstalar_nao_resolve():
+    caps_scap = {"esperados": ["ssg-debian13-ds.xml", "ssg-debian-ds.xml"],
+                 "presentes": ["ssg-debian11-ds.xml", "ssg-debian12-ds.xml"],
+                 "pasta": "/usr/share/xml/scap/ssg/content"}
+    html = srv.corpo_da_conformidade("u-1", [], "standard", scap, [], "Debian GNU/Linux 13",
+                                     {"oscap": True, "conteudo-scap": False}, caps_scap)
+    assert "Reinstalar o pacote nao resolve" in html and "ssg-debian12-ds.xml" in html
+    assert "apt install" not in html.split("Falta no host")[1]
+    cap = srv.coletas_com_instalacao({"coletas": {"conteudo-scap": False},
+                                      "scap_conteudo": caps_scap}, "Debian GNU/Linux 13")
+    assert "Reinstalar o pacote nao resolve" in cap
+
+
+def test_agente_com_conteudo_de_outra_versao_nao_manda_reinstalar(monkeypatch, tmp_path):
+    (tmp_path / "ssg-debian12-ds.xml").write_text("x")
+    monkeypatch.setattr(scap.shutil, "which", lambda n: "/usr/bin/oscap")
+    bloco = scap.avaliar({}, os_release={"id": "debian", "version_id": "13"},
+                         dir_ssg=str(tmp_path))
+    assert "Reinstalar o pacote nao resolve" in bloco["instrucao"]
+    assert "daemon.scap.datastream" in bloco["instrucao"]
 
 
 def test_conteudo_ausente_lista_os_arquivos_presentes(monkeypatch, tmp_path):
@@ -186,3 +208,101 @@ def test_tela_de_um_host_identifica_o_host():
     faixa = srv.faixa_do_host({"uuid": u, "hostname": "debian138", "ip_address": "192.168.56.177",
                                "os_info": "Debian GNU/Linux 13"}, u)
     assert "debian138" in faixa and "Debian GNU/Linux 13" in faixa and "192.168.56.177" in faixa
+
+
+def test_rotulo_de_prioridade_acima_dos_selos():
+    from src.exporters import html_report
+    html = html_report.render_findings_panel([{"severity": "High", "title": "x",
+                                               "description": "", "recommendation": ""}])
+    assert html.index("Prioridade (clique para filtrar)") < html.index("fnd-summary")
+
+
+# ------------------------------------------------------------------------------
+# Tela Conformidade: tabela de regras, resumo visual, requisitos recolhidos,
+# seletor de perfil, deriva compacta e host no cabecalho.
+# ------------------------------------------------------------------------------
+def _rodada_com_detalhes(ident, regras, detalhes=None, vistas=None, perfil="standard"):
+    contagem = {}
+    for v in regras.values():
+        contagem[v] = contagem.get(v, 0) + 1
+    contagem["notselected"] = 1030
+    return {"id": ident, "capture_id": ident, "ts": 1000.0 * ident, "perfil": perfil,
+            "resumo": {"datastream": "ssg-fedora-ds.xml", "contagem": contagem,
+                       "regras": regras, "cruzamentos": len(vistas or []),
+                       "detalhes": detalhes or {}, "vistas": vistas or []}}
+
+
+def test_resumo_guarda_titulo_e_severidade_so_das_violadas():
+    bloco = {"perfil": {"id": "standard"}, "contagem": {}, "cruzamentos": [
+        {"regra": "sshd_disable_root_login", "observado": "x", "pids": [1]}],
+        "regras": [{"id": "sshd_disable_root_login", "resultado": "fail", "titulo": "Root",
+                    "severidade": "medium"},
+                   {"id": "aide_build_database", "resultado": "pass", "titulo": "AIDE",
+                    "severidade": "low"}]}
+    r = scap.resumo_para_guardar(bloco)
+    assert r["detalhes"] == {"sshd_disable_root_login": {"t": "Root", "s": "medium"}}
+    assert r["vistas"] == ["sshd_disable_root_login"]
+
+
+def test_tabela_de_regras_violadas_com_filtros_e_dominio():
+    rod = _rodada_com_detalhes(1, {"audit_rules_dac_modification_chmod": "fail",
+                                   "sshd_disable_root_login": "fail", "x_ok": "pass"},
+                               {"sshd_disable_root_login": {"t": "Disable root", "s": "high"}},
+                               ["sshd_disable_root_login"])
+    html = srv.tabela_de_regras_violadas(rod["resumo"], scap)
+    assert "Regras violadas na ultima rodada (2)" in html
+    assert "data-dom='audit_rules'" in html and "data-dom='sshd'" in html
+    assert "Disable root" in html and "titulo nao guardado" in html
+    assert "id='scap-busca'" in html and "id='scap-sev'" in html and "id='scap-dom'" in html
+    # Alta vem antes da sem severidade.
+    assert html.index("sshd_disable_root_login") < html.index("audit_rules_dac")
+    assert srv.dominio_da_regra("audit_rules_time_stime") == "audit_rules"
+    assert srv.dominio_da_regra("no_empty_passwords") == "no"
+
+
+def test_resumo_visual_ignora_fora_do_perfil():
+    html = srv.resumo_visual_da_rodada({"pass": 27, "fail": 46, "notapplicable": 2,
+                                        "notselected": 1030})
+    assert "<b>37%</b>" in html and "27 de 73" in html and "1030 fora do perfil" in html
+    pil = srv._pilulas_da_contagem({"pass": 27, "fail": 46, "notselected": 1030})
+    assert "27 pass" in pil and "46 fail" in pil and "37%" in pil and "1030" not in pil
+
+
+def test_requisitos_recolhidos_quando_atendidos():
+    rod = _rodada_com_detalhes(1, {"a_b": "fail"})
+    html = srv.corpo_da_conformidade("u-1", [rod], "standard", scap, [], "Fedora",
+                                     {"oscap": True, "conteudo-scap": True})
+    assert "<details class='scap-requisitos-ok'" in html
+    aberto = srv.corpo_da_conformidade("u-1", [], "standard", scap, [], "Fedora",
+                                       {"oscap": False, "conteudo-scap": False})
+    assert "scap-requisitos-ok" not in aberto and "class='scap-requisitos'" in aberto
+
+
+def test_seletor_de_perfil_e_filtro_que_nao_dispara():
+    r1 = _rodada_com_detalhes(1, {"a_b": "fail"}, perfil="stig")
+    r2 = _rodada_com_detalhes(2, {"a_b": "fail"}, perfil="standard")
+    html = srv.corpo_da_conformidade("u-1", [r2, r1], "standard", scap, [], "", None, None,
+                                     "stig")
+    assert "id='scap-perfil'" in html and "<option value='stig'>" in html
+    assert "id='scap-avaliar'" in html
+    assert "href='/conformidade/u-1?perfil=stig'" in html
+    # Os perfis avaliados filtram; nao ha link de pedido com perfil stig.
+    assert "/cmd/scap/u-1?perfil=stig" not in html
+    rodadas = html.split("<h3>Rodadas</h3>")[1]
+    assert rodadas.count("<tr class='item'>") == 1
+
+
+def test_deriva_compacta_sem_mudanca():
+    r1 = _rodada_com_detalhes(1, {"a_b": "fail", "c_d": "pass"})
+    r2 = _rodada_com_detalhes(2, {"a_b": "fail", "c_d": "pass"})
+    html = srv.corpo_da_conformidade("u-1", [r2, r1], "standard", scap)
+    assert "Sem deriva desde a rodada" in html and "1 regra violada" in html
+    assert "Passaram a falhar" not in html
+
+
+def test_tela_de_um_host_sem_titulo_repetido_e_com_link():
+    import inspect
+    fonte = inspect.getsource(srv.ServerHTTPHandler._pagina)
+    assert 'cabeca = "" if uuid_da_tela else' in fonte
+    faixa = srv.faixa_do_host({"uuid": "u", "hostname": "h"}, "u")
+    assert "href='/agent/u'" in faixa

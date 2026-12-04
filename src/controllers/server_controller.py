@@ -1342,8 +1342,10 @@ def coletas_com_instalacao(caps, distro):
         else:
             partes.append("<div class='coleta-falta' style='color:#ffd166;font-size:11px'>"
                           "%s: falta %s<div style='color:#c8d6e5;font-size:10px'>%s"
-                          "</div></div>" % (coleta, _esc(nome), _esc(pacotes_requisitos.instrucao(
-                              nome, distro))))
+                          "</div></div>" % (coleta, _esc(nome), _esc(
+                              _falta_conteudo_scap((caps or {}).get("scap_conteudo"), distro)
+                              if nome == "conteudo-scap" else
+                              pacotes_requisitos.instrucao(nome, distro))))
     return "".join(partes)
 
 
@@ -1370,13 +1372,26 @@ def faixa_do_host(info, uuid):
     """Faixa com o host da tela: nome, IP, sistema e UUID."""
     sistema = (info or {}).get("os_info") or ""
     return ("<div class='faixa-host' style='border-left:3px solid #4ec9b0;background:#1e2a2a;"
-            "padding:6px 12px;margin:0 0 12px'>Host: %s%s</div>"
+            "padding:6px 12px;margin:16px 0 12px'>Host: %s%s <a href='/agent/%s' "
+            "style='margin-left:10px;font-size:12px;color:#4ec9b0'>abrir o relatorio do host"
+            "</a></div>"
             % (_identifica_agente(info, uuid, compacto=True),
                (" <span style='color:#a0a0a0;font-size:11px'>&middot; %s</span>" % _esc(sistema))
-               if sistema else ""))
+               if sistema else "", _esc(uuid)))
 
 
-def requisitos_scap_html(distro, coletas=None):
+def _falta_conteudo_scap(caps_scap, distro):
+    """Texto de 'conteudo-scap' ausente: reinstalar ou falta a versao no pacote."""
+    from src.core import pacotes_requisitos, scap
+    caps_scap = caps_scap or {}
+    if caps_scap.get("presentes"):
+        return scap.sem_conteudo_da_versao(caps_scap.get("esperados") or [],
+                                           caps_scap["presentes"],
+                                           caps_scap.get("pasta") or scap.DIR_SSG)
+    return pacotes_requisitos.instrucao("conteudo-scap", distro)
+
+
+def requisitos_scap_html(distro, coletas=None, caps_scap=None):
     """
     Caixa fixa da tela Conformidade: o que o host precisa ter instalado para o
     OpenSCAP rodar e, pelo que o agente reportou, se ja tem; faltando, o comando
@@ -1391,9 +1406,8 @@ def requisitos_scap_html(distro, coletas=None):
                     "</li>" % _esc(i))
         texto = _esc(pacotes_requisitos.instrucao(i, distro))
         if coletas.get(i) is False:
-            if i == "conteudo-scap" and coletas.get("oscap"):
-                texto += (" O pacote pode estar instalado sem trazer o arquivo desta versao "
-                          "da distribuicao; o motivo do pedido lista os arquivos presentes.")
+            if i == "conteudo-scap":
+                texto = "conteudo-scap: %s" % _esc(_falta_conteudo_scap(caps_scap, distro))
             return "<li style='color:#ffd166'>Falta no host: %s</li>" % texto
         return "<li>%s</li>" % texto
     itens = "".join(_item(i) for i in ("oscap", "conteudo-scap"))
@@ -1420,33 +1434,170 @@ def _botao_scap(agent_uuid, perfil, rotulo, em_andamento):
             % (_esc(agent_uuid), _esc(perfil), rotulo))
 
 
+# Prefixos de ID que agrupam as regras do OpenSCAP por dominio, do mais longo
+# ao mais curto; sem prefixo conhecido, vale a primeira palavra do ID.
+DOMINIOS_SCAP = ("audit_rules", "auditd", "sshd", "accounts", "grub2", "firewalld",
+                 "aide", "rpm", "package", "service", "sysctl", "kernel_module",
+                 "mount_option", "file", "selinux", "coredump", "dconf", "banner")
+
+SEV_SCAP = {"high": ("Alta", "#ff8c42", 0), "medium": ("Media", "#ffd166", 1),
+            "low": ("Baixa", "#6bcB77", 2), "info": ("Info", "#7fb3d5", 3),
+            "unknown": ("Nao informada", "#a0a0a0", 4)}
+
+
+def dominio_da_regra(regra):
+    """Dominio de uma regra pelo prefixo do ID (audit_rules, sshd, accounts...)."""
+    for d in DOMINIOS_SCAP:
+        if regra == d or regra.startswith(d + "_"):
+            return d
+    return regra.split("_")[0] if regra else "outros"
+
+
+def resumo_visual_da_rodada(contagem):
+    """
+    Taxa de conformidade (aprovadas sobre aprovadas mais violadas), barra e
+    cartoes. 'notselected' sao regras fora do perfil e ficam so como nota.
+    """
+    c = dict((k, int(v or 0)) for k, v in (contagem or {}).items())
+    aprov = c.get("pass", 0)
+    viol = c.get("fail", 0) + c.get("error", 0)
+    total = aprov + viol
+    taxa = int(round(100.0 * aprov / total)) if total else 0
+    cartoes = "".join(
+        "<span class='scap-cartao' style='border:1px solid %s;color:%s;border-radius:4px;"
+        "padding:3px 10px;margin-right:6px;font-size:12px'><b>%d</b> %s</span>"
+        % (cor, cor, n, rot) for n, rot, cor in (
+            (aprov, "aprovadas", "#6bcB77"), (viol, "violadas", "#ff4d4d"),
+            (c.get("notapplicable", 0), "nao aplicaveis", "#a0a0a0")))
+    return ("<div class='scap-resumo' style='margin:8px 0 12px'>"
+            "<div style='font-size:13px;margin-bottom:4px'>Conformidade da ultima rodada: "
+            "<b>%d%%</b> (%d de %d regras avaliadas aprovadas)</div>"
+            "<div style='display:flex;height:10px;width:100%%;max-width:600px;border-radius:5px;"
+            "overflow:hidden;background:#333;margin-bottom:6px'>"
+            "<div style='width:%d%%;background:#6bcB77'></div>"
+            "<div style='width:%d%%;background:#ff4d4d'></div></div>%s"
+            "<span style='color:#888;font-size:11px' title='Regras do conteudo SCAP que nao "
+            "fazem parte do perfil avaliado'>%d fora do perfil</span></div>"
+            % (taxa, aprov, total, taxa, 100 - taxa if total else 0, cartoes,
+               c.get("notselected", 0)))
+
+
+def _pilulas_da_contagem(contagem):
+    c = dict((k, int(v or 0)) for k, v in (contagem or {}).items())
+    aprov, viol = c.get("pass", 0), c.get("fail", 0) + c.get("error", 0)
+    total = aprov + viol
+    pil = ("<span style='border:1px solid %s;color:%s;border-radius:10px;padding:0 8px;"
+           "margin-right:4px;font-size:11px' title='%s'>%s</span>")
+    return (pil % ("#6bcB77", "#6bcB77", "aprovadas", "%d pass" % aprov)
+            + pil % ("#ff4d4d", "#ff4d4d", "violadas", "%d fail" % viol)
+            + pil % ("#c8d6e5", "#c8d6e5", "aprovadas sobre avaliadas",
+                     "%d%%" % int(round(100.0 * aprov / total)) if total else "sem avaliadas"))
+
+
+def tabela_de_regras_violadas(resumo, scap):
+    """
+    Regras violadas da rodada em tabela: severidade, dominio, titulo com o ID
+    e se foi vista em execucao, com busca e filtros por severidade e dominio.
+    Rodada gravada antes do titulo e da severidade serem guardados mostra so o ID.
+    """
+    regras = resumo.get("regras") or {}
+    detalhes = resumo.get("detalhes") or {}
+    vistas = set(resumo.get("vistas") or [])
+    falhas = [r for r, v in regras.items() if v in scap.FALHAS]
+    if not falhas:
+        return "<h3>Regras violadas na ultima rodada (0)</h3><p>Nenhuma.</p>"
+
+    def chave(r):
+        sev = (detalhes.get(r) or {}).get("s") or "unknown"
+        return (SEV_SCAP.get(sev, SEV_SCAP["unknown"])[2], dominio_da_regra(r), r)
+    linhas = []
+    dominios = set()
+    for r in sorted(falhas, key=chave):
+        d = detalhes.get(r) or {}
+        sev = d.get("s") if d.get("s") in SEV_SCAP else "unknown"
+        rot, cor, _o = SEV_SCAP[sev]
+        dom = dominio_da_regra(r)
+        dominios.add(dom)
+        titulo = d.get("t") or ""
+        linhas.append(
+            "<tr class='item scap-regra' data-sev='%s' data-dom='%s' data-busca='%s'>"
+            "<td><span style='border:1px solid %s;color:%s;border-radius:3px;padding:0 6px;"
+            "font-size:11px'>%s</span></td><td>%s</td>"
+            "<td>%s<div><code style='color:#949494'>%s</code></div></td><td>%s</td></tr>"
+            % (sev, _esc(dom), _esc((r + " " + titulo).lower()), cor, cor, rot, _esc(dom),
+               _esc(titulo) if titulo else "<span style='color:#888'>titulo nao guardado "
+               "nesta rodada</span>", _esc(r),
+               "<span style='color:#ff4d4d'>sim</span>" if r in vistas else ""))
+    opc_dom = "".join("<option value='%s'>%s</option>" % (_esc(x), _esc(x))
+                      for x in sorted(dominios))
+    opc_sev = "".join("<option value='%s'>%s</option>" % (k, v[0])
+                      for k, v in sorted(SEV_SCAP.items(), key=lambda i: i[1][2]))
+    filtro = ("<div class='scap-filtros' style='margin:4px 0 8px;font-size:12px'>"
+              "<input id='scap-busca' class='si-campo' placeholder='Buscar regra ou titulo' "
+              "oninput='scapFiltra()' style='width:240px'> "
+              "<select id='scap-sev' class='si-campo' onchange='scapFiltra()'>"
+              "<option value=''>Todas as severidades</option>%s</select> "
+              "<select id='scap-dom' class='si-campo' onchange='scapFiltra()'>"
+              "<option value=''>Todos os dominios</option>%s</select></div>"
+              "<script>function scapFiltra(){var b=document.getElementById('scap-busca')"
+              ".value.toLowerCase(),s=document.getElementById('scap-sev').value,"
+              "d=document.getElementById('scap-dom').value;"
+              "document.querySelectorAll('tr.scap-regra').forEach(function(t){"
+              "var ok=(!b||t.getAttribute('data-busca').indexOf(b)>=0)&&"
+              "(!s||t.getAttribute('data-sev')===s)&&(!d||t.getAttribute('data-dom')===d);"
+              "t.style.display=ok?'':'none';});}</script>" % (opc_sev, opc_dom))
+    return ("<h3>Regras violadas na ultima rodada (%d)</h3>%s<table><tr><th>Severidade</th>"
+            "<th>Dominio</th><th>Regra</th><th>Vista em execucao</th></tr>%s</table>"
+            % (len(falhas), filtro, "".join(linhas)))
+
+
 def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None,
-                          distro="", coletas=None):
+                          distro="", coletas=None, caps_scap=None, filtro_perfil=""):
     """HTML da tela /conformidade/<uuid>."""
     em_andamento = scap_em_andamento(pedidos)
+    perfis = sorted(set(r["perfil"] for r in rodadas if r["perfil"]))
+    opcoes = sorted(set([perfil_padrao] + perfis))
+    seletor = ("<label style='font-size:12px'>Perfil: <select id='scap-perfil' class='si-campo' "
+               "onchange=\"var a=document.getElementById('scap-avaliar');if(a)a.href="
+               "'/cmd/scap/%s?perfil='+encodeURIComponent(this.value)\">%s</select></label> "
+               % (_esc(agent_uuid), "".join("<option value='%s'%s>%s</option>" % (
+                   _esc(p), " selected" if p == perfil_padrao else "", _esc(p))
+                   for p in opcoes)))
+    botao = _botao_scap(agent_uuid, perfil_padrao, "Avaliar agora", em_andamento).replace(
+        "<a class='btn'", "<a id='scap-avaliar' class='btn'", 1)
     topo = ("<p style='color:#bbb;font-size:12px'>Avaliacao pelo OpenSCAP com o "
             "conteudo SCAP instalado no host (scap-security-guide). O agente roda a "
             "avaliacao so quando pedida aqui; o resultado chega na captura seguinte, "
             "cruzado com o que ela observou em execucao. O script de correcao e o que "
-            "o proprio OpenSCAP gera: a ferramenta nao o executa.</p>"
-            "<p>%s</p>" % _botao_scap(agent_uuid, perfil_padrao, "Avaliar agora (perfil %s)"
-                                      % _esc(perfil_padrao), em_andamento))
-    topo += requisitos_scap_html(distro, coletas)
+            "o proprio OpenSCAP gera: a ferramenta nao o executa. Um perfil que o conteudo "
+            "do host nao traz volta recusado, com a lista dos perfis disponiveis.</p>"
+            "<p>%s%s</p>" % (seletor, botao))
+    atendidos = (coletas or {}).get("oscap") and (coletas or {}).get("conteudo-scap")
+    if atendidos or (rodadas and not coletas):
+        topo += ("<details class='scap-requisitos-ok' style='margin:6px 0'><summary "
+                 "style='color:#6bcB77;font-size:12px'>Requisitos atendidos neste host: oscap e "
+                 "conteudo SCAP</summary>%s</details>" % requisitos_scap_html(
+                     distro, coletas, caps_scap))
+    else:
+        topo += requisitos_scap_html(distro, coletas, caps_scap)
     topo += estado_do_ultimo_pedido_scap(pedidos)
     if not rodadas:
         return topo + ("<p>Nenhuma avaliacao recebida deste agente. Se o pedido ja foi "
                        "feito, o desfecho aparece na fila de comandos: sem o oscap ou "
                        "sem o conteudo SCAP no host, o agente responde o motivo.</p>")
     ultima = rodadas[0]
-    perfis = sorted(set(r["perfil"] for r in rodadas if r["perfil"]))
-    botoes = " ".join(_botao_scap(agent_uuid, p, _esc(p), em_andamento) for p in perfis)
+    vistas = [r for r in rodadas if not filtro_perfil or r["perfil"] == filtro_perfil]
+    filtro_links = " ".join(
+        "<a class='btn' style='%s' href='/conformidade/%s%s'>%s</a>"
+        % ("background:#1e3a3a" if (p or "") == (filtro_perfil or "") else "",
+           _esc(agent_uuid), ("?perfil=%s" % _esc(p)) if p else "", _esc(p or "todos"))
+        for p in [""] + perfis)
     linhas = "".join(
         "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
         "</tr>"
         % (_fmt_ts(r["ts"]), _esc(r["perfil"]),
            _esc(r["resumo"].get("datastream", "")),
-           _esc(", ".join("%s %s" % (k, v) for k, v in sorted(
-               (r["resumo"].get("contagem") or {}).items()))),
+           _pilulas_da_contagem(r["resumo"].get("contagem")),
            int(r["resumo"].get("cruzamentos") or 0),
            (" ".join("<a class='btn' href='/scap-correcao/%s?rodada=%d&amp;tipo=%s'>%s</a>"
                      % (_esc(agent_uuid), int(r["id"]), t, t)
@@ -1454,31 +1605,35 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None
             if _falhas_da_rodada(r) else
             "<span style='color:#6bcb77'>Nenhuma regra violada (sem correcao necessaria)"
             "</span>"))
-        for r in rodadas)
-    tabela = ("<h3>Rodadas</h3><table><tr><th>Quando</th><th>Perfil</th><th>Conteudo"
-              "</th><th>Resultado por regra</th><th>Violadas e vistas em execucao</th>"
-              "<th>Script de correcao do OpenSCAP</th></tr>%s</table>" % linhas)
+        for r in vistas)
+    tabela = ("<h3>Rodadas</h3><p style='font-size:12px'>Ver rodadas do perfil: %s</p>"
+              "<table><tr><th>Quando</th><th>Perfil</th><th>Conteudo"
+              "</th><th>Resultado</th><th>Violadas e vistas em execucao</th>"
+              "<th>Script de correcao do OpenSCAP</th></tr>%s</table>" % (filtro_links, linhas))
     anterior = next((r for r in rodadas[1:] if r["perfil"] == ultima["perfil"]), None)
     if anterior:
         d = scap.deriva(anterior["resumo"], ultima["resumo"])
-        deriva_html = ("<h3>Deriva desde a rodada de %s (perfil %s)</h3><ul>"
-                       "<li style='color:#ff4d4d'>Passaram a falhar: %s</li>"
-                       "<li style='color:#6bcb77'>Voltaram a passar: %s</li>"
-                       "<li>Novas no conteudo: %s</li><li>Removidas do conteudo: %s</li>"
-                       "</ul>" % (_fmt_ts(anterior["ts"]), _esc(ultima["perfil"]),
-                                  _lista_de_regras(d["passou_a_falhar"]),
-                                  _lista_de_regras(d["voltou_a_passar"]),
-                                  _lista_de_regras(d["novas"]),
-                                  _lista_de_regras(d["removidas"])))
+        if not any(d.values()):
+            n_viol = _falhas_da_rodada(ultima)
+            deriva_html = ("<p style='color:#999;font-size:12px'>Sem deriva desde a rodada de %s "
+                           "(perfil %s): mesmos resultados, %d %s.</p>"
+                           % (_fmt_ts(anterior["ts"]), _esc(ultima["perfil"]), n_viol,
+                              "regra violada" if n_viol == 1 else "regras violadas"))
+        else:
+            deriva_html = ("<h3>Deriva desde a rodada de %s (perfil %s)</h3><ul>"
+                           "<li style='color:#ff4d4d'>Passaram a falhar: %s</li>"
+                           "<li style='color:#6bcb77'>Voltaram a passar: %s</li>"
+                           "<li>Novas no conteudo: %s</li><li>Removidas do conteudo: %s</li>"
+                           "</ul>" % (_fmt_ts(anterior["ts"]), _esc(ultima["perfil"]),
+                                      _lista_de_regras(d["passou_a_falhar"]),
+                                      _lista_de_regras(d["voltou_a_passar"]),
+                                      _lista_de_regras(d["novas"]),
+                                      _lista_de_regras(d["removidas"])))
     else:
-        deriva_html = ("<p style='color:#999'>Deriva: so ha uma rodada do perfil %s; a "
-                       "comparacao comeca na segunda.</p>" % _esc(ultima["perfil"]))
-    falhas = sorted(r for r, v in (ultima["resumo"].get("regras") or {}).items()
-                    if v in scap.FALHAS)
-    falhas_html = ("<h3>Regras violadas na ultima rodada (%d)</h3><p style='font-size:12px'>"
-                   "%s</p>" % (len(falhas), _lista_de_regras(falhas, 400)))
-    outros = "<p>Perfis ja avaliados: %s</p>" % botoes if botoes else ""
-    return topo + outros + deriva_html + falhas_html + tabela
+        deriva_html = ("<p style='color:#999;font-size:12px'>Deriva: so ha uma rodada do perfil "
+                       "%s; a comparacao comeca na segunda.</p>" % _esc(ultima["perfil"]))
+    return (topo + resumo_visual_da_rodada(ultima["resumo"].get("contagem")) + deriva_html
+            + tabela_de_regras_violadas(ultima["resumo"], scap) + tabela)
 
 
 def sbom_da_captura(data, formato, host, agent_uuid, snap_id):
@@ -3388,6 +3543,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if info and info.get("hostname"):
                 titulo = "%s: %s" % (titulo, _esc(info["hostname"]))
         corpo = faixa + corpo
+        cabeca = "" if uuid_da_tela else "<h2 style='margin-top:16px'>%s</h2>" % titulo
         return ("<html><head><meta charset='UTF-8'><title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
@@ -3402,11 +3558,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s%s"
                 "<div class='conteudo'>"
                 "<a class='btn' href='%s'>&larr; {VOLTAR}</a>"
-                "<h2 style='margin-top:16px'>%s</h2>{AVISO}%s</div>{ACOES}</body></html>"
+                "%s{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
                    menu_unico(self.path.split("?")[0]),
                    _cabecalho_identidade("", nome_tela=titulo),
-                   voltar, titulo, corpo)).replace("{ATUALIZA}", atualiza
+                   # Tela de um host: o titulo ja esta no cabecalho e a faixa do
+                   # host o substitui, sem repetir.
+                   voltar, cabeca, corpo)).replace("{ATUALIZA}", atualiza
                                                    ).replace("{AVISO}", aviso_da_acao(self.path), 1
                                                              # A ULTIMA ocorrencia: o corpo vem de dados do host e
                                                              # poderia conter o mesmo texto.
@@ -3867,13 +4025,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         except Exception:
             distro = ""
         try:
-            coletas = ((controller.db.get_capabilities() or {}).get(agent_uuid) or {}).get(
-                "coletas")
+            caps_host = (controller.db.get_capabilities() or {}).get(agent_uuid) or {}
         except Exception:
-            coletas = None
+            caps_host = {}
+        filtro = (urlparse.parse_qs(urlparse.urlparse(self.path).query).get("perfil")
+                  or [""])[0]
+        if not re.match(r"^[A-Za-z0-9_.-]{0,80}$", filtro):
+            filtro = ""
         corpo = corpo_da_conformidade(agent_uuid, rodadas,
                                       perfil_scap_pedido("", controller.config), scap,
-                                      pedidos, distro, coletas)
+                                      pedidos, distro, caps_host.get("coletas"),
+                                      caps_host.get("scap_conteudo"), filtro)
         self._set_headers()
         self.wfile.write(self._pagina("Conformidade (OpenSCAP)", corpo,
                                       voltar="/agent/%s" % agent_uuid).encode("utf-8"))
