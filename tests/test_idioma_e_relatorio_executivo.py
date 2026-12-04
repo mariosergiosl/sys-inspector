@@ -14,7 +14,6 @@ import http.client
 import io
 import logging
 import os
-import re
 import threading
 from http.server import HTTPServer
 

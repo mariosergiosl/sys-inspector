@@ -180,7 +180,7 @@ def test_attack_com_resumo_matriz_controles_e_fonte():
 
 def test_explicacao_dos_sinais_uma_vez_por_relatorio():
     pagina = hr._com_dicionario_de_sinais("<html><body><script>var s='</body>';</script>"
-                                         "</body></html>")
+                                          "</body></html>")
     # Inserido antes do ULTIMO </body>: o primeiro fica dentro de uma string.
     assert pagina.count("window.SI_SINAIS") == 1
     assert pagina.index("window.SI_SINAIS") > pagina.index("var s='</body>'")

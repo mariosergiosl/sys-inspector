@@ -462,11 +462,11 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
             return SAIDA_RECUSA
         gravar(pgpass, conteudo, modo=0o600, guardar_anterior=False)
         dsn = "postgresql://%s@%s:%d/%s?passfile=%s" % (args.pg_user, host_na_url(args.pg_host),
-                                                         args.pg_port, args.pg_db, pgpass)
+                                                        args.pg_port, args.pg_db, pgpass)
         texto = definir(texto, ["storage", "type"], "postgresql")
         texto = definir(texto, ["storage", "postgresql_dsn"], dsn)
         saida("--- SQL para o DBA do servidor %s ---\n%s" % (args.pg_host,
-                                                            sql_para_dba(args.pg_db, args.pg_user)))
+                                                             sql_para_dba(args.pg_db, args.pg_user)))
         ok, motivo = testar(dsn)
         (passos.feito if ok else passos.aviso)(
             "PostgreSQL remoto %s:%d: %s" % (args.pg_host, args.pg_port,

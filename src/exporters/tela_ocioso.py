@@ -259,7 +259,7 @@ def _campo(chave, info):
     else:
         entrada = ("<input name='%s' type='number' step='any' placeholder='%s' value='%s' "
                    "style='width:120px'>" % (chave, _esc(t("usar o global")),
-                                              _esc(valor) if origem == "agente" else ""))
+                                             _esc(valor) if origem == "agente" else ""))
     mostrado = valor
     if tipo == "bool":
         mostrado = t("ligada") if valor else t("desligada")
@@ -333,7 +333,7 @@ def limites_legiveis(pol):
         partes.append("%d %s" % (pol["max_per_agent"], t("por agente")))
     if not partes:
         return t("sem limite")
-    return (", ".join(partes[:-1]) + " " + t("ou") + " " + partes[-1]) if len(partes) > 1         else partes[0]
+    return (", ".join(partes[:-1]) + " " + t("ou") + " " + partes[-1]) if len(partes) > 1 else partes[0]
 
 
 ESTILO_DA_RETENCAO = (
@@ -359,8 +359,8 @@ def corpo_da_retencao(uso):
                 _esc(t("Limpeza manual: com N dias, sai o que tem mais de N dias; com o "
                        "campo vazio, valem os limites do tipo (idade, total e por agente)."))))
     topo = ESTILO_DA_RETENCAO + intro + ("<p style='color:#ccc'>%s <b>%s</b>. %s</p>"
-            % (_esc(t("Modo da retencao:")), _esc(modo or t("nao informado")),
-               _esc(t("No modo forensic nada e apagado, nem pela limpeza manual."))))
+                                         % (_esc(t("Modo da retencao:")), _esc(modo or t("nao informado")),
+                                            _esc(t("No modo forensic nada e apagado, nem pela limpeza manual."))))
     # [UX-031] A lapide ja esta no quadro de abertura; aqui so o que ele nao diz.
     nota = _esc(t("Heartbeats nao entram na cadeia e saem por linha. A limpeza automatica "
                   "das capturas vem desligada: apagar evidencia sozinho nao e decisao de "

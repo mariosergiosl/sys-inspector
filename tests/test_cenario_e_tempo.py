@@ -90,8 +90,10 @@ def test_prova_dos_nove_exige_o_achado_da_tecnica():
     from src.core.detection_check import check_detection, OK, SEM_ROTULO
     ps = "123 python3 /tmp/chaos_artifacts/atomic_t1552_004_chave.py\n"
     arvore = {"123": {"cmd": "python3 /tmp/chaos_artifacts/atomic_t1552_004_chave.py"}}
-    linha = lambda r: [x for x in r["results"]
-                       if x["artifact"] == "atomic_t1552_004_chave"][0]
+
+    def linha(r):
+        return [x for x in r["results"]
+                if x["artifact"] == "atomic_t1552_004_chave"][0]
     sem = check_detection(ps, arvore, achados=[])
     assert linha(sem)["state"] == SEM_ROTULO
     com = check_detection(ps, arvore, achados=[{"technique": "T1552.004",

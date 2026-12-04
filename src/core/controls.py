@@ -293,7 +293,7 @@ def ler_d3fend(caminho):
             "nao_obtidas": sorted(str(t) for t in falhas)}
 
 
-LEITORES ={"ctid_80053": ler_ctid, "ctid_cis": ler_ctid, "olir": ler_olir,
+LEITORES = {"ctid_80053": ler_ctid, "ctid_cis": ler_ctid, "olir": ler_olir,
             "d3fend": ler_d3fend}
 
 

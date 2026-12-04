@@ -17,7 +17,6 @@ import http.client
 import io
 import logging
 import os
-import shutil
 import stat
 import threading
 import urllib.parse
@@ -96,7 +95,7 @@ def test_edicao_mantem_comentario_da_linha_e_insere_chave_ausente():
 def test_edicao_preserva_crlf():
     texto = "daemon:\r\n  capture_every: 3600\r\n"
     assert editar_texto(texto, 60, True) == ("daemon:\r\n  idle_mode: true\r\n"
-                                              "  capture_every: 60\r\n")
+                                             "  capture_every: 60\r\n")
 
 
 def test_sem_bloco_daemon_e_recusado():

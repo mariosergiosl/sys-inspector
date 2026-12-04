@@ -100,6 +100,7 @@ def test_estado_do_postgresql_fora_do_endereco(tmp_path, monkeypatch):
     # Driver presente ou nao, o caso nao abre conexao (_init_db substituido);
     # sem esta troca ele reprovava onde o psycopg2 nao esta instalado (AUD-085).
     monkeypatch.setattr(sqldb, "psycopg2", object())
+
     class Falso(DatabaseManager):
         def _init_db(self):
             pass
@@ -241,7 +242,7 @@ def _cenario(destino, estado, relogio):
     s["retencao"] = politica.apply()
     uso = politica.usage()
     s["uso"] = {k: uso.get(k) for k in ("mode", "snapshots", "tombstones",
-                                         "payload_mb")}
+                                        "payload_mb")}
     s["compactou"] = politica.reclaim_space()
     s["hosts_final"] = db.get_fleet_status()
     s["cadeia_final"] = db.get_custody_chain("a2")

@@ -260,7 +260,6 @@ def test_aud_151_atribuicao_por_fornecedor(tmp_path):
     assert "Canonical" in vulndb.atribuicao("oval", "ubuntu-24.04")
     assert "SUSE" in vulndb.atribuicao("oval", "opensuse.leap.15.6")
     import json
-    import os
     pasta = tmp_path / "vuln"
     pasta.mkdir()
     (pasta / "fontes.json").write_text(json.dumps({"oval-rhel-9": {

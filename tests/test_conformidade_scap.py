@@ -239,7 +239,7 @@ def test_tela_e_relatorio():
     assert "sessao SSH como root (PID 10)" in html and "nao avaliados" in html
     assert "keep_arf = 0" in html
     assert "nao_executado" in render_conformidade({"situacao": "nao_executado",
-                                                    "motivo": "oscap ausente"})
+                                                   "motivo": "oscap ausente"})
     assert render_conformidade(None) == ""
 
 

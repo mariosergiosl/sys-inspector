@@ -203,7 +203,7 @@ def regerar_par_tls(config):
     cert, key = caminhos_tls(config)
     try:
         guardados, nomes, impressao = regerar_certificado(cert, key,
-                                                           extras=nomes_extras_tls(config))
+                                                          extras=nomes_extras_tls(config))
     except Exception as exc:
         print("[FALHA] certificado nao gerado: %s" % exc)
         return 1

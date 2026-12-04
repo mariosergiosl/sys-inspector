@@ -32,7 +32,6 @@
 
 import os
 import logging
-import subprocess
 
 LOG = logging.getLogger("Capabilities")
 

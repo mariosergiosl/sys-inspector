@@ -381,6 +381,7 @@ class DatabaseManager:
                                  "WHERE id = ?", (snap_id,)).fetchone()
             if not r:
                 return None, None
+
             def _j(bruto):
                 try:
                     return json.loads(bruto) if bruto else None

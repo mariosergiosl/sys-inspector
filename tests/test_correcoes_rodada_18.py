@@ -7,7 +7,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import ctypes
 import errno
 import io
 import json

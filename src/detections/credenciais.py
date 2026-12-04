@@ -15,7 +15,7 @@ import re
 
 from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_EBPF, CONF_PROBABLE
 from src.detections._comum import (nome_do_programa, descricao_do_processo,
-                                    programa_instalado)
+                                   programa_instalado)
 
 META = {
     "nome": "credenciais",
@@ -31,7 +31,7 @@ META = {
 ALVOS = (
     (re.compile(r"/\.ssh/id_(rsa|dsa|ecdsa|ed25519)(_sk)?$"), "chave privada SSH de usuario",
      "T1552.004", SEV_HIGH, ("ssh", "ssh-add", "ssh-agent", "ssh-keygen", "scp", "sftp",
-                              "git", "rsync")),
+                             "git", "rsync")),
     (re.compile(r"^/etc/ssh/ssh_host_\w+_key$"), "chave privada SSH do host", "T1552.004",
      SEV_HIGH, ("sshd", "sshd-session", "sshd-auth", "ssh-keygen", "ssh-keysign")),
     (re.compile(r"/\.gnupg/(private-keys-v1\.d/|secring\.gpg$)"), "chaveiro privado do GnuPG",

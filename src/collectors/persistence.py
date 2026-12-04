@@ -474,7 +474,7 @@ def _apply_provenance(finding, path):
     # sugerir que a frota encerra a analise sozinha.
     fora = prov.get("package") is None or (prov.get("packaged") and
                                            prov.get("verified") is False)
-    if fora and SEVERITY_RANK.get(finding.severity, 0) >= SEVERITY_RANK[SEV_MEDIUM]             and not finding.referral:
+    if fora and SEVERITY_RANK.get(finding.severity, 0) >= SEVERITY_RANK[SEV_MEDIUM] and not finding.referral:
         finding.referral = make_referral(
             "Exame do arquivo fora do host: conteudo, quem o criou, quando, e o que ele executa",
             ("arquivo de pacote que nao confere com o pacote" if prov.get("packaged")

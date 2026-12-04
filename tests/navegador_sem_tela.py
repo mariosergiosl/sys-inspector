@@ -60,7 +60,7 @@ def rodar_no_navegador(html, cenario_js, espera_ms=4000):
         "try {\n" + cenario_js + "\n} catch (e) {"
         " document.getElementById('si-erros').textContent += 'cenario: ' + e + '\\n'; }\n"
         "}, 50); });\n</script>")
-        # setTimeout curto: deixa os handlers de load da propria pagina rodarem.
+    # setTimeout curto: deixa os handlers de load da propria pagina rodarem.
     # A ULTIMA ocorrencia: o JavaScript do laudo tem "</body>" dentro de uma
     # string (printStorage), e a primeira cairia no meio do script.
     corte = html.rfind("</body>")

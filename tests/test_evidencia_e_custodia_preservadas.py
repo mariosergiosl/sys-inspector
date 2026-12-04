@@ -28,7 +28,6 @@ import os
 import re
 import sqlite3
 
-import pytest
 
 from src.core.database import DatabaseManager, TOMBSTONE, HAS_PAYLOAD
 from src.core.retention import RetentionPolicy

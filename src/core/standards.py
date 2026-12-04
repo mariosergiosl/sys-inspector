@@ -245,7 +245,7 @@ REQUISITOS_DE_COLETA = (
     {"id": "metodo", "fato": "Registro do metodo: versao do coletor, caso e operador",
      "medir": _medir_metodo,
      "refs": (("ISO27042", "resumo", "recording sufficient information to allow such "
-                                    "processes to be subjected to independent scrutiny"),
+               "processes to be subjected to independent scrutiny"),
               ("ISO27043", "resumo", "incident investigation principles and processes"),
               ("CPP158", "art. 158-B, V", "data, hora e nome de quem coletou e acondicionou"))},
     {"id": "alteracao", "fato": "Minima alteracao do host inspecionado",
@@ -257,7 +257,7 @@ REQUISITOS_DE_COLETA = (
      "refs": (("RFC3227", "4.2", "Access to evidence should be extremely restricted, and "
                                  "should be clearly documented"),
               ("CPP158", "art. 158-E, par. 3", "pessoas que tiverem acesso ao vestigio "
-                                              "armazenado deverao ser identificadas"))},
+               "armazenado deverao ser identificadas"))},
 )
 
 

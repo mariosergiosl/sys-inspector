@@ -20,7 +20,6 @@ import os
 import sqlite3
 import time
 
-import pytest
 
 from src.core.custody import (conferir_na_ingestao, conferir_serie,
                               compute_digest, GENESIS)

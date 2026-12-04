@@ -242,7 +242,9 @@ def ler_arf(caminho):
     """
     titulos, idents, regras = {}, {}, []
     inicio = fim = pontuacao = None
-    tag = lambda nome: "{%s}%s" % (NS_XCCDF, nome)
+
+    def tag(nome):
+        return "{%s}%s" % (NS_XCCDF, nome)
     pilha = []
     for evento, elem in ET.iterparse(caminho, events=("start", "end")):
         # [AUD-136] O pai continua guardando o filho limpo; sem tirar o filho

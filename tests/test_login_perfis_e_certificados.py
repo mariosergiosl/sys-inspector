@@ -421,7 +421,7 @@ def _par_rsa():
     chave = rsa.generate_private_key(65537, 2048, default_backend())
     n = chave.public_key().public_numbers()
     jwk = {"kty": "RSA", "kid": "k1", "n": b64url(n.n.to_bytes((n.n.bit_length() + 7) // 8,
-                                                                 "big")),
+                                                               "big")),
            "e": b64url(n.e.to_bytes(3, "big"))}
     return chave, jwk
 

@@ -240,8 +240,8 @@ def _payload():
     return {"timestamp": 2000.0, "processes": {}, "findings": [],
             "eventos_entre_capturas": {"modo": "hibrido", "desde": 1000.0, "ate": 2000.0,
                                        "descartados": 0, "registros": [
-                dict(_reg("E", "x", "/tmp/x"), ts=1500.0, gatilho="executavel_inseguro"),
-                dict(_reg("U", "rm"), ts=1600.0)]},
+                                           dict(_reg("E", "x", "/tmp/x"), ts=1500.0, gatilho="executavel_inseguro"),
+                                           dict(_reg("U", "rm"), ts=1600.0)]},
             "escalation": {"gatilho": {"regra": "executavel_inseguro",
                                        "descricao": "programa executado de /tmp",
                                        "registro": _reg("E", "x", "/tmp/x")},

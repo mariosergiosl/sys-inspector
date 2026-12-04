@@ -678,7 +678,7 @@ class SysInspectorEngine:
 
         elif ev_type == 'F':  # [F-436] setuid ou setgid ligado
             marca = "%s (modo %o)" % (filename or "(caminho ilegivel)",
-                                     int(getattr(event, "valor", 0)) & 0o7777)
+                                      int(getattr(event, "valor", 0)) & 0o7777)
             if (marca not in node.setid_changes
                     and len(node.setid_changes) < MAX_NOMES_POR_PROCESSO):
                 node.setid_changes.append(marca)

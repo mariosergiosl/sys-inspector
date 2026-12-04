@@ -51,7 +51,7 @@ def test_sinal_sem_disparo_leva_a_chave_e_o_relatorio_traz_a_explicacao():
         assert "data-sig='%s'" % chave in demais, campo
     pagina = hr._com_dicionario_de_sinais("<html><body>x</body></html>")
     for _campo, _rotulo, _modo, chave in hr._PROBE_SIGNAL_ROWS:
-        assert _explicacao(chave).split(":")[0][:30] in pagina.replace("\/", "/")
+        assert _explicacao(chave).split(":")[0][:30] in pagina.replace(r"\/", "/")
 
 
 def test_disparado_continua_no_topo_com_explicacao():

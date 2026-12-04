@@ -572,7 +572,7 @@ def test_toda_tecnica_citada_no_codigo_tem_verbete():
 
 
 def test_duas_rodadas_de_cenario_no_mesmo_segundo_tem_logs_distintos(tmp_path,
-                                                                    monkeypatch):
+                                                                     monkeypatch):
     """
     Defeito do proprio lote, achado pela suite na .161 em 2026-11-23: com nome
     instante+pid e O_EXCL, a segunda rodada no mesmo segundo era abortada.

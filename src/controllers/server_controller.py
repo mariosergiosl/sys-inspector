@@ -2958,12 +2958,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        _barra_navegacao(self.path.split("?")[0]),
                        nome_tela=titulo),
                    voltar, titulo, corpo)).replace("{ATUALIZA}", atualiza
-                   ).replace("{AVISO}", aviso_da_acao(self.path), 1
-                   # A ULTIMA ocorrencia: o corpo vem de dados do host e
-                   # poderia conter o mesmo texto.
-                   ).replace("{VOLTAR}", t("Voltar"), 1
-                   )[::-1].replace("{ACOES}"[::-1],
-                                   (JS_ACOES_POST + JS_AJUDA)[::-1], 1)[::-1]
+                                                   ).replace("{AVISO}", aviso_da_acao(self.path), 1
+                                                             # A ULTIMA ocorrencia: o corpo vem de dados do host e
+                                                             # poderia conter o mesmo texto.
+                                                             ).replace("{VOLTAR}", t("Voltar"), 1
+                                                                       )[::-1].replace("{ACOES}"[::-1],
+                                                                                       (JS_ACOES_POST + JS_AJUDA)[::-1], 1)[::-1]
 
     # Quantas capturas a linha do tempo percorre. Cada uma exige decifrar um
     # laudo inteiro, entao a janela e curta de proposito: cobre o passado
@@ -3427,7 +3427,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return
         corpo = item["texto"].encode("utf-8")
         nome = "openscap-correcao_%s_rodada-%s.%s" % (agent_uuid[:12], rodada,
-                                                       "sh" if tipo == "bash" else "yml")
+                                                      "sh" if tipo == "bash" else "yml")
         # [AUD-140] O script sai da evidencia do host: o download vai ao registro.
         self._registrar_acesso(controller, agent_uuid, None,
                                acao="baixou correcao do OpenSCAP")
@@ -4103,8 +4103,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         p.append(("hora", h))
                     if agente:
                         p.append(("agent", agente))
-                    for t in tipos:
-                        p.append(("type", t))
+                    for tipo in tipos:
+                        p.append(("type", tipo))
                     return "/timeline?" + urlparse.urlencode(p)
                 faixa_horas = calendario.render_horas_achados(
                     eventos_dia, _link_hora, hora_ev)
@@ -4196,13 +4196,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           % (selos, _esc(c.title), _esc(c.description),
                              _esc(c.recommendation)))
             topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
-                    "Leitura da sequencia</h3>"
-                    "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
-                    "Sinais que isolados nao justificariam acao e que, juntos, "
-                    "descrevem uma so coisa. Nenhuma destas afirmacoes conclui "
-                    "comprometimento: dizem o que foi observado e o que "
-                    "verificar.</p>%s<hr style='border:none;border-top:1px "
-                    "solid #2a2a2a;margin:22px 0'>" % itens)
+                     "Leitura da sequencia</h3>"
+                     "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
+                     "Sinais que isolados nao justificariam acao e que, juntos, "
+                     "descrevem uma so coisa. Nenhuma destas afirmacoes conclui "
+                     "comprometimento: dizem o que foi observado e o que "
+                     "verificar.</p>%s<hr style='border:none;border-top:1px "
+                     "solid #2a2a2a;margin:22px 0'>" % itens)
 
         linhas = ""
         anterior = None
@@ -4370,8 +4370,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 params = [("min", min_ if min_ is not None else minutos)]
             if agent:
                 params.append(("agent", agent))
-            for t in (types or []):
-                params.append(("type", t))
+            for tipo in (types or []):
+                params.append(("type", tipo))
             return "/timeline?" + urlparse.urlencode(params)
 
         atalhos = ""
@@ -4862,8 +4862,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='color:#888;width:90px'>%s</td>"
                        "<td style='color:#aaa; font-size:11px'>%s%s</td></tr>"
                        % (r["id"], acao,
-                          _identifica_agente(frota.get(r["agent_uuid"]), compacto=True, uuid=
-                                             r["agent_uuid"]),
+                          _identifica_agente(frota.get(r["agent_uuid"]), compacto=True, uuid=r["agent_uuid"]),
                           cor, r["status"], _fmt_datahora(r["created_at"]),
                           espera, duracao,
                           _esc(r.get("requested_by") or "nao registrado"),

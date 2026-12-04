@@ -166,7 +166,7 @@ def oval(tmp_path):
         _definicao(4, "CVE-2026-0004", _crit(_folha(1), _folha(6))),
         _definicao(5, "CVE-2026-0005", _crit(_folha(1), _folha(7))),
         _definicao(6, "CVE-2026-0006", _crit(_folha(1), _crit(_folha(4), _folha(2),
-                                                             operador="OR"))),
+                                                              operador="OR"))),
     ]
     return _oval(str(tmp_path / "teste.xml.gz"), defs, testes, objetos, estados)
 
@@ -585,7 +585,7 @@ def _resultado_avaliado(tmp_path, oval):
 class _Arvore(object):
     def __init__(self, escutando):
         self.nodes = dict((pid, type("N", (), {"listening": ["0.0.0.0:443"] if pid in escutando
-                                                             else []})())
+                                               else []})())
                           for pid in (10, 20))
 
 

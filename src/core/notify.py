@@ -67,6 +67,7 @@ def sem_segredo(texto, segredo):
     texto = str(texto)
     return texto.replace(segredo, "***") if segredo else texto
 
+
 # Silencio para o mesmo achado, em segundos. Uma hora e o intervalo em que
 # reavisar deixa de ser informacao e vira insistencia: quem recebeu ja sabe.
 JANELA_REPETICAO = 3600
@@ -76,6 +77,19 @@ JANELA_REPETICAO = 3600
 MAXIMO_POR_RODADA = 3
 
 TIMEOUT = 10
+
+
+def _ler_segredo(caminho, padrao):
+    """Return the first line of a secret file, or the default when unset or unreadable."""
+    caminho = (caminho or "").strip()
+    if not caminho:
+        return padrao
+    try:
+        with open(caminho, "r") as arq:
+            return arq.readline().strip() or padrao
+    except OSError as exc:
+        LOG.error("[NOTIFY] arquivo de segredo ilegivel (%s): %s", caminho, exc.strerror)
+        return padrao
 
 
 class Notifier(object):
@@ -96,6 +110,10 @@ class Notifier(object):
 
         self.telegram_token = cfg.get("telegram_token", "")
         self.telegram_chat = cfg.get("telegram_chat", "")
+        # Token e chat num arquivo proprio (0600), que vence o do config.yaml,
+        # no mesmo molde de daemon.auth_token_file.
+        self.telegram_token = _ler_segredo(cfg.get("telegram_token_file"), self.telegram_token)
+        self.telegram_chat = _ler_segredo(cfg.get("telegram_chat_file"), self.telegram_chat)
         self.webhook_url = cfg.get("webhook_url", "")
         self.verify_tls = bool(cfg.get("verify_tls", True))
 

@@ -686,7 +686,7 @@ class DaemonController:
                           "descricao": "achado novo na captura de escalada: %s"
                                        % (novos[0].get("title") or "")[:120],
                           "achado": {"title": novos[0].get("title"),
-                                     "severity": novos[0].get("severity")},
+                                           "severity": novos[0].get("severity")},
                           "novos": len(novos)}
                 if self.escalada.pedir(pedido):
                     self.logger.warning("[ESCALATION] %d achado(s) novo(s): nova "

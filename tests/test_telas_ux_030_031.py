@@ -76,7 +76,7 @@ def test_ux_031_calendario_e_retencao_sem_texto_repetido():
     assert "Capturas completas e de cenario saem sempre por lapide" not in ret
 
 
-def test_ux_031_conta_com_administracao_separada_e_cartoes_fechados(painel):
+def test_ux_031_conta_com_administracao_separada_e_cartoes_fechados(painel):  # noqa: F811
     from tests.test_login_perfis_e_certificados import _login, _pedido
     for nome, admin in (("chefe", True), ("leitor", False)):
         cookie = _login(painel, nome)
@@ -89,7 +89,7 @@ def test_ux_031_conta_com_administracao_separada_e_cartoes_fechados(painel):
         assert corpo.index("Trocar a senha") < corpo.index("Segundo fator") < corpo.index("Sessao")
 
 
-def test_ux_031_login_centralizado_com_segundo_fator_opcional(painel):
+def test_ux_031_login_centralizado_com_segundo_fator_opcional(painel):  # noqa: F811
     from tests.test_login_perfis_e_certificados import _pedido
     r, corpo = _pedido(painel, "GET", "/login")
     assert r.status == 200 and "justify-content:center" in corpo

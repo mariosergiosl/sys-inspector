@@ -2482,7 +2482,7 @@ def render_attack_panel(findings, controles=None):
         for t in [x.strip() for x in ((info[1] if info else "") or "-").split(",") if x.strip()]:
             por_tatica.setdefault(t, []).append(tid)
     colunas = sorted(por_tatica, key=lambda t: (ordem_taticas.index(t)
-                                                 if t in ordem_taticas else 99, t))
+                                                if t in ordem_taticas else 99, t))
     matriz = ("<div class='atk-matriz'>%s</div>" % "".join(
         "<div class='atk-col'><div class='atk-col-tit'>%s</div>%s</div>" % (
             _esc(t), "".join(
@@ -2642,7 +2642,7 @@ def render_escalada(esc):
     alvo = ""
     if reg:
         alvo = " (PID %s, %s %s)" % (reg.get("pid"), reg.get("comm") or "",
-                                    reg.get("arquivo") or "")
+                                     reg.get("arquivo") or "")
     teto = (" Teto da cadeia atingido: o achado novo desta captura nao disparou "
             "outra." if esc.get("teto_atingido") else "")
     return ("<div class='aviso-escalada' style='border-left:4px solid #ff8c42;"
@@ -2968,13 +2968,13 @@ def generate_report(inventory, process_tree, output_file, version,
         # [F-361] Captura de cenario: a afericao do termometro vem antes de
         # tudo, porque e a resposta que essa captura existe para dar.
         from src.core.cenario import aferir, render_aferimento
-        findings_html = (render_escalada(inventory.get('escalation'))
-            + render_eventos_entre_capturas(
-                inventory.get('eventos_entre_capturas'),
-                inventory.get('eventos_perdidos'))
-            + render_custodia_da_captura(
-            inventory.get('custody_capture')) + render_aferimento(aferir(
-            inventory.get('chaos_check'), inventory.get('processes'), findings))
+        findings_html = (
+            render_escalada(inventory.get('escalation'))
+            + render_eventos_entre_capturas(inventory.get('eventos_entre_capturas'),
+                                            inventory.get('eventos_perdidos'))
+            + render_custodia_da_captura(inventory.get('custody_capture'))
+            + render_aferimento(aferir(inventory.get('chaos_check'),
+                                       inventory.get('processes'), findings))
             + render_desfecho_coletores(inventory.get('collector_outcome'))
             + render_motor_das_sondas(inventory.get('probe_engine'),
                                       inventory.get('probe_engine_comparison'))
@@ -3465,7 +3465,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
                                             "de achado deles nao significa nada "
                                             "encontrado:")),
                          "".join("<li>%s: %s</li>" % (_esc(d.get("coletor", "?")),
-                                                     _esc(d.get("situacao", "?")))
+                                                      _esc(d.get("situacao", "?")))
                                  for d in ruins)))
 
     if isinstance(inventory.get("escalation"), dict) and inventory["escalation"]:
@@ -3479,9 +3479,9 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
     cenario = frase_esc
     if aviso_cenario_em_execucao(process_tree):
         cenario += ("<p class='ex-alerta'>%s</p>"
-                   % _esc(t("Captura feita com o cenario de teste em execucao: os "
-                            "achados misturam artefatos plantados pelo teste com o "
-                            "que mais acontecia no host.")))
+                    % _esc(t("Captura feita com o cenario de teste em execucao: os "
+                             "achados misturam artefatos plantados pelo teste com o "
+                             "que mais acontecia no host.")))
 
     link = ""
     if link_tecnico:

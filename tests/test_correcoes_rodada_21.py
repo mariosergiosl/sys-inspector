@@ -82,7 +82,7 @@ def test_aud_155_log_le_o_agente_por_parse_qs():
 from tests.test_login_perfis_e_certificados import painel  # noqa: E402,F401  (fixture)
 
 
-def test_aud_154_segundo_fator_sem_qr_quando_o_endereco_nao_cabe(painel):
+def test_aud_154_segundo_fator_sem_qr_quando_o_endereco_nao_cabe(painel):  # noqa: F811
     from urllib.parse import quote
     from src.core import autenticacao as aut
     from tests.test_login_perfis_e_certificados import SENHA, _login, _pedido
@@ -204,7 +204,7 @@ def test_ux_032_agente_em_conteiner(tmp_path, monkeypatch):
     import os
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     assert "ENV SI_EM_CONTEINER=1" in open(os.path.join(raiz, "containers", "agent",
-                                                         "Containerfile")).read()
+                                                        "Containerfile")).read()
 
 
 def test_ux_032_selo_e_ocultar_inativo_na_tela_hosts():

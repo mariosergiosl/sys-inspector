@@ -72,6 +72,7 @@ def legenda_das_cores():
             "margin:4px 0 10px'><b style='color:#ccc'>Cores da faixa:</b> %s</div>"
             % itens)
 
+
 # Nome do modulo no log do chaos_maker -> o que ele planta, para dizer em
 # portugues o que ficou de fora.
 MODULOS = {

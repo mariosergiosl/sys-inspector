@@ -124,7 +124,7 @@ def test_registro_de_comandos_vencido_e_resultado_nulo(tmp_path):
 def test_encaminhamento_so_completo_e_so_com_os_tres_campos():
     from src.core.findings import Finding
     f = Finding("t", "Low", "heuristic", referral={"analysis": "memoria", "reason": "r",
-                                     "object": 12, "extra": "x"})
+                                                   "object": 12, "extra": "x"})
     assert f.referral == {"analysis": "memoria", "reason": "r", "object": "12"}
     assert Finding("t", "Low", "heuristic", referral={"analysis": "memoria"}).referral == {}
     assert Finding("t", "Low", "heuristic", referral="texto").referral == {}

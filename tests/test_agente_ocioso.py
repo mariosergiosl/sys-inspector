@@ -14,7 +14,6 @@
 import http.client
 import json
 import logging
-import os
 import struct
 import threading
 import time
@@ -49,7 +48,9 @@ def _raiz(tmp_path, carga="0.50 1.20 0.90 1/200 999", btime=1700000000):
         (tmp_path / ponto).mkdir(exist_ok=True)
     utmp = tmp_path / "var" / "run"
     utmp.mkdir(parents=True)
-    registro = lambda tipo: struct.pack("<h", tipo) + b"\0" * 382
+
+    def registro(tipo):
+        return struct.pack("<h", tipo) + b"\0" * 382
     (utmp / "utmp").write_bytes(registro(2) + registro(7) + registro(7) + registro(8))
     return str(tmp_path)
 

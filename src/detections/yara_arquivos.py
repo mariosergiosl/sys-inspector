@@ -55,6 +55,7 @@ def ler_executavel(contexto, pid, exe, teto):
         if fd is not None:
             os.close(fd)
 
+
 META = {
     "nome": "yara_arquivos",
     "versao": "1.0",

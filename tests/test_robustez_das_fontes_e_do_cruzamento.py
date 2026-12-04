@@ -22,7 +22,7 @@ from src.core import controls, sbom, sqldb, vulndb
 from src.core.vulndb import FonteInvalida
 from src.exporters import html_report as hr
 from tests.test_controles_e_resposta import _resposta_d3fend, _xlsx
-from tests.test_sbom_e_vulnerabilidades import (_crit, _definicao, _estado, _folha,
+from tests.test_sbom_e_vulnerabilidades import (_crit, _definicao, _estado, _folha,  # noqa: F401
                                                 _inventario, _objeto, _oval,
                                                 _resultados, _teste, oval)  # noqa: F401
 

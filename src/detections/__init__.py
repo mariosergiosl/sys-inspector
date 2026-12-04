@@ -142,7 +142,7 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
                 except Exception as exc:
                     LOG.error("[DETECTION] %s falhou: %s", nome, exc)
                     item.update(situacao="falhou", motivo="%s: %s" % (type(exc).__name__,
-                                                                    str(exc)[:200]))
+                                                                      str(exc)[:200]))
         inventario.append(item)
         if desfecho is not None:
             registro = {"coletor": "deteccao %s v%s" % (item["nome"], item.get("versao")),

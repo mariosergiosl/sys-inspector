@@ -72,7 +72,7 @@ def test_leitor_de_texto_nao_levanta(nome, leitor):
             leitor(texto)
         except Exception as exc:   # pragma: no cover (o assert diz qual entrada)
             pytest.fail("%s levantou %s na entrada %d: %r" % (nome, type(exc).__name__, i,
-                                                                texto[:120]))
+                                                              texto[:120]))
 
 
 def test_environ_em_bytes_nao_levanta():
@@ -103,7 +103,7 @@ def test_arf_e_oval_tortos_falham_de_forma_controlada(tmp_path):
                 pass
             except Exception as exc:
                 pytest.fail("%s levantou %s no caso %d" % (leitor.__name__,
-                                                            type(exc).__name__, i))
+                                                           type(exc).__name__, i))
 
 
 def test_arf_nao_le_entidade_externa(tmp_path):

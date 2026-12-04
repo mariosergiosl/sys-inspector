@@ -17,7 +17,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from contextlib import closing
 from http.server import HTTPServer
 
@@ -180,7 +179,7 @@ def test_selo_do_ocioso():
     from src.exporters.tela_ocioso import selo_do_ocioso, VERMELHO, AMBAR, CINZA
     agora = 100000
     a = {"uuid": UUID, "alarmes": {"/etc/ld.so.preload": {"mudanca": "apareceu",
-                                                         "quando": agora - 60},
+                                                          "quando": agora - 60},
                                    "/etc/passwd": {"mudanca": "alterado", "quando": agora - 60}},
          "sugestoes": [{"regra": "x"}, {"regra": "y"}], "heartbeat_em": agora - 30}
     html = selo_do_ocioso(a, agora)
@@ -200,7 +199,7 @@ def test_eventos_do_heartbeat():
         "boot": "reboot_inesperado", "vitais": {"boot": 40}})
     ev = events_from_heartbeat(s, UUID)
     assert [(e["ts"], e["severity"]) for e in ev] == [(50, "High"), (60, "Medium"),
-                                                       (70, "Medium"), (40, "Medium")]
+                                                      (70, "Medium"), (40, "Medium")]
     assert all(e["type"] == EV_HOST for e in ev)
     assert events_from_heartbeat(None, UUID) == []
 

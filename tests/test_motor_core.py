@@ -10,7 +10,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import ctypes
 import io
 import os
 import re
@@ -107,7 +106,9 @@ def test_disponivel_diz_o_que_falta():
         lib.libbpf_major_version = type("F", (), {"__call__": lambda s: v[0]})()
         lib.libbpf_minor_version = type("F", (), {"__call__": lambda s: v[1]})()
         return lib
-    sim = lambda p: True
+
+    def sim(p):
+        return True
     assert bc.disponivel("/o", "6.4.0", existe=lambda p: p != bc.BTF)[1].startswith("kernel sem BTF")
     assert "ring buffer" in bc.disponivel("/o", "5.3.18", existe=sim)[1]
     assert "objeto CO-RE ausente" in bc.disponivel("/o", "6.4", existe=lambda p: p != "/o")[1]
