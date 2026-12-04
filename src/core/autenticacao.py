@@ -80,6 +80,10 @@ ROTAS_DA_CONTA = ('/conta',)
 ROTAS_PUBLICAS = ('/login', '/auth/oidc/login', '/auth/oidc/callback')
 
 SENHA_MINIMA = 12
+# Tokens da API publica de leitura.
+PREFIXO_TOKEN_API = "si_"
+TOKEN_API_DIAS = 90
+TOKEN_API_DIAS_MAXIMO = 365
 PASSO_TOTP = 30
 # Hash de uma senha qualquer, so para gastar o mesmo tempo com usuario que
 # nao existe (calculado uma vez, na primeira necessidade).
@@ -333,6 +337,21 @@ class Autenticacao(object):
                     tentativas INTEGER NOT NULL DEFAULT 0,
                     travado_ate REAL NOT NULL DEFAULT 0,
                     PRIMARY KEY (usuario_id, endereco)
+                )
+            """))
+            # Tokens da API publica de leitura: so o SHA-256 fica guardado, o
+            # valor aparece uma vez, na criacao. O perfil e o do usuario no
+            # momento do uso, nao o da criacao.
+            conn.execute(sqldb.ddl("""
+                CREATE TABLE IF NOT EXISTS painel_tokens_api (
+                    id {ID_AUTO},
+                    hash TEXT NOT NULL UNIQUE,
+                    usuario_id INTEGER NOT NULL,
+                    nome TEXT NOT NULL DEFAULT '',
+                    criado REAL NOT NULL,
+                    expira REAL NOT NULL,
+                    ultimo_uso REAL,
+                    revogado INTEGER NOT NULL DEFAULT 0
                 )
             """))
             conn.execute("CREATE INDEX IF NOT EXISTS idx_painel_sessoes_usuario "
@@ -780,3 +799,79 @@ class Autenticacao(object):
                 "expira > ? AND vista > ? GROUP BY usuario_id",
                 (agora, agora - self.inatividade)).fetchall()
         return dict((int(a), int(b)) for a, b in linhas)
+
+    # ---------------------------------------------------------- tokens da API
+    def criar_token_api(self, usuario_id, nome, dias=TOKEN_API_DIAS, agora=None):
+        """
+        Cria um token da API publica de leitura e devolve o valor, que nao fica
+        guardado em lugar nenhum: so o SHA-256 vai para o banco.
+        """
+        nome = str(nome or "").strip()[:60]
+        if not nome:
+            raise ValueError("De um nome ao token (por exemplo, o script que vai usa-lo).")
+        dias = int(dias)
+        if not 1 <= dias <= TOKEN_API_DIAS_MAXIMO:
+            raise ValueError("Validade entre 1 e %d dias." % TOKEN_API_DIAS_MAXIMO)
+        alvo = self.usuario(usuario_id)
+        if not alvo or alvo["desativado"]:
+            raise ValueError("Usuario inexistente ou desativado.")
+        agora = time.time() if agora is None else agora
+        valor = PREFIXO_TOKEN_API + secrets.token_urlsafe(32)
+        with closing(self._conn()) as conn:
+            conn.execute("INSERT INTO painel_tokens_api (hash, usuario_id, nome, criado, expira) "
+                         "VALUES (?, ?, ?, ?, ?)",
+                         (hashlib.sha256(valor.encode("utf-8")).hexdigest(), int(usuario_id),
+                          nome, agora, agora + dias * 86400))
+            conn.commit()
+        self._registrar(alvo["nome"], "token da API criado", "ok", detalhe=nome,
+                        perfil=alvo["perfil"])
+        return valor
+
+    def tokens_api(self, usuario_id, agora=None):
+        """Tokens do usuario (sem o valor), do mais novo para o mais antigo."""
+        agora = time.time() if agora is None else agora
+        with closing(self._conn()) as conn:
+            linhas = conn.execute(
+                "SELECT id, nome, criado, expira, ultimo_uso, revogado FROM painel_tokens_api "
+                "WHERE usuario_id = ? ORDER BY id DESC", (int(usuario_id),)).fetchall()
+        return [{"id": int(r[0]), "nome": r[1], "criado": float(r[2]), "expira": float(r[3]),
+                 "ultimo_uso": float(r[4]) if r[4] is not None else None,
+                 "valido": not int(r[5]) and float(r[3]) > agora,
+                 "revogado": bool(int(r[5]))} for r in linhas]
+
+    def revogar_token_api(self, token_id, usuario_id, quem):
+        """Revoga um token do proprio usuario. Devolve True quando revogou."""
+        with closing(self._conn()) as conn:
+            cur = conn.execute("UPDATE painel_tokens_api SET revogado = 1 WHERE id = ? AND "
+                               "usuario_id = ? AND revogado = 0", (int(token_id), int(usuario_id)))
+            conn.commit()
+            feito = cur.rowcount > 0
+        if feito:
+            self._registrar(quem, "token da API revogado", "ok", detalhe=str(token_id))
+        return feito
+
+    def principal_do_token(self, token, agora=None):
+        """
+        Quem usa o token (o mesmo dict da sessao) ou None. Token revogado,
+        vencido ou de conta desativada nao vale; o perfil e o atual do usuario.
+        """
+        token = str(token or "")
+        if not token.startswith(PREFIXO_TOKEN_API) or len(token) > 100:
+            return None
+        agora = time.time() if agora is None else agora
+        resumo = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with closing(self._conn()) as conn:
+            linha = conn.execute(
+                "SELECT t.id, t.expira, t.revogado, t.ultimo_uso, u.id, u.nome, u.perfil, "
+                "u.origem, u.desativado, u.emergencia FROM painel_tokens_api t "
+                "JOIN painel_usuarios u ON u.id = t.usuario_id WHERE t.hash = ?",
+                (resumo,)).fetchone()
+            if not linha or int(linha[2]) or int(linha[8]) or agora >= float(linha[1]):
+                return None
+            if linha[3] is None or agora - float(linha[3]) > 30:
+                conn.execute("UPDATE painel_tokens_api SET ultimo_uso = ? WHERE id = ?",
+                             (agora, int(linha[0])))
+                conn.commit()
+        return {"id": int(linha[4]), "nome": linha[5], "perfil": linha[6], "origem": linha[7],
+                "trocar_senha": False, "emergencia": bool(linha[9]), "totp_ligado": False,
+                "sessao_hash": None, "token_api": int(linha[0])}

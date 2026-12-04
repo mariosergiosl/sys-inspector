@@ -1053,6 +1053,23 @@ class DatabaseManager:
             self.logger.error(f"Get Agent Names Failed: {e}")
             return {}
 
+    def get_capture_meta(self, snap_id):
+        """Colunas em claro de uma captura (sem o conteudo), ou None."""
+        cols = ['id', 'timestamp', 'agent_uuid', 'capture_type', 'alert_score', 'is_alert',
+                'digest', 'previous_digest', 'findings_summary', 'purged_at']
+        try:
+            with closing(self._get_conn()) as conn:
+                row = conn.execute("SELECT %s FROM snapshots WHERE id = ?" % ", ".join(cols),
+                                   (int(snap_id),)).fetchone()
+        except Exception as e:
+            self.logger.error(f"Get Capture Meta Failed: {e}")
+            return None
+        if not row:
+            return None
+        item = dict(zip(cols, row))
+        item["findings_summary"] = _json_ou(item.get("findings_summary"), {})
+        return item
+
     def get_snapshot_details(self, snap_id):
         try:
             with closing(self._get_conn()) as conn:

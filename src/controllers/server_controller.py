@@ -1683,6 +1683,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                      ("/executivo/", "abriu o executivo"),
                      ("/normas/", "abriu a visao em 3 camadas"),
                      ("/pacotes/", "abriu os pacotes"), ("/sbom/", "baixou o SBOM"),
+                     ("/stix/", "baixou o STIX"),
                      ("/detalhe/", "abriu o detalhe de processo"),
                      ("/diff/", "comparou capturas"),
                      ("/timeline", "leu para a linha do tempo"))
@@ -2004,6 +2005,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # ?aviso=..., e a comparacao com self.path inteiro dava 404.
         rota = self.path.split('?')[0]
 
+        if rota.startswith(painel_acesso.ROTA_DA_API):
+            # API publica de leitura: o porteiro ja conferiu o token e o perfil.
+            from src.controllers import api_publica
+            api_publica.atender(self, controller)
+            return
+
         if rota == '/conta':
             painel_acesso.tela_conta(self, controller, self.principal)
 
@@ -2137,6 +2144,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self._recusa_id(alvo_sb)
                 return
             self._serve_sbom(controller, alvo_sb)
+
+        elif rota.startswith('/stix/'):
+            # /stix/<uuid>?capture=<id>: bundle STIX 2.1 dos achados.
+            partes_st = rota.strip('/').split('/')
+            alvo_st = partes_st[1] if len(partes_st) == 2 else ""
+            if not id_valido(alvo_st):
+                self._recusa_id(alvo_st)
+                return
+            self._serve_stix(controller, alvo_st)
 
         elif rota == '/queue':
             self._serve_queue(controller)
@@ -2528,6 +2544,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "rel=\"noopener\" title=\"Inventario de pacotes desta captura "
                        "e o SBOM (CycloneDX e SPDX) para baixar (nova aba)\" "
                        "style=\"%s;margin-left:6px\">&#128230; Pacotes / SBOM</a>"
+                       % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
+                    # Achados desta captura em STIX 2.1 (MISP, OpenCTI).
+                    + ("<a href=\"/stix/%s?capture=%d\" title=\"Achados desta captura "
+                       "em STIX 2.1, para importar no MISP ou no OpenCTI\" "
+                       "style=\"%s;margin-left:6px\">&#128279; STIX</a>"
                        % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
@@ -3525,6 +3546,50 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
         momento = _momento_utc_do_arquivo(escolhido.get("timestamp"))
         nome = "sys-inspector_%s_%s_%s.json" % (host, momento, formato)
+        corpo = _json.dumps(documento, indent=1, sort_keys=True).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _serve_stix(self, controller, agent_uuid):
+        """Bundle STIX 2.1 dos achados de uma captura (pedida ou a mais recente)."""
+        import json as _json
+        from src.exporters.stix import bundle_da_captura
+        args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        historico = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
+        if not historico:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        pedida = (args.get("capture") or [None])[0]
+        escolhido = historico[0]
+        if pedida is not None:
+            escolhido = next((c for c in historico if str(c.get("id")) == str(pedida)), None)
+            if escolhido is None:
+                self._responde_erro(404, "Captura nao encontrada para este agente.")
+                return
+        data = controller.decrypt(controller.db.get_snapshot_details(escolhido["id"]))
+        if not data:
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi "
+                                "possivel decifra-la.")
+            return
+        self._registrar_acesso(controller, agent_uuid, escolhido["id"])     # [C-184]
+        host = ""
+        for agente in (controller.db.get_agents() or []):
+            if str(agente.get("uuid")) == agent_uuid:
+                host = str(agente.get("hostname") or "")
+                break
+        documento = bundle_da_captura(data, host or None, agent_uuid, escolhido.get("id"),
+                                      escolhido.get("timestamp") or time.time(), __version__)
+        if documento is None:
+            self._responde_erro(404, "Esta captura nao traz a lista de achados.")
+            return
+        host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
+        momento = _momento_utc_do_arquivo(escolhido.get("timestamp"))
+        nome = "sys-inspector_%s_%s_stix.json" % (host, momento)
         corpo = _json.dumps(documento, indent=1, sort_keys=True).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -5435,6 +5500,9 @@ class ServerController:
         # Aviso ativo. Desligado por padrao: um alerta que sai sem alguem ter
         # pedido e um vazamento, nao uma comodidade.
         self.notifier = Notifier(config)
+        # Saida dos achados ao SIEM por syslog CEF (desligada sem a secao siem).
+        from src.core.saida_cef import SaidaCEF
+        self.siem = SaidaCEF(config, __version__)
         # Linha do tempo, ao lado das capturas e no mesmo banco.
         self.events = EventStore(sqldb.destino_da_config(config['storage']))
         # [C-184] Quem abriu ou baixou cada captura, no mesmo banco.
@@ -5453,6 +5521,10 @@ class ServerController:
         if self.notifier.enabled:
             self.logger.info("[NOTIFY] Alerts enabled from severity %s",
                              self.notifier.min_severity)
+        if self.siem.enabled:
+            self.logger.info("[SIEM] CEF por %s para %s:%s a partir de %s",
+                             self.siem.protocolo, self.siem.host, self.siem.port,
+                             self.siem.min_severity)
         # [C-139, F-037, F-449, F-450] Login do PAINEL: varios usuarios, tres
         # perfis, sessao no servidor. Sempre ligado, inclusive em 127.0.0.1:
         # nao existe mais painel aberto. O network.auth antigo (um usuario so,
@@ -5704,6 +5776,12 @@ class ServerController:
                         self.logger.info("[NOTIFY] %s", r)
             except Exception as e:
                 self.logger.error("[NOTIFY] Failed: %s", e)
+            if self.siem.enabled:
+                link = "%s/agent/%s?capture=%s" % (self.public_url, agent_uuid, snap_id)
+                r = self.siem.enviar(host.get("hostname") or agent_uuid, agent_uuid, snap_id,
+                                     itens_para_alerta(dados), url=link)
+                if r.get("sent"):
+                    self.logger.info("[SIEM] %d evento(s) da captura %s", r["sent"], snap_id)
             desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
             n = self.events.add(events_from_capture(dados, agent_uuid,
                                                     snap_id, desvio))

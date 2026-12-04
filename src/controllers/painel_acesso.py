@@ -17,6 +17,7 @@
 
 import base64
 import hmac
+import json
 import time
 import urllib.parse as urlparse
 
@@ -24,6 +25,8 @@ from src.core import autenticacao as aut
 from src.exporters.html_report import _esc
 
 COOKIE = "si_sessao"
+# API publica de leitura: entra so por token (Bearer).
+ROTA_DA_API = "/api/pub/"
 CARTAO = ("background:#1a1a1a;border:1px solid #333;border-radius:6px;padding:10px 14px;"
           "min-width:280px;flex:1")
 LIMITE_DO_FORMULARIO = 16384
@@ -108,6 +111,18 @@ def _html(h, status, corpo, cookie=None):
     h.wfile.write(dados)
 
 
+def _json_erro(h, status, mensagem, cabecalhos=()):
+    """Erro da API publica em JSON (o cache ja e desligado em toda resposta)."""
+    dados = json.dumps({"erro": mensagem}).encode("utf-8")
+    h.send_response(status)
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Content-Length", str(len(dados)))
+    for nome, valor in cabecalhos:
+        h.send_header(nome, valor)
+    h.end_headers()
+    h.wfile.write(dados)
+
+
 # ------------------------------------------------------------------------------
 # QUEM ESTA PEDINDO
 # ------------------------------------------------------------------------------
@@ -117,10 +132,17 @@ def principal_do_pedido(h, controller):
     usuario local sem segundo fator. None quando nao identificado.
     """
     autz = controller.autenticacao
+    cabecalho = h.headers.get("Authorization") or ""
+    if h.path.split("?")[0].startswith(ROTA_DA_API):
+        # API publica: so token (Bearer). Cookie de sessao nao vale aqui, para
+        # um script nao herdar a sessao do navegador, e o token nao vale nas
+        # telas.
+        if not cabecalho.startswith("Bearer "):
+            return None
+        return autz.principal_do_token(cabecalho[7:].strip())
     sessao = autz.sessao(cookie_do_pedido(h.headers))
     if sessao:
         return sessao
-    cabecalho = h.headers.get("Authorization") or ""
     if cabecalho.startswith("Basic "):
         try:
             nome, _, senha = base64.b64decode(cabecalho[6:].strip()).decode(
@@ -149,6 +171,9 @@ def porteiro(h, controller):
     """
     rota = h.path.split("?")[0]
     if getattr(controller, "autenticacao", None) is None:
+        if rota.startswith(ROTA_DA_API):
+            _json_erro(h, 404, "API indisponivel sem o nucleo de login.")
+            return None
         # Controlador sem o nucleo de login (dubles dos testes de tela): a
         # regra antiga, um usuario so.
         if h._painel_autorizado(controller):
@@ -158,6 +183,11 @@ def porteiro(h, controller):
         h._pede_credencial()
         return None
     principal = principal_do_pedido(h, controller)
+    if principal is None and rota.startswith(ROTA_DA_API):
+        controller.logger.warning("[API] token ausente ou recusado em %s", rota)
+        _json_erro(h, 401, "Token ausente, vencido ou revogado.",
+                   [("WWW-Authenticate", 'Bearer realm="sys-inspector"')])
+        return None
     if principal is None:
         if (h.headers.get("Authorization") or "").startswith("Basic "):
             h.send_response(401)
@@ -173,7 +203,10 @@ def porteiro(h, controller):
     if not aut.pode(principal["perfil"], permissao, controller.autenticacao.analista_com_risco):
         controller.logger.warning("[AUTH] %s (%s) sem permissao %s em %s", principal["nome"],
                                   principal["perfil"], permissao, rota)
-        h._responde_erro(403, "Seu perfil nao tem permissao para esta acao.")
+        if rota.startswith(ROTA_DA_API):
+            _json_erro(h, 403, "O perfil do token nao tem permissao para esta consulta.")
+        else:
+            h._responde_erro(403, "Seu perfil nao tem permissao para esta acao.")
         return None
     return principal
 
@@ -327,10 +360,12 @@ _AVISOS_DA_CONTA = {
     "senha": "Senha trocada; as outras sessoes desta conta foram encerradas.",
     "totp": "Segundo fator ligado.",
     "totp_off": "Segundo fator desligado.",
+    "api_revogado": "Token da API revogado.",
+    "api_recusado": "Token nao revogado: inexistente, de outra conta ou ja revogado.",
 }
 
 
-def tela_conta(h, controller, principal, aviso="", segredo=None):
+def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None):
     """GET /conta: identidade, troca de senha, segundo fator, links por perfil."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     aviso = aviso or _AVISOS_DA_CONTA.get((consulta.get("aviso_conta") or [""])[0], "")
@@ -402,9 +437,48 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
                           + _form_com_senha("totp_iniciar", "Ligar o segundo fator", campo))
     if principal["origem"] == aut.ORIGEM_LOCAL:
         partes.append("</div></div>")
+    partes.append(_cartao_tokens(controller, principal, campo, novo_token))
     partes.append("<h3>Sessao</h3><form method='post' action='/logout'>%s</form>"
                   % _botao("Sair", "#ff8c42"))
     _html(h, 200, h._pagina("Conta", "".join(partes)))
+
+
+def _cartao_tokens(controller, principal, campo, novo_token):
+    """Tokens da API publica de leitura do proprio usuario."""
+    def quando(t):
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "nunca"
+    linhas = []
+    for t in controller.autenticacao.tokens_api(principal["id"]):
+        situacao = ("revogado" if t["revogado"] else "valido" if t["valido"] else "vencido")
+        acao = ""
+        if t["valido"]:
+            acao = ("<form method='post' action='/conta' style='display:inline'>"
+                    "<input type='hidden' name='acao' value='api_revogar'>"
+                    "<input type='hidden' name='id' value='%d'>%s</form>"
+                    % (t["id"], _botao("revogar", "#ff8c42")))
+        linhas.append("<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+                      "<td>%s</td><td>%s</td></tr>"
+                      % (_esc(t["nome"]), quando(t["criado"]), quando(t["expira"]),
+                         quando(t["ultimo_uso"]), situacao, acao))
+    tabela = ("<table><tr><th>Nome</th><th>Criado</th><th>Vence</th><th>Ultimo uso</th>"
+              "<th>Situacao</th><th></th></tr>%s</table>" % "".join(linhas)) if linhas else ""
+    novo = ""
+    if novo_token:
+        novo = ("<p style='color:#ffd166'>Token criado. Copie agora: ele nao aparece de novo."
+                "</p><p><code style='user-select:all'>%s</code></p>"
+                "<p style='font-size:12px;color:#a0a0a0'>Uso: <code>curl -H 'Authorization: "
+                "Bearer &lt;token&gt;' https://&lt;servidor&gt;:8443/api/pub/v1/hosts</code></p>"
+                % _esc(novo_token))
+    return ("<div style='%s;margin:14px 0'><h3 style='margin-top:0'>Tokens da API</h3>"
+            "<p style='font-size:12px;color:#a0a0a0'>Leitura em JSON de hosts, capturas e "
+            "achados em /api/pub/v1, com o perfil desta conta. Cada leitura de captura entra "
+            "no registro de acessos.</p>%s%s"
+            "<form method='post' action='/conta'><input type='hidden' name='acao' "
+            "value='api_criar'><label>Nome<input name='nome' maxlength='60' %s></label>"
+            "<label>Validade em dias (ate %d)<input name='dias' inputmode='numeric' value='%d' "
+            "%s></label>%s</form></div>"
+            % (CARTAO, novo, tabela, campo, aut.TOKEN_API_DIAS_MAXIMO, aut.TOKEN_API_DIAS,
+               campo, _botao("Criar token")))
 
 
 def acao_da_conta(h, controller, principal):
@@ -430,6 +504,17 @@ def acao_da_conta(h, controller, principal):
             segredo = autz.iniciar_totp(principal["id"])
             h.path = "/conta"
             tela_conta(h, controller, principal, segredo=segredo)
+            return
+        if acao == "api_criar":
+            valor = autz.criar_token_api(principal["id"], campos.get("nome"),
+                                         campos.get("dias") or aut.TOKEN_API_DIAS)
+            h.path = "/conta"
+            tela_conta(h, controller, principal, novo_token=valor)
+            return
+        if acao == "api_revogar":
+            ok = autz.revogar_token_api(campos.get("id") or 0, principal["id"],
+                                        principal["nome"])
+            _redireciona(h, "/conta?aviso_conta=" + ("api_revogado" if ok else "api_recusado"))
             return
         if acao == "totp_confirmar":
             autz.confirmar_totp(principal["id"], campos.get("codigo"),

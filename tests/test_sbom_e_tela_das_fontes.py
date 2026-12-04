@@ -123,7 +123,7 @@ def test_nome_dos_arquivos_baixados_em_utc():
     assert srv._momento_utc_do_arquivo(0) == "19700101-000000Z"
     assert srv._momento_utc_do_arquivo(1796000000) == "20261130-005320Z"
     fonte = inspect.getsource(srv)
-    assert fonte.count("_momento_utc_do_arquivo(escolhido.get(\"timestamp\"))") == 2
+    assert fonte.count("_momento_utc_do_arquivo(escolhido.get(\"timestamp\"))") == 3  # SBOM, 3 camadas, STIX
 
 
 def test_sbom_nome_do_arquivo_termina_em_z(servidor):  # noqa: F811
