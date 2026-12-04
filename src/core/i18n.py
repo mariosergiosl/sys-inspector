@@ -312,4 +312,29 @@ INGLES = {
     "Relatorio tecnico": "Technical report",
     "Captura disparada por escalada": "Capture triggered by escalation",
     "Imprimir / PDF": "Print / PDF",
+    # Rodada H (2026-12-04): etiquetas, tela Saude.
+    "Ambiente": "Environment",
+    "Criticidade": "Criticality",
+    "Dono": "Owner",
+    "Etiquetas": "Labels",
+    "Gravar": "Save",
+    "Letras, numeros, espaco e . _ @ -, ate 40 caracteres. Campo vazio remove a etiqueta.":
+        "Letters, digits, space and . _ @ -, up to 40 characters. An empty field removes "
+        "the label.",
+    "Voltar para Hosts": "Back to Hosts",
+    "limpar filtro": "clear filter",
+    "todos": "all",
+    "Etiquetas gravadas.": "Labels saved.",
+    "Saude": "Health",
+    "Saude do servidor": "Server health",
+    "As mesmas metricas saem em /metrics, no formato do Prometheus (lido tambem pelo "
+    "OpenTelemetry Collector), com um token da tela Conta no cabecalho Authorization: "
+    "Bearer.":
+        "The same metrics are served at /metrics in Prometheus format (also read by the "
+        "OpenTelemetry Collector), with a token from the Account screen in the "
+        "Authorization: Bearer header.",
+    "Metrica": "Metric",
+    "Rotulos": "Labels",
+    "Valor": "Value",
+    "Descricao": "Description",
 }

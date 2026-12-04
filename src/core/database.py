@@ -235,7 +235,11 @@ class DatabaseManager:
                                       ("purged_at", "REAL"),
                                       # Resultado da conferencia da custodia
                                       # feita pelo servidor na gravacao.
-                                      ("custody_check", "TEXT")):
+                                      ("custody_check", "TEXT"),
+                                      # Arquivamento frio: arquivo que guarda o
+                                      # conteudo e o SHA-256 dele.
+                                      ("archive_file", "TEXT"),
+                                      ("archive_sha256", "TEXT")):
                     # Confere antes de alterar (sqldb.adicionar_coluna): o
                     # ALTER so roda quando falta a coluna, e um erro de
                     # verdade deixa de ser engolido como "ja existe".
@@ -297,6 +301,18 @@ class DatabaseManager:
                     CREATE TABLE IF NOT EXISTS agent_settings (
                         agent_uuid TEXT PRIMARY KEY,
                         ajustes TEXT NOT NULL,
+                        updated_at REAL,
+                        updated_by TEXT
+                    )
+                """))
+
+                # Etiquetas do agente (ambiente, criticidade, dono) para agrupar
+                # e filtrar os hosts. Tabela propria: a 'agents' e reescrita a
+                # cada check-in.
+                conn.execute(sqldb.ddl("""
+                    CREATE TABLE IF NOT EXISTS agent_labels (
+                        agent_uuid TEXT PRIMARY KEY,
+                        etiquetas TEXT NOT NULL,
                         updated_at REAL,
                         updated_by TEXT
                     )
@@ -403,7 +419,7 @@ class DatabaseManager:
                 saida = []
                 for r in conn.execute(
                         "SELECT id, timestamp, custody, custody_check, "
-                        "CASE WHEN " + HAS_PAYLOAD + " THEN 1 ELSE 0 END "
+                        "CASE WHEN " + HAS_PAYLOAD + " THEN 1 ELSE 0 END, archive_file "
                         "FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
                         (agent_uuid,)):
                     def _j(bruto):
@@ -413,7 +429,8 @@ class DatabaseManager:
                             return None
                     saida.append({"id": r[0], "collected_at": r[1],
                                   "custody": _j(r[2]), "check": _j(r[3]),
-                                  "has_payload": bool(r[4])})
+                                  "has_payload": bool(r[4]),
+                                  "archive_file": r[5]})
                 return saida
         except Exception as e:
             self.logger.error(f"Get Custody Rows Failed: {e}")
@@ -791,6 +808,37 @@ class DatabaseManager:
             self.logger.error(f"Reading agent settings failed: {e}")
             return {}
         return _json_ou(linha[0], {}) if linha else {}
+
+    def count_snapshots(self):
+        """Quantas capturas o banco guarda (lapides incluidas)."""
+        with closing(self._get_conn()) as conn:
+            return conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+
+    def get_agent_labels(self):
+        """Etiquetas de todos os agentes: {uuid: {campo: valor}}."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linhas = conn.execute("SELECT agent_uuid, etiquetas FROM agent_labels").fetchall()
+        except Exception as e:
+            self.logger.error(f"Reading agent labels failed: {e}")
+            return {}
+        return dict((r[0], _json_ou(r[1], {})) for r in linhas)
+
+    def set_agent_labels(self, agent_uuid, etiquetas, quem="dashboard"):
+        """Grava (substitui) as etiquetas do agente. Dict vazio apaga a linha."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("DELETE FROM agent_labels WHERE agent_uuid = ?", (agent_uuid,))
+                if etiquetas:
+                    conn.execute("INSERT INTO agent_labels (agent_uuid, etiquetas, updated_at, "
+                                 "updated_by) VALUES (?, ?, ?, ?)",
+                                 (agent_uuid, json.dumps(etiquetas, sort_keys=True),
+                                  time.time(), str(quem)[:64]))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Storing agent labels failed: {e}")
+            return False
 
     def set_agent_settings(self, agent_uuid, ajustes, quem="dashboard"):
         """Grava (substitui) os ajustes do agente. Dict vazio apaga a linha."""

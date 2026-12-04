@@ -241,6 +241,103 @@ def registrar_acesso_da_linha_de_comando(config, capture_id):
         logging.error("[C-184] Acesso pela linha de comando NAO registrado: %s", exc)
 
 
+def executar_copia_de_seguranca(args, config, config_path):
+    """--backup, --backup-check e --restore. Devolve o codigo de saida."""
+    import time
+    from src.core import backup
+    from src.version import __version__
+    try:
+        if args.backup:
+            arquivo, manifesto = backup.criar(config, config_path, args.backup,
+                                              versao=__version__)
+            print("Copia gravada: %s (%d arquivo(s), modo 0600)"
+                  % (arquivo, len(manifesto["itens"])))
+            for it in manifesto["itens"]:
+                print("  %s  %s" % (it["sha256"], it["origem"]))
+            print("A copia contem a chave privada do analista: guarde-a fora deste "
+                  "servidor e com o mesmo cuidado da chave.")
+            return 0
+        if args.backup_check:
+            manifesto = backup.conferir(args.backup_check)
+            print("Copia integra: %d arquivo(s), SHA-256 conferidos, criada em %s"
+                  % (len(manifesto["itens"]),
+                     time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(manifesto["criado"]))))
+            return 0
+        resultado = backup.restaurar(args.restore, raiz=args.restore_root, forcar=args.force)
+        for caminho in resultado["gravados"]:
+            print("restaurado: %s" % caminho)
+        for caminho in resultado["guardados"]:
+            print("versao anterior guardada: %s" % caminho)
+        if resultado["banco"]:
+            print("banco: integrity_check=%s, %s captura(s)"
+                  % (resultado["banco"]["integrity_check"], resultado["banco"]["capturas"]))
+        return 0
+    except (backup.ErroDeBackup, OSError, ValueError) as exc:
+        logging.critical("[BACKUP] %s", exc)
+        return 1
+
+
+def _decifrador_do_servidor(config):
+    """Funcao que decifra um blob gravado, ou None sem a chave privada."""
+    from src.core.crypto import decrypt_data, load_private_key
+    caminho = ((config.get("security") or {}).get("private_key_path") or "")
+    if not caminho or not os.path.isfile(caminho):
+        return None
+    chave = load_private_key(caminho)
+    return lambda blob: decrypt_data(blob, chave)
+
+
+def executar_arquivo_frio(args, config):
+    """--archive-cold, --archive-check e --archive-restore. Devolve o codigo de saida."""
+    import time
+    from src.core import arquivo_frio, sqldb
+    from src.version import __version__
+    destino = sqldb.destino_da_config(config.get("storage") or {})
+    try:
+        if args.archive_cold:
+            if not args.archive_older_than or args.archive_older_than < 1:
+                logging.critical("[ARCHIVE] --archive-older-than DIAS (1 ou mais) e obrigatorio")
+                return 2
+            antes = time.time() - args.archive_older_than * 86400
+            r = arquivo_frio.arquivar(destino, args.archive_cold, antes,
+                                      agent_uuid=args.archive_agent, quem="linha de comando",
+                                      versao=__version__)
+            if r is None:
+                print("Nenhuma captura com conteudo anterior a %d dia(s)."
+                      % args.archive_older_than)
+                return 0
+            print("Arquivo gravado: %s (%d captura(s), ids %d a %d)\nSHA-256: %s"
+                  % (r["arquivo"], r["capturas"], r["primeira"], r["ultima"], r["sha256"]))
+            return 0
+        decifrar = _decifrador_do_servidor(config)
+        if args.archive_check:
+            r = arquivo_frio.conferir(destino, args.archive_check, decifrar)
+            print("%s: %d captura(s), conteudo contra o digest da cadeia: %s"
+                  % ("CONFERE" if r["ok"] else "NAO CONFERE", r["capturas"],
+                     "conferido" if r["conteudo_conferido"] else "nao conferido (sem chave "
+                     "privada)"))
+            print("Arquivo contra o banco: %s" % ("confere" if not r["problemas_do_arquivo"]
+                                                  else "NAO CONFERE"))
+            for problema in r["problemas_do_arquivo"]:
+                print("  - %s" % problema)
+            print("Cadeia de custodia no banco: %s" % ("integra" if not r["problemas_da_cadeia"]
+                                                       else "com ruptura"))
+            for problema in r["problemas_da_cadeia"]:
+                print("  - %s" % problema)
+            return 0 if r["ok"] else 1
+        n, rupturas = arquivo_frio.restaurar(destino, args.archive_restore, decifrar)
+        print("%d captura(s) voltaram ao banco." % n)
+        if rupturas:
+            print("A cadeia de custodia no banco tem ruptura(s), sem relacao com este "
+                  "arquivo:")
+            for problema in rupturas:
+                print("  - %s" % problema)
+        return 0
+    except (arquivo_frio.ErroDeArquivo, OSError, ValueError) as exc:
+        logging.critical("[ARCHIVE] %s", exc)
+        return 1
+
+
 def main():
 
     # [6.7 da auditoria] Provisionamento por papel: sys-inspector init-server
@@ -353,6 +450,36 @@ def main():
                              "names and addresses; the previous pair is kept with a "
                              "date suffix")
 
+    parser.add_argument("--backup", metavar="PASTA",
+                        help="Server: write a backup (.tar.gz, mode 0600) of the database, "
+                             "keys, certificates, secret files and configuration to PASTA")
+    parser.add_argument("--backup-check", metavar="ARQUIVO",
+                        help="Server: verify every SHA-256 of a backup without writing")
+    parser.add_argument("--restore", metavar="ARQUIVO",
+                        help="Server: restore a backup to the original paths (stop the "
+                             "server first); existing files need --force")
+    parser.add_argument("--restore-root", metavar="PASTA",
+                        help="With --restore: write everything under PASTA instead of the "
+                             "original paths (restore test that leaves the server untouched)")
+    parser.add_argument("--force", action="store_true",
+                        help="With --restore: replace existing files, keeping each current "
+                             "one beside it with a date suffix")
+
+    parser.add_argument("--archive-cold", metavar="PASTA",
+                        help="Server: move the encrypted content of captures older than "
+                             "--archive-older-than days to an archive in PASTA; the database "
+                             "keeps the custody record (tombstone) and the archive SHA-256")
+    parser.add_argument("--archive-older-than", type=int, metavar="DIAS", default=None,
+                        help="With --archive-cold: age in days (required)")
+    parser.add_argument("--archive-agent", metavar="UUID",
+                        help="With --archive-cold: only this agent")
+    parser.add_argument("--archive-check", metavar="ARQUIVO",
+                        help="Server: verify a cold archive against the database and the "
+                             "custody chain (content checked when the private key is present)")
+    parser.add_argument("--archive-restore", metavar="ARQUIVO",
+                        help="Server: put the content of a verified cold archive back into "
+                             "the database")
+
     args = parser.parse_args()
 
     # 4. Initialization
@@ -380,6 +507,14 @@ def main():
     # Fallback seguro para INFO se o valor estiver ausente ou invalido.
     log_level_name = config.get('general', {}).get('log_level', 'INFO').upper()
     logging.getLogger().setLevel(getattr(logging, log_level_name, logging.INFO))
+
+    # Copia de seguranca e restauracao: antes de gerar chave ou abrir o banco,
+    # para a restauracao num servidor novo nao encontrar par nem banco recem-
+    # criados no lugar dos que vai gravar.
+    if args.backup or args.backup_check or args.restore:
+        sys.exit(executar_copia_de_seguranca(args, config, config_path))
+    if args.archive_cold or args.archive_check or args.archive_restore:
+        sys.exit(executar_arquivo_frio(args, config))
 
     # [F-263] O agente confere o host ANTES de gerar chave ou banco: num host
     # onde nao consegue capturar, recusa subir dizendo cada requisito, sem

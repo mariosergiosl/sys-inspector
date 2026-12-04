@@ -362,6 +362,7 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#129513;", "/capacidades", "Capacidades"),
               ("&#128230;", "/fontes", "Fontes"),
               ("&#128465;", "/retencao", "Retencao"),
+              ("&#128154;", "/saude", "Saude"),
               # [F-037] Conta do usuario (senha, segundo fator, saida) e, por
               # perfil, usuarios, registro de acessos e certificados.
               ("&#128100;", "/conta", "Conta"))
@@ -430,7 +431,7 @@ _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
 # em envio de formulario, com confirmacao nos que tem risco.
 ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/',
                    '/cmdcadencia/', '/cmdescalada/', '/cmdsugestoes/',
-                   '/cmdretencao')
+                   '/cmdretencao', '/cmdetiquetas/')
 
 # Codigos do aviso de volta, e o texto de cada um. So estes chegam a tela: o
 # valor vem da URL e nunca e repetido cru.
@@ -440,6 +441,7 @@ AVISOS_DA_ACAO = {
     "recusado": ("Pedido recusado: ja existe um igual em andamento para este "
                  "agente, ou o comando nao e permitido.", "#ffd166"),
     "cancelado": ("Pedido cancelado.", "#6bcB77"),
+    "etiquetas": ("Etiquetas gravadas.", "#6bcB77"),
     "fila_limpa": ("Pedidos que aguardavam foram cancelados.", "#6bcB77"),
     "prioridade": ("Prioridade alterada.", "#6bcB77"),
     "cadencia": ("Nova cadencia enfileirada: o agente aplica no proximo "
@@ -1361,6 +1363,24 @@ def faixa_do_ultimo_cenario(db, db_commands, agent_uuid, host="",
                          compacta=compacta), est)
 
 
+def _filtro_de_etiquetas(filtro, valores):
+    """Linha de filtro da tela Hosts por ambiente, criticidade e dono."""
+    from src.core.etiquetas import CAMPOS, CRITICIDADES
+    partes = []
+    for campo in CAMPOS:
+        opcoes = CRITICIDADES if campo == "criticidade" else valores.get(campo) or []
+        partes.append("%s <select name='%s' onchange='this.form.submit()'>"
+                      "<option value=''>%s</option>%s</select>"
+                      % (_esc(t(campo.capitalize())), campo, _esc(t("todos")),
+                         "".join("<option value='%s'%s>%s</option>"
+                                 % (_esc(v), " selected" if filtro.get(campo) == v else "",
+                                    _esc(v)) for v in opcoes)))
+    limpar = (" <a href='/' style='color:#4ec9b0'>%s</a>" % _esc(t("limpar filtro"))
+              if filtro else "")
+    return ("<form method='get' action='/' class='filtro-etiquetas' "
+            "style='margin-top:6px;font-size:12px'>%s%s</form>" % (" ".join(partes), limpar))
+
+
 def _selo_comando(ultimo):
     """
     Stepper do ULTIMO comando pedido a um agente, com a etapa atual destacada.
@@ -2011,6 +2031,23 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             api_publica.atender(self, controller)
             return
 
+        if rota == '/metrics':
+            # Metricas no formato do Prometheus; o porteiro ja conferiu o token.
+            from src.core.metricas import TIPO_CONTEUDO, coletar, texto_prometheus
+            corpo = texto_prometheus(coletar(controller, __version__,
+                                             epoch_do_last_seen=epoch_do_last_seen)
+                                     ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", TIPO_CONTEUDO)
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
+
+        if rota == '/saude':
+            self._serve_saude(controller)
+            return
+
         if rota == '/conta':
             painel_acesso.tela_conta(self, controller, self.principal)
 
@@ -2241,6 +2278,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self._recusa_id(alvo_oc)
                 return
             self._serve_ocioso(controller, alvo_oc)
+
+        elif rota.startswith('/etiquetas/') or rota.startswith('/cmdetiquetas/'):
+            # Etiquetas do agente: formulario (GET) e gravacao (POST, perfil COMANDAR).
+            partes_et = rota.strip('/').split('/')
+            alvo_et = partes_et[1] if len(partes_et) == 2 else ""
+            if not id_valido(alvo_et):
+                self._recusa_id(alvo_et)
+                return
+            if rota.startswith('/cmdetiquetas/'):
+                self._grava_etiquetas(controller, alvo_et)
+                return
+            self._serve_etiquetas(controller, alvo_et)
 
         elif rota.startswith('/cmdescalada/') or rota.startswith('/cmdsugestoes/'):
             partes_oc = rota.strip('/').split('/')
@@ -3362,6 +3411,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         ok, problemas = conferir_serie(registros)
         sem_custodia = sum(1 for l in linhas if not l["custody"])
         lapides = sum(1 for l in linhas if not l["has_payload"])
+        arquivos_frios = sorted(set(l["archive_file"] for l in linhas
+                                    if l.get("archive_file") and not l["has_payload"]))
+        arquivadas = sum(1 for l in linhas if l.get("archive_file") and not l["has_payload"])
         conferidas = [l for l in linhas if l["check"]]
         com_problema = [l for l in conferidas if l["check"].get("problemas")]
 
@@ -3371,14 +3423,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "<div style='border-left:4px solid %s;padding:8px 12px;"
             "background:#1b1b1b;margin:10px 0'>"
             "<b>Serie conferida agora:</b> %s, %d registro(s) de custodia, "
-            "%d captura(s) so com lapide (conteudo removido, elo preservado), "
+            "%d captura(s) so com lapide (conteudo removido, elo preservado; %d delas "
+            "em arquivo frio: %s), "
             "%d sem registro de custodia.<br>"
             "<b>Conferencia na gravacao:</b> %d captura(s) conferida(s), %d com "
             "problema. Capturas gravadas antes desta conferencia existir "
             "aparecem como nao conferidas.<br>"
             "<span style='color:#999'>Assinatura: %s.</span></div>"
             % (cor, estado, len(registros),
-               lapides, sem_custodia, len(conferidas), len(com_problema),
+               lapides, arquivadas, _esc(", ".join(arquivos_frios) or "nenhum"),
+               sem_custodia, len(conferidas), len(com_problema),
                _esc(ASSINATURA_NAO_CONFERIDA)))
         if problemas:
             resumo += ("<div style='color:#ff4d4d'>Rupturas na serie:<ul>%s"
@@ -3766,6 +3820,82 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self.wfile.write(self._pagina(t("Agente ocioso"), corpo, refresh=60
                                       ).encode("utf-8"))
 
+    def _serve_saude(self, controller):
+        """Tela Saude: as mesmas metricas do /metrics, em tabela."""
+        from src.core.metricas import coletar
+        linhas = ""
+        for m in coletar(controller, __version__, epoch_do_last_seen=epoch_do_last_seen):
+            if m.nome.endswith("_start_time_seconds"):
+                valor = "%s (%s)" % (_fmt_datahora(m.valor), _human_age(time.time() - m.valor))
+            elif m.nome.endswith("_bytes"):
+                valor = "%.1f MB" % (m.valor / 1048576.0)
+            elif m.nome.endswith("_age_seconds"):
+                valor = _human_age(m.valor)
+            else:
+                valor = str(m.valor)
+            rot = ", ".join("%s=%s" % (k, v) for k, v in sorted(m.rotulos.items()))
+            linhas += ("<tr><td style='font-family:monospace'>%s</td><td>%s</td>"
+                       "<td style='text-align:right;white-space:nowrap'>%s</td>"
+                       "<td style='color:#949494'>%s</td></tr>"
+                       % (_esc(m.nome), _esc(rot), _esc(valor), _esc(m.ajuda)))
+        corpo = ("<h2>%s</h2><p style='color:#aaa;font-size:12px'>%s</p>"
+                 "<table class='tabela'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"
+                 "%s</table>"
+                 % (_esc(t("Saude do servidor")),
+                    _esc(t("As mesmas metricas saem em /metrics, no formato do Prometheus "
+                           "(lido tambem pelo OpenTelemetry Collector), com um token da "
+                           "tela Conta no cabecalho Authorization: Bearer.")),
+                    _esc(t("Metrica")), _esc(t("Rotulos")), _esc(t("Valor")),
+                    _esc(t("Descricao")), linhas))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Saude"), corpo, refresh=60).encode("utf-8"))
+
+    def _serve_etiquetas(self, controller, agent_uuid):
+        """Formulario das etiquetas de um agente (ambiente, criticidade, dono)."""
+        from src.core.etiquetas import CRITICIDADES, TAMANHO_MAXIMO
+        agente = next((a for a in (controller.db.get_agents() or [])
+                       if a.get("uuid") == agent_uuid), None)
+        if agente is None:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        atuais = controller.db.get_agent_labels().get(agent_uuid) or {}
+        opcoes = "".join("<option value='%s'%s>%s</option>"
+                         % (c, " selected" if atuais.get("criticidade") == c else "", c)
+                         for c in ("",) + CRITICIDADES)
+        campo = ("<label style='display:block;margin:8px 0'>%s<br><input name='%s' "
+                 "value='%s' maxlength='%d' pattern='[A-Za-z0-9 ._@-]*' style='width:280px'>"
+                 "</label>")
+        corpo = ("<h2>%s: %s</h2>"
+                 "<form method='post' action='/cmdetiquetas/%s'>%s"
+                 "<label style='display:block;margin:8px 0'>%s<br>"
+                 "<select name='criticidade'>%s</select></label>%s"
+                 "<p style='color:#949494;font-size:12px'>%s</p>"
+                 "<button type='submit'>%s</button> <a href='/' style='color:#4ec9b0'>%s</a>"
+                 "</form>"
+                 % (_esc(t("Etiquetas")), _esc(agente.get("hostname") or agent_uuid),
+                    _esc(agent_uuid),
+                    campo % (_esc(t("Ambiente")), "ambiente", _esc(atuais.get("ambiente") or ""),
+                             TAMANHO_MAXIMO),
+                    _esc(t("Criticidade")), opcoes,
+                    campo % (_esc(t("Dono")), "dono", _esc(atuais.get("dono") or ""),
+                             TAMANHO_MAXIMO),
+                    _esc(t("Letras, numeros, espaco e . _ @ -, ate 40 caracteres. "
+                           "Campo vazio remove a etiqueta.")),
+                    _esc(t("Gravar")), _esc(t("Voltar para Hosts"))))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Etiquetas"), corpo).encode("utf-8"))
+
+    def _grava_etiquetas(self, controller, agent_uuid):
+        """Grava as etiquetas do formulario e volta para a tela Hosts."""
+        from src.core.etiquetas import validar
+        etiquetas = validar(self._ler_formulario())
+        ok = controller.db.set_agent_labels(agent_uuid, etiquetas,
+                                            quem=self._usuario_do_pedido(controller))
+        controller.logger.info("[LABELS] %s -> %s (%s)", agent_uuid, etiquetas, ok)
+        self.send_response(302)
+        self.send_header("Location", "/?aviso=%s" % ("etiquetas" if ok else "erro"))
+        self.end_headers()
+
     def _grava_escalada(self, controller, agent_uuid, so_sugestoes=False):
         """Grava os ajustes do formulario (ou dispensa as sugestoes) e volta."""
         from src.core.heartbeat import validar_ajustes
@@ -4097,6 +4227,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         "command.executed": ("&#9881;", "#c586c0", "comando executado"),
         "kernel.observed": ("&#128065;", "#9cdcfe", "visto pelas sondas fora da janela"),
         "host.signal": ("&#128147;", "#ff9f43", "sinal do agente ocioso"),
+        "log.journald": ("&#128196;", "#b5cea8", "registro do journald"),
+        "log.auditd": ("&#128737;", "#d7ba7d", "registro do auditd"),
     }
 
     def _serve_timeline(self, controller):
@@ -4993,6 +5125,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Mais comprometido primeiro: a ordem responde "por onde comeco?".
         agents = sorted(agents, key=_risk, reverse=True)
 
+        # Etiquetas e filtro por ambiente, criticidade e dono (?ambiente=...).
+        from src.core.etiquetas import CAMPOS as _CAMPOS_ET, casa, filtro_do_pedido
+        try:
+            etiquetas_todos = db.get_agent_labels() or {}
+        except Exception:
+            etiquetas_todos = {}
+        filtro_et = filtro_do_pedido(urlparse.parse_qs(urlparse.urlparse(self.path).query))
+        if filtro_et:
+            agents = [a for a in agents if casa(etiquetas_todos.get(a.get('uuid')), filtro_et)]
+        valores_et = dict((c, sorted(set(str(e.get(c)) for e in etiquetas_todos.values()
+                                         if e.get(c)), key=str.lower)) for c in _CAMPOS_ET)
+
         rows = ""
         faixas_topo = []
         # [UX-032] Capacidades de todos, lidas uma vez: dizem se o agente roda
@@ -5235,6 +5379,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if ((capacidades_todos.get(uuid) or {}).get("execucao") or {}).get("conteiner"):
                 selo_conteiner = (" <span class='selo-conteiner' title='Agente rodando em "
                                   "conteiner (podman ou docker) neste host'>conteiner</span>")
+            et = etiquetas_todos.get(uuid) or {}
+            selo_conteiner += "".join(
+                " <a class='selo-etiqueta' href='/?%s=%s' title='%s: %s (filtrar)'>%s</a>"
+                % (c, _esc(urlparse.quote(et[c])), c, _esc(et[c]), _esc(et[c]))
+                for c in _CAMPOS_ET if et.get(c))
+            selo_conteiner += (" <a href='/etiquetas/%s' class='selo-etiqueta-editar' "
+                               "title='Editar as etiquetas deste agente'>&#127991;</a>"
+                               % _esc(uuid))
             inativo_attr = "" if is_online else " data-inativo='1'"
             ocultar_html = ("" if is_online else
                             "<a href='#' class='ocultar' role='button' title='Ocultar este "
@@ -5284,7 +5436,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                "style='font-size:10px;color:#949494;margin-left:8px' title='A "
                "tabela se atualiza sozinha a cada 30 s, sem recarregar a "
                "pagina'>atualiza a cada 30 s</span></div>"
-               % (len(agents), t("agente(s)"))),
+               % (len(agents), t("agente(s)")))
+            + _filtro_de_etiquetas(filtro_et, valores_et),
             nome_tela="Manager")
 
         # Cronometro vivo: atualiza o "ha Ns" das etapas em curso a cada segundo,
@@ -5312,6 +5465,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         <style>
             {_CSS_IDENTIDADE}
             .ordem-ctl {{ float:right; font-size:11px; }}
+            .selo-etiqueta {{ font-size:10px; color:#c8a2ff; border:1px solid #6b4fa0;
+                              border-radius:3px; padding:0 4px; text-decoration:none; }}
+            .selo-etiqueta-editar {{ font-size:11px; text-decoration:none; }}
             .ordem-ctl a {{ text-decoration:none; color:#949494; margin-left:3px; }}
             .ordem-ctl a:hover {{ color:#4ec9b0; }}
             .ordem-ctl a.fixado {{ color:#ffd166; }}
@@ -5503,6 +5659,8 @@ class ServerController:
         # Saida dos achados ao SIEM por syslog CEF (desligada sem a secao siem).
         from src.core.saida_cef import SaidaCEF
         self.siem = SaidaCEF(config, __version__)
+        # Inicio do processo, para a tela Saude e o /metrics.
+        self.inicio = time.time()
         # Linha do tempo, ao lado das capturas e no mesmo banco.
         self.events = EventStore(sqldb.destino_da_config(config['storage']))
         # [C-184] Quem abriu ou baixou cada captura, no mesmo banco.

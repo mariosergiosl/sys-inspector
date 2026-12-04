@@ -27,6 +27,8 @@ from src.exporters.html_report import _esc
 COOKIE = "si_sessao"
 # API publica de leitura: entra so por token (Bearer).
 ROTA_DA_API = "/api/pub/"
+# Rotas lidas por script: so token (Bearer), resposta de erro em JSON.
+ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics")
 CARTAO = ("background:#1a1a1a;border:1px solid #333;border-radius:6px;padding:10px 14px;"
           "min-width:280px;flex:1")
 LIMITE_DO_FORMULARIO = 16384
@@ -133,8 +135,8 @@ def principal_do_pedido(h, controller):
     """
     autz = controller.autenticacao
     cabecalho = h.headers.get("Authorization") or ""
-    if h.path.split("?")[0].startswith(ROTA_DA_API):
-        # API publica: so token (Bearer). Cookie de sessao nao vale aqui, para
+    if h.path.split("?")[0].startswith(ROTAS_DE_TOKEN):
+        # API publica e /metrics: so token (Bearer). Cookie de sessao nao vale aqui, para
         # um script nao herdar a sessao do navegador, e o token nao vale nas
         # telas.
         if not cabecalho.startswith("Bearer "):
@@ -171,7 +173,7 @@ def porteiro(h, controller):
     """
     rota = h.path.split("?")[0]
     if getattr(controller, "autenticacao", None) is None:
-        if rota.startswith(ROTA_DA_API):
+        if rota.startswith(ROTAS_DE_TOKEN):
             _json_erro(h, 404, "API indisponivel sem o nucleo de login.")
             return None
         # Controlador sem o nucleo de login (dubles dos testes de tela): a
@@ -183,7 +185,7 @@ def porteiro(h, controller):
         h._pede_credencial()
         return None
     principal = principal_do_pedido(h, controller)
-    if principal is None and rota.startswith(ROTA_DA_API):
+    if principal is None and rota.startswith(ROTAS_DE_TOKEN):
         controller.logger.warning("[API] token ausente ou recusado em %s", rota)
         _json_erro(h, 401, "Token ausente, vencido ou revogado.",
                    [("WWW-Authenticate", 'Bearer realm="sys-inspector"')])
@@ -203,7 +205,7 @@ def porteiro(h, controller):
     if not aut.pode(principal["perfil"], permissao, controller.autenticacao.analista_com_risco):
         controller.logger.warning("[AUTH] %s (%s) sem permissao %s em %s", principal["nome"],
                                   principal["perfil"], permissao, rota)
-        if rota.startswith(ROTA_DA_API):
+        if rota.startswith(ROTAS_DE_TOKEN):
             _json_erro(h, 403, "O perfil do token nao tem permissao para esta consulta.")
         else:
             h._responde_erro(403, "Seu perfil nao tem permissao para esta acao.")

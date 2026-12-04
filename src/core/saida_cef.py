@@ -101,6 +101,9 @@ class SaidaCEF(object):
         self.versao = versao
         self.host_servidor = socket.gethostname()
         self._enviados = {}
+        # Contadores da tela Saude e do /metrics.
+        self.enviados_total = 0
+        self.erros_total = 0
         if self.enabled:
             if not self.host:
                 raise ValueError("siem.host e obrigatorio com siem.enabled")
@@ -181,7 +184,9 @@ class SaidaCEF(object):
         except (OSError, ssl.SSLError, ValueError) as exc:
             LOG.error("[SIEM] envio a %s:%s (%s) falhou: %s", self.host, self.port,
                       self.protocolo, exc)
+            self.erros_total += 1
             return {"sent": 0, "error": str(exc)}
+        self.enviados_total += len(mensagens)
         for f in escolhidos:
             self._enviados[(agent_uuid, f.get("fingerprint"))] = agora
         return {"sent": len(mensagens)}

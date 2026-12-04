@@ -131,6 +131,40 @@ def conferir_destino(destino):
     return motor
 
 
+def copiar_sqlite(origem, destino):
+    """
+    Copia consistente de um banco SQLite, valida com outra conexao gravando.
+    Connection.backup quando existe (Python 3.7 em diante); no 3.6, VACUUM INTO
+    (SQLite 3.27 em diante), que tambem le uma transacao so.
+    """
+    fonte = sqlite3.connect("file:%s?mode=ro" % origem, uri=True)
+    try:
+        if hasattr(fonte, "backup"):
+            alvo = sqlite3.connect(destino)
+            try:
+                fonte.backup(alvo)
+            finally:
+                alvo.close()
+        else:
+            fonte.execute("VACUUM INTO ?", (destino,))
+    finally:
+        fonte.close()
+
+
+def conferir_sqlite(caminho):
+    """(integrity_check, capturas ou None) de um banco SQLite, so leitura."""
+    con = sqlite3.connect("file:%s?mode=ro" % caminho, uri=True)
+    try:
+        integro = con.execute("PRAGMA integrity_check").fetchone()[0]
+        tabelas = [r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")]
+        capturas = (con.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+                    if "snapshots" in tabelas else None)
+    finally:
+        con.close()
+    return integro, capturas
+
+
 def destino_da_config(storage):
     """
     Destino do banco a partir do bloco storage da configuracao.

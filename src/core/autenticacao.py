@@ -72,7 +72,7 @@ PERMISSOES = {
 # Rotas que pedem mais que VER. A primeira que casar vale.
 ROTAS_DE_RISCO = ('/cmd/chaos/', '/cmd/restart/', '/cmdretencao')
 ROTAS_DE_COMANDO = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/', '/cmdcadencia/',
-                    '/cmdescalada/', '/cmdsugestoes/')
+                    '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/')
 ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados')
 ROTAS_DE_ACESSOS = ('/admin/acessos',)
 ROTAS_DA_CONTA = ('/conta',)

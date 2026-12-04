@@ -66,10 +66,15 @@ EV_KERNEL = "kernel.observed"
 # [F-452] Sinal do agente ocioso: alarme de arquivo, gatilho dos vitais, reboot
 # sem parada limpa. Vem do heartbeat, nao de uma captura.
 EV_HOST = "host.signal"
-
+# Registros do journald e do auditd do host, com o instante deles.
+EV_LOG_JOURNALD = "log.journald"
+EV_LOG_AUDITD = "log.auditd"
 TIPOS = (EV_PROCESS_START, EV_PROCESS_END, EV_CONNECTION, EV_FILE_WRITE,
          EV_FILE_DELETE, EV_PERSISTENCE, EV_FINDING, EV_AUTH, EV_CAPTURE,
-         EV_COMMAND, EV_KERNEL, EV_HOST)
+         EV_COMMAND, EV_KERNEL, EV_HOST, EV_LOG_JOURNALD, EV_LOG_AUDITD)
+# Tipos do auditd de anomalia, e os de autenticacao que contam quando falham.
+_AUDIT_ANOMALIA = "ANOM_"
+_AUDIT_AUTENTICACAO = ("USER_AUTH", "USER_LOGIN", "USER_ACCT", "USER_ERR")
 
 
 def events_from_heartbeat(hb, agent_uuid, clock_offset=0.0, agora=None):
@@ -385,6 +390,37 @@ def _merece_linha_do_tempo(proc):
     return any(executavel.startswith(d) for d in CAMINHOS_NOTAVEIS)
 
 
+def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
+    """Uma entrada do bloco logs_do_host como evento da linha do tempo."""
+    if entrada.get("fonte") == "auditd":
+        campos = entrada.get("campos") or {}
+        tipos = [str(t) for t in entrada.get("tipos") or []]
+        falhou = (campos.get("res") in ("failed", "0", "no")
+                  or campos.get("success") == "no")
+        grave = (any(t.startswith(_AUDIT_ANOMALIA) for t in tipos)
+                 or (falhou and any(t in _AUDIT_AUTENTICACAO for t in tipos)))
+        quem = " ".join("%s=%s" % (k, campos[k]) for k in ("comm", "exe", "acct", "key")
+                        if campos.get(k))
+        return make_event(
+            entrada["ts"], EV_LOG_AUDITD, agent_uuid,
+            subject=("%s %s" % ("/".join(tipos), quem)).strip()[:300],
+            detail={"fonte": "auditd", "serie": entrada.get("serie"), "campos": campos,
+                    "mensagem": entrada.get("mensagem") or ""},
+            severity="Medium" if grave else "", clock_offset=clock_offset,
+            capture_id=capture_id)
+    prioridade = int(entrada.get("prioridade") if entrada.get("prioridade") is not None else 6)
+    origem = entrada.get("unidade") or entrada.get("ident") or "journald"
+    return make_event(
+        entrada["ts"], EV_LOG_JOURNALD, agent_uuid,
+        subject=("%s%s: %s" % (origem, "[%s]" % entrada["pid"] if entrada.get("pid") else "",
+                               entrada.get("mensagem") or ""))[:300],
+        detail={"fonte": "journald", "prioridade": prioridade,
+                "unidade": entrada.get("unidade"), "ident": entrada.get("ident"),
+                "pid": entrada.get("pid"), "uid": entrada.get("uid")},
+        severity="Medium" if prioridade <= 3 else "", clock_offset=clock_offset,
+        capture_id=capture_id)
+
+
 def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     """
     Deriva eventos de uma captura ja existente.
@@ -455,6 +491,15 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
                     "fora_da_janela": True},
             severity="Medium" if reg.get("gatilho") else "",
             clock_offset=clock_offset, capture_id=capture_id))
+
+    # Registros do journald e do auditd do intervalo da captura, cada um com o
+    # instante proprio.
+    for entrada in ((payload.get("logs_do_host") or {}).get("entradas") or [])[:2000]:
+        if isinstance(entrada, dict) and entrada.get("ts"):
+            try:
+                eventos.append(_evento_de_log(entrada, agent_uuid, clock_offset, capture_id))
+            except (TypeError, ValueError):
+                continue
 
     for f in (payload.get("findings") or []):
         if not isinstance(f, dict):

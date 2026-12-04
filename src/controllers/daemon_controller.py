@@ -1172,6 +1172,20 @@ class DaemonController:
             bloco = engine.recolher_vigilancia()
             full_data['eventos_perdidos'] = bloco.pop("eventos_perdidos", 0)
             full_data['eventos_entre_capturas'] = bloco
+        # Registros do journald e do auditd desde a captura anterior (teto em
+        # forensics.host_logs.max_lookback), para a linha do tempo do servidor.
+        # Falha fica no bloco; nunca derruba a captura.
+        try:
+            from src.collectors.logs_do_host import coletar as coletar_logs_do_host
+            fim_logs = time.time()
+            inicio_logs = (getattr(self, "_fim_dos_logs", None)
+                           or fim_logs - float(duracao or 0) - 600)
+            bloco_logs = coletar_logs_do_host(self.config, inicio_logs, fim_logs)
+            if bloco_logs is not None:
+                full_data['logs_do_host'] = bloco_logs
+                self._fim_dos_logs = fim_logs
+        except Exception as exc:
+            full_data['logs_do_host'] = {"erro": str(exc)[:200]}
         if escalada:
             full_data['escalation'] = dict(escalada)
         full_data['mode'] = 'daemon'
