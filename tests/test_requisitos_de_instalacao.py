@@ -306,3 +306,54 @@ def test_tela_de_um_host_sem_titulo_repetido_e_com_link():
     assert 'cabeca = "" if uuid_da_tela else' in fonte
     faixa = srv.faixa_do_host({"uuid": "u", "hostname": "h"}, "u")
     assert "href='/agent/u'" in faixa
+
+
+# ------------------------------------------------------------------------------
+# Auditoria de 0869455: setas da Manager, datastream apontado, 'ol' como
+# palavra, chaves no hostname, limite do perfil, rodada no nome, estado SENT.
+# ------------------------------------------------------------------------------
+def test_setas_de_ordenacao_da_manager_sao_escape_css():
+    import inspect
+    barra = chr(92)
+    fonte = inspect.getsource(srv.ServerHTTPHandler)
+    # No fonte, duas barras: o Python entrega uma ao CSS.
+    assert 'content:" ' + barra * 2 + '25B2"' in fonte
+    assert 'content:" ' + barra * 2 + '25BC"' in fonte
+
+
+def test_datastream_apontado_no_config_conta_como_conteudo(tmp_path):
+    from src.core import capabilities
+    ds = tmp_path / "ssg-debian12-ds.xml"
+    ds.write_text("x")
+    cfg = {"daemon": {"scap": {"datastream": str(ds)}}}
+    assert capabilities.collection_requirements(cfg)["conteudo-scap"] is True
+    cfg_ruim = {"daemon": {"scap": {"datastream": str(tmp_path / "nao-existe.xml")}}}
+    assert capabilities.collection_requirements(cfg_ruim)["conteudo-scap"] is False
+
+
+def test_ol_so_como_palavra_inteira():
+    assert requisitos.familia("ol 9.5") == requisitos.RPM
+    assert requisitos.familia("Oracle Linux Server 9.5") == requisitos.RPM
+    assert requisitos.familia("Solus Rolling") is None
+
+
+def test_hostname_com_chaves_nao_dispara_substituicao():
+    import inspect
+    fonte = inspect.getsource(srv.ServerHTTPHandler._pagina)
+    assert 're.sub(r"[{}]", "", info["hostname"])' in fonte
+
+
+def test_filtro_de_perfil_usa_o_mesmo_limite_do_pedido():
+    import inspect
+    fonte = inspect.getsource(srv.ServerHTTPHandler._serve_conformidade)
+    assert "_PERFIL_SCAP.match(filtro)" in fonte and "{0,80}" not in fonte
+
+
+def test_nome_do_script_sanitiza_a_rodada():
+    nome = srv.nome_do_script_scap("h", None, "u", "1;rm -rf", "bash")
+    assert nome.endswith("_rodada-1.sh")
+
+
+def test_estado_sent_tem_cor_propria():
+    html = srv.estado_do_ultimo_pedido_scap([{"id": 1, "command": "scap", "status": "SENT"}])
+    assert "color:#4ec9b0" in html

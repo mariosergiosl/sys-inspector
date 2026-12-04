@@ -16,6 +16,8 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import re
+
 SUSE = "suse"
 RPM = "rpm"
 DEBIAN = "debian"
@@ -75,8 +77,9 @@ def familia(texto):
         return UBUNTU
     if "debian" in t:
         return DEBIAN
-    if any(n in t for n in ("rhel", "red hat", "rocky", "alma", "oracle", "ol",
-                            "centos", "fedora", "amazon", "amzn")):
+    if any(n in t for n in ("rhel", "red hat", "rocky", "alma", "oracle",
+                            "centos", "fedora", "amazon", "amzn")) or \
+            re.search(r"\bol\b", t):
         return RPM
     return None
 

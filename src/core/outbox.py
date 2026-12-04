@@ -350,7 +350,7 @@ class Outbox(object):
                 or agora - self._capacidades_em >= self._renovar_capacidades):
             try:
                 from src.core.capabilities import describe_host
-                self._cache_capacidades = describe_host()
+                self._cache_capacidades = describe_host(self.config)
             except Exception:
                 self._cache_capacidades = self._cache_capacidades or {}
             self._capacidades_em = agora

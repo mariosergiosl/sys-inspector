@@ -129,7 +129,7 @@ def em_conteiner(raiz="/"):
                for c in ("run/.containerenv", ".dockerenv"))
 
 
-def describe_host():
+def describe_host(config=None):
     """
     Retrato completo, para viajar no check-in.
 
@@ -139,12 +139,12 @@ def describe_host():
     """
     return {"detect": detection_capabilities(),
             "generate": generation_capabilities(),
-            "coletas": collection_requirements(),
+            "coletas": collection_requirements(config),
             "scap_conteudo": _conteudo_scap(),
             "execucao": {"conteiner": em_conteiner()}}
 
 
-def collection_requirements():
+def collection_requirements(config=None):
     """
     Coletas pedidas sob demanda que dependem de pacote instalado no host
     (o OpenSCAP: comando oscap e conteudo SCAP; o YARA: modulo yara-python).
@@ -152,7 +152,11 @@ def collection_requirements():
     """
     try:
         from src.core import scap
-        conteudo = scap.datastream_do_host(scap.ler_os_release()) is not None
+        # O daemon.scap.datastream do config.yaml vale no lugar do arquivo da
+        # distribuicao (caso do Debian 13 e da Ubuntu 24.04 sem conteudo oficial).
+        apontado = (((config or {}).get("daemon") or {}).get("scap") or {}).get("datastream")
+        conteudo = (os.path.isfile(apontado) if apontado else
+                    scap.datastream_do_host(scap.ler_os_release()) is not None)
     except Exception:
         conteudo = False
     try:

@@ -211,7 +211,7 @@ def test_checkin_usa_cache_do_relogio_e_das_capacidades(monkeypatch):
         contagem["relogio"] += 1
         return {"offset": 0.1, "measured": True, "source": "chrony"}
 
-    def _caps():
+    def _caps(config=None):
         contagem["caps"] += 1
         return {"detect": {}, "generate": {}}
     monkeypatch.setattr(clock, "measure_offset", _relogio)

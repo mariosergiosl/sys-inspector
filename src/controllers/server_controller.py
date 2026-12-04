@@ -1307,7 +1307,7 @@ def estado_do_ultimo_pedido_scap(pedidos):
         return ""
     p = max(scap_pedidos, key=lambda x: x.get("id") or 0)
     estado = str(p.get("status") or "")
-    cor = {"PENDING": "#ffd166", "DELIVERED": "#4ec9b0", "DONE": "#6bcb77",
+    cor = {"PENDING": "#ffd166", "SENT": "#4ec9b0", "DONE": "#6bcb77",
            "FAILED": "#ff4d4d"}.get(estado, "#a0a0a0")
     detalhe = (p.get("result") or "")[:1500]
     linha = ("<p style='color:%s'>Ultimo pedido de avaliacao: <b>%s</b>%s</p>"
@@ -1357,6 +1357,7 @@ def nome_do_script_scap(host, ts, agent_uuid, rodada, tipo):
     host = re.sub(r"[^A-Za-z0-9.-]", "-", host or "") or "host-desconhecido"
     quando = (time.strftime("%Y%m%d-%H%M%SZ", time.gmtime(ts)) if ts else "sem-data")
     uuid = re.sub(r"[^A-Za-z0-9-]", "", agent_uuid or "")
+    rodada = re.sub(r"[^0-9]", "", str(rodada or ""))[:12] or "0"
     return "openscap-correcao_%s_%s_%s_rodada-%s.%s" % (
         host[:64], quando, uuid, rodada, "sh" if tipo == "bash" else "yml")
 
@@ -3541,7 +3542,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 info = None
             faixa = faixa_do_host(info, uuid_da_tela)
             if info and info.get("hostname"):
-                titulo = "%s: %s" % (titulo, _esc(info["hostname"]))
+                # Chaves e o sinal de marcador saem do nome: o titulo passa pelos
+                # replace() de {ATUALIZA}, {AVISO} e {VOLTAR} logo abaixo.
+                titulo = "%s: %s" % (titulo, _esc(re.sub(r"[{}]", "", info["hostname"])))
         corpo = faixa + corpo
         cabeca = "" if uuid_da_tela else "<h2 style='margin-top:16px'>%s</h2>" % titulo
         return ("<html><head><meta charset='UTF-8'><title>"
@@ -4030,7 +4033,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             caps_host = {}
         filtro = (urlparse.parse_qs(urlparse.urlparse(self.path).query).get("perfil")
                   or [""])[0]
-        if not re.match(r"^[A-Za-z0-9_.-]{0,80}$", filtro):
+        if filtro and not _PERFIL_SCAP.match(filtro):
             filtro = ""
         corpo = corpo_da_conformidade(agent_uuid, rodadas,
                                       perfil_scap_pedido("", controller.config), scap,
@@ -6223,8 +6226,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                      padding:0 6px; white-space:nowrap; }}
             .selo-etiqueta-editar:hover {{ color:#4ec9b0; border-color:#4ec9b0; }}
             table.tab-manager th[data-ordem] {{ cursor:pointer; }}
-            table.tab-manager th.ord-asc::after {{ content:" \25B2"; color:#4ec9b0; font-size:9px; }}
-            table.tab-manager th.ord-desc::after {{ content:" \25BC"; color:#4ec9b0; font-size:9px; }}
+            table.tab-manager th.ord-asc::after {{ content:" \\25B2"; color:#4ec9b0; font-size:9px; }}
+            table.tab-manager th.ord-desc::after {{ content:" \\25BC"; color:#4ec9b0; font-size:9px; }}
             .ordem-ctl a {{ text-decoration:none; color:#949494; margin-left:3px; }}
             .ordem-ctl a:hover {{ color:#4ec9b0; }}
             .ordem-ctl a.fixado {{ color:#ffd166; }}
