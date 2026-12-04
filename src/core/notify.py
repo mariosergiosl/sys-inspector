@@ -28,16 +28,46 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import os
 import ssl
 import json
 import time
 import logging
+import urllib.error
 import urllib.parse
 import urllib.request
 
 from src.core.findings import SEVERITY_ORDER, SEV_HIGH
 
 LOG = logging.getLogger("Notify")
+
+
+class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
+    """
+    Recusa redirecionamento: o aviso vai para o endereco configurado e so para
+    ele. Seguir um 302 levava o corpo (host e achados) para onde o destino
+    mandasse, inclusive enderecos internos (SEC-006).
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code,
+                                     "redirect refused", headers, fp)
+
+
+def webhook_aceito(url):
+    """So http ou https com host; file:, ftp: e afins sao recusados."""
+    try:
+        partes = urllib.parse.urlparse(url or "")
+    except ValueError:
+        return False
+    return partes.scheme in ("http", "https") and bool(partes.netloc)
+
+
+def sem_segredo(texto, segredo):
+    """Tira o segredo de uma mensagem antes de ela ir para o log."""
+    texto = str(texto)
+    return texto.replace(segredo, "***") if segredo else texto
+
 
 # Silencio para o mesmo achado, em segundos. Uma hora e o intervalo em que
 # reavisar deixa de ser informacao e vira insistencia: quem recebeu ja sabe.
@@ -48,6 +78,36 @@ JANELA_REPETICAO = 3600
 MAXIMO_POR_RODADA = 3
 
 TIMEOUT = 10
+
+
+def _ler_segredo(caminho, padrao):
+    """Return the first line of a secret file, or the default when unset or unreadable."""
+    caminho = (caminho or "").strip()
+    if not caminho:
+        return padrao
+    try:
+        modo = os.stat(caminho).st_mode
+        if os.name == "posix" and modo & 0o077:
+            LOG.warning("[NOTIFY] arquivo de segredo %s com permissao %o: deixe so o dono "
+                        "ler (chmod 600)", caminho, modo & 0o777)
+        with open(caminho, "r", encoding="utf-8") as arq:
+            return arq.readline().strip() or padrao
+    except OSError as exc:
+        LOG.error("[NOTIFY] arquivo de segredo ilegivel (%s): %s", caminho, exc.strerror)
+        return padrao
+    except UnicodeDecodeError:
+        LOG.error("[NOTIFY] arquivo de segredo %s nao e texto UTF-8", caminho)
+        return padrao
+
+
+def _titulo_em_ingles(titulo):
+    """Titulo do achado em ingles quando o dicionario da interface tem a traducao."""
+    titulo = str(titulo or "")
+    try:
+        from src.core.i18n import INGLES
+    except ImportError:
+        return titulo
+    return INGLES.get(titulo, titulo)
 
 
 class Notifier(object):
@@ -68,6 +128,10 @@ class Notifier(object):
 
         self.telegram_token = cfg.get("telegram_token", "")
         self.telegram_chat = cfg.get("telegram_chat", "")
+        # Token e chat num arquivo proprio (0600), que vence o do config.yaml,
+        # no mesmo molde de daemon.auth_token_file.
+        self.telegram_token = _ler_segredo(cfg.get("telegram_token_file"), self.telegram_token)
+        self.telegram_chat = _ler_segredo(cfg.get("telegram_chat_file"), self.telegram_chat)
         self.webhook_url = cfg.get("webhook_url", "")
         self.verify_tls = bool(cfg.get("verify_tls", True))
 
@@ -118,7 +182,7 @@ class Notifier(object):
     # --------------------------------------------------------------------------
     # MENSAGEM
     # --------------------------------------------------------------------------
-    def compose(self, host, selecao, url=""):
+    def compose(self, host, selecao, url="", origem=""):
         """
         Monta o texto do aviso.
 
@@ -131,18 +195,31 @@ class Notifier(object):
         if not enviar:
             return ""
 
-        linhas = ["ALERTA Sys-Inspector", "", "Host: %s" % host,
-                  "Achados graves: %d" % selecao["total_matching"], ""]
+        # Mensagem toda em ingles, como a severidade e os titulos dos achados.
+        linhas = ["Sys-Inspector ALERT", "", "Host: %s" % host,
+                  "Serious findings: %d" % selecao["total_matching"], ""]
+        if origem:
+            # [F-241] Captura de escalada: diz a regra, nunca o comando nem o
+            # caminho (o destino e um servico de terceiro).
+            linhas.insert(3, "Source: %s" % origem[:160])
+        # Titulos iguais com a mesma severidade viram uma linha "3x titulo".
+        grupos, ordem = {}, []
         for f in enviar:
-            linhas.append("- [%s] %s" % (f.get("severity", "?"),
-                                         (f.get("title") or "")[:120]))
+            chave = (f.get("severity", "?"), _titulo_em_ingles(f.get("title"))[:120])
+            if chave not in grupos:
+                grupos[chave] = 0
+                ordem.append(chave)
+            grupos[chave] += 1
+        for sev, titulo in ordem:
+            n = grupos[(sev, titulo)]
+            linhas.append("- [%s] %s%s" % (sev, "%dx " % n if n > 1 else "", titulo))
         if selecao["suppressed"]:
             linhas.append("")
-            linhas.append("(+%d nao listados nesta mensagem)"
+            linhas.append("(+%d more not listed in this message)"
                           % selecao["suppressed"])
         if url:
             linhas.append("")
-            linhas.append("Detalhes: %s" % url)
+            linhas.append("Details: %s" % url)
         return "\n".join(linhas)
 
     # --------------------------------------------------------------------------
@@ -167,17 +244,24 @@ class Notifier(object):
         }).encode("utf-8")
         try:
             req = urllib.request.Request(url, data=dados, method="POST")
-            with urllib.request.urlopen(req, timeout=TIMEOUT,
-                                        context=self._contexto_tls()) as r:
+            # api.telegram.org tem certificado publico: a verificacao fica
+            # sempre ligada, mesmo com verify_tls desligado para o webhook de
+            # laboratorio. O token viaja na URL.
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 return r.status == 200
         except Exception as exc:
             # Falhar em avisar nunca pode derrubar a coleta: o dado ja esta
-            # guardado, e o aviso e acessorio ao registro.
-            LOG.error("Telegram delivery failed: %s", exc)
+            # guardado, e o aviso e acessorio ao registro. O token sai da
+            # mensagem, que pode trazer a URL.
+            LOG.error("Telegram delivery failed: %s",
+                      sem_segredo(exc, self.telegram_token))
             return False
 
     def _webhook(self, texto, host, selecao):
         if not self.webhook_url:
+            return False
+        if not webhook_aceito(self.webhook_url):
+            LOG.error("Webhook refused: only http and https URLs are accepted")
             return False
         corpo = json.dumps({"host": host, "text": texto,
                             "count": selecao["total_matching"]}).encode("utf-8")
@@ -185,15 +269,17 @@ class Notifier(object):
             req = urllib.request.Request(self.webhook_url, data=corpo,
                                          method="POST")
             req.add_header("Content-Type", "application/json")
-            with urllib.request.urlopen(req, timeout=TIMEOUT,
-                                        context=self._contexto_tls()) as r:
+            abridor = urllib.request.build_opener(
+                _SemRedirecionamento(),
+                urllib.request.HTTPSHandler(context=self._contexto_tls()))
+            with abridor.open(req, timeout=TIMEOUT) as r:
                 return 200 <= r.status < 300
         except Exception as exc:
             LOG.error("Webhook delivery failed: %s", exc)
             return False
 
     # --------------------------------------------------------------------------
-    def notify(self, host, findings, url="", agora=None):
+    def notify(self, host, findings, url="", agora=None, origem=""):
         """
         Avalia os achados e avisa, se houver o que avisar.
 
@@ -208,7 +294,7 @@ class Notifier(object):
         if not selecao["send"]:
             return {"sent": 0, "reason": "nothing new above threshold"}
 
-        texto = self.compose(host, selecao, url)
+        texto = self.compose(host, selecao, url, origem=origem)
         entregue = False
         entregue = self._telegram(texto) or entregue
         entregue = self._webhook(texto, host, selecao) or entregue

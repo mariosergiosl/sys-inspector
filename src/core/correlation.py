@@ -27,6 +27,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import re
 import logging
 
 from src.core.findings import (Finding, SEV_CRITICAL, SEV_HIGH,
@@ -34,6 +35,7 @@ from src.core.findings import (Finding, SEV_CRITICAL, SEV_HIGH,
 from src.core.events import (EV_PROCESS_START, EV_CONNECTION, EV_PERSISTENCE,
                              EV_FINDING, corrected_ts)
 from src.core.attack import describe
+from src.core import risk
 
 LOG = logging.getLogger("Correlation")
 
@@ -69,6 +71,38 @@ INTERPRETADORES = ("bash", "sh", "dash", "zsh", "python", "python3", "perl",
 
 DIRETORIOS_GRAVAVEIS = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/user/")
 
+# Nome do executavel de um interpretador: o nome exato, com sufixo de versao
+# opcional (python3.6, perl5.30). Ate 2026-11-20 era startswith, e "sh" casava
+# shred e shutdown, "node" casava node_exporter.
+_RE_INTERPRETADOR = re.compile(
+    r"^(%s)(\d+(\.\d+)*)?$" % "|".join(re.escape(i) for i in INTERPRETADORES))
+
+# Tamanho comum da linha de comando nos dois tipos de evento. events.py corta
+# o inicio de processo em 300 e a conexao em 200; agrupar pelo texto inteiro
+# fazia um comando longo nunca casar com a propria conexao.
+TAMANHO_CHAVE_CMD = 200
+
+
+def e_interpretador(executavel):
+    """Se o executavel (caminho ou nome) e um dos interpretadores."""
+    nome = (executavel or "").rsplit("/", 1)[-1].lower()
+    return bool(_RE_INTERPRETADOR.match(nome))
+
+
+def _sinal_grave(score):
+    """
+    Se o campo de sinais tem algum sinal de nivel High ou acima.
+
+    O anomaly_score e um campo de BITS: o valor numerico nao e magnitude.
+    "score >= 70" marcava zombie (128), cred_change (512), dns_query e tls_sni
+    como graves e deixava de fora deleted_exe (8), que e High.
+    """
+    try:
+        return risk.rank(int(score or 0)) >= \
+            risk.SEVERITY_ORDER[risk.SEV_HIGH]
+    except (TypeError, ValueError):
+        return False
+
 
 def _em_diretorio_gravavel(token):
     return any((token or "").lower().startswith(d) for d in DIRETORIOS_GRAVAVEIS)
@@ -102,8 +136,7 @@ def _e_caminho_gravavel(texto):
     if _em_diretorio_gravavel(executavel):
         return True
 
-    nome = executavel.rsplit("/", 1)[-1].lower()
-    if any(nome.startswith(i) for i in INTERPRETADORES):
+    if e_interpretador(executavel):
         return any(_em_diretorio_gravavel(a) for a in partes[1:])
 
     return False
@@ -124,11 +157,15 @@ def rule_active_c2(eventos):
     for ev in eventos:
         if ev.get("type") not in (EV_PROCESS_START, EV_CONNECTION):
             continue
-        chave = (ev.get("detail") or {}).get("cmd") or ev.get("subject") or ""
-        if not chave:
+        cmd = (ev.get("detail") or {}).get("cmd") or ev.get("subject") or ""
+        cmd = cmd[:TAMANHO_CHAVE_CMD]
+        if not cmd:
             continue
-        registro = por_comando.setdefault(chave, {
-            "cmd": chave, "inicios": [], "conexoes": [], "agentes": set()})
+        # Por HOST: "reapareceu em N execucoes" e sobre o mesmo processo no
+        # mesmo host. Somar inicios de hosts diferentes inventava recorrencia
+        # (achado em 2026-11-20); o mesmo artefato em varios hosts e a regra 3.
+        registro = por_comando.setdefault((ev.get("agent_uuid"), cmd), {
+            "cmd": cmd, "inicios": [], "conexoes": [], "agentes": set()})
         registro["agentes"].add(ev.get("agent_uuid"))
         if ev.get("type") == EV_PROCESS_START:
             registro["inicios"].append(ev)
@@ -136,7 +173,7 @@ def rule_active_c2(eventos):
             registro["conexoes"].append(ev)
 
     achados = []
-    for chave, r in por_comando.items():
+    for (_host, chave), r in por_comando.items():
         if not _e_caminho_gravavel(chave):
             continue
         if not r["conexoes"]:
@@ -187,7 +224,7 @@ def rule_persistence_after_activity(eventos):
         (e for e in eventos
          if e.get("type") == EV_PROCESS_START
          and (_e_caminho_gravavel(e.get("subject"))
-              or (e.get("detail") or {}).get("score", 0) >= 70)),
+              or _sinal_grave((e.get("detail") or {}).get("score")))),
         key=corrected_ts)
     persistencias = sorted(
         (e for e in eventos if e.get("type") == EV_PERSISTENCE),
@@ -196,8 +233,11 @@ def rule_persistence_after_activity(eventos):
     achados = []
     for p in persistencias:
         t_p = corrected_ts(p)
+        # Mesmo host: atividade num host e persistencia em outro nao formam
+        # sequencia nenhuma (ate 2026-11-20 a regra cruzava os dois).
         anteriores = [s for s in suspeitos
-                      if 0 <= (t_p - corrected_ts(s)) <= JANELA_RELACAO]
+                      if s.get("agent_uuid") == p.get("agent_uuid")
+                      and 0 <= (t_p - corrected_ts(s)) <= JANELA_RELACAO]
         if not anteriores:
             continue
         gatilho = anteriores[-1]
@@ -243,7 +283,12 @@ def rule_fleet_campaign(eventos):
     for ev in eventos:
         if ev.get("type") not in (EV_PROCESS_START, EV_FINDING):
             continue
-        alvo = (ev.get("subject") or "").strip()
+        # No evento de achado o subject e o TITULO; o caminho esta em
+        # detail["target"]. Lendo o subject, o ramo de achados nunca casava.
+        if ev.get("type") == EV_FINDING:
+            alvo = ((ev.get("detail") or {}).get("target") or "").strip()
+        else:
+            alvo = (ev.get("subject") or "").strip()
         if not alvo or not _e_caminho_gravavel(alvo):
             continue
         por_alvo.setdefault(alvo, set()).add(ev.get("agent_uuid"))
@@ -390,8 +435,74 @@ def rule_attack_chain(eventos):
 # ------------------------------------------------------------------------------
 # COMPOSICAO
 # ------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
+# REGRA 5: CONEXAO PERIODICA (C-038)
+# ------------------------------------------------------------------------------
+MIN_REPETICOES_BEACON = 5
+INTERVALO_MINIMO_BEACON = 10.0     # segundos: abaixo disso e rajada, nao batimento
+VARIACAO_MAXIMA_BEACON = 0.15      # desvio padrao / media dos intervalos
+
+
+def rule_beacon_periodicity(eventos):
+    """
+    A mesma conexao de saida, do mesmo programa no mesmo host, repetida em
+    intervalos regulares: o batimento de um canal de comando (beacon).
+
+    So entram conexoes com o instante do KERNEL (kernel.observed, tipo N, do
+    modo continuo): as conexoes vistas na captura carregam o instante da
+    captura, e a regularidade delas seria a da cadencia do agente, nao a do
+    programa. O limiar de variacao segue a pratica de deteccao de beacon por
+    dispersao dos intervalos; jitter alto de proposito escapa, e o relatorio
+    diz que a regra e de regularidade.
+    """
+    series = {}
+    for ev in eventos or []:
+        if ev.get("type") != "kernel.observed":
+            continue
+        detalhe = ev.get("detail") or {}
+        if detalhe.get("tipo") != "N":
+            continue
+        chave = (ev.get("agent_uuid"), (ev.get("subject") or "")[:200])
+        ts = ev.get("corrected_ts", ev.get("ts"))
+        if ts:
+            series.setdefault(chave, []).append(float(ts))
+    achados = []
+    for (agente, assunto), instantes in series.items():
+        instantes = sorted(set(instantes))
+        if len(instantes) < MIN_REPETICOES_BEACON:
+            continue
+        intervalos = [b - a for a, b in zip(instantes, instantes[1:])]
+        media = sum(intervalos) / len(intervalos)
+        if media < INTERVALO_MINIMO_BEACON:
+            continue
+        desvio = (sum((i - media) ** 2 for i in intervalos) / len(intervalos)) ** 0.5
+        variacao = desvio / media
+        if variacao > VARIACAO_MAXIMA_BEACON:
+            continue
+        achados.append(Finding(
+            title="Conexao de saida periodica (possivel beacon)",
+            severity=SEV_HIGH, source=SRC_HEURISTIC, category="correlation",
+            target=assunto,
+            description=(
+                "A mesma conexao se repetiu %d vezes, a cada %.0f s em media, com "
+                "variacao de %.0f%% entre os intervalos. Programa legitimo que "
+                "consulta um servidor faz isso (atualizador, monitor); um canal de "
+                "comando tambem, e e o padrao classico do beacon."
+                % (len(instantes), media, variacao * 100)),
+            evidence={"agente": agente, "repeticoes": len(instantes),
+                      "intervalo_medio_s": round(media, 1),
+                      "variacao": round(variacao, 3),
+                      "primeira": instantes[0], "ultima": instantes[-1]},
+            technique="T1071",
+            recommendation=(
+                "Conferir o destino em listas de ameaca e o dono do programa; se "
+                "nao for software conhecido, preservar a memoria do processo e "
+                "bloquear o destino.")))
+    return achados
+
+
 REGRAS = (rule_active_c2, rule_persistence_after_activity, rule_fleet_campaign,
-          rule_attack_chain)
+          rule_attack_chain, rule_beacon_periodicity)
 
 
 def correlate(eventos):
@@ -427,8 +538,13 @@ def agrupar_conclusoes(conclusoes):
     grupos = {}
     ordem = []
     for c in conclusoes or []:
+        # Alvo e host entram na chave: sem eles, conclusoes iguais de hosts ou
+        # alvos diferentes viravam um cartao so (achado em 2026-11-20).
+        evid = getattr(c, "evidence", None) or {}
+        hosts = evid.get("host") or tuple(sorted(evid.get("hosts") or []))
         chave = (getattr(c, "title", ""), getattr(c, "severity", ""),
-                 getattr(c, "technique", ""), getattr(c, "recommendation", ""))
+                 getattr(c, "technique", ""), getattr(c, "recommendation", ""),
+                 getattr(c, "target", ""), hosts)
         if chave not in grupos:
             grupos[chave] = [c, 0]
             ordem.append(chave)

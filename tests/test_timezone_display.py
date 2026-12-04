@@ -45,7 +45,12 @@ def test_last_seen_column_shows_full_local_and_utc(codigo):
     Mario, 2026-08-07). A conversao para hora local continua explicita.
     """
     bloco = codigo.split("def _serve_dashboard")[1]
-    assert "datetime.datetime.now() - datetime.datetime.utcnow()" in bloco
+    # [F-413] Desde 2026-11-25 a conversao e a conta exata do texto UTC gravado
+    # (epoch_do_last_seen), sem ler o relogio; o now() - utcnow() anterior
+    # deixava o carimbo um segundo antes do gravado. O comportamento e medido
+    # em test_achados_da_rodada_7.py, que renderiza a tela.
+    assert "epoch_do_last_seen(seen)" in bloco
+    assert "utcnow()" not in bloco.split("def ", 1)[0]
     assert "_fmt_datahora(" in bloco
 
 

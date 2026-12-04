@@ -27,8 +27,9 @@
 import json
 import time
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 LOG = logging.getLogger("Commands")
 
@@ -37,8 +38,14 @@ LOG = logging.getLogger("Commands")
 CMD_COLLECT = "collect"          # captura sob demanda
 CMD_CHAOS_COLLECT = "chaos"      # cenario de teste e captura (apenas em lab)
 CMD_RESTART = "restart"          # reinicia o proprio agente
+# [F-217] Troca da cadencia de captura (capture_every, idle_mode). O agente
+# valida de novo, grava no proprio config.yaml e rele a configuracao.
+CMD_CADENCE = "cadence"
+# [C-060] Avaliacao de conformidade pelo OpenSCAP, com o perfil pedido; o
+# agente confere o perfil contra o conteudo instalado no host.
+CMD_SCAP = "scap"
 
-ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART)
+ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE, CMD_SCAP)
 
 ST_PENDING = "PENDING"
 ST_SENT = "SENT"
@@ -49,6 +56,11 @@ ST_FAILED = "FAILED"
 # esconderia que o pedido chegou a existir, e o valor desta fila e justamente o
 # rastro de quem pediu o que.
 ST_CANCELLED = "CANCELLED"
+
+# Texto gravado por expire_stuck; report() aceita substitui-lo pelo desfecho
+# que chegar atrasado.
+RESULTADO_SEM_RETORNO = ("sem retorno do agente (provavel reinicio durante a "
+                         "execucao)")
 
 # Um comando esquecido na fila nao pode ser executado dias depois, quando o
 # contexto que o motivou nao existe mais.
@@ -108,15 +120,13 @@ class CommandQueue(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         with closing(self._conn()) as conn:
-            conn.execute("""
+            conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS agent_commands (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {ID_AUTO},
                     agent_uuid TEXT NOT NULL,
                     command TEXT NOT NULL,
                     params TEXT,
@@ -127,7 +137,7 @@ class CommandQueue(object):
                     result TEXT,
                     requested_by TEXT
                 )
-            """)
+            """))
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cmd_agent "
                          "ON agent_commands(agent_uuid, status)")
             conn.commit()
@@ -152,6 +162,7 @@ class CommandQueue(object):
             raise ValueError("command not allowed: %s" % command)
 
         with closing(self._conn()) as conn:
+            sqldb.travar_para_escrita(conn, "agent_commands")      # [AUD-030]
             # Mesmo tipo ja em voo para o mesmo agente e quase sempre engano:
             # clique repetido, ou nova tentativa durante uma lentidao. O estado
             # SENT entra na checagem porque entregue nao e concluido; quando o
@@ -179,13 +190,14 @@ class CommandQueue(object):
                     "limpe a fila antes de enfileirar outro"
                     % (aguardando, self.max_pending))
 
-            cur = conn.execute(
+            novo_id = sqldb.inserir(
+                conn,
                 "INSERT INTO agent_commands (agent_uuid, command, params, "
                 "status, created_at, requested_by) VALUES (?, ?, ?, ?, ?, ?)",
                 (agent_uuid, command, json.dumps(params or {}), ST_PENDING,
                  time.time(), requested_by or ""))
             conn.commit()
-            return cur.lastrowid
+            return novo_id
 
     def cancel(self, command_id, requested_by=""):
         """
@@ -236,13 +248,42 @@ class CommandQueue(object):
             LOG.error("Clearing queue of %s failed: %s", agent_uuid, exc)
             return 0
 
-    def list_for(self, agent_uuid=None, limit=50):
-        """Historico de comandos, para o painel mostrar o que foi pedido."""
+    def clear_all_pending(self, requested_by=""):
+        """
+        [UX-032] Cancela tudo que AGUARDA em todos os agentes e devolve quantos
+        foram. Nao toca no que ja foi entregue (SENT).
+        """
+        quem = requested_by or "operador"
+        try:
+            with closing(self._conn()) as conn:
+                cur = conn.execute(
+                    "UPDATE agent_commands SET status = ?, finished_at = ?, "
+                    "result = ? WHERE status = ?",
+                    (ST_CANCELLED, time.time(), "fila limpa por %s" % quem, ST_PENDING))
+                conn.commit()
+                return cur.rowcount
+        except Exception as exc:
+            LOG.error("Clearing every queue failed: %s", exc)
+            return 0
+
+    def list_for(self, agent_uuid=None, limit=50, status_in=None):
+        """
+        Historico de comandos, para o painel mostrar o que foi pedido.
+
+        status_in: estados aceitos. [AUD-153] O filtro vai no SQL, antes do
+        LIMIT: filtrado depois, um pedido pendente antigo sumia atras de 200
+        concluidos.
+        """
         sql = "SELECT * FROM agent_commands"
-        params = []
+        params, condicoes = [], []
         if agent_uuid:
-            sql += " WHERE agent_uuid = ?"
+            condicoes.append("agent_uuid = ?")
             params.append(agent_uuid)
+        if status_in:
+            condicoes.append("status IN (%s)" % ", ".join("?" for _ in status_in))
+            params.extend(status_in)
+        if condicoes:
+            sql += " WHERE " + " AND ".join(condicoes)
         sql += " ORDER BY id DESC LIMIT ?"
         params.append(limit)
         try:
@@ -267,6 +308,9 @@ class CommandQueue(object):
         entregues = []
         try:
             with closing(self._conn()) as conn:
+                # [AUD-030] Dois check-ins simultaneos do mesmo agente liam os
+                # mesmos pendentes e entregavam o comando duas vezes.
+                sqldb.travar_para_escrita(conn, "agent_commands")
                 # Entrega o que nunca saiu E o que saiu mas nao teve desfecho ha
                 # mais de RETRY_AFTER. Sem a reentrega, um agente que morresse
                 # logo apos receber levaria o pedido junto, em silencio. A
@@ -302,23 +346,46 @@ class CommandQueue(object):
             LOG.error("Delivering commands failed: %s", exc)
         return entregues
 
-    def report(self, command_id, ok, result=""):
+    def report(self, command_id, ok, result="", agent_uuid=None):
         """
         Registra o desfecho informado pelo agente.
 
+        Com agent_uuid, so fecha o comando daquele agente. Ate 2026-11-20 a
+        atualizacao era so pelo id, e um agente comprometido podia fechar ou
+        reescrever o resultado do comando de outro host.
+
         O resultado fecha o rastro: quem pediu, quando foi entregue e o que
         aconteceu, que e o minimo para uma acao ser auditavel.
+
+        So fecha comando ENTREGUE (SENT) ou o que expire_stuck fechou por falta
+        de retorno: o desfecho que chega atrasado substitui o "sem retorno".
+        Ate 2026-11-20 qualquer estado era sobrescrito (um DONE virava FAILED,
+        um CANCELLED virava DONE, um PENDING nunca entregue ganhava resultado).
+
+        Devolve True quando o desfecho foi gravado.
         """
         try:
             with closing(self._conn()) as conn:
-                conn.execute(
-                    "UPDATE agent_commands SET status = ?, finished_at = ?, "
-                    "result = ? WHERE id = ?",
-                    (ST_DONE if ok else ST_FAILED, time.time(),
-                     str(result)[:2000], command_id))
+                sql = ("UPDATE agent_commands SET status = ?, finished_at = ?, "
+                       "result = ? WHERE id = ? AND (status = ? OR "
+                       "(status = ? AND result = ?))")
+                params = [ST_DONE if ok else ST_FAILED, time.time(),
+                          str(result)[:2000], command_id, ST_SENT, ST_FAILED,
+                          RESULTADO_SEM_RETORNO]
+                if agent_uuid:
+                    sql += " AND agent_uuid = ?"
+                    params.append(agent_uuid)
+                cur = conn.execute(sql, params)
                 conn.commit()
+                if cur.rowcount == 0:
+                    LOG.warning("Outcome for command %s refused: not delivered, "
+                                "already closed or not of agent %s",
+                                command_id, agent_uuid)
+                    return False
+                return True
         except Exception as exc:
             LOG.error("Recording command %s outcome failed: %s", command_id, exc)
+            return False
 
     def expire_stuck(self, limite=STUCK_LIMIT):
         """
@@ -335,8 +402,7 @@ class CommandQueue(object):
                 cur = conn.execute(
                     "UPDATE agent_commands SET status = ?, finished_at = ?, "
                     "result = ? WHERE status = ? AND delivered_at < ?",
-                    (ST_FAILED, time.time(),
-                     "sem retorno do agente (provavel reinicio durante a execucao)",
+                    (ST_FAILED, time.time(), RESULTADO_SEM_RETORNO,
                      ST_SENT, limiar))
                 conn.commit()
                 return cur.rowcount

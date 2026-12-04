@@ -7,7 +7,665 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Backup, restore and cold archive read archives defensively.** Only regular
+  files are accepted, with a cap on the number of members, on each member and
+  on the manifest; a member is read by its declared size, never by the cap. A
+  restore path with `..` or outside the restore root is refused, and files are
+  created exclusively, without following links.
+- **Host logs are bounded and masked.** journald is read with a line limit and
+  a 16 MB output cap, invalid UTF-8 no longer stops the reading, the audit log
+  is opened without following links and only as a regular file, and
+  passwords, secrets and Bearer tokens are masked in messages and fields.
+- **API tokens follow the user.** Deactivating or reactivating a user revokes
+  the user's API tokens, a user with a forced password change cannot use a
+  token, and an admin can revoke all tokens of a user. More than 20 refused
+  attempts in 60 s on the token routes answer 429. Writing labels requires the
+  command role. The Telegram secret file warns when it is not mode 0600.
+- **Smaller fixes from the audit.** The API refuses NaN and infinite numbers and
+  limits the history query in SQL; the Health page no longer escapes its own
+  date markup; label writes for an unknown agent answer 404; metric labels and
+  help escape carriage returns; a finding without fingerprint gets a distinct
+  STIX identifier; the SQLite to PostgreSQL copy carries the API tokens, labels
+  and archive tables; the ZAP job writes its report to the runner temporary
+  folder instead of making the checkout world-writable.
+
+- **Self-signed certificate issued to the host.** The certificate was issued to a
+  fixed name, valid for 825 days, without the host addresses, so the browser
+  refused the server reached by its IP. It is now issued to the host FQDN, lists
+  the short name, the FQDN, `localhost`, `127.0.0.1`, `::1`, the host addresses
+  and the names in the new `server.tls_san` key, carries the server key usages
+  and is valid for 398 days. `--regen-tls-cert` issues a new pair and keeps the
+  previous one with a date suffix; two runs in the same second keep both
+  previous pairs, a failed issue puts the previous pair back, the total validity
+  no longer exceeds 398 days by one minute, and the message names the agent key
+  `daemon.verify_tls`.
+- **XML declarations split across short reads and in UTF-16 are refused**, a
+  product name ending in a line break is refused, and a boolean clock offset is
+  "not measured".
+- **The ISO/IEC 27001 list in the controls tab no longer shows "None".** The
+  NIST workbook writes "Mandatory Clause: None" when no clause applies; those
+  entries are no longer read as items.
+- **Probe engine behind an interface (internal).** The collector engine no
+  longer calls BCC directly: loading, attaching, channels, counters and
+  cleanup live in `src/probes/backend.py`, the first step to the libbpf/CO-RE
+  engine. No behaviour change: same 37 probes and 13 maps on kernels 6.4 and
+  5.3.18.
+- **The agent refuses a host it cannot capture on, and says why.** Before
+  writing any key or database it checks Linux, Python 3.6, kernel 4.1 or newer
+  (eBPF with kprobes, per the BCC install guide), root, `python3-bcc` and the
+  running kernel headers (`kernel-devel` or the built-in kheaders); each missing
+  requirement is printed with what was found and what to do, the exit code is
+  78 and the systemd unit does not restart it in a loop. Kernels before 5.3
+  start with a warning: not validated in the lab.
+- **Who accessed the evidence is recorded.** Every time the server decrypts a
+  capture (report on screen or file, executive, three layers, packages, SBOM,
+  process detail, comparison, timeline) it records time, user, origin, route
+  and action, in rows chained by SHA-256. The Collection and Custody tab shows
+  the count, the last accesses and whether the chain checks; an altered or
+  deleted row shows as a problem (RFC 3227 4.2, CPP art. 158-E).
+- **Three-layer view and packages page, findings of the live test.** "Only
+  linked" turns on by itself on click, is disabled without a selection and no
+  longer empties the whole-capture blocks; a section without linked items says
+  so; single page scroll; the bar text separates title and detail. Packages
+  show the CVSS of each CVE and collapse beyond five; the key filter is "Chave
+  GPG" with the count per key; a `#cve=` link to a CVE to be checked opens
+  the collapsed block.
+- **PostgreSQL container on openSUSE.** `docker-compose.yml` now takes
+  `registry.opensuse.org/opensuse/postgres:16`, like the server image; the
+  data volume moves to `/var/lib/pgsql/data`. An existing `si-pg` volume
+  from the Docker Hub image is not read by the new one: copy the data with
+  `pg_dump` before switching.
+- **Configuration and READMEs for the new server features.** `config.yaml`
+  gains the `packages` section (agent inventory) and the `vulnerability`
+  section (priority thresholds, with the rule written next to them). The
+  READMEs show the vulnerability and control commands, the new screens, the
+  certificate contents, `server.tls_san`, `--regen-tls-cert` and the path
+  with a certificate signed by your CA; the HTTPS section no longer shows
+  `network.tls_enabled`, which the code stopped reading.
+- **`--vuln-*` and `--controles-*` on the same command line both run.** The
+  first one used to exit and the second was ignored without notice.
+- **Packages page.** The report bar and the Vulnerabilities tab lead to
+  `/pacotes/<uuid>`: the full package inventory of the capture with processes,
+  listening addresses, CVEs, signing key, vendor and license, search, filters,
+  sorting and the two SBOM downloads.
+- **Three-layer view: easier to follow.** Fixed selection bar with the counts
+  per layer, "only linked" toggle, per-column scrolling, the clicked item
+  distinct from the linked ones, repeated forensic actions grouped, keyboard
+  activation by Space and readable printing.
+- **Downloaded file names in UTC.** The report and the SBOM carry the
+  collection time in UTC (`...Z`) in their names.
+- **SBOM download and sources screen.** The SBOM of the capture downloads as
+  CycloneDX 1.5 or SPDX 2.3 JSON (`/sbom/<uuid>`), named by host and collection
+  time. The new **Fontes** screen (`/fontes`) lists each stored
+  base with items, content date, age, SHA-256, origin and attribution, and the
+  command for each missing type.
+- **Three-layer view of a capture.** A new page, opened in a new tab from the
+  report bar (`/normas/<uuid>?capture=<id>`), shows the technical fact, the
+  response and custody and governance side by side; clicking an item highlights
+  what links to it by technique, process or CVE in the other layers. What is
+  not measured (SCAP, SSVC, NIST SP 800-61) is written as such.
+- **Collapsed blocks where the tab opened on detail.** The control cards
+  start collapsed, one line per technique with the counts and the jump buttons,
+  and open when reached from another tab ("Expandir todas" and "Recolher todas"
+  at the top); the blocks that explain a tab (standards, sources, criteria, the
+  LGPD reference, the ATT&CK catalog source) sit at the top of it, collapsed,
+  with the content after them; the test scenario check is collapsed and opens by itself when a
+  generated artifact was not detected.
+- **Findings and ATT&CK tabs on the pattern of the new tabs.** Findings
+  opens with a summary line (findings, with process, with technique, sources)
+  and shows "confidence not declared" when the collector did not declare it.
+  ATT&CK opens with a summary and a compact matrix by tactic, each card counts
+  its D3FEND defenses, 800-53 controls and CIS safeguards, and a collapsed block
+  gives the catalog source.
+- **One visual language across the tabs.** Priority, severity and state are
+  coloured pills; the controls tab is one card per technique; every jump button
+  shares one style; the destination of a jump keeps an outline and stops below
+  the fixed header; the jump notice moved to the bottom of the page; the
+  processes filter bar wraps instead of hiding CLEAR; dates and PIDs no longer
+  break; the empty filter says "No finding for PID 1797".
+- **Smaller report.** The explanation of each quiet probe signal, the same for
+  every process, now comes once per report and fills the line when the block is
+  opened or printed. In the 39.7 MB report measured on 2026-11-27 it was 18% of
+  the file.
+- **Navigation between the report tabs.** Each finding has one button per tab
+  where the same case appears (Processes, Vulnerabilities, Collection and
+  Custody, Controls and Response, ATT&CK); a destination with no link is shown
+  greyed out with the reason. The vulnerability rows, the controls rows and the
+  technique cards lead back. The "How to read" strip covers the six tabs. The
+  vulnerability, custody and controls tables use the full width, links are
+  lighter on the dark background, the state column no longer wraps, and the
+  controls tab lists one item per line, with the D3FEND tactics in matrix order
+  and their meaning.
+- **A process whose signal field has only bits this version cannot name now
+  shows a "signal not recognized" badge** with the value, instead of no badge.
+- **Wording.** The kernel taint finding says "tainted" instead of a
+  translation that read wrong in Portuguese, and the remaining wording outside
+  the project vocabulary and the personal references listed by the audit were
+  replaced.
+- **Vulnerability and control sources: limits and safe parsing.** Compressed
+  files are read with a ceiling on the uncompressed content (2 GiB; the largest
+  file measured, the SLE 15 SP6 OVAL, has 240 MB), each XML inside the NIST
+  workbook has a 64 MiB ceiling, and any `DOCTYPE` or `ENTITY` declaration is
+  refused before parsing, which closes entity expansion on the older expat of
+  Python 3.6. Downloads follow redirects only to `https://`, every HTTP
+  response is closed, and the D3FEND technique id is checked before it goes
+  into the URL.
+- **The "Collection and Custody" tab no longer claims what was not measured.**
+  The integrity line said the capture was signed and checked on recording, but
+  the server holds only the fingerprint of the agent key and never checks the
+  signature; the line now lists content, chain link, key and signature states
+  as measured. Content not checked for lack of the analyst key, a clock offset
+  marked as measured with no value, and a capture without network data are
+  "not measured" instead of "met".
+
+- **`server.allowed_agents` now restricts the agents.** The key was in
+  `conf/config.yaml` ("Empty = Allow All") and no code read it. A non-empty
+  list now limits the agent API (check-in, ingestion, command result) to the
+  listed UUIDs: any other agent gets 403 and a `[SECURITY]` line in the log,
+  after the token check. An empty list keeps accepting every agent. The list
+  is read on each request, so a configuration reload applies it.
+- **The server container asks for a login from the first start.** The template
+  had the panel authentication off and the guide published port 8443 on every
+  interface. The entrypoint now writes the hash of a random dashboard password
+  (user `admin`, password in `/etc/sys-inspector/dashboard-password`, mode
+  0600, never in the log), the guide publishes on `127.0.0.1` and says when to
+  publish on another interface, the image carries `tools/gen_password.py`, and
+  `umask 077` holds on every start, not only the first. A `.dockerignore` keeps
+  local state (`.git`, `data/`, keys, `__pycache__`) out of the build context.
+- **Values from a finding no longer enter the JavaScript of a click handler.**
+  The ATT&CK technique, the severity and the PID list went inside
+  `onclick="f('...')"`; HTML escaping does not protect there, because the
+  browser decodes `&#x27;` back to a quote before the script runs, and a
+  technique like `T1');...//` executed code when clicked. The value now goes
+  in a `data-` attribute and the handler reads `this.dataset`. The command name
+  in the agent sentence of the Manager is escaped when it is not a known one.
+- **A program named like a credential tool is no longer trusted by name
+  alone.** Reading `/etc/shadow` was ignored when the executable was called
+  `sshd`, `passwd` and similar; a copy in `/tmp` or `/dev/shm`, a binary
+  deleted from disk or a `memfd` with `exec -a sshd` passed. The name counts
+  only for an executable in a system directory that is still on disk.
+
+- **Panel actions are POST only.** `/cmd`, `/cmdcancel`, `/cmdclear` and
+  `/priority` answer 405 to GET: a link opened in another tab, a browser
+  prefetch or an image on a third-party page queues nothing. The buttons stay
+  links in the HTML and a small script sends them as a form, still behind the
+  same-origin check. After the action the browser returns to the screen it
+  came from (same host only), with a one-time notice of the outcome.
+- **The test scenario asks for confirmation before it counts.** The dialog
+  says it must run only on a disposable lab host, that it plants attack
+  artifacts and a demo kernel module that taints the kernel until reboot, and
+  that it fires the alerts of any active EDR or antivirus. Restarting
+  the agent and clearing its queue also ask first.
+
+- **Panel actions only from the panel itself.** `/cmd`, `/cmdcancel`, `/cmdclear`
+  and `/priority` are links, and with Basic authentication the browser sends
+  the credential on a request fired by any other page (a test scenario as
+  root or an agent restart). They now require `Sec-Fetch-Site` same-origin, or
+  an `Origin`/`Referer` from the same host, and answer 403 otherwise.
+- The redirect after cancelling a command no longer copies the URL into the
+  `Location` header; the agent id is validated.
+- The ingestion token is compared in constant time.
+- An agent can only close its own commands: the result is matched against the
+  agent that received the command.
+- The decrypted report is rendered into a private temporary file
+  (`mkstemp`, mode 0600) instead of a predictable name in `/tmp`.
+- The server listens on `network.bind_address` instead of always `0.0.0.0`.
+
+- **Agent ids are validated at ingestion.** The `agent_uuid` sent in the body
+  became a database key and appeared in links and text on every screen; any
+  text was accepted, so a token holder could plant markup in the analyst's
+  panel. Ids outside letters, digits and hyphen are refused with 400.
+- Host data in the dashboard and in the report is escaped: hostname and agent
+  id in the fleet table, the timeline pivot link, disk names, mount points,
+  models and HCTL from `lsblk`, security context, cgroup path, network error
+  counters, process start time and duration, and the host name in the report
+  corner. The disk toggle receives the sanitized name instead of the raw one.
+- The agent id check uses `\Z`: with `$`, an id followed by a line break
+  passed and the break reached the `Location` header.
+- Security headers on every response: `Content-Security-Policy`
+  (`frame-ancestors 'none'`, no external loads), `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Cache-Control: no-store` and
+  `Strict-Transport-Security`.
+- TLS 1.2 minimum on the server and on the agent.
+- Request bodies are capped (256 MB) and a decompressed capture is capped
+  (512 MB); a few KB that expanded to gigabytes no longer reach memory.
+- `/diff/<uuid>` only compares captures of the agent in the URL.
+- Private keys (agent identity, analyst key, TLS key) are created with mode
+  0600 from the first byte, instead of `open` followed by `chmod`.
+- The webhook accepts only `http` and `https`, does not follow redirects, and
+  the Telegram token is removed from log messages; certificate verification
+  for `api.telegram.org` is always on.
+- The test scenario log in `/tmp` is created with `O_EXCL` and `O_NOFOLLOW`,
+  and the scenario duration is limited to 30 to 3600 seconds.
+- The decrypted report temporary file is removed even when report generation
+  fails.
+- The legacy `/upload` route no longer echoes the exception text in an
+  unescaped body.
+
+### Added
+
+- **Read-only API** under `/api/pub/v1` (hosts, captures, one capture,
+  findings), JSON, authenticated by Bearer tokens created on the Conta screen.
+- **Prometheus metrics** at `/metrics` (same tokens) and the same numbers on
+  the Saude screen, including `siem_events_dropped_total`.
+- **SIEM output**: findings as CEF over syslog RFC 5424 (UDP, TCP or TLS),
+  section `siem`, off by default; background queue of 1000 events, backoff
+  from 5 s to 300 s when the SIEM does not answer, IPv6 for UDP, repeated
+  findings suppressed within `repeat_window`.
+- **STIX 2.1 export** of the findings of a capture, from the report bar.
+- **Host labels** (environment, criticality, owner) and label filters on the
+  Hosts screen.
+- **Host logs on the timeline**: journald and auditd of the capture window
+  (`forensics.host_logs`).
+- **Backup and restore** of the server (`--backup`, `--backup-check`,
+  `--restore`, `--restore-root`, `--force`).
+- **Cold archive** of old captures (`--archive-cold`, `--archive-older-than`,
+  `--archive-agent`, `--archive-check`, `--archive-restore`); the database
+  keeps the custody record and the result reports how many captures became
+  tombstones. Archive problems and chain breaks that already existed are
+  reported separately. Restore measured in the lab: 538 captures returned.
+- **`network.public_url`**: base of the links in alerts; without it, a
+  wildcard bind falls back to the host FQDN with a warning.
+
+- **Package inventory in every full capture (C-067, C-069).** The agent sends
+  the installed packages (rpm or dpkg: name, epoch, version, release,
+  architecture, vendor, license, install time and, for rpm, the key that
+  signed the package), the distribution identity from `/etc/os-release` (ID,
+  VERSION_ID, CPE_NAME) and, for each package, the processes running a binary
+  or a library of it, including the processes that still map a copy of a file
+  already removed from disk (an updated library still loaded in memory).
+  Measured on openSUSE Leap 15.6: 2269 packages, 223 in use, 1.0 s on the first
+  capture and 0.6 s on the next ones, 41 KB after the compression the capture
+  already applies. `packages.enabled: false` turns it off. The block also lists the sockets each process listens on
+  at capture time (TCP LISTEN and bound UDP, from `/proc/net` and the process
+  descriptors), including the services that were listening before the window;
+  it matched `ss -ltnup` on the lab host, in 8 ms. File owners come
+  from `rpm -qf` in batches, with a marker file between paths, because rpm
+  4.14 writes a missing path only to stderr and breaks the alignment.
+- **Vulnerability data and SBOM on the server, first part (C-067, C-068).**
+  `src/core/vulndb.py` stores the OVAL of SUSE and openSUSE, the EPSS of FIRST
+  and the KEV catalog of CISA, downloaded on command or imported from a file,
+  with SHA-256, date, origin and the attribution each source asks for; the
+  data is never bundled. The OVAL is evaluated against the inventory: the
+  version comparison follows rpm and matched `rpm.labelCompare` of rpm 4.14.3
+  on 21636 pairs, 1540 of them pairs of an installed and a fixed version; the
+  evaluation matched `oscap` 1.3.5 on all 9139 definitions of openSUSE Leap
+  15.3 (8 true, 9129 false, 2 not evaluated) and on a sample of 1382 of Leap
+  15.6. Each finding carries CVSS 3 and 4, EPSS, KEV, the processes using the
+  package and a priority. `src/core/sbom.py` writes CycloneDX 1.5 and SPDX 2.3
+  JSON with a purl per package, validated against the official schemas.
+- **"Vulnerabilities" tab in the capture report (C-151).** One row per CVE of
+  the capture, by priority: severity, CVSS (4.0 when the source has it, else
+  3.1), EPSS, KEV (with the CWE the catalog gives), installed and fixed
+  version, and the use in that capture (processes, binary executed, removed
+  copy still in memory, process listening on the network, with the addresses), with the same
+  "show process" jump of the findings. Quick filters for KEV, in use and
+  listening. The sources used (product, content date, origin, SHA-256) and the
+  attribution each one asks for are on the tab; packages signed by another key
+  are in a collapsed block, marked "to check". When the capture could not be
+  evaluated, the tab says why and the label says "not evaluated", never zero.
+  The server keeps the result per capture and source version.
+- **"Controls and Response" tab in the capture report (C-183, third layer).**
+  `src/core/controls.py` links each ATT&CK technique of the capture to MITRE
+  D3FEND countermeasures, to NIST SP 800-53 Rev. 5 and CIS Controls 8.1.2
+  (Center for Threat-Informed Defense mappings, Apache 2.0) and, through the
+  800-53 controls, to NIST CSF 2.0, ISO/IEC 27001:2022 and PCI DSS (NIST
+  informative references). Each base answers linked, no control published, or
+  outside the base; a base not stored is "not evaluated". LGPD has no published
+  mapping and appears as the tool's own reference. The server downloads the
+  bases on command (`--controles-baixar`) or imports a file
+  (`--controles-importar`, `--controles-tipo`); `--controles-situacao` lists
+  them. `vulndb.Fontes` now reads types, readers, addresses and attribution
+  from class attributes, with the same values, so the control bases reuse its
+  storage.
+- **OVAL constructs the reader does not evaluate are "not evaluated".**
+  `extend_definition`, the `XOR` and `ONE` operators and a test with more than
+  one state made the definition true or were ignored; inventory definitions
+  are no longer listed as vulnerabilities. None of these appear in the SUSE
+  OVAL files of Leap 15.3, Leap 15.6 and SLE 15 SP6 (measured on 2026-11-26).
+- **Kernel definitions now carry the package.** SUSE marks the kernel with
+  `check="none satisfy"`; true, the definition came out without package, so
+  without use and listening data. The installed packages and the fixed version
+  are now the evidence.
+- **Listening addresses from every process of a package.** The agent keeps up
+  to 20 PIDs per package; the listening address now comes from all of them,
+  and the PIDs that listen come first. On Debian and Ubuntu the file owners are
+  looked up with one `dpkg -S` per batch instead of one per path.
+- **Vulnerabilities tab edges.** Processes shared by packages of the same CVE
+  are counted once, a cut list says "at least", CVSS 0.0 is shown, the
+  "Show process" button needs a PID, and the jump to the tree uses the first
+  PID still present in the capture.
+- **D3FEND download keeps partial results.** A technique that fails (404, 429,
+  network) no longer stops the others; it is stored as not obtained and the
+  tab shows "not evaluated" for it.
+- **Smaller fixes.** Temporary files of the source store are removed on
+  failure, product names cannot start with a dot, UDP sockets on port 0 are not
+  listed as listening, SBOM purls sort qualifiers by key and omit `@` without a
+  version, the batch insert of the PostgreSQL layer rolls back when the cursor
+  cannot be created, the source cache and the server source objects are
+  guarded by locks, and reading `/etc/os-release` and `/proc/<pid>/maps` no
+  longer fails on a byte that is not UTF-8.
+- **Downloads with the tool's own User-Agent.** `--vuln-baixar` and
+  `--controles-baixar` send `sys-inspector/<version>`: csrc.nist.gov answered
+  403 to the default `Python-urllib` User-Agent (measured on 2026-11-26).
+- **"Collection and Custody" tab in the capture report (C-183, first layer).**
+  `src/core/standards.py` is the central catalog of the standards the tool
+  relates to. Its first layer lists what the collection and custody standards
+  ask for (RFC 3227, ISO/IEC 27037, 27042 and 27043, NIST SP 800-86 and
+  800-92, Brazilian CPP arts. 158-A to 158-F), each with the section or
+  article and the excerpt read, and measures each requirement in the capture
+  in three states: met, with a problem, not measured. It is technical evidence
+  of the capture, never a statement of legal compliance. The record of who
+  opened a capture is not kept yet, and the tab says so.
+- **Commands for the vulnerability data:** `--vuln-baixar [PRODUCT ...]`
+  downloads EPSS, KEV and the OVAL of each product; `--vuln-importar FILE
+  --vuln-tipo {oval,epss,kev} [--vuln-produto P]` imports a file;
+  `--vuln-situacao` lists what is stored. A file that fails the check never
+  replaces the source already stored.
+
+- **PostgreSQL as the server database (C-092).** `storage.type: postgresql`
+  with `storage.postgresql_dsn` puts the captures, the ingestion queue, the
+  commands, the timeline and the retention on PostgreSQL; SQLite stays the
+  default, and the agent always keeps its local queue in SQLite (an agent
+  configured with `postgresql` refuses to start). The password never goes in
+  `config.yaml`: it comes from `passfile=`, `PGPASSWORD` or `~/.pgpass`, and
+  is removed from every message that shows the address. The modules keep their
+  SQL; the connection of `src/core/sqldb.py` behaves like the sqlite3 one
+  (implicit transaction only before writes, one savepoint per statement so a
+  failed statement does not invalidate the transaction, rollback on close
+  without commit, NUMERIC as int or float) and translates the schema (`REAL`
+  becomes `DOUBLE PRECISION`, which keeps the fraction of the epoch; the
+  `AUTOINCREMENT` key becomes an identity column; `CURRENT_TIMESTAMP` writes
+  the same UTC text SQLite writes; foreign keys, never enforced by SQLite, are
+  not created). Driver: `python3-psycopg2`. Measured on PostgreSQL 16.13 in the
+  lab: the same sequence of operations of the six database modules gives the
+  same answers on both engines, and 19 of the 20 dashboard pages, served from
+  the same data by a SQLite server and by a PostgreSQL server, came out
+  identical byte by byte (the twentieth differs by one second for a reason
+  unrelated to the engine, recorded as F-413); an agent delivered a capture to
+  the PostgreSQL server and it was stored with its events. The only accepted
+  difference: on PostgreSQL an insert refused as a duplicate consumes an id of
+  the sequence, so ids may skip; the custody chain links by digest.
+- **`tools/copiar_sqlite_para_postgres.py`**: one-shot, repeatable copy of the
+  server database from SQLite to PostgreSQL, to migrate a server or to have
+  the same data on both engines. It reads a consistent copy of the SQLite file
+  (the server may keep running), creates the schema with the server's own
+  modules, keeps the original ids and moves each id sequence past the largest
+  one, refuses a destination with data unless `--substituir` (which lists what
+  it removes), and compares row count and SHA-256 of every table on both
+  sides, exiting 0 only when all match. Measured on the lab server database:
+  711 captures, 875 queue entries, 8 commands and 90824 events in 8 seconds,
+  all tables identical.
+- **`containers/server/docker-compose.yml`**: the server with a PostgreSQL 16
+  container, reachable only on the compose network, password as a compose
+  secret (`segredo/pg_password.txt`, the folder of mode 0700, in `.dockerignore`
+  and `.gitignore`). The entrypoint (1.3) writes `storage.type: postgresql` on
+  the first start and a `pgpass` file (0600) on every start; without
+  `SI_POSTGRESQL_DSN` the image keeps SQLite. The image now carries
+  `python3-psycopg2`.
+
+- **Arguments of programs that ended before the capture read them.** The
+  execve probe copies argv[1] to argv[4] (48 bytes each, "..." when there were
+  more) through its own channel, so a short-lived `base64 -d | sh` or
+  `useradd` shows its command line instead of only the binary name.
+- **Which files were removed or renamed**, not only how many: folder and name
+  of each one, read from the kernel dentry (layout guard for kernels before
+  5.12; measured on 6.4).
+- **File time changed, file emptied or cut, special file created.** New probes
+  on `utimensat`, `truncate`/`ftruncate` and `mknod`/`mknodat`, with their own
+  signals, badges and lines in the process detail (timestomp T1070.006, log
+  wiped T1070.002). When the program acts through a descriptor (`touch`,
+  `truncate`), the detail says which descriptor; the path is not read.
+- TLS SNI measured in traffic to an outside host (`download.opensuse.org`), not
+  only against the local test target.
+
+- **Probe modes between captures, with escalation.** `daemon.probe_mode`
+  chooses what the eBPF probes do outside the capture window:
+  `captura` (nothing, and the report says so), `hibrido` (the default: the
+  low frequency security events, such as program executed, kernel module,
+  credential change, reading another process memory, memfd, mount, bind,
+  kexec and file removed, become stored records with their own time and go
+  through trigger rules) and `continuo` (everything, with disk I/O and opened
+  files summed per process). The level is set inside the kernel, so a quiet
+  probe sends nothing. A trigger rule hit (kernel module loaded, process that
+  became root without sudo or a known service, reading another process memory,
+  program executed from /tmp, /dev/shm or /var/tmp, account tool, kexec)
+  starts a full capture at once; each new finding (Medium or above) of an
+  escalation capture asks for the next one. Limits in `daemon.escalation`:
+  minimum interval, chain length, chain window and capture duration; hitting
+  the ceiling ends the chain and is recorded. Triggers during the test
+  scenario are ignored. The records go to the timeline (`kernel.observed`), the
+  report shows them with the escalation banner, the executive report says
+  when a capture came from escalation, and the server alert carries the rule.
+- Events dropped by the kernel because the buffer was full are counted and
+  shown in the report.
+
+- **Capture cadence managed from the Manager screen.** The Next / cadence
+  column shows the cadence the agent reports and leads to a page that changes
+  it, for one agent or for all: capture every N seconds (0 or 60 to 604800)
+  and idle mode on or off. The change goes through the command queue like the
+  other actions (POST from the panel, same-origin check, command log); the
+  agent validates it again, writes `daemon.capture_every` and
+  `daemon.idle_mode` to its own `config.yaml` (only those two lines, atomic
+  replace, file mode kept, written only after the new text parses back to the
+  requested values) and reloads. Without a known configuration file the
+  request fails instead of applying only until the next restart.
+- **Executive report** of each capture (`/executivo/<uuid>?capture=<id>`,
+  button on the report bar): the host status in one sentence, the count by
+  severity, the findings that call for action with what to do and what that
+  action destroys, whether the host calls for memory acquisition before
+  containment, the capture integrity, what was not measured and the test
+  scenario warning. Print friendly. It reads the same prepared capture data as
+  the technical report.
+- **Interface language, Portuguese and English.** PT / EN switch in the menu
+  (cookie `si_lang`), `?lang=` in the address, `general.language` in the
+  configuration, or `Accept-Language`. Translated: the menu, the action
+  notices, the error pages, the Manager column labels, the cadence page and
+  the executive report. Text with no translation stays in Portuguese.
+- **Detail on demand on the reduced report screen.** The detail of a process
+  without a signal is fetched from the server (`/detalhe/<uuid>/<pid>`) when
+  its row opens, so the screen no longer loads megabytes of routine detail. A
+  failed fetch says so on screen. The downloaded file stays complete.
+
+- **Report, Processes tab:** exact filter by badge, separate from the free
+  text search, with a pill showing the active badge filter; each filter button
+  shows how many processes carry that badge in this capture, and badges with
+  none are dimmed; "Showing X of Y processes" next to the search box; the search
+  waits 180 ms after typing; keyboard access (Tab, Enter, Space) to the
+  report controls.
+- **Report, Findings tab:** a fixed pill with the active severity or technique
+  filter, and an explicit "no finding" line when the filter leaves nothing;
+  structured evidence (paths, modules, memory regions) as small tables; for
+  each finding that calls for action, what that action destroys (killing the
+  process erases its memory, stopping a unit runs its ExecStop and may rotate
+  logs, and so on); a notice when the indicators call for memory acquisition,
+  with the process and the region.
+- **Report, ATT&CK tab:** "ATT&CK (N techniques)" label, a link from each
+  technique straight to the processes named by its findings, and the card
+  border coloured by the highest severity among them.
+- **Report:** a notice when a `chaos_maker` process was running during the
+  capture, by process name only, so a lab report cannot pass for one from a
+  host in use; the inventory opens collapsed, with a one-line summary.
+- **Report on the server:** the same top menu as the server screens, with the
+  capture context bar right below; a "detail of all processes" switch, with
+  the screen showing by default only the detail of processes with a signal
+  (the downloaded file is always complete).
+- **History and comparison:** compare any two captures ("from" and "to");
+  column headers on the comparison tables; a sticky header and grouping of
+  consecutive identical captures in the agent history; a clear notice when
+  more than 100 captures exist.
+- **Manager:** rows can be pinned to the top and moved up or down (kept in the
+  browser); the table refreshes itself every 30 s without reloading the page;
+  each agent shows one sentence with what it is doing now or what happened
+  last, above the command steps.
+- **Test scenario duration from the server configuration:** `server.chaos_duration`
+  (default 90 s) and `server.chaos_duration_per_agent`; the panel sends the value
+  with the request. The legend of the scenario banner colours is on the banner
+  tooltip and on the Scenarios screen.
+
+- **The chain of custody is checked.** It was built and never verified. The
+  server now checks every stored capture: its content against the recorded
+  digest, its link to the previous capture of the same agent, and the
+  continuity of the agent key. A new screen (history, "verify the chain")
+  shows the whole series checked on demand, tombstones included, and the
+  per-capture result. The signature is not checked, and the screen says why:
+  the server holds only the agent key fingerprint, not its public key.
+- **The copy of an acquired file has its own hash.** It is computed on the
+  bytes written to the copy; if the file changed between the hash and the
+  copy, the finding says the copy is not the hashed object.
+- **The report states the host clock offset** when it is 1 s or more, and says
+  when it was not measured.
+- **Each capture records which collectors ran.** A collector that failed or
+  did not run is listed above the findings, with the reason, because its
+  missing findings do not mean nothing was found.
+- **New persistence checks:** `sudoers`, `sudoers.d` and `doas.conf` (a rule
+  running a program from a world-writable directory, passwordless rules with
+  no command restriction), and the shell startup files of every account plus
+  `/etc/bashrc` and zsh.
+
+- **systemd unit for the server role** (`sys-inspector-server.service`), in
+  the `server` subpackage, with `rcsys-inspector-server`.
+- The self-signed certificate carries `127.0.0.1` as an IP address SAN.
+- ATT&CK catalogue entry `T1070.004` (File Deletion), already cited by the
+  deleted-binary explanation; a test now requires a catalogue entry for every
+  technique cited anywhere in `src/`.
+
+- The capture records the eBPF probe outcome next to the other collectors: a
+  probe set that failed to load no longer looks like a quiet host.
+
+- **Routing table, ARP cache and promiscuous interfaces** in the network
+  inventory, read from `/proc` and `/sys` without subprocesses (RFC 3227
+  volatile data). The report shows the route and neighbour counts, says "nao
+  capturado" when a source could not be read, and warns about interfaces in
+  promiscuous mode. ATT&CK catalogue entry `T1040` (Network Sniffing).
+
+- **Effective privilege and risky environment per process.** Each process
+  records its effective capabilities, `NoNewPrivs` and `Seccomp`, and only the
+  environment variables of a closed list (`LD_PRELOAD`, `LD_LIBRARY_PATH`,
+  `LD_AUDIT`, `PYTHONPATH`, `PROMPT_COMMAND`, `BASH_ENV`, `HISTFILE`,
+  `HISTSIZE`); any other variable, secrets included, is never read into the
+  capture. Findings: a non-root process with a root-equivalent capability
+  (High; Low when only network capabilities), and `LD_PRELOAD` or `LD_AUDIT` in
+  a process environment (Medium). Shown in the process details of the report;
+  ATT&CK catalogue entry `T1548`.
+- Every IPv4 and IPv6 address of each interface is recorded (the report shows
+  the first IPv4 and the others as a count with the list on hover).
+
+- **Local accounts and kernel hardening posture.** Findings for an
+  additional UID 0 account, an unlocked system account with an interactive
+  shell, and an empty password in `/etc/shadow` (only the account state is
+  read, never the hash). The kernel posture (hardening sysctls, Lockdown mode,
+  active LSMs, FIPS, boot command line) is recorded as an inventory finding,
+  and disabled address space randomization is a Medium finding. ATT&CK entries
+  `T1136.001`, `T1078.003` and `T1562.001`.
+
+- The process details show the namespaces in which the process differs from
+  PID 1 (inventory only: services with `PrivateTmp` and containers differ by
+  design).
+
+- **Test scenario flow on screen.** A run of the test scenario is shown on
+  the dashboard (top banner and the host row) and on the host report: waiting
+  for the agent, setting up, ACTIVE with elapsed and remaining time and the
+  end time, or finished, with a link to the report of the capture the run
+  produced. New "Cenarios" screen lists every run. The scenario capture
+  records the host process list and a summary of the run log, and its report
+  opens with the detection check: each artifact detected, not generated (with
+  the reason) or generated and NOT detected.
+- The scenario button runs everything, the demo kernel rootkit included; on
+  the lab gateway the network degradation goes to the loopback interface
+  instead of disabling the network and firewall modules. The skull button on
+  the dashboard is now clearly visible.
+
+- The report shows the custody record of the whole capture (digest, link to
+  the previous capture, agent key fingerprint, identity event and what the
+  server checked at ingestion), expanded and highlighted when there is a
+  problem or a newly created key.
+- Finding for a credential file (`/etc/shadow`, `/etc/gshadow`, `opasswd`)
+  opened during the capture by a program that is not an authentication or
+  account tool (ATT&CK `T1003.008`).
+
+- **Server container image** (`containers/server/`): openSUSE Leap 15.6, the
+  server role only (no eBPF), unprivileged user, volumes for configuration
+  and database, HTTPS on port 8443. On the first start the entrypoint writes
+  the configuration with a random ingestion token.
+- Physical and virtual interfaces in promiscuous mode are reported apart: a
+  container bridge end (veth) is promiscuous by design and no longer raises
+  the warning.
+
 ### Changed
+
+- **Interface (UX-033 to UX-036).** One shared stylesheet and one top bar,
+  full width and sticky, the same on every screen. Hosts: sticky table header,
+  severity named as in the filter (Critica, Alta, Media, Baixa), distro badge
+  above the UUID, IP and last seen at 12 px, collapsed rows of 28 px, dark
+  label selects and a notice when no host has labels. Host report: the
+  namespaces compared and, on PID 1, their identifiers; help on Capabilities;
+  the finding target on the first line of the card; ATT&CK link on the first
+  line and a legend above the matrix. Timeline: sticky filter bar (host,
+  severity, search), 50 rows per page, the host on each sequence card, and
+  cards and rows open the capture. Calendar of all hosts: one collapsed block
+  per host with the number of captures, worst severity and the latest capture.
+- **Telegram alerts in English**, identical titles grouped as "Nx title"; a
+  title without translation stays in the language of the detector.
+- **SIEM sending moved to a background queue**, so a slow SIEM no longer holds
+  the ingestion.
+
+- **One database layer (`src/core/sqldb.py`), first part of the PostgreSQL
+  work.** Six modules (`database`, `ingest`, `commands`, `events`, `executed`,
+  `retention`) opened SQLite each on its own and used constructions only
+  SQLite knows. They now open the connection and ask for anything engine
+  specific through the layer: connection with rows by name, WAL preparation,
+  DDL types, id of the inserted row, column check, database size, compaction
+  and the exception classes. `INSERT OR IGNORE` and `INSERT OR REPLACE` became
+  `ON CONFLICT`, a form both engines accept. Behavior is the same: the nine
+  behavior tests of the new suite also pass on the previous commit. Two
+  deliberate changes: a missing column is checked before the `ALTER`, so any
+  other error (read-only database, full disk) is logged instead of being taken
+  as "column already exists"; and a `postgresql://` destination is refused
+  with a clear message, without the password, before any folder or file is
+  created. The PostgreSQL engine itself comes in the second part.
+
+- **Network bytes, retransmissions and drops count the capture window**, not
+  the time since the agent started: the kernel counters are zeroed when each
+  window opens. Before, they never were, and the maps also filled with
+  processes long gone.
+
+- Disk reads and writes are summed per process inside the kernel instead of
+  one event per operation, which competed with the security events.
+- Outside the capture window, the processes the agent itself starts are not
+  reported. Measured on the lab host: the collectors' `lsattr` calls right
+  after the window filled the 5000 record ceiling and made the kernel drop
+  about 9 thousand events in 73 s; with the filter, 276 records and no loss.
+- The agent unloads the probes when it shuts down.
+
+- Server help bubbles (`?`) open by click, Enter or Space, close with the
+  close mark or Esc, like the report legends; hover alone served neither the
+  keyboard nor touch.
+- Error pages (400, 403, 404, 405 and the login prompt) come inside the frame
+  of the screens, with the menu, instead of a line of plain text.
+- Text colours of the screens and of the report reach at least 4.5:1 over the
+  page background (WCAG 2.2 AA): the greys `#555`, `#666` and `#777` gave 2.2,
+  2.9 and 3.7 to 1.
+- Manager action icons use the same size, spacing, opacity and hover scale as
+  the filter bar of the Processes tab, with a visible keyboard focus.
+
+- **Processes tab alerts show the signal names** instead of the raw bit field
+  ("Info 4194304"): up to two names and "+N", in a smaller font; the number
+  stays in the tooltip and in the hidden searchable text.
+- Process detail: signals that fired come first with their explanation, the
+  others (nothing found, not measured) stay on screen inside a collapsed block
+  with the count; system-directory libraries and anonymous sockets and pipes
+  are collapsed the same way, and a fixed "close detail" button was added.
+- The sort icons for memory and network no longer repeat the badge icons of
+  memory access and DNS query.
+- The command log screen is named "Command log" in the menu.
+- The scenario button in the Manager: orange outline without a solid fill, so
+  the symbol is readable.
+- The agent default scenario duration, used only when the request carries
+  none, is 90 s (was 300 s).
+- Column resizing listens to the document only while a column is dragged.
 
 - **The Timeline list groups the same event repeated on every capture.** One
   hour of one host had 3,140 events, 1,367 of them the same finding raised again
@@ -19,7 +677,257 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The CI runs on current GitHub actions** (`checkout` and `setup-python` v7,
   on Node.js 24), replacing v3, which ran on the Node.js 20 being retired.
 
+- **Recent modification raises persistence findings again.** Every
+  persistence collector starts from Info, and the 24h rule only raised Low, so
+  "recently modified" findings for systemd units, cron, startup scripts, module
+  autoload, PAM, `authorized_keys`, sudoers and shell files were never emitted
+  since August. Info now rises to Medium. Expect these findings after package
+  updates or configuration changes made in the last 24 hours.
+- A running binary replaced on disk is reported when the old file shows as
+  `(deleted)` and a new file exists at the same path. When the new file
+  belongs to a package and matches it, the finding is Low and says the process
+  needs a restart after the package update.
+- The server reads the TLS pair from `server.ssl_cert`/`ssl_key` and falls back
+  to `network.ssl_cert`/`ssl_key`, both documented in `config.yaml`; the error
+  message no longer says it serves plain HTTP.
+- The agent reloads `idle_mode` and `capture_every` with the rest of the
+  configuration.
+- The custody screen is green only when there is something to check and all of
+  it checks; with no records, or with captures lacking custody, it says so in
+  yellow. Rows without an ingestion check say "nao conferida" instead of
+  "nada encontrado", and the table says when it shows only the latest 300.
+- The report clock line says when the clock was measured and is within margin.
+- A tombstone on the server counts as received when the agent asks which
+  captures are stored, so the agent releases its local copy of a capture the
+  server's retention already cleaned.
+
+- eBPF: disk I/O latency is tracked per thread instead of per process, and the
+  write return probe ignores the agent itself, like the other probes. The
+  empty `fsnotify` kprobe, attached to a very high frequency path and doing
+  nothing, was removed. The SNI scratch buffer is zeroed before each read.
+- The probe loader raises when the `FILTER_PID` marker is not found exactly
+  once (the agent would otherwise trace itself silently) instead of calling
+  `sys.exit` from inside a library.
+- The engine waits for the polling thread outside its lock, the main event
+  callback runs under the same lock as the DNS and SNI channels, and CPU
+  percentages use the measured window instead of a fixed 30 seconds.
+- Tool presence checks use `shutil.which` instead of a shell per tool.
+- A finding whose target is a running executable is linked to that process.
+- Empty states on the server screens: commands not yet delivered, without an
+  outcome yet, without the requester, and agents without reported
+  capabilities say so instead of showing a bare dash.
+
+- Network connection events are dated at the capture in which they were seen,
+  not at the process start (a service started days earlier placed its
+  connections days back in the timeline).
+- The capture comparison identifies a process by PID and start time; a process
+  that rewrites its own command line now shows as changed instead of one that
+  disappeared and another that appeared.
+- Host name resolution in the inventory has a 3-second limit per lookup.
+- Physical network errors include transmit errors, FIFO and carrier, not only
+  receive errors; the CPU model is read on ARM, POWER and s390x too.
+
+- No periodic capture runs while a test scenario is up (it would record the
+  planted artifacts as a normal capture); after the scenario ends, the
+  cadence counts from its end. The scenario banner says when the round's only
+  capture was taken.
+
 ### Fixed
+
+- **A zombie process showed its reason twice in "Security Forensics".** The
+  process tree is aggregated twice per capture (engine and agent), and the
+  reason was appended without checking. Each reason in that block now also
+  shows its explanation below it, the same text of the badge.
+- **The explanation of each probe signal is back for the signals that did
+  not fire.** In the "Probe Signals" block, the signals without a hit (the
+  collapsed "other signals" block) showed only the name and "nothing found";
+  the explanation was only in the mouse tooltip. It is now a visible line
+  below the value, and the tooltip stays. The collapsed blocks stay collapsed
+  by default.
+- **Batch reading and batch insert on PostgreSQL keep the original error.** A
+  failure while cleaning up (closing the cursor, rolling back) no longer
+  replaces the error of the read or the insert, and the connection returns to
+  autocommit even when the server-side cursor cannot be created.
+
+- **Findings of the seventh audit round on the PostgreSQL work**, all with a
+  test that fails on the previous commit:
+  - `--decrypt-snapshot` read `storage.sqlite_path` with its own `sqlite3`
+    connection, never closed; with `storage.type: postgresql` it answered "not
+    found" for every capture. It now reads through the database manager of the
+    server.
+  - The compose instructions made the database password file readable by every
+    account of the host. The file now lives in `segredo/`, a folder of mode
+    0700; the file stays 0644 because the container users read it through the
+    bind mount. Measured with podman as root: another host account gets
+    "Permission denied", the uids of `postgres` and `siserver` read it.
+  - The copy tool and its check loaded whole tables in memory. Rows now go in
+    batches of 500, with a server-side cursor on PostgreSQL.
+  - A password given as `?password=` in the address appeared in logs and error
+    messages, and an `@` in the query string broke the masking. The address is
+    now parsed, and every password in it, as written and decoded, is hidden.
+  - A failure while cleaning up a savepoint or closing a broken connection
+    replaced the original error; result-less cursors are now closed at once.
+  - The copy tool created the schema before refusing a destination that already
+    had data, and checked only the tables of the source.
+  - The `pgpass` line did not escape `:` and the backslash and used wildcards; it
+    now carries the host, port, database and user of the address. The address
+    is refused when it carries a password, its own `passfile=`, a quote, a
+    backslash or a line break. The SQL translation no longer touches `?`, types
+    or `CURRENT_TIMESTAMP` inside literals and comments.
+  - The compose health check now uses TCP (`pg_isready -h 127.0.0.1`), and the
+    entrypoint warns when the volume keeps a configuration with another storage.
+- **Last contact time could show one second before the stored value.** The
+  dashboard converted the stored UTC text with `now() - utcnow()`, two clock
+  reads in a row; the microseconds between them could move the result to the
+  previous second, and the UTC stamp shown differed from the stored one. The
+  text now becomes an epoch by exact arithmetic, with no clock read.
+
+- **DNS and TLS SNI captured nothing on kernels before 5.5.** The probes told
+  a direct buffer from an `iovec` vector by trying to read it as user memory;
+  before 5.5 that read also reads kernel memory, so the vector was taken as the
+  packet and dropped. Before 6.0, where the direct buffer (`ITER_UBUF`) does not
+  exist, the probes now go straight to the vector. Measured on openSUSE Leap
+  15.3 (kernel 5.3.18): the SNI of a `curl` to an outside host and the DNS
+  queries of `nscd` now come out; on 6.4 nothing changed. The whole program was
+  also loaded on 5.3.18 for the first time: the probes load, the user and
+  kernel memory reads with version guard work, and the name of the removed and
+  renamed file comes out with the `vfs_unlink` layout before 5.12.
+
+- Outside the capture window, disk reads and writes and the network counters
+  kept being summed in the kernel maps in the capture and hybrid modes; a full
+  map then refused new processes inside the window. Measured on the lab host:
+  after 8 MB of disk and a download outside the window, the maps stay empty.
+- The probes called `bpf_probe_read_user` and, in the DNS and SNI probes,
+  `bpf_probe_read_kernel` directly; both only exist from kernel 5.5 on, so the
+  program did not load on older kernels. Every read of user and kernel memory
+  now goes through a version guard, and the large `memset` of the execve
+  arguments is gone. The disk read start map is also zeroed when each window
+  opens, so a read whose thread died midway no longer stays there.
+- The escalation state is changed under a lock (the trigger arrives on the
+  probe reading thread); DNS and SNI no longer touch the process tree outside
+  the window (in the continuous mode they become records).
+- Lost events are counted on all four probe channels, under the lock; DNS and
+  SNI check the probe level before copying the packet; the continuous mode
+  caps the processes it sums; the capture window always closes, even after an
+  error while waiting.
+- Arguments that arrive after the execve go through the command line
+  heuristics (a short-lived `curl ...` kept its network tool badge), the
+  heuristics add each weight once, the arguments of records outside the
+  window show in the report and the timeline, and an empty `argv[1]` no
+  longer drops the other arguments.
+- The cadence written by the Manager is always reloaded, even within the same
+  second as the previous reload; `server.allowed_agents` written as text is
+  read as the list instead of allowing every agent.
+- The PT / EN switch works when the address carries `?lang=`; the close mark of
+  the help bubbles and the pin and move controls of the Manager answer Enter
+  and Space; the Manager refresh sends one request at a time and stops on 401;
+  `/executivo/` and `/cadencia/` refuse an extra path segment.
+
+- **Every kprobe fired twice.** BCC attaches by itself any function named
+  `kprobe__...` or `kretprobe__...`, and the engine attached the same ones
+  again; both stayed active. Disk reads and writes, removed and renamed files,
+  outgoing connections, credential changes, DNS and SNI were counted twice
+  (measured on the lab host: one `rm` counted two removals, `cat` of a 4 MB
+  file summed 8.4 MB; a minimal probe outside the project counted 1 and 4.2 MB).
+  The probe functions now have their own prefix and only the explicit attach
+  counts, so an optional probe on a missing kernel symbol no longer brings the
+  whole load down.
+- A DNS name with a byte outside printable ASCII is refused instead of
+  appearing in the report as a domain with a replacement character.
+
+- After an action on the Manager or on the queue, the browser came back to
+  `/?aviso=...` or `/queue?aviso=...` and got 404: the router compared the
+  whole path, query included. The screens now open with the notice.
+- A unit with an option that takes an argument at the end of the command
+  (`sh -c "env -u"`) raised `IndexError` in the unit analysis.
+- Report screen: expanding a branch updates "Exibindo X de Y"; closing the
+  badge filter pill keeps the text typed in the search box; filtering the
+  findings by technique clears the severity chip marked before; the badge
+  counts are computed in one pass over the rows; the radioactive icon of the
+  ALERTS column is no longer shrunk by the style of the detail label; the
+  evidence table no longer splits its columns evenly; printing opens the
+  collapsed blocks (probe signals, libraries, descriptors) and closes them
+  again afterwards.
+- With the reduced view, a parent that shows the alert of a child keeps its
+  detail on screen.
+
+- **Processes tab filter, sort and reset worked against each other.** Sorting
+  while a filter was on showed every row again; clearing the filter after a sort
+  brought back a collapsed tree in the sorted order; resetting left the "no
+  process matches" notice on screen. The view is now computed from the whole
+  state (search, badge, sort) on every change.
+- Print and "Save PDF" released the fixed heights of the disk topology, the
+  library lists and the finding evidence, which were cut in the PDF; orphan CSS
+  declarations and a duplicated rule were removed, and the `t-unsafe` and
+  disabled expander styles that the report used were added.
+
+- **The capture count cap deleted rows and broke the chain of custody.**
+  Above `max_snapshots`, each new capture deleted the oldest rows of that
+  host, with their digests: in the lab every agent had exactly 200 rows and
+  the older ids were gone. The cap now replaces only the content with a
+  tombstone; the row, digest and link stay. On the server the cap is off and
+  the retention policy (age, size, per-agent quota) is the only limit.
+
+- **The retention policy never purged anything.** It wrote `NULL` into a
+  `NOT NULL` column and failed with `IntegrityError` on every run. Retention,
+  the count cap and the agent's local purge now share one tombstone marker,
+  and every query that tells content from tombstone uses the same condition
+  (the agent's purge loop no longer stalls on already purged rows).
+
+- **A capture that failed to be stored was marked as stored and discarded.**
+  The queue took the `None` returned by a failed insert as success and
+  dropped the payload. The entry now stays as failed, with its payload.
+
+- **A tampered `%config` file was reported as intact.** `rpm -V` prints a
+  type letter (`c`, `d`, `g`, `l`, `r`) before the path, and the parser read
+  it as part of the file name. A file missing from disk is now reported too.
+
+- **An unverified packaged file was described as matching its package.** On
+  hosts without rpm verification (Debian, Ubuntu) a Critical finding became
+  Low with that claim. It now keeps its severity and says integrity could
+  not be verified. The package verification is also reset on every capture,
+  so a file tampered after the first one is no longer reported as intact.
+
+- **The Telegram and webhook alert never fired.** The server looked for a
+  list the agent never sends. The alert now goes out when the capture is
+  stored, from its decrypted findings.
+
+- **The systemd unit called a mode removed in 1.1.0** (`local-live`) and the
+  service failed to start. It now runs the agent (`--mode daemon`). The
+  process also stops cleanly on `SIGTERM` and no longer exits with 0 after a
+  fatal error.
+
+- **Correlation read the signal bit field as a number.** The rule for
+  persistence after suspicious activity treated `score >= 70` as severity:
+  zombie and credential change counted as grave, a deleted running binary did
+  not. It now reads the signals by bit (High or above).
+
+- **Correlation crossed hosts and missed long commands.** Persistence on one
+  host matched activity on another; the active channel rule added up starts
+  from different hosts and never matched a command longer than 200
+  characters with its own connection; the multi-host rule read the finding
+  title as a path; repeated conclusions from different hosts or targets were
+  merged into one card. Interpreters are now matched by exact name (`sh` no
+  longer matches `shred` or `shutdown`).
+
+- **A host stopped for a month got no gap mark.** The captures screen loaded
+  only the month, so its first capture had no previous one. It now takes the
+  last captures before the month as context.
+
+- **A packaged systemd unit was reported as running from an unsafe path**
+  because it mentioned `/dev/shm` (the openSUSE `klog.service` only reads a
+  file there). Only what a unit executes now counts.
+
+- **Removed the unused `src/storage` layer**, which held two retention
+  routines that deleted whole rows.
+
+- **Small collector and core fixes.** Process age reset its day count every
+  month; a process killed by a signal showed exit code 0 (now the negative
+  signal number); the chain check accepted records without a digest; an
+  unreadable `/proc` made the hidden process check accuse every PID, and the
+  scan stopped at 65536 even with a larger `pid_max`; a failed event count was
+  shown as "0 events"; the Timeline calendar said "no capture" on days with
+  no event (it now says "no event").
 
 - **Every capture in idle mode was marked as a gap.** The typical interval was
   the median of the whole loaded period, stuck at the ~35-second cadence of the
@@ -40,6 +948,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pivot_root` loop created one with `mktemp -d` every 6 seconds and never
   removed it, about 50 per 300-second run. The mount point now lives in the
   scenario's own directory and is removed on every pass.
+- A user's `.bashrc`, `.profile` and other shell startup files were reported
+  as High for "hidden name" on every account.
+- A capture declaring the start of a chain while the server already holds
+  earlier captures of that agent passed the ingestion check as "primeira
+  captura"; it is now a chain restart with a problem recorded.
+- A capture the server holds the key for but cannot decrypt was recorded as
+  "sem a chave do analista"; it is now "falha ao decifrar" with a problem.
+- The custody series check missed a key change hidden behind a record without
+  fingerprint.
+- `doas` rules with options before `nopass` (`permit keepenv nopass user`) were
+  not recognised; a sudoers file that could not be read was counted as read.
+- The unit check missed `sh -ec`, `/usr/bin/env` and similar launchers,
+  `source`, `.` and `eval`, and continuation lines.
+- Command results: only a delivered command (or one expired without return)
+  is closed, a refused result answers 409 instead of 200, and a finished
+  command is no longer overwritten.
+- `/timeline?min=abc` answered 500.
+- `--interval` raised KeyError (the `snapshot` section no longer exists); the
+  argument parser described itself as "v0.80 Agent".
+- The package verification left a zombie process after a timeout.
+- A memory finding raised IndexError for a command line made only of spaces.
+- Hidden process scan: after PID wraparound the range shrank to 65536 and
+  skipped live high PIDs; thread count divergence is now confirmed in two
+  rounds, like hidden PIDs.
+- Acquisition: a hash of an object of unknown size that stopped at the ceiling
+  was labelled "whole object" (now "prefix"); the budget counts the bytes
+  actually copied; an invalid PID no longer raises inside the error handler.
+- The capture calendar read the whole history to pick a few previous captures;
+  it now reads them by id.
+- The configuration loader shared dicts with the defaults, and a YAML root that
+  is not a mapping failed far from the cause.
+- eBPF `bind` read the user `sockaddr` with the kernel read helper, so on
+  current kernels every listening socket arrived without family, port or
+  address; `inet_csk_accept` reported every accepted connection as IPv4;
+  `kfree_skb` ignored read failures and parsed non-IPv4 headers as IPv4.
+- The help buttons of the Findings and ATT&CK tabs did nothing (old hover
+  markup after the switch to click).
+- "View process" did not open the PID 1 branch for orphans adopted by it, and
+  expanded the ancestors of the first related PID only.
+- Printing the report cut it at the window height; the storage print button
+  failed silently when the browser blocked the window.
+- Subprocesses without timeout (`rpm -qf`, inventory commands) and killed
+  without being reaped (`lsattr`, `chronyc`).
+- Sorting findings with no title raised TypeError; a zero DNS or SNI length
+  read the whole buffer; the custody record took two clock readings.
+- The agents table created the capabilities column with `ALTER TABLE` on every
+  read and write; it is now part of the schema setup.
+- The MD5 and file times of a running binary replaced on disk were those of
+  the new file; the hash now comes from the running image
+  (`/proc/<pid>/exe`) and the path metadata is not attributed to it.
+- A fanotify inspector was reported as blocking whenever any init flag was
+  set, including `FAN_CLOEXEC` and `FAN_NONBLOCK`; only the content classes
+  block.
+- Points added late (immutable file on PID 1, zombie child) did not reach the
+  subtree badge.
+- A persistence `mtime` that is not a number no longer breaks event creation;
+  a timestamp or clock offset of `None` no longer breaks timeline ordering.
+- Rootkit layer S2 looked for each loaded module by walking the whole
+  `/lib/modules` tree again and compared file names without normalising
+  hyphens, so `snd_hda_intel` never matched `snd-hda-intel.ko`; the tree is now
+  indexed once per capture.
+- The agent logs the class and message of the first delivery failure in a
+  series (certificate refused, port closed, wrong token and server down all
+  produced the same line).
+- An agent installed on the server host showed 127.0.0.1 in the fleet; it now
+  reports the first non-loopback interface address.
+- The SUDO badge lit for any command line containing "sudo" (sudoers,
+  pseudo); it now looks at the program name.
+- The legacy `/upload` ingestion route was removed.
+- RPM build failed: the server `rc` link was created before its directory.
+- The test scenario left the network delay and loss on the loopback interface
+  of the lab gateway; a second run in a row failed to load the demo rootkit.
+- Zero severity counters on the dashboard were painted as non-zero.
+- The scenario banner crashed the dashboard and the report when a round had no
+  delivery time; a failed round was linked to the next round's capture.
+- `/etc/shadow` and `/etc/passwd` were read up to 64 KiB, so a cut line became
+  a false "empty password" (High) and later accounts were missed; an empty
+  password field in `/etc/passwd` itself is now reported.
+- eBPF engine: a probe load error before compilation stopped the agent start,
+  the polling thread ran without probes, and CPU used the wall clock.
+- eBPF probes: guards for kernels older than 5.2 and without IPv6; the packet
+  drop probe checks the headers and reads only the ports.
+- A capture custody record without ingestion check was shown green.
+- Credential file access is judged by the real executable and the agent's own
+  PID (argv[0] and command line could be forged); CAP_SETUID and
+  CAP_DAC_READ_SEARCH are high-impact capabilities.
+- Routes on big-endian hosts and point-to-point interface addresses.
 
 ## [1.4.1] - 2026-10-10
 

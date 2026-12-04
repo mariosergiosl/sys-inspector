@@ -33,6 +33,11 @@ general:
   # Logging Verbosity. Options: [DEBUG, INFO, WARN, ERROR]
   log_level: "INFO"
 
+  # Language of the server screens and of the executive report. Options:
+  # [pt-BR, en]. The PT / EN switch of the menu (cookie si_lang) and ?lang= in
+  # the address win over this value; without any of them, Accept-Language.
+  language: "pt-BR"
+
 # ------------------------------------------------------------------------------
 # 2. NETWORK SETTINGS (For Live, Daemon, and Server modes)
 # ------------------------------------------------------------------------------
@@ -43,19 +48,59 @@ network:
   # Port for the Web Interface (Live/Server mode)
   bind_port: 8080
 
-  # [v0.90.16 NEW] Dashboard authentication (HTTP Basic Auth).
-  # Works over both HTTP and HTTPS. Disabled by default to preserve the current
-  # open behavior; set enabled: true and provide a password_hash to require login.
-  # Generate the hash with: python3 tools/gen_password.py
+  # Address the dashboard is reached at, used in the links of the alerts
+  # (Telegram). Without it, a wildcard bind_address (0.0.0.0) falls back to
+  # the host FQDN, with a warning in the log.
+  # public_url: "https://sys-inspector.example:8443"
+
+  # Dashboard login (F-037, F-449). ALWAYS on, also on 127.0.0.1: there is no
+  # open dashboard any more, and "enabled: false" is ignored with a warning.
+  # Several users with three roles: admin (everything), analista (screens and
+  # agent commands, no test scenario, restart or retention) and auditor (read
+  # only, plus the access log). Users are managed on the /admin/usuarios screen.
+  #
+  # First start: username/password_hash below (the old single-user login,
+  # hash from tools/gen_password.py) becomes the local emergency admin. Without
+  # them, the server creates "admin" with a random password written to
+  # initial_password_file (mode 0600, never to the log); the password must be
+  # changed on the first login.
   auth:
-    enabled: false
     username: "admin"
     password_hash: ""
+    # Default: dashboard-password next to the server certificate.
+    initial_password_file: ""
+    # AES key (0600) that encrypts the second-factor (TOTP) secrets in the
+    # database. Default: auth-secret.key next to the server certificate.
+    secret_key_path: ""
+    session_idle_minutes: 30
+    session_max_hours: 8
+    # Wrong passwords and wrong second-factor codes count the same. The local
+    # emergency account is never locked as a whole: the lock applies to the
+    # address the attempts came from, so nobody can lock it from outside.
+    max_attempts: 5
+    lockout_minutes: 15
+    min_password_length: 12
+    # true lets the analista role run the test scenario and restart agents.
+    analyst_can_run_destructive: false
+    # Login through a corporate identity provider (Keycloak, Dex, Entra ID and
+    # others; LDAP and Active Directory reach the dashboard through them).
+    # Authorization code with PKCE; the id_token signature is checked against
+    # the provider keys. The role comes from the groups claim; a user with no
+    # mapped group is refused unless default_role is set.
+    oidc:
+      enabled: false
+      issuer: ""             # https://idp.example/realms/x
+      client_id: ""
+      client_secret_file: "" # file with the client secret (0600), if any
+      redirect_uri: ""       # https://<server>:<port>/auth/oidc/callback
+      scopes: [openid, profile, email]
+      groups_claim: groups
+      role_map: {admin: [], analista: [], auditor: []}
+      default_role: ""
+      ca_cert: ""            # CA of the provider, when not in the system store
 
-  # [v0.90.16 NEW] Serve the dashboard over HTTPS. Disabled by default (HTTP).
-  # When enabled, if the cert/key below are missing, a self-signed pair is
-  # generated automatically on first start (browsers will warn about the
-  # unknown issuer, which is expected). Basic Auth works over HTTP and HTTPS.
+  # Certificate and key of the dashboard. The server reads server.ssl_cert and
+  # server.ssl_key first (section 'server' below) and falls back to these.
   # HTTPS is the ONLY transport (D-033). There is no switch here any more: the
   # dashboard serves forensic evidence and the agent delivers captures together
   # with the ingestion token, so plaintext was removed from the code rather than
@@ -80,7 +125,13 @@ collection:
 # 4. STORAGE SETTINGS (Local Persistence)
 # ------------------------------------------------------------------------------
 storage:
+  # sqlite (default) or postgresql. postgresql is for the SERVER only: the
+  # agent keeps its local queue in SQLite and refuses to start otherwise.
+  # With postgresql, set postgresql_dsn; the password comes from passfile=
+  # (.pgpass format, mode 0600), PGPASSWORD or ~/.pgpass, never from here.
+  # The sqlite_path folder keeps the local state (.agent_id) in both cases.
   type: "sqlite"
+  # postgresql_dsn: "postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass"
 
   # Path to the encrypted database
   # sqlite_path: "data/sys_inspector.db"
@@ -108,6 +159,18 @@ features:
   security_inspection: true
 
 # ------------------------------------------------------------------------------
+# 5-A. PACKAGE INVENTORY (agent; C-067, C-069)
+# ------------------------------------------------------------------------------
+# Each capture carries the installed packages (rpm or dpkg), which processes use
+# each one and the listening addresses of those processes. The server crosses
+# this inventory with the vulnerability sources it stores, builds the SBOM
+# (CycloneDX and SPDX) and the packages page. Read-only on the host: rpm -qa,
+# dpkg-query and /proc. Turning it off leaves the Vulnerabilities tab and the
+# SBOM saying that the capture has no inventory.
+packages:
+  enabled: true
+
+# ------------------------------------------------------------------------------
 # 5-B. FORENSICS: DIRECTED ACQUISITION (C-043, decision D-032)
 # ------------------------------------------------------------------------------
 # When a finding is raised, preserve enough of the artifact to IDENTIFY it and
@@ -120,6 +183,17 @@ features:
 # upgrading the tool. While disabled, every finding still says so explicitly,
 # so "not collected" is never read as "nothing was there".
 forensics:
+  # Host logs on the timeline: journald and auditd entries of the capture
+  # window, read by the agent, with passwords and tokens masked.
+  host_logs:
+    enabled: true
+    # Entries per source in one capture.
+    max_entries: 500
+    # Never reads further back than this, in seconds.
+    max_lookback: 3600
+    # journald priority read (0 emerg to 7 debug); 6 is info.
+    journald_priority: 6
+
   acquisition:
     enabled: false
 
@@ -199,20 +273,119 @@ daemon:
   # Turning this on changes what an agent does in the field, which is a
   # decision for whoever operates it, not a side effect of an upgrade.
   #
-  # NOTE, so the gain is not overstated: this does not make the cycle cheap on
-  # its own. The check-in still probes the host every round (item C-106). What
-  # is solved here is the heavy capture no longer being mandatory every cycle.
+  # The check-in itself is cheap: the host capabilities and the clock offset
+  # (which fork commands) come from a cache, renewed every
+  # capabilities_refresh and clock_refresh seconds.
   idle_mode: false
+  capabilities_refresh: 21600
+  clock_refresh: 600
+
+  # Heartbeat sent on every check-in, of fixed cost and size: host vitals
+  # (load, memory, disk of /, /var and /tmp, boot time, open sessions), agent
+  # health (local queue, database size, age of the last heavy capture, own
+  # memory and descriptors, delivery failures), /proc/net/sockstat and the
+  # file alarms below. A file alarm is one stat per item; only what CHANGED
+  # since the previous check-in goes to the server (appeared, gone, changed).
+  # A folder is watched by its own stat (it changes when a file enters or
+  # leaves). Omit tripwires for the default list.
+  heartbeat:
+    enabled: true
+    tripwires: [/etc/ld.so.preload, /etc/crontab, /etc/cron.d, /etc/passwd,
+                /etc/shadow, /etc/ssh/sshd_config, /etc/sudoers, /etc/sudoers.d,
+                /root/.ssh/authorized_keys, /etc/systemd/system]
 
   # Seconds between scheduled heavy captures while idle_mode is on. Ignored
   # when idle_mode is off. Set to 0 to disable the cadence entirely, leaving
   # captures to analyst commands only.
   capture_every: 3600
 
+  # What the eBPF probes do BETWEEN captures (see src/core/vigilancia.py).
+  #   captura:  report only during the capture window; nothing is observed
+  #             between captures, and the report says so.
+  #   hibrido:  between captures only the low frequency security events are
+  #             reported (program executed, kernel module, credential change,
+  #             reading another process memory, memfd, mount, bind, kexec,
+  #             file removed). Each one is stored and goes through the trigger
+  #             rules below; disk I/O and opened files only inside the window.
+  #   continuo: every probe all the time; between captures connections are
+  #             stored too, and disk I/O and opened files are summed per process.
+  probe_mode: hibrido
+
+  # Probe engine (D-051). auto: CO-RE first (kernel with BTF, 5.8 or newer, and
+  # the libbpf1 package; no compiler and no kernel headers on the host), BCC when
+  # CO-RE cannot run or fails to load. core or bcc force one engine. comparar:
+  # CO-RE feeds the capture and BCC runs alongside only counting events, for the
+  # first probe_compare_captures captures (lab validation, SLE and openSUSE only).
+  # The engine used and the reason go to the log and to the report.
+  probe_engine: auto
+  probe_compare_captures: 3
+
+  # Test scenario (chaos_maker): the scenario capture lasts at least
+  # chaos_capture_min seconds, and after the scenario ends the next capture waits
+  # chaos_next_capture_after seconds (60 to 600), so it does not measure what the
+  # scenario left behind as if it were the host.
+  chaos_capture_min: 20
+  chaos_next_capture_after: 90
+  # [C-060] Compliance through OpenSCAP, only when requested from the panel
+  # (host Compliance page). Needs oscap (openscap-utils) and the SCAP content
+  # (scap-security-guide) on the host. The ARF is kept compressed next to the
+  # local database (scap/), the keep_arf most recent ones; 0 keeps none.
+  # fix_types: remediation scripts generated by OpenSCAP itself, offered for
+  # download and never executed. oval_file: optional local OVAL file to
+  # evaluate as well.
+  scap:
+    profile: standard
+    timeout: 1800
+    keep_arf: 3
+    fix_types: [bash, ansible]
+
+  # Escalation (hibrido and continuo): a trigger rule hit starts a full capture
+  # at once, and each NEW finding (Medium or above) of an escalation capture
+  # asks for the next one. Limits: min_interval seconds between escalation
+  # captures, max_chain captures in one chain, chain_window seconds for a chain,
+  # capture_duration seconds for each escalation capture. The server alert of an
+  # escalation capture says which rule started it.
+  escalation:
+    enabled: true
+    min_interval: 120
+    max_chain: 3
+    chain_window: 3600
+    capture_duration: 30
+    # Trigger rules: modulo_de_kernel, root_sem_trocador, memoria_alheia,
+    # executavel_inseguro, conta_alterada, kexec. Omit the key for all.
+    rules: [modulo_de_kernel, root_sem_trocador, memoria_alheia,
+            executavel_inseguro, conta_alterada, kexec]
+    # Heartbeat triggers, each one fired when the threshold is CROSSED: 5 min
+    # load per CPU, /var usage in percent, /etc/ld.so.preload appearing or
+    # changing, and a reboot without a clean stop of the agent.
+    load_per_cpu: 4.0
+    disk_percent: 95
+    # auto: a trigger starts the capture. suggest: the trigger becomes a
+    # suggestion on the agent screen (/ocioso/<agent>) and nothing is captured
+    # until someone asks; use it only with an operator watching the console
+    # around the clock. min_interval above is the mandatory cooldown.
+    mode: auto
+    # agora: one capture of capture_duration. rajada: 10 captures of 20 s.
+    recipe: agora
+    # Every key of this block can be overridden per agent on the server
+    # screen (/ocioso/<agent>); the override travels in the check-in answer.
+
   # [FUTURE] Remote Server Config (Store-and-Forward)
   server_ip: "10.0.0.1"
+  # With server.agent_port set on the server, this is that port.
   server_port: 443
   auth_token: "CHANGE_ME"
+  # File (0600) with the token; wins over auth_token (F-043).
+  auth_token_file: ""
+  # Agent certificate (F-035, modes hibrido and mtls on the server). The key
+  # is generated here and never leaves the host. With enroll_token_file (the
+  # one-time token from the /admin/certificados screen), the agent enrolls on
+  # its own and empties that file; the certificate is renewed cert_renew_days
+  # before it expires, authenticated by the current one.
+  client_cert: ""
+  client_key: ""
+  enroll_token_file: ""
+  cert_renew_days: 30
 
   # Verify the server's TLS certificate chain. ON by default, and it should
   # stay on: the agent is delivering forensic evidence, and a certificate it
@@ -230,17 +403,125 @@ daemon:
   # cannot live only in the code.
   verify_tls: true
 
+  # Certificate of the server, or of the CA that signed it, trusted by the agent
+  # without touching the system CA store ("sys-inspector init-agent" writes it).
+  # Empty: the system CA store.
+  ca_cert: ""
+
   # [LEGACY v0.60] Direct Sender Options (Not used in v0.80 Local logic yet)
   # batch_size: 10
   # retry_limit: 3
 
 # Settings for 'server' mode (Central Manager)
+# ------------------------------------------------------------------------------
+# RETENTION (server)
+# ------------------------------------------------------------------------------
+# mode: security (payloads leave by tombstone: digest, signature and stamp stay,
+# the custody chain stays verifiable) or forensic (nothing is ever removed).
+# One policy per capture type. Full and scenario (chaos) captures are expensive
+# evidence: automatic cleanup is OFF by default, because deleting evidence on
+# its own is not a software decision; the screen /retencao shows the usage and
+# cleans on request. Heartbeats (idle) are cheap and leave the custody chain
+# out: automatic, 7 days. The choice made on the screen prevails over this file.
+retention:
+  mode: security
+  by_type:
+    full: {auto: false, max_age_days: 90, max_total_mb: 10240, max_per_agent: 500}
+    chaos: {auto: false, max_age_days: 30, max_total_mb: 2048, max_per_agent: 100}
+    idle: {auto: true, max_age_days: 7}
+
 server:
   # TLS Configuration (Required for Server Mode)
   # ssl_cert: "conf/server_cert.pem"
   ssl_cert: "/etc/sys-inspector/server_cert.pem"
   # ssl_key: "conf/server_key.pem"
   ssl_key: "/etc/sys-inspector/server_key.pem"
+  # Extra names and addresses for the self-signed certificate. The generated
+  # certificate already carries the host short name, its FQDN, localhost,
+  # 127.0.0.1, ::1 and the host addresses, and is valid for 398 days. Add here
+  # the names the browsers and agents use that the host does not know (an alias
+  # in DNS, a NAT address). To regenerate the pair after a change, run
+  # "main.py --mode server --regen-tls-cert"; the old pair is kept.
+  tls_san: []
 
   # Access Control
-  allowed_agents: [] # List of UUIDs. Empty = Allow All.
+  # UUIDs accepted on the agent API (slot, ingest, command result). Empty =
+  # allow all. Any other agent gets 403 and a [SECURITY] line in the log.
+  allowed_agents: []
+
+  # Agent credential (F-035, F-036, F-043).
+  # auth_token: token shared by the agents; auth_token_file (0600) wins.
+  # To change it without cutting agents off, put the old one in
+  # auth_token_previous (or auth_token_previous_file) with the date it stops
+  # being accepted in auth_token_previous_until (2026-12-31 or
+  # 2026-12-31T12:00:00, UTC).
+  auth_token_file: ""
+  auth_token_previous: ""
+  auth_token_previous_file: ""
+  auth_token_previous_until: ""
+  # agent_auth_mode: token (shared token only), hibrido (certificate or
+  # token, to migrate) or mtls (certificate only). hibrido and mtls need
+  # agent_port: the agent API moves to its own port, so the dashboard port
+  # never asks the browser for a client certificate. The agent CA is created
+  # on first start next to the server certificate (agent_ca_cert.pem and
+  # agent_ca_key.pem, 0600) unless agent_ca_cert/agent_ca_key point to one.
+  # A certificate replaced on renewal stays valid only for
+  # agent_cert_transition_hours.
+  agent_auth_mode: token
+  agent_port: 0
+  agent_cert_days: 90
+  agent_cert_transition_hours: 24
+  agent_ca_cert: ""
+  agent_ca_key: ""
+
+  # Test scenario (chaos_maker) requested from the panel, in seconds (30 to
+  # 3600). The scenario takes ~20 s to come up, the capture runs right after,
+  # and the rest keeps it in place during the capture. Per-agent values win.
+  chaos_duration: 90
+  chaos_duration_per_agent: {} # {agent-uuid: seconds}
+
+# ------------------------------------------------------------------------------
+# 8. VULNERABILITY PRIORITY (server; C-069)
+# ------------------------------------------------------------------------------
+# The server evaluates the SUSE OVAL of each agent product against the captured
+# inventory and adds EPSS and the CISA KEV. The sources are downloaded or
+# imported on the server by command, never by the agent (D-041), and are not
+# shipped in the package (D-042):
+#   main.py --mode server --vuln-baixar opensuse.leap.15.6   (EPSS, KEV, OVAL)
+#   main.py --mode server --vuln-importar FILE --vuln-tipo oval --vuln-produto P
+#   main.py --mode server --vuln-situacao
+# The control mappings (CTID, NIST OLIR, D3FEND) work the same way, with
+# --controles-baixar, --controles-importar FILE --controles-tipo T and
+# --controles-situacao. The Fontes screen of the dashboard lists what is stored.
+#
+# Priority rule (only for definitions true by the OVAL as published):
+#   imediata  package in use and exploitation recorded (KEV) or probable (EPSS)
+#   alta      package in use with CVSS >= cvss_high, or in the KEV without use
+#   planejar  the other vulnerable packages
+#   conferir  version below the fixed one, but the package is signed by a key
+#             other than the one the OVAL tests (D-043); never an action priority
+vulnerability:
+  priority:
+    # EPSS probability (0 to 1) from which exploitation counts as probable.
+    epss_probable: 0.1
+    # CVSS (v4 or v3) from which a package in use counts as high priority.
+    cvss_high: 7.0
+
+# Findings sent to a SIEM as CEF over syslog (RFC 5424). Off by default.
+# Sending runs on a background queue (1000 events); when the SIEM does not
+# answer, the server waits 5 s, doubling up to 300 s, and counts what it drops
+# (siem_events_dropped_total in /metrics and on the Health screen).
+siem:
+  enabled: false
+  host: "siem.example"
+  port: 514
+  # udp, tcp or tls
+  protocol: "udp"
+  # Lowest severity sent: Low, Medium, High or Critical.
+  min_severity: "Medium"
+  # The same finding of the same host is sent once in this window, in seconds.
+  repeat_window: 3600
+  facility: "local4"
+  # With protocol tls:
+  # ca_file: "/etc/sys-inspector/siem-ca.pem"
+  verify_tls: true

@@ -215,4 +215,7 @@ def test_the_agent_purge_does_not_violate_the_schema(tmp_path):
                     encoding="utf-8").read()
     bloco = fonte.split("def purge_confirmed")[1].split("def digests_present")[0]
     assert "json_blob = NULL" not in bloco
-    assert "_purged" in bloco
+    # Desde 2026-11-20 o marcador e a constante TOMBSTONE, a mesma da retencao.
+    assert "TOMBSTONE" in bloco
+    from src.core.database import TOMBSTONE
+    assert "_purged" in TOMBSTONE

@@ -209,7 +209,11 @@ class Finding(object):
         self.recommendation = recommendation or ""
         self.confidence = confidence if confidence in CONFIDENCE_ORDER else None
         self.custody = custody if isinstance(custody, dict) else {}
-        self.referral = referral if isinstance(referral, dict) else {}
+        # So encaminhamento completo entra, e so com os tres campos em texto:
+        # um dict qualquer passava inteiro e o laudo o tratava como
+        # encaminhamento (AUD-024B, D-020).
+        self.referral = (dict((c, str(referral[c])) for c in REFERRAL_CAMPOS)
+                         if has_referral(referral) else {})
 
     @property
     def fingerprint(self):
@@ -257,8 +261,9 @@ def sort_findings(findings):
     Ordena achados do mais grave para o menos grave; empate resolvido por
     categoria e titulo, para a saida ser estavel entre execucoes.
     """
+    # "or ''": titulo None quebrava a comparacao com texto (AUD-024B).
     return sorted(findings,
-                  key=lambda f: (-f.rank, f.category, f.title))
+                  key=lambda f: (-f.rank, f.category or "", f.title or ""))
 
 
 def dedupe_findings(findings):

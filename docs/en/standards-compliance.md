@@ -7,7 +7,7 @@
 > backlog item) backing the claim. A compliance table without evidence is worse
 > than no table, because it promises what nobody checked.
 >
-> This is a **fleet forensics** tool, not a single-host in-depth analysis tool (decision D-024). It
+> This is a **multi-host forensics** tool, not a single-host in-depth analysis tool (decision D-024). It
 > collects enough to **identify and direct**, never the mass that proves
 > (decision D-032). Several "not covered" rows below are deliberate, and are
 > marked as such.
@@ -31,7 +31,7 @@ disappears first.
 | Item | Status | Evidence |
 |---|---|---|
 | Registers, cache and memory first | **Out of scope** | Raw memory capture is in-depth analysis, off the host (D-032). The tool points at the suspect region and refers it onward (`src/core/acquisition.py`, `referral` field in `src/core/findings.py`) |
-| Routing table, ARP cache, process table, kernel statistics | **Covered** | `src/collectors/system_inventory.py` and `src/collectors/process_tree.py`; eBPF probes in `src/probes/base_trace.c` |
+| Routing table, ARP cache, process table, kernel statistics | **Covered** | Process table and statistics: `src/collectors/process_tree.py` and eBPF probes in `src/probes/base_trace.c`. Full IPv4 and IPv6 routes, ARP cache and promiscuous interfaces read from `/proc/net/route`, `/proc/net/ipv6_route`, `/proc/net/arp` and `/sys/class/net/*/flags` (`src/collectors/system_inventory.py`, since 2026-11-23; until then only the default route was collected and this row said Covered without being so) |
 | Temporary file systems | **Partial** | Detects execution from `/tmp`, `/dev/shm`, `/var/tmp`, `/run/shm` (`UNSAFE_EXEC_PREFIXES`). Does not preserve the full content of those paths |
 | Disk | **Partial** | Hash and excerpt of suspect files, with a full copy when it fits the byte ceiling (`Acquirer.acquire_file`). Disk imaging is in-depth analysis, off the host |
 | Remote logging and monitoring | **Covered** | Central delivery over HTTPS with a token (`src/core/outbox.py`, decision D-033) |
@@ -57,7 +57,7 @@ reporting**.
 | Collection | **Covered** | 33 eBPF instrumentation points and 8 static collectors |
 | Examination (extract the relevant from the volume) | **Covered** | `src/core/findings.py` (`Finding` model with a single severity scale and a stable fingerprint), deduplication and severity ordering |
 | Analysis (correlate across sources) | **Partial** | `src/core/correlation.py` correlates static findings with runtime and builds ATT&CK chains. Correlation **across captures** of the same series is weak (items `C-156` and `F-218`) |
-| Reporting | **Partial** | HTML report with Findings, Processes and ATT&CK tabs. Missing the report as an exportable **file** (item `C-149`) and the executive report (`F-061`) |
+| Reporting | **Partial** | HTML report with Findings, Processes and ATT&CK tabs, downloadable as a file from the server (`C-149`), and an executive report per capture (`F-061`). Missing a report format other than HTML (PDF, Markdown: `F-060`) |
 | Timeline as a product of analysis | **Partial** | A timeline screen and `src/core/events.py` exist, but events are **derived from the capture** (`events_from_capture`), so they inherit the snapshot's blindness (item `C-155`) |
 
 ---

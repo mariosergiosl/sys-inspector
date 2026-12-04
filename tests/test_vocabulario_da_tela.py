@@ -115,7 +115,9 @@ def test_o_log_do_servidor_tambem_deixou_frota():
                  encoding="utf-8") as fh:
         fonte = fh.read()
     assert "coleta inteira da frota" not in fonte
-    assert "tudo o que foi coletado de todos os hosts" in fonte
+    # Em 2026-12-02 (F-449) a mensagem saiu com o painel aberto; nenhuma
+    # mensagem de log volta a usar "frota".
+    assert "frota" not in "".join(l for l in fonte.splitlines() if "logger." in l)
 
 
 def test_coletado_em_so_quando_falta_a_data_do_agente():

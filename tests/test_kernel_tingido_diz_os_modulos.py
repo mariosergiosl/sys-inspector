@@ -48,7 +48,7 @@ def _host(tmpdir, tainted, taint_por_modulo):
 
 def _achado(raiz):
     return [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-            if "tingido" in a.title][0]
+            if "tainted" in a.title][0]   # titulo desde 2026-11-27 (F-427)
 
 
 def test_le_a_marca_de_cada_modulo(tmpdir):
@@ -187,7 +187,8 @@ def test_canto_do_relatorio_usa_o_horario_da_captura():
     with io.open(os.path.join(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))), "src/controllers/server_controller.py"),
             encoding="utf-8") as fh:
-        corpo = fh.read().split("def _laudo_de(")[1].split("\n    def ")[0]
-    antes = corpo.split("generate_report(data, tree")[0]
+        # Revisto em 2026-11-24 (F-061): a preparacao dos dados mora em
+        # _dados_da_captura, que _laudo_de chama antes do generate_report.
+        antes = fh.read().split("def _dados_da_captura(")[1].split("\n    def ")[0]
     assert "controller.db.get_captured_at(escolhido[\"id\"])" in antes
     assert 'data["generated"] = datetime.datetime.fromtimestamp(' in antes

@@ -60,6 +60,7 @@ import os
 import re
 import time
 import logging
+import shutil
 import subprocess
 
 from src.core.findings import (Finding, SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM,
@@ -259,16 +260,34 @@ def _pacote_dono(caminho):
     """
     if not caminho or not os.path.exists(caminho):
         return None
-    try:
-        r = subprocess.run(["rpm", "-qf", "--qf", "%{NAME}-%{VERSION}\\n",
-                            caminho], stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, universal_newlines=True,
-                           timeout=10)
-    except (OSError, subprocess.SubprocessError):
+    perguntou = False
+    if shutil.which("rpm"):
+        try:
+            r = subprocess.run(["rpm", "-qf", "--qf", "%{NAME}-%{VERSION}\\n",
+                                caminho], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, universal_newlines=True,
+                               timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode == 0:
+            return (r.stdout.strip().splitlines() or [None])[0]
+        perguntou = True
+    dono = _dono_dpkg(caminho)
+    if dono:
+        return dono
+    return False if (perguntou or dono is False) else None
+
+
+def _dono_dpkg(caminho):
+    """
+    Pacote dpkg dono do arquivo; False se o dpkg responde que nenhum; None sem
+    dpkg. O rpm sozinho deixava sem resposta os hosts Debian e Ubuntu, e
+    respondia "sem pacote" num host com rpm de banco vazio (AUD-020).
+    """
+    if not shutil.which("dpkg"):
         return None
-    if r.returncode != 0:
-        return False
-    return (r.stdout.strip().splitlines() or [None])[0]
+    from src.collectors.integrity import _dpkg_owner
+    return _dpkg_owner(caminho) or False
 
 
 def _modinfo(campo, alvo):
@@ -387,13 +406,23 @@ def _tem_pacote(caminho):
     """
     if not caminho or not os.path.exists(caminho):
         return None
-    try:
-        r = subprocess.call(["rpm", "-qf", caminho],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
-        return r == 0
-    except (OSError, subprocess.SubprocessError):
-        return None
+    perguntou = False
+    if shutil.which("rpm"):
+        try:
+            # Com timeout, como as outras consultas ao rpm deste modulo: um banco
+            # rpm travado prendia a captura inteira (AUD-020).
+            r = subprocess.call(["rpm", "-qf", caminho],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r == 0:
+            return True
+        perguntou = True
+    dono = _dono_dpkg(caminho)
+    if dono:
+        return True
+    return False if (perguntou or dono is False) else None
 
 
 # ------------------------------------------------------------------------------
@@ -451,6 +480,9 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
               camada S3: a biblioteca pre-carregada E a amostra, e ate aqui o
               achado mandava preserva-la sem preservar nada.
     """
+    # Indice de .ko refeito a cada captura: guardado pela vida do agente, um
+    # kernel atualizado ou um modulo instalado depois nao entrava (AUD-061).
+    _INDICE_KO.clear()
     achados = []
     agora = int(agora if agora is not None else time.time())
 
@@ -553,18 +585,46 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
     return achados
 
 
-def _caminho_do_ko(nome):
-    """Caminho do arquivo .ko de um modulo carregado, quando descobrivel."""
-    try:
-        release = os.uname()[2]
-    except AttributeError:
-        return None
-    base = "/lib/modules/%s" % release
-    for raiz_dir, _dirs, arquivos in os.walk(base):
-        for arq in arquivos:
-            if arq.split(".")[0] == nome:
-                return os.path.join(raiz_dir, arq)
-    return None
+_INDICE_KO = {}
+
+
+def _nome_de_modulo(texto):
+    """Nome de modulo normalizado: o kernel troca "-" por "_" no nome."""
+    return texto.split(".")[0].replace("-", "_")
+
+
+def indice_de_modulos(base):
+    """
+    Nome normalizado -> caminho do .ko, montado UMA vez por diretorio base.
+
+    PARAMETER base: /lib/modules/<release>.
+    """
+    if base not in _INDICE_KO:
+        indice = {}
+        for raiz_dir, _dirs, arquivos in os.walk(base):
+            for arq in arquivos:
+                if ".ko" in arq:
+                    indice.setdefault(_nome_de_modulo(arq),
+                                      os.path.join(raiz_dir, arq))
+        _INDICE_KO[base] = indice
+    return _INDICE_KO[base]
+
+
+def _caminho_do_ko(nome, base=None):
+    """
+    Caminho do arquivo .ko de um modulo carregado, quando descobrivel.
+
+    Ate 2026-11-23 cada modulo percorria a arvore inteira de /lib/modules (custo
+    quadratico na S2) e o nome do arquivo era comparado sem normalizar: o
+    modulo snd_hda_intel mora em snd-hda-intel.ko e nunca era achado
+    (AUD-020).
+    """
+    if base is None:
+        try:
+            base = "/lib/modules/%s" % os.uname()[2]
+        except AttributeError:
+            return None
+    return indice_de_modulos(base).get(_nome_de_modulo(nome))
 
 
 def _camada_preload(raiz="", acquirer=None):
@@ -586,11 +646,14 @@ def _camada_preload(raiz="", acquirer=None):
     if not texto or not texto.strip():
         return []
 
+    # O ld.so le o arquivo como lista separada por espaco em branco (ld.so(8)):
+    # duas bibliotecas na mesma linha sao duas bibliotecas, e a leitura por
+    # linha tratava "a.so b.so" como um caminho so, inexistente (AUD-020).
+    bibliotecas = [lib for linha in texto.splitlines()
+                   if not linha.strip().startswith("#")
+                   for lib in linha.split()]
     achados = []
-    for linha in texto.splitlines():
-        lib = linha.strip()
-        if not lib or lib.startswith("#"):
-            continue
+    for lib in bibliotecas:
         pertence = _tem_pacote(lib) if not raiz else None
         existe = os.path.exists(lib if not raiz
                                 else os.path.join(raiz, lib.lstrip("/")))
@@ -667,7 +730,7 @@ def _camada_taint(raiz=""):
     detalhe = "; ".join("%s (%s): %s" % (b[1], b[2], b[4]) for b in relevantes)
 
     # [F-267] Quais modulos carregados agora levam a marca. E o que transforma
-    # o achado de "o kernel esta tingido" em "estes modulos tingiram, vindos
+    # o achado de "o kernel esta tainted" em "estes modulos o marcaram, vindos
     # daqui". Quando a marca existe e NENHUM modulo carregado a carrega, o
     # responsavel entrou e saiu: e o caso mais grave, e o achado diz isso.
     letras_marca = {b[1] for b in relevantes}
@@ -699,7 +762,7 @@ def _camada_taint(raiz=""):
                                          or ["nenhum modulo carregado agora "
                                              "leva a marca"])}
     return [Finding(
-        title="Kernel tingido por modulo de procedencia irregular",
+        title="Kernel tainted por modulo de procedencia irregular",
         severity=pior[3],
         source=SRC_HEURISTIC,
         category="rootkit",

@@ -22,7 +22,10 @@ import ssl
 import json
 import time
 import base64
+import calendar
 import hmac
+import hashlib
+import tempfile
 import threading
 import logging
 import datetime
@@ -33,14 +36,19 @@ import urllib.parse as urlparse
 # Internal Modules
 from src.exporters.html_report import generate_report
 from src.exporters.web_assets import JS_COLUNAS_AJUSTAVEIS
+from src.exporters import estilo_comum
 from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.crypto import load_private_key, decrypt_data
 from src.core.ingest import IngestQueue, process_batch
+from src.core.custody import (conferir_na_ingestao, conferir_serie,
+                              ASSINATURA_NAO_CONFERIDA)
 from src.core.retention import RetentionPolicy
 from src.core.notify import Notifier
 from src.core.capabilities import missing_for_scenarios
 from src.core.events import EventStore, events_from_capture
 from src.core import risk
+from src.core import sqldb
+from src.core import vulndb
 from src.core.attack import describe, technique_url
 
 # ------------------------------------------------------------------------------
@@ -56,7 +64,10 @@ from src.core.attack import describe, technique_url
 # E allowlist, e nao lista de proibidos, de proposito: um uuid legitimo cabe
 # inteiro em letras, digitos e hifen, entao qualquer coisa fora disso e recusada
 # sem precisar prever a proxima forma de escapar.
-SAFE_ID_PATTERN = re.compile(r'^[A-Za-z0-9\-]{1,64}$')
+# \Z e nao $: em Python o $ tambem casa antes de um fim de linha final, e
+# "abc" seguido de quebra passava (a quebra chegava ao cabecalho Location de
+# /cmdcancel).
+SAFE_ID_PATTERN = re.compile(r'^[A-Za-z0-9\-]{1,64}\Z')
 
 
 def id_valido(valor):
@@ -64,16 +75,170 @@ def id_valido(valor):
     return bool(valor) and bool(SAFE_ID_PATTERN.match(str(valor)))
 
 
+# Teto do corpo de um pedido. Um lote de capturas cifradas e comprimidas fica
+# na casa de poucos MB; o teto existe para que um Content-Length enorme nao
+# faca o servidor tentar ler (e alocar) gigabytes por pedido.
+MAX_CORPO_BYTES = 256 * 1024 * 1024
+
+
+# Linhas exibidas na tabela da tela de custodia; a serie e conferida inteira.
+LINHAS_CUSTODIA = 300
+
+
+def estado_da_serie(ok, n_registros, sem_custodia, com_problema):
+    """
+    Cor e texto do resumo da tela de custodia.
+
+    Verde so quando ha o que conferir e tudo conferiu. Ate 2026-11-20 a barra
+    ficava verde com zero registros e com capturas sem custodia, dizendo
+    "integra" sobre o que nao tinha sido medido (D-020).
+    """
+    if not ok:
+        return "#ff4d4d", "<b>com ruptura</b>"
+    if n_registros == 0:
+        return "#ffd166", "nada a conferir (nenhum registro de custodia)"
+    if com_problema:
+        return "#ff4d4d", "elos integros, com problema na gravacao"
+    if sem_custodia:
+        return ("#ffd166", "integra nos registros existentes, com captura(s) "
+                "sem registro de custodia")
+    return "#6bcB77", "integra"
+
+
+def tamanho_do_corpo(headers):
+    """
+    Tamanho declarado do corpo, validado.
+
+    Devolve o inteiro (0 sem corpo), ou None quando o cabecalho nao e numero,
+    e negativo ou passa de MAX_CORPO_BYTES. Ate 2026-11-20 o valor ia direto
+    para rfile.read, sem teto.
+    """
+    try:
+        tamanho = int(headers.get('Content-Length', 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    if tamanho < 0 or tamanho > MAX_CORPO_BYTES:
+        return None
+    return tamanho
+
+
+def inteiro_da_consulta(consulta, nome, padrao, minimo=None, maximo=None):
+    """
+    Le um parametro inteiro da query string sem derrubar a rota.
+
+    Valor ausente ou que nao e numero vira o padrao; fora da faixa, e limitado.
+    Ate 2026-11-20 /timeline?min=abc respondia erro 500.
+    """
+    try:
+        valor = int((consulta.get(nome) or [padrao])[0])
+    except (TypeError, ValueError):
+        valor = padrao
+    if minimo is not None:
+        valor = max(minimo, valor)
+    if maximo is not None:
+        valor = min(maximo, valor)
+    return valor
+
+
 from src.version import __version__
 from src.core.correlation import (correlate, agrupar_conclusoes,
                                   agrupar_eventos)
 from src.core.commands import CommandQueue, ALLOWED, STUCK_LIMIT
-from src.core.tls import ensure_self_signed_cert
+from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
+from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
+from src.core.provisionamento import PATH_PUBKEY
 from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
+# [F-062] Idioma da interface por pedido (ver src/core/i18n.py).
+from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
+                           seletor_de_idioma)
 from src.core import calendario
+from src.controllers import painel_acesso
+from src.controllers import agentes_mtls
+from src.core.cenario import (estado_da_rodada, captura_da_rodada,
+                              render_faixa, legenda_das_cores,
+                              ATIVO, MONTANDO, AGUARDANDO)
+
+
+def pedido_da_propria_origem(headers):
+    """
+    Se um pedido que MUDA estado veio do proprio painel.
+
+    As acoes do operador (/cmd, /cmdcancel, /cmdclear, /priority) sao links
+    GET, e com autenticacao Basic o navegador manda a credencial sozinho em
+    qualquer pedido para o servidor, inclusive um disparado por outra pagina
+    (uma imagem com src="https://servidor:8443/cmd/chaos/<uuid>"). Sem esta
+    guarda, abrir uma pagina hostil com o painel logado enfileirava cenario
+    de caos como root ou reinicio de agente (achado em 2026-11-20).
+
+    Aceita: Sec-Fetch-Site same-origin ou none (endereco digitado,
+    favorito), ou, sem esse cabecalho, Origin ou Referer com o mesmo host do
+    pedido. Sem nenhum dos tres, recusa: script que queira usar a acao manda
+    Referer explicito.
+
+    PARAMETER headers: cabecalhos do pedido (mapeamento).
+    """
+    site = (headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if site:
+        return site in ("same-origin", "none")
+    host = (headers.get("Host") or "").strip().lower()
+    if not host:
+        return False
+    for nome in ("Origin", "Referer"):
+        valor = (headers.get(nome) or "").strip()
+        if valor:
+            return urlparse.urlparse(valor).netloc.lower() == host
+    return False
+
+
+def destino_do_log(caminho):
+    """
+    Para onde voltar depois de cancelar um pedido: /log ou /log?agent=<uuid>.
+
+    O uuid passa por id_valido. Ate 2026-11-20 o resto da URL depois de
+    "agent=" ia direto para o cabecalho Location, sem validar.
+    """
+    consulta = urlparse.parse_qs(urlparse.urlparse(caminho).query)
+    agente = (consulta.get("agent") or [""])[0]
+    return "/log?agent=" + agente if id_valido(agente) else "/log"
+
+
+def origem_da_escalada(dados):
+    """[F-241] Frase curta da origem quando a captura veio de escalada."""
+    esc = (dados or {}).get("escalation") or {}
+    if not esc:
+        return ""
+    regra = ((esc.get("gatilho") or {}).get("regra")) or "?"
+    return "captura de escalada (regra %s, %s de %s)" % (
+        regra, esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))
+
+
+def itens_para_alerta(dados):
+    """
+    Achados de uma captura decifrada, no formato que o Notifier le.
+
+    O Notifier escolhe por severidade e fingerprint e escreve o titulo; a
+    captura decifrada traz os achados ja serializados (Finding.to_dict), com
+    essas chaves. O resumo em claro que acompanha a captura so tem contagem por
+    nivel e nao serve para isso.
+
+    PARAMETER dados: captura decifrada (dict) ou None.
+    Devolve a lista de achados (dicts), vazia quando nao ha.
+    """
+    achados = (dados or {}).get("findings") or []
+    return [f for f in achados if isinstance(f, dict)]
+
+
+def _so_texto(html):
+    """
+    [AUD-129] Texto sem marcacao, para onde HTML nao cabe (option de select):
+    o formato de data das telas e HTML (local e UTC em linhas), e escapa-lo
+    mostrava as tags literais.
+    """
+    import html as _html
+    return " ".join(_html.unescape(re.sub(r"<[^>]+>", " ", html or "")).split())
 
 
 def _fmt_ts(valor):
@@ -103,7 +268,7 @@ def _selo_risco(score):
     nivel = risk.level(score)
     if not nivel:
         return ("<span title='Avaliado: nenhum sinal de risco levantado neste "
-                "processo' style='color:#555;font-size:11px'>nada encontrado"
+                "processo' style='color:#949494;font-size:11px'>nada encontrado"
                 "</span>")
 
     sinais = risk.summary(score)
@@ -114,7 +279,7 @@ def _selo_risco(score):
 
     return ("<span title='%s (score %s): %s' style='background:%s;color:#000;"
             "border-radius:3px;padding:1px 7px;font-size:10px;font-weight:bold'>"
-            "%s</span> <span style='color:#666;font-size:10px'>%s</span>"
+            "%s</span> <span style='color:#949494;font-size:10px'>%s</span>"
             % (_esc(nivel), _esc(score), _esc(sinais), risk.color(score),
                _esc(nivel), _esc(score)))
 
@@ -144,7 +309,7 @@ _CSS_IDENTIDADE = _PALETA + (
     "background:#1a1a1a;border-bottom:2px solid var(--acc);padding:14px 30px}"
     ".title h1{margin:0;font-weight:300;font-size:26px;color:var(--acc);"
     "letter-spacing:-0.5px}"
-    ".title h1 span{font-size:0.6em;color:#666;margin-left:10px}"
+    ".title h1 span{font-size:0.6em;color:#949494;margin-left:10px}"
     ".subtitle{color:var(--gry);font-size:0.85em;text-transform:uppercase;"
     "letter-spacing:2px;margin-top:4px;font-weight:bold}"
     ".meta{text-align:right;color:#888;font-size:0.9em}"
@@ -162,18 +327,24 @@ _CSS_IDENTIDADE = _PALETA + (
     ".controles{display:flex;align-items:center;flex-wrap:wrap;gap:6px;"
     "background:var(--drk);border:1px solid #444;border-radius:4px;"
     "padding:8px 12px;margin-bottom:10px}"
-    ".controles .rotulo{color:#777;font-size:10px;text-transform:uppercase;"
+    ".controles .rotulo{color:#a0a0a0;font-size:10px;text-transform:uppercase;"
     "letter-spacing:1px;margin-right:4px}"
     ".sep{color:#444;margin:0 6px}"
     # Bolha de ajuda, igual a do "?" na arvore de processos.
     ".ajuda{position:relative;display:inline-block}"
-    ".ajuda>.icone{cursor:help;border:1px solid #555;border-radius:50%;"
+    # [UX-011] Abre por clique (e Enter/Espaco), como as legendas do
+    # relatorio desde AUD-032; o hover sozinho nao servia ao teclado nem ao
+    # toque, e o balao sumia ao mover o mouse ate ele.
+    ".ajuda>.icone{cursor:pointer;border:1px solid #555;border-radius:50%;"
     "width:18px;height:18px;display:inline-flex;align-items:center;"
     "justify-content:center;color:#aaa;font-size:11px;background:#222}"
     ".ajuda>.balao{display:none;position:absolute;right:0;top:24px;z-index:50;"
     "background:#1a1a1a;border:1px solid #555;border-radius:4px;padding:12px;"
     "width:520px;box-shadow:0 8px 24px rgba(0,0,0,.6);text-align:left}"
-    ".ajuda:hover>.balao{display:block}"
+    ".ajuda.aberta>.balao{display:block}"
+    ".ajuda>.icone:focus-visible{outline:2px solid #4ec9b0;outline-offset:2px}"
+    ".ajuda .fechar-ajuda{float:right;cursor:pointer;color:#aaa;"
+    "margin-left:8px;font-size:13px}"
     ".ajuda table{width:100%;border-spacing:0}"
     ".ajuda td{padding:2px 6px;font-size:11px}"
     # Selo de tecnica ATT&CK, com a mesma forma em toda tela.
@@ -187,8 +358,15 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#128337;", "/timeline", "Linha do tempo"),
               ("&#128197;", "/calendario", "Capturas / Coletas"),
               ("&#128203;", "/queue", "Fila"),
-              ("&#128220;", "/log", "Comandos"),
-              ("&#129513;", "/capacidades", "Capacidades"))
+              ("&#128220;", "/log", "Registro de comandos"),
+              ("&#9760;", "/cenarios", "Cenarios"),
+              ("&#129513;", "/capacidades", "Capacidades"),
+              ("&#128230;", "/fontes", "Fontes"),
+              ("&#128465;", "/retencao", "Retencao"),
+              ("&#128154;", "/saude", "Saude"),
+              # [F-037] Conta do usuario (senha, segundo fator, saida) e, por
+              # perfil, usuarios, registro de acessos e certificados.
+              ("&#128100;", "/conta", "Conta"))
 
 
 # [F-255] Tipo de cada captura, como a barra de navegacao o diz. Os
@@ -203,6 +381,10 @@ _TIPOS_DE_CAPTURA = {
               "Captura feita logo depois de o chaos_maker montar o "
               "cenario de teste. Os achados desta captura foram "
               "PLANTADOS de proposito no laboratorio."),
+    "escalation": ("escalada", "#ff9f43",
+                   "Captura completa disparada por um gatilho (regra das sondas, "
+                   "vital do host ou alarme de arquivo); fica separada das "
+                   "periodicas na retencao."),
     "idle": ("ociosa", "#6a9fb5",
              "Heartbeat do modo ocioso: custo e tamanho fixos, sem a "
              "captura pesada."),
@@ -242,7 +424,381 @@ def _selo_tipo_captura(tipo):
 # carrega o CSS das telas do servidor.
 _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
                        "font-family:sans-serif;border:1px solid #2f4f4a;"
-                       "border-radius:4px;padding:3px 10px;white-space:nowrap")
+                       "border-radius:4px;padding:2px 7px;white-space:nowrap")
+
+
+# [UX-008] Acoes do operador: caminhos que mudam estado. So por POST, vindo
+# do proprio painel; o link continua no HTML e o JS_ACOES_POST o transforma
+# em envio de formulario, com confirmacao nos que tem risco.
+ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/',
+                   '/cmdcadencia/', '/cmdescalada/', '/cmdsugestoes/',
+                   '/cmdretencao', '/cmdetiquetas/')
+
+# Codigos do aviso de volta, e o texto de cada um. So estes chegam a tela: o
+# valor vem da URL e nunca e repetido cru.
+AVISOS_DA_ACAO = {
+    "enfileirado": ("Pedido enfileirado: o agente executa no proximo check-in.",
+                    "#6bcB77"),
+    "recusado": ("Pedido recusado: ja existe um igual em andamento para este "
+                 "agente, ou o comando nao e permitido.", "#ffd166"),
+    "cancelado": ("Pedido cancelado.", "#6bcB77"),
+    "etiquetas": ("Etiquetas gravadas.", "#6bcB77"),
+    "fila_limpa": ("Pedidos que aguardavam foram cancelados.", "#6bcB77"),
+    "prioridade": ("Prioridade alterada.", "#6bcB77"),
+    "cadencia": ("Nova cadencia enfileirada: o agente aplica no proximo "
+                 "check-in e grava no config.yaml dele.", "#6bcB77"),
+    "cadencia_invalida": ("Cadencia recusada: capture_every precisa ser 0 ou "
+                          "de 60 a 604800 segundos.", "#ff4d4d"),
+    "erro": ("A acao falhou no servidor: ver o log do servidor.", "#ff4d4d"),
+    "escalada": ("Ajustes da escalada gravados: o agente aplica no proximo "
+                 "check-in.", "#6bcB77"),
+    "sugestoes": ("Sugestoes dispensadas.", "#6bcB77"),
+    "retencao": ("Retencao: pedido aplicado; ver o resultado no log do "
+                 "servidor e os numeros abaixo.", "#6bcB77"),
+}
+
+# Faixa aceita e valor padrao da duracao do cenario de teste, em segundos.
+# 90 s por decisao de 2026-11-23: o cenario leva ~20 s para montar, a
+# captura sai em seguida, e o resto e folga para o rootkit ficar escondido
+# durante a captura. Configuravel: server.chaos_duration (global) e
+# server.chaos_duration_per_agent ({uuid: segundos}).
+DURACAO_CENARIO_SERVIDOR = 90
+
+
+def duracao_do_cenario_para(config, agent_uuid):
+    """
+    Duracao do cenario pedida pelo painel para um agente: a do agente, se
+    configurada, senao a global, senao 90 s; sempre dentro de 30 a 3600.
+    """
+    srv = (config or {}).get("server") or {}
+    por_agente = srv.get("chaos_duration_per_agent") or {}
+    valor = por_agente.get(agent_uuid) if isinstance(por_agente, dict) else None
+    if valor in (None, ""):
+        valor = srv.get("chaos_duration", DURACAO_CENARIO_SERVIDOR)
+    try:
+        valor = int(valor)
+    except (TypeError, ValueError):
+        valor = DURACAO_CENARIO_SERVIDOR
+    return max(30, min(3600, valor))
+
+
+def agente_permitido(config, agent_uuid):
+    """
+    [F-396] server.allowed_agents: lista de UUIDs aceitos na API do agente.
+
+    Lista vazia ou ausente aceita todos (o comportamento de sempre). Ate
+    2026-11-24 a chave existia no config.yaml e nenhum codigo a lia: quem a
+    preenchia acreditava restringir os agentes e nada mudava. Lida a cada
+    pedido, para a recarga de configuracao valer sem reiniciar.
+    """
+    lista = ((config or {}).get("server") or {}).get("allowed_agents") or []
+    # [AUD-078] Escrito como texto ("uuid1, uuid2") por engano, valia como
+    # "aceitar todos" sem aviso: o texto passa a ser lido como a lista.
+    if isinstance(lista, str):
+        lista = [p for p in re.split(r"[\s,;]+", lista) if p]
+    if not isinstance(lista, (list, tuple)) or not lista:
+        return True
+    aceitos = set(str(x).strip().lower() for x in lista)
+    return str(agent_uuid or "").strip().lower() in aceitos
+
+
+SEVERIDADES_DO_PAINEL = (('Critical', '#ff4d4d'), ('High', '#ff8c42'),
+                         ('Medium', '#ffd166'), ('Low', '#6bcB77'))
+
+
+def celula_de_severidade(findings):
+    """
+    [F-224] UMA celula com as quatro severidades lado a lado. O zero continua
+    VISIVEL, apenas apagado (D-020): um contador que some deixa o operador sem
+    saber se e zero ou se parou de reportar.
+    """
+    findings = findings or {}
+    sev_itens = ""
+    for level, color in SEVERIDADES_DO_PAINEL:
+        # Numero, e so o texto exibido e escapado: o "0" escapado e string nao
+        # vazia e o teste abaixo pintava o zero (AUD-052).
+        try:
+            qty = int(findings.get(level, 0) or 0)
+        except (TypeError, ValueError):
+            qty = 0
+        style = (f"background:{color}; color:#1e1e1e"
+                 if qty else "background:#2a2a2a; color:#949494")
+        sev_itens += (f"<span class='sev-cel' style='{style}' "
+                      f"title='{_esc(t(NOME_DA_SEVERIDADE[level]))}: {qty} achado(s) na "
+                      f"ultima captura'>{qty}</span>")
+    return f"<td><div class='sev-bloco'>{sev_itens}</div></td>"
+
+
+# [UX-034] Os mesmos nomes do filtro de criticidade (Critica, Alta, Media,
+# Baixa; em ingles Critical, High, Medium, Low).
+NOME_DA_SEVERIDADE = {"Critical": "Critica", "High": "Alta", "Medium": "Media", "Low": "Baixa"}
+
+
+def rotulos_de_severidade():
+    """Cabecalho da coluna Severidade: um rotulo sobre cada contador."""
+    return ("<div class='sev-bloco sev-rotulos'>%s</div>"
+            % "".join("<span class='sev-cel sev-rotulo'>%s</span>"
+                      % _esc(t(NOME_DA_SEVERIDADE[nivel])) for nivel, _c in SEVERIDADES_DO_PAINEL))
+
+
+def volta_da_acao(headers, padrao, aviso):
+    """
+    Para onde o navegador volta depois de uma acao: a pagina de onde ela foi
+    disparada (Referer do MESMO host, so o caminho e a consulta), com o codigo
+    do aviso. Qualquer outra origem cai no padrao. Nunca devolve URL absoluta,
+    para o Location nao virar redirecionamento aberto.
+    """
+    destino = padrao
+    ref = (headers.get("Referer") or "").strip()
+    host = (headers.get("Host") or "").strip().lower()
+    if ref and host:
+        partes = urlparse.urlparse(ref)
+        if partes.netloc.lower() == host and partes.path.startswith("/") \
+                and not partes.path.startswith("//") \
+                and not partes.path.startswith(ACOES_DO_PAINEL):
+            destino = partes.path
+            consulta = [(k, v) for k, v in urlparse.parse_qsl(partes.query)
+                        if k != "aviso"]
+            if consulta:
+                destino += "?" + urlparse.urlencode(consulta)
+    if not re.match(r"^/[A-Za-z0-9_./?=&%-]*$", destino):
+        destino = padrao
+    if aviso in AVISOS_DA_ACAO:
+        destino += ("&" if "?" in destino else "?") + "aviso=" + aviso
+    return destino
+
+
+def aviso_da_acao(caminho):
+    """Faixa do aviso de volta (codigo conhecido) ou texto vazio."""
+    consulta = urlparse.parse_qs(urlparse.urlparse(caminho).query)
+    codigo = (consulta.get("aviso") or [""])[0]
+    if codigo not in AVISOS_DA_ACAO:
+        return ""
+    texto, cor = AVISOS_DA_ACAO[codigo]
+    texto = t(texto)
+    return ("<div class='aviso-acao' role='status' style='margin:8px 0;"
+            "padding:7px 12px;border:1px solid %s;border-left:4px solid %s;"
+            "color:%s;background:#1a1a1a;border-radius:3px;font-size:12px'>"
+            "%s</div>" % (cor, cor, cor, texto))
+
+
+# [UX-008, F-027] Transforma os links de acao em POST e pede confirmacao nos
+# que tem risco. O aviso do cenario de teste aparece ANTES do clique valer, e
+# nao num tooltip: o cenario planta artefatos e um modulo de kernel no host.
+JS_ACOES_POST = (
+    "<script>(function(){"
+    "var PREF=['/cmd/','/cmdcancel/','/cmdclear/','/priority/'];"
+    "function eAcao(a){try{var u=new URL(a.href,location.href);"
+    "if(u.host!==location.host)return null;"
+    "for(var i=0;i<PREF.length;i++){if(u.pathname.indexOf(PREF[i])===0)return u;}"
+    "}catch(e){}return null;}"
+    "var AVISO={"
+    "'/cmd/chaos/':'CENARIO DE TESTE: so em host de laboratorio descartavel.\\n\\n"
+    "O cenario planta artefatos de ataque no host (processos, arquivos, trafego) "
+    "e carrega um modulo de kernel de demonstracao, que marca o kernel como "
+    "tainted ate o proximo boot. Em host com EDR/antivirus ativo ele dispara "
+    "os alertas desse produto.\\n\\nConfirmar o cenario neste host?',"
+    "'/cmd/scap/':'Avaliar a conformidade com o OpenSCAP neste host?\\n\\n"
+    "O agente roda o oscap no proximo check-in, com uso de CPU e disco por "
+    "alguns minutos. O resultado sai na tela Conformidade.',"
+    "'/cmd/restart/':'Reiniciar o agente? Uma captura em andamento e "
+    "interrompida.',"
+    "'/cmdclear/todos':'Cancelar todos os pedidos que aguardam, em todos os agentes? "
+    "Um pedido ja entregue ao agente nao e afetado.',"
+    "'/cmdclear/':'Cancelar todos os pedidos que aguardam este agente?'};"
+    "document.addEventListener('click',function(ev){"
+    "var a=ev.target.closest?ev.target.closest('a'):null;if(!a)return;"
+    "var u=eAcao(a);if(!u)return;ev.preventDefault();"
+    # [UX-032] Uma pergunta so: o aviso de agente mudo vem somado ao aviso da
+    # acao, e so o primeiro aviso que casa com o caminho vale.
+    "var msg=[],mudo=a.getAttribute('data-mudo');if(mudo)msg.push(mudo);"
+    "for(var k in AVISO){if(u.pathname.indexOf(k)===0){msg.push(AVISO[k]);break;}}"
+    "if(msg.length&&!confirm(msg.join('\\n\\n')))return;"
+    "var f=document.createElement('form');f.method='POST';"
+    "f.action=u.pathname+u.search;f.style.display='none';"
+    "document.body.appendChild(f);f.submit();},true);"
+    # O aviso de volta aparece uma vez: tira o codigo da URL, para a recarga
+    # automatica da tela nao repeti-lo.
+    "try{var q=new URLSearchParams(location.search);if(q.has('aviso')){"
+    "q.delete('aviso');var r=q.toString();history.replaceState(null,'',"
+    "location.pathname+(r?'?'+r:'')+location.hash);}}catch(e){}"
+    "})();</script>")
+
+
+# [UX-011, F-214] Manager viva sem recarregar a pagina, e linhas que o
+# operador fixa e reordena. A ordem fica no navegador (localStorage): e
+# preferencia de quem olha, nao dado da frota. A atualizacao troca so o corpo
+# da tabela e as faixas a cada 30 s, preservando rolagem, selecao e a ordem.
+JS_MANAGER_VIVO = (
+    "<script>(function(){"
+    "var CH='si_ordem_manager';"
+    "function ler(){try{return JSON.parse(localStorage.getItem(CH)||'{}')}catch(e){return {}}}"
+    "function gravar(o){try{localStorage.setItem(CH,JSON.stringify(o))}catch(e){}}"
+    "function aplicar(){var o=ler(),fix=o.fixos||[],ord=o.ordem||[];"
+    "var tb=document.querySelector('table.tab-manager tbody');if(!tb)return;"
+    "var ls=Array.from(tb.querySelectorAll('tr.linha-agente'));"
+    "function pos(u){var i=ord.indexOf(u);return i<0?1e6:i;}"
+    # [UX-037] Ordenacao pelo cabecalho: fixados continuam no topo; dentro de
+    # cada grupo vale a coluna escolhida, e na falta dela a ordem manual.
+    "var so=o.sort||null;"
+    "function chave(r,c){var v=r.getAttribute('data-k-'+c);if(v===null)return '';"
+    "if(c==='host'||c==='ip'||c==='fqdn')return v;var x=parseFloat(v);return isNaN(x)?0:x;}"
+    "ls.sort(function(a,b){var ua=a.dataset.uuid,ub=b.dataset.uuid;"
+    "var fa=fix.indexOf(ua)>=0?0:1,fb=fix.indexOf(ub)>=0?0:1;"
+    "if(fa!==fb)return fa-fb;"
+    "if(so&&so.col){var x=chave(a,so.col),y=chave(b,so.col),c=x<y?-1:(x>y?1:0);"
+    "if(c!==0)return so.dir==='desc'?-c:c;}"
+    "var d=pos(ua)-pos(ub);"
+    "return d!==0?d:(a.dataset.nome||'').localeCompare(b.dataset.nome||'');});"
+    "marcarCab(so);"
+    # [UX-037] Filtros operacionais da lista.
+    "var fl=o.filtro||{},lim={crit:4,alta:3,media:2,com:1}[fl.sev],vis=0;"
+    "function passa(r){if(fl.st==='on'&&r.dataset.inativo==='1')return false;"
+    "if(fl.st==='off'&&r.dataset.inativo!=='1')return false;"
+    "if(lim&&parseInt(r.getAttribute('data-k-sevmax')||'0',10)<lim)return false;"
+    "if(fl.q&&(r.getAttribute('data-busca')||'').indexOf(fl.q.toLowerCase())<0)return false;"
+    "return true;}"
+    "var ocu=o.ocultos||[],n=0;"
+    "ls.forEach(function(r){tb.appendChild(r);var f=r.querySelector('.fixar');"
+    "if(f){var on=fix.indexOf(r.dataset.uuid)>=0;f.classList.toggle('fixado',on);"
+    "f.title=on?'Linha fixada no topo: clique para soltar':'Fixar esta linha no topo';}"
+    # [UX-032] Host inativo oculto: some da lista; um aviso diz quantos e
+    # deixa mostrar de novo. Agente que volta a falar reaparece sozinho.
+    "var esc=r.dataset.inativo==='1'&&ocu.indexOf(r.dataset.uuid)>=0;if(esc)n++;"
+    "var ok=passa(r);if(ok&&!(esc&&!mostrarOcultos))vis++;"
+    "r.style.display=(esc&&!mostrarOcultos)||!ok?'none':'';r.classList.toggle('oculto-visivel',esc&&mostrarOcultos);"
+    "var h=r.querySelector('.ocultar');if(h)h.title=esc?'Voltar a mostrar este host':"
+    "'Ocultar este host inativo da lista';});"
+    "var av=document.getElementById('ocultos-aviso');if(av){av.innerHTML=n?n+' host(s) inativo(s) "
+    "oculto(s): <a href=\\'#\\' id=\\'mostra-ocultos\\' style=\\'color:#ffd166\\'>'+"
+    "(mostrarOcultos?'esconder':'mostrar')+'</a>':'';}"
+    "var fc=document.getElementById('filtro-contagem');if(fc)fc.textContent="
+    "(fl.st||fl.sev||fl.q)?vis+' / '+ls.length:'';}"
+    "function marcarCab(so){document.querySelectorAll('table.tab-manager th[data-ordem]')"
+    ".forEach(function(th){var on=!!(so&&so.col===th.dataset.ordem);"
+    "th.classList.toggle('ord-asc',on&&so.dir!=='desc');th.classList.toggle('ord-desc',on&&so.dir==='desc');"
+    "th.setAttribute('aria-sort',on?(so.dir==='desc'?'descending':'ascending'):'none');});}"
+    "function ordenarPor(th){var o=ler(),c=th.dataset.ordem;"
+    "o.sort=(o.sort&&o.sort.col===c&&o.sort.dir!=='desc')?{col:c,dir:'desc'}:{col:c,dir:'asc'};"
+    "gravar(o);aplicar();}"
+    "document.addEventListener('click',function(ev){var th=ev.target.closest&&"
+    "ev.target.closest('table.tab-manager th[data-ordem]');"
+    "if(!th||ev.target.closest('.col-grip,#alterna-densidade'))return;ordenarPor(th);});"
+    "document.addEventListener('keydown',function(ev){if(ev.key!=='Enter')return;"
+    "var th=ev.target.closest&&ev.target.closest('table.tab-manager th[data-ordem]');"
+    "if(th&&ev.target===th){ev.preventDefault();ordenarPor(th);}});"
+    "function salvaFiltro(){var o=ler();o.filtro={st:(document.getElementById('f-status')||{}).value||'',"
+    "sev:(document.getElementById('f-sev')||{}).value||'',q:(document.getElementById('f-busca')||{}).value||''};"
+    "gravar(o);aplicar();}"
+    "document.addEventListener('change',function(ev){if(ev.target.closest&&ev.target.closest('.filtros-lista'))salvaFiltro();});"
+    "document.addEventListener('input',function(ev){if(ev.target.id==='f-busca')salvaFiltro();});"
+    "function lerFiltros(){var f=ler().filtro||{},s=document.getElementById('f-status'),"
+    "v=document.getElementById('f-sev'),q=document.getElementById('f-busca');"
+    "if(s)s.value=f.st||'';if(v)v.value=f.sev||'';if(q)q.value=f.q||'';}"
+    "var mostrarOcultos=false;"
+    "document.addEventListener('click',function(ev){var m=ev.target.closest&&ev.target.closest('#mostra-ocultos');"
+    "if(!m)return;ev.preventDefault();mostrarOcultos=!mostrarOcultos;aplicar();});"
+    "function atual(){return Array.from(document.querySelectorAll('table.tab-manager tr.linha-agente'))"
+    ".map(function(r){return r.dataset.uuid;});}"
+    "function botao(ev){var t=ev.target;if(!t.closest)return null;return t.closest('.fixar,.mover,.ocultar');}"
+    # [AUD-079] Enter e Espaco nos controles de fixar e mover; o Espaco num
+    # <a href='#'> rolava a pagina.
+    "document.addEventListener('keydown',function(ev){if(ev.key!=='Enter'&&ev.key!==' ')return;"
+    "var b=botao(ev);if(!b)return;ev.preventDefault();acao(b);});"
+    "document.addEventListener('click',function(ev){var b=botao(ev);if(!b)return;"
+    "ev.preventDefault();acao(b);});"
+    "function acao(b){"
+    "var u=b.closest('tr').dataset.uuid,o=ler();o.fixos=o.fixos||[];o.ordem=atual();"
+    "if(b.classList.contains('fixar')){var i=o.fixos.indexOf(u);"
+    "if(i>=0)o.fixos.splice(i,1);else o.fixos.push(u);}"
+    "else if(b.classList.contains('ocultar')){o.ocultos=o.ocultos||[];var x=o.ocultos.indexOf(u);"
+    "if(x>=0)o.ocultos.splice(x,1);else o.ocultos.push(u);}"
+    "else{o.sort=null;var k=o.ordem.indexOf(u),d=b.dataset.dir==='up'?-1:1,j=k+d;"
+    "if(k>=0&&j>=0&&j<o.ordem.length){o.ordem[k]=o.ordem[j];o.ordem[j]=u;}}"
+    "gravar(o);aplicar();}"
+    # [AUD-080] Um pedido de cada vez, e 401 para a atualizacao: com a
+    # sessao vencida, cada 30 s era mais um pedido recusado.
+    "var falhas=0,emCurso=false,relogio=null;"
+    "function atualizar(){if(emCurso)return;emCurso=true;"
+    "fetch(location.pathname+location.search,{credentials:'same-origin'})"
+    ".then(function(r){if(r.status===401){clearInterval(relogio);"
+    "var e=document.getElementById('estado-atualizacao');"
+    "if(e){e.textContent='sessao expirada: recarregue a pagina para entrar de novo';"
+    "e.style.color='#ff8c42';}throw new Error('401');}"
+    "if(!r.ok)throw new Error(r.status);return r.text();})"
+    ".then(function(t){var d=new DOMParser().parseFromString(t,'text/html');"
+    "['table.tab-manager tbody','#faixas-topo','#contagem-agentes'].forEach(function(sel){"
+    "var novo=d.querySelector(sel),velho=document.querySelector(sel);"
+    "if(novo&&velho)velho.innerHTML=novo.innerHTML;});"
+    "falhas=0;var e=document.getElementById('estado-atualizacao');"
+    "if(e){e.textContent='atualizado as '+new Date().toLocaleTimeString();e.style.color='#6a9955';}"
+    "aplicar();if(window.siTick)siTick();emCurso=false;})"
+    ".catch(function(err){emCurso=false;if(String(err&&err.message)==='401')return;"
+    "falhas++;var e=document.getElementById('estado-atualizacao');"
+    "if(e){e.textContent='falha ao atualizar ('+falhas+'), tentando de novo';e.style.color='#ff8c42';}});}"
+    "relogio=setInterval(atualizar,30000);"
+    "function inicio(){lerFiltros();aplicar();}"
+    "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inicio);else inicio();"
+    "})();</script>")
+
+
+# [F-313] Estilo dos links do menu unico, levado junto para a pagina do
+# relatorio, que nao tem o CSS das telas do servidor. [UX-033] Vem do CSS
+# comum (src/exporters/estilo_comum.py), o mesmo de todas as telas.
+_CSS_MENU_UNICO = estilo_comum.estilo()
+
+
+def menu_unico(atual=""):
+    """
+    [F-313] [UX-033] A barra superior de todas as telas: largura total, acima
+    do cabecalho, alinhada a esquerda e com a mesma altura em toda rota.
+    """
+    return _CSS_MENU_UNICO + estilo_comum.barra_superior(_barra_navegacao(atual))
+
+
+def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
+    """
+    [UX-009] Comparacao entre QUAISQUER duas capturas: "de" e "ate", e nao so
+    a imediatamente anterior. Formulario GET para /diff/<uuid>?a=..&b=..
+    """
+    def _opcoes(escolhido):
+        return "".join(
+            "<option value='%s'%s>#%s %s</option>"
+            % (c["id"], " selected" if c["id"] == escolhido else "",
+               c["id"], _esc(_so_texto(_fmt_ts(c["timestamp"]))))
+            for c in capturas)
+    if not capturas:
+        return ""
+    if id_b is None:
+        id_b = capturas[0]["id"]
+    if id_a is None:
+        id_a = capturas[1]["id"] if len(capturas) > 1 else capturas[0]["id"]
+    return ("<form class='seletor-comparacao' method='get' action='/diff/%s' "
+            "style='display:flex;gap:8px;align-items:center;flex-wrap:wrap;"
+            "margin:8px 0 12px;font-size:12px;color:#aaa'>"
+            "<b style='color:#ccc'>Comparar capturas:</b>"
+            "<label>de <select name='a'>%s</select></label>"
+            "<label>ate <select name='b'>%s</select></label>"
+            # [AUD-129] Mesmo desenho do a.btn: o botao herdava texto preto.
+            "<button type='submit' class='btn' style='cursor:pointer;"
+            "background:transparent;color:#4ec9b0;border:1px solid #4ec9b0;"
+            "border-radius:4px;padding:5px 14px;font-size:12px'>&#8646; comparar"
+            "</button></form>"
+            % (_esc(agent_uuid), _opcoes(id_a), _opcoes(id_b)))
+
+
+def controle_de_detalhe(agent_uuid, captura_id, todos):
+    """[F-236] Caixa que alterna entre o detalhe so dos processos com sinal e o de todos."""
+    destino = "/agent/%s?capture=%s%s" % (
+        _esc(agent_uuid), _esc(captura_id), "" if todos else "&detalhe=todos")
+    return ("<label title='Por padrao a tela traz so o detalhe dos processos "
+            "com sinal, para o relatorio grande abrir rapido. O arquivo "
+            "baixado e sempre completo.' style='margin-left:12px;font-size:11px;"
+            "color:#aaa;font-family:sans-serif;cursor:pointer'>"
+            "<input type='checkbox'%s onchange=\"location.href='%s'\"> "
+            "%s</label>"
+            % (" checked" if todos else "", destino,
+               _esc(t("Detalhe de todos os processos"))))
 
 
 def _barra_navegacao(atual=""):
@@ -251,11 +807,11 @@ def _barra_navegacao(atual=""):
     for icone, destino, rotulo in _NAVEGACAO:
         # /capabilities e a rota real; o rotulo e que e traduzido.
         destino = "/capabilities" if destino == "/capacidades" else destino
-        marca = ("background:#222;border-color:#4ec9b0;"
-                 if destino == atual else "")
-        saida += ("<a class='navlink' href='%s' style='%s'>%s %s</a>"
-                  % (destino, marca, icone, rotulo))
-    return saida
+        marca = " atual" if destino == atual else ""
+        saida += ("<a class='navlink%s' href='%s'>%s %s</a>"
+                  % (marca, destino, icone, t(rotulo)))
+    # [F-062] Troca de idioma em toda tela que tem o menu.
+    return saida + seletor_de_idioma()
 
 
 def _cabecalho_identidade(direita="", nome_tela=""):
@@ -306,13 +862,239 @@ def _selo_attck(tecnica, texto=None):
 
 def _bolha_ajuda(titulo, conteudo):
     """Bolha de ajuda no mesmo desenho do "?" da arvore de processos."""
-    return ("<span class='ajuda'><span class='icone'>?</span>"
-            "<span class='balao'>"
+    return ("<span class='ajuda'><span class='icone' role='button' "
+            "tabindex='0' aria-expanded='false' title='Ajuda' "
+            "onclick=\"alternarAjuda(this)\" "
+            "onkeydown=\"teclaAjuda(event, this)\">?</span>"
+            "<span class='balao' role='dialog'>"
+            "<span class='fechar-ajuda' role='button' tabindex='0' title='Fechar' "
+            "onclick=\"alternarAjuda(this.closest('.ajuda').firstChild, false)\" "
+            "onkeydown=\"if(event.key==='Enter'||event.key===' '){event.preventDefault();"
+            "alternarAjuda(this.closest('.ajuda').firstChild, false);}\""
+            ">&#10005;</span>"
             "<b style='color:#4ec9b0;font-size:11px'>%s</b>%s</span></span>"
             % (_esc(titulo), conteudo))
 
 
-def _identifica_agente(info, uuid=""):
+# [UX-011] Funcoes da bolha de ajuda, entregues junto com JS_ACOES_POST em
+# todas as telas. Esc fecha a que estiver aberta.
+JS_AJUDA = (
+    "<script>"
+    "function alternarAjuda(icone, abrir){"
+    "var caixa = icone.parentNode;"
+    "var abre = (abrir === undefined) ? !caixa.classList.contains('aberta') : abrir;"
+    "document.querySelectorAll('.ajuda.aberta').forEach(function(a){"
+    "a.classList.remove('aberta');a.firstChild.setAttribute('aria-expanded','false');});"
+    "if (abre) { caixa.classList.add('aberta'); icone.setAttribute('aria-expanded','true');"
+    # [AUD-129] Balao que sairia pela esquerda (icone perto da margem) abre
+    # para a direita; nunca passa da largura da janela.
+    "var b = caixa.querySelector('.balao'); if (b) { b.style.left = ''; b.style.right = '';"
+    "b.style.maxWidth = (window.innerWidth - 24) + 'px';"
+    "var r = b.getBoundingClientRect(); if (r.left < 8) { b.style.right = 'auto'; b.style.left = '0'; } } }"
+    "}"
+    "function teclaAjuda(e, icone){"
+    "if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternarAjuda(icone); }"
+    "else if (e.key === 'Escape') { alternarAjuda(icone, false); }"
+    "}"
+    "document.addEventListener('keydown', function(e){"
+    "if (e.key === 'Escape') { document.querySelectorAll('.ajuda.aberta')"
+    ".forEach(function(a){ alternarAjuda(a.firstChild, false); }); }"
+    "});"
+    "</script>")
+
+
+def celulas_recortaveis(linha):
+    """
+    [UX-028, revisto em 2026-12-03] Envolve o conteudo de cada celula da linha
+    de Hosts num bloco 'cel', que o modo recolhido corta na altura de uma
+    linha: cada coluna mostra a primeira linha dela (nome, IP, severidade,
+    ultimo contato, estado, botoes) e o resto volta ao expandir.
+    """
+    # [AUD-155] So as celulas da propria linha: uma tabela aninhada dentro de
+    # uma celula fica intacta (a profundidade de <table> e contada).
+    partes, nivel, pos = [], 0, 0
+    for m in re.finditer(r"<(/?)(table|td)\b[^>]*>", linha, re.IGNORECASE):
+        fecha, tag = m.group(1) == "/", m.group(2).lower()
+        if tag == "table":
+            nivel += -1 if fecha else 1
+            continue
+        if nivel:
+            continue
+        partes.append(linha[pos:m.start()])
+        partes.append("</div></td>" if fecha else m.group(0) + "<div class='cel'>")
+        pos = m.end()
+    partes.append(linha[pos:])
+    return "".join(partes)
+
+
+# [UX-036] Linha do tempo: linhas por pagina, barra de filtros presa ao
+# topo (abaixo da barra superior) e clique em linha ou cartao abrindo o destino.
+POR_PAGINA_TIMELINE = 50
+CSS_TIMELINE = (
+    ".barra-filtros-timeline{position:sticky;top:var(--si-menu-altura,34px);z-index:20;"
+    "display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:#121212;"
+    "padding:6px 0;margin-bottom:8px;border-bottom:1px solid #2a2a2a;font-size:12px;"
+    "color:#aaa}"
+    ".barra-filtros-timeline .btn{padding:3px 12px;cursor:pointer;background:transparent}"
+    ".paginacao{margin:10px 0;font-size:12px;color:#aaa;display:flex;gap:10px;"
+    "align-items:center}"
+    "tr.linha-clicavel,.cartao-leitura[data-href]{cursor:pointer}"
+    "tr.linha-clicavel:hover td{background:#2a2d2e}")
+JS_LINHA_CLICAVEL = (
+    "<script>document.addEventListener('click',function(ev){"
+    "if(ev.target.closest('a,button,input,select,summary,details'))return;"
+    "var el=ev.target.closest('[data-href]');if(!el)return;"
+    "var d=el.getAttribute('data-href');if(d&&d.charAt(0)==='/'&&d.charAt(1)!=='/')"
+    "location.href=d;});</script>")
+
+
+def hosts_da_conclusao(conclusao):
+    """UUIDs dos hosts citados na evidencia de uma conclusao da correlacao."""
+    evid = getattr(conclusao, "evidence", None) or {}
+    hosts = []
+    for chave in ("hosts", "host", "agente"):
+        valor = evid.get(chave)
+        for h in (valor if isinstance(valor, (list, tuple)) else [valor]):
+            if h and isinstance(h, str) and h not in hosts and id_valido(h):
+                hosts.append(h)
+    return hosts
+
+
+def resumo_por_host(itens, minutos_do_mes=44640):
+    """[UX-036] Calendario de todos os hosts: um bloco recolhido por host.
+
+    O cabecalho traz a quantidade de capturas, a pior severidade vista e o
+    atalho para a captura mais recente; o corpo leva ao calendario e a linha
+    do tempo daquele host.
+    """
+    grupos = {}
+    for it in itens or []:
+        u = it.get("agent_uuid")
+        if u and id_valido(u):
+            grupos.setdefault(u, []).append(it)
+    if not grupos:
+        return ""
+    ordem = ("Critical", "High", "Medium", "Low")
+    blocos = []
+    for u, lista in sorted(grupos.items(),
+                           key=lambda kv: str(kv[1][0].get("host") or kv[0]).lower()):
+        pior = ""
+        for s_ in ordem:
+            if any((i.get("sev") or {}).get(s_) for i in lista):
+                pior = s_
+                break
+        ultima = max(lista, key=lambda i: i.get("captured_at") or 0)
+        cor = risk.CORES.get(pior, "#6bcB77") if pior else "#555"
+        blocos.append(
+            "<details class='cal-host'><summary><b>%s</b> &middot; %d %s &middot; "
+            "%s <span style='color:%s'>%s</span> &middot; "
+            "<a href='/agent/%s?capture=%s'>%s #%s</a></summary>"
+            "<div style='padding:4px 0 8px 16px;font-size:12px;color:#aaa'>"
+            "<a href='/calendario?agent=%s'>%s</a> &middot; "
+            "<a href='/timeline?agent=%s&amp;min=%d'>%s</a></div></details>"
+            % (_esc(lista[0].get("host") or u), len(lista), _esc(t("capturas")),
+               _esc(t("pior severidade:")), cor,
+               _esc(t(NOME_DA_SEVERIDADE.get(pior, pior))) if pior else _esc(t("sem achados")),
+               _esc(u), _esc(ultima.get("id")), _esc(t("ultima captura")),
+               _esc(ultima.get("id")),
+               _esc(u), _esc(t("calendario deste host")),
+               _esc(u), minutos_do_mes, _esc(t("linha do tempo deste host"))))
+    return ("<h3 style='font-size:14px;margin:14px 0 4px'>%s</h3>"
+            "<p style='color:#a0a0a0;font-size:12px;margin:0 0 6px'>%s</p>%s"
+            % (_esc(t("Hosts neste mes")),
+               _esc(t("Clique no host para abrir o resumo; o atalho leva a captura mais "
+                      "recente dele.")), "".join(blocos)))
+
+
+# [UX-037] Tela Saude: cartoes de resumo, tabela de contato e metricas.
+CSS_SAUDE = (
+    ".saude-cartoes{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 14px}"
+    ".saude-cartao{background:#1e1e1e;border:1px solid #333;border-radius:6px;"
+    "padding:8px 12px;min-width:170px;flex:1}"
+    ".saude-cartao .rot{color:#949494;font-size:11px;text-transform:uppercase;letter-spacing:.4px}"
+    ".saude-cartao .val{font-size:20px;color:#e0e0e0;margin-top:2px}"
+    ".saude-cartao .det{color:#a0a0a0;font-size:11px;margin-top:2px}"
+    ".saude-titulo{font-size:14px;font-weight:400;margin:10px 0 6px;color:#ccc}"
+    ".saude-tabela{border-collapse:collapse;width:100%;font-size:12px}"
+    ".saude-tabela th{text-align:left;color:#949494;font-weight:400;font-size:11px;"
+    "border-bottom:1px solid #333;padding:4px 8px}"
+    ".saude-tabela td{border-bottom:1px solid #2a2a2a;padding:4px 8px;color:#ccc}"
+    ".saude-tabela a{color:#4ec9b0;text-decoration:none}"
+    ".saude-estado.ok{color:#51cf66}.saude-estado.mudo{color:#ff6b6b}"
+    ".saude-fraco{color:#949494;font-size:11px}"
+    ".saude-mono{font-family:monospace}.saude-num{text-align:right;white-space:nowrap}"
+    ".saude-tecnicas{margin-top:18px}.saude-tecnicas>summary{cursor:pointer;color:#aaa;"
+    "font-size:12px}")
+
+
+def cartoes_da_saude(metricas):
+    """Cartoes de resumo da tela Saude, lidos da lista de metricas."""
+    from src.core.metricas import PREFIXO
+
+    def valor(nome, **rotulos):
+        for m in metricas:
+            if m.nome == PREFIXO + nome and all(m.rotulos.get(k) == v for k, v in rotulos.items()):
+                return m.valor
+        return None
+
+    def cartao(rotulo, val, det=""):
+        return ("<div class='saude-cartao'><div class='rot'>%s</div><div class='val'>%s</div>"
+                "<div class='det'>%s</div></div>" % (_esc(rotulo), val, det))
+    inicio = valor("start_time_seconds")
+    versao = next((m.rotulos.get("version") for m in metricas if m.nome == PREFIXO + "build_info"), "")
+    saida = cartao(t("Servidor"), _esc(versao or t("nao informada")),
+                   _esc("%s %s" % (t("no ar ha"), _dur_humana(time.time() - inicio)))
+                   if inicio else "")
+    on, off = valor("agents", state="online"), valor("agents", state="offline")
+    saida += cartao(t("Agentes"), "%d / %d" % (on or 0, (on or 0) + (off or 0)),
+                    _esc("%d %s, %d %s" % (on or 0, t("ativos"), off or 0, t("mudos"))))
+    partes = []
+    for s_ in ("Critical", "High", "Medium", "Low"):
+        n = valor("findings", severity=s_)
+        partes.append("<span style='color:%s'>%s %d</span>"
+                      % (risk.CORES.get(s_, "#888"), _esc(t(NOME_DA_SEVERIDADE[s_])), n or 0))
+    saida += cartao(t("Achados (ultima captura de cada host)"), " ".join(partes[:2]),
+                    " ".join(partes[2:]))
+    cap = valor("captures")
+    pend, falha = valor("ingest_queue", state="pending"), valor("ingest_queue", state="failed")
+    saida += cartao(t("Capturas guardadas"), "%d" % (cap or 0),
+                    _esc("%s: %d %s, %d %s" % (t("fila de ingestao"), pend or 0, t("pendentes"),
+                                               falha or 0, t("com falha"))))
+    enviados = valor("siem_events_sent_total")
+    if enviados is None:
+        saida += cartao(t("SIEM"), _esc(t("desligado")))
+    else:
+        saida += cartao(t("SIEM"), "%d" % enviados,
+                        _esc("%s, %d %s, %d %s" % (t("eventos enviados"),
+                                                   valor("siem_send_errors_total") or 0,
+                                                   t("erros"),
+                                                   valor("siem_events_dropped_total") or 0,
+                                                   t("descartados"))))
+    tam, livre = valor("database_size_bytes"), valor("disk_free_bytes")
+    saida += cartao(t("Banco"), _esc("%.1f MB" % (tam / 1048576.0)) if tam is not None else _esc(t("nao medido")),
+                    _esc("%s: %.1f GB" % (t("livre no disco"), livre / 1073741824.0))
+                    if livre is not None else "")
+    return "<div class='saude-cartoes'>%s</div>" % saida
+
+
+def faixas_agrupadas(faixas, limite=2):
+    """
+    [UX-030] Faixas de cenario do topo de Hosts: ate 'limite' aparecem como
+    estao; mais que isso viram uma barra recolhivel com a contagem.
+    """
+    if len(faixas) <= limite:
+        return "".join(faixas)
+    # [UX-032] O rotulo acompanha o estado: expandir fechado, recolher aberto.
+    return ("<style>details.faixas-agrupadas .qd-aberto{display:none}"
+            "details.faixas-agrupadas[open] .qd-aberto{display:inline}"
+            "details.faixas-agrupadas[open] .qd-fechado{display:none}</style>"
+            "<details class='faixas-agrupadas'><summary style='cursor:pointer;color:#ffd166;"
+            "font-size:12px'>%d cenarios pendentes ou em andamento: "
+            "<span class='qd-fechado'>expandir</span><span class='qd-aberto'>recolher</span>"
+            "</summary>%s</details>" % (len(faixas), "".join(faixas)))
+
+
+def _identifica_agente(info, uuid="", compacto=False):
     """
     Um agente identificado por nome, e nao por oito digitos de UUID.
 
@@ -334,9 +1116,18 @@ def _identifica_agente(info, uuid=""):
     fqdn = info.get("fqdn")
     ip = info.get("ip_address")
 
+    if compacto:
+        # [UX-030] Uma linha: nome, endereco e o UUID curto (o completo, e o
+        # FQDN, no balao), para a tabela nao empilhar tres linhas por host.
+        titulo = " | ".join(x for x in (fqdn, ip, uuid) if x)
+        return ("<span title='%s'><b style='color:#4ec9b0'>%s</b>%s "
+                "<code style='color:#949494;font-size:10px'>%s</code></span>"
+                % (_esc(titulo), _esc(host or "agente ainda nao identificado"),
+                   (" <span style='color:#888;font-size:11px'>&middot; %s</span>" % _esc(ip))
+                   if ip else "", _esc(uuid[:8])))
     if not host:
         return ("<span style='color:#888'>agente ainda nao identificado</span>"
-                "<div style='color:#666;font-family:monospace;font-size:10px'>"
+                "<div style='color:#949494;font-family:monospace;font-size:10px'>"
                 "%s</div>" % _esc(uuid))
 
     detalhe = []
@@ -347,7 +1138,7 @@ def _identifica_agente(info, uuid=""):
 
     return ("<b style='color:#4ec9b0'>%s</b>"
             "<div style='color:#888;font-size:10px'>%s</div>"
-            "<div style='color:#555;font-family:monospace;font-size:10px'>%s"
+            "<div style='color:#949494;font-family:monospace;font-size:10px'>%s"
             "</div>"
             % (_esc(host), " &middot; ".join(detalhe) or "sem FQDN e sem IP", _esc(uuid)))
 
@@ -367,14 +1158,14 @@ def _legenda_risco():
                   "<span style='display:inline-block;width:74px;color:%s;"
                   "font-size:10px;font-weight:bold'>%s</span>"
                   "<span style='color:#bbb;font-size:11px'>%s</span>"
-                  "<span style='color:#666;font-size:11px'>: %s</span>"
+                  "<span style='color:#949494;font-size:11px'>: %s</span>"
                   "</div>"
                   % (risk.CORES.get(severidade, "#888"), _esc(severidade),
                      _esc(rotulo), _esc(explicacao)))
 
     return ("<div style='background:#1a1a1a;border-left:3px solid #333;"
             "padding:12px 16px;margin-top:8px'>"
-            "<p style='color:#777;font-size:11px;margin:0 0 10px'>"
+            "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
             "O numero ao lado do rotulo e um campo de bits: cada bit e um sinal "
             "observado, e o valor em si nao mede gravidade. O nivel exibido e o "
             "maior entre os sinais presentes, elevado um degrau quando dois ou "
@@ -386,6 +1177,592 @@ def _ajuda_risco():
     """A legenda de risco na bolha "?", do mesmo jeito que a arvore explica."""
     return _bolha_ajuda("Sinais do anomaly score (campo de bits)",
                         _legenda_risco())
+
+
+MAX_CRUZAMENTOS_GUARDADOS = 20
+# [AUD-095] O servidor atende cada pedido numa thread: a criacao das fontes e
+# o cache de cruzamentos passam por esta trava.
+_TRAVA_DAS_FONTES = threading.RLock()
+
+
+def fontes_de_vulnerabilidade(controller):
+    """As fontes guardadas pelo servidor, em <estado_dir>/vuln, ou None."""
+    estado = getattr(getattr(controller, "db", None), "estado_dir", None)
+    if not estado:
+        return None
+    with _TRAVA_DAS_FONTES:
+        fontes = getattr(controller, "_fontes_vuln", None)
+        if fontes is None:
+            fontes = vulndb.Fontes(os.path.join(estado, "vuln"))
+            controller._fontes_vuln = fontes
+    return fontes
+
+
+def vulnerabilidades_da_captura(controller, snap_id, bloco_pacotes):
+    """
+    vulndb.cruzar da captura, guardado por captura e versao das fontes: a
+    avaliacao do OVAL inteiro custa segundos, e a mesma captura e aberta
+    varias vezes (tela, arquivo, executivo). Falha vira situacao escrita,
+    nunca excecao no relatorio.
+    """
+    fontes = fontes_de_vulnerabilidade(controller)
+    if fontes is None:
+        return None
+    try:
+        manifesto = fontes.manifesto()
+        chave = (snap_id, tuple(sorted((k, v.get("sha256")) for k, v in manifesto.items())))
+        with _TRAVA_DAS_FONTES:
+            guardados = getattr(controller, "_cruzamentos", None)
+            if guardados is None:
+                guardados = controller._cruzamentos = {}
+            pronto = guardados.get(chave)
+        if pronto is not None:
+            return pronto
+        # O cruzamento roda fora da trava (custa segundos); dois pedidos da
+        # mesma captura ao mesmo tempo calculam duas vezes e guardam o mesmo.
+        resultado = vulndb.cruzar(bloco_pacotes, fontes, getattr(controller, "config", None))
+        with _TRAVA_DAS_FONTES:
+            while len(guardados) >= MAX_CRUZAMENTOS_GUARDADOS:
+                guardados.pop(next(iter(guardados)))
+            guardados[chave] = resultado
+        return resultado
+    except Exception as exc:
+        logging.getLogger("ServerCtrl").error("Cruzamento de vulnerabilidades falhou: %s", exc)
+        return {"situacao": "falha ao avaliar: %s" % exc, "linhas": []}
+
+
+def fontes_de_controles(controller):
+    """[C-183] As bases de controles do servidor, em <estado_dir>/controles, ou None."""
+    estado = getattr(getattr(controller, "db", None), "estado_dir", None)
+    if not estado:
+        return None
+    from src.core import controls
+    with _TRAVA_DAS_FONTES:
+        fontes = getattr(controller, "_fontes_controles", None)
+        if fontes is None:
+            fontes = controls.FontesDeControles(os.path.join(estado, "controles"))
+            controller._fontes_controles = fontes
+    return fontes
+
+
+def controles_da_captura(controller, findings):
+    """
+    [C-183] controls.cruzar das tecnicas ATT&CK da captura. E leitura de
+    indice, sem custo que peca cache por captura; falha vira situacao escrita.
+    """
+    from src.core import controls
+    from src.core.attack import used_techniques
+    try:
+        return controls.cruzar(used_techniques(findings), fontes_de_controles(controller))
+    except Exception as exc:
+        logging.getLogger("ServerCtrl").error("Cruzamento de controles falhou: %s", exc)
+        return {"situacao": "falha ao avaliar: %s" % exc, "tecnicas": []}
+
+
+# ------------------------------------------------------------------------------
+# [D-040] SBOM da captura e [C-069, C-183] tela de situacao das fontes
+# ------------------------------------------------------------------------------
+FORMATOS_SBOM = ("cyclonedx", "spdx")
+
+
+_PERFIL_SCAP = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
+
+
+def perfil_scap_pedido(caminho, config):
+    """
+    [C-061] Perfil do OpenSCAP: o da query (?perfil=), senao o da configuracao
+    do servidor (scap.profile), senao 'standard'. Fora do formato, o padrao.
+    """
+    padrao = str(((config or {}).get("scap") or {}).get("profile") or "standard")
+    if not _PERFIL_SCAP.match(padrao):
+        padrao = "standard"
+    consulta = urlparse.parse_qs(urlparse.urlparse(caminho or "").query)
+    pedido = (consulta.get("perfil") or [padrao])[0]
+    return pedido if _PERFIL_SCAP.match(pedido or "") else padrao
+
+
+def _lista_de_regras(nomes, teto=60):
+    """Regras em <code>, com o excedente declarado."""
+    if not nomes:
+        return "nenhuma"
+    texto = ", ".join("<code>%s</code>" % _esc(n) for n in nomes[:teto])
+    if len(nomes) > teto:
+        texto += " (e mais %d)" % (len(nomes) - teto)
+    return texto
+
+
+def _falhas_da_rodada(rodada):
+    """Regras violadas (fail e error) da contagem da rodada."""
+    contagem = (rodada.get("resumo") or {}).get("contagem") or {}
+    return sum(int(contagem.get(k) or 0) for k in ("fail", "error"))
+
+
+def estado_do_ultimo_pedido_scap(pedidos):
+    """
+    [AUD-136, UX-029] Linha com o estado do ultimo pedido 'scap' do agente
+    (aguardando, entregue, falhou), para o botao Avaliar agora ter retorno.
+    """
+    scap_pedidos = [p for p in (pedidos or []) if p.get("command") == "scap"]
+    if not scap_pedidos:
+        return ""
+    p = max(scap_pedidos, key=lambda x: x.get("id") or 0)
+    estado = str(p.get("status") or "")
+    cor = {"PENDING": "#ffd166", "SENT": "#4ec9b0", "DONE": "#6bcb77",
+           "FAILED": "#ff4d4d"}.get(estado, "#a0a0a0")
+    detalhe = (p.get("result") or "")[:1500]
+    linha = ("<p style='color:%s'>Ultimo pedido de avaliacao: <b>%s</b>%s</p>"
+             % (cor, _esc(estado or "sem estado"),
+                (": %s" % _esc(detalhe)) if detalhe else ""))
+    if estado == "FAILED":
+        motivo, _sep, como = detalhe.partition(". Como resolver: ")
+        linha += ("<div class='scap-falha' style='border:1px solid #ff4d4d;background:#3a1d1d;"
+                  "padding:8px 12px;margin:6px 0;border-radius:4px'><b style='color:#ff4d4d'>"
+                  "A avaliacao nao rodou.</b><br>Motivo exato: %s%s</div>"
+                  % (_esc(motivo or "o agente nao informou o motivo"),
+                     ("<br>Como resolver: <code>%s</code>" % _esc(como)) if como else ""))
+    return linha
+
+
+def coletas_com_instalacao(caps, distro):
+    """
+    Celula da tela Capabilities: cada coleta sob demanda que depende de pacote
+    (OpenSCAP), se o host tem, e, faltando, o pacote e o comando de instalacao.
+    """
+    from src.core import pacotes_requisitos
+    coletas = (caps or {}).get("coletas")
+    if coletas is None:
+        return ("<span style='color:#949494;font-size:11px'>nao informado pelo agente "
+                "(versao anterior)</span>")
+    partes = []
+    for nome in sorted(coletas):
+        coleta = "YARA" if nome == "yara" else "OpenSCAP"
+        if coletas[nome]:
+            partes.append("<div style='color:#6bcB77;font-size:11px'>%s: %s instalado"
+                          "</div>" % (coleta, _esc(nome)))
+        else:
+            partes.append("<div class='coleta-falta' style='color:#ffd166;font-size:11px'>"
+                          "%s: falta %s<div style='color:#c8d6e5;font-size:10px'>%s"
+                          "</div></div>" % (coleta, _esc(nome), _esc(
+                              _falta_conteudo_scap((caps or {}).get("scap_conteudo"), distro)
+                              if nome == "conteudo-scap" else
+                              pacotes_requisitos.instrucao(nome, distro))))
+    return "".join(partes)
+
+
+def nome_do_script_scap(host, ts, agent_uuid, rodada, tipo):
+    """
+    Nome do arquivo do script de correcao: openscap-correcao_<host>_<data e hora
+    UTC da rodada>_<uuid>_rodada-<n>.<sh|yml>. So caracteres seguros no nome.
+    """
+    host = re.sub(r"[^A-Za-z0-9.-]", "-", host or "") or "host-desconhecido"
+    quando = (time.strftime("%Y%m%d-%H%M%SZ", time.gmtime(ts)) if ts else "sem-data")
+    uuid = re.sub(r"[^A-Za-z0-9-]", "", agent_uuid or "")
+    rodada = re.sub(r"[^0-9]", "", str(rodada or ""))[:12] or "0"
+    return "openscap-correcao_%s_%s_%s_rodada-%s.%s" % (
+        host[:64], quando, uuid, rodada, "sh" if tipo == "bash" else "yml")
+
+
+def uuid_do_caminho(caminho):
+    """UUID do agente quando a tela e de um host so (/<tela>/<uuid>[/...])."""
+    m = re.match(r"^/[A-Za-z0-9_-]+/([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})(?:[/?]|$)",
+                 caminho or "")
+    return m.group(1) if m else ""
+
+
+def faixa_do_host(info, uuid):
+    """Faixa com o host da tela: nome, IP, sistema e UUID."""
+    sistema = (info or {}).get("os_info") or ""
+    return ("<div class='faixa-host' style='border-left:3px solid #4ec9b0;background:#1e2a2a;"
+            "padding:6px 12px;margin:16px 0 12px'>Host: %s%s <a href='/agent/%s' "
+            "style='margin-left:10px;font-size:12px;color:#4ec9b0'>abrir o relatorio do host"
+            "</a></div>"
+            % (_identifica_agente(info, uuid, compacto=True),
+               (" <span style='color:#a0a0a0;font-size:11px'>&middot; %s</span>" % _esc(sistema))
+               if sistema else "", _esc(uuid)))
+
+
+def _falta_conteudo_scap(caps_scap, distro):
+    """Texto de 'conteudo-scap' ausente: reinstalar ou falta a versao no pacote."""
+    from src.core import pacotes_requisitos, scap
+    caps_scap = caps_scap or {}
+    if caps_scap.get("presentes"):
+        return scap.sem_conteudo_da_versao(caps_scap.get("esperados") or [],
+                                           caps_scap["presentes"],
+                                           caps_scap.get("pasta") or scap.DIR_SSG)
+    return pacotes_requisitos.instrucao("conteudo-scap", distro)
+
+
+def requisitos_scap_html(distro, coletas=None, caps_scap=None):
+    """
+    Caixa fixa da tela Conformidade: o que o host precisa ter instalado para o
+    OpenSCAP rodar e, pelo que o agente reportou, se ja tem; faltando, o comando
+    de instalacao para a distribuicao dele.
+    """
+    from src.core import pacotes_requisitos
+    coletas = coletas or {}
+
+    def _item(i):
+        if coletas.get(i) is True:
+            return ("<li style='color:#6bcB77'>%s: presente no host (reportado pelo agente)"
+                    "</li>" % _esc(i))
+        texto = _esc(pacotes_requisitos.instrucao(i, distro))
+        if coletas.get(i) is False:
+            if i == "conteudo-scap":
+                texto = "conteudo-scap: %s" % _esc(_falta_conteudo_scap(caps_scap, distro))
+            return "<li style='color:#ffd166'>Falta no host: %s</li>" % texto
+        return "<li>%s</li>" % texto
+    itens = "".join(_item(i) for i in ("oscap", "conteudo-scap"))
+    return ("<div class='scap-requisitos' style='border:1px solid #555;padding:6px 12px;"
+            "margin:6px 0;border-radius:4px;font-size:12px'><b>Requisitos neste host "
+            "(%s)</b>: o agente so avalia se os dois estiverem instalados nele; sem "
+            "eles o pedido volta com o motivo.<ul>%s</ul></div>"
+            % (_esc(distro or "distribuicao nao informada"), itens))
+
+
+def scap_em_andamento(pedidos):
+    """Ha pedido 'scap' aguardando ou entregue ao agente sem desfecho."""
+    return any(p.get("command") == "scap" and p.get("status") in ("PENDING", "SENT")
+               for p in (pedidos or []))
+
+
+def _botao_scap(agent_uuid, perfil, rotulo, em_andamento):
+    """Link de pedido de avaliacao; desligado enquanto outro pedido esta em curso."""
+    if em_andamento:
+        return ("<span class='btn btn-desligado' aria-disabled='true' style='opacity:.45;"
+                "cursor:not-allowed' title='Ja ha uma avaliacao aguardando ou em execucao "
+                "neste agente; recarregue a tela para ver o desfecho'>%s</span>" % rotulo)
+    return ("<a class='btn' href='/cmd/scap/%s?perfil=%s'>%s</a>"
+            % (_esc(agent_uuid), _esc(perfil), rotulo))
+
+
+# Prefixos de ID que agrupam as regras do OpenSCAP por dominio, do mais longo
+# ao mais curto; sem prefixo conhecido, vale a primeira palavra do ID.
+DOMINIOS_SCAP = ("audit_rules", "auditd", "sshd", "accounts", "grub2", "firewalld",
+                 "aide", "rpm", "package", "service", "sysctl", "kernel_module",
+                 "mount_option", "file", "selinux", "coredump", "dconf", "banner")
+
+SEV_SCAP = {"high": ("Alta", "#ff8c42", 0), "medium": ("Media", "#ffd166", 1),
+            "low": ("Baixa", "#6bcB77", 2), "info": ("Info", "#7fb3d5", 3),
+            "unknown": ("Nao informada", "#a0a0a0", 4)}
+
+
+def dominio_da_regra(regra):
+    """Dominio de uma regra pelo prefixo do ID (audit_rules, sshd, accounts...)."""
+    for d in DOMINIOS_SCAP:
+        if regra == d or regra.startswith(d + "_"):
+            return d
+    return regra.split("_")[0] if regra else "outros"
+
+
+def resumo_visual_da_rodada(contagem):
+    """
+    Taxa de conformidade (aprovadas sobre aprovadas mais violadas), barra e
+    cartoes. 'notselected' sao regras fora do perfil e ficam so como nota.
+    """
+    c = dict((k, int(v or 0)) for k, v in (contagem or {}).items())
+    aprov = c.get("pass", 0)
+    viol = c.get("fail", 0) + c.get("error", 0)
+    total = aprov + viol
+    taxa = int(round(100.0 * aprov / total)) if total else 0
+    cartoes = "".join(
+        "<span class='scap-cartao' style='border:1px solid %s;color:%s;border-radius:4px;"
+        "padding:3px 10px;margin-right:6px;font-size:12px'><b>%d</b> %s</span>"
+        % (cor, cor, n, rot) for n, rot, cor in (
+            (aprov, "aprovadas", "#6bcB77"), (viol, "violadas", "#ff4d4d"),
+            (c.get("notapplicable", 0), "nao aplicaveis", "#a0a0a0")))
+    return ("<div class='scap-resumo' style='margin:8px 0 12px'>"
+            "<div style='font-size:13px;margin-bottom:4px'>Conformidade da ultima rodada: "
+            "<b>%d%%</b> (%d de %d regras avaliadas aprovadas)</div>"
+            "<div style='display:flex;height:10px;width:100%%;max-width:600px;border-radius:5px;"
+            "overflow:hidden;background:#333;margin-bottom:6px'>"
+            "<div style='width:%d%%;background:#6bcB77'></div>"
+            "<div style='width:%d%%;background:#ff4d4d'></div></div>%s"
+            "<span style='color:#888;font-size:11px' title='Regras do conteudo SCAP que nao "
+            "fazem parte do perfil avaliado'>%d fora do perfil</span></div>"
+            % (taxa, aprov, total, taxa, 100 - taxa if total else 0, cartoes,
+               c.get("notselected", 0)))
+
+
+def _pilulas_da_contagem(contagem):
+    c = dict((k, int(v or 0)) for k, v in (contagem or {}).items())
+    aprov, viol = c.get("pass", 0), c.get("fail", 0) + c.get("error", 0)
+    total = aprov + viol
+    pil = ("<span style='border:1px solid %s;color:%s;border-radius:10px;padding:0 8px;"
+           "margin-right:4px;font-size:11px' title='%s'>%s</span>")
+    return (pil % ("#6bcB77", "#6bcB77", "aprovadas", "%d pass" % aprov)
+            + pil % ("#ff4d4d", "#ff4d4d", "violadas", "%d fail" % viol)
+            + pil % ("#c8d6e5", "#c8d6e5", "aprovadas sobre avaliadas",
+                     "%d%%" % int(round(100.0 * aprov / total)) if total else "sem avaliadas"))
+
+
+def tabela_de_regras_violadas(resumo, scap):
+    """
+    Regras violadas da rodada em tabela: severidade, dominio, titulo com o ID
+    e se foi vista em execucao, com busca e filtros por severidade e dominio.
+    Rodada gravada antes do titulo e da severidade serem guardados mostra so o ID.
+    """
+    regras = resumo.get("regras") or {}
+    detalhes = resumo.get("detalhes") or {}
+    vistas = set(resumo.get("vistas") or [])
+    falhas = [r for r, v in regras.items() if v in scap.FALHAS]
+    if not falhas:
+        return "<h3>Regras violadas na ultima rodada (0)</h3><p>Nenhuma.</p>"
+
+    def chave(r):
+        sev = (detalhes.get(r) or {}).get("s") or "unknown"
+        return (SEV_SCAP.get(sev, SEV_SCAP["unknown"])[2], dominio_da_regra(r), r)
+    linhas = []
+    dominios = set()
+    for r in sorted(falhas, key=chave):
+        d = detalhes.get(r) or {}
+        sev = d.get("s") if d.get("s") in SEV_SCAP else "unknown"
+        rot, cor, _o = SEV_SCAP[sev]
+        dom = dominio_da_regra(r)
+        dominios.add(dom)
+        titulo = d.get("t") or ""
+        linhas.append(
+            "<tr class='item scap-regra' data-sev='%s' data-dom='%s' data-busca='%s'>"
+            "<td><span style='border:1px solid %s;color:%s;border-radius:3px;padding:0 6px;"
+            "font-size:11px'>%s</span></td><td>%s</td>"
+            "<td>%s<div><code style='color:#949494'>%s</code></div></td><td>%s</td></tr>"
+            % (sev, _esc(dom), _esc((r + " " + titulo).lower()), cor, cor, rot, _esc(dom),
+               _esc(titulo) if titulo else "<span style='color:#888'>titulo nao guardado "
+               "nesta rodada</span>", _esc(r),
+               "<span style='color:#ff4d4d'>sim</span>" if r in vistas else ""))
+    opc_dom = "".join("<option value='%s'>%s</option>" % (_esc(x), _esc(x))
+                      for x in sorted(dominios))
+    opc_sev = "".join("<option value='%s'>%s</option>" % (k, v[0])
+                      for k, v in sorted(SEV_SCAP.items(), key=lambda i: i[1][2]))
+    filtro = ("<div class='scap-filtros' style='margin:4px 0 8px;font-size:12px'>"
+              "<input id='scap-busca' class='si-campo' placeholder='Buscar regra ou titulo' "
+              "oninput='scapFiltra()' style='width:240px'> "
+              "<select id='scap-sev' class='si-campo' onchange='scapFiltra()'>"
+              "<option value=''>Todas as severidades</option>%s</select> "
+              "<select id='scap-dom' class='si-campo' onchange='scapFiltra()'>"
+              "<option value=''>Todos os dominios</option>%s</select></div>"
+              "<script>function scapFiltra(){var b=document.getElementById('scap-busca')"
+              ".value.toLowerCase(),s=document.getElementById('scap-sev').value,"
+              "d=document.getElementById('scap-dom').value;"
+              "document.querySelectorAll('tr.scap-regra').forEach(function(t){"
+              "var ok=(!b||t.getAttribute('data-busca').indexOf(b)>=0)&&"
+              "(!s||t.getAttribute('data-sev')===s)&&(!d||t.getAttribute('data-dom')===d);"
+              "t.style.display=ok?'':'none';});}</script>" % (opc_sev, opc_dom))
+    return ("<h3>Regras violadas na ultima rodada (%d)</h3>%s<table><tr><th>Severidade</th>"
+            "<th>Dominio</th><th>Regra</th><th>Vista em execucao</th></tr>%s</table>"
+            % (len(falhas), filtro, "".join(linhas)))
+
+
+def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None,
+                          distro="", coletas=None, caps_scap=None, filtro_perfil=""):
+    """HTML da tela /conformidade/<uuid>."""
+    em_andamento = scap_em_andamento(pedidos)
+    perfis = sorted(set(r["perfil"] for r in rodadas if r["perfil"]))
+    opcoes = sorted(set([perfil_padrao] + perfis))
+    seletor = ("<label style='font-size:12px'>Perfil: <select id='scap-perfil' class='si-campo' "
+               "onchange=\"var a=document.getElementById('scap-avaliar');if(a)a.href="
+               "'/cmd/scap/%s?perfil='+encodeURIComponent(this.value)\">%s</select></label> "
+               % (_esc(agent_uuid), "".join("<option value='%s'%s>%s</option>" % (
+                   _esc(p), " selected" if p == perfil_padrao else "", _esc(p))
+                   for p in opcoes)))
+    botao = _botao_scap(agent_uuid, perfil_padrao, "Avaliar agora", em_andamento).replace(
+        "<a class='btn'", "<a id='scap-avaliar' class='btn'", 1)
+    topo = ("<p style='color:#bbb;font-size:12px'>Avaliacao pelo OpenSCAP com o "
+            "conteudo SCAP instalado no host (scap-security-guide). O agente roda a "
+            "avaliacao so quando pedida aqui; o resultado chega na captura seguinte, "
+            "cruzado com o que ela observou em execucao. O script de correcao e o que "
+            "o proprio OpenSCAP gera: a ferramenta nao o executa. Um perfil que o conteudo "
+            "do host nao traz volta recusado, com a lista dos perfis disponiveis.</p>"
+            "<p>%s%s</p>" % (seletor, botao))
+    atendidos = (coletas or {}).get("oscap") and (coletas or {}).get("conteudo-scap")
+    if atendidos or (rodadas and not coletas):
+        topo += ("<details class='scap-requisitos-ok' style='margin:6px 0'><summary "
+                 "style='color:#6bcB77;font-size:12px'>Requisitos atendidos neste host: oscap e "
+                 "conteudo SCAP</summary>%s</details>" % requisitos_scap_html(
+                     distro, coletas, caps_scap))
+    else:
+        topo += requisitos_scap_html(distro, coletas, caps_scap)
+    topo += estado_do_ultimo_pedido_scap(pedidos)
+    if not rodadas:
+        return topo + ("<p>Nenhuma avaliacao recebida deste agente. Se o pedido ja foi "
+                       "feito, o desfecho aparece na fila de comandos: sem o oscap ou "
+                       "sem o conteudo SCAP no host, o agente responde o motivo.</p>")
+    ultima = rodadas[0]
+    vistas = [r for r in rodadas if not filtro_perfil or r["perfil"] == filtro_perfil]
+    filtro_links = " ".join(
+        "<a class='btn' style='%s' href='/conformidade/%s%s'>%s</a>"
+        % ("background:#1e3a3a" if (p or "") == (filtro_perfil or "") else "",
+           _esc(agent_uuid), ("?perfil=%s" % _esc(p)) if p else "", _esc(p or "todos"))
+        for p in [""] + perfis)
+    linhas = "".join(
+        "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+        "</tr>"
+        % (_fmt_ts(r["ts"]), _esc(r["perfil"]),
+           _esc(r["resumo"].get("datastream", "")),
+           _pilulas_da_contagem(r["resumo"].get("contagem")),
+           int(r["resumo"].get("cruzamentos") or 0),
+           (" ".join("<a class='btn' href='/scap-correcao/%s?rodada=%d&amp;tipo=%s'>%s</a>"
+                     % (_esc(agent_uuid), int(r["id"]), t, t)
+                     for t in scap.TIPOS_DE_CORRECAO)
+            if _falhas_da_rodada(r) else
+            "<span style='color:#6bcb77'>Nenhuma regra violada (sem correcao necessaria)"
+            "</span>"))
+        for r in vistas)
+    tabela = ("<h3>Rodadas</h3><p style='font-size:12px'>Ver rodadas do perfil: %s</p>"
+              "<table><tr><th>Quando</th><th>Perfil</th><th>Conteudo"
+              "</th><th>Resultado</th><th>Violadas e vistas em execucao</th>"
+              "<th>Script de correcao do OpenSCAP</th></tr>%s</table>" % (filtro_links, linhas))
+    anterior = next((r for r in rodadas[1:] if r["perfil"] == ultima["perfil"]), None)
+    if anterior:
+        d = scap.deriva(anterior["resumo"], ultima["resumo"])
+        if not any(d.values()):
+            n_viol = _falhas_da_rodada(ultima)
+            deriva_html = ("<p style='color:#999;font-size:12px'>Sem deriva desde a rodada de %s "
+                           "(perfil %s): mesmos resultados, %d %s.</p>"
+                           % (_fmt_ts(anterior["ts"]), _esc(ultima["perfil"]), n_viol,
+                              "regra violada" if n_viol == 1 else "regras violadas"))
+        else:
+            deriva_html = ("<h3>Deriva desde a rodada de %s (perfil %s)</h3><ul>"
+                           "<li style='color:#ff4d4d'>Passaram a falhar: %s</li>"
+                           "<li style='color:#6bcb77'>Voltaram a passar: %s</li>"
+                           "<li>Novas no conteudo: %s</li><li>Removidas do conteudo: %s</li>"
+                           "</ul>" % (_fmt_ts(anterior["ts"]), _esc(ultima["perfil"]),
+                                      _lista_de_regras(d["passou_a_falhar"]),
+                                      _lista_de_regras(d["voltou_a_passar"]),
+                                      _lista_de_regras(d["novas"]),
+                                      _lista_de_regras(d["removidas"])))
+    else:
+        deriva_html = ("<p style='color:#999;font-size:12px'>Deriva: so ha uma rodada do perfil "
+                       "%s; a comparacao comeca na segunda.</p>" % _esc(ultima["perfil"]))
+    return (topo + resumo_visual_da_rodada(ultima["resumo"].get("contagem")) + deriva_html
+            + tabela_de_regras_violadas(ultima["resumo"], scap) + tabela)
+
+
+def sbom_da_captura(data, formato, host, agent_uuid, snap_id):
+    """[D-040] SBOM da captura, montado por src/core/sbom.py (ou None)."""
+    from src.core import sbom
+    return sbom.documento_da_captura(data, formato, {
+        "hostname": host, "agent_uuid": agent_uuid, "snap_id": snap_id})
+
+
+def _momento_utc_do_arquivo(epoch):
+    """
+    [AUD-106] Instante da coleta no nome dos arquivos baixados (relatorio e
+    SBOM), em UTC com o sufixo Z, como na custodia: o nome nao depende do fuso
+    do servidor que entregou o arquivo.
+    """
+    return datetime.datetime.fromtimestamp(float(epoch or 0), datetime.timezone.utc
+                                           ).strftime("%Y%m%d-%H%M%SZ")
+
+
+def _linha_da_fonte(chave, e, agora, mostrar_caminho=False):
+    """
+    Uma linha da tela das fontes, a partir da entrada do manifesto.
+
+    mostrar_caminho: [AUD-155] o caminho absoluto no servidor aparece so para
+    o administrador; analista e auditor nao precisam da arvore de pastas.
+    """
+    obtido = e.get("obtido_em") or 0
+    # [AUD-106] Relogio do servidor atrasado depois do download nao vira
+    # idade negativa.
+    dias = max(0, int((agora - obtido) // 86400)) if obtido else None
+    itens = e.get("itens")
+    # Data, itens e impressao sem quebra; a origem (URL longa) quebra nela.
+    return ("<tr class='item'><td><b>%s</b></td><td style='white-space:nowrap'>%s</td>"
+            "<td style='white-space:nowrap;font-size:12px'>%s</td>"
+            "<td style='white-space:nowrap'>%s%s</td>"
+            "<td style='white-space:nowrap'><code style='word-break:normal'>%s</code></td>"
+            "<td style='font-size:11px;word-break:break-all'>%s%s</td>"
+            "<td style='font-size:11px'>%s</td></tr>"
+            % (_esc(chave), _esc("nao informado" if itens is None else itens),
+               _esc(e.get("conteudo_de") or "nao informado"),
+               _fmt_datahora(obtido) if obtido else "nao informada",
+               (" <span style='color:#a0a0a0;font-size:11px'>(%d dia(s))</span>" % dias)
+               if dias is not None else "",
+               _esc((e.get("sha256") or "")[:16]), _esc(e.get("origem") or "nao informada"),
+               # [UX-030] Onde a base esta guardada no servidor.
+               ("<div style='color:#a0a0a0'>no servidor: <code>%s</code></div>"
+                % _esc(e["caminho"])) if mostrar_caminho and e.get("caminho") else "",
+               _esc(e.get("atribuicao") or "")))
+
+
+def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminho=False):
+    """
+    Corpo HTML da tela /fontes: cada base guardada no servidor (tipo, itens,
+    data do conteudo, quando foi obtida e ha quantos dias, SHA-256, origem e
+    atribuicao) e cada tipo que falta, com o comando que o traz. A tela so
+    le o manifesto; baixar e importar continuam no comando (D-041).
+    """
+    from src.core import controls, vulndb
+    agora = time.time() if agora is None else agora
+    cab = ("<tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
+           "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr>")
+    partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>Bases que o "
+              "servidor usa para cruzar as capturas. Esta tela so mostra o que esta "
+              "guardado; baixar e importar sao feitos no servidor, pelo comando, e a "
+              "data do conteudo e a do arquivo publicado, nao a do download.</div>"]
+    grupos = (("Vulnerabilidades (OVAL, EPSS, KEV)", fontes_vuln, vulndb.TIPOS,
+               "--vuln-baixar <produto>", "--vuln-importar <arquivo> --vuln-tipo <tipo>"),
+              ("Controles e resposta (CTID, NIST OLIR, D3FEND)", fontes_ctl, controls.TIPOS,
+               "--controles-baixar",
+               "--controles-importar <arquivo> --controles-tipo <tipo>"))
+    for titulo, fontes, tipos, baixar, importar in grupos:
+        manifesto = fontes.manifesto() if fontes is not None else {}
+        linhas = "".join(_linha_da_fonte(k, manifesto[k], agora, mostrar_caminho)
+                         for k in sorted(manifesto))
+        presentes = set((e or {}).get("tipo") for e in manifesto.values())
+        faltam = [t for t in tipos if t not in presentes]
+        partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _esc(titulo))
+        if linhas:
+            partes.append("<table>%s%s</table>" % (cab, linhas))
+            # [UX-031] Como atualizar o que ja esta guardado.
+            partes.append("<div style='font-size:12px;color:#a0a0a0;margin:4px 0 14px'>"
+                          "Para atualizar, no servidor: <code>main.py --mode server %s</code>."
+                          "</div>" % _esc(baixar))
+        else:
+            partes.append("<div class='aviso'>Nenhuma base guardada: as abas do relatorio "
+                          "mostram \"nao avaliado\".</div>")
+        if faltam:
+            partes.append("<div style='font-size:12px;color:#ffd166;margin:6px 0 14px'>"
+                          "Nao guardada(s): %s. Para trazer, no servidor: "
+                          "<code>main.py --mode server %s</code> ou "
+                          "<code>main.py --mode server %s</code>.</div>"
+                          % (_esc(", ".join(faltam)), _esc(baixar), _esc(importar)))
+    return "".join(partes)
+
+
+def epoch_do_last_seen(texto):
+    """
+    Epoch (UTC) do last_seen gravado pelo CURRENT_TIMESTAMP, "AAAA-MM-DD HH:MM:SS"
+    em UTC nos dois motores. Conta exata, sem ler o relogio (F-413).
+
+    Levanta ValueError quando o texto nao esta nesse formato.
+    """
+    momento = datetime.datetime.strptime(texto, "%Y-%m-%d %H:%M:%S")
+    return float(calendar.timegm(momento.timetuple()))
+
+
+def url_publica(rede, logger=None, nome_da_maquina=None):
+    """
+    Endereco dos links que saem do servidor (Telegram, SIEM). Sem
+    network.public_url, usa o bind_address; quando ele e curinga (0.0.0.0 ou
+    ::), que nao e endereco de destino, usa o nome da maquina e avisa no log.
+    """
+    rede = rede or {}
+    if rede.get('public_url'):
+        return str(rede['public_url']).rstrip('/')
+    endereco = str(rede.get('bind_address') or 'localhost')
+    porta = rede.get('bind_port', 8080)
+    if endereco in ('0.0.0.0', '::', '[::]', ''):
+        import socket
+        endereco = nome_da_maquina or socket.getfqdn() or 'localhost'
+        if logger:
+            logger.warning("[NOTIFY] network.public_url nao definido e bind_address e "
+                           "curinga: os links dos alertas usam %s. Configure "
+                           "network.public_url com o nome pelo qual o painel e acessado.",
+                           endereco)
+    if ':' in endereco and not endereco.startswith('['):
+        endereco = '[%s]' % endereco
+    return "https://%s:%s" % (endereco, porta)
 
 
 def _fmt_datahora(epoch, compacto=True):
@@ -403,13 +1780,13 @@ def _fmt_datahora(epoch, compacto=True):
     try:
         valor = float(epoch)
     except (TypeError, ValueError):
-        return "<span style='color:#555'>sem data</span>"
+        return "<span style='color:#949494'>sem data</span>"
     local = datetime.datetime.fromtimestamp(valor).strftime("%Y-%m-%d %H:%M:%S")
     utc = datetime.datetime.utcfromtimestamp(valor).strftime("%Y-%m-%d %H:%M:%S")
     if compacto:
-        return ("<div>%s</div><div style='color:#666;font-family:monospace;"
+        return ("<div>%s</div><div style='color:#949494;font-family:monospace;"
                 "font-size:10px'>%s UTC</div>" % (local, utc))
-    return ("%s <span style='color:#666;font-size:10px'>%s UTC</span>"
+    return ("%s <span style='color:#949494;font-size:10px'>%s UTC</span>"
             % (local, utc))
 
 
@@ -448,6 +1825,83 @@ def _human_age(seconds):
     if seconds < 86400:
         return "%dh ago" % (seconds // 3600)
     return "%dd ago" % (seconds // 86400)
+
+
+def faixa_do_ultimo_cenario(db, db_commands, agent_uuid, host="",
+                            compacta=False):
+    """
+    Faixa da rodada de cenario mais recente do agente (F-357, F-360), e o
+    estado dela; ("", None) quando o agente nunca rodou cenario.
+
+    A captura do cenario e procurada nas capturas gravadas a partir da entrega
+    do comando, para o link levar direto ao relatorio dela.
+    """
+    if not db_commands:
+        return "", None
+    rodadas = [c for c in (db_commands.list_for(agent_uuid, limit=20) or [])
+               if c.get("command") == "chaos"]
+    if not rodadas:
+        return "", None
+    ultima = rodadas[0]
+    est = estado_da_rodada(ultima)
+    captura = None
+    if ultima.get("delivered_at"):
+        captura = captura_da_rodada(ultima, db.get_history(
+            float(ultima["delivered_at"]) - 5, time.time(),
+            agent_filter=agent_uuid))
+    return (render_faixa(est, agent_uuid, captura, host=host,
+                         compacta=compacta), est)
+
+
+def _filtro_de_etiquetas(filtro, valores, ha_etiquetas=True):
+    """
+    Linha de filtro da tela Hosts por ambiente, criticidade e dono. [UX-034]
+    Campos no tema escuro; sem nenhum host etiquetado, um aviso diz onde
+    cadastrar, em vez de listas vazias que parecem nao filtrar.
+    """
+    from src.core.etiquetas import CAMPOS, CRITICIDADES
+    # [UX-037] "Criticidade" se confundia com a coluna Severidade dos achados:
+    # o bloco diz que sao etiquetas cadastradas do host, e o campo se chama
+    # Importancia na tela (o nome interno continua 'criticidade').
+    rotulos = {"ambiente": t("Ambiente"), "criticidade": t("Importancia"), "dono": t("Dono")}
+    partes = []
+    for campo in CAMPOS:
+        opcoes = CRITICIDADES if campo == "criticidade" else valores.get(campo) or []
+        partes.append("%s <select class='si-campo' name='%s' onchange='this.form.submit()'>"
+                      "<option value=''>%s</option>%s</select>"
+                      % (_esc(rotulos.get(campo, campo)), campo, _esc(t("todos")),
+                         "".join("<option value='%s'%s>%s</option>"
+                                 % (_esc(v), " selected" if filtro.get(campo) == v else "",
+                                    _esc(v)) for v in opcoes)))
+    limpar = (" <a href='/' style='color:#4ec9b0'>%s</a>" % _esc(t("limpar filtro"))
+              if filtro else "")
+    aviso = ("" if ha_etiquetas else
+             "<div class='aviso-etiquetas' style='margin-top:4px;color:#ffd166;font-size:11px'>"
+             "%s</div>" % _esc(t("Nenhum host tem etiquetas ainda: cadastre pelo icone de "
+                                 "etiqueta na linha do host (coluna Hostname / UUID).")))
+    return ("<form method='get' action='/' class='filtro-etiquetas' "
+            "style='margin-top:6px;font-size:12px'><b style='color:#c8a2ff'>%s</b> %s%s%s</form>"
+            % (_esc(t("Etiquetas do host:")), " | ".join(partes), limpar, aviso))
+
+
+def _filtros_da_lista():
+    """
+    [UX-037] Filtros operacionais da lista de hosts: estado do agente, pior
+    severidade dos achados e busca por nome, IP ou FQDN. Aplicados no
+    navegador (sobrevivem a atualizacao de 30 s), sem ida ao servidor.
+    """
+    return ("<div class='filtros-lista' style='margin-top:6px;font-size:12px'>"
+            "<label>%s <select class='si-campo' id='f-status'><option value=''>%s</option>"
+            "<option value='on'>%s</option><option value='off'>%s</option></select></label> "
+            "<label>%s <select class='si-campo' id='f-sev'><option value=''>%s</option>"
+            "<option value='crit'>%s</option><option value='alta'>%s</option>"
+            "<option value='media'>%s</option><option value='com'>%s</option></select></label> "
+            "<label>%s <input class='si-campo' type='search' id='f-busca' placeholder='%s'></label>"
+            " <span id='filtro-contagem' style='color:#949494;font-size:11px'></span></div>"
+            % (_esc(t("Status")), _esc(t("Todos")), _esc(t("Ativos")), _esc(t("Mudos")),
+               _esc(t("Severidade dos achados")), _esc(t("Todas")), _esc(t("Critica")),
+               _esc(t("Alta+")), _esc(t("Media+")), _esc(t("Com achados")),
+               _esc(t("Busca")), _esc(t("hostname, IP ou FQDN"))))
 
 
 def _selo_comando(ultimo):
@@ -507,9 +1961,9 @@ def _selo_comando(ultimo):
             epoch = float(quando)
             if ativo == 2:
                 hora = datetime.datetime.fromtimestamp(epoch).strftime("%H:%M:%S")
-                tempo_html = " <span style='color:#666'>as %s</span>" % hora
+                tempo_html = " <span style='color:#949494'>as %s</span>" % hora
             else:
-                tempo_html = (" <span style='color:#666'>ha "
+                tempo_html = (" <span style='color:#949494'>ha "
                               "<span class='cmd-live' data-since='%d'>%s</span>"
                               "</span>" % (int(epoch), _dur_humana(time.time() - epoch)))
         except Exception:
@@ -525,24 +1979,158 @@ def _selo_comando(ultimo):
     pecas = []
     for i, (rotulo, cor) in enumerate(paradas):
         if i < ativo:
-            pecas.append("<span style='color:#4a7a4a'>&#10003; %s</span>" % rotulo)
+            pecas.append("<span style='color:#70b070'>&#10003; %s</span>" % rotulo)
         elif i == ativo:
             marca = "&#9679; " if i != 2 else ""
             pecas.append("<span style='color:%s; font-weight:bold'>%s%s</span>%s"
                          % (cor, marca, rotulo, tempo_html))
         else:
-            pecas.append("<span style='color:#555'>%s</span>" % rotulo)
+            pecas.append("<span style='color:#949494'>%s</span>" % rotulo)
     trilha = " <span style='color:#444'>&rarr;</span> ".join(pecas)
 
     # Resultado completo no tooltip ("ver detalhes"), resumo visivel na linha.
     titulo = (" title='%s'" % _esc(resultado)) if resultado else ""
     linha_result = ""
     if resultado:
-        linha_result = ("<div style='color:#666; font-size:10px'>%s</div>"
+        linha_result = ("<div style='color:#949494; font-size:10px'>%s</div>"
                         % _esc(resultado[:70]))
 
-    return ("<div class='cmd-step'%s><span style='color:#888'>%s</span> %s%s</div>"
-            % (titulo, _esc(comando), trilha, linha_result))
+    return ("<div class='cmd-step'%s>%s<span style='color:#888'>%s</span> %s%s</div>"
+            % (titulo, frase_do_comando(ultimo), _esc(comando), trilha,
+               linha_result))
+
+
+# [F-229] Nome de cada pedido em portugues, para a frase de estado.
+_NOME_DO_PEDIDO = {"collect": "captura sob demanda",
+                   "chaos": "cenario de teste",
+                   "restart": "reinicio do agente",
+                   "cadence": "troca de cadencia"}
+
+
+_CABECALHOS_DA_MANAGER = ("Severidade", "Next / cadencia", "Status do agente")
+
+
+def _traduz_cabecalhos_da_manager(html):
+    """[F-062] Rotulos das colunas da Manager no idioma do pedido."""
+    for rotulo in _CABECALHOS_DA_MANAGER:
+        traducao = t(rotulo)
+        if traducao != rotulo:
+            html = html.replace(">%s<span class=\"col-grip\"" % rotulo,
+                                ">%s<span class=\"col-grip\"" % traducao)
+    return html
+
+
+def texto_da_cadencia(capture_every, idle_mode):
+    """
+    [F-217] O que a cadencia em vigor significa, em palavras. None quando o
+    agente ainda nao informou (versao anterior): nao medido, nao zero (D-020).
+    """
+    if capture_every is None or idle_mode is None:
+        return t("cadencia nao informada pelo agente")
+    if not idle_mode:
+        return t("captura a cada ciclo (modo ocioso desligado)")
+    try:
+        segundos = int(capture_every)
+    except (TypeError, ValueError):
+        return t("cadencia nao informada pelo agente")
+    if segundos <= 0:
+        return t("so por pedido (cadencia desligada)")
+    return "%s %s" % (t("captura a cada"), _dur_humana(segundos))
+
+
+def frase_do_comando(ultimo, agora=None):
+    """
+    [F-229] A frase que responde "o que este agente esta fazendo agora, e o
+    que aconteceu por ultimo". A trilha de etapas continua logo abaixo; sem
+    esta frase, um "reiniciando" ao lado de um "concluido" de quarenta
+    minutos atras nao dizia a qual pedido cada parte pertencia, nem que o
+    desfecho era antigo.
+    """
+    if not ultimo:
+        return ""
+    agora = time.time() if agora is None else agora
+    # [AUD-067] O nome vai para HTML: o que nao esta no mapa sai escapado.
+    nome = _NOME_DO_PEDIDO.get(ultimo.get("command"),
+                               _esc(ultimo.get("command") or "pedido"))
+    status = ultimo.get("status", "")
+
+    def _hora_e_idade(campo):
+        try:
+            epoch = float(ultimo.get(campo))
+        except (TypeError, ValueError):
+            return None
+        return "%s (ha %s)" % (
+            # [UX-026] Com a data: "concluido as 14:02:11 (ha 7d)" nao dizia o dia.
+            datetime.datetime.fromtimestamp(epoch).strftime("%Y-%m-%d %H:%M:%S"),
+            _dur_humana(max(0.0, agora - epoch)))
+
+    if status == "PENDING":
+        quando = _hora_e_idade("created_at")
+        texto = ("<b>Agora:</b> %s aguardando o agente buscar o pedido%s"
+                 % (nome, (", pedido as " + quando) if quando else ""))
+        cor = "#7fb3d5"
+    elif status == "SENT":
+        quando = _hora_e_idade("delivered_at")
+        texto = ("<b>Agora:</b> %s em execucao no agente%s"
+                 % (nome, (", desde " + quando) if quando else
+                    ", hora de entrega nao registrada"))
+        cor = "#ffd166"
+    else:
+        desfecho = {"FAILED": "falhou", "CANCELLED": "foi cancelado"}.get(
+            status, "foi concluido")
+        quando = _hora_e_idade("finished_at")
+        texto = ("<b>Ultimo pedido:</b> %s %s%s. Nada em execucao agora."
+                 % (nome, desfecho, (" as " + quando) if quando else
+                    ", hora do desfecho nao registrada"))
+        cor = {"FAILED": "#ff4d4d", "CANCELLED": "#9aa0a6"}.get(status, "#8a8a8a")
+    return ("<div class='cmd-frase' style='color:%s;font-size:11px;"
+            "margin-bottom:2px'>%s</div>" % (cor, texto))
+
+
+def selo_da_distribuicao(os_info):
+    """
+    [F-443] Selo com o nome e a versao da distribuicao do agente (PRETTY_NAME
+    do /etc/os-release), so texto: logotipo de distribuicao nao e de uso livre.
+    """
+    texto = " ".join(str(os_info or "").split())[:48]
+    if not texto or texto.lower() == "linux":
+        return ("<div><span class='selo-distro' title='Distribuicao nao informada pelo "
+                "agente' style='color:#949494;font-size:10px'>distribuicao nao informada"
+                "</span></div>")
+    return ("<div><span class='selo-distro' title='Distribuicao do host (/etc/os-release)' "
+            "style='display:inline-block;margin-top:3px;padding:1px 6px;border:1px solid "
+            "#3a5f7a;border-radius:8px;color:#9cdcfe;font-size:10px'>%s</span></div>"
+            % _esc(texto))
+
+
+def ler_segredo(arquivo, padrao=""):
+    """
+    [F-043] Segredo lido de arquivo (primeira linha), quando o caminho e dado;
+    senao o valor direto. Arquivo legivel por outros usuarios gera aviso.
+    """
+    if not arquivo:
+        return str(padrao or "")
+    modo = os.stat(arquivo).st_mode
+    if modo & 0o077:
+        logging.getLogger("ServerCtrl").warning(
+            "[SECRETS] %s legivel por outros usuarios (modo %o); use 0600", arquivo,
+            modo & 0o777)
+    with open(arquivo, "r") as arq:
+        return arq.readline().strip()
+
+
+def instante_iso(valor):
+    """Data ISO 8601 (2026-12-31 ou 2026-12-31T12:00:00) em epoch UTC; 0 se vazia."""
+    if not valor:
+        return 0.0
+    import calendar
+    texto = str(valor).strip().rstrip("Z")
+    for formato in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return float(calendar.timegm(time.strptime(texto, formato)))
+        except ValueError:
+            continue
+    raise RuntimeError("data invalida: %s" % valor)
 
 
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
@@ -550,10 +2138,58 @@ class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
 
+def nomes_extras_tls(config):
+    """[AUD-102] server.tls_san: nomes e enderecos a mais no certificado autoassinado."""
+    valor = ((config or {}).get('server') or {}).get('tls_san') or []
+    if isinstance(valor, str):
+        valor = [valor]
+    return [str(v).strip() for v in valor if str(v).strip()]
+
+
+def caminhos_tls(config):
+    """
+    Certificado e chave do servidor: server.ssl_cert/ssl_key, e na falta deles
+    network.ssl_cert/ssl_key.
+
+    O config.yaml de exemplo documenta o par nas duas secoes, e ate 2026-11-20
+    so a server era lida: quem trocava o par em network continuava servindo o
+    autoassinado sem aviso.
+    """
+    srv = (config or {}).get('server') or {}
+    rede = (config or {}).get('network') or {}
+    cert = (srv.get('ssl_cert') or rede.get('ssl_cert')
+            or '/etc/sys-inspector/server_cert.pem')
+    key = (srv.get('ssl_key') or rede.get('ssl_key')
+           or '/etc/sys-inspector/server_key.pem')
+    return cert, key
+
+
+# Cabecalhos de seguranca em toda resposta. O relatorio usa script e estilo
+# embutidos, entao o CSP permite 'unsafe-inline', mas proibe qualquer carga de
+# outra origem, enquadramento por outra pagina e envio de formulario para fora.
+CABECALHOS_SEGURANCA = (
+    ("Content-Security-Policy",
+     "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+     "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "same-origin"),
+    ("Cache-Control", "no-store"),
+    ("Strict-Transport-Security", "max-age=31536000"),
+)
+
+
 class ServerHTTPHandler(BaseHTTPRequestHandler):
     """
     Handles API and Dashboard requests for the Server Mode.
     """
+
+    def end_headers(self):
+        """Acrescenta os cabecalhos de seguranca a toda resposta (SEC-007)."""
+        for nome, valor in CABECALHOS_SEGURANCA:
+            self.send_header(nome, valor)
+        BaseHTTPRequestHandler.end_headers(self)
 
     def _set_headers(self, content_type="text/html", status=200):
         self.send_response(status)
@@ -585,7 +2221,148 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             tree.nodes[int(pid)] = node
         return tree
 
-    def _laudo_de(self, controller, agent_uuid, captura_pedida=None):
+    # [C-184] Nome do acesso pela rota que decifrou a captura.
+    _ACAO_DA_ROTA = (("/download/", "baixou o relatorio"), ("/agent/", "abriu o relatorio"),
+                     ("/executivo/", "abriu o executivo"),
+                     ("/normas/", "abriu a visao em 3 camadas"),
+                     ("/pacotes/", "abriu os pacotes"), ("/sbom/", "baixou o SBOM"),
+                     ("/stix/", "baixou o STIX"),
+                     ("/detalhe/", "abriu o detalhe de processo"),
+                     ("/diff/", "comparou capturas"),
+                     ("/timeline", "leu para a linha do tempo"))
+
+    def _registrar_acesso(self, controller, agent_uuid, capture_id, acao=None):
+        """
+        [C-184] Grava quem decifrou a captura: o usuario do painel (com o
+        login ligado, so chega aqui quem passou por ele), o endereco de origem
+        e a rota. Sem login ligado, o registro diz isso no lugar do usuario.
+        """
+        registro = getattr(controller, "acessos", None)
+        if registro is None:
+            return
+        rota = self.path.split("?")[0]
+        if acao is None:
+            acao = next((a for prefixo, a in self._ACAO_DA_ROTA if rota.startswith(prefixo)),
+                        "decifrou a captura")
+        usuario = self._usuario_do_pedido(controller)
+        origem = (self.client_address or ("",))[0] if hasattr(self, "client_address") else ""
+        principal = getattr(self, "principal", None) or {}
+        registro.registrar(usuario, origem, self.path[:300], acao, agent_uuid, capture_id,
+                           navegador=(self.headers.get("User-Agent") or "")[:200]
+                           if getattr(self, "headers", None) is not None else "",
+                           perfil=principal.get("perfil", ""))
+
+    def _usuario_do_pedido(self, controller):
+        """
+        Quem fez a acao no painel, para o registro (C-184) e a fila de
+        comandos (requested_by): o usuario da sessao (F-037).
+        """
+        principal = getattr(self, "principal", None)
+        if principal and principal.get("nome"):
+            return principal["nome"]
+        return self._usuario_do_pedido_legado(controller)
+
+    @staticmethod
+    def _usuario_do_pedido_legado(controller):
+        """Regra de antes do login por usuario (controladores sem o nucleo)."""
+        return (getattr(controller, "auth_user", None)
+                if getattr(controller, "auth_enabled", False)
+                else "painel sem autenticacao") or "dashboard"
+
+    def _acessos_da_captura(self, controller, capture_id):
+        """Acessos a captura e a conferencia da cadeia, para a aba de custodia."""
+        registro = getattr(controller, "acessos", None)
+        if registro is None:
+            return None
+        try:
+            return {"linhas": registro.da_captura(capture_id),
+                    "cadeia": registro.conferir_cadeia(completa=False)}
+        except Exception as exc:
+            controller.logger.error("[C-184] Leitura do registro de acessos falhou: %s", exc)
+            return {"erro": str(exc)}
+
+    def _dados_da_captura(self, controller, agent_uuid, captura_pedida=None):
+        """
+        Dados decifrados de uma captura, prontos para qualquer relatorio:
+        (data, arvore, captura, historico). FONTE UNICA do relatorio tecnico
+        (tela e arquivo) e do executivo (F-061), para as duas leituras nunca
+        partirem de preparacoes diferentes do mesmo dado.
+
+        Devolve (None, None, None, []) sem captura e (None, None, None,
+        historico) quando a decifragem falha.
+        """
+        historico = controller.db.get_history(0, time.time(),
+                                              agent_filter=agent_uuid)
+        if not historico:
+            return None, None, None, []
+
+        escolhido = None
+        if captura_pedida:
+            escolhido = next((s for s in historico
+                              if str(s.get("id")) == str(captura_pedida)), None)
+        escolhido = escolhido or historico[0]
+
+        # get_snapshot_details devolve o bundle cifrado; descriptografa.
+        data = controller.decrypt(
+            controller.db.get_snapshot_details(escolhido["id"]))
+        if not data:
+            return None, None, None, historico
+        # [C-184] Registra o acesso antes de montar a pagina, e leva a
+        # conferencia para a aba Coleta e Custodia (o acesso atual entra).
+        self._registrar_acesso(controller, agent_uuid, escolhido["id"])
+        data = dict(data)
+        # A conferencia percorre o registro inteiro: so nas paginas que a
+        # mostram (aba Coleta e Custodia) ou a medem (/normas), nao no
+        # executivo nem na de pacotes (AUD-114).
+        if not getattr(self, "path", "").startswith(("/executivo/", "/pacotes/", "/sbom/")):
+            data["acessos_registrados"] = self._acessos_da_captura(controller,
+                                                                   escolhido["id"])
+
+        tree = self._rehydrate_tree(data)
+        # Arquivo temporario privado (mkstemp: nome imprevisivel, modo 0600).
+        # Era /tmp/sys_server_<thread>.html: nome previsivel, legivel por
+        # outros usuarios do servidor, com o relatorio decifrado dentro.
+        # A versao do laudo e a do codigo que o produziu, lida da fonte unica.
+        # Estava fixa em "0.61.00", entao todo laudo aberto pelo servidor se
+        # declarava produzido por uma versao que nao existe mais: para quem for
+        # reproduzir a analise depois, e informacao errada no lugar mais
+        # sensivel.
+        # [F-259] O canto do relatorio mostrava o instante em que o agente
+        # COMECOU a montar o inventario, e a barra o da custodia, gravado ao
+        # fechar a captura: dois horarios para a mesma captura (07:58:53 e
+        # 07:58:55, apontado pelo Mario em 2026-10-10). Os dois passam a ser o
+        # da captura, quando a custodia o traz.
+        # [F-281] Ultimo desvio de relogio medido deste agente, para o canto
+        # do relatorio dizer quando o horario do host nao e confiavel.
+        agente_info = next((a for a in (controller.db.get_fleet_status() or [])
+                            if a.get("uuid") == escolhido.get("agent_uuid")),
+                           None)
+        if agente_info is not None:
+            data = dict(data)
+            data["clock_offset"] = agente_info.get("clock_offset")
+            data["clock_measured"] = bool(agente_info.get("clock_measured"))
+        # [C-160] Custodia da captura inteira e a conferencia feita na
+        # gravacao, para o relatorio mostrar (vivia so no banco).
+        custodia, conferencia = controller.db.get_custody_of(escolhido["id"])
+        data = dict(data)
+        data["custody_capture"] = {"record": custodia, "check": conferencia,
+                                   "capture_id": escolhido["id"]}
+        capturado = controller.db.get_captured_at(escolhido["id"])
+        if capturado:
+            data = dict(data)
+            data["generated"] = datetime.datetime.fromtimestamp(
+                capturado).strftime("%Y-%m-%d %H:%M:%S")
+        # [C-069] Vulnerabilidades da captura: o inventario que o agente
+        # mandou, cruzado com as fontes guardadas no servidor.
+        data = dict(data)
+        data["vulnerabilidades"] = vulnerabilidades_da_captura(
+            controller, escolhido["id"], data.get("packages"))
+        # [C-183] Controles e resposta das tecnicas ATT&CK da captura.
+        data["controles"] = controles_da_captura(controller, data.get("findings"))
+        return data, tree, escolhido, historico
+
+    def _laudo_de(self, controller, agent_uuid, captura_pedida=None,
+                  detalhe_completo=True):
         """
         Monta o laudo de um agente e devolve (html, captura, historico).
 
@@ -600,45 +2377,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         PARAMETER agent_uuid: identificador do agente, ja validado pelo chamador.
         PARAMETER captura_pedida: id de uma captura especifica, ou None para a
                   mais recente.
+        PARAMETER detalhe_completo: False so na tela, a pedido (F-236); a rota
+                  de download usa sempre o padrao, completo.
 
         Devolve (None, None, []) quando nao ha captura ou a decifragem falha.
         """
-        historico = controller.db.get_history(0, time.time(),
-                                              agent_filter=agent_uuid)
-        if not historico:
-            return None, None, []
-
-        escolhido = None
-        if captura_pedida:
-            escolhido = next((s for s in historico
-                              if str(s.get("id")) == str(captura_pedida)), None)
-        escolhido = escolhido or historico[0]
-
-        # get_snapshot_details devolve o bundle cifrado; descriptografa.
-        data = controller.decrypt(
-            controller.db.get_snapshot_details(escolhido["id"]))
-        if not data:
-            return None, None, historico
-
-        tree = self._rehydrate_tree(data)
-        tmp_filename = "/tmp/sys_server_%s.html" % threading.get_ident()
-        # A versao do laudo e a do codigo que o produziu, lida da fonte unica.
-        # Estava fixa em "0.61.00", entao todo laudo aberto pelo servidor se
-        # declarava produzido por uma versao que nao existe mais: para quem for
-        # reproduzir a analise depois, e informacao errada no lugar mais
-        # sensivel.
-        # [F-259] O canto do relatorio mostrava o instante em que o agente
-        # COMECOU a montar o inventario, e a barra o da custodia, gravado ao
-        # fechar a captura: dois horarios para a mesma captura (07:58:53 e
-        # 07:58:55, apontado pelo Mario em 2026-10-10). Os dois passam a ser o
-        # da captura, quando a custodia o traz.
-        capturado = controller.db.get_captured_at(escolhido["id"])
-        if capturado:
-            data = dict(data)
-            data["generated"] = datetime.datetime.fromtimestamp(
-                capturado).strftime("%Y-%m-%d %H:%M:%S")
-        generate_report(data, tree, tmp_filename, __version__)
+        data, tree, escolhido, historico = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            return None, escolhido, historico
+        # O arquivo nasce aqui e o finally cobre a geracao: ate 2026-11-20 ele
+        # era criado antes das consultas ao banco e o finally so comecava depois
+        # do generate_report, entao qualquer excecao no meio deixava o relatorio
+        # decifrado no diretorio temporario.
+        fd, tmp_filename = tempfile.mkstemp(prefix="si-relatorio-",
+                                            suffix=".html")
+        os.close(fd)
         try:
+            generate_report(data, tree, tmp_filename, __version__,
+                            detalhe_so_com_sinal=not detalhe_completo)
             with open(tmp_filename, "r", encoding="utf-8") as fh:
                 html_content = fh.read()
         finally:
@@ -673,7 +2430,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # Uma captura so nao tem navegacao, mas a contagem continua sendo
             # dita: "1 de 1" e resposta, e responde por que nao ha setas (D-020).
             return ("<span style=\"margin-left:12px; font-size:11px; "
-                    "font-family:sans-serif; color:#666\" title=\"Este agente "
+                    "font-family:sans-serif; color:#949494\" title=\"Este agente "
                     "tem uma unica captura armazenada, entao nao ha o que "
                     "navegar.\">captura 1 de 1</span>"
                     + (_selo_tipo_captura(historico[0].get("capture_type"))
@@ -738,16 +2495,95 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         controller = self.server.controller
+        definir_idioma(idioma_do_pedido(self.path, self.headers,
+                                        getattr(controller, "config", None)))
 
-        # [C-139] O painel inteiro exige credencial quando a auth esta ligada.
-        # A guarda fica AQUI, antes do roteamento, e nao em cada rota: uma rota
-        # nova nasce protegida por omissao, em vez de nascer aberta ate alguem
-        # lembrar. Foi o desenho do controlador removido, e vale mante-lo.
-        if not self._painel_autorizado(controller):
-            self._pede_credencial()
+        rota_pedida = self.path.split('?')[0]
+        # [F-035] Porta so dos agentes: nenhuma tela.
+        if getattr(self.server, "papel", "ambos") == "agentes":
+            self._responde_erro(404, "Pagina nao encontrada.")
+            return
+        # [F-037] Entrada no painel: as unicas rotas sem sessao.
+        if rota_pedida == '/login' and self.command == "GET":
+            painel_acesso.tela_login(self, controller)
+            return
+        if rota_pedida == '/auth/oidc/login':
+            painel_acesso.oidc_iniciar(self, controller)
+            return
+        if rota_pedida == '/auth/oidc/callback':
+            painel_acesso.oidc_retorno(self, controller)
             return
 
-        if self.path == '/':
+        # [C-139, F-449] O painel inteiro exige login, sempre (inclusive em
+        # 127.0.0.1). A guarda fica AQUI, antes do roteamento, e nao em cada
+        # rota: uma rota nova nasce protegida por omissao. O porteiro tambem
+        # confere a permissao do perfil para a rota (F-037).
+        self.principal = painel_acesso.porteiro(self, controller)
+        if self.principal is None:
+            return
+
+        # Acoes que mudam estado so vindas do proprio painel (ver
+        # pedido_da_propria_origem).
+        if (self.path.split('?')[0].startswith(ACOES_DO_PAINEL)
+                and self.command != "POST"):
+            # [UX-008] Acao que muda estado nao vai por GET: link aberto em
+            # outra aba, pre-carregamento do navegador ou imagem em pagina de
+            # terceiro nao enfileiram nada.
+            self._responde_erro(
+                405, "Esta acao so e aceita pelos botoes do painel (POST). "
+                "Abrir o endereco dela numa aba nao enfileira nada.",
+                cabecalhos=[("Allow", "POST")])
+            return
+
+        if (self.path.split('?')[0].startswith(ACOES_DO_PAINEL)
+                and not pedido_da_propria_origem(self.headers)):
+            controller.logger.warning(
+                "[SECURITY] Action refused, not from this panel: %s",
+                self.path.split('?')[0])
+            self._responde_erro(
+                403, "Acao recusada: o pedido nao saiu deste painel.")
+            return
+
+        # [AUD-064] Rota sem a consulta: a volta das acoes chega com
+        # ?aviso=..., e a comparacao com self.path inteiro dava 404.
+        rota = self.path.split('?')[0]
+
+        if rota.startswith(painel_acesso.ROTA_DA_API):
+            # API publica de leitura: o porteiro ja conferiu o token e o perfil.
+            from src.controllers import api_publica
+            api_publica.atender(self, controller)
+            return
+
+        if rota == '/metrics':
+            # Metricas no formato do Prometheus; o porteiro ja conferiu o token.
+            from src.core.metricas import TIPO_CONTEUDO, coletar, texto_prometheus
+            corpo = texto_prometheus(coletar(controller, __version__,
+                                             epoch_do_last_seen=epoch_do_last_seen)
+                                     ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", TIPO_CONTEUDO)
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
+
+        if rota == '/saude':
+            self._serve_saude(controller)
+            return
+
+        if rota == '/conta':
+            painel_acesso.tela_conta(self, controller, self.principal)
+
+        elif rota == '/admin/usuarios':
+            painel_acesso.tela_usuarios(self, controller, self.principal)
+
+        elif rota == '/admin/acessos':
+            painel_acesso.tela_acessos(self, controller, self.principal)
+
+        elif rota == '/admin/certificados':
+            painel_acesso.tela_certificados(self, controller, self.principal)
+
+        elif rota == '/':
             # --- DASHBOARD ---
             self._serve_dashboard(controller.db, controller.commands)
 
@@ -759,16 +2595,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif self.path.startswith('/cmdcancel/'):
             # /cmdcancel/<id>[?agent=<uuid>]: cancela UM pedido que aguarda.
             alvo = self.path.split('?')[0].strip('/').split('/')
-            volta = "/log"
-            if "agent=" in self.path:
-                volta = "/log?agent=" + self.path.split("agent=")[1]
+            volta = destino_do_log(self.path)
+            aviso = "erro"
             try:
                 if len(alvo) == 2:
                     ok = controller.commands.cancel(int(alvo[1]),
-                                                    requested_by="dashboard")
+                                                    requested_by=self._usuario_do_pedido(controller))
                     controller.logger.info("[CMD] cancel #%s -> %s", alvo[1], ok)
+                    aviso = "cancelado" if ok else "recusado"
             except Exception as e:
                 controller.logger.error("[CMD] Could not cancel: %s", e)
+            volta += ("&" if "?" in volta else "?") + "aviso=" + aviso
             self.send_response(302)
             self.send_header("Location", volta)
             self.end_headers()
@@ -778,31 +2615,106 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # /cmdclear/<uuid>: cancela TUDO que aguarda naquele agente. Nao
             # toca no que ja foi entregue; e o botao de recuperacao da fila.
             uuid_alvo = self.path.split('?')[0].strip('/').split('/')[-1]
+            if uuid_alvo == "todos":
+                # [UX-032] Cancelamento em lote, a partir de /log?estado=pendentes.
+                aviso = "erro"
+                try:
+                    n = controller.commands.clear_all_pending(
+                        requested_by=self._usuario_do_pedido(controller))
+                    controller.logger.info("[CMD] every queue cleared (%d)", n)
+                    aviso = "fila_limpa"
+                except Exception as e:
+                    controller.logger.error("[CMD] Could not clear every queue: %s", e)
+                self.send_response(302)
+                self.send_header("Location", "/log?estado=pendentes&aviso=" + aviso)
+                self.end_headers()
+                return
             if not id_valido(uuid_alvo):
                 self._recusa_id(uuid_alvo)
                 return
+            aviso = "erro"
             try:
                 n = controller.commands.clear_pending(uuid_alvo,
-                                                      requested_by="dashboard")
+                                                      requested_by=self._usuario_do_pedido(controller))
                 controller.logger.info("[CMD] queue of %s cleared (%d)",
                                        uuid_alvo, n)
+                aviso = "fila_limpa"
             except Exception as e:
                 controller.logger.error("[CMD] Could not clear queue: %s", e)
             self.send_response(302)
-            self.send_header("Location", "/log?agent=" + uuid_alvo)
+            self.send_header("Location", "/log?agent=" + uuid_alvo
+                             + "&aviso=" + aviso)
             self.end_headers()
             return
 
         elif self.path.startswith('/timeline'):
             self._serve_timeline(controller)
 
+        elif self.path.split('?')[0] == '/cenarios':
+            self._serve_cenarios(controller)
+
         elif self.path.split('?')[0] == '/calendario':
             self._serve_calendario(controller)
 
-        elif self.path == '/capabilities':
+        elif rota == '/capabilities':
             self._serve_capabilities(controller)
 
-        elif self.path == '/queue':
+        elif rota == '/fontes':
+            # [C-069, C-183] Situacao das bases guardadas no servidor.
+            self._set_headers()
+            self.wfile.write(self._pagina(
+                t("Fontes"), corpo_da_tela_das_fontes(
+                    fontes_de_vulnerabilidade(controller),
+                    fontes_de_controles(controller),
+                    mostrar_caminho=((getattr(self, "principal", None) or {}).get("perfil")
+                                     == "admin"))).encode("utf-8"))
+
+        elif rota.startswith('/pacotes/'):
+            # [UX-023] /pacotes/<uuid>?capture=<id>: inventario e SBOM.
+            partes_pk = rota.strip('/').split('/')
+            alvo_pk = partes_pk[1] if len(partes_pk) == 2 else ""
+            if not id_valido(alvo_pk):
+                self._recusa_id(alvo_pk)
+                return
+            self._serve_pacotes(controller, alvo_pk)
+
+        elif rota.startswith('/conformidade/'):
+            # [C-061, C-064, C-065] /conformidade/<uuid>
+            alvo_cf = rota.strip('/').split('/')[-1]
+            if not id_valido(alvo_cf):
+                self._recusa_id(alvo_cf)
+                return
+            self._serve_conformidade(controller, alvo_cf)
+
+        elif rota.startswith('/scap-correcao/'):
+            # [C-064, D-050] /scap-correcao/<uuid>?rodada=<id>&tipo=bash|ansible
+            partes_sc = rota.strip('/').split('/')
+            alvo_sc = partes_sc[-1]
+            # [AUD-140] Aridade fixa: /scap-correcao/<uuid> e nada mais.
+            if len(partes_sc) != 2 or not id_valido(alvo_sc):
+                self._recusa_id(alvo_sc)
+                return
+            self._serve_correcao_scap(controller, alvo_sc)
+
+        elif rota.startswith('/sbom/'):
+            # [D-040] /sbom/<uuid>?capture=<id>&formato=cyclonedx|spdx
+            partes_sb = rota.strip('/').split('/')
+            alvo_sb = partes_sb[1] if len(partes_sb) == 2 else ""
+            if not id_valido(alvo_sb):
+                self._recusa_id(alvo_sb)
+                return
+            self._serve_sbom(controller, alvo_sb)
+
+        elif rota.startswith('/stix/'):
+            # /stix/<uuid>?capture=<id>: bundle STIX 2.1 dos achados.
+            partes_st = rota.strip('/').split('/')
+            alvo_st = partes_st[1] if len(partes_st) == 2 else ""
+            if not id_valido(alvo_st):
+                self._recusa_id(alvo_st)
+                return
+            self._serve_stix(controller, alvo_st)
+
+        elif rota == '/queue':
             self._serve_queue(controller)
 
         elif self.path.startswith('/priority/'):
@@ -815,21 +2727,129 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # porque nada e usado quando a aridade nao bate, mas deixava a
             # protecao dependente do formato da URL: o proximo ramo que alguem
             # acrescentar aqui nasceria sem validacao nenhuma.
-            partes = self.path.strip('/').split('/')
+            partes = rota.strip('/').split('/')
             if len(partes) >= 2 and not id_valido(partes[1]):
                 self._recusa_id(partes[1])
                 return
+            aviso = "erro"
             if len(partes) == 3:
                 try:
                     controller.queue.set_priority(partes[1], int(partes[2]))
                     controller.logger.info("[QUEUE] Priority of %s set to %s",
                                            partes[1], partes[2])
+                    aviso = "prioridade"
                 except Exception as e:
                     controller.logger.error("[QUEUE] Could not set priority: %s", e)
             self.send_response(302)
-            self.send_header("Location", "/queue")
+            self.send_header("Location", "/queue?aviso=" + aviso)
             self.end_headers()
             return
+
+        elif rota.startswith('/executivo/'):
+            # [F-061] Relatorio executivo de uma captura. [AUD-080] Exatamente
+            # /executivo/<uuid>: segmento a mais e recusado.
+            partes_ex = rota.strip('/').split('/')
+            alvo_ex = partes_ex[1] if len(partes_ex) == 2 else ""
+            if not id_valido(alvo_ex):
+                self._recusa_id(alvo_ex)
+                return
+            self._serve_executivo(controller, alvo_ex)
+
+        elif rota.startswith('/normas/'):
+            # [C-183] Visao em 3 camadas de uma captura. Exatamente
+            # /normas/<uuid>, como /executivo/: segmento a mais e recusado.
+            partes_tc = rota.strip('/').split('/')
+            alvo_tc = partes_tc[1] if len(partes_tc) == 2 else ""
+            if not id_valido(alvo_tc):
+                self._recusa_id(alvo_tc)
+                return
+            self._serve_tres_camadas(controller, alvo_tc)
+
+        elif rota.startswith('/detalhe/'):
+            # [F-064] /detalhe/<uuid>/<pid>?capture=<id>: o detalhe de UM
+            # processo da captura, para a tela reduzida.
+            partes = rota.strip('/').split('/')
+            if len(partes) != 3 or not id_valido(partes[1]):
+                self._recusa_id(partes[1] if len(partes) > 1 else "")
+                return
+            self._serve_detalhe(controller, partes[1], partes[2])
+
+        elif rota.startswith('/cadencia/'):
+            partes_cad = rota.strip('/').split('/')
+            alvo_cad = partes_cad[1] if len(partes_cad) == 2 else ""
+            if not id_valido(alvo_cad):
+                self._recusa_id(alvo_cad)
+                return
+            self._serve_cadencia(controller, alvo_cad)
+
+        elif rota.startswith('/cmdcadencia/'):
+            # [F-217] POST do formulario da tela de cadencia. Passou pelas
+            # guardas de cima (credencial, POST, mesma origem).
+            partes_cad = rota.strip('/').split('/')
+            alvo_cad = partes_cad[1] if len(partes_cad) == 2 else ""
+            if not id_valido(alvo_cad):
+                self._recusa_id(alvo_cad)
+                return
+            self._enfileira_cadencia(controller, alvo_cad)
+            return
+
+        elif rota.startswith('/ocioso/'):
+            # [C-107 a C-115] Painel do agente ocioso.
+            partes_oc = rota.strip('/').split('/')
+            alvo_oc = partes_oc[1] if len(partes_oc) == 2 else ""
+            if not id_valido(alvo_oc):
+                self._recusa_id(alvo_oc)
+                return
+            self._serve_ocioso(controller, alvo_oc)
+
+        elif rota.startswith('/etiquetas/') or rota.startswith('/cmdetiquetas/'):
+            # Etiquetas do agente: formulario (GET) e gravacao (POST, perfil COMANDAR).
+            partes_et = rota.strip('/').split('/')
+            alvo_et = partes_et[1] if len(partes_et) == 2 else ""
+            if not id_valido(alvo_et):
+                self._recusa_id(alvo_et)
+                return
+            if rota.startswith('/cmdetiquetas/'):
+                self._grava_etiquetas(controller, alvo_et)
+                return
+            self._serve_etiquetas(controller, alvo_et)
+
+        elif rota.startswith('/cmdescalada/') or rota.startswith('/cmdsugestoes/'):
+            partes_oc = rota.strip('/').split('/')
+            alvo_oc = partes_oc[1] if len(partes_oc) == 2 else ""
+            if not id_valido(alvo_oc):
+                self._recusa_id(alvo_oc)
+                return
+            self._grava_escalada(controller, alvo_oc,
+                                 so_sugestoes=rota.startswith('/cmdsugestoes/'))
+            return
+
+        elif rota == '/cobertura':
+            # [F-070] Matriz de cobertura ATT&CK: cenario x deteccao.
+            from src.core import cobertura
+            self._set_headers()
+            self.wfile.write(self._pagina(
+                t("Cobertura ATT&CK"),
+                cobertura.corpo_da_tela(cobertura.matriz(), _esc, t)).encode("utf-8"))
+
+        elif rota == '/retencao':
+            # [C-116 a C-118] Retencao por tipo de captura.
+            from src.exporters.tela_ocioso import corpo_da_retencao
+            uso = RetentionPolicy(controller.db.db_path, controller.config).usage()
+            self._set_headers()
+            self.wfile.write(self._pagina(t("Retencao"), corpo_da_retencao(uso)
+                                          ).encode("utf-8"))
+
+        elif rota == '/cmdretencao':
+            self._aplica_retencao(controller)
+            return
+
+        elif self.path.startswith('/custodia/'):
+            alvo_cust = self.path.split('?')[0].split('/')[-1]
+            if not id_valido(alvo_cust):
+                self._recusa_id(alvo_cust)
+                return
+            self._serve_custodia(controller, alvo_cust)
 
         elif self.path.startswith('/history/'):
             alvo_hist = self.path.split('?')[0].split('/')[-1]
@@ -843,20 +2863,34 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         elif self.path.startswith('/cmd/'):
             # /cmd/<acao>/<uuid>: o analista enfileira; nada e executado aqui.
-            partes = self.path.strip('/').split('/')
+            partes = rota.strip('/').split('/')
             if len(partes) == 3 and not id_valido(partes[2]):
                 self._recusa_id(partes[2])
                 return
+            aviso = "recusado"
             if len(partes) == 3 and partes[1] in ALLOWED:
+                # [2026-11-23] Duracao do cenario vem da configuracao do
+                # servidor (global ou por agente), padrao 90 s.
+                params = None
+                if partes[1] == "chaos":
+                    params = {"duration": duracao_do_cenario_para(
+                        controller.config, partes[2])}
+                elif partes[1] == "scap":
+                    # [C-061] Perfil pedido na tela; o agente confere contra
+                    # o conteudo instalado no host.
+                    params = {"profile": perfil_scap_pedido(self.path, controller.config)}
                 try:
                     controller.commands.enqueue(partes[2], partes[1],
-                                                requested_by="dashboard")
+                                                params=params,
+                                                requested_by=self._usuario_do_pedido(controller))
                     controller.logger.info("[CMD] '%s' queued for %s",
                                            partes[1], partes[2])
+                    aviso = "enfileirado"
                 except Exception as e:
                     controller.logger.error("[CMD] Could not queue: %s", e)
+            # [UX-008] Volta para a tela de onde a acao saiu, com o aviso.
             self.send_response(302)
-            self.send_header("Location", "/")
+            self.send_header("Location", volta_da_acao(self.headers, "/", aviso))
             self.end_headers()
             return
 
@@ -887,8 +2921,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 controller, agent_uuid, captura_pedida)
 
             if not html_content or not escolhido:
-                self._set_headers(status=404)
-                self.wfile.write(b"Agent not found or no data received yet.")
+                self._responde_erro(404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda.")
                 return
 
             # Nome do arquivo: host e instante da COLETA, nao do download. Quem
@@ -906,9 +2939,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # arquivo sobrevive, para nao haver travessia de caminho nem quebra
             # do cabecalho Content-Disposition.
             host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
-            momento = datetime.datetime.fromtimestamp(
-                float(escolhido.get("timestamp") or 0)
-            ).strftime("%Y%m%d-%H%M%S")
+            momento = _momento_utc_do_arquivo(escolhido.get("timestamp"))
             nome = "sys-inspector_%s_%s.html" % (host, momento)
 
             corpo = html_content.encode("utf-8")
@@ -939,8 +2970,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             captura_pedida = (args.get("capture") or [None])[0]
             # Fonte unica com a rota de download (C-149): a peca que se anexa
             # ao processo tem que ser a mesma peca que o perito leu na tela.
+            # [F-236] Na tela, por padrao, so o detalhe dos processos com
+            # sinal; ?detalhe=todos traz o de todos. O download nao passa por
+            # aqui: e sempre completo.
+            detalhe_todos = (args.get("detalhe") or [""])[0] == "todos"
             html_content, escolhido, historico = self._laudo_de(
-                controller, agent_uuid, captura_pedida)
+                controller, agent_uuid, captura_pedida,
+                detalhe_completo=detalhe_todos)
 
             if html_content and escolhido:
                 snaps = [escolhido]  # o carimbo e a idade usam este
@@ -959,8 +2995,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # Manager. A caixa em volta de cada emoji criava seis
                     # retangulos concorrendo com o laudo por atencao.
                     return ("<a href=\"/cmd/%s/%s\" title=\"%s\" "
-                            "style=\"color:#4ec9b0; padding:4px 6px; "
-                            "margin-left:6px; opacity:0.75; "
+                            "style=\"color:#4ec9b0; padding:2px 3px; "
+                            "margin-left:3px; opacity:0.75; "
                             "text-decoration:none; font-size:17px;%s\">%s</a>"
                             % (caminho, agent_uuid, titulo, extra, icone))
 
@@ -1014,7 +3050,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # tela Manager, e e o nome do DESTINO que o operador
                     # procura, nao um sinonimo do conceito.
                     "<div style=\"background:#1a1a1a; border-bottom:1px solid #333; "
-                    "padding:4px 16px; display:flex; align-items:center\">"
+                    # [UX-011] Quebra de linha em tela estreita, em vez de
+                    # empurrar os botoes para fora da janela.
+                    "padding:4px 16px; display:flex; align-items:center; "
+                    "flex-wrap:wrap; row-gap:4px\">"
                     # Mesmo desenho dos botoes Linha do tempo e Capturas /
                     # Coletas (pedido do Mario em 2026-10-10).
                     + ("<a href=\"/\" title=\"Voltar para a tela Manager\" "
@@ -1058,36 +3097,95 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "style=\"%s;margin-left:6px\">&#128197; Capturas / "
                        "Coletas</a>" % (agent_uuid, _ESTILO_BOTAO_BARRA,
                                         agent_uuid, _ESTILO_BOTAO_BARRA))
+                    + controle_de_detalhe(agent_uuid, escolhido.get("id"),
+                                          detalhe_todos)
+                    + ("<a href=\"/executivo/%s?capture=%d\" title=\"%s\" "
+                       "style=\"%s;margin-left:12px\">&#128196; %s</a>"
+                       % (agent_uuid, int(escolhido.get("id")),
+                          _esc(t("Relatorio executivo desta captura")),
+                          _ESTILO_BOTAO_BARRA, _esc(t("Relatorio executivo"))))
+                    # [C-183] Visao em 3 camadas, em nova aba.
+                    + ("<a href=\"/normas/%s?capture=%d\" target=\"_blank\" "
+                       "rel=\"noopener\" title=\"Fato tecnico, resposta e "
+                       "custodia desta captura, ligados entre si (nova aba)\" "
+                       "style=\"%s;margin-left:6px\">&#9776; Visao em 3 camadas</a>"
+                       % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
+                    # [UX-023] Inventario de pacotes e os dois downloads do
+                    # SBOM numa pagina so, em nova aba.
+                    + ("<a href=\"/pacotes/%s?capture=%d\" target=\"_blank\" "
+                       "rel=\"noopener\" title=\"Inventario de pacotes desta captura "
+                       "e o SBOM (CycloneDX e SPDX) para baixar (nova aba)\" "
+                       "style=\"%s;margin-left:6px\">&#128230; Pacotes / SBOM</a>"
+                       % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
+                    # Achados desta captura em STIX 2.1 (MISP, OpenCTI).
+                    + ("<a href=\"/stix/%s?capture=%d\" title=\"Achados desta captura "
+                       "em STIX 2.1, para importar no MISP ou no OpenCTI\" "
+                       "style=\"%s;margin-left:6px\">&#128279; STIX</a>"
+                       % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
                     + _acao("chaos", "&#9760;",
-                            "APENAS LAB: cenario de teste por 300s, depois captura")
+                            "APENAS LAB: cenario de teste por %ds, depois captura"
+                            % duracao_do_cenario_para(controller.config,
+                                                      agent_uuid))
                     + _acao("restart", "&#128260;", "Restart the agent (queued)")
+                    # [C-060] Conformidade pelo OpenSCAP: tela com as rodadas,
+                    # a deriva e o pedido de avaliacao por perfil.
+                    + ("<a href=\"/conformidade/%s\" title=\"Conformidade pelo "
+                       "OpenSCAP: rodadas, deriva entre elas e pedido de avaliacao "
+                       "por perfil\" style=\"%s;margin-left:6px\">&#9989; "
+                       "Conformidade (OpenSCAP)</a>" % (agent_uuid, _ESTILO_BOTAO_BARRA))
                     + "</div>")
                 # Ancora o link no primeiro elemento do corpo, e nao na
                 # string "<body>": essa sequencia tambem aparece DENTRO do
                 # JavaScript do relatorio (win.document.write('</head><body>')),
                 # e injetar ali quebrava a sintaxe do script inteiro,
                 # derrubando as abas e todos os controles da arvore.
+                # [F-357, F-360] Rodada de cenario deste agente: em andamento
+                # ou a ultima, com o link para a captura dela, logo abaixo da
+                # barra; e a captura de cenario aberta ganha a marca.
+                faixa_cen, _est = faixa_do_ultimo_cenario(
+                    controller.db, controller.commands, agent_uuid)
+                if faixa_cen:
+                    back += ("<div style='padding:2px 16px;background:#1a1a1a'>"
+                             "%s</div>" % faixa_cen)
+                # [F-313] Menu unico: a barra das telas do servidor no topo,
+                # e a barra de contexto da captura logo abaixo. O arquivo
+                # baixado (C-149) nao leva nenhuma das duas.
+                back = (menu_unico("") + aviso_da_acao(self.path) + back
+                        + JS_ACOES_POST + JS_AJUDA)
+                if not detalhe_todos:
+                    # [F-064] De onde a tela reduzida busca o detalhe que
+                    # deixou de vir junto. uuid validado, id inteiro.
+                    back += ("<script>window.SI_DETALHE_URL='/detalhe/%s/{pid}"
+                             "?capture=%d';</script>"
+                             % (agent_uuid, int(escolhido.get("id"))))
                 anchor = '<div class="sticky-wrapper">'
                 html_content = html_content.replace(anchor, back + anchor, 1)
+                # [UX-023] Na aba Vulnerabilidades, o link para o inventario.
+                from src.exporters.html_report import MARCA_LINK_PACOTES
+                html_content = html_content.replace(
+                    MARCA_LINK_PACOTES,
+                    "<a href='/pacotes/%s?capture=%d' target='_blank' rel='noopener'>"
+                    "Ver todos os pacotes e baixar o SBOM</a>"
+                    % (agent_uuid, int(escolhido.get("id"))), 1)
 
                 self._set_headers()
                 self.wfile.write(html_content.encode('utf-8'))
                 return
 
-            self._set_headers(status=404)
-            self.wfile.write(b"Agent not found or no data received yet.")
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda.")
 
         else:
-            self._set_headers(status=404)
-            self.wfile.write(b"Not Found")
+            self._responde_erro(404, "Pagina nao encontrada.")
 
-    def _read_json(self):
-        """Le o corpo da requisicao como JSON; None se invalido."""
+    def _read_json(self, limite=None):
+        """Le o corpo da requisicao como JSON; None se invalido ou acima do limite."""
+        length = tamanho_do_corpo(self.headers)
+        if length is None or (limite is not None and length > limite):
+            return None
         try:
-            length = int(self.headers.get('Content-Length', 0))
             return json.loads(self.rfile.read(length)) if length else {}
         except Exception:
             return None
@@ -1143,11 +3241,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def _pede_credencial(self):
         """Resposta 401 com o desafio Basic."""
+        # Sem o menu: quem nao entrou ainda nao tem para onde ir.
+        corpo = ("<html><head><meta charset='UTF-8'><title>Sys-Inspector | "
+                 "Login</title></head><body style='background:#1e1e1e;"
+                 "color:#ccc;font-family:sans-serif;padding:40px'>"
+                 "<h2 style='font-weight:300'>Sys-Inspector</h2>"
+                 "<p>%s</p></body></html>" % _esc(t("Este painel exige usuario e senha."))
+                 ).encode("utf-8")
         self.send_response(401)
         self.send_header('WWW-Authenticate', 'Basic realm="Sys-Inspector"')
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
         self.end_headers()
-        self.wfile.write(b"Authentication required.")
+        self.wfile.write(corpo)
 
     def _recusa_id(self, valor):
         """
@@ -1161,10 +3267,30 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "[SEC] Identificador recusado em %s (%d caracteres)",
             self.path.split('/')[1] if '/' in self.path[1:] else self.path,
             len(str(valor or "")))
-        self.send_response(400)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        # Texto fixo: o valor recusado NUNCA volta na resposta.
+        self._responde_erro(400, "Identificador invalido.")
+
+    def _responde_erro(self, status, texto, cabecalhos=None):
+        """
+        [F-063] Pagina de erro na moldura das telas (menu, identidade), em vez
+        de uma linha de texto puro que deixava o operador sem caminho de volta.
+        O texto e sempre uma frase fixa do servidor, escapada mesmo assim.
+        """
+        corpo = ("<p style='color:#ccc;font-size:14px'>%s</p>"
+                 "<p style='color:#a0a0a0;font-size:12px'>%s %d.</p>"
+                 % (_esc(t(texto)), _esc(t("Codigo HTTP")), status))
+        try:
+            pagina = self._pagina("%s %d" % (t("Erro"), status), corpo)
+        except Exception:
+            pagina = "<html><body><p>%s</p></body></html>" % _esc(texto)
+        dados = pagina.encode("utf-8")
+        self.send_response(status)
+        for nome, valor in (cabecalhos or []):
+            self.send_header(nome, valor)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
         self.end_headers()
-        self.wfile.write(b"Invalid identifier.")
+        self.wfile.write(dados)
 
     def _authorized(self, controller):
         """
@@ -1173,29 +3299,130 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         Sem token configurado no servidor a ingestao fica ABERTA, o que so faz
         sentido em laboratorio; o log avisa para isso nao passar despercebido.
         """
+        # [F-035] Certificado de cliente (modos hibrido e mtls, porta dos
+        # agentes): vale quando conhecido, nao revogado e dentro da validade.
+        if agentes_mtls.autorizado_pelo_certificado(self, controller):
+            return True
+        modo = getattr(controller, "modo_dos_agentes", "token")
+        if modo == "mtls" or getattr(self, "certificado_recusado", False):
+            # [AUD-141] Certificado recusado nao tem segunda chance pelo token.
+            return False
         expected = controller.ingest_token
         if not expected:
-            return True
+            # [AUD-141] Fora do modo token, sem token configurado nao ha
+            # ingestao aberta.
+            return modo == "token"
         header = self.headers.get('Authorization', '')
-        return header == ('Bearer ' + expected)
+        # Tempo constante: com == a comparacao para no primeiro caractere
+        # diferente, e o tempo de resposta vaza o prefixo certo.
+        if hmac.compare_digest(header.encode('utf-8'),
+                               ('Bearer ' + expected).encode('utf-8')):
+            return True
+        # [F-036] Token anterior, aceito ate o fim da janela de troca.
+        anterior, ate = getattr(controller, "token_anterior", ("", 0))
+        return bool(anterior and time.time() < ate and hmac.compare_digest(
+            header.encode('utf-8'), ('Bearer ' + anterior).encode('utf-8')))
 
     def do_POST(self):
         # --- API INGESTION ---
         controller = self.server.controller
+        definir_idioma(idioma_do_pedido(self.path, self.headers,
+                                        getattr(controller, "config", None)))
+
+        rota_post = self.path.split('?')[0]
+        papel = getattr(self.server, "papel", "ambos")
+        if papel != "agentes":
+            # [F-037] Login e saida; formularios da conta e da administracao
+            # passam pelo porteiro (sessao e perfil) e pela origem.
+            if rota_post == '/login':
+                painel_acesso.entrar(self, controller)
+                return
+            if rota_post == '/logout':
+                painel_acesso.sair(self, controller)
+                return
+            formularios = {'/conta': painel_acesso.acao_da_conta,
+                           '/admin/usuarios': painel_acesso.acao_de_usuarios,
+                           '/admin/certificados': painel_acesso.acao_de_certificados}
+            if rota_post in formularios:
+                if not pedido_da_propria_origem(self.headers):
+                    self._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
+                    return
+                self.principal = painel_acesso.porteiro(self, controller)
+                if self.principal is None:
+                    return
+                formularios[rota_post](self, controller, self.principal)
+                return
+
+            # [UX-008] Botoes do painel chegam aqui por POST e passam pela MESMA
+            # guarda e roteamento do do_GET (credencial, origem, allowlist).
+            if rota_post.startswith(ACOES_DO_PAINEL):
+                self.do_GET()
+                return
+
+        # [F-035] Com porta propria dos agentes, a do painel nao recebe a API.
+        if papel == "painel" and rota_post.startswith("/api/"):
+            self._reply({"status": "use_agent_port"}, status=404)
+            return
+        if rota_post == agentes_mtls.PATH_ENROLL:
+            agentes_mtls.registrar_agente(self, controller)
+            return
+        if rota_post == agentes_mtls.PATH_RENEW:
+            agentes_mtls.renovar_certificado(self, controller)
+            return
 
         # Rotas versionadas do transporte (Fase 2). O servidor controla a fila:
         # o agente pergunta quanto pode enviar antes de despejar o acumulo.
+        if self.path == PATH_PUBKEY:
+            # [6.7 da auditoria] init-agent busca a chave publica do analista
+            # (nao e segredo) e prova endereco, certificado e token numa ida so.
+            if not self._authorized(controller):
+                self._reply({"status": "unauthorized"}, status=401)
+                return
+            caminho = ((controller.config.get("security") or {}).get("public_key_path") or "")
+            try:
+                with open(caminho, "r") as arq:
+                    pem = arq.read()
+            except Exception:
+                self._reply({"status": "no_public_key"}, status=404)
+                return
+            self._reply({"public_key_pem": pem,
+                         "sha256": hashlib.sha256(pem.encode("utf-8")).hexdigest()})
+            return
+
         if self.path in (PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT):
             if not self._authorized(controller):
                 self._reply({"status": "unauthorized"}, status=401)
                 return
 
-            data = self._read_json()
+            # [AUD-111] O check-in leva identidade e heartbeat: teto proprio,
+            # muito menor que o da entrega de captura.
+            data = self._read_json(limite=MAX_CORPO_DO_CHECKIN
+                                   if self.path == PATH_SLOT else None)
             if data is None:
                 self._reply({"status": "bad_request"}, status=400)
                 return
 
             agent_uuid = data.get('agent_uuid') or self.headers.get('X-Agent-Id') or 'remote'
+            # [SEC-002] O uuid vira chave no banco e aparece em links e textos
+            # de todas as telas. Recusado na entrada quando foge da allowlist
+            # (a mesma das rotas): ate 2026-11-23 qualquer texto do corpo era
+            # gravado, e quem tinha o token plantava marcacao no painel.
+            if not id_valido(agent_uuid):
+                self._reply({"status": "bad_agent_id"}, status=400)
+                return
+            do_cert = getattr(self, "agente_do_certificado", None)
+            if do_cert and do_cert != agent_uuid:
+                # [F-035] Um agente nao fala em nome de outro.
+                controller.logger.warning("[MTLS] Certificate of %s used for %s", do_cert,
+                                          agent_uuid)
+                self._reply({"status": "agent_mismatch"}, status=403)
+                return
+            if not agente_permitido(controller.config, agent_uuid):
+                controller.logger.warning(
+                    "[SECURITY] Agent not in server.allowed_agents: %s",
+                    agent_uuid)
+                self._reply({"status": "agent_not_allowed"}, status=403)
+                return
 
             if self.path == PATH_SLOT:
                 resposta = controller.queue.grant_slots(agent_uuid, data.get('pending', 0))
@@ -1223,16 +3450,48 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         host_uptime=host.get("host_uptime"),
                         agent_uptime=host.get("agent_uptime"),
                         clock_offset=host.get("clock_offset"),
-                        clock_measured=host.get("clock_measured"))
+                        clock_measured=host.get("clock_measured"),
+                        capture_every=host.get("capture_every"),
+                        idle_mode=host.get("idle_mode"))
                     controller.db.set_capabilities(agent_uuid,
                                                    host.get("capabilities"))
+                # [C-107 a C-113] Heartbeat do agente ocioso e, na volta, os
+                # ajustes da escalada deste agente (vazio: vale o global).
+                if isinstance(data.get("heartbeat"), dict):
+                    controller.db.record_heartbeat(agent_uuid, data["heartbeat"])
+                    # [F-452] Alarmes, gatilhos e reboot na linha do tempo.
+                    eventos_hb = getattr(controller, "events", None)
+                    if eventos_hb is not None:
+                        from src.core.heartbeat import sanear_heartbeat
+                        from src.core.events import events_from_heartbeat
+                        eventos_hb.add(events_from_heartbeat(
+                            sanear_heartbeat(data["heartbeat"]), agent_uuid,
+                            clock_offset=float(host.get("clock_offset") or 0.0)
+                            if isinstance(host.get("clock_offset"), (int, float)) else 0.0))
+                    with controller.trava_da_limpeza:                     # [AUD-118]
+                        controller.heartbeats_desde_limpeza += 1
+                        limpar = controller.heartbeats_desde_limpeza >= 500
+                        if limpar:
+                            controller.heartbeats_desde_limpeza = 0
+                    if limpar:
+                        RetentionPolicy(controller.db.db_path, controller.config).apply()
+                from src.core.heartbeat import validar_ajustes
+                resposta["settings"] = validar_ajustes(
+                    controller.db.get_agent_settings(agent_uuid))
                 self._reply(resposta)
                 return
 
             if self.path == PATH_COMMAND_RESULT:
-                controller.commands.report(data.get('id'), data.get('ok'),
-                                           data.get('result', ''))
-                self._reply({"status": "recorded"})
+                # So o agente a quem o comando foi entregue fecha o comando.
+                # Recusa responde 409: ate 2026-11-20 era 200 "recorded" mesmo
+                # quando nada foi gravado.
+                gravado = controller.commands.report(
+                    data.get('id'), data.get('ok'), data.get('result', ''),
+                    agent_uuid=agent_uuid)
+                if gravado:
+                    self._reply({"status": "recorded"})
+                else:
+                    self._reply({"status": "refused"}, status=409)
                 return
 
             result = controller.queue.enqueue(agent_uuid, data, origin="remote")
@@ -1241,58 +3500,20 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
             controller.logger.info("[INGEST] %s from %s", result, agent_uuid)
 
-            # Avisa quem precisa agir. O resumo de achados chega em claro junto
-            # da captura, entao o alerta sai sem decifrar nada e sem esperar a
-            # fila ser drenada: um aviso que chega depois do incidente terminar
-            # nao serve para agir.
-            try:
-                resumo = (data.get("findings_summary") or {}).get("items") or []
-                if resumo:
-                    controller.notifier.notify(
-                        (data.get("host") or {}).get("hostname") or agent_uuid,
-                        resumo,
-                        url="%s/agent/%s" % (controller.public_url, agent_uuid))
-            except Exception as e:
-                controller.logger.error("[NOTIFY] Failed: %s", e)
+            # O aviso (Telegram/webhook) NAO sai daqui. Ate 2026-11-20 saia, lendo
+            # findings_summary["items"], mas o agente manda so a contagem por
+            # nivel (summarize_by_severity) e a chave nunca existiu: o alerta
+            # jamais disparou. Agora ele sai na gravacao da captura, com os
+            # achados decifrados (ver _registrar_eventos em run), segundos
+            # depois do recebimento.
             self._reply({"status": result}, status=201 if result == "received" else 200)
             return
 
-        if self.path == '/upload':
-            # [SEC, 2026-08-20] Rota LEGADA (v0.60), e ate aqui a unica de
-            # ingestao que nao conferia token: qualquer um que alcancasse a
-            # porta podia injetar uma captura na base da frota, isto e,
-            # PLANTAR evidencia. Numa ferramenta forense isso e pior que ler
-            # sem autorizacao. Passa a exigir o mesmo Bearer das rotas novas.
-            # A remocao da rota esta registrada como item proprio.
-            if not self._authorized(controller):
-                self._reply({"status": "unauthorized"}, status=401)
-                return
-            try:
-                content_len = int(self.headers.get('Content-Length', 0))
-                post_body = self.rfile.read(content_len)
-                data = json.loads(post_body)
-
-                # Ingestao (minima): o agente envia o bundle cifrado, seu
-                # agent_uuid e as metricas quentes. O protocolo completo de
-                # ingestao distribuida (fila, ack, lote) e da Fase 2 (W6).
-                agent_uuid = data.get('agent_uuid', 'remote') if isinstance(data, dict) else 'remote'
-                bundle = data.get('bundle', data) if isinstance(data, dict) else data
-                metrics = data.get('metrics', {}) if isinstance(data, dict) else {}
-                success = controller.db.insert_snapshot(bundle, agent_uuid=agent_uuid, metrics=metrics)
-
-                if success:
-                    controller.logger.info(f"[API] Received Snapshot from {data.get('agent_uuid', 'unknown')}")
-                    self._set_headers(status=201, content_type="application/json")
-                    self.wfile.write(b'{"status": "received"}')
-                else:
-                    self._set_headers(status=500, content_type="application/json")
-                    self.wfile.write(b'{"status": "db_error"}')
-            except Exception as e:
-                controller.logger.error(f"[API] Error: {e}")
-                self._set_headers(status=400)
-                self.wfile.write(f'{{"status": "error", "msg": "{str(e)}"}}'.encode())
-        else:
-            self._set_headers(status=404)
+        # [C-143] A rota legada /upload (v0.60) saiu em 2026-11-23: era um
+        # segundo caminho de ingestao, paralelo ao /api/v1/ingest, sem
+        # agente nenhum usando, e gravava fora da fila e da custodia.
+        # Qualquer POST fora das rotas da API cai no 404.
+        self._set_headers(status=404)
 
     # --------------------------------------------------------------------------
     # HISTORICO E COMPARACAO
@@ -1310,26 +3531,49 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """
         atualiza = ("<meta http-equiv='refresh' content='%d'>" % refresh
                     ) if refresh else ""
+        # Tela de um host so: o host fica dito abaixo do titulo e na aba.
+        faixa = ""
+        uuid_da_tela = uuid_do_caminho(self.path)
+        if uuid_da_tela:
+            try:
+                info = next((a for a in self.server.controller.db.get_fleet_status() or []
+                             if a.get("uuid") == uuid_da_tela), None)
+            except Exception:
+                info = None
+            faixa = faixa_do_host(info, uuid_da_tela)
+            if info and info.get("hostname"):
+                # Chaves e o sinal de marcador saem do nome: o titulo passa pelos
+                # replace() de {ATUALIZA}, {AVISO} e {VOLTAR} logo abaixo.
+                titulo = "%s: %s" % (titulo, _esc(re.sub(r"[{}]", "", info["hostname"])))
+        corpo = faixa + corpo
+        cabeca = "" if uuid_da_tela else "<h2 style='margin-top:16px'>%s</h2>" % titulo
         return ("<html><head><meta charset='UTF-8'><title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
-                "table{width:100%%;border-collapse:separate;border-spacing:0 6px}"
-                "th{text-align:left;color:#777;text-transform:uppercase;"
-                "font-size:10px;padding:0 10px 8px}td{padding:8px 10px}"
+                "table{width:100%%;border-collapse:separate;border-spacing:0 3px}"
+                "th{text-align:left;color:#a0a0a0;text-transform:uppercase;"
+                "font-size:10px;padding:0 8px 6px}td{padding:5px 8px}"
                 "tr.item{background:var(--drk)}"
                 "a.btn{color:var(--cyn);text-decoration:none;"
                 "border:1px solid var(--cyn);border-radius:4px;padding:5px 14px;"
                 "font-size:12px}"
                 "code{color:#ce9178;font-size:11px;word-break:break-all}"
-                "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s"
+                "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s%s"
                 "<div class='conteudo'>"
-                "<a class='btn' href='%s'>&larr; Voltar</a>"
-                "<h2 style='margin-top:16px'>%s</h2>%s</div></body></html>"
+                "<a class='btn' href='%s'>&larr; {VOLTAR}</a>"
+                "%s{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
-                   _cabecalho_identidade(
-                       _barra_navegacao(self.path.split("?")[0]),
-                       nome_tela=titulo),
-                   voltar, titulo, corpo)).replace("{ATUALIZA}", atualiza)
+                   menu_unico(self.path.split("?")[0]),
+                   _cabecalho_identidade("", nome_tela=titulo),
+                   # Tela de um host: o titulo ja esta no cabecalho e a faixa do
+                   # host o substitui, sem repetir.
+                   voltar, cabeca, corpo)).replace("{ATUALIZA}", atualiza
+                                                   ).replace("{AVISO}", aviso_da_acao(self.path), 1
+                                                             # A ULTIMA ocorrencia: o corpo vem de dados do host e
+                                                             # poderia conter o mesmo texto.
+                                                             ).replace("{VOLTAR}", t("Voltar"), 1
+                                                                       )[::-1].replace("{ACOES}"[::-1],
+                                                                                       (JS_ACOES_POST + JS_AJUDA)[::-1], 1)[::-1]
 
     # Quantas capturas a linha do tempo percorre. Cada uma exige decifrar um
     # laudo inteiro, entao a janela e curta de proposito: cobre o passado
@@ -1357,6 +3601,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             dados = controller.decrypt(controller.db.get_snapshot_details(c["id"]))
             if dados:
                 payloads.append(dados)
+                self._registrar_acesso(controller, c.get("agent_uuid"), c["id"],  # [C-184]
+                                       acao="leu para a linha do tempo")
 
         linhas_tl = build_timeline(payloads)
         # So o que merece atencao: listar tudo que repete transformaria a tela
@@ -1385,7 +3631,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        else "visto em %d de %d capturas" % (r["count"], total))
 
             linhas += ("<tr class='item'><td style='width:230px'>%s"
-                       "<div style='color:#777;font-size:10px;margin-top:3px'>%s"
+                       "<div style='color:#a0a0a0;font-size:10px;margin-top:3px'>%s"
                        "</div></td>"
                        "<td style='width:170px'>%s</td>"
                        "<td><code>%s</code></td></tr>"
@@ -1400,7 +3646,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         return ("<h3 style='font-weight:300;color:#4ec9b0;margin-bottom:2px'>"
                 "Comportamento ao longo do tempo</h3>"
-                "<p style='color:#777;font-size:11px;margin:0 0 10px'>"
+                "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
                 "As %d capturas mais recentes, da mais antiga (esquerda) para a "
                 "mais nova (direita). Cada marca e uma captura em que o comando "
                 "estava presente. Reaparecer sempre indica persistencia ativa: o "
@@ -1485,7 +3731,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         linhas = controller.db.get_calendar_rows(inicio, fim,
                                                  agent_filter=agente or None)
         nomes = controller.db.get_agent_names()
-        itens = calendario.preparar(linhas, nomes)
+        # [F-280] Contexto antes do mes, so para a lacuna e o usual: sem ele a
+        # primeira captura do mes nao tinha anterior e um host parado por
+        # semanas nao ganhava a marca. As linhas de contexto saem da exibicao.
+        na_janela = set(l["id"] for l in linhas)
+        contexto = controller.db.get_calendar_rows_before(
+            inicio, n=calendario.JANELA_INTERVALOS + 1,
+            agent_filter=agente or None)
+        itens = [i for i in calendario.preparar(contexto + linhas, nomes)
+                 if i["id"] in na_janela]
         dias = calendario.resumir_dias(itens)
 
         def _url(**kw):
@@ -1494,13 +3748,22 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return "/calendario" + ("?" + urlparse.urlencode(base)
                                     if base else "")
 
+        hoje = datetime.date.today()
+        atalhos = ("<div style='margin:4px 0 8px;font-size:12px'>"
+                   "<a class='btn' href='%s'>Hoje</a> <a class='btn' href='%s'>Mes atual</a>"
+                   "</div>" % (_url(dia=hoje.isoformat(), mes="%04d-%02d" % (hoje.year,
+                                                                             hoje.month)),
+                               _url(mes="%04d-%02d" % (hoje.year, hoje.month))))
         corpo = ("<style>%s</style>" % calendario.CSS
-                 + self._seletor_hosts("/calendario", nomes, agente, ano, mes))
+                 + self._seletor_hosts("/calendario", nomes, agente, ano, mes)
+                 + atalhos + calendario.resumo_das_siglas())
         corpo += calendario.render_mes(
             ano, mes, dias,
             link_dia=lambda d: _url(dia=d.isoformat()),
             link_mes=lambda a, m_: _url(mes="%04d-%02d" % (a, m_)),
             geral=not agente, dia_sel=dia_sel)
+        if not agente:
+            corpo += resumo_por_host(itens, minutos_do_mes=60 * 24 * 31)
         if dia_sel:
             corpo += calendario.render_lista_do_dia(
                 dia_sel, itens, _selo_tipo_captura,
@@ -1545,7 +3808,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<style>%s</style>" % calendario.CSS
                  + self._seletor_hosts("/timeline", nomes, agente, ano, mes)
-                 + "<p style='color:#777;font-size:12px'>Clique num dia para a "
+                 + "<p style='color:#a0a0a0;font-size:12px'>Clique num dia para a "
                    "lista de eventos daquele dia. A lista por janela recente "
                    "continua em <a href='%s'>ultima hora</a>.</p>"
                  % _url(min=60))
@@ -1566,15 +3829,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         Um laudo isolado responde como o host estava num instante. A pergunta
         que a investigacao faz e outra: o que mudou entre dois instantes.
         """
-        capturas = controller.db.get_history(0, time.time(),
-                                             agent_filter=agent_uuid)[:100]
+        todas = controller.db.get_history(0, time.time(),
+                                          agent_filter=agent_uuid)
+        capturas = todas[:100]
         if not capturas:
-            self._set_headers(status=404)
-            self.wfile.write(b"No captures for this agent yet.")
+            self._responde_erro(404, "Nenhuma captura deste agente ainda.")
             return
 
         linhas = ""
+        # [UX-018] Capturas consecutivas iguais (mesmo risco e mesmo tipo)
+        # ficam agrupadas sob a primeira, no padrao do Calendario: a lista
+        # longa de capturas identicas escondia a que mudou.
+        grupo = 0
+        chave_anterior = None
         for i, c in enumerate(capturas):
+            chave = (c.get("alert_score"), c.get("capture_type"))
+            repetida = (chave == chave_anterior)
+            if not repetida:
+                grupo += 1
+            chave_anterior = chave
             # Compara com a captura imediatamente anterior, que e a comparacao
             # pedida na esmagadora maioria das vezes. As demais ficam a um
             # clique, escolhendo outra linha de partida.
@@ -1589,9 +3862,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                      ) if anterior else ("<span title='E a captura mais antiga "
                                          "guardada deste agente: nao ha anterior "
                                          "com que comparar' "
-                                         "style='color:#555'>nenhuma anterior</span>")
+                                         "style='color:#949494'>nenhuma anterior</span>")
 
-            idade = ("<span style='color:#666;font-size:10px'>%s</span>"
+            idade = ("<span style='color:#949494;font-size:10px'>%s</span>"
                      % _human_age(time.time() - float(c["timestamp"] or 0)))
 
             # [C-149] O laudo como arquivo, por captura. E aqui que se escolhe
@@ -1602,19 +3875,42 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                       "href='/download/%s?capture=%s'>&#128190;</a>"
                       % (agent_uuid, c["id"]))
 
-            linhas += ("<tr class='item'><td style='color:#777;width:60px'>%s</td>"
-                       "<td>%s<br>%s</td><td style='color:#888;width:70px'>%s%%</td>"
+            iguais = 0
+            if not repetida:
+                for prox in capturas[i + 1:]:
+                    if (prox.get("alert_score"), prox.get("capture_type")) != chave:
+                        break
+                    iguais += 1
+            abre = ("<br><a href='#' class='grp-abre' data-grupo='%d' "
+                    "style='color:#7fb3d5;font-size:10px' "
+                    "onclick=\"document.querySelectorAll('tr.grp-%d').forEach("
+                    "function(t){t.classList.toggle('grp-oculta')});return false\">"
+                    "+%d captura(s) seguinte(s) iguais</a>" % (grupo, grupo, iguais)
+                    ) if iguais else ""
+            classe = ("item grp-%d grp-oculta" % grupo) if repetida else "item"
+            linhas += ("<tr class='" + classe + "'><td style='color:#a0a0a0;width:60px'>%s</td>"
+                       "<td>%s<br>%s%s</td><td style='color:#888;width:70px'>%s%%</td>"
                        "<td style='width:170px'>%s</td>"
                        "<td style='width:70px'>%s</td>"
                        "<td style='width:70px'>%s</td></tr>"
-                       % (c["id"], _fmt_ts(c["timestamp"]), idade,
+                       % (c["id"], _fmt_ts(c["timestamp"]), idade, abre,
                           round(c.get("cpu_avg") or 0, 1),
                           _selo_risco(c.get("alert_score")), botao, baixar))
 
-        tabela = ("<p style='color:#777;font-size:12px'>%d capturas. "
+        limite = ""
+        if len(todas) > len(capturas):
+            limite = ("<p class='aviso-limite' style='color:#ffd166;font-size:12px;"
+                      "border:1px solid #ffd166;padding:6px 10px;border-radius:3px'>"
+                      "Exibindo as %d capturas mais recentes de %d guardadas. As "
+                      "mais antigas continuam no banco e entram na comparacao "
+                      "pelo endereco /diff.</p>" % (len(capturas), len(todas)))
+        tabela = (limite + seletor_de_comparacao(agent_uuid, capturas)
+                  + "<p style='color:#a0a0a0;font-size:12px'>%d capturas. "
                   "A comparacao roda no servidor: o relatorio completo passa de "
                   "10MB e nao caberia no navegador.</p>"
-                  "<table><thead><tr><th>Captura</th>"
+                  "<style>.tab-historico thead th{position:sticky;top:0;"
+                  "background:#121212;z-index:3}tr.grp-oculta{display:none}</style>"
+                  "<table class='tab-historico'><thead><tr><th>Captura</th>"
                   "<th>Momento da captura</th><th>CPU media</th>"
                   "<th>Risco (pior processo)</th><th>Comparar</th>"
                   "<th>Baixar</th></tr></thead>"
@@ -1630,35 +3926,703 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "<a class='btn' href='/agent/%s' style='padding:3px 10px;"
                  "margin-left:6px' title='Abrir o relatorio da captura mais "
                  "recente'>&#128269; relatorio atual</a>"
+                 "<a class='btn' href='/custodia/%s' style='padding:3px 10px;"
+                 "margin-left:6px' title='Conferir a cadeia de custodia das "
+                 "capturas deste agente'>&#128279; conferir a cadeia</a>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  % (_identifica_agente(
                      next((a for a in (controller.db.get_fleet_status() or [])
                            if a.get("uuid") == agent_uuid), None), agent_uuid),
-                    agent_uuid, agent_uuid, _ajuda_risco()))
+                    agent_uuid, agent_uuid, agent_uuid, _ajuda_risco()))
 
         corpo = barra + self._render_timeline(controller, capturas) + tabela
         self._set_headers()
         self.wfile.write(self._pagina("Historico do agente", corpo).encode("utf-8"))
 
+    def _serve_custodia(self, controller, agent_uuid):
+        """
+        [C-171] Conferencia sob demanda da cadeia de custodia de um agente.
+
+        Mostra duas coisas: a serie inteira conferida agora (elos, digests e
+        continuidade da chave, lapides incluidas, porque a lapide guarda o elo)
+        e, por captura, o que o servidor conferiu na gravacao (conteudo contra o
+        digest, elo, chave). A assinatura nao e conferida e a tela diz por que.
+        """
+        linhas = controller.db.get_custody_rows(agent_uuid)
+        registros = [l["custody"] for l in linhas if l["custody"]]
+        ok, problemas = conferir_serie(registros)
+        sem_custodia = sum(1 for l in linhas if not l["custody"])
+        lapides = sum(1 for l in linhas if not l["has_payload"])
+        arquivos_frios = sorted(set(l["archive_file"] for l in linhas
+                                    if l.get("archive_file") and not l["has_payload"]))
+        arquivadas = sum(1 for l in linhas if l.get("archive_file") and not l["has_payload"])
+        conferidas = [l for l in linhas if l["check"]]
+        com_problema = [l for l in conferidas if l["check"].get("problemas")]
+
+        cor, estado = estado_da_serie(ok, len(registros), sem_custodia,
+                                      len(com_problema))
+        resumo = (
+            "<div style='border-left:4px solid %s;padding:8px 12px;"
+            "background:#1b1b1b;margin:10px 0'>"
+            "<b>Serie conferida agora:</b> %s, %d registro(s) de custodia, "
+            "%d captura(s) so com lapide (conteudo removido, elo preservado; %d delas "
+            "em arquivo frio: %s), "
+            "%d sem registro de custodia.<br>"
+            "<b>Conferencia na gravacao:</b> %d captura(s) conferida(s), %d com "
+            "problema. Capturas gravadas antes desta conferencia existir "
+            "aparecem como nao conferidas.<br>"
+            "<span style='color:#999'>Assinatura: %s.</span></div>"
+            % (cor, estado, len(registros),
+               lapides, arquivadas, _esc(", ".join(arquivos_frios) or "nenhum"),
+               sem_custodia, len(conferidas), len(com_problema),
+               _esc(ASSINATURA_NAO_CONFERIDA)))
+        if problemas:
+            resumo += ("<div style='color:#ff4d4d'>Rupturas na serie:<ul>%s"
+                       "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
+                                               for p in problemas[:50]))
+
+        if len(linhas) > LINHAS_CUSTODIA:
+            resumo += ("<p style='color:#999'>Tabela com as %d capturas mais "
+                       "recentes de %d; a serie acima foi conferida inteira.</p>"
+                       % (LINHAS_CUSTODIA, len(linhas)))
+        corpo_tab = ""
+        for l in reversed(linhas[-LINHAS_CUSTODIA:]):
+            c = l["check"] or {}
+            probs = c.get("problemas") or []
+            # Sem conferencia na gravacao, a coluna diz isso; "nada encontrado"
+            # so quando houve conferencia e ela nao achou problema (D-020).
+            texto_probs = ("; ".join(probs) if probs
+                           else "nada encontrado" if l["check"]
+                           else "nao conferida")
+            corpo_tab += (
+                "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+                "<td>%s</td><td style='color:%s'>%s</td></tr>"
+                % (l["id"], _fmt_ts(l["collected_at"]),
+                   "conteudo" if l["has_payload"] else "lapide",
+                   _esc(c.get("conteudo", "nao conferida")),
+                   _esc(c.get("elo", "nao conferida")),
+                   _esc(c.get("chave", "nao conferida")),
+                   "#ff4d4d" if probs else "#777",
+                   _esc(texto_probs)))
+        tabela = ("<table><thead><tr><th>Captura</th><th>Gravada em</th>"
+                  "<th>Guarda</th><th>Conteudo x digest</th><th>Elo</th>"
+                  "<th>Chave</th><th>Problemas</th></tr></thead><tbody>%s"
+                  "</tbody></table>" % corpo_tab)
+        corpo = ("<a class='btn' href='/history/%s'>&larr; historico</a>"
+                 % agent_uuid) + resumo + tabela
+        self._set_headers()
+        self.wfile.write(self._pagina("Cadeia de custodia",
+                                      corpo).encode("utf-8"))
+
+    def _serve_conformidade(self, controller, agent_uuid):
+        """[C-061, C-064, C-065] Rodadas do OpenSCAP, deriva e pedido por perfil."""
+        from src.core import scap
+        rodadas = controller.scap.rodadas(agent_uuid)
+        try:
+            pedidos = controller.commands.list_for(agent_uuid, limit=50)
+        except Exception:
+            pedidos = []
+        try:
+            distro = next((a.get("os_info") or "" for a in controller.db.get_fleet_status() or []
+                           if a.get("uuid") == agent_uuid), "")
+        except Exception:
+            distro = ""
+        try:
+            caps_host = (controller.db.get_capabilities() or {}).get(agent_uuid) or {}
+        except Exception:
+            caps_host = {}
+        filtro = (urlparse.parse_qs(urlparse.urlparse(self.path).query).get("perfil")
+                  or [""])[0]
+        if filtro and not _PERFIL_SCAP.match(filtro):
+            filtro = ""
+        corpo = corpo_da_conformidade(agent_uuid, rodadas,
+                                      perfil_scap_pedido("", controller.config), scap,
+                                      pedidos, distro, caps_host.get("coletas"),
+                                      caps_host.get("scap_conteudo"), filtro)
+        self._set_headers()
+        self.wfile.write(self._pagina("Conformidade (OpenSCAP)", corpo,
+                                      voltar="/agent/%s" % agent_uuid).encode("utf-8"))
+
+    def _serve_correcao_scap(self, controller, agent_uuid):
+        """[C-064, D-050] Script de correcao gerado pelo OpenSCAP, para baixar."""
+        args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        tipo = (args.get("tipo") or ["bash"])[0]
+        rodada = (args.get("rodada") or [""])[0]
+        # [AUD-140] So digitos ASCII: isdigit() aceita digitos de outros alfabetos.
+        if not re.match(r"^[0-9]{1,12}$", rodada):
+            self._responde_erro(400, "Rodada invalida.")
+            return
+        item = controller.scap.correcao(agent_uuid, int(rodada), tipo)
+        if not item or "texto" not in item:
+            self._responde_erro(404, "Esta rodada nao traz o script de correcao pedido.")
+            return
+        corpo = item["texto"].encode("utf-8")
+        try:
+            host = next((a.get("hostname") or "" for a in controller.db.get_fleet_status() or []
+                         if a.get("uuid") == agent_uuid), "")
+            ts = next((r["ts"] for r in controller.scap.rodadas(agent_uuid)
+                       if int(r["id"]) == int(rodada)), None)
+        except Exception:
+            host, ts = "", None
+        nome = nome_do_script_scap(host, ts, agent_uuid, rodada, tipo)
+        # [AUD-140] O script sai da evidencia do host: o download vai ao registro.
+        self._registrar_acesso(controller, agent_uuid, None,
+                               acao="baixou correcao do OpenSCAP")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _serve_executivo(self, controller, agent_uuid):
+        """[F-061] Pagina executiva da captura pedida (ou da mais recente)."""
+        from src.exporters.html_report import gerar_relatorio_executivo
+        captura_pedida = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                          .get("capture") or [None])[0]
+        data, tree, escolhido, _hist = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
+        dados = gerar_relatorio_executivo(data, tree, __version__,
+                                          link_tecnico=link).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _serve_pacotes(self, controller, agent_uuid):
+        """[UX-023] Pagina do inventario de pacotes da captura (ou da mais recente)."""
+        from src.exporters.pagina_pacotes import gerar_pagina_pacotes
+        captura_pedida = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                          .get("capture") or [None])[0]
+        data, _tree, escolhido, _hist = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        ident = int(escolhido.get("id"))
+        html = gerar_pagina_pacotes(data, __version__, agent_uuid, ident,
+                                    link_tecnico="/agent/%s?capture=%d" % (agent_uuid, ident))
+        if html is None:
+            self._responde_erro(404, "Esta captura nao traz o inventario de pacotes "
+                                "(agente anterior ao coletor, ou coletor desligado).")
+            return
+        dados = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _serve_sbom(self, controller, agent_uuid):
+        """[D-040] SBOM (CycloneDX 1.5 ou SPDX 2.3, JSON) de uma captura."""
+        import json as _json
+        args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        formato = (args.get("formato") or ["cyclonedx"])[0]
+        if formato not in FORMATOS_SBOM:
+            self._responde_erro(400, "Formato de SBOM invalido: use cyclonedx ou spdx.")
+            return
+        historico = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
+        if not historico:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        pedida = (args.get("capture") or [None])[0]
+        escolhido = historico[0]
+        if pedida is not None:
+            escolhido = next((c for c in historico if str(c.get("id")) == str(pedida)), None)
+            if escolhido is None:
+                self._responde_erro(404, "Captura nao encontrada para este agente.")
+                return
+        data = controller.decrypt(controller.db.get_snapshot_details(escolhido["id"]))
+        if not data:
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi "
+                                "possivel decifra-la.")
+            return
+        self._registrar_acesso(controller, agent_uuid, escolhido["id"])     # [C-184]
+        host = ""
+        for agente in (controller.db.get_agents() or []):
+            if str(agente.get("uuid")) == agent_uuid:
+                host = str(agente.get("hostname") or "")
+                break
+        documento = sbom_da_captura(data, formato, host or None, agent_uuid,
+                                    escolhido.get("id"))
+        if documento is None:
+            self._responde_erro(404, "Esta captura nao traz o inventario de pacotes "
+                                "(agente anterior ao coletor, ou coletor desligado).")
+            return
+        # Nome como o do relatorio: host e instante da coleta, so caracteres
+        # seguros para nome de arquivo e para o cabecalho.
+        host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
+        momento = _momento_utc_do_arquivo(escolhido.get("timestamp"))
+        nome = "sys-inspector_%s_%s_%s.json" % (host, momento, formato)
+        corpo = _json.dumps(documento, indent=1, sort_keys=True).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _serve_stix(self, controller, agent_uuid):
+        """Bundle STIX 2.1 dos achados de uma captura (pedida ou a mais recente)."""
+        import json as _json
+        from src.exporters.stix import bundle_da_captura
+        args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        historico = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
+        if not historico:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        pedida = (args.get("capture") or [None])[0]
+        escolhido = historico[0]
+        if pedida is not None:
+            escolhido = next((c for c in historico if str(c.get("id")) == str(pedida)), None)
+            if escolhido is None:
+                self._responde_erro(404, "Captura nao encontrada para este agente.")
+                return
+        data = controller.decrypt(controller.db.get_snapshot_details(escolhido["id"]))
+        if not data:
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi "
+                                "possivel decifra-la.")
+            return
+        self._registrar_acesso(controller, agent_uuid, escolhido["id"])     # [C-184]
+        host = ""
+        for agente in (controller.db.get_agents() or []):
+            if str(agente.get("uuid")) == agent_uuid:
+                host = str(agente.get("hostname") or "")
+                break
+        documento = bundle_da_captura(data, host or None, agent_uuid, escolhido.get("id"),
+                                      escolhido.get("timestamp") or time.time(), __version__)
+        if documento is None:
+            self._responde_erro(404, "Esta captura nao traz a lista de achados.")
+            return
+        host = re.sub(r"[^A-Za-z0-9._-]", "_", host)[:64] or "host"
+        momento = _momento_utc_do_arquivo(escolhido.get("timestamp"))
+        nome = "sys-inspector_%s_%s_stix.json" % (host, momento)
+        corpo = _json.dumps(documento, indent=1, sort_keys=True).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _serve_tres_camadas(self, controller, agent_uuid):
+        """[C-183] Visao em 3 camadas da captura pedida (ou da mais recente)."""
+        from src.exporters.visao_tres_camadas import gerar_visao_tres_camadas
+        captura_pedida = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                          .get("capture") or [None])[0]
+        data, _tree, escolhido, _hist = self._dados_da_captura(
+            controller, agent_uuid, captura_pedida)
+        if data is None:
+            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
+                                "captura recebida dele ainda.")
+            return
+        link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
+        dados = gerar_visao_tres_camadas(data, __version__,
+                                         link_tecnico=link).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _serve_detalhe(self, controller, agent_uuid, pid_texto):
+        """Detalhe de um processo de uma captura do agente (F-064)."""
+        from src.exporters.html_report import detalhe_de_um_processo
+        try:
+            pid = int(pid_texto)
+            captura = int((urlparse.parse_qs(urlparse.urlparse(self.path).query)
+                           .get("capture") or [""])[0])
+        except (TypeError, ValueError):
+            self._responde_erro(400, "PID ou captura invalidos.")
+            return
+        # A captura tem de ser deste agente, como na comparacao.
+        ids = set(c["id"] for c in controller.db.get_history(
+            0, time.time(), agent_filter=agent_uuid))
+        if captura not in ids:
+            self._responde_erro(404, "Captura nao encontrada para este agente.")
+            return
+        data = controller.decrypt(controller.db.get_snapshot_details(captura))
+        if data:
+            self._registrar_acesso(controller, agent_uuid, captura)        # [C-184]
+        if not data:
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi "
+                                "possivel decifra-la.")
+            return
+        html = detalhe_de_um_processo(data, self._rehydrate_tree(data), pid)
+        if html is None:
+            self._responde_erro(404, "Processo nao encontrado nesta captura.")
+            return
+        dados = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def _serve_cadencia(self, controller, agent_uuid):
+        """
+        [F-217, F-225] Janela da cadencia de um agente: o valor em vigor, como
+        o agente informou, e o formulario que enfileira a troca. A troca vale
+        para este agente ou, marcada a caixa, para todos.
+        """
+        agente = next((a for a in (controller.db.get_fleet_status() or [])
+                       if a.get("uuid") == agent_uuid), None)
+        if agente is None:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        atual = agente.get("capture_every")
+        ocioso = agente.get("idle_mode")
+        ocioso = None if ocioso is None else bool(ocioso)
+        valor = "" if atual is None else str(int(atual))
+
+        def _opcao(v, rotulo):
+            marcado = ((v == "1" and ocioso is True)
+                       or (v == "0" and ocioso is False))
+            return "<option value='%s'%s>%s</option>" % (
+                v, " selected" if marcado else "", rotulo)
+
+        corpo = (
+            "<p style='color:#ccc'>Host <b>%s</b>: %s.</p>"
+            "<p style='color:#999;font-size:12px'>%s</p>"
+            "<form method='post' action='/cmdcadencia/%s' style='display:grid;"
+            "gap:10px;max-width:420px;font-size:13px;color:#ccc'>"
+            "<label>%s<br>"
+            "<input name='capture_every' type='number' min='0' max='604800' "
+            "required value='%s' style='width:160px'></label>"
+            "<label>%s<br><select name='idle_mode'>"
+            "<option value=''>%s</option>%s%s</select></label>"
+            "<label><input type='checkbox' name='todos' value='1'> %s</label>"
+            "<button type='submit' class='btn' style='cursor:pointer;"
+            "background:transparent;width:max-content'>%s</button>"
+            "</form>"
+            % (_esc(agente.get("hostname") or agent_uuid),
+               _esc(texto_da_cadencia(atual, ocioso)),
+               _esc(t("Com o modo ocioso ligado, o agente so conversa com o "
+                      "servidor a cada ciclo e faz a captura pesada na cadencia "
+                      "abaixo (0 desliga: so por pedido). Com ele desligado, "
+                      "captura a cada ciclo e a cadencia nao se aplica. O agente "
+                      "valida o pedido, grava daemon.capture_every e "
+                      "daemon.idle_mode no proprio config.yaml e rele a "
+                      "configuracao; o desfecho aparece no Registro de "
+                      "comandos.")),
+               agent_uuid, _esc(t("Captura a cada (segundos, 0 ou 60 a 604800)")),
+               _esc(valor), _esc(t("Modo ocioso")), _esc(t("manter como esta")),
+               _opcao("1", t("ligado")), _opcao("0", t("desligado")),
+               _esc(t("aplicar a todos os agentes")), _esc(t("enfileirar"))))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Cadencia de captura"), corpo
+                                      ).encode("utf-8"))
+
+    def _enfileira_cadencia(self, controller, agent_uuid):
+        """Le o formulario, valida e enfileira a troca (um agente ou todos)."""
+        from src.utils.cadencia import validar_cadencia
+        tamanho = tamanho_do_corpo(self.headers)
+        corpo = self.rfile.read(tamanho).decode("utf-8", "replace") if tamanho else ""
+        campos = dict((k, v[0]) for k, v in urlparse.parse_qs(corpo).items())
+        aviso = "erro"
+        try:
+            valores = validar_cadencia({"capture_every": campos.get("capture_every"),
+                                        "idle_mode": campos.get("idle_mode")})
+        except ValueError as exc:
+            controller.logger.warning("[CMD] Cadence refused: %s", exc)
+            valores = None
+            aviso = "cadencia_invalida"
+        if valores is not None:
+            alvos = [agent_uuid]
+            if campos.get("todos") == "1":
+                alvos = [str(a.get("uuid")) for a in (controller.db.get_agents() or [])
+                         if id_valido(str(a.get("uuid")))]
+            postos = 0
+            for alvo in alvos:
+                try:
+                    controller.commands.enqueue(alvo, "cadence", params=valores,
+                                                requested_by=self._usuario_do_pedido(controller))
+                    postos += 1
+                except Exception as exc:
+                    controller.logger.error("[CMD] Cadence not queued for %s: %s",
+                                            alvo, exc)
+            controller.logger.info("[CMD] cadence %s queued for %d of %d agent(s)",
+                                   valores, postos, len(alvos))
+            aviso = "cadencia" if postos else "recusado"
+        self.send_response(302)
+        self.send_header("Location", "/?aviso=" + aviso)
+        self.end_headers()
+
+    def _ler_formulario(self):
+        """Campos do formulario do painel; corpo acima de 64 KB e ignorado (AUD-118)."""
+        tamanho = tamanho_do_corpo(self.headers)
+        if tamanho and tamanho > 65536:
+            return {}
+        corpo = self.rfile.read(tamanho).decode("utf-8", "replace") if tamanho else ""
+        return dict((k, v[0]) for k, v in urlparse.parse_qs(corpo).items())
+
+    def _serve_ocioso(self, controller, agent_uuid):
+        """[C-107 a C-115] Vitais, alarmes, rede, sugestoes e ajustes de um agente."""
+        from src.exporters.tela_ocioso import corpo_do_agente_ocioso
+        agente = next((a for a in (controller.db.get_fleet_status() or [])
+                       if a.get("uuid") == agent_uuid), None)
+        if agente is None:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        estado = controller.db.get_idle_state(agent_uuid)
+        serie = controller.db.get_heartbeats(agent_uuid, time.time() - 86400)
+        global_cfg = ((estado.get("heartbeat") or {}).get("escalada_global") or {})
+        corpo = corpo_do_agente_ocioso(agente, estado, serie, global_cfg,
+                                       controller.db.get_agent_settings(agent_uuid))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Agente ocioso"), corpo, refresh=60
+                                      ).encode("utf-8"))
+
+    def _serve_saude(self, controller):
+        """
+        Tela Saude [UX-037]: cartoes de resumo em palavras, ultimo contato de
+        cada host e, recolhidas no rodape, as mesmas metricas do /metrics.
+        """
+        from src.core.metricas import coletar, _agente_ativo
+        metricas = coletar(controller, __version__, epoch_do_last_seen=epoch_do_last_seen)
+        corpo = ("<style>%s</style>" % CSS_SAUDE) + cartoes_da_saude(metricas)
+        # (b) Ultimo contato por host, com a mesma regra de ativo da tela Hosts.
+        linhas = ""
+        try:
+            agora = time.time()
+            frota = sorted(controller.db.get_fleet_status() or [],
+                           key=lambda a: str(a.get("hostname") or "").lower())
+            for a in frota:
+                u = str(a.get("uuid") or "")
+                if not id_valido(u):
+                    continue
+                idade, ativo = _agente_ativo(a, agora, epoch_do_last_seen)
+                linhas += ("<tr><td><a href='/agent/%s'>%s</a></td>"
+                           "<td><span class='saude-estado %s'>%s</span></td>"
+                           "<td>%s</td><td class='saude-mono saude-fraco'>%s UTC</td>"
+                           "<td class='saude-fraco'>%s</td></tr>"
+                           % (_esc(u), _esc(a.get("hostname") or u[:8]),
+                              "ok" if ativo else "mudo",
+                              _esc(t("agente ativo") if ativo else t("agente mudo")),
+                              datetime.datetime.fromtimestamp(agora - idade)
+                              .strftime("%Y-%m-%d %H:%M:%S"),
+                              datetime.datetime.utcfromtimestamp(agora - idade)
+                              .strftime("%Y-%m-%d %H:%M:%S"),
+                              _esc(_human_age(max(0.0, idade)))))
+        except Exception as exc:
+            controller.logger.warning("[SAUDE] lista de hosts indisponivel: %s", exc)
+        corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela'>"
+                  "<thead><tr><th>%s</th><th>%s</th><th>%s</th><th>UTC</th><th>%s</th></tr>"
+                  "</thead><tbody>%s</tbody></table>"
+                  % (_esc(t("Ultimo contato por host")), _esc(t("Host")), _esc(t("Estado")),
+                     _esc(t("Ultimo contato (hora local)")), _esc(t("Ha quanto tempo")),
+                     linhas or "<tr><td colspan='5' class='saude-fraco'>%s</td></tr>"
+                     % _esc(t("Nenhum agente registrado."))))
+        # (c) Metricas tecnicas, recolhidas.
+        tecnicas = ""
+        for m in metricas:
+            if m.nome.endswith("_start_time_seconds"):
+                valor = "%s (%s)" % (_fmt_datahora(m.valor),
+                                     _esc(_human_age(time.time() - m.valor)))
+            elif m.nome.endswith("_bytes"):
+                valor = _esc("%.1f MB" % (m.valor / 1048576.0))
+            elif m.nome.endswith("_age_seconds"):
+                valor = _esc(_human_age(m.valor))
+            else:
+                valor = _esc(str(m.valor))
+            rot = ", ".join("%s=%s" % (k, v) for k, v in sorted(m.rotulos.items()))
+            tecnicas += ("<tr><td class='saude-mono'>%s</td><td class='saude-fraco'>%s</td>"
+                         "<td class='saude-num'>%s</td><td class='saude-fraco'>%s</td></tr>"
+                         % (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda)))
+        corpo += ("<details class='saude-tecnicas'><summary>%s</summary>"
+                  "<p class='saude-fraco'>%s</p><table class='saude-tabela'><thead><tr>"
+                  "<th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead>"
+                  "<tbody>%s</tbody></table></details>"
+                  % (_esc(t("Metricas tecnicas (/metrics)")),
+                     _esc(t("As mesmas metricas saem em /metrics, no formato do Prometheus "
+                            "(lido tambem pelo OpenTelemetry Collector), com um token da "
+                            "tela Conta no cabecalho Authorization: Bearer.")),
+                     _esc(t("Metrica")), _esc(t("Rotulos")), _esc(t("Valor")),
+                     _esc(t("Descricao")), tecnicas))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Saude do servidor"), corpo, refresh=60).encode("utf-8"))
+
+    def _serve_etiquetas(self, controller, agent_uuid):
+        """Formulario das etiquetas de um agente (ambiente, criticidade, dono)."""
+        from src.core.etiquetas import CRITICIDADES, TAMANHO_MAXIMO
+        agente = next((a for a in (controller.db.get_agents() or [])
+                       if a.get("uuid") == agent_uuid), None)
+        if agente is None:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        atuais = controller.db.get_agent_labels().get(agent_uuid) or {}
+        opcoes = "".join("<option value='%s'%s>%s</option>"
+                         % (c, " selected" if atuais.get("criticidade") == c else "", c)
+                         for c in ("",) + CRITICIDADES)
+        campo = ("<label style='display:block;margin:8px 0'>%s<br><input name='%s' "
+                 "value='%s' maxlength='%d' pattern='[A-Za-z0-9 ._@-]*' style='width:280px'>"
+                 "</label>")
+        corpo = ("<h2>%s: %s</h2>"
+                 "<form method='post' action='/cmdetiquetas/%s'>%s"
+                 "<label style='display:block;margin:8px 0'>%s<br>"
+                 "<select name='criticidade'>%s</select></label>%s"
+                 "<p style='color:#949494;font-size:12px'>%s</p>"
+                 "<button type='submit'>%s</button> <a href='/' style='color:#4ec9b0'>%s</a>"
+                 "</form>"
+                 % (_esc(t("Etiquetas")), _esc(agente.get("hostname") or agent_uuid),
+                    _esc(agent_uuid),
+                    campo % (_esc(t("Ambiente")), "ambiente", _esc(atuais.get("ambiente") or ""),
+                             TAMANHO_MAXIMO),
+                    _esc(t("Criticidade")), opcoes,
+                    campo % (_esc(t("Dono")), "dono", _esc(atuais.get("dono") or ""),
+                             TAMANHO_MAXIMO),
+                    _esc(t("Letras, numeros, espaco e . _ @ -, ate 40 caracteres. "
+                           "Campo vazio remove a etiqueta.")),
+                    _esc(t("Gravar")), _esc(t("Voltar para Hosts"))))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Etiquetas"), corpo).encode("utf-8"))
+
+    def _grava_etiquetas(self, controller, agent_uuid):
+        """Grava as etiquetas do formulario e volta para a tela Hosts."""
+        from src.core.etiquetas import validar
+        etiquetas = validar(self._ler_formulario())
+        if not any(a.get("uuid") == agent_uuid for a in (controller.db.get_agents() or [])):
+            # [AUD-167] Nao grava etiqueta de agente inexistente.
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        ok = controller.db.set_agent_labels(agent_uuid, etiquetas,
+                                            quem=self._usuario_do_pedido(controller))
+        controller.logger.info("[LABELS] %s -> %s (%s)", agent_uuid, etiquetas, ok)
+        self.send_response(302)
+        self.send_header("Location", "/?aviso=%s" % ("etiquetas" if ok else "erro"))
+        self.end_headers()
+
+    def _grava_escalada(self, controller, agent_uuid, so_sugestoes=False):
+        """Grava os ajustes do formulario (ou dispensa as sugestoes) e volta."""
+        from src.core.heartbeat import validar_ajustes
+        campos = self._ler_formulario()
+        aviso = "erro"
+        if so_sugestoes:
+            if controller.db.clear_suggestions(agent_uuid):
+                aviso = "sugestoes"
+        else:
+            ajustes = validar_ajustes(campos)
+            if controller.db.set_agent_settings(agent_uuid, ajustes,
+                                                quem=self._usuario_do_pedido(controller)):
+                controller.logger.info("[ESCALATION] Ajustes de %s gravados: %s",
+                                       agent_uuid, ajustes)
+                aviso = "escalada"
+        self.send_response(302)
+        self.send_header("Location", "/ocioso/%s?aviso=%s" % (agent_uuid, aviso))
+        self.end_headers()
+
+    def _aplica_retencao(self, controller):
+        """[C-116, C-118] Liga ou desliga o automatico, ou limpa agora."""
+        campos = self._ler_formulario()
+        tipo, acao = campos.get("tipo"), campos.get("acao")
+        quem = self._usuario_do_pedido(controller)
+        politica = RetentionPolicy(controller.db.db_path, controller.config)
+        aviso = "erro"
+        try:
+            if acao in ("ligar", "desligar"):
+                if politica.definir_automatico(tipo, acao == "ligar", quem=quem):
+                    aviso = "retencao"
+            elif acao == "limpar":
+                dias = campos.get("dias")
+                dias = int(dias) if dias not in (None, "") else None
+                if dias is None or 1 <= dias <= 36500:
+                    resultado = politica.limpar_agora(tipo, dias, quem=quem)
+                    controller.logger.warning("[RETENTION] Limpeza manual de %s: %s",
+                                              tipo, resultado)
+                    if "error" not in resultado:
+                        aviso = "retencao"
+        except (TypeError, ValueError) as exc:
+            controller.logger.warning("[RETENTION] Pedido recusado: %s", exc)
+        self.send_response(302)
+        self.send_header("Location", "/retencao?aviso=" + aviso)
+        self.end_headers()
+
+    def _serve_cenarios(self, controller):
+        """
+        [F-363] Todas as rodadas de cenario, de todos os hosts: quando, quanto
+        durou, em que estado esta e o link para o relatorio da captura dela.
+        """
+        nomes = dict((a.get("uuid"), a.get("hostname") or a.get("uuid"))
+                     for a in (controller.db.get_agents() or []))
+        rodadas = [c for c in (controller.commands.list_for(None, limit=200)
+                               or []) if c.get("command") == "chaos"]
+        # Historico lido UMA vez por agente, desde a rodada mais antiga dele;
+        # era uma consulta por linha (AUD-060).
+        capturas_por_agente = {}
+        for ag in set(c.get("agent_uuid") for c in rodadas):
+            entregas = [float(c["delivered_at"]) for c in rodadas
+                        if c.get("agent_uuid") == ag and c.get("delivered_at")]
+            capturas_por_agente[ag] = (controller.db.get_history(
+                min(entregas) - 5, time.time(), agent_filter=ag)
+                if entregas else [])
+        # Entrega da rodada SEGUINTE do mesmo agente, que limita a captura de
+        # cada rodada (a lista vem da mais recente para a mais antiga).
+        seguinte = {}
+        ultima_por_agente = {}
+        for c in rodadas:
+            ag = c.get("agent_uuid")
+            seguinte[c.get("id")] = ultima_por_agente.get(ag)
+            if c.get("delivered_at"):
+                ultima_por_agente[ag] = c["delivered_at"]
+        linhas = ""
+        for c in rodadas:
+            est = estado_da_rodada(c)
+            captura = captura_da_rodada(
+                c, capturas_por_agente.get(c.get("agent_uuid")),
+                ate=seguinte.get(c.get("id")))
+            linhas += (
+                "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+                % (_esc(nomes.get(c.get("agent_uuid"), c.get("agent_uuid"))),
+                   # [AUD-129] _fmt_datahora ja devolve HTML seguro (so a data).
+                   _fmt_datahora(c.get("created_at")),
+                   _esc(est["estado"]),
+                   render_faixa(est, c.get("agent_uuid"), captura,
+                                compacta=True)))
+        if not linhas:
+            linhas = ("<tr><td colspan='4' style='color:#a0a0a0;padding:20px'>"
+                      "Nenhuma rodada de cenario registrada.</td></tr>")
+        corpo = ("<p style='color:#999;font-size:12px'>Cada linha e uma rodada do "
+                 "gerador de cenarios de teste, usada para provar que as deteccoes "
+                 "funcionam: o cenario sobe no agente, a captura e feita com ele de pe, e o "
+                 "relatorio dessa captura traz a afericao (o que foi gerado contra o que foi "
+                 "detectado).</p>"
+                 # [F-070] A matriz junta todas as rodadas: o que o cenario
+                 # exercita contra o que a ferramenta detecta.
+                 "<p style='font-size:12px'><a class='btn' href='/cobertura'>"
+                 "Cobertura ATT&amp;CK: cenario x deteccao</a></p>"
+                 + legenda_das_cores() +
+                 "<table><thead><tr><th>Host</th><th>Pedido em</th>"
+                 "<th>Estado</th><th>Rodada</th></tr></thead><tbody>%s"
+                 "</tbody></table>" % linhas)
+        self._set_headers()
+        # Recarrega a cada 15 s: o estado da rodada (montando, ativo,
+        # encerrado) muda sem o operador fazer nada.
+        self.wfile.write(self._pagina("Cenarios de teste", corpo,
+                                      refresh=15).encode("utf-8"))
+
     def _serve_diff(self, controller):
         """Mostra o que mudou entre duas capturas do mesmo agente."""
         caminho, _, consulta = self.path.partition("?")
         agent_uuid = caminho.strip("/").split("/")[-1]
+        if not id_valido(agent_uuid):
+            self._recusa_id(agent_uuid)
+            return
         args = urlparse.parse_qs(consulta or "")
 
         try:
             id_a = int(args.get("a", [""])[0])
             id_b = int(args.get("b", [""])[0])
         except (ValueError, IndexError):
-            self._set_headers(status=400)
-            self.wfile.write(b"Informe as duas capturas a comparar.")
-            return
-
-        antes = controller.decrypt(controller.db.get_snapshot_details(id_a))
-        depois = controller.decrypt(controller.db.get_snapshot_details(id_b))
-        if not antes or not depois:
-            self._set_headers(status=404)
-            self.wfile.write(b"Capture not found or could not be decrypted.")
+            self._responde_erro(400, "Informe as duas capturas a comparar.")
             return
 
         # Momento de cada captura: comparar "#467 com #469" nao diz nada sobre
@@ -1666,6 +4630,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         momentos = dict((c["id"], c["timestamp"]) for c in
                         controller.db.get_history(0, time.time(),
                                                   agent_filter=agent_uuid))
+        # As duas capturas tem de ser do agente da URL. Ate 2026-11-20 a
+        # comparacao abria qualquer par de ids, inclusive de outro host, sob o
+        # nome do agente que estava no caminho.
+        if id_a not in momentos or id_b not in momentos:
+            self._responde_erro(404, "Captura nao encontrada para este agente.")
+            return
+
+        antes = controller.decrypt(controller.db.get_snapshot_details(id_a))
+        depois = controller.decrypt(controller.db.get_snapshot_details(id_b))
+        for ident, dados in ((id_a, antes), (id_b, depois)):               # [C-184]
+            if dados:
+                self._registrar_acesso(controller, agent_uuid, ident)
+        if not antes or not depois:
+            self._responde_erro(404, "Captura nao encontrada, ou nao foi possivel decifra-la.")
+            return
         ts_a = momentos.get(id_a)
         ts_b = momentos.get(id_b)
 
@@ -1705,7 +4684,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           "&#8627; criado por [%s] <code>%s</code></div>"
                           % (p.get("ppid"), _esc(pai[:110])))
             elif p.get("ppid"):
-                origem = ("<div style='color:#a06;font-size:11px'>"
+                origem = ("<div style='color:#e070b0;font-size:11px'>"
                           "&#8627; pai [%s] nao esta nesta captura: a origem se "
                           "perdeu</div>" % p.get("ppid"))
 
@@ -1716,7 +4695,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             motivos = origem + conexoes
             for r in (p.get("reasons") or []):
-                motivos += ("<div style='color:#a06; font-size:11px'>&bull; %s</div>"
+                motivos += ("<div style='color:#e070b0; font-size:11px'>&bull; %s</div>"
                             % _esc(r))
             for campo, val in (p.get("changes") or {}).items():
                 motivos += ("<div style='color:#7fb3d5;font-size:11px'>%s: "
@@ -1732,10 +4711,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "<td style='color:#888;width:70px'>%s</td>"
                     "<td><code>%s</code>%s</td>"
                     "<td style='width:150px;text-align:right'>%s</td></tr>"
-                    % (cor, p.get("pid"), selos, _esc(p.get("user") or "-"),
-                       _esc(p.get("duration") or "-"),
+                    % (cor, p.get("pid"), selos,
+                       _esc(p.get("user") or "nao registrado"),
+                       _esc(p.get("duration") or "nao registrado"),
                        _esc(p.get("cmd") or "(sem linha de comando)"),
                        motivos, selo))
+
+        # [UX-009] Cabecalho de cada tabela da comparacao.
+        cab_proc = ("<thead><tr><th>PID</th><th>Sinais</th><th>Usuario</th>"
+                    "<th>Duracao</th><th>Comando e origem</th>"
+                    "<th style='text-align:right'>Risco</th></tr></thead>")
+        cab_achado = ("<thead><tr><th>Severidade</th><th>Fonte</th>"
+                      "<th>Achado</th></tr></thead>")
 
         def _secao(titulo, explicacao, itens, cor, render, pais=None):
             """
@@ -1750,18 +4737,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 aviso = ("<p style='color:#ff4d4d;font-size:12px;margin:0 0 8px'>"
                          "&#128308; %d com risco alto.</p>" % criticos
                          ) if criticos else ""
-                corpo = aviso + "<table><tbody>%s</tbody></table>" % "".join(
+                cab = cab_proc if render is _linha_proc else cab_achado
+                corpo = aviso + ("<table>" + cab + "<tbody>%s</tbody></table>") % "".join(
                     render(i, cor, pais) if pais is not None else render(i, cor)
                     for i in itens[:300])
                 if len(itens) > 300:
-                    corpo += ("<p style='color:#666;font-size:11px'>Exibindo 300 "
+                    corpo += ("<p style='color:#949494;font-size:11px'>Exibindo 300 "
                               "de %d.</p>" % len(itens))
             else:
-                corpo = ("<p style='color:#555;font-size:12px;padding:6px 10px'>"
+                corpo = ("<p style='color:#949494;font-size:12px;padding:6px 10px'>"
                          "Nenhum.</p>")
             return ("<h3 style='font-weight:300;color:%s;margin-bottom:2px'>%s "
-                    "<span style='color:#666'>(%d)</span></h3>"
-                    "<p style='color:#777;font-size:11px;margin:0 0 8px'>%s</p>%s"
+                    "<span style='color:#949494'>(%d)</span></h3>"
+                    "<p style='color:#a0a0a0;font-size:11px;margin:0 0 8px'>%s</p>%s"
                     % (cor, titulo, len(itens), explicacao, corpo))
 
         def _linha_finding(f, cor):
@@ -1775,11 +4763,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return ("<div style='background:#252526;border-left:3px solid %s;"
                     "padding:10px 16px;min-width:120px'>"
                     "<div style='font-size:22px;color:%s'>%s</div>"
-                    "<div style='color:#777;font-size:10px;text-transform:uppercase'>"
+                    "<div style='color:#a0a0a0;font-size:10px;text-transform:uppercase'>"
                     "%s</div></div>" % (cor, cor, valor, rotulo))
 
-        cabecalho = (
-            "<p style='color:#777;font-size:12px'>Captura #%s (%s) &rarr; #%s (%s)"
+        lista_cap = controller.db.get_history(0, time.time(),
+                                              agent_filter=agent_uuid)[:100]
+        cabecalho = seletor_de_comparacao(agent_uuid, lista_cap, id_a, id_b) + (
+            "<p style='color:#a0a0a0;font-size:12px'>Captura #%s (%s) &rarr; #%s (%s)"
             "<br>%d processos antes, %d depois</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 26px'>"
             "%s%s%s%s%s</div>"
@@ -1840,6 +4830,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         "capture.taken": ("&#128248;", "#555", "captura"),
         "auth.session": ("&#128273;", "#c586c0", "sessao/autenticacao"),
         "command.executed": ("&#9881;", "#c586c0", "comando executado"),
+        "kernel.observed": ("&#128065;", "#9cdcfe", "visto pelas sondas fora da janela"),
+        "host.signal": ("&#128147;", "#ff9f43", "sinal do agente ocioso"),
+        "log.journald": ("&#128196;", "#b5cea8", "registro do journald"),
+        "log.auditd": ("&#128737;", "#d7ba7d", "registro do auditd"),
     }
 
     def _serve_timeline(self, controller):
@@ -1863,12 +4857,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # agentes, 300 eventos cobriam pouco mais de um minuto, de modo que um
         # cenario executado treze minutos antes ficava de fora e parecia nao ter
         # sido capturado.
-        minutos = int((args.get("min") or ["60"])[0])
-        limite = int((args.get("limit") or ["1500"])[0])
+        minutos = inteiro_da_consulta(args, "min", 60, 1, 60 * 24 * 366)
+        limite = inteiro_da_consulta(args, "limit", 1500, 1, 20000)
         desde = time.time() - (minutos * 60)
         # Tipos escolhidos pelo analista. Lista vazia significa "todos", e nao
         # "nenhum": a tela abre mostrando tudo.
         tipos = [t for t in (args.get("type") or []) if t]
+        # [UX-036] Filtros da barra fixa (severidade e busca) e pagina.
+        sev_filtro = (args.get("sev") or [""])[0]
+        if sev_filtro not in ("Critical", "High", "Medium", "Low", "Info"):
+            sev_filtro = ""
+        busca = (args.get("q") or [""])[0].strip()[:120]
+        pagina = inteiro_da_consulta(args, "pag", 1, 1, 100000)
 
         # [F-258] Sem recorte escolhido (janela, tipo, dia ou captura), a tela
         # abre no calendario de achados. Os botoes de janela continuam levando
@@ -1911,8 +4911,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         p.append(("hora", h))
                     if agente:
                         p.append(("agent", agente))
-                    for t in tipos:
-                        p.append(("type", t))
+                    for tipo in tipos:
+                        p.append(("type", tipo))
                     return "/timeline?" + urlparse.urlencode(p)
                 faixa_horas = calendario.render_horas_achados(
                     eventos_dia, _link_hora, hora_ev)
@@ -1956,12 +4956,40 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         if tipos:
             eventos = [ev for ev in eventos if ev["type"] in tipos]
+        if sev_filtro:
+            eventos = [ev for ev in eventos if (ev.get("severity") or "") == sev_filtro]
+        if busca:
+            b = busca.lower()
+            eventos = [ev for ev in eventos
+                       if b in (ev.get("subject") or "").lower()
+                       or b in json.dumps(ev.get("detail") or {}, default=str).lower()]
+        # [UX-036] Ultima captura de cada host na janela: destino dos cartoes
+        # da leitura da sequencia.
+        ultima_captura = {}
+        for ev in eventos:
+            if ev.get("capture_id") and ev.get("agent_uuid"):
+                atual = ultima_captura.get(ev["agent_uuid"])
+                if atual is None or ev["corrected_ts"] >= atual[0]:
+                    ultima_captura[ev["agent_uuid"]] = (ev["corrected_ts"], ev["capture_id"])
 
         nomes = {}
+        relogio_nao_medido = set()
         for a in (controller.db.get_fleet_status() or []):
             nomes[a.get("uuid")] = a.get("hostname") or (a.get("uuid") or "")[:8]
+            if not a.get("clock_measured"):
+                relogio_nao_medido.add(a.get("uuid"))
 
         topo = ""
+        # [C-093] Host com relogio nao medido na janela: a ordem entre hosts
+        # pode estar errada, e a tela diz em quais.
+        sem_relogio = sorted(set(nomes.get(ev.get("agent_uuid"), (ev.get("agent_uuid") or "")[:8])
+                                 for ev in eventos if ev.get("agent_uuid") in relogio_nao_medido))
+        if sem_relogio:
+            topo += ("<p class='aviso-relogio' style='color:#ffd166;font-size:12px'>%s %s</p>"
+                     % (_esc(t("Relogio nao medido (sem chrony) em:")),
+                        _esc(", ".join(sem_relogio) + ". " + t(
+                            "A ordem entre eventos de hosts diferentes pode estar "
+                            "errada por esse desvio."))))
         if conclusoes:
             itens = ""
             # [F-260] A mesma conclusao, repetida a cada captura, vira um cartao
@@ -1981,29 +5009,56 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           "font-weight:bold;margin-right:6px'>%s</span>"
                           % (risk.CORES.get(c.severity, "#888"), _esc(c.severity)))
                 selos += _selo_attck(c.technique)
-                itens += ("<div style='background:#2a1a1a;border-left:3px solid "
-                          "#ff4d4d;padding:10px 14px;margin-bottom:8px'>"
+                # [UX-036] Hosts da conclusao, cada um levando a linha do tempo
+                # dele e a captura mais recente dele nesta janela.
+                hosts_c = hosts_da_conclusao(c)
+                links_h = []
+                for h_uuid in hosts_c:
+                    nome_h = nomes.get(h_uuid, h_uuid[:8])
+                    cap = (ultima_captura.get(h_uuid) or (0, None))[1]
+                    links_h.append(
+                        "<a href='/timeline?agent=%s&amp;min=%d' style='color:#4ec9b0'>%s</a>%s"
+                        % (_esc(h_uuid), minutos, _esc(nome_h),
+                           (" <a href='/agent/%s?capture=%s' title='Abrir a captura #%s "
+                            "deste host' style='color:#9cdcfe;font-size:11px'>&#128269; "
+                            "#%s</a>" % (_esc(h_uuid), _esc(cap), _esc(cap), _esc(cap)))
+                           if cap else ""))
+                destino_c = ""
+                if len(hosts_c) == 1:
+                    cap = (ultima_captura.get(hosts_c[0]) or (0, None))[1]
+                    destino_c = ("/agent/%s?capture=%s" % (hosts_c[0], cap) if cap
+                                 else "/timeline?agent=%s&min=%d" % (hosts_c[0], minutos))
+                itens += ("<div class='cartao-leitura'%s style='background:#2a1a1a;"
+                          "border-left:3px solid #ff4d4d;padding:10px 14px;margin-bottom:8px'>"
                           "<div style='float:right'>%s</div>"
                           "<b style='color:#ff4d4d'>%s</b>"
+                          "<div style='font-size:11px;margin-top:3px;color:#a0a0a0'>%s %s</div>"
                           "<div style='color:#bbb;font-size:12px;margin-top:4px'>%s</div>"
                           "<div style='color:#6a9955;font-size:11px;margin-top:6px'>"
                           "&#8627; %s</div></div>"
-                          % (selos, _esc(c.title), _esc(c.description),
-                             _esc(c.recommendation)))
-            topo = ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
-                    "Leitura da sequencia</h3>"
-                    "<p style='color:#777;font-size:11px;margin:0 0 10px'>"
-                    "Sinais que isolados nao justificariam acao e que, juntos, "
-                    "descrevem uma so coisa. Nenhuma destas afirmacoes conclui "
-                    "comprometimento: dizem o que foi observado e o que "
-                    "verificar.</p>%s<hr style='border:none;border-top:1px "
-                    "solid #2a2a2a;margin:22px 0'>" % itens)
+                          % ((" data-href='%s' title='Abrir a captura deste achado'"
+                              % _esc(destino_c)) if destino_c else "",
+                             selos, _esc(c.title), _esc(t("Host(s):")),
+                             ", ".join(links_h) or _esc(t("nao identificado")),
+                             _esc(c.description), _esc(c.recommendation)))
+            topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
+                     "Leitura da sequencia</h3>"
+                     "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
+                     "Sinais que isolados nao justificariam acao e que, juntos, "
+                     "descrevem uma so coisa. Nenhuma destas afirmacoes conclui "
+                     "comprometimento: dizem o que foi observado e o que "
+                     "verificar.</p>%s<hr style='border:none;border-top:1px "
+                     "solid #2a2a2a;margin:22px 0'>" % itens)
 
         linhas = ""
         anterior = None
         # [F-266] O mesmo evento repetido a cada captura vira uma linha so,
         # na primeira ocorrencia, com "visto N vezes" abrivel.
         grupos_ev = agrupar_eventos(eventos)
+        total_linhas = len(grupos_ev)
+        paginas = max(1, (total_linhas + POR_PAGINA_TIMELINE - 1) // POR_PAGINA_TIMELINE)
+        pagina = min(pagina, paginas)
+        grupos_ev = grupos_ev[(pagina - 1) * POR_PAGINA_TIMELINE:pagina * POR_PAGINA_TIMELINE]
         for grupo in grupos_ev:
             ev = grupo[0]
             icone, cor, nome_tipo = self.ICONE_EVENTO.get(
@@ -2012,6 +5067,20 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # so "14:01:17" nao diz o dia e nao cruza com log de outro sistema,
             # que quase sempre esta em UTC.
             momento = _fmt_datahora(ev["corrected_ts"])
+            # [C-157] O segundo tempo do fato: quando a ferramenta o observou,
+            # dito so quando difere do instante em que ocorreu.
+            try:
+                observado = float(ev.get("observed_at") or 0)
+            except (TypeError, ValueError):
+                observado = 0
+            if observado and abs(observado - float(ev.get("ts") or 0)) > 60:
+                # [AUD-138] Mesmo desvio de relogio do host aplicado ao fato.
+                try:
+                    observado -= float(ev.get("clock_offset") or 0)
+                except (TypeError, ValueError):
+                    pass
+                momento += ("<div style='color:#949494;font-size:10px'>%s %s</div>"
+                            % (_esc(t("observado em")), _so_texto(_fmt_datahora(observado))))
 
             # Intervalo desde o evento anterior: e o que transforma uma lista em
             # sequencia legivel. "4s depois" diz mais que dois horarios.
@@ -2019,7 +5088,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if anterior is not None:
                 d = int(ev["corrected_ts"] - anterior)
                 if d:
-                    delta = ("<span style='color:#666;font-size:10px'>"
+                    delta = ("<span style='color:#949494;font-size:10px'>"
                              "+%ds</span>" % d)
             anterior = ev["corrected_ts"]
 
@@ -2068,7 +5137,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 contexto = ("<div style='color:#6a9955;font-size:10px'>%s</div>"
                             % " &middot; ".join(partes))
             if detalhe.get("signals"):
-                contexto += ("<div style='color:#a06;font-size:10px'>&bull; %s"
+                contexto += ("<div style='color:#e070b0;font-size:10px'>&bull; %s"
                              "</div>" % _esc(detalhe["signals"]))
             if detalhe.get("target"):
                 contexto += ("<div style='color:#888;font-size:10px'>"
@@ -2083,10 +5152,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             pivo = ""
             if detalhe.get("pid") and ev.get("agent_uuid"):
                 cap = ev.get("capture_id")
+                # [SEC-002] uuid e pid vem da captura do agente: escapados.
                 destino = ("/agent/%s%s#pid=%s"
-                           % (ev["agent_uuid"],
-                              ("?capture=%s" % cap) if cap else "",
-                              detalhe["pid"]))
+                           % (_esc(ev["agent_uuid"]),
+                              ("?capture=%s" % _esc(cap)) if cap else "",
+                              _esc(detalhe["pid"])))
                 pivo = ("<a href='%s' title='Abrir este processo na arvore da "
                         "captura de onde este evento saiu. Se ainda assim ele "
                         "nao aparecer, a propria tela avisa.' "
@@ -2099,7 +5169,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                   % (e["agent_uuid"], e["capture_id"])
                                   if e.get("capture_id") else None))
 
-            linhas += ("<tr class='item'>"
+            destino_linha = ("/agent/%s?capture=%s" % (ev["agent_uuid"], ev["capture_id"])
+                             if ev.get("capture_id") and ev.get("agent_uuid") else "")
+            linhas += ("<tr class='item'%%s>"
                        "<td style='width:90px;color:#888'>%s %s</td>"
                        "<td style='width:30px;color:%s' title='%s'>%s</td>"
                        "<td style='width:130px;color:#4ec9b0;font-size:11px'>%s</td>"
@@ -2111,15 +5183,22 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           _esc(nomes.get(ev["agent_uuid"], ev["agent_uuid"][:8])),
                           _esc((ev.get("subject") or "")[:150]), contexto,
                           attck, risco, pivo, desvio))
+            if destino_linha:
+                linhas = linhas.replace(
+                    "<tr class='item'%s>", "<tr class='item linha-clicavel' data-href='%s' "
+                    "title='Abrir a captura de onde este evento saiu'>"
+                    % _esc(destino_linha), 1)
+            else:
+                linhas = linhas.replace("<tr class='item'%s>", "<tr class='item'>", 1)
 
         if not linhas:
             if tipos or agente:
-                linhas = ("<tr><td colspan='7' style='color:#555;padding:30px;"
+                linhas = ("<tr><td colspan='7' style='color:#949494;padding:30px;"
                           "text-align:center'>Nenhum evento com os filtros "
                           "ativos. Ha %d evento(s) nesta janela sem filtro "
                           "algum.</td></tr>" % total_janela)
             else:
-                linhas = ("<tr><td colspan='7' style='color:#555;padding:30px;"
+                linhas = ("<tr><td colspan='7' style='color:#949494;padding:30px;"
                           "text-align:center'>Nenhum evento nesta janela. A "
                           "linha do tempo e derivada das capturas conforme elas "
                           "chegam.</td></tr>")
@@ -2150,9 +5229,59 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 params = [("min", min_ if min_ is not None else minutos)]
             if agent:
                 params.append(("agent", agent))
-            for t in (types or []):
-                params.append(("type", t))
+            for tipo in (types or []):
+                params.append(("type", tipo))
+            if sev_filtro:
+                params.append(("sev", sev_filtro))
+            if busca:
+                params.append(("q", busca))
             return "/timeline?" + urlparse.urlencode(params)
+
+        # [UX-036] Barra fixa: host, severidade e busca, mantendo o recorte.
+        ocultos = ""
+        if captura_txt.isdigit():
+            ocultos += "<input type='hidden' name='capture' value='%s'>" % _esc(captura_txt)
+        elif dia_txt:
+            ocultos += "<input type='hidden' name='dia' value='%s'>" % _esc(dia_txt)
+            if hora_ev is not None:
+                ocultos += "<input type='hidden' name='hora' value='%d'>" % hora_ev
+        else:
+            ocultos += "<input type='hidden' name='min' value='%d'>" % minutos
+        ocultos += "".join("<input type='hidden' name='type' value='%s'>" % _esc(tp)
+                           for tp in tipos)
+        opcoes_host = "<option value=''>%s</option>" % _esc(t("todos os hosts"))
+        opcoes_host += "".join("<option value='%s'%s>%s</option>"
+                               % (_esc(u), " selected" if u == agente else "", _esc(n))
+                               for u, n in sorted(nomes.items(), key=lambda kv: kv[1].lower()))
+        opcoes_sev = "<option value=''>%s</option>" % _esc(t("todas"))
+        opcoes_sev += "".join("<option value='%s'%s>%s</option>"
+                              % (s, " selected" if s == sev_filtro else "",
+                                 _esc(t(NOME_DA_SEVERIDADE.get(s, s))))
+                              for s in ("Critical", "High", "Medium", "Low", "Info"))
+        barra_fixa = ("<form method='get' action='/timeline' class='barra-filtros-timeline'>%s"
+                      "<label>%s <select class='si-campo' name='agent' "
+                      "onchange='this.form.submit()'>%s</select></label>"
+                      "<label>%s <select class='si-campo' name='sev' "
+                      "onchange='this.form.submit()'>%s</select></label>"
+                      "<label>%s <input class='si-campo' type='search' name='q' value='%s' "
+                      "placeholder='%s'></label><button type='submit' class='btn'>%s</button>"
+                      "</form>"
+                      % (ocultos, _esc(t("Host")), opcoes_host, _esc(t("Severidade")),
+                         opcoes_sev, _esc(t("Busca")), _esc(busca),
+                         _esc(t("comando, caminho, usuario")), _esc(t("Filtrar"))))
+
+        def _url_pagina(p):
+            base = _url(agent=agente, types=tipos)
+            return base + "&pag=%d" % p
+        paginacao = ""
+        if paginas > 1:
+            paginacao = ("<div class='paginacao'>%s %s %d %s %d (%d %s) %s</div>"
+                         % (("<a class='btn' href='%s'>&larr;</a>" % _url_pagina(pagina - 1))
+                            if pagina > 1 else "",
+                            _esc(t("Pagina")), pagina, _esc(t("de")), paginas, total_linhas,
+                            _esc(t("linhas")),
+                            ("<a class='btn' href='%s'>&rarr;</a>" % _url_pagina(pagina + 1))
+                            if pagina < paginas else ""))
 
         atalhos = ""
         for m, rotulo in ((15, "15min"), (60, "1h"), (360, "6h"), (1440, "24h")):
@@ -2178,7 +5307,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             chips += ("<a href='%s' title='%s: %s' style='display:inline-block;"
                       "margin:0 6px 6px 0;padding:3px 9px;border-radius:12px;"
                       "font-size:11px;text-decoration:none;border:1px solid %s;"
-                      "color:%s;background:%s'>%s %s <span style='color:#777'>"
+                      "color:%s;background:%s'>%s %s <span style='color:#a0a0a0'>"
                       "%d</span></a>"
                       % (destino, _esc(nome),
                          "clique para remover este filtro" if ligado
@@ -2242,17 +5371,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                   "<span style='margin-left:auto'>%s</span></div>%s"
                   % (atalhos, chips, _ajuda_risco(), limpar))
 
-        corpo = (voltar_cal + "<style>%s</style>" % calendario.CSS
-                 + faixa_horas + barras + topo
-                 + "<p style='color:#777;font-size:12px'>%d eventos no total; "
+        corpo = (voltar_cal + "<style>%s%s</style>" % (calendario.CSS, CSS_TIMELINE)
+                 + barra_fixa + faixa_horas + barras + topo + paginacao
+                 + "<p style='color:#a0a0a0;font-size:12px'>%s; "
                    "%d %s, em %d linha(s): o evento repetido aparece uma "
                    "vez, com a contagem. Ordem cronologica corrigida "
                    "pelo desvio de relogio de cada host. A correlacao acima "
                    "analisa exatamente esta janela. O simbolo &#8631; leva do "
                    "evento ao processo na arvore do relatorio.</p>"
                    "<table>%s<tbody>%s</tbody></table>"
-                   % (stats["total"], total_janela, recorte,
-                      len(grupos_ev), cabecalho_tabela, linhas))
+                   % (("%d eventos no total" % stats["total"])
+                      if stats.get("total") is not None
+                      else "total de eventos nao pode ser lido (ver o log do "
+                           "servidor)", total_janela, recorte,
+                      total_linhas, cabecalho_tabela, linhas)
+                 + paginacao + JS_LINHA_CLICAVEL)
 
         # [F-258] Quando o recorte tem mais eventos do que o limite exibido,
         # dizer. Ate 2026-10-10 a tela dizia "1500 no dia" num dia com mais,
@@ -2307,7 +5440,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         % (_esc(titulo), cor, cor, texto))
 
             if not caps:
-                deteccao = ("<span style='color:#777;font-size:11px'>ainda nao "
+                deteccao = ("<span style='color:#a0a0a0;font-size:11px'>ainda nao "
                             "reportou (agente anterior a esta versao)</span>")
             else:
                 deteccao = (
@@ -2321,22 +5454,29 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             "Muda como conteiner e limite de recurso sao identificados"))
 
             if not caps:
-                cenario = "-"
+                # D-020: traco solto nao diz se e vazio ou nao medido (AUD-036B).
+                cenario = ("<span style='color:#949494;font-size:11px'>capacidades "
+                           "nao informadas pelo agente</span>")
             elif faltando:
+                from src.core import pacotes_requisitos
                 cenario = ("<span style='color:#ffd166;font-size:11px'>limitado: "
-                           "falta %s</span>" % _esc(", ".join(faltando)))
+                           "falta %s</span><ul class='como-instalar' style='font-size:10px;"
+                           "color:#c8d6e5;margin:2px 0 0 14px;padding:0'>%s</ul>"
+                           % (_esc(", ".join(faltando)), "".join(
+                               "<li>%s</li>" % _esc(pacotes_requisitos.instrucao(f, a.get("os_info")))
+                               for f in faltando)))
             else:
                 cenario = ("<span style='color:#6bcB77;font-size:11px'>"
                            "completo</span>")
 
             linhas += ("<tr class='item'><td style='width:240px'>%s</td>"
                        "<td style='color:#888;font-size:11px'>%s"
-                       "<div style='color:#666;font-size:10px'>%s</div></td>"
-                       "<td>%s</td><td>%s</td></tr>"
-                       % (_identifica_agente(a, uuid),
+                       "<div style='color:#949494;font-size:10px'>%s</div></td>"
+                       "<td>%s</td><td>%s</td><td>%s</td></tr>"
+                       % (_identifica_agente(a, uuid, compacto=True),
                           _esc(a.get("os_info") or "nao informado"),
                           _esc(detectar.get("kernel") or "kernel nao reportado"),
-                          deteccao, cenario))
+                          deteccao, cenario, coletas_com_instalacao(caps, a.get("os_info"))))
 
         ajuda = _bolha_ajuda(
             "Duas perguntas diferentes",
@@ -2358,11 +5498,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<div class='controles'>"
                  "<span class='rotulo'>Capacidades dos hosts</span>"
-                 "<span style='color:#777;font-size:11px'>%d agente(s). "
-                 "Verde = disponivel; vermelho = ausente.</span>"
+                 "<span style='color:#a0a0a0;font-size:11px'>%d agente(s). O que cada "
+                 "host consegue medir (BTF verde: motor CO-RE, sem compilador) e exercitar. "
+                 "Cenario de teste limitado so diz que faltam ferramentas para as "
+                 "simulacoes; a captura normal nao muda. Verde = disponivel; vermelho = "
+                 "ausente.</span>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  "<table><thead><tr><th>Agente</th><th>Sistema</th>"
-                 "<th>Deteccao</th><th>Cenario de teste</th></tr></thead>"
+                 "<th>Deteccao</th><th>Cenario de teste</th>"
+                 "<th title='Coletas pedidas sob demanda que dependem de pacote no host'>"
+                 "Coletas que dependem de instalacao</th></tr></thead>"
                  "<tbody>%s</tbody></table>" % (len(agentes), ajuda, linhas))
 
         self._set_headers()
@@ -2402,7 +5547,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             linhas += ("<tr class='item'><td style='width:240px'>%s</td>"
                        "<td style='color:%s;font-weight:bold'>%s</td>"
                        "<td>%s</td><td>%s</td></tr>"
-                       % (_identifica_agente(a, uuid),
+                       % (_identifica_agente(a, uuid, compacto=True),
                           "#ffd166" if pendentes else "#666", pendentes,
                           prioridade, botoes))
 
@@ -2424,15 +5569,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Os tres blocos respondem de imediato se a fila esta em dia. "0 na
         # fila" espalhado por quatro linhas nao responde isso.
         def _bloco(rotulo, valor, cor, titulo):
+            # [UX-030] Barra compacta: numero e rotulo na mesma linha.
             return ("<div title='%s' style='background:var(--drk);"
-                    "border-left:3px solid %s;padding:10px 16px;min-width:120px'>"
-                    "<div style='font-size:22px;color:%s'>%s</div>"
-                    "<div style='color:#777;font-size:10px;"
-                    "text-transform:uppercase'>%s</div></div>"
+                    "border-left:3px solid %s;padding:4px 12px;display:flex;"
+                    "align-items:baseline;gap:8px'>"
+                    "<span style='font-size:16px;color:%s'>%s</span>"
+                    "<span style='color:#a0a0a0;font-size:10px;"
+                    "text-transform:uppercase'>%s</span></div>"
                     % (_esc(titulo), cor, cor, valor, rotulo))
 
-        painel = ("<div style='display:flex;gap:10px;flex-wrap:wrap;"
-                  "margin:0 0 18px'>%s%s%s</div>"
+        painel = ("<div style='display:flex;gap:8px;flex-wrap:wrap;"
+                  "margin:0 0 10px'>%s%s%s</div>"
                   % (_bloco("aguardando", stats["pending"],
                             "#ffd166" if stats["pending"] else "#666",
                             "Capturas recebidas e ainda nao gravadas"),
@@ -2446,8 +5593,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = ("<div class='controles'>"
                  "<span class='rotulo'>Fila de ingestao</span>"
-                 "<span style='color:#777;font-size:11px'>Numero menor e "
-                 "atendido primeiro. O padrao e 50.</span>"
+                 "<span style='color:#a0a0a0;font-size:11px'>Ordem em que o servidor grava "
+                 "as capturas quando varios hosts enviam ao mesmo tempo: numero menor e "
+                 "atendido primeiro (padrao 50). Os botoes so mudam algo quando ha "
+                 "capturas aguardando.</span>"
                  "<span style='margin-left:auto'>%s</span></div>%s"
                  "<table><thead><tr><th>Agente</th>"
                  "<th>Na fila</th><th>Prioridade</th><th>Ordem</th></tr></thead>"
@@ -2472,10 +5621,35 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Filtro por agente, vindo do badge da fila de comandos na Manager. E o
         # caminho de recuperacao: o operador clica no numero, ve o que esta preso
         # naquele host e age ali mesmo, sem precisar mexer no banco por fora.
-        agente_filtro = ""
-        if "agent=" in self.path:
-            agente_filtro = self.path.split("agent=")[1].split("&")[0].strip()
-        registros = commands.list_for(agente_filtro or None, limit=200)
+        # [AUD-155] Parametros lidos por parse_qs, nao por split da URL.
+        consulta = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        agente_filtro = (consulta.get("agent") or [""])[0].strip()
+        # [UX-031] Filtro rapido por estado (?estado=pendentes|concluidos|falhas),
+        # aplicado no banco antes do limite (AUD-153).
+        filtro_estado = (consulta.get("estado") or [""])[0]
+        estados_do_filtro = {"pendentes": ("PENDING", "SENT"), "concluidos": ("DONE",),
+                             "falhas": ("FAILED", "CANCELLED")}
+        registros = commands.list_for(agente_filtro or None, limit=200,
+                                      status_in=estados_do_filtro.get(filtro_estado))
+        base_filtro = "/log?" + (("agent=%s&amp;" % _esc(urlparse.quote(agente_filtro, safe="")))
+                                 if agente_filtro else "")
+        chips_html = (
+            "<div style='color:#a0a0a0;font-size:12px;margin:0 0 8px'>Todos os pedidos "
+            "enviados do servidor aos agentes (captura, cenario de teste, OpenSCAP, cadencia, "
+            "reinicio), com quem pediu e o desfecho.</div><div style='margin:0 0 10px'>"
+            + " ".join("<a class='btn' href='%sestado=%s' style='%s'>%s</a>"
+                       % (base_filtro, v, "background:#333;" if filtro_estado == v else "",
+                          r) for v, r in (("", "Todos"), ("pendentes", "Pendentes"),
+                                          ("concluidos", "Concluidos"),
+                                          ("falhas", "Falhas")))
+            # [UX-032] Cancelar em lote o que aguarda, na visao de pendentes.
+            + ((" <a href='/cmdclear/todos' class='btn-warn' style='margin-left:14px;"
+                "color:#ff8c42;text-decoration:none' title='Cancela os pedidos que ainda "
+                "aguardam, em todos os agentes; nao afeta um pedido ja entregue'>"
+                "&#128465; cancelar todos os que aguardam</a>")
+               if filtro_estado == "pendentes" and not agente_filtro
+               and any(r.get("status") == "PENDING" for r in registros) else "")
+            + "</div>")
 
         # Identidade legivel de cada agente, buscada uma vez.
         frota = {}
@@ -2493,7 +5667,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         recorte_html = ""
         if agente_filtro:
             aguardando = commands.pending_count(agente_filtro)
-            nome = _identifica_agente(frota.get(agente_filtro), agente_filtro)
+            nome = _identifica_agente(frota.get(agente_filtro), agente_filtro, compacto=True)
             botao = ""
             if aguardando:
                 botao = ("<a href='/cmdclear/%s' class='btn-warn' "
@@ -2508,7 +5682,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "font-size:12px'>"
                 "<b style='color:#4ec9b0'>Fila de comandos</b> de %s "
                 "&nbsp;&middot;&nbsp; <b>%d</b> aguardando o agente perguntar%s"
-                "<div style='color:#777;font-size:11px;margin-top:5px'>"
+                "<div style='color:#a0a0a0;font-size:11px;margin-top:5px'>"
                 "Esta e a fila de COMANDOS (pedidos esperando o agente). Nao "
                 "confundir com a fila de INGESTAO (capturas esperando gravacao "
                 "no servidor), que fica na tela Fila."
@@ -2532,12 +5706,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         linhas = ""
         for r in registros:
             cor = cores.get(r["status"], "#888")
-            duracao = "-"
+            # D-020: o traco solto virou o estado de fato (AUD-036B).
+            cinza = "<span style='color:#949494'>%s</span>"
             if r.get("delivered_at") and r.get("finished_at"):
                 duracao = "%ds" % int(r["finished_at"] - r["delivered_at"])
-            espera = "-"
+            elif r.get("delivered_at"):
+                duracao = cinza % "sem desfecho ainda"
+            else:
+                duracao = cinza % "nao entregue"
             if r.get("delivered_at"):
                 espera = "%ds" % int(r["delivered_at"] - r["created_at"])
+            else:
+                espera = cinza % "aguardando o agente"
 
             icone, explicacao, tecnica = ACOES.get(
                 r["command"], ("&#9881;", "Acao sem descricao nesta versao.", ""))
@@ -2552,7 +5732,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # isso, o registro diz que algo aconteceu e obriga o analista a
             # procurar o efeito em outra tela, a mao.
             resultado = _esc((r.get("result") or "")[:120]) or (
-                "<span style='color:#555'>sem resultado</span>")
+                "<span style='color:#949494'>sem resultado</span>")
             atalhos = ""
             if r.get("agent_uuid"):
                 quando = r.get("finished_at") or r.get("created_at") or 0
@@ -2589,7 +5769,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                            % (r["id"], _esc(r.get("agent_uuid") or ""))) + atalhos
 
             linhas += ("<tr class='item'>"
-                       "<td style='color:#777;width:40px'>%s</td>"
+                       "<td style='color:#a0a0a0;width:40px'>%s</td>"
                        "<td style='color:#4ec9b0;width:110px'>%s</td>"
                        "<td style='width:220px'>%s</td>"
                        "<td style='color:%s; font-weight:bold;width:80px'>%s</td>"
@@ -2599,14 +5779,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='color:#888;width:90px'>%s</td>"
                        "<td style='color:#aaa; font-size:11px'>%s%s</td></tr>"
                        % (r["id"], acao,
-                          _identifica_agente(frota.get(r["agent_uuid"]),
-                                             r["agent_uuid"]),
+                          _identifica_agente(frota.get(r["agent_uuid"]), compacto=True, uuid=r["agent_uuid"]),
                           cor, r["status"], _fmt_datahora(r["created_at"]),
-                          espera, duracao, r.get("requested_by") or "-",
+                          espera, duracao,
+                          _esc(r.get("requested_by") or "nao registrado"),
                           resultado, atalhos))
 
         if not linhas:
-            linhas = ("<tr><td colspan='9' style='color:#555; padding:30px; "
+            linhas = ("<tr><td colspan='9' style='color:#949494; padding:30px; "
                       "text-align:center'>Nenhum pedido registrado.</td></tr>")
 
         ajuda = _bolha_ajuda(
@@ -2627,10 +5807,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "relatorio, a lista de capturas e a janela da linha do tempo que cobre "
             "aquele momento.</div>" % STUCK_LIMIT)
 
-        corpo = (recorte_html
+        corpo = (recorte_html + chips_html
                  + "<div class='controles'>"
                  "<span class='rotulo'>Registro de comandos</span>"
-                 "<span style='color:#777;font-size:11px'>%d pedido(s), do mais "
+                 "<span style='color:#a0a0a0;font-size:11px'>%d pedido(s), do mais "
                  "recente para o mais antigo. Recarrega sozinho a cada 15s."
                  "</span><span style='margin-left:auto'>%s</span></div>"
                  "<table><thead><tr><th>#</th><th>Acao</th><th>Agente</th>"
@@ -2665,12 +5845,35 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Mais comprometido primeiro: a ordem responde "por onde comeco?".
         agents = sorted(agents, key=_risk, reverse=True)
 
+        # Etiquetas e filtro por ambiente, criticidade e dono (?ambiente=...).
+        from src.core.etiquetas import CAMPOS as _CAMPOS_ET, casa, filtro_do_pedido
+        try:
+            etiquetas_todos = db.get_agent_labels() or {}
+        except Exception:
+            etiquetas_todos = {}
+        filtro_et = filtro_do_pedido(urlparse.parse_qs(urlparse.urlparse(self.path).query))
+        if filtro_et:
+            agents = [a for a in agents if casa(etiquetas_todos.get(a.get('uuid')), filtro_et)]
+        valores_et = dict((c, sorted(set(str(e.get(c)) for e in etiquetas_todos.values()
+                                         if e.get(c)), key=str.lower)) for c in _CAMPOS_ET)
+
         rows = ""
+        faixas_topo = []
+        # [UX-032] Capacidades de todos, lidas uma vez: dizem se o agente roda
+        # em conteiner, para o selo na linha.
+        # Falha na leitura so tira o selo; a tela continua.
+        try:
+            capacidades_todos = db.get_capabilities() or {}
+        except Exception:
+            capacidades_todos = {}
         for a in agents:
             uuid = a.get('uuid', '')
             host = a.get('hostname') or "Unknown Host"
             ip = a.get('ip_address') or "Unknown IP"
             seen = a.get('last_seen', '')
+            # [UX-037] Chaves de ordenacao da linha (o texto exibido nao ordena).
+            chave_seen = 0.0
+            chave_next = 1e12
 
             # last_seen vem do CURRENT_TIMESTAMP do SQLite, que e UTC. O resto
             # do laudo usa a hora local do host, e misturar fusos numa
@@ -2678,19 +5881,23 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # do tempo. O horario e comparado em UTC e exibido com o fuso
             # explicito, para nao restar ambiguidade.
             try:
-                last_ts = datetime.datetime.strptime(seen, "%Y-%m-%d %H:%M:%S")
-                idade = (datetime.datetime.utcnow() - last_ts).total_seconds()
+                # [F-413] O texto gravado (UTC) vira epoch direto, sem ler o
+                # relogio. Antes o fuso saia de now() - utcnow(), duas leituras
+                # em sequencia: a diferenca de microssegundos entre elas levava
+                # o resultado ao segundo anterior conforme o instante, e o
+                # carimbo UTC exibido ficava um segundo antes do gravado.
+                local_epoch = epoch_do_last_seen(seen)
+                idade = time.time() - local_epoch
+                chave_seen = local_epoch
                 is_online = idade < 90
                 # A coluna mostra a hora LOCAL curta, que e a que o analista
                 # compara com o relogio dele. O carimbo completo em UTC, que
                 # nao pode faltar num laudo, vai em letra miuda junto do host.
-                local = last_ts + (datetime.datetime.now() - datetime.datetime.utcnow())
                 # Data e hora completas, local e UTC, no MESMO formato das
                 # demais telas (linha do tempo, comandos, laudo). Antes esta
                 # coluna mostrava so a hora local curta ("22:01:23"), que nao diz
                 # o dia; a idade legivel ("35s ago") continua ao lado.
-                local_epoch = local.timestamp()
-                seen = ("%s<div style='color:#777;font-size:10px'>(%s)</div>"
+                seen = ("%s<div style='color:#a0a0a0;font-size:10px'>(%s)</div>"
                         % (_fmt_datahora(local_epoch), _human_age(idade)))
                 seen_full = ""
 
@@ -2701,6 +5908,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 ciclo = int(a.get('cycle_seconds') or 0)
                 if ciclo:
                     restante = ciclo - idade
+                    chave_next = restante
                     # Atrasar um ciclo inteiro ainda e tolerado; dois ja indica
                     # que o agente parou de conversar.
                     is_online = idade < (ciclo * 2)
@@ -2711,14 +5919,29 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         proximo = "atrasado %s" % _human_age(-restante).replace(" ago", "")
                         cor = "#ffd166" if idade < ciclo * 2 else "#ff4d4d"
                     proximo_html = ("<div style='color:%s; font-size:11px'>%s</div>"
-                                    "<div style='color:#777; font-size:10px'>ciclo %ss</div>"
+                                    "<div style='color:#a0a0a0; font-size:10px'>ciclo %ss</div>"
                                     % (cor, proximo, ciclo))
                 else:
-                    proximo_html = "<span style='color:#555'>-</span>"
+                    proximo_html = "<span style='color:#949494'>-</span>"
+                # [F-225] A cadencia leva a janela onde ela se muda.
+                ocioso = a.get('idle_mode')
+                proximo_html += (
+                    "<a class='link-cadencia' href='/cadencia/%s' title='%s' "
+                    "style='color:#4ec9b0;font-size:10px;text-decoration:none'>"
+                    "&#9881; %s</a>"
+                    % (_esc(a.get('uuid')),
+                       _esc(t("Ver e mudar a cadencia de captura deste agente")),
+                       _esc(texto_da_cadencia(
+                        a.get('capture_every'),
+                        None if ocioso is None else bool(ocioso)))))
+                # [C-107 a C-115, F-452] Painel do agente ocioso, com o selo
+                # do pior alarme recente, as sugestoes e a idade do heartbeat.
+                from src.exporters.tela_ocioso import selo_do_ocioso
+                proximo_html += selo_do_ocioso(a)
             except Exception:
                 is_online = str(a.get('status', '')).upper() == 'ONLINE'
                 seen_full = ""
-                proximo_html = "<span style='color:#555'>-</span>"
+                proximo_html = "<span style='color:#949494'>-</span>"
 
             # Quantos pedidos aguardam este agente perguntar. Deixa claro que a
             # acao foi enfileirada e ainda nao executada: o servidor nao alcanca
@@ -2748,6 +5971,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # separado da cadencia automatica da coluna Next. Ver _selo_comando.
             historico = db_commands.list_for(uuid, limit=1) if db_commands else []
             cmd_state = _selo_comando(historico[0]) if historico else ""
+            # Rodada de cenario: faixa na linha e, se em andamento, no topo do
+            # painel (F-357). Some da linha so quando nunca houve cenario.
+            faixa, est_cen = faixa_do_ultimo_cenario(
+                db, db_commands, uuid, compacta=True)
+            cmd_state += faixa
+            if est_cen and est_cen["estado"] in (ATIVO, MONTANDO, AGUARDANDO):
+                faixas_topo.append(faixa_do_ultimo_cenario(
+                    db, db_commands, uuid, host=a.get('hostname') or uuid)[0])
 
             fqdn = a.get('fqdn') or ""
             # FQDN em COLUNA propria (pedido do Mario): SEMPRE mostra o valor
@@ -2768,16 +5999,20 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             % _esc(fqdn))
             else:
                 fqdn_col = ("<span title='host sem FQDN resolvivel (sem dominio "
-                            "configurado)' style='color:#555'>sem FQDN</span>")
+                            "configurado)' style='color:#949494'>sem FQDN</span>")
             if outros_nomes:
-                fqdn_col += ("<div style='color:#777;font-family:monospace;"
+                fqdn_col += ("<div style='color:#a0a0a0;font-family:monospace;"
                              "font-size:10px' title='Outros nomes pelos quais "
                              "este host e conhecido (aliases e DNS reverso)'>"
                              "%s</div>"
                              % "<br>".join(_esc(n) for n in outros_nomes[:4]))
                 if len(outros_nomes) > 4:
-                    fqdn_col += ("<div style='color:#555;font-size:10px'>+%d "
+                    fqdn_col += ("<div style='color:#949494;font-size:10px'>+%d "
                                  "outro(s)</div>" % (len(outros_nomes) - 4))
+
+            # [F-443] Distribuicao do agente, por selo de texto (sem logotipo).
+            # [UX-034] Na coluna Hostname / UUID, logo acima do UUID.
+            selo_distro = selo_da_distribuicao(a.get('os_info'))
 
             # [F-227] Mesmo tratamento para os enderecos: o da rota de saida em
             # destaque (e o que o servidor ve), os demais abaixo.
@@ -2786,12 +6021,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             ip_col = ("<span title='Endereco usado na rota ate o servidor'>%s"
                       "</span>" % _esc(ip))
             if outros_ips:
-                ip_col += ("<div style='color:#777;font-family:monospace;"
+                ip_col += ("<div style='color:#a0a0a0;font-family:monospace;"
                            "font-size:10px' title='Outros enderecos deste host'>"
                            "%s</div>"
                            % "<br>".join(_esc(x) for x in outros_ips[:4]))
                 if len(outros_ips) > 4:
-                    ip_col += ("<div style='color:#555;font-size:10px'>+%d "
+                    ip_col += ("<div style='color:#949494;font-size:10px'>+%d "
                                "outro(s)</div>" % (len(outros_ips) - 4))
             fqdn_html = ""
             seen_html = ""
@@ -2812,21 +6047,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
             # Contagem por severidade, vinda em claro com a captura.
             findings = a.get('findings') or {}
-            sev_colors = {'Critical': '#ff4d4d', 'High': '#ff8c42',
-                          'Medium': '#ffd166', 'Low': '#6bcB77'}
-            # [F-224] UMA celula com as quatro severidades lado a lado, em vez de
-            # quatro colunas largas para quatro numeros de um digito. O zero
-            # continua VISIVEL, apenas apagado (D-020): um contador que some
-            # deixa o operador sem saber se e zero ou se parou de reportar.
-            sev_itens = ""
-            for level, color in sev_colors.items():
-                qty = findings.get(level, 0)
-                style = (f"background:{color}; color:#1e1e1e"
-                         if qty else "background:#2a2a2a; color:#555")
-                sev_itens += (f"<span class='sev-cel' style='{style}' "
-                              f"title='{level}: {qty} achado(s) na ultima "
-                              f"captura'>{qty}</span>")
-            sev_cells = f"<td><div class='sev-bloco'>{sev_itens}</div></td>"
+            sev_colors = dict(SEVERIDADES_DO_PAINEL)
+            # Montada em celula_de_severidade (testavel sem o banco).
+            sev_cells = celula_de_severidade(findings)
 
             # A borda da linha acompanha a pior severidade encontrada.
             worst = next((c for lv, c in sev_colors.items() if findings.get(lv)), None)
@@ -2854,7 +6077,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                "font-size:18px'>&#9679;</span>"
                                "<span style='color:#51cf66;font-size:10px;"
                                "margin-left:5px'>agente ativo</span></div>"
-                               "<div style='color:#777;font-size:10px' "
+                               "<div style='color:#a0a0a0;font-size:10px' "
                                "title='Ultima vez que este AGENTE falou com o "
                                "servidor'>falou ha %s</div>" % desde)
             else:
@@ -2864,39 +6087,101 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                "font-size:18px'>&#9679;</span>"
                                "<span style='color:#ff6b6b;font-size:10px;"
                                "margin-left:5px'>agente mudo</span></div>"
-                               "<div style='color:#777;font-size:10px' "
+                               "<div style='color:#a0a0a0;font-size:10px' "
                                "title='Ultima vez que este AGENTE falou com o "
                                "servidor'>desde ha %s</div>" % desde)
             border_style = risk_border or ("border-left: 4px solid #51cf66;" if is_online else "border-left: 4px solid #ff6b6b;")
 
-            rows += f"""
-            <tr style='background:#252526; border-bottom:1px solid #333; {border_style}'>
+            # [SEC-002] hostname e uuid vem do agente (o uuid, do corpo do
+            # pedido de ingestao) e entravam crus no HTML e no href: quem tinha
+            # o token plantava script no painel do analista. Escapados aqui,
+            # depois do ultimo uso como chave de consulta.
+            host = _esc(host)
+            uuid = _esc(uuid)
+            # [UX-032] Selo de conteiner e opcao de ocultar o agente inativo.
+            # Ocultar e preferencia de quem olha (localStorage, como a ordem) e
+            # so vale enquanto o agente estiver mudo: voltando, ele reaparece.
+            selo_conteiner = ""
+            if ((capacidades_todos.get(uuid) or {}).get("execucao") or {}).get("conteiner"):
+                selo_conteiner = (" <span class='selo-conteiner' title='Agente rodando em "
+                                  "conteiner (podman ou docker) neste host'>conteiner</span>")
+            et = etiquetas_todos.get(uuid) or {}
+            selo_conteiner += "".join(
+                " <a class='selo-etiqueta' href='/?%s=%s' title='%s: %s (filtrar)'>%s</a>"
+                % (c, _esc(urlparse.quote(et[c])), c, _esc(et[c]), _esc(et[c]))
+                for c in _CAMPOS_ET if et.get(c))
+            # [UX-037] Botao legivel; sem etiqueta, convida a cadastrar.
+            selo_conteiner += (" <a href='/etiquetas/%s' class='selo-etiqueta-editar' "
+                               "title='Editar as etiquetas deste agente'>%s</a>"
+                               % (_esc(uuid),
+                                  _esc(t("+ etiqueta")) if not any(et.get(c) for c in _CAMPOS_ET)
+                                  else "&#9998; " + _esc(t("etiquetas"))))
+            sev_n = [int(findings.get(s_) or 0) for s_ in ("Critical", "High", "Medium", "Low")]
+            sev_max = next((4 - i for i, n_ in enumerate(sev_n) if n_), 0)
+            nomes_busca = [a.get('hostname') or "", a.get('fqdn') or ""] + list(
+                a.get('ip_addresses') or []) + [ip] + list(a.get('fqdns') or [])
+            ord_attrs = (" data-k-host='%s' data-k-ip='%s' data-k-fqdn='%s' data-k-sev='%d'"
+                         " data-k-sevmax='%d' data-k-seen='%.0f' data-k-next='%.0f'"
+                         " data-k-uptime='%.0f' data-k-status='%d' data-busca='%s'"
+                         % (_esc(str(a.get('hostname') or "").lower()), _esc(str(ip)),
+                            _esc(str(a.get('fqdn') or "").lower()),
+                            sev_n[0] * 10 ** 9 + sev_n[1] * 10 ** 6 + sev_n[2] * 10 ** 3 + sev_n[3],
+                            sev_max, chave_seen, chave_next,
+                            float(a.get('host_uptime') or -1), 1 if is_online else 0,
+                            _esc(" ".join(str(x) for x in nomes_busca if x).lower())))
+            inativo_attr = "" if is_online else " data-inativo='1'"
+            ocultar_html = ("" if is_online else
+                            "<a href='#' class='ocultar' role='button' title='Ocultar este "
+                            "host inativo da lista'>&#8856;</a>")
+            # [UX-031] Agente mudo: o pedido fica na fila ate ele voltar; a
+            # confirmacao diz isso antes de enfileirar.
+            mudo_attr = ""
+            if not is_online:
+                mudo_attr = (" data-mudo='%s'" % _esc(
+                    "Este agente esta mudo (ultimo contato: %s). O pedido fica na fila e so "
+                    "roda quando ele voltar a falar com o servidor. Enfileirar mesmo assim?"
+                    % _so_texto(str(a.get('last_seen') or "nao registrado"))))
+            rows += celulas_recortaveis(f"""
+            <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}'{inativo_attr}{ord_attrs} style='background:#252526; border-bottom:1px solid #333; {border_style}'>
                 <td>
-                    <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>
-                    <br><small style='color:#666; font-family:monospace'>{uuid}</small>
+                    <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a>{ocultar_html}</span>
+                    <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>{selo_conteiner}
+                    {selo_distro}<small style='color:#949494; font-family:monospace'>{uuid}</small>
                     {fqdn_html}{seen_html}
                 </td>
-                <td style='color:#ccc'>{ip_col}</td>
+                <td style='color:#ccc;font-size:12px'>{ip_col}</td>
                 <td>{fqdn_col}</td>
                 {sev_cells}
-                <td class='col-agente' style='color:#aaa'>{seen}</td>
+                <td class='col-agente' style='color:#aaa;font-size:12px'>{seen}</td>
                 <td class='col-agente'>{proximo_html}</td>
                 <td class='col-agente' style='color:#aaa;font-size:12px'>{uptime_col}</td>
                 <td class='col-agente'>{status_cell}</td>
-                <td style='white-space:nowrap'>
+                <td class='col-acao' style='white-space:normal;overflow-wrap:break-word'>
+                    <span style='white-space:nowrap'>
                     <a href='/agent/{uuid}' class='btn-ico' title='Abrir o relatorio deste agente'>&#128269;</a>
                     <a href='/history/{uuid}' class='btn-ico' title='Capturas anteriores deste agente e comparacao entre duas: mostra o que mudou de uma para a outra'>&#128337;</a>
-                    <a href='/cmd/collect/{uuid}' class='btn-ico' title='Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (ate ~1 ciclo); a captura leva o tempo configurado (capture_duration)'>&#128248;</a>
-                    <a href='/cmd/chaos/{uuid}' class='btn-ico btn-lab' title='APENAS LAB: gera cenario de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in'>&#9760;</a>
-                    <a href='/cmd/restart/{uuid}' class='btn-ico btn-warn' title='Reiniciar o agente (entra na fila)'>&#128260;</a>
+                    <a href='/cmd/collect/{uuid}'{mudo_attr} class='btn-ico' title='Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (ate ~1 ciclo); a captura leva o tempo configurado (capture_duration)'>&#128248;</a>
+                    <a href='/cmd/chaos/{uuid}'{mudo_attr} class='btn-ico btn-lab' title='APENAS LAB: gera cenario de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in'>&#9760;</a>
+                    <a href='/cmd/scap/{uuid}'{mudo_attr} class='btn-ico' title='Avaliar a conformidade com o OpenSCAP (perfil padrao do servidor). Entra na fila; o agente executa no proximo check-in. Exige oscap e o conteudo SCAP no host; o resultado sai na tela Conformidade'>&#9989;</a>
+                    <a href='/conformidade/{uuid}' class='btn-ico' title='Conformidade (OpenSCAP): rodadas, deriva entre elas e pedido por perfil'>&#128203;</a>
+                    <a href='/cmd/restart/{uuid}'{mudo_attr} class='btn-ico btn-warn' title='Reiniciar o agente (entra na fila)'>&#128260;</a>
+                    </span>
                     {cmd_badge}
                     {cmd_state}
                 </td>
-            </tr>"""
+            </tr>""")
 
-        cabecalho = _cabecalho_identidade(
-            _barra_navegacao("/")
-            + ("<div style='margin-top:6px'>%d agente(s)</div>" % len(agents)),
+        cabecalho = menu_unico("/") + _cabecalho_identidade(
+            # Formatacao inteira antes de concatenar: com o "+" no meio, o "%"
+            # valia so para o ultimo literal e a Manager quebrava (2026-11-24).
+            ("<div style='margin-top:6px'><span id='contagem-agentes'>%d "
+             "%s</span> <span id='estado-atualizacao' "
+             "style='font-size:10px;color:#949494;margin-left:8px' title='A "
+             "tabela se atualiza sozinha a cada 30 s, sem recarregar a "
+             "pagina'>atualiza a cada 30 s</span></div>"
+             % (len(agents), t("agente(s)")))
+            + _filtros_da_lista()
+            + _filtro_de_etiquetas(filtro_et, valores_et, bool(etiquetas_todos)),
             nome_tela="Manager")
 
         # Cronometro vivo: atualiza o "ha Ns" das etapas em curso a cada segundo,
@@ -2921,9 +6206,31 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         html = f"""
         <html><head><meta charset="UTF-8">
         <title>Sys-Inspector v{__version__} | Manager</title>
-        <meta http-equiv="refresh" content="30">
         <style>
             {_CSS_IDENTIDADE}
+            .ordem-ctl {{ float:right; font-size:11px; }}
+            /* [UX-037] Cabecalho da Manager mais baixo: so margens e espacamentos. */
+            .hdr {{ padding:4px 30px; }}
+            .hdr .subtitle {{ margin-top:1px; }}
+            .hdr .meta > div:first-child {{ margin-top:0 !important; }}
+            .filtros-lista, .filtro-etiquetas {{ margin-top:2px !important; }}
+            .aviso-etiquetas {{ margin-top:1px !important; }}
+            #faixas-topo {{ margin:2px 0 !important; }}
+            table.tab-manager {{ margin-top:-6px; }}
+            table.tab-manager thead th {{ padding-top:2px; padding-bottom:3px; }}
+            table.tab-manager .grp-linha th {{ padding:0 15px 1px 15px; }}
+            .selo-etiqueta {{ font-size:10px; color:#c8a2ff; border:1px solid #6b4fa0;
+                              border-radius:3px; padding:0 4px; text-decoration:none; }}
+            .selo-etiqueta-editar {{ font-size:10px; text-decoration:none; color:#c8d6e5;
+                                     background:#1e1e1e; border:1px solid #444; border-radius:9px;
+                                     padding:0 6px; white-space:nowrap; }}
+            .selo-etiqueta-editar:hover {{ color:#4ec9b0; border-color:#4ec9b0; }}
+            table.tab-manager th[data-ordem] {{ cursor:pointer; }}
+            table.tab-manager th.ord-asc::after {{ content:" \\25B2"; color:#4ec9b0; font-size:9px; }}
+            table.tab-manager th.ord-desc::after {{ content:" \\25BC"; color:#4ec9b0; font-size:9px; }}
+            .ordem-ctl a {{ text-decoration:none; color:#949494; margin-left:3px; }}
+            .ordem-ctl a:hover {{ color:#4ec9b0; }}
+            .ordem-ctl a.fixado {{ color:#ffd166; }}
             /* [F-230] A tabela ocupava 90% e ainda tinha 30px de margem: sobravam
                faixas largas dos dois lados numa tela cuja informacao e horizontal.
                [F-223] table-layout:fixed e o que permite a largura de coluna ser
@@ -2947,11 +6254,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             }}
             table {{ width: 100%; margin: 12px 0 30px 0; border-collapse: separate;
                      border-spacing: 0 8px; table-layout: fixed; }}
-            th {{ text-align: left; color: #777; text-transform: uppercase; font-size: 0.85em; padding: 0 15px 10px 15px; letter-spacing: 1px; position: relative; }}
+            th {{ text-align: left; color: #a0a0a0; text-transform: uppercase; font-size: 10px; padding: 4px 10px 6px 10px; letter-spacing: 1px; position: relative; }}
+            /* [UX-034] Cabecalho preso logo abaixo da barra superior ao rolar,
+               com fundo opaco para as linhas nao aparecerem por tras. */
+            table.tab-manager thead {{ position: sticky; top: var(--si-menu-altura, 34px); z-index: 5; }}
+            table.tab-manager thead th {{ background: #121212; }}
+            .sev-rotulos {{ margin-top: 3px; }}
+            .sev-rotulo {{ background: transparent; color: #8a8a8a; font-size: 9px !important;
+                           font-weight: normal !important; padding: 0 !important;
+                           letter-spacing: 0; text-transform: none; }}
             /* Sem `overflow:hidden`: era ele que cortava o texto de estado
                da coluna Action pela metade. Com largura declarada, o
                conteudo quebra em linha em vez de sumir. */
-            td {{ padding: 12px 15px; vertical-align: top; word-break: break-word; }}
+            td {{ padding: 6px 10px; vertical-align: top; word-break: break-word; }}
             /* [F-222] Sem animacao de tamanho nem de posicao. `transform:scale`
                movia a linha inteira sob o cursor, deslocando o alvo do clique no
                instante em que se vai clicar. A mudanca de cor basta para dizer
@@ -2965,7 +6280,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             /* [F-224] As quatro severidades num bloco so, em vez de quatro colunas
                largas para quatro numeros de um digito. */
             .sev-bloco {{ display:flex; gap:3px; align-items:center; }}
-            .sev-cel {{ min-width:26px; text-align:center; padding:2px 5px;
+            .sev-cel {{ width:34px; box-sizing:border-box; text-align:center; padding:2px 0;
                         border-radius:3px; font-size:11px; font-weight:bold; }}
             /* [F-228] Last Seen, Next, Uptime e Status respondem a MESMA
                pergunta (o agente esta vivo e em que ritmo). Lidas como quatro
@@ -2983,8 +6298,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                Processes (.filter-btn): emoji "pelado", sem caixa, opacidade
                baixa que sobe e escala no hover. Antes tinham borda/caixa e
                destoavam da linguagem visual do laudo. */
-            .btn-ico {{ display:inline-block; text-decoration:none; font-size:19px; margin:0 5px; opacity:0.65; transition:0.2s; filter:grayscale(25%); }}
-            .btn-ico:hover {{ opacity:1; transform:scale(1.25); filter:none; }}
+            /* [F-005] Mesma geometria dos filtros da aba Processes (.filter-btn,
+               .btn-act): 16px, margem 0 4px, opacidade 0.7, escala 1.2. */
+            .btn-ico {{ display:inline-block; text-decoration:none; font-size:16px; margin:0 4px; opacity:0.7; transition:0.2s; line-height:1; vertical-align:middle; }}
+            .btn-ico:hover {{ opacity:1; transform:scale(1.2); }}
+            .btn-ico:focus-visible {{ opacity:1; outline:2px solid #4ec9b0; outline-offset:2px; border-radius:3px; }}
+            /* [F-358] A caveira do cenario era quase invisivel com a
+               opacidade e o cinza dos demais icones. */
+            /* [F-364] Sem fundo cheio: com o fundo laranja o simbolo
+               sumia num quadrado. Contorno laranja e o simbolo claro, no
+               tamanho dos outros icones. */
+            /* [UX-037] Sem borda: so a caveira laranja. */
+            .btn-lab {{ opacity:1; filter:none; background:transparent;
+                        color:#ff8c42; border:0; padding:0; font-size:17px; }}
             .btn-lab:hover {{ text-shadow:0 0 8px #ff8c42; }}
             .btn-warn:hover {{ text-shadow:0 0 8px var(--red); }}
             .cmd-badge {{ background:var(--acc); color:#fff; font-size:10px; padding:1px 7px; border-radius:8px; margin-left:4px; text-decoration:none; }}
@@ -2992,13 +6318,51 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             /* Zero continua VISIVEL (D-020), apenas discreto: um controle que
                some deixa o operador sem saber se a fila esta vazia ou se a tela
                parou de reportar. */
-            .cmd-badge-zero {{ background:transparent; color:#666; border:1px solid #3a3a3a; }}
+            .cmd-badge-zero {{ background:transparent; color:#949494; border:1px solid #3a3a3a; }}
             .cmd-step {{ margin-top:5px; font-size:10px; line-height:1.5; max-width:340px; }}
             .btn-view:hover {{ background: #0078d4; border-color: #0078d4; }}
+            /* [UX-028, revisto em 2026-12-03] Hosts recolhidos: cada host numa
+               faixa de uma linha (o conteudo principal de cada celula). Uma
+               setinha unica, ao lado do titulo Hostname / UUID, recolhe ou
+               expande todos. */
+            body.hosts-compacto table.tab-manager tr.linha-agente td {{ padding-top:0; padding-bottom:0;
+                                                                       height:28px; vertical-align:middle; }}
+            /* Altura de linha fixa em todas as colunas: o corte cai sempre no fim
+               da primeira linha (sem meia linha a mostra) e os textos de tamanhos
+               diferentes ficam centralizados na mesma faixa. So o eixo vertical e
+               cortado: os selos de severidade passam da largura da coluna. */
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ line-height:28px; height:28px; max-height:28px;
+                                                                                 overflow-x:visible; overflow-y:clip; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente .ordem-ctl {{ line-height:28px; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel * {{ line-height:28px; }}
+            #alterna-densidade {{ cursor:pointer; color:#ffd166; font-size:13px; user-select:none;
+                                 display:inline-block; width:12px; }}
+            #alterna-densidade:focus-visible {{ outline:2px solid #ffd166; outline-offset:2px; }}
+            .selo-conteiner {{ font-size:10px; color:#c586c0; border:1px solid #c586c0;
+                              border-radius:8px; padding:0 6px; vertical-align:middle; }}
+            tr.linha-agente.oculto-visivel {{ opacity:.5; }}
         </style>
         </head><body>
         {cabecalho}
-        <table>
+        {aviso_da_acao(self.path)}
+        <div id="faixas-topo" style="margin:6px 0">{faixas_agrupadas(faixas_topo)}</div>
+        <div id="ocultos-aviso" style="font-size:12px;color:#a0a0a0;margin:2px 0"></div>
+        <script>document.addEventListener('DOMContentLoaded',function(){{
+          var chave='si_hosts_compacto';
+          var el=document.getElementById('alterna-densidade');
+          if(!el)return;
+          function ler(){{try{{return localStorage.getItem(chave)==='1';}}catch(e){{return false;}}}}
+          function gravar(v){{try{{localStorage.setItem(chave,v?'1':'0');}}catch(e){{}}}}
+          function aplicar(v){{document.body.classList.toggle('hosts-compacto',v);
+            el.innerHTML=v?'&#9656;':'&#9662;';
+            el.title=v?'Expandir os detalhes de todos os hosts':'Recolher os detalhes de todos os hosts';
+            el.setAttribute('aria-label',el.title);el.setAttribute('aria-expanded',v?'false':'true');}}
+          function alternar(ev){{ev.stopPropagation();var v=!document.body.classList.contains('hosts-compacto');aplicar(v);gravar(v);}}
+          aplicar(ler());
+          el.addEventListener('click',alternar);
+          el.addEventListener('keydown',function(ev){{if(ev.key==='Enter'||ev.key===' '){{ev.preventDefault();alternar(ev);}}}});
+        }});</script>
+        <table class="tab-manager">
             <colgroup>
                 <col style="width:var(--m-w-host)">
                 <col style="width:var(--m-w-ip)">
@@ -3014,27 +6378,30 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             <tr class="grp-linha">
                 <th colspan="3" class="grp-vazio"></th>
                 <th class="grp-vazio"></th>
-                <th colspan="4" class="grp-agente">Agente: presenca e ritmo</th>
+                <th colspan="4" class="grp-agente">Estado do agente</th>
                 <th class="grp-vazio"></th>
             </tr>
             <tr>
-                <th title="Nome curto e UUID estavel da origem da captura">Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
-                <th title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
-                <th title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
-                <th title="Achados da ultima captura, por severidade: Critical, High, Medium, Low">Severidade<span class="col-grip" data-col="--m-w-sev"></span></th>
-                <th class="col-agente" title="Momento da ultima captura recebida, hora local e UTC">Last Seen<span class="col-grip" data-col="--m-w-seen"></span></th>
-                <th class="col-agente" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Next / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
-                <th class="col-agente" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Uptime<span class="col-grip" data-col="--m-w-up"></span></th>
-                <th class="col-agente" title="Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar">Status do agente<span class="col-grip" data-col="--m-w-stat"></span></th>
+                <th data-ordem="host" tabindex="0" title="Nome curto e UUID estavel da origem da captura"><span id="alterna-densidade" role="button" tabindex="0" aria-expanded="true" aria-label="Recolher os detalhes de todos os hosts" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
+                <th data-ordem="ip" tabindex="0" title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
+                <th data-ordem="fqdn" tabindex="0" title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
+                <th data-ordem="sev" tabindex="0" title="Achados da ultima captura, por severidade">Severidade{rotulos_de_severidade()}<span class="col-grip" data-col="--m-w-sev"></span></th>
+                <th class="col-agente" data-ordem="seen" tabindex="0" title="Momento da ultima captura recebida, hora local e UTC">Last Seen<span class="col-grip" data-col="--m-w-seen"></span></th>
+                <th class="col-agente" data-ordem="next" tabindex="0" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Next / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
+                <th class="col-agente" data-ordem="uptime" tabindex="0" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Uptime<span class="col-grip" data-col="--m-w-up"></span></th>
+                <th class="col-agente" data-ordem="status" tabindex="0" title="Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar">Status do agente<span class="col-grip" data-col="--m-w-stat"></span></th>
                 <th title="Abrir relatorio, historico, pedir captura agora, cenario de teste (lab), reiniciar">Action</th>
             </tr></thead>
             <tbody>{rows}</tbody>
         </table>
         {js_ticker}
         {JS_COLUNAS_AJUSTAVEIS}
+        {JS_ACOES_POST}
+        {JS_AJUDA}
+        {JS_MANAGER_VIVO}
         </body></html>
         """
-        self.wfile.write(html.encode('utf-8'))
+        self.wfile.write(_traduz_cabecalhos_da_manager(html).encode('utf-8'))
 
 
 class ServerController:
@@ -3050,49 +6417,111 @@ class ServerController:
         # Fila de ingestao: TODA captura passa por ela antes de virar evidencia
         # guardada, venha da rede ou da coleta local. Um so mecanismo para os
         # modos server e live.
-        self.queue = IngestQueue(config['storage']['sqlite_path'])
+        self.queue = IngestQueue(sqldb.destino_da_config(config['storage']))
         # Fila de comandos: o analista pede, o AGENTE recolhe quando fala com o
         # servidor. O servidor nunca inicia conexao com o host inspecionado.
-        self.commands = CommandQueue(config['storage']['sqlite_path'])
+        self.commands = CommandQueue(sqldb.destino_da_config(config['storage']))
 
         # Aviso ativo. Desligado por padrao: um alerta que sai sem alguem ter
         # pedido e um vazamento, nao uma comodidade.
         self.notifier = Notifier(config)
+        # Saida dos achados ao SIEM por syslog CEF (desligada sem a secao siem).
+        from src.core.saida_cef import SaidaCEF
+        self.siem = SaidaCEF(config, __version__)
+        # Inicio do processo, para a tela Saude e o /metrics.
+        self.inicio = time.time()
         # Linha do tempo, ao lado das capturas e no mesmo banco.
-        self.events = EventStore(config['storage']['sqlite_path'])
+        self.events = EventStore(sqldb.destino_da_config(config['storage']))
+        # [C-184] Quem abriu ou baixou cada captura, no mesmo banco.
+        from src.core.acessos import RegistroDeAcessos
+        self.acessos = RegistroDeAcessos(sqldb.destino_da_config(config['storage']))
+        # [C-065] Rodadas de conformidade (OpenSCAP), gravadas na ingestao.
+        from src.core.scap import ScapStore
+        self.scap = ScapStore(sqldb.destino_da_config(config['storage']))
+        # [C-116] Heartbeats desde a ultima limpeza do tipo idle.
+        self.heartbeats_desde_limpeza = 0
+        self.trava_da_limpeza = threading.Lock()
         rede = config.get('network', {}) or {}
-        self.public_url = (rede.get('public_url')
-                           or "https://%s:%s" % (rede.get('bind_address', 'localhost'),
-                                                 rede.get('bind_port', 8080)))
+        self.public_url = url_publica(rede, self.logger)
         if self.notifier.enabled:
             self.logger.info("[NOTIFY] Alerts enabled from severity %s",
                              self.notifier.min_severity)
-        # [C-139] Autenticacao do PAINEL, recuperada do web_controller removido
-        # em 2026-08-19. Ela protege o acesso humano; as rotas de ingestao
-        # continuam usando o token Bearer do agente, que e outra conversa.
+        if self.siem.enabled:
+            self.logger.info("[SIEM] CEF por %s para %s:%s a partir de %s",
+                             self.siem.protocolo, self.siem.host, self.siem.port,
+                             self.siem.min_severity)
+        # [C-139, F-037, F-449, F-450] Login do PAINEL: varios usuarios, tres
+        # perfis, sessao no servidor. Sempre ligado, inclusive em 127.0.0.1:
+        # nao existe mais painel aberto. O network.auth antigo (um usuario so,
+        # com hash) vira o administrador local de emergencia na primeira
+        # subida; sem ele, o 'admin' nasce com senha aleatoria num arquivo 0600.
+        # As rotas de ingestao continuam com a credencial do agente.
         auth_cfg = (rede.get('auth') or {})
-        self.auth_enabled = bool(auth_cfg.get('enabled', False))
+        self.auth_enabled = True
         self.auth_user = auth_cfg.get('username', 'admin')
         self.auth_hash = auth_cfg.get('password_hash', '') or ''
-        if self.auth_enabled and not self.auth_hash:
-            # FALHA FECHADA. Sem hash nao ha como conferir senha alguma; seguir
-            # aberto seria pior que recusar, porque o operador PEDIU protecao e
-            # acreditaria estar protegido.
-            self.logger.error(
-                "[AUTH] network.auth.enabled esta ligado e nao ha "
-                "password_hash: o painel vai RECUSAR todo acesso. Gere o hash "
-                "com tools/gen_password.py.")
-        elif not self.auth_enabled:
-            self.logger.warning(
-                "[AUTH] Painel SEM autenticacao: quem alcancar a porta le "
-                "tudo o que foi coletado de todos os hosts. Ligue network.auth "
-                "para exigir credencial.")
+        pasta_segredos = os.path.dirname(os.path.abspath(caminhos_tls(config)[0]))
+        from src.core.autenticacao import Autenticacao, Cofre
+        self.autenticacao = Autenticacao(
+            sqldb.destino_da_config(config['storage']),
+            Cofre(auth_cfg.get('secret_key_path')
+                  or os.path.join(pasta_segredos, 'auth-secret.key')),
+            self.acessos, auth_cfg)
+        feito = self.autenticacao.garantir_admin_inicial(
+            auth_cfg, auth_cfg.get('initial_password_file')
+            or os.path.join(pasta_segredos, 'dashboard-password'))
+        if feito != "mantido":
+            self.logger.warning("[AUTH] Administrador do painel %s", feito)
+        if auth_cfg.get('enabled') is False:
+            self.logger.warning("[AUTH] network.auth.enabled=false ignorado: o painel "
+                                "sempre exige login (F-449).")
+        self.oidc = None
+        oidc_cfg = auth_cfg.get('oidc') or {}
+        if oidc_cfg.get('enabled'):
+            try:
+                from src.core.oidc import ClienteOidc
+                self.oidc = ClienteOidc(oidc_cfg, ler_segredo(
+                    oidc_cfg.get('client_secret_file'), ''))
+                self.logger.info("[OIDC] Login pelo provedor %s ligado", oidc_cfg.get('issuer'))
+            except Exception as e:
+                self.logger.error("[OIDC] Configuracao recusada, login so local: %s", e)
 
-        self.ingest_token = (config.get('server', {}) or {}).get('auth_token', '') or ''
+        # [F-043] Token dos agentes direto no arquivo de configuracao ou num
+        # arquivo proprio (server.auth_token_file, 0600), que vence o primeiro.
+        srv_cfg = config.get('server', {}) or {}
+        self.ingest_token = ler_segredo(srv_cfg.get('auth_token_file'),
+                                        srv_cfg.get('auth_token', '') or '')
+        # [F-036] Troca do token sem derrubar agentes: o anterior vale ate a data.
+        self.token_anterior = (ler_segredo(srv_cfg.get('auth_token_previous_file'),
+                                           srv_cfg.get('auth_token_previous', '') or ''),
+                               instante_iso(srv_cfg.get('auth_token_previous_until')))
         if not self.ingest_token:
             self.logger.warning(
                 "[INGEST] No auth_token configured: ingestion is OPEN. Set "
                 "server.auth_token before using this outside a lab.")
+
+        # [F-035] Identidade por agente: porta propria e CA dos agentes.
+        self.modo_dos_agentes = str(srv_cfg.get('agent_auth_mode') or 'token').lower()
+        self.porta_dos_agentes = int(srv_cfg.get('agent_port') or 0)
+        self.validade_do_certificado = int(srv_cfg.get('agent_cert_days') or 90)
+        self.certificados = None
+        self.ca_dos_agentes = (
+            srv_cfg.get('agent_ca_cert') or os.path.join(pasta_segredos, 'agent_ca_cert.pem'),
+            srv_cfg.get('agent_ca_key') or os.path.join(pasta_segredos, 'agent_ca_key.pem'))
+        if self.modo_dos_agentes not in ('token', 'hibrido', 'mtls'):
+            raise RuntimeError("server.agent_auth_mode invalido: %s (token, hibrido ou mtls)"
+                               % self.modo_dos_agentes)
+        if self.modo_dos_agentes != 'token':
+            if not self.porta_dos_agentes:
+                raise RuntimeError("server.agent_auth_mode=%s exige server.agent_port: o "
+                                   "certificado de cliente nao vai na porta do painel"
+                                   % self.modo_dos_agentes)
+            from src.core.mtls import Certificados, garantir_ca
+            if garantir_ca(*self.ca_dos_agentes):
+                self.logger.warning("[MTLS] CA dos agentes criada em %s", self.ca_dos_agentes[0])
+            self.certificados = Certificados(
+                sqldb.destino_da_config(config['storage']),
+                int(srv_cfg.get('agent_cert_transition_hours') or 24))
 
         # Modelo unico cifrado: para renderizar o snapshot de um agente, o
         # server descriptografa com a chave privada local, se presente. Num
@@ -3131,28 +6560,34 @@ class ServerController:
         Autoassinado e o padrao para nao exigir uma PKI antes do primeiro uso;
         num ambiente com CA propria basta apontar cert e key na configuracao.
         """
-        srv_cfg = self.config.get('server', {}) or {}
-        cert = srv_cfg.get('ssl_cert', '/etc/sys-inspector/server_cert.pem')
-        key = srv_cfg.get('ssl_key', '/etc/sys-inspector/server_key.pem')
+        cert, key = caminhos_tls(self.config)
 
         try:
-            ensure_self_signed_cert(cert, key)
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            # [AUD-102] Nomes e enderecos extras do certificado autoassinado.
+            ensure_self_signed_cert(cert, key, extras=nomes_extras_tls(self.config))
+            context = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
             context.load_cert_chain(certfile=cert, keyfile=key)
             server.socket = context.wrap_socket(server.socket, server_side=True)
             self.logger.info("[HTTPS] TLS enabled using %s", cert)
             return True
         except Exception as exc:
-            # Falhar aqui nao pode deixar o servidor mudo: ele volta a HTTP e
-            # avisa, para o operador decidir, em vez de simplesmente sumir.
-            self.logger.error("[HTTPS] Could not enable TLS (%s); serving plain HTTP", exc)
+            # Falha aqui faz run() recusar a subida (D-033). A mensagem dizia
+            # "serving plain HTTP", que nao acontece desde que o texto claro
+            # saiu do codigo.
+            self.logger.error("[HTTPS] Could not enable TLS with %s / %s: %s",
+                              cert, key, exc)
             return False
 
     def run(self):
         """Starts the Server HTTP Daemon."""
         port = self.config['network']['bind_port']
 
-        server = ThreadingHTTPServer(('0.0.0.0', port), ServerHTTPHandler)
+        # Endereco de escuta da configuracao (network.bind_address). Era fixo
+        # em 0.0.0.0, e quem configurava 127.0.0.1 para por um proxy na
+        # frente expunha o painel em todas as interfaces sem saber.
+        endereco = ((self.config.get('network') or {}).get('bind_address')
+                    or '0.0.0.0')
+        server = ThreadingHTTPServer((endereco, port), ServerHTTPHandler)
         server.controller = self
 
         # HTTPS e o UNICO transporte deste servidor (D-033). Nao existe ramo
@@ -3169,16 +6604,44 @@ class ServerController:
             self.logger.critical(
                 "[HTTPS] Nao foi possivel ativar TLS na porta %s. O servidor "
                 "NAO vai subir: esta ferramenta nao serve evidencia forense em "
-                "texto claro. Confira network.ssl_cert e network.ssl_key, ou "
+                "texto claro. Confira server.ssl_cert e server.ssl_key (ou "
+                "network.ssl_cert e network.ssl_key), ou "
                 "deixe os dois ausentes para que um par autoassinado seja "
                 "gerado automaticamente.", port)
             server.server_close()
             raise RuntimeError("TLS indisponivel: o servidor nao sobe em claro")
         self.scheme = "https"
 
+        # [F-035] Porta do painel x porta dos agentes.
+        server.papel = "painel" if self.porta_dos_agentes else "ambos"
         t_server = threading.Thread(target=server.serve_forever)
         t_server.daemon = True
         t_server.start()
+        servidor_agentes = None
+        if self.porta_dos_agentes:
+            servidor_agentes = ThreadingHTTPServer((endereco, self.porta_dos_agentes),
+                                                   ServerHTTPHandler)
+            servidor_agentes.controller = self
+            servidor_agentes.papel = "agentes"
+            try:
+                cert, key = caminhos_tls(self.config)
+                if self.certificados is not None:
+                    from src.core.mtls import contexto_da_porta_dos_agentes
+                    contexto = contexto_da_porta_dos_agentes(cert, key, self.ca_dos_agentes[0])
+                else:
+                    contexto = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+                    contexto.load_cert_chain(certfile=cert, keyfile=key)
+                servidor_agentes.socket = contexto.wrap_socket(servidor_agentes.socket,
+                                                               server_side=True)
+            except Exception as exc:
+                servidor_agentes.server_close()
+                server.shutdown()
+                raise RuntimeError("TLS da porta dos agentes indisponivel: %s" % exc)
+            t_agentes = threading.Thread(target=servidor_agentes.serve_forever)
+            t_agentes.daemon = True
+            t_agentes.start()
+            self.logger.info("[HTTPS] Agent API on port %s (mode %s)", self.porta_dos_agentes,
+                             self.modo_dos_agentes)
 
         # Processador da fila: drena para o armazenamento definitivo em ritmo
         # proprio, para uma rajada de entregas nao bloquear quem esta recebendo.
@@ -3206,11 +6669,52 @@ class ServerController:
             decifrar tudo de novo a cada abertura da tela.
             """
             dados = self.decrypt(payload.get("bundle"))
+            falhou = bool(dados is None and self.priv_key
+                          and payload.get("bundle"))
+            # [C-171] Confere a custodia na gravacao: conteudo contra o digest,
+            # elo com a anterior do mesmo agente, continuidade da chave. Roda
+            # mesmo sem a chave do analista (o conteudo fica "nao conferido").
+            try:
+                resultado = conferir_na_ingestao(
+                    payload.get("custody"), dados,
+                    self.db.get_previous_custody(agent_uuid, snap_id),
+                    falha_decifragem=falhou)
+                self.db.set_custody_check(snap_id, resultado)
+                if resultado.get("problemas"):
+                    self.logger.warning("[CUSTODY] Capture %s of %s: %s",
+                                        snap_id, agent_uuid,
+                                        "; ".join(resultado["problemas"]))
+            except Exception as e:
+                self.logger.error("[CUSTODY] Check failed for %s: %s",
+                                  snap_id, e)
             if not dados:
                 return
+            host = payload.get("host") or {}
+            try:
+                itens = itens_para_alerta(dados)
+                if itens:
+                    r = self.notifier.notify(
+                        host.get("hostname") or agent_uuid, itens,
+                        url="%s/agent/%s" % (self.public_url, agent_uuid),
+                        origem=origem_da_escalada(dados))
+                    if r.get("sent"):
+                        self.logger.info("[NOTIFY] %s", r)
+            except Exception as e:
+                self.logger.error("[NOTIFY] Failed: %s", e)
+            if self.siem.enabled:
+                link = "%s/agent/%s?capture=%s" % (self.public_url, agent_uuid, snap_id)
+                # Fila propria: receptor lento ou fora do ar nao segura a ingestao.
+                self.siem.enfileirar(host.get("hostname") or agent_uuid, agent_uuid, snap_id,
+                                     itens_para_alerta(dados), url=link)
             desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
             n = self.events.add(events_from_capture(dados, agent_uuid,
                                                     snap_id, desvio))
+            if isinstance(dados.get("scap"), dict):
+                try:
+                    self.scap.add(agent_uuid, snap_id, dados["scap"])
+                except Exception as e:
+                    self.logger.error("[SCAP] Run of capture %s not stored: %s",
+                                      snap_id, e)
             if n:
                 self.logger.debug("[EVENTS] %d event(s) from capture %s",
                                   n, snap_id)
@@ -3256,3 +6760,5 @@ class ServerController:
         finally:
             self.logger.info("[MODE] Stopping Server...")
             server.shutdown()
+            if servidor_agentes is not None:
+                servidor_agentes.shutdown()

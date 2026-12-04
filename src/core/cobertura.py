@@ -1,0 +1,119 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: src/core/cobertura.py
+# DESCRIPTION: Matriz de cobertura ATT&CK (F-070): o que o cenario de teste
+#              exercita contra o que a ferramenta detecta. A diferenca e o
+#              roteiro: tecnica exercitada e nao detectada e lacuna medida;
+#              detectada e nao exercitada e deteccao sem prova pelo cenario.
+#
+#              As tecnicas detectadas saem do proprio codigo (quem emite um
+#              achado com technique="Txxxx": coletores, correlacao, modulos de
+#              deteccao), e nao de uma lista escrita a mao, que envelheceria
+#              sozinha; as exercitadas, do manifesto do cenario
+#              (detection_check.ARTEFATOS).
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import os
+import re
+
+RAIZ_SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PADRAO = re.compile(r"""technique\s*=\s*["'](T\d{4}(?:\.\d{3})?)["']""")
+FONTES = ("collectors", "detections", os.path.join("core", "correlation.py"))
+
+EXERCITADA_E_DETECTADA = "exercitada e detectada"
+SO_DETECTADA = "detectada, sem cenario que a prove"
+LACUNA = "exercitada, sem deteccao (lacuna medida)"
+
+
+def tecnicas_detectadas(raiz=RAIZ_SRC):
+    """{tecnica: [arquivos que emitem achado com ela]}."""
+    saida = {}
+    for fonte in FONTES:
+        caminho = os.path.join(raiz, fonte)
+        arquivos = ([caminho] if caminho.endswith(".py") else
+                    [os.path.join(caminho, n) for n in sorted(os.listdir(caminho))
+                     if n.endswith(".py")] if os.path.isdir(caminho) else [])
+        for arquivo in arquivos:
+            try:
+                with open(arquivo, encoding="utf-8") as arq:
+                    texto = arq.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            # [AUD-138] Barra normal em qualquer sistema: no Windows o mesmo
+            # arquivo aparecia duas vezes (com \\ e com /).
+            relativo = os.path.relpath(arquivo, raiz).replace(os.sep, "/")
+            for tecnica in set(_PADRAO.findall(texto)):
+                lista = saida.setdefault(tecnica, [])
+                if relativo not in lista:
+                    lista.append(relativo)
+    try:
+        from src import detections
+        for nome, modulo, problemas in detections.descobrir():
+            if modulo is not None and not problemas:
+                for tecnica in modulo.META.get("emite") or []:
+                    lista = saida.setdefault(tecnica, [])
+                    origem = "detections/%s.py" % nome
+                    if origem not in lista:
+                        lista.append(origem)
+    except Exception:
+        pass
+    return dict((t, sorted(v)) for t, v in saida.items())
+
+
+def tecnicas_exercitadas():
+    """{tecnica: [artefatos do cenario que a exercitam]}."""
+    from src.core.detection_check import ARTEFATOS, _artefato
+    saida = {}
+    for item in ARTEFATOS:
+        nome, _rotulo, _desc, tecnica = _artefato(item)
+        if tecnica:
+            saida.setdefault(tecnica, []).append(nome)
+    return saida
+
+
+def matriz():
+    """Linhas {tecnica, nome, tatica, exercitada_por, detectada_por, situacao}."""
+    from src.core.attack import TECHNIQUES
+    detectadas, exercitadas = tecnicas_detectadas(), tecnicas_exercitadas()
+    linhas = []
+    for tecnica in sorted(set(detectadas) | set(exercitadas)):
+        verbete = TECHNIQUES.get(tecnica) or ("", "", "")
+        if tecnica in exercitadas and tecnica in detectadas:
+            situacao = EXERCITADA_E_DETECTADA
+        elif tecnica in detectadas:
+            situacao = SO_DETECTADA
+        else:
+            situacao = LACUNA
+        linhas.append({"tecnica": tecnica, "nome": verbete[0], "tatica": verbete[1],
+                       "exercitada_por": exercitadas.get(tecnica, []),
+                       "detectada_por": detectadas.get(tecnica, []),
+                       "situacao": situacao})
+    return linhas
+
+
+def corpo_da_tela(linhas, esc, t=lambda x: x):
+    """HTML da tela /cobertura."""
+    cores = {EXERCITADA_E_DETECTADA: "#6bcb77", SO_DETECTADA: "#ffd166", LACUNA: "#ff4d4d"}
+    contagem = dict((s, sum(1 for l in linhas if l["situacao"] == s)) for s in cores)
+    topo = ("<p style='color:#bbb;font-size:12px'>%s</p><p style='font-size:12px'>%s</p>"
+            % (esc(t("O que o cenario de teste exercita contra o que a ferramenta detecta. "
+                     "Tecnica exercitada e nao detectada e lacuna medida; detectada e nao "
+                     "exercitada ainda nao tem prova pelo cenario. A afericao de cada "
+                     "rodada, na captura do cenario, diz se a deteccao de fato aconteceu.")),
+               " &middot; ".join("<span style='color:%s'>%s: %d</span>"
+                                 % (cores[s], esc(t(s)), contagem[s]) for s in cores)))
+    corpo = "".join(
+        "<tr class='item'><td><code>%s</code></td><td>%s<br><span style='color:#999;"
+        "font-size:11px'>%s</span></td><td style='font-size:11px'>%s</td>"
+        "<td style='font-size:11px'>%s</td><td style='color:%s'>%s</td></tr>"
+        % (esc(l["tecnica"]), esc(l["nome"] or t("sem verbete")), esc(l["tatica"]),
+           esc(", ".join(l["exercitada_por"]) or t("nenhum artefato")),
+           esc(", ".join(l["detectada_por"]) or t("nenhum detector")), cores[l["situacao"]],
+           esc(t(l["situacao"])))
+        for l in linhas)
+    return topo + ("<table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"
+                   "%s</table>" % (esc(t("Tecnica")), esc(t("Nome e tatica")),
+                                   esc(t("Exercitada pelo cenario")),
+                                   esc(t("Detectada por")), esc(t("Situacao")), corpo))

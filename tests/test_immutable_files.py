@@ -69,6 +69,12 @@ class _FakeProc(object):
         pass
 
 
+@pytest.fixture(autouse=True)
+def _sem_cache_da_varredura(monkeypatch):
+    """Cada teste monta a propria arvore: a varredura nao vem do cache (AUD-018B)."""
+    monkeypatch.setattr(pt, "_CACHE_IMUTAVEIS", {"chave": None, "quando": 0.0, "lista": []})
+
+
 @pytest.fixture
 def lab(monkeypatch):
     """

@@ -22,6 +22,9 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
 
 ## Features (v1.4.1)
 
+* **Next version (not released yet): Two probe engines, CO-RE first:** On a kernel with BTF (5.8 or newer) the agent loads a prebuilt CO-RE object through libbpf, with no compiler and no kernel headers on the host; on an older kernel, or when CO-RE fails to load, it falls back to BCC. The report says which engine made each capture and why. A comparison mode runs both engines on the same window and counts the events of each, for lab validation. Seven new probes in both engines: execveat, process_vm_writev, kexec_file_load, setuid or setgid bit (chmod), io_uring_setup and userfaultfd. The idle agent sends a fixed-size heartbeat (host vitals, agent health, watched-file alarms, socket counters) that can start a capture, with per-agent escalation settings and retention per capture type.
+* **Next version (not released yet): Vulnerabilities by what is running:** The server crosses each capture's package inventory with the SUSE OVAL of the host product, EPSS and the CISA KEV, and ranks by what is in use and exposed. New tabs show collection and custody against RFC 3227, ISO/IEC 27037 and NIST SP 800-86, and the D3FEND response and the NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001 and PCI DSS controls of each ATT&CK technique. A three-layer page links fact, response and governance; a packages page shows the full inventory and downloads the SBOM (CycloneDX 1.5, SPDX 2.3); a Fontes screen lists the stored data. The self-signed certificate now carries the host names and addresses.
+
 * **Changed in v1.4.1 - Every empty field says what it is:** No screen shows a bare dash any more. The report's "looked and found nothing" state reads "nada encontrado" (nothing found), and other empty cells say what happened in their context, such as "sem captura" for an hour without captures. The referral block of every finding is now "Encaminhamento para analise".
 * **Fixed in v1.4.0 - The signing identity survives a redeploy on a correctly configured agent:** Three defects found in the lab inside the 1.3.0 fix: the inheritance failed on agents holding only the analyst public key, declaring half of the key pair regenerated the other half, and an agent without the analyst private key was refused at startup. `verify_tls` is now documented in `conf/config.yaml`.
 * **New in v1.4.0 - Finding the capture that matters:** The navigation bar shows each capture's type, and a capture taken while the test scenario runs is marked as such however it was started. The SSH and container badges no longer light up on host processes, and the interface now says Hosts and Report, with capture (agent) distinct from collection (server).
@@ -35,7 +38,7 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
 * **New in v1.1.0 - A report built for the tree:** The inventory block collapses to give the process tree the screen, columns resize by dragging the divider in the header, and the tree scrolls in both axes with the header staying put. Every detail block is always present, in one of three states: a value, "looked and found nothing", or "not captured by this capture".
 
 * **New in v1.0.0 - Answer contract per finding:** Every finding declares its **confidence** (confirmed / probable / heuristic), so a heuristic is never shown as a fact, and its **custody** (what was preserved of the artifact). The forensic report reads as an investigation: a "how to read" strip (Findings -> Processes -> ATT&CK), a severity legend with the operator action, tooltips on every evidence field, and clickable pivots in both directions between a finding and its ATT&CK technique.
-* **New in v1.0.0 - Distributed fleet:** Pull-model agents forward encrypted captures to a central server (store-and-forward outbox, prioritized ingestion, audited command queue, per-agent capabilities, HTTPS). The Manager shows each command's progress as a live stepper.
+* **New in v1.0.0 - Distributed hosts:** Pull-model agents forward encrypted captures to a central server (store-and-forward outbox, prioritized ingestion, audited command queue, per-agent capabilities, HTTPS). The Manager shows each command's progress as a live stepper.
 * **New in v1.0.0 - Runtime and anti-forensic detection:** Hidden processes, thread-count divergence, W+X memory, on-disk binary replacement, untrusted libraries, and immutable files in writable directories.
 * **Forensic Findings:** Every collector emits normalized findings on a single severity scale (Info to Critical), each carrying the source that produced it, the MITRE ATT&CK technique, the raw evidence and a recommended action.
 * **Persistence Enumeration:** Answers the first question after a suspected compromise, how would an intruder survive a reboot: systemd units, cron/at jobs, startup and profile scripts, `/etc/ld.so.preload`, kernel module autoload, udev rules, PAM stacks and per-user `authorized_keys`. Baseline items stay informational; severity rises only on real indicators such as execution from user-writable paths, world-writable files, hidden names or recent modification.
@@ -55,17 +58,19 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
   * **Custom Logo Support:** Embeds your organization's logo automatically.
   * **Visual Badges:** Instant identification of `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]`.
   * **Active-state Toolbar:** The report toolbar highlights the sort and filter currently applied.
-* **Dashboard Security (optional):**
-  * **HTTP Basic Authentication:** PBKDF2-hashed credentials, working over HTTP and HTTPS.
-  * **HTTPS with auto self-signed certificate:** Zero manual PKI; operator-provided certificates are honored.
-  * Both disabled by default (see the "Dashboard Security" section below).
+* **Dashboard Security:**
+  * **HTTPS always:** It is the server's only transport (D-033). Zero manual PKI, a self-signed pair is generated on first start; operator-provided certificates are honored. If TLS cannot be enabled, the server does not start.
+  * **HTTP Basic Authentication (optional, disabled by default):** PBKDF2-hashed credentials.
+  * Details in the "Dashboard Security" section below.
 
 ## Requirements
 
-* Linux Kernel 4.15+ (5.x+ recommended for BTF support).
+* Linux Kernel 4.15+.
 * Root privileges (`sudo`).
 * Python 3.6+.
-* BCC Tools (`python3-bcc`).
+* Probe engine, one of the two (the agent picks at start, CO-RE first):
+  * CO-RE: kernel with BTF (`/sys/kernel/btf/vmlinux`, 5.8 or newer) and `libbpf1` (1.0 or newer). No compiler and no kernel headers on the host.
+  * BCC: `python3-bcc` plus the headers of the running kernel (`kernel-devel` on SLE and openSUSE).
 * `iproute2` (for `tc` command, required only for Chaos Maker).
 * Additional Python libs: `flask`, `cryptography`, `pyyaml`.
 
@@ -166,9 +171,120 @@ To include your company logo in the report header, simply place a PNG file at th
 
 The application will automatically detect, resize (max-height: 40px), encode it to Base64, and embed it in the HTML.
 
+### 5. Server database: SQLite or PostgreSQL
+
+The server keeps the captures, the ingestion queue, the commands and the
+timeline in SQLite by default. PostgreSQL is an option of the server only, set
+in `storage`; the agent always keeps its local queue in SQLite.
+
+```yaml
+storage:
+  type: "postgresql"
+  postgresql_dsn: "postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass"
+  # The folder of sqlite_path keeps the local state (.agent_id).
+  sqlite_path: "/var/lib/sys-inspector/sys_inspector.db"
+```
+
+- The password never goes in `config.yaml`: it comes from the `passfile=` file
+  (`.pgpass` format, mode 0600), from `PGPASSWORD` or from `~/.pgpass`.
+- The driver is `psycopg2` (`python3-psycopg2` on openSUSE and SLES). Without it,
+  a `postgresql` storage is refused at start with a clear message.
+- The schema is created on the first start, as with SQLite.
+- To move an existing server, or to have the same data on both engines, copy
+  the SQLite file with `tools/copiar_sqlite_para_postgres.py`. The copy keeps
+  the original ids, compares row count and SHA-256 of every table on both
+  sides, and exits 0 only when all of them match. It refuses a destination
+  that already has data, unless `--substituir`.
+
+```bash
+    sudo python3 tools/copiar_sqlite_para_postgres.py \
+        --origem /var/lib/sys-inspector/sys_inspector.db \
+        --destino 'postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass'
+```
+
+- One difference between the engines: on PostgreSQL an insert refused as a
+  duplicate still consumes a number of the id sequence, so ids may skip. The
+  custody chain links captures by digest, not by id.
+- `containers/server/docker-compose.yml` starts the server with a PostgreSQL
+  container (see `containers/server/README.md`).
+
+### 6. Vulnerabilities, controls and SBOM (server)
+
+The server crosses each capture with data it stores; the agent only sends its
+package inventory (`packages.enabled` in `config.yaml`) and never reaches the
+internet. The data is downloaded or imported on the server by command, with the
+same `--config` as the running server, and is not shipped in the package:
+
+```bash
+    # EPSS, KEV and the SUSE OVAL of each product the agents run
+    sudo sys-inspector --mode server --vuln-baixar opensuse.leap.15.6 suse.linux.enterprise.15-sp6
+    # Without internet: import a file instead (oval needs --vuln-produto)
+    sudo sys-inspector --mode server --vuln-importar opensuse.leap.15.6.xml.gz --vuln-tipo oval --vuln-produto opensuse.leap.15.6
+    # Control mappings: CTID (ATT&CK to NIST SP 800-53 and CIS), NIST OLIR (CSF 2.0), MITRE D3FEND
+    sudo sys-inspector --mode server --controles-baixar
+    # What is stored
+    sudo sys-inspector --mode server --vuln-situacao --controles-situacao
+```
+
+- The priority rule (`imediata`, `alta`, `planejar`, `conferir`) and its two
+  thresholds are in the `vulnerability` section of `config.yaml`.
+- In the report: the Vulnerabilities, Coleta e Custodia and Controles e
+  Resposta tabs; in the report bar, **Visao em 3 camadas** (fact, response and
+  governance linked by technique, process and CVE) and **Pacotes / SBOM** (full
+  inventory, CycloneDX and SPDX downloads). The **Fontes** screen of the
+  dashboard lists each stored base with its date, SHA-256, origin and
+  attribution.
+- What is not evaluated says so on screen ("nao avaliado"), never a blank.
+
+### 7. Integrations and operations (server)
+
+- **Read-only API** under `/api/pub/v1` (`/hosts`, `/captures`,
+  `/captures/<id>`, `/findings`), JSON, authenticated only by a token sent as
+  `Authorization: Bearer <token>`. Each user creates and revokes tokens on the
+  **Conta** screen; an admin can revoke all tokens of a user, and deactivating
+  a user or forcing a password change also stops the tokens. More than 20
+  refused attempts in 60 s from one address answer 429.
+- **Prometheus metrics** at `/metrics`, with the same token; the **Saude**
+  screen shows the same numbers in a table.
+- **SIEM**: findings sent as CEF over syslog (UDP, TCP or TLS), section `siem`
+  of `config.yaml`, off by default. Sending runs on a background queue and
+  never holds the ingestion.
+- **STIX 2.1**: the report bar downloads the findings of a capture as a STIX
+  bundle (`/stix/<uuid>?capture=<id>`).
+- **Labels** per host (environment, criticality, owner), edited from the
+  label icon on the Hosts row (admin and analista) and used as filters on
+  the Hosts screen.
+- **Host logs on the timeline**: journald and auditd entries of the capture
+  window, with passwords and tokens masked (`forensics.host_logs`).
+- **Alert links** use `network.public_url`; set it to the name the dashboard
+  is reached by.
+- **Backup and restore**, with the server running for the backup:
+
+```bash
+    sudo sys-inspector --mode server --backup /var/backups/sys-inspector
+    sudo sys-inspector --mode server --backup-check ARQUIVO.tar.gz
+    # Restore test that leaves the server untouched
+    sudo sys-inspector --mode server --restore ARQUIVO.tar.gz --restore-root /var/tmp/teste
+```
+
+  The archive (0600) carries the configuration, the SQLite database, keys,
+  certificates and secret files, each with its SHA-256; restore checks them
+  all before writing, never overwrites without `--force` and keeps the
+  replaced file beside it with a date suffix. PostgreSQL is backed up with
+  `pg_dump`.
+- **Cold archive**: the encrypted content of old captures leaves the database
+  for a `.tar.gz` and the database keeps the custody record, so the chain
+  stays verifiable:
+
+```bash
+    sudo sys-inspector --mode server --archive-cold /srv/arquivo --archive-older-than 180
+    sudo sys-inspector --mode server --archive-check ARQUIVO.tar.gz
+    sudo sys-inspector --mode server --archive-restore ARQUIVO.tar.gz
+```
+
 ## Dashboard Security (Authentication & HTTPS)
 
-Both are **optional and disabled by default**, so existing deployments are unaffected. Configure them in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section.
+HTTPS is mandatory: the server has no plaintext path and refuses to start if TLS fails. Responses use TLS 1.2 at minimum and carry the `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` and `Strict-Transport-Security` headers. Basic authentication is optional and disabled by default. Configure it in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section; the certificate and key are read from `server.ssl_cert` and `server.ssl_key` and, when absent, from `network.ssl_cert` and `network.ssl_key`.
 
 ### HTTP Basic Authentication
 
@@ -192,16 +308,43 @@ Authentication works over both HTTP and HTTPS. If enabled without a hash, the se
 
 ### HTTPS (TLS)
 
-Enable TLS in `config.yaml`. If the certificate/key below are missing, a self-signed pair is generated automatically on first start (browsers will warn about the unknown issuer, which is expected):
+TLS is always on; there is no switch. The pair is read from `server.ssl_cert`
+and `server.ssl_key`. When the files are missing, a self-signed pair is
+generated on the first start, issued to the host FQDN, with the short name,
+`localhost`, `127.0.0.1`, `::1`, the host addresses and the names in
+`server.tls_san` in the SAN, valid for 398 days (browsers warn about the
+unknown issuer, which is expected):
 
 ```yaml
-    network:
-      tls_enabled: true
+    server:
       ssl_cert: "/etc/sys-inspector/server_cert.pem"
       ssl_key: "/etc/sys-inspector/server_key.pem"
+      tls_san: ["sys-inspector.example.lab"]   # names the host does not know
 ```
 
-To use your own PKI, place your certificate and key at the configured paths and they will be used instead of generating one.
+To issue a new self-signed pair (new address, name added, expiry), run
+`sudo sys-inspector --mode server --regen-tls-cert` and restart the server; the
+previous pair is kept with a date suffix and goes back in place if the new one
+cannot be issued.
+
+**Certificate signed by your CA (recommended).** Place your certificate and key
+at the configured paths and they are used instead of generating one. The path
+validated in the lab: generate the key and the request on the server (the key
+never leaves it), have the CA sign it with the server name, the host name and
+the address in the SAN and the `serverAuth` extended usage, install the pair
+and restart.
+
+```bash
+    openssl req -new -newkey rsa:3072 -sha256 -nodes \
+        -keyout server_key.pem -out server.csr -subj "/CN=sys-inspector.example.lab" \
+        -addext "subjectAltName=DNS:sys-inspector.example.lab,IP:192.0.2.10"
+```
+
+On each agent, trust the CA in the system store (on SLE and openSUSE:
+`/etc/pki/trust/anchors/` and `update-ca-certificates`), set `daemon.server_ip`
+to the name in the certificate and `daemon.verify_tls: true`. With
+`verify_tls: false` the agent still encrypts, but does not check whom it talks
+to, and says so in its log.
 
 See [docs/en/dashboard_security.md](docs/en/dashboard_security.md) for details.
 

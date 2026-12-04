@@ -21,6 +21,7 @@
 # ==============================================================================
 
 import os
+import re
 import shutil
 import logging
 import subprocess
@@ -49,6 +50,9 @@ _VERIFY_MEANING = {
 }
 
 
+RC_SEM_RESPOSTA = -1
+
+
 def _run(cmd):
     """Executa um comando curto e devolve (rc, stdout). Nunca levanta."""
     try:
@@ -57,12 +61,19 @@ def _run(cmd):
         try:
             out, _err = proc.communicate(timeout=_CMD_TIMEOUT)
         except Exception:
+            # kill sem wait deixava o filho zumbi ate o fim do agente.
             proc.kill()
-            return 1, ""
+            try:
+                proc.wait(timeout=_CMD_TIMEOUT)
+            except Exception:
+                pass
+            # [AUD-143] Codigo proprio (nao 1): "nao respondeu" nao pode ser
+            # lido como resposta do comando.
+            return RC_SEM_RESPOSTA, ""
         return proc.returncode, out.decode("utf-8", "replace")
     except Exception as exc:
         LOG.debug("command failed %s: %s", cmd, exc)
-        return 1, ""
+        return RC_SEM_RESPOSTA, ""
 
 
 def has_package_manager():
@@ -135,16 +146,24 @@ def _usrmerge_variant(path):
     return None
 
 
-def _parse_dpkg_search(out):
-    """Nome do pacote na saida de 'dpkg -S', ignorando linhas de diversion."""
+def _parse_dpkg_search(out, com_arquitetura=False):
+    """
+    Nome do pacote na saida de 'dpkg -S', ignorando linhas de diversion. A
+    linha e "pacote[:arq][, outro]: caminho"; com_arquitetura mantem o ":arq".
+    """
     for line in out.splitlines():
         if not line or "diversion" in line or ":" not in line:
             continue
+        if com_arquitetura and ": " in line:
+            return line.split(": ", 1)[0].split(",")[0].strip()
         return line.split(":", 1)[0].split(",")[0].strip()
     return None
 
 
-def _dpkg_owner(path):
+_dpkg_verify_cache = {}
+
+
+def _dpkg_owner(path, com_arquitetura=False):
     """
     Dono via dpkg, resiliente a usrmerge e a symlinks de alternativa.
 
@@ -169,7 +188,7 @@ def _dpkg_owner(path):
     for cand in candidates:
         rc, out = _run(["dpkg", "-S", cand])
         if rc == 0:
-            pkg = _parse_dpkg_search(out)
+            pkg = _parse_dpkg_search(out, com_arquitetura)
             if pkg:
                 return pkg
     return None
@@ -204,25 +223,103 @@ def verify_file(path):
     # None (desconhecido), que e a resposta honesta.
     if _rpm_owns(real):
         rc, out = _run(["rpm", "-Vf", real])
-        if rc == 0 and not out.strip():
+        if rc == RC_SEM_RESPOSTA:
+            # [AUD-143] Sem resposta do rpm: desconhecido, nunca integro.
+            result = None
+        elif rc == 0 and not out.strip():
             result = []  # integro
         else:
             issues = []
             for line in out.splitlines():
-                parts = line.split(None, 1)
-                if len(parts) != 2:
+                parsed = parse_verify_line(line)
+                if not parsed:
                     continue
-                attrs, fname = parts[0], parts[1].strip()
+                attrs, fname = parsed
                 # rpm -Vf verifica o pacote inteiro; interessa a nossa linha.
                 if os.path.realpath(fname) != real:
+                    continue
+                # "missing" nao tem letra de atributo, e sem esta linha o
+                # arquivo apagado do disco saia sem diferenca, como integro.
+                if attrs == "missing":
+                    issues.append("file is missing from disk")
                     continue
                 for code, meaning in _VERIFY_MEANING.items():
                     if code in attrs:
                         issues.append(meaning)
             result = issues
+    elif shutil.which("dpkg"):
+        result = _verificar_pelo_dpkg(path, real)
 
     _verify_cache[real] = result
     return result
+
+
+def _verificar_pelo_dpkg(path, real):
+    """
+    [F-081] Conferencia em host Debian/Ubuntu: "dpkg --verify <pacote>".
+    O dpkg so confere o resumo do conteudo (posicao 3 da linha, o "5") e o
+    arquivo apagado ("missing"); a linha so aparece quando ha diferenca.
+    None sem pacote dono; lista vazia quando o pacote nao acusa o arquivo.
+    """
+    pacote = _dpkg_owner(path, com_arquitetura=True)
+    if not pacote:
+        return None
+    # [AUD-150] Uma execucao por pacote na captura (os arquivos do mesmo pacote
+    # reaproveitam a saida), e o nome com a arquitetura (pkg:amd64): sem ela o
+    # dpkg recusa pacote instalado em mais de uma arquitetura.
+    if pacote not in _dpkg_verify_cache:
+        _dpkg_verify_cache[pacote] = _run(["dpkg", "--verify", pacote])
+    rc, out = _dpkg_verify_cache[pacote]
+    if rc not in (0, 1):
+        return None
+    problemas = []
+    for linha in out.splitlines():
+        lido = parse_verify_line(linha)
+        if not lido:
+            continue
+        configuracao = bool(re.match(r"^\S+\s+c\s+/", linha))
+        attrs, fname = lido
+        candidatos = {fname, _usrmerge_variant(fname) or fname}
+        try:
+            candidatos.add(os.path.realpath(fname))
+        except Exception:
+            pass
+        if real not in candidatos and path not in candidatos:
+            continue
+        if attrs == "missing":
+            problemas.append("file is missing from disk")
+        elif len(attrs) >= 3 and attrs[2] == "5":
+            # Arquivo de configuracao editado e rotina de administracao; o
+            # binario alterado nao. As duas frases separam os casos.
+            problemas.append("configuration file differs from the package" if configuracao
+                             else _VERIFY_MEANING["5"])
+    return problemas
+
+
+def parse_verify_line(line):
+    """
+    Separa uma linha de `rpm -V` em (atributos, caminho).
+
+    O formato e "SM5DLUGTP <tipo> <caminho>", em que <tipo> e uma letra que so
+    aparece para arquivos marcados no pacote: c (%config), d (%doc), g (%ghost),
+    l (%license) e r (%readme). Ate 2026-11-20 o leitor separava so pelo primeiro
+    espaco, o caminho virava "c /etc/pam.d/sshd", nao casava com o arquivo e a
+    adulteracao de um arquivo de configuracao saia como "integro". "missing"
+    no lugar dos atributos e o arquivo apagado do disco.
+
+    PARAMETER line: uma linha da saida de rpm -V.
+    Devolve (attrs, caminho) ou None quando a linha nao e de arquivo.
+    """
+    parts = line.split(None, 1)
+    if len(parts) != 2:
+        return None
+    attrs, resto = parts[0], parts[1].strip()
+    tipo = re.match(r"^[cdglr]\s+(/.*)$", resto)
+    if tipo:
+        resto = tipo.group(1)
+    if not resto.startswith("/"):
+        return None
+    return attrs, resto
 
 
 def describe_provenance(path):
@@ -253,3 +350,4 @@ def clear_cache():
     """Limpa a memorizacao (usado em teste e entre capturas longas)."""
     _owner_cache.clear()
     _verify_cache.clear()
+    _dpkg_verify_cache.clear()

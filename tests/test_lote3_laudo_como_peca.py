@@ -193,7 +193,7 @@ def test_f242_achado_que_nomeia_pid_ganha_pivo_sem_correlacao():
                 evidence={"pid": 4242})])
     assert "fnd-pivot" in html, (
         "achado que nomeia o PID voltou a sair sem pivo (F-242)")
-    assert "pivotToProcess('4242')" in html
+    assert "data-pids='4242'" in html
 
 
 def test_f242_a_correlacao_continua_tendo_precedencia():
@@ -203,7 +203,7 @@ def test_f242_a_correlacao_continua_tendo_precedencia():
     """
     html = render_findings_panel([
         _achado(target="pid:1", related_pids=[10, 20])])
-    assert "pivotToProcess('10,20')" in html
+    assert "data-pids='10,20'" in html
     assert "Ver 2 processos" in html
 
 

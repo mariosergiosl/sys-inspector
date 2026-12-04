@@ -32,7 +32,6 @@
 
 import os
 import logging
-import subprocess
 
 LOG = logging.getLogger("Capabilities")
 
@@ -51,12 +50,10 @@ TIMEOUT = 5
 
 def _tem(comando):
     """Se o comando existe e pode ser executado neste host."""
-    try:
-        subprocess.check_output(["sh", "-c", "command -v %s" % comando],
-                                stderr=subprocess.DEVNULL, timeout=TIMEOUT)
-        return True
-    except Exception:
-        return False
+    # shutil.which no lugar de um shell por consulta: sem processo, sem
+    # interpolar o nome numa linha de shell (AUD-024B).
+    import shutil
+    return shutil.which(comando) is not None
 
 
 def generation_capabilities():
@@ -80,7 +77,7 @@ def detection_capabilities():
     suposto.
     """
     caps = {"ebpf": False, "btf": os.path.exists(BTF_PATH),
-            "kernel": "", "cgroup_v2": False, "root": os.geteuid() == 0}
+            "kernel": "", "cgroup_v2": False, "root": getattr(os, "geteuid", lambda: -1)() == 0}
 
     try:
         caps["kernel"] = os.uname().release
@@ -89,11 +86,19 @@ def detection_capabilities():
 
     # A presenca do modulo bcc e o que separa um agente capaz de instrumentar o
     # kernel de um que so consegue ler /proc.
+    # [D-051] Dois motores: o CO-RE (objeto pronto, libbpf) e o BCC. O host
+    # instrumenta o kernel quando qualquer um dos dois pode rodar.
     try:
         import bcc            # noqa: F401
-        caps["ebpf"] = True
+        caps["bcc"] = True
     except Exception:
-        caps["ebpf"] = False
+        caps["bcc"] = False
+    try:
+        from src.probes.backend_core import disponivel
+        caps["core"] = bool(disponivel()[0])
+    except Exception:
+        caps["core"] = False
+    caps["ebpf"] = caps["bcc"] or caps["core"]
 
     # cgroup v2 muda como se identifica conteiner e limite de recurso.
     try:
@@ -109,15 +114,71 @@ def detection_capabilities():
     return caps
 
 
-def describe_host():
+def em_conteiner(raiz="/"):
+    """
+    [UX-032] O proprio agente roda dentro de um conteiner?
+
+    Sinais, em ordem: a variavel SI_EM_CONTEINER posta pela imagem do agente
+    (containers/agent/Containerfile), o /run/.containerenv que o podman cria e
+    o /.dockerenv do docker. Serve para o painel separar dois registros com o
+    mesmo nome e endereco: o agente do host e o do conteiner nesse host.
+    """
+    if os.environ.get("SI_EM_CONTEINER") == "1":
+        return True
+    return any(os.path.exists(os.path.join(raiz, c))
+               for c in ("run/.containerenv", ".dockerenv"))
+
+
+def describe_host(config=None):
     """
     Retrato completo, para viajar no check-in.
 
     Estruturado em dois blocos porque respondem a perguntas diferentes, e
     junta-los faria perder a distincao entre "nao vi" e "nao havia como ver".
+    O bloco "execucao" diz como o proprio agente roda (UX-032).
     """
     return {"detect": detection_capabilities(),
-            "generate": generation_capabilities()}
+            "generate": generation_capabilities(),
+            "coletas": collection_requirements(config),
+            "scap_conteudo": _conteudo_scap(),
+            "execucao": {"conteiner": em_conteiner()}}
+
+
+def collection_requirements(config=None):
+    """
+    Coletas pedidas sob demanda que dependem de pacote instalado no host
+    (o OpenSCAP: comando oscap e conteudo SCAP; o YARA: modulo yara-python).
+    A tela Capabilities diz o que falta e como instalar antes do pedido.
+    """
+    try:
+        from src.core import scap
+        # O daemon.scap.datastream do config.yaml vale no lugar do arquivo da
+        # distribuicao (caso do Debian 13 e da Ubuntu 24.04 sem conteudo oficial).
+        apontado = (((config or {}).get("daemon") or {}).get("scap") or {}).get("datastream")
+        conteudo = (os.path.isfile(apontado) if apontado else
+                    scap.datastream_do_host(scap.ler_os_release()) is not None)
+    except Exception:
+        conteudo = False
+    try:
+        __import__("yara")
+        yara_ok = True
+    except Exception:
+        yara_ok = False
+    return {"oscap": _tem("oscap"), "conteudo-scap": conteudo, "yara": yara_ok}
+
+
+def _conteudo_scap():
+    try:
+        from src.core import scap
+        return scap.conteudo_do_host()
+    except Exception:
+        return {}
+
+
+def missing_for_collections(capacidades):
+    """Itens de coleta sob demanda ausentes neste host (vazio se nao informado)."""
+    coletas = (capacidades or {}).get("coletas") or {}
+    return sorted(nome for nome, presente in coletas.items() if not presente)
 
 
 def missing_for_scenarios(capacidades):
@@ -139,6 +200,8 @@ def summarize(capacidades):
     detectar = capacidades.get("detect") or {}
     partes = []
     partes.append("eBPF" if detectar.get("ebpf") else "SEM eBPF")
+    if detectar.get("core"):
+        partes.append("CO-RE")
     if detectar.get("btf"):
         partes.append("BTF")
     if not detectar.get("root", True):

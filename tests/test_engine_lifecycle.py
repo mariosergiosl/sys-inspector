@@ -38,32 +38,58 @@ def codigo():
 # ------------------------------------------------------------------------------
 # O VAZAMENTO
 # ------------------------------------------------------------------------------
-def test_the_perf_buffer_is_opened_only_once(codigo):
+class _CanalFalso(object):
+    def __init__(self, nome, abertos):
+        self.nome, self.abertos = nome, abertos
+
+    def open_perf_buffer(self, tratador, lost_cb=None):
+        self.abertos.append((self.nome, lost_cb))
+
+
+def _backend_com_bpf_falso():
+    """BackendBcc com o objeto BPF trocado por um que conta as aberturas (C-025)."""
+    B = pytest.importorskip("src.probes.backend", reason="backend importa bcc")
+    abertos = []
+    b = B.BackendBcc(log=lambda *_a: None)
+    b.bpf = {nome: _CanalFalso(nome, abertos) for nome in
+             ("events", "dns_events", "tls_events", "args_events")}
+    return b, abertos
+
+
+def test_the_perf_buffer_is_opened_only_once():
     """
     A guarda e o que impede o acumulo. Sem ela, cada ciclo abre um descritor por
-    CPU que nunca sera fechado, e o agente tem prazo de validade.
+    CPU que nunca sera fechado, e o agente tem prazo de validade. Desde o C-025 a
+    guarda mora no motor de sondas (BackendBcc.abrir_canais); medido aqui.
     """
-    bloco = codigo.split("def _poll_loop")[1].split("def start")[0]
-    assert "_perf_buffer_aberto" in bloco
-    assert "open_perf_buffer" in bloco
+    b, abertos = _backend_com_bpf_falso()
+    tratadores = dict((c, lambda *a: None) for c in
+                      ("events", "dns_events", "tls_events", "args_events"))
+    for _ciclo in range(3):
+        b.abrir_canais(tratadores, lambda n: None)
+    assert sorted(n for n, _l in abertos) == sorted(tratadores)
 
-    guarda = bloco.index("if not self._perf_buffer_aberto")
-    abertura = bloco.index("open_perf_buffer(")
-    assert guarda < abertura, "a abertura precisa estar protegida pela guarda"
 
-
-def test_the_flag_starts_false(codigo):
+def test_the_flag_starts_false():
     """Iniciar como aberto puliaria a unica abertura legitima."""
-    assert "self._perf_buffer_aberto = False" in codigo
+    b, _abertos = _backend_com_bpf_falso()
+    assert b._canais_abertos is False
 
 
-def test_the_bpf_object_is_also_created_only_once(codigo):
+def test_the_bpf_object_is_also_created_only_once(monkeypatch):
     """
     A guarda do buffer so e valida porque o objeto BPF sobrevive entre ciclos.
     Se ele fosse recriado, o buffer antigo apontaria para um objeto morto.
     """
-    bloco = codigo.split("def _init_bpf")[1].split("def ")[0]
-    assert "if self.bpf: return" in bloco
+    E = pytest.importorskip("src.core.engine", reason="engine importa bcc")
+    motor = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
+    vivo = object()
+    motor.backend = vivo
+    # D-051: o motor de sondas nasce em criar_motor (CO-RE ou BCC).
+    monkeypatch.setattr(E, "criar_motor", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("recriou o motor de sondas")))
+    motor._init_bpf()
+    assert motor.backend is vivo
 
 
 def test_the_reason_is_written_down(codigo):

@@ -34,8 +34,9 @@
 
 import time
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 LOG = logging.getLogger("Executed")
 
@@ -54,9 +55,7 @@ class ExecutionLedger(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         try:
@@ -85,10 +84,14 @@ class ExecutionLedger(object):
             return None
         try:
             with closing(self._conn()) as conn:
+                # Registro vencido nao conta, como na limpeza de remember(); e
+                # registro existente devolve sempre texto, mesmo com result
+                # nulo, para "ja executado" nunca virar "executar" (AUD-024B).
                 linha = conn.execute(
-                    "SELECT result FROM executed_commands WHERE command_id = ?",
-                    (command_id,)).fetchone()
-                return linha["result"] if linha else None
+                    "SELECT result FROM executed_commands "
+                    "WHERE command_id = ? AND finished_at >= ?",
+                    (command_id, time.time() - self.retencao)).fetchone()
+                return (linha["result"] or "") if linha else None
         except Exception as exc:
             LOG.error("Ledger lookup failed: %s", exc)
             # Na duvida, deixa executar. Perder um pedido e pior do que a
@@ -103,9 +106,15 @@ class ExecutionLedger(object):
         try:
             with closing(self._conn()) as conn:
                 conn.execute(
-                    "INSERT OR REPLACE INTO executed_commands "
+                    "INSERT INTO executed_commands "
                     "(command_id, command, finished_at, result) "
-                    "VALUES (?, ?, ?, ?)",
+                    "VALUES (?, ?, ?, ?) "
+                    # Forma comum ao SQLite e ao PostgreSQL; era
+                    # INSERT OR REPLACE, que so o SQLite conhece.
+                    "ON CONFLICT(command_id) DO UPDATE SET "
+                    "command = excluded.command, "
+                    "finished_at = excluded.finished_at, "
+                    "result = excluded.result",
                     (command_id, command, time.time(), str(result)[:2000]))
                 conn.execute("DELETE FROM executed_commands WHERE finished_at < ?",
                              (time.time() - self.retencao,))

@@ -165,3 +165,17 @@ def test_credentials_are_not_hardcoded():
                     encoding="utf-8").read()
     assert "api.telegram.org/bot%s" in fonte     # montado a partir da config
     assert "AAH" not in fonte                    # nenhum token literal
+
+
+def test_token_e_chat_lidos_de_arquivo(tmp_path):
+    # Em 2026-12-04 o segredo passou a poder ficar num arquivo 0600.
+    tok = tmp_path / "tok"
+    tok.write_text("123:ABC\n")
+    chat = tmp_path / "chat"
+    chat.write_text("-100\n")
+    n = Notifier({"notify": {"telegram_token": "inline", "telegram_token_file": str(tok),
+                             "telegram_chat_file": str(chat)}})
+    assert n.telegram_token == "123:ABC" and n.telegram_chat == "-100"
+    n = Notifier({"notify": {"telegram_token": "inline",
+                             "telegram_token_file": str(tmp_path / "falta")}})
+    assert n.telegram_token == "inline"

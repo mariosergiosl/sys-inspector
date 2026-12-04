@@ -33,7 +33,8 @@ import errno
 import logging
 
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SRC_HEURISTIC,
-                               CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
+                               CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE,
+                               make_referral)
 
 LOG = logging.getLogger("Hidden")
 
@@ -54,8 +55,40 @@ def _pids_listados():
     try:
         return set(int(nome) for nome in os.listdir(PROC) if nome.isdigit())
     except OSError as exc:
+        # None, e nao conjunto vazio: com a listagem vazia, todo PID vivo do
+        # host parecia ausente dela e era acusado de oculto (2026-11-20).
         LOG.error("Listing %s failed: %s", PROC, exc)
-        return set()
+        return None
+
+
+def _le_inteiro(caminho):
+    """Inteiro de um arquivo de /proc/sys, ou None."""
+    try:
+        with open(caminho) as fh:
+            return int(fh.read().strip())
+    except (IOError, OSError, ValueError):
+        return None
+
+
+def limite_da_faixa(maior_visivel=0):
+    """
+    Maior PID a varrer.
+
+    Era fixo em 65536, e hosts com pid_max maior (4194304 e comum hoje)
+    alocam PIDs acima disso: um processo escondido ali nunca era testado. Varrer
+    ate o pid_max inteiro custaria milhoes de testes, entao a faixa vai ate o
+    ultimo PID alocado (ns_last_pid) com folga, nunca abaixo de 65536 e nunca
+    acima do pid_max.
+
+    PARAMETER maior_visivel: maior PID listado em /proc. Depois que a alocacao
+    da a volta no pid_max, o ns_last_pid volta a ser baixo enquanto processos
+    antigos seguem vivos com PID alto; sem este piso, a faixa encolhia para
+    65536 e deixava esses PIDs fora do teste.
+    """
+    pid_max = _le_inteiro("%s/sys/kernel/pid_max" % PROC) or PID_MAX_PADRAO
+    ultimo = _le_inteiro("%s/sys/kernel/ns_last_pid" % PROC) or 0
+    return min(pid_max, max(PID_MAX_PADRAO, ultimo + 4096,
+                            (maior_visivel or 0) + 4096))
 
 
 def _tarefas_conhecidas():
@@ -69,6 +102,8 @@ def _tarefas_conhecidas():
     aqui e caro: leva o analista a tratar um host integro como comprometido.
     """
     conhecidos = _pids_listados()
+    if conhecidos is None:
+        return None
     for pid in list(conhecidos):
         try:
             for tid in os.listdir("%s/%d/task" % (PROC, pid)):
@@ -124,7 +159,7 @@ def _detalhe(pid):
     return dados
 
 
-def find_hidden_pids(pid_max=PID_MAX_PADRAO, confirmacoes=CONFIRMACOES):
+def find_hidden_pids(pid_max=None, confirmacoes=CONFIRMACOES):
     """
     Varre a faixa de PIDs e devolve os que existem para o kernel mas nao para
     a listagem de /proc.
@@ -139,6 +174,14 @@ def find_hidden_pids(pid_max=PID_MAX_PADRAO, confirmacoes=CONFIRMACOES):
     suspeitos = None
     for _ in range(max(1, confirmacoes)):
         listados = _tarefas_conhecidas()
+        if listados is None:
+            # Sem a listagem nao ha comparacao: nao medido, nunca "todos
+            # ocultos".
+            LOG.error("Hidden process scan not performed: %s not readable",
+                      PROC)
+            return []
+        if pid_max is None:
+            pid_max = limite_da_faixa(max(listados) if listados else 0)
         faixa = range(1, pid_max + 1) if suspeitos is None else sorted(suspeitos)
         rodada = set(pid for pid in faixa
                      if pid not in listados and _pid_existe(pid))
@@ -148,30 +191,54 @@ def find_hidden_pids(pid_max=PID_MAX_PADRAO, confirmacoes=CONFIRMACOES):
     return sorted(suspeitos)
 
 
-def find_hidden_threads():
+def _divergencia_de_threads(pid):
+    """(declarado, listado) quando Threads: e task/ divergem; senao None."""
+    try:
+        with open("%s/%d/status" % (PROC, pid), "r") as fh:
+            declarado = 0
+            for linha in fh:
+                if linha.startswith("Threads:"):
+                    declarado = int(linha.split()[1])
+                    break
+        reais = len(os.listdir("%s/%d/task" % (PROC, pid)))
+    except (IOError, OSError, ValueError, IndexError):
+        # Processo que terminou durante a leitura: nao e evidencia de nada.
+        return None
+    if declarado and reais and declarado != reais:
+        return declarado, reais
+    return None
+
+
+def find_hidden_threads(confirmacoes=CONFIRMACOES):
     """
     Processos cujo numero de threads declarado nao bate com o que ha em task/.
 
     Esconder uma thread e mais barato para o atacante do que esconder o processo
     inteiro, e passa despercebido por qualquer ferramenta que so conte processos.
+
+    A divergencia precisa se repetir em todas as rodadas, como na varredura de
+    PIDs: um processo que cria ou encerra thread entre a leitura do status e a
+    de task/ diverge uma vez e nao e evidencia de nada (ate 2026-11-20 uma
+    leitura bastava).
     """
-    divergentes = []
-    for pid in _pids_listados():
-        try:
-            with open("%s/%d/status" % (PROC, pid), "r") as fh:
-                declarado = 0
-                for linha in fh:
-                    if linha.startswith("Threads:"):
-                        declarado = int(linha.split()[1])
-                        break
-            reais = len(os.listdir("%s/%d/task" % (PROC, pid)))
-        except (IOError, OSError, ValueError, IndexError):
-            # Processo que terminou durante a leitura: nao e evidencia de nada.
-            continue
-        if declarado and reais and declarado != reais:
-            divergentes.append({"pid": pid, "declared": declarado,
-                                "listed": reais})
-    return divergentes
+    suspeitos = None
+    for _ in range(max(1, confirmacoes)):
+        faixa = ((_pids_listados() or ()) if suspeitos is None
+                 else sorted(suspeitos))
+        rodada = {}
+        for pid in faixa:
+            d = _divergencia_de_threads(pid)
+            if d:
+                rodada[pid] = d
+        if suspeitos is None:
+            suspeitos = rodada
+        else:
+            suspeitos = dict((pid, rodada[pid]) for pid in suspeitos
+                             if pid in rodada)
+        if not suspeitos:
+            return []
+    return [{"pid": pid, "declared": d[0], "listed": d[1]}
+            for pid, d in sorted(suspeitos.items())]
 
 
 def collect_hidden():
@@ -208,7 +275,12 @@ def collect_hidden():
                     "Preservar a memoria do host ANTES de qualquer intervencao: "
                     "matar o processo destroi a evidencia. Comparar com uma "
                     "listagem obtida por outro caminho e verificar a integridade "
-                    "dos binarios de ps, top e do proprio modulo de /proc.")))
+                    "dos binarios de ps, top e do proprio modulo de /proc."),
+                # [C-135] Ocultacao so se explica com a memoria do host.
+                referral=make_referral(
+                    "Aquisicao de memoria do host e analise do que oculta o processo",
+                    "a ocultacao acontece no kernel ou na biblioteca, fora do alcance da captura",
+                    "pid:%d" % pid)))
     except Exception as exc:
         LOG.error("Hidden PID scan failed: %s", exc)
 

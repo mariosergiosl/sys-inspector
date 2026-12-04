@@ -65,7 +65,9 @@ def _from_chrony():
         out, _ = proc.communicate(timeout=3)
     except Exception:
         if proc:
-            try: proc.kill()
+            try:
+                proc.kill()
+                proc.wait(timeout=1)    # sem wait, o chronyc ficava zumbi
             except Exception: pass
         return None
 

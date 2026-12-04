@@ -100,8 +100,12 @@ def test_a_recusa_nao_ecoa_o_valor_recebido(codigo):
     Repetir na resposta uma entrada que ja se sabe hostil e como nasce um XSS
     refletido. A recusa responde texto fixo e registra so o TAMANHO.
     """
-    bloco = codigo[codigo.index("def _recusa_id"):codigo.index("def _authorized")]
-    assert 'b"Invalid identifier."' in bloco
+    # Revisto em 2026-11-24: a recusa passou a ser pagina na moldura das telas
+    # (F-063), com texto fixo; o pedido HTTP que prova que o valor nao volta
+    # esta em tests/test_telas_ajuda_erros_contraste_e_detalhe.py
+    # (test_recusa_nao_ecoa_o_valor). Aqui fica o registro so do tamanho.
+    bloco = codigo[codigo.index("def _recusa_id"):codigo.index("def _responde_erro")]
+    assert 'self._responde_erro(400, "Identificador invalido.")' in bloco
     assert "len(str(valor" in bloco
 
 
@@ -150,9 +154,13 @@ def test_a_guarda_de_auth_fica_antes_do_roteamento(codigo):
     proteger e como esta classe de furo aparece.
     """
     despacho = codigo[codigo.index("def do_GET(self):"):]
-    antes_do_roteamento = despacho[:despacho.index("if self.path == '/':")]
-    assert "_painel_autorizado" in antes_do_roteamento
-    assert "_pede_credencial" in antes_do_roteamento
+    # Revisto em 2026-11-24 (AUD-064): o roteamento compara a rota sem a
+    # consulta, e a primeira rota passou a ser "if rota == '/':".
+    # Revisto em 2026-12-02 (F-037): a guarda e o porteiro do login por
+    # usuario, que confere sessao e perfil; a primeira rota passou a ser /conta.
+    antes_do_roteamento = despacho[:despacho.index("if rota == '/conta':")]
+    assert "painel_acesso.porteiro(self, controller)" in antes_do_roteamento
+    assert "if self.principal is None:" in antes_do_roteamento
 
 
 def test_auth_ligada_sem_hash_falha_fechada(codigo):
@@ -201,10 +209,12 @@ def test_sem_werkzeug_o_painel_recusa_em_vez_de_abrir(codigo):
 
 def test_painel_sem_auth_avisa_no_log(codigo):
     """
-    Painel aberto continua sendo possivel (era o comportamento anterior), mas
-    nao pode ser silencioso: quem alcanca a porta le a coleta inteira da frota.
+    Revisto em 2026-12-02 (F-449): painel aberto deixou de existir. Pedir
+    network.auth.enabled=false so gera aviso no log, e o login continua.
     """
-    assert "[AUTH] Painel SEM autenticacao" in codigo
+    assert "[AUTH] Painel SEM autenticacao" not in codigo
+    assert "network.auth.enabled=false ignorado" in codigo
+    assert "self.auth_enabled = True" in codigo
 
 
 # ------------------------------------------------------------------------------
@@ -228,7 +238,8 @@ def test_a_rota_legada_de_upload_tambem_exige_token(codigo):
     uma captura na base da frota, ou seja, PLANTAR evidencia -- numa ferramenta
     forense isso e pior do que ler sem autorizacao.
     """
-    bloco = codigo[codigo.index("if self.path == '/upload':"):]
-    trecho = bloco[:600]
-    assert "self._authorized(controller)" in trecho
-    assert "unauthorized" in trecho
+    # Revisto em 2026-11-23 (C-143): a rota saiu. O risco que este teste
+    # vigiava (gravar captura sem token) agora some com ela; o que se confere e
+    # que nenhum POST /upload volta a existir.
+    assert "self.path == '/upload'" not in codigo
+    assert "C-143] A rota legada /upload" in codigo

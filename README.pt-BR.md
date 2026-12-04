@@ -15,6 +15,9 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
 
 ## Funcionalidades (v1.4.1)
 
+* **Próxima versão (ainda não publicada): Dois motores de sondas, CO-RE primeiro:** Em kernel com BTF (5.8 ou mais novo) o agente carrega um objeto CO-RE já compilado pela libbpf, sem compilador e sem cabeçalhos do kernel no host; em kernel mais antigo, ou quando o CO-RE não carrega, usa o BCC. O relatório diz com qual motor cada captura foi feita e por quê. Um modo de comparação roda os dois motores na mesma janela e conta os eventos de cada um, para validação em laboratório. Sete sondas novas nos dois motores: execveat, process_vm_writev, kexec_file_load, bit setuid ou setgid (chmod), io_uring_setup e userfaultfd. O agente ocioso envia um heartbeat de tamanho fixo (vitais do host, saúde do agente, alarmes de arquivos vigiados, contadores de socket) que pode disparar uma captura, com ajustes da escalada por agente e retenção por tipo de captura.
+* **Próxima versão (ainda não publicada): Vulnerabilidades pelo que está em execução:** O servidor cruza o inventário de pacotes de cada captura com o OVAL da SUSE do produto do host, o EPSS e o KEV da CISA, e prioriza pelo que está em uso e exposto. Abas novas mostram a coleta e a custódia frente à RFC 3227, à ISO/IEC 27037 e ao NIST SP 800-86, e a resposta do D3FEND e os controles do NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001 e PCI DSS de cada técnica ATT&CK. Uma página em três camadas liga fato, resposta e governança; uma página de pacotes mostra o inventário completo e baixa o SBOM (CycloneDX 1.5, SPDX 2.3); a tela Fontes lista os dados guardados. O certificado autoassinado passou a levar os nomes e endereços da máquina.
+
 * **Alterado na v1.4.1 - Todo campo vazio diz o que é:** Nenhuma tela mostra mais um traço sozinho. O estado "olhou e não havia" do relatório diz "nada encontrado", e as demais células vazias dizem o que aconteceu no contexto delas, como "sem captura" numa hora sem capturas. O bloco de encaminhamento de cada achado passou a se chamar "Encaminhamento para análise".
 * **Corrigido na v1.4.0 - A identidade que assina sobrevive ao deploy no agente bem configurado:** Três defeitos achados no laboratório dentro da correção da 1.3.0: a herança falhava no agente que tem só a chave pública do analista, declarar metade do par regerava a outra metade, e o agente sem a chave privada do analista era recusado na partida. A opção `verify_tls` passou a estar documentada no `conf/config.yaml`.
 * **Novo na v1.4.0 - Achar a captura que importa:** A barra de navegação mostra o tipo de cada captura, e a captura feita com o cenário de teste rodando sai marcada como tal, venha de onde vier. Os badges de SSH e de contêiner deixaram de acender em processos do host, e a interface passou a dizer Hosts e Relatório, com captura (agente) distinta de coleta (servidor).
@@ -48,17 +51,19 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
   * **Suporte a Logo:** Embute o logo da sua organização automaticamente.
   * **Badges Visuais:** Identificação instantânea de `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]`.
   * **Barra com Estado Ativo:** A barra do relatório destaca a ordenação e o filtro aplicados no momento.
-* **Segurança do Dashboard (opcional):**
-  * **Autenticação HTTP Basic:** Credenciais com hash PBKDF2, funcionando em HTTP e HTTPS.
-  * **HTTPS com certificado autoassinado automático:** Sem PKI manual; certificados próprios são respeitados.
-  * Ambos desligados por padrão (veja a seção "Segurança do Dashboard" abaixo).
+* **Segurança do Dashboard:**
+  * **HTTPS sempre:** É o único transporte do servidor (D-033). Sem PKI manual, um par autoassinado é gerado na primeira subida; certificados próprios são respeitados. Se o TLS não puder ser ativado, o servidor não sobe.
+  * **Autenticação HTTP Basic (opcional, desligada por padrão):** Credenciais com hash PBKDF2.
+  * Detalhes na seção "Segurança do Dashboard" abaixo.
 
 ## Requisitos
 
-* Kernel Linux 4.15+ (5.x+ recomendado para suporte a BTF).
+* Kernel Linux 4.15+.
 * Privilégios de root (`sudo`).
 * Python 3.6+.
-* BCC Tools (`python3-bcc`).
+* Motor de sondas, um dos dois (o agente escolhe na subida, CO-RE primeiro):
+  * CO-RE: kernel com BTF (`/sys/kernel/btf/vmlinux`, 5.8 ou mais novo) e `libbpf1` (1.0 ou mais nova). Sem compilador e sem cabeçalhos do kernel no host.
+  * BCC: `python3-bcc` mais os cabeçalhos do kernel em uso (`kernel-devel` no SLE e no openSUSE).
 * `iproute2` (para o comando `tc`, necessário apenas para o Chaos Maker).
 * Bibliotecas Python adicionais: `flask`, `cryptography`, `pyyaml`.
 
@@ -158,9 +163,119 @@ Para incluir o logo da sua empresa no cabeçalho do relatório, basta colocar um
 
 A aplicação detecta, redimensiona (altura máxima de 40px), codifica em Base64 e embute no HTML automaticamente.
 
+### 5. Banco do servidor: SQLite ou PostgreSQL
+
+O servidor guarda as capturas, a fila de ingestão, os pedidos e a linha do
+tempo em SQLite por padrão. O PostgreSQL é opção só do servidor, escolhida em
+`storage`; o agente guarda a fila local sempre em SQLite.
+
+```yaml
+storage:
+  type: "postgresql"
+  postgresql_dsn: "postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass"
+  # A pasta do sqlite_path guarda o estado local (.agent_id).
+  sqlite_path: "/var/lib/sys-inspector/sys_inspector.db"
+```
+
+- A senha nunca vai no `config.yaml`: vem do arquivo do `passfile=` (formato
+  `.pgpass`, modo 0600), de `PGPASSWORD` ou de `~/.pgpass`.
+- O driver é o `psycopg2` (`python3-psycopg2` no openSUSE e no SLES). Sem ele, o
+  armazenamento `postgresql` é recusado na subida, com mensagem clara.
+- O esquema é criado na primeira subida, como no SQLite.
+- Para levar um servidor existente, ou ter os mesmos dados nos dois motores,
+  copie o arquivo SQLite com `tools/copiar_sqlite_para_postgres.py`. A cópia
+  mantém os ids originais, compara a contagem e o SHA-256 de cada tabela nos
+  dois lados e só sai com 0 quando todas batem. Ela recusa destino que já tem
+  dados, salvo com `--substituir`.
+
+```bash
+    sudo python3 tools/copiar_sqlite_para_postgres.py \
+        --origem /var/lib/sys-inspector/sys_inspector.db \
+        --destino 'postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass'
+```
+
+- Uma diferença entre os motores: no PostgreSQL a inserção recusada por
+  duplicidade consome um número da sequência de ids, e os ids podem pular. A
+  cadeia de custódia liga as capturas pelo digest, não pelo id.
+- O `containers/server/docker-compose.yml` sobe o servidor com um contêiner de
+  PostgreSQL (ver `containers/server/README.pt-BR.md`).
+
+### 6. Vulnerabilidades, controles e SBOM (servidor)
+
+O servidor cruza cada captura com dados que ele guarda; o agente só manda o
+inventário de pacotes (`packages.enabled` no `config.yaml`) e nunca acessa a
+internet. Os dados são baixados ou importados no servidor, pelo comando, com o
+mesmo `--config` do servidor em execução, e não vêm no pacote:
+
+```bash
+    # EPSS, KEV e o OVAL da SUSE de cada produto que os agentes rodam
+    sudo sys-inspector --mode server --vuln-baixar opensuse.leap.15.6 suse.linux.enterprise.15-sp6
+    # Sem internet: importar um arquivo (oval pede --vuln-produto)
+    sudo sys-inspector --mode server --vuln-importar opensuse.leap.15.6.xml.gz --vuln-tipo oval --vuln-produto opensuse.leap.15.6
+    # Mapeamentos de controles: CTID (ATT&CK para NIST SP 800-53 e CIS), NIST OLIR (CSF 2.0), MITRE D3FEND
+    sudo sys-inspector --mode server --controles-baixar
+    # O que está guardado
+    sudo sys-inspector --mode server --vuln-situacao --controles-situacao
+```
+
+- A regra de prioridade (`imediata`, `alta`, `planejar`, `conferir`) e os dois
+  limites dela ficam na seção `vulnerability` do `config.yaml`.
+- No relatório: as abas Vulnerabilidades, Coleta e Custódia e Controles e
+  Resposta; na barra do relatório, **Visão em 3 camadas** (fato, resposta e
+  governança ligados pela técnica, pelo processo e pela CVE) e **Pacotes / SBOM**
+  (inventário completo, downloads CycloneDX e SPDX). A tela **Fontes** do
+  dashboard lista cada base guardada, com data, SHA-256, origem e atribuição.
+- O que não foi avaliado aparece escrito na tela ("não avaliado"), nunca em
+  branco.
+
+### 7. Integrações e operação (servidor)
+
+- **API somente leitura** em `/api/pub/v1` (`/hosts`, `/captures`,
+  `/captures/<id>`, `/findings`), em JSON, autenticada só por token enviado em
+  `Authorization: Bearer <token>`. Cada usuário cria e revoga os tokens na tela
+  **Conta**; o admin revoga todos os tokens de um usuário, e desativar o usuário
+  ou exigir troca de senha também suspende os tokens. Mais de 20 recusas em
+  60 s vindas do mesmo endereço recebem 429.
+- **Métricas do Prometheus** em `/metrics`, com o mesmo token; a tela **Saúde**
+  mostra os mesmos números em tabela.
+- **SIEM**: achados enviados em CEF por syslog (UDP, TCP ou TLS), seção `siem`
+  do `config.yaml`, desligada por padrão. O envio corre numa fila em segundo
+  plano e não segura a ingestão.
+- **STIX 2.1**: a barra do relatório baixa os achados de uma captura como
+  pacote STIX (`/stix/<uuid>?capture=<id>`).
+- **Etiquetas** por host (ambiente, criticidade, dono), editadas pelo ícone de
+  etiqueta na linha do host (admin e analista) e usadas como filtro na tela
+  Hosts.
+- **Logs do host na linha do tempo**: entradas do journald e do auditd da
+  janela da captura, com senhas e tokens mascarados (`forensics.host_logs`).
+- **Links dos alertas** usam `network.public_url`; preencher com o nome pelo
+  qual o dashboard é acessado.
+- **Cópia de segurança e restauração**, com o servidor no ar para a cópia:
+
+```bash
+    sudo sys-inspector --mode server --backup /var/backups/sys-inspector
+    sudo sys-inspector --mode server --backup-check ARQUIVO.tar.gz
+    # Teste de restauração que não toca no servidor
+    sudo sys-inspector --mode server --restore ARQUIVO.tar.gz --restore-root /var/tmp/teste
+```
+
+  O arquivo (0600) leva a configuração, o banco SQLite, chaves, certificados e
+  arquivos de segredo, cada um com o SHA-256; a restauração confere todos antes
+  de gravar, nunca sobrescreve sem `--force` e guarda o arquivo substituído ao
+  lado, com sufixo de data. O PostgreSQL tem cópia pelo `pg_dump`.
+- **Arquivamento frio**: o conteúdo cifrado das capturas antigas sai do banco
+  para um `.tar.gz`, e o banco guarda o registro de custódia, de modo que a
+  cadeia continua conferível:
+
+```bash
+    sudo sys-inspector --mode server --archive-cold /srv/arquivo --archive-older-than 180
+    sudo sys-inspector --mode server --archive-check ARQUIVO.tar.gz
+    sudo sys-inspector --mode server --archive-restore ARQUIVO.tar.gz
+```
+
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
-Ambos são **opcionais e desligados por padrão**, então instalações existentes não são afetadas. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`).
+O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.
 
 ### Autenticação HTTP Basic
 
@@ -184,16 +299,42 @@ A autenticação funciona em HTTP e HTTPS. Se habilitada sem hash, o servidor fa
 
 ### HTTPS (TLS)
 
-Habilite o TLS no `config.yaml`. Se o certificado/chave abaixo faltarem, um par autoassinado é gerado automaticamente na primeira execução (o navegador avisará sobre o emissor desconhecido, o que é esperado):
+O TLS está sempre ligado; não há chave para desligar. O par é lido de
+`server.ssl_cert` e `server.ssl_key`. Sem os arquivos, um par autoassinado é
+gerado na primeira execução, emitido para o FQDN da máquina, com o nome curto,
+`localhost`, `127.0.0.1`, `::1`, os endereços da máquina e os nomes de
+`server.tls_san` no SAN, válido por 398 dias (o navegador avisa sobre o emissor
+desconhecido, o que é esperado):
 
 ```yaml
-    network:
-      tls_enabled: true
+    server:
       ssl_cert: "/etc/sys-inspector/server_cert.pem"
       ssl_key: "/etc/sys-inspector/server_key.pem"
+      tls_san: ["sys-inspector.exemplo.lab"]   # nomes que a máquina não conhece
 ```
 
-Para usar sua própria PKI, coloque o certificado e a chave nos caminhos configurados e eles serão usados no lugar de gerar um novo.
+Para emitir outro par autoassinado (endereço novo, nome acrescentado,
+vencimento), rode `sudo sys-inspector --mode server --regen-tls-cert` e reinicie
+o servidor; o par anterior fica guardado com sufixo de data e volta ao lugar se o
+novo não puder ser emitido.
+
+**Certificado assinado pela sua CA (recomendado).** Coloque o certificado e a
+chave nos caminhos configurados e eles são usados no lugar de gerar um novo. O
+caminho validado em laboratório: gerar a chave e o pedido no próprio servidor (a
+chave não sai dele), a CA assinar com o nome do servidor, o nome da máquina e o
+endereço no SAN e o uso estendido `serverAuth`, instalar o par e reiniciar.
+
+```bash
+    openssl req -new -newkey rsa:3072 -sha256 -nodes \
+        -keyout server_key.pem -out server.csr -subj "/CN=sys-inspector.exemplo.lab" \
+        -addext "subjectAltName=DNS:sys-inspector.exemplo.lab,IP:192.0.2.10"
+```
+
+Em cada agente, confiar na CA no repositório do sistema (no SLE e no openSUSE:
+`/etc/pki/trust/anchors/` e `update-ca-certificates`), apontar
+`daemon.server_ip` para o nome do certificado e ligar `daemon.verify_tls: true`.
+Com `verify_tls: false` o agente continua cifrando, mas não confere com quem
+fala, e diz isso no log.
 
 Veja [docs/pt-BR/seguranca_dashboard.md](docs/pt-BR/seguranca_dashboard.md) para detalhes.
 

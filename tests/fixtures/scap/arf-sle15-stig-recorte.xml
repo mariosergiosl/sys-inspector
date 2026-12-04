@@ -1,0 +1,99 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Recorte do ARF medido em 2026-12-01 na VM sles15.6_EFI_Boot_1 (SLES 15 SP6), oscap 1.3.6,
+     scap-security-guide 0.1.71, perfil stig de ssg-sle15-ds.xml (ARF inteiro: 22564138 bytes,
+     SHA-256 33ef180816177aa61c9411227652043227fcc6039eb395699b3651f5ed5ca020). Elementos copiados
+     como sairam do oscap: sete Rule (so title e ident), os rule-result delas, um de cada outro
+     resultado (notapplicable, notchecked, notselected) e o score do TestResult. -->
+<xccdf:Benchmark xmlns:xccdf="http://checklists.nist.gov/xccdf/1.2" id="xccdf_org.ssgproject.content_benchmark_SLE-15"><xccdf:Rule id="xccdf_org.ssgproject.content_rule_sshd_disable_root_login" selected="false" severity="medium">
+              <xccdf:title>Disable SSH Root Login</xccdf:title>
+              <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85557-7</xccdf:ident>
+              </xccdf:Rule>
+            <xccdf:Rule id="xccdf_org.ssgproject.content_rule_no_empty_passwords" selected="false" severity="high">
+                <xccdf:title>Prevent Login to Accounts With Empty Password</xccdf:title>
+                <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85576-7</xccdf:ident>
+                </xccdf:Rule>
+              <xccdf:Rule id="xccdf_org.ssgproject.content_rule_is_fips_mode_enabled" selected="false" severity="high">
+                <xccdf:title>Verify '/proc/sys/crypto/fips_enabled' exists</xccdf:title>
+                <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85763-1</xccdf:ident>
+                </xccdf:Rule>
+            <xccdf:Rule id="xccdf_org.ssgproject.content_rule_service_kdump_disabled" selected="false" severity="medium">
+            <xccdf:title>Disable KDump Kernel Crash Analyzer (kdump)</xccdf:title>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85638-5</xccdf:ident>
+            </xccdf:Rule>
+        <xccdf:Rule id="xccdf_org.ssgproject.content_rule_service_sshd_enabled" selected="false" severity="medium">
+            <xccdf:title>Enable the OpenSSH Service</xccdf:title>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-83297-2</xccdf:ident>
+            </xccdf:Rule>
+          <xccdf:Rule id="xccdf_org.ssgproject.content_rule_package_telnet-server_removed" selected="false" severity="high">
+              <xccdf:title>Uninstall telnet-server Package</xccdf:title>
+              <xccdf:ident system="https://ncp.nist.gov/cce">CCE-83273-3</xccdf:ident>
+              </xccdf:Rule>
+            <xccdf:Rule id="xccdf_org.ssgproject.content_rule_kernel_module_usb-storage_disabled" selected="false" severity="medium">
+              <xccdf:title>Disable Modprobe Loading of USB Storage Driver</xccdf:title>
+              <xccdf:ident system="https://ncp.nist.gov/cce">CCE-83294-9</xccdf:ident>
+              </xccdf:Rule>
+            <xccdf:TestResult end-time="2026-12-01T16:10:29-03:00" id="xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_stig" start-time="2026-12-01T16:10:03-03:00" test-system="cpe:/a:redhat:openscap:1.3.6" version="0.1.71"><xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_sshd_disable_root_login" role="full" severity="medium" time="2026-12-01T16:10:29-03:00" weight="1.000000">
+            <xccdf:result>fail</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85557-7</xccdf:ident>
+            <xccdf:check system="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+              <xccdf:check-export export-name="oval:ssg-sshd_required:var:1" value-id="xccdf_org.ssgproject.content_value_sshd_required" />
+              <xccdf:check-content-ref href="#oval0" name="oval:ssg-sshd_disable_root_login:def:1" />
+            </xccdf:check>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_no_empty_passwords" role="full" severity="high" time="2026-12-01T16:10:03-03:00" weight="1.000000">
+            <xccdf:result>fail</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85576-7</xccdf:ident>
+            <xccdf:check system="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+              <xccdf:check-content-ref href="#oval0" name="oval:ssg-no_empty_passwords:def:1" />
+            </xccdf:check>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_is_fips_mode_enabled" role="full" severity="high" time="2026-12-01T16:10:03-03:00" weight="1.000000">
+            <xccdf:result>fail</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85763-1</xccdf:ident>
+            <xccdf:check system="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+              <xccdf:check-content-ref href="#oval0" name="oval:ssg-is_fips_mode_enabled:def:1" />
+            </xccdf:check>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_service_kdump_disabled" role="full" severity="medium" time="2026-12-01T16:10:28-03:00" weight="1.000000">
+            <xccdf:result>fail</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85638-5</xccdf:ident>
+            <xccdf:check system="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+              <xccdf:check-content-ref href="#oval0" name="oval:ssg-service_kdump_disabled:def:1" />
+            </xccdf:check>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_service_sshd_enabled" role="full" severity="medium" time="2026-12-01T16:10:29-03:00" weight="1.000000">
+            <xccdf:result>pass</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-83297-2</xccdf:ident>
+            <xccdf:check system="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+              <xccdf:check-content-ref href="#oval0" name="oval:ssg-service_sshd_enabled:def:1" />
+            </xccdf:check>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_package_telnet-server_removed" role="full" severity="high" time="2026-12-01T16:10:29-03:00" weight="1.000000">
+            <xccdf:result>pass</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-83273-3</xccdf:ident>
+            <xccdf:check system="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+              <xccdf:check-content-ref href="#oval0" name="oval:ssg-package_telnet-server_removed:def:1" />
+            </xccdf:check>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_kernel_module_usb-storage_disabled" role="full" severity="medium" time="2026-12-01T16:10:28-03:00" weight="1.000000">
+            <xccdf:result>fail</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-83294-9</xccdf:ident>
+            <xccdf:check system="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+              <xccdf:check-content-ref href="#oval0" name="oval:ssg-kernel_module_usb-storage_disabled:def:1" />
+            </xccdf:check>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_aide_periodic_checking_systemd_timer" role="full" severity="medium" time="2026-12-01T16:10:03-03:00" weight="1.000000">
+            <xccdf:result>notapplicable</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-92516-4</xccdf:ident>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_encrypt_partitions" role="full" severity="high" time="2026-12-01T16:10:03-03:00" weight="1.000000">
+            <xccdf:result>notchecked</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-85719-3</xccdf:ident>
+            <xccdf:message severity="info">No candidate or applicable check found.</xccdf:message>
+          </xccdf:rule-result>
+          <xccdf:rule-result idref="xccdf_org.ssgproject.content_rule_prefer_64bit_os" role="full" severity="medium" time="2026-12-01T16:10:03-03:00" weight="1.000000">
+            <xccdf:result>notselected</xccdf:result>
+            <xccdf:ident system="https://ncp.nist.gov/cce">CCE-91195-8</xccdf:ident>
+          </xccdf:rule-result>
+          <xccdf:score maximum="100.000000" system="urn:xccdf:scoring:default">45.037201</xccdf:score>
+        </xccdf:TestResult></xccdf:Benchmark>

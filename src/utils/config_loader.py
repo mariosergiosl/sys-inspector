@@ -15,6 +15,7 @@
 # CHANGELOG:
 # ==============================================================================
 
+import copy
 import os
 import sys
 import yaml
@@ -58,7 +59,11 @@ def _merge_defaults(user_config, defaults):
     """
     for key, value in defaults.items():
         if key not in user_config:
-            user_config[key] = value
+            # Copia: atribuir o dict do padrao fazia a configuracao carregada
+            # dividir objeto com DEFAULT_CONFIG, e qualquer ajuste em tempo de
+            # execucao (main.py grava em config['daemon']) alterava o padrao do
+            # processo inteiro.
+            user_config[key] = copy.deepcopy(value)
         elif isinstance(value, dict) and isinstance(user_config[key], dict):
             _merge_defaults(user_config[key], value)
     return user_config
@@ -80,11 +85,16 @@ def load_config(config_path):
     """
     if not os.path.exists(config_path):
         print(f"[WARN] Config file not found at {config_path}. Using defaults.")
-        return DEFAULT_CONFIG
+        return copy.deepcopy(DEFAULT_CONFIG)
 
     try:
         with open(config_path, 'r', encoding='utf-8') as f:
             user_config = yaml.safe_load(f) or {}
+        # YAML valido que nao e mapeamento (uma lista, um texto solto) quebrava
+        # o merge com AttributeError, longe da causa.
+        if not isinstance(user_config, dict):
+            raise yaml.YAMLError("the configuration root must be a mapping, "
+                                 "got %s" % type(user_config).__name__)
 
         # Merge with defaults to guarantee structure
         final_config = _merge_defaults(user_config, DEFAULT_CONFIG)

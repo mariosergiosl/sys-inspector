@@ -238,8 +238,10 @@ def test_o_laco_so_marca_a_captura_quando_ela_ocorreu():
     """
     src = _fonte("src/controllers/daemon_controller.py")
     inicio = src.index("motivo = self._motivo_para_capturar()")
-    bloco = src[inicio:inicio + 700]
-    pos_coleta = bloco.index("self.collect_and_store(engine, cycle_count)")
+    # 2026-11-24: ramo da escalada (F-241); 2026-11-30: receita da escalada (C-115).
+    bloco = src[inicio:inicio + 2200]
+    # Revisto em 2026-11-24 (F-241): a chamada unica leva o rotulo da escalada.
+    pos_coleta = bloco.index("self.collect_and_store(engine, ")
     pos_marca = bloco.index("self._ultima_captura = time.time()")
     assert pos_coleta < pos_marca, (
         "o carimbo da ultima captura passou para ANTES da captura (C-105)")

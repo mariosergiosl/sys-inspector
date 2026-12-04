@@ -136,6 +136,35 @@ SINAIS = (
     (262144, "file_renamed", "renomeou arquivo", SEV_LOW,
      "vfs_rename. Tao comum quanto apagar (rotacao de log, mv); mesma "
      "ressalva do sinal anterior."),
+    # [C-170, 2026-11-24] Antiforense de arquivo. LOW como apagar e
+    # renomear: touch, cp -p, tar, logrotate e mkfifo fazem o mesmo; o peso
+    # vem da regra que cruza com o restante do processo.
+    (33554432, "time_change", "alterou data de arquivo", SEV_LOW,
+     "utimensat: a data de acesso ou de modificacao de um arquivo foi "
+     "trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para "
+     "esconder quando um arquivo foi plantado (timestomp, T1070.006)."),
+    (67108864, "file_truncated", "zerou ou cortou arquivo", SEV_LOW,
+     "truncate ou ftruncate: o arquivo continua existindo e o conteudo some. "
+     "Rotacao de log por copytruncate faz isso; zerar um log de autenticacao "
+     "para apagar o rastro tambem (T1070.002)."),
+    # [F-436, 2026-12-01] Sondas novas, iguais nos dois motores.
+    (268435456, "execveat", "executou por descritor (execveat)", SEV_MEDIUM,
+     "execveat roda um programa a partir de um descritor aberto. Com um "
+     "descritor de memfd_create e AT_EMPTY_PATH, e a execucao que nunca toca "
+     "o disco (fileless, T1620); fora disso, uso raro em software comum."),
+    (536870912, "setid_bit", "ligou bit setuid ou setgid", SEV_MEDIUM,
+     "chmod ou fchmodat com setuid ou setgid. O instalador de pacotes faz isso "
+     "nos binarios dele; fora dele, e o jeito de deixar uma porta de volta a "
+     "root (T1548.001)."),
+    (1073741824, "kernel_primitive", "criou io_uring ou userfaultfd", SEV_LOW,
+     "io_uring_setup ou userfaultfd. Bancos de dados, QEMU e CRIU usam; o "
+     "io_uring tambem faz E/S sem passar pelas chamadas de sistema que as "
+     "outras sondas veem, e o userfaultfd e primitiva conhecida de exploracao "
+     "de corrida no kernel."),
+    (134217728, "special_file", "criou arquivo especial", SEV_LOW,
+     "mknod ou mknodat: dispositivo de bloco ou de caractere, fifo ou socket "
+     "criado por este processo. Fora do udev e de scripts com mkfifo, um "
+     "dispositivo criado a mao da acesso direto a disco ou memoria."),
     (2097152, "dns_query", "consulta DNS observada", SEV_INFO,
      "Dominio resolvido pelo processo, capturado no proprio pacote. Puro "
      "registro por enquanto; e o insumo da analise de periodicidade de "
