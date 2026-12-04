@@ -214,3 +214,17 @@ def test_saude_sem_tabela_crua_e_sem_titulo_repetido():
     assert "<h2>" not in fonte
     assert "<details class='saude-tecnicas'>" in fonte
     assert "agent=%s" not in fonte
+
+
+def test_cabecalho_da_manager_compacto_usa_a_classe_do_cabecalho():
+    # A faixa do titulo e '.hdr' (_cabecalho_identidade); '.header' nao existe.
+    fonte = inspect.getsource(srv.ServerHTTPHandler)
+    assert ".hdr {{ padding:4px 30px; }}" in fonte
+    assert ".header {{" not in fonte
+    assert "class='hdr'" in inspect.getsource(srv._cabecalho_identidade)
+
+
+def test_saude_ultimo_contato_em_colunas():
+    fonte = inspect.getsource(srv.ServerHTTPHandler._serve_saude)
+    assert "<th>UTC</th>" in fonte and "colspan='5'" in fonte
+    assert "_fmt_datahora(agora - idade)" not in fonte

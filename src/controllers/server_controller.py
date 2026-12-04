@@ -4099,20 +4099,24 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 idade, ativo = _agente_ativo(a, agora, epoch_do_last_seen)
                 linhas += ("<tr><td><a href='/agent/%s'>%s</a></td>"
                            "<td><span class='saude-estado %s'>%s</span></td>"
-                           "<td>%s <span class='saude-fraco'>(%s)</span></td></tr>"
+                           "<td>%s</td><td class='saude-mono saude-fraco'>%s UTC</td>"
+                           "<td class='saude-fraco'>%s</td></tr>"
                            % (_esc(u), _esc(a.get("hostname") or u[:8]),
                               "ok" if ativo else "mudo",
                               _esc(t("agente ativo") if ativo else t("agente mudo")),
-                              _fmt_datahora(agora - idade),
+                              datetime.datetime.fromtimestamp(agora - idade)
+                              .strftime("%Y-%m-%d %H:%M:%S"),
+                              datetime.datetime.utcfromtimestamp(agora - idade)
+                              .strftime("%Y-%m-%d %H:%M:%S"),
                               _esc(_human_age(max(0.0, idade)))))
         except Exception as exc:
             controller.logger.warning("[SAUDE] lista de hosts indisponivel: %s", exc)
         corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela'>"
-                  "<thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>%s</tbody>"
-                  "</table>"
+                  "<thead><tr><th>%s</th><th>%s</th><th>%s</th><th>UTC</th><th>%s</th></tr>"
+                  "</thead><tbody>%s</tbody></table>"
                   % (_esc(t("Ultimo contato por host")), _esc(t("Host")), _esc(t("Estado")),
-                     _esc(t("Ultimo contato")),
-                     linhas or "<tr><td colspan='3' class='saude-fraco'>%s</td></tr>"
+                     _esc(t("Ultimo contato (hora local)")), _esc(t("Ha quanto tempo")),
+                     linhas or "<tr><td colspan='5' class='saude-fraco'>%s</td></tr>"
                      % _esc(t("Nenhum agente registrado."))))
         # (c) Metricas tecnicas, recolhidas.
         tecnicas = ""
@@ -5892,6 +5896,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         <style>
             {_CSS_IDENTIDADE}
             .ordem-ctl {{ float:right; font-size:11px; }}
+            /* [UX-037] Cabecalho da Manager mais baixo: so margens e espacamentos. */
+            .hdr {{ padding:4px 30px; }}
+            .hdr .subtitle {{ margin-top:1px; }}
+            .hdr .meta > div:first-child {{ margin-top:0 !important; }}
+            .filtros-lista, .filtro-etiquetas {{ margin-top:2px !important; }}
+            .aviso-etiquetas {{ margin-top:1px !important; }}
+            #faixas-topo {{ margin:2px 0 !important; }}
+            table.tab-manager {{ margin-top:-6px; }}
+            table.tab-manager thead th {{ padding-top:2px; padding-bottom:3px; }}
+            table.tab-manager .grp-linha th {{ padding:0 15px 1px 15px; }}
             .selo-etiqueta {{ font-size:10px; color:#c8a2ff; border:1px solid #6b4fa0;
                               border-radius:3px; padding:0 4px; text-decoration:none; }}
             .selo-etiqueta-editar {{ font-size:10px; text-decoration:none; color:#c8d6e5;

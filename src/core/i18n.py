@@ -376,6 +376,8 @@ INGLES = {
     "hostname, IP ou FQDN": "hostname, IP or FQDN",
     "+ etiqueta": "+ label",
     "etiquetas": "labels",
+    "Ultimo contato (hora local)": "Last contact (local time)",
+    "Ha quanto tempo": "How long ago",
     "sem achados": "no findings",
     "nao informada": "not reported",
     "nao medido": "not measured",
