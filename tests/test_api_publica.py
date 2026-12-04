@@ -35,7 +35,7 @@ class _Banco(object):
                  "last_capture": 1000.0, "alert_score": 7, "is_alert": 1,
                  "findings": {"High": 1}}]
 
-    def get_history(self, desde, ate, agent_filter=None):
+    def get_history(self, desde, ate, agent_filter=None, limit=None):
         if desde <= 1000.0 <= ate and agent_filter in (None, "agente-a"):
             return [{"id": 5, "timestamp": 1000.0, "agent_uuid": "agente-a",
                      "capture_type": "full", "alert_score": 7, "is_alert": 1}]

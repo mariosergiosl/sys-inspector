@@ -27,6 +27,7 @@ from contextlib import closing
 from src.core import sqldb
 from src.core.custody import compute_digest, conferir_serie
 from src.core.database import HAS_PAYLOAD, TOMBSTONE
+from src.core.tar_seguro import TETO_DO_MANIFESTO, ErroDeTar, conferir_membros, ler_membro
 
 MANIFESTO = "MANIFESTO.json"
 FORMATO = 1
@@ -138,21 +139,25 @@ def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite
     _ler(parcial)
     os.rename(parcial, final)
     sha_arquivo = _sha_do_arquivo(final)
+    viraram = 0
     with closing(sqldb.conectar(destino_banco)) as conn:
         for i in range(0, len(itens), LOTE):
             for it in itens[i:i + LOTE]:
                 # So vira lapide se o conteudo ainda e o que foi arquivado.
-                conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ?, "
-                             "archive_file = ?, archive_sha256 = ? WHERE id = ? AND "
-                             "json_blob = ?", (TOMBSTONE, agora, nome, it["blob_sha256"],
-                                               it["id"], it["_blob"]))
+                viraram += conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ?, "
+                                        "archive_file = ?, archive_sha256 = ? WHERE id = ? AND "
+                                        "json_blob = ?", (TOMBSTONE, agora, nome, it["blob_sha256"],
+                                                          it["id"], it["_blob"])).rowcount
         conn.execute("INSERT INTO archive_files (nome, sha256, capturas, primeira, ultima, "
                      "criado, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?)",
                      (nome, sha_arquivo, len(itens), itens[0]["timestamp"],
                       itens[-1]["timestamp"], agora, str(quem)[:64]))
         conn.commit()
+    # Captura alterada entre a leitura e a lapide continua com o conteudo no
+    # banco; a conferencia do arquivo aponta o desencontro.
     return {"arquivo": final, "sha256": sha_arquivo, "capturas": len(itens),
-            "primeira": itens[0]["id"], "ultima": itens[-1]["id"]}
+            "primeira": itens[0]["id"], "ultima": itens[-1]["id"],
+            "viraram_lapide": viraram}
 
 
 def _ler(caminho):
@@ -163,17 +168,20 @@ def _ler(caminho):
         raise ErroDeArquivo("Arquivo ilegivel: %s" % exc)
     with tar:
         try:
-            manifesto = json.loads(tar.extractfile(MANIFESTO).read().decode("utf-8"))
-        except (KeyError, ValueError, AttributeError):
+            conferir_membros(tar)
+            manifesto = json.loads(ler_membro(tar, MANIFESTO, TETO_DO_MANIFESTO).decode("utf-8"))
+        except ErroDeTar as exc:
+            raise ErroDeArquivo("Arquivo recusado: %s" % exc)
+        except ValueError:
             raise ErroDeArquivo("Arquivo sem MANIFESTO.json legivel.")
         if manifesto.get("formato") != FORMATO:
             raise ErroDeArquivo("Formato desconhecido: %s" % manifesto.get("formato"))
         blobs = {}
         for it in manifesto.get("capturas") or []:
             try:
-                blob = tar.extractfile(it["membro"]).read().decode("utf-8")
-            except (KeyError, AttributeError):
-                raise ErroDeArquivo("Captura %s ausente no arquivo." % it.get("id"))
+                blob = ler_membro(tar, it["membro"]).decode("utf-8")
+            except (KeyError, ErroDeTar, UnicodeDecodeError):
+                raise ErroDeArquivo("Captura %s ausente ou invalida no arquivo." % it.get("id"))
             if _sha(blob) != it.get("blob_sha256"):
                 raise ErroDeArquivo("SHA-256 da captura %s diferente do manifesto: arquivo "
                                     "alterado ou corrompido." % it.get("id"))

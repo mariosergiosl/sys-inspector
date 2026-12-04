@@ -34,7 +34,8 @@ class Metrica(object):
 
 def _escapa(valor):
     """Valor de rotulo no formato de texto: barra, aspas e quebra escapadas."""
-    return str(valor).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+    return (str(valor).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+            .replace("\r", "\\r"))
 
 
 def _numero(valor):
@@ -52,7 +53,7 @@ def texto_prometheus(metricas):
         if m.nome not in vistos:
             vistos.add(m.nome)
             linhas.append("# HELP %s %s" % (m.nome, m.ajuda.replace("\\", "\\\\")
-                                             .replace("\n", " ")))
+                                             .replace("\n", " ").replace("\r", " ")))
             linhas.append("# TYPE %s %s" % (m.nome, m.tipo))
         rot = ",".join('%s="%s"' % (k, _escapa(v)) for k, v in sorted(m.rotulos.items()))
         linhas.append("%s%s %s" % (m.nome, "{%s}" % rot if rot else "", _numero(m.valor)))

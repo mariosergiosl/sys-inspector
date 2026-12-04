@@ -72,7 +72,9 @@ PERMISSOES = {
 # Rotas que pedem mais que VER. A primeira que casar vale.
 ROTAS_DE_RISCO = ('/cmd/chaos/', '/cmd/restart/', '/cmdretencao')
 ROTAS_DE_COMANDO = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/', '/cmdcadencia/',
-                    '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/')
+                    '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/',
+                    # [AUD-167] O formulario das etiquetas so serve a quem grava.
+                    '/etiquetas/')
 ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados')
 ROTAS_DE_ACESSOS = ('/admin/acessos',)
 ROTAS_DA_CONTA = ('/conta',)
@@ -471,6 +473,19 @@ class Autenticacao(object):
                      "AND revogada = 0 AND hash <> ?",
                      (motivo, int(usuario_id), menos_hash or ""))
 
+    def _revogar_tokens_api(self, conn, usuario_id):
+        return conn.execute("UPDATE painel_tokens_api SET revogado = 1 WHERE usuario_id = ? "
+                            "AND revogado = 0", (int(usuario_id),)).rowcount
+
+    def revogar_tokens_api_do_usuario(self, usuario_id, quem):
+        """Revogacao administrativa de todos os tokens da API de um usuario."""
+        with closing(self._conn()) as conn:
+            n = self._revogar_tokens_api(conn, usuario_id)
+            conn.commit()
+        self._registrar(quem, "tokens da API revogados", "ok",
+                        detalhe="usuario %s: %d" % (int(usuario_id), n))
+        return n
+
     def alterar_perfil(self, usuario_id, perfil, quem):
         """Troca o perfil e derruba as sessoes abertas do usuario (F-450, ponto 8)."""
         if perfil not in PERFIS:
@@ -503,6 +518,9 @@ class Autenticacao(object):
                          (1 if desativado else 0, time.time(), int(usuario_id)))
             if desativado:
                 self._revogar_do_usuario(conn, usuario_id, "conta desativada")
+            # [AUD-164] Desativar ou reativar invalida os tokens da API: a conta
+            # reativada nao recupera tokens emitidos antes.
+            self._revogar_tokens_api(conn, usuario_id)
             conn.commit()
         self._registrar(quem, "usuario %s" % ("desativado" if desativado else "reativado"),
                         "ok", detalhe=alvo["nome"])
@@ -863,10 +881,13 @@ class Autenticacao(object):
         with closing(self._conn()) as conn:
             linha = conn.execute(
                 "SELECT t.id, t.expira, t.revogado, t.ultimo_uso, u.id, u.nome, u.perfil, "
-                "u.origem, u.desativado, u.emergencia FROM painel_tokens_api t "
+                "u.origem, u.desativado, u.emergencia, u.trocar_senha FROM painel_tokens_api t "
                 "JOIN painel_usuarios u ON u.id = t.usuario_id WHERE t.hash = ?",
                 (resumo,)).fetchone()
-            if not linha or int(linha[2]) or int(linha[8]) or agora >= float(linha[1]):
+            # Troca de senha pendente (senha redefinida pelo administrador)
+            # tambem barra o token, como barra o login por Basic.
+            if (not linha or int(linha[2]) or int(linha[8]) or int(linha[10] or 0)
+                    or agora >= float(linha[1])):
                 return None
             if linha[3] is None or agora - float(linha[3]) > 30:
                 conn.execute("UPDATE painel_tokens_api SET ultimo_uso = ? WHERE id = ?",

@@ -29,6 +29,32 @@ COOKIE = "si_sessao"
 ROTA_DA_API = "/api/pub/"
 # Rotas lidas por script: so token (Bearer), resposta de erro em JSON.
 ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics")
+# Tokens recusados por endereco, para frear tentativa em serie.
+JANELA_DE_RECUSAS = 60.0
+MAXIMO_DE_RECUSAS = 20
+_recusas = {}
+
+
+def e_rota_de_token(rota):
+    """Rota so de token: a API inteira e /metrics exato (nao /metricsx)."""
+    rota = (rota or "").split("?")[0]
+    return rota.startswith(ROTA_DA_API) or rota == "/metrics"
+
+
+def _recusas_demais(endereco, agora=None, somar=False):
+    """Conta recusas de token por endereco na janela; True quando passou do maximo."""
+    agora = time.time() if agora is None else agora
+    inicio, n = _recusas.get(endereco, (agora, 0))
+    if agora - inicio > JANELA_DE_RECUSAS:
+        inicio, n = agora, 0
+    if somar:
+        n += 1
+        _recusas[endereco] = (inicio, n)
+        if len(_recusas) > 10000:
+            _recusas.clear()
+    return n > MAXIMO_DE_RECUSAS
+
+
 CARTAO = ("background:#1a1a1a;border:1px solid #333;border-radius:6px;padding:10px 14px;"
           "min-width:280px;flex:1")
 LIMITE_DO_FORMULARIO = 16384
@@ -135,7 +161,7 @@ def principal_do_pedido(h, controller):
     """
     autz = controller.autenticacao
     cabecalho = h.headers.get("Authorization") or ""
-    if h.path.split("?")[0].startswith(ROTAS_DE_TOKEN):
+    if e_rota_de_token(h.path):
         # API publica e /metrics: so token (Bearer). Cookie de sessao nao vale aqui, para
         # um script nao herdar a sessao do navegador, e o token nao vale nas
         # telas.
@@ -173,7 +199,7 @@ def porteiro(h, controller):
     """
     rota = h.path.split("?")[0]
     if getattr(controller, "autenticacao", None) is None:
-        if rota.startswith(ROTAS_DE_TOKEN):
+        if e_rota_de_token(rota):
             _json_erro(h, 404, "API indisponivel sem o nucleo de login.")
             return None
         # Controlador sem o nucleo de login (dubles dos testes de tela): a
@@ -184,8 +210,12 @@ def porteiro(h, controller):
                     "emergencia": False, "totp_ligado": False, "sessao_hash": None}
         h._pede_credencial()
         return None
+    if e_rota_de_token(rota) and _recusas_demais(_endereco(h)):
+        _json_erro(h, 429, "Tokens recusados demais deste endereco; tente mais tarde.")
+        return None
     principal = principal_do_pedido(h, controller)
-    if principal is None and rota.startswith(ROTAS_DE_TOKEN):
+    if principal is None and e_rota_de_token(rota):
+        _recusas_demais(_endereco(h), somar=True)
         controller.logger.warning("[API] token ausente ou recusado em %s", rota)
         _json_erro(h, 401, "Token ausente, vencido ou revogado.",
                    [("WWW-Authenticate", 'Bearer realm="sys-inspector"')])
@@ -205,7 +235,7 @@ def porteiro(h, controller):
     if not aut.pode(principal["perfil"], permissao, controller.autenticacao.analista_com_risco):
         controller.logger.warning("[AUTH] %s (%s) sem permissao %s em %s", principal["nome"],
                                   principal["perfil"], permissao, rota)
-        if rota.startswith(ROTAS_DE_TOKEN):
+        if e_rota_de_token(rota):
             _json_erro(h, 403, "O perfil do token nao tem permissao para esta consulta.")
         else:
             h._responde_erro(403, "Seu perfil nao tem permissao para esta acao.")
@@ -552,6 +582,8 @@ def tela_usuarios(h, controller, principal, aviso=""):
         if u["totp_ligado"]:
             acoes.append(_form("totp_desligar", [("id", u["id"])], "desligar 2o fator",
                                "#ffd166", destino="/admin/usuarios"))
+        acoes.append(_form("tokens", [("id", u["id"])], "revogar tokens da API", "#ff8c42",
+                           destino="/admin/usuarios"))
         if sessoes.get(u["id"]):
             acoes.append(_form("sessoes", [("id", u["id"])], "encerrar sessoes", "#ff8c42",
                                destino="/admin/usuarios"))
@@ -611,6 +643,9 @@ def acao_de_usuarios(h, controller, principal):
         elif acao == "totp_desligar":
             autz.desligar_totp(alvo, quem)
             aviso = "Segundo fator desligado."
+        elif acao == "tokens":
+            n = autz.revogar_tokens_api_do_usuario(alvo, quem)
+            aviso = "%d token(s) da API revogado(s)." % n
         elif acao == "sessoes":
             autz.encerrar_sessoes_do_usuario(alvo, quem)
             aviso = "Sessoes encerradas."

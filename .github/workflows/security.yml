@@ -123,14 +123,15 @@ jobs:
               || { cat "$RUNNER_TEMP/si/server.log"; exit 1; }
       - name: ZAP baseline
         run: |
-          # O usuario do conteiner do ZAP precisa gravar o relatorio na pasta.
+          # O usuario do conteiner do ZAP grava o relatorio numa pasta so dele,
+          # sem abrir a escrita na copia do repositorio.
           # -I: aviso vai para o relatorio; so FAIL reprova a esteira.
-          chmod a+w "$PWD"
-          docker run --rm --network host -v "$PWD:/zap/wrk:rw" -t \
+          mkdir -p "$RUNNER_TEMP/zap" && chmod 777 "$RUNNER_TEMP/zap"
+          docker run --rm --network host -v "$RUNNER_TEMP/zap:/zap/wrk:rw" -t \
               ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
               -t https://127.0.0.1:8443/login -r zap-report.html -I
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: zap-report
-          path: zap-report.html
+          path: ${{ runner.temp }}/zap/zap-report.html

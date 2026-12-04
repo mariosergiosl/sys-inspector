@@ -27,6 +27,7 @@ import tempfile
 import time
 
 from src.core import sqldb
+from src.core.tar_seguro import ErroDeTar, conferir_membros, gravar_exclusivo, ler_membro
 
 MANIFESTO = "MANIFESTO.json"
 FORMATO = 1
@@ -163,23 +164,28 @@ def _ler(arquivo):
     """Manifesto e conteudo de cada item, com o SHA-256 conferido."""
     with tarfile.open(arquivo, "r:gz") as tar:
         try:
-            manifesto = json.loads(tar.extractfile(MANIFESTO).read().decode("utf-8"))
-        except (KeyError, ValueError, AttributeError):
+            conferir_membros(tar)
+            manifesto = json.loads(ler_membro(tar, MANIFESTO, 64 * 1024 * 1024).decode("utf-8"))
+        except ErroDeTar as exc:
+            raise ErroDeBackup("Copia recusada: %s" % exc)
+        except ValueError:
             raise ErroDeBackup("Arquivo sem MANIFESTO.json legivel: nao e uma copia valida.")
         if manifesto.get("formato") != FORMATO:
             raise ErroDeBackup("Formato de copia desconhecido: %s" % manifesto.get("formato"))
         conteudos = {}
         for it in manifesto.get("itens") or []:
             try:
-                dado = tar.extractfile(it["nome"]).read()
-            except (KeyError, AttributeError):
-                raise ErroDeBackup("Item ausente na copia: %s" % it.get("nome"))
+                dado = ler_membro(tar, it["nome"])
+            except (KeyError, ErroDeTar) as exc:
+                raise ErroDeBackup("Item ausente ou invalido na copia: %s (%s)"
+                                   % (it.get("nome"), exc))
             if hashlib.sha256(dado).hexdigest() != it.get("sha256"):
                 raise ErroDeBackup("SHA-256 diferente do manifesto em %s (%s): copia "
                                    "corrompida ou alterada." % (it["nome"], it.get("origem")))
-            if not os.path.isabs(it.get("origem") or ""):
-                raise ErroDeBackup("Caminho de origem invalido no manifesto: %r"
-                                   % it.get("origem"))
+            origem = it.get("origem") or ""
+            partes = origem.replace("\\", "/").split("/")
+            if not os.path.isabs(origem) or ".." in partes:
+                raise ErroDeBackup("Caminho de origem invalido no manifesto: %r" % origem)
             conteudos[it["nome"]] = dado
     return manifesto, conteudos
 
@@ -192,7 +198,11 @@ def conferir(arquivo):
 def _destino(origem, raiz):
     if not raiz:
         return origem
-    return os.path.join(raiz, os.path.splitdrive(origem)[1].lstrip("/\\"))
+    destino = os.path.join(raiz, os.path.splitdrive(origem)[1].lstrip("/\\"))
+    base = os.path.realpath(raiz)
+    if os.path.commonpath([base, os.path.realpath(destino)]) != base:
+        raise ErroDeBackup("Destino fora da raiz de restauracao: %r" % origem)
+    return destino
 
 
 def restaurar(arquivo, raiz=None, forcar=False, agora=None):
@@ -217,9 +227,9 @@ def restaurar(arquivo, raiz=None, forcar=False, agora=None):
             os.rename(destino, guarda)
             resultado["guardados"].append(guarda)
         parcial = destino + ".parcial"
-        with open(parcial, "wb") as arq:
-            arq.write(conteudos[it["nome"]])
-        os.chmod(parcial, int(it.get("modo") or 0o600))
+        if os.path.lexists(parcial):
+            os.remove(parcial)
+        gravar_exclusivo(parcial, conteudos[it["nome"]], it.get("modo") or 0o600)
         os.rename(parcial, destino)
         if _sha256(destino) != it["sha256"]:
             raise ErroDeBackup("SHA-256 diferente depois de gravar: %s" % destino)

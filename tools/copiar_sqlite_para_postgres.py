@@ -74,16 +74,24 @@ TABELAS = (
     ("painel_usuarios", "id"),
     ("agent_certificates", "id"),
     ("agent_enrollment_tokens", "id"),
+    # [AUD-157] Tokens da API publica, etiquetas dos agentes e arquivos frios.
+    # Sem os tokens copiados, o --substituir deixava no destino tokens antigos
+    # que podiam cair num usuario_id novo; sem archive_files, a conferencia e
+    # a volta do arquivo frio falhavam no PostgreSQL.
+    ("painel_tokens_api", "id"),
+    ("agent_labels", "agent_uuid"),
+    ("archive_files", "nome"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "heartbeats", "evidence_access", "scap_runs",
                  "evidence_access_conferencia", "painel_usuarios",
-                 "agent_certificates", "agent_enrollment_tokens")
+                 "agent_certificates", "agent_enrollment_tokens", "painel_tokens_api")
 # Chave de texto: a ordem do ORDER BY muda entre os motores (idioma do banco no
 # PostgreSQL, binaria no SQLite), entao essas tabelas sao ordenadas em Python.
 # Sao as pequenas (um registro por agente); as grandes tem chave inteira e sao
 # lidas em lotes ja ordenadas pelo banco.
-CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings")
+CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings",
+                  "agent_labels", "archive_files")
 LOTE = 500
 # [AUD-146] Sessoes e tentativas de login nao sao copiadas, mas no destino sao
 # apagadas junto no --substituir: sessao antiga nao pode valer para o usuario
@@ -121,6 +129,10 @@ def criar_esquema(destino, pasta_estado):
     from contextlib import closing
     with closing(pol._conn()) as conn:
         pol._ensure_schema(conn)
+        conn.commit()
+    from src.core import arquivo_frio
+    with closing(sqldb.conectar(destino)) as conn:
+        arquivo_frio.preparar(conn)
         conn.commit()
 
 

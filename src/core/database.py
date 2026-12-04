@@ -929,7 +929,7 @@ class DatabaseManager:
             self.logger.error(f"Get Pending Failed: {e}")
             return []
 
-    def get_history(self, start_ts, end_ts, agent_filter=None):
+    def get_history(self, start_ts, end_ts, agent_filter=None, limit=None):
         """
         Retorna a lista leve de snapshots (apenas colunas quentes) dentro da
         janela de tempo, ordenada do mais recente para o mais antigo.
@@ -962,6 +962,9 @@ class DatabaseManager:
             params.append(agent_filter)
 
         sql += " ORDER BY timestamp DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
 
         try:
             with closing(self._get_conn()) as conn:

@@ -28,6 +28,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import os
 import ssl
 import json
 import time
@@ -85,11 +86,28 @@ def _ler_segredo(caminho, padrao):
     if not caminho:
         return padrao
     try:
-        with open(caminho, "r") as arq:
+        modo = os.stat(caminho).st_mode
+        if os.name == "posix" and modo & 0o077:
+            LOG.warning("[NOTIFY] arquivo de segredo %s com permissao %o: deixe so o dono "
+                        "ler (chmod 600)", caminho, modo & 0o777)
+        with open(caminho, "r", encoding="utf-8") as arq:
             return arq.readline().strip() or padrao
     except OSError as exc:
         LOG.error("[NOTIFY] arquivo de segredo ilegivel (%s): %s", caminho, exc.strerror)
         return padrao
+    except UnicodeDecodeError:
+        LOG.error("[NOTIFY] arquivo de segredo %s nao e texto UTF-8", caminho)
+        return padrao
+
+
+def _titulo_em_ingles(titulo):
+    """Titulo do achado em ingles quando o dicionario da interface tem a traducao."""
+    titulo = str(titulo or "")
+    try:
+        from src.core.i18n import INGLES
+    except ImportError:
+        return titulo
+    return INGLES.get(titulo, titulo)
 
 
 class Notifier(object):
@@ -177,22 +195,31 @@ class Notifier(object):
         if not enviar:
             return ""
 
-        linhas = ["ALERTA Sys-Inspector", "", "Host: %s" % host,
-                  "Achados graves: %d" % selecao["total_matching"], ""]
+        # Mensagem toda em ingles, como a severidade e os titulos dos achados.
+        linhas = ["Sys-Inspector ALERT", "", "Host: %s" % host,
+                  "Serious findings: %d" % selecao["total_matching"], ""]
         if origem:
             # [F-241] Captura de escalada: diz a regra, nunca o comando nem o
             # caminho (o destino e um servico de terceiro).
-            linhas.insert(3, "Origem: %s" % origem[:160])
+            linhas.insert(3, "Source: %s" % origem[:160])
+        # Titulos iguais com a mesma severidade viram uma linha "3x titulo".
+        grupos, ordem = {}, []
         for f in enviar:
-            linhas.append("- [%s] %s" % (f.get("severity", "?"),
-                                         (f.get("title") or "")[:120]))
+            chave = (f.get("severity", "?"), _titulo_em_ingles(f.get("title"))[:120])
+            if chave not in grupos:
+                grupos[chave] = 0
+                ordem.append(chave)
+            grupos[chave] += 1
+        for sev, titulo in ordem:
+            n = grupos[(sev, titulo)]
+            linhas.append("- [%s] %s%s" % (sev, "%dx " % n if n > 1 else "", titulo))
         if selecao["suppressed"]:
             linhas.append("")
-            linhas.append("(+%d nao listados nesta mensagem)"
+            linhas.append("(+%d more not listed in this message)"
                           % selecao["suppressed"])
         if url:
             linhas.append("")
-            linhas.append("Detalhes: %s" % url)
+            linhas.append("Details: %s" % url)
         return "\n".join(linhas)
 
     # --------------------------------------------------------------------------

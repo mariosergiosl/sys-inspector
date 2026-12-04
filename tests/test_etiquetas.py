@@ -40,7 +40,7 @@ def test_filtro_e_comparacao():
 
 def test_rota_de_gravacao_exige_comandar():
     assert autenticacao.permissao_da_rota("/cmdetiquetas/%s" % A) == autenticacao.COMANDAR
-    assert autenticacao.permissao_da_rota("/etiquetas/%s" % A) == autenticacao.VER
+    assert autenticacao.permissao_da_rota("/etiquetas/%s" % A) == autenticacao.COMANDAR
 
 
 def _banco(tmp_path):

@@ -1275,6 +1275,30 @@ def epoch_do_last_seen(texto):
     return float(calendar.timegm(momento.timetuple()))
 
 
+def url_publica(rede, logger=None, nome_da_maquina=None):
+    """
+    Endereco dos links que saem do servidor (Telegram, SIEM). Sem
+    network.public_url, usa o bind_address; quando ele e curinga (0.0.0.0 ou
+    ::), que nao e endereco de destino, usa o nome da maquina e avisa no log.
+    """
+    rede = rede or {}
+    if rede.get('public_url'):
+        return str(rede['public_url']).rstrip('/')
+    endereco = str(rede.get('bind_address') or 'localhost')
+    porta = rede.get('bind_port', 8080)
+    if endereco in ('0.0.0.0', '::', '[::]', ''):
+        import socket
+        endereco = nome_da_maquina or socket.getfqdn() or 'localhost'
+        if logger:
+            logger.warning("[NOTIFY] network.public_url nao definido e bind_address e "
+                           "curinga: os links dos alertas usam %s. Configure "
+                           "network.public_url com o nome pelo qual o painel e acessado.",
+                           endereco)
+    if ':' in endereco and not endereco.startswith('['):
+        endereco = '[%s]' % endereco
+    return "https://%s:%s" % (endereco, porta)
+
+
 def _fmt_datahora(epoch, compacto=True):
     """
     Data e hora completas em hora LOCAL, com o carimbo UTC ao lado.
@@ -3825,19 +3849,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         from src.core.metricas import coletar
         linhas = ""
         for m in coletar(controller, __version__, epoch_do_last_seen=epoch_do_last_seen):
+            # _fmt_datahora ja devolve HTML escapado; o resto e texto.
             if m.nome.endswith("_start_time_seconds"):
-                valor = "%s (%s)" % (_fmt_datahora(m.valor), _human_age(time.time() - m.valor))
+                valor = "%s (%s)" % (_fmt_datahora(m.valor),
+                                     _esc(_human_age(time.time() - m.valor)))
             elif m.nome.endswith("_bytes"):
-                valor = "%.1f MB" % (m.valor / 1048576.0)
+                valor = _esc("%.1f MB" % (m.valor / 1048576.0))
             elif m.nome.endswith("_age_seconds"):
-                valor = _human_age(m.valor)
+                valor = _esc(_human_age(m.valor))
             else:
-                valor = str(m.valor)
+                valor = _esc(str(m.valor))
             rot = ", ".join("%s=%s" % (k, v) for k, v in sorted(m.rotulos.items()))
             linhas += ("<tr><td style='font-family:monospace'>%s</td><td>%s</td>"
                        "<td style='text-align:right;white-space:nowrap'>%s</td>"
                        "<td style='color:#949494'>%s</td></tr>"
-                       % (_esc(m.nome), _esc(rot), _esc(valor), _esc(m.ajuda)))
+                       % (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda)))
         corpo = ("<h2>%s</h2><p style='color:#aaa;font-size:12px'>%s</p>"
                  "<table class='tabela'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"
                  "%s</table>"
@@ -3889,6 +3915,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """Grava as etiquetas do formulario e volta para a tela Hosts."""
         from src.core.etiquetas import validar
         etiquetas = validar(self._ler_formulario())
+        if not any(a.get("uuid") == agent_uuid for a in (controller.db.get_agents() or [])):
+            # [AUD-167] Nao grava etiqueta de agente inexistente.
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
         ok = controller.db.set_agent_labels(agent_uuid, etiquetas,
                                             quem=self._usuario_do_pedido(controller))
         controller.logger.info("[LABELS] %s -> %s (%s)", agent_uuid, etiquetas, ok)
@@ -5673,9 +5703,7 @@ class ServerController:
         self.heartbeats_desde_limpeza = 0
         self.trava_da_limpeza = threading.Lock()
         rede = config.get('network', {}) or {}
-        self.public_url = (rede.get('public_url')
-                           or "https://%s:%s" % (rede.get('bind_address', 'localhost'),
-                                                 rede.get('bind_port', 8080)))
+        self.public_url = url_publica(rede, self.logger)
         if self.notifier.enabled:
             self.logger.info("[NOTIFY] Alerts enabled from severity %s",
                              self.notifier.min_severity)
@@ -5936,10 +5964,9 @@ class ServerController:
                 self.logger.error("[NOTIFY] Failed: %s", e)
             if self.siem.enabled:
                 link = "%s/agent/%s?capture=%s" % (self.public_url, agent_uuid, snap_id)
-                r = self.siem.enviar(host.get("hostname") or agent_uuid, agent_uuid, snap_id,
+                # Fila propria: receptor lento ou fora do ar nao segura a ingestao.
+                self.siem.enfileirar(host.get("hostname") or agent_uuid, agent_uuid, snap_id,
                                      itens_para_alerta(dados), url=link)
-                if r.get("sent"):
-                    self.logger.info("[SIEM] %d evento(s) da captura %s", r["sent"], snap_id)
             desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
             n = self.events.add(events_from_capture(dados, agent_uuid,
                                                     snap_id, desvio))

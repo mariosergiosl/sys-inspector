@@ -63,7 +63,7 @@ def bundle_da_captura(dados, host, agent_uuid, capture_id, instante, versao=""):
                 created_by_ref=produtor["id"])
     objetos = {produtor["id"]: produtor, alvo["id"]: alvo}
     notas = []
-    for f in achados:
+    for posicao, f in enumerate(achados):
         refs = [alvo["id"]]
         tecnica = (f.get("technique") or "").strip()
         if RE_TECNICA.match(tecnica):
@@ -87,8 +87,10 @@ def bundle_da_captura(dados, host, agent_uuid, capture_id, instante, versao=""):
                               ("Recomendacao", "recommendation")):
             if f.get(campo):
                 partes.append("%s: %s" % (rotulo, f[campo]))
-        nota = dict(_base("note", "%s|%s|%s" % (agent_uuid, capture_id, f.get("fingerprint")),
-                          criado),
+        # Sem fingerprint, a posicao na captura distingue os achados (antes
+        # todos caiam no mesmo id e um sobrescrevia o outro no bundle).
+        chave = f.get("fingerprint") or "sem-fingerprint-%d" % posicao
+        nota = dict(_base("note", "%s|%s|%s" % (agent_uuid, capture_id, chave), criado),
                     abstract="[%s] %s" % (f.get("severity") or "Info", f.get("title") or ""),
                     content="\n".join(p for p in partes if p) or (f.get("title") or "achado"),
                     authors=["Sys-Inspector"], object_refs=refs,

@@ -267,7 +267,7 @@ def test_alerta_diz_a_origem_da_escalada():
     n = Notifier({})
     texto = n.compose("lab", {"send": [{"severity": "High", "title": "t"}],
                               "total_matching": 1, "suppressed": 0}, origem=origem)
-    assert "Origem: captura de escalada" in texto and "/tmp/x" not in texto
+    assert "Source: captura de escalada" in texto and "/tmp/x" not in texto
     assert origem_da_escalada({"findings": []}) == ""
 
 

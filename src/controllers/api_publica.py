@@ -55,6 +55,9 @@ def _numero(valor, padrao, minimo=None, maximo=None, inteiro=True):
         n = int(valor) if inteiro else float(valor)
     except (TypeError, ValueError):
         raise ValueError("parametro numerico invalido: %r" % (valor,))
+    if n != n or n in (float("inf"), float("-inf")):
+        # NaN e infinito sairiam no JSON como literais invalidos.
+        raise ValueError("parametro numerico invalido: %r" % (valor,))
     if minimo is not None and n < minimo:
         n = minimo
     if maximo is not None and n > maximo:
@@ -146,7 +149,7 @@ def _capturas(h, controller, consulta):
     ate = _numero(consulta.get("until"), agora, inteiro=False)
     desde = _numero(consulta.get("since"), ate - JANELA_PADRAO, inteiro=False)
     limite = _numero(consulta.get("limit"), LIMITE_PADRAO, 1, LIMITE_MAXIMO)
-    linhas = controller.db.get_history(desde, ate, agent_filter=agente)
+    linhas = controller.db.get_history(desde, ate, agent_filter=agente, limit=limite + 1)
     itens = [{"id": r["id"], "timestamp": r["timestamp"], "agent_uuid": r["agent_uuid"],
               "capture_type": r.get("capture_type"), "alert_score": r.get("alert_score"),
               "is_alert": bool(r.get("is_alert"))} for r in linhas[:limite]]
