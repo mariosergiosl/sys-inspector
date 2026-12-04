@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Backup, restore and cold archive read archives defensively.** Only regular
+  files are accepted, with a cap on the number of members, on each member and
+  on the manifest; a member is read by its declared size, never by the cap. A
+  restore path with `..` or outside the restore root is refused, and files are
+  created exclusively, without following links.
+- **Host logs are bounded and masked.** journald is read with a line limit and
+  a 16 MB output cap, invalid UTF-8 no longer stops the reading, the audit log
+  is opened without following links and only as a regular file, and
+  passwords, secrets and Bearer tokens are masked in messages and fields.
+- **API tokens follow the user.** Deactivating or reactivating a user revokes
+  the user's API tokens, a user with a forced password change cannot use a
+  token, and an admin can revoke all tokens of a user. More than 20 refused
+  attempts in 60 s on the token routes answer 429. Writing labels requires the
+  command role. The Telegram secret file warns when it is not mode 0600.
+- **Smaller fixes from the audit.** The API refuses NaN and infinite numbers and
+  limits the history query in SQL; the Health page no longer escapes its own
+  date markup; label writes for an unknown agent answer 404; metric labels and
+  help escape carriage returns; a finding without fingerprint gets a distinct
+  STIX identifier; the SQLite to PostgreSQL copy carries the API tokens, labels
+  and archive tables; the ZAP job writes its report to the runner temporary
+  folder instead of making the checkout world-writable.
+
 - **Self-signed certificate issued to the host.** The certificate was issued to a
   fixed name, valid for 825 days, without the host addresses, so the browser
   refused the server reached by its IP. It is now issued to the host FQDN, lists
@@ -223,6 +245,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unescaped body.
 
 ### Added
+
+- **Read-only API** under `/api/pub/v1` (hosts, captures, one capture,
+  findings), JSON, authenticated by Bearer tokens created on the Conta screen.
+- **Prometheus metrics** at `/metrics` (same tokens) and the same numbers on
+  the Saude screen, including `siem_events_dropped_total`.
+- **SIEM output**: findings as CEF over syslog RFC 5424 (UDP, TCP or TLS),
+  section `siem`, off by default; background queue of 1000 events, backoff
+  from 5 s to 300 s when the SIEM does not answer, IPv6 for UDP, repeated
+  findings suppressed within `repeat_window`.
+- **STIX 2.1 export** of the findings of a capture, from the report bar.
+- **Host labels** (environment, criticality, owner) and label filters on the
+  Hosts screen.
+- **Host logs on the timeline**: journald and auditd of the capture window
+  (`forensics.host_logs`).
+- **Backup and restore** of the server (`--backup`, `--backup-check`,
+  `--restore`, `--restore-root`, `--force`).
+- **Cold archive** of old captures (`--archive-cold`, `--archive-older-than`,
+  `--archive-agent`, `--archive-check`, `--archive-restore`); the database
+  keeps the custody record and the result reports how many captures became
+  tombstones. Archive problems and chain breaks that already existed are
+  reported separately. Restore measured in the lab: 538 captures returned.
+- **`network.public_url`**: base of the links in alerts; without it, a
+  wildcard bind falls back to the host FQDN with a warning.
 
 - **Package inventory in every full capture (C-067, C-069).** The agent sends
   the installed packages (rpm or dpkg: name, epoch, version, release,
@@ -550,6 +595,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the warning.
 
 ### Changed
+
+- **Interface (UX-033 to UX-036).** One shared stylesheet and one top bar,
+  full width and sticky, the same on every screen. Hosts: sticky table header,
+  severity named as in the filter (Critica, Alta, Media, Baixa), distro badge
+  above the UUID, IP and last seen at 12 px, collapsed rows of 28 px, dark
+  label selects and a notice when no host has labels. Host report: the
+  namespaces compared and, on PID 1, their identifiers; help on Capabilities;
+  the finding target on the first line of the card; ATT&CK link on the first
+  line and a legend above the matrix. Timeline: sticky filter bar (host,
+  severity, search), 50 rows per page, the host on each sequence card, and
+  cards and rows open the capture. Calendar of all hosts: one collapsed block
+  per host with the number of captures, worst severity and the latest capture.
+- **Telegram alerts in English**, identical titles grouped as "Nx title"; a
+  title without translation stays in the language of the detector.
+- **SIEM sending moved to a background queue**, so a slow SIEM no longer holds
+  the ingestion.
 
 - **One database layer (`src/core/sqldb.py`), first part of the PostgreSQL
   work.** Six modules (`database`, `ingest`, `commands`, `events`, `executed`,

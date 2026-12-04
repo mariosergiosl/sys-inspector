@@ -66,6 +66,15 @@ grupo mapeado o login é recusado, a menos que `default_role` diga outro.
           role_map: {admin: [si-admin], analista: [si-analista], auditor: [si-auditor]}
 ```
 
+### Tokens da API e métricas
+
+A API somente leitura (`/api/pub/v1`) e o `/metrics` aceitam só token enviado
+em `Authorization: Bearer <token>`; o cookie de sessão não vale ali. Os tokens
+são criados e revogados na tela Conta e mostrados uma vez só. O admin revoga
+todos os tokens de um usuário pela tela de usuários; desativar ou reativar o
+usuário os revoga, e o usuário com troca de senha exigida não consegue usá-los.
+Mais de 20 recusas vindas do mesmo endereço em 60 s recebem 429.
+
 ### Registro de acessos
 
 Abrir ou baixar uma captura, entrar, sair, errar a senha e qualquer ação na gestão de usuários e de certificados vão

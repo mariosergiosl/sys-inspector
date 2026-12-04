@@ -29,6 +29,16 @@ adicionais.
 diferentes (inventário, chamado, firewall). Mostrar um nome só esconde metade do
 que amarra a máquina ao relatório.
 
+### 1.1.1 Barra superior, cabeçalho e etiquetas
+
+Todas as telas e o relatório usam uma folha de estilo e uma barra superior
+comuns, na largura inteira e presa ao topo, de modo que trocar de tela não a
+desloca. Em Hosts, o cabeçalho da tabela fica sob a barra, o selo da
+distribuição fica acima do UUID, IP e Last Seen usam fonte menor e as linhas
+recolhidas têm 28 px. Os filtros de etiqueta (ambiente, criticidade, dono)
+listam os valores em uso; sem etiqueta em nenhum host, um aviso diz onde
+cadastrar (ícone de etiqueta na linha do host).
+
 ### 1.2 Severidade
 
 Uma célula com os quatro contadores lado a lado: Critical, High, Medium e Low da
@@ -150,6 +160,20 @@ iguais e seguidas aparecem numa linha só ("N capturas iguais", do primeiro ao
 último horário), que abre sob demanda; uma captura que mudou ou que vem depois de
 uma lacuna sempre começa um grupo novo. Cada captura leva ao relatório e à lista
 de eventos dela.
+
+### 1.6.1 Filtros, páginas e cliques na linha do tempo
+
+Uma barra abaixo do menu fica visível na rolagem e filtra por host, por
+severidade e por busca em comando, caminho e usuário, mantendo a janela
+escolhida. A tabela mostra 50 linhas por página. Cada cartão da "Leitura da
+sequência" cita os hosts da conclusão, cada um com link para a linha do tempo
+dele e para a captura mais recente dele na janela; o cartão com um host só e a
+linha que veio de uma captura abrem essa captura ao clicar.
+
+Com "todos os hosts", o calendário de Capturas termina com um bloco recolhido
+por host: quantidade de capturas no mês, pior severidade vista e atalho para a
+captura mais recente; dentro, links para o calendário e para a linha do tempo
+daquele host.
 
 ### 1.7 Idioma, ajuda e páginas de erro
 
@@ -403,6 +427,16 @@ servidor baixa com `--controles-baixar` ou importa com `--controles-importar ARQ
 --controles-tipo {ctid_80053,ctid_cis,olir,d3fend}`; `--controles-situacao` lista o que
 está guardado. O bloco "Fontes e atribuição" traz a data, a origem, o SHA-256 e a
 atribuição de cada base.
+
+### 2.3.1 Linhas de contexto, cartões de achado e ATT&CK
+
+A linha Namespaces lista quais tipos de namespace foram comparados com o PID 1
+e, no PID 1, os identificadores. Capabilities tem um "?" que explica CapEff,
+NoNewPrivs e Seccomp. O cartão do achado mostra o alvo (PID, caminho, unit) na
+primeira linha, cortado com reticências quando longo. A aba ATT&CK põe o link
+do MITRE na primeira linha de cada técnica e uma legenda curta acima da
+matriz: as colunas são táticas, os quadrados são técnicas, e a cor da borda é
+a pior severidade dos achados que a citam.
 
 ### 2.4 Árvore de processos
 

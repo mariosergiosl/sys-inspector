@@ -28,6 +28,15 @@ actually sees; the others appear below it, smaller. The same applies to names:
 systems (inventory, ticket, firewall). Showing one name hides half of what ties
 the machine to the report.
 
+### 1.1.1 Top bar, header and labels
+
+Every screen and the report share one stylesheet and one top bar, full width
+and sticky, so changing screens does not move it. On Hosts the table header
+stays under the bar, the distro badge sits above the UUID, IP and Last Seen
+use a smaller font and collapsed rows are 28 px high. The label filters
+(environment, criticality, owner) list the values in use; with no label on any
+host, a notice says where to add them (label icon on the host row).
+
 ### 1.2 Severity
 
 One cell with the four counters side by side: Critical, High, Medium and Low from
@@ -152,6 +161,20 @@ consecutive captures collapse into one line ("N identical captures", first to la
 time), which opens on demand; a capture that changed, or that follows a gap,
 always starts a new group. Each capture links to its report and to its event
 list.
+
+### 1.6.1 Timeline filters, pages and clicks
+
+A bar under the top menu stays visible while scrolling and filters by host,
+severity and a search over command, path and user, keeping the chosen window.
+The table shows 50 rows per page. Each card of "Leitura da sequencia" names
+the hosts of the conclusion, each linking to its timeline and its latest
+capture in the window; a card with one host and a row that came from a
+capture open that capture on click.
+
+With "all hosts", the Captures calendar ends with one collapsed block per
+host: number of captures in the month, worst severity seen and a shortcut to
+the latest capture; inside, links to the calendar and to the timeline of that
+host.
 
 ### 1.7 Language, help and error pages
 
@@ -412,6 +435,16 @@ server downloads them with `--controles-baixar` or imports a file with
 `--controles-importar FILE --controles-tipo {ctid_80053,ctid_cis,olir,d3fend}`;
 `--controles-situacao` lists what is stored. The "Sources and attribution" block gives
 the date, origin, SHA-256 and attribution of each base.
+
+### 2.3.1 Context lines, finding cards and ATT&CK
+
+The Namespaces line lists which namespace types were compared with PID 1 and,
+on PID 1, their identifiers. Capabilities has a "?" explaining CapEff,
+NoNewPrivs and Seccomp. A finding card shows the target (PID, path, unit) on
+its first line, cut with an ellipsis when long. The ATT&CK tab puts the MITRE
+link on the first line of each technique and a short legend above the matrix:
+columns are tactics, squares are techniques, the border colour is the worst
+severity of the findings that cite it.
 
 ### 2.4 Process tree
 

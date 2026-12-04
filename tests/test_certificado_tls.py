@@ -43,7 +43,9 @@ def test_nome_enderecos_e_extras_no_san(tmp_path):
     for ip in ("127.0.0.1", "::1", "192.168.56.161", "fd00::5", "10.9.8.7"):
         assert ip in ips, ip
     cn = c.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
-    assert cn == tls.nome_da_maquina() and cn != "sys-inspector"
+    # O CN e cortado em 64 caracteres (RFC 5280); o nome inteiro fica no SAN.
+    assert cn == tls.nome_da_maquina()[:64] and cn != "sys-inspector"
+    assert tls.nome_da_maquina() in dns
 
 
 def test_uso_da_chave_e_validade(tmp_path):

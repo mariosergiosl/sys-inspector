@@ -66,6 +66,16 @@ client, validity and `nonce`; the client does not follow redirects out of HTTPS.
           role_map: {admin: [si-admin], analista: [si-analista], auditor: [si-auditor]}
 ```
 
+### API tokens and metrics
+
+The read-only API (`/api/pub/v1`) and `/metrics` accept only a token sent as
+`Authorization: Bearer <token>`; the session cookie does not work there.
+Tokens are created and revoked on the Conta screen and shown once. An admin
+revokes all tokens of a user from the users screen; deactivating or
+reactivating a user revokes them, and a user with a forced password change
+cannot use them. More than 20 refused attempts from one address in 60 s
+answer 429.
+
 ### Access log
 
 Opening or downloading a capture, signing in, signing out, a wrong password and every action on users and agent

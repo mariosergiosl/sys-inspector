@@ -48,6 +48,11 @@ network:
   # Port for the Web Interface (Live/Server mode)
   bind_port: 8080
 
+  # Address the dashboard is reached at, used in the links of the alerts
+  # (Telegram). Without it, a wildcard bind_address (0.0.0.0) falls back to
+  # the host FQDN, with a warning in the log.
+  # public_url: "https://sys-inspector.example:8443"
+
   # Dashboard login (F-037, F-449). ALWAYS on, also on 127.0.0.1: there is no
   # open dashboard any more, and "enabled: false" is ignored with a warning.
   # Several users with three roles: admin (everything), analista (screens and
@@ -178,6 +183,17 @@ packages:
 # upgrading the tool. While disabled, every finding still says so explicitly,
 # so "not collected" is never read as "nothing was there".
 forensics:
+  # Host logs on the timeline: journald and auditd entries of the capture
+  # window, read by the agent, with passwords and tokens masked.
+  host_logs:
+    enabled: true
+    # Entries per source in one capture.
+    max_entries: 500
+    # Never reads further back than this, in seconds.
+    max_lookback: 3600
+    # journald priority read (0 emerg to 7 debug); 6 is info.
+    journald_priority: 6
+
   acquisition:
     enabled: false
 
@@ -490,3 +506,22 @@ vulnerability:
     epss_probable: 0.1
     # CVSS (v4 or v3) from which a package in use counts as high priority.
     cvss_high: 7.0
+
+# Findings sent to a SIEM as CEF over syslog (RFC 5424). Off by default.
+# Sending runs on a background queue (1000 events); when the SIEM does not
+# answer, the server waits 5 s, doubling up to 300 s, and counts what it drops
+# (siem_events_dropped_total in /metrics and on the Health screen).
+siem:
+  enabled: false
+  host: "siem.example"
+  port: 514
+  # udp, tcp or tls
+  protocol: "udp"
+  # Lowest severity sent: Low, Medium, High or Critical.
+  min_severity: "Medium"
+  # The same finding of the same host is sent once in this window, in seconds.
+  repeat_window: 3600
+  facility: "local4"
+  # With protocol tls:
+  # ca_file: "/etc/sys-inspector/siem-ca.pem"
+  verify_tls: true

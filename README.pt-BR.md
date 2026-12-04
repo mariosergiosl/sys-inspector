@@ -228,6 +228,51 @@ mesmo `--config` do servidor em execução, e não vêm no pacote:
 - O que não foi avaliado aparece escrito na tela ("não avaliado"), nunca em
   branco.
 
+### 7. Integrações e operação (servidor)
+
+- **API somente leitura** em `/api/pub/v1` (`/hosts`, `/captures`,
+  `/captures/<id>`, `/findings`), em JSON, autenticada só por token enviado em
+  `Authorization: Bearer <token>`. Cada usuário cria e revoga os tokens na tela
+  **Conta**; o admin revoga todos os tokens de um usuário, e desativar o usuário
+  ou exigir troca de senha também suspende os tokens. Mais de 20 recusas em
+  60 s vindas do mesmo endereço recebem 429.
+- **Métricas do Prometheus** em `/metrics`, com o mesmo token; a tela **Saúde**
+  mostra os mesmos números em tabela.
+- **SIEM**: achados enviados em CEF por syslog (UDP, TCP ou TLS), seção `siem`
+  do `config.yaml`, desligada por padrão. O envio corre numa fila em segundo
+  plano e não segura a ingestão.
+- **STIX 2.1**: a barra do relatório baixa os achados de uma captura como
+  pacote STIX (`/stix/<uuid>?capture=<id>`).
+- **Etiquetas** por host (ambiente, criticidade, dono), editadas pelo ícone de
+  etiqueta na linha do host (admin e analista) e usadas como filtro na tela
+  Hosts.
+- **Logs do host na linha do tempo**: entradas do journald e do auditd da
+  janela da captura, com senhas e tokens mascarados (`forensics.host_logs`).
+- **Links dos alertas** usam `network.public_url`; preencher com o nome pelo
+  qual o dashboard é acessado.
+- **Cópia de segurança e restauração**, com o servidor no ar para a cópia:
+
+```bash
+    sudo sys-inspector --mode server --backup /var/backups/sys-inspector
+    sudo sys-inspector --mode server --backup-check ARQUIVO.tar.gz
+    # Teste de restauração que não toca no servidor
+    sudo sys-inspector --mode server --restore ARQUIVO.tar.gz --restore-root /var/tmp/teste
+```
+
+  O arquivo (0600) leva a configuração, o banco SQLite, chaves, certificados e
+  arquivos de segredo, cada um com o SHA-256; a restauração confere todos antes
+  de gravar, nunca sobrescreve sem `--force` e guarda o arquivo substituído ao
+  lado, com sufixo de data. O PostgreSQL tem cópia pelo `pg_dump`.
+- **Arquivamento frio**: o conteúdo cifrado das capturas antigas sai do banco
+  para um `.tar.gz`, e o banco guarda o registro de custódia, de modo que a
+  cadeia continua conferível:
+
+```bash
+    sudo sys-inspector --mode server --archive-cold /srv/arquivo --archive-older-than 180
+    sudo sys-inspector --mode server --archive-check ARQUIVO.tar.gz
+    sudo sys-inspector --mode server --archive-restore ARQUIVO.tar.gz
+```
+
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
 O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.

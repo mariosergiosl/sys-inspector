@@ -236,6 +236,52 @@ same `--config` as the running server, and is not shipped in the package:
   attribution.
 - What is not evaluated says so on screen ("nao avaliado"), never a blank.
 
+### 7. Integrations and operations (server)
+
+- **Read-only API** under `/api/pub/v1` (`/hosts`, `/captures`,
+  `/captures/<id>`, `/findings`), JSON, authenticated only by a token sent as
+  `Authorization: Bearer <token>`. Each user creates and revokes tokens on the
+  **Conta** screen; an admin can revoke all tokens of a user, and deactivating
+  a user or forcing a password change also stops the tokens. More than 20
+  refused attempts in 60 s from one address answer 429.
+- **Prometheus metrics** at `/metrics`, with the same token; the **Saude**
+  screen shows the same numbers in a table.
+- **SIEM**: findings sent as CEF over syslog (UDP, TCP or TLS), section `siem`
+  of `config.yaml`, off by default. Sending runs on a background queue and
+  never holds the ingestion.
+- **STIX 2.1**: the report bar downloads the findings of a capture as a STIX
+  bundle (`/stix/<uuid>?capture=<id>`).
+- **Labels** per host (environment, criticality, owner), edited from the
+  label icon on the Hosts row (admin and analista) and used as filters on
+  the Hosts screen.
+- **Host logs on the timeline**: journald and auditd entries of the capture
+  window, with passwords and tokens masked (`forensics.host_logs`).
+- **Alert links** use `network.public_url`; set it to the name the dashboard
+  is reached by.
+- **Backup and restore**, with the server running for the backup:
+
+```bash
+    sudo sys-inspector --mode server --backup /var/backups/sys-inspector
+    sudo sys-inspector --mode server --backup-check ARQUIVO.tar.gz
+    # Restore test that leaves the server untouched
+    sudo sys-inspector --mode server --restore ARQUIVO.tar.gz --restore-root /var/tmp/teste
+```
+
+  The archive (0600) carries the configuration, the SQLite database, keys,
+  certificates and secret files, each with its SHA-256; restore checks them
+  all before writing, never overwrites without `--force` and keeps the
+  replaced file beside it with a date suffix. PostgreSQL is backed up with
+  `pg_dump`.
+- **Cold archive**: the encrypted content of old captures leaves the database
+  for a `.tar.gz` and the database keeps the custody record, so the chain
+  stays verifiable:
+
+```bash
+    sudo sys-inspector --mode server --archive-cold /srv/arquivo --archive-older-than 180
+    sudo sys-inspector --mode server --archive-check ARQUIVO.tar.gz
+    sudo sys-inspector --mode server --archive-restore ARQUIVO.tar.gz
+```
+
 ## Dashboard Security (Authentication & HTTPS)
 
 HTTPS is mandatory: the server has no plaintext path and refuses to start if TLS fails. Responses use TLS 1.2 at minimum and carry the `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` and `Strict-Transport-Security` headers. Basic authentication is optional and disabled by default. Configure it in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section; the certificate and key are read from `server.ssl_cert` and `server.ssl_key` and, when absent, from `network.ssl_cert` and `network.ssl_key`.
