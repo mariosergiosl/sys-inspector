@@ -66,4 +66,8 @@ RUN chmod 0755 /usr/local/bin/sys-inspector-agent-entrypoint \
 WORKDIR /usr/share/sys-inspector
 VOLUME ["/config", "/var/lib/sys-inspector"]
 
+# Declares to the agent that it runs inside a container (UX-032), shown as a
+# badge on the server's Hosts screen.
+ENV SI_EM_CONTEINER=1
+
 ENTRYPOINT ["/usr/local/bin/sys-inspector-agent-entrypoint"]

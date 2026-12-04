@@ -115,15 +115,32 @@ def detection_capabilities():
     return caps
 
 
+def em_conteiner(raiz="/"):
+    """
+    [UX-032] O proprio agente roda dentro de um conteiner?
+
+    Sinais, em ordem: a variavel SI_EM_CONTEINER posta pela imagem do agente
+    (containers/agent/Containerfile), o /run/.containerenv que o podman cria e
+    o /.dockerenv do docker. Serve para o painel separar dois registros com o
+    mesmo nome e endereco: o agente do host e o do conteiner nesse host.
+    """
+    if os.environ.get("SI_EM_CONTEINER") == "1":
+        return True
+    return any(os.path.exists(os.path.join(raiz, c))
+               for c in ("run/.containerenv", ".dockerenv"))
+
+
 def describe_host():
     """
     Retrato completo, para viajar no check-in.
 
     Estruturado em dois blocos porque respondem a perguntas diferentes, e
     junta-los faria perder a distincao entre "nao vi" e "nao havia como ver".
+    O bloco "execucao" diz como o proprio agente roda (UX-032).
     """
     return {"detect": detection_capabilities(),
-            "generate": generation_capabilities()}
+            "generate": generation_capabilities(),
+            "execucao": {"conteiner": em_conteiner()}}
 
 
 def missing_for_scenarios(capacidades):

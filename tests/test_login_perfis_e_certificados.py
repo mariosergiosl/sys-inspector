@@ -610,7 +610,8 @@ def test_requested_by_e_o_usuario_da_sessao():
     from src.controllers import server_controller as srv
     codigo = open(srv.__file__, encoding="utf-8").read()
     assert 'requested_by="dashboard"' not in codigo
-    assert codigo.count("requested_by=self._usuario_do_pedido(controller)") == 4
+    # Quinto ponto em 2026-12-04: cancelamento em lote de /log (UX-032).
+    assert codigo.count("requested_by=self._usuario_do_pedido(controller)") == 5
 
 
 def test_porta_dos_agentes_sem_telas_e_painel_sem_api():

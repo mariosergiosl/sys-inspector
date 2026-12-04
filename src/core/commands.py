@@ -248,13 +248,42 @@ class CommandQueue(object):
             LOG.error("Clearing queue of %s failed: %s", agent_uuid, exc)
             return 0
 
-    def list_for(self, agent_uuid=None, limit=50):
-        """Historico de comandos, para o painel mostrar o que foi pedido."""
+    def clear_all_pending(self, requested_by=""):
+        """
+        [UX-032] Cancela tudo que AGUARDA em todos os agentes e devolve quantos
+        foram. Nao toca no que ja foi entregue (SENT).
+        """
+        quem = requested_by or "operador"
+        try:
+            with closing(self._conn()) as conn:
+                cur = conn.execute(
+                    "UPDATE agent_commands SET status = ?, finished_at = ?, "
+                    "result = ? WHERE status = ?",
+                    (ST_CANCELLED, time.time(), "fila limpa por %s" % quem, ST_PENDING))
+                conn.commit()
+                return cur.rowcount
+        except Exception as exc:
+            LOG.error("Clearing every queue failed: %s", exc)
+            return 0
+
+    def list_for(self, agent_uuid=None, limit=50, status_in=None):
+        """
+        Historico de comandos, para o painel mostrar o que foi pedido.
+
+        status_in: estados aceitos. [AUD-153] O filtro vai no SQL, antes do
+        LIMIT: filtrado depois, um pedido pendente antigo sumia atras de 200
+        concluidos.
+        """
         sql = "SELECT * FROM agent_commands"
-        params = []
+        params, condicoes = [], []
         if agent_uuid:
-            sql += " WHERE agent_uuid = ?"
+            condicoes.append("agent_uuid = ?")
             params.append(agent_uuid)
+        if status_in:
+            condicoes.append("status IN (%s)" % ", ".join("?" for _ in status_in))
+            params.extend(status_in)
+        if condicoes:
+            sql += " WHERE " + " AND ".join(condicoes)
         sql += " ORDER BY id DESC LIMIT ?"
         params.append(limit)
         try:

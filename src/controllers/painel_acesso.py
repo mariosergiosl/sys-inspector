@@ -357,7 +357,10 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
         partes.append("<div style='border:1px solid #333;border-radius:6px;padding:8px 12px;"
                       "margin:8px 0 14px'><b style='color:#ddd'>Administracao</b>"
                       "<p style='margin:6px 0 0'>%s</p></div>" % " ".join(links))
-    partes.append("<div style='display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start'>")
+    # [UX-032] O conteiner dos cartoes so existe para a conta local (OIDC nao
+    # tem senha nem segundo fator aqui).
+    if principal["origem"] == aut.ORIGEM_LOCAL:
+        partes.append("<div style='display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start'>")
     campo = ("style='display:block;width:260px;margin:4px 0 10px;padding:5px;background:#111;"
              "color:#eee;border:1px solid #444;border-radius:4px'")
     if principal["origem"] == aut.ORIGEM_LOCAL:
@@ -372,6 +375,13 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
         partes.append("<div style='%s'>" % CARTAO)
         if segredo:
             from src.core.qrcode_svg import svg as qr_svg
+            try:
+                qr = qr_svg(segredo[1])
+            except ValueError:
+                # [AUD-154] Endereco do TOTP maior que o QR comporta (nome com
+                # muitos acentos): o cadastro segue pela entrada manual.
+                qr = ("<p style='color:#ffd166'>O endereco deste segredo nao cabe num QR "
+                      "code; use a entrada manual abaixo.</p>")
             partes.append(
                 "<h3>Segundo fator</h3><p>Leia o QR code no aplicativo autenticador (Ente Auth, "
                 "por exemplo) e confirme com o primeiro codigo. O QR e o segredo aparecem so "
@@ -380,7 +390,7 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
                 "TOTP, SHA1, 6 digitos, 30 segundos.</p><form method='post' action='/conta'>"
                 "<input type='hidden' name='acao' value='totp_confirmar'>"
                 "<label>Codigo<input name='codigo' inputmode='numeric' maxlength='6' %s></label>"
-                "%s</form>" % (qr_svg(segredo[1]), _esc(segredo[0]), campo,
+                "%s</form>" % (qr, _esc(segredo[0]), campo,
                                _botao("Confirmar")))
         elif principal.get("totp_ligado"):
             partes.append("<h3>Segundo fator</h3><p>Ligado.</p>"
@@ -391,8 +401,7 @@ def tela_conta(h, controller, principal, aviso="", segredo=None):
                           "aplicativo autenticador, pedido a cada login.</p>"
                           + _form_com_senha("totp_iniciar", "Ligar o segundo fator", campo))
     if principal["origem"] == aut.ORIGEM_LOCAL:
-        partes.append("</div>")
-    partes.append("</div>")
+        partes.append("</div></div>")
     partes.append("<h3>Sessao</h3><form method='post' action='/logout'>%s</form>"
                   % _botao("Sair", "#ff8c42"))
     _html(h, 200, h._pagina("Conta", "".join(partes)))

@@ -345,9 +345,9 @@ def test_ux_028_hosts_compacto_e_blocos_recolhidos():
     assert 'id="alterna-densidade"' in codigo and "si_hosts_compacto" in codigo
     # Revisto em 2026-12-03: setinha unica, sem botao nem clique por host.
     assert "Compacto / Detalhado" not in codigo and "expandido');" not in codigo
-    assert '<span id="alterna-densidade" role="button" tabindex="0" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID' in codigo
+    assert '<span id="alterna-densidade" role="button" tabindex="0" aria-expanded="true" aria-label="Recolher os detalhes de todos os hosts" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID' in codigo
     assert "&#9656;" in codigo
-    assert "td > div.cel { line-height:24px; max-height:24px;" in codigo.replace("{{", "{")
+    assert "td > div.cel { line-height:28px; max-height:28px;" in codigo.replace("{{", "{")
     assert "overflow-y:clip" in codigo
     linha = srv.celulas_recortaveis("<tr><td a=1>x<div>y</div></td><td>z</td></tr>")
     assert linha == "<tr><td a=1><div class='cel'>x<div>y</div></div></td><td><div class='cel'>z</div></td></tr>"

@@ -39,19 +39,20 @@ def test_ux_030_host_numa_linha_com_uuid_curto():
 def test_ux_030_faixas_agrupadas():
     assert srv.faixas_agrupadas(["a", "b"]) == "ab"
     agrupado = srv.faixas_agrupadas(["a", "b", "c"])
-    assert agrupado.startswith("<details") and "3 cenarios" in agrupado
+    assert "<details class='faixas-agrupadas'>" in agrupado and "3 cenarios" in agrupado
 
 
 def test_ux_030_fontes_com_caminho():
     linha = srv._linha_da_fonte("oval-rhel-9", {"caminho": "/var/lib/x/vuln/oval-rhel-9.raw",
-                                                "atribuicao": "Red Hat"}, 0)
+                                                "atribuicao": "Red Hat"}, 0, True)
     assert "no servidor: <code>/var/lib/x/vuln/oval-rhel-9.raw</code>" in linha
 
 
 def test_ux_031_aviso_de_agente_mudo_antes_de_enfileirar():
     for rota in ("collect", "chaos", "restart"):
         assert "<a href='/cmd/%s/{uuid}'{mudo_attr} " % rota in CODIGO
-    assert "var mudo=a.getAttribute('data-mudo');if(mudo&&!confirm(mudo))return;" in CODIGO
+    # Desde 2026-12-04 (UX-032) o aviso de mudo vai na mesma confirmacao da acao.
+    assert "var msg=[],mudo=a.getAttribute('data-mudo');if(mudo)msg.push(mudo);" in CODIGO
     assert "so roda quando ele voltar a falar com o servidor" in PLANO
 
 

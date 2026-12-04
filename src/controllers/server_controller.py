@@ -585,12 +585,17 @@ JS_ACOES_POST = (
     "os alertas desse produto.\\n\\nConfirmar o cenario neste host?',"
     "'/cmd/restart/':'Reiniciar o agente? Uma captura em andamento e "
     "interrompida.',"
+    "'/cmdclear/todos':'Cancelar todos os pedidos que aguardam, em todos os agentes? "
+    "Um pedido ja entregue ao agente nao e afetado.',"
     "'/cmdclear/':'Cancelar todos os pedidos que aguardam este agente?'};"
     "document.addEventListener('click',function(ev){"
     "var a=ev.target.closest?ev.target.closest('a'):null;if(!a)return;"
     "var u=eAcao(a);if(!u)return;ev.preventDefault();"
-    "var mudo=a.getAttribute('data-mudo');if(mudo&&!confirm(mudo))return;"
-    "for(var k in AVISO){if(u.pathname.indexOf(k)===0&&!confirm(AVISO[k]))return;}"
+    # [UX-032] Uma pergunta so: o aviso de agente mudo vem somado ao aviso da
+    # acao, e so o primeiro aviso que casa com o caminho vale.
+    "var msg=[],mudo=a.getAttribute('data-mudo');if(mudo)msg.push(mudo);"
+    "for(var k in AVISO){if(u.pathname.indexOf(k)===0){msg.push(AVISO[k]);break;}}"
+    "if(msg.length&&!confirm(msg.join('\\n\\n')))return;"
     "var f=document.createElement('form');f.method='POST';"
     "f.action=u.pathname+u.search;f.style.display='none';"
     "document.body.appendChild(f);f.submit();},true);"
@@ -619,12 +624,25 @@ JS_MANAGER_VIVO = (
     "var fa=fix.indexOf(ua)>=0?0:1,fb=fix.indexOf(ub)>=0?0:1;"
     "if(fa!==fb)return fa-fb;var d=pos(ua)-pos(ub);"
     "return d!==0?d:(a.dataset.nome||'').localeCompare(b.dataset.nome||'');});"
+    "var ocu=o.ocultos||[],n=0;"
     "ls.forEach(function(r){tb.appendChild(r);var f=r.querySelector('.fixar');"
     "if(f){var on=fix.indexOf(r.dataset.uuid)>=0;f.classList.toggle('fixado',on);"
-    "f.title=on?'Linha fixada no topo: clique para soltar':'Fixar esta linha no topo';}});}"
+    "f.title=on?'Linha fixada no topo: clique para soltar':'Fixar esta linha no topo';}"
+    # [UX-032] Host inativo oculto: some da lista; um aviso diz quantos e
+    # deixa mostrar de novo. Agente que volta a falar reaparece sozinho.
+    "var esc=r.dataset.inativo==='1'&&ocu.indexOf(r.dataset.uuid)>=0;if(esc)n++;"
+    "r.style.display=esc&&!mostrarOcultos?'none':'';r.classList.toggle('oculto-visivel',esc&&mostrarOcultos);"
+    "var h=r.querySelector('.ocultar');if(h)h.title=esc?'Voltar a mostrar este host':"
+    "'Ocultar este host inativo da lista';});"
+    "var av=document.getElementById('ocultos-aviso');if(av){av.innerHTML=n?n+' host(s) inativo(s) "
+    "oculto(s): <a href=\\'#\\' id=\\'mostra-ocultos\\' style=\\'color:#ffd166\\'>'+"
+    "(mostrarOcultos?'esconder':'mostrar')+'</a>':'';}}"
+    "var mostrarOcultos=false;"
+    "document.addEventListener('click',function(ev){var m=ev.target.closest&&ev.target.closest('#mostra-ocultos');"
+    "if(!m)return;ev.preventDefault();mostrarOcultos=!mostrarOcultos;aplicar();});"
     "function atual(){return Array.from(document.querySelectorAll('table.tab-manager tr.linha-agente'))"
     ".map(function(r){return r.dataset.uuid;});}"
-    "function botao(ev){var t=ev.target;if(!t.closest)return null;return t.closest('.fixar,.mover');}"
+    "function botao(ev){var t=ev.target;if(!t.closest)return null;return t.closest('.fixar,.mover,.ocultar');}"
     # [AUD-079] Enter e Espaco nos controles de fixar e mover; o Espaco num
     # <a href='#'> rolava a pagina.
     "document.addEventListener('keydown',function(ev){if(ev.key!=='Enter'&&ev.key!==' ')return;"
@@ -635,6 +653,8 @@ JS_MANAGER_VIVO = (
     "var u=b.closest('tr').dataset.uuid,o=ler();o.fixos=o.fixos||[];o.ordem=atual();"
     "if(b.classList.contains('fixar')){var i=o.fixos.indexOf(u);"
     "if(i>=0)o.fixos.splice(i,1);else o.fixos.push(u);}"
+    "else if(b.classList.contains('ocultar')){o.ocultos=o.ocultos||[];var x=o.ocultos.indexOf(u);"
+    "if(x>=0)o.ocultos.splice(x,1);else o.ocultos.push(u);}"
     "else{var k=o.ordem.indexOf(u),d=b.dataset.dir==='up'?-1:1,j=k+d;"
     "if(k>=0&&j>=0&&j<o.ordem.length){o.ordem[k]=o.ordem[j];o.ordem[j]=u;}}"
     "gravar(o);aplicar();}"
@@ -835,8 +855,21 @@ def celulas_recortaveis(linha):
     linha: cada coluna mostra a primeira linha dela (nome, IP, severidade,
     ultimo contato, estado, botoes) e o resto volta ao expandir.
     """
-    linha = re.sub(r"(<td\b[^>]*>)", r"\1<div class='cel'>", linha)
-    return linha.replace("</td>", "</div></td>")
+    # [AUD-155] So as celulas da propria linha: uma tabela aninhada dentro de
+    # uma celula fica intacta (a profundidade de <table> e contada).
+    partes, nivel, pos = [], 0, 0
+    for m in re.finditer(r"<(/?)(table|td)\b[^>]*>", linha, re.IGNORECASE):
+        fecha, tag = m.group(1) == "/", m.group(2).lower()
+        if tag == "table":
+            nivel += -1 if fecha else 1
+            continue
+        if nivel:
+            continue
+        partes.append(linha[pos:m.start()])
+        partes.append("</div></td>" if fecha else m.group(0) + "<div class='cel'>")
+        pos = m.end()
+    partes.append(linha[pos:])
+    return "".join(partes)
 
 
 def faixas_agrupadas(faixas, limite=2):
@@ -846,9 +879,14 @@ def faixas_agrupadas(faixas, limite=2):
     """
     if len(faixas) <= limite:
         return "".join(faixas)
-    return ("<details class='faixas-agrupadas'><summary style='cursor:pointer;color:#ffd166;"
-            "font-size:12px'>%d cenarios pendentes ou em andamento: expandir</summary>%s"
-            "</details>" % (len(faixas), "".join(faixas)))
+    # [UX-032] O rotulo acompanha o estado: expandir fechado, recolher aberto.
+    return ("<style>details.faixas-agrupadas .qd-aberto{display:none}"
+            "details.faixas-agrupadas[open] .qd-aberto{display:inline}"
+            "details.faixas-agrupadas[open] .qd-fechado{display:none}</style>"
+            "<details class='faixas-agrupadas'><summary style='cursor:pointer;color:#ffd166;"
+            "font-size:12px'>%d cenarios pendentes ou em andamento: "
+            "<span class='qd-fechado'>expandir</span><span class='qd-aberto'>recolher</span>"
+            "</summary>%s</details>" % (len(faixas), "".join(faixas)))
 
 
 def _identifica_agente(info, uuid="", compacto=False):
@@ -1148,8 +1186,13 @@ def _momento_utc_do_arquivo(epoch):
                                            ).strftime("%Y%m%d-%H%M%SZ")
 
 
-def _linha_da_fonte(chave, e, agora):
-    """Uma linha da tela das fontes, a partir da entrada do manifesto."""
+def _linha_da_fonte(chave, e, agora, mostrar_caminho=False):
+    """
+    Uma linha da tela das fontes, a partir da entrada do manifesto.
+
+    mostrar_caminho: [AUD-155] o caminho absoluto no servidor aparece so para
+    o administrador; analista e auditor nao precisam da arvore de pastas.
+    """
     obtido = e.get("obtido_em") or 0
     # [AUD-106] Relogio do servidor atrasado depois do download nao vira
     # idade negativa.
@@ -1170,11 +1213,11 @@ def _linha_da_fonte(chave, e, agora):
                _esc((e.get("sha256") or "")[:16]), _esc(e.get("origem") or "nao informada"),
                # [UX-030] Onde a base esta guardada no servidor.
                ("<div style='color:#a0a0a0'>no servidor: <code>%s</code></div>"
-                % _esc(e["caminho"])) if e.get("caminho") else "",
+                % _esc(e["caminho"])) if mostrar_caminho and e.get("caminho") else "",
                _esc(e.get("atribuicao") or "")))
 
 
-def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None):
+def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminho=False):
     """
     Corpo HTML da tela /fontes: cada base guardada no servidor (tipo, itens,
     data do conteudo, quando foi obtida e ha quantos dias, SHA-256, origem e
@@ -1196,7 +1239,8 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None):
                "--controles-importar <arquivo> --controles-tipo <tipo>"))
     for titulo, fontes, tipos, baixar, importar in grupos:
         manifesto = fontes.manifesto() if fontes is not None else {}
-        linhas = "".join(_linha_da_fonte(k, manifesto[k], agora) for k in sorted(manifesto))
+        linhas = "".join(_linha_da_fonte(k, manifesto[k], agora, mostrar_caminho)
+                         for k in sorted(manifesto))
         presentes = set((e or {}).get("tipo") for e in manifesto.values())
         faltam = [t for t in tipos if t not in presentes]
         partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _esc(titulo))
@@ -2004,6 +2048,20 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # /cmdclear/<uuid>: cancela TUDO que aguarda naquele agente. Nao
             # toca no que ja foi entregue; e o botao de recuperacao da fila.
             uuid_alvo = self.path.split('?')[0].strip('/').split('/')[-1]
+            if uuid_alvo == "todos":
+                # [UX-032] Cancelamento em lote, a partir de /log?estado=pendentes.
+                aviso = "erro"
+                try:
+                    n = controller.commands.clear_all_pending(
+                        requested_by=self._usuario_do_pedido(controller))
+                    controller.logger.info("[CMD] every queue cleared (%d)", n)
+                    aviso = "fila_limpa"
+                except Exception as e:
+                    controller.logger.error("[CMD] Could not clear every queue: %s", e)
+                self.send_response(302)
+                self.send_header("Location", "/log?estado=pendentes&aviso=" + aviso)
+                self.end_headers()
+                return
             if not id_valido(uuid_alvo):
                 self._recusa_id(uuid_alvo)
                 return
@@ -2040,7 +2098,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self.wfile.write(self._pagina(
                 t("Fontes"), corpo_da_tela_das_fontes(
                     fontes_de_vulnerabilidade(controller),
-                    fontes_de_controles(controller))).encode("utf-8"))
+                    fontes_de_controles(controller),
+                    mostrar_caminho=((getattr(self, "principal", None) or {}).get("perfil")
+                                     == "admin"))).encode("utf-8"))
 
         elif rota.startswith('/pacotes/'):
             # [UX-023] /pacotes/<uuid>?capture=<id>: inventario e SBOM.
@@ -3318,7 +3378,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                            else "nada encontrado" if l["check"]
                            else "nao conferida")
             corpo_tab += (
-                "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+                "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                 "<td>%s</td><td style='color:%s'>%s</td></tr>"
                 % (l["id"], _fmt_ts(l["collected_at"]),
                    "conteudo" if l["has_payload"] else "lapide",
@@ -4644,19 +4704,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # Filtro por agente, vindo do badge da fila de comandos na Manager. E o
         # caminho de recuperacao: o operador clica no numero, ve o que esta preso
         # naquele host e age ali mesmo, sem precisar mexer no banco por fora.
-        agente_filtro = ""
-        if "agent=" in self.path:
-            agente_filtro = self.path.split("agent=")[1].split("&")[0].strip()
-        registros = commands.list_for(agente_filtro or None, limit=200)
-        # [UX-031] Filtro rapido por estado (?estado=pendentes|concluidos|falhas).
-        filtro_estado = (urlparse.parse_qs(urlparse.urlparse(self.path).query)
-                         .get("estado") or [""])[0]
+        # [AUD-155] Parametros lidos por parse_qs, nao por split da URL.
+        consulta = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        agente_filtro = (consulta.get("agent") or [""])[0].strip()
+        # [UX-031] Filtro rapido por estado (?estado=pendentes|concluidos|falhas),
+        # aplicado no banco antes do limite (AUD-153).
+        filtro_estado = (consulta.get("estado") or [""])[0]
         estados_do_filtro = {"pendentes": ("PENDING", "SENT"), "concluidos": ("DONE",),
                              "falhas": ("FAILED", "CANCELLED")}
-        if filtro_estado in estados_do_filtro:
-            registros = [r for r in registros
-                         if r.get("status") in estados_do_filtro[filtro_estado]]
-        base_filtro = "/log?" + (("agent=%s&amp;" % _esc(agente_filtro)) if agente_filtro else "")
+        registros = commands.list_for(agente_filtro or None, limit=200,
+                                      status_in=estados_do_filtro.get(filtro_estado))
+        base_filtro = "/log?" + (("agent=%s&amp;" % _esc(urlparse.quote(agente_filtro, safe="")))
+                                 if agente_filtro else "")
         chips_html = (
             "<div style='color:#a0a0a0;font-size:12px;margin:0 0 8px'>Todos os pedidos "
             "enviados do servidor aos agentes (captura, cenario de teste, OpenSCAP, cadencia, "
@@ -4666,6 +4725,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           r) for v, r in (("", "Todos"), ("pendentes", "Pendentes"),
                                           ("concluidos", "Concluidos"),
                                           ("falhas", "Falhas")))
+            # [UX-032] Cancelar em lote o que aguarda, na visao de pendentes.
+            + ((" <a href='/cmdclear/todos' class='btn-warn' style='margin-left:14px;"
+                "color:#ff8c42;text-decoration:none' title='Cancela os pedidos que ainda "
+                "aguardam, em todos os agentes; nao afeta um pedido ja entregue'>"
+                "&#128465; cancelar todos os que aguardam</a>")
+               if filtro_estado == "pendentes" and not agente_filtro
+               and any(r.get("status") == "PENDING" for r in registros) else "")
             + "</div>")
 
         # Identidade legivel de cada agente, buscada uma vez.
@@ -4865,6 +4931,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         rows = ""
         faixas_topo = []
+        # [UX-032] Capacidades de todos, lidas uma vez: dizem se o agente roda
+        # em conteiner, para o selo na linha.
+        capacidades_todos = db.get_capabilities() or {}
         for a in agents:
             uuid = a.get('uuid', '')
             host = a.get('hostname') or "Unknown Host"
@@ -5091,6 +5160,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # depois do ultimo uso como chave de consulta.
             host = _esc(host)
             uuid = _esc(uuid)
+            # [UX-032] Selo de conteiner e opcao de ocultar o agente inativo.
+            # Ocultar e preferencia de quem olha (localStorage, como a ordem) e
+            # so vale enquanto o agente estiver mudo: voltando, ele reaparece.
+            selo_conteiner = ""
+            if ((capacidades_todos.get(uuid) or {}).get("execucao") or {}).get("conteiner"):
+                selo_conteiner = (" <span class='selo-conteiner' title='Agente rodando em "
+                                  "conteiner (podman ou docker) neste host'>conteiner</span>")
+            inativo_attr = "" if is_online else " data-inativo='1'"
+            ocultar_html = ("" if is_online else
+                            "<a href='#' class='ocultar' role='button' title='Ocultar este "
+                            "host inativo da lista'>&#8856;</a>")
             # [UX-031] Agente mudo: o pedido fica na fila ate ele voltar; a
             # confirmacao diz isso antes de enfileirar.
             mudo_attr = ""
@@ -5100,10 +5180,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "roda quando ele voltar a falar com o servidor. Enfileirar mesmo assim?"
                     % _so_texto(str(a.get('last_seen') or "nao registrado"))))
             rows += celulas_recortaveis(f"""
-            <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}' style='background:#252526; border-bottom:1px solid #333; {border_style}'>
+            <tr class='linha-agente' data-uuid='{uuid}' data-nome='{host}'{inativo_attr} style='background:#252526; border-bottom:1px solid #333; {border_style}'>
                 <td>
-                    <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a></span>
-                    <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>
+                    <span class='ordem-ctl'><a href='#' class='fixar' role='button' title='Fixar esta linha no topo'>&#128204;</a><a href='#' class='mover' data-dir='up' role='button' title='Subir esta linha'>&#9650;</a><a href='#' class='mover' data-dir='down' role='button' title='Descer esta linha'>&#9660;</a>{ocultar_html}</span>
+                    <a href='/agent/{uuid}' style='color:#4ec9b0; font-size:1.1em; font-weight:bold; text-decoration:none;'>{host}</a>{selo_conteiner}
                     <br><small style='color:#949494; font-family:monospace'>{uuid}</small>
                     {fqdn_html}{seen_html}
                 </td>
@@ -5259,16 +5339,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                da primeira linha (sem meia linha a mostra) e os textos de tamanhos
                diferentes ficam centralizados na mesma faixa. So o eixo vertical e
                cortado: os selos de severidade passam da largura da coluna. */
-            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ line-height:24px; max-height:24px;
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel {{ line-height:28px; max-height:28px;
                                                                                  overflow-x:visible; overflow-y:clip; }}
-            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel * {{ line-height:24px; }}
+            body.hosts-compacto table.tab-manager tr.linha-agente td > div.cel * {{ line-height:28px; }}
             #alterna-densidade {{ cursor:pointer; color:#ffd166; font-size:13px; user-select:none;
                                  display:inline-block; width:12px; }}
+            #alterna-densidade:focus-visible {{ outline:2px solid #ffd166; outline-offset:2px; }}
+            .selo-conteiner {{ font-size:10px; color:#c586c0; border:1px solid #c586c0;
+                              border-radius:8px; padding:0 6px; vertical-align:middle; }}
+            tr.linha-agente.oculto-visivel {{ opacity:.5; }}
         </style>
         </head><body>
         {cabecalho}
         {aviso_da_acao(self.path)}
         <div id="faixas-topo" style="margin:6px 0">{faixas_agrupadas(faixas_topo)}</div>
+        <div id="ocultos-aviso" style="font-size:12px;color:#a0a0a0;margin:2px 0"></div>
         <script>document.addEventListener('DOMContentLoaded',function(){{
           var chave='si_hosts_compacto';
           var el=document.getElementById('alterna-densidade');
@@ -5277,7 +5362,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
           function gravar(v){{try{{localStorage.setItem(chave,v?'1':'0');}}catch(e){{}}}}
           function aplicar(v){{document.body.classList.toggle('hosts-compacto',v);
             el.innerHTML=v?'&#9656;':'&#9662;';
-            el.title=v?'Expandir os detalhes de todos os hosts':'Recolher os detalhes de todos os hosts';}}
+            el.title=v?'Expandir os detalhes de todos os hosts':'Recolher os detalhes de todos os hosts';
+            el.setAttribute('aria-label',el.title);el.setAttribute('aria-expanded',v?'false':'true');}}
           function alternar(ev){{ev.stopPropagation();var v=!document.body.classList.contains('hosts-compacto');aplicar(v);gravar(v);}}
           aplicar(ler());
           el.addEventListener('click',alternar);
@@ -5303,7 +5389,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <th class="grp-vazio"></th>
             </tr>
             <tr>
-                <th title="Nome curto e UUID estavel da origem da captura"><span id="alterna-densidade" role="button" tabindex="0" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
+                <th title="Nome curto e UUID estavel da origem da captura"><span id="alterna-densidade" role="button" tabindex="0" aria-expanded="true" aria-label="Recolher os detalhes de todos os hosts" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID<span class="col-grip" data-col="--m-w-host"></span></th>
                 <th title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
                 <th title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
                 <th title="Achados da ultima captura, por severidade: Critical, High, Medium, Low">Severidade<span class="col-grip" data-col="--m-w-sev"></span></th>

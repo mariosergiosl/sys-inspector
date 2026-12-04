@@ -482,6 +482,10 @@ def ler_oval(caminho):
                 _soltar(el, pilha)
     except (ET.ParseError, OSError, EOFError) as exc:
         raise FonteInvalida("OVAL ilegivel: %s" % exc)
+    except RecursionError:
+        # [AUD-152] Ultima barreira: aninhamento que ainda estoure a pilha
+        # recusa o arquivo, em vez de derrubar o servidor ou o comando.
+        raise FonteInvalida("OVAL ilegivel: aninhamento de criterios profundo demais")
     finally:
         origem.close()
     if not defs:
@@ -522,13 +526,21 @@ def ler_oval(caminho):
     return {"meta": meta, "testes": testes, "defs": defs}
 
 
-def _ler_criterios(el):
-    """Arvore de criterios com o id do teste nas folhas."""
+def _ler_criterios(el, nivel=0):
+    """
+    Arvore de criterios com o id do teste nas folhas.
+
+    [AUD-152] Alem de PROFUNDIDADE_MAXIMA niveis o ramo vira None (nao
+    avaliado), o mesmo teto da avaliacao: um <criteria> aninhado sem fim nao
+    chega a estourar a pilha do Python durante a leitura.
+    """
+    if nivel > PROFUNDIDADE_MAXIMA:
+        return None
     filhos = []
     for filho in el:
         t = _local(filho.tag)
         if t == "criteria":
-            filhos.append(_ler_criterios(filho))
+            filhos.append(_ler_criterios(filho, nivel + 1))
         elif t == "criterion":
             filhos.append(["T", filho.get("test_ref"),
                            filho.get("negate") == "true"])
@@ -542,14 +554,14 @@ def _ler_criterios(el):
     return [el.get("operator") or "AND", el.get("negate") == "true", filhos]
 
 
-def _numerar(arvore, numero):
-    if arvore is None:
+def _numerar(arvore, numero, nivel=0):
+    if arvore is None or nivel > PROFUNDIDADE_MAXIMA:
         return None
     if arvore[0] == "T":
         return ["T", numero.get(arvore[1], -1), arvore[2]]
     if arvore[0] == "X":
         return arvore
-    return [arvore[0], arvore[1], [_numerar(f, numero) for f in arvore[2]]]
+    return [arvore[0], arvore[1], [_numerar(f, numero, nivel + 1) for f in arvore[2]]]
 
 
 def _ler_definicao(el):
