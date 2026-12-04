@@ -53,11 +53,13 @@ jobs:
       - name: pip-audit
         run: |
           python -m pip install --upgrade pip pip-audit
-          python -m pip install . werkzeug psycopg2-binary
-          # filelock (dependencia do proprio pip-audit) e setuptools (da imagem)
-          # nao sao do projeto, mas entram na varredura do ambiente.
-          python -m pip install --upgrade setuptools filelock
-          pip-audit --progress-spinner off --desc on
+          # O projeto vai num ambiente proprio e so a lista dele e auditada:
+          # as dependencias do proprio pip-audit (filelock) ficam de fora.
+          python -m venv "$RUNNER_TEMP/proj"
+          "$RUNNER_TEMP/proj/bin/pip" install . werkzeug psycopg2-binary
+          "$RUNNER_TEMP/proj/bin/pip" freeze --exclude-editable | grep -v "^sys-inspector" \
+              > "$RUNNER_TEMP/req.txt"
+          pip-audit --progress-spinner off --desc on -r "$RUNNER_TEMP/req.txt"
 
   sbom:
     runs-on: ubuntu-22.04

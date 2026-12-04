@@ -171,7 +171,8 @@ def ensure_self_signed_cert(cert_path, key_path, common_name=None, days=VALIDADE
     )
 
     subject = issuer = x509.Name([
-        x509.NameAttribute(NameOID.COMMON_NAME, common_name),
+        # O CN aceita no maximo 64 caracteres (RFC 5280); o nome inteiro vai no SAN.
+        x509.NameAttribute(NameOID.COMMON_NAME, common_name[:64]),
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Sys-Inspector"),
     ])
 

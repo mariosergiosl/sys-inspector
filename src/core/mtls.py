@@ -75,7 +75,7 @@ def garantir_ca(cert, chave, nome="Sys-Inspector Agent CA", dias=1825):
     if os.path.exists(cert) and os.path.exists(chave):
         return False
     privada = rsa.generate_private_key(65537, 2048, default_backend())
-    sujeito = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(nome)),
+    sujeito = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(nome)[:64]),
                          x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Sys-Inspector")])
     inicio = _agora_utc() - datetime.timedelta(minutes=1)
     certificado = (
