@@ -138,7 +138,8 @@ def calculate_md5(filepath):
     """Calculates MD5 hash of a file."""
     if not os.path.exists(filepath): return "N/A"
     try:
-        hasher = hashlib.md5()
+        # MD5 identifica o arquivo (convencao forense), nao protege nada.
+        hasher = hashlib.md5()  # nosec B324
         with open(filepath, "rb") as f:
             for chunk in iter(lambda: f.read(4096), b""):
                 hasher.update(chunk)
