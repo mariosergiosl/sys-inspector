@@ -241,6 +241,147 @@ def registrar_acesso_da_linha_de_comando(config, capture_id):
         logging.error("[C-184] Acesso pela linha de comando NAO registrado: %s", exc)
 
 
+def _controlador_de_relatorio(config, db):
+    """
+    [F-464] As mesmas fontes que o painel usa, abertas sobre o banco do
+    servidor, para os relatorios e o indice pela linha de comando.
+    """
+    from src.core import sqldb
+
+    class Controlador(object):
+        """Subconjunto do ServerController que os relatorios leem."""
+        pass
+
+    destino = sqldb.destino_da_config(config['storage'])
+    ctl = Controlador()
+    ctl.config, ctl.db, ctl.priv_key = config, db, None
+    for nome, modulo, classe in (("scap", "src.core.scap", "ScapStore"),
+                                 ("acessos", "src.core.acessos", "RegistroDeAcessos"),
+                                 ("commands", "src.core.commands", "CommandQueue"),
+                                 ("events", "src.core.events", "EventStore")):
+        try:
+            setattr(ctl, nome, getattr(__import__(modulo, fromlist=[classe]), classe)(destino))
+        except Exception as exc:
+            setattr(ctl, nome, None)
+            logging.warning("[RELATORIO] %s indisponivel: %s", nome, exc)
+    caminho = (config.get('security') or {}).get('private_key_path')
+    if caminho and os.path.exists(caminho):
+        try:
+            from src.core.crypto import load_private_key
+            ctl.priv_key = load_private_key(caminho)
+        except Exception as exc:
+            logging.warning("[RELATORIO] Chave privada ilegivel: %s", exc)
+
+    def decrypt(bundle):
+        from src.core.crypto import decrypt_data
+        if not ctl.priv_key or not bundle:
+            return None
+        try:
+            return decrypt_data(bundle, ctl.priv_key)
+        except Exception as exc:
+            logging.error("[RELATORIO] Decifragem falhou: %s", exc)
+            return None
+    ctl.decrypt = decrypt
+    return ctl
+
+
+def _registro_da_linha_de_comando(ctl, rotulo):
+    """funcao(agent_uuid, capture_id, acao) que grava no registro de acessos (C-184)."""
+    import getpass
+    try:
+        usuario = getpass.getuser()
+    except Exception:
+        usuario = "uid %s" % os.getuid()
+
+    def registrar(agent_uuid, capture_id, acao=None):
+        if ctl.acessos is None:
+            raise RuntimeError("registro de acessos indisponivel: nada sera decifrado")
+        ctl.acessos.registrar("%s (linha de comando)" % usuario, "linha de comando", rotulo,
+                              acao or rotulo, agent_uuid or "", capture_id)
+    return registrar
+
+
+def executar_relatorio(args, config, db):
+    """
+    --report, --report-list e --report-index [F-464, F-465]: gera um
+    relatorio do catalogo no servidor, sem o painel, com os mesmos filtros da
+    tela, ou preenche o indice de vulnerabilidades. Devolve o codigo de saida.
+    Saida padrao quando --report-output nao e informado.
+    """
+    from src.reports import catalogo, saidas
+    from src.reports.fontes import FontesDoServidor
+    from src.reports.modelo import FILTROS_COMUNS, ler_filtros
+    from src.version import __version__
+    if args.report_list:
+        for it in catalogo.CATALOGO:
+            onde = ("pagina do host: %s" % (it.rota_do_host % "<uuid>")) if it.rota_do_host else ""
+            print("%-18s %s %s" % (it.chave, it.titulo, onde))
+        return 0
+    ctl = _controlador_de_relatorio(config, db)
+    if args.report_index:
+        return executar_indice(ctl)
+    it = catalogo.item(args.report)
+    if it is None or it.funcao is None:
+        print("Relatorio desconhecido ou so na pagina do host: %s. Use --report-list."
+              % args.report)
+        return 2
+    pares = {}
+    for item in args.report_filter or []:
+        campo, sep, valor = item.partition("=")
+        if not sep or campo not in FILTROS_COMUNS:
+            print("Filtro invalido: %r. Use CAMPO=VALOR com CAMPO entre %s."
+                  % (item, ", ".join(FILTROS_COMUNS)))
+            return 2
+        pares[campo] = valor
+    filtros = ler_filtros(pares)
+    for campo in ("desde", "ate"):
+        if campo in pares and campo not in filtros:
+            print("Data invalida em %s: %r. Use AAAA-MM-DD ou epoch." % (campo, pares[campo]))
+            return 2
+    formato = args.report_format
+    if formato not in saidas.FORMATOS and formato != it.anexo:
+        print("Formato %s nao vale para %s." % (formato, it.chave))
+        return 2
+    fontes = FontesDoServidor(ctl, registrar=_registro_da_linha_de_comando(
+        ctl, "--report %s" % it.chave), versao=__version__)
+    dados, _ = saidas.gerar(catalogo.gerar_relatorio(it.chave, fontes, filtros), formato,
+                            versao=__version__)
+    if args.report_output:
+        descritor = os.open(args.report_output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descritor, "wb") as arquivo:
+            arquivo.write(dados)
+        os.chmod(args.report_output, 0o600)
+        logging.info("[RELATORIO] %s gravado em %s", it.chave, args.report_output)
+    else:
+        sys.stdout.buffer.write(dados)
+        sys.stdout.flush()
+    return 0
+
+
+def executar_indice(ctl):
+    """--report-index [F-465]: indexa as capturas ainda fora do indice (desde sempre)."""
+    from src.core import sqldb
+    from src.core.crypto import load_public_key
+    from src.reports.indice import IndiceDeVulnerabilidades, cifrador, preencher
+    if not ctl.priv_key:
+        print("Sem a chave privada do analista neste servidor: nada pode ser indexado.")
+        return 1
+    try:
+        from src.controllers.server_controller import vulnerabilidades_da_captura
+    except Exception as exc:
+        print("Cruzamento de vulnerabilidades indisponivel: %s" % exc)
+        return 1
+    indice = IndiceDeVulnerabilidades(sqldb.destino_da_config(ctl.config['storage']))
+    publica = load_public_key(ctl.config['security']['public_key_path'])
+    registrar = _registro_da_linha_de_comando(ctl, "--report-index")
+    ok, ruins = preencher(
+        ctl.db, indice, ctl.decrypt,
+        lambda cid, dados: vulnerabilidades_da_captura(ctl, cid, dados.get("packages") or {}),
+        cifrador(publica), lambda u, c: registrar(u, c, "indexou vulnerabilidades"))
+    print("Indice de vulnerabilidades: %d capturas indexadas, %d ilegiveis." % (ok, ruins))
+    return 0
+
+
 def executar_copia_de_seguranca(args, config, config_path):
     """--backup, --backup-check e --restore. Devolve o codigo de saida."""
     import time
@@ -480,6 +621,22 @@ def main():
                         help="Server: put the content of a verified cold archive back into "
                              "the database")
 
+    parser.add_argument("--report", metavar="CHAVE",
+                        help="Server: generate a report from the catalog (see --report-list)")
+    parser.add_argument("--report-list", action="store_true",
+                        help="Server: list the report catalog")
+    parser.add_argument("--report-format", default="html",
+                        choices=("html", "csv", "json", "stix", "ocsf", "case_uco"),
+                        help="Server: report output format (default html)")
+    parser.add_argument("--report-index", action="store_true",
+                        help="Server: index the vulnerability counts of every capture not yet "
+                             "indexed (decrypts each one once, recorded in the access log)")
+    parser.add_argument("--report-output", metavar="ARQUIVO",
+                        help="Server: write the report to this file instead of stdout")
+    parser.add_argument("--report-filter", metavar="CAMPO=VALOR", action="append",
+                        help="Server: report filter (agente, ambiente, criticidade, dono, "
+                             "perfil, desde, ate as YYYY-MM-DD or epoch); repeat for more "
+                             "than one")
     args = parser.parse_args()
 
     # 4. Initialization
@@ -525,7 +682,8 @@ def main():
     utilitario = bool(args.decrypt_snapshot or args.regen_tls_cert
                       or args.vuln_baixar is not None or args.vuln_importar
                       or args.vuln_situacao or args.controles_baixar
-                      or args.controles_importar or args.controles_situacao)
+                      or args.controles_importar or args.controles_situacao
+                      or args.report or args.report_list or args.report_index)
     if (not utilitario
             and (args.mode or (config.get('general') or {}).get('mode')) == 'daemon'):
         from src.core.requisitos import (SAIDA_HOST_SEM_SUPORTE, conferir_host,
@@ -617,6 +775,9 @@ def main():
     # processo morria sem passar pelo desligamento limpo das threads.
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
+
+    if args.report or args.report_list or args.report_index:
+        sys.exit(executar_relatorio(args, config, db))
 
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI

@@ -929,6 +929,24 @@ class DatabaseManager:
             self.logger.error(f"Get Pending Failed: {e}")
             return []
 
+    def ultimas_capturas_com_conteudo(self, agent_uuid, limite=10):
+        """
+        [(id, timestamp, capture_type)] das capturas que nao sao ociosas
+        (completa, de cenario, de escalada), da mais recente para a mais
+        antiga. Usada pelos relatorios: o heartbeat ocioso nao traz o
+        inventario e nao pode esconder a ultima captura completa (AUD-181).
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                return [tuple(r) for r in conn.execute(
+                    "SELECT id, timestamp, capture_type FROM snapshots WHERE agent_uuid = ? "
+                    "AND (capture_type IS NULL OR capture_type <> ?) "
+                    "ORDER BY timestamp DESC, id DESC LIMIT ?",
+                    (agent_uuid, CAPTURE_IDLE, int(limite))).fetchall()]
+        except Exception as e:
+            self.logger.error(f"Ultimas capturas com conteudo: {e}")
+            return []
+
     def get_history(self, start_ts, end_ts, agent_filter=None, limit=None):
         """
         Retorna a lista leve de snapshots (apenas colunas quentes) dentro da

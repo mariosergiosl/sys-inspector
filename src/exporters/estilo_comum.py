@@ -46,7 +46,70 @@ CSS_FORMULARIOS = (
     "select.si-campo:focus,input.si-campo:focus{outline:1px solid #4ec9b0;"
     "border-color:#4ec9b0}")
 
-CSS_COMUM = CSS_VARIAVEIS + CSS_MENU + CSS_FORMULARIOS
+# [F-464] Base visual de toda tela: controles de formulario escuros por
+# padrao (nenhuma tela nova volta a mostrar o controle branco do navegador),
+# botoes unificados e os componentes reutilizaveis das telas novas.
+CSS_BASE = (
+    "input,select,textarea,button{background:#1e1e1e;color:#e0e0e0;"
+    "border:1px solid #444;border-radius:4px;padding:4px 8px;font-size:12px;"
+    "font-family:inherit;color-scheme:dark}"
+    "input:focus,select:focus,textarea:focus,button:focus-visible{outline:1px solid #4ec9b0;"
+    "border-color:#4ec9b0}"
+    "input[type=checkbox],input[type=radio]{padding:0}"
+    "a.btn,button.btn{display:inline-block;color:#4ec9b0;background:transparent;"
+    "text-decoration:none;border:1px solid #4ec9b0;border-radius:4px;padding:4px 12px;"
+    "font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}"
+    "a.btn:hover,button.btn:hover{background:#1f2f2c;color:#fff}"
+    "a.btn-primario,button.btn-primario{background:#0e5a73;border-color:#4ec9b0;color:#fff}"
+    "a.btn-primario:hover,button.btn-primario:hover{background:#127a99}"
+    "a.btn-ativo,button.btn-ativo{background:#4ec9b0;color:#111;border-color:#4ec9b0}"
+    ".si-filtros{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;"
+    "background:#1b1b1c;border:1px solid #333;border-radius:6px;padding:10px 14px;margin:8px 0 14px}"
+    ".si-filtros label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:#949494;"
+    "text-transform:uppercase;letter-spacing:.3px}"
+    ".si-cards{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 14px}"
+    ".si-card{background:#1b1b1c;border:1px solid #333;border-radius:6px;padding:10px 14px;"
+    "min-width:160px;flex:1 1 260px}"
+    ".si-card:hover{border-color:#4ec9b0}"
+    ".si-card h3{margin:0 0 4px;font-size:14px;font-weight:400;color:#e0e0e0}"
+    ".si-card .rot{color:#949494;font-size:11px;text-transform:uppercase;letter-spacing:.4px}"
+    ".si-card .val{font-size:20px;color:#e0e0e0;margin-top:2px}"
+    ".si-card .det{color:#a0a0a0;font-size:12px;margin:4px 0 8px}"
+    ".si-card .acoes{display:flex;gap:6px;flex-wrap:wrap}"
+    # [UX-040] Catalogo em grade de largura igual em todas as secoes, com os
+    # botoes sempre na base do cartao.
+    ".si-catalogo{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));"
+    "gap:12px;margin:6px 0 14px}"
+    ".si-catalogo .si-card{display:flex;flex-direction:column;justify-content:space-between;"
+    "min-width:0}"
+    ".si-catalogo .si-card .acoes{margin-top:auto;padding-top:6px}"
+    ".si-card .para{color:#ccc;font-size:12px;margin:2px 0 6px}"
+    ".si-card .normas .si-pill{margin:0 4px 4px 0;font-size:10px}"
+    ".si-grupo{font-size:13px;color:#ccc;font-weight:400;margin:16px 0 4px;"
+    "border-bottom:1px solid #2a2a2a;padding-bottom:4px}"
+    ".si-tabela{border-collapse:collapse;width:100%;font-size:12px;background:#181818}"
+    ".si-tabela thead th{position:sticky;top:34px;background:#202020;text-align:left;"
+    "color:#949494;font-weight:400;font-size:11px;text-transform:uppercase;padding:6px 8px;"
+    "border-bottom:1px solid #333}"
+    ".si-tabela td{padding:5px 8px;border-bottom:1px solid #262626;color:#ccc;vertical-align:top}"
+    ".si-tabela tbody tr:nth-child(even){background:#1c1c1c}"
+    ".si-tabela tbody tr:hover{background:#252b2a}"
+    ".si-tabela .num{text-align:right;white-space:nowrap}"
+    ".si-tabela a{color:#4ec9b0;text-decoration:none}"
+    ".si-pill{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;"
+    "border:1px solid #555;color:#ccc;white-space:nowrap}"
+    ".si-pill.ok{color:#51cf66;border-color:#2f6b3a}"
+    ".si-pill.alerta{color:#fcc419;border-color:#7a6215}"
+    ".si-pill.erro{color:#ff6b6b;border-color:#7a2e2e}"
+    ".si-pill.info{color:#4ec9b0;border-color:#24564c}"
+    ".si-fraco{color:#949494;font-size:11px}")
+
+CSS_COMUM = CSS_VARIAVEIS + CSS_MENU + CSS_FORMULARIOS + CSS_BASE
+
+
+def pill(texto, classe="info"):
+    """Pilula de estado; texto ja escapado pelo chamador."""
+    return "<span class='si-pill %s'>%s</span>" % (classe, texto)
 
 
 def estilo():

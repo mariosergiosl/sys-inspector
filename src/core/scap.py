@@ -690,7 +690,7 @@ class ScapStore(object):
         try:
             linhas = conn.execute(
                 "SELECT id, capture_id, ts, perfil, resumo FROM scap_runs "
-                "WHERE agent_uuid = ? ORDER BY ts DESC LIMIT ?",
+                "WHERE agent_uuid = ? ORDER BY ts DESC, id DESC LIMIT ?",
                 (agent_uuid, int(limite))).fetchall()
         finally:
             conn.close()
@@ -701,6 +701,38 @@ class ScapStore(object):
             except ValueError:
                 resumo = {}
             saida.append({"id": l["id"], "capture_id": l["capture_id"], "ts": l["ts"],
+                          "perfil": l["perfil"], "resumo": resumo})
+        return saida
+
+    def rodadas_de_todos_os_hosts(self, desde=None, ate=None, limite=5000):
+        """
+        Rodadas de todos os agentes numa consulta so, da mais recente para a
+        mais antiga (desempate por id), com o periodo aplicado no SQL (F-464).
+        """
+        condicoes, params = [], []
+        if desde is not None:
+            condicoes.append("ts >= ?")
+            params.append(float(desde))
+        if ate is not None:
+            condicoes.append("ts <= ?")
+            params.append(float(ate))
+        onde = (" WHERE " + " AND ".join(condicoes)) if condicoes else ""
+        conn = self._sqldb.conectar(self.db_path)
+        try:
+            linhas = conn.execute(
+                "SELECT id, agent_uuid, capture_id, ts, perfil, resumo FROM scap_runs%s "
+                "ORDER BY ts DESC, id DESC LIMIT ?" % onde,
+                tuple(params) + (int(limite),)).fetchall()
+        finally:
+            conn.close()
+        saida = []
+        for l in linhas:
+            try:
+                resumo = json.loads(l["resumo"])
+            except ValueError:
+                resumo = {}
+            saida.append({"id": l["id"], "agent_uuid": l["agent_uuid"],
+                          "capture_id": l["capture_id"], "ts": l["ts"],
                           "perfil": l["perfil"], "resumo": resumo})
         return saida
 

@@ -364,6 +364,7 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#128230;", "/fontes", "Fontes"),
               ("&#128465;", "/retencao", "Retencao"),
               ("&#128154;", "/saude", "Saude"),
+              ("&#128202;", "/relatorios", "Relatorios"),
               # [F-037] Conta do usuario (senha, segundo fator, saida) e, por
               # perfil, usuarios, registro de acessos e certificados.
               ("&#128100;", "/conta", "Conta"))
@@ -2571,6 +2572,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._serve_saude(controller)
             return
 
+        if rota == '/relatorios' or rota.startswith('/relatorios/'):
+            # [F-464] Modulo de relatorios: catalogo e geracao.
+            from src.controllers import tela_relatorios
+            tela_relatorios.atender(self, controller, self.principal)
+            return
+
         if rota == '/conta':
             painel_acesso.tela_conta(self, controller, self.principal)
 
@@ -3546,7 +3553,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # replace() de {ATUALIZA}, {AVISO} e {VOLTAR} logo abaixo.
                 titulo = "%s: %s" % (titulo, _esc(re.sub(r"[{}]", "", info["hostname"])))
         corpo = faixa + corpo
-        cabeca = "" if uuid_da_tela else "<h2 style='margin-top:16px'>%s</h2>" % titulo
+        # [F-464] O cabecalho de identidade ja diz "Sys-Inspector <tela>": o
+        # titulo nao se repete logo abaixo do botao Voltar.
+        cabeca = ""
         return ("<html><head><meta charset='UTF-8'><title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
@@ -3554,9 +3563,6 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "th{text-align:left;color:#a0a0a0;text-transform:uppercase;"
                 "font-size:10px;padding:0 8px 6px}td{padding:5px 8px}"
                 "tr.item{background:var(--drk)}"
-                "a.btn{color:var(--cyn);text-decoration:none;"
-                "border:1px solid var(--cyn);border-radius:4px;padding:5px 14px;"
-                "font-size:12px}"
                 "code{color:#ce9178;font-size:11px;word-break:break-all}"
                 "h2{font-weight:300;margin:0 0 16px}</style></head><body>%s%s"
                 "<div class='conteudo'>"

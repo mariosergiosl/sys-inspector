@@ -18,11 +18,13 @@
 import base64
 import hmac
 import json
+import re
 import threading
 import time
 import urllib.parse as urlparse
 
 from src.core import autenticacao as aut
+from src.exporters.estilo_comum import pill
 from src.exporters.html_report import _esc
 
 COOKIE = "si_sessao"
@@ -670,33 +672,55 @@ def tela_acessos(h, controller, principal):
     registro = controller.acessos
     completa = (consulta.get("conferir") or [""])[0] == "1"
     ok, valor = registro.conferir_cadeia(completa=completa)
-    cadeia = ("<p style='color:%s'>Cadeia %s: %s.</p>"
-              % ("#6bcb77" if ok else "#ff4d4d", "completa" if completa else
-                 "desde o ultimo ponto conferido",
+    # [F-464] Mesmo padrao visual das telas novas: estado da cadeia em
+    # pilula, filtro selecionado destacado, acao separada dos filtros e a
+    # captura citada como link para o relatorio dela.
+    cadeia = ("<p>%s Cadeia %s: %s.</p>"
+              % (pill("confere" if ok else "rompida", "ok" if ok else "erro"),
+                 "completa" if completa else "desde o ultimo ponto conferido",
                  ("%d registro(s) conferidos" % valor) if ok
                  else "rompida na linha %s" % _esc(valor)))
     linhas = registro.recentes(200, tipo=tipo or None, usuario=usuario or None,
                                antes_de=int(antes) if antes.isdigit() else None)
+    classe_tipo = {"evidencia": "info", "autenticacao": "ok", "administracao": "alerta"}
+
+    def detalhe(l):
+        texto = _esc(l.get("detalhe") or "")
+        if l.get("capture_id"):
+            alvo = str(l.get("agent_uuid") or "")
+            if re.match(r"^[A-Za-z0-9_.-]{1,64}$", alvo):
+                texto += (" <a href='/agent/%s?capture=%d'>captura %d</a>"
+                          % (_esc(alvo), int(l["capture_id"]), int(l["capture_id"])))
+            else:
+                texto += " captura %s" % _esc(l["capture_id"])
+        return texto
     corpo_linhas = "".join(
-        "<tr class='item'><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+        "<tr><td class='num'>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
         "<td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (int(l["id"]), _esc(_hora(l["instante"])), _esc(l.get("tipo") or "evidencia"),
+        % (int(l["id"]), _esc(_hora(l["instante"])),
+           pill(_esc(l.get("tipo") or "evidencia"),
+                classe_tipo.get(l.get("tipo") or "evidencia", "info")),
            _esc(l["usuario"]), _esc(l.get("perfil") or ""), _esc(l["origem"] or ""),
-           _esc(l["acao"]), _esc(l.get("resultado") or ""),
-           _esc((l.get("detalhe") or "") + ((" captura %s" % l["capture_id"])
-                                            if l.get("capture_id") else "")))
+           _esc(l["acao"]),
+           pill(_esc(l.get("resultado") or ""), "ok" if (l.get("resultado") or "") == "ok"
+                else "erro") if l.get("resultado") else "",
+           detalhe(l))
         for l in linhas)
     mais = ("<p><a class='btn' href='/admin/acessos?tipo=%s&amp;usuario=%s&amp;antes=%d'>"
             "Mais antigos</a></p>" % (_esc(tipo), _esc(urlparse.quote(usuario)),
                                       int(linhas[-1]["id"]))) if len(linhas) == 200 else ""
-    filtros = " ".join("<a class='btn' href='/admin/acessos?tipo=%s'>%s</a>" % (v, r)
+    filtros = " ".join("<a class='btn%s' href='/admin/acessos?tipo=%s'>%s</a>"
+                       % (" btn-ativo" if v == tipo else "", v, r)
                        for v, r in (("", "todos"), ("evidencia", "evidencia"),
                                     ("autenticacao", "login"),
                                     ("administracao", "administracao")))
-    corpo = ("%s<p>%s <a class='btn' href='/admin/acessos?conferir=1'>Conferir a cadeia "
-             "inteira</a></p><table><tr><th>#</th><th>Quando</th><th>Tipo</th><th>Usuario</th>"
-             "<th>Perfil</th><th>Origem</th><th>Acao</th><th>Resultado</th><th>Detalhe</th></tr>"
-             "%s</table>%s" % (cadeia, filtros, corpo_linhas, mais))
+    corpo = ("%s<div class='si-filtros' style='justify-content:space-between;align-items:center'>"
+             "<div>%s</div><a class='btn btn-primario' href='/admin/acessos?conferir=1'>"
+             "Conferir a cadeia inteira</a></div>"
+             "<table class='si-tabela'><thead><tr><th class='num'>#</th><th>Quando</th>"
+             "<th>Tipo</th><th>Usuario</th><th>Perfil</th><th>Origem</th><th>Acao</th>"
+             "<th>Resultado</th><th>Detalhe</th></tr></thead><tbody>%s</tbody></table>%s"
+             % (cadeia, filtros, corpo_linhas, mais))
     _html(h, 200, h._pagina("Registro de acessos", corpo, voltar="/conta"))
 
 

@@ -303,7 +303,8 @@ def test_deriva_compacta_sem_mudanca():
 def test_tela_de_um_host_sem_titulo_repetido_e_com_link():
     import inspect
     fonte = inspect.getsource(srv.ServerHTTPHandler._pagina)
-    assert 'cabeca = "" if uuid_da_tela else' in fonte
+    # Em 2026-12-07 o titulo repetido saiu de todas as telas, nao so das de um host.
+    assert 'cabeca = ""' in fonte and "<h2 style='margin-top:16px'>%s</h2>" not in fonte
     faixa = srv.faixa_do_host({"uuid": "u", "hostname": "h"}, "u")
     assert "href='/agent/u'" in faixa
 

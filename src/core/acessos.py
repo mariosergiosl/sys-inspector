@@ -216,6 +216,22 @@ class RegistroDeAcessos(object):
                              "ORDER BY id DESC LIMIT 1").fetchone()
         return (int(linha[0]), str(linha[1]), int(linha[2])) if linha else None
 
+    def ultimo_ponto(self):
+        """
+        Ultimo ponto conferido da cadeia, so leitura: {"ate_id", "total",
+        "instante"} ou None. Para relatorios gerados por GET, que nao refazem
+        a conferencia nem gravam ponto novo (F-464).
+        """
+        with closing(self._conn()) as conn:
+            linha = conn.execute("SELECT ate_id, total, instante FROM evidence_access_conferencia "
+                                 "ORDER BY id DESC LIMIT 1").fetchone()
+            ultimo = conn.execute("SELECT MAX(id) FROM evidence_access").fetchone()
+        if not linha:
+            return {"ate_id": None, "total": 0, "instante": None,
+                    "ultimo_id": ultimo[0] if ultimo else None}
+        return {"ate_id": int(linha[0]), "total": int(linha[1]), "instante": linha[2],
+                "ultimo_id": ultimo[0] if ultimo else None}
+
     def conferir_cadeia(self, completa=True):
         """
         (True, n) quando todas as n linhas conferem; (False, id) com a primeira
