@@ -95,6 +95,39 @@ muda de cor conforme a rodada anda (azul aguardando o agente, amarelo montando,
 laranja ativo, verde encerrado, vermelho falhou, cinza cancelado); a dica da faixa
 e a tela Cenários trazem essa legenda.
 
+### 1.4.1 Filtros, ordenação da lista e OpenSCAP
+
+Acima da lista, filtros por estado (online, offline), severidade (crítica, alta
+ou mais, média ou mais, com achados) e uma busca por nome, IP e FQDN; clicar no
+cabeçalho de uma coluna ordena por ela, e clicar de novo inverte. Hosts fixados
+continuam no topo; mover uma linha à mão desliga a ordenação por coluna.
+Filtros e ordenação ficam guardados no navegador.
+
+Dois ícones da coluna Action servem ao OpenSCAP: um pede a avaliação com o
+perfil padrão do servidor (com confirmação; o agente executa no próximo
+check-in) e o outro abre a tela **Conformidade** do host.
+
+### 1.4.2 Tela Conformidade
+
+A tela de um host mostra esse host abaixo do cabeçalho, com link para o
+relatório dele. No topo, o seletor de perfil e "Avaliar agora", desligado
+enquanto há pedido aguardando ou em execução, e a caixa de requisitos: o que o
+agente reportou como presente e, para o que falta, o comando de instalação da
+distribuição do host; com tudo presente, a caixa fica recolhida. Pedido que
+falhou aparece em vermelho, com o motivo exato e a instrução.
+
+Abaixo: a taxa de conformidade da última rodada (aprovadas sobre aprovadas mais
+violadas), com barra e cartões, e as regras fora do perfil como nota; a deriva
+em relação à rodada anterior do mesmo perfil, em uma linha quando nada mudou;
+as regras violadas em tabela (severidade, domínio, título com o ID, vista em
+execução), com busca e filtros; e as rodadas, com contagens coloridas, filtro
+por perfil e os scripts de correção, com o nome
+`openscap-correcao_<host>_<AAAAMMDD-HHMMSSZ>_<uuid>_rodada-<n>.sh`.
+
+A tela **Capabilities** tem a coluna "Coletas que dependem de instalação":
+OpenSCAP (`oscap`, conteúdo SCAP) e YARA, presentes ou faltando, com o comando
+para o host.
+
 ### 1.5 Colunas ajustáveis
 
 Todas as colunas têm uma **divisa arrastável** na borda direita do título. O
@@ -369,7 +402,12 @@ processo apaga a memória dele; descarregar um módulo tira da memória o códig
 do rootkit; parar uma unit executa o `ExecStop` e pode girar o log; desabilitar
 uma conta pode avisar o atacante; apagar ou mover um arquivo destrói inode e
 datas. Quando há achado de memória ou de processo oculto acima de Low, o topo da
-aba declara que o host pede aquisição de memória, com o PID e a região.
+aba declara que o host pede aquisição de memória, com o PID e a região. O aviso
+diz para copiar a memória desses processos antes de isolar, encerrar ou
+reiniciar, lembra que a região gravável e executável pode ser normal em
+programas que compilam em tempo de execução (navegadores, Java, Node.js) e nasce
+recolhido com mais de 3 motivos. O rótulo "Prioridade (clique para filtrar)"
+fica acima dos selos de severidade.
 
 A aba **ATT&CK** traz no rótulo o número de técnicas ("ATT&CK (7 técnicas)"). Cada
 técnica leva aos achados que a citam e, quando eles apontam processo, direto aos

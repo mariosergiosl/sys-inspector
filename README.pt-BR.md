@@ -273,6 +273,27 @@ mesmo `--config` do servidor em execução, e não vêm no pacote:
     sudo sys-inspector --mode server --archive-restore ARQUIVO.tar.gz
 ```
 
+### 8. Conformidade (OpenSCAP) e coletas que dependem de pacote
+
+O agente avalia o host com o OpenSCAP só quando pedido, pelo ícone da coluna
+Action na tela de Hosts ou pela tela **Conformidade** do host (o pedido pede
+confirmação). Precisa do `oscap` e do conteúdo SCAP da distribuição no host:
+
+| Família | Comando de instalação |
+| --- | --- |
+| SUSE | `zypper install openscap-utils scap-security-guide` |
+| RHEL, Rocky, Alma, Oracle, Fedora, Amazon | `dnf install openscap-scanner scap-security-guide` |
+| Debian | `apt install openscap-scanner ssg-base ssg-debian` |
+| Ubuntu | `apt install openscap-scanner ssg-base ssg-debderived` |
+
+A tela **Capabilities** mostra, por host, se o `oscap`, o conteúdo SCAP e o
+módulo do YARA (`python3-yara`) estão presentes e, faltando, o comando para
+aquele host. O pacote de conteúdo pode estar instalado sem o arquivo da versão
+da distribuição (medido no Debian 13 e na Ubuntu 24.04); a tela diz isso e
+lista os arquivos presentes. Nesse caso, `daemon.scap.datastream` no
+`config.yaml` do agente aponta para o arquivo da versão mais próxima, com
+regras de outra versão e resultado aproximado.
+
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
 O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.

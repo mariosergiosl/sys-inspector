@@ -94,6 +94,39 @@ banner changes colour as the round moves on (blue waiting for the agent, yellow
 setting up, orange active, green finished, red failed, grey cancelled); the banner
 tooltip and the Scenarios screen carry that legend.
 
+### 1.4.1 List filters, sorting and OpenSCAP
+
+Above the list, filters by status (online, offline), severity (critical, high
+or above, medium or above, with findings) and a search over name, IP and FQDN;
+a click on a column header sorts by it, again reverses. Pinned hosts stay on
+top; moving a row by hand turns column sorting off. Filters and sorting are
+kept in the browser.
+
+Two Action icons serve OpenSCAP: one requests an evaluation with the default
+profile of the server (with confirmation; the agent runs it at the next
+check-in) and one opens the host **Compliance** screen.
+
+### 1.4.2 Compliance screen
+
+The screen of one host shows that host under the header, with a link to its
+report. At the top, a profile selector and "Avaliar agora", off while a
+request is waiting or running, and the requirements box: what the agent
+reported as present and, for what is missing, the install command for the host
+distribution; with everything present the box is collapsed. A failed request
+appears in red with the exact reason and the instruction.
+
+Below: the compliance rate of the last round (passed over passed plus failed)
+with a bar and cards, rules outside the profile as a note; drift against the
+previous round of the same profile, one line when nothing changed; the failed
+rules in a table (severity, domain, title with the ID, seen running) with
+search and filters; and the rounds, with coloured counts, a profile filter and
+the remediation scripts, named
+`openscap-correcao_<host>_<YYYYMMDD-HHMMSSZ>_<uuid>_rodada-<n>.sh`.
+
+The **Capabilities** screen has a "Collections that need packages" column:
+OpenSCAP (`oscap`, SCAP content) and YARA, present or missing, with the
+command for the host.
+
 ### 1.5 Resizable columns
 
 Every column has a **draggable divider** on the right edge of its title. The mark
@@ -374,7 +407,11 @@ memory; stopping a unit runs its `ExecStop` and may rotate the log; disabling an
 account may warn the attacker; deleting or moving a file destroys the inode and
 the timestamps. When there is a memory or hidden-process finding above Low, the
 top of the tab states that the host calls for memory acquisition, with the PID
-and the region.
+and the region. The notice says to copy the memory of those processes before
+isolating, killing or rebooting, notes that a writable and executable region
+can be normal in programs that compile at run time (browsers, Java, Node.js),
+and is born collapsed with more than 3 reasons. The "Prioridade (clique para
+filtrar)" label sits above the severity chips.
 
 The **ATT&CK** tab carries the number of techniques in its label ("ATT&CK (7
 tecnicas)"). Each technique leads to the findings that cite it and, when they name

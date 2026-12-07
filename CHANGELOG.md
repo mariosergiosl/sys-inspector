@@ -246,6 +246,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **What a host needs installed, per distribution.** OpenSCAP (`oscap` and the
+  SCAP content), YARA (`yara-python`) and the test scenario tools have the
+  package and the install command for each family (zypper, dnf, apt), checked
+  in the repositories of the lab distributions. The agent reports in its
+  capabilities whether `oscap`, the SCAP content and the YARA module are
+  present; the Capabilities screen has a "Collections that need packages"
+  column with what is missing on each host and how to install it, and the
+  missing scenario tools carry the same instruction. When the content package
+  is installed without the file of that distribution version (Debian 13 and
+  Ubuntu 24.04, whose packages stop at Debian 12 and Ubuntu 22.04), the screen
+  and the request outcome say that reinstalling does not help, list the files
+  present and point to `daemon.scap.datastream`; a file set there counts as
+  the SCAP content.
+- **Compliance screen redesigned.** Compliance rate of the last round (passed
+  over passed plus failed) with a bar and cards; rules outside the profile are
+  only a note. Failed rules in a table with severity, domain (from the rule ID
+  prefix), title with the ID below and "seen running", with search and filters
+  by severity and domain; the server now keeps title and severity of the
+  failed rules of each new round. A profile selector next to "Avaliar agora";
+  the profiles already evaluated only filter the list of rounds. Drift without
+  change is one line. The requirements box shows what the agent reported as
+  present, collapsed when everything is there; a failed request is shown in red
+  with the exact reason and the instruction, without the 300-character cut.
+- **OpenSCAP from the Hosts screen.** Two Action icons: request an evaluation
+  (asks for confirmation, like the test scenario) and open the Compliance
+  screen. While a request is waiting or running, the evaluate button is off.
+- **Remediation script file name** carries host, round date and time (UTC) and
+  agent UUID: `openscap-correcao_<host>_<YYYYMMDD-HHMMSSZ>_<uuid>_rodada-<n>.sh`
+  (or `.yml`).
+- **Hosts screen list filters and sorting**: status, severity and a search
+  box, click on a column to sort (pinned hosts stay on top, moving a row by
+  hand turns sorting off), all kept in the browser.
+
 - **Read-only API** under `/api/pub/v1` (hosts, captures, one capture,
   findings), JSON, authenticated by Bearer tokens created on the Conta screen.
 - **Prometheus metrics** at `/metrics` (same tokens) and the same numbers on
@@ -596,6 +629,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Interface (UX-037 and later).** Screens about one host (Compliance,
+  history, custody and the others under `/<screen>/<uuid>`) show the host
+  (name, IP, system) under the header, with a link to its report, and in the
+  browser tab, instead of repeating the screen title. The memory acquisition
+  notice is collapsible, born collapsed with more than 3 reasons, and says what
+  to do: copy the memory of the listed processes before isolating, killing or
+  rebooting, with a note that a writable and executable region can be normal in
+  programs that compile at run time (browsers, Java, Node.js). "Prioridade
+  (clique para filtrar)" sits above the severity chips. Hosts: lower title band,
+  "Etiquetas do host" block with readable label button. The calendar legend is
+  above the grid. The Health screen is in three blocks: cards in words, last
+  contact per host in columns (local time, UTC, age) and the technical metrics
+  collapsed. The timeline severity filter includes Info. The request outcome
+  says "nao executada" instead of the internal state name.
+
 - **Interface (UX-033 to UX-036).** One shared stylesheet and one top bar,
   full width and sticky, the same on every screen. Hosts: sticky table header,
   severity named as in the filter (Critica, Alta, Media, Baixa), distro badge
@@ -733,6 +781,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capture was taken.
 
 ### Fixed
+
+- **SCAP content file of Rocky Linux and Amazon Linux.** The agent looked for
+  `ssg-rocky9-ds.xml` and `ssg-amzn-ds.xml`; the packages ship
+  `ssg-rl9-ds.xml` and `ssg-al2023-ds.xml`, now tried first. The missing
+  `oscap` reason named the SUSE package on every distribution.
+- **Sort arrows on the Hosts screen** showed "B2" and "BC": the CSS escape
+  lost its backslash in the Python string.
+- **Smaller fixes from the audit.** Namespace fields survive the server
+  rebuild of the process tree; the SIEM dropped events metric is emitted; a
+  tar member with negative size is refused; the final file mode is set through
+  the open descriptor; the count of refused token attempts runs under a lock;
+  host logs from older agents are masked again on the server; "ol" matches
+  Oracle Linux only as a whole word; braces in a hostname no longer reach the
+  page placeholders; the profile filter uses the same limit as the request;
+  the round number is sanitised inside the script name; the "sent" request
+  state has its own colour.
 
 - **A zombie process showed its reason twice in "Security Forensics".** The
   process tree is aggregated twice per capture (engine and agent), and the
