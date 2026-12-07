@@ -57,7 +57,7 @@ def test_every_severity_is_shown(codigo):
     assert "sev-cel" in codigo, "as celulas de severidade sumiram"
     # O zero continua desenhado, apenas apagado: um contador que some deixa o
     # operador sem saber se e zero ou se a tela parou de reportar.
-    assert 'background:#2a2a2a; color:#555' in codigo
+    assert 'background:#2a2a2a; color:#949494' in codigo
 
 
 def test_row_is_marked_by_the_worst_severity(codigo):

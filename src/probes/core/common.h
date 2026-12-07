@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: GPL-2.0-only OR AGPL-3.0-only */
+/*
+ * ==============================================================================
+ * FILE: src/probes/core/common.h
+ * DESCRIPTION: Shared kernel/userspace ABI between base_trace.bpf.c and
+ *              loader_core.c for the Sys-Inspector libbpf/CO-RE backend (C-024).
+ *
+ *              Struct layouts intentionally mirror src/probes/base_trace.c so
+ *              userspace parsers and tests can consume events identically from
+ *              either the BCC or the libbpf/CO-RE backend.
+ *
+ * SECURITY CONTRACT:
+ *   Trust boundary: Kernel-populated records carrying untrusted process strings
+ *                   (comm, filename, argv, DNS/TLS payloads). Userspace MUST
+ *                   treat every string and payload buffer as hostile input.
+ *   Host effects:   Header-only definitions; no runtime side effects.
+ *   Privilege:      None at compile time.
+ *   Failure mode:   Fixed-size buffers prevent unbounded allocations; truncation
+ *                   is signaled explicitly (e.g., args_event_t.mais).
+ *
+ * AUTHOR: Mario Luz
+ * ==============================================================================
+ */
+
+#ifndef SI_CORE_COMMON_H
+#define SI_CORE_COMMON_H
+
+/** Maximum task command name length matching Linux TASK_COMM_LEN. */
+#ifndef TASK_COMM_LEN
+#define TASK_COMM_LEN 16
+#endif
+
+/** Prefix length reserved in event_data_t.filename for parent directory name on 'U' events. */
+#define SI_DIR_PREFIX_LEN 64
+
+/** Fixed per-argument slot size (bytes) in args_event_t.args for execve/execveat argv[1..4]. */
+#define SI_ARG_SLOT_LEN   48
+
+/**
+ * struct event_data_t - Unified kernel-to-userspace security and telemetry event.
+ * @pid:           Process ID (TGID in kernel terminology).
+ * @ppid:          Parent process ID (real_parent->tgid).
+ * @uid:           Effective/real UID from bpf_get_current_uid_gid().
+ * @loginuid:      Audit login UID (AUID, persists across sudo/su); 0xffffffff if unavailable.
+ * @comm:          Process short name (up to 15 chars + NUL).
+ * @filename:      Path, command target, or split dir[0..63]+name[64..255] for 'U' events.
+ * @type_id:       Single-character event discriminator:
+ *                 'E'=execve/execveat, 'O'=openat, 'N'=tcp_connect, 'X'=exit,
+ *                 'S'=commit_creds, 'M'=module load, 'L'=bind, 'A'=accept,
+ *                 'P'=ptrace/vm_readv/vm_writev, 'G'=memfd_create, 'Z'=mprotect(EXEC),
+ *                 'B'=bpf(), 'U'=unlink/rename, 'C'=setns/unshare, 'K'=kexec,
+ *                 'T'=mount/pivot_root, 'H'=utimensat, 'J'=truncate/ftruncate,
+ *                 'V'=mknod/mknodat, 'D'=IPv4 skb drop, 'F'=SUID/SGID chmod,
+ *                 'I'=io_uring_setup/userfaultfd.
+ * @saddr:         IPv4 source address (network byte order).
+ * @daddr:         IPv4 destination address (network byte order).
+ * @sport:         Source TCP/UDP port (host byte order on sockets, network order on drops).
+ * @dport:         Destination TCP/UDP port (network byte order).
+ * @ip_ver:        Address family marker: 4 (IPv4), 6 (IPv6), or 0 (non-network event).
+ * @daddr6:        IPv6 destination address (16 bytes, network byte order).
+ * @new_uid:       Resulting real UID on commit_creds ('S').
+ * @new_euid:      Resulting effective UID on commit_creds ('S').
+ * @exit_code:     Process exit status on sched_process_exit ('X').
+ * @proto:         IP protocol number (6=TCP, 17=UDP) on drop events ('D').
+ * @net_len:       Packet length (bytes) on drop events ('D').
+ * @mem_vsz:       Virtual memory size in bytes (mm->total_vm << 12).
+ * @mem_peak_rss:  Peak resident set size in bytes (mm->hiwater_rss << 12).
+ * @io_bytes:      Reserved for ABI parity with base_trace.c.
+ * @io_latency_ns: Reserved for ABI parity with base_trace.c.
+ * @inspector_pid: Target PID for cross-process inspection/injection ('P').
+ * @prio:          Task priority or event-specific sub-discriminator (e.g., ptrace request,
+ *                 rename vs unlink, execveat vs execve, userfaultfd vs io_uring_setup).
+ * @valor:         Event-specific numeric payload (mount flags, mprotect size, truncate size,
+ *                 mknod/chmod mode, dirfd, io_uring entries). Kept as 'valor' for ABI parity.
+ */
+struct event_data_t {
+    __u32 pid;
+    __u32 ppid;
+    __u32 uid;
+    __u32 loginuid;
+    char  comm[TASK_COMM_LEN];
+    char  filename[256];
+    char  type_id;
+
+    __u32 saddr;
+    __u32 daddr;
+    __u16 sport;
+    __u16 dport;
+    __u8  ip_ver;
+    __u8  daddr6[16];
+
+    __u32 new_uid;
+    __u32 new_euid;
+    __u32 exit_code;
+
+    __u32 proto;
+    __u64 net_len;
+
+    __u64 mem_vsz;
+    __u64 mem_peak_rss;
+    __u64 io_bytes;
+    __u64 io_latency_ns;
+
+    __u32 inspector_pid;
+    __s32 prio;
+    __u64 valor;
+};
+
+/**
+ * struct args_event_t - Captured argv[1..4] arguments for execve/execveat (C-168).
+ * @pid:  Process ID matching the companion 'E' event.
+ * @mais: Non-zero if argv[5] existed (truncation marker; name kept for ABI parity).
+ * @args: Four fixed 48-byte NUL-terminated slots laid out contiguously.
+ */
+struct args_event_t {
+    __u32 pid;
+    __u8  mais;
+    char  args[4 * SI_ARG_SLOT_LEN];
+};
+
+/**
+ * struct dns_event_t - Raw UDP port 53 datagram prefix for userspace DNS parsing (D-030).
+ * @pid:         Originating process ID.
+ * @comm:        Originating process short name.
+ * @payload:     First up to 127 bytes of the DNS query (128 is a power of two for verifier mask).
+ * @payload_len: Actual number of bytes copied into @payload.
+ */
+struct dns_event_t {
+    __u32 pid;
+    char  comm[TASK_COMM_LEN];
+    __u8  payload[128];
+    __u16 payload_len;
+};
+
+/**
+ * struct tls_event_t - Raw TLS ClientHello prefix for userspace SNI extraction (C-022, D-030).
+ * @pid:         Originating process ID.
+ * @comm:        Originating process short name.
+ * @payload_len: Actual number of bytes copied into @payload.
+ * @payload:     First up to 511 bytes of the ClientHello record (512 is a power of two).
+ */
+struct tls_event_t {
+    __u32 pid;
+    char  comm[TASK_COMM_LEN];
+    __u16 payload_len;
+    __u8  payload[512];
+};
+
+/**
+ * struct io_soma_t - Per-PID aggregated VFS read/write counters (C-174).
+ * @lidos:       Total bytes read during the active capture window (ABI parity name).
+ * @gravados:    Total bytes written during the active capture window (ABI parity name).
+ * @latencia_ns: Cumulative VFS read/write latency in nanoseconds (ABI parity name).
+ * @operacoes:   Number of timed VFS operations (ABI parity name).
+ */
+struct io_soma_t {
+    __u64 lidos;
+    __u64 gravados;
+    __u64 latencia_ns;
+    __u64 operacoes;
+};
+
+#endif /* SI_CORE_COMMON_H */

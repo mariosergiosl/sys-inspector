@@ -24,6 +24,16 @@
 #   --lote2      Enable the Lote 2 signals (2026-08-19): tls_sni (C-022),
 #                mount_op and pivot_root (C-023), plus the rootkit collector
 #                layers that are safe to trigger (C-037 S1/S2/S3)
+#   --sondas-novas  Enable the 7 low-frequency probes of 2026-12-01 (F-436):
+#                execveat from a memfd, process_vm_writev on itself,
+#                kexec_file_load with invalid descriptors, setuid bit on a
+#                scenario file, io_uring_setup and userfaultfd
+#   --atomic     Techniques from the Atomic Red Team catalogue, written here and
+#                undone by the cleanup (F-279, D-036): reverse shell to a local
+#                listener (T1059.004), setuid on an own copy (T1548.001),
+#                renamed utility (T1036.003), shell history truncated
+#                (T1070.003), file date changed (T1070.006), base64 decoded to
+#                the shell (T1140), fake private key read (T1552.004)
 #   --rootkit    Load the DEMO kernel rootkit (C-037 layer S5). NOT included in
 #                --all: it taints the kernel until reboot and needs the module
 #                built by hand first (tools/rootkit_demo/, make). Read the
@@ -69,6 +79,8 @@ ENABLE_LOTE2=false
 ENABLE_ROOTKIT=false
 ENABLE_GPU=false
 ENABLE_PROBES=false
+ENABLE_SONDAS_NOVAS=false
+ENABLE_ATOMIC=false
 ALL_MODE=false
 
 # --------------------------------------------------------------------------------------
@@ -194,6 +206,9 @@ cleanup() {
     pkill -f "probe_bpf_use.py"
     pkill -f "probe_file_ops.py"
     pkill -f "probe_kexec_load.py"
+    pkill -f "probe_f436_"
+    pkill -f "${TEMP_DIR}/atomic_t"
+    pkill -f "si_chaos_renomeado"
     # probe_ns_change nao e python: e o "unshare --fork --pid -- sleep 2"
     # em loop; pkill -P $$ (item 1) ja mata o subshell que o gera, e cada
     # "sleep 2" some sozinho pelo --fork --pid ao perder o pai unshare.
@@ -243,7 +258,17 @@ cleanup() {
     # importa: se a limpeza rodar antes de hide_seconds expirar, o modulo fica
     # carregado ate o operador remove-lo a mao (ou ate o reboot).
     if [ -f "${TEMP_DIR}/rootkit_carregado" ]; then
-        if rmmod sysinspector_demo_hide 2>/dev/null; then
+        # Algumas tentativas: o temporizador de hide_seconds e a limpeza podem
+        # cair no mesmo segundo, e um rmmod antes do modulo reaparecer deixava
+        # ele carregado para a rodada seguinte (F-368).
+        RK_REMOVIDO=false
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if rmmod sysinspector_demo_hide 2>/dev/null; then
+                RK_REMOVIDO=true; break
+            fi
+            sleep 2
+        done
+        if [ "$RK_REMOVIDO" = "true" ]; then
             log_msg "INFO" "[ROOTKIT] modulo didatico removido."
         else
             log_msg "WARN" "[ROOTKIT] sysinspector_demo_hide ainda escondido: aguarde o fim de hide_seconds e rode 'rmmod sysinspector_demo_hide'. O kernel segue tingido ate o reboot."
@@ -254,6 +279,9 @@ cleanup() {
     if [ "$ENABLE_NET" = "true" ]; then
         IFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
         [ -z "$IFACE" ] && IFACE="lo"
+        # Mesma interface em que o modulo aplicou o netem: no gateway e a lo.
+        # Sem isto o atraso e a perda ficavam na lo ate o reboot (AUD-051).
+        [ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"
         if command -v tc >/dev/null 2>&1; then
             tc qdisc del dev "$IFACE" root 2>/dev/null
         fi
@@ -319,6 +347,8 @@ while [[ "$#" -gt 0 ]]; do
         --gpu) ENABLE_GPU=true ;;
         --probes) ENABLE_PROBES=true ;;
         --lote2) ENABLE_LOTE2=true ;;
+        --sondas-novas) ENABLE_SONDAS_NOVAS=true ;;
+        --atomic) ENABLE_ATOMIC=true ;;
         --rootkit) ENABLE_ROOTKIT=true ;;
         --all) ALL_MODE=true ;;
         --duration) shift; DURATION="$1" ;;
@@ -336,7 +366,7 @@ check_root
 if [ "$ALL_MODE" = "true" ]; then
     ENABLE_NET=true; ENABLE_FW=true; ENABLE_DISK=true; ENABLE_PROC=true
     ENABLE_FANO=true; ENABLE_CONT=true; ENABLE_GPU=true; ENABLE_PROBES=true
-    ENABLE_LOTE2=true
+    ENABLE_LOTE2=true; ENABLE_SONDAS_NOVAS=true; ENABLE_ATOMIC=true
     # ENABLE_ROOTKIT fica DE FORA de --all deliberadamente: ele carrega codigo
     # no kernel, tinge o host ate o proximo boot e tem risco de corrida na
     # lista de modulos. Quem quiser tem que escrever --rootkit.
@@ -357,9 +387,13 @@ fi
 LAB_GATEWAY_IP="${LAB_GATEWAY_IP:-192.168.56.200}"
 if [ "${SAFE_ON_GATEWAY:-0}" = "1" ] \
    && ip -o addr 2>/dev/null | grep -q "${LAB_GATEWAY_IP}"; then
-    ENABLE_NET=false
-    ENABLE_FW=false
-    echo "--- SAFE_ON_GATEWAY: este host possui ${LAB_GATEWAY_IP}; rede e firewall DESLIGADOS ---"
+    # Revisto em 2026-11-23 (decisao do Mario: o cenario roda tudo). O unico
+    # passo que afeta os outros hosts e o atraso e a perda de pacotes (tc
+    # netem) na interface de saida; no gateway ele vai para a interface local.
+    # Os geradores de trafego miram 127.0.0.1 e a regra de firewall so derruba
+    # a porta 8888 de saida, entao rede e firewall continuam rodando.
+    NETEM_IFACE="lo"
+    echo "--- SAFE_ON_GATEWAY: este host possui ${LAB_GATEWAY_IP}; degradacao de rede so na interface local ---"
 fi
 
 # Visual Header
@@ -385,6 +419,7 @@ chmod 777 "$TEMP_DIR"
 if [ "$ENABLE_NET" = "true" ]; then
     IFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
     [ -z "$IFACE" ] && IFACE="lo"
+    [ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"
     
     log_msg "TYPE" "[NET] Network Fault Injection ($IFACE)"
     if command -v tc >/dev/null 2>&1; then
@@ -1212,9 +1247,22 @@ if [ "$ENABLE_ROOTKIT" = "true" ]; then
     RK_KO="$(dirname "$0")/rootkit_demo/sysinspector_demo_hide.ko"
     if [ -f "$RK_KO" ]; then
         log_msg "WARN" "[ROOTKIT] o kernel ficara TINGIDO (O+E) ate o proximo boot"
-        if insmod "$RK_KO" hide_seconds=${DURATION} 2>/dev/null; then
+        # Modulo de uma rodada anterior ainda presente (F-368): tenta remover;
+        # se ele segue escondido, a rodada usa o que ja esta carregado, e diz
+        # isso, em vez de registrar erro de insmod.
+        if [ -d /sys/module/sysinspector_demo_hide ]; then
+            rmmod sysinspector_demo_hide 2>/dev/null
+        fi
+        # Reaparece 10 s antes do fim para a limpeza conseguir remove-lo.
+        RK_HIDE=${DURATION}
+        [ "${DURATION}" -gt 20 ] 2>/dev/null && RK_HIDE=$((DURATION - 10))
+        if [ -d /sys/module/sysinspector_demo_hide ]; then
             touch "${TEMP_DIR}/rootkit_carregado"
-            echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${DURATION}s"
+            log_msg "TYPE" "[ROOTKIT] modulo da rodada anterior ainda carregado; reaproveitado"
+            echo "      * sysinspector_demo_hide carregado (rodada anterior) e ESCONDIDO"
+        elif insmod "$RK_KO" hide_seconds=${RK_HIDE} 2>/dev/null; then
+            touch "${TEMP_DIR}/rootkit_carregado"
+            echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${RK_HIDE}s"
             echo "      * confira: lsmod | grep sysinspector_demo_hide  (vazio)"
             echo "      *          ls -d /sys/module/sysinspector_demo_hide  (existe)"
         else
@@ -1225,6 +1273,269 @@ if [ "$ENABLE_ROOTKIT" = "true" ]; then
     fi
 else
     log_msg "TYPE" "[ROOTKIT] SKIPPED (exige --rootkit explicito; nunca entra em --all)"
+fi
+
+# --------------------------------------------------------------------------------------
+# MODULE 7.8: SETE SONDAS DE BAIXA FREQUENCIA (F-436, 2026-12-01)
+# --------------------------------------------------------------------------------------
+# Um processo por sonda, como no MODULE 7.5. Cada chamada e inofensiva:
+#   - execveat: copia de /bin/true num memfd, executada por descritor num filho
+#     (a execucao sem arquivo, mas do proprio /bin/true);
+#   - process_vm_writev: escreve num buffer do PROPRIO processo;
+#   - kexec_file_load(-1, -1, 0, NULL, 0): descritores invalidos, falha com EBADF
+#     antes de ler qualquer kernel (a sonda e na entrada da chamada);
+#   - chmod 4755 num arquivo de texto do proprio cenario, apagado no fim;
+#   - io_uring_setup(4, params) e userfaultfd(O_CLOEXEC): o descritor e fechado.
+# Numeros de chamada por arquitetura (x86_64 e aarch64); em outra, o modulo diz
+# que pulou.
+if [ "$ENABLE_SONDAS_NOVAS" = "true" ]; then
+    log_msg "TYPE" "[F-436] Sete sondas de baixa frequencia"
+    cat << 'EOF' > "${TEMP_DIR}/f436_lib.py"
+import ctypes
+import os
+import platform
+import time
+
+libc = ctypes.CDLL(None, use_errno=True)
+NUMEROS = {
+    "x86_64": {"memfd_create": 319, "execveat": 322, "process_vm_writev": 311,
+               "kexec_file_load": 320, "io_uring_setup": 425, "userfaultfd": 323},
+    "aarch64": {"memfd_create": 279, "execveat": 281, "process_vm_writev": 271,
+                "kexec_file_load": 294, "io_uring_setup": 425, "userfaultfd": 282},
+}.get(platform.machine())
+
+
+def loop(segundos, funcao):
+    while True:
+        try:
+            funcao()
+        except Exception:
+            pass
+        time.sleep(segundos)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_execveat.py"
+import ctypes
+import os
+import sys
+sys.path.insert(0, "/tmp/chaos_artifacts")
+from f436_lib import libc, loop, NUMEROS
+
+
+def toca():
+    fd = libc.syscall(NUMEROS["memfd_create"], b"si_chaos_execveat", 0)
+    with open("/bin/true", "rb") as origem:
+        os.write(fd, origem.read())
+    pid = os.fork()
+    if pid == 0:
+        argv = (ctypes.c_char_p * 2)(b"si_chaos_execveat", None)
+        envp = (ctypes.c_char_p * 1)(None)
+        libc.syscall(NUMEROS["execveat"], fd, b"", argv, envp, 0x1000)
+        os._exit(0)
+    os.waitpid(pid, 0)
+    os.close(fd)
+
+
+loop(5, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_vm_writev.py"
+import ctypes
+import os
+import sys
+sys.path.insert(0, "/tmp/chaos_artifacts")
+from f436_lib import libc, loop
+
+
+class Iovec(ctypes.Structure):
+    _fields_ = [("base", ctypes.c_void_p), ("len", ctypes.c_size_t)]
+
+
+origem = ctypes.create_string_buffer(b"si_chaos", 16)
+destino = ctypes.create_string_buffer(16)
+
+
+def toca():
+    local = Iovec(ctypes.cast(origem, ctypes.c_void_p), 8)
+    remoto = Iovec(ctypes.cast(destino, ctypes.c_void_p), 8)
+    libc.process_vm_writev(os.getpid(), ctypes.byref(local), 1,
+                           ctypes.byref(remoto), 1, 0)
+
+
+loop(5, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_kexec_file.py"
+import ctypes
+import sys
+sys.path.insert(0, "/tmp/chaos_artifacts")
+from f436_lib import libc, loop, NUMEROS
+
+
+def toca():
+    libc.syscall(NUMEROS["kexec_file_load"], -1, -1, ctypes.c_ulong(0), None,
+                 ctypes.c_ulong(0))
+
+
+loop(6, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_setuid.py"
+import os
+import sys
+sys.path.insert(0, "/tmp/chaos_artifacts")
+from f436_lib import loop
+
+ALVO = "/tmp/chaos_artifacts/si_chaos_setuid.txt"
+
+
+def toca():
+    with open(ALVO, "w") as arq:
+        arq.write("arquivo de texto do cenario; nao e executavel\n")
+    os.chmod(ALVO, 0o4644)
+    os.chmod(ALVO, 0o644)
+
+
+loop(5, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_uring_uffd.py"
+import ctypes
+import os
+import sys
+sys.path.insert(0, "/tmp/chaos_artifacts")
+from f436_lib import libc, loop, NUMEROS
+
+def toca():
+    # Buffer novo a cada chamada: o kernel preenche o anterior, e a segunda
+    # chamada com ele falharia com EINVAL (AUD-127).
+    params = ctypes.create_string_buffer(120)
+    for fd in (libc.syscall(NUMEROS["io_uring_setup"], 4, params),
+               libc.syscall(NUMEROS["userfaultfd"], os.O_CLOEXEC)):
+        if fd >= 0:
+            os.close(fd)
+
+
+loop(5, toca)
+EOF
+    if python3 -c "import sys; sys.path.insert(0, '${TEMP_DIR}'); import f436_lib; sys.exit(0 if f436_lib.NUMEROS else 1)"; then
+        for f in probe_f436_execveat probe_f436_vm_writev probe_f436_kexec_file \
+                 probe_f436_setuid probe_f436_uring_uffd; do
+            python3 "${TEMP_DIR}/${f}.py" &
+            echo "      * ${f} PID: $!"
+        done
+    else
+        log_msg "WARN" "[F-436] Arquitetura sem tabela de chamadas; modulo pulado"
+    fi
+else
+    log_msg "TYPE" "[F-436] SKIPPED"
+fi
+
+# --------------------------------------------------------------------------------------
+# MODULE 7.9: TECNICAS DO CATALOGO ATOMIC RED TEAM (F-279, F-071, D-036)
+# --------------------------------------------------------------------------------------
+# Codigo proprio, nenhum YAML do Atomic e executado. Criterio de cada teste: so
+# o host local, desfeito pela limpeza, sem alcancar terceiros e sem tocar nas
+# defesas do host. Um processo por tecnica, com o nome da tecnica no comando,
+# para a afericao (detection_check.py) achar o artefato e conferir o sinal e o
+# achado esperados. Tecnica sem detector na ferramenta aparece como lacuna
+# medida, que e o objetivo (F-070).
+if [ "$ENABLE_ATOMIC" = "true" ]; then
+    log_msg "TYPE" "[ATOMIC] Tecnicas do catalogo Atomic Red Team (codigo proprio)"
+    mkdir -p "${TEMP_DIR}/home/.ssh"
+
+    # T1059.004: shell reverso para um ouvinte do proprio script, em 127.0.0.1.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1059_004_shell_reverso.py"
+import socket
+import subprocess
+import time
+
+ouvinte = socket.socket()
+ouvinte.bind(("127.0.0.1", 0))
+ouvinte.listen(1)
+cliente = socket.create_connection(ouvinte.getsockname())
+lado, _ = ouvinte.accept()
+shell = subprocess.Popen(["/bin/sh", "-s"], stdin=cliente.fileno(), stdout=cliente.fileno(),
+                         stderr=subprocess.DEVNULL)
+while shell.poll() is None:
+    lado.sendall(b"sleep 5\n")
+    time.sleep(5)
+EOF
+
+    # T1548.001: bit setuid numa copia de /bin/true dentro da pasta do cenario.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1548_001_setuid.py"
+import os
+import shutil
+import time
+
+ALVO = "/tmp/chaos_artifacts/atomic_true_copia"
+while True:
+    shutil.copy("/bin/true", ALVO)
+    os.chmod(ALVO, 0o4644)
+    time.sleep(1)
+    os.unlink(ALVO)
+    time.sleep(4)
+EOF
+
+    # T1070.003: historico de shell falso, zerado.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1070_003_historico.py"
+import os
+import time
+
+HIST = "/tmp/chaos_artifacts/home/.bash_history"
+while True:
+    with open(HIST, "w") as arq:
+        arq.write("ls\nid\n")
+    os.truncate(HIST, 0)
+    time.sleep(5)
+EOF
+
+    # T1070.006: data de um arquivo do cenario trocada para 2020.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1070_006_data.py"
+import os
+import time
+
+ALVO = "/tmp/chaos_artifacts/home/plantado.txt"
+while True:
+    with open(ALVO, "w") as arq:
+        arq.write("arquivo do cenario\n")
+    os.utime(ALVO, (1577836800, 1577836800))
+    time.sleep(5)
+EOF
+
+    # T1140: texto em base64 decodificado e entregue ao shell (o comando e um echo).
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1140_decodifica.py"
+import subprocess
+import time
+
+while True:
+    subprocess.call("echo ZWNobyBzaV9jaGFvc19kZWNvZGlmaWNhZG8gPiAvZGV2L251bGwK | base64 -d | sh",
+                    shell=True)
+    time.sleep(5)
+EOF
+
+    # T1552.004: chave privada FALSA, criada pelo cenario, lida por programa alheio.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1552_004_chave.py"
+import time
+
+CHAVE = "/tmp/chaos_artifacts/home/.ssh/id_rsa"
+with open(CHAVE, "w") as arq:
+    arq.write("-----BEGIN OPENSSH PRIVATE KEY-----\nchave falsa do cenario\n"
+              "-----END OPENSSH PRIVATE KEY-----\n")
+while True:
+    with open(CHAVE) as arq:
+        arq.read()
+    time.sleep(5)
+EOF
+
+    for f in atomic_t1059_004_shell_reverso atomic_t1548_001_setuid \
+             atomic_t1070_003_historico atomic_t1070_006_data atomic_t1140_decodifica \
+             atomic_t1552_004_chave; do
+        python3 "${TEMP_DIR}/${f}.py" &
+        echo "      * ${f} PID: $!"
+    done
+
+    # T1036.003: utilitario do sistema copiado com outro nome e executado.
+    cp /bin/sleep "${TEMP_DIR}/si_chaos_renomeado"
+    "${TEMP_DIR}/si_chaos_renomeado" 3600 &
+    echo "      * si_chaos_renomeado PID: $!"
+else
+    log_msg "TYPE" "[ATOMIC] SKIPPED"
 fi
 
 # --------------------------------------------------------------------------------------

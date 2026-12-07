@@ -42,10 +42,17 @@ def _identidade(proc):
 
     Inclui o horario de inicio justamente para que o reaproveitamento de PID
     nao passe por continuidade do mesmo processo.
+
+    A linha de comando so entra quando falta o horario de inicio. Ate
+    2026-11-23 ela entrava sempre, e por isso o "cmd" de CAMPOS_VIGIADOS nunca
+    podia mudar: um processo que reescreve a propria linha de comando (disfarce,
+    ATT&CK T1036) aparecia como um que sumiu e outro que surgiu, em vez de um
+    processo vivo que trocou de nome (AUD-024B).
     """
-    return (proc.get("pid"),
-            proc.get("cmd") or "",
-            proc.get("start_time") or 0)
+    inicio = proc.get("start_time") or 0
+    if inicio:
+        return (proc.get("pid"), inicio)
+    return (proc.get("pid"), proc.get("cmd") or "", 0)
 
 
 def _resumo(proc):
@@ -173,9 +180,6 @@ ROTULO_CAMINHO = ("caminho suspeito", "&#9888;",
                   "Executa a partir de diretorio gravavel por qualquer um")
 ROTULO_ROOT = ("root", "&#128081;",
                "Rodava como root: o alcance de um comprometimento e total")
-ROTULO_EFEMERO = ("efemero", "&#9201;",
-                  "Viveu menos que o intervalo entre capturas: so foi visto "
-                  "porque a captura estava aberta")
 ROTULO_ORFAO = ("reparentado", "&#128128;",
                 "Pai e o init: perdeu o processo que o criou, o que apaga a "
                 "origem")

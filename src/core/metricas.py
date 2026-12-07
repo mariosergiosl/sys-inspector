@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: src/core/metricas.py
+# DESCRIPTION: Metricas de saude do servidor, numa lista so que alimenta a rota
+#              /metrics (formato de texto do Prometheus, lido tambem pelo
+#              receptor prometheus do OpenTelemetry Collector) e a tela Saude
+#              do painel. Cada leitura falha sozinha: a metrica some e as
+#              demais saem.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import logging
+import os
+import shutil
+import time
+
+LOG = logging.getLogger("Metricas")
+TIPO_CONTEUDO = "text/plain; version=0.0.4; charset=utf-8"
+PREFIXO = "sysinspector_"
+SEVERIDADES = ("Critical", "High", "Medium", "Low", "Info")
+
+
+class Metrica(object):
+    """Uma serie: nome, tipo (gauge ou counter), ajuda, rotulos e valor."""
+
+    def __init__(self, nome, tipo, ajuda, valor, rotulos=None):
+        self.nome = PREFIXO + nome
+        self.tipo = tipo
+        self.ajuda = ajuda
+        self.valor = valor
+        self.rotulos = rotulos or {}
+
+
+def _escapa(valor):
+    """Valor de rotulo no formato de texto: barra, aspas e quebra escapadas."""
+    return (str(valor).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+            .replace("\r", "\\r"))
+
+
+def _numero(valor):
+    if isinstance(valor, bool):
+        return "1" if valor else "0"
+    if isinstance(valor, int):
+        return str(valor)
+    return repr(float(valor))
+
+
+def texto_prometheus(metricas):
+    """Lista de Metrica no formato de exposicao de texto (HELP e TYPE uma vez)."""
+    linhas, vistos = [], set()
+    for m in metricas:
+        if m.nome not in vistos:
+            vistos.add(m.nome)
+            linhas.append("# HELP %s %s" % (m.nome, m.ajuda.replace("\\", "\\\\")
+                                             .replace("\n", " ").replace("\r", " ")))
+            linhas.append("# TYPE %s %s" % (m.nome, m.tipo))
+        rot = ",".join('%s="%s"' % (k, _escapa(v)) for k, v in sorted(m.rotulos.items()))
+        linhas.append("%s%s %s" % (m.nome, "{%s}" % rot if rot else "", _numero(m.valor)))
+    return "\n".join(linhas) + "\n"
+
+
+def _agente_ativo(agente, agora, epoch_do_last_seen):
+    """Mesma regra da tela Hosts: dois ciclos informados, ou 90 s sem ciclo."""
+    idade = agora - epoch_do_last_seen(agente.get("last_seen"))
+    ciclo = int(agente.get("cycle_seconds") or 0)
+    return idade, (idade < ciclo * 2) if ciclo else (idade < 90)
+
+
+def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
+    """Metricas do servidor agora. Leitura que falha so tira a propria metrica."""
+    agora = time.time() if agora is None else agora
+    saida = [Metrica("build_info", "gauge", "Versao do servidor.", 1, {"version": versao})]
+    inicio = getattr(controller, "inicio", None)
+    if inicio:
+        saida.append(Metrica("start_time_seconds", "gauge",
+                             "Inicio do processo do servidor (epoch).", float(inicio)))
+    db = controller.db
+
+    def medir(rotulo, funcao):
+        try:
+            funcao()
+        except Exception as exc:
+            LOG.warning("[METRICS] %s indisponivel: %s", rotulo, exc)
+
+    def agentes():
+        frota = db.get_fleet_status() or []
+        ativos = 0
+        soma = dict((s, 0) for s in SEVERIDADES)
+        for a in frota:
+            idade, ativo = _agente_ativo(a, agora, epoch_do_last_seen)
+            ativos += 1 if ativo else 0
+            saida.append(Metrica("agent_last_seen_age_seconds", "gauge",
+                                 "Segundos desde o ultimo contato do agente.",
+                                 max(0.0, float(idade)),
+                                 {"agent": a.get("uuid"), "hostname": a.get("hostname") or ""}))
+            for s in SEVERIDADES:
+                soma[s] += int((a.get("findings") or {}).get(s, 0) or 0)
+        saida.append(Metrica("agents", "gauge", "Agentes por estado (regra da tela Hosts).",
+                             ativos, {"state": "online"}))
+        saida.append(Metrica("agents", "gauge", "Agentes por estado (regra da tela Hosts).",
+                             len(frota) - ativos, {"state": "offline"}))
+        for s in SEVERIDADES:
+            saida.append(Metrica("findings", "gauge",
+                                 "Achados da captura mais recente de cada host, somados.",
+                                 soma[s], {"severity": s}))
+    medir("agentes", agentes)
+
+    def fila():
+        stats = controller.queue.stats()
+        for estado in ("pending", "done", "failed"):
+            saida.append(Metrica("ingest_queue", "gauge", "Fila de ingestao por estado.",
+                                 int(stats.get(estado, 0)), {"state": estado}))
+    if getattr(controller, "queue", None) is not None:
+        medir("fila de ingestao", fila)
+
+    def comandos():
+        frota = db.get_agents() or []
+        total = sum(controller.commands.pending_count(a.get("uuid")) for a in frota)
+        saida.append(Metrica("commands_pending", "gauge",
+                             "Pedidos na fila de comandos aguardando o agente.", total))
+    if getattr(controller, "commands", None) is not None:
+        medir("fila de comandos", comandos)
+
+    medir("capturas", lambda: saida.append(Metrica(
+        "captures", "gauge", "Capturas guardadas no banco.", int(db.count_snapshots()))))
+
+    def disco():
+        caminho = getattr(db, "db_path", "") or ""
+        if getattr(db, "motor", "sqlite") != "sqlite" or not os.path.isfile(caminho):
+            return
+        tamanho = sum(os.path.getsize(caminho + s) for s in ("", "-wal")
+                      if os.path.isfile(caminho + s))
+        saida.append(Metrica("database_size_bytes", "gauge",
+                             "Tamanho do banco SQLite com o diario WAL.", tamanho))
+        saida.append(Metrica("disk_free_bytes", "gauge",
+                             "Espaco livre na pasta do banco.",
+                             shutil.disk_usage(os.path.dirname(caminho)).free,
+                             {"path": os.path.dirname(caminho)}))
+    medir("disco", disco)
+
+    siem = getattr(controller, "siem", None)
+    if siem is not None and getattr(siem, "enabled", False):
+        saida.append(Metrica("siem_events_sent_total", "counter",
+                             "Eventos CEF entregues ao SIEM desde o inicio.",
+                             int(getattr(siem, "enviados_total", 0))))
+        saida.append(Metrica("siem_send_errors_total", "counter",
+                             "Falhas de envio ao SIEM desde o inicio.",
+                             int(getattr(siem, "erros_total", 0))))
+        saida.append(Metrica("siem_events_dropped_total", "counter",
+                             "Eventos descartados com a fila do SIEM cheia desde o inicio.",
+                             int(getattr(siem, "descartados_total", 0))))
+    return saida

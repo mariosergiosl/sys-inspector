@@ -25,13 +25,14 @@
 import json
 import time
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 # Constante compartilhada em vez de literal: o tipo de captura e lido em quatro
 # pontos (agente, transporte, ingestao, limpeza) e um literal solto em qualquer
 # um deles reintroduz a divergencia que a coluna existe para evitar.
-from src.core.database import CAPTURE_FULL
+from src.core.database import CAPTURE_FULL, CAPTURE_TYPES
 
 LOG = logging.getLogger("Ingest")
 
@@ -68,15 +69,13 @@ class IngestQueue(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         with closing(self._conn()) as conn:
-            conn.execute("""
+            conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS ingest_queue (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {ID_AUTO},
                     agent_uuid TEXT NOT NULL,
                     digest TEXT,
                     received_at REAL NOT NULL,
@@ -87,7 +86,7 @@ class IngestQueue(object):
                     payload TEXT NOT NULL,
                     error TEXT
                 )
-            """)
+            """))
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS agent_priority (
                     agent_uuid TEXT PRIMARY KEY,
@@ -190,7 +189,7 @@ class IngestQueue(object):
                      json.dumps(payload)))
                 conn.commit()
                 return "received"
-        except sqlite3.IntegrityError:
+        except sqldb.ErroDeIntegridade:
             return "duplicate"
         except Exception as exc:
             LOG.error("Enqueue failed: %s", exc)
@@ -312,8 +311,19 @@ def process_batch(queue, db, limit=None, on_stored=None):
                 # O tipo vem do agente. Um agente antigo nao envia o campo, e
                 # nesse caso o padrao do insert vale: captura completa, que e a
                 # suposicao conservadora (guarda a mais, nunca apaga a menos).
-                capture_type=payload.get("capture_type") or CAPTURE_FULL,
+                # Valor fora da lista conhecida tambem cai no conservador.
+                capture_type=(payload.get("capture_type")
+                              if payload.get("capture_type") in CAPTURE_TYPES
+                              else CAPTURE_FULL),
             )
+            # insert_snapshot NAO levanta excecao: registra o erro e devolve
+            # None. Ate 2026-11-20 esse None passava direto, a entrada era dada
+            # por concluida e o conteudo trocado pelo marcador de descarte, ou
+            # seja, a captura sumia nas duas pontas. Falha de gravacao e falha:
+            # a entrada fica como FAILED, com o payload, para reprocessar.
+            if snap_id is None:
+                raise RuntimeError("capture was not stored (insert_snapshot "
+                                   "returned None); payload kept in the queue")
             # Registra quem e o host, para a frota nao listar tudo como
             # "unknown": esses campos viajam em claro justamente para isso.
             host = payload.get("host") or {}

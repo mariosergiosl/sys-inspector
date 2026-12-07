@@ -150,7 +150,7 @@ def test_o_atalho_chega_ao_laudo():
     correlate_findings_with_processes(achados, _proc(2271))
     html = render_findings_panel(achados)
     assert "fnd-pivot" in html
-    assert "pivotToProcess('2271')" in html
+    assert "data-pids='2271'" in html and "pivotToProcess(this.dataset.pids)" in html
     assert "Ver processo" in html
 
 

@@ -140,7 +140,11 @@ def test_o_laudo_aceita_captura_especifica(codigo):
     assert "captura_pedida" in bloco, "a rota parou de ler o parametro ?capture="
     assert "self._laudo_de(" in bloco, "a rota nao monta mais o laudo"
 
-    montagem = codigo.split("def _laudo_de(")[1].split("def _navegacao_de_capturas(")[0]
+    # Revisto em 2026-11-24 (F-061): a leitura da captura saiu de _laudo_de
+    # para _dados_da_captura, fonte unica do relatorio tecnico e do executivo.
+    laudo = codigo.split("def _laudo_de(")[1].split("def _navegacao_de_capturas(")[0]
+    assert "self._dados_da_captura(" in laudo and "captura_pedida" in laudo
+    montagem = codigo.split("def _dados_da_captura(")[1].split("def _laudo_de(")[0]
     assert "get_snapshot_details" in montagem
     assert "captura_pedida" in montagem, (
         "a montagem ignora a captura pedida e sempre abriria a mais recente")

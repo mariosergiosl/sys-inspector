@@ -1,0 +1,384 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: src/core/mtls.py
+# DESCRIPTION: Identidade por agente com certificado de cliente (F-035) e
+#              troca do certificado antes de vencer (F-036).
+#
+#              O servidor mantem uma CA de agentes (par proprio, chave 0600).
+#              O agente gera a propria chave (ela nunca sai do host), manda um
+#              pedido de assinatura (CSR) com o token de registro e recebe o
+#              certificado: CN e SAN URI urn:sys-inspector:agent:<uuid>, uso so
+#              de cliente, 90 dias por padrao. A API dos agentes fica numa
+#              porta propria (server.agent_port), separada do painel: exigir
+#              certificado de cliente na porta do painel derrubaria o navegador
+#              (avaliacao de 2026-11-30, mudanca 2).
+#
+#              Adaptado do estudo da auditoria (estudo-seguranca-auth), com as
+#              correcoes da avaliacao:
+#              - ponto 6: depois da troca, o certificado anterior so vale pela
+#                janela de transicao configurada, nao ate vencer;
+#              - ponto 7: o uso do token de registro e contado numa so
+#                instrucao condicional do banco: pedidos simultaneos nao passam
+#                do limite.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import datetime
+import hashlib
+import os
+import re
+import secrets
+import ssl
+import time
+from contextlib import closing
+
+from src.core import sqldb
+from src.core.tls import tls_minimo_12
+
+PREFIXO_URI = "urn:sys-inspector:agent:"
+UUID_SEGURO = re.compile(r"^[A-Za-z0-9\-]{1,64}\Z")
+MODOS = ("token", "hibrido", "mtls")
+ATIVO, TROCADO, REVOGADO = "ativo", "trocado", "revogado"
+
+
+class ErroMtls(RuntimeError):
+    """CA, pedido de assinatura, certificado ou registro recusado."""
+
+
+def _gravar_privado(caminho, dados):
+    pasta = os.path.dirname(os.path.abspath(caminho))
+    os.makedirs(pasta, exist_ok=True)
+    tmp = "%s.tmp-%s" % (caminho, secrets.token_hex(4))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as arq:
+        arq.write(dados)
+    os.rename(tmp, caminho)
+
+
+def _gravar_publico(caminho, dados):
+    _gravar_privado(caminho, dados)
+    os.chmod(caminho, 0o644)
+
+
+def _agora_utc():
+    return datetime.datetime.utcnow()
+
+
+def garantir_ca(cert, chave, nome="Sys-Inspector Agent CA", dias=1825):
+    """Cria a CA dos agentes se faltar. Devolve True quando criou."""
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    if os.path.exists(cert) and os.path.exists(chave):
+        return False
+    privada = rsa.generate_private_key(65537, 2048, default_backend())
+    sujeito = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(nome)[:64]),
+                         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Sys-Inspector")])
+    inicio = _agora_utc() - datetime.timedelta(minutes=1)
+    certificado = (
+        x509.CertificateBuilder().subject_name(sujeito).issuer_name(sujeito)
+        .public_key(privada.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before(inicio).not_valid_after(inicio + datetime.timedelta(days=int(dias)))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                                     key_encipherment=False, data_encipherment=False,
+                                     key_agreement=False, key_cert_sign=True, crl_sign=True,
+                                     encipher_only=False, decipher_only=False), critical=True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(privada.public_key()),
+                       critical=False)
+        .sign(privada, hashes.SHA256(), default_backend()))
+    _gravar_privado(chave, privada.private_bytes(serialization.Encoding.PEM,
+                                                 serialization.PrivateFormat.TraditionalOpenSSL,
+                                                 serialization.NoEncryption()))
+    _gravar_publico(cert, certificado.public_bytes(serialization.Encoding.PEM))
+    return True
+
+
+def gerar_pedido(agent_uuid):
+    """(csr_pem, chave_pem) novos para o agente; a chave fica no host."""
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    uid = str(agent_uuid or "").strip()
+    if not UUID_SEGURO.match(uid):
+        raise ErroMtls("uuid de agente invalido")
+    privada = rsa.generate_private_key(65537, 2048, default_backend())
+    pedido = (x509.CertificateSigningRequestBuilder()
+              .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, uid)]))
+              .add_extension(x509.SubjectAlternativeName(
+                  [x509.UniformResourceIdentifier(PREFIXO_URI + uid)]), critical=False)
+              .sign(privada, hashes.SHA256(), default_backend()))
+    return (pedido.public_bytes(serialization.Encoding.PEM),
+            privada.private_bytes(serialization.Encoding.PEM,
+                                  serialization.PrivateFormat.TraditionalOpenSSL,
+                                  serialization.NoEncryption()))
+
+
+def assinar_pedido(csr_pem, ca_cert_pem, ca_chave_pem, agent_uuid, dias=90):
+    """
+    Assina o CSR do agente (so uso de cliente). Recusa CSR de assinatura
+    invalida ou com CN diferente do uuid esperado. Devolve (cert_pem, meta).
+    """
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+    uid = str(agent_uuid or "").strip()
+    if not UUID_SEGURO.match(uid):
+        raise ErroMtls("uuid de agente invalido")
+    try:
+        pedido = x509.load_pem_x509_csr(csr_pem if isinstance(csr_pem, bytes)
+                                        else str(csr_pem).encode("ascii"), default_backend())
+    except Exception:
+        raise ErroMtls("CSR ilegivel")
+    if not pedido.is_signature_valid:
+        raise ErroMtls("assinatura do CSR invalida")
+    # [AUD-149] Chave fraca recusada: RSA com menos de 2048 bits, curva menor
+    # que P-256, ou outro tipo.
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+    chave_pub = pedido.public_key()
+    if isinstance(chave_pub, rsa.RSAPublicKey):
+        if chave_pub.key_size < 2048:
+            raise ErroMtls("chave RSA do CSR menor que 2048 bits")
+    elif isinstance(chave_pub, ec.EllipticCurvePublicKey):
+        if chave_pub.curve.key_size < 256:
+            raise ErroMtls("curva da chave do CSR menor que P-256")
+    else:
+        raise ErroMtls("tipo de chave do CSR nao aceito")
+    cns = pedido.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+    if not cns or str(cns[0].value) != uid:
+        raise ErroMtls("CN do CSR diferente do uuid do agente")
+    ca = x509.load_pem_x509_certificate(ca_cert_pem, default_backend())
+    chave_ca = serialization.load_pem_private_key(ca_chave_pem, None, default_backend())
+    inicio = _agora_utc() - datetime.timedelta(minutes=1)
+    fim = inicio + datetime.timedelta(days=int(dias))
+    serial = x509.random_serial_number()
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, uid)]))
+        .issuer_name(ca.subject).public_key(pedido.public_key()).serial_number(serial)
+        .not_valid_before(inicio).not_valid_after(fim)
+        .add_extension(x509.SubjectAlternativeName(
+            [x509.UniformResourceIdentifier(PREFIXO_URI + uid)]), critical=False)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                                     key_encipherment=True, data_encipherment=False,
+                                     key_agreement=False, key_cert_sign=False, crl_sign=False,
+                                     encipher_only=False, decipher_only=False), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .sign(chave_ca, hashes.SHA256(), default_backend()))
+    epoca = datetime.datetime(1970, 1, 1)
+    meta = {"agent_uuid": uid, "serial": format(serial, "x"),
+            "impressao": cert.fingerprint(hashes.SHA256()).hex(),
+            "de": (inicio - epoca).total_seconds(), "ate": (fim - epoca).total_seconds()}
+    return cert.public_bytes(serialization.Encoding.PEM), meta
+
+
+def identidade(der):
+    """uuid, serial e impressao do certificado DER apresentado pelo agente."""
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes
+    cert = x509.load_der_x509_certificate(der, default_backend())
+    uid = ""
+    try:
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        for uri in san.get_values_for_type(x509.UniformResourceIdentifier):
+            if str(uri).startswith(PREFIXO_URI):
+                uid = str(uri)[len(PREFIXO_URI):]
+                break
+    except x509.ExtensionNotFound:
+        pass
+    if not UUID_SEGURO.match(uid):
+        raise ErroMtls("certificado sem uuid de agente")
+    return {"agent_uuid": uid, "serial": format(cert.serial_number, "x"),
+            "impressao": cert.fingerprint(hashes.SHA256()).hex()}
+
+
+def dias_restantes(cert_pem, agora=None):
+    """Dias ate o certificado vencer (negativo: vencido)."""
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    cert = x509.load_pem_x509_certificate(cert_pem, default_backend())
+    agora = _agora_utc() if agora is None else agora
+    return (cert.not_valid_after - agora).total_seconds() / 86400.0
+
+
+def contexto_da_porta_dos_agentes(cert, chave, ca_dos_agentes):
+    """
+    TLS 1.2+ da porta dos agentes. Certificado de cliente opcional no aperto
+    de mao (o registro chega sem certificado); a exigencia e por rota.
+    """
+    ctx = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+    ctx.load_cert_chain(certfile=cert, keyfile=chave)
+    ctx.load_verify_locations(cafile=ca_dos_agentes)
+    ctx.verify_mode = ssl.CERT_OPTIONAL
+    return ctx
+
+
+class Certificados(object):
+    """Certificados emitidos e tokens de registro, no banco do servidor."""
+
+    def __init__(self, destino, transicao_horas=24):
+        self.destino = destino
+        self.transicao = max(0, int(transicao_horas)) * 3600
+        with closing(self._conn()) as conn:
+            conn.execute(sqldb.ddl("""
+                CREATE TABLE IF NOT EXISTS agent_certificates (
+                    id {ID_AUTO},
+                    agent_uuid TEXT NOT NULL,
+                    serial TEXT NOT NULL UNIQUE,
+                    impressao TEXT NOT NULL UNIQUE,
+                    de REAL NOT NULL,
+                    ate REAL NOT NULL,
+                    situacao TEXT NOT NULL,
+                    emitido REAL NOT NULL,
+                    trocado_em REAL,
+                    revogado_em REAL,
+                    revogado_por TEXT NOT NULL DEFAULT '',
+                    motivo TEXT NOT NULL DEFAULT ''
+                )
+            """))
+            conn.execute(sqldb.ddl("""
+                CREATE TABLE IF NOT EXISTS agent_enrollment_tokens (
+                    id {ID_AUTO},
+                    hash TEXT NOT NULL UNIQUE,
+                    rotulo TEXT NOT NULL DEFAULT '',
+                    so_uuid TEXT NOT NULL DEFAULT '',
+                    usos_max INTEGER NOT NULL DEFAULT 1,
+                    usos INTEGER NOT NULL DEFAULT 0,
+                    criado_por TEXT NOT NULL,
+                    criado REAL NOT NULL,
+                    vence REAL NOT NULL,
+                    revogado INTEGER NOT NULL DEFAULT 0
+                )
+            """))
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_certificates_uuid "
+                         "ON agent_certificates (agent_uuid)")
+            conn.commit()
+
+    def _conn(self):
+        return sqldb.conectar(self.destino)
+
+    def criar_token(self, criado_por, rotulo="", so_uuid="", usos_max=1, validade_min=60):
+        """Token de registro (devolvido uma vez; o banco guarda o hash)."""
+        if so_uuid and not UUID_SEGURO.match(so_uuid):
+            raise ErroMtls("uuid invalido")
+        bruto = "si_enroll_" + secrets.token_hex(24)
+        agora = time.time()
+        with closing(self._conn()) as conn:
+            sqldb.inserir(conn, "INSERT INTO agent_enrollment_tokens (hash, rotulo, so_uuid, "
+                          "usos_max, criado_por, criado, vence) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                          (hashlib.sha256(bruto.encode("ascii")).hexdigest(),
+                           str(rotulo)[:80], so_uuid, max(1, int(usos_max)),
+                           str(criado_por)[:64], agora, agora + 60 * max(1, int(validade_min))))
+            conn.commit()
+        return bruto
+
+    def consumir_token(self, bruto, agent_uuid, agora=None):
+        """
+        [F-450, ponto 7] Conta um uso numa instrucao so: a condicao (nao vencido,
+        nao revogado, abaixo do limite, uuid permitido) e o incremento vao juntos.
+        """
+        if not bruto or not str(bruto).startswith("si_enroll_"):
+            return False
+        agora = time.time() if agora is None else agora
+        with closing(self._conn()) as conn:
+            cur = conn.execute(
+                "UPDATE agent_enrollment_tokens SET usos = usos + 1 WHERE hash = ? AND "
+                "revogado = 0 AND vence > ? AND usos < usos_max AND (so_uuid = '' OR so_uuid = ?)",
+                (hashlib.sha256(str(bruto).encode("utf-8")).hexdigest(), agora, str(agent_uuid)))
+            conn.commit()
+            return (cur.rowcount or 0) == 1
+
+    def revogar_token(self, ident):
+        """[AUD-149] Revoga um token de registro pelo id. Devolve se havia o que revogar."""
+        with closing(self._conn()) as conn:
+            cur = conn.execute("UPDATE agent_enrollment_tokens SET revogado = 1 WHERE id = ? AND "
+                               "revogado = 0", (int(ident),))
+            conn.commit()
+            return (cur.rowcount or 0) > 0
+
+    def situacao(self, serial):
+        """Situacao do certificado pelo serial (ativo, trocado, revogado) ou None."""
+        with closing(self._conn()) as conn:
+            linha = conn.execute("SELECT situacao FROM agent_certificates WHERE serial = ?",
+                                 (str(serial),)).fetchone()
+        return linha[0] if linha else None
+
+    def tokens(self):
+        """Tokens de registro, sem o valor."""
+        with closing(self._conn()) as conn:
+            linhas = conn.execute("SELECT id, rotulo, so_uuid, usos_max, usos, criado_por, "
+                                  "criado, vence, revogado FROM agent_enrollment_tokens "
+                                  "ORDER BY id DESC").fetchall()
+        nomes = ("id", "rotulo", "so_uuid", "usos_max", "usos", "criado_por", "criado", "vence",
+                 "revogado")
+        return [dict(zip(nomes, l)) for l in linhas]
+
+    def registrar(self, meta, trocando=False):
+        """Grava o certificado emitido; na troca, marca os anteriores do agente."""
+        agora = time.time()
+        with closing(self._conn()) as conn:
+            if trocando:
+                conn.execute("UPDATE agent_certificates SET situacao = ?, trocado_em = ? "
+                             "WHERE agent_uuid = ? AND situacao = ?",
+                             (TROCADO, agora, meta["agent_uuid"], ATIVO))
+            sqldb.inserir(conn, "INSERT INTO agent_certificates (agent_uuid, serial, impressao, "
+                          "de, ate, situacao, emitido) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                          (meta["agent_uuid"], meta["serial"], meta["impressao"],
+                           float(meta["de"]), float(meta["ate"]), ATIVO, agora))
+            conn.commit()
+
+    def revogar(self, serial, quem, motivo="comprometido"):
+        """Revoga um certificado na hora. Devolve se havia o que revogar."""
+        with closing(self._conn()) as conn:
+            cur = conn.execute("UPDATE agent_certificates SET situacao = ?, revogado_em = ?, "
+                               "revogado_por = ?, motivo = ? WHERE serial = ? AND situacao <> ?",
+                               (REVOGADO, time.time(), str(quem)[:64], str(motivo)[:120],
+                                str(serial), REVOGADO))
+            conn.commit()
+            return (cur.rowcount or 0) > 0
+
+    def do_agente(self, agent_uuid=None):
+        """Certificados (todos ou de um agente), mais recentes primeiro."""
+        nomes = ("id", "agent_uuid", "serial", "impressao", "de", "ate", "situacao", "emitido",
+                 "trocado_em", "revogado_em", "revogado_por", "motivo")
+        sql = "SELECT %s FROM agent_certificates" % ", ".join(nomes)
+        params = ()
+        if agent_uuid:
+            sql += " WHERE agent_uuid = ?"
+            params = (str(agent_uuid),)
+        with closing(self._conn()) as conn:
+            linhas = conn.execute(sql + " ORDER BY id DESC", params).fetchall()
+        return [dict(zip(nomes, l)) for l in linhas]
+
+    def autorizar(self, ident, uuid_do_corpo=None, agora=None):
+        """
+        (True, "ok") quando o certificado apresentado e conhecido, do mesmo
+        agente do corpo, nao revogado, dentro da validade e, se trocado, dentro
+        da janela de transicao (ponto 6). Senao (False, motivo).
+        """
+        if uuid_do_corpo is not None and ident.get("agent_uuid") != str(uuid_do_corpo):
+            return False, "uuid do certificado diferente do corpo"
+        agora = time.time() if agora is None else agora
+        with closing(self._conn()) as conn:
+            linha = conn.execute("SELECT agent_uuid, situacao, ate, trocado_em FROM "
+                                 "agent_certificates WHERE serial = ? AND impressao = ?",
+                                 (ident.get("serial"), ident.get("impressao"))).fetchone()
+        if not linha:
+            return False, "certificado desconhecido"
+        if linha[0] != ident.get("agent_uuid"):
+            return False, "certificado de outro agente"
+        if linha[1] == REVOGADO:
+            return False, "certificado revogado"
+        if agora >= float(linha[2]):
+            return False, "certificado vencido"
+        if linha[1] == TROCADO and agora > float(linha[3] or 0) + self.transicao:
+            return False, "certificado trocado fora da janela de transicao"
+        return True, "ok"

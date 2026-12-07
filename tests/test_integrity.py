@@ -140,9 +140,19 @@ def test_packaged_intact_artifact_is_downgraded():
         pytest.skip("nenhum binario empacotado encontrado")
 
     finding = _apply_provenance(_finding(SEV_CRITICAL), target)
-    assert finding.severity == SEV_LOW
-    assert "expected system software" in finding.description
-    assert finding.evidence["provenance"]["packaged"] is True
+    prov = finding.evidence["provenance"]
+    assert prov["packaged"] is True
+    if prov["verified"] is True:
+        assert finding.severity == SEV_LOW
+        assert "expected system software" in finding.description
+    else:
+        # Host sem verificacao (dpkg, como a CI em Ubuntu). Ate 2026-11-20
+        # este caso tambem era rebaixado e ganhava o texto "corresponde ao
+        # pacote", sem que nada tivesse sido conferido.
+        assert prov["verified"] is None
+        assert finding.severity == SEV_CRITICAL
+        assert "could not be verified" in finding.description
+        assert "expected system software" not in finding.description
 
 
 def test_info_findings_are_not_annotated():

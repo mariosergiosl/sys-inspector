@@ -22,6 +22,11 @@
 # ferramentas. A DESCRICAO, que e a explicacao em linguagem simples para quem le
 # o laudo, fica em PORTUGUES SEM ACENTO (regra de codigo US-ASCII do projeto).
 TECHNIQUES = {
+    "T1003.008": (
+        "OS Credential Dumping: /etc/passwd and /etc/shadow",
+        "Credential Access",
+        "Ler o /etc/shadow da os hashes de senha das contas, que podem ser "
+        "quebrados fora do host para reaproveitar as credenciais."),
     "T1014": (
         "Rootkit",
         "Defense Evasion",
@@ -33,11 +38,31 @@ TECHNIQUES = {
         "Defense Evasion",
         "O artefato assume o nome ou o local de um software legitimo para "
         "sobreviver a um olhar apressado na lista de processos."),
+    "T1036.003": (
+        "Rename System Utilities",
+        "Defense Evasion",
+        "Um utilitario do sistema e copiado com outro nome e executado assim, "
+        "para escapar de regras que procuram o nome original do programa."),
     "T1053": (
         "Scheduled Task/Job",
         "Execution, Persistence, Privilege Escalation",
         "Um mecanismo de agendamento relanca o payload sozinho, o que transforma "
         "uma execucao pontual em algo que volta."),
+    "T1136.001": (
+        "Create Account: Local Account",
+        "Persistence",
+        "Uma conta local criada pelo atacante, como uma segunda conta com UID 0, "
+        "garante acesso que sobrevive a troca de senha das contas conhecidas."),
+    "T1078.003": (
+        "Valid Accounts: Local Accounts",
+        "Defense Evasion, Persistence, Privilege Escalation, Initial Access",
+        "Uma conta local utilizavel (sem senha, ou de servico com shell) e uma "
+        "porta de entrada que nao depende de malware."),
+    "T1562.001": (
+        "Impair Defenses: Disable or Modify Tools",
+        "Defense Evasion",
+        "Desligar uma protecao do sistema, como a aleatorizacao de enderecos, "
+        "torna a exploracao confiavel e e passo comum antes de um exploit."),
     "T1222.002": (
         "File and Directory Permissions Modification: Linux",
         "Defense Evasion",
@@ -50,6 +75,68 @@ TECHNIQUES = {
         "Codigo do atacante roda DENTRO de um processo legitimo, herdando a "
         "identidade e os privilegios dele e sem deixar um processo separado para "
         "notar."),
+    "T1040": (
+        "Network Sniffing",
+        "Credential Access, Discovery",
+        "Uma interface em modo promiscuo recebe trafego destinado a outras "
+        "maquinas, o que permite capturar credenciais e mapear a rede."),
+    # [C-039 a C-047] Modulos de deteccao de 2026-12-01 (src/detections).
+    "T1059.004": (
+        "Command and Scripting Interpreter: Unix Shell",
+        "Execution",
+        "Comandos executados por um interpretador de shell. Num shell reverso, "
+        "o interpretador recebe os comandos pela rede, de quem controla o host."),
+    "T1552.004": (
+        "Unsecured Credentials: Private Keys",
+        "Credential Access",
+        "Leitura de chaves privadas (SSH, GnuPG) guardadas em arquivo, para "
+        "entrar em outros hosts com a identidade do dono da chave."),
+    "T1555": (
+        "Credentials from Password Stores",
+        "Credential Access",
+        "Leitura de chaveiros do sistema ou do ambiente grafico, onde ficam "
+        "senhas e tokens salvos pelo usuario."),
+    "T1555.003": (
+        "Credentials from Password Stores: Credentials from Web Browsers",
+        "Credential Access",
+        "Leitura do banco de senhas salvas pelo navegador, que guarda o login de "
+        "sites e sistemas internos do usuario."),
+    "T1611": (
+        "Escape to Host",
+        "Privilege Escalation",
+        "Processo de dentro de um conteiner que alcanca o host: troca de "
+        "namespace, montagem do sistema de arquivos do host, nova raiz ou "
+        "carga de modulo de kernel."),
+    # [F-436] Sinais das sondas de 2026-12-01.
+    "T1548.001": (
+        "Abuse Elevation Control Mechanism: Setuid and Setgid",
+        "Privilege Escalation, Defense Evasion",
+        "Ligar o bit setuid ou setgid num executavel faz ele rodar com o dono do "
+        "arquivo, normalmente root: e uma porta de volta ao privilegio que "
+        "sobrevive a troca de senha."),
+    "T1620": (
+        "Reflective Code Loading",
+        "Defense Evasion",
+        "Carregar e executar codigo direto da memoria (memfd_create seguido de "
+        "execveat) evita gravar o binario em disco, onde o antivirus e a pericia "
+        "o encontrariam."),
+    # [C-170] Antiforense de arquivo observada pelas sondas de 2026-11-24.
+    "T1070.006": (
+        "Indicator Removal: Timestomp",
+        "Defense Evasion",
+        "Trocar a data de acesso ou de modificacao de um arquivo esconde quando "
+        "ele foi plantado ou alterado, e quebra a linha do tempo montada pelas "
+        "datas do sistema de arquivos."),
+    "T1070.002": (
+        "Indicator Removal: Clear Linux or Mac System Logs",
+        "Defense Evasion",
+        "Zerar ou cortar um log (truncate) apaga o rastro sem apagar o arquivo, "
+        "e por isso nao aparece como arquivo removido."),
+    "T1070.004": (
+        "Indicator Removal: File Deletion",
+        "Defense Evasion",
+        "Apagar o proprio binario ou os artefatos depois de executar impede a "
+        "analise do arquivo e e tecnica corrente de anti-forense."),
     "T1071": (
         "Application Layer Protocol",
         "Command and Control",
@@ -75,6 +162,22 @@ TECHNIQUES = {
         "Persistence",
         "Adicionar uma chave publica ao authorized_keys da acesso remoto "
         "silencioso e sem senha, que sobrevive a troca de senha."),
+    "T1548": (
+        "Abuse Elevation Control Mechanism",
+        "Privilege Escalation, Defense Evasion",
+        "Privilegio obtido por mecanismo do sistema em vez de credencial de "
+        "root, como uma capability de alto impacto numa conta comum."),
+    "T1548.003": (
+        "Abuse Elevation Control Mechanism: Sudo and Sudo Caching",
+        "Privilege Escalation, Defense Evasion",
+        "Uma regra de sudo ou doas permissiva (sem senha, sem restricao de "
+        "comando, ou executando algo de diretorio gravavel) da root a quem "
+        "controla a conta ou o arquivo."),
+    "T1546.004": (
+        "Event Triggered Execution: Unix Shell Configuration Modification",
+        "Privilege Escalation, Persistence",
+        "Um comando plantado no .bashrc, .profile ou equivalente roda a cada "
+        "login daquela conta, sem servico, sem cron e sem root."),
     "T1543.002": (
         "Create or Modify System Process: Systemd Service",
         "Persistence, Privilege Escalation",

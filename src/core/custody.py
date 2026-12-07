@@ -117,14 +117,18 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
     digest = compute_digest(payload)
     prev = previous_digest or GENESIS
 
+    agora = time.time()
     record = {
         "digest": digest,
         "previous_digest": prev,
         "algorithm": "sha256",
         "agent_uuid": agent_uuid,
         "collector_version": collector_version,
-        "captured_at": time.time(),
-        "captured_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        # Um instante so para os dois campos: duas leituras do relogio podiam
+        # cair em segundos diferentes (AUD-024B).
+        "captured_at": agora,
+        "captured_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                         time.gmtime(agora)),
         "boot_id": _boot_id(),
         "machine_id": _machine_id(),
         "hostname": platform.node(),
@@ -222,7 +226,10 @@ def build_for_capture(db, config, payload, collector_version=None):
             base_conf = caminho
             break
 
-    base_estado = os.path.dirname(getattr(db, "db_path", "") or "") or base_conf
+    # estado_dir: com o PostgreSQL o db_path e um endereco, nao um arquivo.
+    base_estado = (getattr(db, "estado_dir", None)
+                   or os.path.dirname(getattr(db, "db_path", "") or "")
+                   or base_conf)
 
     # O PAR mora junto, sempre.
     #
@@ -338,6 +345,10 @@ def verify_chain(records):
         return True, problems
 
     for index, record in enumerate(records):
+        # Registro sem digest nao pode ser elo: dois seguidos sem digest
+        # passavam como cadeia integra (None == None), achado em 2026-11-20.
+        if not record.get("digest"):
+            problems.append("record %d has no digest" % index)
         expected = GENESIS if index == 0 else records[index - 1].get("digest")
         actual = record.get("previous_digest")
         if actual != expected:
@@ -347,3 +358,113 @@ def verify_chain(records):
                 % (index, expected, actual))
 
     return (not problems), problems
+
+
+# ------------------------------------------------------------------------------
+# CONFERENCIA (C-171)
+# ------------------------------------------------------------------------------
+# Ate 2026-11-20 a cadeia era gerada e nunca conferida: verify_payload,
+# verify_signature e verify_chain existiam, tinham teste e nenhum chamador no
+# produto (referencia: o teste de conferencia do HexisForensics, criado quando se
+# descobriu que aquela ferramenta "selava e nunca conferia").
+#
+# O servidor confere o que ele tem como conferir. A assinatura nao entra: ela e
+# feita com a chave privada do AGENTE, e a chave publica correspondente nunca
+# chega ao servidor; so a impressao digital viaja. Dizer "assinatura conferida"
+# sem a chave seria afirmar o que nao foi medido, entao o resultado diz isso.
+ASSINATURA_NAO_CONFERIDA = ("nao conferida: o servidor nao tem a chave publica "
+                            "do agente, so a impressao digital")
+
+
+def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False):
+    """
+    Confere uma captura recem-gravada contra a propria custodia e a anterior.
+
+    PARAMETER registro: custodia da captura (dict) ou None.
+    PARAMETER conteudo: captura decifrada (dict) ou None, quando nao ha chave.
+    PARAMETER anterior: custodia da captura anterior do MESMO agente, ou None.
+    PARAMETER falha_decifragem: True quando o servidor TEM a chave e mesmo
+              assim nao conseguiu decifrar (pacote corrompido ou adulterado).
+    Devolve dict com conteudo, elo, chave, assinatura e a lista de problemas.
+    """
+    problemas = []
+    if not registro or not registro.get("digest"):
+        return {"conteudo": "sem custodia", "elo": "sem custodia",
+                "chave": "sem custodia", "assinatura": ASSINATURA_NAO_CONFERIDA,
+                "problemas": ["captura sem registro de custodia"],
+                "conferido_em": time.time()}
+
+    # Decifragem que falha com a chave presente nao e "sem chave": ate
+    # 2026-11-20 os dois casos davam o mesmo None e o pacote corrompido passava
+    # como "nao conferido", sem problema registrado.
+    if conteudo is None and falha_decifragem:
+        estado_conteudo = "falha ao decifrar"
+        problemas.append("o servidor tem a chave e nao conseguiu decifrar a "
+                         "captura (pacote corrompido ou adulterado)")
+    elif conteudo is None:
+        estado_conteudo = "nao conferido (sem a chave do analista)"
+    elif verify_payload(conteudo, registro):
+        estado_conteudo = "ok"
+    else:
+        estado_conteudo = "divergente"
+        problemas.append("o conteudo nao corresponde ao digest registrado")
+
+    # GENESIS so vale como primeira captura quando o servidor nao guarda
+    # nenhuma anterior do agente. Com anterior guardada, e a cadeia reiniciada
+    # no meio da serie (banco local do agente apagado ou trocado), que a
+    # conferencia da serie acusa como ruptura; a ingestao passava como valida.
+    tem_anterior = bool(anterior and anterior.get("digest"))
+    if registro.get("previous_digest") == GENESIS and not tem_anterior:
+        estado_elo = "primeira captura"
+    elif registro.get("previous_digest") == GENESIS:
+        estado_elo = "cadeia reiniciada"
+        problemas.append("a captura declara inicio de cadeia, mas o servidor "
+                         "ja guarda capturas anteriores deste agente")
+    elif not anterior or not anterior.get("digest"):
+        estado_elo = "anterior nao guardada aqui"
+        problemas.append("a captura anterior deste agente nao esta no servidor")
+    elif registro.get("previous_digest") == anterior.get("digest"):
+        estado_elo = "ok"
+    else:
+        estado_elo = "quebrado"
+        problemas.append("o elo nao aponta para a captura anterior guardada "
+                         "(captura perdida ou fora de ordem)")
+
+    fp = registro.get("agent_key_fingerprint")
+    fp_ant = (anterior or {}).get("agent_key_fingerprint")
+    if not fp:
+        estado_chave = "sem impressao digital"
+    elif not fp_ant or fp == fp_ant:
+        estado_chave = "ok"
+    elif registro.get("agent_key_event") == "created":
+        estado_chave = "chave nova declarada"
+    else:
+        estado_chave = "trocada sem declaracao"
+        problemas.append("a chave do agente mudou sem evento de criacao")
+
+    return {"conteudo": estado_conteudo, "elo": estado_elo,
+            "chave": estado_chave, "assinatura": ASSINATURA_NAO_CONFERIDA,
+            "problemas": problemas, "conferido_em": time.time()}
+
+
+def conferir_serie(registros):
+    """
+    Confere a serie inteira de um agente, em ordem cronologica.
+
+    Junta verify_chain (elos e digests) com a continuidade da chave. Usada pela
+    tela de conferencia sob demanda.
+    """
+    ok, problemas = verify_chain(registros)
+    # Compara com a ULTIMA impressao digital conhecida, nao so com o registro
+    # imediatamente anterior: um registro sem impressao no meio escondia a
+    # troca de chave entre o anterior a ele e o seguinte.
+    ant = None
+    for i, registro in enumerate(registros or []):
+        fp = registro.get("agent_key_fingerprint")
+        if not fp:
+            continue
+        if ant and fp != ant and registro.get("agent_key_event") != "created":
+            problemas.append("record %d: agent key changed without a creation "
+                             "event" % i)
+        ant = fp
+    return (not problemas), problemas

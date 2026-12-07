@@ -110,12 +110,7 @@ def ensure_agent_identity(private_path, public_path, legacy_paths=None):
             try:
                 with open(velha_priv, "rb") as origem:
                     conteudo = origem.read()
-                with open(private_path, "wb") as destino:
-                    destino.write(conteudo)
-                try:
-                    os.chmod(private_path, 0o600)
-                except Exception:
-                    pass
+                grava_privado(private_path, conteudo)
                 with open(velha_pub, "rb") as origem:
                     conteudo = origem.read()
                 with open(public_path, "wb") as destino:
@@ -133,15 +128,10 @@ def ensure_agent_identity(private_path, public_path, legacy_paths=None):
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072,
                                    backend=default_backend())
 
-    with open(private_path, "wb") as handle:
-        handle.write(key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption()))
-    try:
-        os.chmod(private_path, 0o600)
-    except Exception:
-        pass
+    grava_privado(private_path, key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption()))
 
     with open(public_path, "wb") as handle:
         handle.write(key.public_key().public_bytes(
@@ -149,6 +139,25 @@ def ensure_agent_identity(private_path, public_path, legacy_paths=None):
             format=serialization.PublicFormat.SubjectPublicKeyInfo))
 
     return IDENTITY_CREATED
+
+
+def grava_privado(caminho, dados):
+    """
+    Grava material secreto ja com modo 0600.
+
+    open() seguido de chmod deixava a chave legivel pelo umask (0644 em geral)
+    entre a criacao e o chmod; os.open com o modo cria o arquivo restrito desde
+    o primeiro byte, e o fchmod cobre o arquivo que ja existia com modo largo.
+    """
+    fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+        except (AttributeError, OSError):
+            pass
+        os.write(fd, dados)
+    finally:
+        os.close(fd)
 
 
 def sign_bytes(data, private_key):
@@ -192,13 +201,11 @@ def generate_key_pair(private_key_path="private_key.pem", public_key_path="publi
     )
 
     # Save Private Key with restricted permissions (0600)
-    with open(private_key_path, "wb") as f:
-        f.write(private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption()
-        ))
-    os.chmod(private_key_path, 0o600)
+    grava_privado(private_key_path, private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption()
+    ))
 
     # Save Public Key (0644)
     public_key = private_key.public_key()
@@ -332,6 +339,23 @@ def encrypt_data(data_dict, public_key, compress=True):
     }
 
 
+# Teto do conteudo descomprimido de uma captura. O pacote e autenticado (GCM),
+# mas a chave publica que cifra esta em todo agente: um agente comprometido
+# podia mandar poucos KB que viram gigabytes no zlib.decompress do servidor.
+MAX_DESCOMPRIMIDO = 512 * 1024 * 1024
+
+
+def descomprime_com_teto(dados, teto=MAX_DESCOMPRIMIDO):
+    """
+    Descomprime zlib sem passar de teto bytes; levanta ValueError se passar.
+    """
+    d = zlib.decompressobj()
+    saida = d.decompress(dados, teto)
+    if d.unconsumed_tail or len(saida) >= teto and not d.eof:
+        raise ValueError("decompressed capture exceeds %d bytes" % teto)
+    return saida + d.flush()
+
+
 def decrypt_data(encrypted_bundle, private_key):
     """
     Decrypts the bundle using the Private Key.
@@ -363,7 +387,7 @@ def decrypt_data(encrypted_bundle, private_key):
         # A deteccao pelo prefixo mantem as duas legiveis pelo mesmo caminho:
         # material forense antigo precisa continuar abrindo, sempre.
         if json_data.startswith(MAGIC_COMPRESSED):
-            json_data = zlib.decompress(json_data[len(MAGIC_COMPRESSED):])
+            json_data = descomprime_com_teto(json_data[len(MAGIC_COMPRESSED):])
 
         return json.loads(json_data.decode('utf-8'))
 

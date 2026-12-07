@@ -253,4 +253,5 @@ def test_history_is_reachable_from_the_fleet(codigo):
 def test_diff_requires_both_captures(codigo):
     """Sem os dois lados nao ha comparacao; responder 400 evita tela quebrada."""
     bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
-    assert "status=400" in bloco
+    # Revisto em 2026-11-24 (F-063): o 400 sai como pagina de erro.
+    assert "self._responde_erro(400" in bloco

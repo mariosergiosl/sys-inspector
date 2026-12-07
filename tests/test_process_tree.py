@@ -201,3 +201,17 @@ def test_lista_de_acumulo_e_o_registro_de_badges_mais_os_marcadores_internos():
     """
     esperado = set(badges_reg.TAG_MAP.keys()) | {"NET ERR", "NEW", "WARN", "🧊"}
     assert TAGS_QUE_SOBEM_NA_ARVORE == esperado
+
+
+def test_zumbi_nao_duplica_o_motivo_com_duas_agregacoes():
+    """F-424: o motor e o agente agregam a mesma arvore; a linha saia em dobro
+    no Security Forensics (visto em 25/11/2026 no artifact_zombie.py)."""
+    tree = ProcessTree()
+    _add(tree, 1, 0, "systemd")
+    _add(tree, 4120, 1, "python3 /tmp/chaos_artifacts/artifact_zombie.py")
+    z = _add(tree, 4127, 4120, "python3")
+    z.state = "Z"
+    tree.aggregate_stats()
+    tree.aggregate_stats()
+    motivos = [m for m in tree.nodes[4127].detection_reasons if "ZOMBIE" in m]
+    assert motivos == ["Process is ZOMBIE/DEFUNCT. Parent: 4120"]

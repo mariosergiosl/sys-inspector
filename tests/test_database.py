@@ -84,13 +84,21 @@ def test_get_history_empty_window(db):
 
 
 def test_retention_keeps_only_max_snapshots():
-    """A retencao mantem no maximo max_snapshots por agente."""
+    """
+    O teto por contagem mantem o CONTEUDO de max_snapshots capturas por
+    agente, e as LINHAS de todas.
+
+    Ate 2026-11-20 este teste exigia 3 linhas, ou seja, afirmava como certo
+    o DELETE da linha inteira que rompia a cadeia de custodia. Agora as 6
+    linhas ficam (digest e elo preservados) e so 3 guardam conteudo.
+    """
     d = tempfile.mkdtemp()
     small = DatabaseManager(db_path=os.path.join(d, "r.db"), max_snapshots=3)
-    for i in range(6):
-        small.insert_snapshot({"i": i}, agent_uuid="a")
+    ids = [small.insert_snapshot({"i": i}, agent_uuid="a") for i in range(6)]
     rows = small.get_history(0, time.time() + 10, agent_filter="a")
-    assert len(rows) == 3
+    assert len(rows) == 6
+    com_conteudo = [i for i in ids if small.get_snapshot_details(i)]
+    assert com_conteudo == ids[3:]
 
 
 def test_get_snapshot_details_roundtrip(db):

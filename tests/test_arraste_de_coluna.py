@@ -40,7 +40,9 @@ def _corpo_do_mousedown():
 
 def _corpo_do_mousemove():
     """Devolve o trecho do handler de mousemove do nucleo de arraste."""
-    m = re.search(r"addEventListener\('mousemove', function\(e\)\{(.*?)\n    \}\);",
+    # Desde 2026-11-23 (UX-010) o handler e a funcao nomeada `mover`, ligada ao
+    # documento so durante o arraste.
+    m = re.search(r"function mover\(e\)\{(.*?)\n    \}\n",
                   _JS_COLUNAS_CORE, re.S)
     assert m, "o nucleo de arraste perdeu o handler de mousemove"
     return m.group(1)

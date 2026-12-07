@@ -59,6 +59,14 @@ def test_bits_batem_com_o_coletor():
         "tls_sni": pt.SCORE_TLS_SNI,
         "mount_op": pt.SCORE_MOUNT_OP,
         "pivot_root": pt.SCORE_PIVOT_ROOT,
+        # [C-170] Sondas de 2026-11-24.
+        "time_change": pt.SCORE_TIME_CHANGE,
+        "file_truncated": pt.SCORE_FILE_TRUNCATED,
+        "special_file": pt.SCORE_SPECIAL_FILE,
+        # [F-436] Sondas de 2026-12-01.
+        "execveat": pt.SCORE_EXECVEAT,
+        "setid_bit": pt.SCORE_SETID_BIT,
+        "kernel_primitive": pt.SCORE_KERNEL_PRIMITIVE,
     }
 
     aqui = dict((chave, bit) for bit, chave, _r, _s, _e in risk.SINAIS)

@@ -1,0 +1,27 @@
+# ==============================================================================
+# FILE: systemd/sys-inspector-server.service
+# USAGE: systemctl start sys-inspector-server
+# DESCRIPTION: Systemd unit file for the Sys-Inspector server (receives the
+#              captures of the agents and serves the dashboard over HTTPS).
+# OPTIONS: None
+# AUTHOR: Mario Luz
+# ==============================================================================
+
+[Unit]
+Description=Sys-Inspector Server (capture ingestion and HTTPS dashboard)
+Documentation=https://github.com/mariosergiosl/sys-inspector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+# O papel de servidor nao tinha unit: so o agente (sys-inspector.service) era
+# instalado, e o servidor so subia a mao. Nao carrega eBPF, entao nao precisa de
+# LimitMEMLOCK. Recusa subir sem TLS (D-033): a falha aparece no journal.
+ExecStart=/usr/bin/sys-inspector --mode server
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

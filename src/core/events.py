@@ -35,8 +35,9 @@ import json
 import time
 import hashlib
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 from src.core.risk import level as risk_level, summary as risk_summary
 
@@ -59,14 +60,62 @@ EV_FINDING = "finding.raised"
 EV_AUTH = "auth.session"
 EV_CAPTURE = "capture.taken"
 EV_COMMAND = "command.executed"
-
+# [C-155] Evento de kernel visto pelas sondas FORA da janela de captura, com o
+# instante proprio dele (nao o da captura).
+EV_KERNEL = "kernel.observed"
+# [F-452] Sinal do agente ocioso: alarme de arquivo, gatilho dos vitais, reboot
+# sem parada limpa. Vem do heartbeat, nao de uma captura.
+EV_HOST = "host.signal"
+# Registros do journald e do auditd do host, com o instante deles.
+EV_LOG_JOURNALD = "log.journald"
+EV_LOG_AUDITD = "log.auditd"
 TIPOS = (EV_PROCESS_START, EV_PROCESS_END, EV_CONNECTION, EV_FILE_WRITE,
          EV_FILE_DELETE, EV_PERSISTENCE, EV_FINDING, EV_AUTH, EV_CAPTURE,
-         EV_COMMAND)
+         EV_COMMAND, EV_KERNEL, EV_HOST, EV_LOG_JOURNALD, EV_LOG_AUDITD)
+# Tipos do auditd de anomalia, e os de autenticacao que contam quando falham.
+_AUDIT_ANOMALIA = "ANOM_"
+_AUDIT_AUTENTICACAO = ("USER_AUTH", "USER_LOGIN", "USER_ACCT", "USER_ERR")
+
+
+def events_from_heartbeat(hb, agent_uuid, clock_offset=0.0, agora=None):
+    """
+    [F-452] Eventos da linha do tempo a partir de um heartbeat ja saneado
+    (src/core/heartbeat.sanear_heartbeat): mudancas de alarme de arquivo,
+    gatilhos dos vitais e reboot sem parada limpa. O preload aparecendo ou
+    mudando e High; o resto, Medium.
+    """
+    if not isinstance(hb, dict):
+        return []
+    agora = time.time() if agora is None else agora
+    observado = hb.get("momento") or agora
+    eventos = []
+    for m in hb.get("alarmes") or []:
+        grave = m["caminho"] == "/etc/ld.so.preload" and m["mudanca"] != "sumiu"
+        eventos.append(make_event(
+            m.get("quando") or agora, EV_HOST, agent_uuid,
+            subject="arquivo vigiado %s: %s" % (m["mudanca"], m["caminho"]),
+            detail={"origem": "alarme de arquivo", "caminho": m["caminho"],
+                    "mudanca": m["mudanca"]},
+            severity="High" if grave else "Medium", clock_offset=clock_offset,
+            observed_at=observado))
+    for g in hb.get("gatilhos") or []:
+        eventos.append(make_event(
+            g.get("quando") or agora, EV_HOST, agent_uuid,
+            subject="gatilho dos vitais: %s" % g.get("descricao"),
+            detail={"origem": "vitais do host", "regra": g.get("regra")},
+            severity="Medium", clock_offset=clock_offset, observed_at=observado))
+    if hb.get("boot") == "reboot_inesperado":
+        boot = ((hb.get("vitais") or {}).get("boot")) or agora
+        eventos.append(make_event(
+            boot, EV_HOST, agent_uuid,
+            subject="host reiniciou sem parada limpa do agente",
+            detail={"origem": "vitais do host", "regra": "reboot_inesperado"},
+            severity="Medium", clock_offset=clock_offset, observed_at=observado))
+    return eventos
 
 
 def make_event(ts, tipo, agent_uuid, subject="", detail=None,
-               severity=None, clock_offset=0.0, capture_id=None):
+               severity=None, clock_offset=0.0, capture_id=None, observed_at=None):
     """
     Monta um evento normalizado.
 
@@ -81,7 +130,11 @@ def make_event(ts, tipo, agent_uuid, subject="", detail=None,
             "detail": detail or {},
             "severity": severity or "",
             "clock_offset": float(clock_offset or 0.0),
-            "capture_id": capture_id}
+            "capture_id": capture_id,
+            # [C-157] Dois tempos por fato: ts e quando ocorreu (relogio do host
+            # que viu); observed_at, quando a ferramenta o observou (a captura,
+            # ou o heartbeat). Iguais quando o fato so existe na captura.
+            "observed_at": float(observed_at) if observed_at is not None else float(ts or 0)}
 
 
 def event_fingerprint(evento):
@@ -106,7 +159,9 @@ def corrected_ts(evento):
     hosts exige a correcao, senao 12 segundos de defasagem invertem a relacao
     entre causa e efeito.
     """
-    return float(evento.get("ts", 0)) - float(evento.get("clock_offset", 0.0))
+    # "or 0": ts ou clock_offset None levantava TypeError (AUD-024B).
+    return (float(evento.get("ts") or 0)
+            - float(evento.get("clock_offset") or 0.0))
 
 
 class EventStore(object):
@@ -117,16 +172,14 @@ class EventStore(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         try:
             with closing(self._conn()) as conn:
-                conn.execute("""
+                conn.execute(sqldb.ddl("""
                     CREATE TABLE IF NOT EXISTS events (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        id {ID_AUTO},
                         fingerprint TEXT UNIQUE,
                         ts REAL NOT NULL,
                         corrected_ts REAL NOT NULL,
@@ -138,9 +191,11 @@ class EventStore(object):
                         clock_offset REAL DEFAULT 0,
                         capture_id INTEGER
                     )
-                """)
+                """))
                 # A consulta dominante e "o que aconteceu nesta janela, em
                 # ordem", entre um ou varios hosts. O indice segue essa forma.
+                # [C-157] Instante em que o fato foi observado.
+                sqldb.adicionar_coluna(conn, "events", "observed_at", "REAL")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_tempo "
                              "ON events(corrected_ts)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_agente "
@@ -167,17 +222,21 @@ class EventStore(object):
                 for ev in eventos:
                     try:
                         cur = conn.execute(
-                            "INSERT OR IGNORE INTO events (fingerprint, ts, "
+                            "INSERT INTO events (fingerprint, ts, "
                             "corrected_ts, type, agent_uuid, subject, detail, "
-                            "severity, clock_offset, capture_id) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "severity, clock_offset, capture_id, observed_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                            # Forma comum ao SQLite e ao PostgreSQL; era
+                            # INSERT OR IGNORE, que so o SQLite conhece.
+                            "ON CONFLICT DO NOTHING",
                             (event_fingerprint(ev), ev.get("ts"),
                              corrected_ts(ev), ev.get("type"),
                              ev.get("agent_uuid"), ev.get("subject"),
                              json.dumps(ev.get("detail") or {}),
                              ev.get("severity") or "",
                              ev.get("clock_offset") or 0.0,
-                             ev.get("capture_id")))
+                             ev.get("capture_id"),
+                             ev.get("observed_at", ev.get("ts"))))
                         # cursor.rowcount, nao conn.total_changes: o segundo e
                         # CUMULATIVO da conexao, entao depois do primeiro insert
                         # ficava sempre verdadeiro e contava tambem os eventos
@@ -281,8 +340,11 @@ class EventStore(object):
                     (r[0], r[1]) for r in conn.execute(
                         "SELECT type, COUNT(*) FROM events GROUP BY type"))
                 return {"total": total, "by_type": por_tipo}
-        except Exception:
-            return {"total": 0, "by_type": {}}
+        except Exception as exc:
+            # None, e nao 0: a tela dizia "0 eventos no total" com 21 na
+            # janela quando a consulta falhava (banco ilegivel em 2026-11-20).
+            LOG.error("Counting events failed: %s", exc)
+            return {"total": None, "by_type": {}}
 
 
 # ------------------------------------------------------------------------------
@@ -328,6 +390,39 @@ def _merece_linha_do_tempo(proc):
     return any(executavel.startswith(d) for d in CAMINHOS_NOTAVEIS)
 
 
+def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
+    """Uma entrada do bloco logs_do_host como evento da linha do tempo."""
+    # Mascara de novo no servidor: agente antigo manda a mensagem sem mascara.
+    from src.collectors.logs_do_host import mascarar
+    if entrada.get("fonte") == "auditd":
+        campos = dict((k, mascarar(v)) for k, v in (entrada.get("campos") or {}).items())
+        tipos = [str(t) for t in entrada.get("tipos") or []]
+        falhou = (campos.get("res") in ("failed", "0", "no")
+                  or campos.get("success") == "no")
+        grave = (any(t.startswith(_AUDIT_ANOMALIA) for t in tipos)
+                 or (falhou and any(t in _AUDIT_AUTENTICACAO for t in tipos)))
+        quem = " ".join("%s=%s" % (k, campos[k]) for k in ("comm", "exe", "acct", "key")
+                        if campos.get(k))
+        return make_event(
+            entrada["ts"], EV_LOG_AUDITD, agent_uuid,
+            subject=("%s %s" % ("/".join(tipos), quem)).strip()[:300],
+            detail={"fonte": "auditd", "serie": entrada.get("serie"), "campos": campos,
+                    "mensagem": mascarar(entrada.get("mensagem") or "")},
+            severity="Medium" if grave else "", clock_offset=clock_offset,
+            capture_id=capture_id)
+    prioridade = int(entrada.get("prioridade") if entrada.get("prioridade") is not None else 6)
+    origem = entrada.get("unidade") or entrada.get("ident") or "journald"
+    return make_event(
+        entrada["ts"], EV_LOG_JOURNALD, agent_uuid,
+        subject=("%s%s: %s" % (origem, "[%s]" % entrada["pid"] if entrada.get("pid") else "",
+                               mascarar(entrada.get("mensagem") or "")))[:300],
+        detail={"fonte": "journald", "prioridade": prioridade,
+                "unidade": entrada.get("unidade"), "ident": entrada.get("ident"),
+                "pid": entrada.get("pid"), "uid": entrada.get("uid")},
+        severity="Medium" if prioridade <= 3 else "", clock_offset=clock_offset,
+        capture_id=capture_id)
+
+
 def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     """
     Deriva eventos de uma captura ja existente.
@@ -371,11 +466,42 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
             severity=(risk_level(proc.get("anomaly_score")) or ""),
             clock_offset=clock_offset, capture_id=capture_id))
 
+        # Instante da CAPTURA, em que a conexao foi vista. Ate 2026-11-23 a
+        # conexao entrava com o inicio do processo: a de um servico iniciado
+        # ha dias aparecia dias antes na linha do tempo (AUD-024B). O instante
+        # exato da conexao nao e coletado; o detalhe diz isso.
         for conexao in (proc.get("connections") or [])[:10]:
             eventos.append(make_event(
-                inicio, EV_CONNECTION, agent_uuid, subject=str(conexao),
-                detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200]},
+                ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
+                detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
+                        "observed_at_capture": True},
                 clock_offset=clock_offset, capture_id=capture_id))
+
+    # [C-155] Registros de fora da janela: cada um com o instante em que o
+    # kernel o viu. O que disparou escalada sai como Medium.
+    bloco = payload.get("eventos_entre_capturas") or {}
+    for reg in (bloco.get("registros") or [])[:2000]:
+        if not isinstance(reg, dict) or not reg.get("ts"):
+            continue
+        eventos.append(make_event(
+            reg.get("ts"), EV_KERNEL, agent_uuid,
+            subject=("%s: %s %s %s" % (reg.get("descricao") or reg.get("tipo"),
+                                       reg.get("comm") or "", reg.get("arquivo") or "",
+                                       reg.get("args") or "")).strip()[:300],
+            detail={"pid": reg.get("pid"), "ppid": reg.get("ppid"), "uid": reg.get("uid"),
+                    "tipo": reg.get("tipo"), "gatilho": reg.get("gatilho"),
+                    "fora_da_janela": True},
+            severity="Medium" if reg.get("gatilho") else "",
+            clock_offset=clock_offset, capture_id=capture_id))
+
+    # Registros do journald e do auditd do intervalo da captura, cada um com o
+    # instante proprio.
+    for entrada in ((payload.get("logs_do_host") or {}).get("entradas") or [])[:2000]:
+        if isinstance(entrada, dict) and entrada.get("ts"):
+            try:
+                eventos.append(_evento_de_log(entrada, agent_uuid, clock_offset, capture_id))
+            except (TypeError, ValueError):
+                continue
 
     for f in (payload.get("findings") or []):
         if not isinstance(f, dict):
@@ -402,8 +528,12 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         if f.get("source") == "persistence":
             meta = (f.get("evidence") or {}).get("meta") or {}
             quando = meta.get("mtime") or ts_captura
+            try:
+                quando = float(quando)
+            except (TypeError, ValueError):
+                quando = ts_captura      # mtime ilegivel nao derruba a captura
             eventos.append(make_event(
-                float(quando), EV_PERSISTENCE, agent_uuid,
+                quando, EV_PERSISTENCE, agent_uuid,
                 subject=(f.get("target") or f.get("title") or "")[:300],
                 detail={"technique": f.get("technique"),
                         "title": f.get("title"),
@@ -418,4 +548,8 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
                 "findings": len(payload.get("findings") or [])},
         clock_offset=clock_offset, capture_id=capture_id))
 
+    # [C-157] Tudo o que veio desta captura foi OBSERVADO no instante dela,
+    # mesmo o que ocorreu antes (os registros do kernel de fora da janela).
+    for ev in eventos:
+        ev["observed_at"] = ts_captura
     return eventos

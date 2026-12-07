@@ -31,7 +31,7 @@ primeiro o que some primeiro.
 | Item da norma | Situação | Evidência |
 |---|---|---|
 | Coletar antes registradores, cache e memória | **Fora de escopo** | Captura de memória bruta é análise aprofundada, fora do host (D-032). A ferramenta aponta a região suspeita e encaminha (`src/core/acquisition.py`, campo `referral` em `src/core/findings.py`) |
-| Tabela de rotas, cache ARP, tabela de processos, estatísticas de kernel | **Coberto** | `src/collectors/system_inventory.py` e `src/collectors/process_tree.py`; sondas eBPF em `src/probes/base_trace.c` |
+| Tabela de rotas, cache ARP, tabela de processos, estatísticas de kernel | **Coberto** | Tabela de processos e estatísticas: `src/collectors/process_tree.py` e sondas eBPF em `src/probes/base_trace.c`. Rotas IPv4 e IPv6 completas, cache ARP e interfaces em modo promíscuo lidos de `/proc/net/route`, `/proc/net/ipv6_route`, `/proc/net/arp` e `/sys/class/net/*/flags` (`src/collectors/system_inventory.py`, desde 2026-11-23; até então só a rota padrão era coletada e esta linha dizia Coberto sem ser) |
 | Sistemas de arquivos temporários | **Parcial** | Detecta execução a partir de `/tmp`, `/dev/shm`, `/var/tmp`, `/run/shm` (`UNSAFE_EXEC_PREFIXES`). Não preserva o conteúdo integral desses caminhos |
 | Disco | **Parcial** | Hash e recorte de arquivos suspeitos, com cópia integral quando cabe no teto (`Acquirer.acquire_file`). Imagem de disco é análise aprofundada, fora do host |
 | Registro remoto e monitoramento | **Coberto** | Entrega ao servidor central por HTTPS com token (`src/core/outbox.py`, decisão D-033) |
@@ -55,7 +55,7 @@ Organiza o trabalho em quatro fases: **coleta, exame, análise e apresentação*
 | Coleta | **Coberto** | 33 pontos de instrumentação eBPF e 8 coletores estáticos |
 | Exame (extrair o relevante do volume) | **Coberto** | `src/core/findings.py` (modelo `Finding` com escala única e impressão digital estável), deduplicação e ordenação por severidade |
 | Análise (correlacionar entre fontes) | **Parcial** | `src/core/correlation.py` correlaciona achado estático com runtime e monta cadeias ATT&CK. A correlação **entre capturas** da mesma série é fraca (itens `C-156` e `F-218`) |
-| Apresentação | **Parcial** | Relatório HTML com abas Findings, Processes e ATT&CK. Falta o relatório como **arquivo** exportável (item `C-149`) e o relatório executivo (`F-061`) |
+| Apresentação | **Parcial** | Relatório HTML com abas Findings, Processes e ATT&CK, baixável como arquivo pelo servidor (`C-149`), e relatório executivo por captura (`F-061`). Falta formato além do HTML (PDF, Markdown: `F-060`) |
 | Timeline como produto da análise | **Parcial** | Existe tela de linha do tempo e `src/core/events.py`, mas os eventos são **derivados da captura** (`events_from_capture`), então herdam a cegueira do snapshot (item `C-155`) |
 
 ---

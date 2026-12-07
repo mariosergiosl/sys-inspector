@@ -298,7 +298,7 @@ CSS = (
     ".cal-marca{display:inline-block;margin-right:6px}"
     ".cal-delta{color:#4ec9b0}.cal-desvio{color:#ffd166}"
     ".cal-lacuna{color:#ff6b6b}"
-    ".cal-legenda{font-size:11px;color:#888;margin:10px 0 18px;line-height:1.7}"
+    ".cal-legenda{font-size:11px;color:#888;margin:4px 0 8px;line-height:1.7}"
     ".cal-horas{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;"
     "margin:10px 0}"
     ".cal-hora{background:var(--drk);border:1px solid #333;border-top-width:4px;"
@@ -326,8 +326,18 @@ def bolha(titulo, conteudo):
     estilo vem em toda pagina do servidor). Fica aqui para o calendario nao
     depender do controlador.
     """
-    return ("<span class='ajuda'><span class='icone'>?</span>"
-            "<span class='balao'><b style='color:#4ec9b0;font-size:11px'>%s"
+    # [AUD-129] Mesmo comportamento do "?" das outras telas: abre por clique,
+    # Enter ou Espaco, e fecha pelo X ou Esc (funcoes de JS_AJUDA).
+    return ("<span class='ajuda'><span class='icone' role='button' tabindex='0' "
+            "aria-expanded='false' title='Ajuda' onclick=\"alternarAjuda(this)\" "
+            "onkeydown=\"teclaAjuda(event, this)\">?</span>"
+            "<span class='balao' role='dialog'>"
+            "<span class='fechar-ajuda' role='button' tabindex='0' title='Fechar' "
+            "onclick=\"alternarAjuda(this.closest('.ajuda').firstChild, false)\" "
+            "onkeydown=\"if(event.key==='Enter'||event.key===' '){event.preventDefault();"
+            "alternarAjuda(this.closest('.ajuda').firstChild, false);}\""
+            ">&#10005;</span>"
+            "<b style='color:#4ec9b0;font-size:11px'>%s"
             "</b><div style='font-size:11px;color:#bbb;line-height:1.6;"
             "margin-top:6px'>%s</div></span></span>"
             % (html.escape(titulo), conteudo))
@@ -356,6 +366,28 @@ AJUDA_MARCAS = (
     "nao disparam nenhuma destas marcas.")
 
 
+def resumo_das_siglas():
+    """
+    [UX-027] Como ler o calendario, no topo da tela: as siglas e marcas que
+    antes so apareciam dentro dos "?".
+    """
+    return (
+        "<div class='cal-resumo' style='background:#1a1a1a;border-left:3px solid "
+        "#4ec9b0;padding:8px 14px;color:#bbb;font-size:12px;line-height:1.6;"
+        "margin:8px 0 12px'><b style='color:#ddd'>Como ler:</b> cada dia mostra as "
+        "capturas e os achados delas por severidade, com a letra e a quantidade "
+        "(<b style='color:%s'>C</b> critico, <b style='color:%s'>A</b> alto, "
+        "<b style='color:%s'>M</b> medio, <b style='color:%s'>B</b> baixo; A15 sao 15 "
+        "achados altos). <b>cen</b> marca captura do cenario de teste. "
+        "<span class='cal-delta'>mudou</span>: achados Medio ou acima diferentes da "
+        "captura anterior do mesmo host. <span class='cal-desvio'>&ne; fora do "
+        "padrao</span>: total de achados diferente do comum no host. "
+        "<span class='cal-lacuna'>lacuna</span>: intervalo bem maior que o tipico. "
+        "<b>Capturado</b> e o instante no agente; <b>Coletado</b>, quando o servidor "
+        "recebeu.</div>"
+        % (CORES[SEV_CRITICAL], CORES[SEV_HIGH], CORES[SEV_MEDIUM], CORES[SEV_LOW]))
+
+
 def _marcas(r):
     """Contadores do dia em palavras: mudaram, fora do padrao, lacunas."""
     saida = ""
@@ -374,7 +406,8 @@ def _marcas(r):
     return saida
 
 
-def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None):
+def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
+           vazio="sem captura"):
     """
     Grade do mes, comum aos dois calendarios (capturas e achados): as mesmas
     cores e a mesma leitura nos dois, como o Mario pediu.
@@ -389,6 +422,11 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None):
              "<a href='%s'>&#9654;</a></div>"
              % (link_mes(*anterior), NOMES_MES[mes - 1], ano,
                 link_mes(*proximo)))
+    # [UX-037] Legenda e ajuda acima da grade: no rodape o balao da ajuda
+    # ficava cortado pela borda de baixo da janela.
+    ajuda = bolha("Como ler o calendario",
+                  AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
+    saida += ("<div class='cal-legenda cal-titulo'>%s %s</div>" % (ajuda, legenda))
     saida += "<div class='cal-grade'>"
     saida += "".join("<div class='cal-sem'>%s</div>" % d for d in DIAS_SEMANA)
     for semana in calendar.Calendar(firstweekday=0).monthdatescalendar(ano, mes):
@@ -399,17 +437,14 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None):
             if not r:
                 saida += ("<div class='%s' style='border-left-color:#333'>"
                           "<div class='cal-num'>%d</div>"
-                          "<div style='color:#555'>sem captura</div></div>"
-                          % (classes, d.day))
+                          "<div style='color:#555'>%s</div></div>"
+                          % (classes, d.day, vazio))
                 continue
             cor, url, interno, dica = celula(d, r)
             saida += ("<a class='%s' href='%s' style='border-left-color:%s' "
                       "title='%s'><div class='cal-num'>%d</div>%s</a>"
                       % (classes, url, cor, dica, d.day, interno))
-    ajuda = bolha("Como ler o calendario",
-                  AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
-    saida += ("</div><div class='cal-legenda cal-titulo'>%s %s</div>"
-              % (ajuda, legenda))
+    saida += "</div>"
     return saida
 
 
@@ -447,13 +482,9 @@ def render_mes(ano, mes, dias, link_dia, link_mes, geral, dia_sel=None):
         return (_cor_borda(r["pior"]), link_dia(d), interno,
                 "Composicao da pior captura do dia; clique para listar as "
                 "capturas")
-    legenda = (LEGENDA_CORES + "Aqui a faixa e a da pior captura do dia. "
-               "<span class='cal-delta'>&Delta;</span> capturas que mudaram em "
-               "relacao a anterior do mesmo host. "
-               "<span class='cal-desvio'>&ne;</span> capturas fora do padrao do "
-               "host. <span class='cal-lacuna'>&#9888;</span> lacunas sem "
-               "captura. Capturado = agente; coletado = servidor.")
-    return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel)
+    # [UX-031] A leitura das siglas ja esta no topo da tela (resumo_das_siglas);
+    # no rodape fica so o "?" de ajuda.
+    return _grade(ano, mes, dias, link_mes, celula, "", dia_sel)
 
 
 # Tipo de evento dos achados e da captura, como gravados pela EventStore.
@@ -595,7 +626,11 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                "dia (o mesmo achado do mesmo host conta uma vez). "
                "<span class='cal-delta'>novos</span> achados vistos pela "
                "primeira vez. Clique no dia para a lista completa de eventos.")
-    return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel)
+    # A Linha do tempo conta EVENTOS: dia sem evento pode ter tido captura
+    # (ocioso, sem nada novo), e "sem captura" ali afirmava o que nao foi
+    # medido (apontado pelo Mario em 2026-11-20). Capturas ficam na outra tela.
+    return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel,
+                  vazio="sem evento")
 
 
 def _hora(ts):

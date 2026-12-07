@@ -96,15 +96,255 @@ def ensure_environment():
 # SIGNAL HANDLING
 # ------------------------------------------------------------------------------
 def signal_handler(sig, frame):
-    """Handles Ctrl+C (SIGINT) for graceful shutdown."""
+    """Handles SIGINT (Ctrl+C) and SIGTERM (systemctl stop) for graceful shutdown."""
     print("\n[!] Shutdown Signal Received. Stopping threads...")
     SHUTDOWN_EVENT.set()
+
+
+def executar_comando_de_vulnerabilidade(args, db):
+    """
+    --vuln-baixar, --vuln-importar e --vuln-situacao. Devolve o codigo de
+    saida: 0 quando tudo deu certo, 1 quando alguma fonte falhou, 2 quando o
+    comando esta incompleto.
+    """
+    import datetime
+    import os as _os
+    from src.core import vulndb
+    fontes = vulndb.Fontes(_os.path.join(db.estado_dir, "vuln"))
+    codigo = 0
+    if args.vuln_importar:
+        if not args.vuln_tipo:
+            print("--vuln-importar pede --vuln-tipo (oval, epss ou kev)")
+            return 2
+        if args.vuln_tipo == "oval" and not args.vuln_produto:
+            print("OVAL importado pede --vuln-produto (ex.: opensuse.leap.15.6)")
+            return 2
+        try:
+            e = fontes.importar(args.vuln_tipo, args.vuln_importar, args.vuln_produto)
+            print("[OK] %s importado: %s itens, SHA-256 %s"
+                  % (args.vuln_tipo, e["itens"], e["sha256"]))
+        except Exception as exc:
+            print("[FALHA] importacao de %s: %s" % (args.vuln_importar, exc))
+            codigo = 1
+    if args.vuln_baixar is not None:
+        pedidos = [("epss", None), ("kev", None)] + [("oval", p) for p in args.vuln_baixar]
+        for tipo, produto in pedidos:
+            try:
+                e = fontes.baixar(tipo, produto)
+                print("[OK] %s%s: %s itens, conteudo de %s, SHA-256 %s"
+                      % (tipo, " " + produto if produto else "", e["itens"],
+                         e["conteudo_de"], e["sha256"]))
+            except Exception as exc:
+                print("[FALHA] %s%s: %s" % (tipo, " " + produto if produto else "", exc))
+                codigo = 1
+    if args.vuln_situacao or codigo == 0:
+        manifesto = fontes.manifesto()
+        if not manifesto:
+            print("Nenhuma fonte de vulnerabilidade guardada em %s" % fontes.pasta)
+        for chave in sorted(manifesto):
+            e = manifesto[chave]
+            print("%-45s %8s itens  conteudo de %-26s obtido %s  %s" % (
+                chave, e.get("itens"), e.get("conteudo_de"),
+                datetime.datetime.fromtimestamp(e.get("obtido_em") or 0).strftime(
+                    "%Y-%m-%d %H:%M"), e.get("origem")))
+    return codigo
+
+
+def executar_comando_de_controles(args, db):
+    """
+    [C-183] --controles-baixar, --controles-importar e --controles-situacao,
+    com os mesmos codigos de saida do comando de vulnerabilidade.
+    """
+    import datetime
+    import os as _os
+    from src.core import controls
+    fontes = controls.FontesDeControles(_os.path.join(db.estado_dir, "controles"))
+    codigo = 0
+    if args.controles_importar:
+        if not args.controles_tipo:
+            print("--controles-importar pede --controles-tipo (%s)" % ", ".join(controls.TIPOS))
+            return 2
+        try:
+            e = fontes.importar(args.controles_tipo, args.controles_importar)
+            print("[OK] %s importado: %s itens, SHA-256 %s"
+                  % (args.controles_tipo, e["itens"], e["sha256"]))
+        except Exception as exc:
+            print("[FALHA] importacao de %s: %s" % (args.controles_importar, exc))
+            codigo = 1
+    if args.controles_baixar:
+        for tipo in controls.TIPOS:
+            try:
+                e = fontes.baixar(tipo)
+                print("[OK] %s: %s itens, conteudo de %s, SHA-256 %s"
+                      % (tipo, e["itens"], e["conteudo_de"], e["sha256"]))
+            except Exception as exc:
+                print("[FALHA] %s: %s" % (tipo, exc))
+                codigo = 1
+    if args.controles_situacao or codigo == 0:
+        manifesto = fontes.manifesto()
+        if not manifesto:
+            print("Nenhuma base de controles guardada em %s" % fontes.pasta)
+        for chave in sorted(manifesto):
+            e = manifesto[chave]
+            print("%-12s %8s itens  conteudo de %-12s obtido %s  %s" % (
+                chave, e.get("itens"), e.get("conteudo_de"),
+                datetime.datetime.fromtimestamp(e.get("obtido_em") or 0).strftime(
+                    "%Y-%m-%d %H:%M"), e.get("origem")))
+    return codigo
+
+
+def regerar_par_tls(config):
+    """
+    [AUD-102] --regen-tls-cert: gera um par autoassinado novo nos caminhos da
+    configuracao, guardando o anterior com sufixo de data. Devolve 0 ou 1.
+    """
+    from src.controllers.server_controller import caminhos_tls, nomes_extras_tls
+    from src.core.tls import regerar_certificado
+    cert, key = caminhos_tls(config)
+    try:
+        guardados, nomes, impressao = regerar_certificado(cert, key,
+                                                          extras=nomes_extras_tls(config))
+    except Exception as exc:
+        print("[FALHA] certificado nao gerado: %s" % exc)
+        return 1
+    for g in guardados:
+        print("[OK] par anterior guardado em %s" % g)
+    print("[OK] certificado novo em %s" % cert)
+    print("     nomes: %s" % ", ".join(nomes))
+    print("     SHA-256: %s" % impressao)
+    print("     Reinicie o servidor para usar o par novo. Agente que confere o "
+          "certificado (daemon.verify_tls) precisa confiar no novo.")
+    return 0
 
 
 # ------------------------------------------------------------------------------
 # MAIN EXECUTION
 # ------------------------------------------------------------------------------
+def registrar_acesso_da_linha_de_comando(config, capture_id):
+    """
+    [AUD-114] Decifrar pela linha de comando entra no mesmo registro de
+    acessos do painel, com o usuario do sistema e a origem "linha de comando".
+    """
+    try:
+        import getpass
+        from src.core import sqldb
+        from src.core.acessos import RegistroDeAcessos
+        try:
+            usuario = getpass.getuser()
+        except Exception:
+            usuario = "uid %s" % os.getuid()
+        RegistroDeAcessos(sqldb.destino_da_config(config['storage'])).registrar(
+            "%s (linha de comando)" % usuario, "linha de comando",
+            "--decrypt-snapshot %s" % capture_id, "decifrou pela linha de comando",
+            "", capture_id)
+    except Exception as exc:
+        logging.error("[C-184] Acesso pela linha de comando NAO registrado: %s", exc)
+
+
+def executar_copia_de_seguranca(args, config, config_path):
+    """--backup, --backup-check e --restore. Devolve o codigo de saida."""
+    import time
+    from src.core import backup
+    from src.version import __version__
+    try:
+        if args.backup:
+            arquivo, manifesto = backup.criar(config, config_path, args.backup,
+                                              versao=__version__)
+            print("Copia gravada: %s (%d arquivo(s), modo 0600)"
+                  % (arquivo, len(manifesto["itens"])))
+            for it in manifesto["itens"]:
+                print("  %s  %s" % (it["sha256"], it["origem"]))
+            print("A copia contem a chave privada do analista: guarde-a fora deste "
+                  "servidor e com o mesmo cuidado da chave.")
+            return 0
+        if args.backup_check:
+            manifesto = backup.conferir(args.backup_check)
+            print("Copia integra: %d arquivo(s), SHA-256 conferidos, criada em %s"
+                  % (len(manifesto["itens"]),
+                     time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(manifesto["criado"]))))
+            return 0
+        resultado = backup.restaurar(args.restore, raiz=args.restore_root, forcar=args.force)
+        for caminho in resultado["gravados"]:
+            print("restaurado: %s" % caminho)
+        for caminho in resultado["guardados"]:
+            print("versao anterior guardada: %s" % caminho)
+        if resultado["banco"]:
+            print("banco: integrity_check=%s, %s captura(s)"
+                  % (resultado["banco"]["integrity_check"], resultado["banco"]["capturas"]))
+        return 0
+    except (backup.ErroDeBackup, OSError, ValueError) as exc:
+        logging.critical("[BACKUP] %s", exc)
+        return 1
+
+
+def _decifrador_do_servidor(config):
+    """Funcao que decifra um blob gravado, ou None sem a chave privada."""
+    from src.core.crypto import decrypt_data, load_private_key
+    caminho = ((config.get("security") or {}).get("private_key_path") or "")
+    if not caminho or not os.path.isfile(caminho):
+        return None
+    chave = load_private_key(caminho)
+    return lambda blob: decrypt_data(blob, chave)
+
+
+def executar_arquivo_frio(args, config):
+    """--archive-cold, --archive-check e --archive-restore. Devolve o codigo de saida."""
+    import time
+    from src.core import arquivo_frio, sqldb
+    from src.version import __version__
+    destino = sqldb.destino_da_config(config.get("storage") or {})
+    try:
+        if args.archive_cold:
+            if not args.archive_older_than or args.archive_older_than < 1:
+                logging.critical("[ARCHIVE] --archive-older-than DIAS (1 ou mais) e obrigatorio")
+                return 2
+            antes = time.time() - args.archive_older_than * 86400
+            r = arquivo_frio.arquivar(destino, args.archive_cold, antes,
+                                      agent_uuid=args.archive_agent, quem="linha de comando",
+                                      versao=__version__)
+            if r is None:
+                print("Nenhuma captura com conteudo anterior a %d dia(s)."
+                      % args.archive_older_than)
+                return 0
+            print("Arquivo gravado: %s (%d captura(s), ids %d a %d)\nSHA-256: %s"
+                  % (r["arquivo"], r["capturas"], r["primeira"], r["ultima"], r["sha256"]))
+            return 0
+        decifrar = _decifrador_do_servidor(config)
+        if args.archive_check:
+            r = arquivo_frio.conferir(destino, args.archive_check, decifrar)
+            print("%s: %d captura(s), conteudo contra o digest da cadeia: %s"
+                  % ("CONFERE" if r["ok"] else "NAO CONFERE", r["capturas"],
+                     "conferido" if r["conteudo_conferido"] else "nao conferido (sem chave "
+                     "privada)"))
+            print("Arquivo contra o banco: %s" % ("confere" if not r["problemas_do_arquivo"]
+                                                  else "NAO CONFERE"))
+            for problema in r["problemas_do_arquivo"]:
+                print("  - %s" % problema)
+            print("Cadeia de custodia no banco: %s" % ("integra" if not r["problemas_da_cadeia"]
+                                                       else "com ruptura"))
+            for problema in r["problemas_da_cadeia"]:
+                print("  - %s" % problema)
+            return 0 if r["ok"] else 1
+        n, rupturas = arquivo_frio.restaurar(destino, args.archive_restore, decifrar)
+        print("%d captura(s) voltaram ao banco." % n)
+        if rupturas:
+            print("A cadeia de custodia no banco tem ruptura(s), sem relacao com este "
+                  "arquivo:")
+            for problema in rupturas:
+                print("  - %s" % problema)
+        return 0
+    except (arquivo_frio.ErroDeArquivo, OSError, ValueError) as exc:
+        logging.critical("[ARCHIVE] %s", exc)
+        return 1
+
+
 def main():
+
+    # [6.7 da auditoria] Provisionamento por papel: sys-inspector init-server
+    # e init-agent, antes de qualquer outra coisa (nao leem config nem banco).
+    if len(sys.argv) > 1 and sys.argv[1] in ("init-server", "init-agent"):
+        from src.core.provisionamento import principal
+        sys.exit(principal(sys.argv[1:]))
 
     # 1. Pre-flight Check (Bootstrap)
     ensure_environment()
@@ -118,6 +358,7 @@ def main():
     try:
         from src.utils.config_loader import load_config
         from src.core.database import DatabaseManager
+        from src.core import sqldb
         from src.core.crypto import load_private_key, decrypt_data
         from src.version import __version__
     except ImportError as e:
@@ -152,7 +393,10 @@ def main():
             sys.exit(1)
 
     # 3. Argument Parsing
-    parser = argparse.ArgumentParser(description="Sys-Inspector v0.80 Agent")
+    # A descricao usa a versao da fonte unica; estava fixa em "v0.80 Agent".
+    from src.version import __version__ as versao_atual
+    parser = argparse.ArgumentParser(
+        description="Sys-Inspector %s (agent and server)" % versao_atual)
 
     # NOTE: default=None ensures we don't override config.yaml if flag is missing
     parser.add_argument("--mode", choices=['daemon', 'server'],
@@ -174,6 +418,67 @@ def main():
 
     parser.add_argument("--decrypt-snapshot", type=int, metavar="ID",
                         help="Utility: Decrypt and view a specific snapshot ID")
+    # [C-068, D-041] Dados de vulnerabilidade do servidor: download sob
+    # comando ou importacao de arquivo, guardados em <estado>/vuln.
+    parser.add_argument("--vuln-baixar", nargs="*", metavar="PRODUTO",
+                        help="Server: download EPSS, KEV and the SUSE OVAL of each "
+                             "product given (e.g. opensuse.leap.15.6, "
+                             "suse.linux.enterprise.15-sp6)")
+    parser.add_argument("--vuln-importar", metavar="ARQUIVO",
+                        help="Server: import a vulnerability file (with --vuln-tipo)")
+    parser.add_argument("--vuln-tipo", choices=["oval", "epss", "kev"],
+                        help="Type of the file given to --vuln-importar")
+    parser.add_argument("--vuln-produto", metavar="PRODUTO",
+                        help="Product of an OVAL file given to --vuln-importar")
+    parser.add_argument("--vuln-situacao", action="store_true",
+                        help="Server: list the vulnerability sources stored")
+    # [C-183] Bases de controles (CTID, NIST OLIR, D3FEND), guardadas em
+    # <estado>/controles do mesmo jeito.
+    parser.add_argument("--controles-baixar", action="store_true",
+                        help="Server: download the control mappings (CTID ATT&CK to "
+                             "NIST SP 800-53 and CIS Controls, NIST CSF 2.0 informative "
+                             "references, MITRE D3FEND)")
+    parser.add_argument("--controles-importar", metavar="ARQUIVO",
+                        help="Server: import a control mapping file (with --controles-tipo)")
+    parser.add_argument("--controles-tipo", choices=["ctid_80053", "ctid_cis", "olir", "d3fend"],
+                        help="Type of the file given to --controles-importar")
+    parser.add_argument("--controles-situacao", action="store_true",
+                        help="Server: list the control mappings stored")
+    # [AUD-102] Par TLS novo, com o nome e os enderecos da maquina.
+    parser.add_argument("--regen-tls-cert", action="store_true",
+                        help="Server: generate a new self-signed TLS pair with the host "
+                             "names and addresses; the previous pair is kept with a "
+                             "date suffix")
+
+    parser.add_argument("--backup", metavar="PASTA",
+                        help="Server: write a backup (.tar.gz, mode 0600) of the database, "
+                             "keys, certificates, secret files and configuration to PASTA")
+    parser.add_argument("--backup-check", metavar="ARQUIVO",
+                        help="Server: verify every SHA-256 of a backup without writing")
+    parser.add_argument("--restore", metavar="ARQUIVO",
+                        help="Server: restore a backup to the original paths (stop the "
+                             "server first); existing files need --force")
+    parser.add_argument("--restore-root", metavar="PASTA",
+                        help="With --restore: write everything under PASTA instead of the "
+                             "original paths (restore test that leaves the server untouched)")
+    parser.add_argument("--force", action="store_true",
+                        help="With --restore: replace existing files, keeping each current "
+                             "one beside it with a date suffix")
+
+    parser.add_argument("--archive-cold", metavar="PASTA",
+                        help="Server: move the encrypted content of captures older than "
+                             "--archive-older-than days to an archive in PASTA; the database "
+                             "keeps the custody record (tombstone) and the archive SHA-256")
+    parser.add_argument("--archive-older-than", type=int, metavar="DIAS", default=None,
+                        help="With --archive-cold: age in days (required)")
+    parser.add_argument("--archive-agent", metavar="UUID",
+                        help="With --archive-cold: only this agent")
+    parser.add_argument("--archive-check", metavar="ARQUIVO",
+                        help="Server: verify a cold archive against the database and the "
+                             "custody chain (content checked when the private key is present)")
+    parser.add_argument("--archive-restore", metavar="ARQUIVO",
+                        help="Server: put the content of a verified cold archive back into "
+                             "the database")
 
     args = parser.parse_args()
 
@@ -202,6 +507,39 @@ def main():
     # Fallback seguro para INFO se o valor estiver ausente ou invalido.
     log_level_name = config.get('general', {}).get('log_level', 'INFO').upper()
     logging.getLogger().setLevel(getattr(logging, log_level_name, logging.INFO))
+
+    # Copia de seguranca e restauracao: antes de gerar chave ou abrir o banco,
+    # para a restauracao num servidor novo nao encontrar par nem banco recem-
+    # criados no lugar dos que vai gravar.
+    if args.backup or args.backup_check or args.restore:
+        sys.exit(executar_copia_de_seguranca(args, config, config_path))
+    if args.archive_cold or args.archive_check or args.archive_restore:
+        sys.exit(executar_arquivo_frio(args, config))
+
+    # [F-263] O agente confere o host ANTES de gerar chave ou banco: num host
+    # onde nao consegue capturar, recusa subir dizendo cada requisito, sem
+    # deixar nada gravado. Os comandos de servidor nao passam por aqui.
+    # [AUD-108] Os utilitarios (decifrar, bases de vulnerabilidade e de
+    # controles, regerar o certificado) nao capturam: nao passam pela
+    # conferencia do host do agente, mesmo com mode: daemon no config.yaml.
+    utilitario = bool(args.decrypt_snapshot or args.regen_tls_cert
+                      or args.vuln_baixar is not None or args.vuln_importar
+                      or args.vuln_situacao or args.controles_baixar
+                      or args.controles_importar or args.controles_situacao)
+    if (not utilitario
+            and (args.mode or (config.get('general') or {}).get('mode')) == 'daemon'):
+        from src.core.requisitos import (SAIDA_HOST_SEM_SUPORTE, conferir_host,
+                                         texto_da_recusa)
+        from src.probes.selecao import modo_do_motor
+        recusas, avisos = conferir_host(motor=modo_do_motor(config))
+        if recusas:
+            texto = texto_da_recusa(recusas, avisos)
+            print(texto)
+            logging.critical(texto.replace("\n", " | "))
+            sys.exit(SAIDA_HOST_SEM_SUPORTE)
+        for aviso in avisos:
+            logging.warning("[HOST] %s: %s, %s", aviso["requisito"],
+                            aviso["encontrado"], aviso["acao"])
 
     # --------------------------------------------------------------------------
     # AUTO-PROVISION CRYPTOGRAPHIC IDENTITY
@@ -235,7 +573,9 @@ def main():
 
     # Override Interval if provided in CLI (applies to Snapshot duration or Daemon interval)
     if args.interval:
-        config['snapshot']['duration'] = args.interval
+        # A secao snapshot nao existe mais no config.yaml (o modo snapshot saiu
+        # em C-134); o acesso direto levantava KeyError com --interval.
+        config.setdefault('snapshot', {})['duration'] = args.interval
         # Note: For daemon, CLI interval usually overrides the sleep interval,
         # but config.yaml is preferred for complex duty cycles.
         if 'daemon' not in config: config['daemon'] = {}
@@ -243,20 +583,56 @@ def main():
 
     # Initialize Database (SQLite + Retention + Encryption Support)
     try:
+        # No servidor quem limita o acervo e a RetentionPolicy (idade, tamanho,
+        # cota por agente, sempre por lapide). O teto por contagem do
+        # DatabaseManager ficava por cima dela e cortava cada agente em
+        # max_snapshots, abaixo da cota configurada. Fica so no agente.
+        teto = config['storage'].get('max_snapshots', 100)
+        if config['general'].get('mode') == 'server':
+            teto = 0
+        # storage.type escolhe o motor: sqlite (padrao) ou postgresql, este
+        # so no servidor. O estado local (.agent_id) fica na pasta do
+        # sqlite_path nos dois casos.
+        destino = sqldb.destino_da_config(config['storage'])
+        if (sqldb.motor_do_destino(destino) != sqldb.MOTOR_SQLITE
+                and config['general'].get('mode') != 'server'):
+            raise sqldb.MotorIndisponivel(
+                "storage.type postgresql vale so no modo server; o agente "
+                "guarda a fila local em SQLite")
         db = DatabaseManager(
-            db_path=config['storage']['sqlite_path'],
-            max_snapshots=config['storage'].get('max_snapshots', 100)
+            db_path=destino,
+            max_snapshots=teto,
+            estado_dir=os.path.dirname(
+                config['storage'].get('sqlite_path') or '') or None
         )
+        if db.motor != sqldb.MOTOR_SQLITE:
+            logging.info("[DB] PostgreSQL em %s",
+                         sqldb.destino_sem_senha(destino))
     except Exception as e:
         logging.critical(f"Failed to initialize Database: {e}")
         sys.exit(1)
 
     # Register Signal Handler
+    # SIGTERM e o que o systemd manda no stop. So com SIGINT registrado, o
+    # processo morria sem passar pelo desligamento limpo das threads.
     signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
 
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI
     # --------------------------------------------------------------------------
+    # --vuln-* e --controles-* juntos rodam os dois (antes, o 2o era ignorado).
+    codigos = []
+    if (args.vuln_baixar is not None or args.vuln_importar
+            or args.vuln_situacao):
+        codigos.append(executar_comando_de_vulnerabilidade(args, db))
+    if args.controles_baixar or args.controles_importar or args.controles_situacao:
+        codigos.append(executar_comando_de_controles(args, db))
+    if codigos:
+        sys.exit(max(codigos))
+    if args.regen_tls_cert:
+        sys.exit(regerar_par_tls(config))
+
     if args.decrypt_snapshot:
         logging.info(f"[*] Attempting to decrypt Snapshot ID: {args.decrypt_snapshot}")
 
@@ -273,34 +649,27 @@ def main():
 
         priv_key = load_private_key(priv_path)
 
-        # Fetch from DB logic
+        # Leitura pelo DatabaseManager ja aberto acima, e nao por um
+        # sqlite3.connect proprio no storage.sqlite_path: com storage.type
+        # postgresql o comando lia um arquivo SQLite que nao e o banco do
+        # servidor e falhava sempre (AUD-081); a conexao tambem nao era fechada.
         try:
-            import sqlite3
-            from contextlib import closing
-            conn = sqlite3.connect(config['storage']['sqlite_path'])
-            conn.row_factory = sqlite3.Row
-            with closing(conn.cursor()) as cursor:
-                cursor.execute(
-                    "SELECT json_blob FROM snapshots WHERE id = ?",
-                    (args.decrypt_snapshot,)
-                )
-                row = cursor.fetchone()
-                if row:
-                    encrypted_blob = row[0]
-                    import json
-                    blob_dict = json.loads(encrypted_blob)
+            import json
+            blob_dict = db.get_snapshot_details(args.decrypt_snapshot)
+            if blob_dict:
+                logging.info("Decrypting data...")
+                decrypted_json = decrypt_data(blob_dict, priv_key)
 
-                    logging.info("Decrypting data...")
-                    decrypted_json = decrypt_data(blob_dict, priv_key)
-
-                    if decrypted_json:
-                        print("\n--- DECRYPTED DATA START ---")
-                        print(json.dumps(decrypted_json, indent=2))
-                        print("--- DECRYPTED DATA END ---\n")
-                    else:
-                        logging.error("Decryption failed (Check key or data integrity).")
+                if decrypted_json:
+                    registrar_acesso_da_linha_de_comando(config, args.decrypt_snapshot)
+                    print("\n--- DECRYPTED DATA START ---")
+                    print(json.dumps(decrypted_json, indent=2))
+                    print("--- DECRYPTED DATA END ---\n")
                 else:
-                    logging.error(f"Snapshot ID {args.decrypt_snapshot} not found.")
+                    logging.error("Decryption failed (Check key or data integrity).")
+            else:
+                logging.error(f"Snapshot ID {args.decrypt_snapshot} not found "
+                              "(or its content was removed by retention).")
         except Exception as e:
             logging.error(f"Decryption Utility Error: {e}")
 
@@ -309,6 +678,9 @@ def main():
     # --------------------------------------------------------------------------
     # CONTROLLER DISPATCH
     # --------------------------------------------------------------------------
+    # Codigo de saida real. O finally forcava sempre a saida com zero, e o
+    # systemd (Restart=on-failure) lia uma excecao fatal como parada normal.
+    codigo_saida = 0
     try:
         mode = config['general']['mode']
 
@@ -342,11 +714,16 @@ def main():
         logging.critical(f"Unhandled Exception in Main: {e}")
         import traceback
         traceback.print_exc()
+        codigo_saida = 1
+    except SystemExit as e:
+        # sys.exit(1) dentro deste bloco ("modo desconhecido", por exemplo)
+        # tambem era engolido pela saida forcada com zero do finally.
+        codigo_saida = e.code if isinstance(e.code, int) else 1
     finally:
         logging.info("[EXIT] Application terminated.")
         # [FIX] Force kill all threads (Flask) to ensure port 8080 is released immediately
         # Standard sys.exit() is not enough for threaded Flask.
-        os._exit(0)
+        os._exit(codigo_saida)
 
 
 if __name__ == "__main__":
