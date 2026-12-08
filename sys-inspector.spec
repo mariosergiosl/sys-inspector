@@ -18,8 +18,19 @@
 %global debug_package %{nil}
 %endif
 # SLE 15: o clang padrao e o 7, que nao conhece preserve_access_index (CO-RE).
+# Versao mais nova disponivel em cada SP: 13 no 15.4 (Backports), 15 no 15.5,
+# 17 do 15.6 em diante.
 %if 0%{?suse_version} && 0%{?suse_version} < 1600
-%global core_make CLANG=clang-17 LLVM_STRIP=llvm-strip-17
+%if 0%{?sle_version} == 150400
+%global clang_ver 13
+%else
+%if 0%{?sle_version} == 150500
+%global clang_ver 15
+%else
+%global clang_ver 17
+%endif
+%endif
+%global core_make CLANG=clang-%{clang_ver} LLVM_STRIP=llvm-strip-%{clang_ver}
 %endif
 
 Name:           sys-inspector
@@ -52,8 +63,8 @@ BuildRequires:  fdupes
 %endif
 %if %{with_core}
 %if 0%{?suse_version} && 0%{?suse_version} < 1600
-BuildRequires:  clang17
-BuildRequires:  llvm17
+BuildRequires:  clang%{clang_ver}
+BuildRequires:  llvm%{clang_ver}
 %else
 BuildRequires:  clang
 BuildRequires:  llvm

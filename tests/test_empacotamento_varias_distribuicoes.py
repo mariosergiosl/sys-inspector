@@ -65,7 +65,7 @@ def test_bpftool_pelo_caminho():
     assert "BPFTOOL=$(command -v bpftool || echo /usr/sbin/bpftool)" in build
     assert build.count('make -C src/probes/core BPFTOOL="$BPFTOOL"') == 2
     assert "\n    bpftool " not in build
-    assert "BPFTOOL := $(shell command -v bpftool" in _ler("packaging", "obs", "debian.rules")
+    assert "$(shell command -v bpftool) /usr/sbin/bpftool)" in _ler("packaging", "obs", "debian.rules")
 
 
 def test_debian_sem_servidor_e_com_a_versao_da_fonte_unica():
@@ -113,14 +113,25 @@ def test_sem_btf_o_agente_exige_o_bcc_e_nao_gera_o_objeto():
     assert "%if %{with_core}\ninstall -m 0644 src/probes/core/base_trace.bpf.o" in instalacao
 
 
-def test_sle15_usa_o_clang_17_e_fora_da_suse_sem_debugsource():
+def test_sle15_escolhe_o_clang_por_versao_e_fora_da_suse_sem_debugsource():
+    """SLE 15: clang 13 no 15.4, 15 no 15.5, 17 do 15.6 em diante (o padrao e o 7)."""
     spec = _ler("sys-inspector.spec")
-    assert "%global core_make CLANG=clang-17 LLVM_STRIP=llvm-strip-17" in spec
-    assert "BuildRequires:  clang17" in spec
+    assert "%if 0%{?sle_version} == 150400\n%global clang_ver 13" in spec
+    assert "%if 0%{?sle_version} == 150500\n%global clang_ver 15" in spec
+    assert "%else\n%global clang_ver 17" in spec
+    assert "%global core_make CLANG=clang-%{clang_ver} LLVM_STRIP=llvm-strip-%{clang_ver}" in spec
+    assert "BuildRequires:  clang%{clang_ver}" in spec
     assert "%if !0%{?suse_version}\n%global debug_package %{nil}" in spec
 
 
 def test_debian_instala_em_debian_tmp():
+    """O pybuild ignora --destdir; a regra move o resultado para debian/tmp."""
     rules = _ler("packaging", "obs", "debian.rules")
     assert "\tdh_auto_install --destdir=debian/tmp\n" in rules
+    assert "cp -a debian/python3-sys-inspector/. debian/tmp/" in rules
     assert "PYBUILD_DESTDIR" not in rules
+
+
+def test_ubuntu_usa_o_binario_do_bpftool_e_nao_o_script():
+    rules = _ler("packaging", "obs", "debian.rules")
+    assert "$(wildcard /usr/lib/linux-tools/*/bpftool)" in rules
