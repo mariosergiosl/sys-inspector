@@ -98,3 +98,29 @@ def test_arquivos_do_obs_em_ascii():
         dados = io.open(os.path.join(OBS, nome), "rb").read()
         assert all(b < 128 for b in dados), nome
         assert b"\r" not in dados, nome
+
+
+def test_sem_btf_o_agente_exige_o_bcc_e_nao_gera_o_objeto():
+    """Leap 15.3 (kernel 5.3, sem BTF): a regra e pelo kernel, 15.4 em diante tem CO-RE."""
+    spec = _ler("sys-inspector.spec")
+    assert "%if 0%{?sle_version} && 0%{?sle_version} < 150400\n%global with_core 0" in spec
+    agente = spec.split("%package agent")[1].split("%description agent")[0]
+    sem = agente.split("%else\n# Kernel sem BTF")[1].split("%endif")[0]
+    assert "Requires:       python3-bcc" in sem and "libbpf" not in sem
+    build = spec.split("%build")[1].split("%install")[0]
+    assert build.index("%if %{with_core}") < build.index("test -s src/probes/core/base_trace.bpf.o")
+    instalacao = spec.split("%install")[1].split("%pre")[0]
+    assert "%if %{with_core}\ninstall -m 0644 src/probes/core/base_trace.bpf.o" in instalacao
+
+
+def test_sle15_usa_o_clang_17_e_fora_da_suse_sem_debugsource():
+    spec = _ler("sys-inspector.spec")
+    assert "%global core_make CLANG=clang-17 LLVM_STRIP=llvm-strip-17" in spec
+    assert "BuildRequires:  clang17" in spec
+    assert "%if !0%{?suse_version}\n%global debug_package %{nil}" in spec
+
+
+def test_debian_instala_em_debian_tmp():
+    rules = _ler("packaging", "obs", "debian.rules")
+    assert "\tdh_auto_install --destdir=debian/tmp\n" in rules
+    assert "PYBUILD_DESTDIR" not in rules

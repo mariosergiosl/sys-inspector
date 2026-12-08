@@ -4,6 +4,24 @@
 # AUTHOR: Mario Luz
 # ==============================================================================
 
+# [F-081] Objeto CO-RE so onde o kernel tem BTF. SLE/Leap 15 SP3 e anteriores
+# (kernel 5.3) nao tem: o agente usa o BCC, que passa a ser exigido. A regra e
+# pelo kernel, nao pela versao: 15.4 em diante (kernel 5.14) tem BTF.
+%if 0%{?sle_version} && 0%{?sle_version} < 150400
+%global with_core 0
+%else
+%global with_core 1
+%endif
+# Fora da SUSE o rpmbuild gera um pacote debugsource, que sai vazio: o unico
+# binario e o objeto eBPF, sem fontes C de espaco de usuario (Fedora 45).
+%if !0%{?suse_version}
+%global debug_package %{nil}
+%endif
+# SLE 15: o clang padrao e o 7, que nao conhece preserve_access_index (CO-RE).
+%if 0%{?suse_version} && 0%{?suse_version} < 1600
+%global core_make CLANG=clang-17 LLVM_STRIP=llvm-strip-17
+%endif
+
 Name:           sys-inspector
 Version:        2.0.0
 Release:        1%{?dist}
@@ -29,16 +47,25 @@ Source0:        %{name}-%{version}.tar.gz
 BuildRequires:  python3-devel
 BuildRequires:  python3-setuptools
 BuildRequires:  systemd-rpm-macros
+%if 0%{?suse_version}
+BuildRequires:  fdupes
+%endif
+%if %{with_core}
+%if 0%{?suse_version} && 0%{?suse_version} < 1600
+BuildRequires:  clang17
+BuildRequires:  llvm17
+%else
 BuildRequires:  clang
 BuildRequires:  llvm
+%endif
 BuildRequires:  bpftool
 BuildRequires:  libbpf-devel
 BuildRequires:  xz
 %if 0%{?suse_version}
-BuildRequires:  fdupes
 # BTF do kernel para o vmlinux.h, quando a maquina de construcao nao expoe
 # /sys/kernel/btf/vmlinux (AUD-121): o vmlinux do pacote do kernel tem a secao .BTF.
 BuildRequires:  kernel-default
+%endif
 %endif
 
 # ------------------------------------------------------------------------------
@@ -88,14 +115,20 @@ Summary:        Sys-Inspector collection agent (eBPF)
 Requires:       %{name} = %{version}-%{release}
 # [D-051] CO-RE e o motor padrao: libbpf e o objeto pronto, sem compilador e sem
 # cabecalhos no host. BCC e kernel-devel ficam como reserva para kernel sem BTF.
+%if %{with_core}
 %if 0%{?suse_version}
 Requires:       libbpf1
 %else
 Requires:       libbpf
 %endif
-Requires:       binutils
 Recommends:     python3-bcc
 Recommends:     kernel-devel
+%else
+# Kernel sem BTF: o BCC e o unico motor (F-081).
+Requires:       python3-bcc
+Requires:       kernel-devel
+%endif
+Requires:       binutils
 %if 0%{?suse_version}
 Recommends:     %{name}-scenarios = %{version}-%{release}
 %endif
@@ -166,6 +199,7 @@ each scenario is declared alongside it.
 %endif
 # [F-081] bpftool fica em /usr/sbin, fora do PATH do usuario de construcao do
 # OBS: chamado pelo caminho encontrado.
+%if %{with_core}
 BPFTOOL=$(command -v bpftool || echo /usr/sbin/bpftool)
 # [D-051] Objeto CO-RE das sondas. vmlinux.h vem do BTF do kernel da maquina de
 # construcao; o CO-RE ajusta os deslocamentos no host na hora da carga. Sem BTF
@@ -173,7 +207,7 @@ BPFTOOL=$(command -v bpftool || echo /usr/sbin/bpftool)
 # [AUD-121] Sem BTF nenhum, a construcao PARA: um pacote agent sem o objeto
 # CO-RE passaria por bom e o agente cairia sempre no BCC sem ninguem saber.
 if [ -r /sys/kernel/btf/vmlinux ]; then
-    make -C src/probes/core BPFTOOL="$BPFTOOL"
+    make -C src/probes/core BPFTOOL="$BPFTOOL" %{?core_make}
 else
     VMLINUX_XZ=$(ls /boot/vmlinux-*.xz 2>/dev/null | head -n 1)
     if [ -z "$VMLINUX_XZ" ]; then
@@ -183,9 +217,10 @@ else
     xz -dc "$VMLINUX_XZ" > vmlinux.bruto
     "$BPFTOOL" btf dump file vmlinux.bruto format c > src/probes/core/vmlinux.h
     rm -f vmlinux.bruto
-    make -C src/probes/core BPFTOOL="$BPFTOOL"
+    make -C src/probes/core BPFTOOL="$BPFTOOL" %{?core_make}
 fi
 test -s src/probes/core/base_trace.bpf.o
+%endif
 
 %install
 %if 0%{?suse_version}
@@ -211,7 +246,9 @@ if [ -f %{buildroot}/etc/systemd/system/sys-inspector-server.service ]; then
 fi
 # Objeto CO-RE no subpacote agent (procurado tambem aqui por backend_core.py).
 mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
+%if %{with_core}
 install -m 0644 src/probes/core/base_trace.bpf.o %{buildroot}%{_prefix}/lib/sys-inspector/
+%endif
 %if 0%{?suse_version}
 # SUSE convention: rc symlink for the service (rcsys-inspector -> service),
 # fixes rpmlint suse-missing-rclink. O diretorio vem antes dos dois links: o
