@@ -55,7 +55,7 @@ def test_nomes_de_pacote_por_familia():
     suse = "".join(_blocos_suse(spec))
     for so_suse in ("python3-PyYAML", "libbpf1", "kernel-default", "fdupes", "rcsys-inspector"):
         assert so_suse in suse, so_suse
-    assert "Requires:       python3-pyyaml" in spec and "Requires:       libbpf\n" in spec
+    assert "Requires:       python3-pyyaml" in spec and "Requires:       libbpf >= 1.0\n" in spec
     assert "%systemd_post sys-inspector.service" in spec
 
 
@@ -135,3 +135,38 @@ def test_debian_instala_em_debian_tmp():
 def test_ubuntu_usa_o_binario_do_bpftool_e_nao_o_script():
     rules = _ler("packaging", "obs", "debian.rules")
     assert "$(wildcard /usr/lib/linux-tools/*/bpftool)" in rules
+
+
+def test_libbpf_minimo_1_0_no_agente_fora_da_suse_e_no_debian():
+    """O Oracle Linux 9 sem CodeReady oferece libbpf 0.6; as sondas exigem 1.0."""
+    spec = _ler("sys-inspector.spec")
+    assert "Requires:       libbpf\n" not in spec
+    controle = _ler("packaging/obs/debian.control")
+    assert "libbpf1 (>= 1.0)" in controle
+
+
+def test_servidor_exige_werkzeug_e_sugere_psycopg2():
+    """O servidor importa so werkzeug.security (e psycopg2 com PostgreSQL), nunca o Flask."""
+    spec = _ler("sys-inspector.spec")
+    servidor = spec.split("%package server")[1].split("%description server")[0]
+    assert "Requires:       python3-Werkzeug" in servidor
+    assert "Suggests:       python3-psycopg2" in servidor
+    assert "Flask" not in servidor
+    setup = _ler("setup.py")
+    extras = setup.split("extras_require")[1].split("}")[0]
+    assert "'server': ['werkzeug']" in extras and "flask" not in extras.lower()
+
+
+def test_postinst_debian_fecha_o_config_em_0640():
+    """Equivalente ao %attr(0640) do RPM: o config.yaml cita arquivos de segredo."""
+    post = _ler("packaging/obs/debian.sys-inspector.postinst")
+    bloco = post.split('if [ "$1" = configure ]; then')[1].split("#DEBHELPER#")[0]
+    assert "chmod 0640 /etc/sys-inspector/config.yaml" in bloco
+    assert "[ -f /etc/sys-inspector/config.yaml ]" in bloco
+
+
+def test_spec_sem_vocabulario_antigo():
+    """Descricoes e comentarios do spec, fora do changelog."""
+    spec = _ler("sys-inspector.spec").split("%changelog")[0]
+    for termo in ("em campo", "custo real", "Fleet", "fleet"):
+        assert termo not in spec, termo

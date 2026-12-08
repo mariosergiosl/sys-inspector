@@ -23,7 +23,7 @@ RPM (openSUSE e SLE, repositório do OBS `home:mariosergiosl:sys-inspector`):
 | --- | --- | --- |
 | `sys-inspector` | comum aos dois | `python3-cryptography`, `python3-PyYAML` |
 | `sys-inspector-agent` | agente | `libbpf1`, `binutils`; recomenda `python3-bcc`, `kernel-devel` |
-| `sys-inspector-server` | servidor | `python3-Flask` |
+| `sys-inspector-server` | servidor | `python3-Werkzeug`; sugere `python3-psycopg2` |
 | `sys-inspector-scenarios` | cenários de teste (Chaos Maker) | `iproute2`, para o `tc` |
 
 ```bash
@@ -48,11 +48,11 @@ As capturas são cifradas no agente com a chave pública do analista, e só quem
 par uma vez, na máquina que vai guardar a chave privada:
 
 ```bash
-python3 tools/generate_keys.py
+generate_keys.py --output-dir /etc/sys-inspector
 ```
 
-O script grava `conf/private_key.pem` e `conf/public_key.pem` na pasta do projeto; copie-os para os
-caminhos abaixo.
+Instalado pelo pacote, o script grava em `/etc/sys-inspector` por padrão (pasta em 0750, chave privada em 0600);
+na árvore de código (`python3 tools/generate_keys.py`), em `conf/`. Copie as chaves para os caminhos abaixo.
 
 - `security.public_key_path`: em todos os agentes e no servidor.
 - `security.private_key_path`: só onde os relatórios são gerados (o servidor). Nunca copie para um agente.

@@ -166,7 +166,7 @@ def test_the_version_module_imports_nothing():
 def test_pypi_offers_the_same_roles():
     setup = io.open(SETUP, encoding="utf-8").read()
     assert "extras_require" in setup
-    assert "'server': ['flask']" in setup
+    assert "'server': ['werkzeug']" in setup
 
 
 def test_pypi_core_does_not_pull_the_web_server():

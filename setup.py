@@ -86,10 +86,10 @@ setup(
         'agent': [],
         # Recebe, guarda e apresenta. Nunca precisa de eBPF: o modo servidor
         # roda sem bcc instalado, e isso ja foi validado em campo.
-        'server': ['flask'],
+        'server': ['werkzeug'],
         # Conveniencia para uma unica maquina fazendo os dois papeis, como um
         # laboratorio ou uma instalacao pequena.
-        'all': ['flask'],
+        'all': ['werkzeug'],
     },
 
     classifiers=[

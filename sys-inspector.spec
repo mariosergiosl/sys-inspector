@@ -83,12 +83,12 @@ BuildRequires:  kernel-default
 # DEPENDENCIAS POR PAPEL
 #
 # O pacote base carrega apenas o que TODO papel precisa. Antes ele exigia tudo,
-# e o resultado media-se em campo: um agente instalado no gateway trouxe doze
+# e o resultado foi medido: um agente instalado no gateway trouxe doze
 # pacotes de servidor web (Flask, Jinja2, Werkzeug, Babel e cadeia) para um host
 # sob inspecao que jamais os usaria, enquanto o servidor era obrigado a instalar
 # bcc e os cabecalhos do kernel que nunca carregou.
 #
-# Nos dois casos o custo real nao e disco: e superficie de ataque acrescentada
+# Nos dois casos o custo nao e disco: e superficie de ataque acrescentada
 # onde nao ha funcao que a justifique, justamente pela ferramenta que existe
 # para reduzi-la.
 # ------------------------------------------------------------------------------
@@ -112,9 +112,9 @@ It provides real-time analysis of:
 - Network Connections (TCPv4)
 - Memory Usage (RSS vs VSZ)
 - Security Contexts (SSH Origin, Sudo, AppArmor)
-- Multi-Agent Fleet Monitoring (Web Dashboard)
+- Multi-Agent Host Monitoring (Web Dashboard)
 - Forensic Time Machine (Historical Snapshots)
-It ships a Multi-Agent architecture, Fleet View, FHS compliant paths and
+It ships a Multi-Agent architecture, Hosts View, FHS compliant paths and
 native systemd integration.
 Designed for SREs and Forensic Analysts.
 
@@ -130,7 +130,7 @@ Requires:       %{name} = %{version}-%{release}
 %if 0%{?suse_version}
 Requires:       libbpf1
 %else
-Requires:       libbpf
+Requires:       libbpf >= 1.0
 %endif
 Recommends:     python3-bcc
 Recommends:     kernel-devel
@@ -161,13 +161,14 @@ already been collected on it.
 # ------------------------------------------------------------------------------
 %if 0%{?suse_version}
 %package server
-Summary:        Sys-Inspector central server (fleet, ingestion, reports)
+Summary:        Sys-Inspector central server (hosts, ingestion, reports)
 BuildArch:      noarch
 Requires:       %{name} = %{version}-%{release}
-Requires:       python3-Flask
+Requires:       python3-Werkzeug
+Suggests:       python3-psycopg2
 
 %description server
-Server side of Sys-Inspector: receives captures from the fleet, stores them and
+Server side of Sys-Inspector: receives captures from the agents, stores them and
 renders the forensic reports.
 
 Requires no eBPF and no kernel headers. The server never opens a connection to
@@ -317,7 +318,7 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 # main.py importa o controlador sob demanda, de modo que o modo servidor nunca
 # toca no codigo de eBPF e vice-versa. Dividir os arquivos criaria dois lugares
 # para a mesma logica; o que se divide sao as DEPENDENCIAS, que e onde esta o
-# custo real.
+# custo.
 # ------------------------------------------------------------------------------
 %files
 %defattr(-,root,root,-)

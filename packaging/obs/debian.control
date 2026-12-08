@@ -18,7 +18,7 @@ Description: System inspector and forensic tool using eBPF (common files)
 
 Package: sys-inspector-agent
 Architecture: any
-Depends: ${misc:Depends}, sys-inspector (= ${source:Version}), libbpf1, binutils
+Depends: ${misc:Depends}, sys-inspector (= ${source:Version}), libbpf1 (>= 1.0), binutils
 Recommends: python3-bpfcc
 Description: Sys-Inspector collection agent (eBPF)
  Attaches eBPF probes and captures process, file and network activity on the

@@ -23,7 +23,7 @@ RPM (openSUSE and SLE, OBS repository `home:mariosergiosl:sys-inspector`):
 | --- | --- | --- |
 | `sys-inspector` | common to both | `python3-cryptography`, `python3-PyYAML` |
 | `sys-inspector-agent` | agent | `libbpf1`, `binutils`; recommends `python3-bcc`, `kernel-devel` |
-| `sys-inspector-server` | server | `python3-Flask` |
+| `sys-inspector-server` | server | `python3-Werkzeug`; suggests `python3-psycopg2` |
 | `sys-inspector-scenarios` | test scenarios (Chaos Maker) | `iproute2` for `tc` |
 
 ```bash
@@ -48,11 +48,11 @@ Captures are encrypted on the agent with the analyst public key and only the hol
 them. Generate the pair once, on the machine that will hold the private key:
 
 ```bash
-python3 tools/generate_keys.py
+generate_keys.py --output-dir /etc/sys-inspector
 ```
 
-The script writes `conf/private_key.pem` and `conf/public_key.pem` under the project folder; copy them to
-the paths below.
+Installed from the package, the script writes to `/etc/sys-inspector` by default (folder 0750, private key 0600);
+in a source tree (`python3 tools/generate_keys.py`), to `conf/`. Copy the keys to the paths below.
 
 - `security.public_key_path`: on every agent and on the server.
 - `security.private_key_path`: only where reports are rendered (the server). Never copy it to an agent.

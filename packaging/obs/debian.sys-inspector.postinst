@@ -3,5 +3,9 @@ set -e
 # Pastas de estado e de log so para root, como no RPM.
 if [ "$1" = configure ]; then
     chmod 0750 /var/lib/sys-inspector /var/log/sys-inspector /var/log/sys-inspector/reports
+    # Como o %attr(0640) do RPM: o config.yaml cita arquivos de segredo.
+    if [ -f /etc/sys-inspector/config.yaml ]; then
+        chmod 0640 /etc/sys-inspector/config.yaml
+    fi
 fi
 #DEBHELPER#
