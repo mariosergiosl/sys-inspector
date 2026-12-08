@@ -83,7 +83,7 @@ def test_faixa_como_ler_com_as_seis_abas():
 def test_tabelas_na_largura_toda_e_estado_sem_quebra():
     assert re.search(r"\.vuln-tab, \.coleta-tab, \.controles-tab \{ width:100%; \}", CSS_BASE)
     assert "td.col-estado { white-space:nowrap" in CSS_BASE
-    html, _ = hr.render_coleta_e_custodia({})
+    html, _, _ = hr.render_coleta_e_custodia({})
     assert "coleta-tab" in html and "<td class='col-estado'>" in html
 
 
@@ -124,7 +124,7 @@ def test_pilulas_de_prioridade_gravidade_e_estado():
                            "prioridade": "alta", "gravidade": "Important"}, set())
     assert "<span class='pilula' style='background:#ff8c42'" in vuln
     assert vuln.count("class='pilula'") == 2
-    html, _ = hr.render_coleta_e_custodia({})
+    html, _, _ = hr.render_coleta_e_custodia({})
     assert "<td class='col-estado'><span class='pilula'" in html
     assert ".pilula {" in CSS_BASE
 
@@ -135,7 +135,7 @@ def test_controles_em_cartao_por_tecnica():
              "cis_estado": "fora da base", "csf": None}
     bloco = hr._bloco_da_tecnica(linha, {})
     assert bloco.startswith("<details class='ctl-card' id='ctl-T1014'>")
-    assert "<div class='ctl-grade'>" in bloco and bloco.count("class='ctl-tit'") == 4
+    assert "<div class='ctl-grade'>" in bloco and bloco.count("class='ctl-tit'") == 6  # UX-043: O que fazer + LGPD
     assert ".ctl-grade { display:grid;" in CSS_BASE
 
 
@@ -206,7 +206,7 @@ def test_afericao_recolhida_e_aberta_so_com_falha():
 
 
 def test_normas_no_topo_da_aba_coleta():
-    html, _ = hr.render_coleta_e_custodia({})
+    html, _, _ = hr.render_coleta_e_custodia({})
     assert html.index("Normas e base de cada uma") < html.index("<table")
 
 

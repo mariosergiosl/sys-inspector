@@ -355,17 +355,60 @@ def aferir(chaos_check, processos, findings):
             "duracao": chaos_check.get("duracao")}
 
 
+# [UX-043] Modulo do cenario (o codigo que o log do chaos_maker usa em
+# "[NET] SKIPPED") que cria cada artefato, para o motivo de "nao gerado" sair
+# na propria linha da tabela.
+_MODULO_DO_ARTEFATO = (
+    ("artifact_net.py", "NET"), ("artifact_fw.py", "FW"), ("artifact_io.py", "DISK"),
+    ("artifact_unsafe.py", "PROC"), ("artifact_zombie.py", "PROC"), ("nice_test_low", "PROC"),
+    ("deleted_sleep", "PROC"), ("artifact_fano.py", "EDR"), ("fake_edr", "EDR"),
+    ("victim_loader", "EDR"), ("kryptominer", "GPU"), ("probe_f436_", "PROBES"),
+    ("atomic_", "ATOMIC"), ("si_chaos_renomeado", "ATOMIC"), ("sysinspector_demo_hide", "ROOTKIT"),
+)
+
+
+def modulo_do_artefato(nome):
+    """Codigo do modulo do cenario que cria o artefato, ou '' se desconhecido."""
+    for prefixo, modulo in _MODULO_DO_ARTEFATO:
+        if (nome or "").startswith(prefixo):
+            return modulo
+    return ""
+
+
+def motivo_nao_gerado(linha, afericao, idioma=None):
+    """
+    [UX-043] Por que o artefato nao foi gerado, para a propria linha: falta de
+    ferramenta, erro ou modulo pulado (do log da rodada), ou fora da janela.
+    """
+    from src.core.i18n import t
+    if linha.get("tool_missing") and linha.get("requires"):
+        return t("sem %s no host", idioma) % linha["requires"]
+    modulo = modulo_do_artefato(linha.get("artifact"))
+    erros = afericao.get("erros") or {}
+    pulados = afericao.get("pulados") or {}
+    if modulo and modulo in erros:
+        return t("erro no modulo: %s", idioma) % erros[modulo]
+    if modulo and modulo in pulados:
+        motivo = pulados[modulo]
+        if motivo and motivo != "pulado":
+            return t("modulo pulado: %s", idioma) % motivo
+        return t("modulo pulado nesta rodada", idioma)
+    return t("nao estava em execucao na janela da captura", idioma)
+
+
 def render_aferimento(afericao):
     """Bloco do termometro no relatorio da captura de cenario."""
     if afericao is None:
         return ""
     simbolo = {OK: ("detectado", "#6bcB77"),
-               NAO_GERADO: ("nao gerado", "#999"),
+               NAO_GERADO: ("nao gerado", "#ababab"),
                NAO_VISTO: ("NAO DETECTADO", "#ff4d4d"),
                SEM_ROTULO: ("visto sem o sinal esperado", "#ffd166")}
     linhas = ""
     for l in afericao["linhas"]:
-        rot, cor = simbolo.get(l["state"], (_esc(l["state"]), "#888"))
+        rot, cor = simbolo.get(l["state"], (_esc(l["state"]), "#949494"))
+        if l["state"] == NAO_GERADO:
+            rot = "%s (%s)" % (rot, _esc(motivo_nao_gerado(l, afericao)))
         obs = l["description"]
         if l["state"] == SEM_ROTULO:
             obs += " (esperava %s)" % l.get("expected_label")

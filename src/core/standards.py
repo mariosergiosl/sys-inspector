@@ -25,6 +25,9 @@
 
 ATENDIDO = "atendido"
 PROBLEMA = "com problema"
+# [UX-043] Fato que pede leitura sem invalidar a evidencia: coletor opcional
+# desligado, captura com o cenario de teste, descarte pontual do buffer.
+ATENCAO = "atencao"
 NAO_MEDIDO = "nao medido"
 
 NORMAS = {
@@ -146,7 +149,7 @@ def _medir_volatilidade(data):
         return NAO_MEDIDO, "; ".join(partes)
     if perdidos:
         partes.append("%d evento(s) descartado(s) pelo kernel" % perdidos)
-        return PROBLEMA, "; ".join(partes)
+        return ATENCAO, "; ".join(partes)
     # Rede e o segundo item mais volatil (RFC 3227, 2.1): sem ela, a ordem de
     # volatilidade nao foi cumprida inteira (AUD-090).
     if not tem_rede:
@@ -158,9 +161,15 @@ def _medir_coletores(data):
     desfecho = (data or {}).get("collector_outcome")
     if not desfecho:
         return NAO_MEDIDO, "captura sem registro do desfecho de cada coletor"
-    falhas = [d.get("coletor") for d in desfecho if d.get("situacao") != "concluido"]
+    # [UX-043] So falha e recusa sao problema; "nao executado" e coletor
+    # opcional desligado ou sem o que precisava, e vira atencao.
+    falhas = [d.get("coletor") for d in desfecho
+              if d.get("situacao") not in ("concluido", "nao executado")]
     if falhas:
         return PROBLEMA, "coletor(es) sem conclusao: %s" % ", ".join(str(f) for f in falhas)
+    fora = [d.get("coletor") for d in desfecho if d.get("situacao") == "nao executado"]
+    if fora:
+        return ATENCAO, "coletor(es) nao executado(s): %s" % ", ".join(str(f) for f in fora)
     return ATENDIDO, "%d coletor(es) concluido(s), cada um com o desfecho registrado" % len(desfecho)
 
 
@@ -180,8 +189,8 @@ def _medir_alteracao(data):
     texto = ("o agente nao grava relatorio nem arquivo de trabalho no host inspecionado "
              "(propriedade do projeto, D-025)")
     if tipo == "chaos" or (data or {}).get("scenario_observed"):
-        return PROBLEMA, ("captura feita com o cenario de teste em execucao: o host foi "
-                          "alterado de proposito pelo teste")
+        return ATENCAO, ("captura feita com o cenario de teste em execucao: o host foi "
+                         "alterado de proposito pelo teste")
     return NAO_MEDIDO, texto + "; nao ha medicao por captura"
 
 

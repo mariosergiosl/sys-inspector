@@ -16,6 +16,7 @@
 import re
 import datetime
 import html as html_lib
+from urllib.parse import quote as urlquote
 from src.exporters.web_assets import (HTML_TEMPLATE, CSS_BASE, JS_BLOCK,
                                       _JS_COLUNAS_CORE,
                                       LEGEND_HTML, FILTER_BAR_HTML,
@@ -25,6 +26,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                CONF_CONFIRMED,
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
 from src.core import risk
+from src.core.i18n import t
 from src.core import badges as badges_reg
 from src.core.attack import describe, technique_url, used_techniques
 
@@ -2192,6 +2194,34 @@ def _fonte_vuln(entrada):
              .strftime("%Y-%m-%d %H:%M")), _esc((entrada.get("sha256") or "")[:16])))
 
 
+# [UX-043] Rotulo da prioridade na tela e a acao pratica de cada uma; as
+# chaves internas (planejar, conferir) ficam, por compatibilidade com o banco,
+# o CSV e o JSON.
+_ROTULO_PRIORIDADE = {"imediata": "Imediata", "alta": "Alta", "planejar": "Planejar patch",
+                      "conferir": "Conferir origem"}
+_ACAO_PRIORIDADE = {
+    "imediata": "Corrigir agora",
+    "alta": "Priorizar o patch",
+    "planejar": "Agendar na proxima manutencao",
+    "conferir": "Verificar se o mantenedor ou o repositorio aplicou o patch",
+}
+
+
+def _pilula_prioridade(prio):
+    """Selo da prioridade com o rotulo da tela e a acao no tooltip."""
+    dica = "%s. %s: %s" % (t(_ACAO_PRIORIDADE.get(prio, "")), t("Criterio"),
+                           _TEXTO_PRIORIDADE.get(prio, ""))
+    return _pilula(t(_ROTULO_PRIORIDADE.get(prio, prio)), _COR_PRIORIDADE.get(prio, "#a0a0a0"), dica)
+
+
+def _resumo_das_acoes():
+    """[UX-043] Quatro linhas no topo: cada prioridade e a acao pratica."""
+    return ("<div class='vuln-acoes' style='margin:6px 0;font-size:12px'>%s</div>"
+            % "".join("<div>%s <span>%s</span></div>"
+                      % (_pilula_prioridade(p), _esc(t(_ACAO_PRIORIDADE[p])))
+                      for p in ("imediata", "alta", "planejar", "conferir")))
+
+
 def _linha_vuln(linha, escutando):
     cve = linha.get("cve") or ""
     uso = linha.get("em_uso") or []
@@ -2263,8 +2293,7 @@ def _linha_vuln(linha, escutando):
             "<td>%s</td><td title='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
             % (_esc(cve), 1 if kev else 0, 1 if n_proc else 0, 1 if rede else 0,
                _esc(",".join(str(p) for p in pids)),
-               _pilula(prio, _COR_PRIORIDADE.get(prio, "#a0a0a0"),
-                       _TEXTO_PRIORIDADE.get(prio, "")),
+               _pilula_prioridade(prio),
                _esc(url), _esc(cve),
                _pilula(linha.get("gravidade") or "sem dado",
                        _COR_GRAVIDADE.get((linha.get("gravidade") or "").lower(), "#a0a0a0")),
@@ -2334,7 +2363,7 @@ def render_vulnerabilidades(resultado, process_tree=None):
         extra = ("<details class='det-recolhido'><summary>A conferir: versao menor que a "
                  "corrigida, pacote assinado por outra chave (%d)</summary>%s</details>"
                  % (len(conferir), _tabela_vuln(conferir, escutando)))
-    return (cab + fontes + filtros + corpo + extra
+    return (cab + _resumo_das_acoes() + fontes + filtros + corpo + extra
             + _copias_apagadas(resultado.get("copias_apagadas")), len(vulneraveis))
 
 
@@ -2442,9 +2471,9 @@ def render_attack_panel(findings, controles=None):
                                   "falta e a legenda.")
         # Selo de tatica destacado, colorido para leitura rapida do estagio.
         taticas_selos = ""
-        for t in [x.strip() for x in (tactic or "").split(",") if x.strip()]:
+        for tac in [x.strip() for x in (tactic or "").split(",") if x.strip()]:
             taticas_selos += ("<span class='atk-tac-badge'>%s</span>"
-                              % _esc(t))
+                              % _esc(tac))
         # Link de volta: da tecnica para os achados que a citam (acoplamento
         # bidirecional). So aparece quando ha achados desta captura citando-a.
         back = ""
@@ -2517,8 +2546,8 @@ def render_attack_panel(findings, controles=None):
     por_tatica = {}
     for tid in ids:
         info = describe(tid)
-        for t in [x.strip() for x in ((info[1] if info else "") or "-").split(",") if x.strip()]:
-            por_tatica.setdefault(t, []).append(tid)
+        for tac in [x.strip() for x in ((info[1] if info else "") or "-").split(",") if x.strip()]:
+            por_tatica.setdefault(tac, []).append(tid)
     colunas = sorted(por_tatica, key=lambda t: (ordem_taticas.index(t)
                                                 if t in ordem_taticas else 99, t))
     # [UX-035] Legenda curta logo acima dos quadradinhos.
@@ -2700,14 +2729,49 @@ def render_escalada(esc):
                _esc(alvo), _esc(esc.get("achados_novos", "?")), _esc(teto)))
 
 
+def _contador_de_findings(acima_de_info, so_info):
+    """
+    [UX-043] Contador da aba Findings, com o tooltip dizendo que ele soma so os
+    achados acima de Info e quantos registros Info ficaram de fora.
+    """
+    if not acima_de_info:
+        return ""
+    dica = t("%d achado(s) acima de Info; %d registro(s) Info nao entram nesta contagem") % (
+        acima_de_info, so_info)
+    return "<span class='tab-count' title='%s'>%d</span>" % (_esc(dica), acima_de_info)
+
+
 MAX_REGISTROS_NA_TELA = 200
 
 
-def render_eventos_entre_capturas(bloco, perdidos=None):
+def _celula_pid_fora_da_janela(pid, pids_da_arvore):
+    """
+    [UX-043] PID de um evento fora da janela: link para a aba Processes quando
+    o processo esta na arvore da captura; "PID n (encerrado)" quando ja tinha
+    terminado; o numero puro quando a arvore nao foi informada.
+    """
+    if pid in (None, ""):
+        return ""
+    if pids_da_arvore is None:
+        return _esc(pid)
+    if str(pid) in pids_da_arvore:
+        return ("<span class='fnd-pivot' data-pids='%s' title='%s' onclick=\"pivotToProcess("
+                "this.dataset.pids); event.stopPropagation();\">%s</span>"
+                % (_esc(pid), _esc(t("Abrir o processo na aba Processes")), _esc(pid)))
+    return ("<span style='color:#a0a0a0' title='%s'>%s</span>"
+            % (_esc(t("O processo terminou antes da captura e nao esta na arvore")),
+               _esc(t("PID %s (encerrado)") % pid)))
+
+
+def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     """
     [F-241, C-155] O que as sondas viram fora da janela desde a captura
     anterior. Sem o bloco (agente antigo ou modo captura), diz que nao foi
     observado, que e diferente de nada ter acontecido (D-020).
+
+    PARAMETER pids_da_arvore: PIDs (texto) presentes na arvore da captura,
+              para o PID de cada evento virar link (UX-043); None mantem o
+              numero puro.
     """
     perda = ""
     try:
@@ -2731,7 +2795,7 @@ def render_eventos_entre_capturas(bloco, perdidos=None):
         "<td>%s</td><td>%s</td></tr>"
         % (" style='color:#ff8c42'" if r.get("gatilho") else "",
            _esc(_fmt_epoch(r.get("ts"))), _esc(r.get("descricao") or r.get("tipo")),
-           _esc(r.get("pid")), _esc(r.get("comm") or ""),
+           _celula_pid_fora_da_janela(r.get("pid"), pids_da_arvore), _esc(r.get("comm") or ""),
            _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()))
         for r in sorted(regs, key=lambda r: (not r.get("gatilho"), r.get("ts") or 0)
                         )[:MAX_REGISTROS_NA_TELA])
@@ -3017,7 +3081,8 @@ def generate_report(inventory, process_tree, output_file, version,
         findings_html = (
             render_escalada(inventory.get('escalation'))
             + render_eventos_entre_capturas(inventory.get('eventos_entre_capturas'),
-                                            inventory.get('eventos_perdidos'))
+                                            inventory.get('eventos_perdidos'),
+                                            set(str(p) for p in getattr(process_tree, 'nodes', {}) or {}))
             + render_custodia_da_captura(inventory.get('custody_capture'))
             + render_aferimento(aferir(inventory.get('chaos_check'),
                                        inventory.get('processes'), findings))
@@ -3029,7 +3094,7 @@ def generate_report(inventory, process_tree, output_file, version,
             + render_findings_panel(findings))
         # Contagem de achados que exigem atencao, exibida na propria aba.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)
-        findings_badge = (f"<span class='tab-count'>{actionable}</span>" if actionable else "")
+        findings_badge = _contador_de_findings(actionable, len(findings) - actionable)
         # Quantas tecnicas ATT&CK distintas esta captura cita, no rotulo da aba.
         n_tec = len(used_techniques(findings))
         # [F-029] Rotulo "ATT&CK (N tecnicas)", decidido em
@@ -3123,18 +3188,34 @@ def _com_aba_de_vulnerabilidades(html, inventory, process_tree):
 # [C-183] ABA COLETA E CUSTODIA
 # ------------------------------------------------------------------------------
 _COR_ESTADO_COLETA = {"atendido": "#6bcB77", "com problema": "#ff4d4d",
-                      "nao medido": "#a0a0a0"}
+                      "atencao": "#ffd166", "nao medido": "#a0a0a0"}
+
+
+def _pilula_coleta(estado):
+    """[UX-043] Selo do estado de coleta, no idioma da tela (td nao se traduz)."""
+    return _pilula(t(estado), _COR_ESTADO_COLETA.get(estado, "#a0a0a0"))
+
+
+def _rotulo_aba_coleta(problemas, avisos):
+    """[UX-043] Rotulo da aba: problemas e avisos contados em separado."""
+    partes = []
+    if problemas:
+        partes.append(t("%d com problema") % problemas)
+    if avisos:
+        partes.append(t("%d aviso(s)") % avisos)
+    return "(%s)" % ", ".join(partes) if partes else ""
 
 
 def render_coleta_e_custodia(data):
     """
     Cada requisito de coleta e custodia (standards.REQUISITOS_DE_COLETA)
     medido nesta captura, com as normas que o pedem e o trecho lido. Devolve
-    (html, numero de requisitos com problema).
+    (html, requisitos com problema, requisitos em atencao).
     """
     from src.core import standards
     linhas = standards.avaliar_coleta(data)
     problemas = sum(1 for l in linhas if l["estado"] == standards.PROBLEMA)
+    avisos = sum(1 for l in linhas if l["estado"] == standards.ATENCAO)
     corpo = []
     for l in linhas:
         refs = "".join(
@@ -3146,8 +3227,7 @@ def render_coleta_e_custodia(data):
         corpo.append(
             "<tr><td>%s</td><td class='col-estado'>%s</td>"
             "<td>%s</td><td>%s</td></tr>"
-            % (_esc(l["fato"]), _pilula(l["estado"], _COR_ESTADO_COLETA.get(l["estado"], "#a0a0a0")),
-               _esc(l["detalhe"]), refs))
+            % (_esc(l["fato"]), _pilula_coleta(l["estado"]), _esc(l["detalhe"]), refs))
     fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(n["titulo"]),
                                                  _esc(n["base"]))
                      for n in standards.NORMAS.values())
@@ -3163,7 +3243,7 @@ def render_coleta_e_custodia(data):
             "<th>Medido nesta captura</th><th>Normas que pedem</th></tr></thead>"
             "<tbody>%s</tbody></table>"
             % (len(standards.NORMAS), fontes, "".join(corpo)))
-    return html, problemas
+    return html, problemas, avisos
 
 
 _ANCORA_ABA_ATTACK_COLETA = '<span class="tab" data-tab="attack"'
@@ -3174,8 +3254,8 @@ def _com_aba_de_coleta(html, inventory):
     if (_ANCORA_ABA_ATTACK_COLETA not in html
             or _ANCORA_PAINEL_PROCESSOS not in html):
         return html
-    conteudo, problemas = render_coleta_e_custodia(inventory)
-    rotulo = ("(%d com problema)" % problemas) if problemas else ""
+    conteudo, problemas, avisos = render_coleta_e_custodia(inventory)
+    rotulo = _rotulo_aba_coleta(problemas, avisos)
     aba = ("<span class=\"tab\" data-tab=\"coleta\" onclick=\"showTab('coleta', this)\">"
            "Coleta e Cust&oacute;dia <span class='tab-count-txt'>%s</span></span>\n            "
            % rotulo)
@@ -3206,6 +3286,38 @@ def _lista_ou_estado(itens, estado, formato, mae=False):
     if mae:
         texto += "<div class='probe-sig'>(pela tecnica-mae)</div>"
     return texto
+
+
+# [UX-043] Bloco operacional do cartao: as acoes do D3FEND agrupadas pelo
+# que o operador faz. As demais taticas (Model, Deceive, Restore) entram em
+# "Outras", com o nome da tatica.
+_GRUPO_OPERACIONAL = (("Detect", "Detectar"), ("Isolate", "Isolar"),
+                      ("Harden", "Endurecer"), ("Evict", "Evitar"))
+
+
+def _bloco_operacional(taticas, tid):
+    """[UX-043] Acoes do D3FEND pelo nome legivel, por grupo, e a volta aos achados."""
+    grupos = dict(_GRUPO_OPERACIONAL)
+    linhas = []
+    for tatica, rotulo in _GRUPO_OPERACIONAL:
+        nomes = sorted(set(v[0] for v in (taticas.get(tatica) or {}).values() if v[0]))
+        if nomes:
+            linhas.append("<div class='ctl-op-linha'><b>%s</b>: %s</div>"
+                          % (_esc(t(rotulo)), _esc(", ".join(nomes))))
+    outras = sorted(set("%s (%s)" % (v[0], tatica) for tatica, defs in taticas.items()
+                        if tatica not in grupos for v in defs.values() if v[0]))
+    if outras:
+        linhas.append("<div class='ctl-op-linha'><b>%s</b>: %s</div>"
+                      % (_esc(t("Outras")), _esc(", ".join(outras))))
+    if not linhas:
+        linhas.append("<div class='probe-sig'>%s</div>"
+                      % _esc(t("Sem acao do D3FEND ligada a esta tecnica")))
+    volta = ("<span class='fnd-pivot' data-tid='%s' "
+             "onclick=\"filterFindingsByTechnique(this.dataset.tid)\" title='%s'>"
+             "&#9664; %s</span>" % (_esc(tid), _esc(t("Mostra os achados que citam esta tecnica")),
+                                    _esc(t("Ver achados"))))
+    return ("<div class='ctl-op'><div class='ctl-tit'>%s</div>%s<div class='fnd-nav'>%s</div></div>"
+            % (_esc(t("O que fazer (MITRE D3FEND)")), "".join(linhas), volta))
 
 
 def _bloco_da_tecnica(linha, subcategorias):
@@ -3289,18 +3401,47 @@ def _bloco_da_tecnica(linha, subcategorias):
     # grade de duas colunas (resposta de um lado, controles do outro).
     # [UX-021] Recolhido: o resumo de uma linha traz a tecnica, as contagens
     # e os botoes; o salto de outra aba abre o cartao (pivotToControls).
+    # [UX-043] Dentro do cartao: o bloco operacional aberto; o detalhe por
+    # tatica e as normas ficam num <details> recolhido.
     return ("<details class='ctl-card' id='ctl-%s'><summary class='ctl-cab'><b>%s</b> "
             "<span class='ctl-nome'>%s</span><span class='ctl-conta'>%s</span>%s</summary>"
+            "%s<details class='det-recolhido ctl-normas'><summary>%s</summary>"
             "<div class='ctl-grade'>"
             "<div><div class='ctl-tit'>Resposta (D3FEND)</div>%s</div>"
             "<div><div class='ctl-tit'>NIST SP 800-53</div>%s"
             "<div class='ctl-tit'>CIS Controls</div>%s"
             "<div class='ctl-tit'>CSF 2.0, ISO/IEC 27001, PCI DSS (pelos controles do 800-53)</div>"
-            "%s</div></div></details>"
-            % (_esc(tid), _esc(tid), _esc(nome), contagem, volta, resposta, nist, cis, via_csf))
+            "%s<div class='ctl-tit'>LGPD</div><div class='probe-sig'>%s</div></div></div>"
+            "</details></details>"
+            % (_esc(tid), _esc(tid), _esc(nome), contagem, volta, _bloco_operacional(taticas, tid),
+               _esc(t("Normas: NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001, PCI DSS e LGPD")),
+               resposta, nist, cis, via_csf,
+               _esc(t("Referencia da ferramenta, no topo da aba"))))
 
 
-def render_controles(resultado):
+def _como_usar_controles(agent_uuid=None):
+    """
+    [UX-043] Faixa "Como usar esta aba" e, com o relatorio servido pelo
+    painel (http ou https), o atalho para a matriz de controles do host.
+    """
+    faixa = ("<div class='vuln-cab ctl-como-usar'><b>%s</b> %s</div>"
+             % (_esc(t("Como usar esta aba:")),
+                _esc(t("abra o cartao da tecnica; o bloco O que fazer traz as acoes do D3FEND "
+                       "(detectar, isolar, endurecer, evitar) e o botao Ver achados volta aos "
+                       "achados que a citam. As normas ficam recolhidas no fim do cartao."))))
+    if not agent_uuid:
+        return faixa
+    return faixa + (
+        "<a class='fnd-pivot ctl-painel' style='display:none' "
+        "href='/relatorios/controles?agente=%s'>%s</a>"
+        "<script>(function(){if(/^https?:$/.test(location.protocol)){"
+        "var a=document.querySelectorAll('.ctl-painel');"
+        "for(var i=0;i<a.length;i++){a[i].style.display='';}}})();</script>"
+        % (_esc(urlquote(str(agent_uuid), safe="")),
+           _esc(t("Matriz de controles deste host no painel"))))
+
+
+def render_controles(resultado, agent_uuid=None):
     """
     Controles e resposta das tecnicas ATT&CK da captura. Devolve (html,
     numero de tecnicas, ou None quando nao avaliado).
@@ -3345,7 +3486,7 @@ def render_controles(resultado):
         tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
     # [F-444] LGPD e fontes sao explicacao: no topo, recolhidas; os cartoes
     # das tecnicas (conteudo) vem depois.
-    html = (cab
+    html = (_como_usar_controles(agent_uuid) + cab
             + "<details class='det-recolhido'><summary>LGPD (Lei 13.709/2018): referencia da "
               "ferramenta, %s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
               "mapeamento publicado da LGPD a partir do ATT&amp;CK; estes artigos sao a "
@@ -3380,7 +3521,7 @@ def _com_aba_de_controles(html, inventory):
     """[C-183] Aba "Controles e Resposta" antes da ATT&CK, por substituicao."""
     if _ANCORA_ABA_ATTACK not in html or _ANCORA_PAINEL_PROCESSOS not in html:
         return html
-    conteudo, contagem = render_controles(inventory.get("controles"))
+    conteudo, contagem = render_controles(inventory.get("controles"), inventory.get("agent_uuid"))
     rotulo = ("(%d t&eacute;cnica%s)" % (contagem, "" if contagem == 1 else "s")
               if contagem is not None else "(nao avaliado)")
     aba = ("<span class=\"tab\" data-tab=\"controles\" onclick=\"showTab('controles', this)\">"

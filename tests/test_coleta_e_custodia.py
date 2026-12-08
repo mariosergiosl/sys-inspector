@@ -61,12 +61,16 @@ def test_captura_completa():
     ({"custody_capture": {"record": {"digest": "x"},
                           "check": {"problemas": ["o elo nao aponta"]}}},
      "integridade", st.PROBLEMA),
-    ({"eventos_perdidos": 37}, "volatilidade", st.PROBLEMA),
+    ({"eventos_perdidos": 37}, "volatilidade", st.ATENCAO),
     ({"processes": []}, "volatilidade", st.NAO_MEDIDO),
     ({"collector_outcome": [{"coletor": "rootkit", "situacao": "falhou"}]}, "coletores",
      st.PROBLEMA),
     ({"collector_outcome": None}, "coletores", st.NAO_MEDIDO),
-    ({"capture_type": "chaos"}, "alteracao", st.PROBLEMA),
+    ({"capture_type": "chaos"}, "alteracao", st.ATENCAO),
+    ({"collector_outcome": [{"coletor": "yara_arquivos", "situacao": "nao executado"}]},
+     "coletores", st.ATENCAO),
+    ({"collector_outcome": [{"coletor": "a", "situacao": "nao executado"},
+                            {"coletor": "b", "situacao": "recusado"}]}, "coletores", st.PROBLEMA),
     ({"agent_uuid": None, "os": {}, "custody_capture": {}}, "identificacao", st.NAO_MEDIDO),
     # AUD-090: conteudo nao conferido por falta da chave do analista nao e "atendido".
     ({"custody_capture": {"record": {"digest": "x"},
@@ -130,7 +134,7 @@ def test_aba_no_relatorio():
         "ATTACK_BADGE", "TABLE_ROWS")))
     html = hr._com_aba_de_coleta(base, _captura(eventos_perdidos=2))
     assert html.index('data-tab="coleta"') < html.index('data-tab="attack"')
-    assert "(1 com problema)" in html
+    assert "(1 aviso(s))" in html
     painel = html.split('data-panel="coleta">', 1)[1]
     assert "RFC 3227" in painel and "art. 158-A" in painel
     assert "Nao e declaracao de conformidade juridica" in painel

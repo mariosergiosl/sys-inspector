@@ -1350,6 +1350,51 @@ INGLES = {
     "Nenhuma vulnerabilidade com prioridade de acao (%s).": "No vulnerability with action priority (%s).",
     "e mais %d na aba Vulnerabilidades do relatorio.":
         "and %d more in the Vulnerabilities tab of the report.",
+    # UX-043: clareza das abas do relatorio
+    "%d achado(s) acima de Info; %d registro(s) Info nao entram nesta contagem":
+        "%d finding(s) above Info; %d Info record(s) are not counted here",
+    "%d aviso(s)": "%d warning(s)",
+    "%d com problema": "%d with a problem",
+    "Abrir o processo na aba Processes": "Open the process in the Processes tab",
+    "Como usar esta aba:": "How to use this tab:",
+    "Criterio": "Criterion",
+    "Matriz de controles deste host no painel": "Control matrix of this host in the dashboard",
+    "Mostra os achados que citam esta tecnica": "Shows the findings that cite this technique",
+    "Normas: NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001, PCI DSS e LGPD":
+        "Standards: NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001, PCI DSS and LGPD",
+    "O processo terminou antes da captura e nao esta na arvore":
+        "The process ended before the capture and is not in the tree",
+    "O que fazer (MITRE D3FEND)": "What to do (MITRE D3FEND)",
+    "Outras": "Others",
+    "PID %s (encerrado)": "PID %s (ended)",
+    "Referencia da ferramenta, no topo da aba": "Tool reference, at the top of the tab",
+    "Sem acao do D3FEND ligada a esta tecnica": "No D3FEND action linked to this technique",
+    "Ver achados": "See findings",
+    "abra o cartao da tecnica; o bloco O que fazer traz as acoes do D3FEND (detectar, isolar, "
+    "endurecer, evitar) e o botao Ver achados volta aos achados que a citam. As normas ficam "
+    "recolhidas no fim do cartao.":
+        "open the technique card; the What to do block lists the D3FEND actions (detect, isolate, harden, "
+        "evict) and the See findings button goes back to the findings that cite it. The standards stay "
+        "collapsed at the end of the card.",
+    "erro no modulo: %s": "module error: %s",
+    "modulo pulado nesta rodada": "module skipped in this run",
+    "modulo pulado: %s": "module skipped: %s",
+    "nao estava em execucao na janela da captura": "was not running during the capture window",
+    "sem %s no host": "no %s on the host",
+    "atendido": "met",
+    "atencao": "attention",
+    "com problema": "with a problem",
+    "Detectar": "Detect",
+    "Isolar": "Isolate",
+    "Endurecer": "Harden",
+    "Evitar": "Evict",
+    "Planejar patch": "Plan the patch",
+    "Conferir origem": "Check the source",
+    "Corrigir agora": "Fix now",
+    "Priorizar o patch": "Prioritize the patch",
+    "Agendar na proxima manutencao": "Schedule for the next maintenance window",
+    "Verificar se o mantenedor ou o repositorio aplicou o patch":
+        "Check whether the maintainer or the repository applied the patch",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
 }
 
@@ -2259,6 +2304,38 @@ PORTUGUES = {
         "Nenhuma vulnerabilidade com prioridade de a\u00e7\u00e3o (%s).",
     "e mais %d na aba Vulnerabilidades do relatorio.":
         "e mais %d na aba Vulnerabilidades do relat\u00f3rio.",
+    "%d achado(s) acima de Info; %d registro(s) Info nao entram nesta contagem":
+        "%d achado(s) acima de Info; %d registro(s) Info n\u00e3o entram nesta contagem",
+    "Criterio":
+        "Crit\u00e9rio",
+    "Mostra os achados que citam esta tecnica":
+        "Mostra os achados que citam esta t\u00e9cnica",
+    "O processo terminou antes da captura e nao esta na arvore":
+        "O processo terminou antes da captura e n\u00e3o est\u00e1 na \u00e1rvore",
+    "Referencia da ferramenta, no topo da aba":
+        "Refer\u00eancia da ferramenta, no topo da aba",
+    "Sem acao do D3FEND ligada a esta tecnica":
+        "Sem a\u00e7\u00e3o do D3FEND ligada a esta t\u00e9cnica",
+    "abra o cartao da tecnica; o bloco O que fazer traz as acoes do D3FEND (detectar, isolar, "
+    "endurecer, evitar) e o botao Ver achados volta aos achados que a citam. As normas ficam "
+    "recolhidas no fim do cartao.":
+        "abra o cart\u00e3o da t\u00e9cnica; o bloco O que fazer traz as a\u00e7\u00f5es do D3FEND "
+        "(detectar, isolar, endurecer, evitar) e o bot\u00e3o Ver achados volta aos achados que a citam. "
+        "As normas ficam recolhidas no fim do cart\u00e3o.",
+    "erro no modulo: %s":
+        "erro no m\u00f3dulo: %s",
+    "modulo pulado nesta rodada":
+        "m\u00f3dulo pulado nesta rodada",
+    "modulo pulado: %s":
+        "m\u00f3dulo pulado: %s",
+    "nao estava em execucao na janela da captura":
+        "n\u00e3o estava em execu\u00e7\u00e3o na janela da captura",
+    "atencao":
+        "aten\u00e7\u00e3o",
+    "Agendar na proxima manutencao":
+        "Agendar na pr\u00f3xima manuten\u00e7\u00e3o",
+    "Verificar se o mantenedor ou o repositorio aplicou o patch":
+        "Verificar se o mantenedor ou o reposit\u00f3rio aplicou o patch",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.":
         "Clique no host para abrir o resumo; o atalho leva \u00e0 captura mais recente dele.",
 }
