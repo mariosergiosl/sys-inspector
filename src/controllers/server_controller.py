@@ -312,7 +312,7 @@ _CSS_IDENTIDADE = _PALETA + (
     ".title h1 span{font-size:0.6em;color:#949494;margin-left:10px}"
     ".subtitle{color:var(--gry);font-size:0.85em;text-transform:uppercase;"
     "letter-spacing:2px;margin-top:4px;font-weight:bold}"
-    ".meta{text-align:right;color:#888;font-size:0.9em}"
+    ".meta{text-align:right;color:#949494;font-size:0.9em}"
     # [F-221] Sem borda. Os botoes de navegacao seguem a mesma linguagem dos
     # icones de acao da tabela: sem caixa, o realce vem da cor no hover. A
     # borda desenhava cinco retangulos competindo com a tabela por atencao.
@@ -1180,10 +1180,10 @@ def _identifica_agente(info, uuid="", compacto=False):
         return ("<span title='%s'><b style='color:#4ec9b0'>%s</b>%s "
                 "<code style='color:#949494;font-size:10px'>%s</code></span>"
                 % (_esc(titulo), _esc(host or "agente ainda nao identificado"),
-                   (" <span style='color:#888;font-size:11px'>&middot; %s</span>" % _esc(ip))
+                   (" <span style='color:#949494;font-size:11px'>&middot; %s</span>" % _esc(ip))
                    if ip else "", _esc(uuid[:8])))
     if not host:
-        return ("<span style='color:#888'>agente ainda nao identificado</span>"
+        return ("<span style='color:#949494'>agente ainda nao identificado</span>"
                 "<div style='color:#949494;font-family:monospace;font-size:10px'>"
                 "%s</div>" % _esc(uuid))
 
@@ -1194,7 +1194,7 @@ def _identifica_agente(info, uuid="", compacto=False):
         detalhe.append(_esc(ip))
 
     return ("<b style='color:#4ec9b0'>%s</b>"
-            "<div style='color:#888;font-size:10px'>%s</div>"
+            "<div style='color:#949494;font-size:10px'>%s</div>"
             "<div style='color:#949494;font-family:monospace;font-size:10px'>%s"
             "</div>"
             % (_esc(host), " &middot; ".join(detalhe) or "sem FQDN e sem IP", _esc(uuid)))
@@ -1534,7 +1534,7 @@ def resumo_visual_da_rodada(contagem):
             "overflow:hidden;background:#333;margin-bottom:6px'>"
             "<div style='width:%d%%;background:#6bcB77'></div>"
             "<div style='width:%d%%;background:#ff4d4d'></div></div>%s"
-            "<span style='color:#888;font-size:11px' title='Regras do conteudo SCAP que nao "
+            "<span style='color:#949494;font-size:11px' title='Regras do conteudo SCAP que nao "
             "fazem parte do perfil avaliado'>%d fora do perfil</span></div>"
             % (taxa, aprov, total, taxa, 100 - taxa if total else 0, cartoes,
                c.get("notselected", 0)))
@@ -1583,7 +1583,7 @@ def tabela_de_regras_violadas(resumo, scap):
             "font-size:11px'>%s</span></td><td>%s</td>"
             "<td>%s<div><code style='color:#949494'>%s</code></div></td><td>%s</td></tr>"
             % (sev, _esc(dom), _esc((r + " " + titulo).lower()), cor, cor, rot, _esc(dom),
-               _esc(titulo) if titulo else "<span style='color:#888'>titulo nao guardado "
+               _esc(titulo) if titulo else "<span style='color:#949494'>titulo nao guardado "
                "nesta rodada</span>", _esc(r),
                "<span style='color:#ff4d4d'>sim</span>" if r in vistas else ""))
     opc_dom = "".join("<option value='%s'>%s</option>" % (_esc(x), _esc(x))
@@ -2052,7 +2052,7 @@ def _selo_comando(ultimo):
         linha_result = ("<div style='color:#949494; font-size:10px'>%s</div>"
                         % _esc(resultado[:70]))
 
-    return ("<div class='cmd-step'%s>%s<span style='color:#888'>%s</span> %s%s</div>"
+    return ("<div class='cmd-step'%s>%s<span style='color:#949494'>%s</span> %s%s</div>"
             % (titulo, frase_do_comando(ultimo), _esc(comando), trilha,
                linha_result))
 
@@ -2536,7 +2536,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                   "Captura anterior, mais antiga que esta" + _sufixo(mais_velha),
                   mais_velha < total),
             ("<span style=\"font-size:11px; font-family:sans-serif; "
-             "color:#888\" title=\"Posicao desta captura na linha do tempo "
+             "color:#949494\" title=\"Posicao desta captura na linha do tempo "
              "deste agente, da mais antiga para a mais recente.\">"
              "captura %d de %d</span>" % (humana, total)),
             _selo_tipo_captura(_tipo_de(pos)),
@@ -3100,7 +3100,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             "a fez.")
                 carimbo = (
                     "<span title=\"%s\" style=\"margin-left:16px; "
-                    "font-size:11px; font-family:sans-serif; color:#888\">"
+                    "font-size:11px; font-family:sans-serif; color:#949494\">"
                     "%s %s <b style=\"color:%s\">(%s)</b></span>"
                     % (dica, rotulo,
                        datetime.datetime.fromtimestamp(referencia).strftime(fmt),
@@ -3955,7 +3955,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     ) if iguais else ""
             classe = ("item grp-%d grp-oculta" % grupo) if repetida else "item"
             linhas += ("<tr class='" + classe + "'><td style='color:#a0a0a0;width:60px'>%s</td>"
-                       "<td>%s<br>%s%s</td><td style='color:#888;width:70px'>%s%%</td>"
+                       "<td>%s<br>%s%s</td><td style='color:#949494;width:70px'>%s%%</td>"
                        "<td style='width:170px'>%s</td>"
                        "<td style='width:70px'>%s</td>"
                        "<td style='width:70px'>%s</td></tr>"
@@ -4773,8 +4773,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return ("<tr class='item'>"
                     "<td style='color:%s;font-weight:bold;width:70px'>%s</td>"
                     "<td style='width:110px'>%s</td>"
-                    "<td style='color:#888;width:80px'>%s</td>"
-                    "<td style='color:#888;width:70px'>%s</td>"
+                    "<td style='color:#949494;width:80px'>%s</td>"
+                    "<td style='color:#949494;width:70px'>%s</td>"
                     "<td><code>%s</code>%s</td>"
                     "<td style='width:150px;text-align:right'>%s</td></tr>"
                     % (cor, p.get("pid"), selos,
@@ -4820,7 +4820,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         def _linha_finding(f, cor):
             return ("<tr class='item'><td style='color:%s;width:110px'>%s</td>"
-                    "<td style='width:90px;color:#888'>%s</td><td>%s</td></tr>"
+                    "<td style='width:90px;color:#949494'>%s</td><td>%s</td></tr>"
                     % (cor, _esc(f.get("severity") or ""),
                        _esc(f.get("source") or ""),
                        _esc(f.get("title") or f.get("description") or "")))
@@ -5206,7 +5206,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 contexto += ("<div style='color:#e070b0;font-size:10px'>&bull; %s"
                              "</div>" % _esc(detalhe["signals"]))
             if detalhe.get("target"):
-                contexto += ("<div style='color:#888;font-size:10px'>"
+                contexto += ("<div style='color:#949494;font-size:10px'>"
                              "&#8627; <code>%s</code></div>"
                              % _esc(str(detalhe["target"])[:160]))
 
@@ -5238,7 +5238,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             destino_linha = ("/agent/%s?capture=%s" % (ev["agent_uuid"], ev["capture_id"])
                              if ev.get("capture_id") and ev.get("agent_uuid") else "")
             linhas += ("<tr class='item'%%s>"
-                       "<td style='width:90px;color:#888'>%s %s</td>"
+                       "<td style='width:90px;color:#949494'>%s %s</td>"
                        "<td style='width:30px;color:%s' title='%s'>%s</td>"
                        "<td style='width:130px;color:#4ec9b0;font-size:11px'>%s</td>"
                        "<td><code>%s</code>%s</td>"
@@ -5536,7 +5536,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                            "completo</span>")
 
             linhas += ("<tr class='item'>%s"
-                       "<td style='color:#888;font-size:11px'>%s"
+                       "<td style='color:#949494;font-size:11px'>%s"
                        "<div style='color:#949494;font-size:10px'>%s</div></td>"
                        "<td>%s</td><td>%s</td><td class='si-quebra'>%s</td></tr>"
                        % (_celulas_do_agente(a, uuid),
@@ -5847,7 +5847,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='color:%s; font-weight:bold;width:80px'>%s</td>"
                        "%s"
                        "%s%s"
-                       "<td style='color:#888;width:90px'>%s</td>"
+                       "<td style='color:#949494;width:90px'>%s</td>"
                        "<td style='color:#aaa; font-size:11px'>%s%s</td></tr>"
                        % (r["id"], acao,
                           _celulas_do_agente(frota.get(r["agent_uuid"]), r["agent_uuid"]),
@@ -6113,7 +6113,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "<div title='Ha quanto tempo o HOST esta ligado (desde o boot)'>"
                 "&#128421; %s</div>"
                 "<div title='Ha quanto tempo o AGENTE esta capturando (desde que "
-                "subiu)' style='color:#888;font-size:11px'>&#129302; %s</div>"
+                "subiu)' style='color:#949494;font-size:11px'>&#129302; %s</div>"
                 % (_dur_humana(hu) if hu is not None else "?",
                    _dur_humana(au) if au is not None else "?"))
 

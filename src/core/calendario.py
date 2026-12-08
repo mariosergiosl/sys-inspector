@@ -281,7 +281,7 @@ CSS = (
     ".cal-nav{display:flex;align-items:center;gap:14px;margin:4px 0 14px}"
     ".cal-nav a{color:var(--cyn);text-decoration:none}"
     ".cal-grade{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}"
-    ".cal-sem{color:#777;font-size:10px;text-transform:uppercase;"
+    ".cal-sem{color:#949494;font-size:10px;text-transform:uppercase;"
     "text-align:center}"
     ".cal-dia{background:var(--drk);border:1px solid #333;border-left-width:4px;"
     "border-radius:4px;padding:6px;min-height:78px;font-size:11px;color:#bbb;"
@@ -294,7 +294,7 @@ CSS = (
     "overflow:hidden;font-size:9px;color:#111;font-weight:bold}"
     ".cal-faixa span{display:flex;align-items:center;justify-content:center;"
     "min-width:24px;padding:0 2px}"
-    ".cal-faixa.vazia{color:#555;font-weight:normal}"
+    ".cal-faixa.vazia{color:#949494;font-weight:normal}"
     ".cal-marca{display:inline-block;margin-right:6px}"
     ".cal-delta{color:#4ec9b0}.cal-desvio{color:#ffd166}"
     ".cal-lacuna{color:#ff6b6b}"
@@ -437,7 +437,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
             if not r:
                 saida += ("<div class='%s' style='border-left-color:#333'>"
                           "<div class='cal-num'>%d</div>"
-                          "<div style='color:#555'>%s</div></div>"
+                          "<div style='color:#949494'>%s</div></div>"
                           % (classes, d.day, vazio))
                 continue
             cor, url, interno, dica = celula(d, r)
@@ -561,7 +561,7 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
         sel = " sel" if h == hora_sel else ""
         if not r:
             saida += ("<div class='cal-hora%s' style='border-top-color:#333'>"
-                      "<b>%02dh</b><div style='color:#555'>sem evento</div></div>"
+                      "<b>%02dh</b><div style='color:#949494'>sem evento</div></div>"
                       % (sel, h))
             continue
         novos = ("<span class='cal-delta' title='%d achado(s) vistos pela "
@@ -662,7 +662,7 @@ def render_horas(do_dia, link_hora, hora_sel=None):
         sel = " sel" if h == hora_sel else ""
         if not caps:
             saida += ("<div class='cal-hora%s' style='border-top-color:#333'>"
-                      "<b>%02dh</b><div style='color:#555'>sem captura</div></div>"
+                      "<b>%02dh</b><div style='color:#949494'>sem captura</div></div>"
                       % (sel, h))
             continue
         pior = {s: max(c["sev"][s] for c in caps) for s in SEVERIDADES}
@@ -721,7 +721,7 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
         caps = por_host[host]
         grupos = agrupar_iguais(caps)
         saida += ("<h4 style='margin:14px 0 4px;color:#4ec9b0'>%s "
-                  "<span style='color:#777;font-weight:normal'>(%d capturas em "
+                  "<span style='color:#949494;font-weight:normal'>(%d capturas em "
                   "%d grupos)</span></h4>"
                   % (html.escape(str(host)), len(caps), len(grupos)))
         saida += ("<table><tr><th>Capturado</th><th>Coletado</th>"
@@ -874,7 +874,7 @@ def render_repeticao(grupo, link_captura=None):
                      % hora)
     resto = len(grupo) - REPETICOES_LISTADAS
     if resto > 0:
-        itens.append("<span style='color:#777'>e mais %d</span>" % resto)
+        itens.append("<span style='color:#949494'>e mais %d</span>" % resto)
     return ("<details class='ev-repete' style='margin-top:3px'>"
             "<summary style='color:#ffd166;font-size:11px;cursor:pointer' "
             "title='O mesmo evento (tipo, host, assunto, severidade e PID) "

@@ -158,25 +158,55 @@ def _contraste(a, b):
 # severidade, badges) e o cinza dos separadores e do icone desabilitado, que
 # nao sao texto informativo (WCAG 1.4.3 isenta componente inativo e decoracao).
 EXCECOES = {"#000": "texto sobre fundo colorido", "#1e1e1e": "texto sobre fundo colorido",
-            "#444": "separador decorativo e icone desabilitado"}
+            "#444": "separador decorativo e icone desabilitado",
+            "#111": "texto sobre faixa colorida (calendario), fundo declarado em outra regra"}
+
+
+def _fundo_da_regra(texto, pos):
+    """Fundo contra o qual a cor e medida: o da propria regra CSS, o branco da
+    folha de impressao, ou o fundo escuro das telas."""
+    ini = max(texto.rfind("{", 0, pos), texto.rfind("'", 0, pos), texto.rfind('"', 0, pos))
+    fim = min([x for x in (texto.find("}", pos), texto.find("'", pos), texto.find('"', pos)) if x >= 0]
+              + [len(texto)])
+    regra = texto[ini:fim]
+    m = re.search(r"background(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,6})\b", regra)
+    if m:
+        return m.group(1).lower()
+    if "@media print" in texto[max(0, pos - 600):pos]:
+        return "#ffffff"
+    return "#1e1e1e"
 
 
 def test_texto_das_telas_tem_contraste_minimo():
     """
     REPROVA 9df0828: #555 dava 2,2:1 e #777 3,7:1 sobre o fundo da pagina.
-    Medido contra o fundo das telas (#1e1e1e); o par do contador zerado, que
-    tem fundo proprio, e medido no teste seguinte.
+    Rodada I (F-063, UX-012): todo src/, cada cor medida contra o fundo da
+    propria regra (ou o branco da impressao); REPROVA 7183e7f, cujo calendario
+    ainda tinha #555 e #777 como texto sobre o fundo escuro.
     """
-    fundo = "#1e1e1e"
     ruins = {}
-    for rel in ("src/controllers/server_controller.py", "src/exporters/web_assets.py",
-                "src/exporters/html_report.py"):
-        texto = io.open(os.path.join(RAIZ, rel), encoding="utf-8").read()
-        for m in re.finditer(r"(?<![-\w])color\s*:\s*(#[0-9a-fA-F]{3,6})\b", texto):
-            cor = m.group(1).lower()
-            if cor not in EXCECOES and _contraste(cor, fundo) < 4.5:
-                ruins.setdefault(cor, set()).add(rel)
+    for pasta, _dirs, arquivos in os.walk(os.path.join(RAIZ, "src")):
+        for nome in arquivos:
+            if not nome.endswith(".py"):
+                continue
+            rel = os.path.relpath(os.path.join(pasta, nome), RAIZ)
+            texto = io.open(os.path.join(RAIZ, rel), encoding="utf-8").read()
+            for m in re.finditer(r"(?<![-\w])color\s*:\s*(#[0-9a-fA-F]{3,6})\b", texto):
+                cor = m.group(1).lower()
+                if cor in EXCECOES or ":disabled" in texto[max(0, m.start() - 40):m.start()]:
+                    continue
+                fundo = _fundo_da_regra(texto, m.start())
+                if _contraste(cor, fundo) < 4.5:
+                    ruins.setdefault(cor, set()).add(rel)
     assert ruins == {}
+
+
+def test_fundo_da_regra_e_o_da_impressao():
+    css = "a{color:#111;background:#4ec9b0}"
+    assert _fundo_da_regra(css, css.index("color")) == "#4ec9b0"
+    css = "@media print{body{color:#333}}"
+    assert _fundo_da_regra(css, css.index("color")) == "#ffffff"
+    assert _fundo_da_regra("p{color:#777}", 2) == "#1e1e1e"
 
 
 def test_contador_zerado_tem_contraste_sobre_o_fundo_dele():
