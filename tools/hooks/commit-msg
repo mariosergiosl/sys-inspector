@@ -1,0 +1,11 @@
+#!/bin/sh
+# Git commit-msg hook: runs commit_msg.py with the first working Python 3.
+# On Windows, python3 may be the Microsoft Store alias, which does not run.
+dir=$(dirname "$0")
+for py in python3 python py; do
+    if "$py" -c "import sys; sys.exit(sys.version_info[0] != 3)" >/dev/null 2>&1; then
+        exec "$py" "$dir/commit_msg.py" "$@"
+    fi
+done
+echo "commit-msg: Python 3 not found" >&2
+exit 1

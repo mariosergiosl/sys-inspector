@@ -86,6 +86,19 @@ VM.
   `main`).
 - Keep commits focused; a commit message should explain the reasoning behind
   a change, not just restate the diff.
+- Commit messages, tags and pull request titles are in English (en-US). The
+  subject has at most 72 US-ASCII characters, in the form
+  `Type(area): Subject starting with a capital letter`, where `Type` is one of
+  `Feat`, `Fix`, `Docs`, `Chore`, `Style`, `Refactor`, `Test`, `Release` and
+  `area` is a module or component (`agent`, `server`, `packaging`, `custody`,
+  `tests`, `docs`, `ci`, `ui`). Details go in the body, after a blank line;
+  internal tracking ids belong in the body, never in the area.
+- The `commit-msg` hook in `tools/hooks/` checks these rules and refuses the
+  commit with the reason and a valid example. Enable it once per clone:
+
+  ```bash
+  git config core.hooksPath tools/hooks
+  ```
 
 ## Pull requests
 
