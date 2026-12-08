@@ -224,7 +224,7 @@ def ensure_crypto_environment(public_key_path, private_key_path):
     Garante que exista uma chave publica para cifrar as capturas.
 
     So provisiona quando a chave PUBLICA falta. Um agente que tem apenas a
-    chave publica do analista e a implantacao correta em campo: ele cifra e nao
+    chave publica do analista e a implantacao correta em uso: ele cifra e nao
     consegue reabrir o que coletou (zero-knowledge). Tratar a ausencia da chave
     privada como "faltam chaves" faria o agente gerar um par proprio e
     SOBRESCREVER a chave do analista, e todas as capturas seguintes ficariam
@@ -292,7 +292,7 @@ def encrypt_data(data_dict, public_key, compress=True):
     #
     # COMPRIME ANTES DE CIFRAR. A ordem nao e escolha de estilo: dado cifrado e
     # indistinguivel de aleatorio e nao comprime nada, entao o unico ponto em
-    # que a compressao rende e este. O ganho medido em captura real e de 13x
+    # que a compressao rende e este. O ganho medido em captura medida e de 13x
     # (180 KB -> 14 KB), e a captura e 93% arvore de processos, um texto com
     # enorme repeticao de caminhos e nomes.
     #

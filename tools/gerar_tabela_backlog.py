@@ -20,7 +20,7 @@
 # BUGS:         ---
 # NOTES:        ---
 # AUTHOR:       Mario Luz
-# VERSION:      1.0
+# VERSION:      ver src/version.py (versao unica do produto)
 # CREATED:      2026-08-18
 # REVISION:     ---
 # ==============================================================================
@@ -66,7 +66,7 @@ GAVETA_POR_SECAO = {
 # pelas outras. A tabela e uma VISTA, entao ela pode reagrupar por assunto sem
 # tocar na fonte. A coluna "Origem" preserva de onde o item veio, para que a
 # reclassificacao nunca esconda a procedencia.
-# [2026-08-20, Mario] QUATRO temas, e nao dezesseis. A taxonomia anterior
+# [2026-08-20] QUATRO temas, e nao dezesseis. A taxonomia anterior
 # separava "Sustentacao operacional" de "Modo ocioso" de "Frota e distribuido",
 # e o proprio dono do projeto nao reconhecia essas caixas: "eu vejo interface,
 # coletores, agente e servidor". Classificacao que o leitor nao reconhece nao
@@ -132,7 +132,7 @@ TEMA_PALAVRAS = [
 ]
 
 # Bloco em negrito sem ID: o gerador era CEGO a isto ate 2026-08-20, e por isso
-# a "NAVEGACAO DE CAPTURAS", decidida pelo Mario em 2026-08-14, nunca apareceu na
+# a "NAVEGACAO DE CAPTURAS", decidida em 2026-08-14, nunca apareceu na
 # tabela. Agora aparece numa secao propria, marcada, em vez de sumir.
 BLOCO_SOLTO = re.compile(r"^\*\*([^*].{12,})\*\*\s*:?\s*$")
 # Rotulos internos de um item (nao sao itens): "**Why:**", "**Peso**", etc.
@@ -258,7 +258,7 @@ def ler_itens(caminho):
     Percorre o backlog e devolve um registro por linha marcada.
 
     Devolve TAMBEM os blocos em negrito sem ID. Ate 2026-08-20 eles eram
-    simplesmente ignorados, e conteudo decidido pelo Mario ficava fora da vista
+    simplesmente ignorados, e conteudo decidido ficava fora da vista
     que ele usa para dirigir o projeto. Agora saem numa secao propria: melhor
     aparecer marcado como nao classificado do que nao aparecer.
     """
@@ -296,7 +296,7 @@ def ler_itens(caminho):
         # Continuacao do item, para a CLASSIFICACAO por tema apenas. Um item de
         # varias linhas costuma dizer o assunto so a partir da segunda ("Deve ser
         # possivel dizer quais arquivos..."), e classificar pela primeira linha
-        # jogava esses itens em "Sem tema definido" sem motivo real.
+        # jogava esses itens em "Sem tema definido" sem motivo.
         corpo_todo = [corpo]
         for adiante in linhas[n + 1:]:
             texto_adiante = adiante.rstrip("\n")
@@ -347,7 +347,7 @@ def gerar(itens, soltos, saida, origem):
     """
     Escreve a tabela de acompanhamento: UMA fila, na ordem de execucao.
 
-    [2026-08-20, Mario] A versao anterior tinha legenda longa, panorama, barras
+    [2026-08-20] A versao anterior tinha legenda longa, panorama, barras
     de progresso por tema, uma lista "ordem logica" quebrada por tema, outra de
     travados, e depois uma tabela por tema. O mesmo item aparecia em tres
     lugares, e achar um exigia saber em qual secao ele tinha caido. O pedido foi

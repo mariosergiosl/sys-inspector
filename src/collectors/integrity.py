@@ -9,7 +9,7 @@
 # WHY IT MATTERS:
 #              A systemd unit or cron entry that belongs to a package is
 #              expected system software. One that belongs to no package was put
-#              there by someone, which is the real signal. And a packaged file
+#              there by someone, which is the actual signal. And a packaged file
 #              that no longer matches what the package shipped is a tampered
 #              system file, one of the strongest indicators of compromise.
 #

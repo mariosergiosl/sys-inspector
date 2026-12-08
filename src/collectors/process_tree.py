@@ -655,7 +655,7 @@ class ProcessNode:
         self.context_tags = []
         self.md5 = "Calculating..."
 
-        # Proveniencia do executavel (/proc/PID/exe): caminho real, se foi
+        # Proveniencia do executavel (/proc/PID/exe): caminho resolvido, se foi
         # apagado do disco ainda em execucao, se roda apenas em memoria
         # (memfd) e os MAC times do binario, para a analise temporal.
         self.exe_path = ""

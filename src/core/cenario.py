@@ -6,7 +6,7 @@
 #              quanto falta, qual captura ela produziu, e a afericao do
 #              termometro (o que o cenario gerou contra o que a captura viu).
 #
-# WHY:         Conferencia do Mario em 2026-11-23 (F-357 a F-363 do backlog):
+# WHY:         Conferencia em 2026-11-23 (F-357 a F-363 do backlog):
 #              depois de clicar no cenario nao dava para saber se ele estava
 #              rodando, quando acabava, nem achar o relatorio dele; e o
 #              resultado do termometro nao aparecia em lugar nenhum. Norma dele:

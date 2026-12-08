@@ -144,7 +144,7 @@ def build_disk_string(path, mount_map, is_container=False):
     return ""
 
 
-# [2026-08-18, pedido do Mario] "Probe Signals" nao e o UNICO lugar do
+# [2026-08-18, pedido] "Probe Signals" nao e o UNICO lugar do
 # detalhe do processo com dado ligado a um badge -- Security Forensics
 # tambem e. As frases de detection_reasons sao texto livre (nao tem uma
 # chave estruturada como as sondas do F-201), entao o icone vem de casar um
@@ -396,7 +396,7 @@ def _render_badges(node, tree=None):
             # O significado forense/seguranca entra no MESMO tooltip do
             # badge, nao so no popup de legenda: quem esta olhando UM
             # processo especifico nao devia precisar abrir outra tela para
-            # entender o que aquele icone quer dizer (achado do Mario,
+            # entender o que aquele icone quer dizer (achado,
             # 2026-08-18).
             tooltip += "\n\n" + significado
             if tag == "ZOMBIE" and tree:
@@ -412,7 +412,7 @@ def _render_badges(node, tree=None):
 
     # [F-243] A conta do badge de rede tem que FECHAR na tela.
     #
-    # O Mario observou um processo pai com 7, um filho com 6, e nenhum descarte
+    # Foi observado um processo pai com 7, um filho com 6, e nenhum descarte
     # proprio visivel no pai. Nao era erro de contagem: o badge sempre somou a
     # SUBARVORE (o processo mais todos os descendentes), enquanto o painel de
     # detalhe mostrava apenas o contador PROPRIO do processo. Dois numeros
@@ -644,7 +644,7 @@ def _render_exe_provenance(node):
             "Executable Provenance",
             "sem binario em disco (processo de kernel, ou caminho ilegivel)")
 
-    # [2026-08-18, pedido do Mario] O icone do badge que essa condicao
+    # [2026-08-18, pedido] O icone do badge que essa condicao
     # dispara (DELETED, mesma tag para os dois casos -- ver
     # process_tree.py::_collect_exe_provenance) junto do rotulo, para ligar
     # visualmente esta linha ao selo que aparece na arvore.
@@ -723,14 +723,14 @@ def _render_probe_signals(node):
     [2026-08-18] Cada linha traz, junto do numero cru, o QUE aquele numero
     significa para seguranca/pericia (mesmo texto de risk.SINAIS que ja
     explica o badge e o popup de score). Antes so o numero aparecia ("BPF
-    Calls: 3"), e o Mario relatou ter que ir procurar em outro lugar o que
+    Calls: 3"), e foi relatado ter que ir procurar em outro lugar o que
     aquilo queria dizer -- e a mesma dica que motivou D-028 (todo indicador
     presente, todo encaminhamento dito): um numero sem explicacao ao lado e
     presenca so formal.
     """
     rows = []
     for campo, rotulo, modo, chave_risco in _PROBE_SIGNAL_ROWS:
-        # [D-020, corrigido em 2026-08-20] O Mario: "temos uma regra de nunca
+        # [D-020, corrigido em 2026-08-20] Registro: "temos uma regra de nunca
         # esconder um campo sem valor". Antes a linha era PULADA quando o sinal
         # nao tinha disparado, e o silencio era tratado como resposta. Nao e: da
         # tela nao havia como distinguir "a sonda olhou e nao achou" de "esta
@@ -761,7 +761,7 @@ def _render_probe_signals(node):
             if args:
                 texto += " - " + ", ".join(_esc(a) for a in args)
         significado = _EXPLICACAO_RISCO_POR_CHAVE.get(chave_risco, "")
-        # [2026-08-18, pedido do Mario] O icone do MESMO badge que apareceu
+        # [2026-08-18, pedido] O icone do MESMO badge que apareceu
         # na arvore vai junto do rotulo aqui: "qual informacao e relacionada
         # aquele probe/deteccao" fica visivel de cara, sem ter que decorar
         # qual emoji e qual campo. A chave de risk.py em maiusculo bate
@@ -770,7 +770,7 @@ def _render_probe_signals(node):
         icone = badges_reg.TAG_MAP.get(chave_risco.upper(), ("", "", "", ""))[0]
         rows.append((icone, rotulo, texto, significado, estado, chave_risco))
 
-    # [D-020] Quarta violacao encontrada olhando a tela com o Mario: o
+    # [D-020] Quarta violacao encontrada olhando a tela: o
     # bloco de sinais das sondas sumia inteiro quando nenhuma sonda
     # tinha disparado para aquele processo. Era o caso da MAIORIA dos
     # processos, e quem lia o laudo nao sabia se aquele processo nao
@@ -1561,7 +1561,7 @@ def _report_help(titulo, corpo_html, largura=340):
 
 
 # Explicacao curta de cada chave de evidencia, para o analista saber "para que
-# serve esta informacao" (pergunta do Mario). Chave desconhecida nao ganha
+# serve esta informacao" (pergunta). Chave desconhecida nao ganha
 # tooltip, e isso e honesto: nao inventamos significado.
 _EVIDENCE_HELP = {
     "reference": "O alvo efetivo que o mecanismo dispara: o que de fato roda.",
@@ -1694,7 +1694,7 @@ def _referral_block(referral):
     havia direcionamento ali.
 
     Ausencia tambem e resposta: quando o achado se conclui dentro do alcance da
-    frota, o bloco simplesmente nao aparece, e isso significa "nao precisa de
+    hosts, o bloco simplesmente nao aparece, e isso significa "nao precisa de
     analise aprofundada", nao "esqueceram de preencher" (D-020).
     """
     if not has_referral(referral):
@@ -1756,7 +1756,7 @@ def _pid_nomeado_pelo_achado(finding):
     objeto, e `evidence["pid"]`.
 
     Devolve None quando o achado simplesmente nao e sobre um processo. Um
-    achado de kernel, de arquivo ou de frota nao tem PID, e isso nao e ausencia
+    achado de kernel, de arquivo ou de hosts nao tem PID, e isso nao e ausencia
     de dado: e a resposta certa para aquele achado.
 
     PARAMETER finding: dict de Finding.to_dict.
@@ -1955,7 +1955,7 @@ def render_findings_panel(findings):
             f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_esc(sev)}</span>")
 
     # Ajuda "?" da aba, no mesmo padrao das demais telas. Inclui a legenda de
-    # severidade COM A ACAO esperada do operador (pedido do Mario: a
+    # severidade COM A ACAO esperada do operador (pedido: a
     # classificacao Critical/High/Low nao dizia o que significa nem o que fazer).
     ajuda = _report_help(
         "Como ler os achados",
@@ -2081,7 +2081,7 @@ def render_findings_panel(findings):
                            f"<pre class='fnd-ev-v'>{_esc(text)}</pre></div>")
         # [F-267] Captura de agente anterior a lista de modulos tainted: o
         # campo nao existe, e a ausencia nao pode parecer "nenhum modulo"
-        # (D-020). Pergunta do Mario em 2026-10-10: "nas capturas antigas
+        # (D-020). Pergunta em 2026-10-10: "nas capturas antigas
         # deveria mostrar?". Nao: o agente nao registrou isso naquela hora, e
         # deduzir pelo estado de agora inventaria um fato.
         evid = f.get("evidence") or {}

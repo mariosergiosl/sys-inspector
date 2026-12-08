@@ -157,7 +157,7 @@ class DaemonController:
         #
         # Ate aqui o daemon nao era ocioso coisa nenhuma: rodava a captura
         # pesada (eBPF, inventario, achados, cifra) a TODO ciclo e so depois
-        # conversava com o servidor. Num parque real isso significa pagar o
+        # conversava com o servidor. Num parque isso significa pagar o
         # custo da pericia o tempo inteiro em maquinas onde nada aconteceu.
         #
         # Com o modo ligado, o ciclo passa a fazer so a conversa com o servidor,
@@ -874,7 +874,7 @@ class DaemonController:
         Antes o comando apenas encerrava, na premissa de que o systemd traria o
         agente de volta. Fora do systemd, e o laboratorio inteiro roda assim, o
         agente simplesmente PARAVA: um pedido de reinicio derrubava a coleta do
-        host e ninguem percebia ate a frota acusar offline, minutos depois.
+        host e ninguem percebia ate a lista de hosts acusar offline, minutos depois.
 
         Trocar a propria imagem do processo funciona nos dois casos: sob
         supervisor, o servico segue vivo com codigo novo; sem supervisor, o
@@ -960,8 +960,8 @@ class DaemonController:
         # A trava do gateway e decidida pelo SCRIPT, que sabe conferir se este
         # host possui o IP de roteamento do laboratorio. Aqui so se declara a
         # intencao: quem clica o botao na tela nao tem como saber em qual host
-        # esta clicando, e derrubar a rede do gateway cega a frota inteira,
-        # justamente a frota que se queria observar.
+        # esta clicando, e derrubar a rede do gateway cega todos os hosts,
+        # justamente a lista de hosts que se queria observar.
         ambiente = dict(os.environ)
         ambiente["SAFE_ON_GATEWAY"] = "1"
 
@@ -1055,11 +1055,11 @@ class DaemonController:
     # frequencia.
     CHAOS_LOGS_MANTIDOS = 10
 
-    # [F-254] Onde ficam os logs de rodada. Em uso real e o /tmp do host; e
+    # [F-254] Onde ficam os logs de rodada. Em uso e o /tmp do host; e
     # atributo, e nao literal, para que os testes escrevam num diretorio
     # proprio. Ate 2026-10-09 a suite deixava no /tmp de uma VM do laboratorio
     # um "si_chaos_<ts>-<pid>.log" com o marcador de pronto, no mesmo padrao
-    # de nome dos logs reais: residuo de teste misturado com rodada real.
+    # de nome dos logs das rodadas: residuo de teste misturado com rodada de uso.
     CHAOS_LOG_DIR = "/tmp"
 
     def _limpar_logs_de_chaos_antigos(self):
@@ -1284,7 +1284,7 @@ class DaemonController:
         # F. Persist (DatabaseManager): atualiza status do agente para ONLINE e
         # insere o snapshot com as colunas quentes.
         # Mesma cadeia de custodia da coleta pontual: uma captura automatica
-        # em campo precisa ser tao defensavel quanto uma feita a mao.
+        # em uso precisa ser tao defensavel quanto uma feita a mao.
         custody = build_for_capture(self.db, self.config, full_data)
 
         # O TIPO da captura vem do motivo que a disparou, que o chamador ja

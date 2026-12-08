@@ -3,7 +3,7 @@
 # FILE: src/core/retention.py
 # DESCRIPTION: Quanto tempo a evidencia fica, e o que se pode apagar dela.
 #
-# WHY:         Sem politica, o banco cresce ate acabar o disco. Medido em campo:
+# WHY:         Sem politica, o banco cresce ate acabar o disco. Medido em uso:
 #              1.2 GB em um dia com dois agentes. Mas apagar evidencia nao e uma
 #              decisao de armazenamento, e uma decisao PERICIAL, e por isso este
 #              modulo trata as duas coisas juntas.
@@ -285,7 +285,7 @@ class RetentionPolicy(object):
         return len(ids)
 
     def _por_agente(self, conn, maximo, filtro):
-        """Impede que um host falante consuma a cota da frota inteira."""
+        """Impede que um host falante consuma a cota de todos os hosts."""
         if maximo <= 0:
             return 0
         total = 0

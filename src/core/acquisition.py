@@ -2,7 +2,7 @@
 # ==============================================================================
 # FILE: src/core/acquisition.py
 # DESCRIPTION: Aquisicao DIRIGIDA de evidencia (C-043): o minimo que impede a
-#              evidencia de evaporar entre o instante em que a frota aponta o
+#              evidencia de evaporar entre o instante em que a lista de hosts aponta o
 #              host e o instante em que o perito chega nele.
 #
 # WHY:         Hoje a ferramenta escreve, no achado de memoria gravavel-e-
@@ -24,7 +24,7 @@
 #              A prova e atividade de bancada (coleta massiva, decifragem,
 #              analise manual ou assistida), e para isso ja existem ferramentas
 #              excelentes. Disputar esse espaco tiraria esta ferramenta do
-#              trabalho que so ela faz, que e olhar a frota inteira.
+#              trabalho que so ela faz, que e olhar todos os hosts.
 #
 # THREE PARTS: Para todo objeto adquirido, nesta ordem de prioridade:
 #              - HASH do objeto inteiro: identidade sem transportar conteudo;

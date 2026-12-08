@@ -39,7 +39,7 @@ import urllib.error
 LOG = logging.getLogger("Outbox")
 
 # Caminhos do protocolo, versionados para o servidor poder evoluir sem quebrar
-# agentes antigos ainda em campo.
+# agentes antigos ainda em uso.
 PATH_SLOT = "/api/v1/queue/request"
 PATH_INGEST = "/api/v1/ingest"
 # O agente PERGUNTA se ha algo para ele; o servidor nunca inicia conexao.
@@ -47,14 +47,14 @@ PATH_COMMANDS = "/api/v1/commands"
 PATH_COMMAND_RESULT = "/api/v1/commands/result"
 
 # Backoff exponencial limitado: um servidor fora do ar nao pode virar uma
-# tempestade de tentativas vinda da frota inteira.
+# tempestade de tentativas vinda de todos os hosts.
 BACKOFF_BASE = 5
 BACKOFF_MAX = 300
 
 
 def endereco_para_a_frota(pela_rota, enderecos):
     """
-    Endereco que a frota deve mostrar para este host.
+    Endereco que a lista de hosts deve mostrar para este host.
 
     O endereco da rota ate o servidor e o preferido; quando ele e loopback
     (agente e servidor na mesma maquina), vale o primeiro IPv4 de interface que
@@ -237,7 +237,7 @@ class Outbox(object):
 
     def _host_identity(self):
         """
-        Identidade minima do host, em claro, para o servidor listar a frota.
+        Identidade minima do host, em claro, para o servidor listar a lista de hosts.
 
         Sao dados de inventario (nome, endereco, sistema), nao conteudo da
         coleta: o que e sensivel continua cifrado.
@@ -290,7 +290,7 @@ class Outbox(object):
                 if addr and addr not in enderecos:
                     enderecos.append(addr)
         except Exception:
-            # Identidade estendida e um PLUS: sem ela a frota continua listando
+            # Identidade estendida e um PLUS: sem ela a lista de hosts continua listando
             # o host pelo nome e endereco principais, que nunca dependeram disto.
             pass
         # O endereco da rota de saida vem PRIMEIRO: e o que o servidor de fato
@@ -307,7 +307,7 @@ class Outbox(object):
         capacidades = self._capacidades()
 
         # O agente informa seu proprio ciclo para o servidor conseguir prever
-        # o proximo contato. Sem isso a frota so pode usar um timeout fixo, que
+        # o proximo contato. Sem isso a lista de hosts so pode usar um timeout fixo, que
         # marca como offline um agente saudavel de ciclo longo e demora a
         # perceber a ausencia de um agente de ciclo curto.
         daemon_cfg = (self.config.get("daemon", {}) or {})
@@ -375,7 +375,7 @@ class Outbox(object):
         """
         Pergunta ao servidor quantas capturas ele aceita agora.
 
-        E o servidor quem controla a fila: ele conhece a frota inteira e pode
+        E o servidor quem controla a fila: ele conhece todos os hosts e pode
         priorizar um host sob investigacao. Se a resposta nao trouxer um numero,
         assume-se o lote configurado, para um servidor antigo continuar
         funcionando com um agente novo.
@@ -498,7 +498,7 @@ class Outbox(object):
         atras de NAT ou firewall restritivo.
 
         Acontece mesmo sem captura pendente: e assim que um agente ocioso
-        continua aparecendo vivo na frota e recebe ordens sem esperar o proximo
+        continua aparecendo vivo na lista de hosts e recebe ordens sem esperar o proximo
         dado a enviar.
         """
         self.ultimo_checkin_ok = False
@@ -590,7 +590,7 @@ class Outbox(object):
                     "agent_uuid": getattr(self.db, "agent_id", ""),
                     # Identidade do host EM CLARO: hostname, endereco e sistema
                     # ficam dentro do payload cifrado, que o servidor so abre
-                    # com a chave do analista. Sem envia-los ao lado, a frota
+                    # com a chave do analista. Sem envia-los ao lado, a lista de hosts
                     # lista todo agente como "unknown" e a triagem fica cega.
                     "host": self._host_identity(),
                     "bundle": item.get("data"),

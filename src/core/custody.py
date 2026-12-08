@@ -50,7 +50,7 @@ def canonical_bytes(payload):
 
     Duas execucoes sobre o mesmo dado precisam produzir exatamente os mesmos
     bytes, senao o digest muda sem que a evidencia tenha mudado. Chaves
-    ordenadas, sem espacos supérfluos e sem escapar caracteres nao-ASCII.
+    ordenadas, sem espacos superfluos e sem escapar caracteres nao-ASCII.
 
     O conteudo passa antes por uma normalizacao em JSON, o mesmo caminho que a
     evidencia percorre ao ser cifrada e recuperada. Sem isso o digest calculado
@@ -173,14 +173,14 @@ def build_for_capture(db, config, payload, collector_version=None):
     agente e o elo anterior a partir do banco e da configuracao.
 
     Compartilhado por todos os modos que coletam (snapshot e daemon), para que
-    uma captura feita por um agente em campo tenha exatamente a mesma cadeia de
+    uma captura feita por um agente em uso tenha exatamente a mesma cadeia de
     custodia de uma coleta pontual: perder a custodia justamente nas capturas
     automaticas seria o pior dos casos.
 
     Nunca levanta: falhar aqui nao pode custar a captura, entao a coleta segue
     sem assinatura e o problema fica registrado.
     """
-    # Sem versao explicita, carimba a versao real do produto (fonte unica).
+    # Sem versao explicita, carimba a versao do produto (fonte unica).
     if collector_version is None:
         collector_version = __version__
 

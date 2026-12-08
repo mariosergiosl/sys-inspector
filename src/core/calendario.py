@@ -6,7 +6,7 @@
 #              lacunas, e desenha o mes, na visao geral (todos os hosts) e na
 #              individual (um host).
 #
-# WHY:         Pedido do Mario em 2026-10-09. Com uma captura a cada ~40 s, a
+# WHY:         Pedido em 2026-10-09. Com uma captura a cada ~40 s, a
 #              navegacao sequencial entre capturas nao leva ao incidente: sao
 #              ~90 por hora por host, todas parecidas. O calendario responde
 #              "em que dia aconteceu algo diferente" sem abrir nenhuma.
@@ -410,7 +410,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
            vazio="sem captura"):
     """
     Grade do mes, comum aos dois calendarios (capturas e achados): as mesmas
-    cores e a mesma leitura nos dois, como o Mario pediu.
+    cores e a mesma leitura nos dois, como pedido.
 
     PARAMETER celula: funcao(date, resumo_do_dia) -> (cor_da_borda, url,
               html_interno, dica). Chamada so para dias com dado.
@@ -537,7 +537,7 @@ def _resumir_achados(eventos, chave_tempo):
 def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
     """
     [F-258] Faixa das 24 horas na lista de eventos de um dia, no mesmo desenho
-    da faixa do calendario de capturas. Pedido do Mario em 2026-10-10: "pode
+    da faixa do calendario de capturas. Pedido em 2026-10-10: "pode
     colocar nessa tela aquela mesma barra de filtro de hora?". Reduz o corte
     em 1500 eventos, mas nao o elimina: medido no mesmo dia, a hora das 18h da
     .161 tinha 3140 eventos, 1367 deles o mesmo achado reemitido a cada
@@ -628,7 +628,7 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                "primeira vez. Clique no dia para a lista completa de eventos.")
     # A Linha do tempo conta EVENTOS: dia sem evento pode ter tido captura
     # (ocioso, sem nada novo), e "sem captura" ali afirmava o que nao foi
-    # medido (apontado pelo Mario em 2026-11-20). Capturas ficam na outra tela.
+    # medido (apontado em 2026-11-20). Capturas ficam na outra tela.
     return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel,
                   vazio="sem evento")
 
@@ -643,7 +643,7 @@ def render_horas(do_dia, link_hora, hora_sel=None):
 
     Com uma captura a cada ~40 s, um dia tem centenas de capturas: medido em
     2026-10-09, a .161 tinha 148 so naquele dia, e a lista inteira nao deixava
-    o Mario achar nada. A faixa e o mesmo raciocinio do mes, um nivel abaixo:
+    quem olha achar nada. A faixa e o mesmo raciocinio do mes, um nivel abaixo:
     quantas capturas em cada hora e a composicao da pior delas.
 
     PARAMETER link_hora: funcao(hora ou None) -> URL; None volta ao dia todo.
@@ -771,7 +771,7 @@ def agrupar_iguais(caps):
     """
     Capturas seguidas do mesmo host com a mesma leitura viram um grupo.
 
-    Pedido do Mario em 2026-10-09 olhando a lista do dia: 144 linhas
+    Pedido em 2026-10-09 olhando a lista do dia: 144 linhas
     identicas (C2 A2 B2) a cada ~36 s, e "esta confuso". Mesma leitura =
     mesmos achados Medio ou acima, mesmo tipo e mesma marca de fora do
     padrao. O Baixo nao separa grupo (varia com a atividade normal) e aparece
@@ -808,7 +808,7 @@ def _diferenca(antes, depois):
 def _marcas_captura(c):
     """
     Marcas de uma captura, com o DETALHE de cada uma: o que mudou, qual e o
-    padrao do host e quanto durou a lacuna. Pedido do Mario: a marca sozinha
+    padrao do host e quanto durou a lacuna. Pedido: a marca sozinha
     dizia que algo era diferente, mas nao o que.
     """
     marcas = ""

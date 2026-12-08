@@ -93,7 +93,7 @@ def _pid_declarado(finding):
     Duas fontes, nesta ordem: o campo `target` no formato "pid:NNNN", que e
     como os coletores de runtime identificam o objeto, e `evidence["pid"]`.
     Devolve None quando o achado nao e sobre um processo (um achado de kernel,
-    de arquivo ou de frota nao tem PID, e isso nao e ausencia de dado).
+    de arquivo ou de hosts nao tem PID, e isso nao e ausencia de dado).
     """
     alvo = str(finding.get("target") or "")
     m = _ALVO_PID.match(alvo)

@@ -112,7 +112,7 @@ def _e_caminho_gravavel(texto):
     """
     Se a linha de comando EXECUTA algo de um diretorio gravavel.
 
-    A distincao aqui foi aprendida em campo, e nos dois sentidos.
+    A distincao aqui foi aprendida em uso, e nos dois sentidos.
 
     Procurar o diretorio em qualquer parte do texto produz falso positivo: o
     servico legitimo `/usr/lib/gvfs/gvfsd-fuse /run/user/0/gvfs -f` foi acusado
@@ -277,7 +277,7 @@ def rule_fleet_campaign(eventos):
     Um host comprometido e um incidente. O mesmo artefato em varios e uma
     campanha, e a resposta muda inteiramente: deixa de ser limpar uma maquina e
     passa a ser encontrar o vetor comum. E a leitura que so existe olhando a
-    frota, e por isso nenhuma analise por host a alcanca.
+    hosts, e por isso nenhuma analise por host a alcanca.
     """
     por_alvo = {}
     for ev in eventos:
@@ -527,7 +527,7 @@ def agrupar_conclusoes(conclusoes):
     """
     [F-260] Junta conclusoes que dizem a mesma coisa, com a contagem.
 
-    Medido no print do Mario em 2026-10-09: a "Leitura da sequencia" mostrava
+    Medido no print em 2026-10-09: a "Leitura da sequencia" mostrava
     oito cartoes de "Persistencia criada logo apos atividade suspeita", um por
     captura que viu o mesmo par processo e arquivo, mudando so os segundos na
     descricao. Para quem le, e um fato visto oito vezes. Mesma coisa = mesmo

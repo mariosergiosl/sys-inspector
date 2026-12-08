@@ -256,7 +256,7 @@ class EventStore(object):
         A linha do tempo: tudo que aconteceu, em ordem, de um ou de todos.
 
         Ordenada pelo instante CORRIGIDO, porque e o unico comparavel entre
-        maquinas. Sem filtro de agente, atravessa a frota, que e onde aparece o
+        maquinas. Sem filtro de agente, atravessa a lista de hosts, que e onde aparece o
         encadeamento que uma maquina sozinha nao mostra.
         """
         sql = "SELECT * FROM events WHERE 1=1"
@@ -356,8 +356,8 @@ class EventStore(object):
 # A captura guarda TUDO, e continua sendo a evidencia. A linha do tempo e uma
 # LEITURA dela, e leitura que inclui tudo nao le nada.
 #
-# Medido em campo: derivar um evento para cada processo de cada captura produziu
-# ~260 eventos por minuto numa frota de quatro agentes, dominados por processos
+# Medido em uso: derivar um evento para cada processo de cada captura produziu
+# ~260 eventos por minuto num conjunto de quatro agentes, dominados por processos
 # efemeros do sistema (`head`, `sleep`, `sh`, milhares de execucoes distintas e
 # legitimas). Os artefatos do cenario de teste eram 0,2% do volume, e qualquer
 # janela de tempo os enterrava. A linha existia, funcionava, e era inutil.
@@ -432,7 +432,7 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     agente, e por isso capturas antigas tambem alimentam a linha do tempo.
 
     O inicio de um processo tem instante proprio (start_time) e portanto vira
-    evento com hora real. Um achado nao tem instante proprio, entao herda o da
+    evento com hora medida. Um achado nao tem instante proprio, entao herda o da
     captura: e o momento em que passou a ser observado, e nao quando o artefato
     surgiu, distincao que o painel precisa preservar para nao afirmar demais.
     """
@@ -520,7 +520,7 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
         # (systemd, cron, ld.so.preload) so existia como finding.raised, e a
         # regra de correlacao temporal que depende de EV_PERSISTENCE
         # ("o cron surgiu logo depois do shell abrir") nunca tinha material para
-        # rodar em campo: o tipo de evento que ela le nao era gerado.
+        # rodar em uso: o tipo de evento que ela le nao era gerado.
         #
         # O instante do artefato, quando conhecido (mtime na evidencia), e mais
         # preciso que o da captura: e quando o artefato foi criado, nao quando

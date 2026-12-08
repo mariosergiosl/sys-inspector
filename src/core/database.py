@@ -81,7 +81,7 @@ def eh_alerta(score, findings_summary):
     nivel Info e Low que todo host ativo levanta o tempo todo: resolucao de DNS,
     troca de credencial do sshd, arquivo renomeado, porta de escuta efemera.
     Medido nas tres VMs do laboratorio: 45 de 45 capturas marcadas como alerta,
-    e uma marca que sempre acende nao separa nada. Decisao do Mario no mesmo
+    e uma marca que sempre acende nao separa nada. Decisao no mesmo
     dia: achado comum nao gera alerta, e a separacao e pela NATUREZA (Info e
     inventario, Low e atividade rotineira), nunca pela frequencia, porque uma
     persistencia plantada que esta em toda captura nao pode virar "comum".
@@ -232,7 +232,7 @@ class DatabaseManager:
                                       ("previous_digest", "TEXT"),
                                       ("custody", "TEXT"),
                                       # Contagem de achados por severidade, em
-                                      # claro: permite triar a frota inteira
+                                      # claro: permite triar todos os hosts
                                       # ("qual host esta pior?") sem
                                       # descriptografar captura por captura.
                                       # Guarda numeros, nunca o conteudo.
@@ -285,7 +285,7 @@ class DatabaseManager:
                                      # criada por ALTER dentro de cada leitura
                                      # e gravacao (AUD-030): DDL num caminho de
                                      # leitura, com trava de escrita a cada
-                                     # abertura da tela da frota.
+                                     # abertura da tela dos hosts.
                                      ("capabilities", "TEXT"),
                                      # [F-217] Cadencia em vigor no agente.
                                      ("capture_every", "INTEGER"),
@@ -673,7 +673,7 @@ class DatabaseManager:
         Guarda o retrato de capacidades enviado pelo agente.
 
         Em coluna propria e em claro: e metadado operacional, nao conteudo de
-        investigacao, e a triagem da frota precisa dele sem descriptografar
+        investigacao, e a triagem dos hosts precisa dele sem descriptografar
         nada.
         """
         if not capabilities:
@@ -687,7 +687,7 @@ class DatabaseManager:
             self.logger.error(f"Storing capabilities failed: {e}")
 
     def get_capabilities(self, agent_uuid=None):
-        """Capacidades de um agente, ou de todos, para a tela da frota."""
+        """Capacidades de um agente, ou de todos, para a tela dos hosts."""
         try:
             with closing(self._get_conn()) as conn:
                 if agent_uuid:
@@ -918,7 +918,7 @@ class DatabaseManager:
         try:
             with closing(self._get_conn()) as conn:
                 # Leva junto metricas, custodia e resumo de achados: o servidor
-                # precisa deles para montar a triagem da frota sem
+                # precisa deles para montar a triagem dos hosts sem
                 # descriptografar, e a custodia carrega o digest que identifica
                 # a captura de forma idempotente no reenvio.
                 # Lapide nunca sobe: o teto por contagem pode ter tirado o
@@ -945,7 +945,7 @@ class DatabaseManager:
                         'custody': _load(r['custody']),
                         'findings_summary': _load(r['findings_summary']),
                         # Viaja com a captura: quem decide o que a limpeza pode
-                        # descartar e o SERVIDOR, que guarda a frota inteira. Se
+                        # descartar e o SERVIDOR, que guarda todos os hosts. Se
                         # o tipo nao subir, o servidor assume o padrao e um
                         # heartbeat barato entra no acervo como se fosse captura
                         # completa, que e a mesma classe de defeito que este
@@ -1200,7 +1200,7 @@ class DatabaseManager:
 
     def get_fleet_status(self):
         """
-        Situacao de risco de cada agente, para a triagem da frota.
+        Situacao de risco de cada agente, para a triagem dos hosts.
 
         Junta os metadados do agente com a ULTIMA captura dele, usando apenas
         colunas em claro. Assim o analista consegue ordenar dezenas ou centenas
@@ -1245,7 +1245,7 @@ class DatabaseManager:
                         item["findings"] = {}
                     # [F-227] Listas de identidade. Guardadas em JSON; um valor
                     # ilegivel vira lista vazia, e a tela cai no nome principal,
-                    # em vez de a frota inteira quebrar por um registro torto.
+                    # em vez de todos os hosts quebrar por um registro torto.
                     for campo in ("hostnames", "ip_addresses"):
                         bruto = item.get(campo)
                         try:

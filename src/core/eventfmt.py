@@ -198,7 +198,7 @@ def _hostname_valido(bruto):
 
     Existe por causa de um caso achado em teste: com a decodificacao tolerante
     ("replace"), um nome cortado no meio de um byte invalido virava
-    "exemplo.co�" -- uma string que PARECE um dominio, entra no laudo como
+    "exemplo.co\ufffd" -- uma string que PARECE um dominio, entra no laudo como
     fato observado, e nunca cruza com lista de ameaca nenhuma porque nao existe.
     Recusar e melhor: nome ausente e uma resposta honesta, nome inventado nao.
     """

@@ -19,7 +19,7 @@
  *
  * AUTHOR: Mario Luz (Refactoring Sys-Inspector Project)
  * CHANGELOG:
- * VERSION: v0.90.14
+ * VERSION: ver src/version.py (versao unica do produto)
 # ==============================================================================
  */
 

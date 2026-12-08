@@ -7,7 +7,7 @@
 #              modulo de kernel. Isolado, cada sinal ja tem selo; junto com a
 #              identidade de conteiner, e o desenho da fuga para o host
 #              (T1611). A identidade de pod do Kubernetes segue no C-167, que
-#              pede uma linha de cgroup de cluster real antes de mudar o parser.
+#              pede uma linha de cgroup de cluster em uso antes de mudar o parser.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

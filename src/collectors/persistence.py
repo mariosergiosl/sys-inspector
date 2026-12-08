@@ -86,7 +86,7 @@ def _stat_info(path):
     perm_st = lst
     if is_link:
         try:
-            perm_st = os.stat(path)  # segue o link para avaliar a permissao real
+            perm_st = os.stat(path)  # segue o link para avaliar a permissao efetiva
         except Exception:
             perm_st = None  # link pendente: sem alvo para avaliar
 
@@ -471,7 +471,7 @@ def _apply_provenance(finding, path):
 
     # [C-135] Encaminhamento para analise: artefato fora de pacote, ou de pacote
     # adulterado, so se conclui examinando o arquivo; o relatorio nao pode
-    # sugerir que a frota encerra a analise sozinha.
+    # sugerir que a lista de hosts encerra a analise sozinha.
     fora = prov.get("package") is None or (prov.get("packaged") and
                                            prov.get("verified") is False)
     if fora and SEVERITY_RANK.get(finding.severity, 0) >= SEVERITY_RANK[SEV_MEDIUM] and not finding.referral:

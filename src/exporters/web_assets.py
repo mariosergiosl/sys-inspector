@@ -33,8 +33,8 @@ def _linhas_legenda():
     Duas linhas por sinal: a compacta (bit/rotulo/severidade) e, logo
     abaixo, a explicacao por extenso, sempre VISIVEL.
 
-    [2026-08-18] Antes a explicacao so ia no title (hover): o Mario testou
-    e relatou "ainda estou tentando entender a numeracao e valores" -- um
+    [2026-08-18] Antes a explicacao so ia no title (hover): no teste, a
+    observacao foi "ainda estou tentando entender a numeracao e valores" -- um
     popup cujo unico jeito de entender cada linha e passar o mouse em cima,
     uma de cada vez, nao ensina nada de longe. A explicacao de risk.SINAIS
     ja e escrita nesse tom (o que o sinal representa para seguranca/pericia,
@@ -452,7 +452,7 @@ td:last-child .tag { margin-right: 1px; margin-bottom: 2px; }
 /* --- ENCAMINHAMENTO PARA ANALISE (C-044) --- */
 /* Bloco visualmente distinto do resto do detalhe do achado de proposito: ele
    nao fala com o operador do host, fala com quem vai continuar o trabalho fora
-   da frota, e essa mudanca de interlocutor precisa ser vista antes de ser lida. */
+   dos hosts, e essa mudanca de interlocutor precisa ser vista antes de ser lida. */
 .fnd-referral {
     margin: 8px 0; padding: 8px 10px;
     border-left: 3px solid var(--cyn);
@@ -1945,7 +1945,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 # ------------------------------------------------------------------------------
 # COLUNAS AJUSTAVEIS (F-219 na aba Processes, F-223 na tela Manager)
 # ------------------------------------------------------------------------------
-# Escrito UMA vez e usado nas duas telas. Sao o mesmo pedido do Mario feito em
+# Escrito UMA vez e usado nas duas telas. Sao o mesmo pedido feito em
 # datas diferentes ("as colunas devem ter tamanho ajustavel"), e duas
 # implementacoes do mesmo comportamento e exatamente a divergencia silenciosa
 # que este projeto ja pagou caro: uma seria corrigida um dia e a outra nao.

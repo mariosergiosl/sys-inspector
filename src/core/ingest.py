@@ -120,7 +120,7 @@ class IngestQueue(object):
         Muda a posicao de um agente na fila.
 
         Serve ao caso pratico de uma investigacao: o host sob suspeita passa na
-        frente dos demais, sem precisar parar a coleta da frota.
+        frente dos demais, sem precisar parar a coleta dos hosts.
         """
         with closing(self._conn()) as conn:
             conn.execute(
@@ -141,7 +141,7 @@ class IngestQueue(object):
         """
         Responde quantas capturas o servidor aceita deste agente agora.
 
-        A decisao e do servidor porque so ele enxerga a frota inteira: um agente
+        A decisao e do servidor porque so ele enxerga todos os hosts: um agente
         com muito acumulo nao pode monopolizar a ingestao enquanto os outros
         esperam.
         """
@@ -230,7 +230,7 @@ class IngestQueue(object):
         A fila e um buffer de transporte, nao um segundo arquivo. Guardar o
         payload depois de a captura estar salva significa manter cada evidencia
         em duplicidade, e como a fila nunca teve retencao, essa copia crescia
-        sem limite: medido em campo, 785 entradas ocupavam 1.03 GB, 86% do banco
+        sem limite: medido em uso, 785 entradas ocupavam 1.03 GB, 86% do banco
         inteiro, contra 65 MB das capturas de fato guardadas.
 
         O registro da entrada permanece: quem entregou, quando, com que digest e
@@ -324,7 +324,7 @@ def process_batch(queue, db, limit=None, on_stored=None):
             if snap_id is None:
                 raise RuntimeError("capture was not stored (insert_snapshot "
                                    "returned None); payload kept in the queue")
-            # Registra quem e o host, para a frota nao listar tudo como
+            # Registra quem e o host, para a lista de hosts nao listar tudo como
             # "unknown": esses campos viajam em claro justamente para isso.
             host = payload.get("host") or {}
             if host:

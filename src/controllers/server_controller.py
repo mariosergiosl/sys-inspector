@@ -292,7 +292,7 @@ def _selo_risco(score):
 # Aqui ficam a paleta e o cabecalho, definidos UMA vez.
 #
 # Deliberadamente CSS puro e inline: sem fonte externa, sem folha adicional, sem
-# framework. A pagina da frota recarrega a cada 30 segundos e o laudo passa de
+# framework. A pagina dos hosts recarrega a cada 30 segundos e o laudo passa de
 # 10MB; identidade visual nao pode custar requisicao nem tempo de carga.
 #
 # As variaveis abaixo tambem consertam um defeito silencioso: o painel ja usava
@@ -628,7 +628,7 @@ JS_ACOES_POST = (
 
 # [UX-011, F-214] Manager viva sem recarregar a pagina, e linhas que o
 # operador fixa e reordena. A ordem fica no navegador (localStorage): e
-# preferencia de quem olha, nao dado da frota. A atualizacao troca so o corpo
+# preferencia de quem olha, nao dado dos hosts. A atualizacao troca so o corpo
 # da tabela e as faixas a cada 30 s, preservando rolagem, selecao e a ordem.
 JS_MANAGER_VIVO = (
     "<script>(function(){"
@@ -806,7 +806,7 @@ def _barra_navegacao(atual=""):
     """Links entre as telas do servidor, com a atual marcada."""
     saida = ""
     for icone, destino, rotulo in _NAVEGACAO:
-        # /capabilities e a rota real; o rotulo e que e traduzido.
+        # /capabilities e a rota; o rotulo e que e traduzido.
         destino = "/capabilities" if destino == "/capacidades" else destino
         marca = " atual" if destino == atual else ""
         saida += ("<a class='navlink%s' href='%s'>%s %s</a>"
@@ -1131,7 +1131,7 @@ def faixas_agrupadas(faixas, limite=2):
 
 
 def _celulas_do_agente(info, uuid=""):
-    """[UX-042] Host, IP e ID de um agente da frota (info pode ser None)."""
+    """[UX-042] Host, IP e ID de um agente dos hosts (info pode ser None)."""
     info = info or {}
     uuid = info.get("uuid") or uuid or ""
     return estilo_comum.celulas_do_host(info.get("hostname"), info.get("ip_address"), uuid,
@@ -1163,7 +1163,7 @@ def _identifica_agente(info, uuid="", compacto=False):
     Os tres nomes aparecem juntos de proposito: o mesmo host aparece com nomes
     diferentes em sistemas diferentes, e o endereco muda sem o host mudar.
 
-    PARAMETER info: dict do agente vindo da frota (pode ser None se ainda nao
+    PARAMETER info: dict do agente vindo dos hosts (pode ser None se ainda nao
                     reportou; nesse caso so o UUID e conhecido, e a tela diz
                     isso em vez de deixar a celula vazia).
     """
@@ -1826,7 +1826,7 @@ def _fmt_datahora(epoch, compacto=True):
     """
     Data e hora completas em hora LOCAL, com o carimbo UTC ao lado.
 
-    Um so formato para toda a ferramenta (frota, linha do tempo, comandos,
+    Um so formato para toda a ferramenta (hosts, linha do tempo, comandos,
     laudo): so a hora ("14:01:17") nao diz o dia e nao cruza com log de outro
     sistema, que quase sempre esta em UTC. A ausencia do fuso num laudo forense
     pode inverter a ordem de eventos entre maquinas.
@@ -1965,12 +1965,12 @@ def _selo_comando(ultimo):
     """
     Stepper do ULTIMO comando pedido a um agente, com a etapa atual destacada.
 
-    Resolve a confusao relatada pelo Mario: um comando disparado (chaos) se
+    Resolve a confusao relatada: um comando disparado (chaos) se
     confundia com a cadencia automatica de captura, e nao ficava claro que
     "rodamos um comando e estamos esperando". Aqui o comando vira uma trilha de
     etapas com a atual em destaque, separada da coluna Next (que e a cadencia).
 
-    O estado real vive em tres paradas (enfileirado -> no agente -> desfecho); as
+    O estado vive em tres paradas (enfileirado -> no agente -> desfecho); as
     sub-etapas do chaos (rodar cenario, esperar ficar pronto, capturar) acontecem
     DENTRO do agente durante a parada "no agente" e so voltam no resultado final.
     Nao sao inventadas aqui: o servidor nao as observa ao vivo, entao a parada "no
@@ -2387,7 +2387,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # [F-259] O canto do relatorio mostrava o instante em que o agente
         # COMECOU a montar o inventario, e a barra o da custodia, gravado ao
         # fechar a captura: dois horarios para a mesma captura (07:58:53 e
-        # 07:58:55, apontado pelo Mario em 2026-10-10). Os dois passam a ser o
+        # 07:58:55, apontado em 2026-10-10). Os dois passam a ser o
         # da captura, quando a custodia o traz.
         # [F-281] Ultimo desvio de relogio medido deste agente, para o canto
         # do relatorio dizer quando o horario do host nao e confiavel.
@@ -2786,7 +2786,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             #
             # Medido em 2026-08-20: com a guarda dentro do `len == 3`, um valor
             # contendo barra (`/priority/<script>x</script>/5`) virava QUATRO
-            # segmentos e escapava da validacao inteira. Nao era explorável,
+            # segmentos e escapava da validacao inteira. Nao era exploravel,
             # porque nada e usado quando a aridade nao bate, mas deixava a
             # protecao dependente do formato da URL: o proximo ramo que alguem
             # acrescentar aqui nasceria sem validacao nenhuma.
@@ -2968,7 +2968,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             #      coletou, logo nao teria como montar o laudo;
             #   3. o agente nao tem servidor web, so chamadas de saida, e dar a
             #      ele um download significaria abrir porta no processo mais
-            #      privilegiado da frota.
+            #      privilegiado dos hosts.
             #
             # O arquivo vem SEM a barra de navegacao: ela e ferramenta de tela,
             # e uma peca anexada a processo nao pode carregar controles que
@@ -3044,11 +3044,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if html_content and escolhido:
                 snaps = [escolhido]  # o carimbo e a idade usam este
 
-                # Retorno para a frota: sem isso o analista entra no
+                # Retorno para a lista de hosts: sem isso o analista entra no
                 # relatorio de um host e fica sem caminho de volta.
                 # Barra propria acima do relatorio, no fluxo do documento.
                 # Com position:fixed o botao flutuava sobre o titulo e
-                # cobria o nome da ferramenta; ocupando espaco real ele
+                # cobria o nome da ferramenta; ocupando espaco ele
                 # apenas empurra o conteudo para baixo.
                 # Barra de acoes do host: as mesmas acoes do gerente,
                 # ao alcance de quem ja esta lendo o laudo daquele agente.
@@ -3068,7 +3068,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # O laudo aberto aqui e sempre o mais recente que chegou, e
                 # nada na tela dizia de quando ele e. Um laudo de meia hora
                 # atras e indistinguivel de um recem-coletado, e a leitura
-                # que isso produziu em campo foi de que a captura pedida
+                # que isso produziu em uso foi de que a captura pedida
                 # falhara, quando o que estava na tela era simplesmente a
                 # anterior. Amarelo a partir de 15 minutos, vermelho a partir
                 # de uma hora: nao e alarme, e a informacao de que o que se
@@ -3118,7 +3118,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "padding:4px 16px; display:flex; align-items:center; "
                     "flex-wrap:wrap; row-gap:4px\">"
                     # Mesmo desenho dos botoes Linha do tempo e Capturas /
-                    # Coletas (pedido do Mario em 2026-10-10).
+                    # Coletas (pedido em 2026-10-10).
                     + ("<a href=\"/\" title=\"Voltar para a tela Manager\" "
                        "style=\"%s\">&larr; Manager</a>" % _ESTILO_BOTAO_BARRA)
                     + carimbo
@@ -3150,7 +3150,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # filtrados por ele: os mesmos botoes da barra geral.
                     # O estilo vai no proprio link: a classe navlink da
                     # Manager nao existe na pagina do relatorio, e os botoes
-                    # apareciam como links sublinhados (visto pelo Mario em
+                    # apareciam como links sublinhados (visto em
                     # 2026-10-10).
                     + ("<a href=\"/timeline?agent=%s\" "
                        "title=\"Calendario de achados deste host\" "
@@ -3295,7 +3295,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             from werkzeug.security import check_password_hash
         except ImportError:
             # Sem a biblioteca nao ha como conferir a senha. Recusar e a unica
-            # resposta honesta: seguir aberto entregaria a frota inteira.
+            # resposta honesta: seguir aberto entregaria todos os hosts.
             controller.logger.error(
                 "[AUTH] werkzeug ausente: nao ha como conferir a senha, e o "
                 "painel esta RECUSANDO acesso.")
@@ -3500,7 +3500,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     resposta["stored_digests"] = controller.db.digests_present(
                         pedidos[:500])
                 # Identidade do host chega tambem no check-in, para um agente
-                # ocioso continuar aparecendo corretamente na frota.
+                # ocioso continuar aparecendo corretamente na lista de hosts.
                 host = data.get('host') or {}
                 if host:
                     controller.db.update_agent_status(
@@ -3850,7 +3850,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """
         [F-258] A Linha do tempo abre no calendario de ACHADOS E DESCOBERTAS.
 
-        Pedido do Mario em 2026-10-09: a lista de eventos era longa, nao
+        Pedido em 2026-10-09: a lista de eventos era longa, nao
         clicavel e nao levava ao detalhe. O calendario mostra, por dia, os
         achados distintos por severidade e o que e novo; clicar no dia abre a
         lista que ja existia, restrita aquele dia.
@@ -4904,7 +4904,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def _serve_timeline(self, controller):
         """
-        Tudo que aconteceu, em ordem, atravessando a frota.
+        Tudo que aconteceu, em ordem, atravessando a lista de hosts.
 
         E o artefato central de uma pericia distribuida, e o unico que responde
         a pergunta que decide um laudo: o que veio ANTES. Cada captura, por mais
@@ -4965,7 +4965,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 desde, fim_janela = inicio_dia, inicio_dia + 86400 - 0.001
                 recorte = "no dia %s" % dia_ev.strftime("%d/%m/%Y")
                 # [F-258] Faixa de 24 horas, a mesma do calendario de capturas,
-                # pedida pelo Mario em 2026-10-10. Usa o dia INTEIRO, mesmo
+                # pedida em 2026-10-10. Usa o dia INTEIRO, mesmo
                 # com uma hora escolhida, para a faixa nao mudar ao clicar.
                 eventos_dia = controller.events.daily_rows(
                     inicio_dia, inicio_dia + 86400 - 0.001,
@@ -5585,7 +5585,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """
         Situacao da fila de ingestao e ordem de atendimento dos agentes.
 
-        A fila existe para o servidor nao ser derrubado por uma frota inteira
+        A fila existe para o servidor nao ser derrubado por todos os hosts
         reportando ao mesmo tempo. Numa investigacao, porem, um host importa
         mais que os outros: esta tela permite coloca-lo na frente sem parar a
         coleta dos demais.
@@ -5904,7 +5904,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self._set_headers()
         # Usa a tabela 'agents' (colunas em claro) via get_agents, em vez de
         # extrair campos com json_extract do blob, que agora esta cifrado.
-        # Estado de RISCO da frota, nao apenas a lista de agentes: com
+        # Estado de RISCO dos hosts, nao apenas a lista de agentes: com
         # achados criticos acontecendo, o gerente precisa mostrar isso na
         # primeira tela, senao o analista so descobre entrando host a host.
         agents = db.get_fleet_status()
@@ -6053,7 +6053,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     db, db_commands, uuid, host=a.get('hostname') or uuid)[0])
 
             fqdn = a.get('fqdn') or ""
-            # FQDN em COLUNA propria (pedido do Mario): SEMPRE mostra o valor
+            # FQDN em COLUNA propria (pedido): SEMPRE mostra o valor
             # quando existe, mesmo que igual ao nome curto (nesse caso o host
             # simplesmente nao tem dominio configurado, e ver isso e informacao).
             # So vira um traco quando de fato nao ha FQDN, e o traco distingue
@@ -6127,7 +6127,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             worst = next((c for lv, c in sev_colors.items() if findings.get(lv)), None)
             risk_border = f"border-left: 4px solid {worst};" if worst else ""
 
-            # STATUS COMO ICONE (pedido do Mario): um ponto verde/vermelho le-se
+            # STATUS COMO ICONE (pedido): um ponto verde/vermelho le-se
             # mais rapido que a palavra, e o rotulo continua no title para quem
             # precisa da certeza. A cor da borda da linha ja carrega a gravidade;
             # o ponto carrega a presenca.
@@ -6257,7 +6257,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             nome_tela="Manager")
 
         # Cronometro vivo: atualiza o "ha Ns" das etapas em curso a cada segundo,
-        # entre os refreshes de 30s da pagina. String comum (chaves reais) para
+        # entre os refreshes de 30s da pagina. String comum (chaves) para
         # nao colidir com o escape de chaves da f-string do html.
         js_ticker = (
             "<script>"
@@ -6357,7 +6357,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             /* [F-228] Last Seen, Next, Uptime e Status respondem a MESMA
                pergunta (o agente esta vivo e em que ritmo). Lidas como quatro
                colunas independentes elas parecem se contradizer; sob um rotulo
-               comum, lê-se um bloco so. */
+               comum, le-se um bloco so. */
             .grp-linha th {{ padding: 0 15px 4px 15px; }}
             .grp-vazio {{ border: none; }}
             .grp-agente {{ text-align:center !important; color:#8ab4f8 !important;
@@ -6627,7 +6627,7 @@ class ServerController:
         As capturas ja viajam cifradas com a chave do analista, mas o TLS
         protege o que esta ao redor: o token de ingestao, os metadados em claro
         (hostname, endereco, contagem de achados) e o proprio painel, que
-        expoe a situacao da frota. Sem ele, tudo isso trafega legivel na rede.
+        expoe a situacao dos hosts. Sem ele, tudo isso trafega legivel na rede.
 
         Autoassinado e o padrao para nao exigir uma PKI antes do primeiro uso;
         num ambiente com CA propria basta apontar cert e key na configuracao.

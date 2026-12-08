@@ -108,8 +108,8 @@ CUSTODY_LABELS = {
 # de apontar onde ela esta.
 #
 # Por que nao serve o campo `recommendation` que ja existia: ele fala com o
-# OPERADOR da frota, que age no host (contenha, isole, remova), e e prosa livre.
-# O encaminhamento fala com quem trabalha FORA da frota, e precisa ser
+# OPERADOR dos hosts, que age no host (contenha, isole, remova), e e prosa livre.
+# O encaminhamento fala com quem trabalha FORA dos hosts, e precisa ser
 # estruturado para que a proxima ferramenta receba um objeto, e nao um paragrafo.
 #
 # As tres perguntas, e por que sao exatamente estas tres:
@@ -195,7 +195,7 @@ class Finding(object):
                   "copy_path": ...}. Declara o que foi preservado do artefato.
         PARAMETER referral: dict de encaminhamento para analise (ver make_referral),
                   com analysis/reason/object. Vazio quando o achado se conclui
-                  dentro do alcance da frota, e isso tambem e uma resposta.
+                  dentro do alcance dos hosts, e isso tambem e uma resposta.
         """
         self.title = title
         self.severity = severity if severity in SEVERITY_ORDER else SEV_INFO

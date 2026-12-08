@@ -80,7 +80,7 @@ STUCK_LIMIT = 600
 RETRY_AFTER = 420
 
 # Teto de pedidos aguardando por agente. Guarda contra enfileiramento em rajada:
-# em campo, cerca de 30 comandos foram parar na fila de um agente durante um
+# em uso, cerca de 30 comandos foram parar na fila de um agente durante um
 # troubleshooting e rodaram todos em sequencia quando ele voltou, sem que o
 # operador tivesse como interromper pela interface.
 MAX_PENDING_PER_AGENT = 10

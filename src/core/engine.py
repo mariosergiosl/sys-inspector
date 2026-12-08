@@ -563,7 +563,7 @@ class SysInspectorEngine:
 
         elif ev_type == 'X':  # Fim de processo
             # Guardado no proprio no: o diff entre capturas passa a ter o
-            # instante real do fim, em vez de deduzir "sumiu" por ausencia.
+            # instante medido do fim, em vez de deduzir "sumiu" por ausencia.
             node.exited = True
             node.exit_code = decodifica_saida(getattr(event, "exit_code", 0))
 
@@ -832,11 +832,11 @@ class SysInspectorEngine:
             # fecha os anteriores, entao o agente acumulava 4 descritores por
             # ciclo ate esgotar o limite do processo.
             #
-            # O efeito observado em campo e o pior possivel: por volta do ciclo
+            # O efeito observado em uso e o pior possivel: por volta do ciclo
             # 285, cerca de duas horas, o agente passou a nao conseguir mais
             # abrir a chave nem o banco, e as capturas deixaram de ser gravadas
             # SEM que ele parasse. Continuava aparentando funcionar enquanto nao
-            # produzia mais evidencia alguma, e a frota so acusou "offline"
+            # produzia mais evidencia alguma, e a lista de hosts so acusou "offline"
             # muito depois. Um agente que morre e visivel; um que emudece, nao.
             #
             # O objeto BPF sobrevive entre ciclos (_init_bpf tem guarda), entao o

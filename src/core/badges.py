@@ -17,8 +17,8 @@
 #              formalmente. A correcao e ter UMA lista: badge e filtro nascem
 #              dela, e um sinal novo que entra aqui ganha os dois de graca.
 #
-# [2026-08-18] SIGNIFICADO: o Mario testou o popup de legenda dos badges e
-#              perguntou o que cada um representa em termos de seguranca e
+# [2026-08-18] SIGNIFICADO: no teste do popup de legenda dos badges,
+#              a pergunta foi o que cada um representa em termos de seguranca e
 #              pericia, nao so o rotulo tecnico. Para os 13 badges que tem bit
 #              correspondente em risk.SINAIS, o texto vem de LA (mesma fonte
 #              que ja explica o sinal no popup do anomaly score, D-021):
@@ -119,7 +119,7 @@ TAG_MAP = {
     "NS_CHANGE": ("🚪", "t-nschange", "Mudou de namespace (setns/unshare)",
                   _sig("ns_change")),
     # [2026-08-20] Icone PROPRIO. Antes dividia o radioativo com UNSAFE, e o
-    # Mario reportou o filtro KEXEC_LOAD como quebrado ao ver o mesmo simbolo
+    # foi reportado o filtro KEXEC_LOAD como quebrado ao ver o mesmo simbolo
     # numa linha que nao tinha kexec nenhum. Dois sinais com o mesmo desenho
     # sao um sinal so aos olhos de quem le a tela.
     "KEXEC_LOAD": ("🐧", "t-kexec", "Carregou kernel via kexec_load", _sig("kexec_load")),

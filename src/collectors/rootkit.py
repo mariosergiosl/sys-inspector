@@ -41,14 +41,14 @@
 #              - S5-a: /proc/kallsyms anota trampolim de ftrace e programa eBPF
 #                    com a MESMA notacao "[nome]" dos modulos. Sem filtrar, o
 #                    proprio agente desta ferramenta faria o detector acusar
-#                    rootkit em toda captura (medido em host real, 2026-08-19).
+#                    rootkit em toda captura (medido num host, 2026-08-19).
 #              - S5-c: uma corrida entre carga e leitura pode produzir
 #                    divergencia momentanea.
 #
-# TESTABLE:    Toda funcao recebe `raiz`, um prefixo de caminho. Em producao e
+# TESTABLE:    Toda funcao recebe `raiz`, um prefixo de caminho. Em uso e
 #              vazio (le /proc e /sys de verdade); no teste aponta para uma
 #              arvore sintetica. E assim que o caminho POSITIVO de cada camada e
-#              provado sem precisar de um rootkit real na maquina de quem roda os
+#              provado sem precisar de um rootkit instalado na maquina de quem roda os
 #              testes (D-025, caminho sintetico).
 #
 # NOTES:       Compativel com Python 3.6. So leitura, nada e modificado.
@@ -163,7 +163,7 @@ def modulos_em_sysfs(raiz=""):
 
 # Nomes que aparecem entre colchetes em /proc/kallsyms e NAO sao modulos.
 #
-# Achado medindo em host real (2026-08-19), e o achado mais importante deste
+# Achado Medindo num host (2026-08-19), e o achado mais importante deste
 # coletor: o kernel usa a mesma notacao "[nome]" para anotar simbolos que nao
 # pertencem a modulo nenhum -- trampolins de ftrace e programas eBPF compilados
 # em tempo de execucao. Sem esta lista, os dois viravam achado CRITICAL de
@@ -364,10 +364,10 @@ def _descreve_modulo(nome, letras, raiz=""):
     """
     Uma linha por modulo, com o que a pos-analise precisa: marca, quando
     carregou, de que arquivo (conferido contra a memoria), hash, pacote dono e
-    assinatura. Pedido do Mario: "adicionou mais informacao mas ainda nao ajuda
+    assinatura. Pedido: "adicionou mais informacao mas ainda nao ajuda
     na pos analise".
 
-    Com raiz (arvore sintetica de teste) so marca e carga: nao ha arquivo real
+    Com raiz (arvore sintetica de teste) so marca e carga: nao ha arquivo no disco
     para perguntar a modinfo ou rpm.
     """
     partes = ["%s [%s]" % (nome, ", ".join(letras)),
@@ -472,9 +472,9 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
     """
     Roda as cinco camadas e devolve os Findings.
 
-    PARAMETER raiz: prefixo de caminho, vazio em producao. Existe para os testes
+    PARAMETER raiz: prefixo de caminho, vazio em uso. Existe para os testes
               montarem uma arvore /proc + /sys sintetica e exercitarem o caminho
-              POSITIVO de cada camada sem um rootkit real na maquina.
+              POSITIVO de cada camada sem um rootkit instalado na maquina.
     PARAMETER agora: instante de referencia, para o teste nao depender do relogio.
     PARAMETER acquirer: core.acquisition.Acquirer (C-043), ou None. Serve a
               camada S3: a biblioteca pre-carregada E a amostra, e ate aqui o
@@ -539,7 +539,7 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
             continue
         pertence = None
         if not raiz:
-            # So consulta o gerenciador de pacote em execucao real: dentro de uma
+            # So consulta o gerenciador de pacote em execucao fora de teste: dentro de uma
             # arvore sintetica de teste a pergunta nao faz sentido.
             caminho_ko = _caminho_do_ko(nome)
             pertence = _tem_pacote(caminho_ko) if caminho_ko else None

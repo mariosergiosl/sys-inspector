@@ -193,7 +193,7 @@ def missing_for_scenarios(capacidades):
 
 
 def summarize(capacidades):
-    """Frase curta para a linha do agente na frota."""
+    """Frase curta para a linha do agente na lista de hosts."""
     if not capacidades:
         return "capacidades desconhecidas (agente antigo)"
 
