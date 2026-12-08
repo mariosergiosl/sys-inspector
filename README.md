@@ -22,11 +22,10 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
 
 ## Features (v2.0.0)
 
-* **New in v2.0.0 - Interface in Brazilian Portuguese with accents, and in English:** Every screen, the login, the Packages page, the 3-layer view and the agent report take their labels from one catalog, including sentences with a value in the middle. Collected data is never translated, and CSV and JSON keep the base text.
+* **New in v2.0.0 - Interface in Brazilian Portuguese, and in English:** Every screen, the login, the Packages page, the 3-layer view and the agent report take their labels from one catalog, including sentences with a value in the middle. Collected data is never translated, and CSV and JSON keep the base text.
 * **New in v2.0.0 - Installation manual by role and architecture map:** [docs/en/installation.md](docs/en/installation.md) and [docs/en/architecture.md](docs/en/architecture.md).
 * **New in v2.0.0: Two probe engines, CO-RE first:** On a kernel with BTF (5.8 or newer) the agent loads a prebuilt CO-RE object through libbpf, with no compiler and no kernel headers on the host; on an older kernel, or when CO-RE fails to load, it falls back to BCC. The report says which engine made each capture and why. A comparison mode runs both engines on the same window and counts the events of each, for lab validation. Seven new probes in both engines: execveat, process_vm_writev, kexec_file_load, setuid or setgid bit (chmod), io_uring_setup and userfaultfd. The idle agent sends a fixed-size heartbeat (host vitals, agent health, watched-file alarms, socket counters) that can start a capture, with per-agent escalation settings and retention per capture type.
 * **New in v2.0.0: Vulnerabilities by what is running:** The server crosses each capture's package inventory with the SUSE OVAL of the host product, EPSS and the CISA KEV, and ranks by what is in use and exposed. New tabs show collection and custody against RFC 3227, ISO/IEC 27037 and NIST SP 800-86, and the D3FEND response and the NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001 and PCI DSS controls of each ATT&CK technique. A three-layer page links fact, response and governance; a packages page shows the full inventory and downloads the SBOM (CycloneDX 1.5, SPDX 2.3); a Fontes screen lists the stored data. The self-signed certificate now carries the host names and addresses.
-
 * **Changed in v1.4.1 - Every empty field says what it is:** No screen shows a bare dash any more. The report's "looked and found nothing" state reads "nada encontrado" (nothing found), and other empty cells say what happened in their context, such as "sem captura" for an hour without captures. The referral block of every finding is now "Encaminhamento para analise".
 * **Fixed in v1.4.0 - The signing identity survives a redeploy on a correctly configured agent:** Three defects found in the lab inside the 1.3.0 fix: the inheritance failed on agents holding only the analyst public key, declaring half of the key pair regenerated the other half, and an agent without the analyst private key was refused at startup. `verify_tls` is now documented in `conf/config.yaml`.
 * **New in v1.4.0 - Finding the capture that matters:** The navigation bar shows each capture's type, and a capture taken while the test scenario runs is marked as such however it was started. The SSH and container badges no longer light up on host processes, and the interface now says Hosts and Report, with capture (agent) distinct from collection (server).
@@ -38,29 +37,31 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
 * **New in v1.1.0 - Rootkit hunting and container escape:** Crosses the three kernel module lists with the taint flags, judges every library in `/etc/ld.so.preload` by package provenance, and follows `mount` and `pivot_root` - the step that turns a broken namespace into host access. TLS SNI completes "who with" where DNS does not reach (cache, fixed IP, DoH).
 * **New in v1.1.0 - A single execution path:** Agent and server, nothing else. For one machine, install both on the same host. HTTPS is the only transport; the plaintext path was removed from the code rather than switched off.
 * **New in v1.1.0 - A report built for the tree:** The inventory block collapses to give the process tree the screen, columns resize by dragging the divider in the header, and the tree scrolls in both axes with the header staying put. Every detail block is always present, in one of three states: a value, "looked and found nothing", or "not captured by this capture".
-
 * **New in v1.0.0 - Answer contract per finding:** Every finding declares its **confidence** (confirmed / probable / heuristic), so a heuristic is never shown as a fact, and its **custody** (what was preserved of the artifact). The forensic report reads as an investigation: a "how to read" strip (Findings -> Processes -> ATT&CK), a severity legend with the operator action, tooltips on every evidence field, and clickable pivots in both directions between a finding and its ATT&CK technique.
 * **New in v1.0.0 - Distributed hosts:** Pull-model agents forward encrypted captures to a central server (store-and-forward outbox, prioritized ingestion, audited command queue, per-agent capabilities, HTTPS). The Manager shows each command's progress as a live stepper.
 * **New in v1.0.0 - Runtime and anti-forensic detection:** Hidden processes, thread-count divergence, W+X memory, on-disk binary replacement, untrusted libraries, and immutable files in writable directories.
 * **Forensic Findings:** Every collector emits normalized findings on a single severity scale (Info to Critical), each carrying the source that produced it, the MITRE ATT&CK technique, the raw evidence and a recommended action.
 * **Persistence Enumeration:** Answers the first question after a suspected compromise, how would an intruder survive a reboot: systemd units, cron/at jobs, startup and profile scripts, `/etc/ld.so.preload`, kernel module autoload, udev rules, PAM stacks and per-user `authorized_keys`. Baseline items stay informational; severity rises only on real indicators such as execution from user-writable paths, world-writable files, hidden names or recent modification.
-
 * **Hosts Dashboard (Manager):** Monitor multiple infrastructure nodes from a single centralized web interface.
 * **Forensic Time Machine:** Pause live execution and travel back in time to inspect historical snapshots stored in SQLite.
 * **Kernel-Level Visibility:** Uses eBPF kprobes/tracepoints for zero-blindspot monitoring.
 * **Deep Forensics:**
+
   * **Real-time MD5 Hashes:** Calculates hashes of executed binaries instantly.
   * **Context Awareness:** Detects SSH origin IPs, Sudo users, and Tmux sessions.
   * **Recursive Alert Bubbling:** Child process anomalies (e.g., Unsafe Libs, Net Errors) propagate warnings up to the parent process in the tree view.
 * **Topology & Infrastructure:**
+
   * **Storage Topology:** Hierarchical view of Disks -> Partitions -> LVM -> Mount Points with HCTL info.
   * **Network Topology:** Auto-detection of Gateway, DNS servers, and Interfaces.
 * **Enterprise Reporting:**
+
   * Generates self-contained, interactive **HTML Dashboards**.
   * **Custom Logo Support:** Embeds your organization's logo automatically.
   * **Visual Badges:** Instant identification of `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]`.
   * **Active-state Toolbar:** The report toolbar highlights the sort and filter currently applied.
 * **Dashboard Security:**
+
   * **HTTPS always:** It is the server's only transport (D-033). Zero manual PKI, a self-signed pair is generated on first start; operator-provided certificates are honored. If TLS cannot be enabled, the server does not start.
   * **Dashboard login, always on:** several users, three profiles, sessions kept on the server, optional second factor and corporate login (OIDC).
   * Details in the "Dashboard Security" section below.
@@ -98,7 +99,7 @@ You can install **Sys-Inspector** directly via `zypper` using the openSUSE Build
 ```
 
 1. **Refresh and Accept GPG Key:**
-During the refresh, you will be asked to trust the repository GPG key.
+   During the refresh, you will be asked to trust the repository GPG key.
 
 **Fingerprint:** 7CF0 5795 053C F397 8E00 948E 9F8D 1AC9 E2BE EABC
 
@@ -114,7 +115,7 @@ During the refresh, you will be asked to trust the repository GPG key.
 ```
 
 1. **Run:**
-Once installed, the command is available globally:
+   Once installed, the command is available globally:
 
 ```bash
     sys-inspector
@@ -277,6 +278,7 @@ same `--config` as the running server, and is not shipped in the package:
   all before writing, never overwrites without `--force` and keeps the
   replaced file beside it with a date suffix. PostgreSQL is backed up with
   `pg_dump`.
+
 - **Cold archive**: the encrypted content of old captures leaves the database
   for a `.tar.gz` and the database keeps the custody record, so the chain
   stays verifiable:
@@ -306,12 +308,12 @@ icon on the Hosts screen or from the host **Compliance** screen (the request
 asks for confirmation). It needs `oscap` and the SCAP content of the
 distribution on the host:
 
-| Family | Install command |
-| --- | --- |
-| SUSE | `zypper install openscap-utils scap-security-guide` |
-| RHEL, Rocky, Alma, Oracle, Fedora, Amazon | `dnf install openscap-scanner scap-security-guide` |
-| Debian | `apt install openscap-scanner ssg-base ssg-debian` |
-| Ubuntu | `apt install openscap-scanner ssg-base ssg-debderived` |
+| Family                                    | Install command                                          |
+| ----------------------------------------- | -------------------------------------------------------- |
+| SUSE                                      | `zypper install openscap-utils scap-security-guide`    |
+| RHEL, Rocky, Alma, Oracle, Fedora, Amazon | `dnf install openscap-scanner scap-security-guide`     |
+| Debian                                    | `apt install openscap-scanner ssg-base ssg-debian`     |
+| Ubuntu                                    | `apt install openscap-scanner ssg-base ssg-debderived` |
 
 The **Capabilities** screen shows, per host, whether `oscap`, the SCAP content
 and the YARA module (`python3-yara`) are present and, when not, the command

@@ -15,11 +15,10 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
 
 ## Funcionalidades (v2.0.0)
 
-* **Novo na v2.0.0 - Interface em português com acentos e em inglês:** Todas as telas, o login, a página Pacotes, a Visão em 3 camadas e o relatório do agente usam os rótulos de um catálogo único, inclusive frases com valor no meio. Dado coletado nunca é traduzido, e CSV e JSON ficam no texto base.
+* **Novo na v2.0.0 - Interface em português e em inglês:** Todas as telas, o login, a página Pacotes, a Visão em 3 camadas e o relatório do agente usam os rótulos de um catálogo único, inclusive frases com valor no meio. Dado coletado nunca é traduzido, e CSV e JSON ficam no texto base.
 * **Novo na v2.0.0 - Manual de instalação por papel e mapa de arquitetura:** [docs/pt-BR/instalacao.md](docs/pt-BR/instalacao.md) e [docs/pt-BR/arquitetura.md](docs/pt-BR/arquitetura.md).
 * **Novo na v2.0.0: Dois motores de sondas, CO-RE primeiro:** Em kernel com BTF (5.8 ou mais novo) o agente carrega um objeto CO-RE já compilado pela libbpf, sem compilador e sem cabeçalhos do kernel no host; em kernel mais antigo, ou quando o CO-RE não carrega, usa o BCC. O relatório diz com qual motor cada captura foi feita e por quê. Um modo de comparação roda os dois motores na mesma janela e conta os eventos de cada um, para validação em laboratório. Sete sondas novas nos dois motores: execveat, process_vm_writev, kexec_file_load, bit setuid ou setgid (chmod), io_uring_setup e userfaultfd. O agente ocioso envia um heartbeat de tamanho fixo (vitais do host, saúde do agente, alarmes de arquivos vigiados, contadores de socket) que pode disparar uma captura, com ajustes da escalada por agente e retenção por tipo de captura.
 * **Novo na v2.0.0: Vulnerabilidades pelo que está em execução:** O servidor cruza o inventário de pacotes de cada captura com o OVAL da SUSE do produto do host, o EPSS e o KEV da CISA, e prioriza pelo que está em uso e exposto. Abas novas mostram a coleta e a custódia frente à RFC 3227, à ISO/IEC 27037 e ao NIST SP 800-86, e a resposta do D3FEND e os controles do NIST SP 800-53, CIS, CSF 2.0, ISO/IEC 27001 e PCI DSS de cada técnica ATT&CK. Uma página em três camadas liga fato, resposta e governança; uma página de pacotes mostra o inventário completo e baixa o SBOM (CycloneDX 1.5, SPDX 2.3); a tela Fontes lista os dados guardados. O certificado autoassinado passou a levar os nomes e endereços da máquina.
-
 * **Alterado na v1.4.1 - Todo campo vazio diz o que é:** Nenhuma tela mostra mais um traço sozinho. O estado "olhou e não havia" do relatório diz "nada encontrado", e as demais células vazias dizem o que aconteceu no contexto delas, como "sem captura" numa hora sem capturas. O bloco de encaminhamento de cada achado passou a se chamar "Encaminhamento para análise".
 * **Corrigido na v1.4.0 - A identidade que assina sobrevive ao deploy no agente bem configurado:** Três defeitos achados no laboratório dentro da correção da 1.3.0: a herança falhava no agente que tem só a chave pública do analista, declarar metade do par regerava a outra metade, e o agente sem a chave privada do analista era recusado na partida. A opção `verify_tls` passou a estar documentada no `conf/config.yaml`.
 * **Novo na v1.4.0 - Achar a captura que importa:** A barra de navegação mostra o tipo de cada captura, e a captura feita com o cenário de teste rodando sai marcada como tal, venha de onde vier. Os badges de SSH e de contêiner deixaram de acender em processos do host, e a interface passou a dizer Hosts e Relatório, com captura (agente) distinta de coleta (servidor).
@@ -31,29 +30,31 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
 * **Novo na v1.1.0 - Caça a rootkit e fuga de contêiner:** Cruza as três listas de módulos do kernel com o taint, julga cada biblioteca do `/etc/ld.so.preload` pela procedência de pacote, e acompanha `mount` e `pivot_root` - o passo que transforma isolamento quebrado em acesso ao host. O SNI do TLS completa o "com quem" onde o DNS não alcança (cache, IP fixo, DoH).
 * **Novo na v1.1.0 - Um caminho de execução só:** Agente e servidor, nada além. Para uma máquina, instale os dois no mesmo host. HTTPS é o único transporte; o caminho em texto claro foi removido do código, e não desligado.
 * **Novo na v1.1.0 - Um relatório feito para a árvore:** O bloco de inventário recolhe para dar a tela à árvore de processos, as colunas se redimensionam arrastando a divisa no cabeçalho, e a árvore rola nos dois eixos com o cabeçalho fixo. Todo bloco de detalhe está sempre presente, em um de três estados: um valor, "olhou e não havia", ou "não capturado por esta captura".
-
 * **Novo na v1.0.0 - Contrato de resposta do achado:** Todo achado declara sua **confiança** (confirmado / provável / heurístico), para uma heurística nunca aparecer como fato, e sua **custódia** (o que foi preservado do artefato). O relatório se lê como uma investigação: faixa "como ler" (Findings -> Processes -> ATT&CK), legenda de severidade com a ação do operador, tooltips em cada campo da evidência e pivôs clicáveis nos dois sentidos entre um achado e sua técnica ATT&CK.
 * **Novo na v1.0.0 - Hosts distribuídos:** Agentes em modelo pull encaminham capturas cifradas a um servidor central (outbox store-and-forward, fila de ingestão priorizada, fila de comandos auditada, capacidades por agente, HTTPS). A Manager mostra o progresso de cada comando como um stepper ao vivo.
 * **Novo na v1.0.0 - Detecção de runtime e anti-forense:** Processos ocultos, divergência de contagem de threads, memória W+X, binário substituído no disco, bibliotecas não confiáveis e arquivos imutáveis em diretórios graváveis.
 * **Achados forenses (Findings):** Todo coletor emite achados normalizados numa escala única de severidade (Info a Crítico), cada um informando a fonte que o produziu, a técnica MITRE ATT&CK, a evidência bruta e a ação recomendada.
 * **Enumeração de persistência:** Responde à primeira pergunta diante de suspeita de comprometimento, como um invasor sobreviveria a um reboot: units systemd, tarefas cron/at, scripts de inicialização e de perfil, `/etc/ld.so.preload`, autoload de módulos de kernel, regras udev, pilhas PAM e `authorized_keys` por usuário. Itens de baseline permanecem informativos; a severidade só sobe diante de indicadores reais, como execução a partir de diretórios graváveis por usuário, arquivos graváveis por todos, nomes ocultos ou alteração recente.
-
 * **Painel de Hosts (Manager):** Monitora vários nós da infraestrutura a partir de uma interface web centralizada.
 * **Time Machine Forense:** Pausa a execução ao vivo e volta no tempo para inspecionar snapshots históricos armazenados em SQLite.
 * **Visibilidade em Nível de Kernel:** Usa kprobes/tracepoints do eBPF para monitoramento sem pontos cegos.
 * **Forense Profunda:**
+
   * **Hashes MD5 em tempo real:** Calcula o hash dos binários executados na hora.
   * **Consciência de Contexto:** Detecta IPs de origem SSH, usuários Sudo e sessões Tmux.
   * **Propagação Recursiva de Alertas:** Anomalias em processos filhos (libs inseguras, erros de rede) sobem como aviso até o processo pai na árvore.
 * **Topologia e Infraestrutura:**
+
   * **Topologia de Armazenamento:** Visão hierárquica de Discos -> Partições -> LVM -> Pontos de Montagem, com HCTL.
   * **Topologia de Rede:** Autodetecção de Gateway, servidores DNS e interfaces.
 * **Relatórios Corporativos:**
+
   * Gera **Dashboards HTML** interativos e autocontidos.
   * **Suporte a Logo:** Embute o logo da sua organização automaticamente.
   * **Badges Visuais:** Identificação instantânea de `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]`.
   * **Barra com Estado Ativo:** A barra do relatório destaca a ordenação e o filtro aplicados no momento.
 * **Segurança do Dashboard:**
+
   * **HTTPS sempre:** É o único transporte do servidor (D-033). Sem PKI manual, um par autoassinado é gerado na primeira subida; certificados próprios são respeitados. Se o TLS não puder ser ativado, o servidor não sobe.
   * **Login do painel, sempre ligado:** vários usuários, três perfis, sessão guardada no servidor, segundo fator opcional e login corporativo (OIDC).
   * Detalhes na seção "Segurança do Dashboard" abaixo.
@@ -91,7 +92,7 @@ Você pode instalar o **Sys-Inspector** diretamente via `zypper` usando o reposi
 ```
 
 2. **Atualize e aceite a chave GPG:**
-Durante a atualização, será solicitada a confiança na chave GPG do repositório.
+   Durante a atualização, será solicitada a confiança na chave GPG do repositório.
 
 **Fingerprint:** 7CF0 5795 053C F397 8E00 948E 9F8D 1AC9 E2BE EABC
 
@@ -107,7 +108,7 @@ Durante a atualização, será solicitada a confiança na chave GPG do repositó
 ```
 
 4. **Execute:**
-Uma vez instalado, o comando fica disponível globalmente:
+   Uma vez instalado, o comando fica disponível globalmente:
 
 ```bash
     sys-inspector
@@ -268,6 +269,7 @@ mesmo `--config` do servidor em execução, e não vêm no pacote:
   arquivos de segredo, cada um com o SHA-256; a restauração confere todos antes
   de gravar, nunca sobrescreve sem `--force` e guarda o arquivo substituído ao
   lado, com sufixo de data. O PostgreSQL tem cópia pelo `pg_dump`.
+
 - **Arquivamento frio**: o conteúdo cifrado das capturas antigas sai do banco
   para um `.tar.gz`, e o banco guarda o registro de custódia, de modo que a
   cadeia continua conferível:
@@ -297,12 +299,12 @@ O agente avalia o host com o OpenSCAP só quando pedido, pelo ícone da coluna
 Action na tela de Hosts ou pela tela **Conformidade** do host (o pedido pede
 confirmação). Precisa do `oscap` e do conteúdo SCAP da distribuição no host:
 
-| Família | Comando de instalação |
-| --- | --- |
-| SUSE | `zypper install openscap-utils scap-security-guide` |
-| RHEL, Rocky, Alma, Oracle, Fedora, Amazon | `dnf install openscap-scanner scap-security-guide` |
-| Debian | `apt install openscap-scanner ssg-base ssg-debian` |
-| Ubuntu | `apt install openscap-scanner ssg-base ssg-debderived` |
+| Família                                  | Comando de instalação                                  |
+| ----------------------------------------- | -------------------------------------------------------- |
+| SUSE                                      | `zypper install openscap-utils scap-security-guide`    |
+| RHEL, Rocky, Alma, Oracle, Fedora, Amazon | `dnf install openscap-scanner scap-security-guide`     |
+| Debian                                    | `apt install openscap-scanner ssg-base ssg-debian`     |
+| Ubuntu                                    | `apt install openscap-scanner ssg-base ssg-debderived` |
 
 A tela **Capabilities** mostra, por host, se o `oscap`, o conteúdo SCAP e o
 módulo do YARA (`python3-yara`) estão presentes e, faltando, o comando para
