@@ -179,4 +179,6 @@ def test_report_shows_what_came_instead_of_the_expected_signal():
     ps = "1 /tmp/chaos/deleted_sleep"
     arvore = _arvore([("/tmp/chaos/deleted_sleep", ["UNSAFE"])])
 
-    assert "esperava DELETED" in format_report(check_detection(ps, arvore))
+    # UX-043: o texto diz o que faltou (a marca) e continua dizendo o que veio.
+    texto = format_report(check_detection(ps, arvore))
+    assert "esperava a marca DELETED no processo, veio" in texto and "UNSAFE" in texto

@@ -37,7 +37,7 @@ import os
 import re
 
 # Versao do CONJUNTO de mecanismos, ao lado da versao do motor no relatorio.
-VERSAO_DOS_MECANISMOS = "2026.12.1"
+VERSAO_DOS_MECANISMOS = "2026.12.2"
 
 CAMPOS_DO_META = ("nome", "versao", "descricao", "custo", "precisa", "motor_minimo", "emite")
 CUSTOS = ("captura", "ocioso")

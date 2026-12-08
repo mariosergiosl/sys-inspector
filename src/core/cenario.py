@@ -433,7 +433,11 @@ def render_aferimento(afericao):
             rot = "%s (%s)" % (rot, _esc(motivo_nao_gerado(l, afericao)))
         obs = l["description"]
         if l["state"] == SEM_ROTULO:
-            obs += " (esperava %s)" % l.get("expected_label")
+            # [UX-043] Diz o que faltou; antes, "(esperava )" quando a
+            # expectativa era a tecnica e nao a marca.
+            from src.core.detection_check import o_que_faltou
+            from src.core.i18n import t
+            obs += " (%s %s)" % (t("esperava"), o_que_faltou(l))
         linhas += ("<tr><td><code>%s</code></td><td style='color:%s;"
                    "font-weight:bold'>%s</td><td>%s</td></tr>"
                    % (_esc(l["artifact"]), cor, rot, _esc(obs)))

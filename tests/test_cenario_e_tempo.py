@@ -107,10 +107,14 @@ def test_matriz_de_cobertura():
     from src.core import cobertura
     linhas = dict((l["tecnica"], l) for l in cobertura.matriz())
     assert linhas["T1059.004"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
-    assert linhas["T1036.003"]["situacao"] == cobertura.LACUNA
+    # UX-043 (2026-12-08): T1036.003 e T1548.001 deixaram de ser lacuna com os
+    # modulos utilitario_renomeado e bit_setid.
+    assert linhas["T1036.003"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
+    assert linhas["T1548.001"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
     assert linhas["T1611"]["situacao"] == cobertura.SO_DETECTADA
     assert "detections/shell_reverso.py" in linhas["T1059.004"]["detectada_por"]
-    html = cobertura.corpo_da_tela(cobertura.matriz(), lambda x: str(x))
+    lacuna = dict(linhas["T1036.003"], situacao=cobertura.LACUNA, detectada_por=[])
+    html = cobertura.corpo_da_tela(cobertura.matriz() + [lacuna], lambda x: str(x))
     assert ">-<" not in html and "lacuna medida" in html
 
 

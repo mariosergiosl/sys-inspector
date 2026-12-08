@@ -98,14 +98,38 @@ def _artefato(item):
     return nome, rotulo, descricao, (item[3] if len(item) > 3 else "")
 
 
-def _tecnica_vista(tecnica, pid, nome, achados):
-    """[F-069] Algum achado da captura com a tecnica esperada e ligado ao artefato."""
+def _descendentes(pid, arvore):
+    """
+    [UX-043] PIDs dos processos filhos e netos de pid na arvore capturada.
+    O shell reverso do cenario e o /bin/sh aberto pelo script, nao o script.
+    """
+    filhos = {}
+    for p, dados in (arvore or {}).items():
+        if isinstance(dados, dict) and dados.get("ppid") is not None:
+            filhos.setdefault(str(dados.get("ppid")), []).append(str(p))
+    saida, fila = [], [str(pid)]
+    while fila and len(saida) < 256:
+        for f in filhos.get(fila.pop(0), []):
+            if f not in saida:
+                saida.append(f)
+                fila.append(f)
+    return saida
+
+
+def _tecnica_vista(tecnica, pid, nome, achados, arvore=None):
+    """
+    [F-069] Algum achado da captura com a tecnica esperada e ligado ao
+    artefato: pelo nome, pelo pid ou pelo pid de um descendente (UX-043).
+    """
     import json
+    pids = [pid] if pid is not None else []
+    if pid is not None and arvore:
+        pids += _descendentes(pid, arvore)
     for f in achados or []:
         if not isinstance(f, dict) or f.get("technique") != tecnica:
             continue
         texto = json.dumps(f, default=str)
-        if nome in texto or (pid is not None and _pid_no_achado(f, pid)):
+        if nome in texto or any(_pid_no_achado(f, p) for p in pids):
             return True
     return False
 
@@ -155,19 +179,21 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achad
                 visto, pid_visto = dados, pid
                 break
 
+        # [UX-043] faltou: o que a captura nao trouxe ("marca", "tecnica" ou os
+        # dois), para a tela dizer o que esperava em vez de "(esperava )".
+        faltou = []
         if not no_host:
             estado = NAO_GERADO
         elif visto is None:
             estado = NAO_VISTO
-        elif rotulo_esperado and rotulo_esperado not in (
-                visto.get("context_tags") or []):
-            estado = SEM_ROTULO
-        elif tecnica and achados is not None and not _tecnica_vista(
-                tecnica, pid_visto, nome, achados):
-            # [F-069] A marca existe, mas o achado com a tecnica esperada nao.
-            estado = SEM_ROTULO
         else:
-            estado = OK
+            if rotulo_esperado and rotulo_esperado not in (visto.get("context_tags") or []):
+                faltou.append("marca")
+            if tecnica and achados is not None and not _tecnica_vista(
+                    tecnica, pid_visto, nome, achados, arvore_capturada):
+                # [F-069] A marca existe, mas o achado com a tecnica esperada nao.
+                faltou.append("tecnica")
+            estado = SEM_ROTULO if faltou else OK
 
         resultados.append({
             "artifact": nome,
@@ -179,6 +205,7 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achad
                                  and ferramentas is not None
                                  and DEPENDENCIAS[nome] not in ferramentas),
             "state": estado,
+            "faltou": faltou,
             "score": (visto or {}).get("anomaly_score", 0),
             "labels": list((visto or {}).get("context_tags") or []),
         })
@@ -195,6 +222,24 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achad
             "total": len(resultados),
         },
     }
+
+
+def o_que_faltou(r, idioma=None):
+    """
+    [UX-043] Texto do que a captura nao trouxe para um artefato visto: a
+    marca no processo, o achado com a tecnica ATT&CK, ou os dois.
+    """
+    from src.core.i18n import t
+    faltou = r.get("faltou")
+    if faltou is None:  # resultado gravado antes do campo existir
+        faltou = ["marca"] if r.get("expected_label") else ["tecnica"]
+    partes = []
+    if "marca" in faltou and r.get("expected_label"):
+        partes.append(t("a marca %s no processo", idioma) % r["expected_label"])
+    if "tecnica" in faltou and r.get("expected_technique"):
+        partes.append(t("um achado %s ligado ao processo ou a um filho dele", idioma)
+                      % r["expected_technique"])
+    return t(" e ", idioma).join(partes) or "?"
 
 
 def format_report(conferencia):
@@ -214,7 +259,7 @@ def format_report(conferencia):
             observacao = "nao estava em execucao na janela da captura"
         elif r["state"] == SEM_ROTULO:
             observacao = ("esperava %s, veio %s"
-                          % (r["expected_label"], r["labels"] or "nada"))
+                          % (o_que_faltou(r), r["labels"] or "nada"))
         linhas.append("%-22s %-12s %-10s %s"
                       % (r["artifact"], simbolos[r["state"]],
                          r["expected_label"] or "-", observacao))
