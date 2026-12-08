@@ -113,12 +113,53 @@ _ATRIBUTO = re.compile(r"""(\s(?:title|placeholder|aria-label)=)(['"])([^'"<>]*)
 _SEM_TRADUCAO = ("td", "code", "pre", "script", "style", "textarea", "kbd", "samp")
 
 
+_MOLDES = []
+_VALOR = re.compile(r"%[sd]")
+
+
+def _moldes():
+    """
+    Chaves com %s ou %d viram moldes: o no de texto que casa com o molde e
+    traduzido e os valores entram como vieram (dado nao se traduz). Molde
+    com menos de 8 letras fixas fica de fora, para nao casar com qualquer
+    coisa.
+    """
+    if not _MOLDES:
+        for chave in INGLES:
+            if not _VALOR.search(chave) or "%%" in chave:
+                continue
+            fixo = _VALOR.sub("", chave)
+            if len(re.sub(r"[^A-Za-z]", "", fixo)) < 8:
+                continue
+            partes = _VALOR.split(chave)
+            padrao = "^" + "(.*?)".join(re.escape(p) for p in partes) + "$"
+            _MOLDES.append((re.compile(padrao, re.S), chave))
+        _MOLDES.append((None, None))
+    return [m for m in _MOLDES if m[0] is not None]
+
+
+def _pelo_molde(texto, idioma):
+    """Texto traduzido pelo molde que casar, ou None."""
+    for padrao, chave in _moldes():
+        m = padrao.match(texto)
+        if m:
+            destino = _VALOR.sub("%s", t(chave, idioma))
+            try:
+                return destino % m.groups()
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def _troca(texto, idioma):
-    """Texto do catalogo no idioma, ou None se o texto nao e uma chave."""
+    """Texto do catalogo no idioma, ou None se o texto nao e uma chave nem casa com um molde."""
     chave = _html.unescape(texto)
-    if chave not in INGLES and chave not in PORTUGUES:
+    if chave in INGLES or chave in PORTUGUES:
+        return _html.escape(t(chave, idioma), quote=False)
+    novo = _pelo_molde(chave, idioma)
+    if novo is None or novo == chave:
         return None
-    return _html.escape(t(chave, idioma), quote=False)
+    return _html.escape(novo, quote=False)
 
 
 def traduzir_html(pagina, idioma=None):
@@ -1224,6 +1265,58 @@ INGLES = {
     "Legenda dos badges": "Badge legend",
     "Badges da arvore de processos": "Process tree badges",
     "Sinais do anomaly score (campo de bits)": "Anomaly score signals (bit field)",
+    # Moldes de frases com valor no meio (Rodada I)
+    "Validade em dias (ate %d)": "Validity in days (up to %d)",
+    ", porta dos agentes %s.": ", agent port %s.",
+    "Usuario %s criado. Senha inicial (aparece so agora): %s":
+        "User %s created. Initial password (shown only now): %s",
+    "Senha nova (ao menos %d caracteres)": "New password (at least %d characters)",
+    "rompida na linha %s": "broken at row %s",
+    "%d fora do padrao": "%d out of pattern",
+    "Nenhuma captura em %s.": "No capture on %s.",
+    "Capturas de %s%s": "Captures of %s%s",
+    "(%d capturas em %d grupos)": "(%d captures in %d groups)",
+    "%d achado(s) Medio ou acima; o comum nas %d capturas anteriores deste host e %d":
+        "%d Medium or higher finding(s); the usual in the %d previous captures of this host is %d",
+    "%s sem captura antes desta": "%s without a capture before this one",
+    "%d host(s) com achado novo": "%d host(s) with a new finding",
+    "%d capturas iguais": "%d identical captures",
+    "ver as %d capturas": "see the %d captures",
+    "Baixo de %d a %d": "Low from %d to %d",
+    "%sCenario%s: entregue ao agente, hora de entrega nao registrada":
+        "%sScenario%s: delivered to the agent, delivery time not recorded",
+    "%sCenario pedido%s: aguardando o agente buscar o pedido (pedido ha":
+        "%sScenario requested%s: waiting for the agent to fetch the request (pending for",
+    "%sCenario%s MONTANDO e capturando: ha": "%sScenario%s SETTING UP and capturing: for",
+    "%sCENARIO ATIVO%s: rodando ha": "%sSCENARIO ACTIVE%s: running for",
+    "de %s, faltam": "of %s, remaining",
+    "(termina as %s)": "(ends at %s)",
+    "%scaptura ja feita as %s (unica da rodada)": "%scapture already taken at %s (the only one of the round)",
+    "%sUltimo cenario%s: %s a %s (%s), encerrado": "%sLast scenario%s: %s to %s (%s), finished",
+    "%sCenario%s FALHOU: ver o registro de comandos": "%sScenario%s FAILED: see the command log",
+    "%sCenario%s cancelado": "%sScenario%s cancelled",
+    "%d artefato(s) gerado(s) e NAO detectado(s)": "%d artifact(s) generated and NOT detected",
+    "tudo o que foi gerado foi detectado (%d de %d), mas o cenario NAO rodou completo":
+        "everything generated was detected (%d of %d), but the scenario did NOT run completely",
+    "cenario completo: %d de %d detectados": "complete scenario: %d of %d detected",
+    "%sAfericao do cenario de teste: %s": "%sTest scenario check: %s",
+    "(%s): %d em uso por algum processo, %d com CVE de acao ou a conferir, %d com endereco em escuta. "
+    "Assinatura: %s.":
+        "(%s): %d in use by some process, %d with a CVE to act on or to check, %d with a listening "
+        "address. Signature: %s.",
+    "| Captura: %s | Gerado por Sys-Inspector v%s": "| Capture: %s | Generated by Sys-Inspector v%s",
+    "%d sem assinatura; por chave: %s": "%d unsigned; per key: %s",
+    "Ver todas as %d CVEs (maior CVSS: %s)": "See all %d CVEs (highest CVSS: %s)",
+    "Vulnerabilidades nao avaliadas nesta captura (%s): a coluna CVE fica vazia por isso, nao por "
+    "ausencia de CVE.":
+        "Vulnerabilities not assessed in this capture (%s): the CVE column is empty because of that, not "
+        "because there is no CVE.",
+    "Sys-Inspector | Visao em 3 camadas | %s": "Sys-Inspector | 3-layer view | %s",
+    "LGPD: referencia da ferramenta, %s": "LGPD: tool reference, %s",
+    "Coleta e custodia desta captura (%s)": "Collection and custody of this capture (%s)",
+    "Nenhuma vulnerabilidade com prioridade de acao (%s).": "No vulnerability with action priority (%s).",
+    "e mais %d na aba Vulnerabilidades do relatorio.":
+        "and %d more in the Vulnerabilities tab of the report.",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
 }
 
@@ -2081,6 +2174,58 @@ PORTUGUES = {
         "que t\u00e9cnica \u00e9",
     "Badges da arvore de processos":
         "Badges da \u00e1rvore de processos",
+    "Validade em dias (ate %d)":
+        "Validade em dias (at\u00e9 %d)",
+    "Usuario %s criado. Senha inicial (aparece so agora): %s":
+        "Usu\u00e1rio %s criado. Senha inicial (aparece s\u00f3 agora): %s",
+    "%d fora do padrao":
+        "%d fora do padr\u00e3o",
+    "%d achado(s) Medio ou acima; o comum nas %d capturas anteriores deste host e %d":
+        "%d achado(s) M\u00e9dio ou acima; o comum nas %d capturas anteriores deste host \u00e9 %d",
+    "%sCenario%s: entregue ao agente, hora de entrega nao registrada":
+        "%sCen\u00e1rio%s: entregue ao agente, hora de entrega n\u00e3o registrada",
+    "%sCenario pedido%s: aguardando o agente buscar o pedido (pedido ha":
+        "%sCen\u00e1rio pedido%s: aguardando o agente buscar o pedido (pedido h\u00e1",
+    "%sCenario%s MONTANDO e capturando: ha":
+        "%sCen\u00e1rio%s MONTANDO e capturando: h\u00e1",
+    "%sCENARIO ATIVO%s: rodando ha":
+        "%sCEN\u00c1RIO ATIVO%s: rodando h\u00e1",
+    "(termina as %s)":
+        "(termina \u00e0s %s)",
+    "%scaptura ja feita as %s (unica da rodada)":
+        "%scaptura j\u00e1 feita \u00e0s %s (\u00fanica da rodada)",
+    "%sUltimo cenario%s: %s a %s (%s), encerrado":
+        "%s\u00daltimo cen\u00e1rio%s: %s a %s (%s), encerrado",
+    "%sCenario%s FALHOU: ver o registro de comandos":
+        "%sCen\u00e1rio%s FALHOU: ver o registro de comandos",
+    "%sCenario%s cancelado":
+        "%sCen\u00e1rio%s cancelado",
+    "%d artefato(s) gerado(s) e NAO detectado(s)":
+        "%d artefato(s) gerado(s) e N\u00c3O detectado(s)",
+    "tudo o que foi gerado foi detectado (%d de %d), mas o cenario NAO rodou completo":
+        "tudo o que foi gerado foi detectado (%d de %d), mas o cen\u00e1rio N\u00c3O rodou completo",
+    "cenario completo: %d de %d detectados":
+        "cen\u00e1rio completo: %d de %d detectados",
+    "%sAfericao do cenario de teste: %s":
+        "%sAferi\u00e7\u00e3o do cen\u00e1rio de teste: %s",
+    "(%s): %d em uso por algum processo, %d com CVE de acao ou a conferir, %d com endereco em escuta. "
+    "Assinatura: %s.":
+        "(%s): %d em uso por algum processo, %d com CVE de a\u00e7\u00e3o ou a conferir, %d com "
+        "endere\u00e7o em escuta. Assinatura: %s.",
+    "Vulnerabilidades nao avaliadas nesta captura (%s): a coluna CVE fica vazia por isso, nao por "
+    "ausencia de CVE.":
+        "Vulnerabilidades n\u00e3o avaliadas nesta captura (%s): a coluna CVE fica vazia por isso, "
+        "n\u00e3o por aus\u00eancia de CVE.",
+    "Sys-Inspector | Visao em 3 camadas | %s":
+        "Sys-Inspector | Vis\u00e3o em 3 camadas | %s",
+    "LGPD: referencia da ferramenta, %s":
+        "LGPD: refer\u00eancia da ferramenta, %s",
+    "Coleta e custodia desta captura (%s)":
+        "Coleta e cust\u00f3dia desta captura (%s)",
+    "Nenhuma vulnerabilidade com prioridade de acao (%s).":
+        "Nenhuma vulnerabilidade com prioridade de a\u00e7\u00e3o (%s).",
+    "e mais %d na aba Vulnerabilidades do relatorio.":
+        "e mais %d na aba Vulnerabilidades do relat\u00f3rio.",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.":
         "Clique no host para abrir o resumo; o atalho leva \u00e0 captura mais recente dele.",
 }

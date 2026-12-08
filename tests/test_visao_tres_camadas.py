@@ -98,7 +98,7 @@ def test_rota_e_botao_na_barra(servidor, monkeypatch):  # noqa: F811
                         lambda self, d: __import__(
                             "src.collectors.process_tree", fromlist=["x"]).ProcessTree())
     r, corpo = _get(servidor, "/normas/%s?capture=5" % UUID)
-    assert r.status == 200 and "Visao em 3 camadas" in corpo
+    assert r.status == 200 and "Vis\u00e3o em 3 camadas" in corpo
     assert "href='/agent/%s?capture=5'" % UUID in corpo
     r, _c = _get(servidor, "/normas/11111111-2222-3333-4444-555555555555")
     assert r.status == 404
@@ -181,9 +181,9 @@ def test_acao_forense_agrupada_com_os_pids():
 def test_coluna_3_lgpd_no_topo_controles_e_coleta_recolhida():
     html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None)), "9.9")
     col3 = html.split("3. Cust\u00f3dia e governan\u00e7a", 1)[1]
-    i_lgpd = col3.index("<summary>LGPD: referencia da ferramenta")
+    i_lgpd = col3.index("<summary>LGPD: refer\u00eancia da ferramenta")
     i_ctl = col3.index("Controles tocados")
-    i_col = col3.index("<summary>Coleta e custodia desta captura (")
+    i_col = col3.index("<summary>Coleta e cust\u00f3dia desta captura (")
     assert i_lgpd < i_ctl < i_col
 
 
@@ -239,7 +239,7 @@ def test_no_navegador_so_ligados_so_com_selecao_e_secao_vazia_dita():
         var achado = document.querySelector(".tc-item[data-k='t:T1014 p:42 a:0']");
         achado.click();
         var det = Array.prototype.filter.call(document.querySelectorAll('details.tc-det'),
-            function (d) { return d.textContent.indexOf('Coleta e custodia') >= 0; })[0];
+            function (d) { return d.textContent.indexOf('Coleta e cust\u00f3dia') >= 0; })[0];
         det.open = true;
         var coletaVisivel = Array.prototype.filter.call(det.querySelectorAll('.tc-item'),
             function (e) { return getComputedStyle(e).display !== 'none'; }).length;

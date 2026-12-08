@@ -46,5 +46,19 @@ def test_fechamento_de_td_volta_a_traduzir():
     assert traduzir_html(pagina, "en") == "<td>Senha</td><span>Password</span>"
 
 
+def test_molde_traduz_e_preserva_o_valor():
+    pagina = "<p>Nenhuma captura em Senha.</p><b>&#9760; Cenario (h1) cancelado</b><td>3 capturas iguais</td>"
+    en = traduzir_html(pagina, "en")
+    assert "<p>No capture on Senha.</p>" in en
+    assert "Scenario (h1) cancelled" in en and "<td>3 capturas iguais</td>" in en
+    pt = traduzir_html("<span>3 fora do padrao</span>", "pt-BR")
+    assert pt == "<span>3 fora do padr\u00e3o</span>"
+
+
+def test_molde_so_casa_o_no_inteiro():
+    pagina = "<p>Capturas de x</p><p>Kernel de x</p>"
+    assert traduzir_html(pagina, "en") == pagina.replace("Capturas de x", "Captures of x")
+
+
 def test_pagina_vazia():
     assert traduzir_html("", "en") == "" and traduzir_html(None, "en") == ""
