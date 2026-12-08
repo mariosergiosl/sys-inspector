@@ -268,5 +268,5 @@ def test_retencao_explica_e_mostra_limites_em_palavras():
                              "max_per_agent": 500}) == "90 dias, 10 GB no total ou 500 por agente"
     html = corpo_da_retencao({"mode": "security", "por_tipo": {
         "full": {"politica": {"max_age_days": 90}, "auto": False}}})
-    assert "Para que serve" in html and "Lapide" in html and "class='ret si-ordenavel'" in html
+    assert "Para que serve" in html and "L\u00e1pide" in html and "class='ret si-ordenavel'" in html
     assert "max_age_days=" not in html

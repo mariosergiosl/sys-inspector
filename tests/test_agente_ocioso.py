@@ -454,7 +454,7 @@ def test_tela_do_agente_mostra_origem_e_aviso_do_suggest():
     assert "Modo suggest" in html
     assert "definido para este agente" in html and "vem do config.yaml" in html
     assert "#ff4d4d" in html                                  # preload apareceu
-    assert "&lt;b&gt;" in html and "<b>" not in html.split("Sugestoes")[1][:400]
+    assert "&lt;b&gt;" in html and "<b>" not in html.split("Sugest\u00f5es")[1][:400]
     assert "action='/cmd/collect/%s'" % UUID in html
     assert "<polyline" in html
 
@@ -466,8 +466,8 @@ def test_tela_de_retencao():
                  "politica": {"max_age_days": 90}},
         "idle": {"capturas": 9, "auto": True, "origem": "tela", "politica": {}}}})
     assert html.count("action='/cmdretencao'") == 8     # 4 tipos, 2 formularios cada
-    assert "ligar o automatico" in html and "desligar o automatico" in html
-    assert "lapide" in html
+    assert "ligar o autom\u00e1tico" in html and "desligar o autom\u00e1tico" in html
+    assert "l\u00e1pide" in html
 
 
 # ------------------------------------------------------------------------------
@@ -560,7 +560,7 @@ def test_formulario_da_retencao_liga_o_automatico(servidor, banco):
     st, loc, _h = _pede(servidor, "POST", "/cmdretencao", {"tipo": "chaos", "acao": "ligar"})
     assert st == 302 and loc == "/retencao?aviso=retencao"
     st, _l, html = _pede(servidor, "GET", "/retencao")
-    assert st == 200 and "automatico ligado" in html
+    assert st == 200 and "autom\u00e1tico ligado" in html
     st, loc, _h = _pede(servidor, "POST", "/cmdretencao", {"tipo": "outro", "acao": "ligar"})
     assert loc == "/retencao?aviso=erro"
 

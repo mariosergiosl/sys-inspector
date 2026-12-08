@@ -144,7 +144,7 @@ def test_pagina_de_erro_e_menu_em_ingles_pelo_cookie(servidor):
 
 def test_padrao_continua_em_portugues(servidor):
     _r, corpo = _get(servidor, "/nao-existe")
-    assert "Pagina nao encontrada." in corpo and "Linha do tempo" in corpo
+    assert "P\u00e1gina n\u00e3o encontrada." in corpo and "Linha do tempo" in corpo
 
 
 def test_menu_tem_o_seletor_pt_en():
@@ -188,44 +188,44 @@ def _executivo(inv, arvore=None, idioma="pt-BR"):
 
 def test_executivo_diz_a_situacao_e_o_que_fazer():
     html = _executivo(_inventario(_achados()))
-    assert "Acao imediata: ha achado critico." in html
+    assert "A\u00e7\u00e3o imediata: h\u00e1 achado cr\u00edtico." in html
     assert "Isolar o host" in html and "Revisar o cron" in html
-    assert "sem recomendacao registrada no achado" in html       # o High sem recomendacao
-    assert "O host pede aquisicao de memoria" in html             # achado de memoria High
+    assert "sem recomenda\u00e7\u00e3o registrada no achado" in html       # o High sem recomendacao
+    assert "O host pede aquisi\u00e7\u00e3o de mem\u00f3ria" in html             # achado de memoria High
     assert "Modulo escondido &lt;b&gt;x&lt;/b&gt;" in html and "<b>x</b>" not in html
-    assert "Inventario" not in html.split("O que pede acao")[1]   # Info fica fora
-    assert "descarregar" in html.lower() or "O que a acao destroi" in html
+    assert "Inventario" not in html.split("O que pede a\u00e7\u00e3o")[1]   # Info fica fora
+    assert "descarregar" in html.lower() or "O que a a\u00e7\u00e3o destr\u00f3i" in html
     assert "href='/agent/%s?capture=5'" % UUID in html
 
 
 def test_executivo_sem_achado_acionavel():
     html = _executivo(_inventario([{"title": "x", "severity": "Low"}]))
-    assert "Sem achado que peca acao nesta captura." in html
-    assert "O que pede acao" not in html
-    assert "aquisicao de memoria" not in html
+    assert "Sem achado que pe\u00e7a a\u00e7\u00e3o nesta captura." in html
+    assert "O que pede a\u00e7\u00e3o" not in html
+    assert "aquisi\u00e7\u00e3o de mem\u00f3ria" not in html
 
 
 def test_executivo_limita_a_lista_e_diz_quantos_faltam():
     muitos = [{"title": "A%d" % i, "severity": "High", "category": "x", "target": "t"}
               for i in range(13)]
     html = _executivo(_inventario(muitos))
-    assert "e mais 3 achado(s) no relatorio tecnico." in html
+    assert "e mais 3 achado(s) no relat\u00f3rio t\u00e9cnico." in html
 
 
 @pytest.mark.parametrize("custodia, texto", [
-    (None, "sem registro de custodia"),
-    ({"record": {"digest": "d"}, "check": None}, "nao conferida na gravacao"),
+    (None, "sem registro de cust\u00f3dia"),
+    ({"record": {"digest": "d"}, "check": None}, "n\u00e3o conferida na grava\u00e7\u00e3o"),
     ({"record": {"digest": "d"}, "check": {"problemas": ["elo quebrado"]}}, "apontou problema"),
-    ({"record": {"digest": "d"}, "check": {"conteudo": "ok"}}, "conferidos na gravacao"),
+    ({"record": {"digest": "d"}, "check": {"conteudo": "ok"}}, "conferidos na grava\u00e7\u00e3o"),
 ])
 def test_executivo_integridade_da_captura(custodia, texto):
     assert texto in _executivo(_inventario([], custody_capture=custodia))
 
 
 @pytest.mark.parametrize("desfecho, texto", [
-    (None, "Desfecho dos coletores nao registrado"),
-    ([{"coletor": "rootkit", "situacao": "concluido"}], "Todos os coletores concluiram."),
-    ([{"coletor": "rootkit", "situacao": "falhou"}], "1 coletor(es) nao concluiram"),
+    (None, "Desfecho dos coletores n\u00e3o registrado"),
+    ([{"coletor": "rootkit", "situacao": "concluido"}], "Todos os coletores conclu\u00edram."),
+    ([{"coletor": "rootkit", "situacao": "falhou"}], "1 coletor(es) n\u00e3o conclu\u00edram"),
 ])
 def test_executivo_o_que_nao_foi_medido(desfecho, texto):
     assert texto in _executivo(_inventario([], collector_outcome=desfecho))
@@ -235,7 +235,7 @@ def test_executivo_avisa_cenario_em_execucao():
     from src.collectors.process_tree import ProcessTree, ProcessNode
     t = ProcessTree()
     t.nodes[300] = ProcessNode(300, 1, "/bin/bash tools/chaos_maker.sh --all", 0)
-    assert "cenario de teste em execucao" in _executivo(_inventario([]), t)
+    assert "cen\u00e1rio de teste em execu\u00e7\u00e3o" in _executivo(_inventario([]), t)
 
 
 def test_executivo_em_ingles():
@@ -270,7 +270,7 @@ def test_rota_do_executivo(servidor, monkeypatch):
                             "src.collectors.process_tree", fromlist=["x"]).ProcessTree())
     r, corpo = _get(servidor, "/executivo/%s?capture=5" % UUID)
     assert r.status == 200
-    assert "Acao imediata" in corpo and "conferidos na gravacao" in corpo
+    assert "A\u00e7\u00e3o imediata" in corpo and "conferidos na grava\u00e7\u00e3o" in corpo
     r, _c = _get(servidor, "/executivo/11111111-2222-3333-4444-555555555555")
     assert r.status == 404
     r, _c = _get(servidor, "/executivo/x%3Cy")

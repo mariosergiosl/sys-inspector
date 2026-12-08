@@ -52,7 +52,7 @@ def test_filtro_de_etiquetas_avisa_quando_nenhum_host_tem_etiqueta():
 
 def test_severidade_com_os_nomes_do_filtro():
     html = srv.rotulos_de_severidade()
-    for nome in ("Critica", "Alta", "Media", "Baixa"):
+    for nome in ("Cr\u00edtica", "Alta", "M\u00e9dia", "Baixa"):
         assert nome in html
     assert i18n.INGLES["Critica"] == "Critical"
     assert i18n.INGLES["Baixa"] == "Low"
@@ -131,7 +131,7 @@ def test_calendario_um_bloco_recolhido_por_host():
     assert "/agent/%s?capture=9" % UUID_A in bloco_a
     assert "/calendario?agent=%s" % UUID_A in bloco_a
     bloco_b = html.split("<details")[2]
-    assert "Critica" in bloco_b
+    assert "Cr\u00edtica" in bloco_b
 
 
 def test_calendario_sem_itens_nao_gera_bloco():

@@ -215,9 +215,9 @@ def test_banco_guarda_cadencia_zero_e_modo(tmp_path):
 
 
 @pytest.mark.parametrize("cada, ocioso, texto", [
-    (None, None, "nao informada"),
+    (None, None, "n\u00e3o informada"),
     (600, False, "a cada ciclo"),
-    (0, True, "so por pedido"),
+    (0, True, "s\u00f3 por pedido"),
     (600, True, "captura a cada 10m"),
 ])
 def test_texto_da_cadencia(cada, ocioso, texto):

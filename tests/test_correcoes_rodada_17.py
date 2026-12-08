@@ -183,7 +183,7 @@ def test_selo_do_ocioso():
                                    "/etc/passwd": {"mudanca": "alterado", "quando": agora - 60}},
          "sugestoes": [{"regra": "x"}, {"regra": "y"}], "heartbeat_em": agora - 30}
     html = selo_do_ocioso(a, agora)
-    assert VERMELHO in html and "2 sugestao(oes) de captura" in html and "30s" in html
+    assert VERMELHO in html and "2 sugest\u00e3o(\u00f5es) de captura" in html and "30s" in html
     a["alarmes"] = {"/etc/passwd": {"mudanca": "alterado", "quando": agora - 60}}
     assert AMBAR in selo_do_ocioso(a, agora)
     assert CINZA in selo_do_ocioso({"uuid": UUID}, agora)

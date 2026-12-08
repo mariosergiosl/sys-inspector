@@ -103,9 +103,9 @@ def _get(httpd, caminho, cab=None):
 
 
 @pytest.mark.parametrize("caminho, status, texto", [
-    ("/rota-que-nao-existe", 404, "Pagina nao encontrada"),
-    ("/history/%3Cscript%3Ealert(1)%3C%2Fscript%3E", 400, "Identificador invalido"),
-    ("/cmd/collect/" + UUID, 405, "so e aceita pelos botoes do painel"),
+    ("/rota-que-nao-existe", 404, "P\u00e1gina n\u00e3o encontrada"),
+    ("/history/%3Cscript%3Ealert(1)%3C%2Fscript%3E", 400, "Identificador inv\u00e1lido"),
+    ("/cmd/collect/" + UUID, 405, "s\u00f3 \u00e9 aceita pelos bot\u00f5es do painel"),
 ])
 def test_erro_vem_na_moldura_das_telas(servidor, caminho, status, texto):
     """REPROVA 9df0828: uma linha de texto puro, sem caminho de volta."""
@@ -128,7 +128,7 @@ def test_401_em_html_com_o_desafio(servidor):
     r, corpo = _get(servidor, "/")
     assert r.status == 401
     assert r.getheader("WWW-Authenticate").startswith("Basic")
-    assert "exige usuario e senha" in corpo
+    assert "exige usu\u00e1rio e senha" in corpo
 
 
 def test_recusa_nao_ecoa_o_valor(servidor):

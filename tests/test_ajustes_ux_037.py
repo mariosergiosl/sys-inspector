@@ -151,7 +151,7 @@ def test_aviso_de_aquisicao_e_retratil_e_recolhe_com_mais_de_3_motivos():
 
 def test_bloco_de_etiquetas_e_filtros_da_lista():
     et = srv._filtro_de_etiquetas({}, {"ambiente": ["lab"]}, True)
-    assert "Etiquetas do host:" in et and "Importancia" in et
+    assert "Etiquetas do host:" in et and "Import\u00e2ncia" in et
     assert "Criticidade" not in et
     lista = srv._filtros_da_lista()
     for ident in ("f-status", "f-sev", "f-busca"):
@@ -203,7 +203,7 @@ def test_cartoes_da_saude_em_palavras():
           _M("siem_events_sent_total", 9), _M("siem_events_dropped_total", 4),
           _M("database_size_bytes", 10485760)]
     html = srv.cartoes_da_saude(ms)
-    assert "2.0.0" in html and "3 / 4" in html and "Critica 2" in html
+    assert "2.0.0" in html and "3 / 4" in html and "Cr\u00edtica 2" in html
     assert ">40<" in html and "4 descartados" in html and "10.0 MB" in html
     sem_siem = srv.cartoes_da_saude([_M("agents", 0, {"state": "online"})])
     assert "desligado" in sem_siem

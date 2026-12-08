@@ -2248,7 +2248,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self.send_header(nome, valor)
         BaseHTTPRequestHandler.end_headers(self)
 
-    def _set_headers(self, content_type="text/html", status=200):
+    def _set_headers(self, content_type="text/html; charset=utf-8", status=200):
         self.send_response(status)
         self.send_header("Content-type", content_type)
         self.end_headers()
