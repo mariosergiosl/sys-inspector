@@ -4,6 +4,6 @@ include src/probes/core/base_trace.bpf.c src/probes/core/common.h src/probes/cor
 recursive-include conf *
 recursive-include tools *
 include README.md
-include LICENSE.md
+include LICENSE.md NOTICE TRADEMARK.md CLA.md
 include systemd/sys-inspector.service
 include systemd/sys-inspector-server.service

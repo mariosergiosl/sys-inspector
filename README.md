@@ -460,3 +460,15 @@ source of your modified version.
 The license covers the source code only. **"Sys-Inspector" and its logo are
 trademarks** and are not licensed with the code; see [TRADEMARK.md](TRADEMARK.md)
 and [NOTICE](NOTICE).
+
+## Commercial Licensing, Support & Services
+
+The Sys-Inspector v2.0.0 core is open source under the AGPL-3.0-only: it can be
+used freely, including in internal environments and audits.
+
+- **Commercial license (dual licensing):** for companies, integrators and MSSPs
+  that need to embed or offer Sys-Inspector without the AGPL-3.0 obligations.
+- **Optional services:** assisted deployment, support with SLA, customization of
+  reports and standards, and training.
+
+Contact: [sys-inspector@nordico.club](mailto:sys-inspector@nordico.club).

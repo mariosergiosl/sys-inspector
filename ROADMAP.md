@@ -153,6 +153,14 @@ This document outlines the development trajectory of **Sys-Inspector**.
   - Detect whether a PID belongs to a container; surface pod and container
     identity alongside the process.
 
+- [ ] **Round J: v2.0.0 release**
+  - RPM and DEB packages signed with GPG in the OBS.
+  - GPG signature of the SHA256SUMS file in the GitHub Releases.
+- [ ] **Round K: after v2.0.0**
+  - Optional large modules (multi-node high availability, multi-tenancy and
+    bidirectional connectors) under an Open Core / commercial license model.
+  - The v2.0.0 core stays fully open under the AGPL-3.0-only.
+
 ## 🔮 Future Ideas
 
 - [ ] **Red-team scenario suite**

@@ -94,8 +94,16 @@ VM.
    the change.
 3. Keep the PR scoped to one topic; unrelated cleanups belong in their own PR.
 4. A maintainer will review and may ask for changes before merging.
+5. Pull requests from external contributors are merged only after the author
+   accepts the [Contributor License Agreement](CLA.md). The pull request
+   description must contain the line `I have read and accept the CLA in
+   CLA.md.` (individual), or a signed corporate agreement must be on file
+   (see CLA.md).
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the
-project's [AGPL-3.0 license](LICENSE.md).
+Your contribution is licensed to the public under the project's
+[AGPL-3.0-only license](LICENSE.md). Under the [CLA](CLA.md) you keep your
+copyright and grant the maintainer the right to distribute the contribution
+under the AGPL-3.0-only and under a commercial license. Questions:
+[sys-inspector@nordico.club](mailto:sys-inspector@nordico.club).

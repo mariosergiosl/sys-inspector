@@ -33,7 +33,7 @@ with open("src/version.py", "r", encoding="utf-8") as fh:
 setup(
     name='sys-inspector',
     version=_version['__version__'],
-    license='AGPLv3',
+    license='AGPL-3.0-only',
     author='Mario Luz',
     author_email='mario.mssl[at]gmail.com',
     description='eBPF-based System Inspector and Forensic Tool (Multi-Agent/Web)',
@@ -94,7 +94,7 @@ setup(
 
     classifiers=[
         "Programming Language :: Python :: 3",
-        "License :: OSI Approved :: GNU Affero General Public License v3",
+        "License :: OSI Approved :: GNU Affero General Public License v3 (AGPLv3)",
         "Operating System :: POSIX :: Linux",
         "Topic :: System :: Systems Administration",
     ],

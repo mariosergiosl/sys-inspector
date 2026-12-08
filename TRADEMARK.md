@@ -1,15 +1,15 @@
 # Trademark Policy
 
-**Sys-Inspector™** and its logo are trademarks of Mario Luz (Mario Sergio).
+**Sys-Inspector™** and its logo are trademarks of Mario Luz.
 
-The GPL-3.0 license covers the **source code**: you may use, study, modify, and
-redistribute it under the terms of the GPL. That license does **not** grant any
+The AGPL-3.0-only license covers the **source code**: you may use, study, modify,
+and redistribute it under the terms of the AGPL. That license does **not** grant any
 right to the "Sys-Inspector" name or logo. Trademark rights are separate from
 copyright/software-license rights.
 
 ## You may
 
-- Use, modify, and redistribute the code under the GPL-3.0.
+- Use, modify, and redistribute the code under the AGPL-3.0-only.
 - State factually that your product is "built on Sys-Inspector" or "compatible
   with Sys-Inspector", without implying endorsement or affiliation.
 
@@ -29,4 +29,5 @@ origin factually ("forked from Sys-Inspector").
 
 Note: this asserts common-law/unregistered trademark rights (™). Formal
 registration (e.g. INPI in Brazil) strengthens enforceability and is recommended.
-For questions or permission requests, contact the author.
+For questions or permission requests to use the name or logo, write to
+[sys-inspector@nordico.club](mailto:sys-inspector@nordico.club).

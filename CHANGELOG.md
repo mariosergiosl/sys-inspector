@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Legal
+
+- **Contributor License Agreement, trademark and commercial licensing.** New
+  `CLA.md` (individual and corporate, the contributor keeps the copyright and
+  grants the maintainer the right to distribute under the AGPL-3.0-only and a
+  commercial license); `CONTRIBUTING.md` requires it for external pull
+  requests. `TRADEMARK.md` refers to the AGPL-3.0-only and gives the contact
+  sys-inspector@nordico.club, also the e-mail channel of `SECURITY.md`.
+  `setup.py` declares `AGPL-3.0-only` and the `(AGPLv3)` classifier. READMEs
+  gain the commercial licensing, support and services section;
+  `.github/FUNDING.yml`; Rounds J and K in `ROADMAP.md`.
+
 ### Security
 
 - **Agent signature checked by the server, and optional RFC 3161 timestamp.**

@@ -453,3 +453,16 @@ correspondente da versão modificada.
 A licença cobre apenas o código-fonte. **"Sys-Inspector" e seu logotipo são
 marcas** e não são licenciados junto com o código; veja [TRADEMARK.md](TRADEMARK.md)
 e [NOTICE](NOTICE).
+
+## Licenciamento Comercial, Suporte e Serviços
+
+O núcleo do Sys-Inspector v2.0.0 é código aberto sob a AGPL-3.0-only: o uso é
+livre, inclusive em ambientes internos e auditorias.
+
+- **Licença comercial (duplo licenciamento):** para empresas, integradores e
+  MSSPs que precisem embutir ou oferecer o Sys-Inspector sem as obrigações da
+  AGPL-3.0.
+- **Serviços opcionais:** implantação assistida, suporte com SLA, customização de
+  relatórios e normas, e treinamento.
+
+Contato: [sys-inspector@nordico.club](mailto:sys-inspector@nordico.club).
