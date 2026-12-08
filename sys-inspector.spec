@@ -5,7 +5,7 @@
 # ==============================================================================
 
 Name:           sys-inspector
-Version:        1.4.1
+Version:        2.0.0
 Release:        1%{?dist}
 Summary:        System inspector and forensic tool using eBPF (Multi-Agent/Web)
 
@@ -259,6 +259,11 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 %{_bindir}/chaos_maker.sh
 
 %changelog
+* Tue Dec 08 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.0-1
+- Added: interface in Brazilian Portuguese with accents and in English, from one catalog.
+- Added: installation manual by role and architecture map in docs/en and docs/pt-BR.
+- Security: dashboard headers from the ZAP baseline (Server without version, cache, Permissions-Policy, COEP/COOP/CORP).
+- Fixed: text contrast WCAG 2.2 AA on every screen.
 * Sat Oct 10 2026 Mario Luz <mario.mssl@gmail.com> - 1.4.1-1
 - Changed: the referral block of every finding is now "Encaminhamento para analise".
 - Changed: an empty field says what it is ("nada encontrado", "sem captura" and others by context) instead of an em dash.

@@ -69,6 +69,9 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
 
 ## Instalação (PyPI)
 
+Passo a passo por papel (pacotes, chaves do analista, certificado do servidor, agente):
+[docs/pt-BR/instalacao.md](docs/pt-BR/instalacao.md). Mapa de módulos: [docs/pt-BR/arquitetura.md](docs/pt-BR/arquitetura.md).
+
 Funciona em qualquer distribuição Linux com Python 3.6+.
 
 ```bash

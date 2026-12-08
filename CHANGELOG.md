@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Dashboard headers from the ZAP baseline.** The `Server` header no
+  longer carries the product and Python versions; `Cache-Control` is
+  `no-store, no-cache, must-revalidate`; `Permissions-Policy`,
+  `Cross-Origin-Embedder-Policy`, `Cross-Origin-Opener-Policy` and
+  `Cross-Origin-Resource-Policy` were added. Accepted with reason: the CSP
+  keeps `'unsafe-inline'` (reports carry inline script and style), and the
+  forms rely on the `SameSite=Lax` session cookie and `form-action 'self'`
+  instead of an anti-CSRF token.
 - **Report and index hardening from the audit.** The SQLite to PostgreSQL copy
   carries the vulnerability index; purged or archived captures leave the index
   queue and lose the encrypted detail; the index, the evolution series and the
@@ -254,6 +262,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Interface in Brazilian Portuguese with accents, and in English.** The
+  labels of every screen, of the login, of the Packages page, of the 3-layer
+  view and of the agent report come from one catalog, including sentences
+  with a value in the middle; collected data (table cells, code) is never
+  translated, and CSV and JSON keep the base text.
+- **Installation manual by role and architecture map** in `docs/en` and
+  `docs/pt-BR`, with the certificate signed by the company CA as the
+  recommended path.
 - **Reports screen (`/relatorios`) and command line reports.** 26 reports and
   the OCSF and CASE/UCO exchange formats, in seven sections, with one HTML
   layout (scope, date, version, SHA-256; PDF from the browser print), CSV and
@@ -802,6 +818,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Text contrast (WCAG 2.2 AA) on every screen.** The calendar used grey
+  text below 4.5:1 over the dark background, and the server tables used
+  `#888` (4.3:1 over the table background); the check now covers every
+  module and measures each color against the background of its own rule.
 - **SCAP content file of Rocky Linux and Amazon Linux.** The agent looked for
   `ssg-rocky9-ds.xml` and `ssg-amzn-ds.xml`; the packages ship
   `ssg-rl9-ds.xml` and `ssg-al2023-ds.xml`, now tried first. The missing

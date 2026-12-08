@@ -76,6 +76,9 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
 
 ## Installation (PyPI)
 
+Step by step for each role (packages, analyst keys, server certificate, agent):
+[docs/en/installation.md](docs/en/installation.md). Module map: [docs/en/architecture.md](docs/en/architecture.md).
+
 Works on any Linux distribution with Python 3.6+.
 
 ```bash

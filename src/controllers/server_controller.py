@@ -2232,8 +2232,16 @@ CABECALHOS_SEGURANCA = (
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
     ("Referrer-Policy", "same-origin"),
-    ("Cache-Control", "no-store"),
+    ("Cache-Control", "no-store, no-cache, must-revalidate"),
+    ("Pragma", "no-cache"),
     ("Strict-Transport-Security", "max-age=31536000"),
+    # [F-461] Avisos do ZAP baseline de 2026-12-04: nenhuma pagina usa camera,
+    # microfone, localizacao ou pagamento; e tudo vem da mesma origem, entao o
+    # isolamento entre origens nao quebra nada.
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    ("Cross-Origin-Embedder-Policy", "require-corp"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+    ("Cross-Origin-Resource-Policy", "same-origin"),
 )
 
 
@@ -2241,6 +2249,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     """
     Handles API and Dashboard requests for the Server Mode.
     """
+
+    def version_string(self):
+        """[F-461] Cabecalho Server sem versao do produto nem do Python."""
+        return "Sys-Inspector"
 
     def end_headers(self):
         """Acrescenta os cabecalhos de seguranca a toda resposta (SEC-007)."""

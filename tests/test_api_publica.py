@@ -120,7 +120,7 @@ def test_api_de_ponta_a_ponta(api):
     token, cookie = _token(api)
     r, dados = _get(api, "/api/pub/v1", token)
     assert r.status == 200 and dados["version"] == "1"
-    assert r.getheader("Cache-Control") == "no-store"
+    assert r.getheader("Cache-Control").startswith("no-store")
     r, dados = _get(api, "/api/pub/v1/hosts", token)
     assert r.status == 200 and dados["hosts"][0]["uuid"] == "agente-a"
     r, dados = _get(api, "/api/pub/v1/captures?since=0&until=2000", token)

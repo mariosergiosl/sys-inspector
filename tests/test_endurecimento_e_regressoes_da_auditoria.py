@@ -238,6 +238,21 @@ def test_toda_resposta_leva_os_cabecalhos_de_seguranca(srv):
     assert "frame-ancestors 'none'" in enviado
 
 
+def test_avisos_do_zap_corrigidos(srv):
+    """F-461: Server sem versao, cache completo, Permissions-Policy e COEP/COOP/CORP."""
+    h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
+    h.request_version = "HTTP/1.1"
+    h._headers_buffer = []
+    h.wfile = io.BytesIO()
+    h.end_headers()
+    enviado = h.wfile.getvalue().decode("latin-1")
+    assert h.version_string() == "Sys-Inspector"
+    assert "Cache-Control: no-store, no-cache, must-revalidate" in enviado
+    for nome in ("Permissions-Policy", "Cross-Origin-Embedder-Policy",
+                 "Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy"):
+        assert nome + ":" in enviado
+
+
 def test_tls_minimo_e_1_2():
     import ssl
     from src.core.tls import tls_minimo_12
