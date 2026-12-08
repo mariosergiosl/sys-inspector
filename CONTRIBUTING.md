@@ -86,13 +86,23 @@ VM.
   `main`).
 - Keep commits focused; a commit message should explain the reasoning behind
   a change, not just restate the diff.
-- Commit messages, tags and pull request titles are in English (en-US). The
-  subject has at most 72 US-ASCII characters, in the form
-  `Type(area): Subject starting with a capital letter`, where `Type` is one of
-  `Feat`, `Fix`, `Docs`, `Chore`, `Style`, `Refactor`, `Test`, `Release` and
-  `area` is a module or component (`agent`, `server`, `packaging`, `custody`,
-  `tests`, `docs`, `ci`, `ui`). Details go in the body, after a blank line;
-  internal tracking ids belong in the body, never in the area.
+- Commit messages, tags and pull request titles are in English (en-US) and
+  follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+  with the types of the commitlint `config-conventional` preset:
+  `type(scope): description`, where `type` is one of `build`, `chore`, `ci`,
+  `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`
+  (lower case) and the optional `scope` is a module or component (`agent`,
+  `server`, `packaging`, `custody`, `tests`, `docs`, `ci`, `ui`). A release is
+  `chore(release): 2.0.0`; a breaking change adds `!` before the colon and a
+  `BREAKING CHANGE:` footer.
+- The first line has at most 72 US-ASCII characters; the description is in
+  lower case (an acronym may open it), in the imperative mood and without a
+  final period. Details go in the body, after a blank line, wrapped at 72
+  columns.
+- Internal tracking ids never go in the first line. In the body, each one
+  comes with its description on the same line, for example
+  `Refs: F-081 (agent packages outside SUSE)`. Do not list the changed files;
+  `git show --stat` already shows them.
 - The `commit-msg` hook in `tools/hooks/` checks these rules and refuses the
   commit with the reason and a valid example. Enable it once per clone:
 
