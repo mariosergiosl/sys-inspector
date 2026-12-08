@@ -283,7 +283,8 @@ def tela_login(h, controller, erro=""):
              "border:1px solid #4ec9b0;border-radius:4px;padding:6px 18px;cursor:pointer'>"
              "Entrar</button></form>%s</div></body></html>"
              % (aviso, _esc(volta), estilo_campo, estilo_campo, estilo_campo, oidc))
-    _html(h, 401 if erro else 200, corpo)
+    from src.core.i18n import traduzir_html
+    _html(h, 401 if erro else 200, traduzir_html(corpo))
 
 
 def entrar(h, controller):

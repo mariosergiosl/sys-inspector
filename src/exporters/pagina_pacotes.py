@@ -189,6 +189,13 @@ _JS = (
 
 
 def gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnico=""):
+    """Pagina Pacotes, com os rotulos pelo catalogo de idioma (Rodada I); None sem inventario."""
+    from src.core.i18n import traduzir_html
+    pagina = _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnico)
+    return None if pagina is None else traduzir_html(pagina)
+
+
+def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnico=""):
     """
     HTML completo da pagina de pacotes de uma captura.
 

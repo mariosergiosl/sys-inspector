@@ -3082,6 +3082,9 @@ def generate_report(inventory, process_tree, output_file, version,
         html = _com_aba_de_coleta(html, inventory)
         html = _com_aba_de_controles(html, inventory)
         html = _com_dicionario_de_sinais(html)
+        # [Rodada I] Rotulos pelo catalogo de idioma; dado da coleta fica como veio.
+        from src.core.i18n import traduzir_html
+        html = traduzir_html(html)
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(html)
         return True

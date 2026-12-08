@@ -54,7 +54,7 @@ def _chaves(html):
 
 def test_tres_camadas_e_as_ligacoes_pela_tecnica_pid_e_cve():
     html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None), _vulns()), "9.9")
-    for titulo in ("1. Fato tecnico", "2. Resposta", "3. Custodia e governanca"):
+    for titulo in ("1. Fato t\u00e9cnico", "2. Resposta", "3. Cust\u00f3dia e governan\u00e7a"):
         assert titulo in html
     ks = _chaves(html)
     # O achado liga a tecnica e ao PID; a vulnerabilidade, ao mesmo PID e a CVE.
@@ -180,7 +180,7 @@ def test_acao_forense_agrupada_com_os_pids():
 
 def test_coluna_3_lgpd_no_topo_controles_e_coleta_recolhida():
     html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None)), "9.9")
-    col3 = html.split("3. Custodia e governanca", 1)[1]
+    col3 = html.split("3. Cust\u00f3dia e governan\u00e7a", 1)[1]
     i_lgpd = col3.index("<summary>LGPD: referencia da ferramenta")
     i_ctl = col3.index("Controles tocados")
     i_col = col3.index("<summary>Coleta e custodia desta captura (")

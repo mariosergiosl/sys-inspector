@@ -24,6 +24,8 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import html as _html
+import re
 import threading
 
 try:
@@ -101,6 +103,65 @@ def t(texto, idioma=None):
     if idioma == EN:
         return INGLES.get(texto, texto)
     return PORTUGUES.get(texto, texto)
+
+
+# [Rodada I] Trechos do HTML: marcacao, comentario e texto entre elas.
+_PEDACOS_HTML = re.compile(r"(<!--.*?-->|<[^>]*>)", re.S)
+_ABRE_FECHA = re.compile(r"^<\s*(/?)\s*([A-Za-z0-9]+)")
+_ATRIBUTO = re.compile(r"""(\s(?:title|placeholder|aria-label)=)(['"])([^'"<>]*)\2""")
+# Dentro destes elementos o texto e dado (coleta, codigo, script), nunca rotulo.
+_SEM_TRADUCAO = ("td", "code", "pre", "script", "style", "textarea", "kbd", "samp")
+
+
+def _troca(texto, idioma):
+    """Texto do catalogo no idioma, ou None se o texto nao e uma chave."""
+    chave = _html.unescape(texto)
+    if chave not in INGLES and chave not in PORTUGUES:
+        return None
+    return _html.escape(t(chave, idioma), quote=False)
+
+
+def traduzir_html(pagina, idioma=None):
+    """
+    Troca no HTML pronto, pelo catalogo, cada no de texto e cada title,
+    placeholder e aria-label que for por inteiro uma chave (espacos das bordas
+    mantidos). Texto dentro de td, code, pre, script, style, textarea, kbd e
+    samp fica como esta: ali vai dado da coleta, que nunca se traduz.
+    """
+    idioma = idioma or atual()
+    pedacos = _PEDACOS_HTML.split(pagina or "")
+    dentro = dict((nome, 0) for nome in _SEM_TRADUCAO)
+    for i, pedaco in enumerate(pedacos):
+        if not pedaco:
+            continue
+        if i % 2:
+            m = _ABRE_FECHA.match(pedaco)
+            if not m or pedaco.startswith("<!--"):
+                continue
+            nome = m.group(2).lower()
+            if nome in dentro and not pedaco.rstrip().endswith("/>"):
+                dentro[nome] = max(0, dentro[nome] + (-1 if m.group(1) else 1))
+
+            def atributo(a):
+                novo = _troca(a.group(3).strip(), idioma) if a.group(3).strip() else None
+                if novo is None:
+                    return a.group(0)
+                return "%s%s%s%s" % (a.group(1), a.group(2),
+                                     novo.replace(a.group(2), "&#39;" if a.group(2) == "'" else "&quot;"),
+                                     a.group(2))
+            if "title=" in pedaco or "placeholder=" in pedaco or "aria-label=" in pedaco:
+                pedacos[i] = _ATRIBUTO.sub(atributo, pedaco)
+            continue
+        if any(dentro.values()):
+            continue
+        miolo = pedaco.strip()
+        if not miolo:
+            continue
+        novo = _troca(miolo, idioma)
+        if novo is not None:
+            ini = pedaco.index(miolo)
+            pedacos[i] = pedaco[:ini] + novo + pedaco[ini + len(miolo):]
+    return "".join(pedacos)
 
 
 def seletor_de_idioma():
@@ -981,6 +1042,188 @@ INGLES = {
     "Gray Team": "Gray Team",
     "GRC": "GRC",
     "Ops": "Ops",
+    # Textos de no das telas de acesso, calendario, cenario, pacotes, 3 camadas e relatorio do agente (Rodada I)
+    "Observability suite: painel do servidor": "Observability suite: server panel",
+    "Senha": "Password",
+    "Codigo do segundo fator": "Second factor code",
+    "(opcional: so se estiver ligado na conta)": "(optional: only if enabled on the account)",
+    "Entrar": "Sign in",
+    "Senha atual": "Current password",
+    "Tokens da API": "API tokens",
+    "Leitura em JSON de hosts, capturas e achados em /api/pub/v1, com o perfil desta conta. Cada "
+    "leitura de captura entra no registro de acessos.":
+        "JSON reading of hosts, captures and findings at /api/pub/v1, with the profile of this account. "
+        "Each capture read goes into the access log.",
+    "Entrada": "Sign-in",
+    "2o fator": "2nd factor",
+    "Ultimo login": "Last login",
+    "Sessoes": "Sessions",
+    "Acoes": "Actions",
+    "Novo usuario local": "New local user",
+    "A senha inicial aparece uma vez e a troca e exigida no primeiro login. Usuarios do provedor "
+    "corporativo (OIDC) entram sem cadastro, com o perfil dos grupos dele.":
+        "The initial password is shown once and must be changed at the first login. Users of the "
+        "corporate provider (OIDC) sign in without registration, with the profile of their groups.",
+    "Busca (acao, detalhe, origem)": "Search (action, detail, origin)",
+    "Limpar": "Clear",
+    "Conferir a cadeia inteira": "Verify the whole chain",
+    "Quando": "When",
+    "Detalhe": "Detail",
+    "A identidade por certificado esta desligada: os agentes usam o token compartilhado "
+    "(server.agent_auth_mode = token). Para ligar, defina server.agent_port e server.agent_auth_mode "
+    "(hibrido ou mtls).":
+        "Certificate identity is off: the agents use the shared token (server.agent_auth_mode = token). "
+        "To turn it on, set server.agent_port and server.agent_auth_mode (hibrido or mtls).",
+    "Modo:": "Mode:",
+    "Certificados emitidos": "Issued certificates",
+    "Agente": "Agent",
+    "Serie": "Serial",
+    "Vence": "Expires",
+    "Token de registro": "Registration token",
+    "Rotulo": "Label",
+    "So para o agente (uuid, opcional)": "Only for the agent (uuid, optional)",
+    "Usos": "Uses",
+    "Validade (min)": "Validity (min)",
+    "Entrar pelo provedor corporativo (OIDC)": "Sign in through the corporate provider (OIDC)",
+    ", perfil": ", profile",
+    "Usuarios": "Users",
+    "Certificados dos agentes": "Agent certificates",
+    "Registro de acessos": "Access log",
+    "Sessao": "Session",
+    "Criado": "Created",
+    "Ultimo uso": "Last use",
+    "Token criado. Copie agora: ele nao aparece de novo.":
+        "Token created. Copy it now: it is not shown again.",
+    "Uso:": "Usage:",
+    "Mais antigos": "Older",
+    "Administracao": "Administration",
+    "Trocar a senha": "Change the password",
+    "O endereco deste segredo nao cabe num QR code; use a entrada manual abaixo.":
+        "The address of this secret does not fit in a QR code; use the manual entry below.",
+    "Segundo fator": "Second factor",
+    "Leia o QR code no aplicativo autenticador (Ente Auth, por exemplo) e confirme com o primeiro "
+    "codigo. O QR e o segredo aparecem so agora.":
+        "Scan the QR code in the authenticator app (Ente Auth, for example) and confirm with the first "
+        "code. The QR and the secret are shown only now.",
+    "Entrada manual: segredo": "Manual entry: secret",
+    ", TOTP, SHA1, 6 digitos, 30 segundos.": ", TOTP, SHA1, 6 digits, 30 seconds.",
+    "Codigo": "Code",
+    "Ligado.": "On.",
+    "Desligado. Codigo de 6 digitos de um aplicativo autenticador, pedido a cada login.":
+        "Off. 6-digit code from an authenticator app, asked at each login.",
+    "mudou": "changed",
+    ": a captura tem achados Medio ou acima diferentes da captura anterior do mesmo host.":
+        ": the capture has Medium or higher findings different from the previous capture of the same "
+        "host.",
+    "fora do padrao": "out of pattern",
+    ": o total de achados Medio ou acima difere do valor mais comum nas ultimas capturas daquele host "
+    "(ate doze, nas 24 horas anteriores, sem as do cenario de teste, e com pelo menos tres para "
+    "comparar).":
+        ": the total of Medium or higher findings differs from the most common value in the latest "
+        "captures of that host (up to twelve, in the previous 24 hours, without the test scenario ones, "
+        "and with at least three to compare).",
+    "lacuna": "gap",
+    "critico,": "critical,",
+    "alto,": "high,",
+    "medio,": "medium,",
+    "Nenhum achado Baixo ou acima": "No Low or higher finding",
+    "nada encontrado": "nothing found",
+    "Ajuda": "Help",
+    "Fechar": "Close",
+    "Como ler:": "How to read:",
+    "cada dia mostra as capturas e os achados delas por severidade, com a letra e a quantidade (":
+        "each day shows the captures and their findings by severity, with the letter and the count (",
+    "baixo; A15 sao 15 achados altos).": "low; A15 is 15 high findings).",
+    "marca captura do cenario de teste.": "marks a test scenario capture.",
+    ": achados Medio ou acima diferentes da captura anterior do mesmo host.":
+        ": Medium or higher findings different from the previous capture of the same host.",
+    ": total de achados diferente do comum no host.":
+        ": total of findings different from the usual on the host.",
+    ": intervalo bem maior que o tipico.": ": interval much longer than the typical one.",
+    "Capturado": "Captured",
+    "e o instante no agente;": "is the instant on the agent;",
+    "Coletado": "Collected",
+    ", quando o servidor recebeu.": ", when the server received it.",
+    "Horas do dia": "Hours of the day",
+    "novos": "new",
+    "relatorio": "report",
+    "Capturas com achados Medio ou acima diferentes da anterior do mesmo host":
+        "Captures with Medium or higher findings different from the previous one of the same host",
+    "Capturas cujo total de achados Medio ou acima difere do mais comum do host":
+        "Captures whose total of Medium or higher findings differs from the most common of the host",
+    "Intervalos sem captura bem maiores que o tipico do host":
+        "Intervals without capture much longer than the typical of the host",
+    "Clique para listar so esta hora": "Click to list only this hour",
+    "Coletado menos capturado: quanto a captura levou para chegar ao servidor":
+        "Collected minus captured: how long the capture took to reach the server",
+    "Atraso da coleta": "Collection delay",
+    "Captura sem data na custodia: usada a data de coleta":
+        "Capture without a date in custody: collection date used",
+    "sem evento": "no event",
+    "Achados que apareceram pela primeira vez neste dia":
+        "Findings that appeared for the first time on this day",
+    "Demais eventos: processos, conexoes, arquivos, persistencia, sessoes, comandos":
+        "Other events: processes, connections, files, persistence, sessions, commands",
+    "sem captura": "no capture",
+    "varios": "several",
+    "primeira": "first",
+    "ultima": "last",
+    "eventos": "events",
+    "Cores da faixa:": "Band colors:",
+    "registro de comandos": "command log",
+    "Artefato": "Artifact",
+    "O que e": "What it is",
+    "abrir o relatorio do cenario": "open the scenario report",
+    "Modulos que NAO rodaram nesta rodada:": "Modules that did NOT run in this round:",
+    "Versao": "Version",
+    "Arq.": "Arch.",
+    "Chave de assinatura": "Signing key",
+    "Processos (PID)": "Processes (PID)",
+    "Em escuta": "Listening",
+    "CVEs": "CVEs",
+    "Licenca": "License",
+    "Buscar por nome, versao, fornecedor ou CVE": "Search by name, version, vendor or CVE",
+    "Buscar pacote": "Search package",
+    "Chave GPG que assinou o pacote, lida da assinatura do cabecalho RPM (Key ID); o numero entre "
+    "parenteses e de pacotes":
+        "GPG key that signed the package, read from the RPM header signature (Key ID); the number in "
+        "parentheses is the count of packages",
+    "Host:": "Host:",
+    "Com CVE": "With CVE",
+    "Chave GPG:": "GPG key:",
+    "nao": "no",
+    "nenhuma": "none",
+    "sem CVSS": "no CVSS",
+    "Vulnerabilidades com acao": "Vulnerabilities with action",
+    "Conformidade SCAP": "SCAP compliance",
+    "Resposta por tecnica (MITRE D3FEND)": "Response per technique (MITRE D3FEND)",
+    "Acao forense dos achados": "Forensic action of the findings",
+    "Correcao das vulnerabilidades": "Vulnerability remediation",
+    "NIST SP 800-61": "NIST SP 800-61",
+    "Controles tocados (NIST SP 800-53, CIS, CSF 2.0)": "Touched controls (NIST SP 800-53, CIS, CSF 2.0)",
+    "Mostra so os itens ligados ao selecionado; liga sozinho ao clicar num item":
+        "Shows only the items linked to the selected one; turns on by itself when an item is clicked",
+    "So ligados": "Linked only",
+    "Limpar (Esc)": "Clear (Esc)",
+    "1. Fato tecnico": "1. Technical fact",
+    "2. Resposta": "2. Response",
+    "3. Custodia e governanca": "3. Custody and governance",
+    "Nenhum processo desta captura casa com o filtro.": "No process of this capture matches the filter.",
+    "Mostrar ou ocultar System, Storage e Network, para dar espaco a arvore":
+        "Show or hide System, Storage and Network, to give room to the tree",
+    "Ordem sugerida para ler este relatorio": "Suggested order to read this report",
+    "Ocultar inventario": "Hide inventory",
+    "o que esta errado": "what is wrong",
+    "quem executa": "who runs it",
+    "Vulnerabilidades": "Vulnerabilities",
+    "o que esta exposto": "what is exposed",
+    "como foi colhido": "how it was collected",
+    "Controles": "Controls",
+    "o que mitiga e responde": "what mitigates and responds",
+    "que tecnica e": "which technique it is",
+    "Legenda dos badges": "Badge legend",
+    "Badges da arvore de processos": "Process tree badges",
+    "Sinais do anomaly score (campo de bits)": "Anomaly score signals (bit field)",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
 }
 
@@ -1512,7 +1755,7 @@ PORTUGUES = {
         "Pacotes por host e vers\u00f5es divergentes entre hosts da mesma distribui\u00e7\u00e3o.",
     "O que esta instalado e onde ha versoes diferentes do mesmo pacote? Para inventario, licencas e "
     "padronizacao.":
-        "O que est\u00e1 instalado e onde h\u00e1 vers\u00f5es diferentes do mesmo pacote? Para "
+        "O que \u00e9sta instalado e onde h\u00e1 vers\u00f5es diferentes do mesmo pacote? Para "
         "invent\u00e1rio, licen\u00e7as e padroniza\u00e7\u00e3o.",
     "Parametros do kernel fora do recomendado e problemas em contas locais.":
         "Par\u00e2metros do kernel fora do recomendado e problemas em contas locais.",
@@ -1687,7 +1930,7 @@ PORTUGUES = {
     "Sem permissao para este relatorio.":
         "Sem permiss\u00e3o para este relat\u00f3rio.",
     "O que este relatorio nao mede ou mediu em parte":
-        "O que este relat\u00f3rio n\u00e3o mede ou mediu em parte",
+        "O que \u00e9ste relat\u00f3rio n\u00e3o mede ou mediu em parte",
     "Versao do servidor":
         "Vers\u00e3o do servidor",
     "Relatorio":
@@ -1696,6 +1939,148 @@ PORTUGUES = {
         "Normas e refer\u00eancias",
     "Mostrando %d de %d linhas. A tabela completa esta no CSV e no JSON.":
         "Mostrando %d de %d linhas. A tabela completa est\u00e1 no CSV e no JSON.",
+    "Codigo do segundo fator":
+        "C\u00f3digo do segundo fator",
+    "(opcional: so se estiver ligado na conta)":
+        "(opcional: s\u00f3 se estiver ligado na conta)",
+    "Ultimo login":
+        "\u00daltimo login",
+    "Sessoes":
+        "Sess\u00f5es",
+    "Acoes":
+        "A\u00e7\u00f5es",
+    "Novo usuario local":
+        "Novo usu\u00e1rio local",
+    "A senha inicial aparece uma vez e a troca e exigida no primeiro login. Usuarios do provedor "
+    "corporativo (OIDC) entram sem cadastro, com o perfil dos grupos dele.":
+        "A senha inicial aparece uma vez e a troca \u00e9 exigida no primeiro login. Usu\u00e1rios do "
+        "provedor corporativo (OIDC) entram sem cadastro, com o perfil dos grupos dele.",
+    "Busca (acao, detalhe, origem)":
+        "Busca (a\u00e7\u00e3o, detalhe, origem)",
+    "A identidade por certificado esta desligada: os agentes usam o token compartilhado "
+    "(server.agent_auth_mode = token). Para ligar, defina server.agent_port e server.agent_auth_mode "
+    "(hibrido ou mtls).":
+        "A identidade por certificado est\u00e1 desligada: os agentes usam o token compartilhado "
+        "(server.agent_auth_mode = token). Para ligar, defina server.agent_port e server.agent_auth_mode "
+        "(hibrido ou mtls).",
+    "Serie":
+        "S\u00e9rie",
+    "Rotulo":
+        "R\u00f3tulo",
+    "So para o agente (uuid, opcional)":
+        "S\u00f3 para o agente (uuid, opcional)",
+    "Usuarios":
+        "Usu\u00e1rios",
+    "Sessao":
+        "Sess\u00e3o",
+    "Ultimo uso":
+        "\u00daltimo uso",
+    "Token criado. Copie agora: ele nao aparece de novo.":
+        "Token criado. Copie agora: ele n\u00e3o aparece de novo.",
+    "Administracao":
+        "Administra\u00e7\u00e3o",
+    "O endereco deste segredo nao cabe num QR code; use a entrada manual abaixo.":
+        "O endere\u00e7o deste segredo n\u00e3o cabe num QR code; use a entrada manual abaixo.",
+    "Leia o QR code no aplicativo autenticador (Ente Auth, por exemplo) e confirme com o primeiro "
+    "codigo. O QR e o segredo aparecem so agora.":
+        "Leia o QR code no aplicativo autenticador (Ente Auth, por exemplo) e confirme com o primeiro "
+        "c\u00f3digo. O QR e o segredo aparecem s\u00f3 agora.",
+    ", TOTP, SHA1, 6 digitos, 30 segundos.":
+        ", TOTP, SHA1, 6 d\u00edgitos, 30 segundos.",
+    "Codigo":
+        "C\u00f3digo",
+    "Desligado. Codigo de 6 digitos de um aplicativo autenticador, pedido a cada login.":
+        "Desligado. C\u00f3digo de 6 d\u00edgitos de um aplicativo autenticador, pedido a cada login.",
+    ": a captura tem achados Medio ou acima diferentes da captura anterior do mesmo host.":
+        ": a captura tem achados M\u00e9dio ou acima diferentes da captura anterior do mesmo host.",
+    "fora do padrao":
+        "fora do padr\u00e3o",
+    ": o total de achados Medio ou acima difere do valor mais comum nas ultimas capturas daquele host "
+    "(ate doze, nas 24 horas anteriores, sem as do cenario de teste, e com pelo menos tres para "
+    "comparar).":
+        ": o total de achados M\u00e9dio ou acima difere do valor mais comum nas \u00faltimas capturas "
+        "daquele host (at\u00e9 doze, nas 24 horas anteriores, sem as do cen\u00e1rio de teste, e com "
+        "pelo menos tr\u00eas para comparar).",
+    "critico,":
+        "cr\u00edtico,",
+    "medio,":
+        "m\u00e9dio,",
+    "baixo; A15 sao 15 achados altos).":
+        "baixo; A15 s\u00e3o 15 achados altos).",
+    "marca captura do cenario de teste.":
+        "marca captura do cen\u00e1rio de teste.",
+    ": achados Medio ou acima diferentes da captura anterior do mesmo host.":
+        ": achados M\u00e9dio ou acima diferentes da captura anterior do mesmo host.",
+    ": intervalo bem maior que o tipico.":
+        ": intervalo bem maior que o t\u00edpico.",
+    "e o instante no agente;":
+        "\u00e9 o instante no agente;",
+    "relatorio":
+        "relat\u00f3rio",
+    "Capturas com achados Medio ou acima diferentes da anterior do mesmo host":
+        "Capturas com achados M\u00e9dio ou acima diferentes da anterior do mesmo host",
+    "Capturas cujo total de achados Medio ou acima difere do mais comum do host":
+        "Capturas cujo total de achados M\u00e9dio ou acima difere do mais comum do host",
+    "Intervalos sem captura bem maiores que o tipico do host":
+        "Intervalos sem captura bem maiores que o t\u00edpico do host",
+    "Clique para listar so esta hora":
+        "Clique para listar s\u00f3 esta hora",
+    "Captura sem data na custodia: usada a data de coleta":
+        "Captura sem data na cust\u00f3dia: usada a data de coleta",
+    "Demais eventos: processos, conexoes, arquivos, persistencia, sessoes, comandos":
+        "Demais eventos: processos, conex\u00f5es, arquivos, persist\u00eancia, sess\u00f5es, comandos",
+    "varios":
+        "v\u00e1rios",
+    "ultima":
+        "\u00faltima",
+    "O que e":
+        "O que \u00e9",
+    "abrir o relatorio do cenario":
+        "abrir o relat\u00f3rio do cen\u00e1rio",
+    "Modulos que NAO rodaram nesta rodada:":
+        "M\u00f3dulos que N\u00c3O rodaram nesta rodada:",
+    "Versao":
+        "Vers\u00e3o",
+    "Licenca":
+        "Licen\u00e7a",
+    "Buscar por nome, versao, fornecedor ou CVE":
+        "Buscar por nome, vers\u00e3o, fornecedor ou CVE",
+    "Chave GPG que assinou o pacote, lida da assinatura do cabecalho RPM (Key ID); o numero entre "
+    "parenteses e de pacotes":
+        "Chave GPG que assinou o pacote, lida da assinatura do cabe\u00e7alho RPM (Key ID); o n\u00famero "
+        "entre par\u00eanteses \u00e9 de pacotes",
+    "nao":
+        "n\u00e3o",
+    "Vulnerabilidades com acao":
+        "Vulnerabilidades com a\u00e7\u00e3o",
+    "Resposta por tecnica (MITRE D3FEND)":
+        "Resposta por t\u00e9cnica (MITRE D3FEND)",
+    "Acao forense dos achados":
+        "A\u00e7\u00e3o forense dos achados",
+    "Correcao das vulnerabilidades":
+        "Corre\u00e7\u00e3o das vulnerabilidades",
+    "Mostra so os itens ligados ao selecionado; liga sozinho ao clicar num item":
+        "Mostra s\u00f3 os itens ligados ao selecionado; liga sozinho ao clicar num item",
+    "So ligados":
+        "S\u00f3 ligados",
+    "1. Fato tecnico":
+        "1. Fato t\u00e9cnico",
+    "3. Custodia e governanca":
+        "3. Cust\u00f3dia e governan\u00e7a",
+    "Mostrar ou ocultar System, Storage e Network, para dar espaco a arvore":
+        "Mostrar ou ocultar System, Storage e Network, para dar espa\u00e7o \u00e0 \u00e1rvore",
+    "Ordem sugerida para ler este relatorio":
+        "Ordem sugerida para ler este relat\u00f3rio",
+    "Ocultar inventario":
+        "Ocultar invent\u00e1rio",
+    "o que esta errado":
+        "o que est\u00e1 errado",
+    "o que esta exposto":
+        "o que est\u00e1 exposto",
+    "que tecnica e":
+        "que t\u00e9cnica \u00e9",
+    "Badges da arvore de processos":
+        "Badges da \u00e1rvore de processos",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.":
         "Clique no host para abrir o resumo; o atalho leva \u00e0 captura mais recente dele.",
 }

@@ -153,7 +153,7 @@ from src.core.snapshot_diff import (diff_snapshots, classify,
 from src.exporters.html_report import _esc
 # [F-062] Idioma da interface por pedido (ver src/core/i18n.py).
 from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
-                           seletor_de_idioma)
+                           seletor_de_idioma, traduzir_html)
 from src.core import calendario
 from src.controllers import painel_acesso
 from src.controllers import agentes_mtls
@@ -3608,7 +3608,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # Chaves e o sinal de marcador saem do nome: o titulo passa pelos
                 # replace() de {ATUALIZA}, {AVISO} e {VOLTAR} logo abaixo.
                 titulo = "%s: %s" % (titulo, _esc(re.sub(r"[{}]", "", info["hostname"])))
-        corpo = faixa + corpo
+        # [Rodada I] Rotulos do corpo pelo catalogo (idioma e acentos); dado
+        # da coleta (td, code, pre) fica como veio.
+        corpo = traduzir_html(faixa + corpo)
         # [F-464] O cabecalho de identidade ja diz "Sys-Inspector <tela>": o
         # titulo nao se repete logo abaixo do botao Voltar.
         cabeca = ""

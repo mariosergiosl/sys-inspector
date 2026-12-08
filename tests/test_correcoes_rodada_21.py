@@ -101,12 +101,12 @@ def test_aud_154_segundo_fator_sem_qr_quando_o_endereco_nao_cabe(painel):  # noq
     r, corpo = _pedido(painel, "POST", "/conta", "acao=totp_iniciar&senha=%s" % SENHA,
                        cab={"Cookie": cookie})
     assert r.status == 200
-    assert "nao cabe num QR" in corpo and "Entrada manual: segredo <code>" in corpo
+    assert "n\u00e3o cabe num QR" in corpo and "Entrada manual: segredo <code>" in corpo
     # Nome curto continua com o QR.
     cookie = _login(painel, "chefe")
     r, corpo = _pedido(painel, "POST", "/conta", "acao=totp_iniciar&senha=%s" % SENHA,
                        cab={"Cookie": cookie})
-    assert "<svg" in corpo and "nao cabe num QR" not in corpo
+    assert "<svg" in corpo and "n\u00e3o cabe num QR" not in corpo
 
 
 # ------------------------------------------------------------------------------

@@ -83,18 +83,18 @@ def test_ux_031_conta_com_administracao_separada_e_cartoes_fechados(painel):  # 
         cookie = _login(painel, nome)
         r, corpo = _pedido(painel, "GET", "/conta", cab={"Cookie": cookie})
         assert r.status == 200
-        assert "<b style='color:#ddd'>Administracao</b>" in corpo
+        assert "<b style='color:#ddd'>Administra\u00e7\u00e3o</b>" in corpo
         assert ("/admin/usuarios" in corpo) is admin
         assert "O perfil " in corpo and " permite: " in corpo
         assert corpo.count("<div") == corpo.count("</div>"), nome
-        assert corpo.index("Trocar a senha") < corpo.index("Segundo fator") < corpo.index("Sessao")
+        assert corpo.index("Trocar a senha") < corpo.index("Segundo fator") < corpo.index("Sess\u00e3o")
 
 
 def test_ux_031_login_centralizado_com_segundo_fator_opcional(painel):  # noqa: F811
     from tests.test_login_perfis_e_certificados import _pedido
     r, corpo = _pedido(painel, "GET", "/login")
     assert r.status == 200 and "justify-content:center" in corpo
-    assert "(opcional: so se estiver ligado na conta)" in corpo
+    assert "(opcional: s\u00f3 se estiver ligado na conta)" in corpo
     assert corpo.count("<div") == corpo.count("</div>")
 
 

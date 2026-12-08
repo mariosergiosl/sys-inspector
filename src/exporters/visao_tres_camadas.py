@@ -384,6 +384,13 @@ _JS = (
 
 
 def gerar_visao_tres_camadas(inventory, version, link_tecnico=""):
+    """Visao em 3 camadas, com os rotulos pelo catalogo de idioma (Rodada I)."""
+    from src.core.i18n import traduzir_html
+    pagina = _gerar_visao_tres_camadas(inventory, version, link_tecnico)
+    return None if pagina is None else traduzir_html(pagina)
+
+
+def _gerar_visao_tres_camadas(inventory, version, link_tecnico=""):
     """
     HTML completo da Visao em 3 camadas de uma captura.
 
