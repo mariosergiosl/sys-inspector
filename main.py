@@ -432,6 +432,37 @@ def _decifrador_do_servidor(config):
     return lambda blob: decrypt_data(blob, chave)
 
 
+def executar_chaves_dos_agentes(args, config):
+    """
+    --register-agent-key, --approve-agent-key e --list-agent-keys: a chave
+    publica de assinatura de cada agente, usada pelo servidor para conferir a
+    assinatura do registro de custodia. Devolve o codigo de saida.
+    """
+    from src.core import sqldb
+    from src.core.chaves_agentes import ChavesDosAgentes, ErroDeChave
+    chaves = ChavesDosAgentes(sqldb.destino_da_config(config.get("storage") or {}))
+    try:
+        if args.register_agent_key:
+            uuid, arquivo = args.register_agent_key
+            with open(arquivo, "r") as arq:
+                pem = arq.read(16 * 1024)
+            impressao = chaves.cadastrar(uuid, pem, "linha de comando", substituir=args.force)
+            print("Chave cadastrada para %s: %s" % (uuid, impressao))
+            return 0
+        if args.approve_agent_key:
+            impressao = chaves.aprovar_pendente(args.approve_agent_key, "linha de comando")
+            print("Troca aprovada para %s: %s" % (args.approve_agent_key, impressao))
+            return 0
+        for c in chaves.listar():
+            print("%s %s %s%s" % (c["agent_uuid"], c["impressao"], c["origem"],
+                                  (" (troca pendente: %s)" % c["pendente_impressao"])
+                                  if c["pendente_impressao"] else ""))
+        return 0
+    except (ErroDeChave, OSError) as exc:
+        logging.critical("[KEYS] %s", exc)
+        return 2
+
+
 def executar_arquivo_frio(args, config):
     """--archive-cold, --archive-check e --archive-restore. Devolve o codigo de saida."""
     import time
@@ -590,6 +621,13 @@ def main():
     parser.add_argument("--controles-situacao", action="store_true",
                         help="Server: list the control mappings stored")
     # [AUD-102] Par TLS novo, com o nome e os enderecos da maquina.
+    parser.add_argument("--register-agent-key", nargs=2, metavar=("UUID", "PEM"),
+                        help="cadastra a chave publica de assinatura do agente (servidor); "
+                             "com outra chave ja cadastrada, so com --force")
+    parser.add_argument("--approve-agent-key", metavar="UUID",
+                        help="aprova a troca de chave pendente do agente (servidor)")
+    parser.add_argument("--list-agent-keys", action="store_true",
+                        help="lista as chaves de assinatura cadastradas (servidor)")
     parser.add_argument("--regen-tls-cert", action="store_true",
                         help="Server: generate a new self-signed TLS pair with the host "
                              "names and addresses; the previous pair is kept with a "
@@ -676,6 +714,8 @@ def main():
         sys.exit(executar_copia_de_seguranca(args, config, config_path))
     if args.archive_cold or args.archive_check or args.archive_restore:
         sys.exit(executar_arquivo_frio(args, config))
+    if args.register_agent_key or args.approve_agent_key or args.list_agent_keys:
+        sys.exit(executar_chaves_dos_agentes(args, config))
 
     # [F-263] O agente confere o host ANTES de gerar chave ou banco: num host
     # onde nao consegue capturar, recusa subir dizendo cada requisito, sem

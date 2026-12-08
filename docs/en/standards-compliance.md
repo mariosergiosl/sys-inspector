@@ -90,6 +90,8 @@ extracting more from what already exists without storing more.
 | Acquisition with verifiable integrity | **Covered** | SHA-256 of the object with the **hash scope declared** (`full` or `excerpt`), so a partial hash is never read as identifying the whole object |
 | Preservation and chain of custody | **Covered** | `src/core/custody.py`: digest of the cleartext content, agent signature, and a link to the previous capture |
 | Continuity of the signing identity | **Covered** | The agent key lives where state lives, next to the database, not in the configuration directory, which is recreated on redeploy. Every capture carries the fingerprint of the key that signed it, and a new key is never born in silence: the record states whether it already existed, was inherited from an earlier path, or was created (`C-158`) |
+| Signature checked by the server | **Covered** | The server keeps the signing public key of each agent (`agent_signing_keys`), registered with `main.py --register-agent-key` or on the first capture of the agent, and checks the rsa-pss-sha256 signature of each record at storage time and in the chain check: verified, invalid, key mismatch, no registered key or unsigned. A different key never replaces the registered one: it stays pending until `main.py --approve-agent-key` |
+| External timestamp | **Covered** | Optional: RFC 3161, off by default (`custody.tsa`), so the server never depends on the internet. When on, each stored capture gets the TSA token in its own queue (an unreachable TSA neither delays nor rejects a capture). The token covers the SHA-256 of the agent record with its signature, and is checked offline: the digest against the record and the TSA signature against `ca_cert` (`openssl ts -verify`) |
 | Record of who, when and how | **Partial** | The capture records the agent, the instant and the collector version. Missing the **dual time** (when it happened vs when it was observed), item `C-157` |
 | Document acquisition limitations | **Covered** | When the byte budget runs out, or the object is not a regular file, the custody record states the reason instead of omitting it |
 | Minimise alteration of the target | **Covered** | The agent writes no report on the inspected host, and the scenario generator plants discrete artefacts without altering the behaviour of the rest of the host (decision D-025) |
@@ -126,6 +128,7 @@ Recorded so that absence is not read as oversight.
 ## References
 
 - IETF **RFC 3227**, *Guidelines for Evidence Collection and Archiving*: https://www.rfc-editor.org/rfc/rfc3227
+- IETF **RFC 3161**, *Time-Stamp Protocol (TSP)*: https://www.rfc-editor.org/rfc/rfc3161
 - NIST **SP 800-86**, *Guide to Integrating Forensic Techniques into Incident Response*: https://csrc.nist.gov/pubs/sp/800/86/final
 - NIST **SP 800-92**, *Guide to Computer Security Log Management*: https://csrc.nist.gov/pubs/sp/800/92/final
 - **ISO/IEC 27037:2012**, *Guidelines for identification, collection, acquisition and preservation of digital evidence*: https://www.iso.org/standard/44381.html

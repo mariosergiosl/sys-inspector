@@ -40,8 +40,10 @@ from src.exporters import estilo_comum
 from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.crypto import load_private_key, decrypt_data
 from src.core.ingest import IngestQueue, process_batch
-from src.core.custody import (conferir_na_ingestao, conferir_serie,
-                              ASSINATURA_NAO_CONFERIDA)
+from src.core.custody import (conferir_na_ingestao, conferir_serie, conferir_assinatura,
+                              conferencia_viva, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
+                              SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, SIG_VERIFICADA)
+from src.core.carimbo_tempo import C_DESLIGADO, C_PENDENTE
 from src.core.retention import RetentionPolicy
 from src.core.notify import Notifier
 from src.core.capabilities import missing_for_scenarios
@@ -464,6 +466,46 @@ AVISOS_DA_ACAO = {
 # durante a captura. Configuravel: server.chaos_duration (global) e
 # server.chaos_duration_per_agent ({uuid: segundos}).
 DURACAO_CENARIO_SERVIDOR = 90
+
+
+def _selo_assinatura(status):
+    """Assinatura de uma captura na tela de custodia (td nao se traduz: t() aqui)."""
+    if not status:
+        return "<span style='color:#a0a0a0'>-</span>"
+    rotulo, cor = ROTULO_DA_ASSINATURA.get(status, (status, "#a0a0a0"))
+    return "<span style='color:%s'>%s</span>" % (cor, _esc(t(rotulo)))
+
+
+def _selo_carimbo(estado):
+    """Carimbo RFC 3161 de uma captura na tela de custodia."""
+    if not estado:
+        return "<span style='color:#a0a0a0'>-</span>"
+    return "<span style='color:%s'>%s</span>" % (COR_DO_CARIMBO.get(estado, "#a0a0a0"),
+                                                 _esc(t(estado)))
+
+
+def _resumo_valor_probatorio(chave, vivas, tsa):
+    """Chave cadastrada, contagem das assinaturas e estado do carimbo externo."""
+    if chave:
+        texto = (t("Chave de assinatura cadastrada: %s (%s, %s)")
+                 % (_esc(chave["impressao"]), _esc(t(chave["origem"])),
+                    _fmt_ts(chave["registrada_em"])))
+        if chave.get("pendente_impressao"):
+            texto += ("<br><span style='color:#ff4d4d'>%s</span>"
+                      % (t("Troca de chave pendente de aprovacao: %s (main.py "
+                           "--approve-agent-key)") % _esc(chave["pendente_impressao"])))
+    else:
+        texto = t("Nenhuma chave de assinatura cadastrada para este agente: as "
+                  "assinaturas nao sao conferidas.")
+    conferidas = sum(1 for v in vivas.values() if v["assinatura"] == SIG_VERIFICADA)
+    texto += "<br>" + t("Assinaturas conferidas agora: %d de %d.") % (conferidas, len(vivas))
+    if tsa.get("enabled"):
+        validos = sum(1 for v in vivas.values() if v["carimbo"] == "valido")
+        texto += "<br>" + (t("Carimbo de tempo RFC 3161 ligado (%s): %d captura(s) com "
+                             "carimbo valido.") % (_esc(tsa.get("url")), validos))
+    else:
+        texto += "<br>" + t("Carimbo de tempo RFC 3161 desligado (custody.tsa).")
+    return "<span style='color:#c8c8c8'>%s</span>" % texto
 
 
 def aviso_de_versao_do_agente(versao_do_agente):
@@ -4040,11 +4082,25 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         Mostra duas coisas: a serie inteira conferida agora (elos, digests e
         continuidade da chave, lapides incluidas, porque a lapide guarda o elo)
         e, por captura, o que o servidor conferiu na gravacao (conteudo contra o
-        digest, elo, chave). A assinatura nao e conferida e a tela diz por que.
+        digest, elo, chave). Desde 2026-12-08 a assinatura de cada registro e
+        conferida aqui com a chave publica cadastrada do agente, e o carimbo
+        RFC 3161, quando houver, contra o proprio registro, sem rede.
         """
         linhas = controller.db.get_custody_rows(agent_uuid)
         registros = [l["custody"] for l in linhas if l["custody"]]
         ok, problemas = conferir_serie(registros)
+        chave = controller.chaves.chave(agent_uuid)
+        vivas = dict((l["id"], conferencia_viva(l["custody"], chave, l["check"]))
+                     for l in linhas if l["custody"])
+        assinaturas_ruins = [i for i, v in vivas.items()
+                             if v["assinatura"] in (SIG_INVALIDA, SIG_CHAVE_DIVERGENTE)]
+        carimbos_ruins = [i for i, v in vivas.items() if v["carimbo"] == "invalido"]
+        for i in sorted(assinaturas_ruins):
+            problemas.append(t("captura %s: assinatura do agente invalida ou com chave "
+                               "divergente") % i)
+        for i in sorted(carimbos_ruins):
+            problemas.append(t("captura %s: o carimbo de tempo nao cobre o registro") % i)
+        ok = ok and not assinaturas_ruins and not carimbos_ruins
         sem_custodia = sum(1 for l in linhas if not l["custody"])
         lapides = sum(1 for l in linhas if not l["has_payload"])
         arquivos_frios = sorted(set(l["archive_file"] for l in linhas
@@ -4065,11 +4121,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "<b>Conferencia na gravacao:</b> %d captura(s) conferida(s), %d com "
             "problema. Capturas gravadas antes desta conferencia existir "
             "aparecem como nao conferidas.<br>"
-            "<span style='color:#999'>Assinatura: %s.</span></div>"
+            "%s</div>"
             % (cor, estado, len(registros),
                lapides, arquivadas, _esc(", ".join(arquivos_frios) or "nenhum"),
                sem_custodia, len(conferidas), len(com_problema),
-               _esc(ASSINATURA_NAO_CONFERIDA)))
+               _resumo_valor_probatorio(chave, vivas, controller.tsa)))
         if problemas:
             resumo += ("<div style='color:#ff4d4d'>Rupturas na serie:<ul>%s"
                        "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
@@ -4090,17 +4146,20 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                            else "nao conferida")
             corpo_tab += (
                 "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
-                "<td>%s</td><td style='color:%s'>%s</td></tr>"
+                "<td>%s</td><td>%s</td><td>%s</td><td style='color:%s'>%s</td></tr>"
                 % (l["id"], _fmt_ts(l["collected_at"]),
                    "conteudo" if l["has_payload"] else "lapide",
                    _esc(c.get("conteudo", "nao conferida")),
                    _esc(c.get("elo", "nao conferida")),
                    _esc(c.get("chave", "nao conferida")),
+                   _selo_assinatura((vivas.get(l["id"]) or {}).get("assinatura")),
+                   _selo_carimbo((vivas.get(l["id"]) or {}).get("carimbo")),
                    "#ff4d4d" if probs else "#777",
                    _esc(texto_probs)))
         tabela = ("<table><thead><tr><th>Captura</th><th>Gravada em</th>"
                   "<th>Guarda</th><th>Conteudo x digest</th><th>Elo</th>"
-                  "<th>Chave</th><th>Problemas</th></tr></thead><tbody>%s"
+                  "<th>Chave</th><th>Assinatura</th><th>Carimbo RFC 3161</th>"
+                  "<th>Problemas</th></tr></thead><tbody>%s"
                   "</tbody></table>" % corpo_tab)
         corpo = ("<a class='btn' href='/history/%s'>&larr; historico</a>"
                  % agent_uuid) + resumo + tabela
@@ -6538,6 +6597,16 @@ class ServerController:
         # [C-065] Rodadas de conformidade (OpenSCAP), gravadas na ingestao.
         from src.core.scap import ScapStore
         self.scap = ScapStore(sqldb.destino_da_config(config['storage']))
+        # Chave publica de assinatura de cada agente (confere a assinatura do
+        # registro de custodia) e carimbo de tempo RFC 3161, desligado por
+        # padrao, numa fila propria que a ingestao nunca espera.
+        from src.core.chaves_agentes import ChavesDosAgentes
+        from src.core.carimbo_tempo import config_tsa, FilaDeCarimbos
+        self.chaves = ChavesDosAgentes(sqldb.destino_da_config(config['storage']))
+        self.tsa = config_tsa(config)
+        self.carimbos = FilaDeCarimbos(self.db, self.tsa) if self.tsa["enabled"] else None
+        if self.carimbos:
+            self.logger.info("[TSA] Carimbo de tempo RFC 3161 ligado: %s", self.tsa["url"])
         # [C-116] Heartbeats desde a ultima limpeza do tipo idle.
         self.heartbeats_desde_limpeza = 0
         self.trava_da_limpeza = threading.Lock()
@@ -6775,11 +6844,24 @@ class ServerController:
             # elo com a anterior do mesmo agente, continuidade da chave. Roda
             # mesmo sem a chave do analista (o conteudo fica "nao conferido").
             try:
+                registro = payload.get("custody") or {}
+                assinatura = None
+                try:
+                    if payload.get("agent_public_key"):
+                        self.chaves.primeiro_uso(agent_uuid, payload["agent_public_key"],
+                                                 registro.get("agent_key_fingerprint"))
+                    assinatura = conferir_assinatura(registro, self.chaves.chave(agent_uuid))
+                except Exception as e:
+                    self.logger.error("[CUSTODY] Signature check failed for %s: %s",
+                                      snap_id, e)
                 resultado = conferir_na_ingestao(
                     payload.get("custody"), dados,
                     self.db.get_previous_custody(agent_uuid, snap_id),
-                    falha_decifragem=falhou)
+                    falha_decifragem=falhou, assinatura=assinatura)
+                resultado["carimbo"] = {"estado": C_PENDENTE if self.carimbos else C_DESLIGADO}
                 self.db.set_custody_check(snap_id, resultado)
+                if self.carimbos and registro.get("digest"):
+                    self.carimbos.pedir(snap_id)
                 if resultado.get("problemas"):
                     self.logger.warning("[CUSTODY] Capture %s of %s: %s",
                                         snap_id, agent_uuid,

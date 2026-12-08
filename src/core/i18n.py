@@ -1383,6 +1383,49 @@ INGLES = {
     "modulo pulado: %s": "module skipped: %s",
     "nao estava em execucao na janela da captura": "was not running during the capture window",
     "sem %s no host": "no %s on the host",
+    # Custodia: assinatura do agente e carimbo RFC 3161 (2026-12-08)
+    'captura %s: assinatura do agente invalida ou com chave divergente':
+        'capture %s: agent signature invalid or made with a different key',
+    'captura %s: o carimbo de tempo nao cobre o registro':
+        'capture %s: the timestamp does not cover the record',
+    'conferida':
+        'verified',
+    'invalida':
+        'invalid',
+    'chave divergente':
+        'key mismatch',
+    'sem chave cadastrada':
+        'no registered key',
+    'sem assinatura':
+        'unsigned',
+    'valido':
+        'valid',
+    'invalido':
+        'invalid',
+    'erro':
+        'error',
+    'nao conferido':
+        'not checked',
+    'pendente':
+        'pending',
+    'tofu':
+        'trust on first use',
+    'cadastro':
+        'registered by the administrator',
+    'troca aprovada':
+        'approved change',
+    'Chave de assinatura cadastrada: %s (%s, %s)':
+        'Registered signing key: %s (%s, %s)',
+    'Troca de chave pendente de aprovacao: %s (main.py --approve-agent-key)':
+        'Key change waiting for approval: %s (main.py --approve-agent-key)',
+    'Nenhuma chave de assinatura cadastrada para este agente: as assinaturas nao sao conferidas.':
+        'No signing key registered for this agent: signatures are not checked.',
+    'Assinaturas conferidas agora: %d de %d.':
+        'Signatures verified now: %d of %d.',
+    'Carimbo de tempo RFC 3161 ligado (%s): %d captura(s) com carimbo valido.':
+        'RFC 3161 timestamp on (%s): %d capture(s) with a valid timestamp.',
+    'Carimbo de tempo RFC 3161 desligado (custody.tsa).':
+        'RFC 3161 timestamp off (custody.tsa).',
     "esperava": "expected",
     "a marca %s no processo": "the %s mark on the process",
     "um achado %s ligado ao processo ou a um filho dele": "a %s finding linked to the process or to a child of it",
@@ -2341,6 +2384,24 @@ PORTUGUES = {
         "m\u00f3dulo pulado nesta rodada",
     "modulo pulado: %s":
         "m\u00f3dulo pulado: %s",
+    'captura %s: assinatura do agente invalida ou com chave divergente':
+        "captura %s: assinatura do agente inv\u00e1lida ou com chave divergente",
+    'captura %s: o carimbo de tempo nao cobre o registro':
+        "captura %s: o carimbo de tempo n\u00e3o cobre o registro",
+    'invalida':
+        "inv\u00e1lida",
+    'valido':
+        "v\u00e1lido",
+    'invalido':
+        "inv\u00e1lido",
+    'nao conferido':
+        "n\u00e3o conferido",
+    'Troca de chave pendente de aprovacao: %s (main.py --approve-agent-key)':
+        "Troca de chave pendente de aprova\u00e7\u00e3o: %s (main.py --approve-agent-key)",
+    'Nenhuma chave de assinatura cadastrada para este agente: as assinaturas nao sao conferidas.':
+        "Nenhuma chave de assinatura cadastrada para este agente: as assinaturas n\u00e3o s\u00e3o conferidas.",
+    'Carimbo de tempo RFC 3161 ligado (%s): %d captura(s) com carimbo valido.':
+        "Carimbo de tempo RFC 3161 ligado (%s): %d captura(s) com carimbo v\u00e1lido.",
     "nao estava em execucao na janela da captura":
         "n\u00e3o estava em execu\u00e7\u00e3o na janela da captura",
     "atencao":

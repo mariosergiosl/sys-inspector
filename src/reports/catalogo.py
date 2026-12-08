@@ -1254,9 +1254,18 @@ def certidao_de_custodia(fontes, filtros, agora=None):
     if db is None:
         rel.avisar("Banco do servidor indisponivel.")
         return rel
-    from src.core.custody import conferir_serie
+    from src.core.custody import (conferir_serie, conferencia_viva, SIG_VERIFICADA,
+                                  SIG_INVALIDA, SIG_CHAVE_DIVERGENTE)
     agentes, _ = _agentes(fontes, filtros)
     linhas, problemas = [], []
+    # Chave publica de assinatura de cada agente, para conferir a assinatura de
+    # cada registro (desde 2026-12-08). Sem a tabela, a coluna diz que nao
+    # houve conferencia.
+    try:
+        from src.core.chaves_agentes import ChavesDosAgentes
+        chaves = ChavesDosAgentes(db.db_path)
+    except Exception:
+        chaves = None
     for a in agentes:
         # A serie e conferida inteira (o primeiro elo e o registro inicial);
         # o periodo so recorta o que e exibido (AUD-179).
@@ -1266,7 +1275,25 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                        % (_nome(a), TETO_SERIE_CUSTODIA))
         cust = [r.get("custody") for r in todos if r.get("custody")]
         ok, erros = conferir_serie(cust) if cust else (None, [])
+        chave = chaves.chave(a.get("uuid")) if chaves else None
+        vivas = [(r.get("id"), conferencia_viva(r["custody"], chave, r.get("check")))
+                 for r in todos if r.get("custody")]
+        for ident, v in vivas:
+            if v["assinatura"] in (SIG_INVALIDA, SIG_CHAVE_DIVERGENTE):
+                erros = list(erros) + ["captura %s: assinatura do agente invalida ou com chave "
+                                       "divergente" % ident]
+            if v["carimbo"] == "invalido":
+                erros = list(erros) + ["captura %s: o carimbo de tempo nao cobre o registro"
+                                       % ident]
+        if ok and len(erros) > 0:
+            ok = False
         regs = [r for r in todos if instante_passa(epoch(r.get("collected_at")), filtros)]
+        ids_periodo = set(r.get("id") for r in regs)
+        no_periodo = [v for i, v in vivas if i in ids_periodo]
+        assinadas = ("%d de %d" % (sum(1 for v in no_periodo if v["assinatura"] == SIG_VERIFICADA),
+                                   len(no_periodo)) if chave else "sem chave cadastrada")
+        carimbos = "%d de %d" % (sum(1 for v in no_periodo if v["carimbo"] == "valido"),
+                                 len(no_periodo))
         primeiro = regs[0] if regs else {}
         ultimo = regs[-1] if regs else {}
         linhas.append([_nome(a), len(regs), sum(1 for r in regs if r.get("custody")),
@@ -1274,6 +1301,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                        data_legivel(epoch(primeiro.get("collected_at"))),
                        data_legivel(epoch(ultimo.get("collected_at"))),
                        "sem registro" if ok is None else ("confere" if ok else "rompida"),
+                       assinadas, carimbos,
                        ((ultimo.get("custody") or {}).get("digest")
                         or (ultimo.get("custody") or {}).get("payload_sha256") or "")[:64]])
         for e in erros[:50]:
@@ -1282,11 +1310,16 @@ def certidao_de_custodia(fontes, filtros, agora=None):
     rel.acrescentar_resumo("Series que conferem", sum(1 for l in linhas if l[6] == "confere"))
     rel.secao("Serie por host", ["Host", "Capturas", "Com registro de custodia",
                                  "Arquivadas ou apagadas", "Primeira", "Ultima", "Cadeia",
+                                 "Assinaturas conferidas", "Carimbos RFC 3161 validos",
                                  "Resumo da ultima"], linhas, pilulas=("Cadeia",),
               numericas=("Capturas", "Com registro de custodia", "Arquivadas ou apagadas"))
     rel.secao("Problemas encontrados na conferencia", ["Host", "Problema"], problemas)
     rel.avisar("A conferencia usa os registros de custodia guardados (elos, resumos e "
                "continuidade da chave do agente), sem decifrar as capturas.")
+    rel.avisar("A assinatura de cada registro e conferida com a chave publica cadastrada do "
+               "agente; o carimbo RFC 3161, quando houver, e conferido contra o proprio "
+               "registro, sem rede, e a assinatura da TSA vem da conferencia feita na "
+               "gravacao contra o ca_cert.")
     if filtros.get("desde") is not None or filtros.get("ate") is not None:
         rel.avisar("A cadeia e conferida sempre inteira, desde a primeira captura; o periodo "
                    "recorta so as contagens e as datas exibidas.")
@@ -1383,8 +1416,15 @@ def case_uco(fontes, filtros, agora=None):
               "uco-core:name": "Sys-Inspector",
               "uco-tool:version": getattr(fontes, "versao", "") or ""}]
     total, por_host, teto = 0, [], False
+    from src.core.custody import conferencia_viva, SIG_VERIFICADA, TEXTO_DA_ASSINATURA
+    try:
+        from src.core.chaves_agentes import ChavesDosAgentes
+        chaves = ChavesDosAgentes(db.db_path)
+    except Exception:
+        chaves = None
     for a in agentes:
         exportadas, quando_min, quando_max = 0, None, None
+        chave = chaves.chave(a.get("uuid")) if chaves else None
         dispositivo = "kb:device-%s" % a.get("uuid")
         grafo.append({"@id": dispositivo, "@type": "uco-observable:ObservableObject",
                       "uco-core:hasFacet": [{"@type": "uco-observable:DeviceFacet",
@@ -1414,6 +1454,28 @@ def case_uco(fontes, filtros, agora=None):
                                                "@type": "uco-types:Hash",
                                                "uco-types:hashMethod": "SHA256",
                                                "uco-types:hashValue": resumo}] if resumo else [])}]}
+            # Assinatura do agente e carimbo RFC 3161, conferidos agora sem rede
+            # (uco-observable:DigitalSignatureInfoFacet, UCO 1.5.0).
+            viva = conferencia_viva(c, chave, r.get("check")) if c else None
+            if viva:
+                item["uco-core:hasFacet"].append({
+                    "@type": "uco-observable:DigitalSignatureInfoFacet",
+                    "uco-observable:signatureExists": bool(c.get("signature")),
+                    "uco-observable:signatureVerified": viva["assinatura"] == SIG_VERIFICADA,
+                    "uco-observable:signatureDescription": (
+                        "rsa-pss-sha256 do agente, chave %s: %s"
+                        % (c.get("agent_key_fingerprint") or "sem impressao",
+                           TEXTO_DA_ASSINATURA.get(viva["assinatura"], viva["assinatura"])))})
+                carimbo = c.get("timestamp_authority") or {}
+                if carimbo.get("status") == "carimbado":
+                    item["uco-core:hasFacet"].append({
+                        "@type": "uco-observable:DigitalSignatureInfoFacet",
+                        "uco-observable:signatureExists": True,
+                        "uco-observable:signatureVerified": viva["carimbo"] == "valido",
+                        "uco-observable:signatureDescription": (
+                            "carimbo de tempo RFC 3161 de %s, genTime %s, serial %s: %s"
+                            % (carimbo.get("url"), carimbo.get("gen_time_utc"),
+                               carimbo.get("serial"), viva["carimbo"]))})
             acao = {"@id": "kb:collect-%s" % r.get("id"), "@type": "case-investigation:InvestigativeAction",
                     "uco-core:name": "captura do agente",
                     "uco-action:instrument": {"@id": "kb:tool-sys-inspector"},

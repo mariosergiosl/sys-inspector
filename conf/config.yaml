@@ -415,6 +415,31 @@ daemon:
   # batch_size: 10
   # retry_limit: 3
 
+# Chain of custody, server side. Each agent signs the custody record of every
+# capture (rsa-pss-sha256); the server checks that signature with the agent's
+# public key, registered on the first capture of the agent or with
+# "main.py --register-agent-key <uuid> <pem>". A capture signed with another
+# key is marked "key_mismatch" and never replaces the registered key; only
+# "main.py --approve-agent-key <uuid>" accepts the change.
+custody:
+  # Optional external timestamp (RFC 3161), off by default so an isolated
+  # server never depends on the internet. When on, each stored capture gets a
+  # timestamp token from the TSA in a separate queue; an unreachable TSA is
+  # logged and never delays or rejects a capture.
+  tsa:
+    enabled: false
+    # http or https only; redirects are refused.
+    url: ""
+    # CA certificate (PEM) of the TSA, for the offline check of the token
+    # signature (openssl ts -verify). Empty: only the digest is checked.
+    ca_cert: ""
+    # Seconds per request.
+    timeout: 5
+    # TLS certificate check of an https TSA. Turn off only for a lab TSA with
+    # a self-signed certificate: the token is still checked against ca_cert,
+    # but the connection can then be intercepted.
+    verify_tls: true
+
 # Settings for 'server' mode (Central Manager)
 # ------------------------------------------------------------------------------
 # RETENTION (server)

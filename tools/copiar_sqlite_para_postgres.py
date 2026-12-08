@@ -83,6 +83,8 @@ TABELAS = (
     ("archive_files", "nome"),
     # [AUD-188] Indice de vulnerabilidades dos relatorios (src/reports/indice.py).
     ("vuln_index", "id"),
+    # Chave publica de assinatura de cada agente (conferencia da custodia).
+    ("agent_signing_keys", "agent_uuid"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "heartbeats", "evidence_access", "scap_runs",
@@ -94,7 +96,7 @@ COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
 # Sao as pequenas (um registro por agente); as grandes tem chave inteira e sao
 # lidas em lotes ja ordenadas pelo banco.
 CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings",
-                  "agent_labels", "archive_files")
+                  "agent_labels", "archive_files", "agent_signing_keys")
 LOTE = 500
 # [AUD-146] Sessoes e tentativas de login nao sao copiadas, mas no destino sao
 # apagadas junto no --substituir: sessao antiga nao pode valer para o usuario
@@ -139,6 +141,8 @@ def criar_esquema(destino, pasta_estado):
         conn.commit()
     from src.reports.indice import IndiceDeVulnerabilidades
     IndiceDeVulnerabilidades(destino)
+    from src.core.chaves_agentes import ChavesDosAgentes
+    ChavesDosAgentes(destino)
 
 
 def copia_consistente(origem, pasta):

@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Agent signature checked by the server, and optional RFC 3161 timestamp.**
+  The server keeps each agent's signing public key (`agent_signing_keys`,
+  copied by `tools/copiar_sqlite_para_postgres.py` and included in the
+  backup), registered with `--register-agent-key` or on the agent's first
+  capture when the key matches the fingerprint in the record. Each custody
+  record is checked at storage time and in the chain check: verified, invalid,
+  key mismatch, no registered key or unsigned. A different key never replaces
+  the registered one; it stays pending until `--approve-agent-key`. The
+  optional timestamp (`custody.tsa`, off by default) is requested in its own
+  queue, with TLS 1.2 or later and redirects refused; an unreachable TSA is
+  logged and never delays or rejects a capture. The token covers the SHA-256
+  of the agent record with its signature and is checked offline (digest and
+  `openssl ts -verify` against `ca_cert`). Shown in the Coleta e Custodia tab,
+  the `/custodia` screen, the custody certificate and the CASE/UCO export
+  (`DigitalSignatureInfoFacet`).
+
 - **Dashboard headers from the ZAP baseline.** The `Server` header no
   longer carries the product and Python versions; `Cache-Control` is
   `no-store, no-cache, must-revalidate`; `Permissions-Policy`,

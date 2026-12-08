@@ -79,6 +79,17 @@ class Outbox(object):
     espacem as tentativas em vez de repeti-las na mesma cadencia.
     """
 
+    def _chave_publica_do_agente(self):
+        """PEM da chave publica de assinatura do agente, ou "" se ilegivel."""
+        try:
+            from src.core.custody import caminhos_da_identidade
+            _priv, publica, _legado = caminhos_da_identidade(self.db, self.config)
+            with open(publica, "r") as arq:
+                return arq.read(16 * 1024)
+        except Exception as exc:
+            LOG.debug("[OUTBOX] Agent public key unavailable: %s", exc)
+            return ""
+
     def __init__(self, db, config):
         self.db = db
         self.config = config
@@ -601,6 +612,10 @@ class Outbox(object):
                     # saber que TIPO de captura recebeu para aplicar a limpeza
                     # certa, e nao pode abrir o conteudo para descobrir.
                     "capture_type": item.get("capture_type") or "full",
+                    # Chave PUBLICA de assinatura do agente, para o servidor
+                    # conferir a assinatura do registro de custodia. O servidor
+                    # so a registra quando ainda nao tem chave para este agente.
+                    "agent_public_key": self._chave_publica_do_agente(),
                 })
             except Exception as exc:
                 LOG.debug("[OUTBOX] Delivery of snapshot %s failed: %s",

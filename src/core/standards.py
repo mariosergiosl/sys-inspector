@@ -56,6 +56,10 @@ NORMAS = {
                   "titulo": "Guide to Computer Security Log Management",
                   "url": "https://csrc.nist.gov/pubs/sp/800/92/final",
                   "base": "conforme docs/en/standards-compliance.md"},
+    "RFC3161": {"nome": "RFC 3161",
+                "titulo": "Time-Stamp Protocol (TSP)",
+                "url": "https://www.rfc-editor.org/rfc/rfc3161",
+                "base": "secoes 2.4.1, 2.4.2 e 3.4 lidas em 2026-12-08"},
     "CPP158": {"nome": "CPP, arts. 158-A a 158-F",
                "titulo": "Cadeia de custodia (Decreto-Lei 3.689/1941, redacao da Lei "
                          "13.964/2019)",
@@ -107,8 +111,8 @@ LIMITE_DESVIO_S = 1.0
 def _medir_integridade(data):
     """
     Diz o que a conferencia da gravacao (custody.conferir_na_ingestao) mediu,
-    campo a campo. A assinatura nunca e conferida pelo servidor (ele so tem a
-    impressao digital da chave do agente), e o texto diz isso. Conteudo nao
+    campo a campo. A assinatura tem requisito proprio (_medir_assinatura);
+    aqui ela aparece so como texto. Conteudo nao
     conferido por falta da chave do analista e "nao medido", nunca "atendido"
     (AUD-090).
     """
@@ -131,6 +135,53 @@ def _medir_integridade(data):
     if conteudo != "ok" or elo not in ("ok", "primeira captura"):
         return NAO_MEDIDO, texto
     return ATENDIDO, texto
+
+
+def _medir_assinatura(data):
+    """
+    Assinatura rsa-pss-sha256 do agente, conferida pelo servidor com a chave
+    publica cadastrada (custody.conferir_assinatura). Invalida ou com chave
+    divergente e problema; agente sem chave cadastrada e "nao medido".
+    """
+    from src.core import custody
+    registro, conferencia = _custodia(data)
+    if not registro:
+        return NAO_MEDIDO, "captura gravada sem registro de custodia"
+    status = (conferencia or {}).get("signature_status")
+    impressao = registro.get("agent_key_fingerprint") or "sem impressao digital"
+    texto = custody.TEXTO_DA_ASSINATURA.get(status, "")
+    if status == custody.SIG_VERIFICADA:
+        return ATENDIDO, "%s (%s)" % (texto, conferencia.get("impressao_verificada") or impressao)
+    if status in (custody.SIG_INVALIDA, custody.SIG_CHAVE_DIVERGENTE):
+        return PROBLEMA, "%s; impressao no registro %s" % (texto, impressao)
+    if status == custody.SIG_SEM_ASSINATURA:
+        return ATENCAO, texto
+    if status == custody.SIG_SEM_CHAVE:
+        return NAO_MEDIDO, "%s (impressao no registro %s)" % (texto, impressao)
+    return NAO_MEDIDO, "assinatura nao conferida na gravacao desta captura"
+
+
+def _medir_carimbo(data):
+    """
+    Carimbo de tempo externo RFC 3161. Desligado (ambiente isolado) e "nao
+    medido", nunca problema; so token que nao cobre a captura, ou assinatura
+    da TSA recusada, e problema.
+    """
+    from src.core import carimbo_tempo as ct
+    registro, conferencia = _custodia(data)
+    carimbo = (conferencia or {}).get("carimbo") or {}
+    estado = carimbo.get("estado") or ct.C_DESLIGADO
+    detalhe = carimbo.get("detalhe") or ""
+    tsa = ((registro or {}).get("timestamp_authority") or {}).get("url") or ""
+    if estado == ct.C_DESLIGADO:
+        return NAO_MEDIDO, "carimbo de tempo externo desligado (custody.tsa)"
+    if estado == ct.C_PENDENTE:
+        return NAO_MEDIDO, "carimbo pedido a %s, ainda sem resposta" % (tsa or "TSA")
+    if estado == ct.C_VALIDO:
+        return ATENDIDO, "%s; TSA %s" % (detalhe, tsa)
+    if estado == ct.C_INVALIDO:
+        return PROBLEMA, detalhe
+    return ATENCAO, detalhe or estado
 
 
 def _medir_volatilidade(data):
@@ -242,6 +293,17 @@ REQUISITOS_DE_COLETA = (
               ("CPP158", "art. 158-A", "manter e documentar a historia cronologica do vestigio"),
               ("ISO27037", "resumo", "preservation of potential digital evidence"),
               ("NIST80092", "protecao contra adulteracao", "protection against tampering"))},
+    {"id": "assinatura", "fato": "Assinatura do agente conferida no servidor",
+     "medir": _medir_assinatura,
+     "refs": (("RFC3227", "3.2", "generating checksums and cryptographically signing the "
+                                 "collected evidence"),
+              ("CPP158", "art. 158-A", "manter e documentar a historia cronologica do vestigio"))},
+    {"id": "carimbo", "fato": "Carimbo de tempo externo (RFC 3161)",
+     "medir": _medir_carimbo,
+     "refs": (("RFC3161", "2.4.2", "The messageImprint MUST have the same value as the "
+                                   "similar field in TimeStampReq"),
+              ("RFC3227", "4.1", "Where, when, and by whom was the evidence discovered and "
+                                 "collected"))},
     {"id": "volatilidade", "fato": "Ordem de volatilidade e perdas registradas",
      "medir": _medir_volatilidade,
      "refs": (("RFC3227", "2.1", "proceed from the volatile to the less volatile"),

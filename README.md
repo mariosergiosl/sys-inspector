@@ -287,6 +287,18 @@ same `--config` as the running server, and is not shipped in the package:
     sudo sys-inspector --mode server --archive-restore ARQUIVO.tar.gz
 ```
 
+- **Agent signature and external timestamp**: the server keeps each agent's
+  signing public key and checks the signature of every custody record; a
+  capture signed with another key is flagged and never replaces the registered
+  key. The RFC 3161 timestamp is optional (`custody.tsa` in `config.yaml`, off
+  by default) and is checked offline against the TSA certificate:
+
+```bash
+    sudo sys-inspector --mode server --register-agent-key UUID agent_public_key.pem
+    sudo sys-inspector --mode server --list-agent-keys
+    sudo sys-inspector --mode server --approve-agent-key UUID
+```
+
 ### 8. Compliance (OpenSCAP) and collections that need packages
 
 The agent evaluates a host with OpenSCAP only when asked, from the Action

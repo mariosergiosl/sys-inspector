@@ -88,6 +88,8 @@ mais do que já existe sem aumentar o que se guarda.
 | Aquisição com integridade verificável | **Coberto** | SHA-256 do objeto, com **escopo do hash declarado** (`full` ou `excerpt`), para que hash parcial nunca seja lido como identificação do objeto inteiro |
 | Preservação e cadeia de custódia | **Coberto** | `src/core/custody.py`: digest do conteúdo em claro, assinatura do agente e elo com a captura anterior |
 | Continuidade da identidade que assina | **Coberto** | A chave do agente mora onde mora o estado, ao lado do banco, e não no diretório de configuração, que se recria num redeploy. Toda captura carrega a impressão digital da chave que a assinou, e uma chave nova nunca nasce em silêncio: o registro declara se ela já existia, foi herdada de um caminho anterior ou foi criada (`C-158`) |
+| Assinatura conferida pelo servidor | **Coberto** | O servidor guarda a chave pública de assinatura de cada agente (`agent_signing_keys`), cadastrada com `main.py --register-agent-key` ou na primeira captura do agente, e confere a assinatura rsa-pss-sha256 de cada registro na gravação e na conferência da cadeia: conferida, inválida, chave divergente, sem chave cadastrada ou sem assinatura. Chave diferente da cadastrada nunca a substitui: fica pendente até `main.py --approve-agent-key` |
+| Carimbo de tempo externo | **Coberto** | Opcional: RFC 3161, desligado por padrão (`custody.tsa`), para não depender de internet. Ligado, cada captura gravada recebe o token da TSA numa fila própria (TSA fora do ar não atrasa nem recusa captura). O token cobre o SHA-256 do registro do agente com a assinatura, e é conferido sem rede: o digest contra o registro e a assinatura da TSA contra o `ca_cert` (`openssl ts -verify`) |
 | Registro de quem, quando e como | **Parcial** | A captura registra o agente, o instante e a versão do coletor. Falta o **duplo tempo** (quando ocorreu × quando foi observado), item `C-157` |
 | Documentar limitações da aquisição | **Coberto** | Quando o orçamento de bytes se esgota, ou o objeto não é arquivo comum, a custódia registra o motivo em vez de omitir |
 | Minimizar alteração do alvo | **Coberto** | O agente não escreve relatório no host inspecionado, e o gerador de cenário planta artefatos discretos sem alterar o comportamento do resto do host (decisão D-025) |
@@ -125,6 +127,7 @@ Registrado para que a ausência não seja lida como esquecimento.
 ## Referências
 
 - IETF **RFC 3227**, *Guidelines for Evidence Collection and Archiving*: https://www.rfc-editor.org/rfc/rfc3227
+- IETF **RFC 3161**, *Time-Stamp Protocol (TSP)*: https://www.rfc-editor.org/rfc/rfc3161
 - NIST **SP 800-86**, *Guide to Integrating Forensic Techniques into Incident Response*: https://csrc.nist.gov/pubs/sp/800/86/final
 - NIST **SP 800-92**, *Guide to Computer Security Log Management*: https://csrc.nist.gov/pubs/sp/800/92/final
 - **ISO/IEC 27037:2012**, *Guidelines for identification, collection, acquisition and preservation of digital evidence*: https://www.iso.org/standard/44381.html

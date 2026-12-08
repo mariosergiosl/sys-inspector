@@ -156,3 +156,21 @@ def test_senha_nao_aparece_na_saida(pg, origem):
     copia.copiar(caminho, "postgresql://u:senha-xyz@127.0.0.1:1/b",
                  saida=mensagens.append)
     assert mensagens and not any("senha-xyz" in m for m in mensagens)
+
+
+def test_chave_de_assinatura_do_agente_e_copiada(pg, origem):
+    """agent_signing_keys (2026-12-08) vai para o PostgreSQL identica."""
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from src.core.chaves_agentes import ChavesDosAgentes
+    caminho, _ = origem
+    chave = rsa.generate_private_key(public_exponent=65537, key_size=2048,
+                                     backend=default_backend())
+    pem = chave.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+    impressao = ChavesDosAgentes(caminho).cadastrar("a1", pem, "teste")
+    assert copia.copiar(caminho, pg, saida=lambda m: None) == copia.SAIDA_OK
+    copiada = ChavesDosAgentes(pg).chave("a1")
+    assert copiada["pem"] == pem and copiada["impressao"] == impressao

@@ -167,28 +167,14 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
     return record
 
 
-def build_for_capture(db, config, payload, collector_version=None):
+def caminhos_da_identidade(db, config):
     """
-    Monta o registro de custodia de uma captura, resolvendo a identidade do
-    agente e o elo anterior a partir do banco e da configuracao.
+    (privada, publica, legado) da identidade de assinatura do agente.
 
-    Compartilhado por todos os modos que coletam (snapshot e daemon), para que
-    uma captura feita por um agente em uso tenha exatamente a mesma cadeia de
-    custodia de uma coleta pontual: perder a custodia justamente nas capturas
-    automaticas seria o pior dos casos.
-
-    Nunca levanta: falhar aqui nao pode custar a captura, entao a coleta segue
-    sem assinatura e o problema fica registrado.
+    Usada por build_for_capture e pelo envio da captura (outbox), que manda a
+    chave publica ao servidor: os dois leem o mesmo par, por uma regra so.
     """
-    # Sem versao explicita, carimba a versao do produto (fonte unica).
-    if collector_version is None:
-        collector_version = __version__
-
-    # Importado aqui para manter este modulo utilizavel sem o backend de cripto.
-    from src.core.crypto import (ensure_agent_identity, agent_key_fingerprint,
-                                 load_private_key, sign_bytes,
-                                 IDENTITY_CREATED)
-
+    config = config or {}
     sec = config.get("security", {}) or {}
 
     # [C-158] A identidade do agente e ESTADO, e mora onde o estado mora: ao
@@ -258,6 +244,32 @@ def build_for_capture(db, config, payload, collector_version=None):
     # produza a troca de chave que ela existe para evitar.
     legado = (os.path.join(base_conf, "agent_private_key.pem"),
               os.path.join(base_conf, "agent_public_key.pem"))
+    return agent_priv, agent_pub, legado
+
+
+def build_for_capture(db, config, payload, collector_version=None):
+    """
+    Monta o registro de custodia de uma captura, resolvendo a identidade do
+    agente e o elo anterior a partir do banco e da configuracao.
+
+    Compartilhado por todos os modos que coletam (snapshot e daemon), para que
+    uma captura feita por um agente em uso tenha exatamente a mesma cadeia de
+    custodia de uma coleta pontual: perder a custodia justamente nas capturas
+    automaticas seria o pior dos casos.
+
+    Nunca levanta: falhar aqui nao pode custar a captura, entao a coleta segue
+    sem assinatura e o problema fica registrado.
+    """
+    # Sem versao explicita, carimba a versao do produto (fonte unica).
+    if collector_version is None:
+        collector_version = __version__
+
+    # Importado aqui para manter este modulo utilizavel sem o backend de cripto.
+    from src.core.crypto import (ensure_agent_identity, agent_key_fingerprint,
+                                 load_private_key, sign_bytes,
+                                 IDENTITY_CREATED)
+
+    agent_priv, agent_pub, legado = caminhos_da_identidade(db, config)
 
     signer = None
     key_event = None
@@ -375,8 +387,67 @@ def verify_chain(records):
 ASSINATURA_NAO_CONFERIDA = ("nao conferida: o servidor nao tem a chave publica "
                             "do agente, so a impressao digital")
 
+# Estados da assinatura conferida no servidor (desde 2026-12-08, com a chave
+# publica de cada agente guardada em agent_signing_keys).
+SIG_VERIFICADA = "verified"
+SIG_INVALIDA = "invalid"
+SIG_CHAVE_DIVERGENTE = "key_mismatch"
+SIG_SEM_CHAVE = "unregistered"
+SIG_SEM_ASSINATURA = "unsigned"
 
-def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False):
+TEXTO_DA_ASSINATURA = {
+    SIG_VERIFICADA: "conferida com a chave publica cadastrada do agente",
+    SIG_INVALIDA: "invalida: o registro nao corresponde a assinatura",
+    SIG_CHAVE_DIVERGENTE: "chave divergente da cadastrada para o agente",
+    SIG_SEM_CHAVE: "nao conferida: agente sem chave publica cadastrada",
+    SIG_SEM_ASSINATURA: "captura sem assinatura do agente",
+}
+
+
+def conferir_assinatura(registro, chave_cadastrada):
+    """
+    Confere a assinatura rsa-pss-sha256 do registro com a chave publica
+    cadastrada do agente.
+
+    A assinatura cobre o registro como o agente o gravou: os campos que o
+    servidor acrescenta depois (timestamp_authority, com o carimbo RFC 3161)
+    voltam ao valor original antes de canonicalizar.
+
+    PARAMETER registro: custodia da captura (dict).
+    PARAMETER chave_cadastrada: {"pem", "impressao"} de ChavesDosAgentes, ou None.
+    Devolve {"signature_status", "impressao_verificada", "impressao_do_registro"}.
+    """
+    from src.core.carimbo_tempo import registro_do_agente
+    registro = registro or {}
+    fp_registro = registro.get("agent_key_fingerprint")
+    saida = {"impressao_do_registro": fp_registro, "impressao_verificada": None}
+    if not registro.get("signature"):
+        return dict(saida, signature_status=SIG_SEM_ASSINATURA)
+    if not chave_cadastrada or not chave_cadastrada.get("pem"):
+        return dict(saida, signature_status=SIG_SEM_CHAVE)
+    if fp_registro and fp_registro != chave_cadastrada.get("impressao"):
+        return dict(saida, signature_status=SIG_CHAVE_DIVERGENTE)
+    if registro.get("signature_algorithm") not in (None, "rsa-pss-sha256"):
+        return dict(saida, signature_status=SIG_INVALIDA)
+    try:
+        from cryptography.hazmat.backends import default_backend
+        from cryptography.hazmat.primitives import serialization
+        from src.core.crypto import verify_bytes
+        pem = chave_cadastrada["pem"]
+        chave = serialization.load_pem_public_key(
+            pem.encode("ascii") if isinstance(pem, str) else pem, backend=default_backend())
+        ok = verify_signature(registro_do_agente(registro),
+                              lambda dados, assinatura: verify_bytes(dados, assinatura, chave))
+    except Exception:
+        ok = False
+    if ok:
+        return dict(saida, signature_status=SIG_VERIFICADA,
+                    impressao_verificada=chave_cadastrada.get("impressao"))
+    return dict(saida, signature_status=SIG_INVALIDA)
+
+
+def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
+                         assinatura=None):
     """
     Confere uma captura recem-gravada contra a propria custodia e a anterior.
 
@@ -385,6 +456,8 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False):
     PARAMETER anterior: custodia da captura anterior do MESMO agente, ou None.
     PARAMETER falha_decifragem: True quando o servidor TEM a chave e mesmo
               assim nao conseguiu decifrar (pacote corrompido ou adulterado).
+    PARAMETER assinatura: resultado de conferir_assinatura, ou None quando o
+              servidor nao conferiu (texto antigo, ASSINATURA_NAO_CONFERIDA).
     Devolve dict com conteudo, elo, chave, assinatura e a lista de problemas.
     """
     problemas = []
@@ -442,9 +515,19 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False):
         estado_chave = "trocada sem declaracao"
         problemas.append("a chave do agente mudou sem evento de criacao")
 
-    return {"conteudo": estado_conteudo, "elo": estado_elo,
-            "chave": estado_chave, "assinatura": ASSINATURA_NAO_CONFERIDA,
-            "problemas": problemas, "conferido_em": time.time()}
+    saida = {"conteudo": estado_conteudo, "elo": estado_elo,
+             "chave": estado_chave, "assinatura": ASSINATURA_NAO_CONFERIDA,
+             "problemas": problemas, "conferido_em": time.time()}
+    if assinatura:
+        status = assinatura.get("signature_status")
+        saida.update(assinatura)
+        saida["assinatura"] = TEXTO_DA_ASSINATURA.get(status, status)
+        if status == SIG_INVALIDA:
+            problemas.append("a assinatura do agente nao confere com o registro")
+        elif status == SIG_CHAVE_DIVERGENTE:
+            problemas.append("a captura foi assinada com chave diferente da cadastrada "
+                             "para o agente; a troca depende de aprovacao do administrador")
+    return saida
 
 
 def conferir_serie(registros):
@@ -468,3 +551,37 @@ def conferir_serie(registros):
                              "event" % i)
         ant = fp
     return (not problemas), problemas
+
+
+# Rotulo curto e cor de cada estado, para a tela de custodia, a certidao e a
+# aba Coleta e Custodia. Desligado e pendente ficam neutros: ambiente isolado,
+# sem TSA, nunca aparece como problema.
+ROTULO_DA_ASSINATURA = {
+    SIG_VERIFICADA: ("conferida", "#6bcB77"),
+    SIG_INVALIDA: ("invalida", "#ff4d4d"),
+    SIG_CHAVE_DIVERGENTE: ("chave divergente", "#ff4d4d"),
+    SIG_SEM_CHAVE: ("sem chave cadastrada", "#a0a0a0"),
+    SIG_SEM_ASSINATURA: ("sem assinatura", "#ffd166"),
+}
+COR_DO_CARIMBO = {"valido": "#6bcB77", "invalido": "#ff4d4d", "erro": "#ffd166",
+                  "nao conferido": "#ffd166", "pendente": "#a0a0a0", "desligado": "#a0a0a0"}
+
+
+def conferencia_viva(registro, chave_cadastrada, check=None):
+    """
+    Assinatura e carimbo de uma captura conferidos AGORA, sem rede: a
+    assinatura contra a chave cadastrada hoje, e o token RFC 3161 contra o
+    registro (cobre exatamente este registro?). A assinatura da TSA sobre o
+    token, conferida na gravacao contra o ca_cert, vem do custody_check
+    quando a conferencia de agora nao tem como refaze-la.
+    Devolve {"assinatura": status, "carimbo": estado}.
+    """
+    from src.core import carimbo_tempo as ct
+    sig = conferir_assinatura(registro, chave_cadastrada)["signature_status"]
+    estado = ct.conferir_carimbo(registro, "")["estado"]
+    guardado = ((check or {}).get("carimbo") or {}).get("estado")
+    if estado == ct.C_NAO_CONFERIDO and guardado in (ct.C_VALIDO, ct.C_INVALIDO):
+        estado = guardado
+    elif estado == ct.C_DESLIGADO and guardado == ct.C_PENDENTE:
+        estado = ct.C_PENDENTE
+    return {"assinatura": sig, "carimbo": estado}

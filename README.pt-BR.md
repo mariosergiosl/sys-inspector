@@ -278,6 +278,19 @@ mesmo `--config` do servidor em execução, e não vêm no pacote:
     sudo sys-inspector --mode server --archive-restore ARQUIVO.tar.gz
 ```
 
+- **Assinatura do agente e carimbo de tempo externo**: o servidor guarda a
+  chave pública de assinatura de cada agente e confere a assinatura de cada
+  registro de custódia; captura assinada com outra chave é acusada e nunca
+  substitui a chave cadastrada. O carimbo RFC 3161 é opcional (`custody.tsa`
+  no `config.yaml`, desligado por padrão) e é conferido sem rede contra o
+  certificado da TSA:
+
+```bash
+    sudo sys-inspector --mode server --register-agent-key UUID agent_public_key.pem
+    sudo sys-inspector --mode server --list-agent-keys
+    sudo sys-inspector --mode server --approve-agent-key UUID
+```
+
 ### 8. Conformidade (OpenSCAP) e coletas que dependem de pacote
 
 O agente avalia o host com o OpenSCAP só quando pedido, pelo ícone da coluna

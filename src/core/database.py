@@ -406,6 +406,31 @@ class DatabaseManager:
             self.logger.error(f"Set Custody Check Failed: {e}")
             return False
 
+    def set_custody_timestamp(self, snap_id, carimbo, conferencia):
+        """
+        Grava o carimbo RFC 3161 em custody.timestamp_authority e o resultado
+        da conferencia dele em custody_check.carimbo, numa transacao so. O
+        registro assinado pelo agente tinha esse campo em None; a conferencia
+        da assinatura o devolve a None antes de verificar.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                r = conn.execute("SELECT custody, custody_check FROM snapshots WHERE id = ?",
+                                 (snap_id,)).fetchone()
+                if not r or not r[0]:
+                    return False
+                registro = json.loads(r[0])
+                registro["timestamp_authority"] = carimbo
+                check = json.loads(r[1]) if r[1] else {}
+                check["carimbo"] = conferencia
+                conn.execute("UPDATE snapshots SET custody = ?, custody_check = ? WHERE id = ?",
+                             (json.dumps(registro), json.dumps(check), snap_id))
+                conn.commit()
+                return True
+        except Exception as e:
+            self.logger.error(f"Set Custody Timestamp Failed: {e}")
+            return False
+
     def get_custody_of(self, snap_id):
         """(custodia, conferencia na gravacao) de uma captura; Nones se nao ha."""
         try:
