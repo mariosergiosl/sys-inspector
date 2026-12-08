@@ -115,7 +115,74 @@ CSS_BASE = (
     ".si-pill.time{color:#c0a8ff;border-color:#4b3d7a}"
     ".si-fraco{color:#949494;font-size:11px}")
 
-CSS_COMUM = CSS_VARIAVEIS + CSS_MENU + CSS_FORMULARIOS + CSS_BASE
+# [UX-042] Tabelas ordenaveis e identificacao da maquina em tres colunas
+# (Host, IP, ID), com a mesma tipografia em todas as telas auxiliares.
+CSS_TABELAS = (
+    "table.si-ordenavel td{font-size:13px}"
+    "table.si-ordenavel th{cursor:pointer;user-select:none;white-space:nowrap}"
+    "table.si-ordenavel th:hover{color:#e0e0e0}"
+    "table.si-ordenavel th.si-sem-ordem{cursor:default}"
+    "table.si-ordenavel .si-seta{color:#4ec9b0;margin-left:4px;font-size:9px}"
+    "td.si-host{font-size:13px;color:#4ec9b0;white-space:nowrap}"
+    "td.si-ip{font-size:12px;font-family:Consolas,monospace;color:#bbb;white-space:nowrap}"
+    "td.si-id{font-size:11px;font-family:Consolas,monospace;color:#949494;white-space:nowrap}"
+    "td.si-data{font-size:12px;white-space:nowrap}"
+    "td.si-quebra{white-space:normal;overflow-wrap:break-word;word-break:normal;min-width:220px}")
+
+CSS_COMUM = CSS_VARIAVEIS + CSS_MENU + CSS_FORMULARIOS + CSS_BASE + CSS_TABELAS
+
+# [UX-042] Ordenacao por coluna em toda table.si-ordenavel: clique no
+# cabecalho alterna crescente e decrescente; data-sort da celula (instante,
+# numero) vale sobre o texto; endereco IPv4 ordena por octeto. Linhas com
+# colspan (mensagem de tabela vazia) ficam onde estao.
+JS_ORDENAVEL = (
+    "<script>(function(){"
+    "function chave(td){if(!td)return [2,''];var v=td.getAttribute('data-sort');"
+    "if(v===null)v=(td.textContent||'').trim();"
+    "var ip=/^([0-9]+)[.]([0-9]+)[.]([0-9]+)[.]([0-9]+)$/.exec(v);"
+    "if(ip)return [0,((+ip[1])*16777216)+((+ip[2])*65536)+((+ip[3])*256)+(+ip[4])];"
+    "if(/^-?[0-9][0-9.,]*( ?[a-zA-Z%]{0,3})?$/.test(v)){var n=parseFloat(v.replace(',','.'));"
+    "if(!isNaN(n))return [0,n];}"
+    "return [1,v.toLowerCase()];}"
+    "function ligar(tb){var cab=tb.tHead?tb.tHead.rows[0]:tb.rows[0];if(!cab)return;"
+    "[].forEach.call(cab.cells,function(th,i){if(th.classList.contains('si-sem-ordem'))return;"
+    "th.addEventListener('click',function(){"
+    "var fonte=tb.tBodies.length?tb.tBodies[0].rows:tb.rows;"
+    "var linhas=[].slice.call(fonte).filter(function(r){return r!==cab&&"
+    "!r.querySelector('td[colspan]')&&r.cells.length>i;});if(!linhas.length)return;"
+    "var asc=th.getAttribute('data-ordem')!=='asc';"
+    "[].forEach.call(cab.cells,function(c){c.removeAttribute('data-ordem');"
+    "var s=c.querySelector('.si-seta');if(s)c.removeChild(s);});"
+    "th.setAttribute('data-ordem',asc?'asc':'desc');var s=document.createElement('span');"
+    "s.className='si-seta';s.innerHTML=asc?'&#9650;':'&#9660;';th.appendChild(s);"
+    "linhas.sort(function(a,b){var x=chave(a.cells[i]),y=chave(b.cells[i]);"
+    "if(x[0]!==y[0])return x[0]-y[0];var r=x[1]<y[1]?-1:(x[1]>y[1]?1:0);return asc?r:-r;});"
+    "var pai=linhas[0].parentNode;linhas.forEach(function(r){pai.appendChild(r);});});});}"
+    "[].forEach.call(document.querySelectorAll('table.si-ordenavel'),ligar);"
+    "})();</script>")
+
+
+def celulas_do_host(hostname, ip, uuid, fqdn=None, link=None, esc=None):
+    """
+    [UX-042] Tres celulas da maquina: Host (13px), IP (12px mono) e ID (os
+    8 primeiros caracteres do UUID, 11px mono; o completo no balao).
+    PARAMETER link: endereco do nome do host, quando houver.
+    PARAMETER esc: funcao de escape (html.escape por padrao).
+    """
+    if esc is None:
+        import html
+        esc = html.escape
+    uuid = str(uuid or "")
+    nome = esc(hostname or "agente ainda nao identificado")
+    if link:
+        nome = "<a href='%s' style='color:#4ec9b0;text-decoration:none'>%s</a>" % (esc(link), nome)
+    return ("<td class='si-host' title='%s'>%s</td><td class='si-ip' data-sort='%s'>%s</td>"
+            "<td class='si-id' title='%s'>%s</td>"
+            % (esc(fqdn or hostname or ""), nome, esc(ip or ""), esc(ip or "") or "&ndash;",
+               esc(uuid), esc(uuid[:8])))
+
+
+CABECALHO_DO_HOST = "<th>Host</th><th>IP</th><th>ID</th>"
 
 
 def pill(texto, classe="info"):

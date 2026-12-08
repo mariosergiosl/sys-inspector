@@ -961,6 +961,29 @@ def hosts_da_conclusao(conclusao):
     return hosts
 
 
+def abas_do_calendario(mes_html, hosts_html):
+    """
+    [UX-042] Calendario do mes e Hosts no mes em abas, lado a lado; sem a
+    lista de hosts (calendario de um host so), so o calendario.
+    """
+    if not hosts_html:
+        return mes_html
+    return ("<div class='si-abas' role='tablist' style='display:flex;gap:6px;margin:8px 0'>"
+            "<button type='button' class='btn btn-ativo' role='tab' data-aba='cal-mes'>%s</button>"
+            "<button type='button' class='btn' role='tab' data-aba='cal-hosts'>%s</button></div>"
+            "<div id='cal-mes' class='si-aba'>%s</div>"
+            "<div id='cal-hosts' class='si-aba' hidden>%s</div>"
+            "<script>(function(){var bs=[].slice.call(document.querySelectorAll('.si-abas [data-aba]'));"
+            "function abre(id){bs.forEach(function(b){var on=b.getAttribute('data-aba')===id;"
+            "b.classList.toggle('btn-ativo',on);b.setAttribute('aria-selected',on?'true':'false');"
+            "document.getElementById(b.getAttribute('data-aba')).hidden=!on;});"
+            "try{sessionStorage.setItem('si-cal-aba',id)}catch(e){}}"
+            "bs.forEach(function(b){b.addEventListener('click',function(){abre(b.getAttribute('data-aba'))})});"
+            "var g=null;try{g=sessionStorage.getItem('si-cal-aba')}catch(e){}"
+            "if(g&&document.getElementById(g))abre(g);})();</script>"
+            % (_esc(t("Calendario do mes")), _esc(t("Hosts no mes")), mes_html, hosts_html))
+
+
 def resumo_por_host(itens, minutos_do_mes=44640):
     """[UX-036] Calendario de todos os hosts: um bloco recolhido por host.
 
@@ -1000,7 +1023,10 @@ def resumo_por_host(itens, minutos_do_mes=44640):
                _esc(ultima.get("id")),
                _esc(u), _esc(t("calendario deste host")),
                _esc(u), minutos_do_mes, _esc(t("linha do tempo deste host"))))
-    return ("<h3 style='font-size:14px;margin:14px 0 4px'>%s</h3>"
+    # [UX-042] Links na cor do tema, nao no azul padrao do navegador.
+    return ("<style>.cal-host a{color:#4ec9b0;text-decoration:none}"
+            ".cal-host a:hover{text-decoration:underline}</style>"
+            "<h3 style='font-size:14px;margin:14px 0 4px'>%s</h3>"
             "<p style='color:#a0a0a0;font-size:12px;margin:0 0 6px'>%s</p>%s"
             % (_esc(t("Hosts neste mes")),
                _esc(t("Clique no host para abrir o resumo; o atalho leva a captura mais "
@@ -1093,6 +1119,27 @@ def faixas_agrupadas(faixas, limite=2):
             "font-size:12px'>%d cenarios pendentes ou em andamento: "
             "<span class='qd-fechado'>expandir</span><span class='qd-aberto'>recolher</span>"
             "</summary>%s</details>" % (len(faixas), "".join(faixas)))
+
+
+def _celulas_do_agente(info, uuid=""):
+    """[UX-042] Host, IP e ID de um agente da frota (info pode ser None)."""
+    info = info or {}
+    uuid = info.get("uuid") or uuid or ""
+    return estilo_comum.celulas_do_host(info.get("hostname"), info.get("ip_address"), uuid,
+                                        fqdn=info.get("fqdn"), esc=_esc)
+
+
+def _celulas_da_data(epoch):
+    """[UX-042] Pedido (local) e Pedido (UTC) em duas celulas de 12px, ordenaveis."""
+    try:
+        valor = float(epoch)
+    except (TypeError, ValueError):
+        return ("<td class='si-data' data-sort='0' style='color:#949494'>sem data</td>"
+                "<td class='si-data' data-sort='0'></td>")
+    return ("<td class='si-data' data-sort='%.3f'>%s</td>"
+            "<td class='si-data' data-sort='%.3f' style='color:#949494'>%s</td>"
+            % (valor, datetime.datetime.fromtimestamp(valor).strftime("%Y-%m-%d %H:%M:%S"),
+               valor, datetime.datetime.utcfromtimestamp(valor).strftime("%Y-%m-%d %H:%M:%S")))
 
 
 def _identifica_agente(info, uuid="", compacto=False):
@@ -1695,8 +1742,8 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
     """
     from src.core import controls, vulndb
     agora = time.time() if agora is None else agora
-    cab = ("<tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
-           "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr>")
+    cab = ("<thead><tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
+           "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr></thead>")
     partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>Bases que o "
               "servidor usa para cruzar as capturas. Esta tela so mostra o que esta "
               "guardado; baixar e importar sao feitos no servidor, pelo comando, e a "
@@ -1714,7 +1761,7 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
         faltam = [t for t in tipos if t not in presentes]
         partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _esc(titulo))
         if linhas:
-            partes.append("<table>%s%s</table>" % (cab, linhas))
+            partes.append("<table class='si-ordenavel'>%s<tbody>%s</tbody></table>" % (cab, linhas))
             # [UX-031] Como atualizar o que ja esta guardado.
             partes.append("<div style='font-size:12px;color:#a0a0a0;margin:4px 0 14px'>"
                           "Para atualizar, no servidor: <code>main.py --mode server %s</code>."
@@ -3579,7 +3626,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                                              # poderia conter o mesmo texto.
                                                              ).replace("{VOLTAR}", t("Voltar"), 1
                                                                        )[::-1].replace("{ACOES}"[::-1],
-                                                                                       (JS_ACOES_POST + JS_AJUDA)[::-1], 1)[::-1]
+                                                                                       (JS_ACOES_POST + JS_AJUDA + estilo_comum.JS_ORDENAVEL)[::-1], 1)[::-1]
 
     # Quantas capturas a linha do tempo percorre. Cada uma exige decifrar um
     # laudo inteiro, entao a janela e curta de proposito: cobre o passado
@@ -3706,19 +3753,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _seletor_hosts(rota, nomes, agente, ano, mes):
-        """Todos os hosts | host1 | host2 ..., mantendo o mes."""
+        """
+        [UX-042] Host em lista de escolha (Todos os hosts e cada host), mantendo
+        o mes: com dezenas de hosts a lista de links tomava a tela.
+        """
         mes_txt = "%04d-%02d" % (ano, mes)
-        itens = ["<a href='%s?%s' style='%s'>Todos os hosts</a>"
-                 % (rota, urlparse.urlencode({"mes": mes_txt}),
-                    "font-weight:bold" if not agente else "")]
-        for uuid, nome in sorted(nomes.items(), key=lambda x: str(x[1])):
-            itens.append("<a href='%s?%s' style='%s'>%s</a>"
-                         % (rota, urlparse.urlencode({"agent": uuid,
-                                                      "mes": mes_txt}),
-                            "font-weight:bold" if uuid == agente else "",
-                            _esc(nome)))
-        return ("<div class='cal-nav' style='flex-wrap:wrap'>"
-                + " &middot; ".join(itens) + "</div>")
+        opcoes = ["<option value=''%s>%s</option>"
+                  % ("" if agente else " selected", _esc(t("Todos os hosts")))]
+        for uuid, nome in sorted(nomes.items(), key=lambda x: str(x[1]).lower()):
+            opcoes.append("<option value='%s'%s>%s</option>"
+                          % (_esc(uuid), " selected" if uuid == agente else "", _esc(nome)))
+        return ("<form class='si-filtros' method='get' action='%s' style='margin:4px 0 8px'>"
+                "<input type='hidden' name='mes' value='%s'>"
+                "<label>%s<select name='agent' class='si-campo' onchange='this.form.submit()'>"
+                "%s</select></label><noscript><button class='btn'>%s</button></noscript></form>"
+                % (rota, mes_txt, _esc(t("Host")), "".join(opcoes), _esc(t("Abrir"))))
 
     def _serve_calendario(self, controller):
         """
@@ -3763,13 +3812,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         corpo = ("<style>%s</style>" % calendario.CSS
                  + self._seletor_hosts("/calendario", nomes, agente, ano, mes)
                  + atalhos + calendario.resumo_das_siglas())
-        corpo += calendario.render_mes(
+        mes_html = calendario.render_mes(
             ano, mes, dias,
             link_dia=lambda d: _url(dia=d.isoformat()),
             link_mes=lambda a, m_: _url(mes="%04d-%02d" % (a, m_)),
             geral=not agente, dia_sel=dia_sel)
-        if not agente:
-            corpo += resumo_por_host(itens, minutos_do_mes=60 * 24 * 31)
+        hosts_html = resumo_por_host(itens, minutos_do_mes=60 * 24 * 31) if not agente else ""
+        corpo += abas_do_calendario(mes_html, hosts_html)
         if dia_sel:
             corpo += calendario.render_lista_do_dia(
                 dia_sel, itens, _selo_tipo_captura,
@@ -4421,7 +4470,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                               _esc(_human_age(max(0.0, idade)))))
         except Exception as exc:
             controller.logger.warning("[SAUDE] lista de hosts indisponivel: %s", exc)
-        corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela'>"
+        corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela si-ordenavel'>"
                   "<thead><tr><th>%s</th><th>%s</th><th>%s</th><th>UTC</th><th>%s</th></tr>"
                   "</thead><tbody>%s</tbody></table>"
                   % (_esc(t("Ultimo contato por host")), _esc(t("Host")), _esc(t("Estado")),
@@ -4445,7 +4494,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                          "<td class='saude-num'>%s</td><td class='saude-fraco'>%s</td></tr>"
                          % (_esc(m.nome), _esc(rot), valor, _esc(m.ajuda)))
         corpo += ("<details class='saude-tecnicas'><summary>%s</summary>"
-                  "<p class='saude-fraco'>%s</p><table class='saude-tabela'><thead><tr>"
+                  "<p class='saude-fraco'>%s</p><table class='saude-tabela si-ordenavel'><thead><tr>"
                   "<th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead>"
                   "<tbody>%s</tbody></table></details>"
                   % (_esc(t("Metricas tecnicas (/metrics)")),
@@ -4557,8 +4606,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         [F-363] Todas as rodadas de cenario, de todos os hosts: quando, quanto
         durou, em que estado esta e o link para o relatorio da captura dela.
         """
-        nomes = dict((a.get("uuid"), a.get("hostname") or a.get("uuid"))
-                     for a in (controller.db.get_agents() or []))
+        frota_cen = dict((a.get("uuid"), a) for a in (controller.db.get_fleet_status() or []))
         rodadas = [c for c in (controller.commands.list_for(None, limit=200)
                                or []) if c.get("command") == "chaos"]
         # Historico lido UMA vez por agente, desde a rodada mais antiga dele;
@@ -4586,15 +4634,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 c, capturas_por_agente.get(c.get("agent_uuid")),
                 ate=seguinte.get(c.get("id")))
             linhas += (
-                "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-                % (_esc(nomes.get(c.get("agent_uuid"), c.get("agent_uuid"))),
-                   # [AUD-129] _fmt_datahora ja devolve HTML seguro (so a data).
-                   _fmt_datahora(c.get("created_at")),
+                "<tr class='item'>%s%s<td>%s</td><td>%s</td></tr>"
+                % (_celulas_do_agente(frota_cen.get(c.get("agent_uuid")), c.get("agent_uuid")),
+                   _celulas_da_data(c.get("created_at")),
                    _esc(est["estado"]),
                    render_faixa(est, c.get("agent_uuid"), captura,
                                 compacta=True)))
         if not linhas:
-            linhas = ("<tr><td colspan='4' style='color:#a0a0a0;padding:20px'>"
+            linhas = ("<tr><td colspan='7' style='color:#a0a0a0;padding:20px'>"
                       "Nenhuma rodada de cenario registrada.</td></tr>")
         corpo = ("<p style='color:#999;font-size:12px'>Cada linha e uma rodada do "
                  "gerador de cenarios de teste, usada para provar que as deteccoes "
@@ -4606,7 +4653,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "<p style='font-size:12px'><a class='btn' href='/cobertura'>"
                  "Cobertura ATT&amp;CK: cenario x deteccao</a></p>"
                  + legenda_das_cores() +
-                 "<table><thead><tr><th>Host</th><th>Pedido em</th>"
+                 "<table class='si-ordenavel'><thead><tr>"
+                 "<th>Host</th><th>IP</th><th>ID</th>"
+                 "<th>Pedido (Local)</th><th>Pedido (UTC)</th>"
                  "<th>Estado</th><th>Rodada</th></tr></thead><tbody>%s"
                  "</tbody></table>" % linhas)
         self._set_headers()
@@ -5475,11 +5524,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 cenario = ("<span style='color:#6bcB77;font-size:11px'>"
                            "completo</span>")
 
-            linhas += ("<tr class='item'><td style='width:240px'>%s</td>"
+            linhas += ("<tr class='item'>%s"
                        "<td style='color:#888;font-size:11px'>%s"
                        "<div style='color:#949494;font-size:10px'>%s</div></td>"
-                       "<td>%s</td><td>%s</td><td>%s</td></tr>"
-                       % (_identifica_agente(a, uuid, compacto=True),
+                       "<td>%s</td><td>%s</td><td class='si-quebra'>%s</td></tr>"
+                       % (_celulas_do_agente(a, uuid),
                           _esc(a.get("os_info") or "nao informado"),
                           _esc(detectar.get("kernel") or "kernel nao reportado"),
                           deteccao, cenario, coletas_com_instalacao(caps, a.get("os_info"))))
@@ -5510,7 +5559,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "simulacoes; a captura normal nao muda. Verde = disponivel; vermelho = "
                  "ausente.</span>"
                  "<span style='margin-left:auto'>%s</span></div>"
-                 "<table><thead><tr><th>Agente</th><th>Sistema</th>"
+                 "<table class='si-ordenavel'><thead><tr>"
+                 "<th>Host</th><th>IP</th><th>ID</th>"
+                 "<th>Sistema</th>"
                  "<th>Deteccao</th><th>Cenario de teste</th>"
                  "<th title='Coletas pedidas sob demanda que dependem de pacote no host'>"
                  "Coletas que dependem de instalacao</th></tr></thead>"
@@ -5550,10 +5601,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                            "style='margin-left:4px;padding:3px 8px;%s'>%s</a>"
                            % (uuid, valor, titulo, ativo, rotulo))
 
-            linhas += ("<tr class='item'><td style='width:240px'>%s</td>"
+            linhas += ("<tr class='item'>%s"
                        "<td style='color:%s;font-weight:bold'>%s</td>"
                        "<td>%s</td><td>%s</td></tr>"
-                       % (_identifica_agente(a, uuid, compacto=True),
+                       % (_celulas_do_agente(a, uuid),
                           "#ffd166" if pendentes else "#666", pendentes,
                           prioridade, botoes))
 
@@ -5604,8 +5655,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "atendido primeiro (padrao 50). Os botoes so mudam algo quando ha "
                  "capturas aguardando.</span>"
                  "<span style='margin-left:auto'>%s</span></div>%s"
-                 "<table><thead><tr><th>Agente</th>"
-                 "<th>Na fila</th><th>Prioridade</th><th>Ordem</th></tr></thead>"
+                 "<table class='si-ordenavel'><thead><tr>"
+                 "<th>Host</th><th>IP</th><th>ID</th>"
+                 "<th>Na fila</th><th>Prioridade</th><th class='si-sem-ordem'>Ordem</th></tr></thead>"
                  "<tbody>%s</tbody></table>"
                  % (ajuda, painel, linhas))
 
@@ -5777,22 +5829,22 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             linhas += ("<tr class='item'>"
                        "<td style='color:#a0a0a0;width:40px'>%s</td>"
                        "<td style='color:#4ec9b0;width:110px'>%s</td>"
-                       "<td style='width:220px'>%s</td>"
+                       "%s"
                        "<td style='color:%s; font-weight:bold;width:80px'>%s</td>"
-                       "<td style='width:160px;color:#aaa;font-size:11px'>%s</td>"
+                       "%s"
                        "<td style='width:60px'>%s</td>"
                        "<td style='width:60px'>%s</td>"
                        "<td style='color:#888;width:90px'>%s</td>"
                        "<td style='color:#aaa; font-size:11px'>%s%s</td></tr>"
                        % (r["id"], acao,
-                          _identifica_agente(frota.get(r["agent_uuid"]), compacto=True, uuid=r["agent_uuid"]),
-                          cor, r["status"], _fmt_datahora(r["created_at"]),
+                          _celulas_do_agente(frota.get(r["agent_uuid"]), r["agent_uuid"]),
+                          cor, r["status"], _celulas_da_data(r["created_at"]),
                           espera, duracao,
                           _esc(r.get("requested_by") or "nao registrado"),
                           resultado, atalhos))
 
         if not linhas:
-            linhas = ("<tr><td colspan='9' style='color:#949494; padding:30px; "
+            linhas = ("<tr><td colspan='12' style='color:#949494; padding:30px; "
                       "text-align:center'>Nenhum pedido registrado.</td></tr>")
 
         ajuda = _bolha_ajuda(
@@ -5819,8 +5871,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "<span style='color:#a0a0a0;font-size:11px'>%d pedido(s), do mais "
                  "recente para o mais antigo. Recarrega sozinho a cada 15s."
                  "</span><span style='margin-left:auto'>%s</span></div>"
-                 "<table><thead><tr><th>#</th><th>Acao</th><th>Agente</th>"
-                 "<th>Estado</th><th>Pedido (local e UTC)</th><th>Espera</th>"
+                 "<table class='si-ordenavel'><thead><tr><th>#</th><th>Acao</th>"
+                 "<th>Host</th><th>IP</th><th>ID</th>"
+                 "<th>Estado</th><th>Pedido (Local)</th><th>Pedido (UTC)</th><th>Espera</th>"
                  "<th>Duracao</th><th>Solicitante</th>"
                  "<th>Resultado e para onde ele leva</th></tr></thead><tbody>"
                  % (len(registros), ajuda)

@@ -401,7 +401,7 @@ def corpo_da_retencao(uso):
                _esc(t("Limpar agora? Capturas viram lapide (o conteudo sai, digest e "
                       "assinatura ficam); heartbeats saem de vez.")),
                _esc(t("limpar"))))
-    return ("%s<p style='color:#999;font-size:11px'>%s</p><table class='ret'><tr><th>%s</th>"
+    return ("%s<p style='color:#999;font-size:11px'>%s</p><table class='ret si-ordenavel'><tr><th>%s</th>"
             "<th>%s</th><th>%s</th><th>%s</th></tr>%s</table>"
             % (topo, nota, _esc(t("Tipo")), _esc(t("Uso")), _esc(t("Automatico")),
                _esc(t("Limpeza manual")), linhas))

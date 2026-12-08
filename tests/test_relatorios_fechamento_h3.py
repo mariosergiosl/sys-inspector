@@ -183,7 +183,8 @@ def test_aud_172_pontos_no_fonte():
         return io.open(os.path.join(RAIZ, rel), encoding="utf-8").read()
     assert ".claude" not in ler(".dockerignore").split()
     assert '.replace("{ATUALIZA}", atualiza, 1' in ler("src/controllers/server_controller.py")
-    assert "_esc(urlparse.quote(tipo))" in ler("src/controllers/painel_acesso.py")
+    # [UX-042] Os links de tipo e de paginacao sao montados por urlencode.
+    assert "urlparse.urlencode(sorted(" in ler("src/controllers/painel_acesso.py")
     assert "pyyaml" in ler(".github/workflows/ci.yml")
 
 

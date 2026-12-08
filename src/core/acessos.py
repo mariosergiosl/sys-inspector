@@ -191,9 +191,43 @@ class RegistroDeAcessos(object):
         return [dict(zip(("id", "instante", "usuario", "origem", "rota", "acao"), l))
                 for l in linhas]
 
-    def recentes(self, limite=200, tipo=None, usuario=None, antes_de=None):
-        """Linhas mais recentes primeiro, para a tela de acessos (filtros opcionais)."""
+    def usuarios(self, limite=500):
+        """Usuarios distintos do registro, em ordem alfabetica (filtro da tela)."""
+        with closing(self._conn()) as conn:
+            return [str(l[0]) for l in conn.execute(
+                "SELECT DISTINCT usuario FROM evidence_access WHERE usuario IS NOT NULL "
+                "ORDER BY usuario LIMIT %d" % max(1, min(int(limite), 5000)))]
+
+    def recentes(self, limite=200, tipo=None, usuario=None, antes_de=None, resultado=None,
+                 desde=None, ate=None, busca=None):
+        """
+        Linhas mais recentes primeiro, para a tela de acessos (filtros opcionais).
+
+        PARAMETER resultado: "ok" (so sucesso) ou "erro" (qualquer outro resultado).
+        PARAMETER desde, ate: epoch do instante (UX-042).
+        PARAMETER busca: texto procurado em acao, detalhe e origem, sem caixa.
+        """
         filtros, params = [], []
+        if resultado == "ok":
+            filtros.append("resultado = ?")
+            params.append("ok")
+        elif resultado == "erro":
+            filtros.append("resultado IS NOT NULL AND resultado <> ?")
+            params.append("ok")
+        if desde is not None:
+            filtros.append("instante >= ?")
+            params.append(float(desde))
+        if ate is not None:
+            filtros.append("instante <= ?")
+            params.append(float(ate))
+        if busca:
+            # '!' escapa % e _ do texto digitado: busca literal, nunca curinga.
+            padrao = "%%%s%%" % str(busca)[:200].lower().replace("!", "!!").replace(
+                "%", "!%").replace("_", "!_")
+            filtros.append("(LOWER(COALESCE(acao, '')) LIKE ? ESCAPE '!' OR "
+                           "LOWER(COALESCE(detalhe, '')) LIKE ? ESCAPE '!' OR "
+                           "LOWER(COALESCE(origem, '')) LIKE ? ESCAPE '!')")
+            params.extend([padrao, padrao, padrao])
         if tipo:
             filtros.append("tipo = ?")
             params.append(str(tipo))

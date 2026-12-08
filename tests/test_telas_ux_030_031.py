@@ -23,7 +23,8 @@ PLANO = re.sub(r'"\s*\n\s*"', "", CODIGO)
 def test_ux_030_densidade_e_divisor():
     assert "border-spacing:0 3px" in CODIGO and "td{padding:5px 8px}" in CODIGO
     bloco = CODIGO[CODIGO.index("def _serve_cenarios"):CODIGO.index("def _serve_cenarios") + 4000]
-    assert "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" in bloco
+    # [UX-042] Host, IP e ID e as duas datas vem de helpers; Estado e Rodada ficam.
+    assert "<tr class='item'>%s%s<td>%s</td><td>%s</td></tr>" in bloco
 
 
 def test_ux_030_host_numa_linha_com_uuid_curto():

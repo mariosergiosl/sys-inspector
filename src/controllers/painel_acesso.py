@@ -663,12 +663,31 @@ def acao_de_usuarios(h, controller, principal):
     tela_usuarios(h, controller, principal, aviso=aviso)
 
 
+def _dia_utc(texto, fim=False):
+    """Epoch do inicio (ou do fim) do dia AAAA-MM-DD em UTC; None se invalido."""
+    import calendar
+    import datetime
+    try:
+        dia = datetime.datetime.strptime(str(texto or ""), "%Y-%m-%d")
+    except ValueError:
+        return None
+    base = calendar.timegm(dia.timetuple())
+    return base + 86399.999 if fim else float(base)
+
+
 def tela_acessos(h, controller, principal):
-    """GET /admin/acessos[?tipo=&usuario=&antes=&conferir=1]."""
+    """GET /admin/acessos[?tipo=&usuario=&resultado=&desde=&ate=&q=&antes=&conferir=1]."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     tipo = (consulta.get("tipo") or [""])[0]
     usuario = (consulta.get("usuario") or [""])[0][:200]
     antes = (consulta.get("antes") or [""])[0]
+    resultado = (consulta.get("resultado") or [""])[0]
+    resultado = resultado if resultado in ("ok", "erro") else ""
+    busca = (consulta.get("q") or [""])[0][:200]
+    desde_txt = (consulta.get("desde") or [""])[0][:10]
+    ate_txt = (consulta.get("ate") or [""])[0][:10]
+    desde = _dia_utc(desde_txt)
+    ate = _dia_utc(ate_txt, fim=True)
     registro = controller.acessos
     completa = (consulta.get("conferir") or [""])[0] == "1"
     ok, valor = registro.conferir_cadeia(completa=completa)
@@ -681,7 +700,19 @@ def tela_acessos(h, controller, principal):
                  ("%d registro(s) conferidos" % valor) if ok
                  else "rompida na linha %s" % _esc(valor)))
     linhas = registro.recentes(200, tipo=tipo or None, usuario=usuario or None,
-                               antes_de=int(antes) if antes.isdigit() else None)
+                               antes_de=int(antes) if antes.isdigit() else None,
+                               resultado=resultado or None, desde=desde, ate=ate,
+                               busca=busca or None)
+    filtro_atual = dict((k, v) for k, v in (("tipo", tipo), ("usuario", usuario),
+                                            ("resultado", resultado), ("desde", desde_txt if desde
+                                                                       is not None else ""),
+                                            ("ate", ate_txt if ate is not None else ""),
+                                            ("q", busca)) if v)
+
+    def _link(**troca):
+        q = dict(filtro_atual)
+        q.update(troca)
+        return "/admin/acessos?" + urlparse.urlencode(sorted((k, v) for k, v in q.items() if v))
     classe_tipo = {"evidencia": "info", "autenticacao": "ok", "administracao": "alerta"}
 
     def detalhe(l):
@@ -695,9 +726,9 @@ def tela_acessos(h, controller, principal):
                 texto += " captura %s" % _esc(l["capture_id"])
         return texto
     corpo_linhas = "".join(
-        "<tr><td class='num'>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
-        "<td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (int(l["id"]), _esc(_hora(l["instante"])),
+        "<tr><td class='num'>%d</td><td data-sort='%s'>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+        "<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+        % (int(l["id"]), _esc(str(l["instante"] or "")), _esc(_hora(l["instante"])),
            pill(_esc(l.get("tipo") or "evidencia"),
                 classe_tipo.get(l.get("tipo") or "evidencia", "info")),
            _esc(l["usuario"]), _esc(l.get("perfil") or ""), _esc(l["origem"] or ""),
@@ -706,18 +737,44 @@ def tela_acessos(h, controller, principal):
                 else "erro") if l.get("resultado") else "",
            detalhe(l))
         for l in linhas)
-    mais = ("<p><a class='btn' href='/admin/acessos?tipo=%s&amp;usuario=%s&amp;antes=%d'>"
-            "Mais antigos</a></p>" % (_esc(urlparse.quote(tipo)), _esc(urlparse.quote(usuario)),
-                                      int(linhas[-1]["id"]))) if len(linhas) == 200 else ""
-    filtros = " ".join("<a class='btn%s' href='/admin/acessos?tipo=%s'>%s</a>"
-                       % (" btn-ativo" if v == tipo else "", v, r)
-                       for v, r in (("", "todos"), ("evidencia", "evidencia"),
-                                    ("autenticacao", "login"),
-                                    ("administracao", "administracao")))
-    corpo = ("%s<div class='si-filtros' style='justify-content:space-between;align-items:center'>"
+    mais = ("<p><a class='btn' href='%s'>Mais antigos</a></p>"
+            % _esc(_link(antes=str(int(linhas[-1]["id"]))))) if len(linhas) == 200 else ""
+    botoes_tipo = " ".join("<a class='btn%s' href='%s'>%s</a>"
+                           % (" btn-ativo" if v == tipo else "", _esc(_link(tipo=v)), r)
+                           for v, r in (("", "todos"), ("evidencia", "evidencia"),
+                                        ("autenticacao", "login"),
+                                        ("administracao", "administracao")))
+    try:
+        nomes = registro.usuarios()
+    except Exception:
+        nomes = []
+    if usuario and usuario not in nomes:
+        nomes = [usuario] + nomes
+    opcoes_usuario = "<option value=''>todos</option>" + "".join(
+        "<option value='%s'%s>%s</option>" % (_esc(n), " selected" if n == usuario else "", _esc(n))
+        for n in nomes)
+    opcoes_resultado = "".join(
+        "<option value='%s'%s>%s</option>" % (v, " selected" if v == resultado else "", r)
+        for v, r in (("", "todos"), ("ok", "ok"), ("erro", "erro")))
+    # [UX-042] Filtros do registro: tipo em botoes, e usuario, resultado,
+    # periodo (UTC) e busca num formulario; conferir a cadeia fica a direita.
+    filtros = ("<div>%s</div><form method='get' action='/admin/acessos' "
+               "style='display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin-top:8px'>"
+               "<input type='hidden' name='tipo' value='%s'>"
+               "<label>Usuario<select name='usuario' class='si-campo'>%s</select></label>"
+               "<label>Resultado<select name='resultado' class='si-campo'>%s</select></label>"
+               "<label>Desde (UTC)<input type='date' name='desde' class='si-campo' value='%s'></label>"
+               "<label>Ate (UTC)<input type='date' name='ate' class='si-campo' value='%s'></label>"
+               "<label>Busca (acao, detalhe, origem)<input type='search' name='q' class='si-campo' "
+               "value='%s' maxlength='200'></label><button class='btn'>Filtrar</button>"
+               "<a class='btn' href='/admin/acessos'>Limpar</a></form>"
+               % (botoes_tipo, _esc(tipo), opcoes_usuario, opcoes_resultado,
+                  _esc(desde_txt if desde is not None else ""),
+                  _esc(ate_txt if ate is not None else ""), _esc(busca)))
+    corpo = ("%s<div class='si-filtros' style='justify-content:space-between;align-items:flex-start'>"
              "<div>%s</div><a class='btn btn-primario' href='/admin/acessos?conferir=1'>"
              "Conferir a cadeia inteira</a></div>"
-             "<table class='si-tabela'><thead><tr><th class='num'>#</th><th>Quando</th>"
+             "<table class='si-tabela si-ordenavel'><thead><tr><th class='num'>#</th><th>Quando</th>"
              "<th>Tipo</th><th>Usuario</th><th>Perfil</th><th>Origem</th><th>Acao</th>"
              "<th>Resultado</th><th>Detalhe</th></tr></thead><tbody>%s</tbody></table>%s"
              % (cadeia, filtros, corpo_linhas, mais))

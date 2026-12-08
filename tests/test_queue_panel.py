@@ -100,11 +100,14 @@ def test_panel_escapes_agent_names(codigo):
     chama. O teste confere os dois lados para o escape nao se perder na mudanca.
     """
     bloco = codigo.split("def _serve_queue")[1].split("def _serve_command_log")[0]
-    assert "_identifica_agente(" in bloco
-
-    helper = codigo.split("def _identifica_agente")[1].split("def _legenda_risco")[0]
-    for campo in ("host", "fqdn", "ip", "uuid"):
-        assert "_esc(%s)" % campo in helper
+    # [UX-042] Host, IP e ID em tres colunas, por _celulas_do_agente, que
+    # repassa _esc para estilo_comum.celulas_do_host.
+    assert "_celulas_do_agente(" in bloco
+    helper = codigo.split("def _celulas_do_agente")[1].split("def _celulas_da_data")[0]
+    assert "esc=_esc" in helper
+    from src.exporters.estilo_comum import celulas_do_host
+    html = celulas_do_host("<img src=x>", "<i>", "<u>")
+    assert "<img" not in html and "<i>" not in html and "<u>" not in html
 
 
 def test_queue_is_reachable_from_the_fleet(codigo):
