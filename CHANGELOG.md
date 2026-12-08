@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Packaging
+
+- **Agent packages outside SUSE.** `sys-inspector.spec` builds the agent and
+  the test scenarios for the Red Hat family (RHEL, Rocky Linux, AlmaLinux,
+  Oracle Linux), Fedora and Amazon Linux 2023, with the package names of each
+  family; the server subpackage stays SUSE-only. New `packaging/obs/` with the
+  Debian and Ubuntu packaging (`sys-inspector`, `sys-inspector-agent`,
+  `sys-inspector-scenarios`). `bpftool` is called by its path, since the OBS
+  build user has no `/usr/sbin` in `PATH`.
+
 ### Legal
 
 - **Contributor License Agreement, trademark and commercial licensing.** New

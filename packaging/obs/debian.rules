@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+# Debian e Ubuntu: agente e cenarios (o servidor e empacotado so para SUSE).
+export PYBUILD_NAME=sys-inspector
+export PYBUILD_DESTDIR=debian/tmp
+export PYBUILD_DISABLE=test
+BPFTOOL := $(shell command -v bpftool || echo /usr/sbin/bpftool)
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+override_dh_auto_build:
+	dh_auto_build
+	test -r /sys/kernel/btf/vmlinux
+	$(MAKE) -C src/probes/core BPFTOOL=$(BPFTOOL)
+	test -s src/probes/core/base_trace.bpf.o
+
+override_dh_auto_install:
+	dh_auto_install
+	install -D -m 0644 src/probes/core/base_trace.bpf.o debian/tmp/usr/lib/sys-inspector/base_trace.bpf.o
+	install -D -m 0644 debian/tmp/etc/systemd/system/sys-inspector.service debian/tmp/usr/lib/systemd/system/sys-inspector.service
+	rm -rf debian/tmp/etc/systemd
+
+override_dh_installsystemd:
+	dh_installsystemd -psys-inspector-agent --name=sys-inspector --no-enable --no-start

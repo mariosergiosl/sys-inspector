@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Pastas de estado e de log so para root, como no RPM.
+if [ "$1" = configure ]; then
+    chmod 0750 /var/lib/sys-inspector /var/log/sys-inspector /var/log/sys-inspector/reports
+fi
+#DEBHELPER#

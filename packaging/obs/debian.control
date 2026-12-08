@@ -1,0 +1,34 @@
+Source: sys-inspector
+Section: admin
+Priority: optional
+Maintainer: Mario Luz <mario.mssl@gmail.com>
+Build-Depends: debhelper-compat (= 13), dh-python, python3-all, python3-setuptools,
+ clang, llvm, bpftool, libbpf-dev, xz-utils
+Standards-Version: 4.7.0
+Homepage: https://github.com/mariosergiosl/sys-inspector
+Rules-Requires-Root: no
+
+Package: sys-inspector
+Architecture: all
+Depends: ${python3:Depends}, ${misc:Depends}, python3-cryptography, python3-yaml
+Description: System inspector and forensic tool using eBPF (common files)
+ Code, command and configuration shared by the agent and the test scenarios.
+ The central server is packaged only for SUSE; on Debian and Ubuntu this
+ package serves the agent role.
+
+Package: sys-inspector-agent
+Architecture: any
+Depends: ${misc:Depends}, sys-inspector (= ${source:Version}), libbpf1, binutils
+Recommends: python3-bpfcc
+Description: Sys-Inspector collection agent (eBPF)
+ Attaches eBPF probes and captures process, file and network activity on the
+ inspected host. Installs no web server. Captures are encrypted with the
+ analyst public key before touching disk.
+
+Package: sys-inspector-scenarios
+Architecture: all
+Depends: ${misc:Depends}, sys-inspector (= ${source:Version})
+Description: Sys-Inspector detection test scenarios (laboratory only)
+ Test scenarios that generate the observable behaviour of known techniques to
+ check that the capture sees it. LABORATORY USE ONLY: they create files,
+ processes and network noise on the local host, and remove them afterwards.

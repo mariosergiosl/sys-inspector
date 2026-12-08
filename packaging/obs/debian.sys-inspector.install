@@ -1,0 +1,7 @@
+usr/bin/sys-inspector
+usr/bin/setup_env.sh
+usr/bin/install_deps.sh
+usr/bin/install_service.bash
+usr/bin/generate_keys.py
+usr/lib/python3*/
+etc/sys-inspector/config.yaml

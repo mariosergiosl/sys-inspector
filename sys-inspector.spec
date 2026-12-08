@@ -20,19 +20,26 @@ Source0:        %{name}-%{version}.tar.gz
 # O pacote base tambem fica por arquitetura, mesmo so com Python: no RPM um
 # subpacote nao pode ser por arquitetura quando o principal e noarch (AUD-121).
 
+# [F-081] Familias: SUSE (agente, servidor e cenarios) e, so para o agente e os
+# cenarios, Red Hat e derivados (RHEL, Rocky, AlmaLinux, Oracle Linux), Fedora e
+# Amazon Linux 2023. O servidor fica so em SUSE (decisao do estudo de varias
+# distribuicoes, 2026-11-27). Debian e Ubuntu: packaging/obs/debian.*.
+
 # Build Dependencies
 BuildRequires:  python3-devel
 BuildRequires:  python3-setuptools
-BuildRequires:  fdupes
 BuildRequires:  systemd-rpm-macros
 BuildRequires:  clang
 BuildRequires:  llvm
 BuildRequires:  bpftool
 BuildRequires:  libbpf-devel
+BuildRequires:  xz
+%if 0%{?suse_version}
+BuildRequires:  fdupes
 # BTF do kernel para o vmlinux.h, quando a maquina de construcao nao expoe
 # /sys/kernel/btf/vmlinux (AUD-121): o vmlinux do pacote do kernel tem a secao .BTF.
 BuildRequires:  kernel-default
-BuildRequires:  xz
+%endif
 
 # ------------------------------------------------------------------------------
 # DEPENDENCIAS POR PAPEL
@@ -49,7 +56,11 @@ BuildRequires:  xz
 # ------------------------------------------------------------------------------
 Requires:       python3
 Requires:       python3-cryptography
+%if 0%{?suse_version}
 Requires:       python3-PyYAML
+%else
+Requires:       python3-pyyaml
+%endif
 
 %{?systemd_requires}
 
@@ -77,7 +88,11 @@ Summary:        Sys-Inspector collection agent (eBPF)
 Requires:       %{name} = %{version}-%{release}
 # [D-051] CO-RE e o motor padrao: libbpf e o objeto pronto, sem compilador e sem
 # cabecalhos no host. BCC e kernel-devel ficam como reserva para kernel sem BTF.
+%if 0%{?suse_version}
 Requires:       libbpf1
+%else
+Requires:       libbpf
+%endif
 Requires:       binutils
 Recommends:     python3-bcc
 Recommends:     kernel-devel
@@ -98,8 +113,9 @@ agent never holds the private key: a compromised host cannot read what has
 already been collected on it.
 
 # ------------------------------------------------------------------------------
-# SUBPACOTE: SERVIDOR
+# SUBPACOTE: SERVIDOR (so SUSE)
 # ------------------------------------------------------------------------------
+%if 0%{?suse_version}
 %package server
 Summary:        Sys-Inspector central server (fleet, ingestion, reports)
 BuildArch:      noarch
@@ -113,6 +129,7 @@ renders the forensic reports.
 Requires no eBPF and no kernel headers. The server never opens a connection to
 an agent; agents ask and write, which is what allows the inspected host to keep
 no listening service.
+%endif
 
 # ------------------------------------------------------------------------------
 # SUBPACOTE: CENARIOS DE TESTE
@@ -142,14 +159,21 @@ each scenario is declared alongside it.
 %setup -q
 
 %build
+%if 0%{?suse_version}
 %python3_build
+%else
+%{__python3} setup.py build
+%endif
+# [F-081] bpftool fica em /usr/sbin, fora do PATH do usuario de construcao do
+# OBS: chamado pelo caminho encontrado.
+BPFTOOL=$(command -v bpftool || echo /usr/sbin/bpftool)
 # [D-051] Objeto CO-RE das sondas. vmlinux.h vem do BTF do kernel da maquina de
 # construcao; o CO-RE ajusta os deslocamentos no host na hora da carga. Sem BTF
 # aqui o objeto nao e gerado e o agente usa o BCC (o log e o relatorio dizem).
 # [AUD-121] Sem BTF nenhum, a construcao PARA: um pacote agent sem o objeto
 # CO-RE passaria por bom e o agente cairia sempre no BCC sem ninguem saber.
 if [ -r /sys/kernel/btf/vmlinux ]; then
-    make -C src/probes/core
+    make -C src/probes/core BPFTOOL="$BPFTOOL"
 else
     VMLINUX_XZ=$(ls /boot/vmlinux-*.xz 2>/dev/null | head -n 1)
     if [ -z "$VMLINUX_XZ" ]; then
@@ -157,16 +181,20 @@ else
         exit 1
     fi
     xz -dc "$VMLINUX_XZ" > vmlinux.bruto
-    bpftool btf dump file vmlinux.bruto format c > src/probes/core/vmlinux.h
+    "$BPFTOOL" btf dump file vmlinux.bruto format c > src/probes/core/vmlinux.h
     rm -f vmlinux.bruto
-    make -C src/probes/core
+    make -C src/probes/core BPFTOOL="$BPFTOOL"
 fi
 test -s src/probes/core/base_trace.bpf.o
 
 %install
+%if 0%{?suse_version}
 %python3_install
 # Fix duplicate files if any
 %fdupes %{buildroot}%{python3_sitelib}
+%else
+%{__python3} setup.py install -O1 --skip-build --root %{buildroot}
+%endif
 
 # Create FHS state and log directories
 mkdir -p %{buildroot}/etc/sys-inspector
@@ -181,17 +209,23 @@ fi
 if [ -f %{buildroot}/etc/systemd/system/sys-inspector-server.service ]; then
     mv %{buildroot}/etc/systemd/system/sys-inspector-server.service %{buildroot}%{_unitdir}/
 fi
+# Objeto CO-RE no subpacote agent (procurado tambem aqui por backend_core.py).
+mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
+install -m 0644 src/probes/core/base_trace.bpf.o %{buildroot}%{_prefix}/lib/sys-inspector/
+%if 0%{?suse_version}
 # SUSE convention: rc symlink for the service (rcsys-inspector -> service),
 # fixes rpmlint suse-missing-rclink. O diretorio vem antes dos dois links: o
 # link do servidor era criado antes dele e o rpmbuild parava (AUD-050).
 mkdir -p %{buildroot}%{_sbindir}
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}
-# Objeto CO-RE no subpacote agent (procurado tambem aqui por backend_core.py).
-mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
-install -m 0644 src/probes/core/base_trace.bpf.o %{buildroot}%{_prefix}/lib/sys-inspector/
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
+%else
+# Sem subpacote server fora de SUSE: a unit dele nao e empacotada.
+rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
+%endif
 
 # A unit do agente e do subpacote agent (AUD-121).
+%if 0%{?suse_version}
 %pre agent
 %service_add_pre sys-inspector.service
 
@@ -203,7 +237,18 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 
 %postun agent
 %service_del_postun sys-inspector.service
+%else
+%post agent
+%systemd_post sys-inspector.service
 
+%preun agent
+%systemd_preun sys-inspector.service
+
+%postun agent
+%systemd_postun_with_restart sys-inspector.service
+%endif
+
+%if 0%{?suse_version}
 %pre server
 %service_add_pre sys-inspector-server.service
 
@@ -215,6 +260,7 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 
 %postun server
 %service_del_postun sys-inspector-server.service
+%endif
 
 # ------------------------------------------------------------------------------
 # ARQUIVOS
@@ -247,12 +293,14 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 %defattr(-,root,root,-)
 %{_prefix}/lib/sys-inspector/
 %{_unitdir}/sys-inspector.service
+%if 0%{?suse_version}
 %{_sbindir}/rcsys-inspector
 
 %files server
 %defattr(-,root,root,-)
 %{_unitdir}/sys-inspector-server.service
 %{_sbindir}/rcsys-inspector-server
+%endif
 
 %files scenarios
 %defattr(-,root,root,-)

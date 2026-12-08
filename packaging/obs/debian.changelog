@@ -1,0 +1,5 @@
+sys-inspector (2.0.0-1) unstable; urgency=medium
+
+  * Debian and Ubuntu packages of the agent and the test scenarios.
+
+ -- Mario Luz <mario.mssl@gmail.com>  Tue, 08 Dec 2026 12:00:00 -0300
