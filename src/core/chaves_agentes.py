@@ -25,6 +25,7 @@ ORIGEM_TOFU = "tofu"
 ORIGEM_CADASTRO = "cadastro"
 ORIGEM_APROVADA = "troca aprovada"
 TETO_PEM = 16 * 1024
+TAMANHO_MINIMO = 2048
 
 
 class ErroDeChave(Exception):
@@ -50,6 +51,9 @@ def impressao_do_pem(pem):
         raise ErroDeChave("chave publica ilegivel: %s" % exc)
     if not isinstance(chave, rsa.RSAPublicKey):
         raise ErroDeChave("a assinatura do agente usa RSA; a chave enviada e de outro tipo")
+    # [AUD-203] RSA abaixo de 2048 bits nao sustenta a assinatura.
+    if chave.key_size < TAMANHO_MINIMO:
+        raise ErroDeChave("chave RSA de %d bits; o minimo e %d" % (chave.key_size, TAMANHO_MINIMO))
     der = chave.public_bytes(encoding=serialization.Encoding.DER,
                              format=serialization.PublicFormat.SubjectPublicKeyInfo)
     return "sha256:" + hashlib.sha256(der).hexdigest()
@@ -114,16 +118,17 @@ class ChavesDosAgentes(object):
                      else ORIGEM_APROVADA, por, existe=bool(atual))
         return impressao
 
-    def primeiro_uso(self, agent_uuid, pem, impressao_esperada=None):
+    def primeiro_uso(self, agent_uuid, pem, registro):
         """
         Chave enviada pelo agente junto da captura. Sem chave cadastrada,
         registra (tofu). Com chave igual, nada muda. Com chave diferente, a
         cadastrada fica e a nova vai para pendente. Devolve "registrada",
         "igual", "pendente" ou "recusada".
 
-        PARAMETER impressao_esperada: a impressao gravada no registro da
-            captura; chave que nao bate com ela e recusada, para a primeira
-            captura nao cadastrar uma chave que nao foi a que assinou.
+        PARAMETER registro: o registro de custodia da captura. [AUD-202] A
+            chave so e aceita (cadastrada ou posta como pendente) quando a
+            impressao do registro e a dela e a assinatura do registro confere
+            com ela (prova de posse da chave privada).
         """
         if not pem:
             return "recusada"
@@ -131,7 +136,14 @@ class ChavesDosAgentes(object):
             impressao = impressao_do_pem(pem)
         except ErroDeChave:
             return "recusada"
-        if impressao_esperada and impressao != impressao_esperada:
+        registro = registro or {}
+        if not registro.get("agent_key_fingerprint") or \
+                impressao != registro.get("agent_key_fingerprint"):
+            return "recusada"
+        from src.core.custody import conferir_assinatura, SIG_VERIFICADA
+        texto = pem if isinstance(pem, str) else pem.decode("ascii", "replace")
+        posse = conferir_assinatura(registro, {"pem": texto, "impressao": impressao})
+        if posse.get("signature_status") != SIG_VERIFICADA:
             return "recusada"
         atual = self.chave(agent_uuid)
         if not atual:
@@ -140,6 +152,8 @@ class ChavesDosAgentes(object):
                 return "registrada"
             except sqldb.ErroDeIntegridade:
                 atual = self.chave(agent_uuid)
+                if not atual:
+                    return "recusada"
         if atual["impressao"] == impressao:
             return "igual"
         if atual["pendente_impressao"] != impressao:

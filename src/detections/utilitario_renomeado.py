@@ -39,11 +39,33 @@ MAX_CANDIDATOS = 8
 
 
 def _sha256(arquivo):
-    h = hashlib.sha256()
-    with open(arquivo, "rb") as arq:
-        for bloco in iter(lambda: arq.read(1024 * 1024), b""):
-            h.update(bloco)
-    return h.hexdigest()
+    """
+    [AUD-204] Abre sem bloquear (FIFO nao trava), confere no descritor aberto
+    que e arquivo regular (sem janela entre stat e open) e le no maximo
+    MAX_BYTES. Levanta OSError fora disso.
+    """
+    fd = os.open(arquivo, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("nao e arquivo regular: %s" % arquivo)
+        if st.st_size > MAX_BYTES:
+            raise OSError("maior que %d bytes: %s" % (MAX_BYTES, arquivo))
+        h, lidos = hashlib.sha256(), 0
+        with os.fdopen(fd, "rb") as arq:
+            fd = None
+            while lidos < MAX_BYTES:
+                bloco = arq.read(min(1024 * 1024, MAX_BYTES - lidos))
+                if not bloco:
+                    break
+                h.update(bloco)
+                lidos += len(bloco)
+            if arq.read(1):
+                raise OSError("cresceu alem de %d bytes: %s" % (MAX_BYTES, arquivo))
+        return h.hexdigest()
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def indice_do_sistema(contexto):

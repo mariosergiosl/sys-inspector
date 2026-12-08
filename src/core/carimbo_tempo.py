@@ -188,9 +188,30 @@ def ler_tstinfo(token):
     campos = _filhos(tst, ini, fim)
     if len(campos) < 5:
         raise ErroDeCarimbo("TSTInfo incompleto")
+    # [AUD-205] Estrutura conferida antes de indexar: DER malformado vira
+    # ErroDeCarimbo, nunca IndexError.
+    if campos[2][0] != 0x30:
+        raise ErroDeCarimbo("messageImprint fora do formato DER esperado")
     imp = _filhos(tst, campos[2][1], campos[2][2])
+    if len(imp) < 2 or imp[0][0] != 0x30 or imp[1][0] != 0x04:
+        raise ErroDeCarimbo("messageImprint incompleto")
     alg = _filhos(tst, imp[0][1], imp[0][2])
+    if len(alg) < 1:
+        raise ErroDeCarimbo("algoritmo do messageImprint ausente")
+    if campos[4][0] != 0x18:
+        raise ErroDeCarimbo("genTime fora do formato DER esperado")
+    # [AUD-200] nonce (RFC 3161, 2.4.2): primeiro INTEGER depois do genTime
+    # (accuracy e ordering, opcionais, vem antes; tsa [0] e extensions [1],
+    # depois). None quando a TSA nao devolveu nonce.
+    nonce = None
+    for c in campos[5:]:
+        if c[0] == 0x02:
+            nonce = int.from_bytes(tst[c[1]:c[2]], "big", signed=True)
+            break
+        if c[0] in (0xA0, 0xA1):
+            break
     return {
+        "nonce": nonce,
         "politica": _oid(tst[campos[1][1]:campos[1][2]]),
         "algoritmo": "sha256" if tst[alg[0][3]:alg[0][2]] == _OID_SHA256
         else _oid(tst[alg[0][1]:alg[0][2]]),
@@ -314,6 +335,11 @@ def obter_carimbo(registro, cfg, enviar=None, agora=None):
         if info["digest"] != alvo:
             return dict(base, status=RECUSADO,
                         erro="o token da TSA nao cobre o digest pedido")
+        # [AUD-200] RFC 3161, 2.4.2: o nonce do token tem de ser o do pedido;
+        # ausente ou diferente, a resposta pode ser repeticao de outra.
+        if info["nonce"] != nonce:
+            return dict(base, status=RECUSADO,
+                        erro="o token da TSA nao traz o nonce do pedido")
         return dict(base, status=CARIMBADO, gen_time_utc=info["gen_time_utc"],
                     serial=str(info["serial"]), politica=info["politica"],
                     nonce=str(nonce), token_b64=base64.b64encode(token).decode("ascii"))
@@ -358,7 +384,9 @@ def conferir_carimbo(registro, ca_cert="", openssl=None):
     pasta = tempfile.mkdtemp(prefix="si_tsa_")
     try:
         arq = os.path.join(pasta, "token.der")
-        with open(arq, "wb") as f:
+        # [AUD-205] token gravado so para o dono (0600).
+        fd = os.open(arq, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
             f.write(token)
         r = subprocess.run([binario, "ts", "-verify", "-digest", alvo, "-token_in",
                             "-in", arq, "-CAfile", ca_cert],
@@ -395,6 +423,8 @@ class FilaDeCarimbos(object):
         self.enviar = enviar
         self.fila = queue.Queue(maxsize=teto)
         self.contadores = {"carimbado": 0, "falha": 0, "descartado": 0}
+        # [AUD-205] contadores mudados pela ingestao e pela thread da fila.
+        self._trava = threading.Lock()
         self._thread = threading.Thread(target=self._laco, name="tsa", daemon=True)
         self._thread.start()
 
@@ -404,7 +434,7 @@ class FilaDeCarimbos(object):
             self.fila.put_nowait(snap_id)
             return True
         except queue.Full:
-            self.contadores["descartado"] += 1
+            self._contar("descartado")
             LOG.error("[TSA] Fila cheia: captura %s sem carimbo", snap_id)
             return False
 
@@ -418,11 +448,15 @@ class FilaDeCarimbos(object):
         conferencia = conferir_carimbo(registro, self.cfg.get("ca_cert"))
         self.db.set_custody_timestamp(snap_id, carimbo, conferencia)
         if carimbo.get("status") == CARIMBADO:
-            self.contadores["carimbado"] += 1
+            self._contar("carimbado")
         else:
-            self.contadores["falha"] += 1
+            self._contar("falha")
             LOG.warning("[TSA] Captura %s sem carimbo: %s", snap_id, carimbo.get("erro"))
         return carimbo
+
+    def _contar(self, chave):
+        with self._trava:
+            self.contadores[chave] += 1
 
     def _laco(self):
         while True:

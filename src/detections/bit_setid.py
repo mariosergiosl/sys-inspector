@@ -13,7 +13,7 @@
 # ==============================================================================
 
 from src.core.findings import Finding, SEV_MEDIUM, SRC_HEURISTIC, CONF_PROBABLE, make_referral
-from src.detections._comum import nome_do_programa, descricao_do_processo
+from src.detections._comum import nome_do_programa, programa_instalado, descricao_do_processo
 
 META = {
     "nome": "bit_setid",
@@ -37,7 +37,9 @@ def detectar(contexto):
         if not isinstance(no, dict):
             continue
         mudancas = [m for m in (no.get("setid_changes") or []) if m]
-        if not mudancas or nome_do_programa(no) in GERENCIADORES:
+        # [AUD-201] So o gerenciador instalado num diretorio do sistema fica
+        # de fora; /tmp/rpm ou /dev/shm/dpkg continuam sendo achado.
+        if not mudancas or programa_instalado(no) in GERENCIADORES:
             continue
         achados.append(Finding(
             title="Setuid or setgid bit set by %s" % (nome_do_programa(no) or "pid %s" % pid),

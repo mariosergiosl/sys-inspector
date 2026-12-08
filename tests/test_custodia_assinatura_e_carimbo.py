@@ -67,7 +67,7 @@ def chaves(tmp_path):
 def test_assinatura_valida(par, chaves):
     chave, pem = par
     reg = _registro(chave, pem)
-    assert chaves.primeiro_uso("ag-1", pem, reg["agent_key_fingerprint"]) == "registrada"
+    assert chaves.primeiro_uso("ag-1", pem, reg) == "registrada"
     r = custody.conferir_assinatura(reg, chaves.chave("ag-1"))
     assert r["signature_status"] == custody.SIG_VERIFICADA
     assert r["impressao_verificada"] == impressao_do_pem(pem)
@@ -89,7 +89,7 @@ def test_chave_divergente_nunca_substitui(par, chaves):
     chaves.cadastrar("ag-1", pem, "teste")
     chave2, pem2 = _par()
     reg2 = _registro(chave2, pem2)
-    assert chaves.primeiro_uso("ag-1", pem2, reg2["agent_key_fingerprint"]) == "pendente"
+    assert chaves.primeiro_uso("ag-1", pem2, reg2) == "pendente"
     guardada = chaves.chave("ag-1")
     assert guardada["impressao"] == impressao_do_pem(pem)
     assert guardada["pendente_impressao"] == impressao_do_pem(pem2)
@@ -108,7 +108,7 @@ def test_chave_divergente_nunca_substitui(par, chaves):
 def test_primeiro_uso_recusa_chave_que_nao_assinou(par, chaves):
     _chave, pem = par
     _c2, pem2 = _par()
-    assert chaves.primeiro_uso("ag-1", pem2, impressao_do_pem(pem)) == "recusada"
+    assert chaves.primeiro_uso("ag-1", pem2, _registro(*par)) == "recusada"
     assert chaves.chave("ag-1") is None
 
 

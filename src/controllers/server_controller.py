@@ -6849,7 +6849,7 @@ class ServerController:
                 try:
                     if payload.get("agent_public_key"):
                         self.chaves.primeiro_uso(agent_uuid, payload["agent_public_key"],
-                                                 registro.get("agent_key_fingerprint"))
+                                                 registro)
                     assinatura = conferir_assinatura(registro, self.chaves.chave(agent_uuid))
                 except Exception as e:
                     self.logger.error("[CUSTODY] Signature check failed for %s: %s",

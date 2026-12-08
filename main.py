@@ -445,7 +445,9 @@ def executar_chaves_dos_agentes(args, config):
         if args.register_agent_key:
             uuid, arquivo = args.register_agent_key
             with open(arquivo, "r") as arq:
-                pem = arq.read(16 * 1024)
+                pem = arq.read(16 * 1024 + 1)
+            if len(pem) > 16 * 1024:
+                raise ErroDeChave("arquivo de chave maior que 16 KB")
             impressao = chaves.cadastrar(uuid, pem, "linha de comando", substituir=args.force)
             print("Chave cadastrada para %s: %s" % (uuid, impressao))
             return 0
