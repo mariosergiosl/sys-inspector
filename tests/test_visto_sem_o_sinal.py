@@ -75,3 +75,13 @@ def test_utilitario_renomeado(tmp_path):
     assert len(achados) == 1
     assert achados[0].technique == "T1036.003" and achados[0].evidence["original"] == "/usr/bin/sleep"
     assert achados[0].evidence["pid"] == "50"
+
+
+def test_toda_sonda_f436_do_script_tem_linha_na_conferencia():
+    """Na captura 1777 o probe_f436_kexec_file rodou e nao tinha linha na tabela."""
+    import re
+    from src.core.detection_check import ARTEFATOS
+    raiz = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    chaos = open(os.path.join(raiz, "tools", "chaos_maker.sh"), encoding="utf-8").read()
+    sondas = set(re.findall(r"(probe_f436_[a-z_]+)\.py", chaos))
+    assert sondas and sondas <= set(a[0] for a in ARTEFATOS)

@@ -43,6 +43,7 @@ ARTEFATOS = (
     ("victim_loader", "", "processo congelado pelo falso EDR"),
     # [F-436] Sete sondas de baixa frequencia (MODULE 7.8 do cenario).
     ("probe_f436_execveat", "EXECVEAT", "execucao por descritor (memfd)", ""),
+    ("probe_f436_kexec_file", "KEXEC_LOAD", "kexec_file_load de kernel do cenario", ""),
     ("probe_f436_setuid", "SETID_BIT", "bit setuid em arquivo do cenario", ""),
     ("probe_f436_uring_uffd", "KERNEL_PRIMITIVE", "io_uring e userfaultfd", ""),
     ("probe_f436_vm_writev", "MEM_ACCESS", "escrita na memoria de outro processo", ""),
