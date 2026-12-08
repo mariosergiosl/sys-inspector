@@ -16,7 +16,7 @@ ALTURA_DO_MENU = 34
 
 CSS_VARIAVEIS = (
     ":root{--bg:#121212;--fg:#e0e0e0;--acc:#0078d4;--red:#ff6b6b;--grn:#51cf66;"
-    "--yel:#fcc419;--pur:#b180ff;--gry:#777;--drk:#252526;--border:#333;--cyn:#4ec9b0;"
+    "--yel:#fcc419;--pur:#b180ff;--gry:#949494;--acc-txt:#4da3ff;--drk:#252526;--border:#333;--cyn:#4ec9b0;"
     "--si-fonte:'Segoe UI','Roboto',sans-serif;--si-fonte-mono:Consolas,monospace;"
     "--si-texto:13px;--si-texto-pequeno:12px;--si-texto-mini:10px;"
     "--si-esp-1:4px;--si-esp-2:8px;--si-esp-3:12px;--si-esp-4:16px;"

@@ -375,7 +375,7 @@ fi
 #--- Trava de gateway --------------------------------------------------
 # O caos de rede e de firewall e transitorio, mas no host que roteia o lab
 # ele derruba TODOS os outros agentes ao mesmo tempo, e o operador perde
-# justamente a frota que iria observar. Quem dispara pelo botao da tela nao
+# justamente os hosts que iria observar. Quem dispara pelo botao da tela nao
 # tem como saber em qual host esta clicando.
 #
 # A trava vive AQUI, no script canonico, e nao apenas no wrapper: os dois
@@ -387,7 +387,7 @@ fi
 LAB_GATEWAY_IP="${LAB_GATEWAY_IP:-192.168.56.200}"
 if [ "${SAFE_ON_GATEWAY:-0}" = "1" ] \
    && ip -o addr 2>/dev/null | grep -q "${LAB_GATEWAY_IP}"; then
-    # Revisto em 2026-11-23 (decisao do Mario: o cenario roda tudo). O unico
+    # Revisto em 2026-11-23 (decisao: o cenario roda tudo). O unico
     # passo que afeta os outros hosts e o atraso e a perda de pacotes (tc
     # netem) na interface de saida; no gateway ele vai para a interface local.
     # Os geradores de trafego miram 127.0.0.1 e a regra de firewall so derruba
@@ -779,7 +779,7 @@ if [ "$ENABLE_PROBES" = "true" ]; then
 
     escreve_probe_lib
 
-    # [2026-08-18, achado do Mario] Ate aqui os 12 sinais rodavam em UM
+    # [2026-08-18] Ate aqui os 12 sinais rodavam em UM
     # processo so (threads dentro do mesmo artifact_probes.py). Funciona,
     # mas concentra tudo numa unica linha da arvore: um bug de atribuicao
     # por processo (ex.: tag vazando para o PID errado) fica mascarado,
@@ -1009,7 +1009,7 @@ fi
 # --------------------------------------------------------------------------------------
 # MODULE 7.6: SINAIS DO LOTE 2 (C-022 SNI, C-023 mount/pivot_root, C-037 rootkit)
 # --------------------------------------------------------------------------------------
-# Mesma regra do MODULE 7.5, pelo mesmo motivo (achado do Mario em 2026-08-18):
+# Mesma regra do MODULE 7.5, pelo mesmo motivo (achado em 2026-08-18):
 # cada sinal roda em PROCESSO PROPRIO, com nome autoexplicativo. Sinal
 # concentrado num processo so mascara erro de atribuicao, porque aquele PID
 # "deveria mesmo" ter todos os badges.

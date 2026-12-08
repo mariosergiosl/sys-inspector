@@ -94,7 +94,7 @@ def _format_security_context(ctx):
 
     if ":" in ctx and len(ctx.split(":")) >= 3:
         tooltip = "SELinux Context:\nUser : Role : Type : Level"
-        return f"<span style='color:var(--acc);cursor:help' title='{tooltip}'>[SELinux]</span> {ctx}"
+        return f"<span style='color:var(--acc-txt);cursor:help' title='{tooltip}'>[SELinux]</span> {ctx}"
 
     if "/" in ctx or "(" in ctx:
         tooltip = "AppArmor Profile:\nName (Mode)"
@@ -569,7 +569,7 @@ def _render_ancestry(node, tree):
     parts = []
     for depth, item in enumerate(chain):
         is_self = (item.pid == node.pid)
-        style = ("color:var(--acc); font-weight:bold"
+        style = ("color:var(--acc-txt); font-weight:bold"
                  if is_self else "color:#bbb")
         arrow = "" if depth == 0 else "<span style='color:#949494'> &rarr; </span>"
         parts.append(f"{arrow}<span style='{style}' title='PID {item.pid}'>"
@@ -864,7 +864,7 @@ def _get_details_html(node, mounts, tree=None):
     role_style = ""
     if node.is_inspector:
         role_val = "Security Inspector (EDR/AV)"
-        role_style = "color:var(--acc); font-weight:bold"
+        role_style = "color:var(--acc-txt); font-weight:bold"
 
     role_tooltip = "Standard: Normal application.\nInspector: Security tool monitoring other processes via Fanotify."
     html += f"<tr><td class='ctx-lbl' style='{role_style}' title='{role_tooltip}'>Process Role <span style='cursor:help;font-size:10px;border:1px solid #555;border-radius:50%;width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center'>?</span>:</td><td class='ctx-val' style='{role_style}'>{role_val}</td></tr>"

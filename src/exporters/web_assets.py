@@ -161,7 +161,7 @@ LEGEND_HTML = ("""
 # 2. CSS STYLES (Supports New Badges & Dark Theme)
 # ------------------------------------------------------------------------------
 CSS_BASE = r"""
-:root { --bg:#121212; --fg:#e0e0e0; --acc:#0078d4; --red:#ff6b6b; --grn:#51cf66; --yel:#fcc419; --pur:#b180ff; --gry:#777; --drk:#252526; --border:#333; --cyn:#4ec9b0; }
+:root { --bg:#121212; --fg:#e0e0e0; --acc:#0078d4; --red:#ff6b6b; --grn:#51cf66; --yel:#fcc419; --pur:#b180ff; --gry:#949494;--acc-txt:#4da3ff; --drk:#252526; --border:#333; --cyn:#4ec9b0; }
 /* [F-239] Antes 20px em volta do corpo inteiro. Numa tela cuja informacao e
    horizontal (a arvore de comando trunca com "..."), essa moldura era largura
    tirada do que se le. O topo e a base ficam em zero porque a barra grudada ja
@@ -303,7 +303,7 @@ body {
     box-shadow: 0 5px 15px rgba(0,0,0,0.5);
 }
 .hdr { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; }
-.title h1 { margin:0; font-weight:300; font-size:26px; color:var(--acc); letter-spacing:-0.5px; }
+.title h1 { margin:0; font-weight:300; font-size:26px; color:var(--acc-txt); letter-spacing:-0.5px; }
 .title span { font-size:0.6em; color:#949494; margin-left:10px; }
 .subtitle { color:var(--gry); font-size:0.85em; text-transform:uppercase; letter-spacing:2px; margin-top:4px; font-weight:bold; }
 .meta { text-align:right; color:#888; font-size:0.9em; }
@@ -311,7 +311,7 @@ body {
 /* --- CARDS --- */
 .inv { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:15px; margin-bottom:15px; }
 .card { background:var(--drk); border:1px solid #444; padding:12px; border-radius:4px; display:flex; flex-direction:column; }
-.card h3 { margin:0 0 10px 0; border-bottom:1px solid #444; color:var(--acc); font-size:11px; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center; }
+.card h3 { margin:0 0 10px 0; border-bottom:1px solid #444; color:var(--acc-txt); font-size:11px; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center; }
 .kv { display:grid; grid-template-columns: 140px 1fr; gap:10px; border-bottom:1px solid #2a2a2a; padding-bottom:2px; align-items:baseline; }
 .kv:last-child { border-bottom: none; }
 .kv-k { color:var(--gry); font-weight:normal; } .kv-v { font-weight:600; color:#ddd; word-break:break-all; }
@@ -375,7 +375,7 @@ body {
 /* --- TOPOLOGY STYLES --- */
 .disk-root { margin-bottom: 5px; border-bottom: 1px solid #333; padding-bottom: 5px; }
 .disk-header { display: flex; align-items: center; gap: 10px; font-weight: bold; }
-.disk-icon { color: var(--acc); cursor: pointer; font-family: monospace; font-size: 14px; border: 1px solid #444; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 3px; background: #333; }
+.disk-icon { color: var(--acc-txt); cursor: pointer; font-family: monospace; font-size: 14px; border: 1px solid #444; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 3px; background: #333; }
 .disk-details { display: none; margin-left: 20px; margin-top: 5px; border-left: 1px solid #444; padding-left: 10px; font-size: 0.9em; color: #bbb; }
 .disk-details.show { display: block; }
 .disk-part { margin-top: 3px; }
@@ -385,7 +385,7 @@ body {
 .btn-print-disk:hover { background: var(--acc); color: white; border-color: var(--acc); }
 
 .net-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; font-size: 0.95em; margin-bottom: 5px; }
-.net-iface { font-weight: bold; color: var(--acc); }
+.net-iface { font-weight: bold; color: var(--acc-txt); }
 .net-gw-dns { margin-top: 8px; border-top: 1px dashed #444; padding-top: 4px; font-size: 0.9em; color: #888; }
 
 /* --- BADGES & ICONS --- */
@@ -519,7 +519,7 @@ th { text-align:left; background:#2d2d30; padding:10px 5px; border-bottom:2px so
 td { padding:6px 5px; border-bottom:1px solid #2a2a2a; vertical-align:middle; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .row:hover { background:#2a2d2e; cursor:pointer; }
 .row.warn { background:rgba(244,135,113,0.08); border-left:3px solid var(--red); }
-.exp { color:var(--acc); font-weight:bold; display:inline-block; width:16px; height:16px; line-height:14px; text-align:center; background:#333; border:1px solid #555; border-radius:3px; cursor:pointer; }
+.exp { color:var(--acc-txt); font-weight:bold; display:inline-block; width:16px; height:16px; line-height:14px; text-align:center; background:#333; border:1px solid #555; border-radius:3px; cursor:pointer; }
 .hidden { display:none; }
 tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 /* A celula de detalhe usa colspan e atravessa a tabela inteira: ela nao
@@ -527,7 +527,7 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
    ser a da coluna Command Tree e o painel encolhe. */
 .det-cell { width:auto; background:#151515; border-left:3px solid var(--acc); padding:20px; white-space:normal; }
 .det-blk { margin-bottom:15px; border-bottom:1px solid #333; padding-bottom:10px; }
-.det-title { color:var(--acc); font-weight:bold; margin-bottom:8px; display:block; font-size:1.1em; border-bottom:1px solid #444; padding-bottom:2px; }
+.det-title { color:var(--acc-txt); font-weight:bold; margin-bottom:8px; display:block; font-size:1.1em; border-bottom:1px solid #444; padding-bottom:2px; }
 .ctx-tbl { width:100%; border-spacing:0; }
 .ctx-lbl { color:#949494; width:150px; vertical-align:top; }
 .ctx-val { color:#ccc; font-family:'Consolas',monospace; white-space: pre-wrap; word-break: break-all; }
@@ -551,7 +551,7 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
    alcancavel porque o popup nao depende mais de onde o botao esta na
    pagina nem do mouse continuar sobre ele. */
 .score-legend-wrapper { position: relative; display: inline-flex; align-items: center; justify-content: center; margin-left: 8px; vertical-align: middle; }
-.legend-icon { background: var(--drk); border: 1px solid var(--acc); color: var(--acc); width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 12px; cursor: pointer; }
+.legend-icon { background: var(--drk); border: 1px solid var(--acc); color: var(--acc-txt); width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 12px; cursor: pointer; }
 .legend-backdrop {
     display: none; position: fixed; inset: 0; z-index: 9998;
     background: rgba(0,0,0,0.6);
@@ -571,7 +571,7 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     color: #888; font-size: 16px; font-weight: bold; line-height: 1;
 }
 .legend-close:hover { color: var(--red); }
-.score-tooltip h4 { margin: 0 0 8px 0; color: var(--acc); border-bottom: 1px solid #333; padding-bottom: 4px; font-size: 12px; text-transform: uppercase; padding-right: 20px; }
+.score-tooltip h4 { margin: 0 0 8px 0; color: var(--acc-txt); border-bottom: 1px solid #333; padding-bottom: 4px; font-size: 12px; text-transform: uppercase; padding-right: 20px; }
 .score-tooltip table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 /* [FIX] O 'td { white-space:nowrap; text-overflow:ellipsis }' global (regra da
    arvore de processos) vazava para esta tabela e cortava rotulo e severidade
@@ -614,7 +614,7 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     user-select: none;
 }
 .tab:hover { color: #ddd; background: #2a2d2e; }
-.tab-active { color: var(--acc); background: #252526; border-color: #444; margin-bottom: -2px; }
+.tab-active { color: var(--acc-txt); background: #252526; border-color: #444; margin-bottom: -2px; }
 .tab-count {
     display: inline-block; min-width: 16px; padding: 1px 5px; margin-left: 5px;
     background: var(--red); color: #fff; border-radius: 8px; font-size: 10px;
@@ -738,7 +738,7 @@ tr.vuln-destaque td { background:#23344a !important;
 .read-guide .rg-lbl { color: #a0a0a0; text-transform: uppercase; letter-spacing: 1px; font-size: 10px; }
 .read-guide .rg-step { cursor: pointer; padding: 2px 6px; border-radius: 3px; transition: 0.15s; }
 .read-guide .rg-step:hover { background: #2d2d2d; color: #eee; }
-.read-guide .rg-step b { color: var(--acc); margin-right: 4px; }
+.read-guide .rg-step b { color: var(--acc-txt); margin-right: 4px; }
 .read-guide .rg-step em { color: #a0a0a0; font-style: normal; margin-left: 4px; }
 .read-guide .rg-arrow { color: #949494; }
 /* Tecnica citada por um achado, clicada para pivotar de volta aos achados. */
@@ -769,7 +769,7 @@ tr.vuln-destaque td { background:#23344a !important;
     font-weight:bold; font-size:10px; white-space:nowrap; font-family:inherit; }
 /* Destaque temporario da tecnica alvo, ao pivotar do achado para a aba ATT&CK. */
 .atk-flash { box-shadow: 0 0 0 2px var(--yel); transition: box-shadow 0.3s; }
-.fnd-ev-title { color: var(--acc); font-size: 10px; text-transform: uppercase; font-weight: bold; margin: 8px 0 4px 0; }
+.fnd-ev-title { color: var(--acc-txt); font-size: 10px; text-transform: uppercase; font-weight: bold; margin: 8px 0 4px 0; }
 .fnd-ev-row { display: flex; gap: 8px; margin-bottom: 3px; align-items: flex-start; }
 .fnd-ev-k { color: #888; font-size: 11px; min-width: 90px; font-family: monospace; }
 .fnd-ev-v {
@@ -833,7 +833,7 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
 }
 .atk-tactic { color: #999; font-size: 12px; margin-top: 6px; }
 .atk-desc { color: #ccc; font-size: 13.5px; margin-top: 8px; line-height: 1.65; }
-.atk-link { color: var(--acc); font-size: 10px; text-decoration: none; display: inline-block; margin-top: 6px; }
+.atk-link { color: var(--acc-txt); font-size: 10px; text-decoration: none; display: inline-block; margin-top: 6px; }
 .atk-link:hover { text-decoration: underline; }
 
 /* Impressao (botao Save PDF). A tela ocupa a janela e so a arvore rola; no

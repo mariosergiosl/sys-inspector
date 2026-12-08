@@ -62,3 +62,52 @@ def test_molde_so_casa_o_no_inteiro():
 
 def test_pagina_vazia():
     assert traduzir_html("", "en") == "" and traduzir_html(None, "en") == ""
+
+
+def test_aud195_texto_longo_sem_casamento_nao_trava():
+    """AUD-195: ~2 KB num no de texto levava mais de 12 s pelos moldes."""
+    import time
+    from src.core import i18n
+    # Molde de 5 valores ("%sUltimo cenario%s: %s a %s (%s), encerrado"): no
+    # codigo antigo, 1,9 KB assim levavam 8 s num no so.
+    lixo = "Ultimo cenario: " + "x a (y: " * 240 + "z"
+    com_trechos = "(" + " em uso por algum processo, com CVE de acao ou a conferir, com endereco em escuta. " * 3
+    inicio = time.time()
+    for texto in (lixo, lixo[:760], com_trechos, com_trechos[:290]):
+        traduzir_html("<p>%s</p>" % texto, "en")
+        traduzir_html("<a title='%s'>x</a>" % texto[:290], "en")
+    assert time.time() - inicio < 1.0
+    assert i18n._pelo_molde("x" * 301, "en") is None
+
+
+def test_aud195_molde_d_so_casa_numero():
+    assert traduzir_html("<span>abc fora do padrao</span>", "en") == "<span>abc fora do padrao</span>"
+    assert traduzir_html("<span>-3 fora do padrao</span>", "en") == "<span>-3 out of pattern</span>"
+
+
+def test_aud196_script_com_menor_que_nao_desliga_o_resto():
+    pagina = ("<script>if (a<b && c<d) { x(); }</script><h3>Sessao</h3>"
+              "<style>p<q{}</style><p>Senha</p>")
+    en = traduzir_html(pagina, "en")
+    assert "<h3>Session</h3>" in en and "<p>Password</p>" in en
+    assert "if (a<b && c<d) { x(); }" in en
+
+
+def test_aud196_atributo_em_area_de_dado_fica_como_veio():
+    pagina = ("<td title='Ajuda'><span title='Ajuda'>x</span></td>"
+              "<pre><a aria-label='Ajuda'>y</a></pre><a title='Ajuda'>z</a>")
+    en = traduzir_html(pagina, "en")
+    assert en.count("'Ajuda'") == 3 and "title='Help'>z" in en
+
+
+def test_aud197_moldes_imutaveis_e_montados_uma_vez():
+    import threading
+    from src.core import i18n
+    i18n._MOLDES = None
+    vistos = []
+    fios = [threading.Thread(target=lambda: vistos.append(i18n._moldes())) for _ in range(8)]
+    for f in fios:
+        f.start()
+    for f in fios:
+        f.join()
+    assert isinstance(vistos[0], tuple) and all(v is vistos[0] for v in vistos)

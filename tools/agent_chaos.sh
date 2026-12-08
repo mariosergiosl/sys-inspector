@@ -62,7 +62,7 @@ CRON_HIDDEN="/etc/cron.d/.hidden-cron"
 MINER="/dev/shm/miner.sh"
 CHAOS_HOME="/opt/sys-inspector"
 # Endereco do gateway do lab: o host que o possui roteia a rede das outras VMs,
-# entao nao pode rodar o caos de REDE (derrubaria a frota e o proprio SSH).
+# entao nao pode rodar o caos de REDE (derrubaria os hosts e o proprio SSH).
 LAB_GATEWAY_IP="${LAB_GATEWAY_IP:-192.168.56.200}"
 # Absolute path of this script, so the end-of-run cleanup can call it back.
 SELF="$(readlink -f "$0")"

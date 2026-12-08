@@ -201,6 +201,42 @@ def test_texto_das_telas_tem_contraste_minimo():
     assert ruins == {}
 
 
+def _na_impressao(texto, pos):
+    return "@media print" in texto[max(0, pos - 600):pos]
+
+
+def test_variaveis_css_usadas_como_texto_tem_contraste_minimo():
+    """
+    AUD-198: color:var(--...) ficava fora da conferencia; --acc (#0078d4) dava
+    3,68:1 e --gry (#777) 3,72:1 sobre o fundo das telas. Cada variavel e
+    resolvida pela definicao da tela ou, dentro de @media print, pela da
+    impressao, e medida contra o fundo da regra.
+    """
+    textos = {}
+    for pasta, _dirs, arquivos in os.walk(os.path.join(RAIZ, "src")):
+        for nome in arquivos:
+            if nome.endswith(".py"):
+                caminho = os.path.join(pasta, nome)
+                textos[os.path.relpath(caminho, RAIZ)] = io.open(caminho, encoding="utf-8").read()
+    tela, impressao = {}, {}
+    for texto in textos.values():
+        for m in re.finditer(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{3,6})\b", texto):
+            (impressao if _na_impressao(texto, m.start()) else tela).setdefault(m.group(1), m.group(2).lower())
+    assert tela.get("--acc") and tela.get("--gry")
+    ruins, vistos = {}, 0
+    for rel, texto in textos.items():
+        for m in re.finditer(r"(?<![-\w])color\s*:\s*var\((--[\w-]+)\)", texto):
+            vistos += 1
+            imp = _na_impressao(texto, m.start())
+            cor = (impressao if imp else {}).get(m.group(1)) or tela.get(m.group(1))
+            if not cor or cor in EXCECOES:
+                continue
+            fundo = _fundo_da_regra(texto, m.start())
+            if _contraste(cor, fundo) < 4.5:
+                ruins.setdefault(m.group(1), set()).add(rel)
+    assert vistos > 20 and ruins == {}
+
+
 def test_fundo_da_regra_e_o_da_impressao():
     css = "a{color:#111;background:#4ec9b0}"
     assert _fundo_da_regra(css, css.index("color")) == "#4ec9b0"

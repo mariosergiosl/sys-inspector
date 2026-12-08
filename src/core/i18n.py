@@ -106,15 +106,33 @@ def t(texto, idioma=None):
 
 
 # [Rodada I] Trechos do HTML: marcacao, comentario e texto entre elas.
-_PEDACOS_HTML = re.compile(r"(<!--.*?-->|<[^>]*>)", re.S)
+# [AUD-196] script e style entram inteiros, com o conteudo: um "<" de uma
+# comparacao em JavaScript nao abre marcacao nem engole o fechamento.
+_PEDACOS_HTML = re.compile(r"(<!--.*?-->|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|<[^>]*>)",
+                           re.S | re.I)
+_BLOCO_INTEIRO = re.compile(r"^<(script|style)\b.*</\1\s*>$", re.S | re.I)
 _ABRE_FECHA = re.compile(r"^<\s*(/?)\s*([A-Za-z0-9]+)")
 _ATRIBUTO = re.compile(r"""(\s(?:title|placeholder|aria-label)=)(['"])([^'"<>]*)\2""")
 # Dentro destes elementos o texto e dado (coleta, codigo, script), nunca rotulo.
 _SEM_TRADUCAO = ("td", "code", "pre", "script", "style", "textarea", "kbd", "samp")
 
 
-_MOLDES = []
 _VALOR = re.compile(r"%[sd]")
+# [AUD-195] Texto mais longo que isto nao passa pelos moldes: nenhuma frase do
+# catalogo chega perto, e o casamento com varios grupos cresce com o tamanho.
+_MOLDE_TETO = 300
+_MOLDES = None
+_MOLDES_TRAVA = threading.Lock()
+
+
+def _molde_de(chave):
+    """Regex do molde: %d so casa numero, %s casa texto sem quebra de linha."""
+    partes = _VALOR.split(chave)
+    valores = _VALOR.findall(chave)
+    padrao = "^" + re.escape(partes[0])
+    for valor, parte in zip(valores, partes[1:]):
+        padrao += (r"(-?\d+)" if valor == "%d" else r"([^\n]*?)") + re.escape(parte)
+    return re.compile(padrao + "$"), tuple(p for p in partes if p.strip())
 
 
 def _moldes():
@@ -122,25 +140,32 @@ def _moldes():
     Chaves com %s ou %d viram moldes: o no de texto que casa com o molde e
     traduzido e os valores entram como vieram (dado nao se traduz). Molde
     com menos de 8 letras fixas fica de fora, para nao casar com qualquer
-    coisa.
+    coisa. [AUD-197] Montados uma vez, sob trava, numa tupla imutavel.
     """
-    if not _MOLDES:
-        for chave in INGLES:
-            if not _VALOR.search(chave) or "%%" in chave:
-                continue
-            fixo = _VALOR.sub("", chave)
-            if len(re.sub(r"[^A-Za-z]", "", fixo)) < 8:
-                continue
-            partes = _VALOR.split(chave)
-            padrao = "^" + "(.*?)".join(re.escape(p) for p in partes) + "$"
-            _MOLDES.append((re.compile(padrao, re.S), chave))
-        _MOLDES.append((None, None))
-    return [m for m in _MOLDES if m[0] is not None]
+    global _MOLDES
+    if _MOLDES is None:
+        with _MOLDES_TRAVA:
+            if _MOLDES is None:
+                lista = []
+                for chave in INGLES:
+                    if not _VALOR.search(chave) or "%%" in chave:
+                        continue
+                    if len(re.sub(r"[^A-Za-z]", "", _VALOR.sub("", chave))) < 8:
+                        continue
+                    padrao, fixos = _molde_de(chave)
+                    lista.append((padrao, fixos, chave))
+                _MOLDES = tuple(lista)
+    return _MOLDES
 
 
 def _pelo_molde(texto, idioma):
     """Texto traduzido pelo molde que casar, ou None."""
-    for padrao, chave in _moldes():
+    if len(texto) > _MOLDE_TETO:
+        return None
+    for padrao, fixos, chave in _moldes():
+        # [AUD-195] O regex so roda quando todos os trechos fixos estao no texto.
+        if not all(f in texto for f in fixos):
+            continue
         m = padrao.match(texto)
         if m:
             destino = _VALOR.sub("%s", t(chave, idioma))
@@ -162,12 +187,23 @@ def _troca(texto, idioma):
     return _html.escape(novo, quote=False)
 
 
+def _atributo(a, idioma):
+    """title, placeholder ou aria-label traduzido pelo catalogo, ou como veio."""
+    novo = _troca(a.group(3).strip(), idioma) if a.group(3).strip() else None
+    if novo is None:
+        return a.group(0)
+    return "%s%s%s%s" % (a.group(1), a.group(2),
+                         novo.replace(a.group(2), "&#39;" if a.group(2) == "'" else "&quot;"),
+                         a.group(2))
+
+
 def traduzir_html(pagina, idioma=None):
     """
     Troca no HTML pronto, pelo catalogo, cada no de texto e cada title,
     placeholder e aria-label que for por inteiro uma chave (espacos das bordas
-    mantidos). Texto dentro de td, code, pre, script, style, textarea, kbd e
-    samp fica como esta: ali vai dado da coleta, que nunca se traduz.
+    mantidos). Texto e atributos dentro de td, code, pre, script, style,
+    textarea, kbd e samp ficam como estao: ali vai dado da coleta, que nunca
+    se traduz.
     """
     idioma = idioma or atual()
     pedacos = _PEDACOS_HTML.split(pagina or "")
@@ -176,22 +212,19 @@ def traduzir_html(pagina, idioma=None):
         if not pedaco:
             continue
         if i % 2:
+            if pedaco.startswith("<!--") or _BLOCO_INTEIRO.match(pedaco):
+                continue
             m = _ABRE_FECHA.match(pedaco)
-            if not m or pedaco.startswith("<!--"):
+            if not m:
                 continue
             nome = m.group(2).lower()
             if nome in dentro and not pedaco.rstrip().endswith("/>"):
                 dentro[nome] = max(0, dentro[nome] + (-1 if m.group(1) else 1))
-
-            def atributo(a):
-                novo = _troca(a.group(3).strip(), idioma) if a.group(3).strip() else None
-                if novo is None:
-                    return a.group(0)
-                return "%s%s%s%s" % (a.group(1), a.group(2),
-                                     novo.replace(a.group(2), "&#39;" if a.group(2) == "'" else "&quot;"),
-                                     a.group(2))
+            # [AUD-196] Atributo de tag dentro (ou de abertura) de area de dado fica como veio.
+            if any(dentro.values()):
+                continue
             if "title=" in pedaco or "placeholder=" in pedaco or "aria-label=" in pedaco:
-                pedacos[i] = _ATRIBUTO.sub(atributo, pedaco)
+                pedacos[i] = _ATRIBUTO.sub(lambda a: _atributo(a, idioma), pedaco)
             continue
         if any(dentro.values()):
             continue

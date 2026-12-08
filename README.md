@@ -62,7 +62,7 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
   * **Active-state Toolbar:** The report toolbar highlights the sort and filter currently applied.
 * **Dashboard Security:**
   * **HTTPS always:** It is the server's only transport (D-033). Zero manual PKI, a self-signed pair is generated on first start; operator-provided certificates are honored. If TLS cannot be enabled, the server does not start.
-  * **HTTP Basic Authentication (optional, disabled by default):** PBKDF2-hashed credentials.
+  * **Dashboard login, always on:** several users, three profiles, sessions kept on the server, optional second factor and corporate login (OIDC).
   * Details in the "Dashboard Security" section below.
 
 ## Requirements
@@ -341,27 +341,15 @@ every report states which filters it used and which do not apply.
 
 ## Dashboard Security (Authentication & HTTPS)
 
-HTTPS is mandatory: the server has no plaintext path and refuses to start if TLS fails. Responses use TLS 1.2 at minimum and carry the `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` and `Strict-Transport-Security` headers. Basic authentication is optional and disabled by default. Configure it in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section; the certificate and key are read from `server.ssl_cert` and `server.ssl_key` and, when absent, from `network.ssl_cert` and `network.ssl_key`.
+HTTPS is mandatory: the server has no plaintext path and refuses to start if TLS fails. Responses use TLS 1.2 at minimum and carry the `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store, no-cache, must-revalidate`, `Strict-Transport-Security`, `Permissions-Policy` and cross-origin isolation headers. The dashboard login is always on, including on 127.0.0.1; the certificate and key are read from `server.ssl_cert` and `server.ssl_key` and, when absent, from `network.ssl_cert` and `network.ssl_key`.
 
-### HTTP Basic Authentication
+### Dashboard login
 
-1. Generate a password hash (run it on the host that serves the dashboard, so the hash matches its `werkzeug` version):
-
-```bash
-    python3 tools/gen_password.py
-```
-
-2. Paste the result into `config.yaml` and enable it:
-
-```yaml
-    network:
-      auth:
-        enabled: true
-        username: "admin"
-        password_hash: "pbkdf2:sha256:..."
-```
-
-Authentication works over both HTTP and HTTPS. If enabled without a hash, the server fails closed and rejects all requests.
+The login is always on and has no switch. On the first start, `network.auth` (`username` and
+`password_hash`, made with `python3 tools/gen_password.py`) becomes the local emergency administrator; without it,
+`admin` is created with a random password written to a 0600 file (`network.auth.initial_password_file`, by default
+`dashboard-password` next to the server certificate). `network.auth.enabled: false` is ignored and logged. The agent
+routes keep the agent credential. See [docs/en/dashboard_security.md](docs/en/dashboard_security.md).
 
 ### HTTPS (TLS)
 

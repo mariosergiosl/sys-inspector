@@ -55,7 +55,7 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
   * **Barra com Estado Ativo:** A barra do relatório destaca a ordenação e o filtro aplicados no momento.
 * **Segurança do Dashboard:**
   * **HTTPS sempre:** É o único transporte do servidor (D-033). Sem PKI manual, um par autoassinado é gerado na primeira subida; certificados próprios são respeitados. Se o TLS não puder ser ativado, o servidor não sobe.
-  * **Autenticação HTTP Basic (opcional, desligada por padrão):** Credenciais com hash PBKDF2.
+  * **Login do painel, sempre ligado:** vários usuários, três perfis, sessão guardada no servidor, segundo fator opcional e login corporativo (OIDC).
   * Detalhes na seção "Segurança do Dashboard" abaixo.
 
 ## Requisitos
@@ -333,27 +333,16 @@ usou e quais não se aplicam.
 
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
-O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.
+O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store, no-cache, must-revalidate`, `Strict-Transport-Security`, `Permissions-Policy` e os de isolamento entre origens. O login do painel é sempre ligado, inclusive em 127.0.0.1; o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.
 
-### Autenticação HTTP Basic
+### Login do painel
 
-1. Gere o hash da senha (rode na máquina que serve o dashboard, para o hash bater com a versão do `werkzeug` dela):
-
-```bash
-    python3 tools/gen_password.py
-```
-
-2. Cole o resultado no `config.yaml` e habilite:
-
-```yaml
-    network:
-      auth:
-        enabled: true
-        username: "admin"
-        password_hash: "pbkdf2:sha256:..."
-```
-
-A autenticação funciona em HTTP e HTTPS. Se habilitada sem hash, o servidor falha fechado e rejeita todas as requisições.
+O login é sempre ligado e não tem chave para desligar. Na primeira subida, o `network.auth` (`username` e
+`password_hash`, gerado por `python3 tools/gen_password.py`) vira o administrador local de emergência; sem ele, o
+`admin` nasce com senha aleatória gravada num arquivo 0600 (`network.auth.initial_password_file`, por padrão
+`dashboard-password` ao lado do certificado do servidor). `network.auth.enabled: false` é ignorado e registrado no
+log. As rotas dos agentes continuam com a credencial do agente. Ver
+[docs/pt-BR/seguranca_dashboard.md](docs/pt-BR/seguranca_dashboard.md).
 
 ### HTTPS (TLS)
 

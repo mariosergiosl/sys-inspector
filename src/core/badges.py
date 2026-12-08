@@ -78,9 +78,9 @@ TAG_MAP = {
                  "ele: o incidente pode estar no inspector, nao no alvo."),
     "GPU": ("🕹️", "t-gpu", "Accessing GPU Resources", _sig("gpu_miner")),
     "CONTAINER": ("📦", "t-cont", "Containerized Process",
-                  "Processo dentro de um contêiner (identificado pelo "
+                  "Processo dentro de um cont\u00eainer (identificado pelo "
                   "cgroup). Isola do host, mas tambem e o ponto de partida "
-                  "de toda fuga de contêiner: o proximo passo a checar e o "
+                  "de toda fuga de cont\u00eainer: o proximo passo a checar e o "
                   "badge NS_CHANGE (setns/unshare) no mesmo processo ou "
                   "nos descendentes dele."),
     "ZOMBIE": ("🧟", "t-zombie", "Zombie Process", _sig("zombie")),

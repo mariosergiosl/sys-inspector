@@ -299,7 +299,7 @@ def _selo_risco(score):
 # `var(--acc)` e `var(--red)` sem nunca declarar `:root`, entao a borda do botao
 # no hover e o fundo do contador de comandos simplesmente nao pintavam.
 _PALETA = (":root{--bg:#121212;--fg:#e0e0e0;--acc:#0078d4;--red:#ff6b6b;"
-           "--grn:#51cf66;--yel:#fcc419;--gry:#777;--drk:#252526;"
+           "--grn:#51cf66;--yel:#fcc419;--gry:#949494;--acc-txt:#4da3ff;--drk:#252526;"
            "--border:#333;--cyn:#4ec9b0;}")
 
 _CSS_IDENTIDADE = _PALETA + (
@@ -307,7 +307,7 @@ _CSS_IDENTIDADE = _PALETA + (
     "color:var(--fg);font-size:13px;margin:0;padding:0}"
     ".hdr{display:flex;justify-content:space-between;align-items:center;"
     "background:#1a1a1a;border-bottom:2px solid var(--acc);padding:14px 30px}"
-    ".title h1{margin:0;font-weight:300;font-size:26px;color:var(--acc);"
+    ".title h1{margin:0;font-weight:300;font-size:26px;color:var(--acc-txt);"
     "letter-spacing:-0.5px}"
     ".title h1 span{font-size:0.6em;color:#949494;margin-left:10px}"
     ".subtitle{color:var(--gry);font-size:0.85em;text-transform:uppercase;"
