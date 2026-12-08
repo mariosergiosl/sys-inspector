@@ -6,8 +6,10 @@
 
 # [F-081] Objeto CO-RE so onde o kernel tem BTF. SLE/Leap 15 SP3 e anteriores
 # (kernel 5.3) nao tem: o agente usa o BCC, que passa a ser exigido. A regra e
-# pelo kernel, nao pela versao: 15.4 em diante (kernel 5.14) tem BTF.
-%if 0%{?sle_version} && 0%{?sle_version} < 150400
+# pelo kernel, nao pela versao: 15.4 em diante (kernel 5.14) tem BTF. O 15.4
+# tem BTF, mas o libbpf dele e o 0.5 (construcao e execucao), anterior ao 1.0
+# que as sondas exigem: tambem fica no BCC.
+%if 0%{?sle_version} && 0%{?sle_version} < 150500
 %global with_core 0
 %else
 %global with_core 1
@@ -18,19 +20,16 @@
 %global debug_package %{nil}
 %endif
 # SLE 15: o clang padrao e o 7, que nao conhece preserve_access_index (CO-RE).
-# Versao mais nova disponivel em cada SP: 13 no 15.4 (Backports), 15 no 15.5,
-# 17 do 15.6 em diante.
+# Versao mais nova disponivel em cada SP: 15 no 15.5, 17 do 15.6 em diante. O
+# llvm15 do Leap 15.5 nao traz llvm-strip-15: vale o primeiro que existir (o
+# strip so tira o DWARF; sem ele o objeto fica maior e funciona igual).
 %if 0%{?suse_version} && 0%{?suse_version} < 1600
-%if 0%{?sle_version} == 150400
-%global clang_ver 13
-%else
 %if 0%{?sle_version} == 150500
 %global clang_ver 15
 %else
 %global clang_ver 17
 %endif
-%endif
-%global core_make CLANG=clang-%{clang_ver} LLVM_STRIP=llvm-strip-%{clang_ver}
+%global core_make CLANG=clang-%{clang_ver} LLVM_STRIP="$(command -v llvm-strip-%{clang_ver} || command -v llvm-strip || echo true)"
 %endif
 
 Name:           sys-inspector
