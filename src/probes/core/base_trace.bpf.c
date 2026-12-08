@@ -76,6 +76,24 @@ struct iov_iter___old {
     const struct iovec *iov;
 } __attribute__((preserve_access_index));
 
+/*
+ * struct iov_iter___new - flavor with the >= 6.4 member name. The vmlinux.h of
+ * an older kernel (Amazon Linux 2023 6.1, Oracle Linux UEK7 5.15) has no __iov,
+ * so the code must not name the __iov member of msg_iter directly.
+ */
+struct iov_iter___new {
+    void *__iov;
+} __attribute__((preserve_access_index));
+
+/*
+ * enum iter_type___ubuf - ITER_UBUF exists since Linux 6.0. Naming it through a
+ * local flavor keeps the code compiling against an older vmlinux.h; libbpf
+ * matches the enumerator by name (suffix dropped) in the running kernel.
+ */
+enum iter_type___ubuf {
+    ITER_UBUF___ubuf = 1,
+};
+
 /* ============================================================================
  * BPF MAPS (13 ABI-compatible maps + 1 per-CPU event scratch map)
  *
@@ -322,8 +340,9 @@ static __always_inline struct event_data_t *alloc_and_populate_event(void) {
  * Return: Raw union pointer (user buffer for ITER_UBUF or struct iovec* for ITER_IOVEC).
  */
 static __always_inline void *msg_iter_ptr(struct msghdr *msg) {
-    if (bpf_core_field_exists(msg->msg_iter.__iov))
-        return (void *)BPF_CORE_READ(msg, msg_iter.__iov);
+    struct iov_iter___new *new_iter = (struct iov_iter___new *)&msg->msg_iter;
+    if (bpf_core_field_exists(new_iter->__iov))
+        return (void *)BPF_CORE_READ(new_iter, __iov);
     struct iov_iter___old *old_iter = (struct iov_iter___old *)&msg->msg_iter;
     return (void *)BPF_CORE_READ(old_iter, iov);
 }
@@ -945,7 +964,7 @@ int BPF_KPROBE(si_kp_udp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
         n = sizeof(dns.payload) - 1;
     dns.payload_len = (__u16)n;
 
-    int has_ubuf = bpf_core_enum_value_exists(enum iter_type, ITER_UBUF);
+    int has_ubuf = bpf_core_enum_value_exists(enum iter_type___ubuf, ITER_UBUF___ubuf);
     if (!has_ubuf || bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), iter_ptr) != 0) {
         void *base = NULL;
         if (bpf_probe_read_kernel(&base, sizeof(base),
@@ -975,7 +994,7 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
 
     void *base = iter_ptr;
     __u8 hdr[3] = {};
-    int has_ubuf = bpf_core_enum_value_exists(enum iter_type, ITER_UBUF);
+    int has_ubuf = bpf_core_enum_value_exists(enum iter_type___ubuf, ITER_UBUF___ubuf);
     if (!has_ubuf || bpf_probe_read_user(&hdr, sizeof(hdr), base) != 0) {
         if (bpf_probe_read_kernel(&base, sizeof(base),
                                   &((const struct iovec *)iter_ptr)->iov_base) != 0 || !base)
@@ -991,12 +1010,17 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
     struct tls_event_t *ev = bpf_map_lookup_elem(&tls_scratch, &idx);
     if (!ev)
         return 0;
+    /*
+     * Zera a estrutura inteira (alinhada a 8): clang 23 transforma o memset de
+     * 512 bytes em payload (alinhamento 2) numa chamada externa a memset, que
+     * nenhum kernel resolve, e o objeto deixa de carregar (Fedora 45).
+     */
+    __builtin_memset(ev, 0, sizeof(*ev));
 
     ev->pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
     if (si_do_agente(ev->pid))
         return 0;
     bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
-    __builtin_memset(ev->payload, 0, sizeof(ev->payload));
 
     __u32 n = (__u32)size;
     if (n > sizeof(ev->payload) - 1)

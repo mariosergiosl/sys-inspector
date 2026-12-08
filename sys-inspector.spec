@@ -70,7 +70,8 @@ BuildRequires:  clang
 BuildRequires:  llvm
 %endif
 BuildRequires:  bpftool
-BuildRequires:  libbpf-devel
+# BPF_KPROBE_SYSCALL (bpf_tracing.h) exige libbpf 1.0; o Oracle Linux 9 oferece o 0.6.0 fora do CodeReady.
+BuildRequires:  libbpf-devel >= 1.0
 BuildRequires:  xz
 %if 0%{?suse_version}
 # BTF do kernel para o vmlinux.h, quando a maquina de construcao nao expoe
