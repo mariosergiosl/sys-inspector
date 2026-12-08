@@ -961,6 +961,13 @@ def hosts_da_conclusao(conclusao):
     return hosts
 
 
+def _celula_segundos(valor):
+    """<td> de 60px: inteiro vira 'Ns' com data-sort; texto fica como veio."""
+    if isinstance(valor, int):
+        return "<td style='width:60px' data-sort='%d'>%ds</td>" % (valor, valor)
+    return "<td style='width:60px' data-sort='-1'>%s</td>" % valor
+
+
 def abas_do_calendario(mes_html, hosts_html):
     """
     [UX-042] Calendario do mes e Hosts no mes em abas, lado a lado; sem a
@@ -969,8 +976,10 @@ def abas_do_calendario(mes_html, hosts_html):
     if not hosts_html:
         return mes_html
     return ("<div class='si-abas' role='tablist' style='display:flex;gap:6px;margin:8px 0'>"
-            "<button type='button' class='btn btn-ativo' role='tab' data-aba='cal-mes'>%s</button>"
-            "<button type='button' class='btn' role='tab' data-aba='cal-hosts'>%s</button></div>"
+            "<button type='button' class='btn btn-ativo' role='tab' aria-selected='true' "
+            "data-aba='cal-mes'>%s</button>"
+            "<button type='button' class='btn' role='tab' aria-selected='false' "
+            "data-aba='cal-hosts'>%s</button></div>"
             "<div id='cal-mes' class='si-aba'>%s</div>"
             "<div id='cal-hosts' class='si-aba' hidden>%s</div>"
             "<script>(function(){var bs=[].slice.call(document.querySelectorAll('.si-abas [data-aba]'));"
@@ -4459,7 +4468,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 linhas += ("<tr><td><a href='/agent/%s'>%s</a></td>"
                            "<td><span class='saude-estado %s'>%s</span></td>"
                            "<td>%s</td><td class='saude-mono saude-fraco'>%s UTC</td>"
-                           "<td class='saude-fraco'>%s</td></tr>"
+                           "<td class='saude-fraco' data-sort='%d'>%s</td></tr>"
                            % (_esc(u), _esc(a.get("hostname") or u[:8]),
                               "ok" if ativo else "mudo",
                               _esc(t("agente ativo") if ativo else t("agente mudo")),
@@ -4467,7 +4476,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                               .strftime("%Y-%m-%d %H:%M:%S"),
                               datetime.datetime.utcfromtimestamp(agora - idade)
                               .strftime("%Y-%m-%d %H:%M:%S"),
-                              _esc(_human_age(max(0.0, idade)))))
+                              int(max(0.0, idade)), _esc(_human_age(max(0.0, idade)))))
         except Exception as exc:
             controller.logger.warning("[SAUDE] lista de hosts indisponivel: %s", exc)
         corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela si-ordenavel'>"
@@ -5767,16 +5776,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # D-020: o traco solto virou o estado de fato (AUD-036B).
             cinza = "<span style='color:#949494'>%s</span>"
             if r.get("delivered_at") and r.get("finished_at"):
-                duracao = "%ds" % int(r["finished_at"] - r["delivered_at"])
+                duracao = int(r["finished_at"] - r["delivered_at"])
             elif r.get("delivered_at"):
                 duracao = cinza % "sem desfecho ainda"
             else:
                 duracao = cinza % "nao entregue"
             if r.get("delivered_at"):
-                espera = "%ds" % int(r["delivered_at"] - r["created_at"])
+                espera = int(r["delivered_at"] - r["created_at"])
             else:
                 espera = cinza % "aguardando o agente"
 
+            # [AUD-194] Segundos em data-sort: a coluna mistura numero e texto.
+            espera = _celula_segundos(espera)
+            duracao = _celula_segundos(duracao)
             icone, explicacao, tecnica = ACOES.get(
                 r["command"], ("&#9881;", "Acao sem descricao nesta versao.", ""))
             acao = ("<span title='%s'>%s %s</span>%s"
@@ -5832,8 +5844,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "%s"
                        "<td style='color:%s; font-weight:bold;width:80px'>%s</td>"
                        "%s"
-                       "<td style='width:60px'>%s</td>"
-                       "<td style='width:60px'>%s</td>"
+                       "%s%s"
                        "<td style='color:#888;width:90px'>%s</td>"
                        "<td style='color:#aaa; font-size:11px'>%s%s</td></tr>"
                        % (r["id"], acao,

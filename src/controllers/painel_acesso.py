@@ -672,7 +672,8 @@ def _dia_utc(texto, fim=False):
     except ValueError:
         return None
     base = calendar.timegm(dia.timetuple())
-    return base + 86399.999 if fim else float(base)
+    # [AUD-194] Fim do dia exclusivo: a consulta usa instante < fim.
+    return base + 86400.0 if fim else float(base)
 
 
 def tela_acessos(h, controller, principal):
@@ -688,6 +689,11 @@ def tela_acessos(h, controller, principal):
     ate_txt = (consulta.get("ate") or [""])[0][:10]
     desde = _dia_utc(desde_txt)
     ate = _dia_utc(ate_txt, fim=True)
+    # [AUD-194] Data ecoada no formato do campo (AAAA-MM-DD com zeros).
+    if desde is not None:
+        desde_txt = time.strftime("%Y-%m-%d", time.gmtime(desde))
+    if ate is not None:
+        ate_txt = time.strftime("%Y-%m-%d", time.gmtime(ate - 86400.0))
     registro = controller.acessos
     completa = (consulta.get("conferir") or [""])[0] == "1"
     ok, valor = registro.conferir_cadeia(completa=completa)

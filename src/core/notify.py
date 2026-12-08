@@ -249,7 +249,10 @@ class Notifier(object):
             # api.telegram.org tem certificado publico: a verificacao fica
             # sempre ligada, mesmo com verify_tls desligado para o webhook de
             # laboratorio. O token viaja na URL.
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            # [AUD-193] TLS 1.2 no minimo tambem no Telegram.
+            from src.core.tls import tls_minimo_12
+            with urllib.request.urlopen(req, timeout=TIMEOUT,
+                                        context=tls_minimo_12(ssl.create_default_context())) as r:
                 return r.status == 200
         except Exception as exc:
             # Falhar em avisar nunca pode derrubar a coleta: o dado ja esta

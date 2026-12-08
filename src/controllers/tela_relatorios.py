@@ -146,7 +146,8 @@ _SCRIPT_DO_CATALOGO = (
     "var CH='si-relatorios-grupos';"
     "var ds=[].slice.call(document.querySelectorAll('details.si-grupo'));"
     "var bt=document.getElementById('si-alterna');"
-    "function ler(){try{return JSON.parse(localStorage.getItem(CH)||'{}')}catch(e){return {}}}"
+    "function ler(){try{var e=JSON.parse(localStorage.getItem(CH)||'{}');"
+    "return (e&&typeof e==='object')?e:{}}catch(x){return {}}}"
     "function gravar(){var o={};ds.forEach(function(d){o[d.dataset.grupo]=d.open});"
     "try{localStorage.setItem(CH,JSON.stringify(o))}catch(e){}}"
     "function rotulo(){if(bt){bt.textContent=ds.some(function(d){return d.open})?"
@@ -161,7 +162,9 @@ _SCRIPT_DO_CATALOGO = (
     "[].slice.call(d.querySelectorAll('.si-card')).forEach(function(c){"
     "var ok=!t||(c.dataset.times||'').split('|').indexOf(t)>=0;"
     "c.style.display=ok?'':'none';if(ok){vis++}});"
-    "d.style.display=vis?'':'none'})})}"
+    "var n=d.querySelector('summary .n');if(n){n.textContent='('+vis+')'}"
+    "if(t&&vis){d.open=true}"
+    "d.style.display=vis?'':'none'});rotulo()})}"
     "})();</script>")
 
 

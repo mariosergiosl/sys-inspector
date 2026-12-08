@@ -1502,7 +1502,7 @@ CATALOGO = (
          "Tecnicas observadas ligadas a NIST SP 800-53, CIS v8, CSF 2.0 e D3FEND.",
          matriz_de_controles, _TUDO,
          normas=("MITRE ATT&CK", "NIST SP 800-53", "CIS v8", "NIST CSF 2.0", "ISO/IEC 27001",
-                 "PCI-DSS", "LGPD"),
+                 "PCI-DSS", "LGPD", "GDPR"),
          para_que="Quais controles das normas foram postos a prova pelo que foi observado? "
                   "Para a auditoria ligar cada achado ao controle."),
     Item("acessos", "Auditoria de acesso a evidencia", "grc",

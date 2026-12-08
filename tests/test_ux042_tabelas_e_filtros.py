@@ -69,7 +69,7 @@ def test_recentes_filtra_resultado_periodo_e_busca(tmp_path):
 def test_dia_utc_do_filtro():
     from src.controllers.painel_acesso import _dia_utc
     assert _dia_utc("1970-01-02") == 86400.0
-    assert _dia_utc("1970-01-02", fim=True) == 86400 + 86399.999
+    assert _dia_utc("1970-01-02", fim=True) == 86400 + 86400.0
     assert _dia_utc("lixo") is None and _dia_utc("") is None
 
 

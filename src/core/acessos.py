@@ -212,13 +212,14 @@ class RegistroDeAcessos(object):
             filtros.append("resultado = ?")
             params.append("ok")
         elif resultado == "erro":
-            filtros.append("resultado IS NOT NULL AND resultado <> ?")
+            filtros.append("resultado IS NOT NULL AND resultado <> ? AND resultado <> ''")
             params.append("ok")
         if desde is not None:
             filtros.append("instante >= ?")
             params.append(float(desde))
         if ate is not None:
-            filtros.append("instante <= ?")
+            # [AUD-194] ate exclusivo (fim do dia = inicio do seguinte).
+            filtros.append("instante < ?")
             params.append(float(ate))
         if busca:
             # '!' escapa % e _ do texto digitado: busca literal, nunca curinga.
