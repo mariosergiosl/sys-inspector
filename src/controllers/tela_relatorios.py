@@ -23,6 +23,7 @@ import re
 import time
 
 from src.core import autenticacao as aut
+from src.core.i18n import t
 from src.reports import catalogo, saidas
 from src.reports.fontes import FontesDoServidor
 from src.reports.modelo import ler_filtros
@@ -45,7 +46,7 @@ def permitido(chave, principal, analista_com_risco=False):
 
 def _opcoes(valores, rotulo_vazio="todos"):
     esc = html.escape
-    return "<option value=''>%s</option>%s" % (esc(rotulo_vazio), "".join(
+    return "<option value=''>%s</option>%s" % (esc(t(rotulo_vazio)), "".join(
         "<option value='%s'>%s</option>" % (esc(v), esc(r)) for v, r in valores))
 
 
@@ -76,25 +77,31 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
     """HTML do catalogo: barra de filtros e os cartoes por publico."""
     esc = html.escape
     hosts, ambientes, criticidades, donos, perfis = opcoes or ([], [], [], [], [])
+    # [Rodada I] Rotulos pelo catalogo; valores dos filtros e dos times ficam
+    # no texto base (o filtro e o data-times comparam por eles).
     filtros = (
         "<form id='si-rel' method='get' target='_blank'><div class='si-filtros'>"
-        "<label>Host<select name='agente'>%s</select></label>"
-        "<label>Ambiente<select name='ambiente'>%s</select></label>"
-        "<label>Criticidade<select name='criticidade'>%s</select></label>"
-        "<label>Dono<select name='dono'>%s</select></label>"
-        "<label>Perfil OpenSCAP<select name='perfil'>%s</select></label>"
-        "<label>Desde (UTC)<input type='date' name='desde'></label>"
-        "<label>Ate (UTC)<input type='date' name='ate'></label>"
-        "<label>Time<select id='si-time'>%s</select></label>"
+        "<label>%s<select name='agente'>%s</select></label>"
+        "<label>%s<select name='ambiente'>%s</select></label>"
+        "<label>%s<select name='criticidade'>%s</select></label>"
+        "<label>%s<select name='dono'>%s</select></label>"
+        "<label>%s<select name='perfil'>%s</select></label>"
+        "<label>%s<input type='date' name='desde'></label>"
+        "<label>%s<input type='date' name='ate'></label>"
+        "<label>%s<select id='si-time'>%s</select></label>"
         "</div></form><div class='si-barra-ajuda'><p class='si-fraco'>%s</p>"
-        "<button type='button' class='btn' id='si-alterna'>Recolher todos</button></div>"
-        % (_opcoes(hosts), _opcoes([(v, v) for v in ambientes]),
-           _opcoes([(v, v) for v in criticidades]), _opcoes([(v, v) for v in donos]),
-           _opcoes([(v, v) for v in perfis]),
-           _opcoes([(v, v) for v in catalogo.TIMES]),
-           esc("Os filtros acima valem para o relatorio do botao clicado; o relatorio diz "
-               "quais filtros usou e quais nao se aplicam. O PDF sai do botao Imprimir da "
-               "pagina HTML. Datas e horarios em UTC.")))
+        "<button type='button' class='btn' id='si-alterna' data-recolher='%s' data-expandir='%s'>%s</button>"
+        "</div>"
+        % (esc(t("Host")), _opcoes(hosts), esc(t("Ambiente")), _opcoes([(v, v) for v in ambientes]),
+           esc(t("Criticidade")), _opcoes([(v, v) for v in criticidades]),
+           esc(t("Dono")), _opcoes([(v, v) for v in donos]),
+           esc(t("Perfil OpenSCAP")), _opcoes([(v, v) for v in perfis]),
+           esc(t("Desde (UTC)")), esc(t("Ate (UTC)")),
+           esc(t("Time")), _opcoes([(v, t(v)) for v in catalogo.TIMES]),
+           esc(t("Os filtros acima valem para o relatorio do botao clicado; o relatorio diz "
+                 "quais filtros usou e quais nao se aplicam. O PDF sai do botao Imprimir da "
+                 "pagina HTML. Datas e horarios em UTC.")),
+           esc(t("Recolher todos")), esc(t("Expandir todos")), esc(t("Recolher todos"))))
     grupos = []
     for grupo, titulo_grupo in catalogo.GRUPOS:
         cartoes = ""
@@ -102,15 +109,15 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
         for it in catalogo.CATALOGO:
             if it.grupo != grupo or not permitido(it.chave, principal, analista_com_risco):
                 continue
-            usa = ", ".join(_ROTULO_FILTRO[f] for f in it.filtros) or "nenhum"
-            selo = ("<span class='si-pill alerta'>decifra capturas</span> " if it.decifra
-                    else "<span class='si-pill ok'>dados em claro</span> ")
+            usa = ", ".join(t(_ROTULO_FILTRO[f]) for f in it.filtros) or t("nenhum")
+            selo = ("<span class='si-pill alerta'>%s</span> " % esc(t("decifra capturas")) if it.decifra
+                    else "<span class='si-pill ok'>%s</span> " % esc(t("dados em claro")))
             if it.rota_do_host:
                 acoes = ("<form method='get' action='%s/abrir' target='_blank' class='acoes'>"
                          "<input type='hidden' name='r' value='%s'><select name='host'>%s</select>"
-                         "<button class='btn btn-primario'>Abrir</button></form>"
-                         % (ROTA, esc(it.chave), _opcoes(hosts, "escolha o host")))
-                usa = "o host escolhido (a captura se escolhe na pagina do host)"
+                         "<button class='btn btn-primario'>%s</button></form>"
+                         % (ROTA, esc(it.chave), _opcoes(hosts, "escolha o host"), esc(t("Abrir"))))
+                usa = t("o host escolhido (a captura se escolhe na pagina do host)")
             else:
                 botoes = ["<button class='btn btn-primario' form='si-rel' formaction='%s/%s'>"
                           "HTML</button>" % (ROTA, esc(it.chave))]
@@ -123,19 +130,19 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
             normas = "".join("<span class='si-pill info'>%s</span>" % esc(n)
                              for n in getattr(it, "normas", ()) or ())
             times = getattr(it, "times", ()) or ()
-            selos_time = "".join("<span class='si-pill time'>%s</span>" % esc(t) for t in times)
+            selos_time = "".join("<span class='si-pill time'>%s</span>" % esc(t(x)) for x in times)
             cartoes += ("<div class='si-card' data-times='%s'><div><h3>%s</h3>"
                         "<div class='para'>%s</div><div class='det'>%s</div>"
                         "<div class='times'>%s</div><div class='normas'>%s</div>"
-                        "<div class='det'>%sFiltros: %s</div></div>%s</div>"
-                        % (esc("|".join(times)), esc(it.titulo),
-                           esc(getattr(it, "para_que", "") or ""), esc(it.descricao),
-                           selos_time, normas, selo, esc(usa), acoes))
+                        "<div class='det'>%s%s %s</div></div>%s</div>"
+                        % (esc("|".join(times)), esc(t(it.titulo)),
+                           esc(t(getattr(it, "para_que", "") or "")), esc(t(it.descricao)),
+                           selos_time, normas, selo, esc(t("Filtros:")), esc(usa), acoes))
             quantos += 1
         if cartoes:
             grupos.append("<details open class='si-grupo' data-grupo='%s'><summary>%s"
                           "<span class='n'>(%d)</span></summary><div class='si-catalogo'>%s</div>"
-                          "</details>" % (esc(grupo), esc(titulo_grupo), quantos, cartoes))
+                          "</details>" % (esc(grupo), esc(t(titulo_grupo)), quantos, cartoes))
     return filtros + "".join(grupos) + _SCRIPT_DO_CATALOGO
 
 
@@ -151,7 +158,7 @@ _SCRIPT_DO_CATALOGO = (
     "function gravar(){var o={};ds.forEach(function(d){o[d.dataset.grupo]=d.open});"
     "try{localStorage.setItem(CH,JSON.stringify(o))}catch(e){}}"
     "function rotulo(){if(bt){bt.textContent=ds.some(function(d){return d.open})?"
-    "'Recolher todos':'Expandir todos'}}"
+    "bt.dataset.recolher:bt.dataset.expandir}}"
     "var e=ler();ds.forEach(function(d){if(d.dataset.grupo in e){d.open=!!e[d.dataset.grupo]}"
     "d.addEventListener('toggle',function(){gravar();rotulo()})});rotulo();"
     "if(bt){bt.addEventListener('click',function(){var abrir=!ds.some(function(d){return d.open});"
@@ -208,7 +215,7 @@ def atender(handler, controller, principal, css=""):
     if rota == ROTA:
         corpo = (("<style>%s</style>" % css if css else "")
                  + corpo_do_catalogo(principal, risco, opcoes_dos_filtros(controller)))
-        dados = handler._pagina("Relatorios", corpo).encode("utf-8")
+        dados = handler._pagina(t("Relatorios"), corpo).encode("utf-8")
         handler._set_headers("text/html; charset=utf-8")
         handler.wfile.write(dados)
         return
@@ -216,7 +223,7 @@ def atender(handler, controller, principal, css=""):
         it = catalogo.item((consulta.get("r") or [""])[0])
         host = (consulta.get("host") or [""])[0]
         if it is None or not it.rota_do_host or not _UUID.match(host or ""):
-            handler._responde_erro(400, "Escolha o relatorio e o host.")
+            handler._responde_erro(400, t("Escolha o relatorio e o host."))
             return
         destino = it.rota_do_host % host
         if it.chave == "comparacao":
@@ -230,14 +237,14 @@ def atender(handler, controller, principal, css=""):
     chave = rota[len(ROTA) + 1:]
     it = catalogo.item(chave)
     if it is None or it.funcao is None:
-        handler._responde_erro(404, "Relatorio desconhecido.")
+        handler._responde_erro(404, t("Relatorio desconhecido."))
         return
     if not permitido(chave, principal, risco):
-        handler._responde_erro(403, "Sem permissao para este relatorio.")
+        handler._responde_erro(403, t("Sem permissao para este relatorio."))
         return
     formato = (consulta.get("formato") or ["html"])[0]
     if formato not in saidas.FORMATOS and formato != it.anexo:
-        handler._responde_erro(400, "Formato desconhecido.")
+        handler._responde_erro(400, t("Formato desconhecido."))
         return
     fontes = _fontes(handler, controller, chave) if not hasattr(handler, "fontes_de_teste") \
         else handler.fontes_de_teste

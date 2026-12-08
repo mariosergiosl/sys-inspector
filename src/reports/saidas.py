@@ -182,27 +182,32 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
     dos mesmos dados em CSV, JSON e no formato de intercambio, quando houver.
     """
     from src.exporters.estilo_comum import CSS_COMUM
+    from src.core.i18n import t
     if versao is None:
         from src.version import __version__ as versao
-    r = dict({"gerado": "Gerado em", "filtros": "Filtros", "nenhum": "nenhum",
+    # [Rodada I] So a pagina HTML passa pelo catalogo (idioma e acentos); o
+    # CSV e o JSON mantem o texto base, estavel para quem le por programa.
+    padrao = {"gerado": "Gerado em", "filtros": "Filtros", "nenhum": "nenhum",
               "imprimir": "Imprimir ou salvar em PDF", "sem_linhas": "Sem linhas.",
               "resumo": "Resumo", "sha": "SHA-256 dos dados",
               "transp": "O que este relatorio nao mede ou mediu em parte",
               "versao": "Versao do servidor", "relatorio": "Relatorio",
               "baixar": "Baixar", "para_que": "Para que serve",
               "normas": "Normas e referencias",
-              "corte": "Mostrando %d de %d linhas. A tabela completa esta no CSV e no JSON."},
-             **(rotulos or {}))
+              "corte": "Mostrando %d de %d linhas. A tabela completa esta no CSV e no JSON."}
+    r = dict((k, t(v)) for k, v in padrao.items())
+    r.update(rotulos or {})
+    titulo = t(relatorio.titulo)
     esc = html.escape
     filtros = ", ".join("%s = %s" % (esc(str(k)), esc(texto_da_celula(
         data_legivel(v) if k in ("desde", "ate") else v)))
         for k, v in sorted(relatorio.filtros.items())) or esc(r["nenhum"])
     partes = ["<!DOCTYPE html><html><head><meta charset=\"utf-8\">",
               "<title>Sys-Inspector v%s | %s</title><style>%s%s</style></head><body>"
-              % (esc(versao), esc(relatorio.titulo), CSS_COMUM, _ESTILO_RELATORIO),
+              % (esc(versao), esc(titulo), CSS_COMUM, _ESTILO_RELATORIO),
               "<div class='hdr'><div><h1>Sys-Inspector <b>%s</b><span>v%s</span></h1>"
               "<div class='sub'>Observability Suite - Enterprise Forensic Report</div></div></div>"
-              % (esc(relatorio.titulo), esc(versao)),
+              % (esc(titulo), esc(versao)),
               "<div class='conteudo'><div class='acoes'>"
               "<button class='btn btn-primario' onclick='window.print()'>%s</button>%s</div>"
               % (esc(r["imprimir"]), _ligacoes(links, r)),
@@ -214,32 +219,32 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
                  esc(resumo_criptografico(relatorio)))]
     para_que = getattr(relatorio, "para_que", None)
     if para_que:
-        partes.append("<p class='si-para'><b>%s:</b> %s</p>" % (esc(r["para_que"]), esc(para_que)))
+        partes.append("<p class='si-para'><b>%s:</b> %s</p>" % (esc(r["para_que"]), esc(t(para_que))))
     normas = getattr(relatorio, "normas", None) or ()
     times = getattr(relatorio, "times", None) or ()
     if normas or times:
         partes.append("<div class='si-normas'>%s%s</div>" % (
-            "".join("<span class='si-pill time'>%s</span>" % esc(t) for t in times),
+            "".join("<span class='si-pill time'>%s</span>" % esc(t(x)) for x in times),
             "".join("<span class='si-pill info'>%s</span>" % esc(n) for n in normas)))
     if relatorio.transparencia:
         partes.append("<div class='si-transp'><b>%s</b><ul>%s</ul></div>" % (
-            esc(r["transp"]), "".join("<li>%s</li>" % esc(t) for t in relatorio.transparencia)))
+            esc(r["transp"]), "".join("<li>%s</li>" % esc(t(x)) for x in relatorio.transparencia)))
     if relatorio.resumo:
         partes.append("<h2>%s</h2><div class='si-cards'>" % esc(r["resumo"]))
         for rotulo, valor in relatorio.resumo:
             partes.append("<div class='si-card' style='flex:0 1 200px'><div class='rot'>%s</div>"
                           "<div class='val'>%s</div></div>"
-                          % (esc(texto_da_celula(rotulo)), esc(texto_da_celula(valor))))
+                          % (esc(t(texto_da_celula(rotulo))), esc(texto_da_celula(valor))))
         partes.append("</div>")
     for secao in relatorio.secoes:
-        partes.append("<h2>%s</h2>" % esc(secao.titulo))
+        partes.append("<h2>%s</h2>" % esc(t(secao.titulo)))
         if not secao.linhas:
             partes.append("<p class='vazio'>%s</p>" % esc(r["sem_linhas"]))
         else:
             partes.append("<table class='si-tabela'><thead><tr>%s</tr></thead><tbody>"
                           % "".join("<th%s>%s</th>" % (
                               " class='num'" if c in secao.numericas else "",
-                              esc(texto_da_celula(c))) for c in secao.colunas))
+                              esc(t(texto_da_celula(c)))) for c in secao.colunas))
             for linha in secao.linhas[:TETO_LINHAS_HTML]:
                 partes.append("<tr>%s</tr>" % "".join(
                     _celula_html(secao, c, v) for c, v in zip(secao.colunas, linha)))
@@ -249,7 +254,7 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
                     esc(r["corte"] % (TETO_LINHAS_HTML, len(secao.linhas))),
                     _ligacoes(links, r)))
         if secao.nota:
-            partes.append("<p class='nota'>%s</p>" % esc(secao.nota))
+            partes.append("<p class='nota'>%s</p>" % esc(t(secao.nota)))
     partes.append("</div></body></html>")
     return "".join(partes).encode("utf-8")
 

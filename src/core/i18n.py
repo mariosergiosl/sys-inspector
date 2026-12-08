@@ -493,6 +493,494 @@ INGLES = {
     "reiniciou sem parada limpa do agente": "restarted without a clean agent stop",
     "sem verbete": "no entry",
     "ultima mudanca:": "last change:",
+    # Tela Relatorios e relatorios (Rodada I)
+    "Este relatorio decifra a ultima captura completa de cada host; cada abertura fica no registro de "
+    "acessos a evidencia.":
+        "This report decrypts the latest full capture of each host; each opening is recorded in the "
+        "evidence access log.",
+    "Panorama executivo de risco": "Executive risk overview",
+    "Hosts em alerta": "Hosts on alert",
+    "Sem contato": "No contact",
+    "Achados criticos": "Critical findings",
+    "Achados altos": "High findings",
+    "Hosts com mais achados graves (ultima captura)": "Hosts with the most severe findings (latest capture)",
+    "Criticos": "Critical",
+    "Altos": "High",
+    "Nivel de alerta": "Alert level",
+    "Vulnerabilidades por host ficam no relatorio de priorizacao e no de evolucao no tempo.":
+        "Vulnerabilities per host are in the prioritization report and in the evolution over time report.",
+    "Placar por grupo, dono e ambiente": "Scoreboard by group, owner and environment",
+    "Conformidade OpenSCAP de varios hosts e deriva": "OpenSCAP compliance across hosts and drift",
+    "Hosts com rodada": "Hosts with a run",
+    "Regras violadas distintas": "Distinct failed rules",
+    "Ultima rodada por host e perfil": "Latest run per host and profile",
+    "Perfil": "Profile",
+    "Rodada": "Run",
+    "Passou": "Passed",
+    "Falhou": "Failed",
+    "Pontuacao": "Score",
+    "Regras violadas em mais hosts": "Rules failed on the most hosts",
+    "Regra": "Rule",
+    "Quais": "Which",
+    "Deriva entre as duas ultimas rodadas": "Drift between the last two runs",
+    "Anterior": "Previous",
+    "Atual": "Current",
+    "Passaram a falhar": "Started failing",
+    "Voltaram a passar": "Passing again",
+    "Regras que passaram a falhar (ate 20)": "Rules that started failing (up to 20)",
+    "Matriz de controles tocados": "Matrix of touched controls",
+    "Tecnicas observadas": "Observed techniques",
+    "Tecnicas e controles": "Techniques and controls",
+    "Nome": "Name",
+    "Tatica": "Tactic",
+    "NIST SP 800-53": "NIST SP 800-53",
+    "CIS v8": "CIS v8",
+    "NIST CSF 2.0": "NIST CSF 2.0",
+    "D3FEND": "D3FEND",
+    "Auditoria de acesso a evidencia": "Evidence access audit",
+    "Acessos listados": "Listed accesses",
+    "Acessos por usuario": "Accesses per user",
+    "Usuario": "User",
+    "Acessos": "Accesses",
+    "Linha": "Row",
+    "Instante": "Instant",
+    "Origem": "Origin",
+    "Acao": "Action",
+    "Resultado": "Result",
+    "Inventario de software e SBOM de varios hosts": "Software inventory and SBOM across hosts",
+    "Pacotes e versoes distintos": "Distinct packages and versions",
+    "Distribuicao": "Distribution",
+    "Gerenciador": "Manager",
+    "Pacotes": "Packages",
+    "Em uso": "In use",
+    "Pacotes com versoes diferentes": "Packages with different versions",
+    "Pacotes com versoes diferentes entre hosts da mesma distribuicao":
+        "Packages with different versions across hosts of the same distribution",
+    "Pacote": "Package",
+    "Versoes": "Versions",
+    "Versao (hosts)": "Version (hosts)",
+    "A comparacao de versoes e feita so entre hosts da mesma distribuicao: distribuicoes diferentes "
+    "tem versoes diferentes por natureza.":
+        "Versions are compared only between hosts of the same distribution: different distributions have "
+        "different versions by nature.",
+    "O SBOM completo de cada host (CycloneDX 1.5 e SPDX 2.3) sai na pagina Pacotes do host.":
+        "The full SBOM of each host (CycloneDX 1.5 and SPDX 2.3) is on the host Packages page.",
+    "Endurecimento de kernel e contas locais": "Kernel hardening and local accounts",
+    "Parametros do kernel fora do recomendado": "Kernel parameters outside the recommendation",
+    "Problemas em contas locais": "Local account problems",
+    "Por host": "Per host",
+    "Kernel fora do recomendado": "Kernel outside the recommendation",
+    "Contas locais": "Local accounts",
+    "Kernel: parametros fora do recomendado": "Kernel: parameters outside the recommendation",
+    "Parametro": "Parameter",
+    "Valor lido": "Value read",
+    "Recomendado": "Recommended",
+    "Por que": "Why",
+    "Problema": "Problem",
+    "Contas (ate 20)": "Accounts (up to 20)",
+    "Recomendacoes conforme o CIS Benchmark para Linux e a documentacao do kernel "
+    "(admin-guide/sysctl); confira o perfil adotado pela sua organizacao.":
+        "Recommendations follow the CIS Benchmark for Linux and the kernel documentation "
+        "(admin-guide/sysctl); check the profile adopted by your organization.",
+    "Insumos para comunicacao de incidente": "Inputs for incident notification",
+    "Hosts com achado grave": "Hosts with a severe finding",
+    "Primeiro registro grave": "First severe record",
+    "Ultimo registro grave": "Last severe record",
+    "Eventos graves lidos": "Severe events read",
+    "Hosts afetados": "Affected hosts",
+    "IP": "IP",
+    "Achados graves": "Severe findings",
+    "Alvo": "Target",
+    "Tecnicas ATT&CK": "ATT&CK techniques",
+    "Quais dados pessoais o host trata nao e medido pela ferramenta: a categoria dos dados e o numero "
+    "de titulares vem do responsavel pelo sistema.":
+        "Which personal data the host processes is not measured by the tool: the data category and the "
+        "number of data subjects come from the system owner.",
+    "Referencias proprias: LGPD art. 48 e Resolucao CD/ANPD n. 15/2024; GDPR arts. 33 e 34. O texto "
+    "da comunicacao nao e gerado por este relatorio.":
+        "Own references: LGPD art. 48 and Resolution CD/ANPD no. 15/2024; GDPR arts. 33 and 34. The "
+        "notification text is not generated by this report.",
+    "Correlacao e campanhas entre hosts": "Correlation and campaigns across hosts",
+    "Eventos analisados": "Events analyzed",
+    "Conclusoes": "Conclusions",
+    "Conclusoes da correlacao": "Correlation conclusions",
+    "Conclusao": "Conclusion",
+    "Vezes": "Times",
+    "Mapa de calor ATT&CK e contramedidas D3FEND": "ATT&CK heat map and D3FEND countermeasures",
+    "Tecnicas": "Techniques",
+    "Taticas": "Tactics",
+    "Por tatica": "Per tactic",
+    "Ocorrencias": "Occurrences",
+    "Por tecnica": "Per technique",
+    "Contramedidas D3FEND": "D3FEND countermeasures",
+    "Persistencia, rootkit, privilegios e memoria em varios hosts":
+        "Persistence, rootkit, privileges and memory across hosts",
+    "Eventos": "Events",
+    "Categoria": "Category",
+    "Evento": "Event",
+    "O detalhe de cada achado (evidencia, alvo completo) fica na captura cifrada; abra pela coluna "
+    "Captura na pagina do host.":
+        "The detail of each finding (evidence, full target) is in the encrypted capture; open it from the "
+        "Capture column on the host page.",
+    "STIX de varios hosts": "STIX across hosts",
+    "Hosts no bundle": "Hosts in the bundle",
+    "Objetos": "Objects",
+    "Objetos STIX": "STIX objects",
+    "Priorizacao de vulnerabilidades por execucao": "Vulnerability prioritization by execution",
+    "Hosts avaliados": "Hosts assessed",
+    "CVEs distintos": "Distinct CVEs",
+    "Prioridade imediata": "Immediate priority",
+    "Prioridade alta": "High priority",
+    "Imediata": "Immediate",
+    "Planejar": "Plan",
+    "Conferir": "Check",
+    "Por CVE (pior prioridade entre os hosts)": "Per CVE (worst priority across hosts)",
+    "CVE": "CVE",
+    "Prioridade": "Priority",
+    "SSVC aproximado": "Approximate SSVC",
+    "CVSS": "CVSS",
+    "EPSS": "EPSS",
+    "KEV": "KEV",
+    "Em uso em": "In use on",
+    "Quais hosts (ate 10)": "Which hosts (up to 10)",
+    "Prioridade imediata e alta, por host": "Immediate and high priority, per host",
+    "Escuta": "Listening",
+    "SSVC aproximado: Act, Attend e Track pela exploracao (KEV ou EPSS >= 0,1) e pela exposicao "
+    "(pacote em uso, endereco em escuta); sem impacto na missao, que a ferramenta nao mede. Track* = "
+    "exploracao ou exposicao, nao as duas.":
+        "Approximate SSVC: Act, Attend and Track by exploitation (KEV or EPSS >= 0.1) and by exposure "
+        "(package in use, listening address); without mission impact, which the tool does not measure. "
+        "Track* = exploitation or exposure, not both.",
+    "A lista por host traz so as prioridades imediata e alta, tambem no CSV e no JSON; planejar e "
+    "conferir aparecem na tabela por CVE e na contagem por host.":
+        "The per-host list carries only immediate and high priorities, also in the CSV and JSON; plan and "
+        "check appear in the per-CVE table and in the per-host count.",
+    "Servicos que precisam reiniciar apos atualizacao": "Services that need a restart after an update",
+    "Pacotes com copia apagada em uso": "Packages with a deleted copy in use",
+    "Processos usando a versao antiga (apagada do disco)":
+        "Processes using the old version (deleted from disk)",
+    "Processos": "Processes",
+    "Processo (PID), ate 20": "Process (PID), up to 20",
+    "Integridade de pacotes e cadeia de suprimentos": "Package integrity and supply chain",
+    "Sem assinatura": "Unsigned",
+    "Chaves distintas": "Distinct keys",
+    "Copias apagadas em uso": "Deleted copies in use",
+    "Pacotes sem assinatura": "Unsigned packages",
+    "Fornecedor": "Vendor",
+    "Definicoes OVAL que nao avaliam a risca (outra chave de assinatura)":
+        "OVAL definitions that do not evaluate strictly (other signing key)",
+    "Evolucao das vulnerabilidades no tempo": "Vulnerability evolution over time",
+    "Por dia (UTC, ultima captura de cada host no dia)":
+        "Per day (UTC, latest capture of each host that day)",
+    "Dia": "Day",
+    "Total": "Total",
+    "Situacao mais recente por host": "Latest status per host",
+    "Contagens guardadas em claro para este relatorio; o detalhe de cada CVE fica cifrado com a chave "
+    "do analista.":
+        "Counts kept in clear for this report; the detail of each CVE stays encrypted with the analyst "
+        "key.",
+    "Saude e cobertura dos agentes": "Agent health and coverage",
+    "Sem captura recebida": "No capture received",
+    "Ultima captura": "Latest capture",
+    "Ultimo heartbeat": "Last heartbeat",
+    "Desvio de relogio (s)": "Clock offset (s)",
+    "Alarmes": "Alarms",
+    "Tendencia de recursos dos hosts": "Host resource trend",
+    "Por host e dia (UTC)": "Per host and day (UTC)",
+    "Capturas": "Captures",
+    "CPU media (%)": "Average CPU (%)",
+    "CPU maxima (%)": "Maximum CPU (%)",
+    "Memoria media (MB)": "Average memory (MB)",
+    "Memoria maxima (MB)": "Maximum memory (MB)",
+    "Capturas em alerta": "Captures on alert",
+    "Operacao do servidor e retencao": "Server operation and retention",
+    "Metricas (as mesmas do /metrics)": "Metrics (the same as /metrics)",
+    "Configuracao de retencao e armazenamento": "Retention and storage configuration",
+    "Comandos remotos e afericao dos cenarios": "Remote commands and scenario checks",
+    "Por comando": "Per command",
+    "Comando": "Command",
+    "Concluidos": "Completed",
+    "Falharam": "Failed",
+    "Pendentes": "Pending",
+    "Cancelados": "Cancelled",
+    "Comandos": "Commands",
+    "Id": "Id",
+    "Pedido por": "Requested by",
+    "Pedido em": "Requested at",
+    "Concluido em": "Completed at",
+    "Certidao da cadeia de custodia da serie": "Chain of custody certificate of the series",
+    "Series que conferem": "Series that verify",
+    "Serie por host": "Series per host",
+    "Com registro de custodia": "With custody record",
+    "Arquivadas ou apagadas": "Archived or deleted",
+    "Primeira": "First",
+    "Ultima": "Last",
+    "Cadeia": "Chain",
+    "Resumo da ultima": "Digest of the last",
+    "Problemas encontrados na conferencia": "Problems found in the check",
+    "A conferencia usa os registros de custodia guardados (elos, resumos e continuidade da chave do "
+    "agente), sem decifrar as capturas.":
+        "The check uses the stored custody records (links, digests and agent key continuity), without "
+        "decrypting the captures.",
+    "Linha do tempo forense corrigida": "Corrected forensic timeline",
+    "Eventos (instante corrigido pelo desvio de relogio de cada host)":
+        "Events (instant corrected by each host clock offset)",
+    "Instante corrigido": "Corrected instant",
+    "Instante no host": "Instant on the host",
+    "Desvio (s)": "Offset (s)",
+    "Eventos em OCSF": "Events in OCSF",
+    "Eventos exportados": "Exported events",
+    "Classes OCSF": "OCSF classes",
+    "Classe": "Class",
+    "Detection Finding (2004)": "Detection Finding (2004)",
+    "Base Event (0)": "Base Event (0)",
+    "Eventos que nao sao achado saem como Base Event; o tipo original fica em "
+    "unmapped.sys_inspector_type.":
+        "Events that are not findings go out as Base Event; the original type is in "
+        "unmapped.sys_inspector_type.",
+    "Proveniencia em CASE/UCO": "Provenance in CASE/UCO",
+    "Capturas exportadas por host": "Exported captures per host",
+    "O prefixo kb: identifica os objetos deste arquivo; troque pelo da sua base de conhecimento ao "
+    "importar.":
+        "The kb: prefix identifies the objects of this file; replace it with your knowledge base prefix "
+        "on import.",
+    "Hosts em alerta, achados graves e conformidade em uma pagina.":
+        "Hosts on alert, severe findings and compliance on one page.",
+    "Qual e a situacao de risco agora e quais hosts pedem atencao primeiro? Para a reuniao de gestao "
+    "e o acompanhamento semanal.":
+        "What is the risk status now and which hosts need attention first? For the management meeting and "
+        "the weekly follow-up.",
+    "Achados e hosts em alerta somados por etiqueta.": "Findings and hosts on alert summed by label.",
+    "Qual area, dono ou ambiente concentra os problemas? Para cobrar cada responsavel pelo que e "
+    "dele.":
+        "Which area, owner or environment concentrates the problems? To hold each owner accountable for "
+        "their part.",
+    "Executivo de uma captura": "Executive summary of a capture",
+    "Resumo para gestao de um host, na pagina do host.": "Management summary of a host, on the host page.",
+    "O que aconteceu neste host, em linguagem de gestao, para decidir a resposta.":
+        "What happened on this host, in management language, to decide the response.",
+    "Ultima rodada por perfil, regras violadas em mais hosts e deriva.":
+        "Latest run per profile, rules failed on the most hosts and drift.",
+    "Os hosts seguem o perfil de seguranca adotado e o que piorou desde a rodada anterior? Para "
+    "auditoria e para a fila de correcao.":
+        "Do the hosts follow the adopted security profile and what got worse since the previous run? For "
+        "audit and for the remediation queue.",
+    "Tecnicas observadas ligadas a NIST SP 800-53, CIS v8, CSF 2.0 e D3FEND.":
+        "Observed techniques linked to NIST SP 800-53, CIS v8, CSF 2.0 and D3FEND.",
+    "Quais controles das normas foram postos a prova pelo que foi observado? Para a auditoria ligar "
+    "cada achado ao controle.":
+        "Which controls of the standards were put to the test by what was observed? For the audit to link "
+        "each finding to its control.",
+    "Quem abriu qual captura, quando e de onde, com o estado da cadeia de hashes.":
+        "Who opened which capture, when and from where, with the state of the hash chain.",
+    "Quem viu a evidencia e quando? Para provar que o acesso a capturas foi controlado e registrado.":
+        "Who saw the evidence and when? To prove that access to captures was controlled and recorded.",
+    "Pacotes por host e versoes divergentes entre hosts da mesma distribuicao.":
+        "Packages per host and diverging versions across hosts of the same distribution.",
+    "O que esta instalado e onde ha versoes diferentes do mesmo pacote? Para inventario, licencas e "
+    "padronizacao.":
+        "What is installed and where are there different versions of the same package? For inventory, "
+        "licenses and standardization.",
+    "Parametros do kernel fora do recomendado e problemas em contas locais.":
+        "Kernel parameters outside the recommendation and local account problems.",
+    "Quais parametros de protecao do kernel e quais contas estao fora do recomendado, e o que ajustar "
+    "em cada host.":
+        "Which kernel protection parameters and which accounts are outside the recommendation, and what "
+        "to adjust on each host.",
+    "Hosts afetados, periodo, achados graves e tecnicas, para a comunicacao.":
+        "Affected hosts, period, severe findings and techniques, for the notification.",
+    "Quais fatos tecnicos a comunicacao do incidente precisa (hosts, periodo, o que foi visto)? Para "
+    "o DPO e o juridico redigirem.":
+        "Which technical facts does the incident notification need (hosts, period, what was seen)? For "
+        "the DPO and legal to write it.",
+    "Conclusoes das regras de correlacao sobre os eventos do periodo.":
+        "Conclusions of the correlation rules over the events of the period.",
+    "O mesmo ataque aparece em mais de um host? Para o SOC enxergar campanhas.":
+        "Does the same attack appear on more than one host? For the SOC to see campaigns.",
+    "Ocorrencias por tatica e tecnica, com as contramedidas.":
+        "Occurrences per tactic and technique, with the countermeasures.",
+    "Que tipo de comportamento de ataque foi mais visto e que defesa cobre cada tecnica? Para "
+    "priorizar deteccao e protecao.":
+        "Which kind of attack behavior was seen most and which defense covers each technique? To "
+        "prioritize detection and protection.",
+    "Comparacao de duas capturas": "Comparison of two captures",
+    "O que mudou entre as duas ultimas capturas completas de um host.":
+        "What changed between the last two full captures of a host.",
+    "O que mudou no host entre antes e depois de um evento?":
+        "What changed on the host before and after an event?",
+    "Visao em 3 camadas": "3-layer view",
+    "Comportamento, vulnerabilidade e conformidade de um host, na pagina do host.":
+        "Behavior, vulnerability and compliance of a host, on the host page.",
+    "Uma visao unica do host para entregar a quem corrige.":
+        "A single view of the host to hand to whoever fixes it.",
+    "Eventos dessas quatro classes em todos os hosts filtrados.":
+        "Events of these four classes on all filtered hosts.",
+    "Alguem se instalou para ficar, escondeu-se ou ganhou privilegio? Para a caca a ameacas.":
+        "Did someone settle in to stay, hide or gain privilege? For threat hunting.",
+    "Bundle STIX 2.1 com os achados da ultima captura de cada host.":
+        "STIX 2.1 bundle with the findings of the latest capture of each host.",
+    "Pacote de intercambio para plataformas de inteligencia (MISP, OpenCTI). A pagina so resume; o "
+    "arquivo STIX e o que se importa.":
+        "Exchange package for intelligence platforms (MISP, OpenCTI). The page only summarizes; the STIX "
+        "file is what gets imported.",
+    "CVEs por prioridade, em uso e em escuta, com SSVC aproximado.":
+        "CVEs by priority, in use and listening, with approximate SSVC.",
+    "Quais vulnerabilidades corrigir primeiro, considerando o que esta de fato em execucao e exposto?":
+        "Which vulnerabilities to fix first, considering what is actually running and exposed?",
+    "Processos que ainda usam a versao antiga de um pacote atualizado.":
+        "Processes still using the old version of an updated package.",
+    "O pacote foi atualizado, mas o processo antigo continua rodando? Para planejar os reinicios que "
+    "completam a correcao.":
+        "The package was updated, but is the old process still running? To plan the restarts that "
+        "complete the fix.",
+    "Pacotes sem assinatura, chaves por host e definicoes de outra chave.":
+        "Unsigned packages, keys per host and definitions from another key.",
+    "Ha software instalado sem assinatura ou de fornecedor inesperado?":
+        "Is there software installed unsigned or from an unexpected vendor?",
+    "Contagens por dia e por host, pelo indice em claro.":
+        "Counts per day and per host, from the clear index.",
+    "O backlog de vulnerabilidades esta diminuindo? Para acompanhar a gestao de correcoes ao longo do "
+    "tempo.":
+        "Is the vulnerability backlog shrinking? To follow remediation management over time.",
+    "Contato, ultima captura, heartbeat, desvio de relogio e alarmes.":
+        "Contact, latest capture, heartbeat, clock offset and alarms.",
+    "Todos os hosts estao sendo observados e com relogio confiavel?":
+        "Are all hosts being observed and with a reliable clock?",
+    "CPU e memoria por host e dia.": "CPU and memory per host and day.",
+    "Algum host esta perto do limite de CPU ou memoria? Para capacidade.":
+        "Is any host close to its CPU or memory limit? For capacity.",
+    "Metricas do servidor e a configuracao de retencao.": "Server metrics and the retention configuration.",
+    "O servidor esta saudavel e guardando as capturas pelo tempo definido?":
+        "Is the server healthy and keeping captures for the defined time?",
+    "Comandos pedidos, por estado e por tipo.": "Requested commands, by state and by type.",
+    "Quais comandos foram pedidos aos agentes, por quem, e se concluiram.":
+        "Which commands were requested from the agents, by whom, and whether they completed.",
+    "Relatorio pericial de uma captura": "Forensic report of a capture",
+    "Relatorio tecnico pericial completo de uma captura, na pagina do host.":
+        "Full technical forensic report of a capture, on the host page.",
+    "O documento tecnico de uma captura para pericia e processo.":
+        "The technical document of a capture for forensic examination and legal proceedings.",
+    "Conferencia da serie de capturas de cada host, sem decifrar.":
+        "Check of each host capture series, without decrypting.",
+    "A serie de capturas esta integra, sem lacuna nem adulteracao?":
+        "Is the capture series intact, without gaps or tampering?",
+    "Eventos dos hosts no instante corrigido pelo desvio de relogio.":
+        "Host events at the instant corrected by the clock offset.",
+    "Em que ordem as coisas aconteceram entre hosts, com o relogio corrigido?":
+        "In which order did things happen across hosts, with the clock corrected?",
+    "Eventos do periodo em OCSF 1.1 (JSON Lines), para SIEM e data lake.":
+        "Events of the period in OCSF 1.1 (JSON Lines), for SIEM and data lake.",
+    "Pacote de intercambio para SIEM e data lake. A pagina so resume; o arquivo OCSF (JSON Lines) e o "
+    "que se importa.":
+        "Exchange package for SIEM and data lake. The page only summarizes; the OCSF file (JSON Lines) is "
+        "what gets imported.",
+    "Capturas e resumos SHA-256 em CASE/UCO (JSON-LD), para ferramentas forenses.":
+        "Captures and SHA-256 digests in CASE/UCO (JSON-LD), for forensic tools.",
+    "Pacote de intercambio para ferramentas forenses. A pagina so resume; o arquivo CASE/UCO "
+    "(JSON-LD) e o que se importa.":
+        "Exchange package for forensic tools. The page only summarizes; the CASE/UCO file (JSON-LD) is "
+        "what gets imported.",
+    "Banco do servidor indisponivel: nenhum host listado.": "Server database unavailable: no host listed.",
+    "Linha do tempo de eventos indisponivel.": "Event timeline unavailable.",
+    "Servidor sem chave privada do analista ou sem registro de acessos: nenhuma captura foi "
+    "decifrada.":
+        "Server without the analyst private key or without an access log: no capture was decrypted.",
+    "O filtro de periodo nao se aplica: vale a ultima captura de cada host.":
+        "The period filter does not apply: the latest capture of each host is used.",
+    "Conformidade OpenSCAP (ultima rodada por perfil)": "OpenSCAP compliance (latest run per profile)",
+    "Regras violadas": "Failed rules",
+    "Rodadas do OpenSCAP indisponiveis.": "OpenSCAP runs unavailable.",
+    "Em alerta": "On alert",
+    "Medios": "Medium",
+    "Baixos": "Low",
+    "Bases de controles indisponiveis neste servidor.": "Control bases unavailable on this server.",
+    "LGPD (referencia propria, quando o host trata dados pessoais)":
+        "LGPD (own reference, when the host processes personal data)",
+    "Dispositivo": "Provision",
+    "Trecho": "Excerpt",
+    "GDPR (referencia propria, quando o host trata dados pessoais de titulares na Uniao Europeia)":
+        "GDPR (own reference, when the host processes personal data of data subjects in the European "
+        "Union)",
+    "Resumo": "Summary",
+    "Registro de acessos indisponivel.": "Access log unavailable.",
+    "Cadeia conferida ate a linha": "Chain verified up to row",
+    "Conferida em": "Verified at",
+    "A cadeia de hashes ainda nao foi conferida neste servidor.":
+        "The hash chain has not been verified on this server yet.",
+    "Base D3FEND nao guardada no servidor: contramedidas nao avaliadas.":
+        "D3FEND base not stored on the server: countermeasures not assessed.",
+    "Indice de vulnerabilidades indisponivel: rode --report-index no servidor.":
+        "Vulnerability index unavailable: run --report-index on the server.",
+    "Banco do servidor indisponivel.": "Server database unavailable.",
+    "Sem periodo informado: ultimos 30 dias.": "No period given: last 30 days.",
+    "Metricas do servidor indisponiveis.": "Server metrics unavailable.",
+    "Fila de comandos indisponivel.": "Command queue unavailable.",
+    "A cadeia e conferida sempre inteira, desde a primeira captura; o periodo recorta so as contagens "
+    "e as datas exibidas.":
+        "The chain is always verified whole, from the first capture; the period only narrows the counts "
+        "and the dates shown.",
+    "Fontes de vulnerabilidade indisponiveis neste servidor: CVEs nao avaliados; o que vem do "
+    "inventario da captura continua no relatorio.":
+        "Vulnerability sources unavailable on this server: CVEs not assessed; what comes from the capture "
+        "inventory remains in the report.",
+    "Diretoria e gestao": "Board and management",
+    "Auditoria, GRC e protecao de dados": "Audit, GRC and data protection",
+    "SOC e resposta a incidente": "SOC and incident response",
+    "Gestao de vulnerabilidades": "Vulnerability management",
+    "Operacoes e infraestrutura": "Operations and infrastructure",
+    "Pericia": "Forensics",
+    "Intercambio com outras ferramentas": "Exchange with other tools",
+    "Diretoria": "Board",
+    "Perfil OpenSCAP": "OpenSCAP profile",
+    "Desde (UTC)": "From (UTC)",
+    "Ate (UTC)": "Until (UTC)",
+    "Time": "Team",
+    "Recolher todos": "Collapse all",
+    "Expandir todos": "Expand all",
+    "Os filtros acima valem para o relatorio do botao clicado; o relatorio diz quais filtros usou e "
+    "quais nao se aplicam. O PDF sai do botao Imprimir da pagina HTML. Datas e horarios em UTC.":
+        "The filters above apply to the report of the button clicked; the report says which filters it "
+        "used and which do not apply. The PDF comes from the Print button of the HTML page. Dates and "
+        "times in UTC.",
+    "nenhum": "none",
+    "decifra capturas": "decrypts captures",
+    "dados em claro": "data in clear",
+    "escolha o host": "choose the host",
+    "o host escolhido (a captura se escolhe na pagina do host)":
+        "the chosen host (the capture is chosen on the host page)",
+    "Filtros:": "Filters:",
+    "Relatorios": "Reports",
+    "host": "host",
+    "ambiente": "environment",
+    "criticidade": "criticality",
+    "dono": "owner",
+    "desde": "from",
+    "ate": "until",
+    "perfil OpenSCAP": "OpenSCAP profile",
+    "Escolha o relatorio e o host.": "Choose the report and the host.",
+    "Relatorio desconhecido.": "Unknown report.",
+    "Sem permissao para este relatorio.": "No permission for this report.",
+    "Formato desconhecido.": "Unknown format.",
+    "Gerado em": "Generated at",
+    "Filtros": "Filters",
+    "Imprimir ou salvar em PDF": "Print or save as PDF",
+    "Sem linhas.": "No rows.",
+    "SHA-256 dos dados": "SHA-256 of the data",
+    "O que este relatorio nao mede ou mediu em parte":
+        "What this report does not measure or measured in part",
+    "Versao do servidor": "Server version",
+    "Relatorio": "Report",
+    "Baixar": "Download",
+    "Para que serve": "What it is for",
+    "Normas e referencias": "Standards and references",
+    "Mostrando %d de %d linhas. A tabela completa esta no CSV e no JSON.":
+        "Showing %d of %d rows. The full table is in the CSV and the JSON.",
+    # Times da tela Relatorios
+    "Blue Team": "Blue Team",
+    "Red Team": "Red Team",
+    "Gray Team": "Gray Team",
+    "GRC": "GRC",
+    "Ops": "Ops",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
 }
 
@@ -788,6 +1276,426 @@ PORTUGUES = {
         "rein\u00edcio com parada limpa",
     "ultima mudanca:":
         "\u00faltima mudan\u00e7a:",
+    "Este relatorio decifra a ultima captura completa de cada host; cada abertura fica no registro de "
+    "acessos a evidencia.":
+        "Este relat\u00f3rio decifra a \u00faltima captura completa de cada host; cada abertura fica no "
+        "registro de acessos \u00e0 evid\u00eancia.",
+    "Achados criticos":
+        "Achados cr\u00edticos",
+    "Hosts com mais achados graves (ultima captura)":
+        "Hosts com mais achados graves (\u00faltima captura)",
+    "Criticos":
+        "Cr\u00edticos",
+    "Nivel de alerta":
+        "N\u00edvel de alerta",
+    "Vulnerabilidades por host ficam no relatorio de priorizacao e no de evolucao no tempo.":
+        "Vulnerabilidades por host ficam no relat\u00f3rio de prioriza\u00e7\u00e3o e no de "
+        "evolu\u00e7\u00e3o no tempo.",
+    "Conformidade OpenSCAP de varios hosts e deriva":
+        "Conformidade OpenSCAP de v\u00e1rios hosts e deriva",
+    "Ultima rodada por host e perfil":
+        "\u00daltima rodada por host e perfil",
+    "Pontuacao":
+        "Pontua\u00e7\u00e3o",
+    "Deriva entre as duas ultimas rodadas":
+        "Deriva entre as duas \u00faltimas rodadas",
+    "Regras que passaram a falhar (ate 20)":
+        "Regras que passaram a falhar (at\u00e9 20)",
+    "Tecnicas observadas":
+        "T\u00e9cnicas observadas",
+    "Tecnicas e controles":
+        "T\u00e9cnicas e controles",
+    "Tatica":
+        "T\u00e1tica",
+    "Auditoria de acesso a evidencia":
+        "Auditoria de acesso \u00e0 evid\u00eancia",
+    "Acessos por usuario":
+        "Acessos por usu\u00e1rio",
+    "Usuario":
+        "Usu\u00e1rio",
+    "Acao":
+        "A\u00e7\u00e3o",
+    "Inventario de software e SBOM de varios hosts":
+        "Invent\u00e1rio de software e SBOM de v\u00e1rios hosts",
+    "Pacotes e versoes distintos":
+        "Pacotes e vers\u00f5es distintos",
+    "Distribuicao":
+        "Distribui\u00e7\u00e3o",
+    "Pacotes com versoes diferentes":
+        "Pacotes com vers\u00f5es diferentes",
+    "Pacotes com versoes diferentes entre hosts da mesma distribuicao":
+        "Pacotes com vers\u00f5es diferentes entre hosts da mesma distribui\u00e7\u00e3o",
+    "Versoes":
+        "Vers\u00f5es",
+    "Versao (hosts)":
+        "Vers\u00e3o (hosts)",
+    "A comparacao de versoes e feita so entre hosts da mesma distribuicao: distribuicoes diferentes "
+    "tem versoes diferentes por natureza.":
+        "A compara\u00e7\u00e3o de vers\u00f5es \u00e9 feita s\u00f3 entre hosts da mesma "
+        "distribui\u00e7\u00e3o: distribui\u00e7\u00f5es diferentes tem vers\u00f5es diferentes por "
+        "natureza.",
+    "O SBOM completo de cada host (CycloneDX 1.5 e SPDX 2.3) sai na pagina Pacotes do host.":
+        "O SBOM completo de cada host (CycloneDX 1.5 e SPDX 2.3) sai na p\u00e1gina Pacotes do host.",
+    "Parametros do kernel fora do recomendado":
+        "Par\u00e2metros do kernel fora do recomendado",
+    "Kernel: parametros fora do recomendado":
+        "Kernel: par\u00e2metros fora do recomendado",
+    "Parametro":
+        "Par\u00e2metro",
+    "Contas (ate 20)":
+        "Contas (at\u00e9 20)",
+    "Recomendacoes conforme o CIS Benchmark para Linux e a documentacao do kernel "
+    "(admin-guide/sysctl); confira o perfil adotado pela sua organizacao.":
+        "Recomenda\u00e7\u00f5es conforme o CIS Benchmark para Linux e a documenta\u00e7\u00e3o do kernel "
+        "(admin-guide/sysctl); confira o perfil adotado pela sua organiza\u00e7\u00e3o.",
+    "Insumos para comunicacao de incidente":
+        "Insumos para comunica\u00e7\u00e3o de incidente",
+    "Ultimo registro grave":
+        "\u00daltimo registro grave",
+    "Tecnicas ATT&CK":
+        "T\u00e9cnicas ATT&CK",
+    "Quais dados pessoais o host trata nao e medido pela ferramenta: a categoria dos dados e o numero "
+    "de titulares vem do responsavel pelo sistema.":
+        "Quais dados pessoais o host trata n\u00e3o \u00e9 medido pela ferramenta: a categoria dos dados "
+        "e o n\u00famero de titulares vem do respons\u00e1vel pelo sistema.",
+    "Referencias proprias: LGPD art. 48 e Resolucao CD/ANPD n. 15/2024; GDPR arts. 33 e 34. O texto "
+    "da comunicacao nao e gerado por este relatorio.":
+        "Refer\u00eancias pr\u00f3prias: LGPD art. 48 e Resolu\u00e7\u00e3o CD/ANPD n. 15/2024; GDPR "
+        "arts. 33 e 34. O texto da comunica\u00e7\u00e3o n\u00e3o \u00e9 gerado por este relat\u00f3rio.",
+    "Correlacao e campanhas entre hosts":
+        "Correla\u00e7\u00e3o e campanhas entre hosts",
+    "Conclusoes":
+        "Conclus\u00f5es",
+    "Conclusoes da correlacao":
+        "Conclus\u00f5es da correla\u00e7\u00e3o",
+    "Conclusao":
+        "Conclus\u00e3o",
+    "Tecnicas":
+        "T\u00e9cnicas",
+    "Por tatica":
+        "Por t\u00e1tica",
+    "Ocorrencias":
+        "Ocorr\u00eancias",
+    "Por tecnica":
+        "Por t\u00e9cnica",
+    "Persistencia, rootkit, privilegios e memoria em varios hosts":
+        "Persist\u00eancia, rootkit, privil\u00e9gios e mem\u00f3ria em v\u00e1rios hosts",
+    "O detalhe de cada achado (evidencia, alvo completo) fica na captura cifrada; abra pela coluna "
+    "Captura na pagina do host.":
+        "O detalhe de cada achado (evid\u00eancia, alvo completo) fica na captura cifrada; abra pela "
+        "coluna Captura na p\u00e1gina do host.",
+    "STIX de varios hosts":
+        "STIX de v\u00e1rios hosts",
+    "Priorizacao de vulnerabilidades por execucao":
+        "Prioriza\u00e7\u00e3o de vulnerabilidades por execu\u00e7\u00e3o",
+    "Quais hosts (ate 10)":
+        "Quais hosts (at\u00e9 10)",
+    "SSVC aproximado: Act, Attend e Track pela exploracao (KEV ou EPSS >= 0,1) e pela exposicao "
+    "(pacote em uso, endereco em escuta); sem impacto na missao, que a ferramenta nao mede. Track* = "
+    "exploracao ou exposicao, nao as duas.":
+        "SSVC aproximado: Act, Attend e Track pela explora\u00e7\u00e3o (KEV ou EPSS >= 0,1) e pela "
+        "exposi\u00e7\u00e3o (pacote em uso, endere\u00e7o em escuta); sem impacto na miss\u00e3o, que a "
+        "ferramenta n\u00e3o mede. Track* = explora\u00e7\u00e3o ou exposi\u00e7\u00e3o, n\u00e3o as "
+        "duas.",
+    "A lista por host traz so as prioridades imediata e alta, tambem no CSV e no JSON; planejar e "
+    "conferir aparecem na tabela por CVE e na contagem por host.":
+        "A lista por host traz s\u00f3 as prioridades imediata e alta, tamb\u00e9m no CSV e no JSON; "
+        "planejar e conferir aparecem na tabela por CVE e na contagem por host.",
+    "Servicos que precisam reiniciar apos atualizacao":
+        "Servi\u00e7os que precisam reiniciar ap\u00f3s atualiza\u00e7\u00e3o",
+    "Pacotes com copia apagada em uso":
+        "Pacotes com c\u00f3pia apagada em uso",
+    "Processos usando a versao antiga (apagada do disco)":
+        "Processos usando a vers\u00e3o antiga (apagada do disco)",
+    "Processo (PID), ate 20":
+        "Processo (PID), at\u00e9 20",
+    "Copias apagadas em uso":
+        "C\u00f3pias apagadas em uso",
+    "Definicoes OVAL que nao avaliam a risca (outra chave de assinatura)":
+        "Defini\u00e7\u00f5es OVAL que n\u00e3o avaliam \u00e0 risca (outra chave de assinatura)",
+    "Evolucao das vulnerabilidades no tempo":
+        "Evolu\u00e7\u00e3o das vulnerabilidades no tempo",
+    "Por dia (UTC, ultima captura de cada host no dia)":
+        "Por dia (UTC, \u00faltima captura de cada host no dia)",
+    "Situacao mais recente por host":
+        "Situa\u00e7\u00e3o mais recente por host",
+    "Contagens guardadas em claro para este relatorio; o detalhe de cada CVE fica cifrado com a chave "
+    "do analista.":
+        "Contagens guardadas em claro para este relat\u00f3rio; o detalhe de cada CVE fica cifrado com a "
+        "chave do analista.",
+    "Saude e cobertura dos agentes":
+        "Sa\u00fade e cobertura dos agentes",
+    "Ultima captura":
+        "\u00daltima captura",
+    "Ultimo heartbeat":
+        "\u00daltimo heartbeat",
+    "Desvio de relogio (s)":
+        "Desvio de rel\u00f3gio (s)",
+    "Tendencia de recursos dos hosts":
+        "Tend\u00eancia de recursos dos hosts",
+    "CPU media (%)":
+        "CPU m\u00e9dia (%)",
+    "CPU maxima (%)":
+        "CPU m\u00e1xima (%)",
+    "Memoria media (MB)":
+        "Mem\u00f3ria m\u00e9dia (MB)",
+    "Memoria maxima (MB)":
+        "Mem\u00f3ria m\u00e1xima (MB)",
+    "Operacao do servidor e retencao":
+        "Opera\u00e7\u00e3o do servidor e reten\u00e7\u00e3o",
+    "Metricas (as mesmas do /metrics)":
+        "M\u00e9tricas (as mesmas do /metrics)",
+    "Configuracao de retencao e armazenamento":
+        "Configura\u00e7\u00e3o de reten\u00e7\u00e3o e armazenamento",
+    "Comandos remotos e afericao dos cenarios":
+        "Comandos remotos e aferi\u00e7\u00e3o dos cen\u00e1rios",
+    "Concluidos":
+        "Conclu\u00eddos",
+    "Concluido em":
+        "Conclu\u00eddo em",
+    "Certidao da cadeia de custodia da serie":
+        "Certid\u00e3o da cadeia de cust\u00f3dia da s\u00e9rie",
+    "Series que conferem":
+        "S\u00e9ries que conferem",
+    "Serie por host":
+        "S\u00e9rie por host",
+    "Com registro de custodia":
+        "Com registro de cust\u00f3dia",
+    "Ultima":
+        "\u00daltima",
+    "Resumo da ultima":
+        "Resumo da \u00faltima",
+    "Problemas encontrados na conferencia":
+        "Problemas encontrados na confer\u00eancia",
+    "A conferencia usa os registros de custodia guardados (elos, resumos e continuidade da chave do "
+    "agente), sem decifrar as capturas.":
+        "A confer\u00eancia usa os registros de cust\u00f3dia guardados (elos, resumos e continuidade da "
+        "chave do agente), sem decifrar as capturas.",
+    "Eventos (instante corrigido pelo desvio de relogio de cada host)":
+        "Eventos (instante corrigido pelo desvio de rel\u00f3gio de cada host)",
+    "Eventos que nao sao achado saem como Base Event; o tipo original fica em "
+    "unmapped.sys_inspector_type.":
+        "Eventos que n\u00e3o s\u00e3o achado saem como Base Event; o tipo original fica em "
+        "unmapped.sys_inspector_type.",
+    "Proveniencia em CASE/UCO":
+        "Proveni\u00eancia em CASE/UCO",
+    "Hosts em alerta, achados graves e conformidade em uma pagina.":
+        "Hosts em alerta, achados graves e conformidade em uma p\u00e1gina.",
+    "Qual e a situacao de risco agora e quais hosts pedem atencao primeiro? Para a reuniao de gestao "
+    "e o acompanhamento semanal.":
+        "Qual \u00e9 a situa\u00e7\u00e3o de risco agora e quais hosts pedem aten\u00e7\u00e3o primeiro? "
+        "Para a reuni\u00e3o de gest\u00e3o e o acompanhamento semanal.",
+    "Qual area, dono ou ambiente concentra os problemas? Para cobrar cada responsavel pelo que e "
+    "dele.":
+        "Qual \u00e1rea, dono ou ambiente concentra os problemas? Para cobrar cada respons\u00e1vel pelo "
+        "que \u00e9 dele.",
+    "Resumo para gestao de um host, na pagina do host.":
+        "Resumo para gest\u00e3o de um host, na p\u00e1gina do host.",
+    "O que aconteceu neste host, em linguagem de gestao, para decidir a resposta.":
+        "O que aconteceu neste host, em linguagem de gest\u00e3o, para decidir a resposta.",
+    "Ultima rodada por perfil, regras violadas em mais hosts e deriva.":
+        "\u00daltima rodada por perfil, regras violadas em mais hosts e deriva.",
+    "Os hosts seguem o perfil de seguranca adotado e o que piorou desde a rodada anterior? Para "
+    "auditoria e para a fila de correcao.":
+        "Os hosts seguem o perfil de seguran\u00e7a adotado e o que piorou desde a rodada anterior? Para "
+        "auditoria e para a fila de corre\u00e7\u00e3o.",
+    "Tecnicas observadas ligadas a NIST SP 800-53, CIS v8, CSF 2.0 e D3FEND.":
+        "T\u00e9cnicas observadas ligadas a NIST SP 800-53, CIS v8, CSF 2.0 e D3FEND.",
+    "Quais controles das normas foram postos a prova pelo que foi observado? Para a auditoria ligar "
+    "cada achado ao controle.":
+        "Quais controles das normas foram postos \u00e0 prova pelo que foi observado? Para a auditoria "
+        "ligar cada achado ao controle.",
+    "Quem viu a evidencia e quando? Para provar que o acesso a capturas foi controlado e registrado.":
+        "Quem viu a evid\u00eancia e quando? Para provar que o acesso a capturas foi controlado e "
+        "registrado.",
+    "Pacotes por host e versoes divergentes entre hosts da mesma distribuicao.":
+        "Pacotes por host e vers\u00f5es divergentes entre hosts da mesma distribui\u00e7\u00e3o.",
+    "O que esta instalado e onde ha versoes diferentes do mesmo pacote? Para inventario, licencas e "
+    "padronizacao.":
+        "O que est\u00e1 instalado e onde h\u00e1 vers\u00f5es diferentes do mesmo pacote? Para "
+        "invent\u00e1rio, licen\u00e7as e padroniza\u00e7\u00e3o.",
+    "Parametros do kernel fora do recomendado e problemas em contas locais.":
+        "Par\u00e2metros do kernel fora do recomendado e problemas em contas locais.",
+    "Quais parametros de protecao do kernel e quais contas estao fora do recomendado, e o que ajustar "
+    "em cada host.":
+        "Quais par\u00e2metros de prote\u00e7\u00e3o do kernel e quais contas est\u00e3o fora do "
+        "recomendado, e o que ajustar em cada host.",
+    "Hosts afetados, periodo, achados graves e tecnicas, para a comunicacao.":
+        "Hosts afetados, per\u00edodo, achados graves e t\u00e9cnicas, para a comunica\u00e7\u00e3o.",
+    "Quais fatos tecnicos a comunicacao do incidente precisa (hosts, periodo, o que foi visto)? Para "
+    "o DPO e o juridico redigirem.":
+        "Quais fatos t\u00e9cnicos a comunica\u00e7\u00e3o do incidente precisa (hosts, per\u00edodo, o "
+        "que foi visto)? Para o DPO e o jur\u00eddico redigirem.",
+    "Conclusoes das regras de correlacao sobre os eventos do periodo.":
+        "Conclus\u00f5es das regras de correla\u00e7\u00e3o sobre os eventos do per\u00edodo.",
+    "Ocorrencias por tatica e tecnica, com as contramedidas.":
+        "Ocorr\u00eancias por t\u00e1tica e t\u00e9cnica, com as contramedidas.",
+    "Que tipo de comportamento de ataque foi mais visto e que defesa cobre cada tecnica? Para "
+    "priorizar deteccao e protecao.":
+        "Que tipo de comportamento de ataque foi mais visto e que defesa cobre cada t\u00e9cnica? Para "
+        "priorizar detec\u00e7\u00e3o e prote\u00e7\u00e3o.",
+    "Comparacao de duas capturas":
+        "Compara\u00e7\u00e3o de duas capturas",
+    "O que mudou entre as duas ultimas capturas completas de um host.":
+        "O que mudou entre as duas \u00faltimas capturas completas de um host.",
+    "Visao em 3 camadas":
+        "Vis\u00e3o em 3 camadas",
+    "Comportamento, vulnerabilidade e conformidade de um host, na pagina do host.":
+        "Comportamento, vulnerabilidade e conformidade de um host, na p\u00e1gina do host.",
+    "Uma visao unica do host para entregar a quem corrige.":
+        "Uma vis\u00e3o \u00fanica do host para entregar a quem corrige.",
+    "Alguem se instalou para ficar, escondeu-se ou ganhou privilegio? Para a caca a ameacas.":
+        "Algu\u00e9m se instalou para ficar, escondeu-se ou ganhou privil\u00e9gio? Para a ca\u00e7a a "
+        "amea\u00e7as.",
+    "Bundle STIX 2.1 com os achados da ultima captura de cada host.":
+        "Bundle STIX 2.1 com os achados da \u00faltima captura de cada host.",
+    "Pacote de intercambio para plataformas de inteligencia (MISP, OpenCTI). A pagina so resume; o "
+    "arquivo STIX e o que se importa.":
+        "Pacote de interc\u00e2mbio para plataformas de intelig\u00eancia (MISP, OpenCTI). A p\u00e1gina "
+        "s\u00f3 resume; o arquivo STIX \u00e9 o que se importa.",
+    "Quais vulnerabilidades corrigir primeiro, considerando o que esta de fato em execucao e exposto?":
+        "Quais vulnerabilidades corrigir primeiro, considerando o que est\u00e1 de fato em "
+        "execu\u00e7\u00e3o e exposto?",
+    "Processos que ainda usam a versao antiga de um pacote atualizado.":
+        "Processos que ainda usam a vers\u00e3o antiga de um pacote atualizado.",
+    "O pacote foi atualizado, mas o processo antigo continua rodando? Para planejar os reinicios que "
+    "completam a correcao.":
+        "O pacote foi atualizado, mas o processo antigo continua rodando? Para planejar os rein\u00edcios "
+        "que completam a corre\u00e7\u00e3o.",
+    "Pacotes sem assinatura, chaves por host e definicoes de outra chave.":
+        "Pacotes sem assinatura, chaves por host e defini\u00e7\u00f5es de outra chave.",
+    "Ha software instalado sem assinatura ou de fornecedor inesperado?":
+        "H\u00e1 software instalado sem assinatura ou de fornecedor inesperado?",
+    "Contagens por dia e por host, pelo indice em claro.":
+        "Contagens por dia e por host, pelo \u00edndice em claro.",
+    "O backlog de vulnerabilidades esta diminuindo? Para acompanhar a gestao de correcoes ao longo do "
+    "tempo.":
+        "O backlog de vulnerabilidades est\u00e1 diminuindo? Para acompanhar a gest\u00e3o de "
+        "corre\u00e7\u00f5es ao longo do tempo.",
+    "Contato, ultima captura, heartbeat, desvio de relogio e alarmes.":
+        "Contato, \u00faltima captura, heartbeat, desvio de rel\u00f3gio e alarmes.",
+    "Todos os hosts estao sendo observados e com relogio confiavel?":
+        "Todos os hosts est\u00e3o sendo observados e com rel\u00f3gio confi\u00e1vel?",
+    "CPU e memoria por host e dia.":
+        "CPU e mem\u00f3ria por host e dia.",
+    "Algum host esta perto do limite de CPU ou memoria? Para capacidade.":
+        "Algum host est\u00e1 perto do limite de CPU ou mem\u00f3ria? Para capacidade.",
+    "Metricas do servidor e a configuracao de retencao.":
+        "M\u00e9tricas do servidor e a configura\u00e7\u00e3o de reten\u00e7\u00e3o.",
+    "O servidor esta saudavel e guardando as capturas pelo tempo definido?":
+        "O servidor est\u00e1 saud\u00e1vel e guardando as capturas pelo tempo definido?",
+    "Quais comandos foram pedidos aos agentes, por quem, e se concluiram.":
+        "Quais comandos foram pedidos aos agentes, por quem, e se conclu\u00edram.",
+    "Relatorio pericial de uma captura":
+        "Relat\u00f3rio pericial de uma captura",
+    "Relatorio tecnico pericial completo de uma captura, na pagina do host.":
+        "Relat\u00f3rio t\u00e9cnico pericial completo de uma captura, na p\u00e1gina do host.",
+    "O documento tecnico de uma captura para pericia e processo.":
+        "O documento t\u00e9cnico de uma captura para per\u00edcia e processo.",
+    "Conferencia da serie de capturas de cada host, sem decifrar.":
+        "Confer\u00eancia da s\u00e9rie de capturas de cada host, sem decifrar.",
+    "A serie de capturas esta integra, sem lacuna nem adulteracao?":
+        "A s\u00e9rie de capturas est\u00e1 \u00edntegra, sem lacuna nem adultera\u00e7\u00e3o?",
+    "Eventos dos hosts no instante corrigido pelo desvio de relogio.":
+        "Eventos dos hosts no instante corrigido pelo desvio de rel\u00f3gio.",
+    "Em que ordem as coisas aconteceram entre hosts, com o relogio corrigido?":
+        "Em que ordem as coisas aconteceram entre hosts, com o rel\u00f3gio corrigido?",
+    "Eventos do periodo em OCSF 1.1 (JSON Lines), para SIEM e data lake.":
+        "Eventos do per\u00edodo em OCSF 1.1 (JSON Lines), para SIEM e data lake.",
+    "Pacote de intercambio para SIEM e data lake. A pagina so resume; o arquivo OCSF (JSON Lines) e o "
+    "que se importa.":
+        "Pacote de interc\u00e2mbio para SIEM e data lake. A p\u00e1gina s\u00f3 resume; o arquivo OCSF "
+        "(JSON Lines) \u00e9 o que se importa.",
+    "Pacote de intercambio para ferramentas forenses. A pagina so resume; o arquivo CASE/UCO "
+    "(JSON-LD) e o que se importa.":
+        "Pacote de interc\u00e2mbio para ferramentas forenses. A p\u00e1gina s\u00f3 resume; o arquivo "
+        "CASE/UCO (JSON-LD) \u00e9 o que se importa.",
+    "Banco do servidor indisponivel: nenhum host listado.":
+        "Banco do servidor indispon\u00edvel: nenhum host listado.",
+    "Linha do tempo de eventos indisponivel.":
+        "Linha do tempo de eventos indispon\u00edvel.",
+    "O filtro de periodo nao se aplica: vale a ultima captura de cada host.":
+        "O filtro de per\u00edodo n\u00e3o se aplica: vale a \u00faltima captura de cada host.",
+    "Conformidade OpenSCAP (ultima rodada por perfil)":
+        "Conformidade OpenSCAP (\u00faltima rodada por perfil)",
+    "Rodadas do OpenSCAP indisponiveis.":
+        "Rodadas do OpenSCAP indispon\u00edveis.",
+    "Medios":
+        "M\u00e9dios",
+    "Bases de controles indisponiveis neste servidor.":
+        "Bases de controles indispon\u00edveis neste servidor.",
+    "LGPD (referencia propria, quando o host trata dados pessoais)":
+        "LGPD (refer\u00eancia pr\u00f3pria, quando o host trata dados pessoais)",
+    "GDPR (referencia propria, quando o host trata dados pessoais de titulares na Uniao Europeia)":
+        "GDPR (refer\u00eancia pr\u00f3pria, quando o host trata dados pessoais de titulares na "
+        "Uni\u00e3o Europeia)",
+    "Registro de acessos indisponivel.":
+        "Registro de acessos indispon\u00edvel.",
+    "Cadeia conferida ate a linha":
+        "Cadeia conferida at\u00e9 a linha",
+    "A cadeia de hashes ainda nao foi conferida neste servidor.":
+        "A cadeia de hashes ainda n\u00e3o foi conferida neste servidor.",
+    "Base D3FEND nao guardada no servidor: contramedidas nao avaliadas.":
+        "Base D3FEND n\u00e3o guardada no servidor: contramedidas n\u00e3o avaliadas.",
+    "Indice de vulnerabilidades indisponivel: rode --report-index no servidor.":
+        "\u00cdndice de vulnerabilidades indispon\u00edvel: rode --report-index no servidor.",
+    "Banco do servidor indisponivel.":
+        "Banco do servidor indispon\u00edvel.",
+    "Sem periodo informado: ultimos 30 dias.":
+        "Sem per\u00edodo informado: \u00faltimos 30 dias.",
+    "Metricas do servidor indisponiveis.":
+        "M\u00e9tricas do servidor indispon\u00edveis.",
+    "Fila de comandos indisponivel.":
+        "Fila de comandos indispon\u00edvel.",
+    "A cadeia e conferida sempre inteira, desde a primeira captura; o periodo recorta so as contagens "
+    "e as datas exibidas.":
+        "A cadeia \u00e9 conferida sempre inteira, desde a primeira captura; o per\u00edodo recorta "
+        "s\u00f3 as contagens e as datas exibidas.",
+    "Fontes de vulnerabilidade indisponiveis neste servidor: CVEs nao avaliados; o que vem do "
+    "inventario da captura continua no relatorio.":
+        "Fontes de vulnerabilidade indispon\u00edveis neste servidor: CVEs n\u00e3o avaliados; o que vem "
+        "do invent\u00e1rio da captura continua no relat\u00f3rio.",
+    "Diretoria e gestao":
+        "Diretoria e gest\u00e3o",
+    "Auditoria, GRC e protecao de dados":
+        "Auditoria, GRC e prote\u00e7\u00e3o de dados",
+    "Gestao de vulnerabilidades":
+        "Gest\u00e3o de vulnerabilidades",
+    "Operacoes e infraestrutura":
+        "Opera\u00e7\u00f5es e infraestrutura",
+    "Pericia":
+        "Per\u00edcia",
+    "Intercambio com outras ferramentas":
+        "Interc\u00e2mbio com outras ferramentas",
+    "Ate (UTC)":
+        "At\u00e9 (UTC)",
+    "Os filtros acima valem para o relatorio do botao clicado; o relatorio diz quais filtros usou e "
+    "quais nao se aplicam. O PDF sai do botao Imprimir da pagina HTML. Datas e horarios em UTC.":
+        "Os filtros acima valem para o relat\u00f3rio do bot\u00e3o clicado; o relat\u00f3rio diz quais "
+        "filtros usou e quais n\u00e3o se aplicam. O PDF sai do bot\u00e3o Imprimir da p\u00e1gina HTML. "
+        "Datas e hor\u00e1rios em UTC.",
+    "o host escolhido (a captura se escolhe na pagina do host)":
+        "o host escolhido (a captura se escolhe na p\u00e1gina do host)",
+    "Relatorios":
+        "Relat\u00f3rios",
+    "ate":
+        "at\u00e9",
+    "Escolha o relatorio e o host.":
+        "Escolha o relat\u00f3rio e o host.",
+    "Relatorio desconhecido.":
+        "Relat\u00f3rio desconhecido.",
+    "Sem permissao para este relatorio.":
+        "Sem permiss\u00e3o para este relat\u00f3rio.",
+    "O que este relatorio nao mede ou mediu em parte":
+        "O que este relat\u00f3rio n\u00e3o mede ou mediu em parte",
+    "Versao do servidor":
+        "Vers\u00e3o do servidor",
+    "Relatorio":
+        "Relat\u00f3rio",
+    "Normas e referencias":
+        "Normas e refer\u00eancias",
+    "Mostrando %d de %d linhas. A tabela completa esta no CSV e no JSON.":
+        "Mostrando %d de %d linhas. A tabela completa est\u00e1 no CSV e no JSON.",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.":
         "Clique no host para abrir o resumo; o atalho leva \u00e0 captura mais recente dele.",
 }
