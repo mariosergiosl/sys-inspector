@@ -159,14 +159,25 @@ def test_bloco_operacional_agrupado_e_aberto():
     bloco = hr._bloco_da_tecnica(_LINHA_CTL, {})
     op = bloco.split("<div class='ctl-op'>", 1)[1].split("<details", 1)[0]
     for grupo, nome in (("Detectar", "Process Spawn Analysis"), ("Isolar", "Executable Allowlisting"),
-                        ("Endurecer", "Platform Hardening"), ("Evitar", "Process Termination")):
-        assert re.search("<b>%s</b>: [^<]*%s" % (grupo, nome), op), grupo
+                        ("Endurecer", "Platform Hardening"), ("Remover", "Process Termination")):
+        assert re.search(r"<b>%s \(\w+\)</b>: [^<]*%s" % (grupo, nome), op), grupo
     assert "Outras</b>: Decoy Environment (Deceive)" in op
     assert "filterFindingsByTechnique(" in op and "Ver achados" in op
     # O bloco operacional vem antes das normas, que ficam recolhidas.
     assert bloco.index("<div class='ctl-op'>") < bloco.index("<details class='det-recolhido ctl-normas'>")
     assert "<details class='det-recolhido ctl-normas' open" not in bloco
     assert "LGPD" in bloco.split("ctl-normas", 1)[1]
+
+
+def test_bloco_operacional_em_ingles_so_o_nome_oficial():
+    from src.core.i18n import definir
+    definir("en")
+    try:
+        op = hr._bloco_da_tecnica(_LINHA_CTL, {}).split("<div class='ctl-op'>", 1)[1]
+    finally:
+        definir("pt-BR")
+    for oficial in ("Detect", "Isolate", "Harden", "Evict"):
+        assert "<b>%s</b>:" % oficial in op and "%s (%s)" % (oficial, oficial) not in op
 
 
 def test_bloco_operacional_sem_d3fend():
@@ -188,7 +199,7 @@ def test_como_usar_e_atalho_do_painel():
 
 _TEXTOS_NOVOS = (
     "%d aviso(s)", "%d com problema", "atencao", "atendido", "com problema",
-    "Detectar", "Isolar", "Endurecer", "Evitar", "Outras", "Como usar esta aba:",
+    "Detectar", "Isolar", "Endurecer", "Remover", "Outras", "Como usar esta aba:",
     "O que fazer (MITRE D3FEND)", "Ver achados", "PID %s (encerrado)",
     "Planejar patch", "Conferir origem", "Agendar na proxima manutencao",
     "sem %s no host", "erro no modulo: %s", "modulo pulado: %s",

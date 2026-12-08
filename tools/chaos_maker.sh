@@ -372,6 +372,24 @@ if [ "$ALL_MODE" = "true" ]; then
     # lista de modulos. Quem quiser tem que escrever --rootkit.
 fi
 
+#--- Modulos desta rodada ----------------------------------------------
+# Lista os modulos que este script tem e que esta rodada liga, nos codigos
+# que o servidor usa para ligar cada artefato ao modulo (src/core/cenario.py).
+# Sem esta linha, o servidor nao separa "modulo ausente nesta versao do
+# script" de "artefato fora da janela da captura".
+SI_MODULES=""
+[ "$ENABLE_NET" = "true" ] && SI_MODULES="${SI_MODULES} NET"
+[ "$ENABLE_FW" = "true" ] && SI_MODULES="${SI_MODULES} FW"
+[ "$ENABLE_DISK" = "true" ] && SI_MODULES="${SI_MODULES} DISK"
+[ "$ENABLE_PROC" = "true" ] && SI_MODULES="${SI_MODULES} PROC"
+[ "$ENABLE_FANO" = "true" ] && SI_MODULES="${SI_MODULES} EDR"
+[ "$ENABLE_GPU" = "true" ] && SI_MODULES="${SI_MODULES} GPU"
+[ "$ENABLE_SONDAS_NOVAS" = "true" ] && SI_MODULES="${SI_MODULES} PROBES"
+[ "$ENABLE_ATOMIC" = "true" ] && SI_MODULES="${SI_MODULES} ATOMIC"
+[ "$ENABLE_ROOTKIT" = "true" ] && SI_MODULES="${SI_MODULES} ROOTKIT"
+SI_SCRIPT_VERSION=$(grep -m1 '^# VERSION:' "$0" | sed 's/^# VERSION:[[:space:]]*//')
+log_msg "INFO" "SI_MODULES:${SI_MODULES} (chaos_maker ${SI_SCRIPT_VERSION})"
+
 #--- Trava de gateway --------------------------------------------------
 # O caos de rede e de firewall e transitorio, mas no host que roteia o lab
 # ele derruba TODOS os outros agentes ao mesmo tempo, e o operador perde

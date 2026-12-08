@@ -252,7 +252,9 @@ def seletor_de_idioma():
             "title='%s' onclick=\"document.cookie='%s=%s;path=/;samesite=strict';"
             # [AUD-079] O ?lang= da URL vence o cookie: so recarregar mantinha
             # o idioma antigo. Troca o parametro, se houver, e recarrega.
-            "var u=new URL(location.href);if(u.searchParams.has('lang'))"
+            # [UX-043] window.URL: no onclick inline o nome URL resolve primeiro
+            # como document.URL (texto), e o construtor sem window quebrava o clique.
+            "var u=new window.URL(location.href);if(u.searchParams.has('lang'))"
             "{u.searchParams.set('lang','%s');location.href=u.toString();}"
             "else{location.reload();}return false;\">%s</a>"
             % (codigo, marca, t("Idioma da interface"), NOME_DO_COOKIE, codigo,
@@ -1371,7 +1373,7 @@ INGLES = {
     "Sem acao do D3FEND ligada a esta tecnica": "No D3FEND action linked to this technique",
     "Ver achados": "See findings",
     "abra o cartao da tecnica; o bloco O que fazer traz as acoes do D3FEND (detectar, isolar, "
-    "endurecer, evitar) e o botao Ver achados volta aos achados que a citam. As normas ficam "
+    "endurecer, remover) e o botao Ver achados volta aos achados que a citam. As normas ficam "
     "recolhidas no fim do cartao.":
         "open the technique card; the What to do block lists the D3FEND actions (detect, isolate, harden, "
         "evict) and the See findings button goes back to the findings that cite it. The standards stay "
@@ -1387,7 +1389,7 @@ INGLES = {
     "Detectar": "Detect",
     "Isolar": "Isolate",
     "Endurecer": "Harden",
-    "Evitar": "Evict",
+    "Remover": "Evict",
     "Planejar patch": "Plan the patch",
     "Conferir origem": "Check the source",
     "Corrigir agora": "Fix now",
@@ -1395,6 +1397,13 @@ INGLES = {
     "Agendar na proxima manutencao": "Schedule for the next maintenance window",
     "Verificar se o mantenedor ou o repositorio aplicou o patch":
         "Check whether the maintainer or the repository applied the patch",
+    # UX-043: versao do chaos_maker e do agente
+    "modulo %s ausente no chaos_maker deste agente (versao %s)":
+        "module %s missing from this agent's chaos_maker (version %s)",
+    "chaos_maker deste agente anterior a 2.0.0: o modulo %s pode nao existir nele":
+        "this agent's chaos_maker predates 2.0.0: module %s may not exist in it",
+    "Agente na versao %s e servidor na %s: atualize o agente antes do cenario":
+        "Agent on version %s and server on %s: update the agent before the scenario",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
 }
 
@@ -2317,10 +2326,10 @@ PORTUGUES = {
     "Sem acao do D3FEND ligada a esta tecnica":
         "Sem a\u00e7\u00e3o do D3FEND ligada a esta t\u00e9cnica",
     "abra o cartao da tecnica; o bloco O que fazer traz as acoes do D3FEND (detectar, isolar, "
-    "endurecer, evitar) e o botao Ver achados volta aos achados que a citam. As normas ficam "
+    "endurecer, remover) e o botao Ver achados volta aos achados que a citam. As normas ficam "
     "recolhidas no fim do cartao.":
         "abra o cart\u00e3o da t\u00e9cnica; o bloco O que fazer traz as a\u00e7\u00f5es do D3FEND "
-        "(detectar, isolar, endurecer, evitar) e o bot\u00e3o Ver achados volta aos achados que a citam. "
+        "(detectar, isolar, endurecer, remover) e o bot\u00e3o Ver achados volta aos achados que a citam. "
         "As normas ficam recolhidas no fim do cart\u00e3o.",
     "erro no modulo: %s":
         "erro no m\u00f3dulo: %s",
@@ -2336,6 +2345,12 @@ PORTUGUES = {
         "Agendar na pr\u00f3xima manuten\u00e7\u00e3o",
     "Verificar se o mantenedor ou o repositorio aplicou o patch":
         "Verificar se o mantenedor ou o reposit\u00f3rio aplicou o patch",
+    "modulo %s ausente no chaos_maker deste agente (versao %s)":
+        "m\u00f3dulo %s ausente no chaos_maker deste agente (vers\u00e3o %s)",
+    "chaos_maker deste agente anterior a 2.0.0: o modulo %s pode nao existir nele":
+        "chaos_maker deste agente anterior a 2.0.0: o m\u00f3dulo %s pode n\u00e3o existir nele",
+    "Agente na versao %s e servidor na %s: atualize o agente antes do cenario":
+        "Agente na vers\u00e3o %s e servidor na %s: atualize o agente antes do cen\u00e1rio",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.":
         "Clique no host para abrir o resumo; o atalho leva \u00e0 captura mais recente dele.",
 }

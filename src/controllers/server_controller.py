@@ -466,6 +466,20 @@ AVISOS_DA_ACAO = {
 DURACAO_CENARIO_SERVIDOR = 90
 
 
+def aviso_de_versao_do_agente(versao_do_agente):
+    """
+    [UX-043] Aviso ao lado do botao do cenario quando o agente roda versao
+    diferente da do servidor: o chaos_maker vai com o agente, e um script
+    antigo nao tem os modulos novos, que saem como "nao gerado".
+    """
+    if not versao_do_agente or str(versao_do_agente) == __version__:
+        return ""
+    texto = t("Agente na versao %s e servidor na %s: atualize o agente antes do cenario") % (
+        versao_do_agente, __version__)
+    return ("<span class='aviso-versao-agente' title='%s' style='margin-left:8px;color:#ffd166;"
+            "font-size:12px'>&#9888; %s</span>" % (_esc(texto), _esc(texto)))
+
+
 def duracao_do_cenario_para(config, agent_uuid):
     """
     Duracao do cenario pedida pelo painel para um agente: a do agente, se
@@ -3204,6 +3218,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             "APENAS LAB: cenario de teste por %ds, depois captura"
                             % duracao_do_cenario_para(controller.config,
                                                       agent_uuid))
+                    + aviso_de_versao_do_agente(
+                        controller.db.versao_do_coletor(escolhido.get("id")))
                     + _acao("restart", "&#128260;", "Restart the agent (queued)")
                     # [C-060] Conformidade pelo OpenSCAP: tela com as rodadas,
                     # a deriva e o pedido de avaliacao por perfil.

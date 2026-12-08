@@ -3292,7 +3292,7 @@ def _lista_ou_estado(itens, estado, formato, mae=False):
 # que o operador faz. As demais taticas (Model, Deceive, Restore) entram em
 # "Outras", com o nome da tatica.
 _GRUPO_OPERACIONAL = (("Detect", "Detectar"), ("Isolate", "Isolar"),
-                      ("Harden", "Endurecer"), ("Evict", "Evitar"))
+                      ("Harden", "Endurecer"), ("Evict", "Remover"))
 
 
 def _bloco_operacional(taticas, tid):
@@ -3302,8 +3302,12 @@ def _bloco_operacional(taticas, tid):
     for tatica, rotulo in _GRUPO_OPERACIONAL:
         nomes = sorted(set(v[0] for v in (taticas.get(tatica) or {}).values() if v[0]))
         if nomes:
+            # Nome oficial do D3FEND entre parenteses; em ingles o rotulo ja e ele.
+            texto = t(rotulo)
+            if texto != tatica:
+                texto = "%s (%s)" % (texto, tatica)
             linhas.append("<div class='ctl-op-linha'><b>%s</b>: %s</div>"
-                          % (_esc(t(rotulo)), _esc(", ".join(nomes))))
+                          % (_esc(texto), _esc(", ".join(nomes))))
     outras = sorted(set("%s (%s)" % (v[0], tatica) for tatica, defs in taticas.items()
                         if tatica not in grupos for v in defs.values() if v[0]))
     if outras:
@@ -3427,7 +3431,7 @@ def _como_usar_controles(agent_uuid=None):
     faixa = ("<div class='vuln-cab ctl-como-usar'><b>%s</b> %s</div>"
              % (_esc(t("Como usar esta aba:")),
                 _esc(t("abra o cartao da tecnica; o bloco O que fazer traz as acoes do D3FEND "
-                       "(detectar, isolar, endurecer, evitar) e o botao Ver achados volta aos "
+                       "(detectar, isolar, endurecer, remover) e o botao Ver achados volta aos "
                        "achados que a citam. As normas ficam recolhidas no fim do cartao."))))
     if not agent_uuid:
         return faixa

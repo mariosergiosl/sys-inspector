@@ -298,6 +298,9 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
 # ------------------------------------------------------------------------------
 _RE_PULADO = re.compile(r"\[(?:TYPE)\]\s*\[(\w+)\]\s*SKIPPED\s*(.*)")
 _RE_ERRO = re.compile(r"\[ERR\]\s*\[(\w+)\]\s*(.*)")
+# [UX-043] Linha que o chaos_maker imprime com os modulos que ele tem e liga
+# nesta rodada; script anterior a 2.0.0 nao a imprime.
+_RE_MODULOS = re.compile(r"SI_MODULES:([A-Z0-9 ]*)(?:\(chaos_maker ([^)]*)\))?")
 
 
 def modulos_do_log(texto):
@@ -305,11 +308,19 @@ def modulos_do_log(texto):
     Modulos pulados e com erro, lidos do log da rodada do chaos_maker.
 
     Devolve dict: pulados (modulo -> motivo), erros (modulo -> mensagem),
-    gateway (bool: trava de gateway ativa), rootkit_carregado (bool).
+    gateway (bool: trava de gateway ativa), rootkit_carregado (bool),
+    modulos (lista dos modulos da rodada, ou None quando o script nao a
+    imprime) e versao_script.
     """
     limpo = re.sub(r"\x1b\[[0-9;]*m", "", texto or "")
     pulados, erros = {}, {}
+    modulos, versao = None, None
     for linha in limpo.splitlines():
+        m = _RE_MODULOS.search(linha)
+        if m:
+            modulos = m.group(1).split()
+            versao = (m.group(2) or "").strip() or None
+            continue
         m = _RE_PULADO.search(linha)
         if m:
             pulados[m.group(1)] = m.group(2).strip(" ()") or "pulado"
@@ -319,7 +330,8 @@ def modulos_do_log(texto):
             erros[m.group(1)] = m.group(2).strip()
     return {"pulados": pulados, "erros": erros,
             "gateway": "SAFE_ON_GATEWAY" in limpo,
-            "rootkit_carregado": "sysinspector_demo_hide carregado" in limpo}
+            "rootkit_carregado": "sysinspector_demo_hide carregado" in limpo,
+            "modulos": modulos, "versao_script": versao}
 
 
 def aferir(chaos_check, processos, findings):
@@ -352,6 +364,8 @@ def aferir(chaos_check, processos, findings):
             "pulados": log.get("pulados") or {},
             "erros": log.get("erros") or {},
             "gateway": bool(log.get("gateway")),
+            "modulos": log.get("modulos"), "versao_script": log.get("versao_script"),
+            "log_lido": bool(log),
             "duracao": chaos_check.get("duracao")}
 
 
@@ -393,6 +407,14 @@ def motivo_nao_gerado(linha, afericao, idioma=None):
         if motivo and motivo != "pulado":
             return t("modulo pulado: %s", idioma) % motivo
         return t("modulo pulado nesta rodada", idioma)
+    modulos = afericao.get("modulos")
+    if modulo and modulos is not None and modulo not in modulos:
+        return t("modulo %s ausente no chaos_maker deste agente (versao %s)", idioma) % (
+            modulo, afericao.get("versao_script") or "?")
+    if modulo and modulos is None and afericao.get("log_lido"):
+        # Script anterior a lista de modulos: o modulo pode nem existir nele.
+        return t("chaos_maker deste agente anterior a 2.0.0: o modulo %s pode nao existir nele",
+                 idioma) % modulo
     return t("nao estava em execucao na janela da captura", idioma)
 
 

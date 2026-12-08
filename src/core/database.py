@@ -993,6 +993,20 @@ class DatabaseManager:
             self.logger.error(f"Capturas com conteudo: {e}")
             return []
 
+    def versao_do_coletor(self, capture_id):
+        """
+        [UX-043] Versao do agente que fez a captura (collector_version do
+        registro de custodia), ou None quando a captura nao a registra.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT custody FROM snapshots WHERE id = ?",
+                                     (int(capture_id),)).fetchone()
+            registro = json.loads(linha[0]) if linha and linha[0] else {}
+            return (registro or {}).get("collector_version")
+        except Exception:
+            return None
+
     def get_history(self, start_ts, end_ts, agent_filter=None, limit=None):
         """
         Retorna a lista leve de snapshots (apenas colunas quentes) dentro da
