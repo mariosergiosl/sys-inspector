@@ -707,7 +707,7 @@ def tela_acessos(h, controller, principal):
            detalhe(l))
         for l in linhas)
     mais = ("<p><a class='btn' href='/admin/acessos?tipo=%s&amp;usuario=%s&amp;antes=%d'>"
-            "Mais antigos</a></p>" % (_esc(tipo), _esc(urlparse.quote(usuario)),
+            "Mais antigos</a></p>" % (_esc(urlparse.quote(tipo)), _esc(urlparse.quote(usuario)),
                                       int(linhas[-1]["id"]))) if len(linhas) == 200 else ""
     filtros = " ".join("<a class='btn%s' href='/admin/acessos?tipo=%s'>%s</a>"
                        % (" btn-ativo" if v == tipo else "", v, r)

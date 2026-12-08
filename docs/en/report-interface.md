@@ -591,7 +591,29 @@ first. With more than 100 captures, a notice says how many exist. In the
 comparison, every table has a header, and the processes that disappeared are
 shown next to the ones that appeared.
 
-## 3. Known interface limitations
+## 3. Reports screen
+
+The **Relatorios** screen (`/relatorios`) gathers the 26 reports and the OCSF
+and CASE/UCO exports in seven sections: management, audit and GRC, SOC,
+vulnerabilities, operations, forensics and exchange.
+
+- **Filters:** host, environment, criticality, owner, OpenSCAP profile and the
+  period in UTC apply to the report of the clicked button. The **Time** filter
+  stays on the screen: it shows the cards of one team (Blue, Red, Gray Team,
+  Diretoria, GRC, Ops, Pericia) and hides the sections left without a card.
+- **Sections:** each one folds from its title, which shows how many reports it
+  holds. The **Recolher todos / Expandir todos** button acts on all of them, and
+  the state is kept in the browser.
+- **Card:** title, what it is for, description, teams (purple pills), standards
+  and references (green pills), whether the report decrypts captures or uses
+  data in clear, the filters it uses and the format buttons. Reports of one
+  capture (executive, comparison, three layers, forensic) open the host page;
+  the comparison opens with the last two full captures.
+- **HTML report:** header with scope, used and ignored filters, date in UTC,
+  version and SHA-256, teams and standards; tables up to 200 rows with links
+  to the full CSV and JSON; the PDF comes from the Print button.
+
+## 4. Known interface limitations
 
 Recorded so their absence is not read as oversight.
 

@@ -3573,7 +3573,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                    _cabecalho_identidade("", nome_tela=titulo),
                    # Tela de um host: o titulo ja esta no cabecalho e a faixa do
                    # host o substitui, sem repetir.
-                   voltar, cabeca, corpo)).replace("{ATUALIZA}", atualiza
+                   voltar, cabeca, corpo)).replace("{ATUALIZA}", atualiza, 1
                                                    ).replace("{AVISO}", aviso_da_acao(self.path), 1
                                                              # A ULTIMA ocorrencia: o corpo vem de dados do host e
                                                              # poderia conter o mesmo texto.

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Report and index hardening from the audit.** The SQLite to PostgreSQL copy
+  carries the vulnerability index; purged or archived captures leave the index
+  queue and lose the encrypted detail; the index, the evolution series and the
+  custody reads page or stop at a limit, and the report says when the limit is
+  reached; configuration values whose key names a password, token or secret
+  are hidden at any depth; CSV cells starting with any whitespace before a
+  formula are protected; an unknown capture time is left out of CASE/UCO
+  instead of 1970-01-01; alerts sent over HTTPS require TLS 1.2 or later.
 - **Backup, restore and cold archive read archives defensively.** Only regular
   files are accepted, with a cap on the number of members, on each member and
   on the manifest; a member is read by its declared size, never by the cap. A
@@ -246,6 +254,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Reports screen (`/relatorios`) and command line reports.** 26 reports and
+  the OCSF and CASE/UCO exchange formats, in seven sections, with one HTML
+  layout (scope, date, version, SHA-256; PDF from the browser print), CSV and
+  JSON. Each card shows what the report is for, the standards it supports and
+  the teams that use it (Blue, Red and Gray Team, plus the section audience),
+  with a Time filter and sections that fold, the state kept in the browser.
+  HTML tables stop at 200 rows with links to the full CSV and JSON. On the
+  command line: `--report`, `--report-list`, `--report-format`,
+  `--report-output` and `--report-index`, which fills the vulnerability index
+  (counts in clear, detail encrypted) with every capture not yet indexed.
+  Prioritization shows an approximated SSVC; the incident report lists the
+  LGPD and GDPR references (articles 32 to 34).
 - **What a host needs installed, per distribution.** OpenSCAP (`oscap` and the
   SCAP content), YARA (`yara-python`) and the test scenario tools have the
   package and the install command for each family (zypper, dnf, apt), checked

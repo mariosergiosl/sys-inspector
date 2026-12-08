@@ -38,7 +38,7 @@ from contextlib import closing
 
 from src.core import sqldb
 
-from src.core.database import TOMBSTONE, HAS_PAYLOAD
+from src.core.database import TOMBSTONE, HAS_PAYLOAD, apagar_detalhe_do_indice
 
 LOG = logging.getLogger("Retention")
 
@@ -152,6 +152,7 @@ class RetentionPolicy(object):
             conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ? "
                          "WHERE id IN (%s)" % ",".join("?" * len(lote)),
                          [TOMBSTONE, agora] + lote)
+        apagar_detalhe_do_indice(conn, ids)
 
     def _ensure_schema(self, conn):
         sqldb.adicionar_coluna(conn, "snapshots", "purged_at", "REAL")

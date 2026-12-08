@@ -81,11 +81,14 @@ TABELAS = (
     ("painel_tokens_api", "id"),
     ("agent_labels", "agent_uuid"),
     ("archive_files", "nome"),
+    # [AUD-188] Indice de vulnerabilidades dos relatorios (src/reports/indice.py).
+    ("vuln_index", "id"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "heartbeats", "evidence_access", "scap_runs",
                  "evidence_access_conferencia", "painel_usuarios",
-                 "agent_certificates", "agent_enrollment_tokens", "painel_tokens_api")
+                 "agent_certificates", "agent_enrollment_tokens", "painel_tokens_api",
+                 "vuln_index")
 # Chave de texto: a ordem do ORDER BY muda entre os motores (idioma do banco no
 # PostgreSQL, binaria no SQLite), entao essas tabelas sao ordenadas em Python.
 # Sao as pequenas (um registro por agente); as grandes tem chave inteira e sao
@@ -134,6 +137,8 @@ def criar_esquema(destino, pasta_estado):
     with closing(sqldb.conectar(destino)) as conn:
         arquivo_frio.preparar(conn)
         conn.commit()
+    from src.reports.indice import IndiceDeVulnerabilidades
+    IndiceDeVulnerabilidades(destino)
 
 
 def copia_consistente(origem, pasta):

@@ -26,7 +26,7 @@ from contextlib import closing
 
 from src.core import sqldb
 from src.core.custody import compute_digest, conferir_serie
-from src.core.database import HAS_PAYLOAD, TOMBSTONE
+from src.core.database import HAS_PAYLOAD, TOMBSTONE, apagar_detalhe_do_indice
 from src.core.tar_seguro import TETO_DO_MANIFESTO, ErroDeTar, conferir_membros, ler_membro
 
 MANIFESTO = "MANIFESTO.json"
@@ -140,14 +140,19 @@ def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite
     os.rename(parcial, final)
     sha_arquivo = _sha_do_arquivo(final)
     viraram = 0
+    lapides = []
     with closing(sqldb.conectar(destino_banco)) as conn:
         for i in range(0, len(itens), LOTE):
             for it in itens[i:i + LOTE]:
                 # So vira lapide se o conteudo ainda e o que foi arquivado.
+                antes = viraram
                 viraram += conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ?, "
                                         "archive_file = ?, archive_sha256 = ? WHERE id = ? AND "
                                         "json_blob = ?", (TOMBSTONE, agora, nome, it["blob_sha256"],
                                                           it["id"], it["_blob"])).rowcount
+                if viraram > antes:
+                    lapides.append(it["id"])
+        apagar_detalhe_do_indice(conn, lapides)
         conn.execute("INSERT INTO archive_files (nome, sha256, capturas, primeira, ultima, "
                      "criado, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?)",
                      (nome, sha_arquivo, len(itens), itens[0]["timestamp"],

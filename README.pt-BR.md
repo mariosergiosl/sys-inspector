@@ -294,6 +294,38 @@ lista os arquivos presentes. Nesse caso, `daemon.scap.datastream` no
 `config.yaml` do agente aponta para o arquivo da versão mais próxima, com
 regras de outra versão e resultado aproximado.
 
+### 9. Relatórios (servidor)
+
+A tela **Relatórios** do dashboard (`/relatorios`) lista 26 relatórios e dois
+formatos de intercâmbio em sete divisões (diretoria e gestão, auditoria e GRC,
+SOC, vulnerabilidades, operações, perícia, intercâmbio). Cada cartão diz para
+que o relatório serve, as normas que ele apoia e os times que o usam (Blue, Red
+e Gray Team, mais o público da divisão); o filtro **Time** mostra só os cartões
+de um time, e cada divisão se recolhe, com o estado guardado no navegador. Os
+filtros do topo (host, ambiente, criticidade, dono, perfil OpenSCAP, período em
+UTC) valem para o relatório do botão clicado; cada relatório diz quais filtros
+usou e quais não se aplicam.
+
+- Saídas: HTML (layout único, com escopo, data, versão e SHA-256; o PDF sai da
+  impressão do navegador), CSV (UTF-8 com BOM, protegido contra fórmulas) e
+  JSON; STIX 2.1, OCSF (`.jsonl`) e CASE/UCO (`.jsonld`) para intercâmbio.
+- As tabelas do HTML param em 200 linhas, com os links para o CSV e o JSON
+  completos.
+- Os relatórios que decifram capturas registram cada acesso no registro de
+  acesso à evidência.
+- As contagens de vulnerabilidade de cada captura ficam num índice (contagens
+  em claro, detalhe cifrado com a chave pública do analista). Captura purgada
+  ou arquivada mantém as contagens e perde o detalhe.
+
+```bash
+    # Lista o catálogo
+    sudo sys-inspector --mode server --report-list
+    # Gera um relatório pela linha de comando
+    sudo sys-inspector --mode server --report vulnerabilidades --report-format csv --report-output /root/vuln.csv
+    # Preenche o índice de vulnerabilidades com as capturas ainda fora dele
+    sudo sys-inspector --mode server --report-index
+```
+
 ## Segurança do Dashboard (Autenticação e HTTPS)
 
 O HTTPS é obrigatório: o servidor não tem caminho em texto claro e recusa subir se o TLS falhar. Respostas saem com TLS 1.2 no mínimo e com os cabeçalhos `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` e `Strict-Transport-Security`. A autenticação Basic é opcional e vem desligada. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`); o par de certificado e chave é lido de `server.ssl_cert` e `server.ssl_key` e, na falta deles, de `network.ssl_cert` e `network.ssl_key`.

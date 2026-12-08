@@ -41,6 +41,10 @@ TETO_ACESSOS = 1000
 TETO_COMANDOS = 1000
 TETO_HISTORICO = 20000
 TETO_CUSTODIA = 5000
+# Limite padrao de rodadas_de_todos_os_hosts (src/core/scap.py).
+TETO_RODADAS_SCAP = 5000
+# Teto de registros lidos por host na certidao de custodia (AUD-191).
+TETO_SERIE_CUSTODIA = 200000
 SEM_PERIODO = "Este relatorio mostra o estado atual: o filtro de periodo nao se aplica."
 # Janela padrao quando o periodo nao foi informado (AUD-182): sem ela a linha
 # do tempo inteira virava centenas de paginas.
@@ -346,7 +350,11 @@ def conformidade_openscap(fontes, filtros, agora=None):
     if scap is None:
         rel.avisar("Rodadas do OpenSCAP indisponiveis.")
     else:
-        for r in scap.rodadas_de_todos_os_hosts(filtros.get("desde"), filtros.get("ate")) or []:
+        rodadas = scap.rodadas_de_todos_os_hosts(filtros.get("desde"), filtros.get("ate")) or []
+        if len(rodadas) >= TETO_RODADAS_SCAP:
+            rel.avisar("Teto de %d rodadas do OpenSCAP atingido: estreite o periodo."
+                       % TETO_RODADAS_SCAP)
+        for r in rodadas:
             if r.get("agent_uuid") not in nomes:
                 continue
             if filtros.get("perfil") and r.get("perfil") != filtros["perfil"]:
@@ -422,6 +430,10 @@ def matriz_de_controles(fontes, filtros, agora=None):
         rel.secao("LGPD (referencia propria, quando o host trata dados pessoais)",
                   ["Dispositivo", "Trecho"],
                   [[i.get("local"), i.get("trecho")] for i in cruz["lgpd"].get("itens") or []])
+    if cruz and cruz.get("gdpr"):
+        rel.secao("GDPR (referencia propria, quando o host trata dados pessoais de titulares "
+                  "na Uniao Europeia)", ["Dispositivo", "Resumo"],
+                  [[i.get("local"), i.get("trecho")] for i in cruz["gdpr"].get("itens") or []])
     return rel
 
 
@@ -504,8 +516,11 @@ def inventario_de_software(fontes, filtros, agora=None):
     por_nome = {}
     for (distro, nome, versao), h in por_pacote.items():
         por_nome.setdefault((distro, nome), []).append((versao, h))
-    divergentes = [[d, n, len(v), "; ".join("%s (%d)" % (ver, len(h)) for ver, h in sorted(v))]
-                   for (d, n), v in sorted(por_nome.items()) if len(v) > 1]
+    divergentes = [[d, n, len(v), "; ".join("%s (%d)" % (ver, len(h)) for ver, h in
+                                            sorted(v, key=lambda x: str(x[0])))]
+                   for (d, n), v in sorted(por_nome.items(),
+                                           key=lambda x: (str(x[0][0]), str(x[0][1])))
+                   if len(v) > 1]
     rel.acrescentar_resumo("Pacotes com versoes diferentes", len(divergentes))
     rel.secao("Pacotes com versoes diferentes entre hosts da mesma distribuicao",
               ["Distribuicao", "Pacote", "Versoes", "Versao (hosts)"], divergentes,
@@ -1029,7 +1044,11 @@ def evolucao_de_vulnerabilidades(fontes, filtros, agora=None):
     uuids = _uuids_filtrados(fontes, filtros)
     nomes = _nomes(fontes)
     por_dia = {}
-    for l in indice.serie(filtros.get("desde"), filtros.get("ate")) or []:
+    from src.reports.indice import TETO_DA_SERIE
+    serie = indice.serie(filtros.get("desde"), filtros.get("ate")) or []
+    if len(serie) >= TETO_DA_SERIE:
+        rel.avisar("Teto de %d linhas do indice atingido: estreite o periodo." % TETO_DA_SERIE)
+    for l in serie:
         if uuids is not None and l["agent_uuid"] not in uuids:
             continue
         dia = time.strftime("%Y-%m-%d", time.gmtime(l["ts"]))
@@ -1157,10 +1176,23 @@ def operacao_do_servidor(fontes, filtros, agora=None):
            or (getattr(fontes, "config", None) or {}).get("storage") or {})
     rel.secao("Configuracao de retencao e armazenamento", ["Parametro", "Valor"],
               [[k, _valor_de_config(k, v)]
-               for k, v in sorted(ret.items()) if "senha" not in k and "password" not in k
-               and "dsn" not in k.lower() and "url" not in k.lower()])
+               for k, v in sorted(_sem_segredos(ret).items())])
     rel.avisar(SEM_PERIODO)
     return rel
+
+
+_CHAVES_SECRETAS = ("senha", "password", "passwd", "token", "secret", "segredo", "dsn", "url",
+                    "chave_privada", "private_key")
+
+
+def _sem_segredos(valor):
+    """Copia do dicionario sem chaves que guardam segredo, em qualquer nivel (AUD-192)."""
+    if isinstance(valor, dict):
+        return dict((k, _sem_segredos(v)) for k, v in valor.items()
+                    if not any(s in str(k).lower() for s in _CHAVES_SECRETAS))
+    if isinstance(valor, list):
+        return [_sem_segredos(v) for v in valor]
+    return valor
 
 
 def _valor_de_config(chave, valor):
@@ -1228,7 +1260,10 @@ def certidao_de_custodia(fontes, filtros, agora=None):
     for a in agentes:
         # A serie e conferida inteira (o primeiro elo e o registro inicial);
         # o periodo so recorta o que e exibido (AUD-179).
-        todos = db.get_custody_rows(a.get("uuid")) or []
+        todos = db.get_custody_rows(a.get("uuid"), limite=TETO_SERIE_CUSTODIA) or []
+        if len(todos) >= TETO_SERIE_CUSTODIA:
+            rel.avisar("%s: teto de %d registros lidos; a conferencia cobre so os primeiros."
+                       % (_nome(a), TETO_SERIE_CUSTODIA))
         cust = [r.get("custody") for r in todos if r.get("custody")]
         ok, erros = conferir_serie(cust) if cust else (None, [])
         regs = [r for r in todos if instante_passa(epoch(r.get("collected_at")), filtros)]
@@ -1356,7 +1391,9 @@ def case_uco(fontes, filtros, agora=None):
                                              "uco-observable:serialNumber": a.get("uuid")},
                                             {"@type": "uco-observable:ComputerSpecificationFacet",
                                              "uco-observable:hostname": _nome(a)}]})
-        for r in db.get_custody_rows(a.get("uuid")) or []:
+        for r in db.get_custody_rows(a.get("uuid"), desde=filtros.get("desde"),
+                                     ate=filtros.get("ate"),
+                                     limite=max(TETO_CUSTODIA - total, 0) + 1) or []:
             quando = epoch(r.get("collected_at"))
             if not instante_passa(quando, filtros):
                 continue
@@ -1379,11 +1416,13 @@ def case_uco(fontes, filtros, agora=None):
                                                "uco-types:hashValue": resumo}] if resumo else [])}]}
             acao = {"@id": "kb:collect-%s" % r.get("id"), "@type": "case-investigation:InvestigativeAction",
                     "uco-core:name": "captura do agente",
-                    "uco-action:startTime": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                                          time.gmtime(quando or 0)),
                     "uco-action:instrument": {"@id": "kb:tool-sys-inspector"},
                     "uco-action:object": [{"@id": dispositivo}],
                     "uco-action:result": [{"@id": item["@id"]}]}
+            if quando is not None:
+                # Sem instante conhecido, o campo fica de fora (AUD-187).
+                acao["uco-action:startTime"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                             time.gmtime(quando))
             grafo.extend([item, acao])
             total += 1
         por_host.append([_nome(a), exportadas, data_legivel(quando_min), data_legivel(quando_max)])
@@ -1430,6 +1469,8 @@ class Item(object):
         # estudo de relatorios) e a pergunta que ele responde.
         self.normas = tuple(normas)
         self.para_que = para_que
+        # Times que usam o relatorio (preenchido por _times_do_item).
+        self.times = ()
 
 
 _HOST = ("agente", "ambiente", "criticidade", "dono")
@@ -1594,6 +1635,34 @@ def chaves():
     return [i.chave for i in CATALOGO if i.funcao is not None]
 
 
+# Times que usam cada relatorio: Blue (defesa), Red (ataque e afericao dos
+# cenarios), Gray (governanca, auditoria e prova), mais o publico do grupo.
+TIMES = ("Blue Team", "Red Team", "Gray Team", "Diretoria", "GRC", "Ops", "Pericia")
+_BLUE = ("correlacao", "attck", "comparacao", "tres_camadas", "persistencia", "vulnerabilidades",
+         "reiniciar", "integridade", "evolucao", "endurecimento", "saude", "comandos", "stix",
+         "ocsf")
+_RED = ("attck", "comandos", "persistencia", "endurecimento", "vulnerabilidades", "conformidade")
+_GRAY = ("conformidade", "controles", "acessos", "software", "endurecimento", "incidente",
+         "tres_camadas", "custodia", "linha_do_tempo", "comandos", "panorama", "placar",
+         "case_uco")
+_TIME_DO_GRUPO = {"gestao": "Diretoria", "grc": "GRC", "ops": "Ops", "pericia": "Pericia"}
+
+
+def _times_do_item(it):
+    """Times do item, na ordem de TIMES."""
+    tem = set()
+    for time_, chaves in (("Blue Team", _BLUE), ("Red Team", _RED), ("Gray Team", _GRAY)):
+        if it.chave in chaves:
+            tem.add(time_)
+    if it.grupo in _TIME_DO_GRUPO:
+        tem.add(_TIME_DO_GRUPO[it.grupo])
+    return tuple(t for t in TIMES if t in tem)
+
+
+for _it in CATALOGO:
+    _it.times = _times_do_item(_it)
+
+
 def gerar_relatorio(chave, fontes, filtros, agora=None):
     """Relatorio da chave pedida; KeyError se ela nao esta no catalogo."""
     entrada = item(chave)
@@ -1602,6 +1671,7 @@ def gerar_relatorio(chave, fontes, filtros, agora=None):
     rel = entrada.funcao(fontes, filtros, agora=agora)
     rel.para_que = entrada.para_que or None
     rel.normas = entrada.normas
+    rel.times = tuple(getattr(entrada, "times", ()) or ())
     ignorados = sorted(k for k in filtros if k not in entrada.filtros)
     if ignorados:
         rel.avisar("Filtro(s) sem efeito neste relatorio: %s." % ", ".join(ignorados))

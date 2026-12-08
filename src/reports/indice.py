@@ -21,9 +21,14 @@ LOG = logging.getLogger("IndiceVuln")
 # Fim da janela de leitura do historico: capturas com relogio adiantado
 # tambem entram (o get_history pede um fim).
 FIM_DO_HISTORICO = 4102444800.0
+# Teto de linhas da serie de evolucao (AUD-191): o relatorio avisa quando bate.
+TETO_DA_SERIE = 100000
 
 # Tipos de captura que trazem o inventario de pacotes (AUD-181).
 TIPOS_COM_CONTEUDO = (None, "full", "chaos", "escalation")
+
+# Lapide (purgada ou arquivada) nao tem o que indexar (AUD-189).
+_COM_CONTEUDO = "(s.json_blob IS NOT NULL AND s.json_blob != '{\"_purged\": true}')"
 
 CONTAGENS = ("imediata", "alta", "planejar", "conferir", "kev", "em_uso", "total")
 
@@ -89,8 +94,8 @@ class IndiceDeVulnerabilidades(object):
         finally:
             conn.close()
 
-    def serie(self, desde=None, ate=None):
-        """Linhas avaliadas do periodo, em ordem de instante (sem o detalhe)."""
+    def serie(self, desde=None, ate=None, limite=TETO_DA_SERIE):
+        """Linhas avaliadas do periodo, em ordem de instante (sem o detalhe), ate 'limite'."""
         condicoes, params = ["situacao = ?"], ["avaliado"]
         if desde is not None:
             condicoes.append("ts >= ?")
@@ -101,8 +106,9 @@ class IndiceDeVulnerabilidades(object):
         conn = self._sqldb.conectar(self.db_path)
         try:
             linhas = conn.execute(
-                "SELECT agent_uuid, capture_id, ts, %s FROM vuln_index WHERE %s ORDER BY ts, id"
-                % (", ".join(CONTAGENS), " AND ".join(condicoes)), tuple(params)).fetchall()
+                "SELECT agent_uuid, capture_id, ts, %s FROM vuln_index WHERE %s ORDER BY ts, id "
+                "LIMIT ?" % (", ".join(CONTAGENS), " AND ".join(condicoes)),
+                tuple(params) + (int(limite),)).fetchall()
         finally:
             conn.close()
         campos = ("agent_uuid", "capture_id", "ts") + CONTAGENS
@@ -127,7 +133,7 @@ class IndiceDeVulnerabilidades(object):
         try:
             return int(conn.execute(
                 "SELECT COUNT(*) FROM snapshots s WHERE (s.capture_type IS NULL OR "
-                "s.capture_type <> 'idle') AND NOT EXISTS "
+                "s.capture_type <> 'idle') AND " + _COM_CONTEUDO + " AND NOT EXISTS "
                 "(SELECT 1 FROM vuln_index v WHERE v.capture_id = s.id)").fetchone()[0])
         except Exception:
             feitas = self.indexadas()
@@ -136,6 +142,22 @@ class IndiceDeVulnerabilidades(object):
                        and int(h["id"]) not in feitas)
         finally:
             conn.close()
+
+
+def _historico_em_paginas(db, lote=500):
+    """Capturas com conteudo em ordem de id, pagina a pagina (AUD-191)."""
+    if not hasattr(db, "capturas_com_conteudo_apos"):
+        for h in sorted(db.get_history(0, FIM_DO_HISTORICO) or [], key=lambda h: h["id"]):
+            yield h
+        return
+    ultimo = 0
+    while True:
+        pagina = db.capturas_com_conteudo_apos(ultimo, lote)
+        if not pagina:
+            return
+        for cid, uuid, ts, tipo in pagina:
+            yield {"id": cid, "agent_uuid": uuid, "timestamp": ts, "capture_type": tipo}
+        ultimo = pagina[-1][0]
 
 
 def preencher(db, indice, decifrar, cruzar, cifrar, registrar, limite=None, refazer=False):
@@ -149,9 +171,8 @@ def preencher(db, indice, decifrar, cruzar, cifrar, registrar, limite=None, refa
     PARAMETER registrar: funcao(agent_uuid, capture_id) do registro de acessos.
     """
     feitas = set() if refazer else indice.indexadas()
-    historico = sorted(db.get_history(0, FIM_DO_HISTORICO) or [], key=lambda h: h["id"])
     ok = ruins = 0
-    for h in historico:
+    for h in _historico_em_paginas(db):
         if limite is not None and ok >= limite:
             break
         if h.get("capture_type") not in TIPOS_COM_CONTEUDO or int(h["id"]) in feitas:

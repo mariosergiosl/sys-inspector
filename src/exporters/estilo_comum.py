@@ -87,6 +87,16 @@ CSS_BASE = (
     ".si-card .normas .si-pill{margin:0 4px 4px 0;font-size:10px}"
     ".si-grupo{font-size:13px;color:#ccc;font-weight:400;margin:16px 0 4px;"
     "border-bottom:1px solid #2a2a2a;padding-bottom:4px}"
+    # Divisoes retrateis da tela Relatorios: seta propria no lugar do marcador.
+    "details.si-grupo{border-bottom:0;padding:0}"
+    "details.si-grupo>summary{cursor:pointer;list-style:none;font-size:13px;color:#ccc;"
+    "border-bottom:1px solid #2a2a2a;padding:4px 0}"
+    "details.si-grupo>summary::-webkit-details-marker{display:none}"
+    "details.si-grupo>summary::before{content:'\\25B8';display:inline-block;width:16px;color:#4ec9b0}"
+    "details.si-grupo[open]>summary::before{content:'\\25BE'}"
+    "details.si-grupo>summary .n{color:#949494;font-size:12px;margin-left:6px}"
+    ".si-card .times .si-pill{margin:0 4px 4px 0;font-size:10px}"
+    ".si-barra-ajuda{display:flex;gap:12px;align-items:center;flex-wrap:wrap}"
     ".si-tabela{border-collapse:collapse;width:100%;font-size:12px;background:#181818}"
     ".si-tabela thead th{position:sticky;top:34px;background:#202020;text-align:left;"
     "color:#949494;font-weight:400;font-size:11px;text-transform:uppercase;padding:6px 8px;"
@@ -102,6 +112,7 @@ CSS_BASE = (
     ".si-pill.alerta{color:#fcc419;border-color:#7a6215}"
     ".si-pill.erro{color:#ff6b6b;border-color:#7a2e2e}"
     ".si-pill.info{color:#4ec9b0;border-color:#24564c}"
+    ".si-pill.time{color:#c0a8ff;border-color:#4b3d7a}"
     ".si-fraco{color:#949494;font-size:11px}")
 
 CSS_COMUM = CSS_VARIAVEIS + CSS_MENU + CSS_FORMULARIOS + CSS_BASE

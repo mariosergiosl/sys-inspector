@@ -52,6 +52,7 @@ class Relatorio(object):
         # catalogo preenche a partir da entrada (gerar_relatorio).
         self.para_que = None
         self.normas = ()
+        self.times = ()
 
     def avisar(self, texto):
         """Linha do bloco de transparencia (D-020)."""
@@ -75,7 +76,8 @@ class Relatorio(object):
                 "resumo": [{"rotulo": r, "valor": v} for r, v in self.resumo],
                 "secoes": [s.para_dict() for s in self.secoes],
                 "transparencia": list(self.transparencia),
-                "para_que": self.para_que, "normas": list(self.normas)}
+                "para_que": self.para_que, "normas": list(self.normas),
+                "times": list(self.times)}
 
 
 FILTROS_COMUNS = ("agente", "ambiente", "criticidade", "dono", "desde", "ate", "perfil")

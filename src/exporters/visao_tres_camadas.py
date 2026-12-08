@@ -122,10 +122,12 @@ def _camada_fato(findings, vulns):
         if resto:
             partes.append(_estado("e mais %d na aba Vulnerabilidades do relatorio." % resto))
         partes.append(_estado("CWE vem do catalogo KEV, quando a CVE esta nele; o OVAL da "
-                              "SUSE nao traz CWE. SSVC nao e calculado nesta versao."))
+                              "SUSE nao traz CWE. SSVC aproximado no relatorio de "
+                              "priorizacao de vulnerabilidades, na tela Relatorios."))
     partes.append("<h3>Conformidade SCAP</h3>")
-    partes.append(_estado("Nao medida: a avaliacao XCCDF/OVAL de conformidade (oscap) "
-                          "ainda nao existe nesta versao."))
+    partes.append(_estado("Medida pelo OpenSCAP (oscap) no agente, quando o pacote esta "
+                          "instalado e uma rodada foi pedida: resultado, regras violadas e "
+                          "deriva na tela Conformidade do host (F-469)."))
     return "".join(partes)
 
 

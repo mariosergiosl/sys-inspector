@@ -226,11 +226,13 @@ class Notifier(object):
     # ENTREGA
     # --------------------------------------------------------------------------
     def _contexto_tls(self):
-        if self.verify_tls:
-            return None      # verificacao padrao
+        # TLS 1.2 no minimo nos dois casos (AUD-172), como servidor e agente.
+        from src.core.tls import tls_minimo_12
         contexto = ssl.create_default_context()
-        contexto.check_hostname = False
-        contexto.verify_mode = ssl.CERT_NONE
+        if not self.verify_tls:
+            contexto.check_hostname = False
+            contexto.verify_mode = ssl.CERT_NONE
+        tls_minimo_12(contexto)
         return contexto
 
     def _telegram(self, texto):

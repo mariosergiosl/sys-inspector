@@ -44,7 +44,14 @@ class BancoFalso(object):
     def get_snapshot_details(self, snap_id):
         return "bundle-%s" % snap_id
 
-    def get_custody_rows(self, agent_uuid):
+    def get_custody_rows(self, agent_uuid, desde=None, ate=None, limite=None):
+        """Mesmo filtro de periodo e limite do DatabaseManager."""
+        linhas = [r for r in self._custodia(agent_uuid)
+                  if (desde is None or (r["collected_at"] is not None and r["collected_at"] >= desde))
+                  and (ate is None or (r["collected_at"] is not None and r["collected_at"] <= ate))]
+        return linhas[:limite] if limite is not None else linhas
+
+    def _custodia(self, agent_uuid):
         if agent_uuid != "u1":
             return []
         return [{"id": 9, "collected_at": AGORA - 90000, "has_payload": True,
@@ -781,8 +788,8 @@ def test_reiniciar_nao_cruza_vulnerabilidades():
 def test_case_uco_instante_nulo_nao_vira_1970():
     """Registro sem collected_at nao entra no intervalo da tabela por host."""
     fontes = Fontes()
-    original = fontes.db.get_custody_rows
-    fontes.db.get_custody_rows = lambda uuid: (
+    original = fontes.db._custodia
+    fontes.db._custodia = lambda uuid: (
         original(uuid) + [{"id": 7, "collected_at": None, "custody": {"digest": "c" * 64}}]
         if uuid == "u1" else [])
     rel = catalogo.gerar_relatorio("case_uco", fontes, {}, agora=AGORA)

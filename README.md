@@ -304,6 +304,36 @@ so and lists the files present. In that case `daemon.scap.datastream` in the
 agent `config.yaml` points to a file of the nearest version, with rules of
 another version and an approximate result.
 
+### 9. Reports (server)
+
+The **Relatorios** screen of the dashboard (`/relatorios`) lists 26 reports and
+two exchange formats in seven sections (management, audit and GRC, SOC,
+vulnerabilities, operations, forensics, exchange). Each card says what the
+report is for, the standards it supports and the teams that use it (Blue, Red
+and Gray Team, plus the audience of the section); the **Time** filter shows only
+the cards of one team, and each section folds, with the state kept in the
+browser. The filters at the top (host, environment, criticality, owner,
+OpenSCAP profile, period in UTC) apply to the report of the clicked button;
+every report states which filters it used and which do not apply.
+
+- Outputs: HTML (one layout, with scope, date, version and SHA-256; the PDF comes
+  from the browser print), CSV (UTF-8 with BOM, protected against formulas) and
+  JSON; STIX 2.1, OCSF (`.jsonl`) and CASE/UCO (`.jsonld`) for exchange.
+- HTML tables stop at 200 rows, with links to the full CSV and JSON.
+- Reports that decrypt captures record each access in the evidence access log.
+- Vulnerability counts per capture live in an index (counts in clear, detail
+  encrypted with the analyst public key). Purged or archived captures keep the
+  counts and lose the detail.
+
+```bash
+    # List the catalog
+    sudo sys-inspector --mode server --report-list
+    # Generate a report from the command line
+    sudo sys-inspector --mode server --report vulnerabilidades --report-format csv --report-output /root/vuln.csv
+    # Fill the vulnerability index with every capture not yet indexed
+    sudo sys-inspector --mode server --report-index
+```
+
 ## Dashboard Security (Authentication & HTTPS)
 
 HTTPS is mandatory: the server has no plaintext path and refuses to start if TLS fails. Responses use TLS 1.2 at minimum and carry the `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Cache-Control: no-store` and `Strict-Transport-Security` headers. Basic authentication is optional and disabled by default. Configure it in `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`) under the `network` section; the certificate and key are read from `server.ssl_cert` and `server.ssl_key` and, when absent, from `network.ssl_cert` and `network.ssl_key`.

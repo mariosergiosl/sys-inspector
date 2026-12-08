@@ -372,7 +372,11 @@ def executar_indice(ctl):
         print("Cruzamento de vulnerabilidades indisponivel: %s" % exc)
         return 1
     indice = IndiceDeVulnerabilidades(sqldb.destino_da_config(ctl.config['storage']))
-    publica = load_public_key(ctl.config['security']['public_key_path'])
+    try:
+        publica = load_public_key(ctl.config['security']['public_key_path'])
+    except (KeyError, TypeError, OSError, ValueError) as exc:
+        print("Chave publica do analista ilegivel (security.public_key_path): %s" % exc)
+        return 1
     registrar = _registro_da_linha_de_comando(ctl, "--report-index")
     ok, ruins = preencher(
         ctl.db, indice, ctl.decrypt,

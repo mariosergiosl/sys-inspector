@@ -56,6 +56,23 @@ TOMBSTONE = '{"_purged": true}'
 HAS_PAYLOAD = "(json_blob IS NOT NULL AND json_blob != '%s')" % TOMBSTONE
 
 
+def apagar_detalhe_do_indice(conn, ids):
+    """
+    Tira o detalhe cifrado do indice de vulnerabilidades das capturas que
+    viraram lapide (purgadas ou arquivadas); as contagens ficam (AUD-190).
+    Sem a tabela (banco anterior ao indice), nao faz nada.
+    """
+    ids = [int(i) for i in ids or []]
+    if not ids or "vuln_index" not in sqldb.tabelas(conn):
+        return 0
+    feitas = 0
+    for i in range(0, len(ids), 500):
+        lote = ids[i:i + 500]
+        feitas += conn.execute("UPDATE vuln_index SET detalhe = NULL WHERE capture_id IN (%s)"
+                               % ",".join("?" * len(lote)), lote).rowcount or 0
+    return feitas
+
+
 def eh_alerta(score, findings_summary):
     """
     [F-261] Se uma captura e alerta: achado OU sinal de nivel Medio ou acima.
@@ -408,20 +425,32 @@ class DatabaseManager:
             self.logger.error(f"Get Custody Of Failed: {e}")
             return None, None
 
-    def get_custody_rows(self, agent_uuid):
+    def get_custody_rows(self, agent_uuid, desde=None, ate=None, limite=None):
         """
         Capturas de um agente para a tela de conferencia: id, quando o servidor
         gravou, se o conteudo ainda existe, a custodia e a conferencia feita na
-        gravacao. Em ordem cronologica.
+        gravacao. Em ordem cronologica. Periodo e limite opcionais vao para o
+        SQL (AUD-191).
         """
+        condicoes, params = ["agent_uuid = ?"], [agent_uuid]
+        if desde is not None:
+            condicoes.append("timestamp >= ?")
+            params.append(float(desde))
+        if ate is not None:
+            condicoes.append("timestamp <= ?")
+            params.append(float(ate))
+        teto = ""
+        if limite is not None:
+            teto = " LIMIT ?"
+            params.append(int(limite))
         try:
             with closing(self._get_conn()) as conn:
                 saida = []
                 for r in conn.execute(
                         "SELECT id, timestamp, custody, custody_check, "
                         "CASE WHEN " + HAS_PAYLOAD + " THEN 1 ELSE 0 END, archive_file "
-                        "FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
-                        (agent_uuid,)):
+                        "FROM snapshots WHERE " + " AND ".join(condicoes) + " ORDER BY id ASC" + teto,
+                        tuple(params)):
                     def _j(bruto):
                         try:
                             return json.loads(bruto) if bruto else None
@@ -940,11 +969,28 @@ class DatabaseManager:
             with closing(self._get_conn()) as conn:
                 return [tuple(r) for r in conn.execute(
                     "SELECT id, timestamp, capture_type FROM snapshots WHERE agent_uuid = ? "
-                    "AND (capture_type IS NULL OR capture_type <> ?) "
+                    "AND (capture_type IS NULL OR capture_type <> ?) AND " + HAS_PAYLOAD + " "
                     "ORDER BY timestamp DESC, id DESC LIMIT ?",
                     (agent_uuid, CAPTURE_IDLE, int(limite))).fetchall()]
         except Exception as e:
             self.logger.error(f"Ultimas capturas com conteudo: {e}")
+            return []
+
+    def capturas_com_conteudo_apos(self, ultimo_id, lote=500):
+        """
+        [(id, agent_uuid, timestamp, capture_type)] das capturas com conteudo
+        (sem o ocioso e sem lapide) de id maior que ultimo_id, em ordem de id,
+        no maximo 'lote' linhas: o indice percorre o historico em paginas,
+        sem carregar tudo na memoria (AUD-191).
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                return [tuple(r) for r in conn.execute(
+                    "SELECT id, agent_uuid, timestamp, capture_type FROM snapshots WHERE id > ? "
+                    "AND (capture_type IS NULL OR capture_type <> ?) AND " + HAS_PAYLOAD + " "
+                    "ORDER BY id LIMIT ?", (int(ultimo_id), CAPTURE_IDLE, int(lote))).fetchall()]
+        except Exception as e:
+            self.logger.error(f"Capturas com conteudo: {e}")
             return []
 
     def get_history(self, start_ts, end_ts, agent_filter=None, limit=None):

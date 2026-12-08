@@ -85,16 +85,20 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
         "<label>Perfil OpenSCAP<select name='perfil'>%s</select></label>"
         "<label>Desde (UTC)<input type='date' name='desde'></label>"
         "<label>Ate (UTC)<input type='date' name='ate'></label>"
-        "</div></form><p class='si-fraco'>%s</p>"
+        "<label>Time<select id='si-time'>%s</select></label>"
+        "</div></form><div class='si-barra-ajuda'><p class='si-fraco'>%s</p>"
+        "<button type='button' class='btn' id='si-alterna'>Recolher todos</button></div>"
         % (_opcoes(hosts), _opcoes([(v, v) for v in ambientes]),
            _opcoes([(v, v) for v in criticidades]), _opcoes([(v, v) for v in donos]),
            _opcoes([(v, v) for v in perfis]),
+           _opcoes([(v, v) for v in catalogo.TIMES]),
            esc("Os filtros acima valem para o relatorio do botao clicado; o relatorio diz "
                "quais filtros usou e quais nao se aplicam. O PDF sai do botao Imprimir da "
                "pagina HTML. Datas e horarios em UTC.")))
     grupos = []
     for grupo, titulo_grupo in catalogo.GRUPOS:
         cartoes = ""
+        quantos = 0
         for it in catalogo.CATALOGO:
             if it.grupo != grupo or not permitido(it.chave, principal, analista_com_risco):
                 continue
@@ -118,15 +122,47 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
                 acoes = "<div class='acoes'>%s</div>" % " ".join(botoes)
             normas = "".join("<span class='si-pill info'>%s</span>" % esc(n)
                              for n in getattr(it, "normas", ()) or ())
-            cartoes += ("<div class='si-card'><div><h3>%s</h3><div class='para'>%s</div>"
-                        "<div class='det'>%s</div><div class='normas'>%s</div>"
+            times = getattr(it, "times", ()) or ()
+            selos_time = "".join("<span class='si-pill time'>%s</span>" % esc(t) for t in times)
+            cartoes += ("<div class='si-card' data-times='%s'><div><h3>%s</h3>"
+                        "<div class='para'>%s</div><div class='det'>%s</div>"
+                        "<div class='times'>%s</div><div class='normas'>%s</div>"
                         "<div class='det'>%sFiltros: %s</div></div>%s</div>"
-                        % (esc(it.titulo), esc(getattr(it, "para_que", "") or ""),
-                           esc(it.descricao), normas, selo, esc(usa), acoes))
+                        % (esc("|".join(times)), esc(it.titulo),
+                           esc(getattr(it, "para_que", "") or ""), esc(it.descricao),
+                           selos_time, normas, selo, esc(usa), acoes))
+            quantos += 1
         if cartoes:
-            grupos.append("<h3 class='si-grupo'>%s</h3><div class='si-catalogo'>%s</div>"
-                          % (esc(titulo_grupo), cartoes))
-    return filtros + "".join(grupos)
+            grupos.append("<details open class='si-grupo' data-grupo='%s'><summary>%s"
+                          "<span class='n'>(%d)</span></summary><div class='si-catalogo'>%s</div>"
+                          "</details>" % (esc(grupo), esc(titulo_grupo), quantos, cartoes))
+    return filtros + "".join(grupos) + _SCRIPT_DO_CATALOGO
+
+
+# Filtro por time (so na tela, sem ir para a consulta) e estado das divisoes
+# guardado no navegador (localStorage).
+_SCRIPT_DO_CATALOGO = (
+    "<script>(function(){"
+    "var CH='si-relatorios-grupos';"
+    "var ds=[].slice.call(document.querySelectorAll('details.si-grupo'));"
+    "var bt=document.getElementById('si-alterna');"
+    "function ler(){try{return JSON.parse(localStorage.getItem(CH)||'{}')}catch(e){return {}}}"
+    "function gravar(){var o={};ds.forEach(function(d){o[d.dataset.grupo]=d.open});"
+    "try{localStorage.setItem(CH,JSON.stringify(o))}catch(e){}}"
+    "function rotulo(){if(bt){bt.textContent=ds.some(function(d){return d.open})?"
+    "'Recolher todos':'Expandir todos'}}"
+    "var e=ler();ds.forEach(function(d){if(d.dataset.grupo in e){d.open=!!e[d.dataset.grupo]}"
+    "d.addEventListener('toggle',function(){gravar();rotulo()})});rotulo();"
+    "if(bt){bt.addEventListener('click',function(){var abrir=!ds.some(function(d){return d.open});"
+    "ds.forEach(function(d){d.open=abrir});gravar();rotulo()})}"
+    "var sel=document.getElementById('si-time');"
+    "if(sel){sel.addEventListener('change',function(){var t=sel.value;"
+    "ds.forEach(function(d){var vis=0;"
+    "[].slice.call(d.querySelectorAll('.si-card')).forEach(function(c){"
+    "var ok=!t||(c.dataset.times||'').split('|').indexOf(t)>=0;"
+    "c.style.display=ok?'':'none';if(ok){vis++}});"
+    "d.style.display=vis?'':'none'})})}"
+    "})();</script>")
 
 
 def duas_ultimas_completas(controller, host):

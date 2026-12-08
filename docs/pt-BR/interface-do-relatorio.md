@@ -581,7 +581,29 @@ primeira. Com mais de 100 capturas, um aviso diz quantas existem. Na comparaçã
 cada tabela tem cabeçalho, e os processos que sumiram aparecem junto dos que
 surgiram.
 
-## 3. Limitações conhecidas da interface
+## 3. Tela Relatórios
+
+A tela **Relatórios** (`/relatorios`) reúne os 26 relatórios e as exportações
+OCSF e CASE/UCO em sete divisões: diretoria e gestão, auditoria e GRC, SOC,
+vulnerabilidades, operações, perícia e intercâmbio.
+
+- **Filtros:** host, ambiente, criticidade, dono, perfil OpenSCAP e período em
+  UTC valem para o relatório do botão clicado. O filtro **Time** fica só na tela:
+  mostra os cartões de um time (Blue, Red, Gray Team, Diretoria, GRC, Ops,
+  Perícia) e esconde as divisões sem cartão.
+- **Divisões:** cada uma se recolhe pelo título, que mostra a quantidade de
+  relatórios. O botão **Recolher todos / Expandir todos** age em todas, e o estado
+  fica guardado no navegador.
+- **Cartão:** título, para que serve, descrição, times (pílulas roxas), normas
+  e referências (pílulas verdes), se o relatório decifra capturas ou usa dados em
+  claro, os filtros que usa e os botões de formato. Os relatórios de uma captura
+  (executivo, comparação, três camadas, pericial) abrem a página do host; a
+  comparação já abre com as duas últimas capturas completas.
+- **Relatório HTML:** cabeçalho com escopo, filtros usados e ignorados, data em
+  UTC, versão e SHA-256, times e normas; tabelas com até 200 linhas e os links
+  para o CSV e o JSON completos; o PDF sai do botão Imprimir.
+
+## 4. Limitações conhecidas da interface
 
 Registradas para que a ausência não seja lida como esquecimento.
 

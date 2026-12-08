@@ -2,7 +2,6 @@
 # Only what the COPY lines need goes in; local state never enters the image.
 .git
 .github
-.claude
 .agent_id
 .pytest_cache
 **/__pycache__

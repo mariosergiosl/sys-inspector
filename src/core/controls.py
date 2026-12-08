@@ -409,6 +409,28 @@ REFERENCIA_LGPD = (
 )
 
 
+# GDPR (Regulamento (UE) 2016/679): referencia propria, par da LGPD no
+# relatorio de insumos para comunicacao de incidente (F-467). Os trechos sao
+# resumos do conteudo de cada artigo, nao texto literal.
+URL_GDPR = "https://eur-lex.europa.eu/eli/reg/2016/679/oj"
+REFERENCIA_GDPR = (
+    ("art. 32", "seguranca do tratamento: medidas tecnicas e organizativas adequadas ao risco",
+     False),
+    ("art. 33", "notificacao de violacao de dados pessoais a autoridade de controle, em ate "
+                "72 horas apos o conhecimento", False),
+    ("art. 34", "comunicacao da violacao ao titular quando houver risco elevado aos seus "
+                "direitos e liberdades", False),
+)
+
+
+def referencia_gdpr():
+    """Bloco da GDPR: vale para a captura, nao para uma tecnica."""
+    return {"url": URL_GDPR, "propria": True,
+            "aplica_se": "quando o host trata dados pessoais de titulares na Uniao Europeia",
+            "itens": [{"local": l, "trecho": t, "literal": lit}
+                      for l, t, lit in REFERENCIA_GDPR]}
+
+
 def referencia_lgpd():
     """Bloco da LGPD: vale para a captura, nao para uma tecnica."""
     return {"url": URL_LGPD, "propria": True,
@@ -447,7 +469,7 @@ def cruzar(tecnicas, fontes):
     indices = dict((tipo, fontes.indice(tipo) if fontes else None) for tipo in TIPOS)
     resultado = {"fontes": dict((tipo, manifesto.get(tipo)) for tipo in TIPOS),
                  "nao_avaliado": [tipo for tipo in TIPOS if indices[tipo] is None],
-                 "lgpd": referencia_lgpd(), "tecnicas": []}
+                 "lgpd": referencia_lgpd(), "gdpr": referencia_gdpr(), "tecnicas": []}
     if not tecnicas:
         resultado["situacao"] = "captura sem tecnica ATT&CK"
         return resultado

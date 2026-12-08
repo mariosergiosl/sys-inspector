@@ -50,7 +50,9 @@ def texto_da_celula(valor):
 def celula_segura_csv(valor):
     """Texto da celula com a protecao contra formula (tambem apos espacos)."""
     texto = texto_da_celula(valor)
-    if texto.lstrip(" ").startswith(_INICIO_DE_FORMULA) or texto.startswith(_INICIO_DE_FORMULA):
+    # lstrip() sem argumento: tabulacao, quebra de linha e espacos Unicode
+    # tambem escondem a formula (AUD-192).
+    if texto.lstrip().startswith(_INICIO_DE_FORMULA) or texto.startswith(_INICIO_DE_FORMULA):
         return "'" + texto
     return texto
 
@@ -132,6 +134,7 @@ _ESTILO_RELATORIO = (
     ".si-transp ul{margin:4px 0 0 18px;padding:0}"
     ".si-para{margin:12px 0 4px;color:#ddd;font-size:13px}"
     ".si-normas{margin:4px 0 0}.si-normas .si-pill{margin:0 4px 4px 0}"
+    ".si-pill.time{color:#c0a8ff;border-color:#4b3d7a}"
     ".si-corte{font-size:12px;color:var(--yel);margin:4px 0 0}"
     ".si-baixar{margin:6px 0 0}.si-baixar .btn{margin-right:6px}"
     "h2{font-size:14px;font-weight:400;color:#ccc;margin:20px 0 6px;"
@@ -213,9 +216,11 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
     if para_que:
         partes.append("<p class='si-para'><b>%s:</b> %s</p>" % (esc(r["para_que"]), esc(para_que)))
     normas = getattr(relatorio, "normas", None) or ()
-    if normas:
-        partes.append("<div class='si-normas'>%s</div>" % "".join(
-            "<span class='si-pill info'>%s</span>" % esc(n) for n in normas))
+    times = getattr(relatorio, "times", None) or ()
+    if normas or times:
+        partes.append("<div class='si-normas'>%s%s</div>" % (
+            "".join("<span class='si-pill time'>%s</span>" % esc(t) for t in times),
+            "".join("<span class='si-pill info'>%s</span>" % esc(n) for n in normas)))
     if relatorio.transparencia:
         partes.append("<div class='si-transp'><b>%s</b><ul>%s</ul></div>" % (
             esc(r["transp"]), "".join("<li>%s</li>" % esc(t) for t in relatorio.transparencia)))

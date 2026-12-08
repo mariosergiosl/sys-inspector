@@ -76,7 +76,8 @@ def test_o_que_nao_foi_avaliado_aparece_como_tal():
     html = gerar_visao_tres_camadas(_inv(), "9.9")
     assert "Nao avaliadas: o servidor nao guarda as fontes de vulnerabilidade" in html
     assert "Nao avaliada: o servidor nao cruzou esta captura" in html
-    assert "Nao medida: a avaliacao XCCDF/OVAL de conformidade" in html
+    # F-469: o OpenSCAP passou a ser medido; o texto aponta a tela Conformidade.
+    assert "Medida pelo OpenSCAP (oscap) no agente" in html
     assert "Sem ligacao: nao ha mapeamento publicado das tecnicas ATT&amp;CK" in html
     assert "SSVC nao e calculado nesta versao" not in html     # so com vulnerabilidades
     assert "referencia da ferramenta" in html                  # selo da LGPD
