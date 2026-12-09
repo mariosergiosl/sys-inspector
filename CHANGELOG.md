@@ -76,14 +76,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Report cards that need a host.** The Open button stays disabled until a
   host is chosen (it returned HTTP 400).
 - **Dashboard keeps its scroll position** after a command is sent from the
-  host list.
+  host list; the confirmation and the running-command banners, at the top of
+  the page, are repeated in a box fixed at the top of the window for 15 s.
 - **Default OpenSCAP profile that the host does not have.** When the request
   uses the server's default profile and the host content lacks it (RHEL 9 and
   10 content, as on AlmaLinux and Rocky Linux, has no `standard`), the agent
   runs the first of `standard`, `cis_server_l1`, `cis_level1_server`, `cis`
-  and `pci-dss` that exists and records the requested one; the compliance
+  `pci-dss` and `pci-dss-4` (SLES 16 content) that exists and records the
+  requested one; the compliance
   screen shows the substitution. A profile chosen on the screen is still
   refused with the list of available profiles.
+- **Test scenario cleanup ends the container fallback.** Without podman or
+  docker, the namespace started by the container module survived the
+  cleanup and delayed the agent stop by 90 s.
 - **Translation templates in linear time.** Matching an interface text
   against a template with several values no longer backtracks; a long text
   that almost matched took seconds per text.

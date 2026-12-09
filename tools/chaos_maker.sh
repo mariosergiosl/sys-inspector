@@ -212,6 +212,12 @@ cleanup() {
     # probe_ns_change nao e python: e o "unshare --fork --pid -- sleep 2"
     # em loop; pkill -P $$ (item 1) ja mata o subshell que o gera, e cada
     # "sleep 2" some sozinho pelo --fork --pid ao perder o pai unshare.
+    # [2026-12-09] Fallback de conteiner (modulo 7, host sem podman/docker):
+    # o bash de dentro e o PID 1 do namespace e nao morria com o pkill -P $$;
+    # ficava 2h45 no cgroup do agente e atrasava em 90 s a parada do servico.
+    # Matar o bash encerra o namespace (e o sleep junto).
+    pkill -f "^/bin/bash -c sleep 9999$"
+    pkill -f "^unshare --fork --pid --mount-proc /bin/bash -c sleep 9999$"
 
     # [Lote 2] Artefatos de 2026-08-19.
     pkill -f "probe_tls_sni.py"

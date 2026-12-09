@@ -53,7 +53,7 @@ PERFIL_PADRAO = "standard"
 # conteudo do RHEL 9 e 10, Alma e Rocky, nao tem 'standard'): o agente usa o
 # primeiro desta lista que existir, e grava qual foi pedido. Perfil escolhido
 # na tela (diferente do padrao) continua recusado com a lista dos disponiveis.
-PERFIS_DE_RESERVA = ("standard", "cis_server_l1", "cis_level1_server", "cis", "pci-dss")
+PERFIS_DE_RESERVA = ("standard", "cis_server_l1", "cis_level1_server", "cis", "pci-dss", "pci-dss-4")
 PREFIXO_PERFIL = "xccdf_org.ssgproject.content_profile_"
 PREFIXO_REGRA = "xccdf_org.ssgproject.content_rule_"
 NS_XCCDF = "http://checklists.nist.gov/xccdf/1.2"

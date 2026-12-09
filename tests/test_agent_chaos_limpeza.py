@@ -181,3 +181,23 @@ def test_prefere_o_chaos_maker_ao_lado_do_script():
     primeiro = corpo.index('"$(dirname "${SELF}")/chaos_maker.sh"')
     assert primeiro < corpo.index("/tmp/chaos_maker.sh")
     assert primeiro < corpo.index("/usr/bin/chaos_maker.sh")
+
+
+def test_limpeza_mata_o_fallback_de_conteiner():
+    """
+    2026-12-09: sem podman/docker, o modulo de conteiner roda
+    'unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999" &'. O bash de
+    dentro nao morria na limpeza e prendia a parada do agente (sle16tpm).
+    Cada processo da linha (unshare e bash) precisa casar com um pkill -f.
+    """
+    import re
+    fonte = io.open(os.path.join(os.path.dirname(__file__), "..", "tools", "chaos_maker.sh"),
+                    encoding="ascii").read()
+    m = re.search(r'\n\s*(unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999") &', fonte)
+    assert m, "fallback de conteiner mudou: atualizar este teste"
+    linha_unshare = m.group(1).replace('"', "")
+    linha_bash = linha_unshare.split("--mount-proc ", 1)[1]
+    limpeza = fonte.split("\ncleanup() {", 1)[1].split("\n}", 1)[0]
+    padroes = re.findall(r'pkill -f "([^"]+)"', limpeza)
+    for linha in (linha_unshare, linha_bash):
+        assert any(re.search(p, linha) for p in padroes if "${" not in p), linha

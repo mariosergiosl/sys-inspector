@@ -132,11 +132,23 @@ def test_botao_abrir_desligado_sem_host():
     assert pagina.count("<button class='btn btn-primario' disabled>") == formularios
 
 
-def test_rolagem_guardada_e_restaurada():
-    """AUD-222: a tela voltava ao topo depois de cada comando."""
+def test_rolagem_restaurada_sem_esconder_o_retorno_do_comando():
+    """
+    AUD-222: a tela voltava ao topo depois de cada comando. Revisto em
+    2026-12-09: com a rolagem restaurada, o aviso de confirmacao e a faixa do
+    que esta rodando (no topo) saiam da vista; uma copia vai a caixa fixa.
+    """
     js = sc.JS_ACOES_POST
     assert js.index("sessionStorage.setItem('si-rolagem'") < js.index("f.submit()")
     assert "window.scrollTo(0,rl.y)" in js and "rl.p===location.pathname" in js
+    assert "siTopo()" in js and "'.aviso-acao','#faixas-topo'" in js
+    assert "position:fixed;top:0" in js and "setTimeout(fecha,15000)" in js
+
+
+def test_manager_usa_o_script_de_acoes_traduzido():
+    """Na Manager, a confirmacao do comando saia em portugues no modo ingles."""
+    fonte = open(sc.__file__, encoding="utf-8").read()
+    assert "{JS_ACOES_POST}" not in fonte and "{js_acoes_post()}" in fonte
 
 
 def test_tela_conformidade_consolidada(em_ingles):
@@ -241,3 +253,15 @@ def test_chaves_da_rodada_com_acento_em_pt_br():
     for chave in ("Avaliacoes", "Coletas que dependem de instalacao",
                   "Muda como conteiner e limite de recurso sao identificados"):
         assert i18n.PORTUGUES[chave] != chave
+
+
+def test_perfil_de_reserva_no_conteudo_do_sles16():
+    """
+    Lista medida em 2026-12-09 no pedido falhado do sle16tpm e do sles161:
+    sem standard e sem cis; o unico perfil com regras de avaliacao util e o
+    pci-dss-4.
+    """
+    perfis = [(scap.PREFIXO_PERFIL + p, p) for p in (
+        "anssi_bp28_enhanced", "anssi_bp28_high", "anssi_bp28_intermediary",
+        "anssi_bp28_minimal", "base", "hipaa", "pci-dss-4")]
+    assert scap.perfil_de_reserva(perfis) == scap.PREFIXO_PERFIL + "pci-dss-4"

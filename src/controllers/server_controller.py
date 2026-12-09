@@ -682,9 +682,23 @@ JS_ACOES_POST = (
     "try{sessionStorage.setItem('si-rolagem',JSON.stringify({p:location.pathname,"
     "y:window.scrollY}));}catch(e){}"
     "document.body.appendChild(f);f.submit();},true);"
+    # Na volta, restaura a rolagem e, como o retorno do comando (aviso de
+    # confirmacao e faixa do que esta rodando) fica no topo da pagina, mostra
+    # uma copia dele numa caixa fixa no topo da janela, que some em 15 s ou
+    # com um clique; os originais continuam no lugar.
+    "function siTopo(){var c=document.createElement('div');c.id='si-topo-fixo';"
+    "c.setAttribute('role','status');c.title='Clique para fechar';"
+    "c.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;padding:4px 12px;"
+    "background:#111;border-bottom:1px solid #444;max-height:40vh;overflow:auto;cursor:pointer';"
+    "['.aviso-acao','#faixas-topo'].forEach(function(sel){var o=document.querySelector(sel);"
+    "if(o&&o.textContent.trim()){var k=o.cloneNode(true);k.removeAttribute('id');c.appendChild(k);}});"
+    "if(!c.children.length)return;document.body.appendChild(c);"
+    "var fecha=function(){if(c.parentNode)c.parentNode.removeChild(c);};"
+    "c.addEventListener('click',fecha);setTimeout(fecha,15000);}"
     "try{var rl=JSON.parse(sessionStorage.getItem('si-rolagem')||'null');"
     "sessionStorage.removeItem('si-rolagem');"
-    "if(rl&&rl.p===location.pathname&&rl.y>0){var vai=function(){window.scrollTo(0,rl.y);};"
+    "if(rl&&rl.p===location.pathname&&rl.y>0){var vai=function(){window.scrollTo(0,rl.y);"
+    "if(window.scrollY>0)siTopo();};"
     "if(document.readyState==='complete')vai();else window.addEventListener('load',vai);}"
     "}catch(e){}"
     # O aviso de volta aparece uma vez: tira o codigo da URL, para a recarga
@@ -6793,7 +6807,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         </table>
         {js_ticker}
         {JS_COLUNAS_AJUSTAVEIS}
-        {JS_ACOES_POST}
+        {js_acoes_post()}
         {JS_AJUDA}
         {JS_MANAGER_VIVO}
         </body></html>

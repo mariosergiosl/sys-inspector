@@ -3210,6 +3210,7 @@ INGLES = {
     "Controles tocados: %s": "Touched controls: %s",
     "Controle": "Control",
     "no lugar de %s, ausente no conteudo do host": "instead of %s, missing from the host content",
+    "Clique para fechar": "Click to close",
     "Base": "Framework",
     # [AUD-217] Relatorios do catalogo (/relatorios/<chave>): avisos, notas e
     # os valores escritos pelo servidor nas celulas.
