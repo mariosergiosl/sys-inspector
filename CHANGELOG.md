@@ -26,9 +26,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registered host (the agent now sends `os_id` and `os_version_id`) and the
   command with the missing ones. `--vuln-baixar hosts` downloads the OVAL of
   the registered hosts plus the ones already stored. New
-  `sys-inspector-feeds.timer` (weekly) in the server package, shipped
-  disabled. RHEL 10 and its rebuilds, Fedora and Amazon Linux 2023 have no OVAL
+  `sys-inspector-feeds.timer` in the server package: daily, with a random
+  delay of up to two hours and catch-up after downtime, running
+  `--vuln-baixar hosts --controles-baixar`; enabled on new installations
+  only (an upgrade keeps the timer as it was). Air-gapped servers disable it
+  and import the files offline (installation guide). The sources page shows
+  both update commands, in Portuguese and English. RHEL 10 and its rebuilds, Fedora and Amazon Linux 2023 have no OVAL
   source mapped yet (Red Hat publishes OVAL only up to RHEL 9).
+
+### Interface language
+
+- **English mode without Portuguese leftovers.** Every screen and route of
+  the server, the report, the executive report, the packages page and the
+  three-layer view now render the interface in English when English is
+  chosen: menu, page titles, badge labels and tooltips, custody and access
+  lines, the command progress on the manager, and the texts built by the
+  JavaScript. Data collected from the host (command lines, paths, package
+  names, messages written by the agent) stays as collected. Portuguese keeps
+  its accents. A regression test renders each screen in English and fails on
+  any Portuguese word outside the collected data.
 
 ### Packaging
 

@@ -278,7 +278,7 @@ def _base():
         "VERSION", "HOSTNAME", "TIMESTAMP", "CSS_BLOCK", "JS_BLOCK", "LEGEND_HTML",
         "FILTER_BAR_HTML", "BADGE_LEGEND_HTML", "OS_CONTENT", "DISK_CONTENT",
         "NET_CONTENT", "FINDINGS_CONTENT", "FINDINGS_BADGE", "ATTACK_CONTENT",
-        "ATTACK_BADGE", "TABLE_ROWS")))
+        "ATTACK_BADGE", "TABLE_ROWS", "LANG")))
 
 
 def test_aba_no_relatorio(fontes):
@@ -287,7 +287,8 @@ def test_aba_no_relatorio(fontes):
     html = hr._com_aba_de_controles(html, {"controles": r})
     assert (html.index('data-tab="coleta"') < html.index('data-tab="controles"')
             < html.index('data-tab="attack"'))
-    assert "Controles e Resposta <span class='tab-count-txt'>(2 t&eacute;cnicas)" in html
+    # [AUD-215] Rotulo pelo catalogo: o acento vem do pt-BR, nao de entidade.
+    assert "Controles e Resposta <span class='tab-count-txt'>(2 t\u00e9cnicas)" in html
     painel = html.split('data-panel="controles">', 1)[1]
     assert "D3-FIM File Integrity Monitoring" in painel and "CM-06" in painel
     assert "a base nao cita esta tecnica" in painel               # T1014
@@ -313,10 +314,12 @@ def test_tecnica_defensiva_uma_vez_com_os_artefatos():
 
 def test_aba_nao_avaliada():
     html = hr._com_aba_de_controles(_base(), {})
-    assert "Controles e Resposta <span class='tab-count-txt'>(nao avaliado)" in html
+    assert "Controles e Resposta <span class='tab-count-txt'>(n\u00e3o avaliado)" in html
     html = hr._com_aba_de_controles(_base(), {"controles": controls.cruzar(
         ["T1014"], None)})
-    assert "(nao avaliado)" in html and "nao guardada no servidor" in html
+    # [AUD-215] O "(nao avaliado)" sai acentuado pelo catalogo pt-BR.
+    from src.core.i18n import sem_acento
+    assert "(nao avaliado)" in sem_acento(html) and "nao guardada no servidor" in html
 
 
 def test_servidor_falha_vira_situacao(monkeypatch):

@@ -205,7 +205,8 @@ def test_alerta_com_muitos_sinais_resume_em_mais_n():
 def test_aba_attack_diz_quantas_tecnicas():
     """F-029: rotulo 'ATT&CK (N tecnicas)', inclusive zero."""
     html = _laudo()
-    assert "(0 t&eacute;cnicas)" in html
+    # [AUD-215] O rotulo passa pelo catalogo: o acento vem do pt-BR, nao de entidade.
+    assert "(0 técnicas)" in html
 
 
 def test_css_sem_declaracao_solta_e_sem_duplicata():

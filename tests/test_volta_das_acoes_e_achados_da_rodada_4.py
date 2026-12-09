@@ -406,7 +406,9 @@ def test_bit_sem_nome_sozinho_desenha_sinal_nao_reconhecido():
     # Com um sinal conhecido junto, vale o selo normal, com a linha do bit sem nome.
     n.anomaly_score = n.tree_max_score = bits[0] | 4
     selos = _render_badges(n)
-    assert "sinal nao reconhecido" not in selos and "ainda nao sabe nomear" in selos
+    # [AUD-215] Em pt-BR a linha sai acentuada pelo catalogo.
+    from src.core.i18n import sem_acento
+    assert "sinal nao reconhecido" not in selos and "ainda nao sabe nomear" in sem_acento(selos)
 
 
 # ------------------------------------------------------------------------------

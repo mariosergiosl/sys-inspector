@@ -19,6 +19,7 @@
 # ==============================================================================
 
 from src.core.attack import describe
+from src.core.i18n import t, traduzir_frase
 from src.core.findings import SEVERITY_ORDER
 from src.exporters.html_report import (SEVERITY_COLORS, _COR_ESTADO_COLETA,
                                        _COR_PRIORIDADE, _esc, _pids_do_achado,
@@ -27,6 +28,12 @@ from src.exporters.html_report import (SEVERITY_COLORS, _COR_ESTADO_COLETA,
 # Vulnerabilidades mostradas por camada; o resto fica na aba do relatorio.
 MAX_VULNERABILIDADES = 40
 PRIORIDADES_DE_ACAO = ("imediata", "alta", "planejar")
+
+
+def _lang():
+    """Atributo lang da pagina no idioma do pedido."""
+    from src.core.i18n import lang_html
+    return lang_html()
 
 
 def _chaves(tid=None, pids=(), cve=None, achado=None):
@@ -106,7 +113,7 @@ def _camada_fato(findings, vulns):
         linhas, resto = _vulns_de_acao(vulns)
         if not linhas:
             partes.append(_estado("Nenhuma vulnerabilidade com prioridade de acao (%s)."
-                                  % (vulns.get("situacao") or "")))
+                                  % traduzir_frase(vulns.get("situacao") or "")))
         for l in linhas:
             cwes = (l.get("kev") or {}).get("cwes") or []
             pids = _pids_vuln(l)
@@ -185,9 +192,11 @@ def _camada_resposta(findings, vulns, controles):
             g["objetos"].append(ref.get("object"))
     for g in grupos:
         ref = g["ref"]
-        enc = ("<div class='tc-sub'>Encaminhar: %s (%s), objeto %s</div>"
-               % (_esc(ref.get("analysis")), _esc(ref.get("reason")),
-                  _esc(", ".join(g["objetos"])))
+        # [AUD-215] Analise e motivo vem do catalogo de deteccoes; o objeto e dado.
+        enc = ("<div class='tc-sub'>%s</div>"
+               % _esc(t("Encaminhar: %s (%s), objeto %s")
+                      % (traduzir_frase(ref.get("analysis")), traduzir_frase(ref.get("reason")),
+                         ", ".join(g["objetos"])))
                if ref.get("analysis") else "")
         varios = ("<div class='tc-sub'>%d achado(s)%s</div>"
                   % (len(g["achados"]), (", PID " + _esc(", ".join(str(p) for p in g["pids"])))
@@ -231,7 +240,8 @@ def _camada_governanca(inventory, controles):
     lgpd = controls.referencia_lgpd()
     partes = ["<details class='tc-det'><summary>LGPD: referencia da ferramenta, %s</summary>"
               "<div class='tc-sub'>%s</div></details>"
-              % (_esc(lgpd["aplica_se"]), _esc("; ".join(i["local"] for i in lgpd["itens"])))]
+              % (_esc(traduzir_frase(lgpd["aplica_se"])),
+                 _esc("; ".join(i["local"] for i in lgpd["itens"])))]
     partes.append("<h3>Controles tocados (NIST SP 800-53, CIS, CSF 2.0)</h3>")
     tecnicas = (controles or {}).get("tecnicas") if isinstance(controles, dict) else None
     if tecnicas is None:
@@ -268,7 +278,7 @@ def _camada_governanca(inventory, controles):
                     for l in coleta)
     partes.append("<details class='tc-det'><summary>Coleta e custodia desta captura (%s)"
                   "</summary>%s%s</details>"
-                  % (_esc(", ".join("%d %s" % (n, e) for e, n in sorted(contagem.items()))),
+                  % (_esc(", ".join("%d %s" % (n, t(e)) for e, n in sorted(contagem.items()))),
                      _estado("Os requisitos valem para a captura inteira, nao para um achado."),
                      itens))
     return "".join(partes)
@@ -414,7 +424,7 @@ def _gerar_visao_tres_camadas(inventory, version, link_tecnico=""):
     link = ("<a class='tc-btn' href='%s'>Relatorio tecnico</a>" % _esc(link_tecnico)
             if link_tecnico else "")
     return (
-        "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'>"
+        "<!DOCTYPE html><html lang='" + _lang() + "'><head><meta charset='UTF-8'>"
         "<title>Sys-Inspector | Visao em 3 camadas | %s</title><style>%s</style></head><body>"
         "<div>%s<button class='tc-btn' onclick='window.print()'>Imprimir / PDF</button></div>"
         "<h1>Visao em 3 camadas</h1>"

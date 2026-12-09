@@ -987,7 +987,7 @@ function alternarInventario(){
             })
             .catch(function (e) {
                 caixa.dataset.estado = '';
-                caixa.textContent = 'Nao foi possivel carregar o detalhe (' + e.message
+                caixa.textContent = 'Nao foi possivel carregar o detalhe' + ' (' + e.message
                     + '). Feche e abra a linha para tentar de novo, ou use '
                     + '"Detalhe de todos os processos".';
             });
@@ -1127,7 +1127,7 @@ function alternarInventario(){
         caixa.innerHTML =
             '<span class="fv-titulo">Nenhum processo desta captura casa com o filtro.</span>' +
             'Filtro aplicado: <span class="fv-termo"></span>. ' +
-            'Foram examinados ' + total + ' processos.<br>' +
+            'Foram examinados ' + total + ' processos.' + '<br>' +
             '<span class="fv-dica">Isto e uma resposta, e nao uma falha: o sinal ' +
             'procurado nao esta presente nesta captura. Use CLEAR para voltar a ' +
             'arvore inteira.</span>';
@@ -1774,7 +1774,7 @@ function alternarInventario(){
 # 4. HTML SKELETON (Standardized)
 # ------------------------------------------------------------------------------
 HTML_TEMPLATE = r"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{LANG}">
 <head>
 <meta charset="UTF-8">
 <title>Sys-Inspector v{VERSION}</title>
@@ -1836,7 +1836,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <span class="rg-arrow">&rarr;</span>
             <span class="rg-step" onclick="showTab('vulns', document.querySelector('.tab[data-tab=vulns]'))"><b>3</b> Vulnerabilidades <em>o que esta exposto</em></span>
             <span class="rg-arrow">&rarr;</span>
-            <span class="rg-step" onclick="showTab('coleta', document.querySelector('.tab[data-tab=coleta]'))"><b>4</b> Coleta e Cust&oacute;dia <em>como foi colhido</em></span>
+            <span class="rg-step" onclick="showTab('coleta', document.querySelector('.tab[data-tab=coleta]'))"><b>4</b> Coleta e Custodia <em>como foi colhido</em></span>
             <span class="rg-arrow">&rarr;</span>
             <span class="rg-step" onclick="showTab('controles', document.querySelector('.tab[data-tab=controles]'))"><b>5</b> Controles <em>o que mitiga e responde</em></span>
             <span class="rg-arrow">&rarr;</span>

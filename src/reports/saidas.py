@@ -203,7 +203,8 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
     filtros = ", ".join("%s = %s" % (esc(str(k)), esc(texto_da_celula(
         data_legivel(v) if k in ("desde", "ate") else v)))
         for k, v in sorted(relatorio.filtros.items())) or esc(r["nenhum"])
-    partes = ["<!DOCTYPE html><html><head><meta charset=\"utf-8\">",
+    from src.core.i18n import lang_html
+    partes = ["<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"utf-8\">" % lang_html(),
               "<title>Sys-Inspector v%s | %s</title><style>%s%s</style></head><body>"
               % (esc(versao), esc(titulo), CSS_COMUM, _ESTILO_RELATORIO),
               "<div class='hdr'><div><h1>Sys-Inspector <b>%s</b><span>v%s</span></h1>"

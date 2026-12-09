@@ -71,7 +71,9 @@ def test_pagina_resumo_links_sbom_e_escape():
 
 def test_estados_escritos_dpkg_e_sem_inventario():
     html = gerar_pagina_pacotes(_inv(bloco=_bloco("dpkg")), "9.9", "u", 1)
-    assert "pacotes .deb nao trazem chave por pacote" in html
+    from src.core.i18n import sem_acento
+    # [AUD-215] Em pt-BR a nota sai acentuada pelo catalogo.
+    assert "pacotes .deb nao trazem chave por pacote" in sem_acento(html)
     assert "Vulnerabilidades n\u00e3o avaliadas nesta captura" in html
     assert gerar_pagina_pacotes({"findings": []}, "9.9", "u", 1) is None
 

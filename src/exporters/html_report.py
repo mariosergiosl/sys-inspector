@@ -27,7 +27,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                CONF_CONFIRMED,
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
 from src.core import risk
-from src.core.i18n import t
+from src.core.i18n import t, lang_html, traduzir_frase
 from src.core import badges as badges_reg
 from src.core.attack import describe, technique_url, used_techniques
 
@@ -396,12 +396,13 @@ def _render_badges(node, tree=None):
 
         if tag in tag_map and tag not in seen:
             icon, cls, tooltip, significado = tag_map[tag]
+            tooltip = traduzir_frase(tooltip)
             # O significado forense/seguranca entra no MESMO tooltip do
             # badge, nao so no popup de legenda: quem esta olhando UM
             # processo especifico nao devia precisar abrir outra tela para
             # entender o que aquele icone quer dizer (achado,
             # 2026-08-18).
-            tooltip += "\n\n" + significado
+            tooltip += "\n\n" + traduzir_frase(significado)
             if tag == "ZOMBIE" and tree:
                 parent_node = tree.get(node.ppid)
                 if parent_node:
@@ -455,26 +456,28 @@ def _render_badges(node, tree=None):
         # sinais que ele carrega, cada um nomeado, e o "?" ao lado da tabela
         # (LEGEND_HTML) traz a legenda completa da escala.
         sinais = risk.decode(score_to_show)
+        # [AUD-215] Moldes e nomes dos sinais pelo catalogo: o tooltip e
+        # montado de varias partes e nao casaria inteiro com uma chave.
         if sinais:
             linhas_sinais = "\n".join("- %s (+%d, %s): %s"
-                                      % (s["label"], s["bit"], s["severity"],
-                                         s["explanation"]) for s in sinais)
+                                      % (t(s["label"]), s["bit"], s["severity"],
+                                         traduzir_frase(s["explanation"])) for s in sinais)
         else:
-            linhas_sinais = "- agregado de um processo filho"
+            linhas_sinais = "- " + t("agregado de um processo filho")
         desconhecidos = risk.unknown_bits(score_to_show)
         if desconhecidos:
-            linhas_sinais += ("\n- +%d de bit(s) que esta versao ainda nao "
-                              "sabe nomear" % desconhecidos)
+            linhas_sinais += ("\n- " + t("+%d de bit(s) que esta versao ainda nao "
+                                         "sabe nomear") % desconhecidos)
 
         if node.anomaly_score < score_to_show:
-            tooltip = ("Severidade %s (score %d), o pior da subarvore.\n"
-                       "Este processo soma %d.\nSinais no maximo da subarvore:\n%s"
+            tooltip = (t("Severidade %s (score %d), o pior da subarvore.\n"
+                         "Este processo soma %d.\nSinais no maximo da subarvore:\n%s")
                        % (severity, score_to_show, node.anomaly_score,
                           linhas_sinais))
         else:
-            tooltip = ("Severidade %s. O numero e um campo de bits, nao uma "
-                       "magnitude: cada bit e um sinal observado.\n"
-                       "Sinais presentes (score %d):\n%s"
+            tooltip = (t("Severidade %s. O numero e um campo de bits, nao uma "
+                         "magnitude: cada bit e um sinal observado.\n"
+                         "Sinais presentes (score %d):\n%s")
                        % (severity, score_to_show, linhas_sinais))
         # Escape for safe use inside the title="" attribute (as razoes incluem
         # a cmdline do processo).
@@ -484,14 +487,14 @@ def _render_badges(node, tree=None):
         # o "?" da tabela traz a legenda dos bits. Tirar o numero sem por o
         # nome no lugar esconderia a evidencia (em 2026-11-23).
         if sinais:
-            nomes = [s["label"] for s in sinais]
+            nomes = [t(s["label"]) for s in sinais]
         else:
-            nomes = ["agregado de filho"]
+            nomes = [t("agregado de filho")]
         visiveis = ", ".join(nomes[:2])
         resto = len(nomes) - 2
         if resto > 0:
             visiveis += " +%d" % resto
-        tooltip += "\nCampo de bits: %d" % score_to_show
+        tooltip += "\n" + t("Campo de bits: %d") % score_to_show
         badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_esc(tooltip)}">⚠️ {severity} <span class="t-sinais">{_esc(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
     elif risk.unknown_bits(score_to_show):
         # [F-397, AUD-070] So bits que esta versao nao sabe nomear: o nivel sai
@@ -1324,7 +1327,9 @@ def detalhe_de_um_processo(inventory, process_tree, pid):
     if node is None:
         return None
     mounts = ((inventory or {}).get("storage") or {}).get("mounts", {})
-    return _get_details_html(node, mounts, process_tree)
+    # [AUD-215] A rota /detalhe entrega este pedaco sozinho: passa pelo catalogo aqui.
+    from src.core.i18n import traduzir_html
+    return traduzir_html(_get_details_html(node, mounts, process_tree))
 
 
 def _tem_sinal(node):
@@ -2324,7 +2329,8 @@ def render_vulnerabilidades(resultado, process_tree=None):
     if resultado.get("situacao") != "avaliado":
         apagadas = _copias_apagadas(resultado.get("copias_apagadas"))
         return ("<div class='fnd-empty'>Vulnerabilidades nao avaliadas: %s.</div>%s"
-                % (_esc(resultado.get("situacao") or "motivo nao informado"), apagadas), None)
+                % (_esc(traduzir_frase(resultado.get("situacao") or "motivo nao informado")),
+                   apagadas), None)
     escutando = pids_escutando(process_tree)
     linhas = resultado.get("linhas") or []
     vulneraveis = [l for l in linhas if l.get("categoria") == "vulneravel"]
@@ -3045,15 +3051,15 @@ def resumo_do_inventario(inventory):
     sto = inventory.get("storage") or {}
 
     def _v(valor):
-        return _esc(valor) if valor not in (None, "") else "nao informado"
+        return _esc(valor) if valor not in (None, "") else _esc(t("nao informado"))
     interfaces = net.get("interfaces")
-    n_if = ("%d" % len(interfaces)) if isinstance(interfaces, (list, dict)) else "nao informado"
+    n_if = ("%d" % len(interfaces)) if isinstance(interfaces, (list, dict)) else _esc(t("nao informado"))
     raizes = sto.get("roots")
-    n_disco = ("%d" % len(raizes)) if isinstance(raizes, list) else "nao informado"
-    return ("<span class='inv-resumo'>%s &middot; kernel %s &middot; discos: %s "
+    n_disco = ("%d" % len(raizes)) if isinstance(raizes, list) else _esc(t("nao informado"))
+    return ("<span class='inv-resumo'>%s &middot; kernel %s &middot; %s: %s "
             "&middot; interfaces: %s</span>"
             % (_v(os_d.get("os_pretty_name")), _v(os_d.get("kernel")),
-               n_disco, n_if))
+               _esc(t("discos")), n_disco, n_if))
 
 
 def generate_report(inventory, process_tree, output_file, version,
@@ -3100,10 +3106,12 @@ def generate_report(inventory, process_tree, output_file, version,
         n_tec = len(used_techniques(findings))
         # [F-029] Rotulo "ATT&CK (N tecnicas)", decidido em
         # 2026-11-23; zero tambem aparece, porque e resposta.
-        attack_badge = ("<span class='tab-count-txt'>(%d t&eacute;cnica%s)</span>"
-                        % (n_tec, "" if n_tec == 1 else "s"))
+        # [AUD-215] Sem entidade acentuada: o texto passa pelo catalogo.
+        attack_badge = ("<span class='tab-count-txt'>%s</span>"
+                        % _esc(t("(%d tecnica)" if n_tec == 1 else "(%d tecnicas)") % n_tec))
 
         html = HTML_TEMPLATE.format(
+            LANG=lang_html(),
             VERSION=version,
             # [F-235] O canto do laudo mostrava so o nome curto. A tela
             # Manager ja exibe o FQDN, e o laudo, que e a peca que sai
@@ -3222,15 +3230,15 @@ def render_coleta_e_custodia(data):
         refs = "".join(
             "<div class='probe-sig' style='font-style:normal'>"
             "<a href='%s' target='_blank' rel='noopener noreferrer'>%s</a>, %s: "
-            "<em>%s</em></div>" % (_esc(r["url"]), _esc(r["nome"]), _esc(r["local"]),
+            "<em>%s</em></div>" % (_esc(r["url"]), _esc(r["nome"]), _esc(t(r["local"])),
                                    _esc(r["trecho"]))
             for r in l["refs"])
         corpo.append(
             "<tr><td>%s</td><td class='col-estado'>%s</td>"
             "<td>%s</td><td>%s</td></tr>"
             % (_esc(l["fato"]), _pilula_coleta(l["estado"]), _esc(l["detalhe"]), refs))
-    fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(n["titulo"]),
-                                                 _esc(n["base"]))
+    fontes = "".join("<div>%s: %s (%s)</div>" % (_esc(n["nome"]), _esc(traduzir_frase(n["titulo"])),
+                                                 _esc(traduzir_frase(n["base"])))
                      for n in standards.NORMAS.values())
     html = ("<div class='vuln-cab'>Evidencia tecnica desta captura frente as normas de "
             "coleta e custodia: o que cada uma pede e o que a captura registrou. Nao e "
@@ -3258,8 +3266,8 @@ def _com_aba_de_coleta(html, inventory):
     conteudo, problemas, avisos = render_coleta_e_custodia(inventory)
     rotulo = _rotulo_aba_coleta(problemas, avisos)
     aba = ("<span class=\"tab\" data-tab=\"coleta\" onclick=\"showTab('coleta', this)\">"
-           "Coleta e Cust&oacute;dia <span class='tab-count-txt'>%s</span></span>\n            "
-           % rotulo)
+           "%s <span class='tab-count-txt'>%s</span></span>\n            "
+           % (_esc(t("Coleta e Custodia")), rotulo))
     painel = ("<div class=\"findings-container panel-hidden\" data-panel=\"coleta\">"
               "%s</div>\n\n    " % conteudo)
     html = html.replace(_ANCORA_ABA_ATTACK_COLETA, aba + _ANCORA_ABA_ATTACK_COLETA, 1)
@@ -3511,8 +3519,10 @@ def _com_dicionario_de_sinais(html):
     pagina preencher as linhas de sinal sem disparo (data-sig).
     """
     import json as _json
-    dados = _json.dumps(_EXPLICACAO_RISCO_POR_CHAVE, ensure_ascii=True,
-                        sort_keys=True).replace("</", "<\\/")
+    # [AUD-215] O dicionario vai como dado (JSON), fora do alcance do
+    # tradutor da pagina: a explicacao sai aqui no idioma do pedido.
+    dados = _json.dumps(dict((k, traduzir_frase(v)) for k, v in _EXPLICACAO_RISCO_POR_CHAVE.items()),
+                        ensure_ascii=True, sort_keys=True).replace("</", "<\\/")
     bloco = "<script>window.SI_SINAIS = %s;</script>\n" % dados
     # A ULTIMA ocorrencia: o JavaScript do relatorio tem "</body>" dentro de
     # uma string (printStorage), e inserir na primeira quebrava o script todo.
@@ -3527,11 +3537,11 @@ def _com_aba_de_controles(html, inventory):
     if _ANCORA_ABA_ATTACK not in html or _ANCORA_PAINEL_PROCESSOS not in html:
         return html
     conteudo, contagem = render_controles(inventory.get("controles"), inventory.get("agent_uuid"))
-    rotulo = ("(%d t&eacute;cnica%s)" % (contagem, "" if contagem == 1 else "s")
-              if contagem is not None else "(nao avaliado)")
+    rotulo = (_esc(t("(%d tecnica)" if contagem == 1 else "(%d tecnicas)") % contagem)
+              if contagem is not None else _esc(t("(nao avaliado)")))
     aba = ("<span class=\"tab\" data-tab=\"controles\" onclick=\"showTab('controles', this)\">"
-           "Controles e Resposta <span class='tab-count-txt'>%s</span></span>\n            "
-           % rotulo)
+           "%s <span class='tab-count-txt'>%s</span></span>\n            "
+           % (_esc(t("Controles e Resposta")), rotulo))
     painel = ("<div class=\"findings-container panel-hidden\" data-panel=\"controles\">"
               "%s</div>\n\n    " % conteudo)
     html = html.replace(_ANCORA_ABA_ATTACK, aba + _ANCORA_ABA_ATTACK, 1)

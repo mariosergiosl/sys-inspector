@@ -196,6 +196,8 @@ def estilo():
     return "<style>%s</style>" % CSS_COMUM
 
 
-def barra_superior(links_html, rotulo="Telas do servidor"):
+def barra_superior(links_html, rotulo=None):
     """A barra de navegacao comum, com os links ja montados."""
-    return "<nav class='si-menu' aria-label='%s'>%s</nav>" % (rotulo, links_html)
+    # [AUD-215] O rotulo do leitor de tela vai no idioma do pedido.
+    from src.core.i18n import t
+    return "<nav class='si-menu' aria-label='%s'>%s</nav>" % (rotulo or t("Telas do servidor"), links_html)

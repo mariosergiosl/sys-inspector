@@ -299,10 +299,12 @@ def summary(score):
 
     Ex.: "executa de diretorio gravavel + binario apagado em execucao".
     """
+    from src.core.i18n import t
     sinais = decode(score)
     if not sinais:
         return ""
-    return " + ".join(s["label"] for s in sinais)
+    # [AUD-215] Nome do sinal no idioma do pedido.
+    return " + ".join(t(s["label"]) for s in sinais)
 
 
 def unknown_bits(score):

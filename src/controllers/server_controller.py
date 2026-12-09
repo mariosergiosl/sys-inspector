@@ -156,7 +156,8 @@ from src.core.snapshot_diff import (diff_snapshots, classify,
 from src.exporters.html_report import _esc
 # [F-062] Idioma da interface por pedido (ver src/core/i18n.py).
 from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
-                           seletor_de_idioma, traduzir_html)
+                           seletor_de_idioma, traduzir_html,
+                           traduzir_texto, traduzir_frase, lang_html)
 from src.core import calendario
 from src.controllers import painel_acesso
 from src.controllers import agentes_mtls
@@ -681,6 +682,11 @@ JS_ACOES_POST = (
     "q.delete('aviso');var r=q.toString();history.replaceState(null,'',"
     "location.pathname+(r?'?'+r:'')+location.hash);}}catch(e){}"
     "})();</script>")
+
+
+def js_acoes_post():
+    """JS_ACOES_POST com os avisos de confirmacao no idioma do pedido (AUD-215)."""
+    return traduzir_html(JS_ACOES_POST)
 
 
 # [UX-011, F-214] Manager viva sem recarregar a pagina, e linhas que o
@@ -1804,6 +1810,12 @@ COMANDO_DO_SERVIDOR = ("sudo sys-inspector --mode server "
                        "--config /etc/sys-inspector/config-server.yaml")
 
 
+TEXTO_DO_AGENDAMENTO = (
+    "O servidor ja tem atualizacao diaria agendada pelo sys-inspector-feeds.timer "
+    "(instalado e ligado pelo pacote do servidor)."
+)
+
+
 TEXTO_DA_TELA_DAS_FONTES = (
     "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece so no servidor: "
     "os agentes nao precisam de instalacao nem de download para estas bases. Esta tela so "
@@ -1871,7 +1883,15 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
     cab = ("<thead><tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
            "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr></thead>")
     partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>%s</div>"
-              % _esc(t(TEXTO_DA_TELA_DAS_FONTES))]
+              % _esc(t(TEXTO_DA_TELA_DAS_FONTES)),
+              # Atualizacao diaria pelo timer do pacote, e os comandos para ja.
+              "<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>%s<br>%s "
+              "<code>%s --vuln-baixar hosts --controles-baixar</code><br>%s <code>%s "
+              "--controles-baixar</code></div>"
+              % (_esc(t(TEXTO_DO_AGENDAMENTO)),
+                 _esc(t("Para atualizar ja, vulnerabilidades e controles:")),
+                 _esc(COMANDO_DO_SERVIDOR), _esc(t("Somente controles:")),
+                 _esc(COMANDO_DO_SERVIDOR))]
     grupos = (("Vulnerabilidades (OVAL, EPSS, KEV)", fontes_vuln, vulndb.TIPOS,
                "--vuln-baixar <produto>", "--vuln-importar <arquivo> --vuln-tipo <tipo>"),
               ("Controles e resposta (CTID, NIST OLIR, D3FEND)", fontes_ctl, controls.TIPOS,
@@ -2124,7 +2144,8 @@ def _selo_comando(ultimo):
     else:  # DONE (ou desconhecido) tratado como desfecho concluido
         ativo, desfecho = 2, ("concluido", "#6bcB77")
 
-    paradas = [("enfileirado", "#7fb3d5"), (em_curso, "#ffd166"), desfecho]
+    # [AUD-215] Rotulos da trilha no idioma do pedido.
+    paradas = [(t("enfileirado"), "#7fb3d5"), (t(em_curso), "#ffd166"), (t(desfecho[0]), desfecho[1])]
 
     # Carimbo de tempo da etapa ATIVA e "ha quanto tempo" (cronometro vivo). O
     # data-since deixa o JS atualizar a cada segundo entre os refreshes da pagina.
@@ -2137,11 +2158,11 @@ def _selo_comando(ultimo):
             epoch = float(quando)
             if ativo == 2:
                 hora = datetime.datetime.fromtimestamp(epoch).strftime("%H:%M:%S")
-                tempo_html = " <span style='color:#949494'>as %s</span>" % hora
+                tempo_html = " <span style='color:#949494'>%s</span>" % (t("as %s") % hora)
             else:
-                tempo_html = (" <span style='color:#949494'>ha "
+                tempo_html = (" <span style='color:#949494'>%s "
                               "<span class='cmd-live' data-since='%d'>%s</span>"
-                              "</span>" % (int(epoch), _dur_humana(time.time() - epoch)))
+                              "</span>" % (t("ha"), int(epoch), _dur_humana(time.time() - epoch)))
         except Exception:
             tempo_html = ""
 
@@ -2165,6 +2186,9 @@ def _selo_comando(ultimo):
     trilha = " <span style='color:#444'>&rarr;</span> ".join(pecas)
 
     # Resultado completo no tooltip ("ver detalhes"), resumo visivel na linha.
+    # [AUD-215] O resultado vem do agente em portugues; traduzido antes do
+    # corte, senao o molde ("... (log %s)") nao casa com o texto cortado.
+    resultado = traduzir_frase(resultado) if resultado else resultado
     titulo = (" title='%s'" % _esc(resultado)) if resultado else ""
     linha_result = ""
     if resultado:
@@ -2226,8 +2250,10 @@ def frase_do_comando(ultimo, agora=None):
         return ""
     agora = time.time() if agora is None else agora
     # [AUD-067] O nome vai para HTML: o que nao esta no mapa sai escapado.
-    nome = _NOME_DO_PEDIDO.get(ultimo.get("command"),
-                               _esc(ultimo.get("command") or "pedido"))
+    # [AUD-215] Cada parte da frase passa pelo catalogo: o molde da frase
+    # inteira so cobria um formato de duracao ("ha 1h 2m", nao "ha 0s").
+    nome = t(_NOME_DO_PEDIDO.get(ultimo.get("command"),
+                                 _esc(ultimo.get("command") or "pedido")))
     status = ultimo.get("status", "")
 
     def _hora_e_idade(campo):
@@ -2235,29 +2261,33 @@ def frase_do_comando(ultimo, agora=None):
             epoch = float(ultimo.get(campo))
         except (TypeError, ValueError):
             return None
-        return "%s (ha %s)" % (
+        return t("%s (ha %s)") % (
             # [UX-026] Com a data: "concluido as 14:02:11 (ha 7d)" nao dizia o dia.
             datetime.datetime.fromtimestamp(epoch).strftime("%Y-%m-%d %H:%M:%S"),
             _dur_humana(max(0.0, agora - epoch)))
 
     if status == "PENDING":
         quando = _hora_e_idade("created_at")
-        texto = ("<b>Agora:</b> %s aguardando o agente buscar o pedido%s"
-                 % (nome, (", pedido as " + quando) if quando else ""))
+        texto = ("<b>%s</b> %s%s"
+                 % (t("Agora:"), t("%s aguardando o agente buscar o pedido") % nome,
+                    (", " + t("pedido as %s") % quando) if quando else ""))
         cor = "#7fb3d5"
     elif status == "SENT":
         quando = _hora_e_idade("delivered_at")
-        texto = ("<b>Agora:</b> %s em execucao no agente%s"
-                 % (nome, (", desde " + quando) if quando else
-                    ", hora de entrega nao registrada"))
+        texto = ("<b>%s</b> %s%s"
+                 % (t("Agora:"), t("%s em execucao no agente") % nome,
+                    (", " + t("desde %s") % quando) if quando else
+                    ", " + t("hora de entrega nao registrada")))
         cor = "#ffd166"
     else:
-        desfecho = {"FAILED": "falhou", "CANCELLED": "foi cancelado"}.get(
-            status, "foi concluido")
+        desfecho = {"FAILED": "%s falhou", "CANCELLED": "%s foi cancelado"}.get(
+            status, "%s foi concluido")
         quando = _hora_e_idade("finished_at")
-        texto = ("<b>Ultimo pedido:</b> %s %s%s. Nada em execucao agora."
-                 % (nome, desfecho, (" as " + quando) if quando else
-                    ", hora do desfecho nao registrada"))
+        texto = ("<b>%s</b> %s%s. %s"
+                 % (t("Ultimo pedido:"), t(desfecho) % nome,
+                    (" " + t("as %s") % quando) if quando else
+                    ", " + t("hora do desfecho nao registrada"),
+                    t("Nada em execucao agora.")))
         cor = {"FAILED": "#ff4d4d", "CANCELLED": "#9aa0a6"}.get(status, "#8a8a8a")
     return ("<div class='cmd-frase' style='color:%s;font-size:11px;"
             "margin-bottom:2px'>%s</div>" % (cor, texto))
@@ -3350,8 +3380,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # [F-313] Menu unico: a barra das telas do servidor no topo,
                 # e a barra de contexto da captura logo abaixo. O arquivo
                 # baixado (C-149) nao leva nenhuma das duas.
-                back = (menu_unico("") + aviso_da_acao(self.path) + back
-                        + JS_ACOES_POST + JS_AJUDA)
+                # [AUD-215] O laudo ja saiu traduzido; o que se injeta depois dele
+                # (barra, faixa de cenario) passa pelo catalogo aqui.
+                back = (menu_unico("") + aviso_da_acao(self.path) + traduzir_html(back)
+                        + js_acoes_post() + JS_AJUDA)
                 if not detalhe_todos:
                     # [F-064] De onde a tela reduzida busca o detalhe que
                     # deixou de vir junto. uuid validado, id inteiro.
@@ -3365,8 +3397,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 html_content = html_content.replace(
                     MARCA_LINK_PACOTES,
                     "<a href='/pacotes/%s?capture=%d' target='_blank' rel='noopener'>"
-                    "Ver todos os pacotes e baixar o SBOM</a>"
-                    % (agent_uuid, int(escolhido.get("id"))), 1)
+                    "%s</a>"
+                    % (agent_uuid, int(escolhido.get("id")),
+                       _esc(t("Ver todos os pacotes e baixar o SBOM"))), 1)
 
                 self._set_headers()
                 self.wfile.write(html_content.encode('utf-8'))
@@ -3439,7 +3472,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     def _pede_credencial(self):
         """Resposta 401 com o desafio Basic."""
         # Sem o menu: quem nao entrou ainda nao tem para onde ir.
-        corpo = ("<html><head><meta charset='UTF-8'><title>Sys-Inspector | "
+        corpo = ("<html lang='" + lang_html() + "'><head><meta charset='UTF-8'><title>Sys-Inspector | "
                  "Login</title></head><body style='background:#1e1e1e;"
                  "color:#ccc;font-family:sans-serif;padding:40px'>"
                  "<h2 style='font-weight:300'>Sys-Inspector</h2>"
@@ -3729,6 +3762,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """
         atualiza = ("<meta http-equiv='refresh' content='%d'>" % refresh
                     ) if refresh else ""
+        # [AUD-215] O titulo (aba, <title> e cabecalho) tambem passa pelo catalogo.
+        titulo = traduzir_texto(titulo)
         # Tela de um host so: o host fica dito abaixo do titulo e na aba.
         faixa = ""
         uuid_da_tela = uuid_do_caminho(self.path)
@@ -3749,7 +3784,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # [F-464] O cabecalho de identidade ja diz "Sys-Inspector <tela>": o
         # titulo nao se repete logo abaixo do botao Voltar.
         cabeca = ""
-        return ("<html><head><meta charset='UTF-8'><title>"
+        return ("<html lang='" + lang_html() + "'><head><meta charset='UTF-8'><title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
                 "table{width:100%%;border-collapse:separate;border-spacing:0 3px}"
@@ -3772,7 +3807,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                                              # poderia conter o mesmo texto.
                                                              ).replace("{VOLTAR}", t("Voltar"), 1
                                                                        )[::-1].replace("{ACOES}"[::-1],
-                                                                                       (JS_ACOES_POST + JS_AJUDA + estilo_comum.JS_ORDENAVEL)[::-1], 1)[::-1]
+                                                                                       (js_acoes_post() + JS_AJUDA + estilo_comum.JS_ORDENAVEL)[::-1], 1)[::-1]
 
     # Quantas capturas a linha do tempo percorre. Cada uma exige decifrar um
     # laudo inteiro, entao a janela e curta de proposito: cobre o passado
@@ -4305,8 +4340,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                 "captura recebida dele ainda.")
             return
         link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
-        dados = gerar_relatorio_executivo(data, tree, __version__,
-                                          link_tecnico=link).encode("utf-8")
+        # [AUD-215] Recomendacoes e cautelas vem do catalogo de deteccoes:
+        # a pagina inteira passa pelo catalogo, como as demais.
+        dados = traduzir_html(gerar_relatorio_executivo(data, tree, __version__,
+                                                        link_tecnico=link)).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
@@ -6428,7 +6465,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "</script>")
 
         html = f"""
-        <html><head><meta charset="UTF-8">
+        <html lang="{lang_html()}"><head><meta charset="UTF-8">
         <title>Sys-Inspector v{__version__} | Manager</title>
         <style>
             {_CSS_IDENTIDADE}
@@ -6625,7 +6662,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         {JS_MANAGER_VIVO}
         </body></html>
         """
-        self.wfile.write(_traduz_cabecalhos_da_manager(html).encode('utf-8'))
+        # [AUD-215] A Manager inteira pelo catalogo (titulos de coluna, estado do
+        # agente, dicas e faixa de cenario), nao so os cabecalhos.
+        self.wfile.write(traduzir_html(_traduz_cabecalhos_da_manager(html)).encode('utf-8'))
 
 
 class ServerController:

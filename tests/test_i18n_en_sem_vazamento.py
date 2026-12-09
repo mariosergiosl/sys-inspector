@@ -1,0 +1,437 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_i18n_en_sem_vazamento.py
+# DESCRIPTION: AUD-215. With the interface in English, no screen or route may
+#              show Portuguese interface text. The screens are rendered in EN
+#              (report, process detail, packages, three-layer view, executive
+#              report and the server screens over HTTP) and every visible text
+#              node and interface attribute (title, placeholder, aria-label) is
+#              checked against a list of Portuguese words. Collected data
+#              (code, pre, paths, flags) is left out of the check. Static
+#              guards: menu items, page titles and moldes of the catalog.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import ast
+import html as _html
+import http.client
+import io
+import logging
+import os
+import re
+import threading
+import time
+from http.server import HTTPServer
+
+import pytest
+
+from src.core import i18n
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UUID = "7daf4613-bb13-46b2-b208-69b651fc1079"
+
+# Palavras que so existem em portugues: aparecer uma delas em texto de
+# interface com a tela em EN e vazamento.
+PORTUGUES = {
+    "nao", "cenario", "captura", "capturas", "relatorio", "achados", "achado", "custodia",
+    "tecnica", "tecnicas", "controles", "inventario", "relogio", "discos", "janela", "conta",
+    "pacotes", "conformidade", "agente", "agentes", "processos", "processo", "nenhum", "nenhuma",
+    "pelo", "pela", "das", "ultima", "ultimo", "voltar", "baixar", "abrir", "todos",
+    "todas", "desde", "ainda", "aqui", "pedido", "pedidos", "historico", "coleta", "memoria",
+    "aviso", "avisos", "estado", "severidade", "situacao", "versao", "sessao", "senha", "usuario",
+    "usuarios", "acao", "acoes", "atencao", "recolher", "expandir", "mostrar", "ocultar", "quando",
+    "porque", "entre", "sobre", "depois", "antes", "mais", "menos", "cada", "este", "esta", "isto",
+    "esse", "essa", "uma", "ou", "em", "nas", "nos", "sem", "com", "para", "servidor", "tela",
+    "telas", "rodada", "banco", "seguranca", "deteccao", "ausente", "nada", "registro", "registrado",
+    "registrada", "gerado", "gerada", "lido", "lida", "lidas", "padrao", "clique", "filtrar",
+    "prioridade", "resultado", "tamanho", "nomes", "dominio", "fontes", "assinatura", "chave",
+    "evidencia", "bruta", "recomendacao", "avaliado", "avaliada", "avaliados", "avaliadas",
+    "integral", "resumo", "norma", "paga", "secoes", "mecanismos", "motor", "sondas", "rotulo",
+    "abaixo", "costuma", "significar", "pericia", "instante", "desvio", "medido", "tabela",
+    "desfecho", "coletor", "propriedade", "projeto", "medicao", "descendentes", "falhou",
+    "passou", "encerrado", "retorno", "leva", "onde", "diario", "fora", "vigilancia", "observado",
+    "preservado", "retido", "referenciada", "geracao", "disponivel", "cruzou", "guarda",
+}
+
+
+def _sem_dado(texto):
+    """Tira do texto o que e dado ou sintaxe: flags, caminhos, URLs, UUIDs."""
+    texto = re.sub(r"--[\w-]+", " ", texto)
+    texto = re.sub(r"[A-Za-z]:\\[^\s<>]*", " ", texto)
+    texto = re.sub(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b", " ", texto)
+    texto = re.sub(r"(?:https?://|/)[^\s'\"<>()]+", " ", texto)
+    texto = re.sub(r"\b[\w.-]+\.(?:yaml|py|db|so|json|xml|log)\b", " ", texto)
+    return texto
+
+
+def vazamentos(pagina):
+    """(origem, texto) de cada texto de interface com palavra em portugues."""
+    sem = re.sub(r"(?is)<(script|style|code|pre|textarea)\b.*?</\1\s*>", " ", pagina)
+    sem = re.sub(r"(?s)<!--.*?-->", " ", sem)
+    achados = []
+    textos = [(m.group(2), "attr") for m in re.finditer(
+        r"""\s(?:title|placeholder|aria-label)=(['"])(.*?)\1""", sem, re.S)]
+    textos += [(p, "texto") for p in re.split(r"<[^>]*>", sem) if p.strip()]
+    for texto, origem in textos:
+        limpo = _sem_dado(_html.unescape(texto))
+        palavras = set(re.findall(r"[a-z]+", i18n.sem_acento(limpo).lower()))
+        if palavras & PORTUGUES:
+            achados.append((origem, " ".join(limpo.split())))
+    return achados
+
+
+def vazamentos_no_js(pagina):
+    """Literal JS entre aspas simples, com espaco, que tem palavra em portugues."""
+    achados = []
+    for bloco in re.findall(r"(?is)<script\b(?![^>]*application/json)[^>]*>(.*?)</script\s*>", pagina):
+        for literal in re.findall(r"'((?:[^'\\\n]|\\.)*)'", bloco):
+            if " " not in literal.strip():
+                continue
+            # Seletor CSS ("table.tab-manager tr.linha-agente") e codigo, nao texto.
+            if re.search(r"\w\.\w", literal) and not re.search(r"\.(\s|$)", literal):
+                continue
+            limpo = _sem_dado(re.sub(r"<[^>]*>", " ", literal.replace("\\n", " ")))
+            palavras = set(re.findall(r"[a-z]+", i18n.sem_acento(limpo).lower()))
+            if palavras & PORTUGUES:
+                achados.append(literal[:120])
+    return achados
+
+
+@pytest.fixture
+def em_ingles():
+    anterior = i18n.atual()
+    i18n.definir(i18n.EN)
+    try:
+        yield
+    finally:
+        i18n.definir(anterior)
+
+
+# ------------------------------------------------------------------------------
+# Relatorio e paginas da captura, renderizados com dados sinteticos
+# ------------------------------------------------------------------------------
+def _arvore():
+    """systemd > sshd (SSH, sudo, varios sinais) > bash; o 300 roda de /tmp."""
+    from src.collectors.process_tree import ProcessTree, ProcessNode
+    from src.core import risk
+    arvore = ProcessTree()
+    n1 = ProcessNode(1, 0, "/usr/lib/systemd/systemd", 0)
+    n100 = ProcessNode(100, 1, "/usr/sbin/sshd -D", 0)
+    n100.context_tags = ["SSH", "SUDO"]
+    bits = dict((c, b) for b, c, _r, _s, _e in risk.SINAIS)
+    n100.anomaly_score = sum(bits[c] for c in list(bits)[:6])
+    n200 = ProcessNode(200, 100, "-bash", 0)
+    n300 = ProcessNode(300, 1, "/tmp/x/run.sh", 0)
+    n100.tree_max_score = n100.anomaly_score
+    n300.anomaly_score = n300.tree_max_score = bits[list(bits)[0]]
+    for n in (n1, n100, n200, n300):
+        arvore.nodes[n.pid] = n
+    return arvore
+
+
+def _inventario():
+    return {
+        "os": {"hostname": "lab", "fqdn": "lab.test", "distro": "SUSE Linux Enterprise Server 16.0",
+               "kernel": "6.12.0"},
+        "hw": {}, "net": {}, "storage": {"mounts": {}}, "generated": "2026-12-09 10:00",
+        "agent_uuid": UUID,
+        "findings": [
+            {"title": "Library preloaded: /usr/local/lib/libx.so", "severity": "Critical",
+             "source": "persistence", "mitre": ["T1574.006"], "object": "/etc/ld.so.preload",
+             "evidence": {"path": "/etc/ld.so.preload"}, "confidence": "provavel"},
+            {"title": "Writable path execution: /tmp/x/run.sh", "severity": "High",
+             "source": "heuristic", "mitre": ["T1059.004"], "pid": 300,
+             "evidence": {"cmdline": "/tmp/x/run.sh"}},
+            {"title": "Kernel module loaded after boot: dummy", "severity": "Low",
+             "source": "ebpf", "evidence": {"module": "dummy"}},
+            {"title": "Inventory item", "severity": "Info", "source": "persistence"},
+        ],
+        "packages": {"manager": "rpm", "items": [{"name": "bash", "version": "5.2", "release": "1",
+                                                  "arch": "x86_64"}]},
+    }
+
+
+def test_relatorio_da_captura_sem_portugues(em_ingles):
+    from src.exporters.html_report import generate_report
+    import tempfile
+    fd, arq = tempfile.mkstemp(suffix=".html")
+    os.close(fd)
+    try:
+        assert generate_report(_inventario(), _arvore(), arq, "teste")
+        pagina = io.open(arq, encoding="utf-8").read()
+    finally:
+        os.unlink(arq)
+    assert "<html lang=\"en\">" in pagina
+    assert vazamentos(pagina) == []
+
+
+def test_detalhe_do_processo_sem_portugues(em_ingles):
+    """A rota /detalhe entrega o pedaco sozinho: antes saia sem passar pelo catalogo."""
+    from src.exporters.html_report import detalhe_de_um_processo
+    pedaco = detalhe_de_um_processo(_inventario(), _arvore(), 100)
+    assert pedaco and vazamentos(pedaco) == []
+
+
+def test_tooltip_do_selo_de_risco_traduz_os_sinais(em_ingles):
+    """O selo montava 'Severidade ... Sinais presentes' com os nomes em portugues."""
+    from src.exporters.html_report import _render_badges
+    from src.core import risk
+    no = _arvore().nodes[100]
+    html = _render_badges(no) if _render_badges.__code__.co_argcount == 1 else _render_badges(no, {})
+    assert "Severity" in html and "Severidade" not in html
+    rotulo = risk.SINAIS[0][2]
+    assert i18n.t(rotulo, "en") in html and rotulo not in html
+
+
+def test_paginas_da_captura_sem_portugues(em_ingles):
+    from src.exporters.html_report import gerar_relatorio_executivo
+    from src.exporters.pagina_pacotes import gerar_pagina_pacotes
+    from src.exporters.visao_tres_camadas import gerar_visao_tres_camadas
+    paginas = {
+        "executivo": i18n.traduzir_html(gerar_relatorio_executivo(_inventario(), _arvore(), "teste")),
+        "pacotes": gerar_pagina_pacotes(_inventario(), "teste", UUID, 1),
+        "tres camadas": gerar_visao_tres_camadas(_inventario(), "teste"),
+    }
+    for nome, pagina in paginas.items():
+        if pagina is None:
+            continue
+        assert "lang='en'" in pagina or 'lang="en"' in pagina, nome
+        assert vazamentos(pagina) == [], nome
+
+
+# ------------------------------------------------------------------------------
+# Telas do servidor por HTTP, com banco vazio
+# ------------------------------------------------------------------------------
+class _Ctl(object):
+    """Controlador com banco SQLite vazio, como o do servidor."""
+
+    def __init__(self, pasta):
+        from src.core.database import DatabaseManager
+        from src.core.commands import CommandQueue
+        from src.core.events import EventStore
+        from src.core.scap import ScapStore
+        from src.core.ingest import IngestQueue
+        from src.core.acessos import RegistroDeAcessos
+        from src.core.chaves_agentes import ChavesDosAgentes
+        from src.core.carimbo_tempo import config_tsa
+        dest = os.path.join(pasta, "server.db")
+        self.config = {"storage": {"sqlite_path": dest}, "server": {}}
+        self.db = DatabaseManager(db_path=dest, max_snapshots=0, estado_dir=pasta)
+        self.commands = CommandQueue(dest)
+        self.events = EventStore(dest)
+        self.scap = ScapStore(dest)
+        self.queue = IngestQueue(dest)
+        self.acessos = RegistroDeAcessos(dest)
+        self.chaves = ChavesDosAgentes(dest)
+        self.tsa = config_tsa(self.config)
+        self.auth_enabled = False
+        self.auth_hash = self.auth_user = ""
+        self.logger = logging.getLogger("teste-i18n-en")
+        self.heartbeats_desde_limpeza = 0
+        self.trava_da_limpeza = threading.Lock()
+        self.inicio = time.time()
+        self.public_url = ""
+
+    def decrypt(self, bundle):
+        return None
+
+
+@pytest.fixture
+def servidor(tmp_path):
+    from src.controllers import server_controller as srv
+    httpd = HTTPServer(("127.0.0.1", 0), srv.ServerHTTPHandler)
+    httpd.controller = _Ctl(str(tmp_path))
+    th = threading.Thread(target=httpd.serve_forever)
+    th.daemon = True
+    th.start()
+    try:
+        yield httpd
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def _get_en(httpd, caminho):
+    c = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=60)
+    c.request("GET", caminho, headers={"Cookie": "si_lang=en"})
+    r = c.getresponse()
+    corpo = r.read().decode("utf-8", "replace")
+    c.close()
+    return r.status, corpo
+
+
+ROTAS = ["/", "/timeline", "/calendario", "/capabilities", "/queue", "/log", "/cenarios",
+         "/relatorios", "/fontes", "/saude", "/retencao", "/nao-existe"]
+
+
+@pytest.mark.parametrize("rota", ROTAS)
+def test_tela_do_servidor_sem_portugues(servidor, rota):
+    status, corpo = _get_en(servidor, rota)
+    assert status in (200, 404), (rota, status)
+    assert re.search(r"<html lang=['\"]en['\"]", corpo), rota
+    assert vazamentos(corpo) == [], rota
+
+
+# ------------------------------------------------------------------------------
+# Guardas estaticas
+# ------------------------------------------------------------------------------
+def test_todo_item_do_menu_tem_ingles():
+    """'Conta' ficou fora do catalogo e o menu saia com ele em portugues."""
+    from src.controllers import server_controller as srv
+    rotulos = [item[2] for item in srv._NAVEGACAO]
+    assert rotulos and [r for r in rotulos if r not in i18n.INGLES] == []
+
+
+def test_todo_rotulo_e_significado_de_badge_tem_ingles():
+    """A legenda e o tooltip dos selos saiam com 'Abriu porta de escuta (bind)'."""
+    from src.core import badges
+    faltando = []
+    for tag, (_icone, _classe, rotulo, significado) in badges.TAG_MAP.items():
+        for texto in (rotulo, significado):
+            if texto not in i18n.INGLES and i18n.sem_acento(texto) not in i18n.INGLES:
+                palavras = set(re.findall(r"[a-z]+", i18n.sem_acento(_sem_dado(texto)).lower()))
+                # Rotulo que ja nasce em ingles no codigo nao precisa de entrada.
+                if palavras & PORTUGUES and i18n.traduzir_frase(texto, "en") == texto:
+                    faltando.append("%s: %s" % (tag, texto[:60]))
+    assert faltando == []
+
+
+def test_todo_titulo_de_pagina_tem_ingles():
+    """O titulo passado a _pagina() vai para <title> e <h1>; sem entrada, ficava em portugues."""
+    fonte = io.open(os.path.join(RAIZ, "src", "controllers", "server_controller.py"),
+                    encoding="utf-8").read()
+    titulos = set()
+    for no in ast.walk(ast.parse(fonte)):
+        # Python 3.6 guarda o texto em ast.Str.s; o 3.8 em diante, em ast.Constant.value.
+        texto = getattr(no.args[0], "value", getattr(no.args[0], "s", None)) if (
+            isinstance(no, ast.Call) and no.args) else None
+        if getattr(getattr(no, "func", None), "attr", "") == "_pagina" and isinstance(texto, str):
+            titulos.add(texto)
+    assert titulos and sorted(x for x in titulos if x not in i18n.INGLES) == []
+
+
+def test_sem_entidade_acentuada_no_html_das_telas():
+    """'Cust&oacute;dia' e 't&eacute;cnica' nao casavam com chave nenhuma do catalogo."""
+    padrao = re.compile(r"&[aeiouc](?:acute|grave|circ|tilde|cedil);")
+    achados = []
+    for pasta in ("exporters", "controllers"):
+        for raiz, _d, arquivos in os.walk(os.path.join(RAIZ, "src", pasta)):
+            for nome in arquivos:
+                if nome.endswith(".py"):
+                    texto = io.open(os.path.join(raiz, nome), encoding="utf-8").read()
+                    achados += ["%s: %s" % (nome, m.group(0)) for m in padrao.finditer(texto)]
+    assert achados == []
+
+
+def test_nenhum_molde_do_catalogo_descartado_em_silencio():
+    """O corte antigo (8 letras) descartava '%d aviso(s)' sem aviso."""
+    descartados = sorted(k for k in i18n.INGLES if i18n._VALOR.search(k)
+                         and not i18n.molde_aceito(k) and k not in i18n.SO_POR_T)
+    assert descartados == []
+
+
+def test_molde_curto_nao_troca_palavra_de_outra_frase():
+    """'%s em %s' como molde trocava o 'em' de qualquer frase por 'on'."""
+    frase = "Processo em execucao em outro host"
+    assert i18n.traduzir_frase(frase, "en") == frase
+
+
+def test_molde_mais_especifico_ganha_do_generico():
+    texto = "Coleta e custodia desta captura (2 atencao, 3 atendido, 1 nao medido)"
+    assert i18n.traduzir_frase(texto, "en") == (
+        "Collection and custody of this capture (2 attention, 3 met, 1 not measured)")
+
+
+def test_icone_e_pontuacao_em_volta_do_rotulo(em_ingles):
+    assert i18n.traduzir_html("<a>&#128100; Conta</a>") == "<a>\U0001f464 Account</a>"
+    assert i18n.traduzir_html("<b>Custodia:</b>") == "<b>Custody:</b>"
+
+
+def test_texto_de_interface_no_javascript(em_ingles):
+    pagina = "<script>var a='Linha do tempo';var b='kernel-default';</script>"
+    saida = i18n.traduzir_html(pagina)
+    assert "'Timeline'" in saida and "'kernel-default'" in saida
+
+
+def test_lang_da_pagina_segue_o_idioma():
+    assert i18n.lang_html("en") == "en" and i18n.lang_html("pt-BR") == "pt-BR"
+
+
+# ------------------------------------------------------------------------------
+# Texto de interface dentro do JavaScript
+# ------------------------------------------------------------------------------
+def test_javascript_do_relatorio_sem_portugues(em_ingles):
+    """Avisos do filtro e da navegacao entre abas saiam em portugues."""
+    from src.exporters.html_report import generate_report
+    import tempfile
+    fd, arq = tempfile.mkstemp(suffix=".html")
+    os.close(fd)
+    try:
+        assert generate_report(_inventario(), _arvore(), arq, "teste")
+        pagina = io.open(arq, encoding="utf-8").read()
+    finally:
+        os.unlink(arq)
+    assert vazamentos_no_js(pagina) == []
+
+
+def test_javascript_do_painel_sem_portugues(em_ingles):
+    """Confirmacoes das acoes (cenario, SCAP, reinicio, cancelamento) e avisos da manager."""
+    from src.controllers import server_controller as srv
+    assert vazamentos_no_js("<script>%s</script>" % srv.js_acoes_post()) == []
+    assert vazamentos_no_js(i18n.traduzir_html("<script>%s</script>" % srv.JS_MANAGER_VIVO)) == []
+
+
+def test_literal_js_com_html_e_pontuacao(em_ingles):
+    pagina = ("<script>a='<span class=\"x\">Nenhum item selecionado.</span>';"
+              "b='falha ao atualizar ('+n+'), tentando de novo';</script>")
+    saida = i18n.traduzir_html(pagina)
+    assert "<span class=\"x\">No item selected.</span>" in saida
+    assert "'update failed ('" in saida and "'), trying again'" in saida
+
+
+def test_seletor_do_javascript_nunca_e_traduzido(em_ingles):
+    """'.ocultar' e 'tr.linha-agente' sao seletores: traduzir quebraria o painel."""
+    pagina = "<script>q('.ocultar');q('table.tab-manager tr.linha-agente');q('Ocultar');</script>"
+    saida = i18n.traduzir_html(pagina)
+    assert "q('.ocultar')" in saida and "q('table.tab-manager tr.linha-agente')" in saida
+
+
+# ------------------------------------------------------------------------------
+# Textos montados pelo servidor a partir de dados (pedido, custodia)
+# ------------------------------------------------------------------------------
+def test_trilha_do_pedido_em_ingles(em_ingles):
+    """'concluido', 'as 08:47:08' e o resultado do chaos cortado em 70 saiam em portugues."""
+    from src.controllers import server_controller as srv
+    agora = time.time()
+    # A tela passa o HTML inteiro pelo catalogo, como a manager e o log.
+    html = i18n.traduzir_html(srv._selo_comando({
+        "command": "chaos", "status": "DONE", "created_at": agora - 100, "finished_at": agora,
+        "result": "chaos rodando por 90s; pronto para captura (log /tmp/si_chaos_1796816712345678.log)"}))
+    assert vazamentos(html) == []
+    assert "chaos running for 90s" in html and ">done<" in html and ">at " in html
+
+
+def test_linhas_da_custodia_em_ingles(em_ingles):
+    from src.core import standards
+    dados = {"agent_uuid": UUID, "os": {"hostname": "lab"}, "clock_measured": True, "clock_offset": 3.0,
+             "custody": {"digest": "ab" * 32, "agent_key_fingerprint": "sha256:x",
+                         "captured_at_utc": "2026-12-09T10:00:00Z"}}
+    textos = []
+    for medir in (standards._medir_identificacao, standards._medir_relogio, standards._medir_volatilidade,
+                  standards._medir_integridade, standards._medir_assinatura, standards._medir_acesso):
+        textos.append(medir(dados)[1])
+    pagina = i18n.traduzir_html("".join("<p>%s</p>" % x for x in textos))
+    assert vazamentos(pagina) == [], textos
+
+
+def test_registro_de_acessos_em_ingles(em_ingles):
+    """Usuario e acao ficam gravados em portugues; a linha exibida sai em ingles."""
+    from src.core import standards
+    dados = {"acessos_registrados": {"cadeia": (True, 3), "linhas": [
+        {"instante": 1796816712.0, "usuario": "painel sem autenticacao", "origem": "127.0.0.1",
+         "acao": "abriu a visao em 3 camadas"},
+        {"instante": 1796816713.0, "usuario": "analista", "origem": None, "acao": "baixou o relatorio"}]}}
+    estado, texto = standards._medir_acesso(dados)
+    assert vazamentos(i18n.traduzir_html("<p>%s</p>" % texto)) == [], texto
+    assert "dashboard without authentication" in texto and "downloaded the report" in texto

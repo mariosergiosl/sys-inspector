@@ -157,8 +157,9 @@ def test_aviso_de_cenario_pelo_nome_do_processo():
 def test_inventario_tem_resumo_e_abre_recolhido():
     """UX-017."""
     from src.exporters.web_assets import JS_BLOCK
+    from src.core.i18n import sem_acento
     html = _laudo()
-    assert "class='inv-resumo'" in html and "nao informado" in html
+    assert "class='inv-resumo'" in html and "nao informado" in sem_acento(html)
     assert "if (guardado !== '0') { alternarInventario(); }" in JS_BLOCK
 
 
@@ -191,7 +192,9 @@ def test_frase_diz_o_que_acontece_agora_ou_por_ultimo(status, esperado):
     from src.controllers.server_controller import frase_do_comando
     cmd = {"command": "restart", "status": status, "created_at": 1000.0,
            "delivered_at": 1010.0, "finished_at": 1020.0}
-    f = frase_do_comando(cmd, agora=1020.0 + 2400)
+    from src.core.i18n import sem_acento
+    # [AUD-215] Em pt-BR a frase sai acentuada pelo catalogo; a comparacao e sem acento.
+    f = sem_acento(frase_do_comando(cmd, agora=1020.0 + 2400))
     assert esperado in f and "reinicio do agente" in f
     if status in ("DONE", "FAILED", "CANCELLED"):
         assert "Nada em execucao agora" in f and "ha 40m" in f

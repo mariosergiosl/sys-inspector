@@ -19,7 +19,10 @@ import time
 
 def _selo():
     from src.controllers.server_controller import _selo_comando
-    return _selo_comando
+    from src.core.i18n import sem_acento
+    # [AUD-215] Em pt-BR os rotulos saem acentuados pelo catalogo
+    # (com acento); a comparacao e sem acento.
+    return lambda cmd: sem_acento(_selo_comando(cmd))
 
 
 def _cmd(status, command="chaos", result="", **kw):

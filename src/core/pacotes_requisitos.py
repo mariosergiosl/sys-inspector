@@ -96,15 +96,18 @@ def instrucao(item, texto_distro):
     motivo de nao haver pacote. Distribuicao desconhecida: lista os nomes por
     familia, para quem instala escolher.
     """
+    # [AUD-215] Frase no idioma do pedido (o agente, sem pedido, fica em pt).
+    from src.core.i18n import t, traduzir_frase
     uso, pacotes = REQUISITOS.get(item, (item, {}))
+    uso = t(uso)
     excecao = _sem_pacote(item, texto_distro)
     if excecao:
-        return "%s: %s." % (item, excecao)
+        return "%s: %s." % (item, traduzir_frase(excecao))
     fam = familia(texto_distro)
     if fam and pacotes.get(fam):
-        return "%s (%s): instalar no host com '%s %s'." % (
+        return t("%s (%s): instalar no host com '%s %s'.") % (
             item, uso, INSTALADOR[fam], pacotes[fam])
     if pacotes:
-        return "%s (%s): pacote %s." % (item, uso, "; ".join(
-            "%s em %s" % (p, f) for f, p in sorted(pacotes.items())))
-    return "%s (%s): sem pacote indicado." % (item, uso)
+        return t("%s (%s): pacote %s.") % (item, uso, "; ".join(
+            t("%s em %s") % (p, f) for f, p in sorted(pacotes.items())))
+    return t("%s (%s): sem pacote indicado.") % (item, uso)

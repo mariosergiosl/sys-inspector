@@ -22,10 +22,17 @@ def test_no_de_texto_e_atributos_viram_o_idioma():
 
 
 def test_dado_da_coleta_nunca_se_traduz():
-    pagina = ("<table><tr><td>Sessao</td><td><b>Senha</b></td></tr></table>"
+    pagina = ("<table><tr><td>kernel-default</td><td><b>/tmp/x</b></td></tr></table>"
               "<code>Saude</code><pre>Senha</pre><script>var a='<b>Senha</b>';</script>"
               "<style>/* Senha */</style><textarea>Senha</textarea>")
     assert traduzir_html(pagina, "en") == pagina
+
+
+def test_aud215_celula_traduz_so_o_rotulo_inteiro():
+    """AUD-215: rotulo, estado e botao dentro de td saiam em portugues em EN."""
+    pagina = "<table><tr><td>Sessao</td><td><b>Senha</b></td><td>Senha errada</td></tr></table>"
+    assert traduzir_html(pagina, "en") == (
+        "<table><tr><td>Session</td><td><b>Password</b></td><td>Senha errada</td></tr></table>")
 
 
 def test_texto_parcial_ou_fora_do_catalogo_fica_igual():
@@ -41,16 +48,16 @@ def test_entidade_e_idempotencia():
     assert traduzir_html(traduzir_html(pagina, "en"), "en") == traduzir_html(pagina, "en")
 
 
-def test_fechamento_de_td_volta_a_traduzir():
-    pagina = "<td>Senha</td><span>Senha</span>"
-    assert traduzir_html(pagina, "en") == "<td>Senha</td><span>Password</span>"
+def test_fechamento_de_code_volta_a_traduzir():
+    pagina = "<code>Senha</code><span>Senha</span>"
+    assert traduzir_html(pagina, "en") == "<code>Senha</code><span>Password</span>"
 
 
 def test_molde_traduz_e_preserva_o_valor():
     pagina = "<p>Nenhuma captura em Senha.</p><b>&#9760; Cenario (h1) cancelado</b><td>3 capturas iguais</td>"
     en = traduzir_html(pagina, "en")
     assert "<p>No capture on Senha.</p>" in en
-    assert "Scenario (h1) cancelled" in en and "<td>3 capturas iguais</td>" in en
+    assert "Scenario (h1) cancelled" in en and "<td>3 identical captures</td>" in en
     pt = traduzir_html("<span>3 fora do padrao</span>", "pt-BR")
     assert pt == "<span>3 fora do padr\u00e3o</span>"
 
@@ -94,7 +101,7 @@ def test_aud196_script_com_menor_que_nao_desliga_o_resto():
 
 
 def test_aud196_atributo_em_area_de_dado_fica_como_veio():
-    pagina = ("<td title='Ajuda'><span title='Ajuda'>x</span></td>"
+    pagina = ("<code title='Ajuda'><span title='Ajuda'>x</span></code>"
               "<pre><a aria-label='Ajuda'>y</a></pre><a title='Ajuda'>z</a>")
     en = traduzir_html(pagina, "en")
     assert en.count("'Ajuda'") == 3 and "title='Help'>z" in en

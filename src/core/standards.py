@@ -24,6 +24,8 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.i18n import t, traduzir_frase  # noqa: E402
+
 ATENDIDO = "atendido"
 PROBLEMA = "com problema"
 # [UX-043] Fato que pede leitura sem invalidar a evidencia: coletor opcional
@@ -81,7 +83,9 @@ def _medir_identificacao(data):
     host = os_d.get("fqdn") or os_d.get("hostname") or (registro or {}).get("hostname")
     if not agente and not host:
         return NAO_MEDIDO, "captura sem identificacao do agente e do host"
-    partes = ["agente %s" % (agente or "nao informado"), "host %s" % (host or "nao informado")]
+    # [AUD-215] Pedacos no idioma do pedido (a tela de custodia e o relatorio).
+    partes = [t("agente %s") % (agente or t("nao informado")),
+              "host %s" % (host or t("nao informado"))]
     for chave, rotulo in (("machine_id", "machine-id"), ("boot_id", "boot")):
         if (registro or {}).get(chave):
             partes.append("%s %s" % (rotulo, registro[chave]))
@@ -98,11 +102,12 @@ def _medir_relogio(data):
     # [AUD-101] bool e subclasse de int: True nao e desvio medido.
     if (not (data or {}).get("clock_measured") or isinstance(desvio, bool)
             or not isinstance(desvio, (int, float))):
-        return NAO_MEDIDO, ("instante %s; desvio do relogio do host nao medido nesta captura"
-                            % (quando or "nao informado"))
-    texto = "instante %s; desvio medido de %.3f s" % (quando or "nao informado", desvio)
+        return NAO_MEDIDO, (t("instante %s") % (quando or t("nao informado")) + "; "
+                            + t("desvio do relogio do host nao medido nesta captura"))
+    texto = (t("instante %s") % (quando or t("nao informado")) + "; "
+             + t("desvio medido de %s s") % ("%.3f" % desvio))
     if abs(desvio) > LIMITE_DESVIO_S:
-        return PROBLEMA, texto + " (acima de %.0f s)" % LIMITE_DESVIO_S
+        return PROBLEMA, texto + " " + t("(acima de %s s)") % ("%.0f" % LIMITE_DESVIO_S)
     return ATENDIDO, texto
 
 
@@ -121,16 +126,18 @@ def _medir_integridade(data):
     if not registro:
         return NAO_MEDIDO, "captura gravada sem registro de custodia"
     digest = (registro.get("digest") or "")[:16]
-    chave = registro.get("agent_key_fingerprint") or "sem impressao digital da chave"
+    chave = registro.get("agent_key_fingerprint") or t("sem impressao digital da chave")
     if not conferencia:
-        return NAO_MEDIDO, ("digest %s, chave %s; conferencia nao feita na gravacao"
+        return NAO_MEDIDO, (t("digest %s, chave %s; conferencia nao feita na gravacao")
                             % (digest, chave))
     problemas = conferencia.get("problemas") or []
-    conteudo = conferencia.get("conteudo") or "nao informado"
-    elo = conferencia.get("elo") or "nao informado"
-    texto = ("digest %s; conteudo: %s; elo com a anterior: %s; chave %s; assinatura: %s"
+    # [AUD-215] Os valores vem da conferencia do servidor (ok, divergente, o
+    # texto da assinatura): no idioma do pedido, como o resto da linha.
+    conteudo = traduzir_frase(conferencia.get("conteudo") or "nao informado")
+    elo = traduzir_frase(conferencia.get("elo") or "nao informado")
+    texto = (t("digest %s; conteudo: %s; elo com a anterior: %s; chave %s; assinatura: %s")
              % (digest, conteudo, elo, chave,
-                conferencia.get("assinatura") or "nao conferida"))
+                traduzir_frase(conferencia.get("assinatura") or "nao conferida")))
     if problemas:
         return PROBLEMA, texto + "; " + "; ".join(str(p) for p in problemas)
     if conteudo != "ok" or elo not in ("ok", "primeira captura"):
@@ -149,17 +156,18 @@ def _medir_assinatura(data):
     if not registro:
         return NAO_MEDIDO, "captura gravada sem registro de custodia"
     status = (conferencia or {}).get("signature_status")
-    impressao = registro.get("agent_key_fingerprint") or "sem impressao digital"
-    texto = custody.TEXTO_DA_ASSINATURA.get(status, "")
+    impressao = registro.get("agent_key_fingerprint") or t("sem impressao digital")
+    # [AUD-215] Texto da assinatura no idioma do pedido.
+    texto = t(custody.TEXTO_DA_ASSINATURA.get(status, ""))
     if status == custody.SIG_VERIFICADA:
         return ATENDIDO, "%s (%s)" % (texto, conferencia.get("impressao_verificada") or impressao)
     if status in (custody.SIG_INVALIDA, custody.SIG_CHAVE_DIVERGENTE):
-        return PROBLEMA, "%s; impressao no registro %s" % (texto, impressao)
+        return PROBLEMA, "%s; %s" % (texto, t("impressao no registro %s") % impressao)
     if status == custody.SIG_SEM_ASSINATURA:
         return ATENCAO, texto
     if status == custody.SIG_SEM_CHAVE:
-        return NAO_MEDIDO, "%s (impressao no registro %s)" % (texto, impressao)
-    return NAO_MEDIDO, "assinatura nao conferida na gravacao desta captura"
+        return NAO_MEDIDO, "%s (%s)" % (texto, t("impressao no registro %s") % impressao)
+    return NAO_MEDIDO, t("assinatura nao conferida na gravacao desta captura")
 
 
 def _medir_carimbo(data):
@@ -193,14 +201,15 @@ def _medir_volatilidade(data):
                     or net.get("interfaces"))
     perdidos = data.get("eventos_perdidos") or 0
     entre = data.get("eventos_entre_capturas") or {}
-    partes = ["tabela de processos %s" % ("coletada" if tem_processos else "ausente"),
-              "rede (rotas, ARP, interfaces) %s" % ("coletada" if tem_rede else "ausente")]
+    partes = [t("tabela de processos coletada" if tem_processos else "tabela de processos ausente"),
+              t("rede (rotas, ARP, interfaces) coletada" if tem_rede
+                else "rede (rotas, ARP, interfaces) ausente")]
     if entre:
-        partes.append("eventos fora da janela registrados (modo %s)" % entre.get("modo"))
+        partes.append(t("eventos fora da janela registrados (modo %s)") % entre.get("modo"))
     if not tem_processos:
         return NAO_MEDIDO, "; ".join(partes)
     if perdidos:
-        partes.append("%d evento(s) descartado(s) pelo kernel" % perdidos)
+        partes.append(t("%d evento(s) descartado(s) pelo kernel") % perdidos)
         return ATENCAO, "; ".join(partes)
     # Rede e o segundo item mais volatil (RFC 3227, 2.1): sem ela, a ordem de
     # volatilidade nao foi cumprida inteira (AUD-090).
@@ -256,21 +265,24 @@ def _medir_acesso(data):
         return NAO_MEDIDO, ("relatorio gerado fora do servidor: o registro de acessos so "
                             "existe no servidor")
     if reg.get("erro"):
-        return NAO_MEDIDO, "o registro de acessos nao pode ser lido: %s" % reg["erro"]
+        return NAO_MEDIDO, t("o registro de acessos nao pode ser lido: %s") % reg["erro"]
     linhas = reg.get("linhas") or []
     ok, valor = reg.get("cadeia") or (False, None)
     if not ok:
-        return PROBLEMA, ("registro de acessos alterado: a cadeia rompe na linha %s; "
-                          "%d acesso(s) a esta captura registrados" % (valor, len(linhas)))
+        return PROBLEMA, (t("registro de acessos alterado: a cadeia rompe na linha %s; "
+                            "%d acesso(s) a esta captura registrados") % (valor, len(linhas)))
     import datetime
     ultimos = "; ".join(
         "%s UTC, %s, %s, %s" % (
             datetime.datetime.fromtimestamp(l["instante"], datetime.timezone.utc)
-            .strftime("%Y-%m-%d %H:%M:%S"), l["usuario"], l["origem"] or "origem nao informada",
-            l["acao"]) for l in linhas[-3:])
-    return ATENDIDO, ("%d acesso(s) a esta captura registrados no servidor, com usuario, "
-                      "origem e rota; cadeia de %d registro(s) conferida. Ultimos: %s"
-                      % (len(linhas), valor, ultimos or "nenhum"))
+            .strftime("%Y-%m-%d %H:%M:%S"), traduzir_frase(l["usuario"]),
+            l["origem"] or t("origem nao informada"),
+            # [AUD-215] Usuario e acao ficam gravados em portugues (evidencia
+            # nao muda); a exibicao vai no idioma do pedido.
+            traduzir_frase(l["acao"])) for l in linhas[-3:])
+    return ATENDIDO, (t("%d acesso(s) a esta captura registrados no servidor, com usuario, "
+                        "origem e rota; cadeia de %d registro(s) conferida. Ultimos: %s")
+                      % (len(linhas), valor, ultimos or t("nenhum")))
 
 
 # Cada requisito: o fato que a captura registra, a funcao que o mede, e as

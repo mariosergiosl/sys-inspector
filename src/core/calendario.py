@@ -40,6 +40,7 @@ from collections import Counter, defaultdict, deque
 
 from src.core.findings import (SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL)
 from src.core.risk import CORES
+from src.core.i18n import t
 
 # Ordem de exibicao da faixa, do mais grave ao menos. Info fica fora de
 # proposito: e inventario, aparece em toda captura e nao separa nada.
@@ -476,8 +477,10 @@ def render_mes(ano, mes, dias, link_dia, link_mes, geral, dia_sel=None):
         if geral and r["hosts_atencao"]:
             atencao = ("<div style='color:#ffd166'>%d host(s) a olhar</div>"
                        % len(r["hosts_atencao"]))
-        interno = ("<div>%d capturas%s</div>%s%s%s"
-                   % (r["capturas"], hosts,
+        # [AUD-215] A contagem vai traduzida aqui: junto com os hosts, o no
+        # de texto nao casa com chave nenhuma do catalogo.
+        interno = ("<div>%s%s</div>%s%s%s"
+                   % (t("%d capturas") % r["capturas"], hosts,
                       _faixa(r["pior"], contexto="na pior captura do dia"),
                       _marcas(r), atencao))
         return (_cor_borda(r["pior"]), link_dia(d), interno,
@@ -617,8 +620,8 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
         if geral and r["hosts_atencao"]:
             atencao = ("<div style='color:#ffd166'>%d host(s) com achado novo"
                        "</div>" % len(r["hosts_atencao"]))
-        interno = ("<div>%d achados%s</div>%s<div>%s</div>%s"
-                   % (len(r["achados"]), hosts, _faixa(r["composicao"]), marcas,
+        interno = ("<div>%s%s</div>%s<div>%s</div>%s"
+                   % (t("%d achados") % len(r["achados"]), hosts, _faixa(r["composicao"]), marcas,
                       atencao))
         return (_cor_borda(r["composicao"]), link_dia(d), interno,
                 "Achados distintos do dia; clique para abrir a lista de "

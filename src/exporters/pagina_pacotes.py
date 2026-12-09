@@ -12,12 +12,19 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+from src.core.i18n import t, traduzir_frase
 from src.exporters.html_report import _COR_PRIORIDADE, _esc, _pilula
 
 ORDEM_PRIORIDADE = ("imediata", "alta", "planejar", "conferir")
 # [UX-024] CVEs mostradas por pacote antes de recolher o resto: o kernel da
 # captura 937 tinha 175, numa linha de 5.611 px.
 MAX_CVES_ABERTAS = 5
+
+
+def _lang():
+    """Atributo lang da pagina no idioma do pedido."""
+    from src.core.i18n import lang_html
+    return lang_html()
 
 
 def _valor(item, campos, nome):
@@ -88,9 +95,10 @@ def _resumo(linhas, gerenciador):
     sem = sum(1 for l in linhas if not l["chave"])
     por_chave = ", ".join("%s (%d)" % (_esc(k), n)
                           for k, n in sorted(chaves.items(), key=lambda kv: -kv[1]))
-    nota_chave = ("pacotes .deb nao trazem chave por pacote: a confianca vem da assinatura "
-                  "do repositorio" if gerenciador == "dpkg" else
-                  "%d sem assinatura; por chave: %s" % (sem, por_chave or "nenhuma"))
+    # [AUD-215] A nota entra dentro de outra frase: vai traduzida aqui.
+    nota_chave = (t("pacotes .deb nao trazem chave por pacote: a confianca vem da assinatura "
+                    "do repositorio") if gerenciador == "dpkg" else
+                  t("%d sem assinatura; por chave: %s") % (sem, por_chave or t("nenhuma")))
     return ("<div class='pk-resumo'><b>%d pacote(s)</b> (%s): %d em uso por algum processo, "
             "%d com CVE de acao ou a conferir, %d com endereco em escuta. Assinatura: %s.</div>"
             % (len(linhas), _esc(gerenciador or "gerenciador nao informado"),
@@ -227,8 +235,8 @@ def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecni
     nota_vuln = ("" if isinstance(vulns, dict) and vulns.get("situacao") == "avaliado" else
                  "<div class='pk-sub'>Vulnerabilidades nao avaliadas nesta captura (%s): a "
                  "coluna CVE fica vazia por isso, nao por ausencia de CVE.</div>"
-                 % _esc((vulns or {}).get("situacao") if isinstance(vulns, dict)
-                        else "o servidor nao guarda as fontes de vulnerabilidade"))
+                 % _esc(traduzir_frase((vulns or {}).get("situacao") if isinstance(vulns, dict)
+                                       else "o servidor nao guarda as fontes de vulnerabilidade")))
     sbom = "".join("<a class='pk-btn' href='/sbom/%s?capture=%d&amp;formato=%s'>SBOM %s</a>"
                    % (_esc(agent_uuid), int(capture_id), f, r)
                    for f, r in (("cyclonedx", "CycloneDX"), ("spdx", "SPDX")))
@@ -238,7 +246,7 @@ def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecni
            "<th data-col='6'>Em escuta</th><th data-col='7'>CVEs</th>"
            "<th data-col='8'>Licenca</th></tr>")
     return (
-        "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'>"
+        "<!DOCTYPE html><html lang='" + _lang() + "'><head><meta charset='UTF-8'>"
         "<title>Sys-Inspector | Pacotes | %s</title><style>%s</style></head><body>"
         "<div>%s%s<button class='pk-btn' onclick='window.print()'>Imprimir / PDF</button></div>"
         "<h1>Pacotes</h1>"

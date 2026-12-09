@@ -620,7 +620,7 @@ def test_aba_entra_no_relatorio_antes_da_attack(tmp_path, oval):
         "VERSION", "HOSTNAME", "TIMESTAMP", "CSS_BLOCK", "JS_BLOCK", "LEGEND_HTML",
         "FILTER_BAR_HTML", "BADGE_LEGEND_HTML", "OS_CONTENT", "DISK_CONTENT",
         "NET_CONTENT", "FINDINGS_CONTENT", "FINDINGS_BADGE", "ATTACK_CONTENT",
-        "ATTACK_BADGE", "TABLE_ROWS")))
+        "ATTACK_BADGE", "TABLE_ROWS", "LANG")))
     html = hr._com_aba_de_vulnerabilidades(
         base, {"vulnerabilidades": _resultado_avaliado(tmp_path, oval)}, _Arvore(set()))
     assert html.index('data-tab="vulns"') < html.index('data-tab="attack"')

@@ -66,6 +66,27 @@ def test_tela_mostra_o_comando_do_pacote_e_o_aviso_dos_agentes(tmp_path):
     assert "n" + chr(0xE3) + "o avaliado" in html
 
 
+def test_tela_diz_que_o_timer_atualiza_todo_dia_e_os_comandos_para_ja(tmp_path):
+    """Aviso do agendamento diario e dos dois comandos, em pt-BR e em EN."""
+    from src.core import i18n
+    fv = vulndb.Fontes(str(tmp_path / "vuln"))
+    cmd = "sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml"
+    html = srv.corpo_da_tela_das_fontes(fv, None, hosts=HOSTS)
+    assert "atualiza" + chr(0xE7) + chr(0xE3) + "o di" + chr(0xE1) + "ria agendada" in html
+    assert "sys-inspector-feeds.timer" in html
+    assert "<code>" + cmd + " --vuln-baixar hosts --controles-baixar</code>" in html
+    assert "<code>" + cmd + " --controles-baixar</code>" in html
+    anterior = i18n.atual()
+    i18n.definir(i18n.EN)
+    try:
+        en = srv.corpo_da_tela_das_fontes(fv, None, hosts=HOSTS)
+    finally:
+        i18n.definir(anterior)
+    assert "The server already has a daily update scheduled through sys-inspector-feeds.timer" in en
+    assert "To update now, vulnerabilities and controls:" in en and "Controls only:" in en
+    assert "<code>" + cmd + " --vuln-baixar hosts --controles-baixar</code>" in en
+
+
 def test_tela_lista_os_produtos_que_faltam_e_os_sem_fonte():
     """Produtos dos hosts, situacao de cada um e o comando com os que faltam."""
     class _Fontes(object):
@@ -104,21 +125,28 @@ def test_agente_manda_os_id_no_registro():
         assert 'os_version_id=host.get("os_version_id")' in _ler(rel)
 
 
-def test_timer_das_bases_e_entregue_desligado():
-    """O timer existe no subpacote server, sem ser habilitado pelo pacote."""
+def test_timer_das_bases_e_diario_e_ligado_na_instalacao_nova():
+    """O timer do subpacote server roda todo dia e o pacote o liga so na instalacao nova."""
     servico = _ler("systemd/sys-inspector-feeds.service")
     assert ("ExecStart=/usr/bin/sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml "
             "--vuln-baixar hosts --controles-baixar") in servico
     assert "Type=oneshot" in servico
     timer = _ler("systemd/sys-inspector-feeds.timer")
-    assert "OnCalendar=weekly" in timer and "WantedBy=timers.target" in timer
+    assert "OnCalendar=daily" in timer and "WantedBy=timers.target" in timer
+    assert "RandomizedDelaySec=2h" in timer and "Persistent=true" in timer
     spec = _ler("sys-inspector.spec")
     servidor = spec.split("%files server")[1].split("%files scenarios")[0]
     assert "%{_unitdir}/sys-inspector-feeds.timer" in servidor
     assert "%{_unitdir}/sys-inspector-feeds.service" in servidor
-    # Nenhum enable: os macros do SUSE so seguem o preset, que desliga unit nova.
-    assert "enable" not in spec.split("%install")[1].split("%files")[0].replace(
-        "systemctl enable --now", "")
+    # Ligado explicitamente (o preset do SUSE desliga unit nova), nos dois ramos
+    # do spec, so na instalacao nova ($1 = 1): atualizacao respeita o disable.
+    scriptlets = spec.split("%install")[1].split("%files")[0]
+    posts = scriptlets.split("%post server")[1:]
+    assert len(posts) == 2
+    for post in posts:
+        corpo = post.split("%preun server")[0]
+        assert '[ "$1" -eq 1 ]' in corpo
+        assert "systemctl enable sys-inspector-feeds.timer" in corpo
     assert "setup.py" not in servico and "sys-inspector-feeds" not in _ler("setup.py")
 
 
