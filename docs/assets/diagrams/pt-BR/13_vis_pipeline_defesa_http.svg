@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="340" viewBox="0 0 1160 340">
+  <rect x="0" y="0" width="1160" height="340" fill="#ffffff" />
+  <rect x="0" y="0" width="1160" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="139" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="97.5" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">DEFESA EM CAMADAS</text>
+  <text x="179" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Pipeline de Defesa em Camadas das Requisições HTTP do Servidor</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Sequência obrigatória de validação antes de qualquer leitura de banco ou execução de ação (server_controller.py)</text>
+  <line x1="28" y1="68" x2="1132" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="104" width="142" height="152" rx="6" fill="#ffffff" stroke="#ef6c00" stroke-width="1.5" />
+  <rect x="24" y="104" width="142" height="30" rx="5" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="95.0" y="123" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">1. Transporte</text>
+  <text x="95.0" y="158" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">HTTPS obrigatório</text>
+  <text x="95.0" y="180" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">TLS &gt;= 1.2 mínimo</text>
+  <text x="95.0" y="202" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Sem fallback HTTP</text>
+  <line x1="166" y1="180.0" x2="186" y2="180.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="186.0,180.0 179.0,183.9 179.0,176.1" fill="#334155" />
+  <rect x="186" y="104" width="142" height="152" rx="6" fill="#ffffff" stroke="#d84315" stroke-width="1.5" />
+  <rect x="186" y="104" width="142" height="30" rx="5" fill="#fbe9e7" stroke="#d84315" stroke-width="1.2" />
+  <text x="257.0" y="123" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">2. Tamanho</text>
+  <text x="257.0" y="158" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Content-Length</text>
+  <text x="257.0" y="180" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">validado: 0 a</text>
+  <text x="257.0" y="202" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">256 MiB máximo</text>
+  <line x1="328" y1="180.0" x2="348" y2="180.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="348.0,180.0 341.0,183.9 341.0,176.1" fill="#334155" />
+  <rect x="348" y="104" width="142" height="152" rx="6" fill="#ffffff" stroke="#c62828" stroke-width="1.5" />
+  <rect x="348" y="104" width="142" height="30" rx="5" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="419.0" y="123" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">3. Autenticação</text>
+  <text x="419.0" y="158" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Painel: Basic PBKDF2</text>
+  <text x="419.0" y="180" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">API: Bearer + UUID</text>
+  <text x="419.0" y="202" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">allowed_agents (403)</text>
+  <line x1="490" y1="180.0" x2="510" y2="180.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="510.0,180.0 503.0,183.9 503.0,176.1" fill="#334155" />
+  <rect x="510" y="104" width="142" height="152" rx="6" fill="#ffffff" stroke="#6a1b9a" stroke-width="1.5" />
+  <rect x="510" y="104" width="142" height="30" rx="5" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <text x="581.0" y="123" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">4. Origem / CSRF</text>
+  <text x="581.0" y="158" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Ações só por POST</text>
+  <text x="581.0" y="180" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Sec-Fetch-Site ou</text>
+  <text x="581.0" y="202" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Origin/Referer=Host</text>
+  <line x1="652" y1="180.0" x2="672" y2="180.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="672.0,180.0 665.0,183.9 665.0,176.1" fill="#334155" />
+  <rect x="672" y="104" width="142" height="152" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.5" />
+  <rect x="672" y="104" width="142" height="30" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="743.0" y="123" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">5. Identificadores</text>
+  <text x="743.0" y="158" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">SAFE_ID_PATTERN</text>
+  <text x="743.0" y="180" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">^[A-Za-z0-9-]{1,64}\Z</text>
+  <text x="743.0" y="202" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">400 sem ecoar valor</text>
+  <line x1="814" y1="180.0" x2="834" y2="180.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="834.0,180.0 827.0,183.9 827.0,176.1" fill="#334155" />
+  <rect x="834" y="104" width="142" height="152" rx="6" fill="#ffffff" stroke="#00695c" stroke-width="1.5" />
+  <rect x="834" y="104" width="142" height="30" rx="5" fill="#e0f2f1" stroke="#00695c" stroke-width="1.2" />
+  <text x="905.0" y="123" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">6. Banco (SQL)</text>
+  <text x="905.0" y="158" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Consultas com '?'/%s</text>
+  <text x="905.0" y="180" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">sqldb.py único</text>
+  <text x="905.0" y="202" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">_nome_valido() DDL</text>
+  <line x1="976" y1="180.0" x2="996" y2="180.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="996.0,180.0 989.0,183.9 989.0,176.1" fill="#334155" />
+  <rect x="996" y="104" width="142" height="152" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="1.5" />
+  <rect x="996" y="104" width="142" height="30" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="1067.0" y="123" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">7. Saída Segura</text>
+  <text x="1067.0" y="158" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">6 cabeçalhos HTTP</text>
+  <text x="1067.0" y="180" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">CSP, HSTS, DENY</text>
+  <text x="1067.0" y="202" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Escape HTML _esc()</text>
+  <rect x="24" y="282" width="1112" height="38" rx="5" fill="#fff8e1" stroke="#f57f17" stroke-width="1.2" />
+  <text x="36" y="302" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Falha fechada em todas as etapas: rejeição imediata com 400 (entrada inválida), 401 (credencial), 403 (origem ou agente não autorizado) ou 409 (estado de comando).</text>
+</svg>

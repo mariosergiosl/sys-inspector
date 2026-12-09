@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="700" viewBox="0 0 1180 700">
+  <rect x="0" y="0" width="1180" height="700" fill="#ffffff" />
+  <rect x="0" y="0" width="1180" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="118" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="87.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">ATIVIDADES UML</text>
+  <text x="158" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Modos das Sondas eBPF, Filtro no Kernel (si_nivel) e Escalada por Gatilho</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Fontes: src/probes/base_trace.c (37 sondas, 13 mapas) e src/core/vigilancia.py</text>
+  <line x1="28" y1="68" x2="1152" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="28" y="84" width="360" height="580" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" />
+  <rect x="28" y="84" width="360" height="30" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4" />
+  <text x="208.0" y="103" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Espaço de Kernel (eBPF / BCC)</text>
+  <rect x="388" y="84" width="400" height="580" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" />
+  <rect x="388" y="84" width="400" height="30" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4" />
+  <text x="588.0" y="103" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Vigilância do Agente (vigilancia.py)</text>
+  <rect x="788" y="84" width="364" height="580" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" />
+  <rect x="788" y="84" width="364" height="30" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4" />
+  <text x="970.0" y="103" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Controlador de Escalada (Escalada)</text>
+  <circle cx="208" cy="138" r="9" fill="#0f172a" />
+  <line x1="208" y1="147" x2="208" y2="174" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="208.0,174.0 204.1,167.0 211.9,167.0" fill="#1e293b" />
+  <rect x="62" y="174" width="286" height="58" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4" />
+  <text x="205.0" y="192.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#0f172a">37 Sondas eBPF Anexadas</text>
+  <text x="205.0" y="206.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" fill="#0f172a">20 syscall__*, 12 kprobe/kretprobe,</text>
+  <text x="205.0" y="220.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" fill="#0f172a">5 tracepoints (sched, net, tcp, skb)</text>
+  <line x1="208" y1="232" x2="208" y2="262" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="208.0,262.0 204.1,255.0 211.9,255.0" fill="#1e293b" />
+  <polygon points="208,262 326,300 208,338 90,300" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+  <text x="208" y="297.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f172a">Consulta mapa si_nivel</text>
+  <text x="208" y="310.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#0f172a">(0 / 1 / 2)</text>
+  <polyline points="90,300 50,300 50,412 62,412" fill="none" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="62.0,412.0 55.0,415.9 55.0,408.1" fill="#1e293b" />
+  <text x="78" y="290" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">0 (captura)</text>
+  <rect x="62" y="384" width="196" height="56" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+  <text x="160.0" y="401.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" font-weight="bold" fill="#0f172a">Fora da janela: descarta</text>
+  <text x="160.0" y="415.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">Zero eventos emitidos</text>
+  <text x="160.0" y="429.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">Relatório: não observado</text>
+  <polyline points="326,300 350,300 350,456 208,456 208,476" fill="none" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="208.0,476.0 204.1,469.0 211.9,469.0" fill="#1e293b" />
+  <text x="292" y="448" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">1 (hibrido) / 2 (continuo)</text>
+  <rect x="62" y="476" width="286" height="74" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.4" />
+  <text x="205.0" y="495.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" font-weight="bold" fill="#0f172a">Emite para Perf / Mapas Hash</text>
+  <text x="205.0" y="509.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#0f172a">N1 (hibrido): 15 tipos de segurança (ESMPGZBCTKLUHJV)</text>
+  <text x="205.0" y="523.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#0f172a">N2 (continuo): +4 rede/DNS/SNI (NAQY)</text>
+  <text x="205.0" y="537.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#0f172a">+ R/W/O somados em io_soma e mapas de rede</text>
+  <rect x="62" y="578" width="286" height="58" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.4" />
+  <text x="205.0" y="596.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" font-weight="bold" fill="#0f172a">Contabilidade de Perdas no Kernel</text>
+  <text x="205.0" y="610.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">lost_cb nos 4 canais perf conta</text>
+  <text x="205.0" y="624.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">todo evento perdido (nunca silencioso)</text>
+  <line x1="208" y1="550" x2="208" y2="578" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="208.0,578.0 204.1,571.0 211.9,571.0" fill="#1e293b" />
+  <polyline points="348,513 376,513 376,205 428,205" fill="none" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="428.0,205.0 421.0,208.9 421.0,201.1" fill="#1e293b" />
+  <text x="378" y="355" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">Callback perf</text>
+  <rect x="428" y="174" width="320" height="62" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4" />
+  <text x="588.0" y="187.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" font-weight="bold" fill="#0f172a">Vigilancia.registrar() / somar()</text>
+  <text x="588.0" y="201.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">Teto da fila: MAX_REGISTROS = 5.000</text>
+  <text x="588.0" y="215.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">Teto contínuo: 2.000 PIDs, 50 arquivos/PID</text>
+  <text x="588.0" y="229.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">Excedente incrementa descartados</text>
+  <line x1="588" y1="236" x2="588" y2="272" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="588.0,272.0 584.1,265.0 591.9,265.0" fill="#1e293b" />
+  <polygon points="588,272 718,314 588,356 458,314" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+  <text x="588" y="311.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f172a">Casa com 1 das 6</text>
+  <text x="588" y="324.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#0f172a">regras de gatilho?</text>
+  <line x1="588" y1="356" x2="588" y2="456" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="588.0,456.0 584.1,449.0 591.9,449.0" fill="#1e293b" />
+  <text x="606.0" y="400.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">Não</text>
+  <rect x="428" y="456" width="320" height="68" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+  <text x="588.0" y="472.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" font-weight="bold" fill="#0f172a">Retém até a próxima captura agendada</text>
+  <text x="588.0" y="486.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">Vigilancia.recolher() anexa o bloco</text>
+  <text x="588.0" y="500.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">à captura seguinte e zera contadores</text>
+  <text x="588.0" y="514.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#0f172a">(desde, ate, registros, descartados)</text>
+  <rect x="428" y="552" width="320" height="92" rx="8" fill="#e0e7ff" stroke="#4338ca" stroke-width="1.4" />
+  <text x="588.0" y="573.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" font-weight="bold" fill="#0f172a">6 Regras de Gatilho (REGRAS)</text>
+  <text x="588.0" y="587.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#0f172a">modulo_de_kernel | kexec | memoria_alheia</text>
+  <text x="588.0" y="601.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#0f172a">root_sem_trocador (fora de sudo/su/systemd)</text>
+  <text x="588.0" y="615.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#0f172a">executavel_inseguro (/tmp, /dev/shm, /var/tmp)</text>
+  <text x="588.0" y="629.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#0f172a">conta_alterada (useradd, usermod, ...)</text>
+  <line x1="718" y1="314" x2="822" y2="314" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="822.0,314.0 815.0,317.9 815.0,310.1" fill="#1e293b" />
+  <text x="770.0" y="306.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">Sim</text>
+  <polygon points="970,270 1118,314 970,358 822,314" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+  <text x="970" y="298.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f172a">Travas respeitadas?</text>
+  <text x="970" y="311.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#0f172a">min_interval &gt;= 120 s</text>
+  <text x="970" y="324.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#0f172a">cadeia &lt; max_chain (3)</text>
+  <text x="970" y="337.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#0f172a">janela &lt;= 3600 s</text>
+  <line x1="970" y1="270" x2="970" y2="218" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="970.0,218.0 973.9,225.0 966.1,225.0" fill="#1e293b" />
+  <text x="1012.0" y="238.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">Teto atingido</text>
+  <rect x="822" y="156" width="296" height="62" rx="8" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.4" />
+  <text x="970.0" y="176.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.3" font-weight="bold" fill="#0f172a">Registra teto_atingido</text>
+  <text x="970.0" y="190.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.3" fill="#0f172a">Recusa nova escalada e preserva</text>
+  <text x="970.0" y="204.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.3" fill="#0f172a">regra e instante na captura</text>
+  <line x1="970" y1="358" x2="970" y2="412" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="970.0,412.0 966.1,405.0 973.9,405.0" fill="#1e293b" />
+  <text x="1006.0" y="379.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">Autorizada</text>
+  <rect x="822" y="412" width="296" height="68" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.4" />
+  <text x="970.0" y="428.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.1" font-weight="bold" fill="#0f172a">Executa Captura Completa de Escalada</text>
+  <text x="970.0" y="442.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#0f172a">duração = 30 s (padrão)</text>
+  <text x="970.0" y="456.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#0f172a">Compara achados Medium+ contra conhecidos</text>
+  <text x="970.0" y="470.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#0f172a">Registra etapa da cadeia (ex.: 1 de 3)</text>
+  <line x1="970" y1="480" x2="970" y2="520" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="970.0,520.0 966.1,513.0 973.9,513.0" fill="#1e293b" />
+  <polygon points="970,520 1088,554 970,588 852,554" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+  <text x="970" y="551.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f172a">Achado novo</text>
+  <text x="970" y="564.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#0f172a">Medium+ surgiu?</text>
+  <polyline points="1088,554 1140,554 1140,314 1118,314" fill="none" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="1118.0,314.0 1125.0,310.1 1125.0,317.9" fill="#1e293b" />
+  <text x="1114" y="544" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">Sim (+1)</text>
+  <line x1="970" y1="588" x2="970" y2="622" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="970.0,622.0 966.1,615.0 973.9,615.0" fill="#1e293b" />
+  <text x="988.0" y="599.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">Não</text>
+  <rect x="842" y="622" width="256" height="32" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+  <text x="970.0" y="641.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.3" fill="#0f172a">encerrar_cadeia() -&gt; zera cadeia</text>
+</svg>

@@ -1,176 +1,41 @@
 # Project Roadmap
 
-This document outlines the development trajectory of **Sys-Inspector**.
+This document outlines the development trajectory of **Sys-Inspector** (Linux-only forensic observability, runtime telemetry and compliance platform).
 
-## ✅ Completed (v1.4.0 and v1.4.1)
+## Completed (v2.0.0)
 
-- [x] **Every empty field says what it is** *(v1.4.1)*. No bare dash on any
-  screen; the referral block is "Encaminhamento para analise".
-- [x] **Two calendars, for all hosts and inside each host.** Timeline opens on
-  a month of findings and discoveries; Captures / Collections counts captures
-  per day. Both share colours and marks, have a 24-hour strip inside each day,
-  and group identical consecutive captures.
-- [x] **Captures say what they are.** The navigation bar shows complete, test
-  scenario or idle, and a capture taken while the test scenario runs is marked
-  however the scenario was started.
-- [x] **An alert means something.** The flag needs a Medium-or-above finding or
-  signal; routine Info and Low activity no longer raises it.
-- [x] **Findings that support the follow-up.** The tainted-kernel finding names
-  the modules, their files checked against memory, hashes, packages and
-  signers. Evidence is shown in words, not raw data structures.
-- [x] **Interface vocabulary.** Hosts and Report; the agent captures, the
-  server collects.
+- [x] **Dual eBPF backends (CO-RE default + BCC fallback):** Prebuilt `libbpf/CO-RE` object (`base_trace.bpf.o`, `44` probes, no compiler or kernel headers on the monitored host) on kernels `>= 5.8` with BTF, automatic fallback to `python3-bcc` on older kernels without BTF, plus side-by-side comparison mode for lab validation.
+- [x] **Modular detection engine (`src/detections/`, set `2026.12.2`):** Eight pluggable detectors (`bit_setid`, `contas_e_chaves`, `credenciais`, `fuga_de_conteiner`, `primeira_execucao`, `shell_reverso`, `utilitario_renomeado`, `yara_arquivos`) and `31` risk bits (`src/core/risk.py`).
+- [x] **Container awareness and escape detection:** Detects container context via cgroups/namespaces (`SI_EM_CONTEINER=1` badge, container PID context) and alerts on escape primitives (`T1611`: `setns`/`unshare`, `mount`, `pivot_root`, kernel module load).
+- [x] **Super-timeline and two-time model:** Paginated multi-host timeline corrected by `clock_offset`, combining captures, findings and masked `journald`/`auditd` host logs with two timestamps per fact (occurrence time vs observation time).
+- [x] **OpenSCAP / ARF compliance and drift tracking:** On-demand `scap` command invoking `oscap` over local XCCDF profiles, compressed `.xz` ARF kept on host with `SHA-256`, drift comparison in `ScapStore`, remediation scripts (`bash`/`ansible`) offered for download only, and integration into the 3-layer view.
+- [x] **Multi-distro OVAL vulnerability prioritization and SBOM:** Evaluates SUSE/openSUSE, Red Hat/Rocky/AlmaLinux, Oracle Linux, Ubuntu and Debian (`rpmvercmp` and `dpkg` with `extend_definition` and `rpmverifyfile`) combined with CVSS v3.1/v4.0, FIRST EPSS, CISA KEV, in-memory usage (`em_uso`), listening ports and `copias_apagadas`, plus CycloneDX 1.5 and SPDX 2.3 SBOM download.
+- [x] **Role-Based Access Control (RBAC), 2FA TOTP, OIDC and mTLS:** Mandatory login everywhere (including `127.0.0.1`), three roles (`admin`, `analista`, `auditor`), encrypted RFC 6238 TOTP, OIDC Authorization Code with PKCE, per-agent mTLS on dedicated `server.agent_port` and `SHA-256` chained access audit log (`src/core/acessos.py`).
+- [x] **External-grade chain of custody:** Server-side `rsa-pss-sha256` agent signature verification (`agent_signing_keys`, TOFU with proof of possession, `key_mismatch` protection, `--register-agent-key`/`--approve-agent-key`/`--list-agent-keys`), optional asynchronous RFC 3161 external timestamping (`custody.tsa`, `nonce` check, offline `openssl ts -verify`), `/custodia` view and CASE/UCO `DigitalSignatureInfoFacet`.
+- [x] **Reporting Engine (`src/reports/`):** Catalog of `28` reports across management, GRC, SOC, vulnerabilities, operations, forensics and exchange groups, HTML/CSV/JSON/STIX/OCSF/CASE-UCO outputs, `/relatorios` screen and `--report` / `--report-index` CLI.
+- [x] **Public API and SIEM/SOAR integrations:** Read-only REST API `/api/pub/v1/` (`Authorization: Bearer si_...`), asynchronous Syslog CEF output (RFC 5424), STIX 2.1, OCSF 1.1, CASE/UCO, Prometheus `/metrics`, PostgreSQL 16 storage, consistent `--backup`/`--restore` and `--archive-cold`.
+- [x] **Internationalization, WCAG 2.2 AA accessibility and GDPR:** Complete `pt-BR` and `en-US` UI catalog, automated WCAG 2.2 AA contrast verification (`>= 4.5:1`), official MITRE D3FEND names, GDPR block alongside LGPD in `src/core/controls.py`.
+- [x] **License and project governance:** `AGPL-3.0-only` core (`GPL-2.0-only OR AGPL-3.0-only` for eBPF kernel probes), `CLA.md`, `TRADEMARK.md`, `SECURITY.md`, `.github/FUNDING.yml`, official contact `sys-inspector@nordico.club`, CI security pipeline (Bandit, `pip-audit`, CycloneDX + Sigstore, OWASP ZAP).
 
-## ✅ Completed (v1.2.0 and v1.3.0)
+## Completed (v1.0.0 to v1.4.1)
 
-- [x] **The report as an exhibit**: download as a file, navigation between
-  captures, the jump to the process from every finding about one.
-- [x] **A signing identity that survives a redeploy**, and an agent that can be
-  idle between captures.
+- [x] **Explicit three-state fields and calendars** *(v1.4.1)*: Zero bare dashes, global and per-host 24-hour calendars, structured `Encaminhamento para analise` (`referral`).
+- [x] **Persistent signing identity and idle mode** *(v1.3.0 to v1.4.0)*: Signing identity preserved across redeploys, `idle_mode` with fixed-size heartbeat and escalation triggers.
+- [x] **Single execution path and mandatory HTTPS** *(v1.1.0 to v1.2.0)*: Unified agent/server architecture (`--mode daemon --once` for one-off capture), plaintext HTTP removed, directed acquisition (`4 MiB` cap) and rootkit/anti-forensic collectors.
+- [x] **Distributed pull-only architecture and correlation** *(v1.0.0)*: Store-and-forward encrypted outbox, audited command queue, four correlation rules and role-separated packaging (`base`, `agent`, `server`, `scenarios`).
 
-## ✅ Completed (v1.1.0)
+## In Progress
 
-- [x] **One execution path** (breaking change). The `snapshot`, `live` and
-  `local-live` modes were removed. A single machine now runs the agent and the
-  server side by side; a one-off capture is `--mode daemon --once`.
-- [x] **HTTPS as the only transport.** The plaintext path was removed from the
-  code, not merely disabled. The server refuses to start if TLS cannot be
-  enabled, and the agent always speaks HTTPS.
-- [x] **Report interface rebuilt around the process tree.** Real table header,
-  resizable columns in both the report and the manager panel, column geometry
-  coming from a single source, scrolling confined to the tree.
-- [x] **Every field always visible.** A field with no value is shown in one of
-  three states, so "looked and found nothing" is never confused with "did not
-  look".
-- [x] **Rootkit indicators**, from the kernel and from user space, alongside the
-  existing hidden-process detection.
-- [x] **Directed evidence acquisition**, bounded so that the agent collects
-  enough to identify and direct the analyst, never the bulk that proves.
-- [x] **Network event formatting extracted from the eBPF loop**, so address and
-  protocol rendering can be tested without a kernel.
-- [x] **Single badge registry**, replacing three divergent copies of the same
-  map.
-- [x] **Test scenario repaired and instrumented.** The scenario script was not
-  running at all on the target, and the agent reported "capturing anyway",
-  which made the failure invisible. Both were fixed and both are now covered by
-  tests.
+- [ ] **v2.0.0: v2.0.0 packaging and publication**
+  - Multi-distro RPM (`.spec`) and DEB (`packaging/obs/`) builds signed with GPG on the openSUSE Build Service (OBS) across the 13 target distributions (openSUSE Leap `15.6` and `15.3`, SLES `15 SP6`, `15 SP7`, `16.0` and `16.1`, Debian `13.8`, Ubuntu `24.04.3`, Rocky Linux `9.9`, Oracle Linux `9.5` UEK7, AlmaLinux `10.3`, Fedora `45` and Amazon Linux `2023`).
+  - Official OCI images (GHCR and Docker Hub), PyPI publication and GPG signature of `SHA256SUMS` in GitHub Releases.
 
-## ✅ Completed (v1.0.0 - first stable release)
+## Planned (Post-v2.0.0)
 
-- [x] **Answer contract per finding** (confidence: confirmed/probable/heuristic; custody: what was preserved).
-- [x] **Distributed agent/server fleet** (pull model, encrypted outbox, prioritized ingestion, audited command queue, per-agent capabilities, HTTPS).
-- [x] **Manager command stepper** (enqueued -> on the agent -> done/failed, live timer).
-- [x] **Report as an investigation** (how-to-read strip, severity legend with action, evidence tooltips, two-way Findings <-> ATT&CK coupling).
-- [x] **Runtime and anti-forensic detection** (hidden processes, thread divergence, W+X memory, replaced binary, untrusted libraries, immutable files).
-- [x] **Version single source of truth** across screens, custody stamp, spec and scripts.
-- [x] **Packaging split by role** (base, agent, server, scenarios).
-
-## ✅ Completed (v0.90.x)
-
-- [x] **Remote Dashboard & Fleet View**
-  - Integrated Web Server via Flask.
-  - Centralized view for multiple agents.
-- [x] **Forensic Time Machine**
-  - SQLite persistent storage for snapshots.
-  - Historical timeline navigation in the UI.
-
-## ✅ Completed (v0.30.x)
-
-- [x] **Core eBPF Integration**
-  - Replace `psutil` with `bcc` (kprobes/tracepoints).
-  - Capture `execve`, `openat`, `tcp_connect`.
-- [x] **Advanced Forensics**
-  - Real-time MD5 Hashing.
-  - Context Awareness (SSH Source, Sudo User).
-  - Detection of "Unsafe" library loading (`LD_PRELOAD` / `/tmp`).
-- [x] **Network Monitoring**
-  - TCP Retransmission detection (Network Health).
-  - Bandwidth accounting per process (RX/TX).
-  - Network Topology (Gateway/DNS).
-- [x] **UI/UX & Reporting**
-  - Self-contained HTML Report.
-  - **Hierarchical Storage Topology** (Disk/Part/LVM tree).
-  - **Recursive Alerting** (Child -> Parent propagation).
-  - Dark Mode & Sticky Headers.
-
-## ✅ Completed (v0.91.x)
-
-- [x] **Forensic evidence chain**
-  - Canonical digest, agent-signed captures, hash chaining between captures.
-  - Case ID, operator, `boot_id` and `machine_id` recorded with every capture.
-- [x] **Findings model**
-  - Single severity scale across every collector; stable fingerprints.
-  - Persistence enumeration (systemd, cron, ld.so.preload, udev, PAM, keys).
-  - Package provenance (`rpm -qf` / `rpm -Vf`) used to judge findings.
-- [x] **Hidden process detection**
-  - Cross-checks `/proc` against what the kernel answers for a signal.
-  - Divergence is the finding; confirmed across rounds to rule out short-lived
-    processes.
-- [x] **Store-and-forward transport**
-  - Agent-side outbox with exponential backoff; server-side ingest queue with
-    priority and digest-based deduplication.
-  - The server never connects to an agent: the agent asks and writes.
-- [x] **Remote actions, delivered reliably**
-  - Closed list of queued actions, full request audit log.
-  - At-least-once delivery with agent-side idempotency, so an action is never
-    lost and never runs twice.
-- [x] **Capture comparison**
-  - What changed between two captures: processes that appeared, disappeared or
-    were altered, and findings gained or lost.
-  - Behaviour over time: whether an artefact ran once or runs on every capture.
-- [x] **Detection self-check**
-  - Verifies that what the test scenario generated was actually captured,
-    separating "not applicable on this host" from a genuine detection miss.
-
-## 🚧 In Progress / Next Steps
-
-- [~] **Detection assurance loop** *(partly delivered)*
-  - Agents report their capabilities so the server knows what can be measured
-    on each host.
-  - The test scenario declares what it ran, with the signal each check should
-    produce; the server cross-checks generation against detection.
-  - A calibration instrument, explicitly not forensic evidence: it runs on the
-    inspected host and can be tampered with.
-- [ ] **Super-timeline**
-  - A single ordered stream of every event (process spawn, persistence created,
-    connection opened, finding raised), so sequence becomes visible.
-- [x] **Correlation rules** *(delivered in v1.0.0)*
-  - Turn several weak signals into one conclusion that no single signal
-    supports on its own. Four rules run over real captured events: active
-    command channel, persistence created after activity, the same artefact seen
-    across several hosts, and a sequence of techniques read as one progression.
-- [ ] **SCAP / compliance cross-reference**
-  - Static policy deviation combined with observed runtime execution, to answer
-    whether a deviation was actually exercised.
-- [ ] **Dual eBPF backends**
-  - BCC and libbpf/CO-RE available side by side, not one replacing the other,
-    so results from two independent capture methods can be compared.
-- [x] **Role-separated packaging** *(delivered in v1.0.0)*
-  - Distinct agent, server and common packages, so an inspected host does not
-    carry server code. Four packages are published per release: base, agent,
-    server and scenarios.
-- [ ] **Container awareness**
-  - Detect whether a PID belongs to a container; surface pod and container
-    identity alongside the process.
-
-- [ ] **Round J: v2.0.0 release**
-  - RPM and DEB packages signed with GPG in the OBS.
-  - GPG signature of the SHA256SUMS file in the GitHub Releases.
-- [ ] **Round K: after v2.0.0**
-  - Optional large modules (multi-node high availability, multi-tenancy and
-    bidirectional connectors) under an Open Core / commercial license model.
-  - The v2.0.0 core stays fully open under the AGPL-3.0-only.
-
-## 🔮 Future Ideas
-
-- [ ] **Red-team scenario suite**
-  - Each attack technique becomes a declared test case with an expected signal,
-    turning "this tool detects technique X" into something provable rather than
-    claimed.
-- [ ] **GPU Monitoring**
-  - Attach to NVIDIA driver tracepoints to detect unauthorized crypto-mining.
-- [ ] **Role-Based Access Control (RBAC)**
-  - Add authentication and authorization to the Manager dashboard.
-  - v0.90.16 landed optional HTTP Basic Auth and HTTPS as a first step. As of
-    v1.1.0 HTTPS is mandatory and authentication is always on, but there is
-    still a single credential: role-based authorization remains pending.
+- [ ] **Native Kubernetes support:** Complete `kubepods` cgroup parsing for `containerd` and `CRI-O`, optional read-only Kubernetes API metadata enrichment (`Pod`, `Namespace`, `Deployment`, `ServiceAccount`), and official `DaemonSet` + Helm Chart with minimal Linux capabilities (without `--privileged`).
+- [ ] **Commercial Open Core modules and turnkey appliance:**
+  - Optional enterprise modules (multi-node high availability behind load balancer, 500+ concurrent agent capacity validation, multi-tenancy and bidirectional connectors for active MISP, ticketing and SOAR) under an Open Core / commercial license model.
+  - **Local LLM-assisted triage module:** Model-agnostic integration via OpenAI-compatible HTTP API (`llama.cpp`/`llama-server`, `vLLM`, `Ollama`) for air-gapped finding evaluation and next-action suggestions without leaving the customer network, keeping automated notes strictly separated from the signed chain of custody; available both as a software module (bring your own local LLM) and as a turnkey dedicated hardware appliance.
+  - The `v2.0.0` core remains fully open under `AGPL-3.0-only` and focused exclusively on Linux.
+- [ ] **Optional hardware key protection (TPM 2.0)** for agent signing keys and formal stakeholder-specific SSVC policy trees per host group.
+- [ ] **GPU monitoring expansion:** Attach to NVIDIA driver tracepoints to detect unauthorized crypto-mining.

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="580" viewBox="0 0 1220 580">
+  <rect x="0" y="0" width="1220" height="580" fill="#ffffff" />
+  <rect x="0" y="0" width="1220" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="160" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="108.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">DIRETÓRIOS E ENTREGA</text>
+  <text x="200" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Mapa de Diretórios e Regra de Entrega de Arquivos Personalizados</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Nenhum arquivo personalizado é enviado pelo servidor aos agentes: toda entrega ocorre pelo gerenciador de configuração da organização</text>
+  <line x1="28" y1="68" x2="1192" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="92" width="1172" height="58" rx="8" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.7" />
+  <text x="610" y="114" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.0" font-weight="bold" fill="#1b5e20">Gerenciador de Configuração da Organização (RPM / DEB, Ansible, Salt, Uyuni)</text>
+  <text x="610" y="136" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">Canal único aprovado para entregar config.yaml, regras YARA (.yar/.yara), datastreams SCAP personalizados, chaves públicas e certificados aos hosts</text>
+  <rect x="24" y="192" width="560" height="326" rx="8" fill="#f8fbff" stroke="#1565c0" stroke-width="1.6" />
+  <rect x="24" y="192" width="560" height="28" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="304" y="210" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f4c81">Host Linux Monitorado (Agente)</text>
+  <rect x="40" y="232" width="528" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.4" />
+  <rect x="40" y="232" width="528" height="26" rx="5" fill="#eef6ff" stroke="#1565c0" stroke-width="1.2" />
+  <text x="304.0" y="249" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">/etc/sys-inspector/ (Config e Chaves)</text>
+  <text x="50" y="276" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- config.yaml (0640) e public_key.pem</text>
+  <text x="50" y="293" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- ca_cert, client_cert, client_key (0600)</text>
+  <text x="50" y="310" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- auth_token_file / enroll_token_file (0600)</text>
+  <rect x="40" y="326" width="528" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.4" />
+  <rect x="40" y="326" width="528" height="26" rx="5" fill="#eef6ff" stroke="#1565c0" stroke-width="1.2" />
+  <text x="304.0" y="343" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Personalizados (Entregues pelo Gestor)</text>
+  <text x="50" y="370" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- YARA: forensics.yara.rules_dir (.yar/.yara)</text>
+  <text x="50" y="387" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- SCAP: /usr/share/xml/scap/ssg/content/</text>
+  <text x="50" y="404" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- OVAL local opcional: daemon.scap.oval_file</text>
+  <rect x="40" y="420" width="528" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.4" />
+  <rect x="40" y="420" width="528" height="26" rx="5" fill="#eef6ff" stroke="#1565c0" stroke-width="1.2" />
+  <text x="304.0" y="437" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">/var/lib/sys-inspector/ e /usr/lib/</text>
+  <text x="50" y="464" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- sys_inspector.db (fila local SQLite)</text>
+  <text x="50" y="481" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- acquired/ (0700, cópias 0400) e scap/ (.xz)</text>
+  <text x="50" y="498" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- /usr/lib/sys-inspector/base_trace.bpf.o</text>
+  <rect x="636" y="192" width="560" height="326" rx="8" fill="#fafaf9" stroke="#0f4c81" stroke-width="1.6" />
+  <rect x="636" y="192" width="560" height="28" rx="6" fill="#dbeafe" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="916" y="210" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f4c81">Servidor Central (Painel, Ingestão e Bases)</text>
+  <rect x="652" y="232" width="528" height="86" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.4" />
+  <rect x="652" y="232" width="528" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />
+  <text x="916.0" y="249" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">/etc/sys-inspector/ (Segredos 0600)</text>
+  <text x="662" y="276" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- config.yaml, private_key.pem, pgpass</text>
+  <text x="662" y="293" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- server_cert.pem / server_key.pem</text>
+  <text x="662" y="310" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- agent_ca_*.pem, auth-secret.key, siem-ca.pem</text>
+  <rect x="652" y="326" width="528" height="86" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.4" />
+  <rect x="652" y="326" width="528" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />
+  <text x="916.0" y="343" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">/var/lib/sys-inspector/ (Estado e Bases)</text>
+  <text x="662" y="370" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- sys_inspector.db (ou PG /var/lib/pgsql/data)</text>
+  <text x="662" y="387" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- vuln/ (OVAL, EPSS, KEV + manifesto)</text>
+  <text x="662" y="404" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- controles/ (CTID, OLIR, D3FEND + manifesto)</text>
+  <rect x="652" y="420" width="528" height="86" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.4" />
+  <rect x="652" y="420" width="528" height="26" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2" />
+  <text x="916.0" y="437" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Backup e Arquivamento Frio (CLI)</text>
+  <text x="662" y="464" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- --backup &lt;PASTA&gt;: .tar.gz (0600) + SHA-256</text>
+  <text x="662" y="481" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- --archive-cold &lt;PASTA&gt;: .tar.gz + lápide</text>
+  <text x="662" y="498" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">- Destino externo/WORM escolhido pelo operador</text>
+  <line x1="304" y1="150" x2="304" y2="192" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="304.0,192.0 300.1,185.0 307.9,185.0" fill="#2e7d32" />
+  <text x="414.0" y="175.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Entrega de arquivos personalizados</text>
+  <line x1="916" y1="150" x2="916" y2="192" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="916.0,192.0 912.1,185.0 919.9,185.0" fill="#2e7d32" />
+  <text x="1008.0" y="175.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Provisionamento e segredos</text>
+  <line x1="610" y1="226" x2="610" y2="510" stroke="#c62828" stroke-width="1.6" stroke-dasharray="6,4" />
+  <rect x="588" y="336" width="44" height="24" rx="4" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="610" y="352" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.0" font-weight="bold" fill="#b71c1c">X</text>
+  <rect x="24" y="532" width="1172" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="553" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Padrão operacional: regras YARA locais, datastreams SCAP e arquivos de segredo são gerenciados exclusivamente por RPM/DEB, Ansible, Salt ou Uyuni.</text>
+</svg>

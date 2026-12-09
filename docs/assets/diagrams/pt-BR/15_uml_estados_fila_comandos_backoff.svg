@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="560" viewBox="0 0 1220 560">
+  <rect x="0" y="0" width="1220" height="560" fill="#ffffff" />
+  <rect x="0" y="0" width="1220" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="125" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="90.5" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">ESTADOS + FLUXO</text>
+  <text x="165" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Fila Fechada de Comandos e Controle de Fluxo (Backpressure e Backoff)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Esquerda: máquina de estados de agent_commands (commands.py) | Direita: contrapressão e backoff exponencial (ingest.py / outbox.py)</text>
+  <line x1="28" y1="68" x2="1192" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="92" width="620" height="404" rx="8" fill="#f5f9ff" stroke="#1565c0" stroke-width="1.6" stroke-dasharray="5,4" />
+  <rect x="24" y="92" width="620" height="28" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="334.0" y="110" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#1565c0">1. Máquina de Estados da Fila Fechada (commands.py)</text>
+  <circle cx="64" cy="188" r="8" fill="#0f172a" />
+  <line x1="72" y1="188" x2="175" y2="188" stroke="#1565c0" stroke-width="1.4" />
+  <polygon points="175.0,188.0 168.0,191.9 168.0,184.1" fill="#1565c0" />
+  <text x="122" y="178" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#1565c0">enqueue()</text>
+  <text x="122" y="204" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#1565c0">[4 ações, max 10]</text>
+  <rect x="175" y="166" width="130" height="44" rx="8" fill="#fff8e1" stroke="#f57f17" stroke-width="1.4" />
+  <text x="240.0" y="191.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">PENDING</text>
+  <rect x="445" y="166" width="130" height="44" rx="8" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.4" />
+  <text x="510.0" y="191.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">SENT</text>
+  <rect x="46" y="306" width="150" height="44" rx="8" fill="#eceff1" stroke="#546e7a" stroke-width="1.4" />
+  <text x="121.0" y="331.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#0f172a">CANCELLED</text>
+  <rect x="255" y="398" width="130" height="44" rx="8" fill="#ffebee" stroke="#c62828" stroke-width="1.4" />
+  <text x="320.0" y="423.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">FAILED</text>
+  <rect x="460" y="398" width="130" height="44" rx="8" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.4" />
+  <text x="525.0" y="423.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">DONE</text>
+  <line x1="305" y1="188" x2="445" y2="188" stroke="#1565c0" stroke-width="1.4" />
+  <polygon points="445.0,188.0 438.0,191.9 438.0,184.1" fill="#1565c0" />
+  <text x="375.0" y="180.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1565c0">take_for(uuid) [check-in]</text>
+  <polyline points="545,166 545,144 475,144 475,166" fill="none" stroke="#6a1b9a" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="475.0,166.0 471.1,159.0 478.9,159.0" fill="#6a1b9a" />
+  <text x="510" y="137" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#6a1b9a">sem retorno &gt; 420 s (reentrega)</text>
+  <polyline points="205,210 205,262 121,262 121,306" fill="none" stroke="#546e7a" stroke-width="1.4" />
+  <polygon points="121.0,306.0 117.1,299.0 124.9,299.0" fill="#546e7a" />
+  <text x="126" y="253" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#546e7a">cancel() / clear_pending()</text>
+  <polyline points="265,210 265,315 300,315 300,398" fill="none" stroke="#c62828" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="300.0,398.0 296.1,391.0 303.9,391.0" fill="#c62828" />
+  <text x="274" y="290" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#c62828">idade &gt; 3600 s (TTL)</text>
+  <line x1="525" y1="210" x2="525" y2="398" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="525.0,398.0 521.1,391.0 528.9,391.0" fill="#2e7d32" />
+  <text x="533.0" y="300.0" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">report(ok=True, uuid)</text>
+  <polyline points="475,210 475,345 345,345 345,398" fill="none" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="345.0,398.0 341.1,391.0 348.9,391.0" fill="#c62828" />
+  <text x="410" y="336" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#c62828">report(ok=False) ou &gt; 600 s (STUCK)</text>
+  <circle cx="121" cy="378" r="8" fill="#ffffff" stroke="#0f172a" stroke-width="2" />
+  <circle cx="121" cy="378" r="4" fill="#0f172a" />
+  <line x1="121" y1="350" x2="121" y2="370" stroke="#546e7a" stroke-width="1.4" />
+  <polygon points="121.0,370.0 117.1,363.0 124.9,363.0" fill="#546e7a" />
+  <circle cx="320" cy="470" r="8" fill="#ffffff" stroke="#0f172a" stroke-width="2" />
+  <circle cx="320" cy="470" r="4" fill="#0f172a" />
+  <line x1="320" y1="442" x2="320" y2="462" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="320.0,462.0 316.1,455.0 323.9,455.0" fill="#c62828" />
+  <circle cx="525" cy="470" r="8" fill="#ffffff" stroke="#0f172a" stroke-width="2" />
+  <circle cx="525" cy="470" r="4" fill="#0f172a" />
+  <line x1="525" y1="442" x2="525" y2="462" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="525.0,462.0 521.1,455.0 528.9,455.0" fill="#2e7d32" />
+  <rect x="668" y="92" width="528" height="404" rx="8" fill="#fffaf2" stroke="#ef6c00" stroke-width="1.6" stroke-dasharray="5,4" />
+  <rect x="668" y="92" width="528" height="28" rx="6" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="932.0" y="110" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#ef6c00">2. Backpressure (ingest.py) e Backoff (outbox.py)</text>
+  <rect x="688" y="134" width="488" height="100" rx="6" fill="#ffffff" stroke="#ef6c00" stroke-width="1.4" />
+  <rect x="688" y="134" width="488" height="28" rx="5" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="932.0" y="152" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Backpressure no Servidor (grant_slots)</text>
+  <text x="699" y="180" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- backlog &lt; 200: concede max(1, 10 // agentes)</text>
+  <text x="699" y="197" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- backlog &gt;= 200: granted=false, retry_after=60 s</text>
+  <text x="699" y="214" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Evita que um host com fila cheia monopolize o servidor</text>
+  <rect x="688" y="250" width="488" height="230" rx="6" fill="#ffffff" stroke="#c62828" stroke-width="1.4" />
+  <rect x="688" y="250" width="488" height="28" rx="5" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="932" y="268" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">Backoff Exponencial no Agente (outbox.py)</text>
+  <text x="932" y="294" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#b71c1c">delay = min(5 * 2^(falhas - 1), 300) s</text>
+  <line x1="708" y1="432" x2="1156" y2="432" stroke="#94a3b8" stroke-width="1.2" />
+  <rect x="718" y="426.0" width="46" height="6.0" rx="3" fill="#ef6c00" stroke="#ef6c00" stroke-width="1.0" />
+  <text x="741.0" y="421.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">5 s</text>
+  <text x="741.0" y="447" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">#1</text>
+  <rect x="782" y="426.0" width="46" height="6.0" rx="3" fill="#ef6c00" stroke="#ef6c00" stroke-width="1.0" />
+  <text x="805.0" y="421.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">10 s</text>
+  <text x="805.0" y="447" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">#2</text>
+  <rect x="846" y="424.53333333333336" width="46" height="7.466666666666667" rx="3" fill="#ef6c00" stroke="#ef6c00" stroke-width="1.0" />
+  <text x="869.0" y="419.53333333333336" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">20 s</text>
+  <text x="869.0" y="447" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">#3</text>
+  <rect x="910" y="417.06666666666666" width="46" height="14.933333333333334" rx="3" fill="#ef6c00" stroke="#ef6c00" stroke-width="1.0" />
+  <text x="933.0" y="412.06666666666666" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">40 s</text>
+  <text x="933.0" y="447" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">#4</text>
+  <rect x="974" y="402.1333333333333" width="46" height="29.866666666666667" rx="3" fill="#ef6c00" stroke="#ef6c00" stroke-width="1.0" />
+  <text x="997.0" y="397.1333333333333" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">80 s</text>
+  <text x="997.0" y="447" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">#5</text>
+  <rect x="1038" y="372.26666666666665" width="46" height="59.733333333333334" rx="3" fill="#ef6c00" stroke="#ef6c00" stroke-width="1.0" />
+  <text x="1061.0" y="367.26666666666665" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">160 s</text>
+  <text x="1061.0" y="447" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">#6</text>
+  <rect x="1102" y="320.0" width="46" height="112.0" rx="3" fill="#c62828" stroke="#c62828" stroke-width="1.0" />
+  <text x="1125.0" y="315.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">300 s</text>
+  <text x="1125.0" y="447" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">#7</text>
+  <text x="932" y="468" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#2e7d32">Sucesso zera falhas e delay = 0 s</text>
+  <rect x="24" y="510" width="1172" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="530" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Deduplicação em dois lados: o servidor recusa comando duplicado em PENDING/SENT e o agente usa ExecutionLedger para não repetir execução após reentrega.</text>
+</svg>

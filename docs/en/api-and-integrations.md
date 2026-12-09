@@ -1,0 +1,149 @@
+# Public API and SIEM/SOAR Integrations Reference
+
+> Complete specification of Sys-Inspector `v2.0.0` integration interfaces: read-only public REST API (`/api/pub/v1/`), asynchronous Syslog CEF output (RFC 5424), STIX 2.1 threat intelligence export, OCSF 1.1 events (JSON Lines), CASE/UCO forensic provenance (JSON-LD with `DigitalSignatureInfoFacet`), SBOM (CycloneDX 1.5 and SPDX 2.3), Prometheus metrics (`/metrics`), and sanitized alerts.
+
+**Language / Idioma:** English | [Português](../pt-BR/api-e-integracoes.md)
+
+| Field | Value |
+| --- | --- |
+| Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
+| Author | Mario Luz |
+| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
+| Document version | `2.0` |
+| Date | 2026-12-08 |
+| Status | Under review (`v2.0.0`) |
+
+## Version history
+
+| Version | Date | Author | Changes |
+| --- | --- | --- | --- |
+| 2.0 | 2026-12-08 | Mario Luz | Creation of the Public API and Integrations Reference for `v2.0.0` (`a887d8a`), covering `/api/pub/v1/`, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO (`DigitalSignatureInfoFacet`), SBOM, Prometheus `/metrics`, and external alerts. |
+
+## Related documents
+
+The table below guides consultation of complementary documents covering security, reporting, and networking.
+
+| Document | Relationship to this reference |
+| --- | --- |
+| [Reporting Engine Catalog and Architecture](reporting-engine.md) | Details the `stix`, `ocsf`, and `case_uco` exchange reports within the 28 items of `src/reports/`. |
+| [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | Documents the RBAC model, access log (`acessos.py`), mandatory TLS, and HTTP controls applied to the APIs. |
+| [Infrastructure, Requirements, Networking, Directories, and Sizing Guide](infrastructure-requirements-and-sizing.md) | Lists ports (`8080`/`8443`, `514`, `443`) and secret file paths (`siem.ca_file`, `notify.telegram_token_file`). |
+
+---
+
+## Table of contents
+
+1. [Read-only public REST API (`/api/pub/v1/`)](#1-read-only-public-rest-api-apipubv1)
+2. [Syslog CEF output for SIEM (RFC 5424)](#2-syslog-cef-output-for-siem-rfc-5424)
+3. [Exchange exporters: STIX 2.1, OCSF 1.1, CASE/UCO, and SBOM](#3-exchange-exporters-stix-21-ocsf-11-caseuco-and-sbom)
+4. [Prometheus metrics (`/metrics`)](#4-prometheus-metrics-metrics)
+5. [Sanitized external alerts (Telegram and Webhook)](#5-sanitized-external-alerts-telegram-and-webhook)
+6. [Limits and planned evolution (upcoming releases (Open Core))](#6-limits-and-planned-evolution-upcoming-releases-open-core)
+7. [References](#7-references)
+
+---
+
+## 1. Read-only public REST API (`/api/pub/v1/`)
+
+Implemented in `src/controllers/api_publica.py`, the public API exposes JSON data exclusively over HTTPS (`TLS >= 1.2`) in **read-only** mode. There is no public endpoint for triggering commands or changing configuration.
+
+### 1.1 Authentication, RBAC, and access auditing
+
+- **Personal token:** every request requires the `Authorization: Bearer si_<token>` header. Tokens are created and revoked by the user on the `/conta` page and inherit the full RBAC role (`auditor`, `analista`, or `admin`) of the owning account.
+- **Mandatory nominal trail:** every query that decrypts capture content (such as `/captures/<id>` and `/findings`) writes a `SHA-256`-chained entry to `src/core/acessos.py`, identical to web dashboard reads.
+- **Protection limits:** `LIMITE_PADRAO = 50`, `LIMITE_MAXIMO = 500`, `HOSTS_POR_CONSULTA = 50` (prevents bulk decryption in a single call), and `JANELA_PADRAO = 86400` seconds (`24` hours).
+
+### 1.2 Available endpoints
+
+The table below specifies the four routes under `/api/pub/v1/`.
+
+| Method and Route | Query parameters | JSON response |
+| --- | --- | --- |
+| `GET /api/pub/v1/hosts` | None | List of known hosts, UUID, labels, last contact, and status of the latest capture. |
+| `GET /api/pub/v1/captures` | `agent`, `since`, `until`, `limit` (`<= 500`) | Capture metadata for the requested time window (without decrypting payloads). |
+| `GET /api/pub/v1/captures/<id>` | None | Metadata and normalized list of findings for the specific capture (records access in `acessos.py`). |
+| `GET /api/pub/v1/findings` | `agent`, `min_severity` (`Info`, `Low`, `Medium`, `High`, `Critical`) | Findings from the latest capture of each filtered host (up to `50` hosts per query; records access in `acessos.py`). |
+
+**Example query using `curl`:**
+
+```bash
+curl -sS --cacert /etc/sys-inspector/server_cert.pem \
+  -H "Authorization: Bearer si_SEU_TOKEN" \
+  "https://127.0.0.1:8443/api/pub/v1/findings?min_severity=High"
+```
+
+---
+
+## 2. Syslog CEF output for SIEM (RFC 5424)
+
+Implemented in `src/core/saida_cef.py` and disabled by default (`siem.enabled: false`), this output forwards findings in **CEF** (*Common Event Format*) over Syslog RFC 5424 to corporate SIEMs (QRadar, ArcSight, Splunk, Wazuh, Graylog, Sentinel via collector).
+
+Configuration resides in the `siem:` block of `/etc/sys-inspector/config.yaml`:
+
+```yaml
+siem:
+  enabled: true
+  host: "siem.exemplo.interno"
+  port: 514
+  protocol: "tls"          # udp, tcp or tls
+  min_severity: "Medium"   # Low, Medium, High or Critical
+  repeat_window: 3600      # deduplication of the same finding on the same host (s)
+  facility: "local4"
+  ca_file: "/etc/sys-inspector/siem-ca.pem"
+  verify_tls: true
+```
+
+Delivery runs on a dedicated asynchronous queue (`1,000` events in memory) so it never blocks agent ingestion. When the SIEM is unreachable, the server applies exponential backoff from `5 s` up to `300 s` and tracks overflow drops in the `siem_events_dropped_total` metric (exposed on `/metrics` and on the `/saude` page).
+
+---
+
+## 3. Exchange exporters: STIX 2.1, OCSF 1.1, CASE/UCO, and SBOM
+
+In addition to the REST API and Syslog CEF, Sys-Inspector `v2.0.0` exports standardized artifacts via the dashboard, reporting engine (`src/reports/`), and CLI (`--report`):
+
+| Standard | File format | Module / Route or CLI | Primary purpose |
+| --- | --- | --- | --- |
+| **OASIS STIX 2.1** | JSON (`bundle`) | `src/exporters/stix.py` / `--report stix --report-format stix` | Exchange of indicators and multi-host findings for TIP platforms (MISP, OpenCTI). |
+| **OCSF 1.1** | JSON Lines (`.jsonl`) | `src/reports/` / `--report ocsf --report-format ocsf` | Structured event ingestion into modern SIEMs and security data lakes. |
+| **CASE / UCO** | JSON-LD | `src/reports/` / `--report case_uco --report-format case_uco` | Forensic provenance of captures, `SHA-256` digests, verified signatures, and RFC 3161 timestamps (`DigitalSignatureInfoFacet`) for DFIR tools. |
+| **SBOM (CycloneDX 1.5 / SPDX 2.3)** | JSON with `purl` | `src/core/sbom.py` / `/sbom/<uuid>` and `/pacotes/<uuid>` | Per-host software inventory (`pkg:rpm` and `pkg:deb`) for vulnerability management and supply chain tracking. |
+
+---
+
+## 4. Prometheus metrics (`/metrics`)
+
+The `src/core/metricas.py` module exposes operational metrics in **Prometheus** text format (also compatible with OpenTelemetry Collector) on the `GET /metrics` route of the HTTPS server. Published indicators include:
+
+- Agent status (active, inactive, alerts by severity).
+- Ingestion queue health, processed captures, and rejected captures.
+- SIEM queue health (`siem_events_dropped_total`).
+- Counters for the asynchronous RFC 3161 timestamping queue (when `custody.tsa.enabled: true`).
+
+The same consolidated view appears in human-readable form on the `/saude` page.
+
+---
+
+## 5. Sanitized external alerts (Telegram and Webhook)
+
+The `src/core/notify.py` module sends immediate notifications to Telegram or HTTPS webhooks whenever a capture records a finding of relevant severity (`Medium` or higher) or an automatic escalation. For privacy and security:
+
+- **Strict sanitization:** external messages always omit process command lines, environment variables, file excerpts, and raw payloads, sending only host, severity, finding title, and a link to `network.public_url`.
+- **Secrets in dedicated files (`0600`):** the Telegram token and chat ID are preferably read from dedicated files (`notify.telegram_token_file` and `notify.telegram_chat_file`) outside `config.yaml`.
+
+---
+
+## 6. Limits and planned evolution (upcoming releases (Open Core))
+
+In `v2.0.0`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). Bidirectional and proprietary connectors (active MISP API integration, automated ticket creation in ticketing systems, and bidirectional SOAR orchestration) are planned as optional modules starting in **upcoming releases (Open Core)**.
+
+---
+
+## 7. References
+
+- **RFC 5424 (The Syslog Protocol):** <https://datatracker.ietf.org/doc/html/rfc5424>
+- **OASIS STIX 2.1 Specification:** <https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html>
+- **Open Cybersecurity Schema Framework (OCSF 1.1):** <https://schema.ocsf.io/>
+- **CASE / UCO (Cyber-investigation Analysis Standard Expression):** <https://caseontology.org/>
+- **OWASP CycloneDX 1.5 Specification:** <https://cyclonedx.org/specification/overview/>
+- **SPDX 2.3 Specification (ISO/IEC 5962:2021):** <https://spdx.github.io/spdx-spec/v2.3/>
+- **Prometheus Exposition Formats:** <https://prometheus.io/docs/instrumenting/exposition_formats/>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="560" viewBox="0 0 1180 560">
+  <rect x="0" y="0" width="1180" height="560" fill="#ffffff" />
+  <rect x="0" y="0" width="1180" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="97" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="76.5" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">RISK SCALES</text>
+  <text x="137" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">CVSS v3.1/v4.0, EPSS and Contextual Signals in Prioritization (vulndb.py)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Why a CVE with CVSS 7.5 in use can reach IMMEDIATE priority while an idle CVSS 8.8 goes to PLAN</text>
+  <line x1="28" y1="68" x2="1152" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="92" width="1132" height="114" rx="7" fill="#f8fafc" stroke="#334155" stroke-width="1.3" />
+  <text x="42" y="114" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">1. CVSS v3.1 / v4.0 Scale (FIRST, 0.0 to 10.0) and CVSS_ALTO = 7.0 cutoff</text>
+  <rect x="42.0" y="132" width="43.84" height="34" rx="0" fill="#cbd5e1" stroke="#334155" stroke-width="1.1" />
+  <text x="63.92" y="153" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.5" font-weight="bold" fill="#334155">0.0</text>
+  <rect x="85.84" y="132" width="383.59999999999997" height="34" rx="0" fill="#dcfce7" stroke="#15803d" stroke-width="1.1" />
+  <text x="277.64" y="146" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#15803d">Low</text>
+  <text x="277.64" y="160" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#15803d">0.1 to 3.9</text>
+  <rect x="469.44" y="132" width="328.80000000000007" height="34" rx="0" fill="#fef3c7" stroke="#b45309" stroke-width="1.1" />
+  <text x="633.84" y="146" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#b45309">Medium</text>
+  <text x="633.84" y="160" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#b45309">4.0 to 6.9</text>
+  <rect x="798.24" y="132" width="219.20000000000002" height="34" rx="0" fill="#ffedd5" stroke="#c2410c" stroke-width="1.1" />
+  <text x="907.84" y="146" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#c2410c">High</text>
+  <text x="907.84" y="160" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#c2410c">7.0 to 8.9</text>
+  <rect x="1017.44" y="132" width="120.55999999999996" height="34" rx="0" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.1" />
+  <text x="1077.72" y="146" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#b91c1c">Critical</text>
+  <text x="1077.72" y="160" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#b91c1c">9.0 to 10.0</text>
+  <line x1="798.24" y1="124" x2="798.24" y2="176" stroke="#b91c1c" stroke-width="2.4" />
+  <text x="798.24" y="193" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.6" font-weight="bold" fill="#b91c1c">CVSS_ALTO = 7.0 cutoff (promotes to HIGH if in_use)</text>
+  <rect x="24" y="222" width="1132" height="106" rx="7" fill="#f8fafc" stroke="#334155" stroke-width="1.3" />
+  <text x="42" y="244" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">2. EPSS Scale (FIRST, 30-day exploitation probability) and EPSS_PROVAVEL = 0.1 cutoff</text>
+  <rect x="42" y="262" width="340" height="30" rx="0" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.1" />
+  <text x="212" y="281" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#0369a1">0.00 to 0.09 (&lt; 10% in 30 days): low statistical risk</text>
+  <rect x="382" y="262" width="756" height="30" rx="0" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.1" />
+  <text x="760" y="281" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#b91c1c">0.10 to 1.00 (10% to 100% in 30 days): probable exploitation -&gt; IMMEDIATE if in_use</text>
+  <line x1="382" y1="254" x2="382" y2="300" stroke="#b91c1c" stroke-width="2.4" />
+  <text x="382" y="316" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="bold" fill="#b91c1c">EPSS_PROVAVEL = 0.1 cutoff (configurable)</text>
+  <text x="42" y="354" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">3. Practical comparison on the same host (vulndb.prioridade)</text>
+  <rect x="24" y="366" width="552" height="118" rx="6" fill="#fff8f8" stroke="#c62828" stroke-width="1.4" />
+  <rect x="24" y="366" width="552" height="28" rx="5" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="300.0" y="384" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">CVE A (openssl) -&gt; IMMEDIATE Priority</text>
+  <text x="36" y="414" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- CVSS 7.5 (High) | EPSS 0.42 (42% &gt;= 10%) | KEV: no</text>
+  <text x="36" y="432" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- in_use: YES (loaded in RAM) | listening: 0.0.0.0:443</text>
+  <text x="36" y="450" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Result: in_use AND EPSS &gt;= 0.1 -&gt; IMMEDIATE</text>
+  <rect x="604" y="366" width="552" height="118" rx="6" fill="#f4fbf4" stroke="#2e7d32" stroke-width="1.4" />
+  <rect x="604" y="366" width="552" height="28" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="880.0" y="384" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">CVE B (libfoo) -&gt; PLAN Priority</text>
+  <text x="616" y="414" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- CVSS 8.8 (High, above CVE A) | EPSS 0.02 (2% &lt; 10%)</text>
+  <text x="616" y="432" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- in_use: NO (idle package on disk) | KEV: no</text>
+  <text x="616" y="450" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Result: not in use and not in KEV -&gt; PLAN</text>
+  <rect x="24" y="504" width="1132" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="525" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Note: CWE comes from the CISA KEV catalog (ler_kev); SUSE OVAL supplies CVSS v3/v4, severity and RPM version trees.</text>
+</svg>

@@ -1,0 +1,615 @@
+# Forensic Methodology, Capture Methods, and Chain of Custody
+
+> Auditable technical specification of kernel instrumentation mechanisms (eBPF), static collectors, risk bitmask, directed acquisition, cryptographic chain of custody, independent verification, false positives, and methodological limitations of Sys-Inspector.
+
+**Language / Idioma:** English | [Português](../pt-BR/metodologia-forense-e-captura.md)
+
+| Field | Value |
+| --- | --- |
+| Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
+| Author | Mario Luz |
+| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
+| Document version | `2.1` |
+| Date | 2026-12-08 |
+| Status | Under review (`v2.0.0`) |
+
+## Revision History
+
+| Version | Date | Author | Changes |
+| --- | --- | --- | --- |
+| 1.0 | 2026-11-30 | Mario Luz | Initial specification based on direct inspection of the source code (`v1.4.1`) with six SVG visual diagrams (`pt-BR` and `en-US`). |
+| 1.1 | 2026-11-30 | Mario Luz | Technical expansion: individual catalog of eBPF probes and kernel guards, internal collector details, `src/core/risk.py` bit table, JSON examples, offline verification, false positives, and links to the ADR Catalog. |
+| 1.2 | 2026-11-30 | Mario Luz | Origin of event codes (Section 2.1) and `S1` to `S5` layers (Section 3.4); three-level explanation of the risk bitmask with `07_vis_bitmask_risco.svg` infographic and powers `2^n` (Section 4); architectural origin of each acquisition limit (Section 5); complete breakdown of severity, confidence, and custody scales (Section 7). |
+| 1.3 | 2026-11-30 | Mario Luz | Exact origin, `1 << n` calculation, and immutability of bit values (Section 4); runnable step-by-step offline verification examples (Section 6.5); catalog of `Finding` emitters with concrete examples and explanatory prose in Sections 7.2 and 8.1 to 8.3. |
+| 1.4 | 2026-11-30 | Mario Luz | Adjusted bit count in Section 4 and descending severity ordering; navigation map in Section 1; `UDP/53` and `TCP/443` ports, `eventos_perdidos`, numerical escalation example, MD5 in `process_tree.py`, `rule_fleet_campaign`, `acquire_file()`/`_abre_regular()`, `ASSINATURA_NAO_CONFERIDA`, inputs in Section 6.5, `HTTP 200` (`duplicate`), and `acquired_at`. |
+| 1.5 | 2026-11-30 | Mario Luz | Corrected JSON path of `eventos_perdidos` in Section 2.3 (moved to the root field of the capture payload in `src/controllers/daemon_controller.py`). |
+| 2.0 | 2026-12-03 | Mario Luz | Synchronized to commit `648f7fc`: CO-RE eBPF engine as default (`backend_core.py`, `base_trace.bpf.c`) with BCC fallback (`backend.py`) and expansion from 37 to **44 probes** (`execveat`, `process_vm_writev`, `kexec_file_load`, `chmod`, `fchmodat`, `io_uring_setup`, `userfaultfd`); expansion from 28 to **31 risk bits** (`2^28` to `2^30`); inclusion of the **6 detection modules** in `src/detections/` (including YARA); host pre-validation (`requisitos.py`, exit code `78`); named access log (`acessos.py`) and two timestamps per fact (bitemporality). |
+| 2.1 | 2026-12-08 | Mario Luz | Synchronized to `v2.0.0` (`a887d8a`): expansion of `src/detections/` to **8 modules** (`VERSAO_DOS_MECANISMOS = "2026.12.2"`, adding `bit_setid.py` and `utilitario_renomeado.py`); server-side cryptographic verification of the agent's `rsa-pss-sha256` signature (`src/core/chaves_agentes.py`, `agent_signing_keys`, TOFU with proof of possession, and CLI `--register-agent-key`/`--approve-agent-key`/`--list-agent-keys`); optional external RFC 3161 timestamping (`src/core/carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`), `/custodia` screen, custody certificate, and CASE/UCO (`DigitalSignatureInfoFacet`). |
+
+---
+
+## Table of Contents
+
+1. [Forensic Scope and Architectural Principles](#1-forensic-scope-and-architectural-principles)
+2. [eBPF Kernel Instrumentation (CO-RE and BCC) and Between-Capture Surveillance](#2-ebpf-kernel-instrumentation-co-re-and-bcc-and-between-capture-surveillance)
+3. [Static Collectors, Internal Mechanisms, and Correlation](#3-static-collectors-internal-mechanisms-and-correlation)
+4. [Signal System and Risk Scoring](#4-signal-system-and-risk-scoring)
+5. [Directed Evidence Acquisition](#5-directed-evidence-acquisition)
+6. [Chain of Custody, Cryptography, Clock, Retention, and Offline Auditing](#6-chain-of-custody-cryptography-clock-retention-and-offline-auditing)
+7. [Finding Answer Contract and Domain Model](#7-finding-answer-contract-and-domain-model)
+8. [Order of Volatility (RFC 3227), False Positives, and Evasion Vectors](#8-order-of-volatility-rfc-3227-false-positives-and-evasion-vectors)
+9. [References](#9-references)
+
+---
+
+## 1. Forensic Scope and Architectural Principles
+
+Sys-Inspector performs distributed forensic collection and triage on Linux hosts. The architecture strictly separates two roles: the **agent**, running on the inspected host with outbound calls only (opening no listening port), and the **server**, responsible for receiving, verifying, storing, and rendering reports.
+
+Four architectural principles govern the capture method and prevent triage from producing unsupported conclusions. Each principle has a full record of context, discarded alternatives, and consequences in the [Public Architecture Decision Records (ADR)](architecture-decisions.md):
+
+- **Distributed and passive triage, without active response** ([decision D-024, passive forensic scope and modular detection](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)): the agent observes, collects, and preserves evidence without terminating processes, unloading kernel modules, or altering firewall rules, preserving the volatile state of the target until analyst intervention.
+- **Identify and direct, without mass collection** ([decision D-027, distributed host forensics](architecture-decisions.md#9-d-027-distributed-host-forensics-not-bench-analysis) and [decision D-032, directed acquisition](architecture-decisions.md#10-d-032-targeted-acquisition-limited-to-identifying-and-directing)): the tool does not perform full RAM acquisition (LiME) or full network traffic capture. It collects what is required to recognize the indicator, preserve a bounded sample under a declared budget, and refer the object for in-depth analysis off the host.
+- **Absence declared as data** ([decision D-020, three explicit states per field](architecture-decisions.md#5-d-020-every-field-always-visible-in-three-explicit-states)): every field, collector, and check explicitly distinguishes three states: observed value, checked with no occurrence ("nothing found"), and not measured (with the recorded reason). No collection error or disabled feature ever appears as absence of compromise.
+- **Separation between observed fact and heuristic** ([decision D-022, finding answer contract](architecture-decisions.md#6-d-022-finding-response-contract-as-the-product-backbone)): every finding declares its confidence level (`confirmed`, `probable`, or `heuristic`), its custody level (`none`, `metadata`, `hash`, or `full`), and, when applicable, a structured referral for complementary analysis (`referral`).
+
+![UML sequence diagram of the complete capture, custody, hybrid encryption, and server verification cycle](../assets/diagrams/en/01_uml_seq_captura_custodia.svg)
+
+The sequence above illustrates the end-to-end capture cycle: eBPF probes feed kernel events and maps to the agent engine (`src/core/engine.py`), which assembles the process tree, clock offset (`src/core/clock.py`), and static collectors (`src/collectors/manager.py`). Before encryption, `src/core/custody.py` computes the SHA-256 cryptographic digest over canonical JSON, chains the record to the previous digest from the same agent, and signs the block with the local RSA-3072 key. Next, `src/core/crypto.py` compresses and encrypts the payload with an ephemeral AES-256-GCM key wrapped in the analyst's RSA-4096 public key. The agent persists the encrypted bundle in the local SQLite queue (`src/core/outbox.py`) and releases the local copy only after server confirmation over HTTPS (`HTTP 201` `"received"` or `HTTP 200` `"duplicate"` on idempotent retry, per [decision D-033, HTTPS as the only transport](architecture-decisions.md#11-d-033-https-as-the-sole-transport-with-no-cleartext-path)).
+
+### 1.1 Where to Find Related Topics
+
+This document covers forensic methodology, capture mechanisms, and chain of custody. Operational, interface, corporate security, and integration topics are distributed across the remaining official documents in the suite:
+
+| Topic | Corresponding official document |
+| --- | --- |
+| Installation, `conf/config.yaml`, CLI, `systemd`, PostgreSQL, and keys | [Installation, Configuration, and Operations Guide](installation-configuration-guide.md) |
+| Web dashboard operation, reading the 6 tabs, pivots, and executive report | [Analyst and Web Interface Manual](report-interface.md) |
+| C4 architecture, STRIDE threat model, least privilege, RBAC, mTLS, TLS, and LGPD | [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) |
+| Mapping to ATT&CK, D3FEND, NIST, ISO, CIS/OpenSCAP, PCI DSS, and OVAL/CVSS/EPSS/KEV | [Standards, Frameworks, and Vulnerability Coverage Matrix](standards-compliance.md) |
+| Security teams (SOC, Blue, DFIR, Purple, Red, Green, Gray, and GRC) and use cases | [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) |
+| HTTP/public API routes and SIEM/SOAR exporters (OCSF, STIX, CASE/UCO, syslog) | [Public API and SIEM/SOAR Integrations Reference](api-and-integrations.md) |
+| Architectural decisions (`D-015` to `D-038`), context, and discarded alternatives | [Public Architecture Decision Records (ADR)](architecture-decisions.md) |
+
+## 2. eBPF Kernel Instrumentation (CO-RE and BCC) and Between-Capture Surveillance
+
+Runtime observation operates behind a unified probe-engine interface (`src/probes/backend.py` and `src/probes/selecao.py`), orchestrated by `src/core/engine.py` together with `src/core/vigilancia.py`. The **CO-RE (*Compile Once, Run Everywhere*) engine** (`src/probes/backend_core.py`, loading the precompiled `src/probes/core/base_trace.bpf.c` object via `libbpf` and kernel BTF) is the **default**, eliminating compilers and kernel headers on monitored hosts; the **BCC engine** (`src/probes/base_trace.c`, loaded by `src/probes/loader.py`) remains as a fallback for kernels without BTF. Before writing any key or database, `src/core/requisitos.py` validates that the host meets minimum requirements (Linux, Python `>= 3.6`, kernel `>= 4.1`, `root`, CO-RE or BCC engine) and exits with status code `78` when incompatible, preventing systemd restart loops.
+
+### 2.1 Technical Catalog of the 44 eBPF Probes
+
+Both the CO-RE object (`src/probes/core/base_trace.bpf.c`) and the fallback BCC code (`src/probes/base_trace.c`) maintain exact parity across **44 instrumentation points** in the Linux kernel: **27 syscall hooks** (`syscall__*`), **12 internal kernel function hooks** (`si_kp_*` and `si_kr_*`), and **5 tracepoints** (`TRACEPOINT_PROBE`).
+
+The **Event code** column reports the internal 1-byte identifier (`char type_id`), **defined by Sys-Inspector itself** in `src/probes/base_trace.c` and decoded by `NOME_DO_TIPO` in `src/core/vigilancia.py` (it is not an external Linux kernel code). Using a single ASCII character keeps the struct compact on the eBPF stack (512-byte limit) and drives the `si_pode_enviar()` function and `si_nivel` map in the kernel. The initial probes received mnemonic initials (`E` exec, `O` open, `R` read, `W` write, `N` network, `X` exit, `M` module, `L` listen, `A` accept, `P` ptrace, `B` bpf, `U` unlink, `K` kexec, `D` drop); later probes received distinct free ASCII letters (`S`, `G`, `Z`, `C`, `T`, `H`, `J`, `V`, `Q`, `Y`) purely to ensure uniqueness without code collision:
+
+- **`E, S, M, P, G, Z, B, C, T, K, L, U, H, J, V` (`TIPOS_SEGURANCA`):** low-frequency security events emitted outside capture windows in `hibrido` and `continuo` modes.
+- **`N, A, Q, Y`:** network, DNS, and TLS SNI events emitted outside capture windows only in `continuo` mode.
+- **`R, W, O` (`TIPOS_SOMADOS`):** file reads, writes, and opens, summed per PID (never recorded event by event outside capture windows).
+- **`X` (internal) and `D` (drop):** `X` (`sched_process_exit`) updates process lifecycle in the engine; `D` (`kfree_skb`) flags packet drops in addition to the aggregated counter in `tcp_drop_map`.
+- **`aggregated`:** counters summed directly in kernel `BPF_HASH` maps per PID (`net_bytes_sent`, `net_bytes_recv`, `tcp_retrans_map`, `tcp_drop_map`), without emitting individual per-packet events to the `perf` buffer.
+
+| Probe in `src/probes/base_trace.c` | Hook type | Event code | Extracted data and forensic purpose |
+| --- | --- | :---: | --- |
+| `syscall__execve` | syscall kprobe | `E` | PID, PPID, UID, `comm`, binary path, and up to 4 arguments via `args_events`; captures short-lived executions that exit before `/proc` scanning. |
+| `syscall__openat` | syscall kprobe | `O` | Path opened by the process; feeds active files inside the window and sums distinct paths per PID (cap 50) in continuous mode. |
+| `TRACEPOINT_PROBE(sched, sched_process_exit)` | tracepoint | `X` (internal) | Process exit; preserves context of ephemeral processes in the capture tree. |
+| `syscall__memfd_create` | syscall kprobe | `G` | Creation of an anonymous in-memory file descriptor (basis for fileless execution). |
+| `syscall__mprotect` | syscall kprobe | `Z` | Granting executable permission (`PROT_EXEC`) to memory pages at runtime. |
+| `syscall__ptrace` | syscall kprobe | `P` | Debugging or accessing memory of another PID (code injection or credential reading). |
+| `syscall__process_vm_readv` | syscall kprobe | `P` | Direct memory read from another process without `ptrace`. |
+| `syscall__bpf` | syscall kprobe | `B` | Invocation of `bpf()` by a process other than the agent itself (signal of a third-party eBPF program). |
+| `si_kp_commit_creds` | kprobe | `S` | Credential change (previous UID and new UID); input to the `root_sem_trocador` rule. |
+| `syscall__init_module` | syscall kprobe | `M` | Kernel module loading from an in-memory buffer. |
+| `syscall__finit_module` | syscall kprobe | `M` | Kernel module loading from a file descriptor. |
+| `syscall__kexec_load` | syscall kprobe | `K` | Loading a new kernel image without a full reboot (`Critical` severity). |
+| `syscall__setns` | syscall kprobe | `C` | Joining another namespace (primary indicator of container escape). |
+| `syscall__unshare` | syscall kprobe | `C` | Disassociating execution namespaces. |
+| `syscall__mount` | syscall kprobe | `T` | Filesystem mount operation (including `MS_BIND` after namespace switch). |
+| `syscall__pivot_root` | syscall kprobe | `T` | Changing the root filesystem (complements `setns`/`unshare` in container escapes). |
+| `si_kp_vfs_read` / `si_kr_vfs_read` | kprobe / kretprobe | `R` (aggregated) | Measures bytes read and duration via `io_start` and aggregates in `io_soma` (avoids perf buffer saturation). |
+| `si_kp_vfs_write` / `si_kr_vfs_write` | kprobe / kretprobe | `W` (aggregated) | Measures bytes written and duration via `io_start` and aggregates in `io_soma`. |
+| `si_kp_vfs_unlink` | kprobe | `U` | File removal with extraction of `dentry->d_name.name` (anti-forensic deletion signal). |
+| `si_kp_vfs_rename` | kprobe | `U` | File rename with extraction of source/destination name. |
+| `syscall__utimensat` | syscall kprobe | `H` | Access or modification timestamp alteration (`timestomping`, ATT&CK `T1070.006`). |
+| `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeroing or truncating a file while preserving its inode (common in log clearing, ATT&CK `T1070.002`). |
+| `syscall__mknodat` / `syscall__mknod` | syscall kprobe | `V` | Creation of a special file (block/character device, FIFO, or socket). |
+| `si_kp_tcp_v4_connect` / `si_kp_tcp_v6_connect` | kprobe | `N` | Outbound TCP connection (IPv4 and IPv6, guarded by `IS_ENABLED(CONFIG_IPV6)`). |
+| `syscall__bind` | syscall kprobe | `L` | Binding a socket to a local port (safe read from user-space pointer). |
+| `si_kr_inet_csk_accept` | kretprobe | `A` | Accepted inbound TCP connection (IPv4 and IPv6). |
+| `si_kp_udp_sendmsg` | kprobe | `Q` | Captures DNS queries in packets sent to `UDP/53` (`dport != 53` filter in kernel) via dedicated `dns_events` channel. |
+| `si_kp_tcp_sendmsg` | kprobe | `Y` | Extracts the SNI (Server Name Indication) field from TLS ClientHello on connections to `TCP/443` (`dport != 443` filter in kernel) via `tls_rascunho` and `tls_events`. |
+| `TRACEPOINT_PROBE(net, net_dev_xmit)` | tracepoint | aggregated | Counts transmitted bytes per PID in `net_bytes_sent`. |
+| `TRACEPOINT_PROBE(net, netif_receive_skb)` | tracepoint | aggregated | Counts received bytes per PID in `net_bytes_recv`. |
+| `TRACEPOINT_PROBE(tcp, tcp_retransmit_skb)` | tracepoint | aggregated | Counts TCP retransmissions per PID in `tcp_retrans_map`. |
+| `TRACEPOINT_PROBE(skb, kfree_skb)` | tracepoint | `D` / aggregated | Counts packet drops per PID in `tcp_drop_map` and emits event `D` with IPv4 header validation (`version == 4`, `ihl >= 5`). |
+| `syscall__execveat` | syscall kprobe | `E` | Program execution from an open file descriptor (basis for fileless execution via `memfd_create` + `AT_EMPTY_PATH`, ATT&CK `T1620`). |
+| `syscall__process_vm_writev` | syscall kprobe | `P` | Direct write to another process's memory without `ptrace` (cross-process code injection). |
+| `syscall__kexec_file_load` | syscall kprobe | `K` | Loading a new kernel image from an open file descriptor (complement to `kexec_load`). |
+| `syscall__chmod` / `syscall__fchmodat` | syscall kprobe | `V` | File permission modification monitoring activation of `setuid`/`setgid` bits (ATT&CK `T1548.001`). |
+| `syscall__io_uring_setup` | syscall kprobe | `B` | Creation of an asynchronous `io_uring` ring (can perform I/O outside traditional synchronous syscalls and is a recurring kernel exploit vector). |
+| `syscall__userfaultfd` | syscall kprobe | `B` | Registration of a user-space page fault handler (primitive used in kernel exploit race conditions). |
+
+### 2.2 Kernel Version Compatibility
+
+The code in `src/probes/base_trace.c` uses conditional compilation directives (`#if LINUX_VERSION_CODE`) validated across kernels from `5.3.18` through `6.4+` to handle internal Linux kernel signature changes without breaking BCC loading:
+
+- **Kernels `< 5.5` vs `>= 5.5`:** switches between safe user-space and kernel-space read macros (`bpf_probe_read_user*` and `bpf_probe_read_kernel*` available from `5.5` onward).
+- **Kernels `>= 5.2` and `>= 5.8`:** adapts network function signatures and internal headers.
+- **Kernels `>= 5.12`:** adjusts `vfs_unlink` and `vfs_rename` signatures (introduction of `struct user_namespace` / `struct mnt_idmap`).
+- **Kernels `< 6.0` vs `>= 6.0` (`SI_SO_VETOR`) and `>= 6.4`:** handles evolution of `struct iov_iter` used in DNS (`udp_sendmsg`) and TLS SNI (`tcp_sendmsg`) extraction.
+- **`#if IS_ENABLED(CONFIG_IPV6)`:** guards IPv6 structure access on kernels compiled without IPv6 support.
+
+### 2.3 Architecture of the 13 BPF Maps and Loss Accounting
+
+The 13 BPF maps separate event transport, aggregated counters, and filtering control inside the kernel itself:
+
+- **4 `BPF_PERF_OUTPUT` buffers:** `events`, `args_events`, `dns_events`, and `tls_events`. All four channels register the `_evento_perdido` callback (`lost_cb` in `src/core/engine.py`) protected by a concurrency lock to count any event dropped by the kernel during bursts. The engine temporarily returns the counter in the surveillance dictionary and `src/controllers/daemon_controller.py` moves it (`bloco.pop("eventos_perdidos", 0)`) to the root `eventos_perdidos` field of the next capture payload, resetting the accumulator after collection. When `eventos_perdidos > 0`, the analyst knows transient `perf` buffer saturation occurred and that the absence of a specific event in that interval cannot be interpreted as inactivity.
+- **6 `BPF_HASH` tables:** `io_start` (keyed by `u64 pid_tgid`, avoiding cross-thread race conditions), `io_soma` (cap of 10,240 entries aggregating read and write I/O per process), `net_bytes_sent`, `net_bytes_recv`, `tcp_retrans_map`, and `tcp_drop_map`.
+- **2 `BPF_PERCPU_ARRAY` maps:** `args_rascunho` and `tls_rascunho`, used as per-CPU scratch buffers to stay within the eBPF verifier's 512-byte stack limit.
+- **1 `BPF_ARRAY` map:** `si_nivel` (2 `u32` slots), defining in the kernel which events may be emitted outside capture windows.
+
+### 2.4 Probe Operating Modes and Trigger-Based Escalation
+
+To eliminate silent loss of volatile events between periodic windows without generating excess volume on idle hosts, `src/core/vigilancia.py` implements three modes configurable via `daemon.probe_mode`:
+
+| Mode (`daemon.probe_mode`) | Level in `si_nivel` outside window | Events recorded outside window | Cost and visibility |
+| --- | :---: | --- | --- |
+| `captura` | `0` (`NIVEL_NADA`) | No events emitted outside the window. | Lowest cost; the report explicitly states that the interval between captures was not observed. |
+| `hibrido` (default) | `1` (`NIVEL_SEGURANCA`) | 15 low-frequency types (`ESMPGZBCTKLUHJV`): exec, credential change, kernel module, foreign memory read, `memfd`, executable memory, `bpf()`, namespace, `mount`/`pivot_root`, `kexec_load`, listening socket, unlink/rename, timestamp change, `truncate`, and `mknod`. | Balances low volume with continuous observation of critical security actions and escalation triggers. |
+| `continuo` | `2` (`NIVEL_TUDO`) | The 15 hybrid types plus 4 network types (`NAQY`: outbound connection, accepted connection, DNS, and TLS SNI), as well as disk I/O and opened files (`RWO`) summed per process. | Highest continuous coverage; I/O and opened files are never stored event by event, being aggregated per PID. |
+
+The `Vigilancia` accumulator enforces strict caps with drop accounting: `MAX_REGISTROS = 5000` individual records between two captures, `MAX_PROCESSOS_SOMADOS = 2000` aggregated processes in continuous mode, and `MAX_ARQUIVOS_POR_PROCESSO = 50`. Any excess increments `descartados` or `somados_descartados` and appears in the block collected by the next capture.
+
+![UML activity diagram of eBPF probe modes, si_nivel filtering, and trigger-based escalation](../assets/diagrams/en/02_uml_ativ_sondas_vigilancia.svg)
+
+In `hibrido` or `continuo` mode, each recorded event is evaluated against six trigger rules (`REGRAS` in `src/core/vigilancia.py`):
+
+1. `modulo_de_kernel`: module load (`init_module` or `finit_module`).
+2. `kexec`: call to `kexec_load`.
+3. `memoria_alheia`: `ptrace` or `process_vm_readv` targeting another process.
+4. `root_sem_trocador`: transition from non-zero UID to `uid_novo == 0` outside the closed list `TROCADORES_CONHECIDOS` (`sudo`, `su`, `pkexec`, `sshd`, `login`, `systemd`, `cron`, `crond`, `atd`, `polkitd`, `doas`, `run0`, `systemd-logind`, `passwd`, `dbus-daemon`, and equivalents).
+5. `executavel_inseguro`: execution of a binary from `/tmp/`, `/dev/shm/`, `/var/tmp/`, or `/run/user/`.
+6. `conta_alterada`: execution of an account management tool (`useradd`, `usermod`, `userdel`, `groupadd`, `groupmod`, `groupdel`, `chpasswd`, `adduser`, `deluser`, `newusers`, `vipw`, `vigr`).
+
+When a rule fires, the `Escalada` controller schedules a full capture with a default duration of `30` seconds, subject to three guards against collection storms: minimum interval between escalations (`min_interval = 120` s), maximum captures in the same chain (`max_chain = 3`), and maximum chain window (`chain_window = 3600` s). If an escalation capture reveals at least one new finding of severity `Medium` or higher, the chain advances up to the cap; without a new finding, `encerrar_cadeia()` resets the counter. When the cap is reached, `teto_atingido` records the refusal in the capture.
+
+**Numerical escalation timeline example:** at `t = 0 s`, an execution in `/tmp/dropper` triggers `executavel_inseguro`; the agent runs escalation `1 of 3` (`30 s`) and detects a new `High` finding, keeping the chain open. At `t = 60 s`, another trigger is held back until `min_interval` (`120 s`) elapses. At `t = 120 s`, escalation `2 of 3` runs; if no new `Medium+` finding appears, `encerrar_cadeia()` resets the counter to `0`. If new `Medium+` findings continue to appear through escalation `3 of 3` (at `t = 240 s`), a 4th request within the same `3600 s` window is refused and recorded in `teto_atingido` with the refused trigger and timestamp.
+
+## 3. Static Collectors, Internal Mechanisms, and Correlation
+
+During each capture window, the agent combines kernel data with read-only static collectors orchestrated by `src/collectors/manager.py` (`collect_findings()`).
+
+### 3.1 Process Tree (`src/collectors/process_tree.py`)
+
+Builds the full hierarchy by `PPID`, unifying processes observed in `/proc` with short-lived processes captured by eBPF probes. For each node, it records `exe_path`, command line (`cmd`), MD5 hash of the executable read from `/proc/<pid>/exe` (used solely as a fast legacy identifier in the process tree; all cryptographic custody verification and directed acquisition use SHA-256 exclusively), SSH origin context, `sudo` user, `tmux` session, container identity via `cgroup` (Docker/Podman), and CPU/I/O/network metrics. Finally, it performs depth-first recursive aggregation (`aggregate_stats`), propagating alerts and network drops from children to ancestors (`tree_max_score` and `tree_has_alert`) so no signal in a child process goes unnoticed when the tree is collapsed.
+
+### 3.2 Persistence (`src/collectors/persistence.py`) and Package Provenance (`src/collectors/integrity.py`)
+
+The persistence collector enumerates eleven independent surfaces: `_collect_systemd_units`, `_collect_cron`, `_collect_startup_scripts`, `_collect_user_shell_init`, `_collect_sudoers`, `_collect_ld_preload`, `_collect_kernel_modules`, `_collect_udev_rules`, `_collect_pam_modules`, `_collect_authorized_keys`, and `_collect_immutable_files`. Baseline items remain at `Info` severity; severity increases only on concrete indicators (execution from writable directories, world-writable permissions, hidden names, recent modification, or tampering relative to the owning package).
+
+File provenance and integrity are verified by `src/collectors/integrity.py` with per-capture caching (`clear_cache()`) and a `10`-second timeout per query:
+
+- **Owner identification (`package_owner`):** resolves symlinks via `os.path.realpath()` (needed for units in `/etc/systemd/system` pointing to `/usr/lib/systemd/system`), queries `rpm -qf` first, and if no RPM owner exists, tries `dpkg -S` automatically testing `usrmerge` variants (`/bin/` against `/usr/bin/`, `/sbin/`, `/lib/`, `/lib64/`).
+- **Tampering verification (`verify_file` and `parse_verify_line`):** runs `rpm -Vf` exclusively when the file belongs to the RPM database (avoiding false positives on Debian/Ubuntu hosts). The parser handles the `SM5DLUGTP <type> <path>` format, including files flagged `%config` (`c`), `%doc` (`d`), `%ghost` (`g`), `%license` (`l`), `%readme` (`r`), and the `missing` state (file removed from disk). When no verifiable package manager is available, it returns `verified: None` without downgrading severity.
+
+### 3.3 Hidden Processes and Threads (`src/collectors/hidden.py`)
+
+The method cross-checks independent sources rather than trusting a single listing:
+
+- **Adaptive PID range (`limite_da_faixa`):** reads `/proc/sys/kernel/pid_max` and `/proc/sys/kernel/ns_last_pid`, setting the upper bound to the largest of `65536`, `ns_last_pid + 4096`, and `maior_visivel + 4096` (capped at `pid_max`). Flooring by `maior_visivel` guarantees coverage even after PID wraparound.
+- **Full task inventory (`_tarefas_conhecidas`):** reads PIDs from `/proc` and all threads in `/proc/<pid>/task/`. If `/proc` is unreadable, it returns `None` and aborts comparison without emitting false positives.
+- **Direct kernel probe (`_pid_existe`):** calls `os.kill(pid, 0)` for every PID absent from `_tarefas_conhecidas`. Both success and `errno.EPERM` confirm the process exists in the kernel scheduler; only `ESRCH` indicates absence.
+- **Two-round confirmation (`CONFIRMACOES = 2`):** both `find_hidden_pids()` and `find_hidden_threads()` (which compares the `Threads:` field in `/proc/<pid>/status` against `len(os.listdir("/proc/<pid>/task"))`) require the discrepancy to persist across two successive reads, filtering out processes or threads spawned or exiting during the scan. For confirmed hidden PIDs, `_detalhe(pid)` attempts direct reads of `cmdline`, `comm`, `status`, and `exe` (often still readable when hiding only hooks `/proc` directory listing).
+
+### 3.4 Five-Layer Rootkit Indicators (`src/collectors/rootkit.py`)
+
+Instead of relying on static signatures, the collector structures analysis into five independent layers, identified internally in `src/collectors/rootkit.py` as **`S1` through `S5`** (Sys-Inspector's own numbering for the five detection signals, not POSIX signals or external kernel codes; all functions accept a `raiz` parameter for unit tests over synthetic directory trees):
+
+- **Layer `S1` (post-boot module load):** reads the modification time (`mtime`) of `/sys/module/<name>` (when the kernel created the module object in `sysfs`) and compares it with `btime` in `/proc/stat` (boot time). When loading occurs past the `300`-second startup grace period (`FOLGA_DE_BOOT_S`), it records `loaded_at`, `boot_time`, and `seconds_after_boot` at `Low` severity, because on-demand drivers (USB, filesystems) also load late legitimately.
+- **Layer `S2` (module without owning package):** locates the `.ko` file for the loaded module (using a per-capture `-`/`_` normalized index and `srcversion` match between `/sys/module/<name>/srcversion` and `modinfo`) and queries the package manager to distinguish official distribution modules from standalone or DKMS modules.
+- **Layer `S3` (user-space hijacking via `/etc/ld.so.preload`):** reads `/etc/ld.so.preload`, checks package provenance of each listed library (including unpackaged or tampered libraries), and invokes `Acquirer` for directed sample preservation when enabled.
+- **Layer `S4` (kernel `taint` flags):** reads the global mask in `/proc/sys/kernel/tainted` and each module's individual marker in `/sys/module/<name>/taint`, decoding bits per `Documentation/admin-guide/tainted-kernels.rst` (`O` out-of-tree, `E` unsigned, `P` proprietary, and related flags), alongside `srcversion` and the on-disk `.ko` SHA-256.
+- **Layer `S5` (discrepancy across kernel module lists):** cross-references three independent kernel sources: `/proc/modules` (used by `lsmod`), `/sys/module` (considering only modules with `initstate`, excluding built-in modules), and `/proc/kallsyms` (symbols annotated with `[name]`). Filters out annotations belonging to `ftrace` trampolines and eBPF programs in `/proc/kallsyms` to avoid false positives caused by the agent itself. A mismatch between `/sys/module` and `/proc/modules` receives `confirmed` confidence; a mismatch originating only from `/proc/kallsyms` receives `probable`. This is the only layer capable of detecting an actively hidden kernel module.
+
+### 3.5 Memory Forensics (`src/collectors/memory_forensics.py`)
+
+Operates strictly read-only on `/proc/<pid>/maps` and `/proc/<pid>/exe`, without pausing the process:
+
+- **Writable and executable regions (`find_wx_regions`):** identifies mappings with simultaneous `w` and `x` flags (`rwxp`). For processes that generate code dynamically by design (`GERADORES_DE_CODIGO`: `java`, `python`, `node`, `chrome`, `firefox`, `mono`, `dotnet`, `ruby`, `perl`, `php`, `wine`, `qemu`), the finding is retained at reduced severity with the reason explicitly declared.
+- **Binary replacement or deletion (`check_executable_backing`):** compares the target of `/proc/<pid>/exe` (including the ` (deleted)` suffix) and the `inode` mapped in `/proc/<pid>/maps` against `os.stat(caminho).st_ino` on disk. When the path carries ` (deleted)` and a new file exists at the same path, the finding distinguishes active replacement (`replaced: True`) from simple deletion.
+- **Libraries outside standard directories (`find_foreign_libraries`):** flags libraries loaded from outside `/lib`, `/lib64`, `/usr/lib`, `/usr/lib64`, `/usr/local/lib`, and `/opt`, recording owner, permissions, and `Acquirer` integration.
+
+### 3.6 Local Accounts, Kernel Posture, and Process Security (`host_posture.py` and `process_security.py`)
+
+- **Local accounts (`host_posture.py`):** parses `/etc/passwd` and `/etc/shadow` with a `16 MiB` cap (`MAX_BASE_DE_CONTAS`), discarding any trailing truncated line and setting `truncated`. Flags duplicate UID `0`, system accounts (`UID < 1000`, excluding `root`, `sync`, `shutdown`, `halt`) with interactive shells, and empty-password accounts. For privacy, only account status (has password, locked, no password) is extracted from `/etc/shadow`; no password hash enters the capture.
+- **Kernel hardening posture (`host_posture.py`):** reads 10 `sysctl` parameters (`kernel.kptr_restrict`, `kernel.dmesg_restrict`, `kernel.yama.ptrace_scope`, `kernel.unprivileged_bpf_disabled`, `kernel.modules_disabled`, `kernel.kexec_load_disabled`, `kernel.randomize_va_space`, `fs.protected_hardlinks`, `fs.protected_symlinks`, `crypto.fips_enabled`), plus Kernel Lockdown, active LSMs (`AppArmor`/`SELinux`), and `/proc/cmdline`.
+- **Per-process security (`process_security.py`):** reads `/proc/<pid>/environ` (`64 KiB` cap, values truncated to `300` characters) retaining **exclusively** 8 risk variables (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `PYTHONPATH`, `PROMPT_COMMAND`, `BASH_ENV`, `HISTFILE`, `HISTSIZE`) and discarding all other variables (preventing application secret leakage). Decodes `CapEff`, `NoNewPrivs`, and `Seccomp` from `/proc/<pid>/status` for 9 high-impact capabilities (`CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_SETUID`, `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_SYS_MODULE`, `CAP_SYS_PTRACE`, `CAP_SYS_ADMIN`, `CAP_BPF`), assigning `High` to root-equivalent capabilities and `Low` when only network capabilities are present. Compares all 6 namespaces (`user`, `mnt`, `net`, `pid`, `ipc`, `uts`) against PID 1 with a `30`-second cache.
+
+### 3.7 Package, System, and Network Inventory (`packages.py` and `system_inventory.py`)
+
+- **`packages.py`:** collects the RPM or DPKG package inventory (with cache invalidation based on package database `mtime` and recording of the signing key), maps which package files are opened or mapped by active processes (`arquivos_em_uso`), and cross-references listening sockets (`ler_sockets_em_escuta`) for server-side vulnerability prioritization.
+- **`system_inventory.py`:** collects OS details, CPU model (x86_64, ARM64, s390x, POWER), memory, hierarchical disk/partition/LVM/mount topology, all FQDNs and IP addresses (including PtP/VPN tunnels), full IPv4 and IPv6 routing tables (`/proc/net/route`, `/proc/net/ipv6_route`), ARP cache (`/proc/net/arp`), and interfaces in promiscuous mode (`/sys/class/net/*/flags`, `IFF_PROMISC` bit).
+
+### 3.8 Per-Collector Outcomes and Finding Correlation
+
+Each collector records its result in the `desfecho` list using one of three states ([decision D-038, active verification and per-collector outcomes](architecture-decisions.md#13-d-038-active-custody-verification-and-per-collector-outcome)): `concluido`, `falhou` (with reason truncated to 200 characters), or `nao executado` (for example, when the capture has no process tree).
+
+During final assembly, `correlate_findings_with_processes()` links findings to captured processes through three paths: PID declared in `target` (`pid:NNNN`) or `evidence["pid"]`, path referenced in `evidence["reference"]` matching `exe_path` or `cmd`, and exact match between `target` and `exe_path`.
+
+On the server, `src/core/correlation.py` combines normalized events (ordered by `corrected_ts`) through four deterministic rules:
+
+- `rule_active_c2`: process in a writable directory or interpreter with an outbound connection and a `High` or greater risk signal.
+- `rule_persistence_after_activity`: creation of a persistence mechanism within the `300`-second window (`JANELA_RELACAO`) after suspicious execution on the same host.
+- `rule_fleet_campaign`: fires a `High` finding when the same path in a writable directory (`_e_caminho_gravavel`) appears in `EV_PROCESS_START` or `EV_FINDING` events across **2 or more** distinct `agent_uuid` values. Example: if `/tmp/.kworker` appears on agents `uuid-A` and `uuid-B`, the rule emits `"Mesmo artefato observado em 2 hosts"`, shifting response from local containment to searching for a common vector.
+- `rule_attack_chain`: progression spanning at least `3` distinct tactics (`MIN_TATICAS_CADEIA`) ordered along the canonical 12-tactic MITRE ATT&CK sequence.
+
+### 3.9 Pluggable Detection Modules (`src/detections/`, set `2026.12.2`)
+
+Following the principle of modular detection decoupled from the core engine ([decision D-024](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)), `src/detections/__init__.py` discovers and runs independent modules adhering to an explicit contract (`META` with `nome`, `versao`, `descricao`, `custo` in `("captura", "ocioso")`, `precisa`, `motor_minimo`, and `emite`, plus `detectar(contexto)`). Each module carries its own version, is recorded in `collector_outcome` (`concluido`, `nao executado`, `recusado`, or `falhou`), and never brings down other modules on error. The table below catalogs the **8 active modules** in set `VERSAO_DOS_MECANISMOS = "2026.12.2"`.
+
+| Module (`src/detections/`) | Cost | Emitted ATT&CK techniques | What it detects |
+| --- | :---: | --- | --- |
+| `bit_setid.py` | `captura` | `T1548.001` | Activation of the `setuid` or `setgid` bit (`SETID_BIT`) by a process that is not a package manager installed in a system directory. |
+| `contas_e_chaves.py` | `ocioso` | `T1136.001`, `T1098.004` | Account created, UID changed, or SSH public key added to `authorized_keys` since the previous capture (light enough to run during idle heartbeats). |
+| `credenciais.py` | `captura` | `T1552.004`, `T1555`, `T1555.003` | Opening of a private key, keyring, or password store by an executable other than the credential's owning program. |
+| `fuga_de_conteiner.py` | `captura` | `T1611` | Container-originated process performing namespace change (`setns`/`unshare`), mount (`mount`), root replacement (`pivot_root`), or kernel module load. |
+| `primeira_execucao.py` | `captura` | Dynamic (heuristic) | Executable observed for the first time in the host's local history (state persisted in `estado_dir`). |
+| `shell_reverso.py` | `captura` | `T1059.004` | Command interpreter (`sh`, `bash`, `dash`, `zsh`, `python`, `perl`, and equivalents) with standard input (`fd 0`) or standard output (`fd 1`/`fd 2`) connected to a network socket. |
+| `utilitario_renomeado.py` | `captura` | `T1036.003` | System binary copied under another name and executed outside standard program directories, identified by size and `SHA-256` (non-blocking open, regular-file check on descriptor, and bounded read). |
+| `yara_arquivos.py` | `captura` | Per YARA rules | Disabled by default (`forensics.yara.enabled: false`); applies `.yar`/`.yara` rules deployed locally on the host (`forensics.yara.rules_dir`, no upload via web dashboard, requires `yara-python`) solely to executables of flagged processes or binaries in writable directories, under caps `max_files = 50`, `max_mb = 20`, and `timeout_s = 10`. |
+
+Complementing the agent's chain of custody, the server maintains the `SHA-256`-chained named access log (`src/core/acessos.py`), recording timestamp, authenticated user, origin, route, and action on every capture decryption, and event records carry **two timestamps per fact** (when the event occurred and when it was observed in the capture, reducing chronological ambiguity during investigations).
+
+## 4. Signal System and Risk Scoring
+
+The `anomaly_score` field stored on each process **is neither a score nor a sum of severities**: it is a **bitmask** interpreted exclusively by `src/core/risk.py`. Because this integer is often misread as a conventional score, the explanation below progresses from the intuitive concept to the exact computation rule:
+
+1. **Switchboard analogy (introductory level):** imagine a strip of 31 switches numbered in the order they were installed. Each switch turns an independent lamp on or off (a yes/no question, such as "ran from `/tmp`?" or "is the process a zombie?"). The switch number (`1`, `2`, `4`, `8`, ..., `128`, ..., `1073741824`) is **only its position on the strip**, reflecting the historical order in which the signal entered the project, and **never** the weight or severity of the alert.
+2. **Binary representation and bitwise operators (technical level):** in computing, each switch occupies one binary position (`2^n`). When two signals fire together, the agent combines their positions with bitwise `OR` (`|`), producing a single compact integer for storage and database indexing. To determine which signals are active, `risk.decode(score)` tests each bit with bitwise `AND` (`score & bit`). Thus `2 | 8 = 10` (`00001010` in binary) unambiguously encodes the signals at positions `2^1` (`unsafe_exec`) and `2^3` (`deleted_exe`).
+3. **Deterministic classification rule (`risk.level` in `src/core/risk.py`):**
+   - Negative integers are clamped to `0` (preventing false multi-bit readings in two's complement).
+   - Base severity is the **highest individual severity** among active signals.
+   - **Coincidence escalation rule:** when **two or more signals** of severity `Medium` or higher (`NIVEL_MINIMO_PARA_ESCALAR`) coincide on the same process, severity rises by one step (capped at `Critical`). `Info` or `Low` signals (such as `cred_change`, `zombie`, or `net_error`) never trigger escalation.
+   - **Unknown bits (`unknown_bits`):** any set bit absent from the `SINAIS` table is preserved and displayed in the interface as an unrecognized signal rather than silently dropped.
+
+![Visual guide to the risk bitmask: why anomaly_score 10 is Critical while 128 is Info](../assets/diagrams/en/07_vis_bitmask_risco.svg)
+
+**Where numbers like `16777216` (`pivot_root`) come from and why they are fixed:** each decimal value in the table is the mathematical result of `2` raised to the bit position (`1 << n` in binary shift). For example, `16777216` is exactly `2^24` (`1 << 24`, or `0x01000000` in hexadecimal). It was not chosen because it is "large" or to indicate severity; `pivot_root` received position `2^24` solely because bits `2^0` through `2^8` already belonged to the earliest signals (`unsafe_lib` through `immutable`), `2^9` through `2^21` were taken by the initial batch of eBPF probes (`cred_change` through `dns_query`), and `2^22` through `2^24` entered in the next batch (`tls_sni`, `mount_op`, `pivot_root`), followed by `2^25` through `2^27` (`time_change`, `file_truncated`, `special_file`). **Every constant is fixed and immutable by architectural decision:** because historical captures store the raw integer in the database, altering or reusing a bit position would break retroactive decoding of previously collected evidence.
+
+The table below lists all **31 risk bits** defined in `src/core/risk.py` (exponents `2^0` through `2^30`, inclusive), **ordered by descending individual severity** (`Critical` down to `Info`, not ascending exponent), with their binary expression (`1 << n`), decimal value, and meaning:
+
+| Position (`1 << n`) | Decimal value | Key | Individual severity | What the signal indicates |
+| :---: | ---: | --- | :---: | --- |
+| `2^20` | `1048576` | `kexec_load` | `Critical` | Replacing the running kernel via `kexec_load` without a full reboot. |
+| `2^1` | `2` | `unsafe_exec` | `High` | Execution from `/tmp`, `/dev/shm`, or `/var/tmp`. |
+| `2^3` | `8` | `deleted_exe` | `High` | Executable binary deleted from disk while the process is still running (`T1070.004`). |
+| `2^10` | `1024` | `kmod_load` | `High` | Kernel module loading (`init_module` / `finit_module`). |
+| `2^13` | `8192` | `mem_access` | `High` | Reading or accessing another process's memory (`ptrace` / `process_vm_readv`). |
+| `2^15` | `32768` | `exec_mem_grant` | `High` | `mprotect` granted execution permission to a memory page. |
+| `2^16` | `65536` | `bpf_use` | `High` | `bpf()` call by a process other than the agent itself. |
+| `2^19` | `524288` | `ns_change` | `High` | Namespace switch (`setns` / `unshare`). |
+| `2^24` | `16777216` | `pivot_root` | `High` | Root filesystem replacement (`pivot_root`). |
+| `2^0` | `1` | `unsafe_lib` | `Medium` | Library loaded from outside standard system directories. |
+| `2^5` | `32` | `gpu_miner` | `Medium` | Mining pattern or anomalous GPU device usage. |
+| `2^8` | `256` | `immutable` | `Medium` | File with the immutable attribute (`+i`). |
+| `2^28` | `268435456` | `execveat` | `Medium` | Execution from an open file descriptor (`execveat`, ATT&CK `T1620`). |
+| `2^29` | `536870912` | `setid_bit` | `Medium` | Activation of `setuid` or `setgid` bit via `chmod`/`fchmodat` (ATT&CK `T1548.001`). |
+| `2^2` | `4` | `net_tool` | `Low` | Network transfer or tunneling utility (`netcat` and equivalents). |
+| `2^30` | `1073741824` | `kernel_primitive` | `Low` | Creation of `io_uring` or `userfaultfd` by the process. |
+| `2^6` | `64` | `net_error` | `Low` | TCP retransmissions or drops in the process or subtree. |
+| `2^11` | `2048` | `new_listener` | `Low` | Socket bound to a listening port via `bind()`. |
+| `2^12` | `4096` | `accepted_conn` | `Low` | Inbound TCP connection accepted via `inet_csk_accept`. |
+| `2^14` | `16384` | `memfd_create` | `Low` | Creation of an anonymous in-memory file descriptor. |
+| `2^17` | `131072` | `file_deleted` | `Low` | File removal (`vfs_unlink`). |
+| `2^18` | `262144` | `file_renamed` | `Low` | File rename (`vfs_rename`). |
+| `2^23` | `8388608` | `mount_op` | `Low` | `mount()` operation performed by the process. |
+| `2^25` | `33554432` | `time_change` | `Low` | File timestamp modification (`utimensat`, `T1070.006`). |
+| `2^26` | `67108864` | `file_truncated` | `Low` | File zeroing or truncation (`truncate`/`ftruncate`, `T1070.002`). |
+| `2^27` | `134217728` | `special_file` | `Low` | Special file creation (`mknod`/`mknodat`). |
+| `2^4` | `16` | `inspector` | `Info` | Process identified as an EDR/AV tool present on the host. |
+| `2^7` | `128` | `zombie` | `Info` | Terminated process awaiting status collection by its parent. |
+| `2^9` | `512` | `cred_change` | `Info` | UID change via `commit_creds` (common in `sudo`/`su`/services). |
+| `2^21` | `2097152` | `dns_query` | `Info` | DNS query captured in a UDP packet. |
+| `2^22` | `4194304` | `tls_sni` | `Info` | Server Name Indication (SNI) observed in TLS ClientHello. |
+
+## 5. Directed Evidence Acquisition
+
+The `src/core/acquisition.py` module implements directed acquisition (`Acquirer`), instantiated once per capture in `collect_findings()` so the byte budget never accumulates across runs ([decision D-015, preventing a silent agent](architecture-decisions.md#2-d-015-a-silent-agent-is-worse-than-a-terminated-agent) and [decision D-032, directed acquisition](architecture-decisions.md#10-d-032-targeted-acquisition-limited-to-identifying-and-directing)). Acquisition ships **disabled by default** (`forensics.acquisition.enabled: false`), because enabling it writes samples onto the inspected host.
+
+All limits in the table below are **configurable architectural defaults** in `conf/config.yaml` (`PADRAO` dictionary in `src/core/acquisition.py`), not limits imposed by the Linux kernel or external standards:
+
+| Parameter (`forensics.acquisition`) | Default value | Origin of limit | Purpose |
+| --- | ---: | --- | --- |
+| `enabled` | `false` | Operational safety architectural decision | Prevents an agent upgrade from writing files on the inspected host without explicit operator authorization. |
+| `excerpt_bytes` | `4,096` B (`4 KiB`) | Payload architectural decision | Sized to capture ELF headers (64 bytes), shellcode prologue, and initial readable Base64 strings without bloating store-and-forward transport. |
+| `hash_max_bytes` | `16,777,216` B (`16 MiB`) | I/O protection architectural decision | Prevents the agent from reading multi-gigabyte files on target disk just to compute SHA-256; above this cap, declares `hash_scope = "excerpt"`. |
+| `copy_max_bytes` | `262,144` B (`256 KiB`) | Architectural decision ([D-032](architecture-decisions.md#10-d-032-targeted-acquisition-limited-to-identifying-and-directing)) | Preserves a full copy (`CUSTODY_FULL`) of scripts, small libraries, and compact binaries without copying large artifacts on the host. |
+| `capture_max_bytes` | `4,194,304` B (`4 MiB`) | Containment architectural decision ([D-015](architecture-decisions.md#2-d-015-a-silent-agent-is-worse-than-a-terminated-agent)) | Prevents a host with hundreds of findings from multiplying the per-file cap and saturating disk or network; reset on every capture. |
+| `dir` | `/var/lib/sys-inspector/acquired` | Project FHS convention | Isolates preserved samples in a state directory with restricted permissions (`0700`; copies at `0400`). |
+
+![UML activity diagram of directed evidence acquisition, TOCTOU guards, budget, and hash scopes](../assets/diagrams/en/03_uml_ativ_aquisicao_dirigida.svg)
+
+To prevent an attacker from abusing the collector itself to hang the agent (for example, placing a FIFO in `/etc/ld.so.preload` or a mapped path), file opening combines two protection layers: first, `acquire_file()` performs an early rejection via `os.stat()` and `stat.S_ISREG` before opening the path; next, `_abre_regular()` closes the TOCTOU race condition by opening the file with `os.open(..., os.O_RDONLY | os.O_NONBLOCK)` (preventing indefinite blocking if the target was swapped for a FIFO) and revalidating `stat.S_ISREG` via `os.fstat(fd)` on the open descriptor (repeated when reopening for copy).
+
+The `_digere()` function computes SHA-256 and extracts the excerpt in a single pass, always declaring the exact hash scope in `hash_scope`:
+
+- `full`: the entire object was read within `hash_max_bytes`, and the SHA-256 identifies the complete object.
+- `excerpt`: the object exceeded `hash_max_bytes`; the SHA-256 covers only the `excerpt_bytes` excerpt.
+- `prefix`: the object had unknown size (`0`, such as `/proc` entries) and reading stopped at the cap.
+
+When a regular file fits within `copy_max_bytes` and the remaining budget, `acquire_file()` reopens the file with the same `_abre_regular()` guards, writes the copy named `<sha256[:16]>-<basename>` with mode `0400`, and computes `copy_sha256` over the bytes actually written. If the file changed on disk between the initial hash and the copy, the record sets `copy_mismatch: true`.
+
+For flagged memory regions (such as `rwxp` regions), `acquire_memory_region()` reads directly from `/proc/<pid>/mem` between start and end addresses without injecting a kernel module or pausing the process, returning level `CUSTODY_HASH` (without a full disk copy).
+
+## 6. Chain of Custody, Cryptography, Clock, Retention, and Offline Auditing
+
+Capture confidentiality protects content in transit and at rest, but alone does not prove integrity, origin, or completeness of the historical series. Sys-Inspector addresses these requirements across four coordinated layers (`src/core/custody.py`, `src/core/crypto.py`, `src/core/clock.py`, and `src/core/retention.py`).
+
+### 6.1 Custody Record and Persistent Agent Identity
+
+Before encryption, `build_for_capture()` normalizes the payload into canonical JSON (`canonical_bytes`: passing through `json.loads(json.dumps(payload, default=str))` followed by `json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")`) to ensure integer PID keys yield identical bytes before encryption and after decryption. It then builds the `CustodyRecord`:
+
+```json
+{
+  "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "previous_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+  "algorithm": "sha256",
+  "agent_uuid": "8c5d0b41-4c72-4a91-9f3a-1b8f2b1c9d01",
+  "collector_version": "2.0.0",
+  "captured_at": 1764496800.123,
+  "captured_at_utc": "2026-11-30T10:00:00Z",
+  "boot_id": "2c8a9ee1-71ba-4fe1-9df0-828b2c08c6b0",
+  "machine_id": "4f3e2d1c0b9a8f7e6d5c4b3a29181716",
+  "hostname": "srv-linux-01",
+  "case_id": "INC-2026-041",
+  "operator": "dfir-team",
+  "agent_key_fingerprint": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "agent_key_event": "existing",
+  "timestamp_authority": null,
+  "signature": "<base64-rsa-pss-sha256>",
+  "signature_algorithm": "rsa-pss-sha256"
+}
+```
+
+The agent's signing identity (**RSA-3072** pair, private key created with `os.open(..., 0o600)` from the first byte via `grava_privado()`) resides in the state directory alongside the local database and `.agent_id`, surviving package reinstalls or recreation of `/etc/sys-inspector`. If a legacy pair exists in the configuration directory, `ensure_agent_identity()` copies it while preserving the same fingerprint (`IDENTITY_MIGRATED`). Creating a new key (`IDENTITY_CREATED`) emits a log alert and is explicitly recorded in the capture. `collector_version` comes exclusively from `src/version.py` ([decision D-018, single source of truth for version](architecture-decisions.md#3-d-018-single-source-of-version)).
+
+### 6.2 Hybrid Encryption and Decompression Ceiling
+
+In `src/core/crypto.py`, `encrypt_data()` applies `zlib` compression (level 6, `SIZ1` prefix when it reduces size) prior to authenticated encryption with an ephemeral 256-bit random key in **AES-256-GCM** (12-byte IV). The session key is wrapped with the analyst's **RSA-4096** public key using **OAEP with MGF1-SHA256**. The stored envelope contains four Base64 fields:
+
+```json
+{
+  "enc_session_key": "<base64-rsa-4096-oaep-sha256(aes256_key)>",
+  "iv": "<base64-12-bytes-nonce>",
+  "ciphertext": "<base64-aes-256-gcm(SIZ1 + zlib(payload))>",
+  "tag": "<base64-16-bytes-gcm-auth-tag>"
+}
+```
+
+The agent never needs the analyst's private key, ensuring local storage without read capability on the inspected host. During server decryption (`decrypt_data()`), `descomprime_com_teto()` caps `zlib` decompression at `MAX_DESCOMPRIMIDO = 512 MiB` (`536,870,912` bytes), preventing a compromised agent from exploiting decompression bombs against server memory.
+
+### 6.3 Ingestion Verification, Series Verification, and Tombstone Retention
+
+![UML state diagram of agent signing identity, ingestion verification, and tombstone retention](../assets/diagrams/en/04_uml_estados_cadeia_custodia.svg)
+
+When storing each capture, the server executes `conferir_na_ingestao()`, evaluating four independent dimensions without ever silently discarding a problematic capture:
+
+- **Content:** `ok`, `divergente` (recomputed SHA-256 differs from `digest`), `falha ao decifrar` (server holds the private key, but decryption or GCM authentication failed), or `nao conferido (sem a chave do analista)`.
+- **Chain link:** `primeira captura` (`GENESIS` with no prior capture on the server), `ok` (`previous_digest` matches the previous `digest`), `cadeia reiniciada` (`GENESIS` received when the server already holds earlier captures), `anterior nao guardada aqui`, or `quebrado`.
+- **Key continuity:** `ok`, `chave nova declarada` (key change accompanied by `agent_key_event == "created"`), `trocada sem declaracao` (silent swap flagged as an issue), or `sem impressao digital`.
+- **Server-verified RSA-PSS signature (`src/core/chaves_agentes.py`):** starting in `v2.0.0`, the server maintains agent signing public keys in `agent_signing_keys` (rejecting RSA keys below `2048` bits or PEM files larger than `16 KiB`) and cryptographically verifies the `rsa-pss-sha256` signature upon ingestion. Registration occurs explicitly (`sys-inspector --mode server --register-agent-key <UUID> <PEM>`) or via trust on first use (`tofu`), requiring both the fingerprint in the custody record and proof of possession (valid signature with the submitted key). A key differing from the registered key **never replaces the previous one**: the capture is flagged as `key_mismatch`, the new key stays pending, and only an administrator can approve the swap (`--approve-agent-key <UUID>`, inspectable via `--list-agent-keys`).
+- **Optional external RFC 3161 timestamping (`src/core/carimbo_tempo.py`):** disabled by default (`custody.tsa.enabled: false`) to avoid external network dependency in isolated environments. When enabled, the server asynchronously timestamps the `SHA-256` of the custody record already signed by the agent (covering `digest`, `previous_digest` chain, and signature). The `TimeStampReq` is built in DER with no new dependencies, travels exclusively over TLS `1.2+` without redirects, enforces strict `nonce` matching in `TSTInfo` (rejecting malformed `TSTInfo` with `ErroDeCarimbo`), writes the token with mode `0600`, and supports offline verification of the `digest` and TSA signature via `openssl ts -verify`. Full status is displayed on the **Collection and Custody** tab, `/custodia`, the custody certificate (`src/reports/`), and **CASE/UCO** exports (`DigitalSignatureInfoFacet`).
+
+To validate the complete historical series, `conferir_serie()` combines `verify_chain()` with tracking of the last known fingerprint, detecting key swaps even when intermediate records lack a fingerprint.
+
+The retention policy (`src/core/retention.py`) operates in two modes declared in the report:
+
+- **`forensic`:** no payload is removed (`RetentionPolicy.apply()` returns `purged: 0`).
+- **`security` (default):** enforces three combined caps (`max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`), while never executing a raw `DELETE` on the `snapshots` table. The encrypted payload is replaced by the `TOMBSTONE` marker with a `purged_at` timestamp, preserving `digest`, `previous_digest`, `signature`, `agent_key_fingerprint`, and timestamps so the chain remains verifiable end to end.
+
+### 6.4 Clock Offset Measurement
+
+The `src/core/clock.py` module implements [decision D-019 (comparable time as a forensic requirement)](architecture-decisions.md#4-d-019-comparable-time-is-a-forensic-requirement): it queries `chronyc tracking` (`3`-second timeout) and records the offset in seconds (`offset > 0` means the host clock is ahead; `offset < 0`, behind). The corrected timestamp used in timelines and correlation is `corrected_ts = ts - offset`. Measurement explicitly distinguishes three states: measured non-zero, measured equal to `0.0` (`measured: true`), and unmeasured due to absent `chrony` (`measured: false`, `source: "unavailable"`).
+
+### 6.5 Reproducible Independent Verification Procedure (Offline Audit)
+
+To validate evidence without trusting the server interface, the auditor gathers three inputs:
+
+- **`payload.json`:** decrypted snapshot content, obtained on the server via `sys-inspector --decrypt-snapshot <ID>` (using the analyst's private key configured on the server; CLI operation details appear in the [Installation, Configuration, and Operations Guide](installation-configuration-guide.md)).
+- **`custody.json`:** `CustodyRecord` extracted from the custody column of the same snapshot in the server database (`SQLite` or `PostgreSQL`).
+- **`agent_public_key.pem`:** agent's RSA-3072 public key, obtained out-of-band from the inspected host's state directory (default `/var/lib/sys-inspector/agent_public_key.pem`, alongside the local database and `.agent_id`).
+
+With these three inputs in hand, four independent checks fully validate the artifact:
+
+1. **Verify the public key fingerprint:** export `agent_public_key.pem` to DER (`SubjectPublicKeyInfo`), compute SHA-256, and confirm equality with `agent_key_fingerprint`.
+
+```python
+import hashlib
+from cryptography.hazmat.primitives import serialization
+
+with open("agent_public_key.pem", "rb") as fh:
+    pub = serialization.load_pem_public_key(fh.read())
+der = pub.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+fingerprint = "sha256:" + hashlib.sha256(der).hexdigest()
+assert fingerprint == custody["agent_key_fingerprint"]
+```
+
+2. **Recompute the canonical payload digest:** apply JSON normalization (`json.loads(json.dumps(payload, default=str))`) and serialize with `sort_keys=True`, `separators=(",", ":")`, and `ensure_ascii=False` in UTF-8; confirm equality with `custody["digest"]`.
+
+```python
+import hashlib, json
+
+def canonical_bytes(obj):
+    normalized = json.loads(json.dumps(obj, default=str))
+    return json.dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+assert hashlib.sha256(canonical_bytes(payload)).hexdigest() == custody["digest"]
+```
+
+3. **Validate the RSA-PSS signature of the custody record:** remove exclusively `"signature"` and `"signature_algorithm"` from `CustodyRecord`, serialize the remaining dictionary with `canonical_bytes()`, and verify the Base64-decoded signature using **RSA-PSS** with `MGF1(SHA-256)` and `salt_length = PSS.MAX_LENGTH`.
+
+```python
+import base64
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
+
+unsigned = {k: v for k, v in custody.items() if k not in ("signature", "signature_algorithm")}
+sig = base64.b64decode(custody["signature"])
+pub.verify(
+    sig,
+    canonical_bytes(unsigned),
+    padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH),
+    hashes.SHA256(),
+)
+```
+
+4. **Audit completeness of the historical series (including tombstones):** order records chronologically per agent and check chaining from `GENESIS` (`64` zeros) as well as signing key continuity.
+
+```python
+GENESIS = "0" * 64
+last_fp = None
+for i, rec in enumerate(records):
+    expected_prev = GENESIS if i == 0 else records[i - 1]["digest"]
+    assert rec["previous_digest"] == expected_prev, f"chain break at index {i}"
+    fp = rec.get("agent_key_fingerprint")
+    if fp and last_fp and fp != last_fp:
+        assert rec.get("agent_key_event") == "created", f"undeclared key change at index {i}"
+    if fp:
+        last_fp = fp
+```
+
+## 7. Finding Answer Contract and Domain Model
+
+All Sys-Inspector collectors emit normalized occurrences following the `Finding` class (`src/core/findings.py`), preventing heuristics from being presented on the same footing as verified facts. The seven `Finding`-emitting modules in version `2.0.0` are:
+
+| Emitting module | Origin (`source`) | Concrete examples of emitted findings |
+| --- | --- | --- |
+| `src/collectors/persistence.py` | `persistence` | Systemd unit running from `/tmp`, world-writable `cron` entry, `sudoers` rule with `NOPASSWD`, suspicious line in `authorized_keys`. |
+| `src/collectors/hidden.py` | `heuristic` | `Processo ativo ausente da listagem de /proc (PID N)` (`High`, `probable`) and `Contagem de threads divergente no PID N` (`Medium`, `heuristic`). |
+| `src/collectors/rootkit.py` | `heuristic` | Module in `/sys/module` absent from `/proc/modules` (`S5`, `confirmed`), library in `/etc/ld.so.preload` outside any package (`S3`), `Kernel tainted por modulo de procedencia irregular` (`S4`). |
+| `src/collectors/memory_forensics.py` | `heuristic` | `rwxp` region in compiled binary (`High`, `probable`), executable replaced on disk (`High`, `probable`), library loaded outside system directories (`Medium`). |
+| `src/collectors/host_posture.py` | `heuristic` | Duplicate UID `0` account (`High`, `confirmed`), system account with interactive shell (`Medium`, `confirmed`), relaxed hardening `sysctl` (`Low`/`Medium`). |
+| `src/collectors/process_security.py` | `heuristic` | `LD_PRELOAD` or `LD_AUDIT` in process environment (`High`, `confirmed`), non-root account with `CAP_SYS_ADMIN` (`High`, `confirmed`), namespace divergence from PID 1. |
+| `src/core/correlation.py` | `heuristic` | `rule_active_c2`, `rule_persistence_after_activity`, `rule_fleet_campaign`, and `rule_attack_chain` (server-side conclusions derived over normalized events). |
+
+![UML class diagram of the forensic domain model and finding answer contract](../assets/diagrams/en/05_uml_classes_modelo_evidencia.svg)
+
+### 7.1 Unified Severity Scale (`SEVERITY_ORDER`)
+
+Every finding and every process decoded by `risk.py` uses the same five-level scale, governing both analyst queue prioritization and which findings trigger escalation and calendar markers:
+
+| Level (`rank`) | Technical classification criterion | Concrete examples across collectors | System behavior and expected action |
+| --- | --- | --- | --- |
+| **`Critical` (`4`)** | Strong evidence of active compromise, direct kernel alteration, or combination of multiple severe signals (`High` + coincidence). | `kexec_load`, severe hidden kernel module discrepancy, attack-chain correlation (`3+` tactics), deleted binary running from `/dev/shm` (`2 + 8`). | Top of queue, raises critical alert, enters escalation and calendars. Requires immediate triage and preservation before containment. |
+| **`High` (`3`)** | Direct indicator of an offensive technique without common routine explanation, or root-equivalent privilege without expected mediation. | Process hidden from `/proc`, `rwxp` region in compiled binary, binary replaced on disk, unpackaged `LD_PRELOAD`, duplicate UID `0`, `CAP_SYS_ADMIN` on non-root account. | Raises immediate attention (`NIVEL_ATENCAO = High`), enters escalation and calendars. Requires urgent analyst validation. |
+| **`Medium` (`2`)** | Relevant indicator that may have a legitimate operational explanation, requiring context cross-checking. | Library outside standard directories, immutable (`+i`) file in writable directory, thread count mismatch, disabled hardening parameter. | Floor for calendar change markers (delta, mismatch, warning), escalation chain continuation, and the coincidence rule in `risk.py`. |
+| **`Low` (`1`)** | Routine administrative activity that also participates in early attack or anti-forensic phases. | Module loaded more than 300 s after boot, `rwxp` in JIT process (`java`/`python`), network tool (`netcat`), new listening port, `utimensat`, `truncate`, TCP errors. | Visible in captures and filters; excluded from calendar deviation markers and escalation to avoid operational noise. |
+| **`Info` (`0`)** | Inventory, legitimate baseline, or contextual metadata without an isolated sign of anomaly. | Systemd units and cron jobs from intact packages, recorded DNS/SNI queries, isolated `cred_change`, `zombie` process, identified EDR/AV (`inspector`). | Serves as baseline and investigative context; omitted from calendar alert bands. |
+
+### 7.2 Confidence (`confidence`), Custody (`custody`), and Referral (`referral`) Scales
+
+In distributed forensic triage, severity alone does not suffice to guide decisions: a `High` finding emitted by a behavioral rule requires different handling from a `High` finding proven by a direct kernel discrepancy, just as an artifact whose full copy was preserved removes the need to return immediately to the host. The four complementary dimensions in the table below explicitly separate degree of certainty (`confidence`), what was preserved (`custody`), which external analysis closes the investigation (`referral`), and how the finding is tracked over time (`fingerprint`):
+
+| Dimension | Allowed values | Technical meaning and assignment criteria |
+| --- | --- | --- |
+| **`confidence`** | `confirmed`, `probable`, `heuristic` | `confirmed`: fact directly verified on disk, `/proc`, or `/sys` (e.g., `/sys/module` vs `/proc/modules` mismatch, duplicate UID `0`). `probable`: strong coherent indicator confirmed across multiple reads, still needing external confirmation (e.g., hidden PID across two rounds, anonymous `rwxp` region). `heuristic`: behavioral rule with known false positives (e.g., thread mismatch, network utility). |
+| **`custody`** | `none`, `metadata`, `hash`, `full` | `none`: nothing preserved from the object (e.g., purely volatile event or acquisition disabled). `metadata`: observed metadata only (path, permissions, owner, `mtime`, PID). `hash`: metadata + SHA-256 with declared `hash_scope` + Base64 excerpt (`<= 4 KiB`). `full`: metadata + SHA-256 + excerpt + full copy in `/var/lib/sys-inspector/acquired/` (`<= 256 KiB`, mode `0400`, with `copy_sha256`). |
+| **`referral`** | `analysis`, `reason`, `object` (or empty `{}`) | All three fields are mandatory together via `make_referral()`. Present when definitive proof requires analysis outside the agent's scope (e.g., memory dump of a specific PID); empty when triage closes the finding. |
+| **`fingerprint`** | SHA-256 truncated to 16 hex characters | Computed over `source|category|title|target`, stable across captures for deduplication and cross-host correlation. |
+
+Structural example of a complete `Finding` with directed acquisition and referral:
+
+```json
+{
+  "fingerprint": "a4f91c2e7b08d311",
+  "title": "Writable and executable memory region (PID 4182)",
+  "severity": "High",
+  "rank": 3,
+  "source": "heuristic",
+  "category": "memory",
+  "target": "pid:4182",
+  "description": "Compiled process holds an anonymous rwxp memory region.",
+  "evidence": {
+    "pid": 4182,
+    "region": "7f9a1c000000-7f9a1c020000",
+    "perms": "rwxp",
+    "size": 131072
+  },
+  "technique": "T1055",
+  "references": [],
+  "recommendation": "Preserve process memory before any containment action.",
+  "confidence": "probable",
+  "custody": {
+    "level": "hash",
+    "acquired": true,
+    "pid": 4182,
+    "region": "7f9a1c000000-7f9a1c020000",
+    "size": 131072,
+    "sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+    "hash_scope": "full",
+    "hash_bytes": 131072,
+    "excerpt_b64": "<base64-4096-bytes>",
+    "excerpt_bytes": 4096,
+    "truncated": true,
+    "acquired_at": 1764496800
+  },
+  "referral": {
+    "analysis": "Memory image acquisition and analysis",
+    "reason": "Anonymous rwxp region may hold injected code that disappears when the process exits.",
+    "object": "pid:4182 region 7f9a1c000000-7f9a1c020000"
+  }
+}
+```
+
+## 8. Order of Volatility (RFC 3227), False Positives, and Evasion Vectors
+
+RFC 3227 establishes that digital evidence should be collected from the most volatile layer (which disappears in milliseconds or when a process exits) to the most persistent (disk and remote storage). The diagram below presents side by side Sys-Inspector's reach across each RFC 3227 layer and the five nested layers protecting every capture envelope on its way to the server.
+
+![Visual anatomy of coverage by RFC 3227 volatility layer and the cryptographic custody envelope](../assets/diagrams/en/06_vis_volatilidade_envelope.svg)
+
+### 8.1 Positioning Against RFC 3227 Layers
+
+Sys-Inspector's coverage balances two competing goals: capturing maximum volatile process and network context at runtime (via 44 eBPF probes and `/proc` collectors) without requiring invasive full-memory dump modules or generating massive traffic. The table below details what is covered and what limitation remains in each layer:
+
+| RFC 3227 Layer | Current coverage (`v2.0.0`) | Known technical limitation |
+| --- | --- | --- |
+| Registers, cache, and RAM | Flags `rwxp` regions and hidden processes; optional directed acquisition of a specific region (`/proc/<pid>/mem`) and structured referral (`referral`). | Full RAM capture (LiME) and memory image analysis (Volatility) are deliberately out of scope ([decision D-027](architecture-decisions.md#9-d-027-distributed-host-forensics-not-bench-analysis) and [decision D-032](architecture-decisions.md#10-d-032-targeted-acquisition-limited-to-identifying-and-directing)). |
+| Process table, volatile network, routes, and ARP | 44 eBPF probes, process tree, IPv4/IPv6 routes, ARP cache, promiscuous interfaces, and listening sockets linked to packages. | In `captura` mode, events outside the window are not observed; in network tracepoints (`SoftIRQ`), the attributed PID may not match the originating process. |
+| Temporary filesystems | Detects execution from `/tmp`, `/dev/shm`, `/var/tmp`, and `/run/user` and preserves excerpts or small copies via `Acquirer`. | Does not produce full images or full copies of these filesystems. |
+| Disk and package integrity | `rpm -qf`/`rpm -Vf` checks, RPM/DPKG inventory, and budgeted directed acquisition. | Full per-file integrity checking on `dpkg` and disk imaging are not implemented in this version. |
+| Clock and chain of custody | Offset via `chronyc`, canonical SHA-256 digest, server-verified RSA-3072 PSS signature (`chaves_agentes.py`), tombstone chaining, and optional RFC 3161 timestamping (`carimbo_tempo.py`). | External RFC 3161 timestamping (`custody.tsa`) ships disabled by default to preserve offline operation; without `chrony`, offset remains `measured: false`. |
+
+### 8.2 Known False Positives Matrix (ISO/IEC 27042)
+
+ISO/IEC 27042 requires examination and analysis methods to declare their known sources of error or ambiguity explicitly. In legitimate Linux environments, several operational mechanisms produce signals identical to those seen during incidents (such as unpackaged DKMS modules or JIT compilers using `rwxp` memory). Rather than hiding these cases, Sys-Inspector preserves the observation with calibrated severity and explanatory context:
+
+| Module / Signal | Legitimate behavior triggering the signal | Handling implemented in the tool |
+| --- | --- | --- |
+| `rootkit.py` (S1: post-boot load) | USB automounting, on-demand filesystems, and drivers loaded more than 300 s after boot. | `Low` severity with module name and context, without alleging compromise. |
+| `rootkit.py` (S2: unpackaged module / S4: `taint`) | DKMS modules, VirtualBox, NVIDIA drivers, or locally compiled modules. | Declares `srcversion`, SHA-256, and `taint` flag (proprietary `P` at `Info`) for inventory validation. |
+| `memory_forensics.py` (W+X) | JIT compilers for Java, Python, Node.js, browsers, .NET, and QEMU. | Reduced severity with code-generator explanation, retaining the finding in the capture. |
+| `risk.py` (`cred_change`, `memfd_create`, `mount_op`, `file_deleted`, `time_change`, `file_truncated`) | Routine `sudo`, `systemd`, `logrotate` (`copytruncate`), `tar`, `cp -p`, and package managers. | Classified as `Info` or `Low`, outside the coincidence escalation rule (`NIVEL_MINIMO_PARA_ESCALAR = Medium`). |
+| `hidden.py` (`find_hidden_threads`) | Concurrent thread creation or termination while reading `/proc/<pid>/status` and `/proc/<pid>/task/`. | Two-round confirmation (`CONFIRMACOES = 2`) and `heuristic` confidence. |
+
+### 8.3 Known Evasion Vectors (`v2.0.0`)
+
+Documenting known evasion vectors accurately bounds the meaning of a clean capture: absence of alerts in Sys-Inspector proves that the monitored mechanisms did not fire, but does not rule out techniques outside the surface instrumented in this version. The vectors below delimit the scope not covered by version `2.0.0`:
+
+| Surface | Known evasion vector | Impact on analysis |
+| --- | --- | --- |
+| `src/probes/core/base_trace.bpf.c` / `base_trace.c` | `mmap(PROT_EXEC)`, TLS outside TCP port `443`, and DNS outside `UDP/53` (such as TCP, DoT, or DoH). | Events of this class do not trigger a dedicated probe (whereas `execveat`, `process_vm_writev`, and `kexec_file_load` are already among the 44 probes); they may still be surfaced indirectly by static collectors (`memory_forensics.py`, `rootkit.py`). |
+| `src/collectors/memory_forensics.py` | Anonymous regions transitioning from `rw-p` to `r-xp` (without being simultaneously `w` and `x`) and libraries without a `.so` extension. | Bypass static `rwxp` inspection; transition via `mprotect(PROT_EXEC)` remains observable by `syscall__mprotect` if it occurs during monitoring. |
+| `src/collectors/persistence.py` | Systemd drop-ins (`*.service.d/*.conf`), `.timer`, `.socket`, generators, user units, `install`/`remove` directives in `modprobe.d`, and `PROGRAM=` in udev. | Persistence mechanisms restricted to these paths are not enumerated in this version. |
+| `src/collectors/rootkit.py` and `hidden.py` | Non-LKM rootkits (exclusively via third-party eBPF programs or `ftrace` hooks) or a kernel rootkit intercepting both `/proc` and `kill(pid, 0)` simultaneously. | Absence of findings in `rootkit.py` or `hidden.py` does not rule out kernel compromise capable of lying to every queried interface. |
+
+## 9. References
+
+- [Public Architecture Decision Records (ADR)](architecture-decisions.md)
+- IETF **RFC 3227**, *Guidelines for Evidence Collection and Archiving*: https://www.rfc-editor.org/rfc/rfc3227
+- **ISO/IEC 27037:2012**, *Information technology, Security techniques, Guidelines for identification, collection, acquisition and preservation of digital evidence*: https://www.iso.org/standard/44381.html
+- **ISO/IEC 27042:2015**, *Guidelines for the analysis and interpretation of digital evidence*: https://www.iso.org/standard/44406.html
+- **ISO/IEC 27043:2015**, *Incident investigation principles and processes*: https://www.iso.org/standard/44407.html
+- NIST **SP 800-86**, *Guide to Integrating Forensic Techniques into Incident Response*: https://csrc.nist.gov/pubs/sp/800/86/final
+- NIST **SP 800-92**, *Guide to Computer Security Log Management*: https://csrc.nist.gov/pubs/sp/800/92/final
+- Brazil, **Code of Criminal Procedure (Decree-Law No. 3.689/1941, arts. 158-A to 158-F, Law No. 13.964/2019)**: https://www.planalto.gov.br/ccivil_03/decreto-lei/del3689compilado.htm
+- Linux Kernel Documentation, *Tainted kernels*: https://docs.kernel.org/admin-guide/tainted-kernels.html
+- Linux Kernel Documentation, *Documentation for `/proc/sys/kernel/`*: https://docs.kernel.org/admin-guide/sysctl/kernel.html

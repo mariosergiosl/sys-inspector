@@ -52,8 +52,14 @@ def test_cla_exigido_e_contato_publicado():
     assert "AGPL-3.0-only" in cla and "commercial license" in cla
     for nome in ("CLA.md", "TRADEMARK.md", "SECURITY.md", "README.md", "README.pt-BR.md"):
         assert CONTATO in _ler(nome), nome
-    assert "Commercial Licensing, Support & Services" in _ler("README.md")
-    assert "Licenciamento Comercial, Suporte e Serviços" in _ler("README.pt-BR.md")
+    # Secao de licenca e suporte comercial dos READMEs da documentacao v2
+    # (titulo novo); continua apontando CLA, marca e politica de seguranca.
+    for nome, titulo, comercial in (
+            ("README.md", "## Licensing, Governance and Commercial Support", "commercial licensing"),
+            ("README.pt-BR.md", "## Licença, governança e suporte comercial", "licenciamento comercial")):
+        secao = _ler(nome).split(titulo)[1].split("\n## ")[0]
+        assert comercial in secao and CONTATO in secao, nome
+        assert all(doc in secao for doc in ("CLA.md", "TRADEMARK.md", "SECURITY.md")), nome
 
 
 def test_funding_aponta_o_mantenedor():
