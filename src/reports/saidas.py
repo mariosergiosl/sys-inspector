@@ -156,8 +156,19 @@ _ESTILO_RELATORIO = (
 
 
 def _celula_html(secao, coluna, valor):
+    from src.core.i18n import traduzir_frase
+    from src.reports.modelo import TextoDoServidor
     esc = html.escape
-    texto = esc(texto_da_celula(valor))
+    texto = texto_da_celula(valor)
+    # [AUD-217] Estado e texto escritos pelo servidor no idioma do pedido; a
+    # classe da pilula sai do valor gravado. Dado do host fica como veio.
+    if isinstance(valor, TextoDoServidor) and valor.molde:
+        from src.core.i18n import t
+        texto = t(valor.molde) % valor.partes
+    elif (coluna in secao.pilulas or coluna in secao.traduzidas or isinstance(valor, bool)
+            or isinstance(valor, TextoDoServidor)):
+        texto = traduzir_frase(texto)
+    texto = esc(texto)
     if coluna in secao.pilulas and texto:
         classe = _CLASSE_DA_PILULA.get(texto_da_celula(valor).strip().lower(), "info")
         return "<td><span class='si-pill %s'>%s</span></td>" % (classe, texto)
@@ -176,6 +187,24 @@ def _ligacoes(links, r):
         for rot, url in links)
 
 
+def _aviso_no_idioma(relatorio, texto):
+    """
+    [AUD-217] Linha de transparencia no idioma do pedido. Aviso de molde e
+    partes: o molde pelo catalogo e cada parte de texto pela frase; as partes
+    marcadas como dado (nome de host) ficam como vieram.
+    """
+    from src.core.i18n import t, traduzir_frase
+    partes = getattr(relatorio, "partes_dos_avisos", {}).get(texto)
+    if not partes:
+        return traduzir_frase(texto)
+    molde, valores, dado = partes
+    try:
+        return t(molde) % tuple(v if i in dado or not isinstance(v, str) else traduzir_frase(v)
+                                for i, v in enumerate(valores))
+    except (TypeError, ValueError):
+        return texto
+
+
 def para_html(relatorio, rotulos=None, versao=None, links=None):
     """
     Bytes da pagina HTML. rotulos: textos da interface, para a pagina sair no
@@ -183,7 +212,9 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
     dos mesmos dados em CSV, JSON e no formato de intercambio, quando houver.
     """
     from src.exporters.estilo_comum import CSS_COMUM
-    from src.core.i18n import t
+    # [AUD-217] traduzir_frase, e nao t(): os avisos e notas tem partes
+    # variaveis e so casam com a chave pelo molde.
+    from src.core.i18n import traduzir_frase as t
     if versao is None:
         from src.version import __version__ as versao
     # [Rodada I] So a pagina HTML passa pelo catalogo (idioma e acentos); o
@@ -213,7 +244,7 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
               "<div class='conteudo'><div class='acoes'>"
               "<button class='btn btn-primario' onclick='window.print()'>%s</button>%s</div>"
               % (esc(r["imprimir"]), _ligacoes(links, r)),
-              "<div class='si-meta'><b>%s</b><span>%s</span><b>%s</b><span>%s</span>"
+              "<div class='si-meta'><b>%s</b><code>%s</code><b>%s</b><span>%s</span>"
               "<b>%s</b><span>%s</span><b>%s</b><span>%s</span><b>%s</b><code>%s</code></div>"
               % (esc(r["relatorio"]), esc(relatorio.chave), esc(r["gerado"]),
                  esc(data_legivel(relatorio.gerado_em)), esc(r["versao"]), esc(versao),
@@ -230,7 +261,8 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
             "".join("<span class='si-pill info'>%s</span>" % esc(n) for n in normas)))
     if relatorio.transparencia:
         partes.append("<div class='si-transp'><b>%s</b><ul>%s</ul></div>" % (
-            esc(r["transp"]), "".join("<li>%s</li>" % esc(t(x)) for x in relatorio.transparencia)))
+            esc(r["transp"]), "".join("<li>%s</li>" % esc(_aviso_no_idioma(relatorio, x))
+                                      for x in relatorio.transparencia)))
     if relatorio.resumo:
         partes.append("<h2>%s</h2><div class='si-cards'>" % esc(r["resumo"]))
         for rotulo, valor in relatorio.resumo:

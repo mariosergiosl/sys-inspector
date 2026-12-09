@@ -131,12 +131,14 @@ def _medir_integridade(data):
         return NAO_MEDIDO, (t("digest %s, chave %s; conferencia nao feita na gravacao")
                             % (digest, chave))
     problemas = conferencia.get("problemas") or []
-    # [AUD-215] Os valores vem da conferencia do servidor (ok, divergente, o
-    # texto da assinatura): no idioma do pedido, como o resto da linha.
-    conteudo = traduzir_frase(conferencia.get("conteudo") or "nao informado")
-    elo = traduzir_frase(conferencia.get("elo") or "nao informado")
+    # [AUD-216] O estado sai dos valores brutos da conferencia; traduzidos
+    # antes, "primeira captura" virava "first capture" em ingles e a primeira
+    # captura valida caia de atendido para nao medido.
+    conteudo = conferencia.get("conteudo") or "nao informado"
+    elo = conferencia.get("elo") or "nao informado"
+    # [AUD-215] Na linha exibida, os valores vao no idioma do pedido.
     texto = (t("digest %s; conteudo: %s; elo com a anterior: %s; chave %s; assinatura: %s")
-             % (digest, conteudo, elo, chave,
+             % (digest, traduzir_frase(conteudo), traduzir_frase(elo), chave,
                 traduzir_frase(conferencia.get("assinatura") or "nao conferida")))
     if problemas:
         return PROBLEMA, texto + "; " + "; ".join(str(p) for p in problemas)

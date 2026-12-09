@@ -17,6 +17,7 @@ import ast
 import html as _html
 import http.client
 import io
+import json
 import logging
 import os
 import re
@@ -414,9 +415,16 @@ def test_trilha_do_pedido_em_ingles(em_ingles):
 
 def test_linhas_da_custodia_em_ingles(em_ingles):
     from src.core import standards
+    from src.core import custody
     dados = {"agent_uuid": UUID, "os": {"hostname": "lab"}, "clock_measured": True, "clock_offset": 3.0,
-             "custody": {"digest": "ab" * 32, "agent_key_fingerprint": "sha256:x",
-                         "captured_at_utc": "2026-12-09T10:00:00Z"}}
+             "custody_capture": {
+                 "record": {"digest": "ab" * 32, "agent_key_fingerprint": "sha256:x",
+                            "captured_at_utc": "2026-12-09T10:00:00Z"},
+                 "check": {"conteudo": "ok", "elo": "primeira captura",
+                           "assinatura": custody.TEXTO_DA_ASSINATURA[custody.SIG_VERIFICADA],
+                           "signature_status": custody.SIG_VERIFICADA, "problemas": []}}}
+    # [AUD-216] Primeira captura valida continua atendida em ingles.
+    assert standards._medir_integridade(dados)[0] == standards.ATENDIDO
     textos = []
     for medir in (standards._medir_identificacao, standards._medir_relogio, standards._medir_volatilidade,
                   standards._medir_integridade, standards._medir_assinatura, standards._medir_acesso):
@@ -435,3 +443,111 @@ def test_registro_de_acessos_em_ingles(em_ingles):
     estado, texto = standards._medir_acesso(dados)
     assert vazamentos(i18n.traduzir_html("<p>%s</p>" % texto)) == [], texto
     assert "dashboard without authentication" in texto and "downloaded the report" in texto
+
+
+# ------------------------------------------------------------------------------
+# AUD-217: relatorios do catalogo (/relatorios/<chave>)
+# ------------------------------------------------------------------------------
+def _fontes_dos_relatorios():
+    """As fontes sinteticas do teste dos relatorios, cheia e vazia."""
+    import test_relatorios as tr
+    vazias = tr.Fontes(db=None, scap=None, acessos=None, commands=None, events=None)
+    vazias.pode_decifrar = lambda: False
+    return tr, (tr.Fontes(), vazias)
+
+
+def test_todo_relatorio_do_catalogo_em_ingles(em_ingles):
+    """Avisos de transparencia, notas, rotulos do resumo e estados das celulas saiam em portugues."""
+    from src.reports import catalogo, saidas
+    tr, fontes = _fontes_dos_relatorios()
+    achados = []
+    for f in fontes:
+        for chave in catalogo.chaves():
+            rel = catalogo.gerar_relatorio(chave, f, {}, agora=tr.AGORA)
+            pagina = saidas.gerar(rel, "html", versao="x")[0].decode("utf-8")
+            achados += ["%s: %s" % (chave, v[1][:120]) for v in vazamentos(pagina)]
+    assert achados == []
+
+
+def test_rota_dos_relatorios_em_ingles(em_ingles):
+    """A rota /relatorios/<chave> devolve a pagina em ingles (o HTML nao passa por traduzir_html)."""
+    tr, _ = _fontes_dos_relatorios()
+    for chave in ("panorama", "placar", "saude", "operacao", "persistencia", "linha_do_tempo",
+                  "custodia", "endurecimento"):
+        h = tr._atender("/relatorios/" + chave, "admin")
+        assert h.status == 200, chave
+        assert vazamentos(h.wfile.getvalue().decode("utf-8")) == [], chave
+
+
+def test_texto_fixo_do_catalogo_tem_ingles():
+    """Todo texto que o catalogo escreve no relatorio (aviso, titulo, coluna, nota, resumo) tem ingles."""
+    from src.reports import catalogo
+    fonte = io.open(catalogo.__file__, encoding="utf-8").read()
+
+    def textos(no):
+        if isinstance(no, ast.BinOp) and isinstance(no.op, ast.Mod):
+            return textos(no.left)
+        if isinstance(no, ast.BinOp) and isinstance(no.op, ast.Add):
+            a, b = textos(no.left), textos(no.right)
+            return [a[0] + b[0]] if len(a) == 1 and len(b) == 1 else a + b
+        if isinstance(no, (ast.List, ast.Tuple)):
+            return [x for e in no.elts for x in textos(e)]
+        valor = getattr(no, "value", getattr(no, "s", None))
+        return [valor] if isinstance(valor, str) else []
+
+    faltando = set()
+    for no in ast.walk(ast.parse(fonte)):
+        if not isinstance(no, ast.Call):
+            continue
+        nome = getattr(no.func, "attr", getattr(no.func, "id", ""))
+        args = {"avisar": no.args[:1], "secao": no.args[:2], "acrescentar_resumo": no.args[:1]}.get(nome, [])
+        args = list(args) + [k.value for k in no.keywords if k.arg in ("nota", "para_que")]
+        for a in args:
+            for x in textos(a):
+                pagina = "<p>%s</p>" % i18n.traduzir_frase(x, i18n.EN).replace("%s", "x").replace("%d", "1")
+                if vazamentos(pagina):
+                    faltando.add(x)
+    assert sorted(faltando) == []
+
+
+def test_relatorio_em_ingles_mantem_csv_json_e_classe_da_pilula(em_ingles):
+    """Dado exportado (CSV, JSON) fica como gravado; a cor da pilula sai do valor original."""
+    from src.reports import catalogo, saidas
+    tr, fontes = _fontes_dos_relatorios()
+    rel = catalogo.gerar_relatorio("saude", fontes[0], {}, agora=tr.AGORA)
+    assert "Este relatorio mostra o estado atual: o filtro de periodo nao se aplica." in rel.transparencia
+    assert b"Este relatorio mostra o estado atual" in saidas.gerar(rel, "csv", versao="x")[0]
+    pagina = saidas.gerar(rel, "html", versao="x")[0].decode("utf-8")
+    assert "This report shows the current state" in pagina
+    rel = catalogo.gerar_relatorio("custodia", fontes[0], {}, agora=tr.AGORA)
+    assert "sem registro" in json.dumps(rel.para_dict())
+    pagina = saidas.gerar(rel, "html", versao="x")[0].decode("utf-8")
+    assert "no record</span>" in pagina
+
+
+def test_aviso_de_molde_traduz_o_texto_e_preserva_o_dado(em_ingles):
+    from src.reports.modelo import Relatorio, TextoDoServidor
+    from src.reports import saidas
+    rel = Relatorio("x", "Saude dos agentes")
+    rel.avisar("Sem periodo informado: %s (de %s ate agora). Informe Desde e Ate para outro intervalo.",
+               "ultimos 7 dias", "2027-01-08 08:00:00 UTC", dado=(1,))
+    rel.avisar("Sem captura completa legivel: %s.", "ultimos 7 dias", dado=(0,))
+    rel.secao("Por host", ["Host", "Assinaturas conferidas"],
+              [["sem contato", TextoDoServidor.de_molde("%d de %d", 3, 5)]],
+              traduzidas=("Assinaturas conferidas",))
+    assert rel.transparencia[1] == "Sem captura completa legivel: ultimos 7 dias."
+    pagina = saidas.gerar(rel, "html", versao="x")[0].decode("utf-8")
+    assert "No period given: last 7 days (from 2027-01-08 08:00:00 UTC until now)." in pagina
+    # Dado do host (nome igual a uma chave do catalogo) nunca se traduz.
+    assert "No readable full capture: ultimos 7 dias." in pagina
+    assert "<td>sem contato</td>" in pagina and "<td>3 of 5</td>" in pagina
+
+
+def test_moldura_sem_tempo_quadratico_e_com_os_mesmos_grupos():
+    """AUD-218: com espaco na primeira classe e no espaco opcional seguinte, 8000 espacos levavam 1 s."""
+    inicio = time.perf_counter()
+    assert i18n._MOLDURA.match(" " * 20000 + "(") is None
+    assert time.perf_counter() - inicio < 0.5
+    assert i18n._MOLDURA.match(": descricao").groups() == (": ", "descricao", "")
+    assert i18n._MOLDURA.match("Custodia:").groups() == ("", "Custodia", ":")
+    assert i18n._MOLDURA.match("- Conta").groups() == ("- ", "Conta", "")

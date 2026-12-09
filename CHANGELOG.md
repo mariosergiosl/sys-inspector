@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names, messages written by the agent) stays as collected. Portuguese keeps
   its accents. A regression test renders each screen in English and fails on
   any Portuguese word outside the collected data.
+- **Catalog reports in English.** `/relatorios/<key>` shows the transparency
+  notices, notes, summary labels and the states written by the server in the
+  cells (situation, chain, recommendation, KEV) in English; CSV and JSON keep
+  the stored text, and host data stays as collected.
+- **Custody status in English.** The first valid capture stays "met" when the
+  interface is in English (the status was computed from the translated text).
 
 ### Packaging
 

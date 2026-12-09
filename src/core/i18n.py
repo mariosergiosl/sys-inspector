@@ -148,6 +148,7 @@ SO_POR_T = frozenset([
     "instante %s",
     "%s: %s (%s)",
     "as %s",
+    "%d de %d",
     "%s (ha %s)",
     "desde %s",
     "%s falhou",
@@ -219,7 +220,9 @@ def sem_acento(texto):
 
 # [AUD-215] Moldura do rotulo: simbolos e pontuacao antes (icone, ": ", "- ")
 # e dois-pontos ou ponto e virgula depois. O miolo e o que vai ao catalogo.
-_MOLDURA = re.compile(r"^([^\w(\[\"']*?\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U | re.S)
+# [AUD-218] Sem espaco na primeira classe: com \s nela e no \s* seguinte, o
+# texto longo de espacos que nao casa levava tempo quadratico (1 s para 8000).
+_MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U | re.S)
 
 
 def _no_catalogo(chave, idioma):
@@ -3067,6 +3070,116 @@ INGLES = {
         "chmod or fchmodat with setuid or setgid. The package installer does this on its own binaries; outside it, it is the way to leave a way back to root (T1548.001).",
     "resumo":
         "abstract",
+    # [AUD-217] Relatorios do catalogo (/relatorios/<chave>): avisos, notas e
+    # os valores escritos pelo servidor nas celulas.
+    'Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.':
+        'This report shows the current state: the period filter does not apply.',
+    'Sem periodo informado: %s (de %s ate agora). Informe Desde e Ate para outro intervalo.':
+        'No period given: %s (from %s until now). Fill in From and To for another range.',
+    'ultimos 7 dias': 'last 7 days',
+    'ultimas 24 horas': 'last 24 hours',
+    'Sem captura completa legivel: %s.': 'No readable full capture: %s.',
+    'Parametros nao lidos em ao menos um host (nao lido nao e desligado): %s.':
+        'Parameters not read on at least one host (not read is not disabled): %s.',
+    'Linhas %d a %d ainda nao conferidas: use "Conferir a cadeia inteira" na tela Registro de acessos.':
+        'Lines %d to %d not checked yet: use "Check the whole chain" on the Access record screen.',
+    'Base %s nao guardada no servidor: coluna nao avaliada.': 'Base %s not stored on the server: column not evaluated.',
+    'Controles: %s.': 'Controls: %s.',
+    'Correlacao falhou: %s': 'Correlation failed: %s',
+    '%s: pacotes .deb nao trazem chave por pacote; a confianca vem do repositorio.':
+        '%s: .deb packages carry no per-package key; trust comes from the repository.',
+    '%s: teto de %d registros lidos; a conferencia cobre so os primeiros.':
+        '%s: limit of %d records read; the check covers only the first ones.',
+    '%d capturas ainda fora do indice: rode --report-index para incluir.':
+        '%d captures still outside the index: run --report-index to include them.',
+    'Teto de %d capturas atingido.': 'Limit of %d captures reached.',
+    'Teto de %d capturas atingido: estreite o periodo ou filtre os hosts.':
+        'Limit of %d captures reached: narrow the period or filter the hosts.',
+    'Teto de %d comandos mais recentes atingido.': 'Limit of %d most recent commands reached.',
+    'Teto de %d eventos atingido: o periodo foi lido a partir do mais recente. Estreite o periodo para ver o inicio.':
+        'Limit of %d events reached: the period was read from the most recent. Narrow the period to see the beginning.',
+    'Teto de %d hosts decifrados atingido; filtre por ambiente ou dono.':
+        'Limit of %d decrypted hosts reached; filter by environment or owner.',
+    'Teto de %d linhas do indice atingido: estreite o periodo.': 'Limit of %d index lines reached: narrow the period.',
+    'Teto de %d linhas mais recentes atingido.': 'Limit of %d most recent lines reached.',
+    'Teto de %d rodadas do OpenSCAP atingido: estreite o periodo.': 'Limit of %d OpenSCAP runs reached: narrow the period.',
+    'Filtro(s) sem efeito neste relatorio: %s.': 'Filter(s) without effect on this report: %s.',
+    'A assinatura de cada registro e conferida com a chave publica cadastrada do agente; o carimbo RFC 3161, quando houver, e conferido contra o proprio registro, sem rede, e a assinatura da TSA vem da conferencia feita na gravacao contra o ca_cert.':
+        'The signature of each record is checked against the registered public key of the agent; the RFC 3161 timestamp, when present, is checked against the record itself, without network, and the TSA signature comes from the check done at storage against the ca_cert.',
+    'Assinaturas conferidas': 'Checked signatures',
+    'Carimbos RFC 3161 validos': 'Valid RFC 3161 timestamps',
+    '%d de %d': '%d of %d',
+    'ASLR completo: enderecos de memoria imprevisiveis para exploits.':
+        'Full ASLR: memory addresses unpredictable for exploits.',
+    'Oculta enderecos do kernel em /proc de usuarios sem privilegio.':
+        'Hides kernel addresses in /proc from unprivileged users.',
+    'Impede usuario comum de ler o log do kernel (enderecos e detalhes).':
+        'Prevents ordinary users from reading the kernel log (addresses and details).',
+    'Limita ptrace ao processo pai: dificulta ler memoria de outro processo.':
+        'Limits ptrace to the parent process: makes reading another process memory harder.',
+    'Usuario sem privilegio nao carrega programas eBPF.': 'Unprivileged users cannot load eBPF programs.',
+    'Bloqueia hardlink para arquivo de outro dono (escalada por /tmp).':
+        'Blocks hard links to files of another owner (escalation through /tmp).',
+    'Bloqueia seguir symlink de outro dono em diretorio compartilhado.':
+        'Blocks following symlinks of another owner in a shared directory.',
+    'Kernel lockdown impede alterar o kernel em execucao, mesmo como root.':
+        'Kernel lockdown prevents changing the running kernel, even as root.',
+    'Sem modulo de seguranca ativo, so as permissoes Unix protegem o host.':
+        'Without an active security module, only Unix permissions protect the host.',
+    'SELinux ou AppArmor ativo': 'SELinux or AppArmor active',
+    '1 ou 2': '1 or 2',
+    '1 ou mais': '1 or more',
+    '(nenhum)': '(none)',
+    'Deixar so o root com UID 0; conferir quem criou a conta e remover ou trocar o UID.':
+        'Keep only root with UID 0; check who created the account and remove it or change the UID.',
+    'Trocar o shell das contas de sistema para /sbin/nologin ou /usr/sbin/nologin.':
+        'Change the shell of system accounts to /sbin/nologin or /usr/sbin/nologin.',
+    'Definir senha ou bloquear a conta (passwd -l).': 'Set a password or lock the account (passwd -l).',
+    'Memoria': 'Memory',
+    'Persistencia': 'Persistence',
+    'Privilegio': 'Privilege',
+    'persistencia': 'persistence',
+    'privilegio': 'privilege',
+    'memoria': 'memory',
+    'ativo': 'active',
+    'sem contato': 'no contact',
+    'confere': 'matches',
+    'rompida': 'broken',
+    'sem registro': 'no record',
+    '(sem etiqueta)': '(no tag)',
+    'sim': 'yes',
+    'evidencia': 'evidence',
+    'autenticacao': 'authentication',
+    'administracao': 'administration',
+    'recusado': 'refused',
+    'sem efeito': 'no effect',
+    'vulneravel': 'vulnerable',
+    'assinatura_diferente': 'different signature',
+    'assinatura_nao_conferida': 'signature not checked',
+    'sem fontes': 'no sources',
+    'login por Basic': 'Basic login',
+    'token de registro criado': 'enrollment token created',
+    'token de registro revogado': 'enrollment token revoked',
+    'certificado revogado': 'certificate revoked',
+    'registro de agente': 'agent enrollment',
+    'adocao de medidas para prevenir a ocorrencia de danos em virtude do tratamento de dados pessoais':
+        'adoption of measures to prevent damage from the processing of personal data',
+    'comunicar a autoridade nacional e ao titular a ocorrencia de incidente de seguranca que possa acarretar risco ou dano relevante':
+        'notify the national authority and the data subject of a security incident that may cause relevant risk or damage',
+    'os riscos relacionados ao incidente': 'the risks related to the incident',
+    'as medidas que foram ou que serao adotadas para reverter ou mitigar os efeitos do prejuizo':
+        'the measures taken or to be taken to reverse or mitigate the effects of the harm',
+    'sistemas usados no tratamento de dados pessoais estruturados para atender aos requisitos de seguranca':
+        'systems used to process personal data built to meet the security requirements',
+    'seguranca do tratamento: medidas tecnicas e organizativas adequadas ao risco':
+        'security of processing: technical and organisational measures appropriate to the risk',
+    'notificacao de violacao de dados pessoais a autoridade de controle, em ate 72 horas apos o conhecimento':
+        'notification of a personal data breach to the supervisory authority, within 72 hours of becoming aware',
+    'comunicacao da violacao ao titular quando houver risco elevado aos seus direitos e liberdades':
+        'communication of the breach to the data subject when there is a high risk to their rights and freedoms',
+    "abrir": "open",
+    "seguranca": "security",
+    "assinatura diferente": "different signature",
     # [AUD-215] Trilha do pedido na manager e no log.
     "%s (ha %s)": "%s (%s ago)",
     "Agora:": "Now:",

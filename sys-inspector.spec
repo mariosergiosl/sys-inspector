@@ -376,6 +376,17 @@ if [ "$1" -eq 1 ] && [ -x /usr/bin/systemctl ]; then
         systemctl start sys-inspector-feeds.timer >/dev/null 2>&1 || :
     fi
 fi
+# [AUD-218] Mesmo aviso do ramo SUSE (AUD-211).
+# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
+# usado (cada papel le o seu arquivo). Avisa em vez de migrar sozinho.
+for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave; do
+    if [ -f "$antigo" ]; then
+        echo "sys-inspector: $antigo is no longer read. Each role now has its own file and"
+        echo "  database: /etc/sys-inspector/config-server.yaml (server.db). Copy your settings"
+        echo "  (server address, token, TLS) from $antigo; see the CHANGELOG, 2.0.0 migration."
+        break
+    fi
+done
 
 %preun server
 %systemd_preun sys-inspector-server.service sys-inspector-feeds.service sys-inspector-feeds.timer

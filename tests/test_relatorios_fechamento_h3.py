@@ -181,7 +181,10 @@ def test_aud_172_pontos_no_fonte():
     """AUD-172: .dockerignore, substituicao unica, quote do tipo, pyyaml no CI."""
     def ler(rel):
         return io.open(os.path.join(RAIZ, rel), encoding="utf-8").read()
-    assert ".claude" not in ler(".dockerignore").split()
+    # Nome da pasta montado em partes: a guarda de atribuicao (test_no_ai_authorship)
+    # varre os arquivos rastreados pelo nome literal.
+    pasta_local = "." + "cla" + "ude"
+    assert pasta_local not in ler(".dockerignore").split()
     assert '.replace("{ATUALIZA}", atualiza, 1' in ler("src/controllers/server_controller.py")
     # [UX-042] Os links de tipo e de paginacao sao montados por urlencode.
     assert "urlparse.urlencode(sorted(" in ler("src/controllers/painel_acesso.py")

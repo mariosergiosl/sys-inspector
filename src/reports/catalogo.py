@@ -21,7 +21,7 @@ import datetime
 import json
 import time
 
-from src.reports.modelo import Relatorio, agente_passa, instante_passa
+from src.reports.modelo import Relatorio, TextoDoServidor, agente_passa, instante_passa
 from src.reports.saidas import data_legivel
 
 _SEVERIDADES = ("critical", "high", "medium", "low")
@@ -90,7 +90,7 @@ def _com_janela(rel, filtros, segundos, agora, rotulo):
         return filtros
     agora = time.time() if agora is None else agora
     rel.avisar("Sem periodo informado: %s (de %s ate agora). Informe Desde e Ate para "
-               "outro intervalo." % (rotulo, data_legivel(agora - segundos)))
+               "outro intervalo.", rotulo, data_legivel(agora - segundos), dado=(1,))
     novo = dict(filtros)
     novo["desde"] = agora - segundos
     return novo
@@ -226,7 +226,7 @@ def _capturas(rel, fontes, filtros, chave):
             continue
         saida.append((a, aberta[0], aberta[1], aberta[2]))
     if sem:
-        rel.avisar("Sem captura completa legivel: %s." % ", ".join(sorted(sem)))
+        rel.avisar("Sem captura completa legivel: %s.", ", ".join(sorted(sem)), dado=(0,))
     if filtros.get("desde") is not None or filtros.get("ate") is not None:
         rel.avisar("O filtro de periodo nao se aplica: vale a ultima captura de cada host.")
     return saida
@@ -319,15 +319,16 @@ def placar_por_grupo(fontes, filtros, agora=None):
                           ("criticidade", "Por criticidade")):
         grupos = {}
         for a in agentes:
-            chave = str((etiquetas.get(a.get("uuid")) or {}).get(campo) or "(sem etiqueta)")
+            chave = str((etiquetas.get(a.get("uuid")) or {}).get(campo)
+                        or TextoDoServidor("(sem etiqueta)"))
             g = grupos.setdefault(chave, dict([("hosts", 0), ("alerta", 0)]
                                               + [(s, 0) for s in _SEVERIDADES]))
             g["hosts"] += 1
             g["alerta"] += 1 if a.get("is_alert") else 0
             for s, n in _contagem_findings(a).items():
                 g[s] += n
-        linhas = [[k, g["hosts"], g["alerta"]] + [g[s] for s in _SEVERIDADES]
-                  for k, g in sorted(grupos.items())]
+        linhas = [[TextoDoServidor(k) if k == "(sem etiqueta)" else k, g["hosts"], g["alerta"]]
+                  + [g[s] for s in _SEVERIDADES] for k, g in sorted(grupos.items())]
         rel.secao(titulo, [campo.capitalize(), "Hosts", "Em alerta", "Criticos",
                            "Altos", "Medios", "Baixos"], linhas,
                   numericas=("Hosts", "Em alerta", "Criticos", "Altos", "Medios", "Baixos"))
@@ -409,9 +410,10 @@ def matriz_de_controles(fontes, filtros, agora=None):
         rel.avisar("Bases de controles indisponiveis neste servidor.")
     elif cruz:
         if cruz.get("situacao") != "avaliado":
-            rel.avisar("Controles: %s." % cruz.get("situacao"))
+            rel.avisar("Controles: %s.", str(cruz.get("situacao")))
         for base in cruz.get("nao_avaliado") or []:
-            rel.avisar("Base %s nao guardada no servidor: coluna nao avaliada." % base)
+            rel.avisar("Base %s nao guardada no servidor: coluna nao avaliada.", str(base),
+                       dado=(0,))
 
     def lista(valor):
         if valor is None:
@@ -426,11 +428,13 @@ def matriz_de_controles(fontes, filtros, agora=None):
                        lista(l.get("d3fend"))])
     rel.secao("Tecnicas e controles", ["Tecnica", "Nome", "Tatica", "Hosts",
                                        "NIST SP 800-53", "CIS v8", "NIST CSF 2.0", "D3FEND"],
-              linhas, numericas=("Hosts",))
+              linhas, numericas=("Hosts",),
+              traduzidas=("NIST SP 800-53", "CIS v8", "NIST CSF 2.0", "D3FEND"))
     if cruz and cruz.get("lgpd"):
         rel.secao("LGPD (referencia propria, quando o host trata dados pessoais)",
                   ["Dispositivo", "Trecho"],
-                  [[i.get("local"), i.get("trecho")] for i in cruz["lgpd"].get("itens") or []])
+                  [[i.get("local"), i.get("trecho")] for i in cruz["lgpd"].get("itens") or []],
+                  traduzidas=("Dispositivo", "Trecho"))
     if cruz and cruz.get("gdpr"):
         rel.secao("GDPR (referencia propria, quando o host trata dados pessoais de titulares "
                   "na Uniao Europeia)", ["Dispositivo", "Resumo"],
@@ -451,7 +455,7 @@ def auditoria_de_acessos(fontes, filtros, agora=None):
         rel.acrescentar_resumo("Conferida em", data_legivel(ponto.get("instante")))
         if ponto.get("ultimo_id") and ponto["ultimo_id"] > ponto["ate_id"]:
             rel.avisar("Linhas %d a %d ainda nao conferidas: use \"Conferir a cadeia inteira\" "
-                       "na tela Registro de acessos." % (ponto["ate_id"] + 1, ponto["ultimo_id"]))
+                       "na tela Registro de acessos.", ponto["ate_id"] + 1, ponto["ultimo_id"])
     else:
         rel.avisar("A cadeia de hashes ainda nao foi conferida neste servidor.")
     filtros = _com_janela(rel, filtros, UMA_SEMANA, agora, "ultimos 7 dias")
@@ -478,7 +482,8 @@ def auditoria_de_acessos(fontes, filtros, agora=None):
               numericas=("Acessos",))
     rel.secao("Acessos", ["Linha", "Instante", "Usuario", "Origem", "Tipo", "Acao",
                           "Resultado", "Host", "Captura"], linhas,
-              pilulas=("Tipo", "Resultado"), numericas=("Linha", "Captura"))
+              pilulas=("Tipo", "Resultado"), numericas=("Linha", "Captura"),
+              traduzidas=("Acao",))
     return rel
 
 
@@ -635,12 +640,14 @@ def endurecimento(fontes, filtros, agora=None):
     rel.secao("Por host", ["Host", "Captura", "Kernel fora do recomendado", "Contas locais"],
               por_host, numericas=("Captura", "Kernel fora do recomendado", "Contas locais"))
     rel.secao("Kernel: parametros fora do recomendado",
-              ["Host", "Parametro", "Valor lido", "Recomendado", "Por que"], kernel)
+              ["Host", "Parametro", "Valor lido", "Recomendado", "Por que"], kernel,
+              traduzidas=("Recomendado", "Por que"))
     rel.secao("Contas locais", ["Host", "Severidade", "Problema", "Contas (ate 20)",
-                                "O que fazer"], contas, pilulas=("Severidade",))
+                                "O que fazer"], contas, pilulas=("Severidade",),
+              traduzidas=("Problema", "O que fazer"))
     if nao_lidos:
-        rel.avisar("Parametros nao lidos em ao menos um host (nao lido nao e desligado): %s."
-                   % ", ".join(sorted(nao_lidos)))
+        rel.avisar("Parametros nao lidos em ao menos um host (nao lido nao e desligado): %s.",
+                   ", ".join(sorted(nao_lidos)), dado=(0,))
     rel.avisar("Recomendacoes conforme o CIS Benchmark para Linux e a documentacao do kernel "
                "(admin-guide/sysctl); confira o perfil adotado pela sua organizacao.")
     return rel
@@ -700,7 +707,7 @@ def correlacao(fontes, filtros, agora=None):
     try:
         conclusoes = agrupar_conclusoes(correlate(eventos) or [])
     except Exception as exc:
-        rel.avisar("Correlacao falhou: %s" % exc)
+        rel.avisar("Correlacao falhou: %s", str(exc), dado=(0,))
         conclusoes = []
     nomes = _nomes(fontes)
     linhas = []
@@ -811,7 +818,8 @@ def persistencia_e_privilegio(fontes, filtros, agora=None):
     for cat, _, _ in _CATEGORIAS_SOC05:
         rel.acrescentar_resumo(cat.capitalize(), contagem.get(cat, 0))
     rel.secao("Eventos", ["Instante", "Host", "Categoria", "Severidade", "Evento", "Tecnica",
-                          "Captura"], linhas, pilulas=("Severidade",), numericas=("Captura",))
+                          "Captura"], linhas, pilulas=("Severidade",), numericas=("Captura",),
+              traduzidas=("Categoria",))
     rel.avisar("O detalhe de cada achado (evidencia, alvo completo) fica na captura cifrada; "
                "abra pela coluna Captura na pagina do host.")
     return rel
@@ -870,7 +878,7 @@ def _cruzamentos(rel, fontes, filtros, chave):
                        "avaliados; o que vem do inventario da captura continua no relatorio.")
             r = {"situacao": "sem fontes", "linhas": [], "copias_apagadas": _copias_apagadas(dados)}
         elif r.get("situacao") != "avaliado":
-            rel.avisar("%s: %s." % (_nome(a), r.get("situacao")))
+            rel.avisar("%s: %s.", str(_nome(a)), str(r.get("situacao")), dado=(0,))
         saida.append((a, cid, ts, dados, r))
     return saida
 
@@ -949,11 +957,12 @@ def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
               ["CVE", "Prioridade", "SSVC aproximado", "CVSS", "EPSS", "KEV", "Hosts",
                "Em uso em", "Quais hosts (ate 10)", "Pacotes"], linhas_cve,
               pilulas=("Prioridade", "SSVC aproximado"),
-              numericas=("CVSS", "EPSS", "Hosts", "Em uso em"))
+              numericas=("CVSS", "EPSS", "Hosts", "Em uso em"), traduzidas=("KEV",))
     rel.secao("Prioridade imediata e alta, por host",
               ["Host", "CVE", "Prioridade", "SSVC aproximado", "CVSS", "EPSS", "KEV", "Em uso",
                "Escuta", "Pacotes"], graves,
-              pilulas=("Prioridade", "SSVC aproximado"), numericas=("CVSS", "EPSS"))
+              pilulas=("Prioridade", "SSVC aproximado"), numericas=("CVSS", "EPSS"),
+              traduzidas=("KEV", "Em uso"))
     rel.avisar("SSVC aproximado: Act, Attend e Track pela exploracao (KEV ou EPSS >= 0,1) e "
                "pela exposicao (pacote em uso, endereco em escuta); sem impacto na missao, "
                "que a ferramenta nao mede. Track* = exploracao ou exposicao, nao as duas.")
@@ -1018,7 +1027,7 @@ def integridade_de_pacotes(fontes, filtros, agora=None):
                     chaves[ch] = chaves.get(ch, 0) + 1
         elif bloco.get("manager") == "dpkg":
             rel.avisar("%s: pacotes .deb nao trazem chave por pacote; a confianca vem do "
-                       "repositorio." % _nome(a))
+                       "repositorio.", str(_nome(a)), dado=(0,))
         for l in r.get("linhas") or []:
             if l.get("categoria") and l.get("categoria") != "vulneravel":
                 outra_chave.append([_nome(a), l.get("cve"), l.get("categoria"),
@@ -1031,7 +1040,7 @@ def integridade_de_pacotes(fontes, filtros, agora=None):
                          "Copias apagadas em uso"))
     rel.secao("Pacotes sem assinatura", ["Host", "Pacote", "Fornecedor"], sem_assinatura)
     rel.secao("Definicoes OVAL que nao avaliam a risca (outra chave de assinatura)",
-              ["Host", "CVE", "Categoria", "Pacotes"], outra_chave)
+              ["Host", "CVE", "Categoria", "Pacotes"], outra_chave, traduzidas=("Categoria",))
     return rel
 
 
@@ -1272,8 +1281,8 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         # o periodo so recorta o que e exibido (AUD-179).
         todos = db.get_custody_rows(a.get("uuid"), limite=TETO_SERIE_CUSTODIA) or []
         if len(todos) >= TETO_SERIE_CUSTODIA:
-            rel.avisar("%s: teto de %d registros lidos; a conferencia cobre so os primeiros."
-                       % (_nome(a), TETO_SERIE_CUSTODIA))
+            rel.avisar("%s: teto de %d registros lidos; a conferencia cobre so os primeiros.",
+                       str(_nome(a)), TETO_SERIE_CUSTODIA, dado=(0,))
         cust = [r.get("custody") for r in todos if r.get("custody")]
         ok, erros = conferir_serie(cust) if cust else (None, [])
         chave = chaves.chave(a.get("uuid")) if chaves else None
@@ -1291,10 +1300,12 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         regs = [r for r in todos if instante_passa(epoch(r.get("collected_at")), filtros)]
         ids_periodo = set(r.get("id") for r in regs)
         no_periodo = [v for i, v in vivas if i in ids_periodo]
-        assinadas = ("%d de %d" % (sum(1 for v in no_periodo if v["assinatura"] == SIG_VERIFICADA),
-                                   len(no_periodo)) if chave else "sem chave cadastrada")
-        carimbos = "%d de %d" % (sum(1 for v in no_periodo if v["carimbo"] == "valido"),
-                                 len(no_periodo))
+        # [AUD-217] "3 de 5" com o molde guardado: o HTML o mostra no idioma do pedido.
+        assinadas = (TextoDoServidor.de_molde(
+            "%d de %d", sum(1 for v in no_periodo if v["assinatura"] == SIG_VERIFICADA),
+            len(no_periodo)) if chave else "sem chave cadastrada")
+        carimbos = TextoDoServidor.de_molde(
+            "%d de %d", sum(1 for v in no_periodo if v["carimbo"] == "valido"), len(no_periodo))
         primeiro = regs[0] if regs else {}
         ultimo = regs[-1] if regs else {}
         linhas.append([_nome(a), len(regs), sum(1 for r in regs if r.get("custody")),
@@ -1313,6 +1324,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                                  "Arquivadas ou apagadas", "Primeira", "Ultima", "Cadeia",
                                  "Assinaturas conferidas", "Carimbos RFC 3161 validos",
                                  "Resumo da ultima"], linhas, pilulas=("Cadeia",),
+              traduzidas=("Assinaturas conferidas", "Carimbos RFC 3161 validos"),
               numericas=("Capturas", "Com registro de custodia", "Arquivadas ou apagadas"))
     rel.secao("Problemas encontrados na conferencia", ["Host", "Problema"], problemas)
     rel.avisar("A conferencia usa os registros de custodia guardados (elos, resumos e "

@@ -153,7 +153,11 @@ def test_timer_das_bases_e_diario_e_ligado_na_instalacao_nova():
 def test_migracao_da_1_4_1_avisa_no_post():
     """AUD-211: %post e postinst avisam quando acham o config.yaml antigo."""
     spec = _ler("sys-inspector.spec")
-    assert spec.count("for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave") == 3
+    laco = "for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave"
+    assert spec.count(laco) == 4
+    # [AUD-218] Os dois ramos do %post server (SUSE e os demais) avisam.
+    blocos = [b.split("%preun server")[0] for b in spec.split("%post server")[1:]]
+    assert len(blocos) == 2 and all(laco in b and "config-server.yaml" in b for b in blocos)
     assert "/etc/sys-inspector/config-server.yaml (server.db)" in spec
     post = _ler("packaging/obs/debian.sys-inspector-agent.postinst")
     assert "/etc/sys-inspector/config.yaml.dpkg-old" in post
