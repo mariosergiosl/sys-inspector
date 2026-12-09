@@ -2437,6 +2437,39 @@ def _selo_comando(ultimo):
                linha_result))
 
 
+# Faixa do topo de Hosts por pedido (alem das de cenario): fica enquanto o
+# pedido esta na fila ou no agente e, depois do desfecho, mais este tempo,
+# para o operador ver a mudanca de cor (concluido, falhou, cancelado).
+JANELA_FAIXA_PEDIDO = 120
+
+_COR_FAIXA_PEDIDO = {"PENDING": "#7fb3d5", "SENT": "#ffd166", "DONE": "#6bcB77",
+                     "FAILED": "#ff4d4d", "CANCELLED": "#9aa0a6"}
+
+
+def faixa_do_pedido(ultimo, host, agora=None):
+    """
+    Faixa do topo de Hosts para o ultimo pedido de um agente: nome do host e a
+    trilha do pedido (a mesma da coluna Action), com a cor da etapa. O
+    cenario de teste tem faixa propria (faixa_do_ultimo_cenario). Vazio quando
+    o pedido terminou ha mais de JANELA_FAIXA_PEDIDO segundos.
+    """
+    if not ultimo or ultimo.get("command") == "chaos":
+        return ""
+    status = ultimo.get("status") or ""
+    if status not in ("PENDING", "SENT"):
+        try:
+            fim = float(ultimo.get("finished_at") or 0)
+        except (TypeError, ValueError):
+            fim = 0
+        if not fim or (agora or time.time()) - fim > JANELA_FAIXA_PEDIDO:
+            return ""
+    cor = _COR_FAIXA_PEDIDO.get(status, "#6bcB77")
+    return ("<div class='faixa-pedido' data-status='%s' style='display:block;margin-top:4px;"
+            "padding:4px 12px;border-radius:4px;font-size:12px;border:1px solid %s;"
+            "border-left:4px solid %s'><b style='color:%s'>%s</b> %s</div>"
+            % (_esc(status), cor, cor, cor, _esc(host), _selo_comando(ultimo)))
+
+
 # [F-229] Nome de cada pedido em portugues, para a frase de estado.
 _NOME_DO_PEDIDO = {"collect": "captura sob demanda",
                    "chaos": "cenario de teste",
@@ -6291,6 +6324,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         rows = ""
         faixas_topo = []
+        faixas_pedidos = []
         # [UX-032] Capacidades de todos, lidas uma vez: dizem se o agente roda
         # em conteiner, para o selo na linha.
         # Falha na leitura so tira o selo; a tela continua.
@@ -6403,6 +6437,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # separado da cadencia automatica da coluna Next. Ver _selo_comando.
             historico = db_commands.list_for(uuid, limit=1) if db_commands else []
             cmd_state = _selo_comando(historico[0]) if historico else ""
+            faixa_pedido = faixa_do_pedido(historico[0] if historico else None,
+                                           a.get('hostname') or uuid)
+            if faixa_pedido:
+                faixas_pedidos.append(faixa_pedido)
             # Rodada de cenario: faixa na linha e, se em andamento, no topo do
             # painel (F-357). Some da linha so quando nunca houve cenario.
             faixa, est_cen = faixa_do_ultimo_cenario(
@@ -6635,6 +6673,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "setInterval(siTick,1000);siTick();"
             "</script>")
 
+        faixas_pedidos_html = "".join(faixas_pedidos)
         html = f"""
         <html lang="{lang_html()}"><head><meta charset="UTF-8">
         <title>Sys-Inspector v{__version__} | Manager</title>
@@ -6777,7 +6816,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         </head><body>
         {cabecalho}
         {aviso_da_acao(self.path)}
-        <div id="faixas-topo" style="margin:6px 0">{faixas_agrupadas(faixas_topo)}</div>
+        <div id="faixas-topo" style="margin:6px 0">{faixas_agrupadas(faixas_topo)}{faixas_pedidos_html}</div>
         <div id="ocultos-aviso" style="font-size:12px;color:#a0a0a0;margin:2px 0"></div>
         <script>document.addEventListener('DOMContentLoaded',function(){{
           var chave='si_hosts_compacto';

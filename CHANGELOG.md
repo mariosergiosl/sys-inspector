@@ -75,6 +75,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last request, with the reason when it failed.
 - **Report cards that need a host.** The Open button stays disabled until a
   host is chosen (it returned HTTP 400).
+- **One banner per running request on the dashboard.** Besides the test
+  scenario banners, every request in the queue or on the agent (scan,
+  capture, restart) gets a line above the host table with the host and the
+  request steps, colored by stage; it stays 2 minutes after the outcome.
+- **Browser tests for the dashboard script.** The scroll restore, the notice
+  box, its collapse button and the refresh are measured in headless Chrome
+  or Chromium (skipped when neither is installed).
 - **Dashboard keeps its scroll position** after a command is sent from the
   host list; the confirmation and the running-command banners, at the top of
   the page, are repeated in a box fixed below the menu while they are out

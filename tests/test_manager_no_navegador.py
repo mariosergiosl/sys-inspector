@@ -1,0 +1,187 @@
+# -*- coding: us-ascii -*-
+"""
+Comportamento do script da tela Hosts (Manager) medido num navegador sem
+janela, e as faixas do topo por pedido.
+
+Em 2026-12-09 a restauracao da rolagem depois de um comando passou nos testes
+(que so conferiam o texto do script) e, na tela, tirou da vista as linhas do
+topo. Aqui o script real (js_acoes_post) roda no Chrome headless numa pagina
+com a mesma estrutura (menu, #faixas-topo, tabela com cabecalho fixo); o
+proprio teste executa as acoes e grava o que mediu na pagina, lida pelo
+--dump-dom. Sem Chrome no host, os testes do navegador sao pulados.
+"""
+
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+
+import pytest
+
+from src.controllers import server_controller as sc
+
+_CANDIDATOS = ("google-chrome", "chromium", "chromium-browser",
+               r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+
+
+def _chrome():
+    """Caminho do Chrome ou Chromium, ou None."""
+    for c in _CANDIDATOS:
+        achado = shutil.which(c) or (c if os.path.isfile(c) else None)
+        if achado:
+            return achado
+    return None
+
+
+def _pedido(status, comando="scap", fim=None, agora=1000.0):
+    """Linha de agent_commands no formato que o servidor le."""
+    return {"id": 1, "command": comando, "status": status, "created_at": agora - 30,
+            "delivered_at": agora - 20 if status != "PENDING" else None,
+            "finished_at": fim, "result": "avaliacao concluida: pass 3" if status == "DONE" else ""}
+
+
+# ------------------------------------------------------------------------------
+# Faixa por pedido no topo de Hosts
+# ------------------------------------------------------------------------------
+def test_faixa_do_pedido_na_fila_e_no_agente():
+    for status, cor in (("PENDING", "#7fb3d5"), ("SENT", "#ffd166")):
+        faixa = sc.faixa_do_pedido(_pedido(status), "alma103.lab", agora=1000.0)
+        assert "class='faixa-pedido'" in faixa and "alma103.lab" in faixa
+        assert "data-status='%s'" % status in faixa and cor in faixa
+        assert "scap" in faixa and "cmd-step" in faixa
+
+
+def test_faixa_do_pedido_fica_um_tempo_depois_do_desfecho():
+    agora = 1000.0
+    dentro = _pedido("DONE", fim=agora - sc.JANELA_FAIXA_PEDIDO + 5)
+    fora = _pedido("DONE", fim=agora - sc.JANELA_FAIXA_PEDIDO - 5)
+    assert "#6bcB77" in sc.faixa_do_pedido(dentro, "h", agora=agora)
+    assert "#ff4d4d" in sc.faixa_do_pedido(_pedido("FAILED", fim=agora - 10), "h", agora=agora)
+    assert sc.faixa_do_pedido(fora, "h", agora=agora) == ""
+    assert sc.faixa_do_pedido(_pedido("DONE", fim=None), "h", agora=agora) == ""
+
+
+def test_faixa_do_pedido_nao_duplica_a_do_cenario():
+    assert sc.faixa_do_pedido(_pedido("SENT", comando="chaos"), "h", agora=1000.0) == ""
+    assert sc.faixa_do_pedido(None, "h") == ""
+
+
+def test_manager_poe_as_faixas_de_pedido_no_topo():
+    fonte = open(sc.__file__, encoding="utf-8").read()
+    assert "{faixas_agrupadas(faixas_topo)}{faixas_pedidos_html}</div>" in fonte
+    assert "faixas_pedidos.append(faixa_pedido)" in fonte
+
+
+# ------------------------------------------------------------------------------
+# Script da tela no navegador
+# ------------------------------------------------------------------------------
+_TESTE_JS = """
+<script>
+(function(){
+  var r={};
+  function caixa(){return document.getElementById('si-topo-fixo');}
+  // No Chrome headless com tempo virtual o evento scroll nao dispara
+  // (medido em 2026-12-09: 0 eventos depois de scrollTo); o teste o dispara.
+  function rola(y){window.scrollTo(0,y);window.dispatchEvent(new Event('scroll'));}
+  function vis(){var c=caixa();return !!c&&c.style.display!=='none';}
+  function passo(fs,i){if(i>=fs.length){document.getElementById('resultado').textContent=
+    JSON.stringify(r);return;}
+    try{fs[i]();}catch(e){r['erro_passo_'+i]=String(e);}setTimeout(function(){passo(fs,i+1);},150);}
+  // Navegacao nova, como a volta do comando (redirecionamento depois do POST);
+  // location.reload() repoe a rolagem anterior e invalidaria a medicao.
+  // Navegacao nova, como a volta do comando (redirecionamento depois do
+  // POST): location.reload() repoe a rolagem anterior depois do load.
+  if(!sessionStorage.getItem('fase')){
+    sessionStorage.setItem('fase','2');
+    sessionStorage.setItem('si-rolagem',JSON.stringify({p:location.pathname,y:1200}));
+    location.replace(location.pathname+'?volta=1');return;}
+  window.addEventListener('load',function(){setTimeout(function(){passo([
+    function(){r.y_restaurado=window.scrollY;r.caixa_apos_voltar=vis();
+      r.linhas=caixa()?caixa().querySelectorAll('.faixa-pedido').length:0;
+      r.thead=document.querySelector('table.tab-manager thead').style.top;},
+    function(){rola(0);},
+    function(){r.caixa_no_topo=vis();r.thead_no_topo=document.querySelector(
+      'table.tab-manager thead').style.top;},
+    function(){rola(1500);},
+    function(){r.caixa_rolado=vis();document.getElementById('si-topo-botao').click();},
+    function(){r.conteudo_recolhido=document.getElementById('si-topo-conteudo').style.display;
+      r.botao_recolhido=document.getElementById('si-topo-botao').textContent;
+      r.guardado=sessionStorage.getItem('si-topo-recolhido');
+      document.getElementById('si-topo-botao').click();},
+    function(){r.conteudo_reaberto=document.getElementById('si-topo-conteudo').style.display;
+      r.botao_reaberto=document.getElementById('si-topo-botao').textContent;
+      document.getElementById('faixas-topo').innerHTML=
+        "<div class='faixa-pedido'>a</div><div class='faixa-pedido'>b</div>";
+      window.siTopo();},
+    function(){r.linhas_apos_atualizar=caixa().querySelectorAll('.faixa-pedido').length;
+      r.caixa_apos_atualizar=vis();
+      document.getElementById('faixas-topo').innerHTML='';window.siTopo();},
+    function(){r.caixa_sem_pedidos=vis();}
+  ],0);},200);});
+})();
+</script>
+"""
+
+
+def _pagina(faixas):
+    """Pagina com a estrutura da tela Hosts e o script real das acoes."""
+    linhas = "".join("<tr><td style='height:60px'>host %d</td></tr>" % i for i in range(80))
+    return ("<!DOCTYPE html><html><head><meta charset='UTF-8'><style>"
+            "body{margin:0;background:#000;color:#ddd}"
+            ".menu{position:sticky;top:0;height:34px;z-index:40;background:#222}"
+            "table.tab-manager thead{position:sticky;top:var(--si-menu-altura, 34px);z-index:5}"
+            "</style></head><body><div class='menu'>menu</div>"
+            "<div id='faixas-topo' style='margin:6px 0'>%s</div>"
+            "<table class='tab-manager'><thead><tr><th>Hostname</th></tr></thead>"
+            "<tbody>%s</tbody></table>%s<pre id='resultado'></pre>%s</body></html>"
+            % (faixas, linhas, sc.js_acoes_post(), _TESTE_JS))
+
+
+@pytest.fixture(scope="module")
+def medido(tmp_path_factory):
+    """Roda a pagina no Chrome headless uma vez e devolve o que o script mediu."""
+    chrome = _chrome()
+    if not chrome:
+        pytest.skip("sem Chrome ou Chromium no host")
+    pasta = tmp_path_factory.mktemp("navegador")
+    agora = time.time()
+    faixas = "".join(sc.faixa_do_pedido(_pedido(s, agora=agora), "host%d" % i, agora=agora)
+                     for i, s in enumerate(("PENDING", "SENT", "SENT")))
+    arquivo = pasta / "manager.html"
+    arquivo.write_text(_pagina(faixas), encoding="utf-8")
+    cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--window-size=1400,800",
+           "--user-data-dir=%s" % (pasta / "perfil"), "--virtual-time-budget=15000",
+           "--dump-dom", arquivo.as_uri()]
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        cmd.insert(1, "--no-sandbox")
+    saida = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           timeout=120).stdout.decode("utf-8", "replace")
+    m = re.search(r"<pre id=\"resultado\">(.*?)</pre>", saida, re.S)
+    assert m and m.group(1).strip(), "a pagina nao gravou o resultado: %s" % saida[-500:]
+    return json.loads(html.unescape(m.group(1)))
+
+
+def test_volta_a_rolagem_e_mostra_as_linhas_do_topo(medido):
+    """A tela volta para onde estava e a caixa mostra as linhas de pedido."""
+    assert medido["y_restaurado"] >= 1000
+    assert medido["caixa_apos_voltar"] is True and medido["linhas"] == 3
+    assert medido["thead"].startswith("calc(")
+
+
+def test_caixa_some_com_o_topo_a_vista(medido):
+    assert medido["caixa_no_topo"] is False and medido["thead_no_topo"] == ""
+
+
+def test_botao_recolhe_e_reabre(medido):
+    assert medido["caixa_rolado"] is True
+    assert medido["conteudo_recolhido"] == "none" and medido["guardado"] == "1"
+    assert medido["botao_recolhido"] == "Mostrar avisos"
+    assert medido["conteudo_reaberto"] == "" and medido["botao_reaberto"] == "Recolher avisos"
+
+
+def test_caixa_acompanha_a_atualizacao_e_some_sem_pedidos(medido):
+    assert medido["linhas_apos_atualizar"] == 2 and medido["caixa_apos_atualizar"] is True
+    assert medido["caixa_sem_pedidos"] is False
