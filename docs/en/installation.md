@@ -176,11 +176,25 @@ product of each host and the command with the missing ones.
 Red Hat publishes OVAL only up to RHEL 9, and Fedora and Amazon Linux 2023 have no OVAL source mapped yet: on those hosts the vulnerabilities tab shows "not
 evaluated", even with the databases downloaded.
 
-The weekly update comes in the server package and ships disabled, because it makes the server reach the internet.
-To enable it:
+The daily update (`sys-inspector-feeds.timer`, once a day, with a random delay of up to 2 hours) comes in the
+server package and is enabled on a fresh install; on a package upgrade the timer stays as it was. With it, the
+server reaches the internet once a day. An air-gapped server disables the timer and imports the databases offline
+(`--vuln-importar` and `--controles-importar`):
 
 ```bash
-systemctl enable --now sys-inspector-feeds.timer
+sudo systemctl disable --now sys-inspector-feeds.timer
+```
+
+To update right away, vulnerabilities and controls:
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
+```
+
+Controls only:
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --controles-baixar
 ```
 
 ## 8. Migrating from 1.4.1

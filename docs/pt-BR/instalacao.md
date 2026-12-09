@@ -175,11 +175,25 @@ produto de cada host e o comando com os que faltam.
 A Red Hat publica o OVAL só até o RHEL 9, e Fedora e Amazon Linux 2023 ainda não têm fonte OVAL mapeada: nesses hosts a aba de vulnerabilidades mostra "não
 avaliado", mesmo com as bases baixadas.
 
-A atualização semanal vem no pacote do servidor e é entregue desligada, porque faz o servidor acessar a internet.
-Para ligar:
+A atualização diária (`sys-inspector-feeds.timer`, uma vez por dia, com atraso aleatório de até 2 horas) vem no
+pacote do servidor e é ligada na instalação nova; na atualização do pacote o timer fica como estava. Com ela, o
+servidor acessa a internet uma vez por dia. Servidor isolado da internet desliga o timer e importa as bases offline
+(`--vuln-importar` e `--controles-importar`):
 
 ```bash
-systemctl enable --now sys-inspector-feeds.timer
+sudo systemctl disable --now sys-inspector-feeds.timer
+```
+
+Para atualizar na hora, vulnerabilidades e controles:
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
+```
+
+Somente controles:
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --controles-baixar
 ```
 
 ## 8. Migração da 1.4.1
