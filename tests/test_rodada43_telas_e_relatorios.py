@@ -141,8 +141,14 @@ def test_rolagem_restaurada_sem_esconder_o_retorno_do_comando():
     js = sc.JS_ACOES_POST
     assert js.index("sessionStorage.setItem('si-rolagem'") < js.index("f.submit()")
     assert "window.scrollTo(0,rl.y)" in js and "rl.p===location.pathname" in js
-    assert "siTopo()" in js and "'.aviso-acao','#faixas-topo'" in js
-    assert "position:fixed;top:0" in js and "setTimeout(fecha,15000)" in js
+    assert "'.aviso-acao','#faixas-topo'" in js and "position:fixed" in js
+    # Revisto de novo em 2026-12-09: a caixa sumia em 15 s e nao acompanhava a
+    # atualizacao da tela; agora fica enquanto o topo esta fora da vista, com
+    # botao para recolher, e e refeita a cada atualizacao.
+    assert "setTimeout(fecha" not in js
+    assert "addEventListener('scroll',siTopoVer" in js and "si-topo-recolhido" in js
+    assert "'Recolher avisos'" in js and "'Mostrar avisos'" in js
+    assert "if(window.siTopo)window.siTopo();" in sc.JS_MANAGER_VIVO
 
 
 def test_manager_usa_o_script_de_acoes_traduzido():

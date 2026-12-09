@@ -77,7 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host is chosen (it returned HTTP 400).
 - **Dashboard keeps its scroll position** after a command is sent from the
   host list; the confirmation and the running-command banners, at the top of
-  the page, are repeated in a box fixed at the top of the window for 15 s.
+  the page, are repeated in a box fixed below the menu while they are out
+  of view, refreshed with the page and with a button to collapse it.
 - **Default OpenSCAP profile that the host does not have.** When the request
   uses the server's default profile and the host content lacks it (RHEL 9 and
   10 content, as on AlmaLinux and Rocky Linux, has no `standard`), the agent
