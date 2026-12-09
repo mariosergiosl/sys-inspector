@@ -1007,6 +1007,9 @@ def url_do_oval(produto):
     return FONTES_PADRAO["oval"].format(produto=_nome_seguro(produto))
 
 
+RHEL_COM_OVAL = ("5", "6", "7", "8", "9")
+
+
 def produto_oval(os_release):
     """
     Nome do arquivo OVAL da SUSE para o sistema da captura, ou None.
@@ -1026,7 +1029,10 @@ def produto_oval(os_release):
     # mesmas versoes de pacote, chave de assinatura diferente (o achado sai como
     # "assinatura diferente", D-043).
     if ident in ("rhel", "rocky", "almalinux", "centos"):
-        return "rhel-" + principal
+        # A Red Hat publica o OVAL v2 so ate o RHEL 9: em 2026-12-09 a pasta
+        # https://security.access.redhat.com/data/oval/v2/ listava RHEL5 a
+        # RHEL9, e RHEL10/ respondia 404.
+        return "rhel-" + principal if principal in RHEL_COM_OVAL else None
     if ident == "ol":
         return "ol" + principal
     if ident == "debian":

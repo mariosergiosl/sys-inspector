@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command with the missing ones. `--vuln-baixar hosts` downloads the OVAL of
   the registered hosts plus the ones already stored. New
   `sys-inspector-feeds.timer` (weekly) in the server package, shipped
-  disabled. Fedora and Amazon Linux 2023 have no OVAL source mapped yet.
+  disabled. RHEL 10 and its rebuilds, Fedora and Amazon Linux 2023 have no OVAL
+  source mapped yet (Red Hat publishes OVAL only up to RHEL 9).
 
 ### Packaging
 

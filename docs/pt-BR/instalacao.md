@@ -166,13 +166,13 @@ produto de cada host e o comando com os que faltam.
 | openSUSE Leap 15.x | `opensuse.leap.15.6` (a versão do host) | SUSE |
 | SLES 15 SPx | `suse.linux.enterprise.15-sp6` (o SP do host) | SUSE |
 | SLES 16.x | `suse.linux.enterprise.16.0`, `suse.linux.enterprise.16.1` | SUSE |
-| RHEL, Rocky Linux, AlmaLinux | `rhel-9`, `rhel-10` | Red Hat |
+| RHEL, Rocky Linux, AlmaLinux 8 e 9 | `rhel-8`, `rhel-9` | Red Hat |
 | Oracle Linux | `ol9` | Oracle |
 | Debian | `debian-13` | Debian |
 | Ubuntu | `ubuntu-24.04` | Canonical |
-| Fedora, Amazon Linux 2023 | sem fonte mapeada | |
+| RHEL, Rocky Linux, AlmaLinux 10; Fedora; Amazon Linux 2023 | sem fonte mapeada | |
 
-Fedora e Amazon Linux 2023 ainda não têm fonte OVAL mapeada: nesses hosts a aba de vulnerabilidades mostra "não
+A Red Hat publica o OVAL só até o RHEL 9, e Fedora e Amazon Linux 2023 ainda não têm fonte OVAL mapeada: nesses hosts a aba de vulnerabilidades mostra "não
 avaliado", mesmo com as bases baixadas.
 
 A atualização semanal vem no pacote do servidor e é entregue desligada, porque faz o servidor acessar a internet.

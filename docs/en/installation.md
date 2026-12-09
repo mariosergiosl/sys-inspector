@@ -167,13 +167,13 @@ product of each host and the command with the missing ones.
 | openSUSE Leap 15.x | `opensuse.leap.15.6` (the host version) | SUSE |
 | SLES 15 SPx | `suse.linux.enterprise.15-sp6` (the host SP) | SUSE |
 | SLES 16.x | `suse.linux.enterprise.16.0`, `suse.linux.enterprise.16.1` | SUSE |
-| RHEL, Rocky Linux, AlmaLinux | `rhel-9`, `rhel-10` | Red Hat |
+| RHEL, Rocky Linux, AlmaLinux 8 and 9 | `rhel-8`, `rhel-9` | Red Hat |
 | Oracle Linux | `ol9` | Oracle |
 | Debian | `debian-13` | Debian |
 | Ubuntu | `ubuntu-24.04` | Canonical |
-| Fedora, Amazon Linux 2023 | no source mapped | |
+| RHEL, Rocky Linux, AlmaLinux 10; Fedora; Amazon Linux 2023 | no source mapped | |
 
-Fedora and Amazon Linux 2023 have no OVAL source mapped yet: on those hosts the vulnerabilities tab shows "not
+Red Hat publishes OVAL only up to RHEL 9, and Fedora and Amazon Linux 2023 have no OVAL source mapped yet: on those hosts the vulnerabilities tab shows "not
 evaluated", even with the databases downloaded.
 
 The weekly update comes in the server package and ships disabled, because it makes the server reach the internet.

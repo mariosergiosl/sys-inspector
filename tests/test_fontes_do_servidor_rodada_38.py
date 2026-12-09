@@ -23,6 +23,7 @@ HOSTS = [
     {"hostname": "alma", "os_id": "almalinux", "os_version_id": "9.4"},
     {"hostname": "fedora", "os_id": "fedora", "os_version_id": "45"},
     {"hostname": "al2023", "os_id": "amzn", "os_version_id": "2023"},
+    {"hostname": "alma10", "os_id": "almalinux", "os_version_id": "10.3"},
     {"hostname": "antigo"},
 ]
 
@@ -36,7 +37,8 @@ def test_produtos_dos_hosts_agrupa_e_separa_os_sem_fonte():
     """Rocky e Alma caem no mesmo OVAL; Fedora e Amazon Linux ficam sem fonte."""
     por, sem_fonte, sem_dado = vulndb.produtos_dos_hosts(HOSTS)
     assert por == {"opensuse.leap.15.6": ["leap"], "rhel-9": ["rocky", "alma"]}
-    assert [h for h, _ in sem_fonte] == ["fedora", "al2023"]
+    # RHEL 10: a Red Hat nao publica OVAL v2 (RHEL10/ com 404 em 2026-12-09).
+    assert [h for h, _ in sem_fonte] == ["fedora", "al2023", "alma10"]
     assert sem_dado == ["antigo"]
 
 
