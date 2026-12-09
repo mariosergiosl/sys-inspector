@@ -194,21 +194,22 @@ def missing_for_scenarios(capacidades):
 
 
 def summarize(capacidades):
-    """Frase curta para a linha do agente na lista de hosts."""
+    """Frase curta para a linha do agente na lista de hosts, no idioma do pedido."""
+    from src.core.i18n import t
     if not capacidades:
-        return "capacidades desconhecidas (agente antigo)"
+        return t("capacidades desconhecidas (agente antigo)")
 
     detectar = capacidades.get("detect") or {}
     partes = []
-    partes.append("eBPF" if detectar.get("ebpf") else "SEM eBPF")
+    partes.append("eBPF" if detectar.get("ebpf") else t("SEM eBPF"))
     if detectar.get("core"):
         partes.append("CO-RE")
     if detectar.get("btf"):
         partes.append("BTF")
     if not detectar.get("root", True):
-        partes.append("SEM root")
+        partes.append(t("SEM root"))
 
     faltando = missing_for_scenarios(capacidades)
     if faltando:
-        partes.append("cenario limitado: falta %s" % ", ".join(faltando))
+        partes.append(t("cenario limitado: falta %s") % ", ".join(faltando))
     return " | ".join(partes)

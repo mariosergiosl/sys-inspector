@@ -109,7 +109,8 @@ def test_telas_auxiliares_usam_o_padrao():
     """Fonte das telas: Host | IP | ID, tabelas ordenaveis e seletor de host."""
     fonte = open(os.path.join(RAIZ, "src", "controllers", "server_controller.py"),
                  encoding="utf-8").read()
-    assert fonte.count("<th>Host</th><th>IP</th><th>ID</th>") == 4
+    # Rodada 43: tela /conformidade consolidada no mesmo padrao.
+    assert fonte.count("<th>Host</th><th>IP</th><th>ID</th>") == 5
     assert "<th>Pedido (Local)</th><th>Pedido (UTC)</th>" in fonte
     assert "<th>Agente</th>" not in fonte.split("def _serve_queue")[1].split("def _serve_command_log")[0]
     assert "estilo_comum.JS_ORDENAVEL" in fonte

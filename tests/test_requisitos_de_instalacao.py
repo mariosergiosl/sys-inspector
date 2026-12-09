@@ -55,10 +55,11 @@ def test_conformidade_mostra_requisitos_e_falha_destacada():
     pedidos = [{"id": 9, "command": "scap", "status": "FAILED",
                 "result": "avaliacao nao_executado: oscap ausente no host. Como resolver: "
                           "oscap (x): instalar no host com 'dnf install openscap-scanner'."}]
-    corpo = srv.corpo_da_conformidade("u-1", [], "stig", scap, pedidos, "Rocky Linux 9.9")
+    from src.core.i18n import sem_acento
+    corpo = sem_acento(srv.corpo_da_conformidade("u-1", [], "stig", scap, pedidos, "Rocky Linux 9.9"))
     assert "class='scap-requisitos'" in corpo and "Rocky Linux 9.9" in corpo
     assert "dnf install scap-security-guide" in corpo
-    assert "class='scap-falha'" in corpo and "Motivo exato: avaliacao nao_executado" in corpo
+    assert "class='scap-falha'" in corpo and "Motivo exato: avaliacao nao executada" in corpo
     assert "Como resolver: <code>" in corpo
     sem_falha = srv.corpo_da_conformidade("u-1", [], "stig", scap, [], "")
     assert "scap-falha" not in sem_falha and "distribuicao nao informada" in sem_falha
@@ -73,7 +74,7 @@ def test_resultado_longo_nao_e_cortado_em_300():
 
 def test_capabilities_mostra_como_instalar_o_que_falta():
     import inspect
-    fonte = inspect.getsource(srv.ServerHTTPHandler._serve_capabilities)
+    fonte = inspect.getsource(srv.corpo_das_capacidades)
     assert "class='como-instalar'" in fonte
     assert 'pacotes_requisitos.instrucao(f, a.get("os_info"))' in fonte
 
@@ -114,7 +115,8 @@ def test_capabilities_mostra_coletas_que_dependem_de_instalacao():
                                        "Rocky Linux 9.9")
     assert "OpenSCAP: falta oscap" in falta and "dnf install openscap-scanner" in falta
     assert "conteudo-scap instalado" in falta
-    assert "nao informado pelo agente" in srv.coletas_com_instalacao({}, "")
+    from src.core.i18n import sem_acento
+    assert "nao informado pelo agente" in sem_acento(srv.coletas_com_instalacao({}, ""))
     assert capabilities.missing_for_collections({"coletas": {"oscap": False}}) == ["oscap"]
 
 

@@ -364,6 +364,8 @@ _NAVEGACAO = (("&#127968;", "/", "Hosts"),
               ("&#128203;", "/queue", "Fila"),
               ("&#128220;", "/log", "Registro de comandos"),
               ("&#9760;", "/cenarios", "Cenarios"),
+              # [Rodada 43] Avaliacoes do OpenSCAP de todos os hosts.
+              ("&#9989;", "/conformidade", "Conformidade"),
               ("&#129513;", "/capacidades", "Capacidades"),
               ("&#128230;", "/fontes", "Fontes"),
               ("&#128465;", "/retencao", "Retencao"),
@@ -675,7 +677,16 @@ JS_ACOES_POST = (
     "if(msg.length&&!confirm(msg.join('\\n\\n')))return;"
     "var f=document.createElement('form');f.method='POST';"
     "f.action=u.pathname+u.search;f.style.display='none';"
+    # [AUD-222] Guarda a rolagem antes de enviar: a resposta recarrega a tela
+    # e ela voltava ao topo a cada comando disparado num host da lista.
+    "try{sessionStorage.setItem('si-rolagem',JSON.stringify({p:location.pathname,"
+    "y:window.scrollY}));}catch(e){}"
     "document.body.appendChild(f);f.submit();},true);"
+    "try{var rl=JSON.parse(sessionStorage.getItem('si-rolagem')||'null');"
+    "sessionStorage.removeItem('si-rolagem');"
+    "if(rl&&rl.p===location.pathname&&rl.y>0){var vai=function(){window.scrollTo(0,rl.y);};"
+    "if(document.readyState==='complete')vai();else window.addEventListener('load',vai);}"
+    "}catch(e){}"
     # O aviso de volta aparece uma vez: tira o codigo da URL, para a recarga
     # automatica da tela nao repeti-lo.
     "try{var q=new URLSearchParams(location.search);if(q.has('aviso')){"
@@ -1242,13 +1253,13 @@ def _identifica_agente(info, uuid="", compacto=False):
         titulo = " | ".join(x for x in (fqdn, ip, uuid) if x)
         return ("<span title='%s'><b style='color:#4ec9b0'>%s</b>%s "
                 "<code style='color:#949494;font-size:10px'>%s</code></span>"
-                % (_esc(titulo), _esc(host or "agente ainda nao identificado"),
+                % (_esc(titulo), _esc(host or t("agente ainda nao identificado")),
                    (" <span style='color:#949494;font-size:11px'>&middot; %s</span>" % _esc(ip))
                    if ip else "", _esc(uuid[:8])))
     if not host:
-        return ("<span style='color:#949494'>agente ainda nao identificado</span>"
+        return ("<span style='color:#949494'>%s</span>"
                 "<div style='color:#949494;font-family:monospace;font-size:10px'>"
-                "%s</div>" % _esc(uuid))
+                "%s</div>" % (_esc(t("agente ainda nao identificado")), _esc(uuid)))
 
     detalhe = []
     if fqdn and fqdn != host:
@@ -1417,7 +1428,8 @@ def _falhas_da_rodada(rodada):
     return sum(int(contagem.get(k) or 0) for k in ("fail", "error"))
 
 
-_RESULTADO_SCAP = re.compile(r"^(avaliacao (?:falhou|nao executada|concluida)): (.*)$", re.S)
+_RESULTADO_SCAP = re.compile(r"^(avaliacao (?:falhou|nao executada|nao_executado|concluida)): (.*)$",
+                             re.S)
 
 
 def _resultado_scap_no_idioma(texto):
@@ -1428,7 +1440,17 @@ def _resultado_scap_no_idioma(texto):
     m = _RESULTADO_SCAP.match(texto or "")
     if not m:
         return traduzir_frase(texto)
-    return "%s: %s" % (traduzir_frase(m.group(1)), traduzir_frase(m.group(2)))
+    rotulo = m.group(1).replace("nao_executado", "nao executada")
+    return "%s: %s" % (traduzir_frase(rotulo), traduzir_frase(m.group(2)))
+
+
+def _detalhe_scap_no_idioma(detalhe):
+    """[AUD-221] Resultado inteiro (motivo e, se houver, como resolver) no idioma."""
+    motivo, sep, como = (detalhe or "").partition(". Como resolver: ")
+    texto = _resultado_scap_no_idioma(motivo)
+    if sep:
+        texto += ". %s %s" % (t("Como resolver:"), traduzir_frase(como))
+    return texto
 
 
 def estado_do_ultimo_pedido_scap(pedidos):
@@ -1444,18 +1466,179 @@ def estado_do_ultimo_pedido_scap(pedidos):
     cor = {"PENDING": "#ffd166", "SENT": "#4ec9b0", "DONE": "#6bcb77",
            "FAILED": "#ff4d4d"}.get(estado, "#a0a0a0")
     detalhe = (p.get("result") or "")[:1500]
-    linha = ("<p style='color:%s'>Ultimo pedido de avaliacao: <b>%s</b>%s</p>"
-             % (cor, _esc(estado or "sem estado"),
-                (": %s" % _esc(detalhe)) if detalhe else ""))
+    # [AUD-221] Rotulos e o resultado do agente (em portugues) no idioma do pedido.
+    linha = ("<p style='color:%s'>%s <b>%s</b>%s</p>"
+             % (cor, _esc(t("Ultimo pedido de avaliacao:")), _esc(estado or t("sem estado")),
+                (": %s" % _esc(_detalhe_scap_no_idioma(detalhe))) if detalhe else ""))
     if estado == "FAILED":
         motivo, _sep, como = detalhe.partition(". Como resolver: ")
         motivo, como = _resultado_scap_no_idioma(motivo), traduzir_frase(como)
         linha += ("<div class='scap-falha' style='border:1px solid #ff4d4d;background:#3a1d1d;"
                   "padding:8px 12px;margin:6px 0;border-radius:4px'><b style='color:#ff4d4d'>"
-                  "A avaliacao nao rodou.</b><br>Motivo exato: %s%s</div>"
-                  % (_esc(motivo or "o agente nao informou o motivo"),
-                     ("<br>Como resolver: <code>%s</code>" % _esc(como)) if como else ""))
+                  "%s</b><br>%s%s</div>"
+                  % (_esc(t("A avaliacao nao rodou.")),
+                     _esc(t("Motivo exato: %s") % (motivo or t("o agente nao informou o motivo"))),
+                     ("<br>%s <code>%s</code>" % (_esc(t("Como resolver:")), _esc(como))) if como else ""))
     return linha
+
+
+def _selo_de_capacidade(ok, texto, titulo):
+    """Selo verde (tem) ou vermelho (falta) da coluna Deteccao."""
+    cor = "#6bcB77" if ok else "#ff4d4d"
+    return ("<span title='%s' style='border:1px solid %s;color:%s;"
+            "border-radius:3px;padding:1px 6px;font-size:10px;"
+            "margin-right:4px'>%s</span>" % (_esc(titulo), cor, cor, texto))
+
+
+def corpo_da_conformidade_geral(agentes, rodadas, pedidos):
+    """
+    [Rodada 43] Tela /conformidade: todos os hosts, quantas avaliacoes OpenSCAP
+    cada um tem, a ultima (data, perfil, regras com falha), o ultimo pedido e o
+    motivo quando ele falhou. Rodada concluida vem do scap_runs; pedido que
+    falhou (sem oscap, sem conteudo, perfil inexistente) so existe na fila.
+    """
+    por_agente = {}
+    for r in rodadas or []:
+        por_agente.setdefault(r.get("agent_uuid"), []).append(r)
+    ultimo_pedido = {}
+    for p in pedidos or []:
+        if p.get("command") != "scap":
+            continue
+        atual = ultimo_pedido.get(p.get("agent_uuid"))
+        if atual is None or (p.get("id") or 0) > (atual.get("id") or 0):
+            ultimo_pedido[p.get("agent_uuid")] = p
+    linhas, com, sem, falhou = "", 0, 0, 0
+    for a in agentes or []:
+        uuid = a.get("uuid") or ""
+        dele = sorted(por_agente.get(uuid) or [], key=lambda r: (r.get("ts") or 0, r.get("id") or 0),
+                      reverse=True)
+        pedido = ultimo_pedido.get(uuid) or {}
+        estado = str(pedido.get("status") or "")
+        if dele:
+            com += 1
+            ultima = dele[0]
+            resumo = ultima.get("resumo") or {}
+            contagem = resumo.get("contagem") or {}
+            falhas = sum(int(contagem.get(k) or 0) for k in ("fail", "error"))
+            datas = _celulas_da_data(ultima.get("ts"))
+            perfil = "<code>%s</code>" % _esc(ultima.get("perfil") or resumo.get("perfil") or "?")
+            celula_falhas = str(falhas)
+        else:
+            sem += 1
+            datas = ("<td colspan='4' style='color:#949494;font-size:11px'>%s</td>"
+                     % _esc(t("nenhuma avaliacao")))
+            perfil = celula_falhas = None
+        if estado == "FAILED":
+            falhou += 1
+            motivo = _detalhe_scap_no_idioma((pedido.get("result") or "")[:600])
+            situacao = ("<span style='color:#ff4d4d'>%s</span><div style='color:#c8d6e5;font-size:10px'>"
+                        "%s</div>" % (_esc(t("falhou")), _esc(motivo)))
+        elif estado:
+            situacao = "<span style='color:#a0a0a0'>%s</span>" % _esc(estado)
+        else:
+            situacao = "<span style='color:#949494'>%s</span>" % _esc(t("nenhum pedido"))
+        # Sem avaliacao, a celula "nenhuma avaliacao" cobre data, perfil e falhas (D-020).
+        meio = datas if perfil is None else ("%s<td>%s</td><td style='text-align:right'>%s</td>"
+                                             % (datas, perfil, celula_falhas))
+        linhas += ("<tr class='item'>%s<td style='text-align:right'>%d</td>%s"
+                   "<td class='si-quebra'>%s</td>"
+                   "<td><a class='btn' href='/conformidade/%s'>%s</a></td></tr>"
+                   % (_celulas_do_agente(a, uuid), len(dele), meio, situacao,
+                      _esc(uuid), _esc(t("Abrir"))))
+    if not linhas:
+        linhas = ("<tr><td colspan='10' style='color:#a0a0a0;padding:20px'>%s</td></tr>"
+                  % _esc(t("Nenhum agente registrado.")))
+    return ("<p style='color:#999;font-size:12px'>%s</p>"
+            "<p style='font-size:12px'>%s</p>"
+            "<table class='si-ordenavel'><thead><tr><th>Host</th><th>IP</th><th>ID</th>"
+            "<th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th></th></tr></thead>"
+            "<tbody>%s</tbody></table>"
+            % (_esc(t("Avaliacoes do OpenSCAP de todos os hosts: quantas cada um tem, a ultima e o "
+                      "ultimo pedido. Pedido que falhou (sem oscap, sem conteudo SCAP, perfil "
+                      "inexistente) aparece com o motivo; a avaliacao se pede na pagina do host.")),
+               _esc(t("%d host(s) com avaliacao, %d sem avaliacao, %d com o ultimo pedido falhado.")
+                    % (com, sem, falhou)),
+               _esc(t("Avaliacoes")), _esc(t("Ultima (Local)")), _esc(t("Ultima (UTC)")),
+               _esc(t("Perfil")), _esc(t("Regras com falha")), _esc(t("Ultimo pedido")), linhas))
+
+
+def corpo_das_capacidades(agentes, capacidades):
+    """
+    Corpo da tela Capabilities: o que cada host consegue medir e exercitar.
+    [AUD-221] Todo texto pelo catalogo, no idioma do pedido; dado do host
+    (sistema, kernel, nome do pacote) fica como veio.
+    """
+    from src.core import pacotes_requisitos
+    linhas = ""
+    for a in agentes:
+        uuid = a.get("uuid") or ""
+        caps = capacidades.get(uuid) or {}
+        detectar = caps.get("detect") or {}
+        faltando = missing_for_scenarios(caps)
+        if not caps:
+            deteccao = ("<span style='color:#a0a0a0;font-size:11px'>%s</span>"
+                        % _esc(t("ainda nao reportou (agente anterior a esta versao)")))
+        else:
+            deteccao = (
+                _selo_de_capacidade(detectar.get("ebpf"), "eBPF",
+                                    t("Sem eBPF a captura se reduz ao que /proc mostra"))
+                + _selo_de_capacidade(detectar.get("btf"), "BTF",
+                                      t("BTF no kernel permite o motor CO-RE"))
+                + _selo_de_capacidade(detectar.get("root"), "root",
+                                      t("Sem privilegio o relatorio sai incompleto sem erro aparente"))
+                + _selo_de_capacidade(detectar.get("cgroup_v2"), "cgroup2",
+                                      t("Muda como conteiner e limite de recurso sao identificados")))
+        if not caps:
+            # D-020: traco solto nao diz se e vazio ou nao medido (AUD-036B).
+            cenario = ("<span style='color:#949494;font-size:11px'>%s</span>"
+                       % _esc(t("capacidades nao informadas pelo agente")))
+        elif faltando:
+            cenario = ("<span style='color:#ffd166;font-size:11px'>%s</span><ul class='como-instalar' "
+                       "style='font-size:10px;color:#c8d6e5;margin:2px 0 0 14px;padding:0'>%s</ul>"
+                       % (_esc(t("limitado: falta %s") % ", ".join(faltando)), "".join(
+                           "<li>%s</li>" % _esc(pacotes_requisitos.instrucao(f, a.get("os_info")))
+                           for f in faltando)))
+        else:
+            cenario = "<span style='color:#6bcB77;font-size:11px'>%s</span>" % _esc(t("completo"))
+        linhas += ("<tr class='item'>%s"
+                   "<td style='color:#949494;font-size:11px'>%s"
+                   "<div style='color:#949494;font-size:10px'>%s</div></td>"
+                   "<td>%s</td><td>%s</td><td class='si-quebra'>%s</td></tr>"
+                   % (_celulas_do_agente(a, uuid),
+                      _esc(a.get("os_info") or t("nao informado")),
+                      _esc(detectar.get("kernel") or t("kernel nao reportado")),
+                      deteccao, cenario, coletas_com_instalacao(caps, a.get("os_info"))))
+    ajuda = _bolha_ajuda(
+        t("Duas perguntas diferentes"),
+        "<div style='color:#bbb;font-size:11px;margin-top:8px;line-height:1.6'>"
+        "<b style='color:#4ec9b0'>%s</b>: %s<br><br>"
+        "<b style='color:#4ec9b0'>%s</b>: %s<br><br>%s</div>"
+        % (_esc(t("Deteccao")),
+           _esc(t("quanto vale um relatorio produzido neste host. Sem eBPF a captura se reduz ao que "
+                  "/proc mostra; sem privilegio ela sai incompleta SEM erro aparente, que e o pior "
+                  "caso, porque o relatorio parece integro.")),
+           _esc(t("Cenario de teste")),
+           _esc(t("o que a afericao pode cobrar deste host. Um agente com cenario limitado nao acusa "
+                  "menos por falha da ferramenta: ele nao tem como gerar o que falta.")),
+           _esc(t("As duas colunas existem porque as situacoes opostas (a deteccao falhou, ou nao "
+                  "havia o que detectar) produzem o mesmo resultado visivel: a ausencia. Sem esta "
+                  "tela, o analista deduz, e deduzir errado aqui leva a tratar host saudavel como "
+                  "comprometido, ou o contrario."))))
+    return ("<div class='controles'>"
+            "<span class='rotulo'>%s</span>"
+            "<span style='color:#a0a0a0;font-size:11px'>%s</span>"
+            "<span style='margin-left:auto'>%s</span></div>"
+            "<table class='si-ordenavel'><thead><tr>"
+            "<th>Host</th><th>IP</th><th>ID</th><th>%s</th><th>%s</th><th>%s</th>"
+            "<th title='%s'>%s</th></tr></thead><tbody>%s</tbody></table>"
+            % (_esc(t("Capacidades dos hosts")),
+               _esc(t("%d agente(s). O que cada host consegue medir (BTF verde: motor CO-RE, sem "
+                      "compilador) e exercitar. Cenario de teste limitado so diz que faltam "
+                      "ferramentas para as simulacoes; a captura normal nao muda. Verde = "
+                      "disponivel; vermelho = ausente.") % len(agentes)),
+               ajuda, _esc(t("Sistema")), _esc(t("Deteccao")), _esc(t("Cenario de teste")),
+               _esc(t("Coletas pedidas sob demanda que dependem de pacote no host")),
+               _esc(t("Coletas que dependem de instalacao")), linhas))
 
 
 def coletas_com_instalacao(caps, distro):
@@ -1466,18 +1649,19 @@ def coletas_com_instalacao(caps, distro):
     from src.core import pacotes_requisitos
     coletas = (caps or {}).get("coletas")
     if coletas is None:
-        return ("<span style='color:#949494;font-size:11px'>nao informado pelo agente "
-                "(versao anterior)</span>")
+        return ("<span style='color:#949494;font-size:11px'>%s</span>"
+                % _esc(t("nao informado pelo agente (versao anterior)")))
     partes = []
     for nome in sorted(coletas):
         coleta = "YARA" if nome == "yara" else "OpenSCAP"
+        # [AUD-221] "OpenSCAP: oscap instalado" e "YARA: falta yara" no idioma.
         if coletas[nome]:
-            partes.append("<div style='color:#6bcB77;font-size:11px'>%s: %s instalado"
-                          "</div>" % (coleta, _esc(nome)))
+            partes.append("<div style='color:#6bcB77;font-size:11px'>%s</div>"
+                          % _esc(t("%s: %s instalado") % (coleta, nome)))
         else:
             partes.append("<div class='coleta-falta' style='color:#ffd166;font-size:11px'>"
-                          "%s: falta %s<div style='color:#c8d6e5;font-size:10px'>%s"
-                          "</div></div>" % (coleta, _esc(nome), _esc(
+                          "%s<div style='color:#c8d6e5;font-size:10px'>%s"
+                          "</div></div>" % (_esc(t("%s: falta %s") % (coleta, nome)), _esc(
                               _falta_conteudo_scap((caps or {}).get("scap_conteudo"), distro)
                               if nome == "conteudo-scap" else
                               pacotes_requisitos.instrucao(nome, distro))))
@@ -1699,7 +1883,7 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None
                % (_esc(agent_uuid), "".join("<option value='%s'%s>%s</option>" % (
                    _esc(p), " selected" if p == perfil_padrao else "", _esc(p))
                    for p in opcoes)))
-    botao = _botao_scap(agent_uuid, perfil_padrao, "Avaliar agora", em_andamento).replace(
+    botao = _botao_scap(agent_uuid, perfil_padrao, _esc(t("Avaliar agora")), em_andamento).replace(
         "<a class='btn'", "<a id='scap-avaliar' class='btn'", 1)
     topo = ("<p style='color:#bbb;font-size:12px'>Avaliacao pelo OpenSCAP com o "
             "conteudo SCAP instalado no host (scap-security-guide). O agente roda a "
@@ -1711,9 +1895,9 @@ def corpo_da_conformidade(agent_uuid, rodadas, perfil_padrao, scap, pedidos=None
     atendidos = (coletas or {}).get("oscap") and (coletas or {}).get("conteudo-scap")
     if atendidos or (rodadas and not coletas):
         topo += ("<details class='scap-requisitos-ok' style='margin:6px 0'><summary "
-                 "style='color:#6bcB77;font-size:12px'>Requisitos atendidos neste host: oscap e "
-                 "conteudo SCAP</summary>%s</details>" % requisitos_scap_html(
-                     distro, coletas, caps_scap))
+                 "style='color:#6bcB77;font-size:12px'>%s</summary>%s</details>"
+                 % (_esc(t("Requisitos atendidos neste host: oscap e conteudo SCAP")),
+                    requisitos_scap_html(distro, coletas, caps_scap)))
     else:
         topo += requisitos_scap_html(distro, coletas, caps_scap)
     topo += estado_do_ultimo_pedido_scap(pedidos)
@@ -2917,6 +3101,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self._recusa_id(alvo_pk)
                 return
             self._serve_pacotes(controller, alvo_pk)
+
+        elif rota == '/conformidade':
+            self._serve_conformidade_geral(controller)
 
         elif rota.startswith('/conformidade/'):
             # [C-061, C-064, C-065] /conformidade/<uuid>
@@ -4281,6 +4468,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         self._set_headers()
         self.wfile.write(self._pagina("Cadeia de custodia",
                                       corpo).encode("utf-8"))
+
+    def _serve_conformidade_geral(self, controller):
+        """[Rodada 43] Avaliacoes do OpenSCAP de todos os hosts, como a tela de cenarios."""
+        try:
+            rodadas = controller.scap.rodadas_de_todos_os_hosts()
+        except Exception as exc:
+            logging.getLogger("ServerCtrl").warning("[SCAP] Rodadas indisponiveis: %s", exc)
+            rodadas = []
+        try:
+            pedidos = controller.commands.list_for(None, limit=1000)
+        except Exception:
+            pedidos = []
+        corpo = corpo_da_conformidade_geral(controller.db.get_fleet_status() or [], rodadas, pedidos)
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Conformidade (OpenSCAP)"), corpo, refresh=30).encode("utf-8"))
 
     def _serve_conformidade(self, controller, agent_uuid):
         """[C-061, C-064, C-065] Rodadas do OpenSCAP, deriva e pedido por perfil."""
@@ -5692,98 +5894,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         analista deduzir, e deduzir errado aqui leva a tratar host saudavel
         como comprometido ou o contrario.
         """
-        capacidades = controller.db.get_capabilities() or {}
-        agentes = controller.db.get_fleet_status() or []
-
-        linhas = ""
-        for a in agentes:
-            uuid = a.get("uuid") or ""
-            caps = capacidades.get(uuid) or {}
-            detectar = caps.get("detect") or {}
-            faltando = missing_for_scenarios(caps)
-
-            def _selo(ok, texto, titulo):
-                cor = "#6bcB77" if ok else "#ff4d4d"
-                return ("<span title='%s' style='border:1px solid %s;color:%s;"
-                        "border-radius:3px;padding:1px 6px;font-size:10px;"
-                        "margin-right:4px'>%s</span>"
-                        % (_esc(titulo), cor, cor, texto))
-
-            if not caps:
-                deteccao = ("<span style='color:#a0a0a0;font-size:11px'>ainda nao "
-                            "reportou (agente anterior a esta versao)</span>")
-            else:
-                deteccao = (
-                    _selo(detectar.get("ebpf"), "eBPF",
-                          "Sem eBPF a captura se reduz ao que /proc mostra")
-                    + _selo(detectar.get("btf"), "BTF",
-                            "BTF no kernel permite o motor CO-RE")
-                    + _selo(detectar.get("root"), "root",
-                            "Sem privilegio o relatorio sai incompleto sem erro aparente")
-                    + _selo(detectar.get("cgroup_v2"), "cgroup2",
-                            "Muda como conteiner e limite de recurso sao identificados"))
-
-            if not caps:
-                # D-020: traco solto nao diz se e vazio ou nao medido (AUD-036B).
-                cenario = ("<span style='color:#949494;font-size:11px'>capacidades "
-                           "nao informadas pelo agente</span>")
-            elif faltando:
-                from src.core import pacotes_requisitos
-                cenario = ("<span style='color:#ffd166;font-size:11px'>limitado: "
-                           "falta %s</span><ul class='como-instalar' style='font-size:10px;"
-                           "color:#c8d6e5;margin:2px 0 0 14px;padding:0'>%s</ul>"
-                           % (_esc(", ".join(faltando)), "".join(
-                               "<li>%s</li>" % _esc(pacotes_requisitos.instrucao(f, a.get("os_info")))
-                               for f in faltando)))
-            else:
-                cenario = ("<span style='color:#6bcB77;font-size:11px'>"
-                           "completo</span>")
-
-            linhas += ("<tr class='item'>%s"
-                       "<td style='color:#949494;font-size:11px'>%s"
-                       "<div style='color:#949494;font-size:10px'>%s</div></td>"
-                       "<td>%s</td><td>%s</td><td class='si-quebra'>%s</td></tr>"
-                       % (_celulas_do_agente(a, uuid),
-                          _esc(a.get("os_info") or "nao informado"),
-                          _esc(detectar.get("kernel") or "kernel nao reportado"),
-                          deteccao, cenario, coletas_com_instalacao(caps, a.get("os_info"))))
-
-        ajuda = _bolha_ajuda(
-            "Duas perguntas diferentes",
-            "<div style='color:#bbb;font-size:11px;margin-top:8px;"
-            "line-height:1.6'>"
-            "<b style='color:#4ec9b0'>Deteccao</b>: quanto vale um relatorio "
-            "produzido neste host. Sem eBPF a captura se reduz ao que /proc "
-            "mostra; sem privilegio ela sai incompleta SEM erro aparente, que e "
-            "o pior caso, porque o relatorio parece integro.<br><br>"
-            "<b style='color:#4ec9b0'>Cenario de teste</b>: o que a afericao "
-            "pode cobrar deste host. Um agente com cenario limitado "
-            "nao acusa menos por falha da ferramenta: ele "
-            "nao tem como gerar o que falta.<br><br>"
-            "As duas colunas existem porque as situacoes opostas "
-            "(a deteccao falhou, ou nao havia o que detectar) "
-            "produzem o mesmo resultado visivel: a ausencia. Sem esta tela, o "
-            "analista deduz, e deduzir errado aqui leva a tratar host saudavel "
-            "como comprometido, ou o contrario.</div>")
-
-        corpo = ("<div class='controles'>"
-                 "<span class='rotulo'>Capacidades dos hosts</span>"
-                 "<span style='color:#a0a0a0;font-size:11px'>%d agente(s). O que cada "
-                 "host consegue medir (BTF verde: motor CO-RE, sem compilador) e exercitar. "
-                 "Cenario de teste limitado so diz que faltam ferramentas para as "
-                 "simulacoes; a captura normal nao muda. Verde = disponivel; vermelho = "
-                 "ausente.</span>"
-                 "<span style='margin-left:auto'>%s</span></div>"
-                 "<table class='si-ordenavel'><thead><tr>"
-                 "<th>Host</th><th>IP</th><th>ID</th>"
-                 "<th>Sistema</th>"
-                 "<th>Deteccao</th><th>Cenario de teste</th>"
-                 "<th title='Coletas pedidas sob demanda que dependem de pacote no host'>"
-                 "Coletas que dependem de instalacao</th></tr></thead>"
-                 "<tbody>%s</tbody></table>" % (len(agentes), ajuda, linhas))
-
+        corpo = corpo_das_capacidades(controller.db.get_fleet_status() or [],
+                                      controller.db.get_capabilities() or {})
         self._set_headers()
-        self.wfile.write(self._pagina("Capacidades dos hosts", corpo).encode("utf-8"))
+        self.wfile.write(self._pagina(t("Capacidades dos hosts"), corpo).encode("utf-8"))
 
     def _serve_queue(self, controller):
         """

@@ -123,9 +123,11 @@ _SEM_TRADUCAO = ("code", "pre", "script", "style", "textarea", "kbd", "samp")
 
 
 _VALOR = re.compile(r"%[sd]")
-# [AUD-195] Texto mais longo que isto nao passa pelos moldes: nenhuma frase do
-# catalogo chega perto, e o casamento com varios grupos cresce com o tamanho.
-_MOLDE_TETO = 300
+# [AUD-195] Texto mais longo que isto nao passa pelos moldes: o casamento com
+# varios grupos cresce com o tamanho. [AUD-221] Era 300 e pulava sem aviso as
+# instrucoes de conteudo SCAP (384 e 388 caracteres de molde, mais as partes);
+# o teto acompanha o maior molde do catalogo (teste em test_textos_do_agente).
+_MOLDE_TETO = 1200
 _MOLDES = None
 _MOLDES_TRAVA = threading.Lock()
 
@@ -3122,6 +3124,55 @@ INGLES = {
     "avaliacao falhou": "evaluation failed",
     "avaliacao nao executada": "evaluation not run",
     "avaliacao concluida": "evaluation completed",
+    # [Rodada 43] AUD-221 (Capabilities, pedido OpenSCAP) e tela /conformidade.
+    "Avaliar agora": "Evaluate now",
+    "Requisitos atendidos neste host: oscap e conteudo SCAP": "Requirements met on this host: oscap and SCAP content",
+    "agente ainda nao identificado": "agent not identified yet",
+    "ainda nao reportou (agente anterior a esta versao)": "not reported yet (agent older than this version)",
+    "capacidades nao informadas pelo agente": "capabilities not reported by the agent",
+    "kernel nao reportado": "kernel not reported",
+    "nao informado pelo agente (versao anterior)": "not reported by the agent (older version)",
+    "BTF no kernel permite o motor CO-RE": "BTF in the kernel enables the CO-RE engine",
+    "Muda como conteiner e limite de recurso sao identificados":
+        "Changes how containers and resource limits are identified",
+    "limitado: falta %s": "limited: missing %s",
+    "completo": "complete",
+    "%s: %s instalado": "%s: %s installed",
+    "%s: falta %s": "%s: missing %s",
+    "Coletas pedidas sob demanda que dependem de pacote no host":
+        "On-demand collections that depend on a package on the host",
+    "Coletas que dependem de instalacao": "Collections that depend on installation",
+    "Sistema": "System",
+    "Ultimo pedido de avaliacao:": "Last evaluation request:",
+    "A avaliacao nao rodou.": "The evaluation did not run.",
+    "Motivo exato: %s": "Exact reason: %s",
+    "Como resolver:": "How to fix:",
+    "sem estado": "no status",
+    "o agente nao informou o motivo": "the agent did not report the reason",
+    "SEM eBPF": "NO eBPF",
+    "SEM root": "NO root",
+    "cenario limitado: falta %s": "limited scenario: missing %s",
+    "capacidades desconhecidas (agente antigo)": "unknown capabilities (old agent)",
+    "nenhuma avaliacao": "no evaluation",
+    "nenhum pedido": "no request",
+    "Avaliacoes": "Evaluations",
+    "Ultima (Local)": "Last (Local)",
+    "Ultima (UTC)": "Last (UTC)",
+    "Regras com falha": "Failed rules",
+    "Conformidade": "Compliance",
+    "Avaliacoes do OpenSCAP de todos os hosts: quantas cada um tem, a ultima e o ultimo pedido. Pedido que "
+    "falhou (sem oscap, sem conteudo SCAP, perfil inexistente) aparece com o motivo; a avaliacao se pede na "
+    "pagina do host.":
+        "OpenSCAP evaluations of all hosts: how many each one has, the last one and the last request. A failed "
+        "request (no oscap, no SCAP content, missing profile) appears with the reason; an evaluation is "
+        "requested on the host page.",
+    "%d host(s) com avaliacao, %d sem avaliacao, %d com o ultimo pedido falhado.":
+        "%d host(s) with an evaluation, %d without an evaluation, %d with the last request failed.",
+    "Duas perguntas diferentes": "Two different questions",
+    "Controles tocados": "Touched controls",
+    "Controles tocados: %s": "Touched controls: %s",
+    "Controle": "Control",
+    "Base": "Framework",
     # [AUD-217] Relatorios do catalogo (/relatorios/<chave>): avisos, notas e
     # os valores escritos pelo servidor nas celulas.
     'Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.':
@@ -3410,6 +3461,49 @@ INGLES = {
 # CATALOGO PT-BR (texto base sem acento -> texto acentuado, em escapes \u)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    # [Rodada 43] Capabilities, pedido OpenSCAP e tela /conformidade.
+    '%d agente(s). O que cada host consegue medir (BTF verde: motor CO-RE, sem compilador) e exercitar. Cenario de teste limitado so diz que faltam ferramentas para as simulacoes; a captura normal nao muda. Verde = disponivel; vermelho = ausente.':
+        "%d agente(s). O que cada host consegue medir (BTF verde: motor CO-RE, sem compilador) e exercitar. Cen\u00e1rio de teste limitado s\u00f3 diz que faltam ferramentas para as simula\u00e7\u00f5es; a captura normal n\u00e3o muda. Verde = dispon\u00edvel; vermelho = ausente.",
+    '%d host(s) com avaliacao, %d sem avaliacao, %d com o ultimo pedido falhado.':
+        "%d host(s) com avalia\u00e7\u00e3o, %d sem avalia\u00e7\u00e3o, %d com o \u00faltimo pedido falhado.",
+    'A avaliacao nao rodou.':
+        "A avalia\u00e7\u00e3o n\u00e3o rodou.",
+    'As duas colunas existem porque as situacoes opostas (a deteccao falhou, ou nao havia o que detectar) produzem o mesmo resultado visivel: a ausencia. Sem esta tela, o analista deduz, e deduzir errado aqui leva a tratar host saudavel como comprometido, ou o contrario.':
+        "As duas colunas existem porque as situa\u00e7\u00f5es opostas (a detec\u00e7\u00e3o falhou, ou n\u00e3o havia o que detectar) produzem o mesmo resultado vis\u00edvel: a aus\u00eancia. Sem esta tela, o analista deduz, e deduzir errado aqui leva a tratar host saud\u00e1vel como comprometido, ou o contr\u00e1rio.",
+    'Avaliacoes do OpenSCAP de todos os hosts: quantas cada um tem, a ultima e o ultimo pedido. Pedido que falhou (sem oscap, sem conteudo SCAP, perfil inexistente) aparece com o motivo; a avaliacao se pede na pagina do host.':
+        "Avalia\u00e7\u00f5es do OpenSCAP de todos os hosts: quantas cada um tem, a \u00faltima e o \u00faltimo pedido. Pedido que falhou (sem oscap, sem conte\u00fado SCAP, perfil inexistente) aparece com o motivo; a avalia\u00e7\u00e3o se pede na p\u00e1gina do host.",
+    'Cenario de teste':
+        "Cen\u00e1rio de teste",
+    'Requisitos atendidos neste host: oscap e conteudo SCAP':
+        "Requisitos atendidos neste host: oscap e conte\u00fado SCAP",
+    'Sem privilegio o relatorio sai incompleto sem erro aparente':
+        "Sem privil\u00e9gio o relat\u00f3rio sai incompleto sem erro aparente",
+    'Ultima (Local)':
+        "\u00daltima (Local)",
+    'Ultima (UTC)':
+        "\u00daltima (UTC)",
+    'Ultimo pedido':
+        "\u00daltimo pedido",
+    'Ultimo pedido de avaliacao:':
+        "\u00daltimo pedido de avalia\u00e7\u00e3o:",
+    'agente ainda nao identificado':
+        "agente ainda n\u00e3o identificado",
+    'ainda nao reportou (agente anterior a esta versao)':
+        "ainda n\u00e3o reportou (agente anterior a esta vers\u00e3o)",
+    'capacidades nao informadas pelo agente':
+        "capacidades n\u00e3o informadas pelo agente",
+    'cenario limitado: falta %s':
+        "cen\u00e1rio limitado: falta %s",
+    'kernel nao reportado':
+        "kernel n\u00e3o reportado",
+    'nao informado pelo agente (versao anterior)':
+        "n\u00e3o informado pelo agente (vers\u00e3o anterior)",
+    'o agente nao informou o motivo':
+        "o agente n\u00e3o informou o motivo",
+    'o que a afericao pode cobrar deste host. Um agente com cenario limitado nao acusa menos por falha da ferramenta: ele nao tem como gerar o que falta.':
+        "o que a aferi\u00e7\u00e3o pode cobrar deste host. Um agente com cen\u00e1rio limitado n\u00e3o acusa menos por falha da ferramenta: ele n\u00e3o tem como gerar o que falta.",
+    'quanto vale um relatorio produzido neste host. Sem eBPF a captura se reduz ao que /proc mostra; sem privilegio ela sai incompleta SEM erro aparente, que e o pior caso, porque o relatorio parece integro.':
+        "quanto vale um relat\u00f3rio produzido neste host. Sem eBPF a captura se reduz ao que /proc mostra; sem privil\u00e9gio ela sai incompleta SEM erro aparente, que \u00e9 o pior caso, porque o relat\u00f3rio parece \u00edntegro.",
     # [F-480] Moldes do agente com acento na tela pt-BR.
     "oscap ausente no host (comando nao encontrado no PATH)":
         "oscap ausente no host (comando n\u00e3o encontrado no PATH)",

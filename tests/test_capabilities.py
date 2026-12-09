@@ -14,6 +14,7 @@
 # ==============================================================================
 
 import io
+import re
 import os
 
 
@@ -129,6 +130,8 @@ def test_the_screen_explains_why_limited_is_not_failure():
     saudavel como comprometido, ou o contrario.
     """
     codigo = io.open(FONTE, encoding="utf-8").read()
-    bloco = codigo.split("def _serve_capabilities")[1].split("def _serve_queue")[0]
+    bloco = codigo.split("def corpo_das_capacidades")[1].split("def coletas_com_instalacao")[0]
+    # Frase longa vem em literais vizinhos; junta antes de procurar.
+    bloco = re.sub(r"\"\s*\n\s*\"", "", bloco)
     assert "nao acusa menos por" in bloco
     assert "nao tem como gerar" in bloco

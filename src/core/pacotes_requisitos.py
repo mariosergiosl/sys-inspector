@@ -102,7 +102,8 @@ def instrucao(item, texto_distro):
     uso = t(uso)
     excecao = _sem_pacote(item, texto_distro)
     if excecao:
-        return "%s: %s." % (item, traduzir_frase(excecao))
+        # [AUD-221] A chave do catalogo e a frase inteira ("yara: <motivo>.").
+        return traduzir_frase("%s: %s." % (item, excecao))
     fam = familia(texto_distro)
     if fam and pacotes.get(fam):
         return t("%s (%s): instalar no host com '%s %s'.") % (

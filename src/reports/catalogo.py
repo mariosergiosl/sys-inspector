@@ -150,6 +150,19 @@ def _nomes(fontes):
     return dict((a.get("uuid"), _nome(a)) for a in (db.get_fleet_status() or []))
 
 
+def _pacote_legivel(pacote):
+    """
+    [AUD-220] Pacote da linha de vulnerabilidade (vulndb.cruzar grava dict com
+    nome, arch, instalado e corrigido_em) como texto: "nome versao (fix: X)".
+    """
+    if not isinstance(pacote, dict):
+        return str(pacote)
+    texto = " ".join(str(pacote.get(c)) for c in ("nome", "instalado") if pacote.get(c)) or "?"
+    if pacote.get("corrigido_em"):
+        texto += " (fix: %s)" % pacote["corrigido_em"]
+    return texto
+
+
 def _nome(agente):
     return agente.get("hostname") or agente.get("uuid") or ""
 
@@ -395,6 +408,11 @@ def conformidade_openscap(fontes, filtros, agora=None):
     return rel
 
 
+# Colunas da matriz e o nome de cada base na secao de controles tocados.
+_BASES_DA_MATRIZ = (("nist", "NIST SP 800-53"), ("cis", "CIS v8"), ("csf", "NIST CSF 2.0"),
+                    ("d3fend", "D3FEND"))
+
+
 def matriz_de_controles(fontes, filtros, agora=None):
     """Matriz de controles tocados (GRC-02): tecnicas dos achados x controles."""
     rel = Relatorio("controles", "Matriz de controles tocados", filtros, agora)
@@ -415,21 +433,52 @@ def matriz_de_controles(fontes, filtros, agora=None):
             rel.avisar("Base %s nao guardada no servidor: coluna nao avaliada.", str(base),
                        dado=(0,))
 
+    def ids(valor):
+        """Identificadores sem repeticao, na ordem da base."""
+        vistos = []
+        for v in valor or []:
+            ident = str(v[0] if isinstance(v, (list, tuple)) else v)
+            if ident not in vistos:
+                vistos.append(ident)
+        return vistos
+
     def lista(valor):
         if valor is None:
             return "nao avaliado"
-        return ", ".join(str(v[0] if isinstance(v, (list, tuple)) else v) for v in valor) or "-"
+        return ", ".join(ids(valor)) or "-"
     linhas = []
+    # [Rodada 43] Controles tocados por base: nome (da propria base), tecnicas
+    # e hosts que os tocaram; a contagem vai ao resumo.
+    tocados = {}
+    subcategorias = (cruz or {}).get("subcategorias") or {}
     por_tecnica = dict((l.get("tecnica"), l) for l in (cruz or {}).get("tecnicas") or [])
     for t in sorted(tecnicas):
         l = por_tecnica.get(t, {})
         linhas.append([t, _nome_tecnica(t), _tatica(t), len(tecnicas[t]),
                        lista(l.get("nist")), lista(l.get("cis")), lista(l.get("csf")),
                        lista(l.get("d3fend"))])
+        for chave, base in _BASES_DA_MATRIZ:
+            for v in l.get(chave) or []:
+                ident = str(v[0] if isinstance(v, (list, tuple)) else v)
+                nome = (str(v[1]) if isinstance(v, (list, tuple)) and len(v) > 1 and v[1]
+                        else ((subcategorias.get(ident) or {}).get("texto") or ""))
+                item = tocados.setdefault((base, ident),
+                                          {"nome": nome, "tecnicas": set(), "hosts": set()})
+                item["tecnicas"].add(t)
+                item["hosts"].update(tecnicas[t])
+    for _chave, base in _BASES_DA_MATRIZ:
+        rel.acrescentar_resumo("Controles tocados: %s" % base,
+                               sum(1 for (b, _i) in tocados if b == base))
     rel.secao("Tecnicas e controles", ["Tecnica", "Nome", "Tatica", "Hosts",
                                        "NIST SP 800-53", "CIS v8", "NIST CSF 2.0", "D3FEND"],
               linhas, numericas=("Hosts",),
               traduzidas=("NIST SP 800-53", "CIS v8", "NIST CSF 2.0", "D3FEND"))
+    ordem = dict((base, i) for i, (_c, base) in enumerate(_BASES_DA_MATRIZ))
+    rel.secao("Controles tocados", ["Base", "Controle", "Nome", "Tecnicas", "Hosts"],
+              [[base, ident, item["nome"], ", ".join(sorted(item["tecnicas"])), len(item["hosts"])]
+               for (base, ident), item in sorted(tocados.items(),
+                                                 key=lambda x: (ordem[x[0][0]], x[0][1]))],
+              numericas=("Hosts",))
     if cruz and cruz.get("lgpd"):
         rel.secao("LGPD (referencia propria, quando o host trata dados pessoais)",
                   ["Dispositivo", "Trecho"],
@@ -930,14 +979,14 @@ def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
             g["hosts"].add(_nome(a))
             if l.get("em_uso"):
                 g["uso"].add(_nome(a))
-            g["pacotes"].update(str(p) for p in (l.get("pacotes") or [])[:5])
+            g["pacotes"].update(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])
             if prio in ("imediata", "alta"):
                 graves.append([_nome(a), l.get("cve"), prio, ssvc,
                                l.get("cvss4") or l.get("cvss3"), l.get("epss"),
                                "sim" if l.get("kev") else "nao",
                                "sim" if l.get("em_uso") else "nao",
                                ", ".join(l.get("escuta") or []),
-                               ", ".join(str(p) for p in (l.get("pacotes") or [])[:5])])
+                               ", ".join(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])])
         por_host.append([_nome(a), cid, conta.get("imediata", 0), conta.get("alta", 0),
                          conta.get("planejar", 0), conta.get("conferir", 0)])
     linhas_cve = []
@@ -1031,7 +1080,7 @@ def integridade_de_pacotes(fontes, filtros, agora=None):
         for l in r.get("linhas") or []:
             if l.get("categoria") and l.get("categoria") != "vulneravel":
                 outra_chave.append([_nome(a), l.get("cve"), l.get("categoria"),
-                                    ", ".join(str(p) for p in (l.get("pacotes") or [])[:5])])
+                                    ", ".join(_pacote_legivel(p) for p in (l.get("pacotes") or [])[:5])])
         por_host.append([_nome(a), cid, len(bloco.get("items") or []), sem, len(chaves),
                          len(r.get("copias_apagadas") or [])])
     rel.secao("Por host", ["Host", "Captura", "Pacotes", "Sem assinatura", "Chaves distintas",

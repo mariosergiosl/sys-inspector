@@ -123,6 +123,9 @@ def test_aud_136_estado_do_ultimo_pedido_aparece():
                {"id": 7, "command": "scap", "status": "FAILED", "result": "oscap ausente"},
                {"id": 5, "command": "scap", "status": "DONE"}]
     corpo = srv.corpo_da_conformidade("u-1", [], "stig", scap, pedidos)
+    # Tela em pt-BR leva acento (AUD-221); a comparacao e sem acento.
+    from src.core.i18n import sem_acento
+    corpo = sem_acento(corpo)
     assert "Ultimo pedido de avaliacao: <b>FAILED</b>" in corpo and "oscap ausente" in corpo
 
 

@@ -138,6 +138,9 @@ def test_toda_tela_auxiliar_tem_bolha_de_ajuda(codigo):
     for tela in ("_serve_timeline", "_serve_queue", "_serve_capabilities",
                  "_serve_command_log", "_serve_history"):
         bloco = _metodo(codigo, tela)
+        # [AUD-221] O corpo da Capabilities saiu para corpo_das_capacidades.
+        if "corpo_das_capacidades(" in bloco:
+            bloco = codigo.split("def corpo_das_capacidades")[1].split("\ndef ")[0]
         assert ("_ajuda_risco()" in bloco or "_bolha_ajuda(" in bloco), tela
 
 
@@ -210,7 +213,8 @@ def test_agente_sem_identidade_diz_isso_em_vez_de_ficar_vazio():
     """Celula vazia nao distingue "nao reportou" de "a tela nao mostra"."""
     from src.controllers.server_controller import _identifica_agente
 
-    html = _identifica_agente(None, "abc-123")
+    from src.core.i18n import sem_acento
+    html = sem_acento(_identifica_agente(None, "abc-123"))
     assert "nao identificado" in html
     assert "abc-123" in html
 

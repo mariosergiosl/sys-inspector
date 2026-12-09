@@ -56,6 +56,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   template and its variable parts, and the server shows them in Portuguese or
   English. The recorded text does not change (CSV, JSON, API), and captures
   recorded before this version are recognized by their text.
+- **Capabilities and evaluation request in English.** The Capabilities screen
+  (headers, badges, states, on-demand collections, packages missing from a
+  distribution) and the result of the last OpenSCAP request follow the
+  interface language. Long agent templates are no longer skipped by the
+  translation.
+
+### Reports and screens
+
+- **Readable packages.** The Packages column of the vulnerability
+  prioritization and package integrity reports shows "name version (fix:
+  version)" instead of the raw record.
+- **Touched controls with names.** The controls matrix counts the controls
+  touched per framework in the summary and lists each one with its name, the
+  techniques and the number of hosts.
+- **Compliance screen for all hosts.** `/conformidade` lists every host with
+  the number of OpenSCAP evaluations, the last one, its failed rules and the
+  last request, with the reason when it failed.
+- **Report cards that need a host.** The Open button stays disabled until a
+  host is chosen (it returned HTTP 400).
+- **Dashboard keeps its scroll position** after a command is sent from the
+  host list.
 
 ### Packaging
 

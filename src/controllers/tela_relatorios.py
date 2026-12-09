@@ -114,9 +114,12 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
             selo = ("<span class='si-pill alerta'>%s</span> " % esc(t("decifra capturas")) if it.decifra
                     else "<span class='si-pill ok'>%s</span> " % esc(t("dados em claro")))
             if it.rota_do_host:
+                # [AUD-222] Sem host escolhido o botao fica desligado (antes: HTTP 400).
                 acoes = ("<form method='get' action='%s/abrir' target='_blank' class='acoes'>"
-                         "<input type='hidden' name='r' value='%s'><select name='host'>%s</select>"
-                         "<button class='btn btn-primario'>%s</button></form>"
+                         "<input type='hidden' name='r' value='%s'><select name='host' required "
+                         "onchange='this.form.querySelector(&quot;button&quot;).disabled=!this.value'>"
+                         "%s</select>"
+                         "<button class='btn btn-primario' disabled>%s</button></form>"
                          % (ROTA, esc(it.chave), _opcoes(hosts, "escolha o host"), esc(t("Abrir"))))
                 usa = t("o host escolhido (a captura se escolhe na pagina do host)")
             else:
