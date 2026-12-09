@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/logs_do_host.py
 # DESCRIPTION: Registros do journald e do auditd do intervalo da captura (desde

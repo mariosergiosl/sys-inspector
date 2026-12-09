@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/provisionamento.py
 # DESCRIPTION: Provisionamento por papel (secao 6.7 da auditoria, D-049):

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/calendario.py
 # DESCRIPTION: Calendario de capturas e coletas (F-259): agrupa as capturas por

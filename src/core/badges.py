@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/badges.py
 # DESCRIPTION: Registro UNICO dos rotulos de context_tags que viram badge na

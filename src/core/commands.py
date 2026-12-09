@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/commands.py
 # DESCRIPTION: Command queue the analyst fills and the agent drains.

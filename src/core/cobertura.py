@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/cobertura.py
 # DESCRIPTION: Matriz de cobertura ATT&CK (F-070): o que o cenario de teste

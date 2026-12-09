@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tools/cert_eval.py
 # DESCRIPTION: Cruza os sinais DETECTADOS (saida do certify_chaos.py) com o que o

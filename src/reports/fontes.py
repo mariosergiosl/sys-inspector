@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/fontes.py
 # DESCRIPTION: Fontes de dados dos relatorios (F-464): o que o servidor ja

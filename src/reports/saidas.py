@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/saidas.py
 # DESCRIPTION: Saidas do modulo de relatorios (F-464): HTML para impressao,

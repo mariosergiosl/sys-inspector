@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/standards.py
 # DESCRIPTION: Central catalog of the standards the tool relates to (C-183).

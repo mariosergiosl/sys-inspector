@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/backup.py
 # DESCRIPTION: Copia de seguranca e restauracao do servidor: o arquivo de

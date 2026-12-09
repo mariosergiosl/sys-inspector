@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/ingest.py
 # DESCRIPTION: Server side of the transport: the ingestion queue that every

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/visao_tres_camadas.py
 # DESCRIPTION: Pagina "Visao em 3 camadas" de uma captura (C-183, F-428):

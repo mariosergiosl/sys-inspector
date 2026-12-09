@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/notify.py
 # DESCRIPTION: Avisa quem precisa saber, quando ainda da tempo de agir.

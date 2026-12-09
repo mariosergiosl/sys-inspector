@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/probes/selecao.py
 # DESCRIPTION: Escolha do motor de sondas na subida do agente (D-051).

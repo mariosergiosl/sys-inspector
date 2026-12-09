@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/acquisition.py
 # DESCRIPTION: Aquisicao DIRIGIDA de evidencia (C-043): o minimo que impede a

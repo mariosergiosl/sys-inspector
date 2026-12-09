@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/acessos.py
 # DESCRIPTION: Registro de quem acessou a evidencia (C-184). Cada vez que o

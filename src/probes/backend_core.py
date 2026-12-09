@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/probes/backend_core.py
 # DESCRIPTION: Motor de sondas CO-RE (C-024, D-051): carrega o objeto ja

@@ -11,7 +11,7 @@ By participating, you agree to follow the project's
 - **Security vulnerabilities** are never reported as a public issue. See
   [SECURITY.md](SECURITY.md).
 - **The "Sys-Inspector" name and logo are trademarked** (see
-  [TRADEMARK.md](TRADEMARK.md)). The code is AGPL-3.0; the name and logo are
+  [TRADEMARK.md](TRADEMARK.md)). The code is AGPL-3.0-only; the name and logo are
   not covered by that license.
 - For a large or invasive change (new detection module, new capture mode,
   storage schema change), open an issue first to discuss the approach before

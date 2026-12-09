@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/credenciais.py
 # DESCRIPTION: Acesso a credenciais guardadas em arquivo (C-040, a parte que

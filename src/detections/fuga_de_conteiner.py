@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/fuga_de_conteiner.py
 # DESCRIPTION: Fuga de conteiner (C-047, a parte que nao depende de amostra de

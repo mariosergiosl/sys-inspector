@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/stix.py
 # DESCRIPTION: Bundle STIX 2.1 (JSON) dos achados de uma captura, para

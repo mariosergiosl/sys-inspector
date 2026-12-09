@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/memory_forensics.py
 # DESCRIPTION: O que o processo carrega em memoria, e o que isso denuncia.

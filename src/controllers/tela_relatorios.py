@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/tela_relatorios.py
 # DESCRIPTION: Tela Relatorios do servidor (F-464).

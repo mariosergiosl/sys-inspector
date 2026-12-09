@@ -463,7 +463,7 @@ livre, inclusive em ambientes internos e auditorias.
 
 - **Licença comercial (duplo licenciamento):** para empresas, integradores e
   MSSPs que precisem embutir ou oferecer o Sys-Inspector sem as obrigações da
-  AGPL-3.0.
+  AGPL-3.0-only.
 - **Serviços opcionais:** implantação assistida, suporte com SLA, customização de
   relatórios e normas, e treinamento.
 

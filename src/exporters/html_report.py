@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/html_report.py
 # DESCRIPTION: Generates the HTML reports (Static & Dynamic).

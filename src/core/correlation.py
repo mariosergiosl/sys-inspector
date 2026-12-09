@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/correlation.py
 # DESCRIPTION: Varios sinais fracos viram uma conclusao que nenhum sustenta.

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/findings.py
 # DESCRIPTION: Finding entity: the single normalized unit of evidence produced

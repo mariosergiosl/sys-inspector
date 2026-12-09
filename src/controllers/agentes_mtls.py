@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/agentes_mtls.py
 # DESCRIPTION: Lado do servidor da identidade por agente (F-035, F-036):

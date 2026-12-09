@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/carimbo_tempo.py
 # DESCRIPTION: Carimbo de tempo externo RFC 3161 para o registro de custodia de

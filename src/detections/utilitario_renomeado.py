@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/utilitario_renomeado.py
 # DESCRIPTION: Utilitario do sistema copiado com outro nome e executado de fora

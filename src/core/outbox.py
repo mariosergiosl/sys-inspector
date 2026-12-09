@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/outbox.py
 # DESCRIPTION: Agent side of the store-and-forward transport: takes captures

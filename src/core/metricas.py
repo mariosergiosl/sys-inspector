@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/metricas.py
 # DESCRIPTION: Metricas de saude do servidor, numa lista so que alimenta a rota

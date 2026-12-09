@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/pagina_pacotes.py
 # DESCRIPTION: Pagina "Pacotes" de uma captura (UX-023, C-067): o inventario

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/shell_reverso.py
 # DESCRIPTION: Shell reverso (C-039): um interpretador de comandos cuja entrada

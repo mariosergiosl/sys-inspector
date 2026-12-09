@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/eventfmt.py
 # DESCRIPTION: Formatacao dos eventos de rede vindos das sondas eBPF.

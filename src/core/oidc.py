@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/oidc.py
 # DESCRIPTION: Login do painel por OpenID Connect (F-037, F-450): fluxo de

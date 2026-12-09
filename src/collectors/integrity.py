@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/integrity.py
 # DESCRIPTION: Provenance and integrity of files on disk, answering two

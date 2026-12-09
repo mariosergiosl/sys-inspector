@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/pacotes_requisitos.py
 # DESCRIPTION: O que precisa estar instalado no host para cada coleta ou

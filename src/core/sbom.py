@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/sbom.py
 # DESCRIPTION: SBOM of a capture in CycloneDX 1.5 and SPDX 2.3 JSON (C-067,

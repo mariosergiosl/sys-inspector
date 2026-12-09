@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/retention.py
 # DESCRIPTION: Quanto tempo a evidencia fica, e o que se pode apagar dela.

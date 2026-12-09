@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/contas_e_chaves.py
 # DESCRIPTION: Conta nova e chave SSH acrescentada (C-041, a parte que faltava:

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
 """Git commit-msg hook: enforce the commit message standard of the author's repositories.
 
 Standard (version 1.0.0, 2026-12-08):

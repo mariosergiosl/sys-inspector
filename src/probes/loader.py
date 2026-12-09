@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ===============================================================================
 # FILE: src/probes/loader.py
 # DESCRIPTION: Utility to load and prepare eBPF C source code.

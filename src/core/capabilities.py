@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/capabilities.py
 # DESCRIPTION: O que ESTE host consegue medir, e o que consegue exercitar.

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/tar_seguro.py
 # DESCRIPTION: Leitura de tar com tetos e gravacao exclusiva de arquivo, usadas

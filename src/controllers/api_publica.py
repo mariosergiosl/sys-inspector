@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/api_publica.py
 # DESCRIPTION: API publica de leitura do servidor, em JSON, sob /api/pub/v1/.

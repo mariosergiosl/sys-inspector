@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/catalogo.py
 # DESCRIPTION: Catalogo de relatorios (F-464 a F-467, D-052 a D-058).

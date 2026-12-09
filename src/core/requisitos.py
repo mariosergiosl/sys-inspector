@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/requisitos.py
 # DESCRIPTION: Conferencia do host antes de o agente subir (F-263). Num host

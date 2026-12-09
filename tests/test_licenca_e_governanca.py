@@ -58,3 +58,54 @@ def test_cla_exigido_e_contato_publicado():
 
 def test_funding_aponta_o_mantenedor():
     assert _ler(".github/FUNDING.yml").strip() == "github: [mariosergiosl]"
+
+
+# Arquivos de texto publicos onde a licenca aparece por nome: a forma SPDX
+# completa (AGPL-3.0-only), nunca o identificador sem sufixo, que o SPDX marca
+# como obsoleto. URLs da gnu.org ficam de fora (agpl-3.0.txt, agpl-3.0.html).
+_EXT_PUBLICAS = (".md", ".py", ".spec", ".yaml", ".yml", ".toml", ".cfg", ".txt", ".sh", ".html", ".c", ".h")
+_SEM_SUFIXO = re.compile(r"AGPL-3\.0(?![-\w.])")
+
+
+def _arquivos_versionados():
+    import subprocess
+    saida = subprocess.check_output(["git", "ls-files"], cwd=RAIZ).decode("utf-8")
+    return [p for p in saida.splitlines() if p]
+
+
+def test_nenhum_arquivo_publico_usa_agpl_3_0_sem_sufixo():
+    """Todo nome da licenca segue o SPDX: AGPL-3.0-only."""
+    achados = []
+    for rel in _arquivos_versionados():
+        if rel.startswith(("docs/internal/", "tests/")) or rel == "LICENSE.md":
+            continue
+        if not (rel.endswith(_EXT_PUBLICAS) or os.path.basename(rel) in ("NOTICE", "COPYING")):
+            continue
+        caminho = os.path.join(RAIZ, rel)
+        if not os.path.isfile(caminho):
+            continue
+        for n, linha in enumerate(io.open(caminho, encoding="utf-8", errors="replace"), 1):
+            sem_url = re.sub(r"https?://\S*gnu\.org\S*", "", linha)
+            if _SEM_SUFIXO.search(sem_url):
+                achados.append("%s:%d" % (rel, n))
+    assert not achados, achados
+
+
+def test_py_de_src_e_tools_trazem_spdx():
+    """Cabecalho SPDX em todo .py de src/ e tools/, depois do shebang e da codificacao."""
+    faltam = []
+    for rel in _arquivos_versionados():
+        if not (rel.startswith(("src/", "tools/")) and rel.endswith(".py")):
+            continue
+        linhas = io.open(os.path.join(RAIZ, rel), encoding="utf-8").read().splitlines()[:3]
+        if "# SPDX-License-Identifier: AGPL-3.0-only" not in linhas:
+            faltam.append(rel)
+        elif linhas and linhas[0].startswith("#!") is False and any(x.startswith("#!") for x in linhas):
+            faltam.append(rel + " (shebang fora da linha 1)")
+    assert not faltam, faltam
+
+
+def test_sondas_ebpf_mantem_a_licenca_dupla():
+    """O codigo carregado no kernel continua GPL-2.0-only OR AGPL-3.0-only."""
+    for rel in ("src/probes/core/base_trace.bpf.c", "src/probes/core/common.h"):
+        assert "GPL-2.0-only OR AGPL-3.0-only" in _ler(rel)

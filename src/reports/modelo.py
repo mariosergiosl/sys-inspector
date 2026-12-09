@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/modelo.py
 # DESCRIPTION: Modelo generico de relatorio e filtros comuns (F-464).

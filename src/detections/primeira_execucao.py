@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/primeira_execucao.py
 # DESCRIPTION: Linha de base do proprio host (C-059): executaveis que nunca

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/rootkit.py
 # DESCRIPTION: Indicios de rootkit, do kernel e do espaco de usuario (C-037).

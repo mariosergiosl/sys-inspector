@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/custody.py
 # DESCRIPTION: Chain of custody for captures: what makes the evidence hold up,

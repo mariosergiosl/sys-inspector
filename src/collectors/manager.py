@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/manager.py
 # DESCRIPTION: Pecas compartilhadas da coleta: resumo de metricas, composicao de

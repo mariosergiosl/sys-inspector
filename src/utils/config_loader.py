@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ===============================================================================
 # FILE: src/utils/config_loader.py
 # DESCRIPTION: Utility module to load and validate YAML configuration files.

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tools/certify_chaos.py
 # DESCRIPTION: Le a captura decifrada de um agente numa janela de tempo e imprime,

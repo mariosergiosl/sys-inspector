@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/utils/cadencia.py
 # DESCRIPTION: Capture cadence requested from the Manager screen (F-217,

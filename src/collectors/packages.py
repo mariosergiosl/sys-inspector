@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/packages.py
 # DESCRIPTION: Installed packages and the packages in use (C-067, C-069).

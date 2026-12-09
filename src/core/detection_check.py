@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/detection_check.py
 # DESCRIPTION: Afere o termometro: compara o que o cenario GEROU com o que a

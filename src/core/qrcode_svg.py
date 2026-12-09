@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/qrcode_svg.py
 # DESCRIPTION: QR code (ISO/IEC 18004) em SVG, sem biblioteca externa, para o

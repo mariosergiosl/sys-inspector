@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/process_security.py
 # DESCRIPTION: Ambiente de risco e privilegio efetivo de cada processo: uma

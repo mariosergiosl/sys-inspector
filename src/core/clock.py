@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/clock.py
 # DESCRIPTION: Mede o desvio do relogio do host contra o tempo de referencia.

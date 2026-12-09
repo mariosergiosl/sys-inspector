@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tools/gen_password.py
 # DESCRIPTION: Generate a password hash for the Sys-Inspector dashboard auth.

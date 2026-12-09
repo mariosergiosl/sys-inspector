@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/tela_ocioso.py
 # DESCRIPTION: Telas do agente ocioso (secao 13 do backlog): o painel de um

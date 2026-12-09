@@ -469,7 +469,7 @@ The Sys-Inspector v2.0.0 core is open source under the AGPL-3.0-only: it can be
 used freely, including in internal environments and audits.
 
 - **Commercial license (dual licensing):** for companies, integrators and MSSPs
-  that need to embed or offer Sys-Inspector without the AGPL-3.0 obligations.
+  that need to embed or offer Sys-Inspector without the AGPL-3.0-only obligations.
 - **Optional services:** assisted deployment, support with SLA, customization of
   reports and standards, and training.
 

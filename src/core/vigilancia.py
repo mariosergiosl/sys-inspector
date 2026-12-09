@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/vigilancia.py
 # DESCRIPTION: What the eBPF probes do between captures (F-241, C-155) and the

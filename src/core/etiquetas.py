@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/etiquetas.py
 # DESCRIPTION: Etiquetas dos agentes (ambiente, criticidade e dono) para agrupar

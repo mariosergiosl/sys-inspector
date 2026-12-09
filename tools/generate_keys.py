@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tools/generate_keys.py
 # DESCRIPTION: Utility helper to generate RSA Key Pairs for Sys-Inspector v0.70.

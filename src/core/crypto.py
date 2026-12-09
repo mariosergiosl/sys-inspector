@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/crypto.py
 # DESCRIPTION: Core Cryptography Module for Sys-Inspector v0.70

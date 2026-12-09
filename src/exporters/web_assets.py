@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/web_assets.py
 # DESCRIPTION: Contains the static HTML/CSS/JS assets for the report.

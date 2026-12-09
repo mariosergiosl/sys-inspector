@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/estilo_comum.py
 # DESCRIPTION: CSS comum a todas as telas do servidor e ao relatorio do host

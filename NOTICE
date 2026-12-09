@@ -11,5 +11,5 @@ makes it available to users over a network must offer those users the
 corresponding source of their modified version.
 
 "Sys-Inspector" and its logo are trademarks of Mario Luz. The software license
-(AGPL-3.0) covers the source code only; it does not grant any right to use the
+(AGPL-3.0-only) covers the source code only; it does not grant any right to use the
 "Sys-Inspector" name or logo. See TRADEMARK.md.

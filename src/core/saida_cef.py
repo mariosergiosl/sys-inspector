@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/saida_cef.py
 # DESCRIPTION: Saida dos achados por syslog no formato CEF (ArcSight Common

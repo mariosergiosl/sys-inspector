@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/__init__.py
 # DESCRIPTION: Modulo de relatorios (F-464, D-052 a D-058).

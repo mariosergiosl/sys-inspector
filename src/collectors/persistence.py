@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/persistence.py
 # DESCRIPTION: Enumerates Linux persistence mechanisms, the first thing a

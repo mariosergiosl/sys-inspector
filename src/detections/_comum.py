@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/_comum.py
 # DESCRIPTION: Apoio dos modulos de deteccao (nao e modulo: comeca com "_" e a

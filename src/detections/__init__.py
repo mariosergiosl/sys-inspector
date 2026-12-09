@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/__init__.py
 # DESCRIPTION: Mecanismos de deteccao como modulos (C-120 a C-122, D-024): o

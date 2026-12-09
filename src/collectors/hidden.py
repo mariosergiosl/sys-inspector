@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/hidden.py
 # DESCRIPTION: Procura processos e portas que o sistema esconde de si mesmo.

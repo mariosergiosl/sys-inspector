@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/painel_acesso.py
 # DESCRIPTION: Entrada no painel e telas de acesso (F-037, F-449, F-450):

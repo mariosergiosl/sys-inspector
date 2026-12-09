@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/mtls.py
 # DESCRIPTION: Identidade por agente com certificado de cliente (F-035) e

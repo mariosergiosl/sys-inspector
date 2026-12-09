@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/risk.py
 # DESCRIPTION: Leitura unica do anomaly_score: quais sinais ele carrega, e o que

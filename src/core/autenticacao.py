@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/autenticacao.py
 # DESCRIPTION: Login do painel com varios usuarios e perfis (F-037, F-449,

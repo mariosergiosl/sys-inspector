@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/indice.py
 # DESCRIPTION: Indice de vulnerabilidades por captura (F-465, D-054, D-057).

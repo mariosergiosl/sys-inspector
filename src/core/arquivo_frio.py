@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/arquivo_frio.py
 # DESCRIPTION: Arquivamento frio das capturas: o conteudo cifrado sai do banco

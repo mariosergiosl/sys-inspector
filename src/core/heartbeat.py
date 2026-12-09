@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/heartbeat.py
 # DESCRIPTION: O que o agente ocioso conta ao servidor a cada check-in (secao 13
