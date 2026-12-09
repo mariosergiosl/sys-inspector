@@ -138,11 +138,12 @@ def test_timer_das_bases_e_diario_e_ligado_na_instalacao_nova():
     servidor = spec.split("%files server")[1].split("%files scenarios")[0]
     assert "%{_unitdir}/sys-inspector-feeds.timer" in servidor
     assert "%{_unitdir}/sys-inspector-feeds.service" in servidor
-    # Ligado explicitamente (o preset do SUSE desliga unit nova), nos dois ramos
-    # do spec, so na instalacao nova ($1 = 1): atualizacao respeita o disable.
+    # Ligado explicitamente (o preset do SUSE desliga unit nova), so na
+    # instalacao nova ($1 = 1): atualizacao respeita o disable. O subpacote
+    # server so existe na SUSE, entao ha um %post server so.
     scriptlets = spec.split("%install")[1].split("%files")[0]
     posts = scriptlets.split("%post server")[1:]
-    assert len(posts) == 2
+    assert len(posts) == 1
     for post in posts:
         corpo = post.split("%preun server")[0]
         assert '[ "$1" -eq 1 ]' in corpo
@@ -154,10 +155,41 @@ def test_migracao_da_1_4_1_avisa_no_post():
     """AUD-211: %post e postinst avisam quando acham o config.yaml antigo."""
     spec = _ler("sys-inspector.spec")
     laco = "for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave"
-    assert spec.count(laco) == 4
-    # [AUD-218] Os dois ramos do %post server (SUSE e os demais) avisam.
+    assert spec.count(laco) == 3
+    # O subpacote server so existe na SUSE: um %post server so, no ramo SUSE.
     blocos = [b.split("%preun server")[0] for b in spec.split("%post server")[1:]]
-    assert len(blocos) == 2 and all(laco in b and "config-server.yaml" in b for b in blocos)
+    assert len(blocos) == 1 and laco in blocos[0] and "config-server.yaml" in blocos[0]
+
+
+def test_scriptlets_do_server_so_onde_o_subpacote_existe():
+    """
+    Em 2026-12-09 um ramo %else com %post server para as distribuicoes fora da
+    SUSE, onde o subpacote nao existe, parou o rpmbuild no OBS (Fedora,
+    AlmaLinux 10, Amazon Linux 2023): "error: line 369: %post server".
+    """
+    import re
+    import shutil
+    import subprocess
+    import pytest
+    spec = _ler("sys-inspector.spec")
+    linhas = spec.splitlines()
+    pilha = []
+    for i, linha in enumerate(linhas):
+        if linha.startswith("%if"):
+            pilha.append([linha, False])
+        elif linha.startswith("%else"):
+            pilha[-1][1] = True
+        elif linha.startswith("%endif"):
+            pilha.pop()
+        elif re.match(r"^%(package|post|preun|postun|files) server\b", linha):
+            # So dentro de %if 0%{?suse_version}, e fora do %else dele.
+            assert any(c == "%if 0%{?suse_version}" and not senao for c, senao in pilha), (i + 1, linha)
+    if not shutil.which("rpmspec"):
+        pytest.skip("rpmspec ausente: so a conferencia estatica rodou")
+    for definicao in ("suse_version 0", "suse_version 1560"):
+        r = subprocess.run(["rpmspec", "-P", "--define", definicao, os.path.join(RAIZ, "sys-inspector.spec")],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        assert r.returncode == 0, (definicao, r.stderr[:300])
     assert "/etc/sys-inspector/config-server.yaml (server.db)" in spec
     post = _ler("packaging/obs/debian.sys-inspector-agent.postinst")
     assert "/etc/sys-inspector/config.yaml.dpkg-old" in post
