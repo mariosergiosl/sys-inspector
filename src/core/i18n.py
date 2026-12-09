@@ -123,23 +123,60 @@ _SEM_TRADUCAO = ("code", "pre", "script", "style", "textarea", "kbd", "samp")
 
 
 _VALOR = re.compile(r"%[sd]")
-# [AUD-195] Texto mais longo que isto nao passa pelos moldes: o casamento com
-# varios grupos cresce com o tamanho. [AUD-221] Era 300 e pulava sem aviso as
-# instrucoes de conteudo SCAP (384 e 388 caracteres de molde, mais as partes);
-# o teto acompanha o maior molde do catalogo (teste em test_textos_do_agente).
+# [AUD-195] Texto mais longo que isto nao passa pelos moldes. [AUD-221] Era 300
+# e pulava sem aviso as instrucoes de conteudo SCAP (384 e 388 caracteres de
+# molde, mais as partes). [AUD-223] O casamento e linear (_casar_molde), entao
+# o teto so limita o trabalho por texto, nao evita retrocesso.
 _MOLDE_TETO = 1200
 _MOLDES = None
 _MOLDES_TRAVA = threading.Lock()
 
 
+_NUMERO = re.compile(r"-?\d+")
+
+
 def _molde_de(chave):
-    """Regex do molde: %d so casa numero, %s casa texto sem quebra de linha."""
+    """
+    Molde da chave: (partes fixas, tipos dos valores), e os trechos fixos nao
+    vazios para o filtro rapido. %d so casa numero; %s casa texto sem quebra
+    de linha.
+    """
     partes = _VALOR.split(chave)
-    valores = _VALOR.findall(chave)
-    padrao = "^" + re.escape(partes[0])
-    for valor, parte in zip(valores, partes[1:]):
-        padrao += (r"(-?\d+)" if valor == "%d" else r"([^\n]*?)") + re.escape(parte)
-    return re.compile(padrao + "$"), tuple(p for p in partes if p.strip())
+    return (tuple(partes), tuple(_VALOR.findall(chave))), tuple(p for p in partes if p.strip())
+
+
+def _casar_molde(molde, texto):
+    """
+    [AUD-223] Valores do texto pelo molde, ou None. Busca linear (str.find,
+    trecho a trecho, sem retrocesso): o regex com varios grupos preguicosos
+    custava O(N^4) num texto longo que quase casava (2,19 s com 1175
+    caracteres). Cada valor e o trecho ate a primeira ocorrencia do trecho
+    fixo seguinte; o ultimo trecho fixo ancora no fim do texto.
+    """
+    partes, tipos = molde
+    if not texto.startswith(partes[0]):
+        return None
+    fim = len(texto) - len(partes[-1])
+    if fim < len(partes[0]) or not texto.endswith(partes[-1]):
+        return None
+    pos, valores = len(partes[0]), []
+    for i, tipo in enumerate(tipos):
+        if i == len(tipos) - 1:
+            corte = fim
+        else:
+            corte = texto.find(partes[i + 1], pos, fim)
+            if corte < 0:
+                return None
+        valor = texto[pos:corte]
+        if tipo == "%d" and not _NUMERO.fullmatch(valor):
+            return None
+        if "\n" in valor:
+            return None
+        valores.append(valor)
+        pos = corte + len(partes[i + 1])
+    if pos > len(texto) or (tipos and corte != fim):
+        return None
+    return tuple(valores)
 
 
 # [AUD-215] Chaves com %s/%d usadas so por t() (busca exata) na montagem de
@@ -205,11 +242,11 @@ def _pelo_molde(texto, idioma):
         # [AUD-195] O regex so roda quando todos os trechos fixos estao no texto.
         if not all(f in texto for f in fixos):
             continue
-        m = padrao.match(texto)
-        if m:
+        valores = _casar_molde(padrao, texto)
+        if valores is not None:
             destino = _VALOR.sub("%s", t(chave, idioma))
             try:
-                return destino % m.groups()
+                return destino % valores
             except (TypeError, ValueError):
                 return None
     return None
@@ -3172,6 +3209,7 @@ INGLES = {
     "Controles tocados": "Touched controls",
     "Controles tocados: %s": "Touched controls: %s",
     "Controle": "Control",
+    "no lugar de %s, ausente no conteudo do host": "instead of %s, missing from the host content",
     "Base": "Framework",
     # [AUD-217] Relatorios do catalogo (/relatorios/<chave>): avisos, notas e
     # os valores escritos pelo servidor nas celulas.
@@ -3462,6 +3500,13 @@ INGLES = {
 # ------------------------------------------------------------------------------
 PORTUGUES = {
     # [Rodada 43] Capabilities, pedido OpenSCAP e tela /conformidade.
+    # [AUD-224] Chaves que ficaram sem a forma acentuada.
+    "Avaliacoes": "Avalia\u00e7\u00f5es",
+    "Coletas que dependem de instalacao": "Coletas que dependem de instala\u00e7\u00e3o",
+    "Muda como conteiner e limite de recurso sao identificados":
+        "Muda como cont\u00eainer e limite de recurso s\u00e3o identificados",
+    "no lugar de %s, ausente no conteudo do host":
+        "no lugar de %s, ausente no conte\u00fado do host",
     '%d agente(s). O que cada host consegue medir (BTF verde: motor CO-RE, sem compilador) e exercitar. Cenario de teste limitado so diz que faltam ferramentas para as simulacoes; a captura normal nao muda. Verde = disponivel; vermelho = ausente.':
         "%d agente(s). O que cada host consegue medir (BTF verde: motor CO-RE, sem compilador) e exercitar. Cen\u00e1rio de teste limitado s\u00f3 diz que faltam ferramentas para as simula\u00e7\u00f5es; a captura normal n\u00e3o muda. Verde = dispon\u00edvel; vermelho = ausente.",
     '%d host(s) com avaliacao, %d sem avaliacao, %d com o ultimo pedido falhado.':

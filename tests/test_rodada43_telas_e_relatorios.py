@@ -155,3 +155,89 @@ def test_tela_conformidade_consolidada(em_ingles):
 
 def test_rota_conformidade_e_menu():
     assert ("&#9989;", "/conformidade", "Conformidade") in sc._NAVEGACAO
+
+
+# ------------------------------------------------------------------------------
+# Rodada 44: perfil padrao ausente no conteudo do host (Alma 10.3 e Rocky 9.9)
+# ------------------------------------------------------------------------------
+from tests.test_conformidade_scap import oscap_falso  # noqa: E402,F401
+from src.core import scap  # noqa: E402
+
+# Lista medida em 2026-12-09 no pedido falhado do alma103 (recorte).
+PERFIS_ALMA = "".join("%s%s: perfil %s\n" % (scap.PREFIXO_PERFIL, p, p) for p in (
+    "anssi_bp28_high", "cis", "cis_server_l1", "e8", "pci-dss", "stig"))
+
+
+def _sem_standard(tmp_path):
+    (tmp_path / "bin" / "oscap.perfis").write_text(PERFIS_ALMA)
+
+
+def test_perfil_padrao_ausente_usa_o_de_reserva(oscap_falso, tmp_path):  # noqa: F811
+    _sem_standard(tmp_path)
+    rel = {"id": "sles", "version_id": "15.6"}
+    b = scap.avaliar({}, {"profile": "standard", "profile_default": True}, oscap_falso["dados"], rel,
+                     oscap_falso["ssg"])
+    assert b["situacao"] == "concluido", b.get("motivo")
+    assert b["perfil"]["id"] == "cis_server_l1" and b["perfil"]["pedido"] == "standard"
+    assert scap.resumo_para_guardar(b)["perfil_pedido"] == "standard"
+
+
+def test_perfil_escolhido_na_tela_nao_e_trocado(oscap_falso, tmp_path):  # noqa: F811
+    _sem_standard(tmp_path)
+    rel = {"id": "sles", "version_id": "15.6"}
+    b = scap.avaliar({}, {"profile": "standard", "profile_default": False}, oscap_falso["dados"], rel,
+                     oscap_falso["ssg"])
+    assert b["situacao"] == "falhou" and "cis_server_l1" in b["motivo"]
+
+
+def test_perfil_de_reserva_segue_a_ordem():
+    def ids(*nomes):
+        return [(scap.PREFIXO_PERFIL + n, n) for n in nomes]
+    assert scap.perfil_de_reserva(ids("stig", "cis", "cis_server_l1")) == scap.PREFIXO_PERFIL + "cis_server_l1"
+    assert scap.perfil_de_reserva(ids("stig", "standard")) == scap.PREFIXO_PERFIL + "standard"
+    assert scap.perfil_de_reserva(ids("stig", "e8")) is None
+
+
+def test_servidor_marca_o_pedido_do_perfil_padrao():
+    fonte = open(sc.__file__, encoding="utf-8").read()
+    assert '"profile_default": perfil == perfil_scap_pedido("", controller.config)' in fonte
+
+
+def test_tela_mostra_a_troca_de_perfil(em_ingles):
+    rodadas = [{"id": 1, "agent_uuid": "u1", "ts": tr.AGORA, "perfil": "cis_server_l1",
+                "resumo": {"perfil_pedido": "standard", "contagem": {"fail": 3}}}]
+    pagina = sc.corpo_da_conformidade_geral([dict(AGENTE)], rodadas, [])
+    assert "instead of standard, missing from the host content" in pagina
+
+
+def test_molde_longo_que_quase_casa_e_linear():
+    """
+    AUD-223: separadores repetidos no texto e falha so no fim. Medido em
+    2026-12-09 com o regex antigo: 1172 caracteres em 4,9 s; linear, < 1 ms.
+    """
+    import time
+    chave = "%sUltimo cenario%s: %s a %s (%s), encerrado"
+    assert chave in i18n.INGLES
+    texto = "Ultimo cenario" + ": a (" * 229 + "), encerrado" + "z"
+    assert len(texto) <= i18n._MOLDE_TETO
+    inicio = time.perf_counter()
+    for _ in range(20):
+        assert i18n._pelo_molde(texto, i18n.EN) is None
+    assert (time.perf_counter() - inicio) / 20 < 0.05
+
+
+def test_molde_linear_casa_e_recusa_como_o_regex():
+    molde, _f = i18n._molde_de("(%d atencao, %d atendido)")
+    assert i18n._casar_molde(molde, "(3 atencao, 12 atendido)") == ("3", "12")
+    assert i18n._casar_molde(molde, "(x atencao, 12 atendido)") is None
+    molde, _f = i18n._molde_de("Motivo exato: %s")
+    assert i18n._casar_molde(molde, "Motivo exato: a: b") == ("a: b",)
+    assert i18n._casar_molde(molde, "Motivo exato: a\nb") is None
+    assert i18n._casar_molde(molde, "Motivo: a") is None
+
+
+def test_chaves_da_rodada_com_acento_em_pt_br():
+    """AUD-224: tres chaves novas saiam sem acento em pt-BR."""
+    for chave in ("Avaliacoes", "Coletas que dependem de instalacao",
+                  "Muda como conteiner e limite de recurso sao identificados"):
+        assert i18n.PORTUGUES[chave] != chave

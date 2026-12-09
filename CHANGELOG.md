@@ -77,6 +77,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host is chosen (it returned HTTP 400).
 - **Dashboard keeps its scroll position** after a command is sent from the
   host list.
+- **Default OpenSCAP profile that the host does not have.** When the request
+  uses the server's default profile and the host content lacks it (RHEL 9 and
+  10 content, as on AlmaLinux and Rocky Linux, has no `standard`), the agent
+  runs the first of `standard`, `cis_server_l1`, `cis_level1_server`, `cis`
+  and `pci-dss` that exists and records the requested one; the compliance
+  screen shows the substitution. A profile chosen on the screen is still
+  refused with the list of available profiles.
+- **Translation templates in linear time.** Matching an interface text
+  against a template with several values no longer backtracks; a long text
+  that almost matched took seconds per text.
 
 ### Packaging
 

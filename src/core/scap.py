@@ -49,6 +49,11 @@ LOG = logging.getLogger("Scap")
 
 DIR_SSG = "/usr/share/xml/scap/ssg/content"
 PERFIL_PADRAO = "standard"
+# [Rodada 44] Pedido com o perfil padrao que o conteudo do host nao traz (o
+# conteudo do RHEL 9 e 10, Alma e Rocky, nao tem 'standard'): o agente usa o
+# primeiro desta lista que existir, e grava qual foi pedido. Perfil escolhido
+# na tela (diferente do padrao) continua recusado com a lista dos disponiveis.
+PERFIS_DE_RESERVA = ("standard", "cis_server_l1", "cis_level1_server", "cis", "pci-dss")
 PREFIXO_PERFIL = "xccdf_org.ssgproject.content_profile_"
 PREFIXO_REGRA = "xccdf_org.ssgproject.content_rule_"
 NS_XCCDF = "http://checklists.nist.gov/xccdf/1.2"
@@ -203,6 +208,15 @@ def resolver_perfil(pedido, perfis):
     for candidato in (pedido, PREFIXO_PERFIL + pedido):
         if candidato in ids:
             return candidato
+    return None
+
+
+def perfil_de_reserva(perfis):
+    """Id completo do primeiro perfil de PERFIS_DE_RESERVA presente no conteudo, ou None."""
+    for nome in PERFIS_DE_RESERVA:
+        achado = resolver_perfil(nome, perfis)
+        if achado:
+            return achado
     return None
 
 
@@ -433,6 +447,11 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
     bloco["perfis_disponiveis"] = [{"id": nome_curto(i, PREFIXO_PERFIL), "titulo": t}
                                    for i, t in perfis]
     perfil = resolver_perfil(params.get("profile") or cfg.get("profile"), perfis)
+    substituido = None
+    if not perfil and (params.get("profile_default") or not params.get("profile")):
+        perfil = perfil_de_reserva(perfis)
+        if perfil:
+            substituido = params.get("profile") or cfg.get("profile") or PERFIL_PADRAO
     if not perfil:
         bloco["situacao"] = SITUACAO_FALHOU
         pedido = params.get("profile") or cfg.get("profile") or PERFIL_PADRAO
@@ -444,6 +463,9 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
         return bloco
     bloco["perfil"] = {"id": nome_curto(perfil, PREFIXO_PERFIL),
                        "titulo": dict(perfis).get(perfil, "")}
+    if substituido:
+        # Perfil padrao ausente neste conteudo; o que rodou esta em "id".
+        bloco["perfil"]["pedido"] = substituido
     pasta = tempfile.mkdtemp(prefix="si-scap-", dir=pasta_dados if pasta_dados and
                              os.path.isdir(pasta_dados) else None)
     try:
@@ -652,6 +674,8 @@ def achados(bloco):
 def resumo_para_guardar(bloco):
     """O que o servidor guarda de uma rodada (sem as correcoes, que ficam a parte)."""
     return {"perfil": (bloco.get("perfil") or {}).get("id", ""),
+            # [Rodada 44] Perfil padrao pedido e trocado (vazio quando nao houve troca).
+            "perfil_pedido": (bloco.get("perfil") or {}).get("pedido", ""),
             "datastream": os.path.basename((bloco.get("datastream") or {}).get("caminho", "")),
             "contagem": bloco.get("contagem") or {},
             "regras": dict((r["id"], r["resultado"]) for r in bloco.get("regras") or []),

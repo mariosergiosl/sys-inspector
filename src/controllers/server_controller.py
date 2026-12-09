@@ -1522,6 +1522,9 @@ def corpo_da_conformidade_geral(agentes, rodadas, pedidos):
             falhas = sum(int(contagem.get(k) or 0) for k in ("fail", "error"))
             datas = _celulas_da_data(ultima.get("ts"))
             perfil = "<code>%s</code>" % _esc(ultima.get("perfil") or resumo.get("perfil") or "?")
+            if resumo.get("perfil_pedido"):
+                perfil += ("<div style='color:#949494;font-size:10px'>%s</div>"
+                           % _esc(t("no lugar de %s, ausente no conteudo do host") % resumo["perfil_pedido"]))
             celula_falhas = str(falhas)
         else:
             sem += 1
@@ -3305,7 +3308,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 elif partes[1] == "scap":
                     # [C-061] Perfil pedido na tela; o agente confere contra
                     # o conteudo instalado no host.
-                    params = {"profile": perfil_scap_pedido(self.path, controller.config)}
+                    perfil = perfil_scap_pedido(self.path, controller.config)
+                    # [Rodada 44] Marca o pedido do perfil padrao: o agente pode
+                    # trocar por outro que exista no conteudo do host.
+                    params = {"profile": perfil,
+                              "profile_default": perfil == perfil_scap_pedido("", controller.config)}
                 try:
                     controller.commands.enqueue(partes[2], partes[1],
                                                 params=params,
