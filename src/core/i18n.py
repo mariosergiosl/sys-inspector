@@ -3212,6 +3212,7 @@ INGLES = {
     "no lugar de %s, ausente no conteudo do host": "instead of %s, missing from the host content",
     "Mostrar avisos": "Show notices",
     "Recolher avisos": "Collapse notices",
+    "%d pedidos em andamento ou recentes": "%d running or recent requests",
     "Base": "Framework",
     # [AUD-217] Relatorios do catalogo (/relatorios/<chave>): avisos, notas e
     # os valores escritos pelo servidor nas celulas.

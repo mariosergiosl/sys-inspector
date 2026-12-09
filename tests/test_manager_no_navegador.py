@@ -86,6 +86,8 @@ _TESTE_JS = """
   // No Chrome headless com tempo virtual o evento scroll nao dispara
   // (medido em 2026-12-09: 0 eventos depois de scrollTo); o teste o dispara.
   function rola(y){window.scrollTo(0,y);window.dispatchEvent(new Event('scroll'));}
+  function seta(){var b=document.getElementById('si-topo-botao');
+    return [b.textContent,b.title,b.getAttribute('aria-expanded')];}
   function vis(){var c=caixa();return !!c&&c.style.display!=='none';}
   function passo(fs,i){if(i>=fs.length){document.getElementById('resultado').textContent=
     JSON.stringify(r);return;}
@@ -108,18 +110,25 @@ _TESTE_JS = """
     function(){rola(1500);},
     function(){r.caixa_rolado=vis();document.getElementById('si-topo-botao').click();},
     function(){r.conteudo_recolhido=document.getElementById('si-topo-conteudo').style.display;
-      r.botao_recolhido=document.getElementById('si-topo-botao').textContent;
+      r.botao_recolhido=seta();
       r.guardado=sessionStorage.getItem('si-topo-recolhido');
       document.getElementById('si-topo-botao').click();},
     function(){r.conteudo_reaberto=document.getElementById('si-topo-conteudo').style.display;
-      r.botao_reaberto=document.getElementById('si-topo-botao').textContent;
+      r.botao_reaberto=seta();
       document.getElementById('faixas-topo').innerHTML=
         "<div class='faixa-pedido'>a</div><div class='faixa-pedido'>b</div>";
       window.siTopo();},
     function(){r.linhas_apos_atualizar=caixa().querySelectorAll('.faixa-pedido').length;
       r.caixa_apos_atualizar=vis();
       document.getElementById('faixas-topo').innerHTML='';window.siTopo();},
-    function(){r.caixa_sem_pedidos=vis();}
+    function(){r.caixa_sem_pedidos=vis();
+      document.getElementById('faixas-topo').innerHTML="<details class='faixas-pedidos' open>"+
+        "<summary>2</summary><div class='faixa-pedido'>a</div></details>";window.siTopo();
+      document.querySelector('#faixas-topo details').open=false;},
+    function(){r.grupo_guardado=sessionStorage.getItem('si-pedidos-recolhidos');
+      document.getElementById('faixas-topo').innerHTML="<details class='faixas-pedidos' open>"+
+        "<summary>2</summary><div class='faixa-pedido'>a</div></details>";window.siTopo();
+      r.grupo_apos_atualizar=document.querySelector('#faixas-topo details').open;}
   ],0);},200);});
 })();
 </script>
@@ -178,10 +187,44 @@ def test_caixa_some_com_o_topo_a_vista(medido):
 def test_botao_recolhe_e_reabre(medido):
     assert medido["caixa_rolado"] is True
     assert medido["conteudo_recolhido"] == "none" and medido["guardado"] == "1"
-    assert medido["botao_recolhido"] == "Mostrar avisos"
-    assert medido["conteudo_reaberto"] == "" and medido["botao_reaberto"] == "Recolher avisos"
+    # Seta no padrao da tabela de hosts (pedido de 2026-12-09), nao botao.
+    assert medido["botao_recolhido"] == [chr(0x25B8), "Mostrar avisos", "false"]
+    assert medido["conteudo_reaberto"] == ""
+    assert medido["botao_reaberto"] == [chr(0x25BE), "Recolher avisos", "true"]
 
 
 def test_caixa_acompanha_a_atualizacao_e_some_sem_pedidos(medido):
     assert medido["linhas_apos_atualizar"] == 2 and medido["caixa_apos_atualizar"] is True
     assert medido["caixa_sem_pedidos"] is False
+
+
+def test_faixa_do_pedido_e_uma_linha_so():
+    """Em 2026-12-09 a faixa saia como caixa de tres linhas; e uma, como a de cenario."""
+    faixa = sc.faixa_do_pedido(_pedido("SENT"), "debian138", agora=1000.0)
+    assert "<div class='cmd-step'" not in faixa and "<span class='cmd-step'" in faixa
+    assert "font-size:11px" in faixa and faixa.count("<div") == 1
+
+
+def test_bloco_de_pedidos_recolhivel():
+    assert sc.bloco_de_pedidos([]) == ""
+    bloco = sc.bloco_de_pedidos(["<div class='faixa-pedido'>a</div>"] * 3)
+    assert "<details class='faixas-pedidos' open>" in bloco and "3 " in bloco
+    assert "&#9662;" in bloco and "&#9656;" in bloco and "list-style:none" in bloco
+
+
+def test_resultado_do_scap_no_idioma_da_tela():
+    """Com a tela em ingles, o resultado do scap saia em portugues na linha do host."""
+    from src.core import i18n
+    pedido = dict(_pedido("FAILED", fim=990.0), result=(
+        "avaliacao nao executada: conteudo SCAP ausente: nenhum de ssg-debian13-ds.xml"))
+    i18n.definir("en")
+    try:
+        selo = sc._selo_comando(pedido)
+    finally:
+        i18n.definir("pt")
+    assert "avaliacao nao executada" not in selo
+
+
+def test_grupo_de_pedidos_recolhido_fica_recolhido_na_atualizacao(medido):
+    """A atualizacao de 30 s refaz o HTML aberto; o script reaplica a escolha."""
+    assert medido["grupo_guardado"] == "1" and medido["grupo_apos_atualizar"] is False

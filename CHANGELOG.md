@@ -78,7 +78,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One banner per running request on the dashboard.** Besides the test
   scenario banners, every request in the queue or on the agent (scan,
   capture, restart) gets a line above the host table with the host and the
-  request steps, colored by stage; it stays 2 minutes after the outcome.
+  request steps on one line, colored by stage, kept 2 minutes after the
+  outcome; the group and the notice box collapse with the same arrow as the
+  host table. The scan result on the host row follows the interface language.
 - **Browser tests for the dashboard script.** The scroll restore, the notice
   box, its collapse button and the refresh are measured in headless Chrome
   or Chromium (skipped when neither is installed).

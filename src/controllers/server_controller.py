@@ -696,15 +696,23 @@ JS_ACOES_POST = (
     "c.style.display=mostra?'':'none';var h=mostra?c.offsetHeight:0;"
     "document.querySelectorAll('table.tab-manager thead').forEach(function(t){"
     "t.style.top=h?'calc(var(--si-menu-altura, 34px) + '+h+'px)':'';});}"
-    "function siTopo(){if(!siTopoOrig())return;var c=document.getElementById('si-topo-fixo');"
+    "function siPedidos(){var g='0';try{g=sessionStorage.getItem('si-pedidos-recolhidos')||'0';}"
+    "catch(e){}document.querySelectorAll('#faixas-topo details.faixas-pedidos').forEach(function(d){"
+    "d.open=g!=='1';if(!d.dataset.liga){d.dataset.liga='1';d.addEventListener('toggle',function(){"
+    "try{sessionStorage.setItem('si-pedidos-recolhidos',d.open?'0':'1');}catch(e){}siTopo();});}});}"
+    "function siTopo(){if(!siTopoOrig())return;siPedidos();var c=document.getElementById('si-topo-fixo');"
     "if(!c){c=document.createElement('div');c.id='si-topo-fixo';c.setAttribute('role','status');"
     "c.style.cssText='position:fixed;top:var(--si-menu-altura, 34px);left:0;right:0;z-index:30;"
     "padding:2px 12px;background:#111;border-bottom:1px solid #444;max-height:40vh;overflow:auto;"
     "display:none';"
-    "var b=document.createElement('button');b.type='button';b.id='si-topo-botao';"
-    "b.style.cssText='float:right;margin:3px 0 3px 8px;font-size:11px;cursor:pointer';"
-    "b.addEventListener('click',function(){try{sessionStorage.setItem('si-topo-recolhido',"
-    "siRecolhido()?'0':'1');}catch(e){}siTopo();});"
+    # Seta de recolher no mesmo padrao da coluna Hostname da tabela (&#9662; aberto,
+    # &#9656; recolhido), com teclado.
+    "var b=document.createElement('span');b.id='si-topo-botao';b.setAttribute('role','button');"
+    "b.tabIndex=0;b.style.cssText='float:left;margin:3px 8px 3px 0;cursor:pointer;color:#ffd166;"
+    "font-size:13px;user-select:none;display:inline-block;width:12px';"
+    "var alterna=function(ev){ev.preventDefault();try{sessionStorage.setItem('si-topo-recolhido',"
+    "siRecolhido()?'0':'1');}catch(e){}siTopo();};b.addEventListener('click',alterna);"
+    "b.addEventListener('keydown',function(ev){if(ev.key==='Enter'||ev.key===' ')alterna(ev);});"
     "var d=document.createElement('div');d.id='si-topo-conteudo';c.appendChild(b);c.appendChild(d);"
     "document.body.appendChild(c);window.addEventListener('scroll',siTopoVer,{passive:true});"
     "window.addEventListener('resize',siTopoVer);}"
@@ -712,7 +720,9 @@ JS_ACOES_POST = (
     "['.aviso-acao','#faixas-topo'].forEach(function(sel){var o=document.querySelector(sel);"
     "if(o&&o.textContent.trim()){var k=o.cloneNode(true);k.removeAttribute('id');d.appendChild(k);n++;}});"
     "c.dataset.vazio=n?'':'1';var r=siRecolhido();d.style.display=r?'none':'';"
-    "document.getElementById('si-topo-botao').textContent=r?'Mostrar avisos':'Recolher avisos';"
+    "var b=document.getElementById('si-topo-botao');b.innerHTML=r?'&#9656;':'&#9662;';"
+    "b.title=r?'Mostrar avisos':'Recolher avisos';b.setAttribute('aria-label',b.title);"
+    "b.setAttribute('aria-expanded',r?'false':'true');"
     "siTopoVer();}"
     "window.siTopo=siTopo;"
     "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',siTopo);"
@@ -2337,7 +2347,7 @@ def _filtros_da_lista():
                _esc(t("Busca")), _esc(t("hostname, IP ou FQDN"))))
 
 
-def _selo_comando(ultimo):
+def _selo_comando(ultimo, compacta=False):
     """
     Stepper do ULTIMO comando pedido a um agente, com a etapa atual destacada.
 
@@ -2352,6 +2362,8 @@ def _selo_comando(ultimo):
     Nao sao inventadas aqui: o servidor nao as observa ao vivo, entao a parada "no
     agente" apenas declara, por comando, o que esta em curso. Nada e afirmado que
     o servidor nao saiba (D-020).
+
+    compacta: so o nome do comando e a trilha, numa linha (faixa do topo).
     """
     if not ultimo:
         return ""
@@ -2425,13 +2437,20 @@ def _selo_comando(ultimo):
     # Resultado completo no tooltip ("ver detalhes"), resumo visivel na linha.
     # [AUD-215] O resultado vem do agente em portugues; traduzido antes do
     # corte, senao o molde ("... (log %s)") nao casa com o texto cortado.
-    resultado = traduzir_frase(resultado) if resultado else resultado
+    # O resultado do 'scap' ("avaliacao concluida: ...") tem traducao propria.
+    if resultado and comando == "scap":
+        resultado = _detalhe_scap_no_idioma(resultado)
+    elif resultado:
+        resultado = traduzir_frase(resultado)
     titulo = (" title='%s'" % _esc(resultado)) if resultado else ""
     linha_result = ""
     if resultado:
         linha_result = ("<div style='color:#949494; font-size:10px'>%s</div>"
                         % _esc(resultado[:70]))
 
+    if compacta:
+        return ("<span class='cmd-step'%s><span style='color:#949494'>%s</span> %s</span>"
+                % (titulo, _esc(comando), trilha))
     return ("<div class='cmd-step'%s>%s<span style='color:#949494'>%s</span> %s%s</div>"
             % (titulo, frase_do_comando(ultimo), _esc(comando), trilha,
                linha_result))
@@ -2464,10 +2483,33 @@ def faixa_do_pedido(ultimo, host, agora=None):
         if not fim or (agora or time.time()) - fim > JANELA_FAIXA_PEDIDO:
             return ""
     cor = _COR_FAIXA_PEDIDO.get(status, "#6bcB77")
-    return ("<div class='faixa-pedido' data-status='%s' style='display:block;margin-top:4px;"
-            "padding:4px 12px;border-radius:4px;font-size:12px;border:1px solid %s;"
-            "border-left:4px solid %s'><b style='color:%s'>%s</b> %s</div>"
-            % (_esc(status), cor, cor, cor, _esc(host), _selo_comando(ultimo)))
+    # Uma linha por pedido, no formato compacto das faixas de cenario.
+    return ("<div class='faixa-pedido' data-status='%s' style='display:block;margin-top:3px;"
+            "padding:2px 8px;border-radius:4px;font-size:11px;border:1px solid %s;"
+            "border-left:4px solid %s;white-space:normal'><b style='color:%s'>%s</b> &middot; %s</div>"
+            % (_esc(status), cor, cor, cor, _esc(host), _selo_comando(ultimo, compacta=True)))
+
+
+def bloco_de_pedidos(faixas):
+    """
+    Faixas de pedido do topo de Hosts num bloco recolhivel. Aberto por padrao;
+    o estado escolhido fica na aba (sessionStorage) e o script da tela o
+    reaplica a cada atualizacao.
+    """
+    if not faixas:
+        return ""
+    # Seta no padrao da tabela (&#9662; aberto, &#9656; recolhido) no lugar do
+    # marcador do navegador.
+    return ("<style>details.faixas-pedidos>summary{list-style:none;cursor:pointer;color:#7fb3d5;"
+            "font-size:12px}details.faixas-pedidos>summary::-webkit-details-marker{display:none}"
+            "details.faixas-pedidos .seta-pedidos{color:#ffd166;font-size:13px;display:inline-block;"
+            "width:12px}details.faixas-pedidos .seta-aberta{display:none}"
+            "details.faixas-pedidos[open] .seta-aberta{display:inline-block}"
+            "details.faixas-pedidos[open] .seta-fechada{display:none}</style>"
+            "<details class='faixas-pedidos' open><summary>"
+            "<span class='seta-pedidos seta-aberta'>&#9662;</span>"
+            "<span class='seta-pedidos seta-fechada'>&#9656;</span> %s</summary>%s</details>"
+            % (_esc(t("%d pedidos em andamento ou recentes") % len(faixas)), "".join(faixas)))
 
 
 # [F-229] Nome de cada pedido em portugues, para a frase de estado.
@@ -6673,7 +6715,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "setInterval(siTick,1000);siTick();"
             "</script>")
 
-        faixas_pedidos_html = "".join(faixas_pedidos)
+        faixas_pedidos_html = bloco_de_pedidos(faixas_pedidos)
         html = f"""
         <html lang="{lang_html()}"><head><meta charset="UTF-8">
         <title>Sys-Inspector v{__version__} | Manager</title>
