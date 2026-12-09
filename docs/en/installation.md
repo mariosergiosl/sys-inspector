@@ -14,6 +14,8 @@ machine, install both on the same host.
 4. [Server certificate](#4-server-certificate)
 5. [Agent](#5-agent)
 6. [Checks after installing](#6-checks-after-installing)
+7. [Server databases](#7-server-databases)
+8. [Migrating from 1.4.1](#8-migrating-from-141)
 
 ## 1. Packages
 
@@ -140,3 +142,59 @@ A single capture with no server, to try the tool: `sys-inspector --mode daemon -
 | TLS chain | `openssl s_client ... -verify_hostname <name>` from the agent | `0 (ok)` |
 | Agent delivering | agent log (`journalctl -u sys-inspector.service`) | delivery lines with no TLS error |
 | Agent on the dashboard | Hosts screen | agent listed as online |
+
+## 7. Server databases
+
+The server cross-checks the captures with public vulnerability databases (OVAL, EPSS, KEV) and control mappings
+(CTID, NIST OLIR, D3FEND). The cross-check runs only on the server: the agents need no installation or download for
+them. The package does not ship the databases; without them, the vulnerabilities and controls tabs of the report show
+"not evaluated".
+
+Download them on the server, which needs internet access. The value `hosts` gets the OVAL of every registered host
+and updates the ones already stored:
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
+```
+
+Products can be named (`--vuln-baixar opensuse.leap.15.6 rhel-9`). Without internet access, import the file
+downloaded on another machine with `--vuln-importar <file> --vuln-tipo <type>` and
+`--controles-importar <file> --controles-tipo <type>`. The Sources page of the dashboard shows what is stored, the
+product of each host and the command with the missing ones.
+
+| Host distribution | OVAL product | Published by |
+| --- | --- | --- |
+| openSUSE Leap 15.x | `opensuse.leap.15.6` (the host version) | SUSE |
+| SLES 15 SPx | `suse.linux.enterprise.15-sp6` (the host SP) | SUSE |
+| SLES 16.x | `suse.linux.enterprise.16.0`, `suse.linux.enterprise.16.1` | SUSE |
+| RHEL, Rocky Linux, AlmaLinux | `rhel-9`, `rhel-10` | Red Hat |
+| Oracle Linux | `ol9` | Oracle |
+| Debian | `debian-13` | Debian |
+| Ubuntu | `ubuntu-24.04` | Canonical |
+| Fedora, Amazon Linux 2023 | no source mapped | |
+
+Fedora and Amazon Linux 2023 have no OVAL source mapped yet: on those hosts the vulnerabilities tab shows "not
+evaluated", even with the databases downloaded.
+
+The weekly update comes in the server package and ships disabled, because it makes the server reach the internet.
+To enable it:
+
+```bash
+systemctl enable --now sys-inspector-feeds.timer
+```
+
+## 8. Migrating from 1.4.1
+
+In 2.0.0 each role has its own file and database: `/etc/sys-inspector/config-agent.yaml` (`agent.db`) and
+`/etc/sys-inspector/config-server.yaml` (`server.db`). The 1.4.1 `config.yaml` is no longer read: on upgrade the RPM
+keeps it as `config.yaml.rpmsave` (when it was changed) and Debian leaves it in place, and the installation warns
+when it finds it. The service starts with the new file and an empty database.
+
+1. Stop the service: `systemctl stop sys-inspector.service` (on the server, also `sys-inspector-server.service`).
+2. Copy the values changed in the old file to the new one: in the agent `daemon` section, `server_ip`,
+   `server_port`, `auth_token_file`, `verify_tls` and `ca_cert`; in the server `server` section, `auth_token_file`
+   and anything else that was changed. `diff /etc/sys-inspector/config.yaml.rpmsave /etc/sys-inspector/config-agent.yaml`
+   shows the difference.
+3. The old database history (`/var/lib/sys-inspector/sys_inspector.db`) is not migrated: to keep it, point
+   `storage.sqlite_path` of the new file to the old database; to start clean, move it out of the folder.
+4. Start the service again.

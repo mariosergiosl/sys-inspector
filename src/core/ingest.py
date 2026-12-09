@@ -333,6 +333,8 @@ def process_batch(queue, db, limit=None, on_stored=None):
                                        hostname=host.get("hostname"),
                                        ip=host.get("ip_address"),
                                        os_info=host.get("os_info"),
+                                       os_id=host.get("os_id"),
+                                       os_version_id=host.get("os_version_id"),
                                        fqdn=host.get("fqdn"),
                                        cycle_seconds=host.get("cycle_seconds"))
             # Gancho para quem quiser derivar algo da captura recem-gravada,

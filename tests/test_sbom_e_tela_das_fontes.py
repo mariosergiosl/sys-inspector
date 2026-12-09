@@ -88,11 +88,11 @@ def test_tela_das_fontes_com_base_guardada_e_base_faltando(tmp_path):
     html = srv.corpo_da_tela_das_fontes(fv, None, agora=agora)
     assert "<b>kev</b>" in html and "(3 dia(s))" in html and "2026-11-30" in html
     assert fv.manifesto()["kev"]["sha256"][:16] in html
-    assert "Nao guardada(s): oval, epss." in html
+    assert "N" + chr(0xE3) + "o guardada(s): oval, epss." in html
     assert "--vuln-baixar &lt;produto&gt;" in html
     # Sem nenhuma base de controles: estado escrito e o comando de cada tipo.
     assert "Nenhuma base guardada" in html
-    assert "Nao guardada(s): %s." % ", ".join(controls.TIPOS) in html
+    assert "N" + chr(0xE3) + "o guardada(s): %s." % ", ".join(controls.TIPOS) in html
 
 
 def test_tela_das_fontes_no_menu_e_na_rota(servidor):  # noqa: F811

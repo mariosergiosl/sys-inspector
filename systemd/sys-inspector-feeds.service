@@ -1,0 +1,23 @@
+# ==============================================================================
+# FILE: systemd/sys-inspector-feeds.service
+# USAGE: systemctl start sys-inspector-feeds
+# DESCRIPTION: Downloads the server databases (EPSS, KEV, the OVAL of the
+#              registered hosts and the control mappings). Started weekly by
+#              sys-inspector-feeds.timer, which the package ships disabled.
+# OPTIONS: None
+# AUTHOR: Mario Luz
+# ==============================================================================
+
+[Unit]
+Description=Sys-Inspector server databases update (vulnerabilities and controls)
+Documentation=https://github.com/mariosergiosl/sys-inspector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+# "hosts": produtos OVAL dos hosts registrados mais os ja guardados.
+ExecStart=/usr/bin/sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
+Nice=10
+IOSchedulingClass=idle

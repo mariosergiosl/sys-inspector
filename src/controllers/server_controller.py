@@ -1799,21 +1799,79 @@ def _linha_da_fonte(chave, e, agora, mostrar_caminho=False):
                _esc(e.get("atribuicao") or "")))
 
 
-def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminho=False):
+# Comando do servidor instalado pelo pacote: cada papel le o proprio arquivo.
+COMANDO_DO_SERVIDOR = ("sudo sys-inspector --mode server "
+                       "--config /etc/sys-inspector/config-server.yaml")
+
+
+TEXTO_DA_TELA_DAS_FONTES = (
+    "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece so no servidor: "
+    "os agentes nao precisam de instalacao nem de download para estas bases. Esta tela so "
+    "mostra o que esta guardado; baixar e importar sao feitos no servidor, pelo comando, e a "
+    "data do conteudo e a do arquivo publicado, nao a do download."
+)
+
+
+def produtos_oval_dos_hosts(hosts):
+    """Produto OVAL de cada host registrado (ver vulndb.produtos_dos_hosts)."""
+    from src.core import vulndb
+    return vulndb.produtos_dos_hosts(hosts)
+
+
+def _produtos_da_tela(fontes_vuln, hosts):
+    """Bloco da tela /fontes com o produto OVAL de cada host e o que falta baixar."""
+    from src.core import vulndb
+    por_produto, sem_fonte, sem_dado = produtos_oval_dos_hosts(hosts)
+    if not (por_produto or sem_fonte or sem_dado):
+        return ""
+    manifesto = fontes_vuln.manifesto() if fontes_vuln is not None else {}
+    linhas, faltam = [], []
+    for produto in sorted(por_produto):
+        guardado = vulndb.Fontes.chave("oval", produto) in manifesto
+        if not guardado:
+            faltam.append(produto)
+        situacao = (_esc(t("guardado")) if guardado else
+                    "<span style='color:#ffd166'>%s</span>" % _esc(t("falta baixar")))
+        linhas.append("<tr class='item'><td><code>%s</code></td><td>%s</td><td>%s</td></tr>" % (
+            _esc(produto), _esc(", ".join(sorted(por_produto[produto]))), situacao))
+    partes = ["<h4 style='font-weight:400;color:#4ec9b0'>%s</h4>" % _esc(t(
+        "Produtos OVAL dos hosts registrados"))]
+    if linhas:
+        partes.append("<table class='si-ordenavel'><thead><tr><th>%s</th><th>%s</th><th>%s</th>"
+                      "</tr></thead><tbody>%s</tbody></table>" % (
+                          _esc(t("Produto")), _esc(t("Hosts")), _esc(t("Situacao")),
+                          "".join(linhas)))
+    if faltam:
+        partes.append("<div style='font-size:12px;color:#ffd166;margin:6px 0 14px'>%s "
+                      "<code>%s --vuln-baixar %s</code></div>" % (
+                          _esc(t("Para baixar os que faltam, no servidor:")),
+                          _esc(COMANDO_DO_SERVIDOR), _esc(" ".join(faltam))))
+    if sem_fonte:
+        partes.append("<div style='font-size:12px;color:#a0a0a0;margin:6px 0'>%s %s.</div>" % (
+            _esc(t("Sem fonte OVAL mapeada (a aba de vulnerabilidades mostra \"nao avaliado\"):")),
+            _esc(", ".join("%s (%s)" % par for par in sorted(sem_fonte)))))
+    if sem_dado:
+        partes.append("<div style='font-size:12px;color:#a0a0a0;margin:6px 0'>%s %s.</div>" % (
+            _esc(t("Agente sem os_id no registro (versao anterior):")),
+            _esc(", ".join(sorted(sem_dado)))))
+    return "".join(partes)
+
+
+def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminho=False,
+                             hosts=None):
     """
     Corpo HTML da tela /fontes: cada base guardada no servidor (tipo, itens,
     data do conteudo, quando foi obtida e ha quantos dias, SHA-256, origem e
-    atribuicao) e cada tipo que falta, com o comando que o traz. A tela so
-    le o manifesto; baixar e importar continuam no comando (D-041).
+    atribuicao), cada tipo que falta, com o comando do pacote que o traz, e o
+    produto OVAL de cada host registrado. A tela so le o manifesto; baixar e
+    importar continuam no comando (D-041).
     """
     from src.core import controls, vulndb
     agora = time.time() if agora is None else agora
     cab = ("<thead><tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
            "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr></thead>")
-    partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>Bases que o "
-              "servidor usa para cruzar as capturas. Esta tela so mostra o que esta "
-              "guardado; baixar e importar sao feitos no servidor, pelo comando, e a "
-              "data do conteudo e a do arquivo publicado, nao a do download.</div>"]
+    partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>%s</div>"
+              % _esc(t(TEXTO_DA_TELA_DAS_FONTES))]
     grupos = (("Vulnerabilidades (OVAL, EPSS, KEV)", fontes_vuln, vulndb.TIPOS,
                "--vuln-baixar <produto>", "--vuln-importar <arquivo> --vuln-tipo <tipo>"),
               ("Controles e resposta (CTID, NIST OLIR, D3FEND)", fontes_ctl, controls.TIPOS,
@@ -1824,23 +1882,27 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
         linhas = "".join(_linha_da_fonte(k, manifesto[k], agora, mostrar_caminho)
                          for k in sorted(manifesto))
         presentes = set((e or {}).get("tipo") for e in manifesto.values())
-        faltam = [t for t in tipos if t not in presentes]
+        faltam = [t_ for t_ in tipos if t_ not in presentes]
         partes.append("<h3 style='font-weight:400;color:#4ec9b0'>%s</h3>" % _esc(titulo))
         if linhas:
             partes.append("<table class='si-ordenavel'>%s<tbody>%s</tbody></table>" % (cab, linhas))
             # [UX-031] Como atualizar o que ja esta guardado.
             partes.append("<div style='font-size:12px;color:#a0a0a0;margin:4px 0 14px'>"
-                          "Para atualizar, no servidor: <code>main.py --mode server %s</code>."
-                          "</div>" % _esc(baixar))
+                          "%s <code>%s %s</code>.</div>" % (
+                              _esc(t("Para atualizar, no servidor:")),
+                              _esc(COMANDO_DO_SERVIDOR), _esc(baixar)))
         else:
-            partes.append("<div class='aviso'>Nenhuma base guardada: as abas do relatorio "
-                          "mostram \"nao avaliado\".</div>")
+            partes.append("<div class='aviso'>%s</div>" % _esc(t(
+                "Nenhuma base guardada: as abas do relatorio mostram \"nao avaliado\".")))
         if faltam:
             partes.append("<div style='font-size:12px;color:#ffd166;margin:6px 0 14px'>"
-                          "Nao guardada(s): %s. Para trazer, no servidor: "
-                          "<code>main.py --mode server %s</code> ou "
-                          "<code>main.py --mode server %s</code>.</div>"
-                          % (_esc(", ".join(faltam)), _esc(baixar), _esc(importar)))
+                          "%s %s. %s <code>%s %s</code> %s <code>%s %s</code>.</div>" % (
+                              _esc(t("Nao guardada(s):")), _esc(", ".join(faltam)),
+                              _esc(t("Para trazer, no servidor:")),
+                              _esc(COMANDO_DO_SERVIDOR), _esc(baixar), _esc(t("ou")),
+                              _esc(COMANDO_DO_SERVIDOR), _esc(importar)))
+        if fontes is fontes_vuln:
+            partes.append(_produtos_da_tela(fontes_vuln, hosts))
     return "".join(partes)
 
 
@@ -2799,7 +2861,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     fontes_de_vulnerabilidade(controller),
                     fontes_de_controles(controller),
                     mostrar_caminho=((getattr(self, "principal", None) or {}).get("perfil")
-                                     == "admin"))).encode("utf-8"))
+                                     == "admin"),
+                    hosts=controller.db.get_fleet_status() or [])).encode("utf-8"))
 
         elif rota.startswith('/pacotes/'):
             # [UX-023] /pacotes/<uuid>?capture=<id>: inventario e SBOM.
@@ -3578,6 +3641,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         agent_uuid, "ONLINE", hostname=host.get("hostname"),
                         ip=host.get("ip_address"), os_info=host.get("os_info"),
                         fqdn=host.get("fqdn"),
+                        os_id=host.get("os_id"), os_version_id=host.get("os_version_id"),
                         hostnames=host.get("hostnames"),
                         ip_addresses=host.get("ip_addresses"),
                         cycle_seconds=host.get("cycle_seconds"),

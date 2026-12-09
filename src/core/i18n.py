@@ -1453,6 +1453,33 @@ INGLES = {
     "Agente na versao %s e servidor na %s: atualize o agente antes do cenario":
         "Agent on version %s and server on %s: update the agent before the scenario",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
+    # Tela /fontes (rodada 38).
+    "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece so no servidor: os agentes nao precisam de instalacao nem de download para estas bases. Esta tela so mostra o que esta guardado; baixar e importar sao feitos no servidor, pelo comando, e a data do conteudo e a do arquivo publicado, nao a do download.":
+        "Databases the server uses to cross-check the captures. The cross-check runs only on the server: the agents need no installation or download for these databases. This page only shows what is stored; downloading and importing are done on the server, by command, and the content date is the one of the published file, not of the download.",
+    "Nenhuma base guardada: as abas do relatorio mostram \"nao avaliado\".":
+        "No database stored: the report tabs show \"not evaluated\".",
+    "Para atualizar, no servidor:":
+        "To update, on the server:",
+    "Nao guardada(s):":
+        "Not stored:",
+    "Para trazer, no servidor:":
+        "To get them, on the server:",
+    "ou":
+        "or",
+    "Produtos OVAL dos hosts registrados":
+        "OVAL products of the registered hosts",
+    "Produto":
+        "Product",
+    "guardado":
+        "stored",
+    "falta baixar":
+        "not downloaded",
+    "Para baixar os que faltam, no servidor:":
+        "To download the missing ones, on the server:",
+    "Sem fonte OVAL mapeada (a aba de vulnerabilidades mostra \"nao avaliado\"):":
+        "No OVAL source mapped (the vulnerabilities tab shows \"not evaluated\"):",
+    "Agente sem os_id no registro (versao anterior):":
+        "Agent without os_id in its registration (older version):",
 }
 
 
@@ -2419,4 +2446,15 @@ PORTUGUES = {
         "Agente na vers\u00e3o %s e servidor na %s: atualize o agente antes do cen\u00e1rio",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.":
         "Clique no host para abrir o resumo; o atalho leva \u00e0 captura mais recente dele.",
+    # Tela /fontes (rodada 38).
+    "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece so no servidor: os agentes nao precisam de instalacao nem de download para estas bases. Esta tela so mostra o que esta guardado; baixar e importar sao feitos no servidor, pelo comando, e a data do conteudo e a do arquivo publicado, nao a do download.":
+        "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece s\u00f3 no servidor: os agentes n\u00e3o precisam de instala\u00e7\u00e3o nem de download para estas bases. Esta tela s\u00f3 mostra o que est\u00e1 guardado; baixar e importar s\u00e3o feitos no servidor, pelo comando, e a data do conte\u00fado \u00e9 a do arquivo publicado, n\u00e3o a do download.",
+    "Nenhuma base guardada: as abas do relatorio mostram \"nao avaliado\".":
+        "Nenhuma base guardada: as abas do relat\u00f3rio mostram \"n\u00e3o avaliado\".",
+    "Nao guardada(s):":
+        "N\u00e3o guardada(s):",
+    "Sem fonte OVAL mapeada (a aba de vulnerabilidades mostra \"nao avaliado\"):":
+        "Sem fonte OVAL mapeada (a aba de vulnerabilidades mostra \"n\u00e3o avaliado\"):",
+    "Agente sem os_id no registro (versao anterior):":
+        "Agente sem os_id no registro (vers\u00e3o anterior):",
 }

@@ -75,7 +75,7 @@ Unlike traditional tools that poll `/proc` periodically, Sys-Inspector hooks dir
   * CO-RE: kernel with BTF (`/sys/kernel/btf/vmlinux`, 5.8 or newer) and `libbpf1` (1.0 or newer). No compiler and no kernel headers on the host.
   * BCC: `python3-bcc` plus the headers of the running kernel (`kernel-devel` on SLE and openSUSE).
 * `iproute2` (for `tc` command, required only for Chaos Maker).
-* Additional Python libs: `flask`, `cryptography`, `pyyaml`.
+* Additional Python libs: `werkzeug` (server), `cryptography`, `pyyaml`.
 
 ## Installation (PyPI)
 

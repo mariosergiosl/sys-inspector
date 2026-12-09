@@ -68,7 +68,7 @@ Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o
   * CO-RE: kernel com BTF (`/sys/kernel/btf/vmlinux`, 5.8 ou mais novo) e `libbpf1` (1.0 ou mais nova). Sem compilador e sem cabeçalhos do kernel no host.
   * BCC: `python3-bcc` mais os cabeçalhos do kernel em uso (`kernel-devel` no SLE e no openSUSE).
 * `iproute2` (para o comando `tc`, necessário apenas para o Chaos Maker).
-* Bibliotecas Python adicionais: `flask`, `cryptography`, `pyyaml`.
+* Bibliotecas Python adicionais: `werkzeug` (servidor), `cryptography`, `pyyaml`.
 
 ## Instalação (PyPI)
 

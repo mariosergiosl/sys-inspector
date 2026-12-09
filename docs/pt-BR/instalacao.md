@@ -14,6 +14,8 @@ máquina só, instale os dois no mesmo host.
 4. [Certificado do servidor](#4-certificado-do-servidor)
 5. [Agente](#5-agente)
 6. [Conferências depois de instalar](#6-conferências-depois-de-instalar)
+7. [Bases de dados do servidor](#7-bases-de-dados-do-servidor)
+8. [Migração da 1.4.1](#8-migração-da-141)
 
 ## 1. Pacotes
 
@@ -140,3 +142,58 @@ Uma captura só, sem servidor, para experimentar: `sys-inspector --mode daemon -
 | Cadeia TLS | `openssl s_client ... -verify_hostname <nome>` a partir do agente | `0 (ok)` |
 | Agente entregando | log do agente (`journalctl -u sys-inspector.service`) | linhas de entrega sem erro de TLS |
 | Agente no painel | tela Hosts | agente listado como ligado |
+
+## 7. Bases de dados do servidor
+
+O servidor cruza as capturas com bases públicas de vulnerabilidade (OVAL, EPSS, KEV) e de controles (CTID, NIST
+OLIR, D3FEND). O cruzamento acontece só no servidor: os agentes não precisam de instalação nem de download para elas.
+O pacote não traz as bases; sem elas, as abas de vulnerabilidades e de controles do relatório mostram "não avaliado".
+
+Baixe no servidor, que precisa de acesso à internet. O valor `hosts` traz o OVAL de cada host registrado e atualiza
+os que já estão guardados:
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
+```
+
+Produtos podem ser pedidos pelo nome (`--vuln-baixar opensuse.leap.15.6 rhel-9`). Sem acesso à internet, importe o
+arquivo baixado em outra máquina com `--vuln-importar <arquivo> --vuln-tipo <tipo>` e
+`--controles-importar <arquivo> --controles-tipo <tipo>`. A tela Fontes do painel mostra o que está guardado, o
+produto de cada host e o comando com os que faltam.
+
+| Distribuição do host | Produto OVAL | Publicado por |
+| --- | --- | --- |
+| openSUSE Leap 15.x | `opensuse.leap.15.6` (a versão do host) | SUSE |
+| SLES 15 SPx | `suse.linux.enterprise.15-sp6` (o SP do host) | SUSE |
+| SLES 16.x | `suse.linux.enterprise.16.0`, `suse.linux.enterprise.16.1` | SUSE |
+| RHEL, Rocky Linux, AlmaLinux | `rhel-9`, `rhel-10` | Red Hat |
+| Oracle Linux | `ol9` | Oracle |
+| Debian | `debian-13` | Debian |
+| Ubuntu | `ubuntu-24.04` | Canonical |
+| Fedora, Amazon Linux 2023 | sem fonte mapeada | |
+
+Fedora e Amazon Linux 2023 ainda não têm fonte OVAL mapeada: nesses hosts a aba de vulnerabilidades mostra "não
+avaliado", mesmo com as bases baixadas.
+
+A atualização semanal vem no pacote do servidor e é entregue desligada, porque faz o servidor acessar a internet.
+Para ligar:
+
+```bash
+systemctl enable --now sys-inspector-feeds.timer
+```
+
+## 8. Migração da 1.4.1
+
+Na 2.0.0 cada papel tem o seu arquivo e o seu banco: `/etc/sys-inspector/config-agent.yaml` (`agent.db`) e
+`/etc/sys-inspector/config-server.yaml` (`server.db`). O `config.yaml` da 1.4.1 deixa de ser lido: na atualização o
+RPM o guarda como `config.yaml.rpmsave` (quando foi alterado) e o Debian o mantém no lugar, e a instalação avisa
+quando o encontra. O serviço sobe com o arquivo novo e um banco vazio.
+
+1. Pare o serviço: `systemctl stop sys-inspector.service` (no servidor, também `sys-inspector-server.service`).
+2. Copie para o arquivo novo os valores ajustados no antigo: na seção `daemon` do agente, `server_ip`, `server_port`,
+   `auth_token_file`, `verify_tls` e `ca_cert`; na seção `server` do servidor, `auth_token_file` e o que mais tiver
+   sido alterado. `diff /etc/sys-inspector/config.yaml.rpmsave /etc/sys-inspector/config-agent.yaml` mostra a
+   diferença.
+3. O histórico do banco antigo (`/var/lib/sys-inspector/sys_inspector.db`) não é migrado: para continuar com ele,
+   aponte `storage.sqlite_path` do arquivo novo para o banco antigo; para começar limpo, guarde-o fora da pasta.
+4. Inicie o serviço de novo.

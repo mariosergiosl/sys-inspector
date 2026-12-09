@@ -270,12 +270,20 @@ class Outbox(object):
         # platform.linux_distribution foi removido no Python 3.8; ler
         # /etc/os-release funciona em qualquer distribuicao atual.
         os_info = platform.system()
+        # ID e VERSION_ID: o servidor deriva deles o produto OVAL de cada host
+        # (tela Fontes), sem decifrar captura nenhuma.
+        os_id = os_version_id = None
         try:
             with open("/etc/os-release", "r") as handle:
                 for line in handle:
-                    if line.startswith("PRETTY_NAME="):
-                        os_info = line.split("=", 1)[1].strip().strip('"')
-                        break
+                    chave, _, valor = line.strip().partition("=")
+                    valor = valor.strip().strip('"')
+                    if chave == "PRETTY_NAME":
+                        os_info = valor
+                    elif chave == "ID":
+                        os_id = valor
+                    elif chave == "VERSION_ID":
+                        os_version_id = valor
         except Exception:
             pass
         # O FQDN identifica o host no dominio, e frequentemente e o nome que
@@ -346,6 +354,7 @@ class Outbox(object):
 
         return {"hostname": hostname, "ip_address": address,
                 "os_info": os_info, "fqdn": fqdn, "cycle_seconds": ciclo,
+                "os_id": os_id, "os_version_id": os_version_id,
                 # [F-217] Cadencia em vigor, para a tela Manager mostrar e
                 # editar o valor que o agente de fato usa.
                 "capture_every": daemon_cfg.get("capture_every"),

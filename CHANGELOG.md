@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Migrating from 1.4.1
+
+- **One configuration file and one database per role.** The agent reads
+  `/etc/sys-inspector/config-agent.yaml` (`agent.db`) and the server
+  `/etc/sys-inspector/config-server.yaml` (`server.db`); each systemd unit
+  passes its own `--config`. The 1.4.1 `config.yaml` is no longer read: the
+  RPM keeps a changed copy as `config.yaml.rpmsave`, Debian leaves it in
+  place, and the installation prints a warning when it finds it. The service
+  starts with the new file and an empty database. Copy the server address,
+  token and TLS settings to the new file and point `storage.sqlite_path` to
+  the old database to keep the history (installation guide, section 8).
+
+### Server databases
+
+- **Sources page.** Shows the command of the installed package, states that
+  the agents need nothing for these databases, lists the OVAL product of each
+  registered host (the agent now sends `os_id` and `os_version_id`) and the
+  command with the missing ones. `--vuln-baixar hosts` downloads the OVAL of
+  the registered hosts plus the ones already stored. New
+  `sys-inspector-feeds.timer` (weekly) in the server package, shipped
+  disabled. Fedora and Amazon Linux 2023 have no OVAL source mapped yet.
+
 ### Packaging
 
 - **Agent packages outside SUSE.** `sys-inspector.spec` builds the agent and

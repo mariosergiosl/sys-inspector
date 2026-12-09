@@ -284,6 +284,12 @@ ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 # Sem subpacote server fora de SUSE: a unit dele nao e empacotada.
 rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %endif
+%if 0%{?suse_version}
+# Atualizacao semanal das bases do servidor, entregue DESLIGADA: ligar faz o
+# servidor acessar a internet uma vez por semana (systemctl enable --now).
+install -m 0644 systemd/sys-inspector-feeds.service %{buildroot}%{_unitdir}/
+install -m 0644 systemd/sys-inspector-feeds.timer %{buildroot}%{_unitdir}/
+%endif
 
 # A unit do agente e do subpacote agent (AUD-121).
 %if 0%{?suse_version}
@@ -292,6 +298,16 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 
 %post agent
 %service_add_post sys-inspector.service
+# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
+# usado (cada papel le o seu arquivo). Avisa em vez de migrar sozinho.
+for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave; do
+    if [ -f "$antigo" ]; then
+        echo "sys-inspector: $antigo is no longer read. Each role now has its own file and"
+        echo "  database: /etc/sys-inspector/config-agent.yaml (agent.db). Copy your settings"
+        echo "  (server address, token, TLS) from $antigo; see the CHANGELOG, 2.0.0 migration."
+        break
+    fi
+done
 
 %preun agent
 %service_del_preun sys-inspector.service
@@ -301,6 +317,16 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %else
 %post agent
 %systemd_post sys-inspector.service
+# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
+# usado (cada papel le o seu arquivo). Avisa em vez de migrar sozinho.
+for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave; do
+    if [ -f "$antigo" ]; then
+        echo "sys-inspector: $antigo is no longer read. Each role now has its own file and"
+        echo "  database: /etc/sys-inspector/config-agent.yaml (agent.db). Copy your settings"
+        echo "  (server address, token, TLS) from $antigo; see the CHANGELOG, 2.0.0 migration."
+        break
+    fi
+done
 
 %preun agent
 %systemd_preun sys-inspector.service
@@ -311,16 +337,26 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 
 %if 0%{?suse_version}
 %pre server
-%service_add_pre sys-inspector-server.service
+%service_add_pre sys-inspector-server.service sys-inspector-feeds.service sys-inspector-feeds.timer
 
 %post server
-%service_add_post sys-inspector-server.service
+%service_add_post sys-inspector-server.service sys-inspector-feeds.service sys-inspector-feeds.timer
+# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
+# usado (cada papel le o seu arquivo). Avisa em vez de migrar sozinho.
+for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave; do
+    if [ -f "$antigo" ]; then
+        echo "sys-inspector: $antigo is no longer read. Each role now has its own file and"
+        echo "  database: /etc/sys-inspector/config-server.yaml (server.db). Copy your settings"
+        echo "  (server address, token, TLS) from $antigo; see the CHANGELOG, 2.0.0 migration."
+        break
+    fi
+done
 
 %preun server
-%service_del_preun sys-inspector-server.service
+%service_del_preun sys-inspector-server.service sys-inspector-feeds.service sys-inspector-feeds.timer
 
 %postun server
-%service_del_postun sys-inspector-server.service
+%service_del_postun sys-inspector-server.service sys-inspector-feeds.service sys-inspector-feeds.timer
 %endif
 
 # ------------------------------------------------------------------------------
@@ -360,6 +396,8 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %files server
 %defattr(-,root,root,-)
 %{_unitdir}/sys-inspector-server.service
+%{_unitdir}/sys-inspector-feeds.service
+%{_unitdir}/sys-inspector-feeds.timer
 %{_sbindir}/rcsys-inspector-server
 %config(noreplace) %attr(0640,root,root) /etc/sys-inspector/config-server.yaml
 %endif

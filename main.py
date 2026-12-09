@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: main.py
 # USAGE: python3 main.py --mode [daemon|server] [OPTIONS]
@@ -127,7 +128,11 @@ def executar_comando_de_vulnerabilidade(args, db):
             print("[FALHA] importacao de %s: %s" % (args.vuln_importar, exc))
             codigo = 1
     if args.vuln_baixar is not None:
-        pedidos = [("epss", None), ("kev", None)] + [("oval", p) for p in args.vuln_baixar]
+        # "hosts": os produtos dos hosts registrados e os OVAL ja guardados.
+        produtos = vulndb.produtos_a_baixar(
+            args.vuln_baixar, db.get_fleet_status() if "hosts" in args.vuln_baixar else [],
+            fontes.manifesto())
+        pedidos = [("epss", None), ("kev", None)] + [("oval", p) for p in produtos]
         for tipo, produto in pedidos:
             try:
                 e = fontes.baixar(tipo, produto)
@@ -599,9 +604,10 @@ def main():
     # [C-068, D-041] Dados de vulnerabilidade do servidor: download sob
     # comando ou importacao de arquivo, guardados em <estado>/vuln.
     parser.add_argument("--vuln-baixar", nargs="*", metavar="PRODUTO",
-                        help="Server: download EPSS, KEV and the SUSE OVAL of each "
+                        help="Server: download EPSS, KEV and the OVAL of each "
                              "product given (e.g. opensuse.leap.15.6, "
-                             "suse.linux.enterprise.15-sp6)")
+                             "suse.linux.enterprise.15-sp6, rhel-9); 'hosts' means the "
+                             "products of the registered hosts plus the OVAL already stored")
     parser.add_argument("--vuln-importar", metavar="ARQUIVO",
                         help="Server: import a vulnerability file (with --vuln-tipo)")
     parser.add_argument("--vuln-tipo", choices=["oval", "epss", "kev"],

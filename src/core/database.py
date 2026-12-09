@@ -290,6 +290,10 @@ class DatabaseManager:
                                      ("capabilities", "TEXT"),
                                      # [F-217] Cadencia em vigor no agente.
                                      ("capture_every", "INTEGER"),
+                                     # ID e VERSION_ID do os-release, para
+                                     # o produto OVAL de cada host.
+                                     ("os_id", "TEXT"),
+                                     ("os_version_id", "TEXT"),
                                      ("idle_mode", "INTEGER"),
                                      # [C-107 a C-113] Ultimo heartbeat,
                                      # estado acumulado dos alarmes de arquivo
@@ -575,7 +579,8 @@ class DatabaseManager:
                             host_uptime=None, agent_uptime=None,
                             clock_offset=None, clock_measured=None,
                             hostnames=None, ip_addresses=None,
-                            capture_every=None, idle_mode=None):
+                            capture_every=None, idle_mode=None,
+                            os_id=None, os_version_id=None):
         try:
             with closing(self._get_conn()) as conn:
                 sql = "UPDATE agents SET status=?, last_seen=CURRENT_TIMESTAMP"
@@ -593,6 +598,12 @@ class DatabaseManager:
                 if fqdn:
                     sql += ", fqdn=?"
                     params.append(fqdn)
+                if os_id:
+                    sql += ", os_id=?"
+                    params.append(str(os_id)[:64])
+                if os_version_id:
+                    sql += ", os_version_id=?"
+                    params.append(str(os_version_id)[:64])
                 if cycle_seconds:
                     sql += ", cycle_seconds=?"
                     params.append(int(cycle_seconds))
@@ -1263,6 +1274,7 @@ class DatabaseManager:
                            a.clock_offset, a.clock_measured,
                            a.hostnames, a.ip_addresses,
                            a.capture_every, a.idle_mode,
+                           a.os_id, a.os_version_id,
                            a.alarmes, a.sugestoes, a.heartbeat,
                            s.timestamp AS last_capture,
                            s.alert_score, s.is_alert, s.cpu_avg,

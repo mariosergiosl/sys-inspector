@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: setup.py
 # USAGE: python3 setup.py bdist_wheel (or python3 setup.py install)
@@ -85,7 +86,7 @@ setup(
         # bibliotecas nativas e dos cabecalhos do kernel em uso.
         'agent': [],
         # Recebe, guarda e apresenta. Nunca precisa de eBPF: o modo servidor
-        # roda sem bcc instalado, e isso ja foi validado em campo.
+        # roda sem bcc instalado.
         'server': ['werkzeug'],
         # Conveniencia para uma unica maquina fazendo os dois papeis, como um
         # laboratorio ou uma instalacao pequena.

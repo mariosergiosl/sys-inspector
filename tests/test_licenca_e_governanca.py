@@ -68,9 +68,20 @@ _SEM_SUFIXO = re.compile(r"AGPL-3\.0(?![-\w.])")
 
 
 def _arquivos_versionados():
+    """Arquivos do repositorio: git ls-files, ou a arvore quando nao ha git (copia de teste)."""
     import subprocess
-    saida = subprocess.check_output(["git", "ls-files"], cwd=RAIZ).decode("utf-8")
-    return [p for p in saida.splitlines() if p]
+    try:
+        saida = subprocess.check_output(["git", "ls-files"], cwd=RAIZ,
+                                        stderr=subprocess.DEVNULL).decode("utf-8")
+        return [p for p in saida.splitlines() if p]
+    except (OSError, subprocess.CalledProcessError):
+        fora = {".git", "data", "build", "dist", "venv", ".venv", "__pycache__", ".pytest_cache"}
+        lista = []
+        for pasta, subpastas, arquivos in os.walk(RAIZ):
+            subpastas[:] = [d for d in subpastas if d not in fora and not d.endswith(".egg-info")]
+            for nome in arquivos:
+                lista.append(os.path.relpath(os.path.join(pasta, nome), RAIZ).replace(os.sep, "/"))
+        return lista
 
 
 def test_nenhum_arquivo_publico_usa_agpl_3_0_sem_sufixo():
@@ -92,10 +103,12 @@ def test_nenhum_arquivo_publico_usa_agpl_3_0_sem_sufixo():
 
 
 def test_py_de_src_e_tools_trazem_spdx():
-    """Cabecalho SPDX em todo .py de src/ e tools/, depois do shebang e da codificacao."""
+    """Cabecalho SPDX em todo .py de src/ e tools/ (menos tools/hooks/), main.py e setup.py."""
     faltam = []
     for rel in _arquivos_versionados():
-        if not (rel.startswith(("src/", "tools/")) and rel.endswith(".py")):
+        # tools/hooks/ e copia byte a byte do hook canonico (fora do projeto).
+        if rel not in ("main.py", "setup.py") and (
+                not (rel.startswith(("src/", "tools/")) and rel.endswith(".py")) or rel.startswith("tools/hooks/")):
             continue
         linhas = io.open(os.path.join(RAIZ, rel), encoding="utf-8").read().splitlines()[:3]
         if "# SPDX-License-Identifier: AGPL-3.0-only" not in linhas:

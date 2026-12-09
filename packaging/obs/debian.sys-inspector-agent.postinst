@@ -4,4 +4,16 @@ set -e
 if [ "$1" = configure ] && [ -f /etc/sys-inspector/config-agent.yaml ]; then
     chmod 0640 /etc/sys-inspector/config-agent.yaml
 fi
+# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
+# usado. O dpkg mantem o conffile obsoleto no lugar; avisa em vez de migrar.
+if [ "$1" = configure ]; then
+    for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.dpkg-old; do
+        if [ -f "$antigo" ]; then
+            echo "sys-inspector: $antigo is no longer read. The agent now reads"
+            echo "  /etc/sys-inspector/config-agent.yaml (agent.db). Copy your settings"
+            echo "  (server address, token, TLS) from $antigo; see the CHANGELOG, 2.0.0 migration."
+            break
+        fi
+    done
+fi
 #DEBHELPER#

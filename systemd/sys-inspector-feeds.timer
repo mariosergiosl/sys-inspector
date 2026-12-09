@@ -1,0 +1,22 @@
+# ==============================================================================
+# FILE: systemd/sys-inspector-feeds.timer
+# USAGE: systemctl enable --now sys-inspector-feeds.timer
+# DESCRIPTION: Weekly update of the server databases. Shipped disabled: enabling
+#              it makes the server reach the internet once a week (the OVAL
+#              publishers of the hosts, epss.cyentia.com, cisa.gov,
+#              raw.githubusercontent.com, csrc.nist.gov, d3fend.mitre.org).
+# OPTIONS: None
+# AUTHOR: Mario Luz
+# ==============================================================================
+
+[Unit]
+Description=Weekly Sys-Inspector server databases update
+Documentation=https://github.com/mariosergiosl/sys-inspector
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

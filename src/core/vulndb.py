@@ -947,6 +947,48 @@ def atribuicao(tipo, produto=None):
     return ATRIBUICAO[tipo]
 
 
+def produtos_dos_hosts(hosts):
+    """
+    Produto OVAL de cada host registrado, pelo os_id e os_version_id que o
+    agente manda no check-in. Devolve (por_produto, sem_fonte, sem_dado):
+    por_produto {produto: [host]}, sem_fonte [(host, "id versao")] e sem_dado
+    [host] (agente que ainda nao manda os campos).
+    """
+    por_produto, sem_fonte, sem_dado = {}, [], []
+    for h in hosts or []:
+        nome = h.get("hostname") or h.get("uuid") or "?"
+        if not h.get("os_id"):
+            sem_dado.append(nome)
+            continue
+        produto = produto_oval({"id": h.get("os_id"),
+                                "version_id": h.get("os_version_id") or ""})
+        if produto:
+            por_produto.setdefault(produto, []).append(nome)
+        else:
+            sem_fonte.append((nome, "%s %s" % (h.get("os_id"), h.get("os_version_id") or "")))
+    return por_produto, sem_fonte, sem_dado
+
+
+def produtos_a_baixar(pedidos, hosts, manifesto):
+    """
+    Lista de produtos OVAL do --vuln-baixar. O valor especial "hosts" vira os
+    produtos dos hosts registrados mais os OVAL ja guardados (o que o timer
+    semanal atualiza); os demais valores passam como vieram, sem repetir.
+    """
+    saida = []
+    for pedido in pedidos or []:
+        if pedido == "hosts":
+            novos = sorted(produtos_dos_hosts(hosts)[0])
+            novos += sorted((e or {}).get("produto") for e in (manifesto or {}).values()
+                            if (e or {}).get("tipo") == "oval" and (e or {}).get("produto"))
+        else:
+            novos = [pedido]
+        for p in novos:
+            if p not in saida:
+                saida.append(p)
+    return saida
+
+
 def url_do_oval(produto):
     """Endereco do OVAL do produto (nome devolvido por produto_oval)."""
     produto = str(produto or "")
