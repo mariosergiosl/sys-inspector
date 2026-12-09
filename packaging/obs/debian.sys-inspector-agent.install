@@ -1,2 +1,3 @@
 usr/lib/sys-inspector/base_trace.bpf.o
 usr/lib/systemd/system/sys-inspector.service
+etc/sys-inspector/config-agent.yaml

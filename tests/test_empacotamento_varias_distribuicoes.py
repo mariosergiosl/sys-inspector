@@ -158,11 +158,11 @@ def test_servidor_exige_werkzeug_e_sugere_psycopg2():
 
 
 def test_postinst_debian_fecha_o_config_em_0640():
-    """Equivalente ao %attr(0640) do RPM: o config.yaml cita arquivos de segredo."""
-    post = _ler("packaging/obs/debian.sys-inspector.postinst")
-    bloco = post.split('if [ "$1" = configure ]; then')[1].split("#DEBHELPER#")[0]
-    assert "chmod 0640 /etc/sys-inspector/config.yaml" in bloco
-    assert "[ -f /etc/sys-inspector/config.yaml ]" in bloco
+    """Equivalente ao %attr(0640) do RPM, no pacote que traz o arquivo (o agente)."""
+    post = _ler("packaging/obs/debian.sys-inspector-agent.postinst")
+    assert '[ "$1" = configure ] && [ -f /etc/sys-inspector/config-agent.yaml ]' in post
+    assert "chmod 0640 /etc/sys-inspector/config-agent.yaml" in post
+    assert post.index("chmod 0640") < post.index("#DEBHELPER#")
 
 
 def test_spec_sem_vocabulario_antigo():

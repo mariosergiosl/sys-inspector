@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Como o %attr(0640) do RPM: o arquivo cita arquivos de segredo (token, chaves).
+if [ "$1" = configure ] && [ -f /etc/sys-inspector/config-agent.yaml ]; then
+    chmod 0640 /etc/sys-inspector/config-agent.yaml
+fi
+#DEBHELPER#

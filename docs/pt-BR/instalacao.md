@@ -40,7 +40,8 @@ do motor de sondas da distribuição: CO-RE (kernel com BTF, `/sys/kernel/btf/vm
 ou BCC (`python3-bcc` e os cabeçalhos do kernel em execução).
 
 As units são `sys-inspector.service` (agente, `--mode daemon`) e `sys-inspector-server.service` (servidor,
-`--mode server`). A configuração fica em `/etc/sys-inspector/config.yaml`.
+`--mode server`). Cada papel tem o seu arquivo e o seu banco: `/etc/sys-inspector/config-agent.yaml` (`agent.db`) e
+`/etc/sys-inspector/config-server.yaml` (`server.db`), para os dois papéis poderem rodar na mesma máquina.
 
 ## 2. Chaves do analista
 
@@ -59,7 +60,7 @@ na árvore de código (`python3 tools/generate_keys.py`), em `conf/`. Copie as c
 
 ## 3. Servidor
 
-1. Defina a credencial dos agentes em `/etc/sys-inspector/config.yaml`, seção `server`: `auth_token_file` apontando
+1. Defina a credencial dos agentes em `/etc/sys-inspector/config-server.yaml`, seção `server`: `auth_token_file` apontando
    para um arquivo com permissão 0600 que contém o token. Para trocar o token sem desligar os agentes, use
    `auth_token_previous_file` e `auth_token_previous_until`.
 2. Opcional: `allowed_agents` com os UUIDs aceitos; `agent_auth_mode` `hibrido` ou `mtls` com `agent_port`, para
@@ -108,7 +109,7 @@ sys-inspector --mode server --regen-tls-cert
 ## 5. Agente
 
 1. Copie a chave pública do analista para `security.public_key_path`.
-2. Em `/etc/sys-inspector/config.yaml`, seção `daemon`: `server_ip` com o nome que está no certificado do servidor,
+2. Em `/etc/sys-inspector/config-agent.yaml`, seção `daemon`: `server_ip` com o nome que está no certificado do servidor,
    `server_port` (o `agent_port` do servidor, quando definido), `auth_token_file` com o mesmo token (permissão 0600)
    e `verify_tls: true`.
 3. Confie na CA que assinou o certificado do servidor, no repositório do sistema. No SLE e no openSUSE:

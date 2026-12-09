@@ -4,7 +4,7 @@
 > also on `127.0.0.1`. HTTPS is still the only transport (decision D-033).
 
 The server dashboard requires login on every screen and is **always** served over HTTPS. The settings are in the
-`network.auth` section of `conf/config.yaml` (or `/etc/sys-inspector/config.yaml`); users live in the server database
+`network.auth` section of `conf/config.yaml` (or `/etc/sys-inspector/config-server.yaml`); users live in the server database
 and are managed on the **Account > Users** screen.
 
 ## Login and roles

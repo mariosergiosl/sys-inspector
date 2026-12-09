@@ -247,6 +247,18 @@ test -s src/probes/core/base_trace.bpf.o
 mkdir -p %{buildroot}/etc/sys-inspector
 mkdir -p %{buildroot}/var/lib/sys-inspector
 mkdir -p %{buildroot}/var/log/sys-inspector/reports
+# Um arquivo por papel, gerados do mesmo modelo (conf/config.yaml). Em
+# 2026-12-08, com um config.yaml so, servidor e agente da mesma maquina
+# abriam o mesmo banco, e o agente liberava pelo id capturas recebidas de
+# outros hosts.
+sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
+    %{buildroot}/etc/sys-inspector/config.yaml > %{buildroot}/etc/sys-inspector/config-agent.yaml
+%if 0%{?suse_version}
+sed -e 's|^  mode: "daemon"|  mode: "server"|' \
+    -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/server.db"|' \
+    %{buildroot}/etc/sys-inspector/config.yaml > %{buildroot}/etc/sys-inspector/config-server.yaml
+%endif
+rm -f %{buildroot}/etc/sys-inspector/config.yaml
 # SUSE Policy: Move systemd unit file from /etc to /usr/lib
 mkdir -p %{buildroot}%{_unitdir}
 if [ -f %{buildroot}/etc/systemd/system/sys-inspector.service ]; then
@@ -333,7 +345,6 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 # Configuracao e pastas de estado: comuns aos dois papeis (AUD-121: estavam
 # listadas depois da lista do subpacote de cenarios e caiam nele).
 %dir /etc/sys-inspector
-%config(noreplace) /etc/sys-inspector/config.yaml
 %dir %attr(0750,root,root) /var/lib/sys-inspector
 %dir %attr(0750,root,root) /var/log/sys-inspector
 %dir %attr(0750,root,root) /var/log/sys-inspector/reports
@@ -342,6 +353,7 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %defattr(-,root,root,-)
 %{_prefix}/lib/sys-inspector/
 %{_unitdir}/sys-inspector.service
+%config(noreplace) %attr(0640,root,root) /etc/sys-inspector/config-agent.yaml
 %if 0%{?suse_version}
 %{_sbindir}/rcsys-inspector
 
@@ -349,6 +361,7 @@ rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %defattr(-,root,root,-)
 %{_unitdir}/sys-inspector-server.service
 %{_sbindir}/rcsys-inspector-server
+%config(noreplace) %attr(0640,root,root) /etc/sys-inspector/config-server.yaml
 %endif
 
 %files scenarios

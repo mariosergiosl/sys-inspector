@@ -39,7 +39,10 @@ def _banco(tmp_path, teto=0):
     return DatabaseManager(db_path=str(tmp_path / "s.db"), max_snapshots=teto)
 
 
-def _inserir(db, n, agente="a"):
+def _inserir(db, n, agente=None):
+    # Sem agente explicito, as capturas sao do proprio agente do banco: a fila
+    # local so trata as dele.
+    agente = agente or db.agent_id
     ids = []
     for i in range(n):
         ids.append(db.insert_snapshot(

@@ -146,7 +146,8 @@ def test_spec_para_sem_btf_e_arquivos_no_lugar():
     agente = spec.split("%files agent")[1].split("%files server")[0]
     assert "%{_unitdir}/sys-inspector.service" in agente
     base = spec.split("%files\n")[1].split("%files agent")[0]
-    assert "/etc/sys-inspector/config.yaml" in base
+    assert "%dir /etc/sys-inspector" in base
+    assert "/etc/sys-inspector/config-agent.yaml" in agente
     assert "%pre agent" in spec and "\n%pre\n" not in spec
 
 

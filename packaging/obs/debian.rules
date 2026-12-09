@@ -24,6 +24,10 @@ override_dh_auto_install:
 	install -D -m 0644 src/probes/core/base_trace.bpf.o debian/tmp/usr/lib/sys-inspector/base_trace.bpf.o
 	install -D -m 0644 debian/tmp/etc/systemd/system/sys-inspector.service debian/tmp/usr/lib/systemd/system/sys-inspector.service
 	rm -rf debian/tmp/etc/systemd
+	# Um arquivo por papel; o Debian so tem o agente (ver o sys-inspector.spec).
+	sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
+		debian/tmp/etc/sys-inspector/config.yaml > debian/tmp/etc/sys-inspector/config-agent.yaml
+	rm -f debian/tmp/etc/sys-inspector/config.yaml
 
 override_dh_installsystemd:
 	dh_installsystemd -psys-inspector-agent --name=sys-inspector --no-enable --no-start

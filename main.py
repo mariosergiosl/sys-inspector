@@ -694,12 +694,18 @@ def main():
     config_path = args.config
 
     # Se o caminho for o default relativo e não existir no local, tenta o global
+    # Pacotes: um arquivo por papel (config-agent.yaml, config-server.yaml);
+    # pip: o config.yaml unico, como sempre foi.
     if config_path == "conf/config.yaml" and not os.path.exists(config_path):
-        if os.path.exists("/etc/sys-inspector/config.yaml"):
-            config_path = "/etc/sys-inspector/config.yaml"
+        papel = "config-server.yaml" if args.mode == "server" else "config-agent.yaml"
+        for candidato in ("/etc/sys-inspector/" + papel, "/etc/sys-inspector/config.yaml"):
+            if os.path.exists(candidato):
+                config_path = candidato
+                break
 
     if not os.path.exists(config_path):
-        logging.critical(f"Config file not found. Tried local 'conf/config.yaml' and global '/etc/sys-inspector/config.yaml'")
+        logging.critical("Config file not found. Tried local 'conf/config.yaml' and global "
+                         "'/etc/sys-inspector/config-agent.yaml', 'config-server.yaml' and 'config.yaml'")
         sys.exit(1)
 
     config = load_config(config_path)

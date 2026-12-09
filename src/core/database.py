@@ -563,8 +563,8 @@ class DatabaseManager:
         try:
             with closing(self._get_conn()) as conn:
                 placeholders = ','.join('?' * len(snapshot_ids))
-                sql = f"UPDATE snapshots SET synced=1 WHERE id IN ({placeholders})"
-                conn.execute(sql, snapshot_ids)
+                sql = f"UPDATE snapshots SET synced=1 WHERE agent_uuid = ? AND id IN ({placeholders})"
+                conn.execute(sql, [self.agent_id] + list(snapshot_ids))
                 conn.commit()
         except Exception as e:
             self.logger.error(f"Mark Synced Failed: {e}")
@@ -657,8 +657,8 @@ class DatabaseManager:
                 # voltavam toda vez e a limpeza parava de avancar.
                 cursor = conn.execute(
                     "SELECT id, digest FROM snapshots "
-                    "WHERE synced = 1 AND digest IS NOT NULL AND "
-                    + HAS_PAYLOAD + " ORDER BY id ASC LIMIT ?", (limit,))
+                    "WHERE synced = 1 AND digest IS NOT NULL AND agent_uuid = ? AND "
+                    + HAS_PAYLOAD + " ORDER BY id ASC LIMIT ?", (self.agent_id, limit))
                 return [{"id": r[0], "digest": r[1]} for r in cursor]
         except Exception as e:
             self.logger.error(f"Listing confirmed candidates failed: {e}")
@@ -685,8 +685,8 @@ class DatabaseManager:
                 # esta funcao existe para resolver.
                 cur = conn.execute(
                     "UPDATE snapshots SET json_blob = ?, purged_at = ? "
-                    "WHERE id IN (%s)" % marcas,
-                    [TOMBSTONE, time.time()] + list(snapshot_ids))
+                    "WHERE agent_uuid = ? AND id IN (%s)" % marcas,
+                    [TOMBSTONE, time.time(), self.agent_id] + list(snapshot_ids))
                 conn.commit()
                 return cur.rowcount
         except Exception as e:
@@ -952,8 +952,8 @@ class DatabaseManager:
                 cursor = conn.execute(
                     "SELECT id, json_blob, cpu_avg, mem_used_mb, pids_count, "
                     "alert_score, custody, findings_summary, capture_type "
-                    "FROM snapshots WHERE synced=0 AND " + HAS_PAYLOAD + " "
-                    "ORDER BY id ASC LIMIT ?", (limit,))
+                    "FROM snapshots WHERE synced=0 AND agent_uuid = ? AND " + HAS_PAYLOAD + " "
+                    "ORDER BY id ASC LIMIT ?", (self.agent_id, limit))
                 pending = []
                 for r in cursor:
                     def _load(raw):
