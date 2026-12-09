@@ -185,10 +185,12 @@ class Outbox(object):
 
     def _ssl_context(self):
         # TLS 1.2 no minimo dos dois lados (SEC-007).
-        from src.core.tls import tls_minimo_12
+        from src.core.tls import confia_no_fixado, tls_minimo_12
         if self.verify_tls:
             context = tls_minimo_12(ssl.create_default_context(
                 cafile=getattr(self, "ca_cert", None)))
+            if getattr(self, "ca_cert", None):
+                confia_no_fixado(context)
         else:
             # Certificado autoassinado em laboratorio: a VERIFICACAO e desligada
             # apenas quando o operador pede explicitamente. A cifra permanece.

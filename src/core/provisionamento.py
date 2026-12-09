@@ -552,8 +552,8 @@ def _nome_do_host():
 # ------------------------------------------------------------------------------
 def contexto_tls(ca):
     """Contexto que confia so na CA (ou certificado) dado, TLS 1.2 ou mais novo."""
-    from src.core.tls import tls_minimo_12
-    return tls_minimo_12(ssl.create_default_context(cafile=ca))
+    from src.core.tls import confia_no_fixado, tls_minimo_12
+    return confia_no_fixado(tls_minimo_12(ssl.create_default_context(cafile=ca)))
 
 
 def pedir_chave_publica(servidor, porta, token, ca, abrir=None):

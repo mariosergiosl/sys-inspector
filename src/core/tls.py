@@ -42,6 +42,23 @@ def tls_minimo_12(context):
     return context
 
 
+# Valor do OpenSSL (X509_V_FLAG_PARTIAL_CHAIN); o ssl so expoe o nome a partir do 3.10.
+PARTIAL_CHAIN = getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0x80000)
+
+
+def confia_no_fixado(context):
+    """
+    Aceita como ancora o certificado fixado em cafile, mesmo sem CA:TRUE.
+
+    O certificado autoassinado do servidor e de folha (CA:FALSE). O Python 3.13
+    liga essa opcao sozinho; o OpenSSL 1.1.1d do Leap 15.3 com o Python 3.6
+    recusava a cadeia ("unable to get local issuer certificate"), medido em
+    2026-12-09, e o agente nunca entregava.
+    """
+    context.verify_flags |= PARTIAL_CHAIN
+    return context
+
+
 # [AUD-102] Validade do autoassinado: 398 dias, o teto que os navegadores
 # aceitam para certificado de servidor desde 2020.
 VALIDADE_DIAS = 398
