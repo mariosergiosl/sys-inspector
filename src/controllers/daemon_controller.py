@@ -1264,8 +1264,10 @@ class DaemonController:
             desfecho.append({"coletor": "OpenSCAP",
                              "situacao": ("concluido" if bloco_scap.get("situacao") ==
                                           "concluido" else "falhou"),
-                             **({"motivo": bloco_scap["motivo"]}
-                                if bloco_scap.get("motivo") else {})})
+                             # [F-480] Molde e partes do motivo vao junto.
+                             **dict((k, bloco_scap[k]) for k in (
+                                 "motivo", "motivo_molde", "motivo_partes")
+                                 if bloco_scap.get(k))})
         serialized = [f.to_dict() for f in findings]
         # Liga o achado estatico ao runtime, como no modo snapshot: sem isso a
         # captura do agente nunca oferece o atalho do achado para o processo

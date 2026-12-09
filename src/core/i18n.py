@@ -3070,6 +3070,58 @@ INGLES = {
         "chmod or fchmodat with setuid or setgid. The package installer does this on its own binaries; outside it, it is the way to leave a way back to root (T1548.001).",
     "resumo":
         "abstract",
+    # [F-480] Textos que o agente grava com molde e partes (src/core/scap.py e
+    # o achado de arquivo de credencial em src/collectors/process_security.py).
+    # O ingles do achado e exatamente o texto que o coletor grava.
+    "oscap ausente no host (comando nao encontrado no PATH)":
+        "oscap missing on the host (command not found in PATH)",
+    "conteudo SCAP ausente: nenhum de %s em %s; presentes, de outras versoes ou distribuicoes: %s":
+        "SCAP content missing: none of %s in %s; present, from other versions or distributions: %s",
+    "conteudo SCAP ausente: nenhum de %s em %s; a pasta nao tem nenhum conteudo SCAP":
+        "SCAP content missing: none of %s in %s; the folder has no SCAP content",
+    "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou "
+    "distribuicoes: %s":
+        "SCAP content missing: no expected file in %s; present, from other versions or distributions: %s",
+    "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; a pasta nao tem nenhum conteudo SCAP":
+        "SCAP content missing: no expected file in %s; the folder has no SCAP content",
+    "oscap info falhou: %s": "oscap info failed: %s",
+    "perfil '%s' nao existe neste conteudo; disponiveis: %s":
+        "profile '%s' does not exist in this content; available: %s",
+    "perfil '%s' nao existe neste conteudo; disponiveis: nenhum":
+        "profile '%s' does not exist in this content; available: none",
+    "oscap passou de %ss (daemon.scap.timeout)": "oscap took longer than %ss (daemon.scap.timeout)",
+    "oscap terminou com %s: %s": "oscap ended with %s: %s",
+    "arquivo ausente: %s": "file missing: %s",
+    "o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao "
+    "da distribuicao (procurado: %s; presentes em %s: %s). Reinstalar o pacote nao "
+    "resolve. Sem conteudo oficial para esta versao, a alternativa e apontar "
+    "daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais "
+    "proxima, sabendo que as regras sao de outra versao e o resultado e aproximado.":
+        "the SCAP content package is installed, but it does not ship the file for this "
+        "distribution version (looked for: %s; present in %s: %s). Reinstalling the package "
+        "does not help. Without official content for this version, the alternative is to point "
+        "daemon.scap.datastream in the agent config.yaml to the file of the closest version, "
+        "knowing that the rules belong to another version and the result is approximate.",
+    "o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao "
+    "da distribuicao (procurado: nenhum; presentes em %s: %s). Reinstalar o pacote nao "
+    "resolve. Sem conteudo oficial para esta versao, a alternativa e apontar "
+    "daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais "
+    "proxima, sabendo que as regras sao de outra versao e o resultado e aproximado.":
+        "the SCAP content package is installed, but it does not ship the file for this "
+        "distribution version (looked for: none; present in %s: %s). Reinstalling the package "
+        "does not help. Without official content for this version, the alternative is to point "
+        "daemon.scap.datastream in the agent config.yaml to the file of the closest version, "
+        "knowing that the rules belong to another version and the result is approximate.",
+    "Arquivo de credencial aberto por programa inesperado (PID %s)":
+        "Credential file opened by an unexpected program (PID %s)",
+    "%s abriu %s durante a captura. So ferramentas de autenticacao e de contas tem motivo "
+    "para ler hashes de senha; qualquer outro programa fazendo isso e candidato a extracao "
+    "de credenciais.":
+        "%s opened %s during the capture. Only authentication and account tools have a reason "
+        "to read password hashes; any other program doing it is a credential dump candidate.",
+    "avaliacao falhou": "evaluation failed",
+    "avaliacao nao executada": "evaluation not run",
+    "avaliacao concluida": "evaluation completed",
     # [AUD-217] Relatorios do catalogo (/relatorios/<chave>): avisos, notas e
     # os valores escritos pelo servidor nas celulas.
     'Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.':
@@ -3358,6 +3410,27 @@ INGLES = {
 # CATALOGO PT-BR (texto base sem acento -> texto acentuado, em escapes \u)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    # [F-480] Moldes do agente com acento na tela pt-BR.
+    "oscap ausente no host (comando nao encontrado no PATH)":
+        "oscap ausente no host (comando n\u00e3o encontrado no PATH)",
+    "conteudo SCAP ausente: nenhum de %s em %s; presentes, de outras versoes ou distribuicoes: %s":
+        "conte\u00fado SCAP ausente: nenhum de %s em %s; presentes, de outras vers\u00f5es ou "
+        "distribui\u00e7\u00f5es: %s",
+    "conteudo SCAP ausente: nenhum de %s em %s; a pasta nao tem nenhum conteudo SCAP":
+        "conte\u00fado SCAP ausente: nenhum de %s em %s; a pasta n\u00e3o tem nenhum conte\u00fado SCAP",
+    "perfil '%s' nao existe neste conteudo; disponiveis: %s":
+        "perfil '%s' n\u00e3o existe neste conte\u00fado; dispon\u00edveis: %s",
+    "perfil '%s' nao existe neste conteudo; disponiveis: nenhum":
+        "perfil '%s' n\u00e3o existe neste conte\u00fado; dispon\u00edveis: nenhum",
+    "%s abriu %s durante a captura. So ferramentas de autenticacao e de contas tem motivo "
+    "para ler hashes de senha; qualquer outro programa fazendo isso e candidato a extracao "
+    "de credenciais.":
+        "%s abriu %s durante a captura. S\u00f3 ferramentas de autentica\u00e7\u00e3o e de contas "
+        "t\u00eam motivo para ler hashes de senha; qualquer outro programa fazendo isso \u00e9 "
+        "candidato a extra\u00e7\u00e3o de credenciais.",
+    "avaliacao falhou": "avalia\u00e7\u00e3o falhou",
+    "avaliacao nao executada": "avalia\u00e7\u00e3o n\u00e3o executada",
+    "avaliacao concluida": "avalia\u00e7\u00e3o conclu\u00edda",
     "Cenarios":
         "Cen\u00e1rios",
     "Retencao":

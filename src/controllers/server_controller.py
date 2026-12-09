@@ -1417,6 +1417,20 @@ def _falhas_da_rodada(rodada):
     return sum(int(contagem.get(k) or 0) for k in ("fail", "error"))
 
 
+_RESULTADO_SCAP = re.compile(r"^(avaliacao (?:falhou|nao executada|concluida)): (.*)$", re.S)
+
+
+def _resultado_scap_no_idioma(texto):
+    """
+    [F-480] Resultado do pedido 'scap' que o agente devolve em portugues
+    ("avaliacao falhou: <motivo>"): rotulo e motivo pelo catalogo, cada um.
+    """
+    m = _RESULTADO_SCAP.match(texto or "")
+    if not m:
+        return traduzir_frase(texto)
+    return "%s: %s" % (traduzir_frase(m.group(1)), traduzir_frase(m.group(2)))
+
+
 def estado_do_ultimo_pedido_scap(pedidos):
     """
     [AUD-136, UX-029] Linha com o estado do ultimo pedido 'scap' do agente
@@ -1435,6 +1449,7 @@ def estado_do_ultimo_pedido_scap(pedidos):
                 (": %s" % _esc(detalhe)) if detalhe else ""))
     if estado == "FAILED":
         motivo, _sep, como = detalhe.partition(". Como resolver: ")
+        motivo, como = _resultado_scap_no_idioma(motivo), traduzir_frase(como)
         linha += ("<div class='scap-falha' style='border:1px solid #ff4d4d;background:#3a1d1d;"
                   "padding:8px 12px;margin:6px 0;border-radius:4px'><b style='color:#ff4d4d'>"
                   "A avaliacao nao rodou.</b><br>Motivo exato: %s%s</div>"

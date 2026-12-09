@@ -22,6 +22,8 @@
 import logging
 import os
 
+from src.core.textos_do_agente import MOLDE_ARQUIVO_DE_CREDENCIAL
+
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
                                SRC_HEURISTIC, CONF_CONFIRMED, CONF_HEURISTIC)
 
@@ -300,6 +302,12 @@ def collect_process_security(processos):
                              % (programa or "?", ", ".join(sorted(set(abertos))))),
                 evidence={"pid": pid, "cmd": cmd, "files": sorted(set(abertos))},
                 technique="T1003.008", confidence=CONF_HEURISTIC))
+            # [F-480] Molde e partes ao lado do texto em ingles: a tela monta
+            # titulo e descricao no idioma do pedido.
+            molde_t, molde_d = MOLDE_ARQUIVO_DE_CREDENCIAL
+            achados[-1].textos = {
+                "title": [molde_t, [str(pid)]],
+                "description": [molde_d, [programa or "?", ", ".join(sorted(set(abertos)))]]}
         env = proc.get("env_risco") or {}
         injecao = dict((k, v) for k, v in env.items()
                        if k in AMBIENTE_DE_INJECAO and v)

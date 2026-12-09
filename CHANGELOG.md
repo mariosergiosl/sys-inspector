@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the stored text, and host data stays as collected.
 - **Custody status in English.** The first valid capture stays "met" when the
   interface is in English (the status was computed from the translated text).
+- **Agent texts in the interface language.** The SCAP evaluation reason and the
+  "credential file opened by an unexpected program" finding are recorded with a
+  template and its variable parts, and the server shows them in Portuguese or
+  English. The recorded text does not change (CSV, JSON, API), and captures
+  recorded before this version are recognized by their text.
 
 ### Packaging
 

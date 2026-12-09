@@ -28,6 +28,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
 from src.core import risk
 from src.core.i18n import t, lang_html, traduzir_frase
+from src.core.textos_do_agente import achados_no_idioma, no_idioma
 from src.core import badges as badges_reg
 from src.core.attack import describe, technique_url, used_techniques
 
@@ -2856,7 +2857,7 @@ def render_desfecho_coletores(desfecho):
     itens = "".join(
         "<li>%s: %s%s</li>" % (_esc(d.get("coletor", "?")),
                                _esc(d.get("situacao", "?")),
-                               (" (%s)" % _esc(d["motivo"]))
+                               (" (%s)" % _esc(no_idioma(d, "motivo")))
                                if d.get("motivo") else "")
         for d in ruins)
     return ("<div style='border-left:3px solid #ffd166;padding:4px 10px;"
@@ -2899,7 +2900,7 @@ def render_conformidade(bloco):
     if bloco.get("situacao") != "concluido":
         return ("<div style='%s'><b>Conformidade (OpenSCAP):</b> %s. %s</div>"
                 % (estilo % "#ffd166", _esc(bloco.get("situacao", "")),
-                   _esc(bloco.get("motivo", ""))))
+                   _esc(no_idioma(bloco, "motivo"))))
     perfil = bloco.get("perfil") or {}
     contagem = ", ".join("%s %s" % (k, v) for k, v in sorted(
         (bloco.get("contagem") or {}).items()))
@@ -3070,6 +3071,10 @@ def generate_report(inventory, process_tree, output_file, version,
     detalhe_so_com_sinal: visualizacao reduzida da tela (F-236). Quem gera
     arquivo para anexar nunca liga esta opcao.
     """
+    # [F-480] Achado com molde (titulo e descricao) no idioma do pedido; o
+    # inventario recebido nao muda.
+    if isinstance(inventory, dict) and inventory.get('findings'):
+        inventory = dict(inventory, findings=achados_no_idioma(inventory['findings']))
     try:
         os_c = render_os_block(inventory['os'], inventory['hw'],
                                inventory.get('agent_uuid'))

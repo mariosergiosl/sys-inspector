@@ -121,18 +121,58 @@ def conteudo_do_host(os_release=None, dir_ssg=DIR_SSG):
             "pasta": dir_ssg}
 
 
+# [F-480] Motivos e instrucoes que o agente grava: molde (chave do catalogo,
+# em portugues sem acento) e partes, ao lado do texto montado. O servidor monta
+# no idioma do pedido (textos_do_agente.no_idioma); o texto montado continua o
+# mesmo de antes, e a captura antiga casa com o molde pelo catalogo.
+MOTIVO_SEM_OSCAP = "oscap ausente no host (comando nao encontrado no PATH)"
+MOTIVO_SEM_CONTEUDO_OUTROS = ("conteudo SCAP ausente: nenhum de %s em %s; presentes, de outras "
+                              "versoes ou distribuicoes: %s")
+MOTIVO_SEM_CONTEUDO_VAZIO = "conteudo SCAP ausente: nenhum de %s em %s; a pasta nao tem nenhum conteudo SCAP"
+MOTIVO_SEM_CONTEUDO_PREVISTO_OUTROS = ("conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; "
+                                       "presentes, de outras versoes ou distribuicoes: %s")
+MOTIVO_SEM_CONTEUDO_PREVISTO_VAZIO = ("conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; "
+                                      "a pasta nao tem nenhum conteudo SCAP")
+MOTIVO_INFO_FALHOU = "oscap info falhou: %s"
+MOTIVO_SEM_PERFIL = "perfil '%s' nao existe neste conteudo; disponiveis: %s"
+MOTIVO_SEM_PERFIL_NENHUM = "perfil '%s' nao existe neste conteudo; disponiveis: nenhum"
+MOTIVO_TEMPO_ESGOTADO = "oscap passou de %ss (daemon.scap.timeout)"
+MOTIVO_OSCAP_TERMINOU = "oscap terminou com %s: %s"
+MOTIVO_OVAL_SEM_ARQUIVO = "arquivo ausente: %s"
+INSTRUCAO_SEM_CONTEUDO_DA_VERSAO = (
+    "o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao "
+    "da distribuicao (procurado: %s; presentes em %s: %s). Reinstalar o pacote nao "
+    "resolve. Sem conteudo oficial para esta versao, a alternativa e apontar "
+    "daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais "
+    "proxima, sabendo que as regras sao de outra versao e o resultado e aproximado.")
+INSTRUCAO_SEM_CONTEUDO_DA_VERSAO_NENHUM = INSTRUCAO_SEM_CONTEUDO_DA_VERSAO.replace(
+    "(procurado: %s;", "(procurado: nenhum;")
+
+
+def _partes_sem_conteudo(esperados, presentes, dir_ssg):
+    """Molde e partes da instrucao de conteudo instalado sem o arquivo desta versao."""
+    if esperados:
+        return INSTRUCAO_SEM_CONTEUDO_DA_VERSAO, [", ".join(esperados), dir_ssg, ", ".join(presentes)]
+    return INSTRUCAO_SEM_CONTEUDO_DA_VERSAO_NENHUM, [dir_ssg, ", ".join(presentes)]
+
+
 def sem_conteudo_da_versao(esperados, presentes, dir_ssg=DIR_SSG):
     """
     Frase para o caso em que o pacote de conteudo esta instalado mas nao traz o
     arquivo desta versao da distribuicao (Debian 13 com ssg-debian 0.1.76, que
     traz so Debian 11 e 12, medido em 2026-12-04): reinstalar nao resolve.
+    [F-480] No idioma do pedido (o agente, sem pedido, fica em portugues).
     """
-    return ("o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao "
-            "da distribuicao (procurado: %s; presentes em %s: %s). Reinstalar o pacote nao "
-            "resolve. Sem conteudo oficial para esta versao, a alternativa e apontar "
-            "daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais "
-            "proxima, sabendo que as regras sao de outra versao e o resultado e aproximado."
-            % (", ".join(esperados) or "nenhum", dir_ssg, ", ".join(presentes)))
+    from src.core.i18n import t
+    molde, partes = _partes_sem_conteudo(esperados, presentes, dir_ssg)
+    return t(molde) % tuple(partes)
+
+
+def _motivo(bloco, molde, *partes):
+    """[F-480] Grava o motivo montado e, ao lado, o molde e as partes."""
+    from src.core.textos_do_agente import gravar
+    gravar(bloco, "motivo", molde, *partes)
+    return bloco
 
 
 def datastream_do_host(os_release, dir_ssg=DIR_SSG):
@@ -355,7 +395,7 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
     distro = "%s %s" % (os_release.get("id") or "", os_release.get("id_like") or "")
     oscap = shutil.which("oscap")
     if not oscap:
-        bloco["motivo"] = "oscap ausente no host (comando nao encontrado no PATH)"
+        _motivo(bloco, MOTIVO_SEM_OSCAP)
         bloco["instrucao"] = pacotes_requisitos.instrucao("oscap", distro)
         return bloco
     ds = cfg.get("datastream") or datastream_do_host(os_release, dir_ssg)
@@ -364,14 +404,21 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
             presentes = sorted(n for n in os.listdir(dir_ssg) if n.endswith("-ds.xml"))
         except OSError:
             presentes = []
-        bloco["motivo"] = ("conteudo SCAP ausente: nenhum de %s em %s; %s" % (
-            ", ".join(candidatos_de_datastream(os_release)) or "nenhum arquivo previsto",
-            dir_ssg, ("presentes, de outras versoes ou distribuicoes: %s" % ", ".join(presentes))
-            if presentes else "a pasta nao tem nenhum conteudo SCAP"))
-        bloco["instrucao"] = (sem_conteudo_da_versao(candidatos_de_datastream(os_release),
-                                                     presentes, dir_ssg)
-                              if presentes else
-                              pacotes_requisitos.instrucao("conteudo-scap", distro))
+        previstos = ", ".join(candidatos_de_datastream(os_release))
+        if previstos:
+            _motivo(bloco, MOTIVO_SEM_CONTEUDO_OUTROS if presentes else MOTIVO_SEM_CONTEUDO_VAZIO,
+                    previstos, dir_ssg, *([", ".join(presentes)] if presentes else []))
+        else:
+            _motivo(bloco, MOTIVO_SEM_CONTEUDO_PREVISTO_OUTROS if presentes
+                    else MOTIVO_SEM_CONTEUDO_PREVISTO_VAZIO,
+                    dir_ssg, *([", ".join(presentes)] if presentes else []))
+        if presentes:
+            from src.core.textos_do_agente import gravar
+            molde, partes = _partes_sem_conteudo(candidatos_de_datastream(os_release),
+                                                 presentes, dir_ssg)
+            gravar(bloco, "instrucao", molde, *partes)
+        else:
+            bloco["instrucao"] = pacotes_requisitos.instrucao("conteudo-scap", distro)
         return bloco
     bloco["datastream"] = {"caminho": ds, "sha256": _sha256(ds)}
     try:
@@ -379,17 +426,21 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
         bloco["oscap_versao"] = (saida.splitlines() or [""])[0].strip()
         _rc, saida, _erro = _rodar([oscap, "info", "--profiles", ds], 300)
     except (OSError, subprocess.SubprocessError) as exc:
-        bloco.update(situacao=SITUACAO_FALHOU, motivo="oscap info falhou: %s" % exc)
+        bloco["situacao"] = SITUACAO_FALHOU
+        _motivo(bloco, MOTIVO_INFO_FALHOU, exc)
         return bloco
     perfis = ler_perfis(saida)
     bloco["perfis_disponiveis"] = [{"id": nome_curto(i, PREFIXO_PERFIL), "titulo": t}
                                    for i, t in perfis]
     perfil = resolver_perfil(params.get("profile") or cfg.get("profile"), perfis)
     if not perfil:
-        bloco.update(situacao=SITUACAO_FALHOU, motivo=(
-            "perfil '%s' nao existe neste conteudo; disponiveis: %s" % (
-                params.get("profile") or cfg.get("profile") or PERFIL_PADRAO,
-                ", ".join(p["id"] for p in bloco["perfis_disponiveis"]) or "nenhum")))
+        bloco["situacao"] = SITUACAO_FALHOU
+        pedido = params.get("profile") or cfg.get("profile") or PERFIL_PADRAO
+        disponiveis = ", ".join(p["id"] for p in bloco["perfis_disponiveis"])
+        if disponiveis:
+            _motivo(bloco, MOTIVO_SEM_PERFIL, pedido, disponiveis)
+        else:
+            _motivo(bloco, MOTIVO_SEM_PERFIL_NENHUM, pedido)
         return bloco
     bloco["perfil"] = {"id": nome_curto(perfil, PREFIXO_PERFIL),
                        "titulo": dict(perfis).get(perfil, "")}
@@ -402,15 +453,15 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
             rc, _saida, erro = _rodar([oscap, "xccdf", "eval", "--profile", perfil,
                                        "--results-arf", arf, ds], cfg["timeout"])
         except subprocess.TimeoutExpired:
-            bloco.update(situacao=SITUACAO_FALHOU,
-                         motivo="oscap passou de %ss (daemon.scap.timeout)" % cfg["timeout"])
+            bloco["situacao"] = SITUACAO_FALHOU
+            _motivo(bloco, MOTIVO_TEMPO_ESGOTADO, cfg["timeout"])
             return bloco
         bloco["duracao_s"] = round(time.time() - comeco, 1)
         bloco["codigo_oscap"] = rc
         bloco["componentes_remotos_pulados"] = sorted(set(_REMOTO.findall(erro)))
         if rc not in (0, 2) or not os.path.isfile(arf):
-            bloco.update(situacao=SITUACAO_FALHOU, motivo="oscap terminou com %s: %s" % (
-                rc, (erro.strip().splitlines() or [""])[-1][:300]))
+            bloco["situacao"] = SITUACAO_FALHOU
+            _motivo(bloco, MOTIVO_OSCAP_TERMINOU, rc, (erro.strip().splitlines() or [""])[-1][:300])
             return bloco
         bloco.update(ler_arf(arf))
         bloco["plataforma_aplicavel"] = any(
@@ -453,7 +504,7 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
 def _avaliar_oval(oscap, arquivo, pasta, timeout):
     """[C-062] Definicoes OVAL de um arquivo local (daemon.scap.oval_file)."""
     if not os.path.isfile(arquivo):
-        return {"situacao": SITUACAO_NAO_EXECUTADO, "motivo": "arquivo ausente: %s" % arquivo}
+        return _motivo({"situacao": SITUACAO_NAO_EXECUTADO}, MOTIVO_OVAL_SEM_ARQUIVO, arquivo)
     resultado = os.path.join(pasta, "oval-resultado.xml")
     try:
         rc, _s, erro = _rodar([oscap, "oval", "eval", "--results", resultado, arquivo],

@@ -250,6 +250,9 @@ class Finding(object):
             "confidence": self.confidence,
             "custody": self.custody,
             "referral": self.referral,
+            # [F-480] Molde e partes de titulo e descricao, quando o coletor os
+            # grava: a tela monta o texto no idioma do pedido.
+            **({"textos": self.textos} if getattr(self, "textos", None) else {}),
         }
 
     def __repr__(self):
