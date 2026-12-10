@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/painel_acesso.py
-# DESCRIPTION: Entrada no painel e telas de acesso (F-037, F-449, F-450):
-#              login (senha local com segundo fator, ou OIDC), saida, a conta
-#              do proprio usuario, a gestao de usuarios, o registro de acessos
-#              e os certificados dos agentes. O servidor (server_controller)
-#              chama porteiro() antes de qualquer rota: sem sessao valida, o
-#              navegador vai para /login; sem a permissao do perfil, 403.
+# DESCRIPTION: Panel login and access screens (F-037, F-449, F-450):
+#              login (local password with a second factor, or OIDC), logout, the
+#              user's own account, user management, the access record
+#              and the agent certificates. The server (server_controller)
+#              calls porteiro() before any route: without a valid session, the
+#              browser goes to /login; without the profile permission, 403.
 #
-#              Sessao em cookie HttpOnly, Secure, SameSite=Lax; o banco guarda
-#              so o hash. Os formularios que mudam estado passam pela mesma
-#              conferencia de origem das acoes do painel.
+#              Session in an HttpOnly, Secure, SameSite=Lax cookie; the database keeps
+#              only the hash. Forms that change state go through the same
+#              origin check as the panel actions.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -29,26 +29,26 @@ from src.exporters.estilo_comum import pill
 from src.exporters.html_report import _esc
 
 COOKIE = "si_sessao"
-# API publica de leitura: entra so por token (Bearer).
+# Public read API: access only by token (Bearer).
 ROTA_DA_API = "/api/pub/"
-# Rotas lidas por script: so token (Bearer), resposta de erro em JSON.
+# Routes read by scripts: token only (Bearer), error response in JSON.
 ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics")
-# Tokens recusados por endereco, para frear tentativa em serie.
+# Tokens refused per address, to slow down serial attempts.
 JANELA_DE_RECUSAS = 60.0
 MAXIMO_DE_RECUSAS = 20
 _recusas = {}
-# O servidor atende em varias threads: a contagem passa por uma trava.
+# The server answers in several threads: the count goes through a lock.
 _trava_recusas = threading.Lock()
 
 
 def e_rota_de_token(rota):
-    """Rota so de token: a API inteira e /metrics exato (nao /metricsx)."""
+    """Token-only route: the whole API and /metrics exactly (not /metricsx)."""
     rota = (rota or "").split("?")[0]
     return rota.startswith(ROTA_DA_API) or rota == "/metrics"
 
 
 def _recusas_demais(endereco, agora=None, somar=False):
-    """Conta recusas de token por endereco na janela; True quando passou do maximo."""
+    """Counts token refusals per address in the window; True when it went past the maximum."""
     agora = time.time() if agora is None else agora
     with _trava_recusas:
         inicio, n = _recusas.get(endereco, (agora, 0))
@@ -77,7 +77,7 @@ def _hora(instante):
 
 
 def volta_segura(valor):
-    """Destino depois do login: so caminho local ('/x'), nunca '//host' ou URL."""
+    """Destination after login: only a local path ('/x'), never '//host' or a URL."""
     valor = str(valor or "/")
     if not valor.startswith("/") or valor.startswith("//") or "\\" in valor:
         return "/"
@@ -87,7 +87,7 @@ def volta_segura(valor):
 
 
 def _cookie_nomeado(headers, alvo):
-    """Valor do cookie de nome 'alvo' no pedido, ou ''."""
+    """Value of the cookie named 'alvo' in the request, or ''."""
     for parte in (headers.get("Cookie") or "").split(";"):
         nome, _, valor = parte.strip().partition("=")
         if nome == alvo:
@@ -96,12 +96,12 @@ def _cookie_nomeado(headers, alvo):
 
 
 def cookie_do_pedido(headers):
-    """Valor do cookie de sessao no pedido, ou ''."""
+    """Value of the session cookie in the request, or ''."""
     return _cookie_nomeado(headers, COOKIE)
 
 
 def ler_formulario(h):
-    """Campos de um formulario urlencoded (primeiro valor de cada), ou None."""
+    """Fields of a urlencoded form (first value of each), or None."""
     try:
         tamanho = int(h.headers.get("Content-Length") or 0)
     except ValueError:
@@ -147,7 +147,7 @@ def _html(h, status, corpo, cookie=None):
 
 
 def _json_erro(h, status, mensagem, cabecalhos=()):
-    """Erro da API publica em JSON (o cache ja e desligado em toda resposta)."""
+    """Public API error in JSON (cache is already disabled in every response)."""
     dados = json.dumps({"erro": mensagem}).encode("utf-8")
     h.send_response(status)
     h.send_header("Content-Type", "application/json; charset=utf-8")
@@ -159,19 +159,19 @@ def _json_erro(h, status, mensagem, cabecalhos=()):
 
 
 # ------------------------------------------------------------------------------
-# QUEM ESTA PEDINDO
+# WHO IS ASKING
 # ------------------------------------------------------------------------------
 def principal_do_pedido(h, controller):
     """
-    Usuario do pedido pela sessao (cookie) ou, para scripts, por Basic com
-    usuario local sem segundo fator. None quando nao identificado.
+    User of the request by session (cookie) or, for scripts, by Basic with a
+    local user without a second factor. None when not identified.
     """
     autz = controller.autenticacao
     cabecalho = h.headers.get("Authorization") or ""
     if e_rota_de_token(h.path):
-        # API publica e /metrics: so token (Bearer). Cookie de sessao nao vale aqui, para
-        # um script nao herdar a sessao do navegador, e o token nao vale nas
-        # telas.
+        # Public API and /metrics: token only (Bearer). A session cookie does not apply here, so
+        # a script does not inherit the browser session, and the token does not apply on the
+        # screens.
         if not cabecalho.startswith("Bearer "):
             return None
         return autz.principal_do_token(cabecalho[7:].strip())
@@ -186,7 +186,7 @@ def principal_do_pedido(h, controller):
             return None
         usuario, _ = autz.entrar(nome, senha, endereco=_endereco(h), navegador=_navegador(h))
         if usuario and (usuario["totp_ligado"] or usuario["trocar_senha"]):
-            # [AUD-149] A senha conferiu, mas o Basic nao serve a esta conta.
+            # [AUD-149] The password matched, but Basic does not serve this account.
             autz._registrar(usuario["nome"], "login por Basic", "recusado", _endereco(h),
                             _navegador(h), detalhe="segundo fator ligado ou troca de senha "
                             "pendente: so pela tela de login")
@@ -201,16 +201,16 @@ def principal_do_pedido(h, controller):
 
 def porteiro(h, controller):
     """
-    Confere quem pede e se pode. Devolve o principal (dict) para seguir, ou
-    None quando a resposta ja foi enviada (ida ao login, 401 ou 403).
+    Checks who asks and whether they may. Returns the principal (dict) to go on, or
+    None when the response was already sent (redirect to login, 401 or 403).
     """
     rota = h.path.split("?")[0]
     if getattr(controller, "autenticacao", None) is None:
         if e_rota_de_token(rota):
             _json_erro(h, 404, "API indisponivel sem o nucleo de login.")
             return None
-        # Controlador sem o nucleo de login (dubles dos testes de tela): a
-        # regra antiga, um usuario so.
+        # Controller without the login core (test doubles of screen tests): the
+        # old rule, a single user.
         if h._painel_autorizado(controller):
             return {"id": 0, "nome": h._usuario_do_pedido_legado(controller),
                     "perfil": aut.ADMIN, "origem": "legado", "trocar_senha": False,
@@ -254,7 +254,7 @@ def porteiro(h, controller):
 # LOGIN E SAIDA
 # ------------------------------------------------------------------------------
 def tela_login(h, controller, erro=""):
-    """GET /login: formulario local e, se configurado, o botao do OIDC."""
+    """GET /login: local form and, if configured, the OIDC button."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     volta = volta_segura((consulta.get("volta") or ["/"])[0])
     oidc = ""
@@ -273,7 +273,7 @@ def tela_login(h, controller, erro=""):
              "min-height:100vh;display:flex;align-items:center;justify-content:center'>"
              "<div style='background:#252526;border:1px solid #333;border-radius:8px;"
              "padding:24px 30px'>" + marca.mascote(120) +
-             # Mesmo titulo e subtitulo do cabecalho das telas (Manager).
+             # Same title and subtitle as the screen header (Manager).
              "<h1 style='font-weight:300;font-size:26px;margin:0;color:#4da3ff;"
              "letter-spacing:-0.5px;text-align:center'>Sys-Inspector"
              "<b style='font-weight:600;color:#e0e0e0'> Login</b>"
@@ -317,7 +317,7 @@ def entrar(h, controller):
 
 
 def sair(h, controller):
-    """POST /logout: revoga a sessao e apaga o cookie."""
+    """POST /logout: revokes the session and deletes the cookie."""
     from src.controllers.server_controller import pedido_da_propria_origem
     if not pedido_da_propria_origem(h.headers):
         h._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
@@ -332,7 +332,7 @@ def sair(h, controller):
 
 
 def oidc_iniciar(h, controller):
-    """GET /auth/oidc/login: manda o navegador ao provedor."""
+    """GET /auth/oidc/login: sends the browser to the provider."""
     if getattr(controller, "oidc", None) is None:
         h._responde_erro(404, "Pagina nao encontrada.")
         return
@@ -344,14 +344,14 @@ def oidc_iniciar(h, controller):
         controller.logger.error("[OIDC] Falha ao iniciar: %s", exc)
         tela_login(h, controller, erro="Provedor corporativo indisponivel.")
         return
-    # [AUD-145] O state fica preso a este navegador (RFC 9700, secao 2.1):
-    # o retorno so vale com o mesmo valor no cookie.
+    # [AUD-145] The state is tied to this browser (RFC 9700, section 2.1):
+    # the return is only valid with the same value in the cookie.
     _redireciona(h, destino, cookie="si_oidc=%s; Path=/auth/oidc/; HttpOnly; Secure; "
                  "SameSite=Lax; Max-Age=600" % estado)
 
 
 def oidc_retorno(h, controller):
-    """GET /auth/oidc/callback: troca o codigo, confere o id_token e abre a sessao."""
+    """GET /auth/oidc/callback: exchanges the code, checks the id_token and opens the session."""
     if getattr(controller, "oidc", None) is None:
         h._responde_erro(404, "Pagina nao encontrada.")
         return
@@ -389,7 +389,7 @@ def _botao(rotulo, cor="#4ec9b0"):
 
 
 def _form_com_senha(acao, rotulo, campo, cor="#4ec9b0"):
-    """[AUD-146] Formulario da conta que pede a senha atual antes da acao."""
+    """[AUD-146] Account form that asks for the current password before the action."""
     return ("<form method='post' action='/conta'><input type='hidden' name='acao' value='%s'>"
             "<label>Senha atual<input type='password' name='senha' %s></label>%s</form>"
             % (_esc(acao), campo, _botao(rotulo, cor)))
@@ -436,12 +436,12 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
                   % (_esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
                      _esc(escopo.get(principal["perfil"], ""))))
     if links:
-        # [UX-031] Administracao separada dos dados da propria conta.
+        # [UX-031] Administration separate from the data of the account itself.
         partes.append("<div style='border:1px solid #333;border-radius:6px;padding:8px 12px;"
                       "margin:8px 0 14px'><b style='color:#ddd'>Administracao</b>"
                       "<p style='margin:6px 0 0'>%s</p></div>" % " ".join(links))
-    # [UX-032] O conteiner dos cartoes so existe para a conta local (OIDC nao
-    # tem senha nem segundo fator aqui).
+    # [UX-032] The cards container only exists for the local account (OIDC has
+    # no password or second factor here).
     if principal["origem"] == aut.ORIGEM_LOCAL:
         partes.append("<div style='display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start'>")
     campo = ("style='display:block;width:260px;margin:4px 0 10px;padding:5px;background:#111;"
@@ -461,8 +461,8 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
             try:
                 qr = qr_svg(segredo[1])
             except ValueError:
-                # [AUD-154] Endereco do TOTP maior que o QR comporta (nome com
-                # muitos acentos): o cadastro segue pela entrada manual.
+                # [AUD-154] A TOTP address larger than the QR holds (a name with
+                # many accents): enrollment goes on through manual entry.
                 qr = ("<p style='color:#ffd166'>O endereco deste segredo nao cabe num QR "
                       "code; use a entrada manual abaixo.</p>")
             partes.append(
@@ -492,7 +492,7 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
 
 
 def _cartao_tokens(controller, principal, campo, novo_token):
-    """Tokens da API publica de leitura do proprio usuario."""
+    """Tokens of the public read API of the user."""
     def quando(t):
         return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "nunca"
     linhas = []
@@ -538,13 +538,13 @@ def acao_da_conta(h, controller, principal):
         if acao == "senha":
             autz.trocar_senha(principal["id"], campos.get("atual"), campos.get("nova"),
                               principal.get("sessao_hash"))
-            # [AUD-149] Identificador de sessao novo depois da troca de senha.
+            # [AUD-149] New session identifier after the password change.
             autz.encerrar_sessao(cookie_do_pedido(h.headers), motivo="senha trocada")
             novo = autz.abrir_sessao(autz.usuario(principal["id"]), _endereco(h), _navegador(h))
             _redireciona(h, "/conta?aviso_conta=senha", cookie=_cookie(novo))
             return
         if acao in ("totp_iniciar", "totp_desligar"):
-            # [AUD-146] Mexer no segundo fator pede a senha atual.
+            # [AUD-146] Touching the second factor asks for the current password.
             alvo = autz.usuario(principal["id"]) or {}
             if not aut.confere_senha(alvo.get("hash_senha", ""), campos.get("senha")):
                 raise ValueError("Senha atual errada.")
@@ -674,7 +674,7 @@ def acao_de_usuarios(h, controller, principal):
 
 
 def _dia_utc(texto, fim=False):
-    """Epoch do inicio (ou do fim) do dia AAAA-MM-DD em UTC; None se invalido."""
+    """Epoch of the start (or end) of day YYYY-MM-DD in UTC; None if invalid."""
     import calendar
     import datetime
     try:
@@ -682,7 +682,7 @@ def _dia_utc(texto, fim=False):
     except ValueError:
         return None
     base = calendar.timegm(dia.timetuple())
-    # [AUD-194] Fim do dia exclusivo: a consulta usa instante < fim.
+    # [AUD-194] Exclusive end of day: the query uses instant < end.
     return base + 86400.0 if fim else float(base)
 
 
@@ -699,7 +699,7 @@ def tela_acessos(h, controller, principal):
     ate_txt = (consulta.get("ate") or [""])[0][:10]
     desde = _dia_utc(desde_txt)
     ate = _dia_utc(ate_txt, fim=True)
-    # [AUD-194] Data ecoada no formato do campo (AAAA-MM-DD com zeros).
+    # [AUD-194] Date echoed in the field format (YYYY-MM-DD with zeros).
     if desde is not None:
         desde_txt = time.strftime("%Y-%m-%d", time.gmtime(desde))
     if ate is not None:
@@ -707,9 +707,9 @@ def tela_acessos(h, controller, principal):
     registro = controller.acessos
     completa = (consulta.get("conferir") or [""])[0] == "1"
     ok, valor = registro.conferir_cadeia(completa=completa)
-    # [F-464] Mesmo padrao visual das telas novas: estado da cadeia em
-    # pilula, filtro selecionado destacado, acao separada dos filtros e a
-    # captura citada como link para o relatorio dela.
+    # [F-464] Same visual pattern as the new screens: chain state in a
+    # pill, selected filter highlighted, action separate from the filters and the
+    # cited capture as a link to its report.
     cadeia = ("<p>%s Cadeia %s: %s.</p>"
               % (pill("confere" if ok else "rompida", "ok" if ok else "erro"),
                  "completa" if completa else "desde o ultimo ponto conferido",
@@ -772,8 +772,8 @@ def tela_acessos(h, controller, principal):
     opcoes_resultado = "".join(
         "<option value='%s'%s>%s</option>" % (v, " selected" if v == resultado else "", r)
         for v, r in (("", "todos"), ("ok", "ok"), ("erro", "erro")))
-    # [UX-042] Filtros do registro: tipo em botoes, e usuario, resultado,
-    # periodo (UTC) e busca num formulario; conferir a cadeia fica a direita.
+    # [UX-042] Record filters: type in buttons, and user, result,
+    # period (UTC) and search in a form; checking the chain sits on the right.
     filtros = ("<div>%s</div><form method='get' action='/admin/acessos' "
                "style='display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin-top:8px'>"
                "<input type='hidden' name='tipo' value='%s'>"
@@ -798,7 +798,7 @@ def tela_acessos(h, controller, principal):
 
 
 def tela_certificados(h, controller, principal, aviso=""):
-    """GET /admin/certificados: tokens de registro e certificados emitidos."""
+    """GET /admin/certificados: registration tokens and issued certificates."""
     cert = getattr(controller, "certificados", None)
     if cert is None:
         corpo = ("<p>A identidade por certificado esta desligada: os agentes usam o token "

@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/__init__.py
-# DESCRIPTION: Modulo de relatorios (F-464, D-052 a D-058).
+# DESCRIPTION: Reports module (F-464, D-052 to D-058).
 #
-#              Catalogo de relatorios gerados no servidor a partir do que ele
-#              ja guarda (hosts, rodadas do OpenSCAP, registro de acessos,
-#              fila de comandos). Cada relatorio devolve um modelo generico
-#              (titulo, colunas, linhas, notas, filtros aplicados), e as saidas
-#              (HTML para impressao, CSV, JSON) sao comuns a todos. O PDF sai
-#              da impressao do navegador (D-053). Nada muda no agente.
+#              Catalogue of reports generated on the server from what it
+#              already keeps (hosts, OpenSCAP runs, access record,
+#              command queue). Each report returns a generic model
+#              (title, columns, rows, notes, applied filters), and the outputs
+#              (HTML for printing, CSV, JSON) are common to all. The PDF comes
+#              from the browser print (D-053). Nothing changes on the agent.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

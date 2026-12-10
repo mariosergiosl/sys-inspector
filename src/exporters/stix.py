@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/stix.py
-# DESCRIPTION: Bundle STIX 2.1 (JSON) dos achados de uma captura, para
-#              importacao no MISP e no OpenCTI, no mesmo molde do SBOM: um
-#              arquivo por captura, baixado pelo painel. Objetos usados: report
-#              (a captura), identity (o produtor e o host, classe "system"),
-#              attack-pattern (tecnica ATT&CK citada), vulnerability (CVE
-#              citado) e note (cada achado, aplicado ao host e aos objetos que
-#              ele cita). Os ids sao deterministicos (UUID v5): exportar de novo
-#              a mesma captura gera os mesmos ids, e a ferramenta que importa
-#              deduplica.
+# DESCRIPTION: STIX 2.1 bundle (JSON) of the findings of a capture, for
+#              import into MISP and OpenCTI, in the same pattern as the SBOM: one
+#              file per capture, downloaded from the panel. Objects used: report
+#              (the capture), identity (the producer and the host, class "system"),
+#              attack-pattern (cited ATT&CK technique), vulnerability (cited
+#              CVE) and note (each finding, applied to the host and to the objects
+#              it cites). Ids are deterministic (UUID v5): exporting the same
+#              capture again produces the same ids, and the importing tool
+#              deduplicates.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,8 +19,8 @@ import re
 import time
 import uuid
 
-# Espaco de nomes proprio para os UUID v5 dos objetos (fixo: mudar quebra a
-# deduplicacao de quem ja importou).
+# Own namespace for the UUID v5 of the objects (fixed: changing it breaks
+# deduplication for whoever already imported).
 ESPACO = uuid.UUID("6c1f6f0e-8a0e-5b5e-9a4f-2d2b0d8c5a11")
 RE_CVE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 RE_TECNICA = re.compile(r"^T\d{4}(?:\.\d{3})?$")
@@ -49,8 +49,8 @@ def _cves(achado):
 
 def bundle_da_captura(dados, host, agent_uuid, capture_id, instante, versao=""):
     """
-    Bundle STIX 2.1 dos achados da captura decifrada, ou None quando a captura
-    nao traz achados legiveis.
+    STIX 2.1 bundle of the findings of the decrypted capture, or None when the capture
+    carries no readable findings.
     """
     achados = [f for f in (dados or {}).get("findings") or [] if isinstance(f, dict)]
     if not isinstance((dados or {}).get("findings"), list):
@@ -88,8 +88,8 @@ def bundle_da_captura(dados, host, agent_uuid, capture_id, instante, versao=""):
                               ("Recomendacao", "recommendation")):
             if f.get(campo):
                 partes.append("%s: %s" % (rotulo, f[campo]))
-        # Sem fingerprint, a posicao na captura distingue os achados (antes
-        # todos caiam no mesmo id e um sobrescrevia o outro no bundle).
+        # Without a fingerprint, the position in the capture tells findings apart (before,
+        # all fell into the same id and one overwrote the other in the bundle).
         chave = f.get("fingerprint") or "sem-fingerprint-%d" % posicao
         nota = dict(_base("note", "%s|%s|%s" % (agent_uuid, capture_id, chave), criado),
                     abstract="[%s] %s" % (f.get("severity") or "Info", f.get("title") or ""),

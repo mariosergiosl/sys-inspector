@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/api_publica.py
-# DESCRIPTION: API publica de leitura do servidor, em JSON, sob /api/pub/v1/.
-#              Entra so por token (Authorization: Bearer si_...), criado em
-#              /conta; o perfil e o do usuario dono do token. So leitura: hosts,
-#              lista de capturas, achados de uma captura e achados recentes.
-#              Toda abertura de conteudo de captura vai ao registro de acessos,
-#              como nas telas (C-184).
+# DESCRIPTION: Public read API of the server, in JSON, under /api/pub/v1/.
+#              Access only by token (Authorization: Bearer si_...), created in
+#              /conta; the profile is that of the token owner. Read only: hosts,
+#              capture list, findings of a capture and recent findings.
+#              Every opening of capture content goes to the access record,
+#              as on the screens (C-184).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -20,8 +20,8 @@ VERSAO_DA_API = "1"
 PREFIXO = "/api/pub/v1"
 LIMITE_PADRAO = 50
 LIMITE_MAXIMO = 500
-# Achados recentes decifram uma captura por host: teto para a consulta nao
-# virar leitura em massa (D-032).
+# Recent findings decrypt one capture per host: a ceiling so the query does not
+# become a mass read (D-032).
 HOSTS_POR_CONSULTA = 50
 JANELA_PADRAO = 86400
 
@@ -49,7 +49,7 @@ def _erro(h, status, mensagem):
 
 
 def _numero(valor, padrao, minimo=None, maximo=None, inteiro=True):
-    """Le um parametro numerico; ValueError com mensagem quando invalido."""
+    """Reads a numeric parameter; ValueError with a message when invalid."""
     if valor is None or valor == "":
         return padrao
     try:
@@ -57,7 +57,7 @@ def _numero(valor, padrao, minimo=None, maximo=None, inteiro=True):
     except (TypeError, ValueError):
         raise ValueError("parametro numerico invalido: %r" % (valor,))
     if n != n or n in (float("inf"), float("-inf")):
-        # NaN e infinito sairiam no JSON como literais invalidos.
+        # NaN and infinity would come out in the JSON as invalid literals.
         raise ValueError("parametro numerico invalido: %r" % (valor,))
     if minimo is not None and n < minimo:
         n = minimo
@@ -76,7 +76,7 @@ def _resumo_do_host(item):
 
 
 def _achado(f):
-    """Campos do achado expostos pela API (a evidencia bruta fica na tela)."""
+    """Finding fields exposed by the API (the raw evidence stays on the screen)."""
     return {"fingerprint": f.get("fingerprint"), "title": f.get("title"),
             "severity": f.get("severity"), "source": f.get("source"),
             "category": f.get("category"), "target": f.get("target"),
@@ -93,7 +93,7 @@ def _filtra(achados, minimo):
 
 
 def _achados_da_captura(h, controller, meta):
-    """Decifra a captura, registra o acesso e devolve a lista de achados."""
+    """Decrypts the capture, records the access and returns the list of findings."""
     bruto = controller.db.get_snapshot_details(meta["id"])
     dados = controller.decrypt(bruto) if bruto else None
     if not isinstance(dados, dict):
@@ -104,7 +104,7 @@ def _achados_da_captura(h, controller, meta):
 
 
 def atender(h, controller):
-    """GET /api/pub/v1/...: o porteiro ja conferiu o token e o perfil."""
+    """GET /api/pub/v1/...: the gatekeeper already checked the token and the profile."""
     if h.command != "GET":
         _erro(h, 405, "A API publica e so de leitura (GET).")
         return

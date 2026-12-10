@@ -2,20 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/tela_relatorios.py
-# DESCRIPTION: Tela Relatorios do servidor (F-464).
+# DESCRIPTION: Server Reports screen (F-464).
 #
-#              /relatorios: filtros comuns (hosts, etiquetas e perfis tirados
-#              do proprio servidor, periodo) e o catalogo em cartoes,
-#              agrupados por publico.
-#              /relatorios/<chave>?formato=html|csv|json|<anexo>: gera.
-#              /relatorios/abrir?r=<chave>&host=<uuid>: leva ao relatorio de
-#              uma captura que ja existe na pagina do host; a comparacao abre
-#              ja com as duas ultimas capturas completas (AUD-178).
+#              /relatorios: common filters (hosts, labels and profiles taken
+#              from the server itself, period) and the catalogue in cards,
+#              grouped by audience.
+#              /relatorios/<chave>?formato=html|csv|json|<anexo>: generates.
+#              /relatorios/abrir?r=<chave>&host=<uuid>: leads to the report of
+#              an existing capture on the host page; the comparison opens
+#              already with the last two full captures (AUD-178).
 #
-#              O porteiro ja conferiu a sessao (permissao VER); o relatorio de
-#              auditoria de acessos exige tambem VER_ACESSOS, a mesma permissao
-#              da tela Registro de acessos. Os que decifram registram cada
-#              captura aberta no registro de acessos (C-184).
+#              The gatekeeper already checked the session (VER permission); the access
+#              audit report also requires VER_ACESSOS, the same permission
+#              as the Access record screen. Those that decrypt record each
+#              opened capture in the access record (C-184).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,7 +37,7 @@ _ROTULO_FILTRO = {"agente": "host", "ambiente": "ambiente", "criticidade": "crit
 
 
 def permitido(chave, principal, analista_com_risco=False):
-    """Se o usuario da sessao pode gerar o relatorio da chave."""
+    """Whether the session user can generate the report of the key."""
     extra = PERMISSAO_EXTRA.get(chave)
     if extra is None:
         return True
@@ -75,11 +75,11 @@ def opcoes_dos_filtros(controller):
 
 
 def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
-    """HTML do catalogo: barra de filtros e os cartoes por publico."""
+    """Catalogue HTML: filter bar and the cards per audience."""
     esc = html.escape
     hosts, ambientes, criticidades, donos, perfis = opcoes or ([], [], [], [], [])
-    # [Rodada I] Rotulos pelo catalogo; valores dos filtros e dos times ficam
-    # no texto base (o filtro e o data-times comparam por eles).
+    # Labels through the catalogue; the values of the filters and teams stay
+    # in the base text (the filter and data-times compare by them).
     filtros = (
         "<form id='si-rel' method='get' target='_blank'><div class='si-filtros'>"
         "<label>%s<select name='agente'>%s</select></label>"
@@ -114,7 +114,7 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
             selo = ("<span class='si-pill alerta'>%s</span> " % esc(t("decifra capturas")) if it.decifra
                     else "<span class='si-pill ok'>%s</span> " % esc(t("dados em claro")))
             if it.rota_do_host:
-                # [AUD-222] Sem host escolhido o botao fica desligado (antes: HTTP 400).
+                # [AUD-222] With no host chosen the button stays disabled (before: HTTP 400).
                 acoes = ("<form method='get' action='%s/abrir' target='_blank' class='acoes'>"
                          "<input type='hidden' name='r' value='%s'><select name='host' required "
                          "onchange='this.form.querySelector(&quot;button&quot;).disabled=!this.value'>"
@@ -150,8 +150,8 @@ def corpo_do_catalogo(principal, analista_com_risco=False, opcoes=None):
     return filtros + "".join(grupos) + _SCRIPT_DO_CATALOGO
 
 
-# Filtro por time (so na tela, sem ir para a consulta) e estado das divisoes
-# guardado no navegador (localStorage).
+# Filter by team (only on the screen, without going to the query) and the state of the sections
+# kept in the browser (localStorage).
 _SCRIPT_DO_CATALOGO = (
     "<script>(function(){"
     "var CH='si-relatorios-grupos';"
@@ -180,7 +180,7 @@ _SCRIPT_DO_CATALOGO = (
 
 
 def duas_ultimas_completas(controller, host):
-    """(anterior, ultima) das capturas com conteudo do host, ou None."""
+    """(previous, last) of the host captures with content, or None."""
     db = getattr(controller, "db", None)
     if db is None or not hasattr(db, "ultimas_capturas_com_conteudo"):
         return None
@@ -189,7 +189,7 @@ def duas_ultimas_completas(controller, host):
 
 
 def ligacoes(chave, consulta, anexo=None):
-    """[(rotulo, url)] dos mesmos dados em CSV, JSON e no formato do anexo."""
+    """[(label, url)] of the same data in CSV, JSON and in the attachment format."""
     from urllib import parse as urlparse
     base = dict((k, v[0]) for k, v in consulta.items() if k != "formato" and v)
     saida = []

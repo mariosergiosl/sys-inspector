@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/controllers/agentes_mtls.py
-# DESCRIPTION: Lado do servidor da identidade por agente (F-035, F-036):
-#              conferencia do certificado de cliente apresentado na porta dos
-#              agentes, registro (CSR com token de registro) e troca do
-#              certificado (CSR autenticado pelo certificado atual).
+# DESCRIPTION: Server side of the per-agent identity (F-035, F-036):
+#              check of the client certificate presented on the agents
+#              port, registration (CSR with a registration token) and certificate
+#              renewal (CSR authenticated by the current certificate).
 #
-#              Modos (server.agent_auth_mode):
-#              - token: so o token compartilhado (o de antes);
-#              - hibrido: certificado ou token, para migrar sem derrubar
-#                ninguem;
-#              - mtls: so certificado; o token deixa de valer.
+#              Modes (server.agent_auth_mode):
+#              - token: only the shared token (the previous behavior);
+#              - hibrido: certificate or token, to migrate without dropping
+#                anyone;
+#              - mtls: certificate only; the token stops being valid.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,8 +35,8 @@ def _peer_der(h):
 
 def autorizado_pelo_certificado(h, controller):
     """
-    True quando o pedido veio com certificado de agente valido. Guarda o uuid
-    do certificado em h.agente_do_certificado, para conferir contra o corpo.
+    True when the request came with a valid agent certificate. Keeps the
+    certificate uuid in h.agente_do_certificado, to check against the body.
     """
     h.agente_do_certificado = None
     h.certificado_recusado = False
@@ -53,8 +53,8 @@ def autorizado_pelo_certificado(h, controller):
         return False
     ok, motivo = cert.autorizar(ident)
     if not ok:
-        # [AUD-141] Certificado apresentado e recusado (revogado, vencido,
-        # trocado fora da janela): o pedido nao cai no token compartilhado.
+        # [AUD-141] Certificate presented and refused (revoked, expired,
+        # renewed outside the window): the request does not fall back to the shared token.
         h.certificado_recusado = True
         controller.logger.warning("[MTLS] Certificate of %s refused: %s",
                                   ident.get("agent_uuid"), motivo)
@@ -69,9 +69,9 @@ JANELA_DAS_RECUSAS = 600
 
 def _registrar_recusa(endereco, agora=None):
     """
-    [AUD-147] Recusa de registro vai ao registro encadeado no maximo uma vez
-    por endereco a cada JANELA_DAS_RECUSAS: o pedido e publico, e cada linha
-    gravada fica para sempre. O log do servidor continua com todas.
+    [AUD-147] A registration refusal goes to the chained record at most once
+    per address every JANELA_DAS_RECUSAS: the request is public, and each row
+    written stays forever. The server log keeps all of them.
     """
     agora = time.time() if agora is None else agora
     if len(_RECUSAS) > 5000:
@@ -107,7 +107,7 @@ def _emitir(controller, csr, agent_uuid, trocando):
 
 
 def registrar_agente(h, controller):
-    """POST /api/v1/enroll: CSR com token de registro; devolve o certificado."""
+    """POST /api/v1/enroll: CSR with a registration token; returns the certificate."""
     if getattr(controller, "certificados", None) is None or \
             getattr(h.server, "papel", "ambos") != "agentes":
         h._reply({"status": "mtls_disabled"}, status=404)
@@ -121,7 +121,7 @@ def registrar_agente(h, controller):
         return
     from src.controllers.server_controller import agente_permitido
     if not agente_permitido(controller.config, agent_uuid):
-        # [AUD-149] O registro segue a mesma lista de agentes da ingestao.
+        # [AUD-149] Registration follows the same agent list as ingestion.
         h._reply({"status": "agent_not_allowed"}, status=403)
         return
     if not controller.certificados.consumir_token(token, agent_uuid):
@@ -148,14 +148,14 @@ def registrar_agente(h, controller):
 
 
 def renovar_certificado(h, controller):
-    """POST /api/v1/cert/renew: troca autenticada pelo certificado atual."""
+    """POST /api/v1/cert/renew: authenticated renewal with the current certificate."""
     if not autorizado_pelo_certificado(h, controller):
         h._reply({"status": "unauthorized"}, status=401)
         return
     ident = mtls.identidade(_peer_der(h))
     if controller.certificados.situacao(ident["serial"]) != mtls.ATIVO:
-        # [AUD-149] Certificado ja trocado so vale na janela de transicao; nao
-        # pede outra troca.
+        # [AUD-149] An already renewed certificate is only valid in the transition window; it does not
+        # ask for another renewal.
         h._reply({"status": "certificate_not_active"}, status=409)
         return
     dados = _corpo(h) or {}

@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/tela_ocioso.py
-# DESCRIPTION: Telas do agente ocioso (secao 13 do backlog): o painel de um
-#              agente (vitais, saude, alarmes de arquivo, rede, sugestoes de
-#              captura e ajustes da escalada, C-107 a C-115) e a tela de
-#              retencao por tipo de captura (C-116 a C-118). Funcoes puras que
-#              devolvem HTML; as rotas ficam em server_controller.py.
+# DESCRIPTION: Idle agent screens (section 13 of the backlog): the panel of an
+#              agent (vitals, health, file alarms, network, capture
+#              suggestions and escalation adjustments, C-107 to C-115) and the
+#              retention screen per capture type (C-116 to C-118). Pure functions that
+#              return HTML; the routes live in server_controller.py.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -18,8 +18,8 @@ from src.core.heartbeat import AJUSTES_DA_ESCALADA, efetivos
 
 VERDE, AMBAR, VERMELHO, CINZA = "#6bcb77", "#ffd166", "#ff4d4d", "#949494"
 
-# Uma mudanca de alarme fica colorida por um dia; depois a faixa volta ao
-# verde e a linha diz quando foi a ultima mudanca.
+# An alarm change stays colored for a day; then the band goes back to
+# green and the row says when the last change was.
 JANELA_DO_ALARME = 86400
 
 ROTULO_DO_AJUSTE = {
@@ -68,7 +68,7 @@ def _ou_traco(valor, sufixo=""):
 # PAINEL DO AGENTE
 # ------------------------------------------------------------------------------
 def _numero(valor):
-    """[AUD-128] Numero finito, ou None (bool, texto, NaN e infinito ficam de fora)."""
+    """[AUD-128] Finite number, or None (bool, text, NaN and infinity are left out)."""
     import math
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
         return None
@@ -76,7 +76,7 @@ def _numero(valor):
 
 
 def cor_do_alarme(item, agora=None):
-    """(cor, texto) de um alarme acumulado pelo servidor."""
+    """(color, text) of an alarm accumulated by the server."""
     agora = time.time() if agora is None else agora
     mudanca = item.get("mudanca")
     quando = _numero(item.get("quando")) or 0
@@ -91,8 +91,8 @@ def cor_do_alarme(item, agora=None):
 
 def selo_do_ocioso(agente, agora=None):
     """
-    [F-452] Selo na linha do host (tela Hosts): cor do pior alarme de arquivo
-    das ultimas 24 h, sugestoes pendentes e idade do ultimo heartbeat. Leva a
+    [F-452] Badge in the host row (Hosts screen): color of the worst file alarm
+    of the last 24 h, pending suggestions and age of the last heartbeat. Leads to
     /ocioso/<agente>.
     """
     agora = time.time() if agora is None else agora
@@ -109,7 +109,7 @@ def selo_do_ocioso(agente, agora=None):
     if n:
         partes.append("%d %s" % (n, t("sugestao(oes) de captura")))
     em = _numero(agente.get("heartbeat_em"))
-    # [AUD-130] Frase inteira no catalogo: em ingles a idade vem antes de "ago".
+    # [AUD-130] Whole sentence in the catalogue: in English the age comes before "ago".
     idade = (t("heartbeat ha %s") % _idade(agora - em)) if em else t("sem heartbeat")
     texto = "; ".join(partes + [idade])
     return ("<br><a class='link-ocioso' href='/ocioso/%s' title='%s' "
@@ -131,7 +131,7 @@ def _idade(segundos):
 
 
 def bloco_alarmes(alarmes, agora=None):
-    """Faixa dos alarmes de arquivo (C-109)."""
+    """File alarms band (C-109)."""
     if not alarmes:
         return ("<p style='color:#999'>%s</p>"
                 % _esc(t("Nenhum alarme de arquivo informado ainda (agente antigo, "
@@ -155,7 +155,7 @@ def bloco_alarmes(alarmes, agora=None):
 
 
 def bloco_vitais(hb):
-    """Vitais e saude do agente (C-107, C-108)."""
+    """Vitals and health of the agent (C-107, C-108)."""
     if not hb:
         return "<p style='color:#999'>%s</p>" % _esc(t("Sem heartbeat recebido."))
     v = hb.get("vitais") or {}
@@ -193,10 +193,10 @@ def bloco_vitais(hb):
 
 
 def bloco_rede(serie):
-    """Serie do sockstat (C-110): sockets TCP em uso, um ponto por heartbeat."""
+    """sockstat series (C-110): TCP sockets in use, one point per heartbeat."""
     pontos = []
     for item in serie or []:
-        # Defensivo (AUD-113): linha da serie com tipo errado e ignorada.
+        # Defensive (AUD-113): a series row with a wrong type is ignored.
         try:
             ts, d = item
             tcp = d["rede"]["TCP"]
@@ -225,7 +225,7 @@ def bloco_rede(serie):
 
 
 def bloco_sugestoes(uuid, sugestoes):
-    """Sugestoes de captura do modo suggest (C-113), com o pedido de captura."""
+    """Capture suggestions of the suggest mode (C-113), with the capture request."""
     if not sugestoes:
         return "<p style='color:#999'>%s</p>" % _esc(t("Nenhuma sugestao pendente."))
     linhas = "".join(
@@ -272,7 +272,7 @@ def _campo(chave, info):
 
 
 def bloco_ajustes(uuid, global_cfg, por_agente):
-    """Formulario dos ajustes da escalada (C-112 a C-115), com a origem de cada valor."""
+    """Form of the escalation adjustments (C-112 to C-115), with the origin of each value."""
     ef = efetivos(global_cfg, por_agente)
     aviso = ""
     if ef["mode"]["valor"] == "suggest":
@@ -294,7 +294,7 @@ def bloco_ajustes(uuid, global_cfg, por_agente):
 
 
 def corpo_do_agente_ocioso(agente, estado, serie, global_cfg, por_agente, agora=None):
-    """Tela /ocioso/<uuid>."""
+    """/ocioso/<uuid> screen."""
     uuid = agente.get("uuid")
     hb = estado.get("heartbeat") or {}
     secoes = (
@@ -322,7 +322,7 @@ ROTULO_DO_TIPO = {
 
 
 def limites_legiveis(pol):
-    """[UX-027] Limites do tipo em palavras: "90 dias, 10 GB no total ou 500 por agente"."""
+    """[UX-027] Type limits in words: "90 dias, 10 GB no total ou 500 por agente"."""
     partes = []
     if pol.get("max_age_days"):
         partes.append("%d %s" % (pol["max_age_days"], t("dias")))
@@ -346,7 +346,7 @@ ESTILO_DA_RETENCAO = (
 
 
 def corpo_da_retencao(uso):
-    """Tela /retencao: uso por tipo, interruptor do automatico e limpeza manual."""
+    """/retencao screen: use per type, automatic switch and manual cleanup."""
     modo = (uso or {}).get("mode")
     por_tipo = (uso or {}).get("por_tipo") or {}
     intro = ("<div class='ret-intro'>%s<ul style='margin:6px 0 0 18px;padding:0'>"
@@ -362,7 +362,7 @@ def corpo_da_retencao(uso):
     topo = ESTILO_DA_RETENCAO + intro + ("<p style='color:#ccc'>%s <b>%s</b>. %s</p>"
                                          % (_esc(t("Modo da retencao:")), _esc(modo or t("nao informado")),
                                             _esc(t("No modo forensic nada e apagado, nem pela limpeza manual."))))
-    # [UX-031] A lapide ja esta no quadro de abertura; aqui so o que ele nao diz.
+    # [UX-031] The tombstone is already in the opening panel; here only what it does not say.
     nota = _esc(t("Heartbeats nao entram na cadeia e saem por linha. A limpeza automatica "
                   "das capturas vem desligada: apagar evidencia sozinho nao e decisao de "
                   "software."))

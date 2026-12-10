@@ -40,33 +40,33 @@ from src.utils.cadencia import validar_cadencia, gravar_cadencia
 from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
 
-# Teto do conjunto de achados conhecidos (o que define "achado novo").
+# Ceiling of the set of known findings (what defines a "new finding").
 MAX_ACHADOS_CONHECIDOS = 5000
 from src.core.executed import ExecutionLedger
 
 
-# [C-154] Nome do script do cenario de teste. So o NOME: a D-034 proibe mapear
-# mais que isso, para a prova da deteccao nao virar circular.
+# [C-154] Name of the test scenario script. Only the NAME: D-034 forbids mapping
+# more than that, so the detection proof does not become circular.
 SCRIPT_DO_CENARIO = "chaos_maker.sh"
 _SHELLS = ("bash", "sh", "dash", "zsh", "ksh")
 
 
 def cenario_observado(processos):
     """
-    [C-154] Se o processo do cenario de teste esta vivo nesta captura.
+    [C-154] Whether the test scenario process is alive in this capture.
 
-    Ate 2026-10-09 a captura so era marcada como cenario quando o COMANDO vinha
-    da tela, e so a captura dedicada: medido na .161, das 7 capturas feitas com
-    o cenario vivo (17:36:33 a 17:41:39) so 1 saiu marcada, e as outras 6
-    eram iguais as do ciclo normal. Decisao de 2026-08-20: o cenario
-    se identifica sempre que estiver rodando, venha de onde vier.
+    Until 2026-10-09 a capture was only marked as scenario when the COMMAND came
+    from the screen, and only the dedicated capture: measured on .161, of the 7 captures made with
+    the scenario alive (17:36:33 to 17:41:39) only 1 came out marked, and the other 6
+    were the same as the normal cycle ones. Decision of 2026-08-20: the scenario
+    identifies itself whenever it is running, wherever it came from.
 
-    O script roda como "/bin/bash <caminho>/chaos_maker.sh --all ...", entao
-    o nome aparece no argv[0] (executado direto) ou no argv[1] quando o
-    argv[0] e um shell. So com shell: "vim tools/chaos_maker.sh" nao e o
-    cenario rodando.
+    The script runs as "/bin/bash <path>/chaos_maker.sh --all ...", so
+    the name shows in argv[0] (run directly) or in argv[1] when
+    argv[0] is a shell. Only with a shell: "vim tools/chaos_maker.sh" is not the
+    scenario running.
 
-    PARAMETER processos: arvore serializada, {pid: {"cmd": ...}}.
+    PARAMETER processos: serialized tree, {pid: {"cmd": ...}}.
     """
     for no in (processos or {}).values():
         cmd = no.get("cmd") if isinstance(no, dict) else getattr(no, "cmd", "")
@@ -78,12 +78,12 @@ def cenario_observado(processos):
         if (len(partes) > 1 and partes[0] in _SHELLS
                 and partes[1] == SCRIPT_DO_CENARIO):
             return True
-        # Processo que NASCEU durante a janela da captura chega pelo evento de
-        # execucao com cmd so "/bin/bash", sem argumentos: medido na .161 em
-        # 2026-10-09, a captura que pegou a montagem do cenario (394 processos)
-        # saiu "completa" por isso. O nome do script estava nos arquivos abertos
-        # do mesmo shell. Shell com o script aberto e o script rodando; um
-        # editor com o arquivo aberto nao e shell e nao conta.
+        # A process BORN during the capture window arrives through the execution
+        # event with cmd only "/bin/bash", without arguments: measured on .161 on
+        # 2026-10-09, the capture that caught the scenario setup (394 processes)
+        # came out "full" because of that. The script name was in the open files
+        # of the same shell. A shell with the script open is the script running; an
+        # editor with the file open is not a shell and does not count.
         if partes[0] in _SHELLS:
             abertos = (no.get("open_files") if isinstance(no, dict)
                        else getattr(no, "open_files", None)) or []
@@ -94,18 +94,18 @@ def cenario_observado(processos):
     return False
 
 
-# Faixa aceita para a duracao do cenario de teste, em segundos. O valor vem do
-# pedido do painel; sem limite, "duration=999999" deixava artefatos de teste
-# plantados no host por dias, e um valor nao numerico derrubava o comando.
+# Accepted range for the test scenario duration, in seconds. The value comes from the
+# panel request; without a limit, "duration=999999" left test artifacts
+# planted on the host for days, and a non-numeric value brought down the command.
 DURACAO_CENARIO_MIN = 30
 DURACAO_CENARIO_MAX = 3600
-# 90 s desde 2026-11-23 (decisao de projeto); o servidor manda a duracao no
-# pedido (server.chaos_duration), e este valor so vale sem ela.
+# 90 s since 2026-11-23 (project decision); the server sends the duration in the
+# request (server.chaos_duration), and this value only applies without it.
 DURACAO_CENARIO_PADRAO = 90
 
 
 def duracao_do_cenario(valor):
-    """Duracao pedida para o cenario, limitada a faixa aceita."""
+    """Duration requested for the scenario, limited to the accepted range."""
     try:
         segundos = int(valor) if valor not in (None, "") else DURACAO_CENARIO_PADRAO
     except (TypeError, ValueError):
@@ -122,14 +122,14 @@ class DaemonController:
             config (dict): Configuration dictionary.
             db_manager (DatabaseManager): Initialized DB handler.
             shutdown_event (threading.Event): Signal for graceful shutdown.
-            run_once (bool): roda UM ciclo e sai, em vez do laco continuo.
+            run_once (bool): runs ONE cycle and exits, instead of the continuous loop.
 
-        [2026-08-19, C-134] run_once preserva o primeiro uso em uma linha, que
-        era o que o modo snapshot oferecia antes de ser removido. Nao e um modo
-        novo: e o MESMO caminho de coleta do agente, parando depois de um ciclo.
-        O caminho ja funcionava sozinho, sem servidor, porque Outbox.enabled ja
-        devolve False quando nao ha server_ip nem token -- entao a captura fica
-        guardada localmente e nada e enviado.
+        [2026-08-19, C-134] run_once keeps the first use in one line, which
+        was what the snapshot mode offered before it was removed. It is not a new
+        mode: it is the SAME agent collection path, stopping after one cycle.
+        The path already worked alone, without a server, because Outbox.enabled already
+        returns False when there is no server_ip nor token: so the capture stays
+        stored locally and nothing is sent.
         """
         self.run_once = bool(run_once)
         self.config = config
@@ -137,8 +137,8 @@ class DaemonController:
         self.shutdown_event = shutdown_event
         self.logger = logging.getLogger("DaemonCtrl")
 
-        # Identity (unificada: o mesmo agent_id do DatabaseManager, usado por
-        # todos os modos, persistido ao lado do banco).
+        # Identity (unified: the same agent_id as DatabaseManager, used by
+        # all modes, persisted next to the database).
         self.agent_uuid = db_manager.agent_id
 
         # Load Security Keys
@@ -154,55 +154,55 @@ class DaemonController:
         self.interval = config['daemon'].get('interval', 15)
         self.capture_duration = config['daemon'].get('capture_duration', 15)
 
-        # [C-105] MODO OCIOSO.
+        # [C-105] IDLE MODE.
         #
-        # Ate aqui o daemon nao era ocioso coisa nenhuma: rodava a captura
-        # pesada (eBPF, inventario, achados, cifra) a TODO ciclo e so depois
-        # conversava com o servidor. Num parque isso significa pagar o
-        # custo da pericia o tempo inteiro em maquinas onde nada aconteceu.
+        # Until here the daemon was not idle at all: it ran the heavy
+        # capture (eBPF, inventory, findings, encryption) on EVERY cycle and only then
+        # talked to the server. Across many hosts that means paying the
+        # cost of the examination all the time on machines where nothing happened.
         #
-        # Com o modo ligado, o ciclo passa a fazer so a conversa com o servidor,
-        # e a captura pesada acontece quando ha MOTIVO:
-        #   - cadencia declarada (capture_every), para a serie historica nao
-        #     morrer;
-        #   - comando do analista, que e o caso "aconteceu alguma coisa";
-        #   - sempre a primeira, para o agente nao ficar invisivel ate a
-        #     primeira cadencia vencer.
+        # With the mode on, the cycle only does the conversation with the server,
+        # and the heavy capture happens when there is a REASON:
+        #   - declared cadence (capture_every), so the historical series does not
+        #     die;
+        #   - an analyst command, which is the "something happened" case;
+        #   - always the first one, so the agent does not stay invisible until the
+        #     first cadence expires.
         #
-        # DESLIGADO POR PADRAO, e de proposito. Ligar muda o que um agente em
-        # campo faz, e essa e decisao de quem opera, nao efeito colateral de
-        # atualizar a ferramenta. O mesmo criterio usado na aquisicao dirigida.
+        # OFF BY DEFAULT, on purpose. Turning it on changes what an agent in
+        # use does, and that is a decision of whoever operates it, not a side effect of
+        # updating the tool. The same criterion used in directed acquisition.
         #
-        # LIMITE HONESTO: isto NAO torna o ciclo barato sozinho. O check-in
-        # atual ainda forka `chronyc` e sonda o host a cada volta, e isso e o
-        # C-106. O que esta resolvido aqui e a captura pesada deixar de ser
-        # obrigatoria em todo ciclo; o custo do proprio heartbeat e outro item.
+        # HONEST LIMIT: this does NOT make the cycle cheap by itself. The current
+        # check-in still forks `chronyc` and probes the host on every round, and that is
+        # C-106. What is solved here is the heavy capture no longer being
+        # mandatory on every cycle; the cost of the heartbeat itself is another item.
         self.idle_mode = bool(config['daemon'].get('idle_mode', False))
         self.capture_every = int(config['daemon'].get('capture_every', 3600) or 0)
-        # Instante da ultima captura pesada. None significa "nenhuma ainda", que
-        # e diferente de "faz muito tempo": a primeira captura sai no primeiro
-        # ciclo, e nao depois de esperar a cadencia inteira.
+        # Instant of the last heavy capture. None means "none yet", which
+        # is different from "a long time ago": the first capture comes out on the first
+        # cycle, and not after waiting for the whole cadence.
         self._ultima_captura = None
 
-        # Store-and-forward: coleta local primeiro, entrega ao servidor quando
-        # possivel. Fica inativo enquanto nao houver destino e token
-        # configurados, preservando o comportamento puramente local.
+        # Store-and-forward: collect locally first, deliver to the server when
+        # possible. It stays inactive while no destination and token are
+        # configured, keeping the purely local behavior.
         self.outbox = Outbox(db_manager, config)
         if self.outbox.enabled:
             self.logger.info("[OUTBOX] Forwarding captures to %s",
                              self.outbox._base_url())
 
-        # Registro do que ja foi executado. Permite ao servidor reentregar um
-        # comando sem que ele rode duas vezes no host inspecionado.
+        # Record of what was already run. Lets the server redeliver a
+        # command without it running twice on the inspected host.
         self.ledger = ExecutionLedger(getattr(db_manager, "db_path", ":memory:"))
 
-        # Origem da configuracao e a marca de tempo do arquivo, para reler o que
-        # o operador mudar sem exigir restart.
+        # Origin of the configuration and the file timestamp, to reread what
+        # the operator changes without requiring a restart.
         self.config_path = config.get('_source_path')
         self._config_mtime = self._mtime_config()
 
-        # [C-107 a C-111] Heartbeat do agente ocioso: vitais, saude, alarmes de
-        # arquivo e contadores de rede, de custo fixo, a cada check-in.
+        # [C-107 to C-111] Idle agent heartbeat: vitals, health, file
+        # alarms and network counters, of fixed cost, on every check-in.
         hcfg = (config['daemon'].get('heartbeat') or {})
         self.heartbeat_ligado = bool(hcfg.get('enabled', True))
         self.tripwires = hb.Tripwires(hcfg.get('tripwires'))
@@ -221,7 +221,7 @@ class DaemonController:
         self._boot_nao_entregue = None
 
     # --------------------------------------------------------------------------
-    # CONFIGURACAO EM TEMPO DE EXECUCAO
+    # RUNTIME CONFIGURATION
     # --------------------------------------------------------------------------
     def _mtime_config(self):
         try:
@@ -231,17 +231,17 @@ class DaemonController:
 
     def reload_config_if_changed(self):
         """
-        Rele o arquivo de configuracao quando ele muda no disco.
+        Rereads the configuration file when it changes on disk.
 
-        Sem isso, ajustar o destino ou o intervalo exigia reiniciar o agente, e
-        reiniciar descarta a janela de captura em andamento. Pior: uma troca de
-        transporte passava a falhar em silencio, com o agente tentando o
-        endereco antigo em backoff enquanto o arquivo ja dizia outra coisa.
+        Without this, adjusting the destination or the interval required restarting the agent, and
+        restarting discards the capture window in progress. Worse: a transport
+        change started failing silently, with the agent trying the
+        old address in backoff while the file already said something else.
 
-        Nem tudo pode mudar a quente. As chaves criptograficas e o modo de
-        operacao continuam presos ao processo: troca-los no meio do caminho
-        deixaria capturas da mesma sessao com identidades diferentes, e um laudo
-        precisa ser coerente do inicio ao fim.
+        Not everything can change live. The cryptographic keys and the operating
+        mode stay tied to the process: swapping them halfway
+        would leave captures of the same session with different identities, and a report
+        must be coherent from start to end.
         """
         atual = self._mtime_config()
         if not atual or atual == self._config_mtime:
@@ -251,13 +251,13 @@ class DaemonController:
             from src.utils.config_loader import load_config
             novo = load_config(self.config_path)
         except (Exception, SystemExit) as exc:
-            # Arquivo invalido nao pode derrubar a coleta: segue com o que ja
-            # estava valendo e avisa.
+            # An invalid file cannot bring the collection down: it goes on with what was already
+            # in force and warns.
             #
-            # SystemExit entra na lista de proposito: load_config encerra o
-            # processo quando o YAML nao parseia, o que e correto na partida,
-            # mas fatal num agente em operacao. Um erro de digitacao do operador
-            # mataria a coleta de um host sob investigacao.
+            # SystemExit is in the list on purpose: load_config ends the
+            # process when the YAML does not parse, which is correct at startup,
+            # but fatal in a running agent. An operator typo
+            # would kill the collection of a host under investigation.
             self.logger.error("[CONFIG] Reload failed, keeping previous: %s", exc)
             self._config_mtime = atual
             return False
@@ -269,8 +269,8 @@ class DaemonController:
         self.interval = novo['daemon'].get('interval', self.interval)
         self.capture_duration = novo['daemon'].get('capture_duration',
                                                    self.capture_duration)
-        # Modo ocioso e cadencia tambem sao relidos: ate 2026-11-23 so um
-        # restart aplicava a troca, e o log dizia "Reloaded" sem aplica-la.
+        # Idle mode and cadence are reread too: until 2026-11-23 only a
+        # restart applied the change, and the log said "Reloaded" without applying it.
         self.idle_mode = bool(novo['daemon'].get('idle_mode', self.idle_mode))
         try:
             self.capture_every = int(novo['daemon'].get(
@@ -278,9 +278,9 @@ class DaemonController:
         except (TypeError, ValueError):
             self.logger.error("[CONFIG] capture_every invalido; mantido %s",
                               self.capture_every)
-        # Substitui o transmissor inteiro em vez de remendar campo por campo:
-        # um estado de backoff herdado do destino antigo atrasaria a primeira
-        # tentativa contra o destino novo.
+        # Replaces the whole transmitter instead of patching field by field:
+        # a backoff state inherited from the old destination would delay the first
+        # attempt against the new destination.
         self.outbox = Outbox(self.db, novo)
         depois = self.outbox._base_url() if self.outbox.enabled else "local only"
 
@@ -298,9 +298,9 @@ class DaemonController:
         Main Execution Loop.
         Initializes the Engine ONCE and toggles collection cyclically.
         """
-        # [F-251] Versao lida da fonte unica. Ate 2026-10-09 esta linha dizia
-        # "(v0.80)" num agente 1.3.1, e o log e o primeiro lugar onde se confere
-        # QUAL codigo esta rodando num host.
+        # [F-251] Version read from the single source. Until 2026-10-09 this line said
+        # "(v0.80)" on a 1.3.1 agent, and the log is the first place where one checks
+        # WHICH code is running on a host.
         self.logger.info(f"[DAEMON] Starting Universal Collector (v{__version__}). Agent ID: {self.agent_uuid}")
         if self.run_once:
             self.logger.info(f"[DAEMON] Ciclo UNICO: Capture={self.capture_duration}s")
@@ -312,12 +312,12 @@ class DaemonController:
             # Instantiating the correct class name
             engine = SysInspectorEngine(self.config)
             self.logger.info("[CORE] eBPF Engine initialized/compiled.")
-            # [F-241] Gatilhos da vigilancia e limites da escalada.
+            # [F-241] Surveillance triggers and escalation limits.
             self.escalada = Escalada(self.config)
             self._acorda = threading.Event()
             self._achados_conhecidos = set()
-            # Motor sem vigilancia (versao anterior, ou motor de teste): o
-            # laco segue sem gatilho, em vez de o agente nao subir.
+            # Engine without surveillance (previous version, or test engine): the
+            # loop goes on without a trigger, instead of the agent not coming up.
             if getattr(engine, "vigilancia", None) is not None:
                 engine.vigilancia.regras = self.escalada.regras
                 engine.ao_gatilho = self._gatilho
@@ -337,35 +337,35 @@ class DaemonController:
         while not self.shutdown_event.is_set():
             cycle_count += 1
 
-            # Antes de capturar: se o operador ajustou o arquivo, este ciclo ja
-            # roda com o valor novo.
+            # Before capturing: if the operator adjusted the file, this cycle already
+            # runs with the new value.
             self.reload_config_if_changed()
 
-            # [C-105] A captura pesada deixou de ser obrigatoria em todo
-            # ciclo. Quando o modo ocioso esta ligado, ela acontece por MOTIVO,
-            # e o motivo fica registrado no log: um agente que nao captura
-            # precisa dizer por que, senao "ocioso" e "quebrado" viram a mesma
-            # coisa vistos de fora, que e o mesmo defeito do filtro sem
-            # resultado na tela (F-244).
+            # [C-105] The heavy capture is no longer mandatory on every
+            # cycle. When the idle mode is on, it happens for a REASON,
+            # and the reason is recorded in the log: an agent that does not capture
+            # needs to say why, otherwise "idle" and "broken" become the same
+            # thing seen from outside, which is the same defect as the filter without
+            # result on the screen (F-244).
             motivo = self._motivo_para_capturar()
             if motivo:
                 try:
                     # Delegate collection logic, passing the persistent engine.
-                    # Um caminho de coleta so: a escalada muda o rotulo e a
-                    # duracao, nunca a rotina (o --once e os testes dependem
-                    # de ser a mesma).
+                    # A single collection path: escalation changes the label and the
+                    # duration, never the routine (--once and the tests depend
+                    # on it being the same).
                     info = None
                     if motivo == "escalation":
                         info = self.escalada.iniciar()
                         self.logger.warning("[ESCALATION] Captura de escalada %d/%d: %s",
                                             info["cadeia"], info["max_cadeia"],
                                             (info.get("gatilho") or {}).get("descricao"))
-                    # A escalada em curso vai por atributo: a chamada fica a
-                    # mesma de sempre.
+                    # The escalation in progress goes through an attribute: the call stays the
+                    # same as always.
                     self._escalada_em_curso = info
                     try:
-                        # [C-115] A receita diz quantas capturas: "agora" e
-                        # uma; "rajada" sao varias curtas em sequencia.
+                        # [C-115] The recipe says how many captures: "agora" is
+                        # one; "rajada" is several short ones in sequence.
                         vezes = int((info or {}).get("capturas") or 1)
                         for _vez in range(max(1, min(vezes, 10))):
                             if self.shutdown_event.is_set():
@@ -381,10 +381,10 @@ class DaemonController:
                 self.logger.info("[IDLE] Ciclo #%s sem captura pesada: %s",
                                  cycle_count, self._porque_nao_capturou())
 
-            # 3. Entrega o que estiver pendente. Falha aqui nunca interrompe a
-            # coleta: a captura ja esta salva e sera reenviada no proximo ciclo.
-            # A mesma conversa com o servidor entrega o que ha e recolhe o que
-            # foi pedido, em vez de duas rotinas com relogios diferentes.
+            # 3. Delivers whatever is pending. A failure here never interrupts the
+            # collection: the capture is already saved and will be resent on the next cycle.
+            # The same conversation with the server delivers what there is and collects what
+            # was requested, instead of two routines with different clocks.
             try:
                 self._preparar_heartbeat()
                 self.outbox.deliver_once()
@@ -393,10 +393,10 @@ class DaemonController:
             except Exception as e:
                 self.logger.error(f"[SYNC] Unexpected sync error: {e}")
 
-            # 4. Ciclo unico: sai antes de dormir. A saida vem DEPOIS da
-            # entrega acima, e nao no fim da captura, para que uma execucao
-            # pontual com servidor configurado ainda entregue o que coletou em
-            # vez de deixar a captura presa no banco local.
+            # 4. Single cycle: exits before sleeping. The exit comes AFTER the
+            # delivery above, and not at the end of the capture, so that a
+            # one-off run with a configured server still delivers what it collected
+            # instead of leaving the capture stuck in the local database.
             if self.run_once:
                 self.logger.info("[DAEMON] Ciclo unico concluido (--once).")
                 break
@@ -406,27 +406,27 @@ class DaemonController:
                 self.logger.info(f"[WAIT] Sleeping for {self.interval}s...")
                 self._dormir(self.interval)
 
-        # [C-130] Desmonta o motor: para a leitura, cala e desanexa as sondas.
+        # [C-130] Tears down the engine: stops reading, silences and detaches the probes.
         try:
             if hasattr(engine, "cleanup"):
                 engine.cleanup()
         except Exception as exc:
             self.logger.error("[CORE] Engine cleanup failed: %s", exc)
-        # [C-111] Parada limpa registrada: o proximo boot sem esta marca e um
-        # reboot inesperado (queda de energia, travamento).
+        # [C-111] Clean shutdown recorded: the next boot without this mark is an
+        # unexpected reboot (power loss, hang).
         estado = getattr(self, "estado", None)
         if estado is not None:
             estado.marcar_parada_limpa()
         self.logger.info("[DAEMON] Shutdown complete.")
 
     # --------------------------------------------------------------------------
-    # [C-107 a C-113] HEARTBEAT E AJUSTES POR AGENTE
+    # [C-107 to C-113] HEARTBEAT AND PER-AGENT ADJUSTMENTS
     # --------------------------------------------------------------------------
     def _preparar_heartbeat(self):
         """
-        Monta o heartbeat deste ciclo e o entrega ao outbox. Vitais que cruzam
-        limiar e alarmes que escalam viram gatilho da escalada (que, no modo
-        suggest, vira sugestao).
+        Builds the heartbeat of this cycle and hands it to the outbox. Vitals that cross
+        a threshold and alarms that escalate become an escalation trigger (which, in
+        suggest mode, becomes a suggestion).
         """
         if not getattr(self, "heartbeat_ligado", False):
             return
@@ -435,14 +435,14 @@ class DaemonController:
         if not self._boot_avaliado:
             boot = self.estado.avaliar_boot(vitais.get("boot"))
             self._boot_avaliado = True
-            # [AUD-116] O aviso de reboot e a base dos alarmes ficam guardados
-            # ate o servidor receber: o primeiro check-in apos o boot pode falhar.
+            # [AUD-116] The reboot notice and the alarm baseline stay kept
+            # until the server receives them: the first check-in after boot may fail.
             self._boot_nao_entregue = boot
         base, mudancas = self.tripwires.medir()
         if base:
             self._base_nao_entregue = mudancas
-        # Mudanca nao entregue (servidor fora) fica para o proximo check-in:
-        # o alarme so reporta o delta, e perder um delta e perder o fato.
+        # An undelivered change (server down) stays for the next check-in:
+        # the alarm only reports the delta, and losing a delta is losing the fact.
         if not base:
             self._mudancas_nao_entregues.extend(dict(m, quando=time.time())
                                                 for m in mudancas)
@@ -454,7 +454,7 @@ class DaemonController:
         escalada = getattr(self, "escalada", None)
         for gatilho in self.gatilhos_vitais.avaliar(vitais, mudancas, boot):
             self.logger.warning("[HEARTBEAT] Gatilho dos vitais: %s", gatilho["descricao"])
-            # [F-452] Vai ao servidor como evento da linha do tempo.
+            # [F-452] Goes to the server as a timeline event.
             self._gatilhos_nao_entregues = (getattr(self, "_gatilhos_nao_entregues", [])
                                             + [dict(gatilho, quando=time.time())])[-50:]
             if escalada is not None and escalada.pedir(gatilho):
@@ -482,16 +482,16 @@ class DaemonController:
                                  "intervalo_minimo": escalada.intervalo_minimo,
                                  "max_cadeia": escalada.max_cadeia,
                                  "duracao": escalada.duracao}
-        # O global (config.yaml) vai junto, para a tela mostrar de onde vem
-        # cada valor em vigor (C-112).
+        # The global one (config.yaml) goes along, so the screen shows where each
+        # value in force comes from (C-112).
         bloco["escalada_global"] = hb.validar_ajustes(
             self.config['daemon'].get('escalation') or {})
         self.outbox.heartbeat = bloco
 
     def _depois_do_checkin(self):
         """
-        Heartbeat entregue: esvazia os deltas guardados. Nao entregue: as
-        sugestoes voltam para a fila. Aplica os ajustes recebidos.
+        Heartbeat delivered: empties the kept deltas. Not delivered: the
+        suggestions go back to the queue. Applies the received adjustments.
         """
         pendente = getattr(self.outbox, "heartbeat", None)
         if not getattr(self, "heartbeat_ligado", False):
@@ -511,8 +511,8 @@ class DaemonController:
 
     def _aplicar_ajustes(self, recebidos):
         """
-        [C-112] Por agente sobre global: o que o servidor mandou vale; chave
-        ausente volta ao valor do config.yaml.
+        [C-112] Per agent over global: what the server sent applies; a missing
+        key goes back to the config.yaml value.
         """
         global_cfg = dict(self.config['daemon'].get('escalation') or {})
         efetivo = dict((k, v["valor"]) for k, v in
@@ -528,9 +528,9 @@ class DaemonController:
 
     def _dormir(self, segundos):
         """
-        Pausa entre ciclos que acaba antes quando chega pedido de encerramento
-        ou um gatilho de escalada (F-241): a captura de escalada nao espera o
-        intervalo inteiro.
+        Pause between cycles that ends early when a shutdown request
+        or an escalation trigger arrives (F-241): the escalation capture does not wait for the
+        whole interval.
         """
         acorda = getattr(self, "_acorda", None)
         limite = time.time() + float(segundos or 0)
@@ -542,10 +542,10 @@ class DaemonController:
 
     def _gatilho(self, gatilho):
         """
-        [F-241] Chamado pelo motor quando um registro de fora da janela bate
-        numa regra. Rapido: so registra o pedido e acorda o laco principal.
-        Durante o cenario de teste o gatilho e anotado e ignorado, porque o
-        cenario planta exatamente o que as regras procuram (F-367).
+        [F-241] Called by the engine when a record from outside the window hits
+        a rule. Fast: only records the request and wakes the main loop.
+        During the test scenario the trigger is noted and ignored, because the
+        scenario plants exactly what the rules look for (F-367).
         """
         ate = getattr(self, "_cenario_ate", 0) or 0
         if ate and time.time() < ate:
@@ -554,9 +554,9 @@ class DaemonController:
             return
         ja_pendente = self.escalada.tem_pendente()
         if self.escalada.pedir(gatilho):
-            # Um aviso por escalada pedida; gatilhos que chegam com uma ja
-            # pendente so entram no nivel de depuracao (visto na .161: uma
-            # rajada de execucoes de /tmp repetia o aviso a cada evento).
+            # One warning per requested escalation; triggers that arrive with one already
+            # pending only go to the debug level (seen on .161: a
+            # burst of executions from /tmp repeated the warning on every event).
             if ja_pendente:
                 self.logger.debug("[ESCALATION] Gatilho com escalada ja pendente: %s",
                                   gatilho.get("descricao"))
@@ -569,33 +569,33 @@ class DaemonController:
                                 self.escalada.max_cadeia, gatilho.get("descricao"))
 
     # --------------------------------------------------------------------------
-    # [C-105] QUANDO A CAPTURA PESADA ACONTECE
+    # [C-105] WHEN THE HEAVY CAPTURE HAPPENS
     # --------------------------------------------------------------------------
     def _motivo_para_capturar(self):
         """
-        Devolve o motivo da captura pesada deste ciclo, ou None para pular.
+        Returns the reason for the heavy capture of this cycle, or None to skip.
 
-        Tres motivos, e a ordem entre eles importa menos que o fato de todos
-        ficarem escritos:
+        Three reasons, and the order between them matters less than the fact that all
+        are written down:
 
-        - `mode-off`: o modo ocioso esta desligado, que e o padrao. O
-          comportamento e exatamente o de antes deste item, captura a todo
-          ciclo. Nada muda para quem nao pediu para mudar.
-        - `first`: ainda nao houve captura nenhuma. Sai no primeiro ciclo, e
-          nao depois de esperar a cadencia inteira, senao um agente recem
-          instalado ficaria invisivel no painel por uma hora e quem instalou
-          concluiria que a instalacao falhou.
-        - `schedule`: a cadencia declarada venceu. E o que mantem a serie
-          historica viva num host onde nada acontece.
+        - `mode-off`: the idle mode is off, which is the default. The
+          behavior is exactly the one before this item, a capture on every
+          cycle. Nothing changes for whoever did not ask for a change.
+        - `first`: there has been no capture at all yet. It comes out on the first cycle, and
+          not after waiting for the whole cadence, otherwise a freshly
+          installed agent would stay invisible on the panel for an hour and whoever installed it
+          would conclude the installation failed.
+        - `schedule`: the declared cadence expired. It is what keeps the historical
+          series alive on a host where nothing happens.
 
-        O comando do analista NAO passa por aqui: ele chama collect_and_store
-        diretamente em _handle_commands, que e o caminho "sob demanda" e
-        continua valendo com o modo ocioso ligado.
+        The analyst command does NOT go through here: it calls collect_and_store
+        directly in _handle_commands, which is the "on demand" path and
+        still applies with the idle mode on.
         """
-        # [F-367] Cenario de teste de pe: a captura da rodada ja foi feita, e
-        # uma captura de cadencia agora mediria os artefatos plantados como se
-        # fossem o host. Terminado o cenario, a cadencia conta a partir do fim
-        # dele: nao sai uma captura convencional logo em seguida (decisao de
+        # [F-367] Test scenario up: the capture of the run was already taken, and
+        # a cadence capture now would measure the planted artifacts as if they
+        # were the host. Once the scenario ends, the cadence counts from its
+        # end: a conventional capture does not come out right after (decision of
         # 2026-11-23).
         agora = time.time()
         ate = getattr(self, "_cenario_ate", 0) or 0
@@ -605,14 +605,14 @@ class DaemonController:
             if self._ultima_captura is None or self._ultima_captura < ate:
                 self._ultima_captura = ate
             self._cenario_ate = 0
-            # [C-152] A captura seguinte espera alguns minutos depois do fim
-            # do cenario: a limpeza dele termina e a captura nao mede o
-            # residuo como se fosse o host.
+            # [C-152] The next capture waits a few minutes after the end
+            # of the scenario: its cleanup finishes and the capture does not measure the
+            # residue as if it were the host.
             self._nao_antes = ate + self._intervalo_depois_do_cenario()
         nao_antes = getattr(self, "_nao_antes", 0) or 0
         if nao_antes and agora < nao_antes:
             return None
-        # [F-241] Gatilho pendente e fora do intervalo minimo: escalada.
+        # [F-241] Pending trigger outside the minimum interval: escalation.
         escalada = getattr(self, "escalada", None)
         if escalada is not None and escalada.pronta():
             return "escalation"
@@ -626,17 +626,17 @@ class DaemonController:
         return None
 
     def _pasta_de_dados(self):
-        """Pasta do banco local do agente, onde o ARF da avaliacao fica guardado."""
+        """Folder of the agent local database, where the evaluation ARF is kept."""
         banco = getattr(self.db, "db_path", "") or ""
         pasta = os.path.dirname(os.path.abspath(banco)) if banco and banco != ":memory:" else ""
         return pasta if pasta and os.path.isdir(pasta) else None
 
     def _ajuste_do_daemon(self, chave, padrao):
-        """Valor de daemon.<chave> na configuracao, ou o padrao."""
+        """Value of daemon.<key> in the configuration, or the default."""
         return ((getattr(self, 'config', None) or {}).get('daemon') or {}).get(chave, padrao)
 
     def _intervalo_depois_do_cenario(self):
-        """[C-152] Segundos entre o fim do cenario e a captura seguinte (60 a 600)."""
+        """[C-152] Seconds between the end of the scenario and the next capture (60 to 600)."""
         try:
             valor = int(self._ajuste_do_daemon('chaos_next_capture_after', 90))
         except (TypeError, ValueError):
@@ -644,7 +644,7 @@ class DaemonController:
         return max(60, min(600, valor))
 
     def _duracao_da_captura_do_cenario(self):
-        """[C-152] Janela da captura do cenario: no minimo chaos_capture_min (20 s)."""
+        """[C-152] Scenario capture window: at least chaos_capture_min (20 s)."""
         try:
             minimo = int(self._ajuste_do_daemon('chaos_capture_min', 20))
         except (TypeError, ValueError):
@@ -653,9 +653,9 @@ class DaemonController:
 
     def _janela_do_cenario(self, observado, agora=None):
         """
-        [C-153] Primeiro e ultimo instante em que o agente viu o cenario, entre
-        capturas: "o cenario rodou" e um intervalo, nao um ponto. Esquecida uma
-        hora depois do ultimo avistamento.
+        [C-153] First and last instant the agent saw the scenario, between
+        captures: "the scenario ran" is an interval, not a point. Forgotten one
+        hour after the last sighting.
         """
         agora = time.time() if agora is None else agora
         janela = getattr(self, "_cenario_visto", None) or {}
@@ -672,10 +672,10 @@ class DaemonController:
 
     def _reescalar(self, full_data, achados, escalada):
         """
-        [F-241] Depois de cada captura: numa captura de escalada, um achado
-        NOVO (Medium ou acima, ausente das capturas anteriores) pede a
-        escalada seguinte; sem achado novo, a cadeia termina. O conjunto de
-        achados conhecidos e atualizado em toda captura.
+        [F-241] After each capture: in an escalation capture, a NEW
+        finding (Medium or above, absent from the previous captures) asks for the
+        next escalation; without a new finding, the chain ends. The set of
+        known findings is updated on every capture.
         """
         conhecidos = getattr(self, "_achados_conhecidos", None)
         if conhecidos is None:
@@ -707,11 +707,11 @@ class DaemonController:
 
     def _porque_nao_capturou(self):
         """
-        Frase para o log explicando a AUSENCIA de captura neste ciclo.
+        Sentence for the log explaining the ABSENCE of a capture in this cycle.
 
-        Ausencia e resposta, e resposta se escreve (D-020). Um agente ocioso que
-        simplesmente nao registra nada e indistinguivel de um agente travado,
-        e quem olha o log as tres da manha nao tem como saber a diferenca.
+        Absence is an answer, and an answer is written down (D-020). An idle agent that
+        simply records nothing cannot be told from a stuck agent,
+        and whoever reads the log at three in the morning has no way to know the difference.
         """
         ate = getattr(self, "_cenario_ate", 0) or 0
         if ate and time.time() < ate:
@@ -732,23 +732,23 @@ class DaemonController:
 
     def _handle_commands(self, engine, comandos):
         """
-        Busca e executa os comandos pedidos pelo analista.
+        Fetches and runs the commands requested by the analyst.
 
-        Cada desfecho volta ao servidor, para o pedido ter rastro: quem pediu,
-        quando chegou e o que aconteceu. Um comando que falha nao derruba o
-        laco de coleta, que continua sendo a funcao principal do agente.
+        Each outcome goes back to the server, so the request has a trail: who asked,
+        when it arrived and what happened. A failing command does not bring down the
+        collection loop, which remains the main function of the agent.
         """
         for cmd in comandos or []:
             nome = cmd.get("command")
             ident = cmd.get("id")
 
-            # Reentrega e esperada: o servidor insiste enquanto nao souber o
-            # desfecho, e e assim que um pedido deixa de se perder quando o
-            # agente morre logo depois de receber. O preco disso e o mesmo
-            # comando poder chegar duas vezes, e e aqui que ele e cobrado: um
-            # pedido ja executado e confirmado de novo, NUNCA repetido. Repetir
-            # significaria plantar o cenario de teste em cima de si mesmo ou
-            # reiniciar o agente no meio de uma captura.
+            # Redelivery is expected: the server insists while it does not know the
+            # outcome, and that is how a request stops being lost when the
+            # agent dies right after receiving it. The price is that the same
+            # command may arrive twice, and this is where it is paid: an
+            # already run request is confirmed again, NEVER repeated. Repeating
+            # would mean planting the test scenario on top of itself or
+            # restarting the agent in the middle of a capture.
             anterior = self.ledger.already_done(ident)
             if anterior is not None:
                 self.logger.info("[CMD] '%s' (#%s) ja executado; reconfirmando "
@@ -760,12 +760,12 @@ class DaemonController:
             try:
                 if nome == CMD_COLLECT:
                     self.collect_and_store(engine, "on-demand")
-                    # [C-105] A captura sob demanda tambem reinicia a cadencia.
-                    # Sem isto, uma captura pedida pelo analista seria seguida,
-                    # segundos depois, de outra por agendamento: duas capturas
-                    # quase identicas na serie, e o custo que o modo ocioso
-                    # existe para evitar pago em dobro justamente no momento em
-                    # que alguem esta olhando.
+                    # [C-105] The on-demand capture also restarts the cadence.
+                    # Without this, a capture requested by the analyst would be followed,
+                    # seconds later, by another one from the schedule: two
+                    # almost identical captures in the series, and the cost the idle mode
+                    # exists to avoid paid twice precisely at the moment
+                    # someone is looking.
                     self._ultima_captura = time.time()
                     self.outbox.deliver_once()
                     self._concluir(ident, nome,
@@ -786,7 +786,7 @@ class DaemonController:
                                    self._aplicar_cadencia(cmd.get("params") or {}))
 
                 elif nome == CMD_SCAP:
-                    # [C-060] Avalia, e a captura seguinte leva o resultado.
+                    # [C-060] Evaluates, and the next capture carries the result.
                     from src.core import scap
                     self._resultado_scap = scap.avaliar(
                         self.config, cmd.get("params") or {}, self._pasta_de_dados())
@@ -811,9 +811,9 @@ class DaemonController:
                         self.outbox.report_command(ident, False, resumo)
 
                 elif nome == CMD_RESTART:
-                    # Anota e confirma ANTES de sair: depois do exit nao ha quem
-                    # relate, e sem o registro o pedido voltaria no proximo
-                    # check-in, deixando o agente num ciclo de reinicios.
+                    # Notes and confirms BEFORE exiting: after exit there is nobody to
+                    # report, and without the record the request would come back on the next
+                    # check-in, leaving the agent in a restart loop.
                     self._concluir(ident, nome, "restarting")
                     self._reiniciar_processo()
                     self.logger.warning("[CMD] Restart requested; stopping agent")
@@ -828,11 +828,11 @@ class DaemonController:
 
     def _aplicar_cadencia(self, params):
         """
-        [F-217] Aplica a cadencia pedida pela tela Manager e grava no
-        config.yaml do agente (decisao de 2026-11-24), para o valor valer
-        depois de um reinicio. Valida de novo: o agente nao confia no servidor.
-        Sem arquivo de configuracao conhecido, nada e aplicado e o pedido falha,
-        em vez de valer so ate o proximo reinicio sem ninguem saber.
+        [F-217] Applies the cadence requested by the Manager screen and writes it to the
+        agent config.yaml (decision of 2026-11-24), so the value applies
+        after a restart. Validates again: the agent does not trust the server.
+        Without a known configuration file, nothing is applied and the request fails,
+        instead of applying only until the next restart without anyone knowing.
         """
         valores = validar_cadencia(params)
         if not self.config_path:
@@ -843,10 +843,10 @@ class DaemonController:
         self.capture_every = valores["capture_every"]
         if valores["idle_mode"] is not None:
             self.idle_mode = valores["idle_mode"]
-        # A releitura refaz o transmissor, e o proximo check-in ja informa os
-        # valores novos ao servidor. [AUD-078] O mtime guardado e descartado:
-        # num sistema de arquivos de resolucao de 1 s, a gravacao no mesmo
-        # segundo da releitura anterior deixava o mtime igual e nada era relido.
+        # The reread rebuilds the transmitter, and the next check-in already reports the
+        # new values to the server. [AUD-078] The stored mtime is discarded:
+        # on a file system with 1 s resolution, writing in the same
+        # second as the previous reread left the mtime the same and nothing was reread.
         self._config_mtime = -1
         self.reload_config_if_changed()
         self.logger.info("[CMD] Cadence written to %s: capture_every=%ss "
@@ -858,29 +858,29 @@ class DaemonController:
 
     def _concluir(self, ident, nome, resultado):
         """
-        Fecha um comando: anota localmente e so entao reporta ao servidor.
+        Closes a command: notes it locally and only then reports to the server.
 
-        A ordem importa. Anotar primeiro garante que, se a confirmacao se perder
-        na rede e o servidor reentregar, o agente ja sabe que executou. A ordem
-        inversa deixaria justamente a janela que este mecanismo existe para
-        fechar.
+        The order matters. Noting first guarantees that, if the confirmation is lost
+        on the network and the server redelivers, the agent already knows it ran it. The
+        reverse order would leave precisely the window this mechanism exists to
+        close.
         """
         self.ledger.remember(ident, nome, resultado)
         self.outbox.report_command(ident, True, resultado)
 
     def _reiniciar_processo(self):
         """
-        Reinicia o proprio agente, sem depender de supervisor.
+        Restarts the agent itself, without depending on a supervisor.
 
-        Antes o comando apenas encerrava, na premissa de que o systemd traria o
-        agente de volta. Fora do systemd, e o laboratorio inteiro roda assim, o
-        agente simplesmente PARAVA: um pedido de reinicio derrubava a coleta do
-        host e ninguem percebia ate a lista de hosts acusar offline, minutos depois.
+        Before, the command only exited, on the premise that systemd would bring the
+        agent back. Outside systemd, and the whole lab runs like that, the
+        agent simply STOPPED: a restart request brought down the collection of the
+        host and nobody noticed until the hosts list flagged offline, minutes later.
 
-        Trocar a propria imagem do processo funciona nos dois casos: sob
-        supervisor, o servico segue vivo com codigo novo; sem supervisor, o
-        agente volta por conta propria. Nao ha caminho em que o pedido termine
-        com o host descoberto.
+        Replacing the process image itself works in both cases: under a
+        supervisor, the service stays alive with new code; without a supervisor, the
+        agent comes back on its own. There is no path in which the request ends
+        with the host uncovered.
         """
         import os
         import sys
@@ -888,41 +888,41 @@ class DaemonController:
             self.logger.warning("[CMD] Re-executing agent to apply restart")
             os.execv(sys.executable, [sys.executable] + sys.argv)
         except Exception as exc:
-            # Se nem isso funcionar, o operador precisa saber que o host ficou
-            # sem coleta, e nao descobrir depois pelo silencio.
+            # If not even that works, the operator needs to know the host was left
+            # without collection, and not find out later through the silence.
             self.logger.critical(
                 "[CMD] Restart failed and the agent is stopping: %s. This host "
                 "is no longer being collected.", exc)
 
-    # Marcador que o chaos_maker imprime quando TODOS os artefatos ja estao
-    # plantados e vivos. Capturar antes disso pega a cena vazia: o cenario ainda
-    # esta compilando os artefatos em C, plantando arquivos e subindo processos.
+    # Marker the chaos_maker prints when ALL artifacts are already
+    # planted and alive. Capturing before that catches an empty scene: the scenario is still
+    # compiling the C artifacts, planting files and starting processes.
     CHAOS_READY_MARK = "SYSTEM READY FOR COLLECTION"
     CHAOS_SETUP_TIMEOUT = 40
 
     def _run_chaos(self, params):
         """
-        Dispara o gerador de cenario de teste e ESPERA ele ficar pronto.
+        Fires the test scenario generator and WAITS for it to be ready.
 
-        E uma ferramenta de laboratorio: valida a deteccao ponta a ponta. Se o
-        script nao estiver instalado, o comando falha de forma explicita em vez
-        de fingir que rodou.
+        It is a lab tool: it validates detection end to end. If the
+        script is not installed, the command fails explicitly instead
+        of pretending it ran.
 
-        A espera pelo "SYSTEM READY" e o ponto central: o chaos_maker roda em
-        background e leva alguns segundos para montar tudo (compila artefatos em
-        C, planta arquivos, sobe processos). Capturar no instante em que ele e
-        LANCADO pega uma cena que ainda nao existe -- foi o que fazia a captura
-        logo apos o chaos parecer "nao detectar", enquanto pedir a captura depois
-        do READY pegava tudo. Aqui a captura que vem em seguida (collect_and_store)
-        so comeca quando o cenario esta de pe.
+        Waiting for "SYSTEM READY" is the central point: chaos_maker runs in
+        background and takes a few seconds to set everything up (compiles C
+        artifacts, plants files, starts processes). Capturing at the instant it is
+        LAUNCHED catches a scene that does not exist yet: that is what made the capture
+        right after chaos look like "not detecting", while asking for the capture after
+        READY caught everything. Here the capture that follows (collect_and_store)
+        only starts when the scenario is up.
         """
         import os
         import subprocess
 
         duracao = str(duracao_do_cenario(params.get("duration")))
-        # Alem dos caminhos de instalacao, procura ao lado do proprio codigo:
-        # rodando a partir da arvore de fontes, que e o fluxo de teste do
-        # laboratorio, o script vive em tools/ e nao em /opt nem /usr/bin.
+        # Besides the install paths, looks next to the code itself:
+        # running from the source tree, which is the lab test flow,
+        # the script lives in tools/ and not in /opt nor /usr/bin.
         raiz = os.path.dirname(os.path.dirname(
             os.path.dirname(os.path.abspath(__file__))))
         candidatos = [os.path.join(raiz, "tools", "chaos_maker.sh"),
@@ -932,47 +932,47 @@ class DaemonController:
         if not script:
             raise RuntimeError("chaos_maker.sh not installed on this host")
 
-        # UM LOG POR RODADA. O arquivo unico reaproveitado era a causa de a
-        # captura sair cedo demais: o marcador de pronto de uma rodada ANTERIOR
-        # continuava no arquivo, a espera terminava antes de o cenario novo subir
-        # e a cena inteira se perdia. Truncar nao resolve, porque uma rodada
-        # ainda viva segue escrevendo no mesmo caminho depois do truncamento.
-        # Com um arquivo por rodada nao existe marcador alheio para confundir.
+        # ONE LOG PER RUN. The single reused file was the cause of the
+        # capture leaving too early: the ready marker of a PREVIOUS run
+        # stayed in the file, the wait ended before the new scenario came up
+        # and the whole scene was lost. Truncating does not solve it, because a run
+        # still alive keeps writing to the same path after the truncation.
+        # With one file per run there is no foreign marker to confuse.
         marca = "%d-%d-" % (int(time.time()), os.getpid())
         try:
-            # mkstemp: nome com parte aleatoria, criado com O_EXCL e 0600. O nome
-            # era so instante e pid: previsivel no /tmp (um link plantado ali
-            # levava a gravacao do agente, como root, para onde apontasse) e
-            # repetido por duas rodadas no mesmo segundo e no mesmo processo.
+            # mkstemp: a name with a random part, created with O_EXCL and 0600. The name
+            # was only instant and pid: predictable in /tmp (a link planted there
+            # took the agent write, as root, wherever it pointed) and
+            # repeated by two runs in the same second and the same process.
             import tempfile
             fd, log_path = tempfile.mkstemp(prefix="si_chaos_%s" % marca,
                                             suffix=".log",
                                             dir=self.CHAOS_LOG_DIR)
             log_fh = os.fdopen(fd, "w")
         except OSError as exc:
-            # Sem log nao ha como saber quando o cenario ficou de pe. Capturar
-            # assim mediria uma cena que talvez nem exista, e o laudo diria
-            # "detectou pouco" quando o correto e dizer que a rodada nao vale.
+            # Without a log there is no way to know when the scenario came up. Capturing
+            # like that would measure a scene that may not even exist, and the report would say
+            # "detected little" when the correct thing is to say the run does not count.
             raise RuntimeError(
                 "sem log para acompanhar o cenario (%s); rodada abortada" % exc)
 
         self._limpar_logs_de_chaos_antigos()
 
-        # A trava do gateway e decidida pelo SCRIPT, que sabe conferir se este
-        # host possui o IP de roteamento do laboratorio. Aqui so se declara a
-        # intencao: quem clica o botao na tela nao tem como saber em qual host
-        # esta clicando, e derrubar a rede do gateway cega todos os hosts,
-        # justamente a lista de hosts que se queria observar.
+        # The gateway lock is decided by the SCRIPT, which knows how to check whether this
+        # host owns the lab routing IP. Here only the intention
+        # is declared: whoever clicks the button on the screen has no way to know which host
+        # they are clicking on, and bringing down the gateway network blinds all hosts,
+        # precisely the hosts list one wanted to observe.
         ambiente = dict(os.environ)
         ambiente["SAFE_ON_GATEWAY"] = "1"
 
-        # stdout num arquivo (nao DEVNULL) para poder esperar o marcador de
-        # pronto sem bloquear o processo do chaos, que segue escrevendo la.
+        # stdout to a file (not DEVNULL) to be able to wait for the ready
+        # marker without blocking the chaos process, which keeps writing there.
         processo = subprocess.Popen(
-            # --rootkit junto do --all: decisao de 2026-11-23, o cenario de
-            # teste roda tudo, para atestar o funcionamento de cada deteccao. O modulo tinge o kernel ate o reboot (so
-            # laboratorio); sem o .ko compilado, o script registra o erro e a
-            # afericao mostra "nao gerado".
+            # --rootkit together with --all: decision of 2026-11-23, the test scenario
+            # runs everything, to attest each detection works. The module taints the kernel until reboot (lab
+            # only); without the compiled .ko, the script logs the error and the
+            # assessment shows "not generated".
             ["/bin/bash", script, "--all", "--rootkit", "--duration", duracao],
             stdout=log_fh, stderr=subprocess.STDOUT,
             start_new_session=True, env=ambiente)
@@ -984,24 +984,24 @@ class DaemonController:
         pronto = self._esperar_chaos_pronto(log_path, self.CHAOS_SETUP_TIMEOUT,
                                             processo)
         if pronto:
-            # A captura que vem em seguida (collect_and_store "chaos") le esta
-            # rodada para gravar a afericao.
+            # The capture that follows (collect_and_store "chaos") reads this
+            # run to record the assessment.
             self._rodada_chaos = {"log_path": log_path,
                                   "duracao": int(duracao)}
-            # [F-367] Enquanto o cenario esta de pe nao ha captura de
-            # cadencia: ela sairia com os artefatos plantados e marcada como
-            # captura comum. Ver _motivo_para_capturar.
+            # [F-367] While the scenario is up there is no cadence
+            # capture: it would come out with the planted artifacts and marked as a
+            # common capture. See _motivo_para_capturar.
             self._cenario_ate = time.time() + int(duracao)
             return "chaos rodando por %ss; pronto para captura (log %s)" % (
                 duracao, log_path)
 
-        # O cenario NAO subiu. Ate 2026-08-20 este caminho respondia
-        # "capturando mesmo assim", e essa frase custou caro: o chaos_maker
-        # estava com CRLF e morria no primeiro `{`, sem rodar UMA linha. O
-        # comando dizia sucesso parcial, a captura vinha vazia, e a leitura
-        # obvia era "a ferramenta nao detecta" quando a verdade era "a cena
-        # nunca existiu". Capturar o nada e pior que nao capturar: produz uma
-        # captura de aparencia normal que nega deteccao que funciona.
+        # The scenario did NOT come up. Until 2026-08-20 this path answered
+        # "capturando mesmo assim", and that sentence cost dearly: chaos_maker
+        # had CRLF and died at the first `{`, without running ONE line. The
+        # command reported partial success, the capture came empty, and the obvious
+        # reading was "the tool does not detect" when the truth was "the scene
+        # never existed". Capturing nothing is worse than not capturing: it produces a
+        # normal-looking capture that denies detection that works.
         rabo = self._final_do_log(log_path)
         if processo.poll() is not None:
             raise RuntimeError(
@@ -1014,7 +1014,7 @@ class DaemonController:
             "Log %s: %s" % (self.CHAOS_SETUP_TIMEOUT, log_path, rabo))
 
     def _dados_da_afericao(self):
-        """ps do host e resumo do log da rodada de cenario em andamento."""
+        """Host ps and summary of the log of the scenario run in progress."""
         import subprocess
         from src.core.cenario import modulos_do_log
         rodada = self._rodada_chaos or {}
@@ -1036,11 +1036,11 @@ class DaemonController:
     @staticmethod
     def _final_do_log(log_path, limite=400):
         """
-        Ultimas linhas do log da rodada, para o erro DIZER o que aconteceu.
+        Last lines of the run log, so the error SAYS what happened.
 
-        Sem isto o operador recebe "o cenario nao subiu" e precisa entrar no
-        host para descobrir por que. Com o final do log, a mensagem na tela ja
-        traz o erro de sintaxe, o pacote que faltou ou a permissao negada.
+        Without this the operator receives "the scenario did not come up" and needs to log into the
+        host to find out why. With the end of the log, the message on the screen already
+        carries the syntax error, the missing package or the denied permission.
         """
         try:
             with open(log_path, "r", errors="replace") as fh:
@@ -1051,20 +1051,20 @@ class DaemonController:
             return "log vazio (o script nao chegou a escrever nada)"
         return texto[-limite:].replace("\n", " | ")
 
-    # Quantos logs de rodada guardar. Servem para o operador entender depois o
-    # que aconteceu; guardar todos encheria /tmp num host que roda cenario com
-    # frequencia.
+    # How many run logs to keep. They serve the operator to understand later
+    # what happened; keeping all would fill /tmp on a host that runs scenarios
+    # often.
     CHAOS_LOGS_MANTIDOS = 10
 
-    # [F-254] Onde ficam os logs de rodada. Em uso e o /tmp do host; e
-    # atributo, e nao literal, para que os testes escrevam num diretorio
-    # proprio. Ate 2026-10-09 a suite deixava no /tmp de uma VM do laboratorio
-    # um "si_chaos_<ts>-<pid>.log" com o marcador de pronto, no mesmo padrao
-    # de nome dos logs das rodadas: residuo de teste misturado com rodada de uso.
+    # [F-254] Where the run logs live. In use it is the host /tmp; it is an
+    # attribute, and not a literal, so the tests write to their own
+    # directory. Until 2026-10-09 the suite left in /tmp of a lab VM
+    # a "si_chaos_<ts>-<pid>.log" with the ready marker, in the same name
+    # pattern as the run logs: test residue mixed with a run in use.
     CHAOS_LOG_DIR = "/tmp"
 
     def _limpar_logs_de_chaos_antigos(self):
-        """Mantem apenas os logs de rodada mais recentes."""
+        """Keeps only the most recent run logs."""
         import glob
         try:
             logs = sorted(glob.glob(os.path.join(self.CHAOS_LOG_DIR,
@@ -1080,19 +1080,19 @@ class DaemonController:
 
     def _esperar_chaos_pronto(self, log_path, timeout, processo=None):
         """
-        Espera o chaos_maker imprimir o marcador de pronto, com teto de tempo.
+        Waits for chaos_maker to print the ready marker, with a time ceiling.
 
-        Le o arquivo de log em vez de consumir o stdout do processo, para nao
-        arriscar um SIGPIPE que interromperia o cenario.
+        Reads the log file instead of consuming the process stdout, so as not to
+        risk a SIGPIPE that would interrupt the scenario.
 
-        PARAMETER processo: o Popen do chaos, quando disponivel. Serve para
-                  DESISTIR CEDO: um script que morre no primeiro segundo (erro
-                  de sintaxe, dependencia ausente, permissao) nunca vai imprimir
-                  o marcador, e esperar o timeout inteiro por ele apenas atrasa
-                  a ma noticia. Ainda assim o log e relido depois que o processo
-                  morre, porque um cenario pode montar tudo, imprimir o marcador
-                  e so entao terminar: sem essa releitura, uma rodada boa e curta
-                  seria declarada falha.
+        PARAMETER processo: the chaos Popen, when available. It serves to
+                  GIVE UP EARLY: a script that dies in the first second (syntax
+                  error, missing dependency, permission) will never print
+                  the marker, and waiting the whole timeout for it only delays
+                  the bad news. Even so the log is reread after the process
+                  dies, because a scenario may set everything up, print the marker
+                  and only then end: without that reread, a good short run
+                  would be declared a failure.
         """
         import time
 
@@ -1108,7 +1108,7 @@ class DaemonController:
         return self._log_tem_marcador(log_path)
 
     def _log_tem_marcador(self, log_path):
-        """Se o marcador de cenario pronto ja apareceu no log da rodada."""
+        """Whether the scenario ready marker already showed in the run log."""
         try:
             with open(log_path, "r", errors="replace") as fh:
                 return self.CHAOS_READY_MARK in fh.read()
@@ -1119,8 +1119,8 @@ class DaemonController:
         """
         Performs a single capture cycle using the existing engine instance.
 
-        PARAMETER escalada: dados da escalada (Escalada.iniciar) quando a
-                  captura foi disparada por gatilho; a duracao e a dela.
+        PARAMETER escalada: escalation data (Escalada.iniciar) when the
+                  capture was fired by a trigger; the duration is its own.
         """
         escalada = escalada or getattr(self, "_escalada_em_curso", None)
         duracao = int(escalada["duracao"]) if escalada else self.capture_duration
@@ -1128,19 +1128,19 @@ class DaemonController:
             duracao = self._duracao_da_captura_do_cenario()      # [C-152]
         self.logger.info(f"[CYCLE #{cycle_id}] Starting Capture Phase ({duracao}s)...")
 
-        # A. Cada captura precisa descrever a janela dela, e nao a soma de tudo
-        # que ja passou pelo agente. O motor e reaproveitado entre ciclos para
-        # evitar recompilar os probes, mas a arvore que ele carrega tem que
-        # comecar limpa: sem isso o laudo lista processos ha muito encerrados e a
-        # comparacao entre capturas nunca acusa desaparecimento.
+        # A. Each capture must describe its own window, and not the sum of everything
+        # that already went through the agent. The engine is reused between cycles to
+        # avoid recompiling the probes, but the tree it carries must
+        # start clean: without that the report lists long-finished processes and the
+        # comparison between captures never flags a disappearance.
         engine.tree.reset()
 
         # B. Start eBPF Polling
         engine.start()
 
-        # Wait for capture duration (responsive sleep). [AUD-076] O stop vem no
-        # finally: uma excecao na espera deixava a janela aberta, com o nivel 2
-        # no kernel ate a captura seguinte.
+        # Wait for capture duration (responsive sleep). [AUD-076] stop comes in the
+        # finally: an exception during the wait left the window open, with level 2
+        # in the kernel until the next capture.
         try:
             elapsed = 0
             while elapsed < duracao:
@@ -1156,31 +1156,31 @@ class DaemonController:
             return
 
         # C. Retrieve Data
-        # Finaliza a agregacao da arvore (tags, scores).
+        # Finalizes the tree aggregation (tags, scores).
         engine.tree.aggregate_stats()
 
-        # Modelo unico de captura: mesmo shape do snapshot e do live, com os
-        # processos no topo em 'processes', para o renderizador reidratar sem
-        # precisar conhecer formatos diferentes por modo.
+        # Single capture model: the same shape as snapshot and live, with the
+        # processes at the top in 'processes', so the renderer rehydrates without
+        # needing to know different formats per mode.
         full_data = collect_full_inventory()
         full_data['processes'] = engine.tree.to_json()
         full_data['capture_duration'] = duracao
-        # [C-067, C-069] Pacotes instalados e os que estao em uso, para o
-        # servidor montar o SBOM e cruzar com vulnerabilidades. Falha fica
-        # registrada no bloco; nunca derruba a captura.
+        # [C-067, C-069] Installed packages and those in use, for the
+        # server to build the SBOM and cross with vulnerabilities. A failure stays
+        # recorded in the block; it never brings the capture down.
         try:
             full_data['packages'] = collect_packages(self.config)
         except Exception as exc:
             full_data['packages'] = {"enabled": True, "error": str(exc)}
-        # [F-241, C-155] O que as sondas viram desde a captura anterior, fora
-        # da janela, e quantos eventos o kernel descartou (C-026).
+        # [F-241, C-155] What the probes saw since the previous capture, outside
+        # the window, and how many events the kernel dropped (C-026).
         if hasattr(engine, "recolher_vigilancia"):
             bloco = engine.recolher_vigilancia()
             full_data['eventos_perdidos'] = bloco.pop("eventos_perdidos", 0)
             full_data['eventos_entre_capturas'] = bloco
-        # Registros do journald e do auditd desde a captura anterior (teto em
-        # forensics.host_logs.max_lookback), para a linha do tempo do servidor.
-        # Falha fica no bloco; nunca derruba a captura.
+        # journald and auditd records since the previous capture (ceiling in
+        # forensics.host_logs.max_lookback), for the server timeline.
+        # A failure stays in the block; it never brings the capture down.
         try:
             from src.collectors.logs_do_host import coletar as coletar_logs_do_host
             fim_logs = time.time()
@@ -1197,41 +1197,41 @@ class DaemonController:
         full_data['mode'] = 'daemon'
         full_data['agent_uuid'] = self.agent_uuid
         full_data['cycle'] = cycle_id
-        # O TIPO da captura vem do motivo que a disparou, que o chamador ja
-        # informa em cycle_id. Fica DENTRO do payload (para o laudo poder dize-lo)
-        # e tambem em coluna propria, em claro, porque a limpeza precisa
-        # distinguir o descartavel do probatorio sem abrir a captura.
-        # Uma captura feita logo apos plantar o cenario nasce marcada como tal:
-        # ela mede a ferramenta, nao o host em uso, e misturar as duas na mesma
-        # serie historica distorce a comparacao entre capturas.
-        # [C-154] Tambem pela OBSERVACAO: uma captura do ciclo normal feita com o
-        # cenario vivo mede a ferramenta tanto quanto a captura do comando. A
-        # origem fica registrada como informacao, nunca como condicao.
+        # The capture TYPE comes from the reason that fired it, which the caller already
+        # reports in cycle_id. It stays INSIDE the payload (so the report can say it)
+        # and also in its own column, in clear, because cleanup needs to
+        # tell the disposable from the probative without opening the capture.
+        # A capture taken right after planting the scenario is born marked as such:
+        # it measures the tool, not the host in use, and mixing both in the same
+        # historical series distorts the comparison between captures.
+        # [C-154] Also by OBSERVATION: a normal cycle capture taken with the
+        # scenario alive measures the tool as much as the command capture. The
+        # origin is recorded as information, never as a condition.
         observado = cenario_observado(full_data.get('processes'))
         tipo = (CAPTURE_CHAOS if cycle_id == "chaos" or observado
                 else CAPTURE_ESCALATION if escalada else CAPTURE_FULL)
         full_data['capture_type'] = tipo
         full_data['scenario_observed'] = observado
-        # [C-153] Janela do cenario vista pelo agente entre capturas, e a
-        # origem quando conhecida (informacao, nunca condicao: D-034).
+        # [C-153] Scenario window seen by the agent between captures, and the
+        # origin when known (information, never a condition: D-034).
         janela = self._janela_do_cenario(observado)
         if janela:
             janela["origem"] = "comando do painel" if cycle_id == "chaos" else "observado no host"
             full_data['scenario_window'] = janela
 
-        # Achados estaticos (persistencia), mesmo conjunto dos demais modos.
+        # Static findings (persistence), the same set as the other modes.
         desfecho = []
-        # Sondas que nao carregaram tornam a captura sem eventos de kernel; isso
-        # tem de aparecer junto dos demais desfechos, e nao so no console.
+        # Probes that did not load leave the capture without kernel events; that
+        # has to show together with the other outcomes, and not only on the console.
         falha_bpf = getattr(engine, "falha_bpf", None)
-        # [AUD-115] Leitura que parou no meio tambem e falha da coleta eBPF.
+        # [AUD-115] A read that stopped halfway is also an eBPF collection failure.
         falha_leitura = getattr(engine, "falha_leitura", None)
         motivo_bpf = falha_bpf or (falha_leitura and "leitura das sondas parou: %s"
                                    % falha_leitura)
         desfecho.append({"coletor": "eBPF probes",
                          "situacao": "falhou" if motivo_bpf else "concluido",
                          **({"motivo": motivo_bpf} if motivo_bpf else {})})
-        # [D-051, F-454] Qual motor fez a captura, por que, e a comparacao.
+        # [D-051, F-454] Which engine made the capture, why, and the comparison.
         motor = getattr(engine, "motor_info", None)
         if isinstance(motor, dict):
             full_data['probe_engine'] = dict(motor)
@@ -1242,18 +1242,18 @@ class DaemonController:
         findings = collect_findings(full_data['processes'], self.config,
                                     desfecho=desfecho, deteccao=deteccao)
         full_data['collector_outcome'] = desfecho
-        # [C-122] Versao do conjunto de mecanismos de deteccao e de cada modulo:
-        # quem reproduzir a analise sabe qual motor E quais mecanismos a fizeram.
+        # [C-122] Version of the set of detection mechanisms and of each module:
+        # whoever reproduces the analysis knows which engine AND which mechanisms made it.
         full_data['detections'] = deteccao
-        # Captura de cenario leva o que a afericao precisa (F-361): a lista de
-        # processos do host NESTE instante (verdade de referencia do que o
-        # cenario gerou) e o resumo do log da rodada (modulos pulados e com
-        # erro). Sem isso a tela nao separa "nao gerado" de "nao detectado".
+        # A scenario capture carries what the assessment needs (F-361): the list of
+        # host processes at THIS instant (reference truth of what the
+        # scenario generated) and the run log summary (modules skipped and with
+        # errors). Without it the screen cannot separate "not generated" from "not detected".
         if cycle_id == "chaos" and getattr(self, "_rodada_chaos", None):
             full_data['chaos_check'] = self._dados_da_afericao()
             self._rodada_chaos = None
-        # [C-060, C-066] Avaliacao de conformidade pedida pelo painel: o
-        # resultado vai na captura, cruzado com o que esta captura observou.
+        # [C-060, C-066] Compliance evaluation requested by the panel: the
+        # result goes in the capture, crossed with what this capture observed.
         bloco_scap = getattr(self, "_resultado_scap", None) if cycle_id == "scap" else None
         if bloco_scap:
             from src.core import scap
@@ -1264,38 +1264,38 @@ class DaemonController:
             desfecho.append({"coletor": "OpenSCAP",
                              "situacao": ("concluido" if bloco_scap.get("situacao") ==
                                           "concluido" else "falhou"),
-                             # [F-480] Molde e partes do motivo vao junto.
+                             # [F-480] Template and parts of the reason go along.
                              **dict((k, bloco_scap[k]) for k in (
                                  "motivo", "motivo_molde", "motivo_partes")
                                  if bloco_scap.get(k))})
         serialized = [f.to_dict() for f in findings]
-        # Liga o achado estatico ao runtime, como no modo snapshot: sem isso a
-        # captura do agente nunca oferece o atalho do achado para o processo
-        # que esta executando o caminho denunciado.
+        # Links the static finding to runtime, as in snapshot mode: without it the
+        # agent capture never offers the shortcut from the finding to the process
+        # that is running the reported path.
         correlate_findings_with_processes(serialized, full_data['processes'])
         full_data['findings'] = serialized
         full_data['findings_summary'] = summarize_by_severity(findings)
         self._reescalar(full_data, serialized, escalada)
 
-        # D. Metricas quentes (mesmo helper compartilhado do snapshot).
+        # D. Hot metrics (the same helper shared with snapshot).
         metrics = summarize_metrics(full_data['processes'])
 
         # E. Encrypt
         self.logger.debug(f"[CYCLE #{cycle_id}] Encrypting payload...")
         encrypted_bundle = encrypt_data(full_data, self.pub_key)
 
-        # F. Persist (DatabaseManager): atualiza status do agente para ONLINE e
-        # insere o snapshot com as colunas quentes.
-        # Mesma cadeia de custodia da coleta pontual: uma captura automatica
-        # em uso precisa ser tao defensavel quanto uma feita a mao.
+        # F. Persist (DatabaseManager): updates the agent status to ONLINE and
+        # inserts the snapshot with the hot columns.
+        # The same custody chain as one-off collection: an automatic capture
+        # in use needs to be as defensible as one taken by hand.
         custody = build_for_capture(self.db, self.config, full_data)
 
-        # O TIPO da captura vem do motivo que a disparou, que o chamador ja
-        # informa em cycle_id. Gravar isso e o que separa, mais tarde, o que a
-        # limpeza automatica pode descartar do que e evidencia. Uma captura feita
-        # logo apos plantar o cenario nasce marcada como tal: ela mede a
-        # ferramenta, nao o host em uso, e misturar as duas na mesma serie
-        # historica distorce qualquer comparacao entre capturas.
+        # The capture TYPE comes from the reason that fired it, which the caller already
+        # reports in cycle_id. Recording it is what later separates what the
+        # automatic cleanup may discard from what is evidence. A capture taken
+        # right after planting the scenario is born marked as such: it measures the
+        # tool, not the host in use, and mixing both in the same historical
+        # series distorts any comparison between captures.
         success = self.db.insert_snapshot(
             encrypted_bundle,
             agent_uuid=self.agent_uuid,

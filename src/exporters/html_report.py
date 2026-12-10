@@ -57,19 +57,19 @@ def format_number(num):
     return str(num)
 
 
-# [UX-016] Diretorios de biblioteca do sistema. Biblioteca daqui, e fora da
-# lista suspeita, vai para o bloco recolhido do detalhe: continua na tela, com
-# a contagem, mas nao empurra para baixo o que e incomum.
+# [UX-016] System library directories. A library from here, and outside the
+# suspicious list, goes to the collapsed block of the detail: it stays on screen, with
+# the count, but does not push down what is unusual.
 _DIRS_LIB_SISTEMA = ("/usr/lib/", "/usr/lib64/", "/lib/", "/lib64/",
                      "/usr/libexec/")
 
-# Descritores que nao sao arquivo com nome: socket, pipe e inode anonimo.
+# Descriptors that are not named files: socket, pipe and anonymous inode.
 _PREFIXOS_SEM_NOME = ("socket:[", "pipe:[", "anon_inode:", "[eventfd]",
                       "[eventpoll]", "[signalfd]", "[timerfd]")
 
 
 def _recolhido(titulo, itens_html):
-    """Bloco recolhido com a contagem no titulo (UX-016)."""
+    """Collapsed block with the count in the title (UX-016)."""
     if not itens_html:
         return ""
     return ("<details class='det-recolhido'><summary>%s (%d)</summary>"
@@ -88,8 +88,8 @@ def is_suspicious_lib(libpath):
 def _format_security_context(ctx):
     """Parses security context string to identify SELinux or AppArmor."""
     ctx = ctx.strip() if ctx else ""
-    # [SEC-002] O contexto vem do host analisado; a classificacao abaixo olha
-    # ":" "/" "(", que o escape nao altera.
+    # [SEC-002] The context comes from the analyzed host; the classification below looks at
+    # ":" "/" "(", which escaping does not change.
     ctx_bruto = ctx
     ctx = _esc(ctx)
 
@@ -130,7 +130,7 @@ def build_disk_string(path, mount_map, is_container=False):
 
     if info:
         meta = []
-        # [SEC-002] Campos do lsblk do host analisado, escapados.
+        # [SEC-002] lsblk fields of the analyzed host, escaped.
         if info.get('fstype'): meta.append(f"FS:{_esc(info['fstype'])}")
         if info.get('name'): meta.append(f"DEV:/dev/{_esc(info['name'])}")
         if info.get('uuid'): meta.append(f"UUID:{_esc(info['uuid'])}")
@@ -149,12 +149,12 @@ def build_disk_string(path, mount_map, is_container=False):
     return ""
 
 
-# [2026-08-18, pedido] "Probe Signals" nao e o UNICO lugar do
-# detalhe do processo com dado ligado a um badge -- Security Forensics
-# tambem e. As frases de detection_reasons sao texto livre (nao tem uma
-# chave estruturada como as sondas do F-201), entao o icone vem de casar um
-# pedaco do texto com o badge que aquela deteccao de fato dispara em
-# process_tree.py. Ordem importa: o primeiro pedaco que bater vence.
+# [2026-08-18, request] "Probe Signals" is not the ONLY place in the
+# process detail with data tied to a badge: Security Forensics
+# is too. The detection_reasons sentences are free text (they have no
+# structured key like the F-201 probes), so the icon comes from matching a
+# piece of the text with the badge that detection actually fires in
+# process_tree.py. Order matters: the first piece that matches wins.
 _ICONE_POR_TRECHO_DO_MOTIVO = (
     ("Executable deleted from disk", "DELETED"),
     ("INTEGRITY: Binary file has been deleted", "DELETED"),
@@ -174,7 +174,7 @@ _ICONE_POR_TRECHO_DO_MOTIVO = (
 
 
 def _icone_do_motivo(motivo):
-    """Icone do badge que este motivo de deteccao dispara, ou "" se nenhum bater."""
+    """Icon of the badge this detection reason fires, or "" if none matches."""
     for trecho, tag in _ICONE_POR_TRECHO_DO_MOTIVO:
         if trecho in motivo:
             return badges_reg.TAG_MAP.get(tag, ("",))[0]
@@ -183,9 +183,9 @@ def _icone_do_motivo(motivo):
 
 def _explicacao_do_motivo(motivo):
     """
-    [F-425] O que este motivo significa: o significado do mesmo badge que da o
-    icone (TAG_MAP, quarto campo), fonte unica com a dica e o popup. "" quando
-    nenhum trecho bate.
+    [F-425] What this reason means: the meaning of the same badge that gives the
+    icon (TAG_MAP, fourth field), a single source with the hint and the popup. "" when
+    no piece matches.
     """
     for trecho, tag in _ICONE_POR_TRECHO_DO_MOTIVO:
         if trecho in motivo:
@@ -252,7 +252,7 @@ def _analyze_cgroup_path(path):
         runtime_name = svc
         category = "System"
 
-    # [SEC-002] Nome do servico e caminho do cgroup vem do host analisado.
+    # [SEC-002] Service name and cgroup path come from the analyzed host.
     html = f"<span style='color:{runtime_color}; font-weight:bold'>{_esc(runtime_name)}</span>"
 
     full_id = path
@@ -317,15 +317,15 @@ def _process_cgroups_block(raw_cgroups):
 # ------------------------------------------------------------------------------
 def _esc(value):
     """
-    Escapa um valor para insercao segura no relatorio (texto ou atributo).
+    Escapes a value for safe insertion into the report (text or attribute).
 
-    Necessario porque o conteudo capturado e controlado por quem esta no host
-    analisado: linha de comando, caminhos de arquivo e bibliotecas podem conter
-    aspas, '<' ou '&'. Sem escapar, uma aspa numa cmdline fecha o atributo
-    title="..." e o restante do texto vaza para a pagina; um processo nomeado
-    com marcacao poderia ainda injetar HTML no laudo lido pelo analista.
+    Needed because the captured content is controlled by whoever is on the analyzed
+    host: command line, file paths and libraries may contain
+    quotes, '<' or '&'. Without escaping, a quote in a cmdline closes the attribute
+    title="..." and the rest of the text leaks into the page; a process named
+    with markup could also inject HTML into the report read by the analyst.
 
-    Aplicar SEMPRE ao dado, nunca ao HTML montado pelo proprio renderizador.
+    ALWAYS apply to the data, never to HTML built by the renderer itself.
     """
     return html_lib.escape("" if value is None else str(value), quote=True)
 
@@ -333,27 +333,27 @@ def _esc(value):
 # ------------------------------------------------------------------------------
 # SEVERITY
 # ------------------------------------------------------------------------------
-# Escala UNICA do produto, compartilhada com src/core/findings.py: a arvore de
-# processos e a aba Findings falam a mesma lingua e usam a mesma cor. Antes o
-# badge exibia o numero cru do tree_max_score (maximo da subarvore), entao TODO
-# ancestral do pior processo mostrava o mesmo valor (ex.: 64 = SCORE_NET_ISSUE),
-# dando falsa impressao de contagem.
+# The SINGLE product scale, shared with src/core/findings.py: the process
+# tree and the Findings tab speak the same language and use the same color. Before, the
+# badge showed the raw number of tree_max_score (maximum of the subtree), so EVERY
+# ancestor of the worst process showed the same value (e.g.: 64 = SCORE_NET_ISSUE),
+# giving a false impression of a count.
 #
-# A traducao do anomaly_score para a escala vive em src/core/risk.py, e nao
-# aqui. O que existia neste ponto era um corte por faixa (>=128, >=32, >=8) que
-# tratava como magnitude um valor que e campo de bits, e por isso classificava um
-# processo defunto (128) acima de um binario apagado executando de /dev/shm
-# (8+2=10). Havia ainda um segundo corte, em 70, no diff e na linha do tempo: o
-# mesmo numero recebia tres leituras diferentes em tres telas.
+# The translation of anomaly_score to the scale lives in src/core/risk.py, and not
+# here. What existed at this point was a cut by range (>=128, >=32, >=8) that
+# treated as magnitude a value that is a bit field, and so classified a
+# defunct process (128) above a deleted binary running from /dev/shm
+# (8+2=10). There was also a second cut, at 70, in the diff and the timeline: the
+# same number got three different readings on three screens.
 SEVERITY_COLORS = dict(risk.CORES)
 
 
 def _severity_label(score):
     """
-    Traduz um anomaly_score na escala unica (ou None se nenhum sinal presente).
+    Translates an anomaly_score into the single scale (or None if no signal is present).
 
-    Mantido como funcao deste modulo porque o laudo inteiro a chama; o criterio,
-    porem, e um so para o produto e mora em src/core/risk.py.
+    Kept as a function of this module because the whole report calls it; the criterion,
+    however, is a single one for the product and lives in src/core/risk.py.
     """
     return risk.level(score)
 
@@ -363,29 +363,29 @@ def _severity_label(score):
 # ------------------------------------------------------------------------------
 def _render_badges(node, tree=None):
     badges = []
-    # Registro unico (src/core/badges.py): a barra de filtro do topo nasce da
-    # MESMA lista, para um sinal novo nunca aparecer so como badge sem forma
-    # de isolar na arvore (D-028).
+    # Single registry (src/core/badges.py): the top filter bar is born from the
+    # SAME list, so a new signal never shows only as a badge with no way
+    # to isolate it in the tree (D-028).
     tag_map = badges_reg.TAG_MAP
 
     if node.is_new:
         badges.append('<span class="tag t-new" data-filter="NEW" title="New Process">✨<span class="visually-hidden">NEW</span></span>')
 
-    # Rotulos que outro trecho do relatorio ja desenha com tratamento proprio
-    # (contagem de falhas de rede, selo de severidade). Ignora-los aqui evita
-    # badge duplicado, e nomea-los deixa claro que a omissao e deliberada, e nao
-    # mais um caso de rotulo perdido.
+    # Labels another part of the report already draws with its own treatment
+    # (network failure count, severity badge). Ignoring them here avoids a
+    # duplicate badge, and naming them makes it clear the omission is deliberate, and not
+    # another case of a lost label.
     tratados_em_outro_lugar = ("NET ERR", "WARN", "ZOMBIE_PARENT", "🧊")
 
     seen = set()
     for tag in node.context_tags:
         if "INSPECTOR" in tag: tag = "EDR/AV"
 
-        # Um rotulo desconhecido aparece com aviso em vez de sumir. Descartar em
-        # silencio ja custou caro: um sinal forte (binario apagado) chegava ao
-        # laudo e desaparecia na renderizacao, sem nada que denunciasse a perda.
-        # Numa ferramenta forense, sinal perdido sem rastro e o pior desfecho
-        # possivel: o analista conclui que nao havia nada.
+        # An unknown label shows with a warning instead of vanishing. Discarding it
+        # silently has already cost dearly: a strong signal (deleted binary) reached the
+        # report and disappeared in rendering, with nothing that exposed the loss.
+        # In a forensic tool, a signal lost without a trace is the worst possible
+        # outcome: the analyst concludes there was nothing.
         if (tag not in tag_map and tag not in seen
                 and tag not in tratados_em_outro_lugar):
             badges.append('<span class="tag t-unknown" data-filter="%s" '
@@ -399,10 +399,10 @@ def _render_badges(node, tree=None):
         if tag in tag_map and tag not in seen:
             icon, cls, tooltip, significado = tag_map[tag]
             tooltip = traduzir_frase(tooltip)
-            # O significado forense/seguranca entra no MESMO tooltip do
-            # badge, nao so no popup de legenda: quem esta olhando UM
-            # processo especifico nao devia precisar abrir outra tela para
-            # entender o que aquele icone quer dizer (achado,
+            # The forensic/security meaning goes in the SAME tooltip as the
+            # badge, not only in the legend popup: whoever is looking at ONE
+            # specific process should not need to open another screen to
+            # understand what that icon means (finding,
             # 2026-08-18).
             tooltip += "\n\n" + traduzir_frase(significado)
             if tag == "ZOMBIE" and tree:
@@ -411,31 +411,31 @@ def _render_badges(node, tree=None):
                     tooltip += f"\nWaiting for Parent PID: {node.ppid}\nParent Cmd: {parent_node.cmd}\nParent User: {parent_node.username}"
                 else:
                     tooltip += f"\nParent PID {node.ppid} not found in tree."
-            # A cmdline do processo pai entra aqui; sem escapar, uma aspa nela
-            # fecha o atributo title="..." e o resto do texto vaza para a pagina.
+            # The parent process cmdline goes here; without escaping, a quote in it
+            # closes the attribute title="..." and the rest of the text leaks into the page.
             badges.append(f'<span class="tag {cls}" data-filter="{tag}" title="{_esc(tooltip)}">{icon}<span class="visually-hidden">{tag}</span></span>')
             seen.add(tag)
 
-    # [F-243] A conta do badge de rede tem que FECHAR na tela.
+    # [F-243] The network badge count has to ADD UP on the screen.
     #
-    # Foi observado um processo pai com 7, um filho com 6, e nenhum descarte
-    # proprio visivel no pai. Nao era erro de contagem: o badge sempre somou a
-    # SUBARVORE (o processo mais todos os descendentes), enquanto o painel de
-    # detalhe mostrava apenas o contador PROPRIO do processo. Dois numeros
-    # respondendo perguntas diferentes, sem nada dizendo qual era qual.
+    # A parent process was observed with 7, a child with 6, and no own
+    # drop visible on the parent. It was not a counting error: the badge always summed the
+    # SUBTREE (the process plus all descendants), while the detail panel
+    # showed only the OWN counter of the process. Two numbers
+    # answering different questions, with nothing saying which was which.
     #
-    # E a mesma familia da copia silenciosa: duas leituras do mesmo fato, cada
-    # uma correta no seu escopo, que se leem como contradicao porque o escopo
-    # nao esta escrito. A correcao e escrever o escopo, nao mudar a conta.
+    # It is the same family as the silent copy: two readings of the same fact, each
+    # one correct in its scope, that read as a contradiction because the scope
+    # is not written. The fix is to write the scope, not to change the count.
     tree_drops = getattr(node, 'tree_tcp_drops', 0)
     tree_retrans = getattr(node, 'tree_tcp_retrans', 0)
     net_issues = tree_drops + tree_retrans
     if net_issues > 0:
         proprios_d = getattr(node, 'tcp_drops', 0) or 0
         proprios_r = getattr(node, 'tcp_retrans', 0) or 0
-        # Nunca negativo: uma thread de kernel tem contador proprio e subarvore
-        # zerada de proposito (ela nao possui socket), e a subtracao crua daria
-        # um numero impossivel no lugar mais sensivel da tela.
+        # Never negative: a kernel thread has its own counter and a subtree
+        # zeroed on purpose (it owns no socket), and the raw subtraction would give
+        # an impossible number in the most sensitive place on the screen.
         desc_d = max(0, tree_drops - proprios_d)
         desc_r = max(0, tree_retrans - proprios_r)
         tooltip = (
@@ -452,14 +452,14 @@ def _render_badges(node, tree=None):
     score_to_show = getattr(node, 'tree_max_score', node.anomaly_score)
     severity = _severity_label(score_to_show)
     if severity:
-        # O NUMERO CRU volta ao lado do rotulo. Ele e o dado coletado (o campo de
-        # bits), e o rotulo e a leitura dele; exibir so o rotulo escondia a
-        # evidencia atras da interpretacao. O tooltip decodifica o numero nos
-        # sinais que ele carrega, cada um nomeado, e o "?" ao lado da tabela
-        # (LEGEND_HTML) traz a legenda completa da escala.
+        # The RAW NUMBER is back next to the label. It is the collected data (the bit
+        # field), and the label is its reading; showing only the label hid the
+        # evidence behind interpretation. The tooltip decodes the number into the
+        # signals it carries, each one named, and the "?" next to the table
+        # (LEGEND_HTML) brings the full legend of the scale.
         sinais = risk.decode(score_to_show)
-        # [AUD-215] Moldes e nomes dos sinais pelo catalogo: o tooltip e
-        # montado de varias partes e nao casaria inteiro com uma chave.
+        # [AUD-215] Templates and signal names through the catalogue: the tooltip is
+        # built from several parts and would not match a key whole.
         if sinais:
             linhas_sinais = "\n".join("- %s (+%d, %s): %s"
                                       % (t(s["label"]), s["bit"], s["severity"],
@@ -481,13 +481,13 @@ def _render_badges(node, tree=None):
                          "magnitude: cada bit e um sinal observado.\n"
                          "Sinais presentes (score %d):\n%s")
                        % (severity, score_to_show, linhas_sinais))
-        # Escape for safe use inside the title="" attribute (as razoes incluem
-        # a cmdline do processo).
-        # [F-311] No lugar do numero cru, os NOMES dos sinais, em fonte menor
-        # que os icones: ate dois nomes e "+N" para o resto. O numero continua
-        # no tooltip (o dado coletado) e no texto oculto, que a busca alcanca;
-        # o "?" da tabela traz a legenda dos bits. Tirar o numero sem por o
-        # nome no lugar esconderia a evidencia (em 2026-11-23).
+        # Escape for safe use inside the title="" attribute (the reasons include
+        # the process cmdline).
+        # [F-311] Instead of the raw number, the NAMES of the signals, in a font smaller
+        # than the icons: up to two names and "+N" for the rest. The number stays
+        # in the tooltip (the collected data) and in the hidden text, which search reaches;
+        # the table "?" brings the bit legend. Removing the number without putting the
+        # name in its place would hide the evidence (on 2026-11-23).
         if sinais:
             nomes = [t(s["label"]) for s in sinais]
         else:
@@ -499,9 +499,9 @@ def _render_badges(node, tree=None):
         tooltip += "\n" + t("Campo de bits: %d") % score_to_show
         badges.append(f'<b class="tag t-warn" data-filter="WARN" title="{_esc(tooltip)}">⚠️ {severity} <span class="t-sinais">{_esc(visiveis)}</span><span class="visually-hidden">WARN severity {severity} score {score_to_show}</span></b>')
     elif risk.unknown_bits(score_to_show):
-        # [F-397, AUD-070] So bits que esta versao nao sabe nomear: o nivel sai
-        # vazio e o processo ficava sem selo nenhum, como se nada houvesse. O
-        # sinal novo do coletor aparece como nao reconhecido, com o valor.
+        # [F-397, AUD-070] Only bits this version cannot name: the level comes out
+        # empty and the process stayed without any badge, as if there were nothing. The
+        # new collector signal shows as unrecognized, with the value.
         desconhecidos = risk.unknown_bits(score_to_show)
         tooltip = ("Sinal que esta versao ainda nao sabe nomear: +%d no campo de bits "
                    "(campo inteiro: %d). Pode vir de um agente mais novo que o servidor; "
@@ -511,7 +511,7 @@ def _render_badges(node, tree=None):
                       '<span class="visually-hidden">WARN sinal nao reconhecido score %d</span></b>'
                       % (_esc(tooltip), score_to_show))
 
-    # [FIX] EDR-WAIT is already emitted by the context_tags loop above (it is in
+    # EDR-WAIT is already emitted by the context_tags loop above (it is in
     # tag_map), so the previous dedicated block here produced a duplicate badge.
     # Removed to render it exactly once.
 
@@ -519,7 +519,7 @@ def _render_badges(node, tree=None):
 
 
 def _fmt_epoch(value):
-    """Formata um timestamp epoch para leitura no laudo; '-' se ausente."""
+    """Formats an epoch timestamp for reading in the report; '-' if missing."""
     if not value:
         return "-"
     try:
@@ -530,12 +530,12 @@ def _fmt_epoch(value):
 
 def _bloco_vazio(titulo, motivo):
     """
-    Bloco de detalhe SEM dado, mas presente (D-020).
+    Detail block WITHOUT data, but present (D-020).
 
-    A regra do projeto e que todo campo fica visivel sempre, em um de tres
-    estados. Um bloco que simplesmente nao e desenhado deixa o analista sem
-    saber se aquele processo nao TEM o dado ou se a ferramenta nao COLETOU,
-    e numa peca forense essas duas respostas sao muito diferentes.
+    The project rule is that every field is always visible, in one of three
+    states. A block that is simply not drawn leaves the analyst without
+    knowing whether that process does not HAVE the data or the tool did not COLLECT it,
+    and in a forensic piece those two answers are very different.
     """
     return ("<div class='det-blk'><span class='det-title'>%s</span>"
             "<div class='list-box' style='color:#949494;font-style:italic'>"
@@ -544,11 +544,11 @@ def _bloco_vazio(titulo, motivo):
 
 def _render_ancestry(node, tree):
     """
-    Monta a cadeia de ancestrais do processo (do mais antigo ate ele).
+    Builds the ancestor chain of the process (from the oldest down to it).
 
-    Responde a pergunta forense "como este processo chegou aqui": um shell
-    filho de um servidor web, ou um binario de /tmp lancado por cron, contam a
-    historia da intrusao melhor do que o processo isolado.
+    Answers the forensic question "how did this process get here": a shell
+    child of a web server, or a /tmp binary launched by cron, tell the
+    story of the intrusion better than the isolated process.
     """
     if not tree:
         return ""
@@ -556,7 +556,7 @@ def _render_ancestry(node, tree):
     chain = []
     seen = set()
     current = node
-    # Sobe ate PID 1 (ou ate um ciclo/ausencia), limitando a profundidade.
+    # Climbs up to PID 1 (or up to a cycle/absence), limiting the depth.
     while current is not None and len(chain) < 32:
         if current.pid in seen:
             break
@@ -567,8 +567,8 @@ def _render_ancestry(node, tree):
             break
         current = parent
 
-    # [D-020] Cadeia de um elemento so tambem e resposta: quer dizer que
-    # este processo nao tem ancestral capturado nesta janela.
+    # [D-020] A single-element chain is an answer too: it means
+    # this process has no captured ancestor in this window.
     if len(chain) < 2:
         return _bloco_vazio("Process Ancestry",
                             "sem ancestral capturado nesta janela")
@@ -589,9 +589,9 @@ def _render_ancestry(node, tree):
 
 def _botao_de_ir(rotulo, funcao, dica, atributo="", valor=""):
     """
-    Botao de ida a outra aba. O valor do achado vai num atributo data- e a
-    funcao o le de this.dataset: nunca entra no texto do onclick, onde o
-    escape de HTML nao protege o JavaScript (test_onclick_nao_carrega_valor_do_achado).
+    Button to go to another tab. The finding value goes in a data- attribute and the
+    function reads it from this.dataset: it never goes into the onclick text, where
+    HTML escaping does not protect JavaScript (test_onclick_nao_carrega_valor_do_achado).
     """
     dado = (" data-%s='%s'" % (atributo, _esc(valor))) if atributo else ""
     chamada = ("%s(this.dataset.%s)" % (funcao, atributo)) if atributo else funcao
@@ -600,14 +600,14 @@ def _botao_de_ir(rotulo, funcao, dica, atributo="", valor=""):
 
 
 def _botao_sem_destino(rotulo, motivo):
-    """Destino sem ligacao para este achado: aparece apagado, com o motivo (D-020)."""
+    """A destination with no link for this finding: shown dimmed, with the reason (D-020)."""
     return "<span class='fnd-ir-off' title='%s'>%s</span>" % (_esc(motivo), _esc(rotulo))
 
 
 def _navegacao_do_achado(pids, tecnica):
     """
-    [F-428] Um botao por aba de destino: processos e vulnerabilidades pelo PID,
-    controles e ATT&CK pela tecnica, coleta e custodia pela captura.
+    [F-428] One button per destination tab: processes and vulnerabilities by PID,
+    controls and ATT&CK by technique, collection and custody by capture.
     """
     lista = ",".join(str(p) for p in pids or [])
     botoes = []
@@ -639,23 +639,23 @@ def _navegacao_do_achado(pids, tecnica):
 
 def _render_exe_provenance(node):
     """
-    Bloco de proveniencia do executavel: caminho resolvido, se foi apagado do disco
-    ou roda apenas em memoria, MAC times e tamanho. Um binario apagado em
-    execucao e um dos indicadores mais fortes de anti-forense.
+    Provenance block of the executable: resolved path, whether it was deleted from disk
+    or runs only in memory, MAC times and size. A deleted binary
+    running is one of the strongest anti-forensics indicators.
     """
     exe_path = getattr(node, "exe_path", "") or ""
-    # [D-020] Sem caminho de executavel o bloco continua aparecendo,
-    # dizendo POR QUE esta vazio: um processo de kernel nao tem binario
-    # em disco, e isso e uma resposta, nao ausencia de coleta.
+    # [D-020] Without an executable path the block still shows,
+    # saying WHY it is empty: a kernel process has no binary
+    # on disk, and that is an answer, not an absence of collection.
     if not exe_path:
         return _bloco_vazio(
             "Executable Provenance",
             "sem binario em disco (processo de kernel, ou caminho ilegivel)")
 
-    # [2026-08-18, pedido] O icone do badge que essa condicao
-    # dispara (DELETED, mesma tag para os dois casos -- ver
-    # process_tree.py::_collect_exe_provenance) junto do rotulo, para ligar
-    # visualmente esta linha ao selo que aparece na arvore.
+    # [2026-08-18, request] The icon of the badge this condition
+    # fires (DELETED, the same tag for both cases: see
+    # process_tree.py::_collect_exe_provenance) next to the label, to tie
+    # this row visually to the badge that shows in the tree.
     icone_deleted = badges_reg.TAG_MAP["DELETED"][0]
     flags = []
     if getattr(node, "exe_deleted", False):
@@ -680,12 +680,12 @@ def _render_exe_provenance(node):
             f"<table class='ctx-tbl'>{body}</table></div>")
 
 
-# [F-201] Ordem de exibicao: chave em process_tree.py/risk.py, rotulo da
-# linha, funcao que formata a lista/contador daquele campo do Node, e a
-# chave em risk.SINAIS que explica o que aquele numero significa para
-# seguranca/pericia (mesmo texto do popup do anomaly score e do badge --
-# fonte unica, D-021/D-028). None quando o campo nao vira bit (nenhum caso
-# hoje: todo campo que aparece aqui ja tem badge e sinal correspondente).
+# [F-201] Display order: key in process_tree.py/risk.py, row
+# label, function that formats the list/counter of that Node field, and the
+# key in risk.SINAIS that explains what that number means for
+# security/forensics (the same text as the anomaly score popup and the badge:
+# single source, D-021/D-028). None when the field does not become a bit (no case
+# today: every field that shows here already has a matching badge and signal).
 _PROBE_SIGNAL_ROWS = (
     ("cred_changes", "Credential Changes", "list", "cred_change"),
     ("kernel_module_loads", "Kernel Modules Loaded", "count_with_args:module_args", "kmod_load"),
@@ -706,10 +706,10 @@ _PROBE_SIGNAL_ROWS = (
     ("ns_changes", "Namespace Changes", "count", "ns_change"),
     ("kexec_calls", "Kexec Calls", "count", "kexec_load"),
     ("dns_queries", "DNS Queries", "list", "dns_query"),
-    # [Lote 2, 2026-08-19] SNI logo abaixo do DNS de proposito: sao a mesma
-    # pergunta ("com quem este processo falou") por dois caminhos, e ler os
-    # dois lado a lado e o que mostra o caso interessante -- fluxo TLS para um
-    # nome que NAO aparece em nenhuma consulta DNS desta captura.
+    # [2026-08-19] SNI right below DNS on purpose: they are the same
+    # question ("who did this process talk to") through two paths, and reading
+    # both side by side is what shows the interesting case: a TLS flow to a
+    # name that does NOT show in any DNS query of this capture.
     ("tls_sni", "TLS SNI (nome do destino)", "list", "tls_sni"),
     ("mount_ops", "Mount Operations", "list", "mount_op"),
     ("pivot_roots", "Pivot Root", "list", "pivot_root"),
@@ -722,29 +722,29 @@ _EXPLICACAO_RISCO_POR_CHAVE = {
 
 def _render_probe_signals(node):
     """
-    Dado bruto das sondas de 2026-08-17 que ainda nao tem bloco proprio no
-    laudo (F-201). So aparece linha para campo que TEM dado: silencio aqui
-    significa "a sonda olhou e nao havia", nao "nao foi coletado" (D-020) --
-    os campos existem sempre no Node (ver ProcessNode.__init__), so o valor
-    varia.
+    Raw data of the 2026-08-17 probes that still has no block of its own in the
+    report (F-201). A row only shows for a field that HAS data: silence here
+    means "the probe looked and there was nothing", not "it was not collected" (D-020):
+    the fields always exist in the Node (see ProcessNode.__init__), only the value
+    varies.
 
-    [2026-08-18] Cada linha traz, junto do numero cru, o QUE aquele numero
-    significa para seguranca/pericia (mesmo texto de risk.SINAIS que ja
-    explica o badge e o popup de score). Antes so o numero aparecia ("BPF
-    Calls: 3"), e foi relatado ter que ir procurar em outro lugar o que
-    aquilo queria dizer -- e a mesma dica que motivou D-028 (todo indicador
-    presente, todo encaminhamento dito): um numero sem explicacao ao lado e
-    presenca so formal.
+    [2026-08-18] Each row carries, next to the raw number, WHAT that number
+    means for security/forensics (the same text of risk.SINAIS that already
+    explains the badge and the score popup). Before only the number showed ("BPF
+    Calls: 3"), and it was reported one had to go look elsewhere for what
+    it meant: it is the same hint that motivated D-028 (every indicator
+    present, every forwarding stated): a number with no explanation next to it is
+    only formally present.
     """
     rows = []
     for campo, rotulo, modo, chave_risco in _PROBE_SIGNAL_ROWS:
-        # [D-020, corrigido em 2026-08-20] Registro: "temos uma regra de nunca
-        # esconder um campo sem valor". Antes a linha era PULADA quando o sinal
-        # nao tinha disparado, e o silencio era tratado como resposta. Nao e: da
-        # tela nao havia como distinguir "a sonda olhou e nao achou" de "esta
-        # captura nao produziu o campo", e a segunda invalida qualquer conclusao
-        # tirada da ausencia. Todo campo declarado aparece agora, em um dos tres
-        # estados da D-020.
+        # [D-020, fixed on 2026-08-20] Record: "temos uma regra de nunca
+        # esconder um campo sem valor". Before, the row was SKIPPED when the signal
+        # had not fired, and silence was treated as an answer. It is not: from the
+        # screen there was no way to tell "the probe looked and found nothing" from "this
+        # capture did not produce the field", and the second invalidates any conclusion
+        # drawn from the absence. Every declared field shows now, in one of the three
+        # states of D-020.
         tem_chave = hasattr(node, campo)
         valor = getattr(node, campo, None)
         estado = "disparou"
@@ -769,29 +769,29 @@ def _render_probe_signals(node):
             if args:
                 texto += " - " + ", ".join(_esc(a) for a in args)
         significado = _EXPLICACAO_RISCO_POR_CHAVE.get(chave_risco, "")
-        # [2026-08-18, pedido] O icone do MESMO badge que apareceu
-        # na arvore vai junto do rotulo aqui: "qual informacao e relacionada
-        # aquele probe/deteccao" fica visivel de cara, sem ter que decorar
-        # qual emoji e qual campo. A chave de risk.py em maiusculo bate
-        # exatamente com a chave de badges.TAG_MAP para os 13 sinais do
+        # [2026-08-18, request] The icon of the SAME badge that showed
+        # in the tree goes next to the label here: "which information is related
+        # to that probe/detection" is visible at once, without having to memorize
+        # which emoji is which field. The uppercase risk.py key matches
+        # exactly the badges.TAG_MAP key for the 13 signals of
         # F-201 (cred_change -> CRED_CHANGE, etc.).
         icone = badges_reg.TAG_MAP.get(chave_risco.upper(), ("", "", "", ""))[0]
         rows.append((icone, rotulo, texto, significado, estado, chave_risco))
 
-    # [D-020] Quarta violacao encontrada olhando a tela: o
-    # bloco de sinais das sondas sumia inteiro quando nenhuma sonda
-    # tinha disparado para aquele processo. Era o caso da MAIORIA dos
-    # processos, e quem lia o laudo nao sabia se aquele processo nao
-    # acionou sonda nenhuma ou se as sondas nao rodaram para ele.
+    # [D-020] Fourth violation found looking at the screen: the
+    # probe signals block vanished whole when no probe
+    # had fired for that process. That was the case for MOST
+    # processes, and whoever read the report did not know whether that process
+    # triggered no probe or the probes did not run for it.
     if not rows:
         return _bloco_vazio(
             "Probe Signals",
             "nenhuma sonda eBPF disparou para este processo nesta captura")
 
-    # [UX-007, F-204] Os sinais que DISPARARAM vem no topo, com a explicacao
-    # completa; os demais (nada encontrado e nao medido) continuam todos na
-    # tela (D-020), agrupados num bloco recolhido com a contagem no titulo.
-    # Antes a lista inteira ocupava tres alturas de tela num unico processo.
+    # [UX-007, F-204] The signals that FIRED come at the top, with the full
+    # explanation; the others (nothing found and not measured) all stay on the
+    # screen (D-020), grouped in a collapsed block with the count in the title.
+    # Before, the whole list took three screen heights in a single process.
     disparados = [r for r in rows if r[4] == "disparou"]
     calados = [r for r in rows if r[4] != "disparou"]
     body = "".join(
@@ -810,15 +810,15 @@ def _render_probe_signals(node):
             partes.append("%d sem disparo (a sonda olhou e nao havia)" % n_vazio)
         if n_aus:
             partes.append("%d nao medido(s) nesta captura" % n_aus)
-        # [F-423] A explicacao de cada sinal volta a aparecer tambem nos que
-        # nao dispararam, numa linha abaixo do valor, mais discreta que a dos
-        # disparados. Desde a UX-007 ela so existia na dica (title), e quem
-        # abria o bloco via o nome e "nada encontrado", sem saber o que a
-        # sonda procura. A dica continua.
-        # [F-426] O texto e o mesmo em todo processo (risk.SINAIS): sai uma
-        # vez no relatorio (window.SI_SINAIS) e cada linha leva so a chave. A
-        # pagina preenche texto e dica ao abrir o bloco e antes de imprimir.
-        # Medido em 2026-11-27: repetido, era 18% de um relatorio de 39,7 MB.
+        # [F-423] The explanation of each signal shows again also on those that
+        # did not fire, on a line below the value, more discreet than that of the
+        # fired ones. Since UX-007 it only existed in the hint (title), and whoever
+        # opened the block saw the name and "nothing found", without knowing what the
+        # probe looks for. The hint stays.
+        # [F-426] The text is the same in every process (risk.SINAIS): it goes out once
+        # in the report (window.SI_SINAIS) and each row carries only the key. The
+        # page fills text and hint when opening the block and before printing.
+        # Measured on 2026-11-27: repeated, it was 18% of a 39.7 MB report.
         linhas = "".join(
             f"<tr><td class='ctx-lbl'>{icone} {lbl}:</td><td class='ctx-val' "
             f"data-sig='{_esc(chave)}'>{val}"
@@ -855,14 +855,14 @@ def _get_details_html(node, mounts, tree=None):
     html += f"<tr><td class='ctx-lbl'>Started ON:</td><td class='ctx-val' style='color:var(--yel)'>{_esc(getattr(node, 'start_ts_abs', 'N/A'))}</td></tr>"
     html += f"<tr><td class='ctx-lbl'>Life Time:</td><td class='ctx-val' style='color:var(--grn)'>{_esc(getattr(node, 'duration_str', 'N/A'))}</td></tr>"
 
-    # [F-256] Pela mesma regra do badge (argv[0]), como o SSH.
+    # [F-256] By the same rule as the badge (argv[0]), like SSH.
     is_sudo = "Yes" if "SUDO" in (getattr(node, "context_tags", None) or []) else "No"
-    # [F-206] O detalhe le a MESMA decisao do badge, em vez de repetir a regra.
+    # [F-206] The detail reads the SAME decision as the badge, instead of repeating the rule.
     is_ssh = "Yes" if "SSH" in (getattr(node, "context_tags", None) or []) else "No"
     html += f"<tr><td class='ctx-lbl'>Sudo/SSH:</td><td class='ctx-val'>Sudo:{is_sudo} / SSH:{is_ssh}</td></tr>"
 
-    # [F-201] sched_process_exit nao vira badge de anomalia (todo processo
-    # termina), mas o dado e coletado e por D-020 nao pode ficar invisivel.
+    # [F-201] sched_process_exit does not become an anomaly badge (every process
+    # ends), but the data is collected and per D-020 cannot stay invisible.
     exit_style = "color:var(--red); font-weight:bold" if getattr(node, "exited", False) and node.exit_code != 0 else ""
     exit_val = (f"Exited (code {node.exit_code})" if getattr(node, "exited", False)
                 else "Running")
@@ -906,16 +906,16 @@ def _get_details_html(node, mounts, tree=None):
 
     # [UPDATED] Network Section: Separated Active from Blocked
     html += "<div><span class='det-title'>Network Resilience</span>"
-    # [F-243] O escopo de cada numero fica ESCRITO.
+    # [F-243] The scope of each number stays WRITTEN.
     #
-    # Este painel sempre mostrou o contador PROPRIO do processo, e o badge da
-    # arvore sempre mostrou a SUBARVORE. Os dois estavam certos, e liam-se como
-    # contradicao: um pai com badge 7 e detalhe 0 parece defeito de contagem
-    # quando e so o pai nao ter descarte proprio, com os 7 vindo dos filhos.
+    # This panel always showed the OWN counter of the process, and the tree
+    # badge always showed the SUBTREE. Both were right, and read as a
+    # contradiction: a parent with badge 7 and detail 0 looks like a counting defect
+    # when it is only the parent having no own drop, with the 7 coming from the children.
     #
-    # Agora as duas leituras aparecem lado a lado, rotuladas, e a conta fecha
-    # sem ninguem precisar deduzir qual numero responde a que pergunta (D-020:
-    # o campo aparece mesmo quando o valor e zero, porque zero aqui e resposta).
+    # Now both readings show side by side, labeled, and the count adds up
+    # without anyone needing to deduce which number answers which question (D-020:
+    # the field shows even when the value is zero, because zero here is an answer).
     retr_style = "color:var(--red);font-weight:bold" if node.tcp_retrans > 0 else "color:#888"
     drop_style = "color:var(--red);font-weight:bold" if node.tcp_drops > 0 else "color:#888"
     html += (f"<div style='margin-bottom:4px'>"
@@ -934,7 +934,7 @@ def _get_details_html(node, mounts, tree=None):
              f"<b style='color:#aaa'>(badge: {tree_r + tree_d})</b>"
              f"</span></div>")
 
-    # [NEW] Active Connections Label
+    # Active Connections Label
     html += "<div style='font-size:10px; font-weight:bold; color:#a0a0a0; margin-bottom:2px; text-transform:uppercase'>Active Connections:</div>"
     if node.connections:
         for c in node.connections:
@@ -942,7 +942,7 @@ def _get_details_html(node, mounts, tree=None):
     else:
         html += "<div class='d-na' style='margin-left:10px'>No active connections</div>"
 
-    # [NEW] Blocked Packets (Limited to 50 items)
+    # Blocked Packets (Limited to 50 items)
     if hasattr(node, 'network_drops_details') and node.network_drops_details:
         html += "<div style='margin-top:10px; border-top:1px dashed #444; padding-top:5px'>"
         html += "<span style='color:var(--red); font-weight:bold; font-size:11px'> BLOCKED PACKETS SUMMARY:</span>"
@@ -969,17 +969,17 @@ def _get_details_html(node, mounts, tree=None):
 
     html += "</div></div>"
 
-    # Proveniencia do binario e cadeia de ancestrais: o "de onde veio" e o
-    # "como chegou aqui", que a linha do processo sozinha nao conta.
+    # Binary provenance and ancestor chain: the "where it came from" and the
+    # "how it got here", which the process row alone does not tell.
     html += _render_exe_provenance(node)
     html += _render_ancestry(node, tree)
     html += _render_probe_signals(node)
 
-    # [D-020] O bloco aparece SEMPRE. Estava dentro de `if reasons:`, entao
-    # sumia da tela quando o processo estava limpo, e o analista ficava sem
-    # saber se nao havia motivo de seguranca ou se a analise nao tinha rodado
-    # para aquele processo. Ausencia de achado e uma resposta, e resposta se
-    # escreve.
+    # [D-020] The block ALWAYS shows. It was inside `if reasons:`, so
+    # it vanished from the screen when the process was clean, and the analyst did not
+    # know whether there was no security reason or the analysis had not run
+    # for that process. Absence of a finding is an answer, and an answer is
+    # written down.
     reasons = _get_anomaly_reasons(node)
     if reasons:
         html += "<div class='det-blk'><span class='det-title' style='color:var(--red)'>Security Forensics</span>"
@@ -987,8 +987,8 @@ def _get_details_html(node, mounts, tree=None):
             icone = _icone_do_motivo(r)
             prefixo = f"{icone} " if icone else ""
             html += f"<div style='color:#ff6b6b; margin-left:10px; font-weight:bold;'>&bull; {prefixo}{_esc(r)}</div>"
-            # [F-425] O que o motivo significa, abaixo dele, na mesma forma
-            # da explicacao dos sinais das sondas.
+            # [F-425] What the reason means, below it, in the same form
+            # as the explanation of the probe signals.
             explicacao = _explicacao_do_motivo(r)
             if explicacao:
                 html += (f"<div class='probe-sig' style='margin-left:22px'>"
@@ -1004,12 +1004,12 @@ def _get_details_html(node, mounts, tree=None):
         ls_html = []
         ls_sistema = []
         is_cont = (node.container_id is not None)
-        # [UX-016] Fora do padrao primeiro: suspeitas, depois as que nao estao
-        # nos diretorios do sistema; as do sistema ficam recolhidas.
+        # [UX-016] Out of the pattern first: suspicious ones, then those not
+        # in the system directories; the system ones stay collapsed.
         ordem = sorted(node.libs, key=lambda l: (not is_suspicious_lib(l), l))
         for lib in ordem:
             dstr = build_disk_string(lib, mounts, is_cont)
-            # Escapa o caminho ANTES de envolver na marcacao de destaque.
+            # Escapes the path BEFORE wrapping it in the highlight markup.
             safe_lib = _esc(lib)
             if is_suspicious_lib(lib):
                 icone_unsafe = badges_reg.TAG_MAP["UNSAFE"][0]
@@ -1066,17 +1066,17 @@ def _get_details_html(node, mounts, tree=None):
 # ------------------------------------------------------------------------------
 # HEADER RENDERERS
 # ------------------------------------------------------------------------------
-# D-020: TODO CAMPO SEMPRE VISIVEL, EM UM DE TRES ESTADOS
+# D-020: EVERY FIELD ALWAYS VISIBLE, IN ONE OF THREE STATES
 #
-# Um campo omitido faz o leitor deduzir, e as duas deducoes possiveis levam a
-# lugares opostos: "o host nao tinha" versus "a ferramenta nao olhou". A segunda
-# invalida qualquer conclusao tirada da ausencia, e o laudo nao dizia qual das
-# duas era o caso.
+# An omitted field makes the reader deduce, and the two possible deductions lead to
+# opposite places: "the host did not have it" versus "the tool did not look". The second
+# invalidates any conclusion drawn from the absence, and the report did not say which of the
+# two was the case.
 #
-# O criterio para separar as duas: a CHAVE presente no dado coletado significa
-# que a coleta olhou; o valor vazio significa que nao havia. Chave ausente
-# significa que aquela captura nao produziu o campo, o que acontece com laudo de
-# agente mais antigo que a versao do campo.
+# The criterion to separate the two: the KEY present in the collected data means
+# the collection looked; the empty value means there was nothing. A missing key
+# means that capture did not produce the field, which happens with a report from an
+# agent older than the field version.
 ESTADO_VAZIO = ("nada encontrado", "#666",
                 "A ferramenta olhou e nao havia valor. A ausencia aqui e uma "
                 "observacao, e nao uma falha de captura.")
@@ -1089,12 +1089,12 @@ ESTADO_AUSENTE = ("nao capturado", "#c586c0",
 
 def _campo(rotulo, dados, chave, formata=None, estilo="", nota=""):
     """
-    Uma linha do bloco de identificacao, sempre presente, declarando seu estado.
+    A row of the identification block, always present, declaring its state.
 
-    PARAMETER dados: dict da coleta.
-    PARAMETER chave: nome do campo dentro dele.
-    PARAMETER formata: funcao opcional para apresentar o valor.
-    PARAMETER nota: explicacao do campo, exibida no tooltip do rotulo.
+    PARAMETER dados: collection dict.
+    PARAMETER chave: field name inside it.
+    PARAMETER formata: optional function to present the value.
+    PARAMETER nota: field explanation, shown in the label tooltip.
     """
     dica_rotulo = (" title='%s'" % _esc(nota)) if nota else ""
     presente = isinstance(dados, dict) and chave in dados
@@ -1118,15 +1118,15 @@ def _campo(rotulo, dados, chave, formata=None, estilo="", nota=""):
 
 def render_os_block(os_data, hw_data, agent_uuid=None):
     """
-    Bloco SYSTEM do laudo.
+    SYSTEM block of the report.
 
-    O UUID do agente identifica a ORIGEM da captura de forma estavel: hostname
-    e endereco mudam, e num laudo e o identificador que amarra a evidencia ao
-    host que a produziu, junto da cadeia de custodia.
+    The agent UUID identifies the ORIGIN of the capture in a stable way: hostname
+    and address change, and in a report it is the identifier that ties the evidence to the
+    host that produced it, together with the custody chain.
 
-    Nenhuma linha deste bloco desaparece (D-020). O FQDN e os nomes alternativos
-    sumiam quando o host nao os tinha, e comparar dois laudos lado a lado dava a
-    impressao de que a coleta havia regredido num deles.
+    No row of this block disappears (D-020). The FQDN and the alternative names
+    vanished when the host did not have them, and comparing two reports side by side gave the
+    impression that the collection had regressed in one of them.
     """
     os_data = os_data or {}
     hw_data = hw_data or {}
@@ -1135,10 +1135,10 @@ def render_os_block(os_data, hw_data, agent_uuid=None):
     html += _campo("Hostname", os_data, "hostname",
                    nota="Nome curto que o proprio host responde.")
 
-    # Um host costuma ter mais de um nome (FQDN, aliases de /etc/hosts, DNS
-    # reverso por interface). Numa pericia isso importa: o mesmo host aparece
-    # com nomes diferentes nos logs de sistemas diferentes, e correlacionar
-    # esses registros exige conhecer todos.
+    # A host usually has more than one name (FQDN, /etc/hosts aliases, reverse
+    # DNS per interface). In an examination this matters: the same host shows
+    # with different names in the logs of different systems, and correlating
+    # those records requires knowing all of them.
     html += _campo("FQDN", os_data, "fqdn",
                    nota="Nome qualificado. Vazio significa que 'hostname -f' "
                         "nao resolve neste host, o que e comum e legitimo.")
@@ -1178,10 +1178,10 @@ def render_net_block(net_data):
 
     html = f"{phy_alert}<div class='kv-list'>"
 
-    # D-020 aplicado a topologia: um host com menos interfaces que outro nao
-    # significa coleta incompleta. Comparando dois laudos, a diferenca de
-    # interfaces foi lida como "perdemos a topologia de rede", quando um host
-    # tinha podman e o outro nao. A tela agora declara o que observou.
+    # D-020 applied to topology: a host with fewer interfaces than another does not
+    # mean incomplete collection. Comparing two reports, the interface difference
+    # was read as "we lost the network topology", when one host
+    # had podman and the other did not. The screen now declares what it observed.
     interfaces = net_data.get('interfaces')
     if interfaces is None:
         html += ("<div class='kv'><span class='kv-k'>Interfaces</span>"
@@ -1197,8 +1197,8 @@ def render_net_block(net_data):
                  "nenhuma alem de loopback</span></div>")
     else:
         for iface in interfaces:
-            # Demais enderecos (IPv6, secundarios) no title e em contagem, para
-            # a linha nao crescer; captura antiga nao traz "addresses".
+            # Other addresses (IPv6, secondary) in the title and as a count, so
+            # the row does not grow; an old capture does not carry "addresses".
             outros = [e for e in (iface.get('addresses') or [])
                       if e != iface.get('ip')]
             extra = (" <span style='color:#888;font-size:11px' title='%s'>"
@@ -1224,7 +1224,7 @@ def render_net_block(net_data):
 
 
 def _contagem_ou_estado(lista):
-    """Numero de itens, ou o estado D-020 quando a fonte nao foi lida."""
+    """Number of items, or the D-020 state when the source was not read."""
     if lista is None:
         return ("<span style='color:%s;font-style:italic' title='%s'>%s</span>"
                 % (ESTADO_AUSENTE[1], _esc(ESTADO_AUSENTE[2]),
@@ -1234,10 +1234,10 @@ def _contagem_ou_estado(lista):
 
 def render_rotas_arp(net_data):
     """
-    Linha de rotas, vizinhos ARP e modo promiscuo (RFC 3227, AUD-037).
+    Row of routes, ARP neighbors and promiscuous mode (RFC 3227, AUD-037).
 
-    Captura anterior a esta coleta nao traz as chaves e nao ganha a linha: a
-    ausencia ali e de versao, nao de dado.
+    A capture older than this collection does not carry the keys and does not get the row: the
+    absence there is of version, not of data.
     """
     if not any(k in net_data for k in ("routes", "routes6", "arp",
                                        "promiscuous")):
@@ -1275,9 +1275,9 @@ def render_disk_block(storage_data):
             padding = level * 15
             name_bruto = str(child.get('name', 'disk'))
             safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', name_bruto)
-            # [SEC-002] Campos do lsblk do host analisado: escapados no texto, e
-            # o onclick recebe o nome ja saneado (o toggleDisk saneia de novo e
-            # chega ao mesmo id), sem o nome cru dentro do JavaScript.
+            # [SEC-002] lsblk fields of the analyzed host: escaped in the text, and
+            # the onclick receives the already sanitized name (toggleDisk sanitizes again and
+            # reaches the same id), without the raw name inside JavaScript.
             name = _esc(name_bruto)
 
             if level == 0:
@@ -1304,7 +1304,7 @@ def render_disk_block(storage_data):
 # ------------------------------------------------------------------------------
 # PROCESS ROW RENDERER
 # ------------------------------------------------------------------------------
-# [F-236] Texto do detalhe omitido na visualizacao reduzida.
+# [F-236] Detail text omitted in the reduced view.
 DETALHE_OMITIDO = (
     "<div class='d-na' style='padding:6px 10px'>Detalhe deste processo omitido "
     "nesta visualizacao, que mostra so o detalhe dos processos com sinal. Use "
@@ -1314,30 +1314,30 @@ DETALHE_OMITIDO = (
 
 def detalhe_sob_demanda(pid):
     """
-    [F-064] Na tela reduzida, o detalhe de um processo sem sinal vem do
-    servidor quando a linha e aberta (window.SI_DETALHE_URL, posta pela rota
-    /agent/). Sem a URL, fica o aviso de omissao. O arquivo baixado e sempre
-    completo e nunca passa por aqui.
+    [F-064] On the reduced screen, the detail of a process without a signal comes from the
+    server when the row is opened (window.SI_DETALHE_URL, set by the route
+    /agent/). Without the URL, the omission notice stays. The downloaded file is always
+    complete and never goes through here.
     """
     return ("<div class='det-sob-demanda' data-pid='%d'>%s</div>"
             % (int(pid), DETALHE_OMITIDO))
 
 
 def detalhe_de_um_processo(inventory, process_tree, pid):
-    """HTML do detalhe de UM processo, igual ao da arvore completa, ou None."""
+    """HTML of the detail of ONE process, the same as in the full tree, or None."""
     node = (getattr(process_tree, "nodes", {}) or {}).get(int(pid))
     if node is None:
         return None
     mounts = ((inventory or {}).get("storage") or {}).get("mounts", {})
-    # [AUD-215] A rota /detalhe entrega este pedaco sozinho: passa pelo catalogo aqui.
+    # [AUD-215] The /detalhe route delivers this piece alone: it goes through the catalogue here.
     from src.core.i18n import traduzir_html
     return traduzir_html(_get_details_html(node, mounts, process_tree))
 
 
 def _tem_sinal(node):
-    """Processo com algum badge ou sinal: o detalhe dele sempre e renderizado."""
-    # [AUD-070] tree_max_score: o pai que mostra o alerta do filho tambem
-    # tem o detalhe renderizado.
+    """A process with some badge or signal: its detail is always rendered."""
+    # [AUD-070] tree_max_score: the parent that shows the child alert also
+    # has its detail rendered.
     return bool(getattr(node, "anomaly_score", 0)
                 or getattr(node, "tree_max_score", 0)
                 or getattr(node, "is_new", False)
@@ -1348,9 +1348,9 @@ def _tem_sinal(node):
 
 def render_process_rows(tree, mounts, so_com_sinal=False):
     """
-    Linhas da arvore. Com so_com_sinal, o detalhe dos processos SEM sinal sai
-    como aviso (F-236): o laudo passa de 10 MB, e a maior parte e detalhe de
-    processo de rotina. Afeta so a tela; o download e sempre completo.
+    Tree rows. With so_com_sinal, the detail of the processes WITHOUT a signal comes out
+    as a notice (F-236): the report goes past 10 MB, and most of it is detail of
+    routine processes. Affects only the screen; the download is always complete.
     """
     rows_html = ""
     all_pids = set(tree.nodes.keys())
@@ -1437,8 +1437,8 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
         nice_val = getattr(node, 'nice', 0)
         prio_color = "var(--red)" if nice_val < 0 else "var(--grn)"
 
-        # data-ppid permite ao pivo (aba Findings) subir a cadeia e revelar
-        # todos os ancestrais ate o processo alvo.
+        # data-ppid lets the pivot (Findings tab) climb the chain and reveal
+        # all ancestors up to the target process.
         data_attrs = f'data-pid="{node.pid}" data-ppid="{node.ppid}" data-prio="{-nice_val}" data-cpu="{node.cpu_usage_pct}" data-mem="{node.rss}" data-io="{total_io}" data-net="{own_net_total}"'
 
         rows_html += f"""<tr class="{row_cls}" {data_attrs} onclick="toggleDet({node.pid})">
@@ -1460,7 +1460,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
             det_content = detalhe_sob_demanda(node.pid)
         else:
             det_content = _get_details_html(node, mounts, tree)
-        # [UX-016] Fechar o detalhe sem rolar de volta ate a linha do processo.
+        # [UX-016] Close the detail without scrolling back to the process row.
         fechar = (f"<span class='btn-fechar-det' role='button' tabindex='0' "
                   f"onclick='toggleDet({node.pid})' "
                   f"title='Fechar o detalhe do PID {node.pid}'>Fechar detalhe &#10005;</span>")
@@ -1481,10 +1481,10 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
 # ------------------------------------------------------------------------------
 def render_privilegio_e_ambiente(node):
     """
-    Linhas de privilegio efetivo e de ambiente de risco no detalhe do processo.
+    Rows of effective privilege and risky environment in the process detail.
 
-    Processo de captura anterior a esta coleta nao tem os campos e nao ganha
-    as linhas; campo lido e vazio e dito como tal (D-020).
+    A process from a capture older than this collection does not have the fields and does not get
+    the rows; a field read and empty is said as such (D-020).
     """
     if not hasattr(node, "seguranca") and not hasattr(node, "env_risco"):
         return ""
@@ -1531,7 +1531,7 @@ def render_privilegio_e_ambiente(node):
             valor = ("<span style='color:#949494'>os mesmos do PID 1</span>")
         else:
             valor = _esc(", ".join(ns))
-        # [UX-035] Quais namespaces foram comparados e, no PID 1, os ids.
+        # [UX-035] Which namespaces were compared and, for PID 1, the ids.
         lidos = getattr(node, "ns_lidos", None) or (
             ["cgroup", "ipc", "mnt", "net", "pid", "user", "uts"] if ns is not None else [])
         if lidos:
@@ -1550,13 +1550,13 @@ def render_privilegio_e_ambiente(node):
 
 def _report_help(titulo, corpo_html, largura=340):
     """
-    Bolha de ajuda "?" no MESMO padrao do "?" da tabela de score (legend-icon +
-    tooltip no hover). Existe para toda tela ganhar o mesmo facilitador de
-    leitura, em vez de o analista ter de deduzir o que cada coluna significa.
+    "?" help bubble in the SAME pattern as the "?" of the score table (legend-icon +
+    tooltip on hover). It exists so every screen gets the same reading
+    aid, instead of the analyst having to deduce what each column means.
     """
-    # Padrao CLICAVEL das demais legendas (toggleLegend, fundo e botao de
-    # fechar). Este "?" ficou no padrao antigo de hover quando o CSS passou a
-    # abrir so por clique, e os botoes de Findings e ATT&CK deixaram de abrir
+    # The CLICKABLE pattern of the other legends (toggleLegend, background and close
+    # button). This "?" stayed in the old hover pattern when the CSS started
+    # opening only on click, and the Findings and ATT&CK buttons stopped opening
     # (AUD-032, UX-001).
     fechar = "this.closest('.score-legend-wrapper').classList.remove('open')"
     return ("<span class='score-legend-wrapper'>"
@@ -1570,9 +1570,9 @@ def _report_help(titulo, corpo_html, largura=340):
             % (fechar, largura, fechar, titulo, corpo_html))
 
 
-# Explicacao curta de cada chave de evidencia, para o analista saber "para que
-# serve esta informacao" (pergunta). Chave desconhecida nao ganha
-# tooltip, e isso e honesto: nao inventamos significado.
+# Short explanation of each evidence key, so the analyst knows "what this
+# information is for" (question). An unknown key gets no
+# tooltip, and that is honest: we do not invent meaning.
 _EVIDENCE_HELP = {
     "reference": "O alvo efetivo que o mecanismo dispara: o que de fato roda.",
     "content": "A linha literal encontrada no arquivo: a prova crua.",
@@ -1596,8 +1596,8 @@ _EVIDENCE_HELP = {
     "disk_inode": "Inode do binario no disco agora: se difere, foi trocado.",
 }
 
-# Confianca: cor e explicacao do nivel (contrato, D-022). O selo modula como ler
-# a severidade: uma heuristica critica pede confirmacao antes de conclusao.
+# Confidence: color and explanation of the level (contract, D-022). The badge modulates how to read
+# the severity: a critical heuristic asks for confirmation before a conclusion.
 _CONFIDENCE_STYLE = {
     CONF_CONFIRMED: ("#6bcB77", "fato verificado: o objeto foi lido ou existe"),
     CONF_PROBABLE: ("#ffd166", "forte indicio, coerente, mas nao confirmado"),
@@ -1607,8 +1607,8 @@ _CONFIDENCE_STYLE = {
 
 def _confidence_badge(confidence):
     """
-    Selo de confianca do achado. Quando o coletor nao declarou, um rotulo
-    cinza diz isso (D-020, F-431): nao e selo de certeza nenhuma.
+    Confidence badge of the finding. When the collector did not declare it, a gray
+    label says so (D-020, F-431): it is no certainty badge at all.
     """
     if confidence not in _CONFIDENCE_STYLE:
         return ("<span class='conf-na' title='O coletor nao declarou a confianca "
@@ -1622,19 +1622,19 @@ def _confidence_badge(confidence):
 
 def _custody_line(custody):
     """
-    Linha de custodia: o que foi de fato preservado do artefato, e o que NAO foi.
+    Custody row: what was actually preserved of the artifact, and what was NOT.
 
-    [C-043/D-032] Passou a declarar os limites, e nao so o nivel. Tres coisas
-    tinham que aparecer, porque cada uma muda a leitura da evidencia:
+    [C-043/D-032] It started declaring the limits, and not only the level. Three things
+    had to show, because each one changes the reading of the evidence:
 
-    - o ESCOPO do hash. Um sha256 calculado so sobre o recorte identifica o
-      recorte, nao o objeto. Exibi-lo do mesmo jeito que o hash do objeto
-      inteiro faria o leitor concluir que a amostra esta identificada quando
-      nao esta;
-    - a TRUNCAGEM do recorte, pelo mesmo motivo: recorte cortado em silencio e
-      lido como artefato inteiro (D-020);
-    - o MOTIVO de nao haver aquisicao. "Aquisicao desligada neste agente" e
-      uma resposta; a ausencia muda de significado quando se sabe disso.
+    - the SCOPE of the hash. A sha256 computed only over the excerpt identifies the
+      excerpt, not the object. Showing it the same way as the hash of the whole
+      object would make the reader conclude the sample is identified when
+      it is not;
+    - the TRUNCATION of the excerpt, for the same reason: an excerpt silently cut is
+      read as the whole artifact (D-020);
+    - the REASON there is no acquisition. "Acquisition off on this agent" is
+      an answer; the absence changes meaning when one knows that.
     """
     nivel = custody_level(custody)
     dados = custody if isinstance(custody, dict) else {}
@@ -1695,17 +1695,17 @@ def _custody_line(custody):
 
 def _referral_block(referral):
     """
-    Encaminhamento para analise (C-044; ate a 1.4.0 dizia "a bancada"),
-    VISIVEL no detalhe do achado.
+    Forwarding for analysis (C-044; up to 1.4.0 it said "the bench"),
+    VISIBLE in the finding detail.
 
-    Nao vai em title/tooltip de proposito. A D-028 pede todo encaminhamento
-    DITO, e um texto que so aparece com o mouse em cima nao esta dito: numa lista
-    de dezenas de achados ninguem passa o mouse em cada um para descobrir se
-    havia direcionamento ali.
+    It does not go in title/tooltip on purpose. D-028 asks for every forwarding
+    STATED, and a text that only shows with the mouse over it is not stated: in a list
+    of dozens of findings nobody hovers over each one to find out whether
+    there was a direction there.
 
-    Ausencia tambem e resposta: quando o achado se conclui dentro do alcance da
-    hosts, o bloco simplesmente nao aparece, e isso significa "nao precisa de
-    analise aprofundada", nao "esqueceram de preencher" (D-020).
+    Absence is an answer too: when the finding concludes within reach of the
+    hosts, the block simply does not show, and that means "it needs no
+    deeper analysis", not "they forgot to fill it in" (D-020).
     """
     if not has_referral(referral):
         return ""
@@ -1726,10 +1726,10 @@ def _referral_block(referral):
 
 def _texto_evidencia(valor):
     """
-    [F-267] Valor de evidencia legivel: texto como esta, lista com um item por
-    linha, dicionario como "chave: valor". Ate 2026-10-10 tudo que nao era
-    texto saia como repr() do Python ("[{'bit': 12, 'flag': 'O', ...}]"),
-    visto em 2026-10-10 no achado de kernel tainted.
+    [F-267] Readable evidence value: text as it is, a list with one item per
+    line, a dictionary as "key: value". Until 2026-10-10 everything that was not
+    text came out as Python repr() ("[{'bit': 12, 'flag': 'O', ...}]"),
+    seen on 2026-10-10 in the kernel tainted finding.
     """
     if isinstance(valor, str):
         return valor
@@ -1742,7 +1742,7 @@ def _texto_evidencia(valor):
 
 
 def _evidence_key_html(key):
-    """Chave da evidencia com tooltip explicativo quando conhecida."""
+    """Evidence key with an explanatory tooltip when known."""
     ajuda = _EVIDENCE_HELP.get(key)
     if ajuda:
         return ("<span class='fnd-ev-k' style='cursor:help' title='%s'>%s</span>"
@@ -1750,26 +1750,26 @@ def _evidence_key_html(key):
     return "<span class='fnd-ev-k'>%s</span>" % _esc(key)
 
 
-# [F-242] Alvo de achado que aponta um processo: "pid:1234". Espelha
-# _ALVO_PID de src/collectors/manager.py de proposito: la ele serve a
-# correlacao, aqui serve ao desenho do laudo, e o laudo precisa desenhar o
-# atalho mesmo quando a correlacao nao rodou.
+# [F-242] Target of a finding that points to a process: "pid:1234". It mirrors
+# _ALVO_PID of src/collectors/manager.py on purpose: there it serves the
+# correlation, here it serves drawing the report, and the report needs to draw the
+# shortcut even when the correlation did not run.
 _ALVO_PID_LAUDO = re.compile(r'^pid:(\d+)$')
 
 
 def _pid_nomeado_pelo_achado(finding):
     """
-    O PID que o proprio achado nomeia, quando ele nomeia algum.
+    The PID the finding itself names, when it names one.
 
-    Duas fontes, na mesma ordem usada pela correlacao: o campo `target` no
-    formato "pid:NNNN", que e como os coletores de runtime identificam o
-    objeto, e `evidence["pid"]`.
+    Two sources, in the same order used by the correlation: the `target` field in the
+    "pid:NNNN" format, which is how runtime collectors identify the
+    object, and `evidence["pid"]`.
 
-    Devolve None quando o achado simplesmente nao e sobre um processo. Um
-    achado de kernel, de arquivo ou de hosts nao tem PID, e isso nao e ausencia
-    de dado: e a resposta certa para aquele achado.
+    Returns None when the finding is simply not about a process. A
+    kernel, file or hosts finding has no PID, and that is not an absence
+    of data: it is the right answer for that finding.
 
-    PARAMETER finding: dict de Finding.to_dict.
+    PARAMETER finding: dict from Finding.to_dict.
     """
     alvo = str(finding.get("target") or "")
     encontrado = _ALVO_PID_LAUDO.match(alvo)
@@ -1784,9 +1784,9 @@ def _pid_nomeado_pelo_achado(finding):
 
 def _pids_do_achado(finding):
     """
-    PIDs que levam do achado a arvore: related_pids da correlacao ou, na falta
-    deles, o PID que o proprio achado nomeia. Lista vazia quando o achado nao
-    e sobre processo (resposta certa, e nao dado ausente).
+    PIDs that lead from the finding to the tree: related_pids of the correlation or, lacking
+    them, the PID the finding itself names. An empty list when the finding is not
+    about a process (the right answer, and not missing data).
     """
     related = []
     for p in (finding.get("related_pids") or []):
@@ -1803,10 +1803,10 @@ def _pids_do_achado(finding):
 
 def _tabela_evidencia(valor):
     """
-    [UX-014] Lista de dicionarios (caminhos, modulos, regioes) vira uma
-    mini-tabela com uma coluna por chave, em vez de "chave: valor" emendado
-    numa linha so. Devolve None quando o valor nao tem essa forma; o chamador
-    cai no texto do F-267.
+    [UX-014] A list of dictionaries (paths, modules, regions) becomes a
+    mini table with one column per key, instead of "key: value" joined
+    on a single line. Returns None when the value does not have that form; the caller
+    falls back to the F-267 text.
     """
     if not isinstance(valor, (list, tuple)) or not valor:
         return None
@@ -1833,9 +1833,9 @@ def _tabela_evidencia(valor):
             "<tbody>%s</tbody></table>%s" % (cab, "".join(linhas), resto))
 
 
-# [F-200] Primeira acao com implicacao forense (D-031): o que a acao que o
-# operador tende a tomar DESTROI. Regra do laudo, aplicada no servidor sobre o
-# alvo do achado, sem aumentar o payload do agente.
+# [F-200] First action with a forensic implication (D-031): what the action the
+# operator tends to take DESTROYS. A report rule, applied on the server over the
+# finding target, without growing the agent payload.
 _IMPACTO_DA_ACAO = (
     ("processo",
      "Encerrar o processo apaga a memoria dele, que pode ser a unica copia do "
@@ -1861,7 +1861,7 @@ _IMPACTO_DA_ACAO = (
 
 
 def _impacto_da_acao(finding):
-    """Texto do F-200 para o achado, ou "" quando nao ha acao a ponderar."""
+    """F-200 text for the finding, or "" when there is no action to weigh."""
     if (finding.get("severity") or SEV_INFO) == SEV_INFO:
         return ""
     alvo = str(finding.get("target") or "")
@@ -1886,11 +1886,11 @@ def _impacto_da_acao(finding):
 
 def render_apontamento_aquisicao(findings):
     """
-    [C-046] Quando os indicadores justificam, o laudo DECLARA que o host pede
-    aquisicao de memoria, com o processo e a regiao que motivam. Indicadores:
-    achado de memoria (gravavel e executavel, binario trocado em execucao,
-    biblioteca de local nao confiavel) acima de Low, e processo oculto.
-    Sem indicador, nada e afirmado.
+    [C-046] When the indicators justify it, the report DECLARES that the host calls for
+    memory acquisition, with the process and the region that motivate it. Indicators:
+    a memory finding (writable and executable, binary replaced while running,
+    library from an untrusted location) above Low, and a hidden process.
+    Without an indicator, nothing is stated.
     """
     motivos = []
     for f in findings or []:
@@ -1916,9 +1916,9 @@ def render_apontamento_aquisicao(findings):
         alvo = ("PID " + ", ".join(str(p) for p in pids)) if pids else "processo sem PID no achado"
         reg = (" | regiao: " + ", ".join(regioes)) if regioes else ""
         itens.append("<li><b>%s</b>: %s%s</li>" % (_esc(alvo), _esc(titulo), _esc(reg)))
-    # [UX-037] Bloco retratil: com mais de 3 motivos nasce recolhido, para
-    # nao empurrar os achados para fora da tela. O resumo diz o que fazer e
-    # por que, sem depender de abrir a lista.
+    # [UX-037] Collapsible block: with more than 3 reasons it is born collapsed, so as
+    # not to push the findings off the screen. The summary says what to do and
+    # why, without depending on opening the list.
     n_proc = len(todos_pids)
     return ("<details class='aquisicao-aviso'%s><summary><b>Copiar a memoria antes de "
             "conter</b>: %s com sinal de codigo em memoria (regiao gravavel e executavel, "
@@ -1937,19 +1937,19 @@ def render_apontamento_aquisicao(findings):
 
 def render_findings_panel(findings):
     """
-    Monta a aba Findings: resumo por severidade e a lista ranqueada de achados.
+    Builds the Findings tab: summary by severity and the ranked list of findings.
 
-    Recebe a lista ja serializada (dicts de Finding.to_dict), que e o formato
-    que viaja no payload da captura. Cada item mostra o que foi encontrado, o
-    quanto e grave, QUEM encontrou (source) e a evidencia bruta que sustenta a
-    conclusao, para o analista poder refazer o raciocinio.
+    Receives the already serialized list (dicts from Finding.to_dict), which is the format
+    that travels in the capture payload. Each item shows what was found, how
+    severe it is, WHO found it (source) and the raw evidence that supports the
+    conclusion, so the analyst can redo the reasoning.
     """
     if not findings:
         return ("<div class='fnd-empty'>Nenhum achado foi produzido nesta "
                 "captura. Ausencia aqui e uma leitura, nao uma falha: os "
                 "coletores rodaram e nao encontraram o que procuram.</div>")
 
-    # Resumo por severidade, do mais grave para o menos grave.
+    # Summary by severity, from the most to the least severe.
     counts = {}
     for f in findings:
         sev = f.get("severity", SEV_INFO)
@@ -1964,9 +1964,9 @@ def render_findings_panel(findings):
             f"style='border-color:{SEVERITY_COLORS.get(sev, '#888')}'>"
             f"<b style='color:{SEVERITY_COLORS.get(sev, '#888')}'>{qty}</b> {_esc(sev)}</span>")
 
-    # Ajuda "?" da aba, no mesmo padrao das demais telas. Inclui a legenda de
-    # severidade COM A ACAO esperada do operador (pedido: a
-    # classificacao Critical/High/Low nao dizia o que significa nem o que fazer).
+    # "?" help of the tab, in the same pattern as the other screens. It includes the
+    # severity legend WITH THE ACTION expected from the operator (request: the
+    # Critical/High/Low classification did not say what it means nor what to do).
     ajuda = _report_help(
         "Como ler os achados",
         "<div style='color:#bbb;font-size:11px;line-height:1.6'>"
@@ -1997,12 +1997,12 @@ def render_findings_panel(findings):
         "sendo executado por alguem. Se o processo ja nao estiver nesta "
         "captura, a tela diz isso: e resposta, nao falha.</div>", 420)
 
-    # Legenda dos selos de prioridade, acima deles: sao clicaveis (filtros).
+    # Legend of the priority badges, above them: they are clickable (filters).
     rotulo_prio = ("<div class='fnd-rotulo-prio' style='color:#a0a0a0;font-size:11px;"
                    "margin:0 0 4px'>Prioridade (clique para filtrar):</div>")
     legenda = ""
-    # [F-431] Resumo no topo, como nas abas novas: quanto do caso cada achado
-    # ja liga a processo e a tecnica, e de que coletores ele vem.
+    # [F-431] Summary at the top, as in the new tabs: how much of the case each finding
+    # already ties to a process and a technique, and which collectors it comes from.
     com_proc = sum(1 for f in findings if _pids_do_achado(f))
     tecnicas = set(f.get("technique") for f in findings if f.get("technique"))
     com_tec = sum(1 for f in findings if f.get("technique"))
@@ -2018,13 +2018,13 @@ def render_findings_panel(findings):
             "title='Limpa o filtro de severidade e volta a mostrar todos os "
             "achados desta captura'>Ver todos os niveis</span></div>"
             + ajuda + "</div>" + legenda
-            # [UX-015] Pilula fixa do filtro ativo e aviso de filtro sem item.
+            # [UX-015] Fixed pill of the active filter and notice of a filter without items.
             + "<div class='fnd-filtro-ativo' id='fnd-filtro-ativo' "
               "onclick=\"filterFindings('')\" title='Remove o filtro'></div>"
             + "<div class='fnd-vazio' id='fnd-vazio'></div>"
             + render_apontamento_aquisicao(findings))
 
-    # Lista ordenada: mais grave primeiro (rank), depois titulo, para ser estavel.
+    # Sorted list: most severe first (rank), then title, to be stable.
     ordered = sorted(findings,
                      key=lambda f: (-int(f.get("rank", 0) or 0), str(f.get("title", ""))))
 
@@ -2041,30 +2041,30 @@ def render_findings_panel(findings):
                 tip = f"{technique} - {name}\nTatica: {tactic}\nClique para ver na aba ATT&CK."
             else:
                 tip = f"{technique} (tecnica MITRE ATT&CK). Clique para ver na aba ATT&CK."
-            # Clicavel: pivota para a aba ATT&CK na tecnica, sem abrir/fechar o
-            # achado (stopPropagation). E o acoplamento forte pedido.
+            # Clickable: pivots to the ATT&CK tab on the technique, without opening/closing the
+            # finding (stopPropagation). It is the requested strong coupling.
             tech_html = (f"<span class='fnd-tech' title='{_esc(tip)}' "
                          f"data-tid='{_esc(technique)}' "
                          f"onclick=\"pivotToAttack(this.dataset.tid); event.stopPropagation();\">"
                          f"{_esc(technique)}</span>")
 
-        # Pivo para o runtime. DUAS origens, e a segunda foi o F-242.
+        # Pivot to runtime. TWO origins, and the second was F-242.
         #
-        # 1. related_pids, preenchido pela correlacao quando o CAMINHO
-        #    denunciado pelo achado esta sendo executado por algum processo
-        #    capturado. Responde "a persistencia plantada esta rodando?".
+        # 1. related_pids, filled by the correlation when the PATH
+        #    reported by the finding is being run by some
+        #    captured process. Answers "is the planted persistence running?".
         #
-        # 2. O PID que o proprio achado NOMEIA. Medido em 2026-08-20: o laudo
-        #    servido tinha 5 pivos em 33 cards, e a maioria dos que faltavam
-        #    era justamente a dos achados mais precisos (memoria gravavel-e-
-        #    executavel, processo oculto, divergencia de threads), que dizem o
-        #    PID no proprio alvo. Eles ficavam sem atalho quando a correlacao
-        #    nao rodava ou quando o processo ja nao estava na arvore, que sao
-        #    exatamente os casos em que o perito mais precisa do atalho.
+        # 2. The PID the finding itself NAMES. Measured on 2026-08-20: the
+        #    served report had 5 pivots in 33 cards, and most of the missing ones
+        #    were precisely those of the most precise findings (writable and
+        #    executable memory, hidden process, thread divergence), which state the
+        #    PID in the target itself. They stayed without a shortcut when the correlation
+        #    did not run or when the process was no longer in the tree, which are
+        #    exactly the cases in which the examiner most needs the shortcut.
         #
-        # O pivo nunca mente: quando o PID nao esta na captura, o JS avisa em
-        # tela que o processo nao esta ali e manda procurar no historico. Isso
-        # e resposta, e nao falha, e e a mesma D-020 aplicada ao atalho.
+        # The pivot never lies: when the PID is not in the capture, the JS warns on
+        # screen that the process is not there and sends one to search the history. That
+        # is an answer, and not a failure, and it is the same D-020 applied to the shortcut.
         pivot_html = ""
         related = _pids_do_achado(f)
         if related:
@@ -2076,7 +2076,7 @@ def render_findings_panel(findings):
                           f"title='Leva ao processo na arvore (PID {_esc(pid_list)}). Se ele nao estiver nesta captura, a tela diz isso em vez de falhar em silencio.'>"
                           f"&#9654; {label}</span>")
 
-        # Evidencia bruta, exibida sob demanda (chave: valor).
+        # Raw evidence, shown on demand (key: value).
         ev_rows = []
         for key, value in (f.get("evidence") or {}).items():
             tabela = _tabela_evidencia(value)
@@ -2089,11 +2089,11 @@ def render_findings_panel(findings):
                 text = text[:2000] + " ... [truncated]"
             ev_rows.append(f"<div class='fnd-ev-row'>{_evidence_key_html(key)}"
                            f"<pre class='fnd-ev-v'>{_esc(text)}</pre></div>")
-        # [F-267] Captura de agente anterior a lista de modulos tainted: o
-        # campo nao existe, e a ausencia nao pode parecer "nenhum modulo"
-        # (D-020). Pergunta em 2026-10-10: "nas capturas antigas
-        # deveria mostrar?". Nao: o agente nao registrou isso naquela hora, e
-        # deduzir pelo estado de agora inventaria um fato.
+        # [F-267] Capture from an agent older than the tainted modules list: the
+        # field does not exist, and the absence cannot look like "no module"
+        # (D-020). Question on 2026-10-10: "nas capturas antigas
+        # deveria mostrar?". No: the agent did not record it at that time, and
+        # deducing from the current state would invent a fact.
         evid = f.get("evidence") or {}
         if "taint_bits" in evid and "modulos_com_a_marca" not in evid:
             rotulo, cor, dica = ESTADO_AUSENTE
@@ -2118,11 +2118,11 @@ def render_findings_panel(findings):
         refs_html = (f"<div class='fnd-refs'><b>Referencias:</b> {_esc(', '.join(str(r) for r in refs))}</div>"
                      if refs else "")
 
-        # Confianca (na cabeca, pois modula como ler a severidade) e custodia (no
-        # detalhe, junto da evidencia). Vem do contrato de resposta do achado.
+        # Confidence (in the header, because it modulates how to read the severity) and custody (in the
+        # detail, next to the evidence). They come from the finding response contract.
         conf_html = _confidence_badge(f.get("confidence"))
-        # [UX-035] Alvo (PID, caminho, unit) na primeira linha, a frente do
-        # titulo, como selo: o cartao fecha numa linha so.
+        # [UX-035] Target (PID, path, unit) on the first line, ahead of the
+        # title, as a badge: the card closes in a single line.
         alvo = str(f.get("target") or "")
         alvo_html = (f"<span class='fnd-target' title='Objeto afetado: caminho de arquivo, unit, "
                      f"PID ou usuario. {_esc(alvo)}'>{_esc(alvo)}</span>" if alvo else "")
@@ -2161,19 +2161,19 @@ def render_findings_panel(findings):
 # ------------------------------------------------------------------------------
 _COR_PRIORIDADE = {"imediata": "#ff4d4d", "alta": "#ff8c42", "planejar": "#ffd166",
                    "conferir": "#a0a0a0"}
-# [UX-020] Gravidade da SUSE em pilula, com as cores da escala de severidade.
+# [UX-020] SUSE severity in a pill, with the colors of the severity scale.
 _COR_GRAVIDADE = {"critical": "#ff4d4d", "important": "#ff8c42", "moderate": "#ffd166",
                   "low": "#6bcb77"}
 
 
-# [UX-023] Lugar do link para a pagina de pacotes na aba Vulnerabilidades.
-# Fica vazio no arquivo baixado (a peca nao aponta para o servidor); a tela do
-# servidor troca o marcador pelo link.
+# [UX-023] Place of the link to the packages page in the Vulnerabilities tab.
+# It stays empty in the downloaded file (the piece does not point to the server); the server
+# screen replaces the marker with the link.
 MARCA_LINK_PACOTES = "<span class='si-link-pacotes'></span>"
 
 
 def _pilula(texto, fundo, dica=""):
-    """Pilula colorida com texto escuro; a cor so reforca o texto, que fica."""
+    """Colored pill with dark text; the color only reinforces the text, which stays."""
     return ("<span class='pilula' style='background:%s'%s>%s</span>"
             % (fundo, (" title='%s'" % _esc(dica)) if dica else "", _esc(texto)))
 
@@ -2188,7 +2188,7 @@ _TEXTO_PRIORIDADE = {
 
 
 def pids_escutando(process_tree):
-    """PIDs com socket em escuta nesta captura (sinal 'listening' das sondas)."""
+    """PIDs with a listening socket in this capture (probe 'listening' signal)."""
     return set(pid for pid, node in (getattr(process_tree, "nodes", {}) or {}).items()
                if getattr(node, "listening", None))
 
@@ -2202,9 +2202,9 @@ def _fonte_vuln(entrada):
              .strftime("%Y-%m-%d %H:%M")), _esc((entrada.get("sha256") or "")[:16])))
 
 
-# [UX-043] Rotulo da prioridade na tela e a acao pratica de cada uma; as
-# chaves internas (planejar, conferir) ficam, por compatibilidade com o banco,
-# o CSV e o JSON.
+# [UX-043] Screen label of the priority and the practical action of each one; the
+# internal keys (planejar, conferir) stay, for compatibility with the database,
+# the CSV and the JSON.
 _ROTULO_PRIORIDADE = {"imediata": "Imediata", "alta": "Alta", "planejar": "Planejar patch",
                       "conferir": "Conferir origem"}
 _ACAO_PRIORIDADE = {
@@ -2216,14 +2216,14 @@ _ACAO_PRIORIDADE = {
 
 
 def _pilula_prioridade(prio):
-    """Selo da prioridade com o rotulo da tela e a acao no tooltip."""
+    """Priority badge with the screen label and the action in the tooltip."""
     dica = "%s. %s: %s" % (t(_ACAO_PRIORIDADE.get(prio, "")), t("Criterio"),
                            _TEXTO_PRIORIDADE.get(prio, ""))
     return _pilula(t(_ROTULO_PRIORIDADE.get(prio, prio)), _COR_PRIORIDADE.get(prio, "#a0a0a0"), dica)
 
 
 def _resumo_das_acoes():
-    """[UX-043] Quatro linhas no topo: cada prioridade e a acao pratica."""
+    """[UX-043] Four lines at the top: each priority and its practical action."""
     return ("<div class='vuln-acoes' style='margin:6px 0;font-size:12px'>%s</div>"
             % "".join("<div>%s <span>%s</span></div>"
                       % (_pilula_prioridade(p), _esc(t(_ACAO_PRIORIDADE[p])))
@@ -2234,19 +2234,19 @@ def _linha_vuln(linha, escutando):
     cve = linha.get("cve") or ""
     uso = linha.get("em_uso") or []
     pids = sorted(set(p for u in uso for p in u.get("pids", [])))
-    # [AUD-097] Pacotes da mesma definicao dividem processos: somar "n"
-    # contava o mesmo PID duas vezes. Com a lista inteira, conta a uniao; com
-    # a lista cortada pelo agente, o numero e um piso e o texto diz isso.
+    # [AUD-097] Packages of the same definition share processes: adding "n"
+    # counted the same PID twice. With the whole list, it counts the union; with
+    # the list cut by the agent, the number is a floor and the text says so.
     lista_inteira = all(len(u.get("pids") or []) >= (u.get("n") or 0) for u in uso)
     n_proc = (len(pids) if lista_inteira
               else max([len(pids)] + [u.get("n") or 0 for u in uso]))
-    # Escuta medida pelo agente na captura (todos os servicos em escuta); o
-    # sinal 'listening' das sondas (socket aberto na janela) completa.
+    # Listening measured by the agent in the capture (all listening services); the
+    # probe 'listening' signal (socket opened in the window) completes it.
     enderecos = linha.get("escuta") or []
     rede = bool(enderecos) or bool(set(pids) & escutando)
     apagado = any(u.get("apagado") for u in uso)
     exe = any(u.get("exe") for u in uso)
-    # [AUD-097] Nota 0.0 e dado (nada a explorar), nao ausencia de dado.
+    # [AUD-097] A 0.0 score is data (nothing to exploit), not an absence of data.
     nota = linha.get("cvss4") if linha.get("cvss4") is not None else linha.get("cvss3")
     versao_cvss = ("4.0" if linha.get("cvss4") is not None
                    else ("3.1" if linha.get("cvss3") is not None else ""))
@@ -2268,14 +2268,14 @@ def _linha_vuln(linha, escutando):
     if n_proc:
         uso_txt = "%s%d processo(s)%s" % ("" if lista_inteira else "pelo menos ", n_proc,
                                           (": " + ", ".join(marcas)) if marcas else "")
-        # [AUD-097] Sem PID citado, o botao levaria a lugar nenhum.
+        # [AUD-097] Without a cited PID, the button would lead nowhere.
         if pids:
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"pivotToProcess("
                         "this.dataset.pids); event.stopPropagation();\" title='Leva ao processo "
                         "na arvore (PID %s)'>&#9654; Ver processo</span>"
                         % (_esc(",".join(str(p) for p in pids)),
                            _esc(", ".join(str(p) for p in pids[:5]))))
-            # [F-428] Volta aos achados destes processos.
+            # [F-428] Back to the findings of these processes.
             uso_txt += (" <span class='fnd-pivot' data-pids='%s' onclick=\"filterFindingsByPids("
                         "this.dataset.pids); event.stopPropagation();\" title='Mostra os achados "
                         "destes processos'>&#9664; Ver achados</span>"
@@ -2293,7 +2293,7 @@ def _linha_vuln(linha, escutando):
     epss_txt = ("%.3f <span style='color:#a0a0a0'>(percentil %.2f)</span>"
                 % (epss, linha.get("epss_percentil") or 0) if epss is not None
                 else "<span style='color:#a0a0a0'>sem dado</span>")
-    # [UX-023] data-cve: a pagina de pacotes aponta a linha por #cve=.
+    # [UX-023] data-cve: the packages page points to the row through #cve=.
     return ("<tr class='vuln-linha' data-cve='%s' data-kev='%d' data-uso='%d' data-rede='%d' "
             "data-pids='%s'>"
             "<td>%s</td>"
@@ -2320,9 +2320,9 @@ def _tabela_vuln(linhas, escutando):
 
 def render_vulnerabilidades(resultado, process_tree=None):
     """
-    Aba de vulnerabilidades (C-151) a partir de vulndb.cruzar. Devolve
-    (html, contagem para o rotulo). Quando nao deu para avaliar, diz o motivo e
-    a contagem e None: ausencia de avaliacao nao e "zero vulnerabilidades"
+    Vulnerabilities tab (C-151) from vulndb.cruzar. Returns
+    (html, count for the label). When it could not evaluate, it says the reason and
+    the count is None: absence of evaluation is not "zero vulnerabilities"
     (D-020).
     """
     if not resultado:
@@ -2377,10 +2377,10 @@ def render_vulnerabilidades(resultado, process_tree=None):
 
 
 def _copias_apagadas(lista):
-    """Processos que ainda usam a copia apagada de um arquivo do pacote."""
+    """Processes that still use the deleted copy of a package file."""
     if not lista:
         return ""
-    # [AUD-097] Botao so com PID citado.
+    # [AUD-097] Button only with a cited PID.
     itens = "".join(
         "<div>%s: %d processo(s)%s</div>"
         % (_esc(c.get("pacote")), c.get("n") or 0,
@@ -2396,8 +2396,8 @@ def _copias_apagadas(lista):
 
 def _contagem_de_controles(tid, controles):
     """
-    [F-431] Linha do cartao com quantas defesas e controles a tecnica tem, do
-    cruzamento da aba Controles e Resposta. Sem cruzamento, diz "nao avaliado".
+    [F-431] Card line with how many defenses and controls the technique has, from the
+    crossing of the Controls and Response tab. Without crossing, it says "not evaluated".
     """
     linhas = (controles or {}).get("tecnicas") if isinstance(controles, dict) else None
     linha = next((l for l in (linhas or []) if l.get("tecnica") == tid), None)
@@ -2418,19 +2418,19 @@ def _contagem_de_controles(tid, controles):
 
 def render_attack_panel(findings, controles=None):
     """
-    Monta a aba ATT&CK: legenda das tecnicas presentes NESTA captura.
+    Builds the ATT&CK tab: legend of the techniques present IN THIS capture.
 
-    Um identificador como "T1053.003" nao diz nada a quem le o laudo. Aqui ele
-    ganha nome, tatica e uma explicacao curta. O catalogo e local, porque o
-    relatorio precisa ser legivel offline; o link para o MITRE e um extra para
-    quem tiver conectividade.
+    An identifier like "T1053.003" says nothing to whoever reads the report. Here it
+    gets a name, a tactic and a short explanation. The catalogue is local, because the
+    report needs to be readable offline; the link to MITRE is an extra for
+    whoever has connectivity.
     """
     ids = used_techniques(findings)
     if not ids:
         return ("<div class='fnd-empty'>Nenhuma tecnica ATT&amp;CK foi "
                 "referenciada nesta captura.</div>")
 
-    # Quantos achados citam cada tecnica, para o analista pesar o que investigar.
+    # How many findings cite each technique, so the analyst weighs what to investigate.
     counts = {}
     pids_por_tec = {}
     pior_sev = {}
@@ -2446,9 +2446,9 @@ def render_attack_panel(findings, controles=None):
             if SEVERITY_ORDER.get(sev, 0) > SEVERITY_ORDER.get(pior_sev.get(tech), -1):
                 pior_sev[tech] = sev
 
-    # Ordem canonica do kill chain, para apresentar as taticas na sequencia em
-    # que um ataque as percorre (nao na ordem alfabetica do identificador). E o
-    # que transforma uma lista de etiquetas numa leitura de PROGRESSAO.
+    # Canonical kill chain order, to present the tactics in the sequence in
+    # which an attack goes through them (not in the alphabetical order of the identifier). It is
+    # what turns a list of labels into a reading of PROGRESSION.
     ordem_taticas = ["Initial Access", "Execution", "Persistence",
                      "Privilege Escalation", "Defense Evasion",
                      "Credential Access", "Discovery", "Lateral Movement",
@@ -2478,13 +2478,13 @@ def render_attack_panel(findings, controles=None):
                                   "Este identificador ainda nao esta no catalogo "
                                   "local desta versao. O codigo e valido; o que "
                                   "falta e a legenda.")
-        # Selo de tatica destacado, colorido para leitura rapida do estagio.
+        # Highlighted tactic badge, colored for a quick reading of the stage.
         taticas_selos = ""
         for tac in [x.strip() for x in (tactic or "").split(",") if x.strip()]:
             taticas_selos += ("<span class='atk-tac-badge'>%s</span>"
                               % _esc(tac))
-        # Link de volta: da tecnica para os achados que a citam (acoplamento
-        # bidirecional). So aparece quando ha achados desta captura citando-a.
+        # Link back: from the technique to the findings that cite it (bidirectional
+        # coupling). It only shows when there are findings of this capture citing it.
         back = ""
         if qty:
             back = (f"<span class='atk-back' "
@@ -2492,8 +2492,8 @@ def render_attack_panel(findings, controles=None):
                     f"onclick=\"filterFindingsByTechnique(this.dataset.tid)\" "
                     f"title='Filtra a aba Findings para os {qty} achado(s) que "
                     f"citam esta tecnica'>&#9664; Ver achados</span>")
-        # [C-146] Da tecnica direto aos processos: a tecnica nao carrega PID,
-        # quem carrega e o achado, entao a lista vem dos achados que a citam.
+        # [C-146] From the technique straight to the processes: the technique carries no PID,
+        # the finding does, so the list comes from the findings that cite it.
         pids = pids_por_tec.get(tid) or []
         if pids:
             lista_pids = ",".join(str(p) for p in pids)
@@ -2508,7 +2508,7 @@ def render_attack_panel(findings, controles=None):
             back += ("<span class='atk-semproc' title='Os achados desta tecnica "
                      "sao sobre arquivo, conta ou kernel, e nao sobre um "
                      "processo'>achados sem processo</span>")
-        # [F-428] Da tecnica para a resposta e os controles que a mitigam.
+        # [F-428] From the technique to the response and the controls that mitigate it.
         back += (f"<span class='atk-back' data-tid='{_esc(tid)}' "
                  f"onclick=\"pivotToControls(this.dataset.tid)\" "
                  f"title='Resposta (D3FEND) e controles que mitigam esta tecnica'>"
@@ -2550,8 +2550,8 @@ def render_attack_panel(findings, controles=None):
              "As descricoes ficam locais, para o relatorio ser legivel offline.</span>"
              + ajuda + "</div>")
 
-    # [F-431] Resumo e matriz compacta: as taticas na ordem do kill chain, com
-    # as tecnicas desta captura em cada coluna. Clicar leva ao cartao.
+    # [F-431] Summary and compact matrix: the tactics in kill chain order, with
+    # the techniques of this capture in each column. Clicking leads to the card.
     por_tatica = {}
     for tid in ids:
         info = describe(tid)
@@ -2559,7 +2559,7 @@ def render_attack_panel(findings, controles=None):
             por_tatica.setdefault(tac, []).append(tid)
     colunas = sorted(por_tatica, key=lambda t: (ordem_taticas.index(t)
                                                 if t in ordem_taticas else 99, t))
-    # [UX-035] Legenda curta logo acima dos quadradinhos.
+    # [UX-035] Short legend right above the small squares.
     legenda = ("<div class='atk-legenda'>Cada coluna e uma tatica, na ordem do kill chain; "
                "cada quadrado e uma tecnica citada pelos achados. A cor da borda e a pior "
                "severidade entre esses achados: <span style='color:%s'>Critical</span>, "
@@ -2590,29 +2590,29 @@ def render_attack_panel(findings, controles=None):
              "de <a href='https://attack.mitre.org/' target='_blank' "
              "rel='noopener noreferrer'>attack.mitre.org</a>. A versao do ATT&amp;CK de cada "
              "verbete nao e registrada no catalogo local (src/core/attack.py).</div></details>")
-    # [F-444] Explicacao no topo, recolhida; o conteudo segue na ordem.
+    # [F-444] Explanation at the top, collapsed; the content follows in order.
     return (intro + fonte + resumo + matriz + "<div class='atk-list'>" + "".join(rows)
             + "</div>")
 
 
-# [F-281] Desvio a partir do qual o relatorio avisa. Abaixo de 1 s e ruido de
-# sincronizacao; a Linha do tempo usa o mesmo limite para o icone do relogio.
+# [F-281] Offset from which the report warns. Below 1 s it is
+# synchronization noise; the Timeline uses the same limit for the clock icon.
 DESVIO_RELOGIO_AVISO_S = 1.0
 
 
 def linha_desvio_relogio(inventory):
     """
-    Aviso do desvio do relogio do host, para o canto do relatorio.
+    Host clock offset warning, for the corner of the report.
 
-    O horario do relatorio e o do RELOGIO DO HOST. Ate 2026-11-20 o desvio
-    medido so aparecia como icone na Linha do tempo, e quem lia o relatorio
-    datava o material sem saber que aquele relogio estava errado (referencia: o
-    HexisForensics escreve o desvio por extenso e o leva ao laudo). Desvio nao
-    medido tambem e dito: ausencia de medida nao e desvio zero.
+    The report time is that of the HOST CLOCK. Until 2026-11-20 the measured
+    offset only showed as an icon in the Timeline, and whoever read the report
+    dated the material without knowing that clock was wrong (reference:
+    HexisForensics writes the offset in full and carries it to the report). An unmeasured offset
+    is stated too: absence of measurement is not zero offset.
 
-    PARAMETER inventory: captura decifrada; usa clock_offset e clock_measured,
-              que o servidor acrescenta a partir do ultimo valor do agente.
-    Devolve HTML; vazio so quando a captura nao traz a medida.
+    PARAMETER inventory: decrypted capture; uses clock_offset and clock_measured,
+              which the server adds from the last value of the agent.
+    Returns HTML; empty only when the capture does not carry the measurement.
     """
     if "clock_measured" not in inventory:
         return ""
@@ -2624,8 +2624,8 @@ def linha_desvio_relogio(inventory):
     except (TypeError, ValueError):
         return ""
     if abs(off) < DESVIO_RELOGIO_AVISO_S:
-        # Medido e dentro da margem tambem e dito: vazio confundia "conferido e
-        # certo" com "nada a dizer" (D-020).
+        # Measured and within the margin is stated too: empty confused "checked and
+        # right" with "nothing to say" (D-020).
         return ("<br><span style='color:#a0a0a0'>relogio do host conferido "
                 "(desvio abaixo de %d s)</span>" % DESVIO_RELOGIO_AVISO_S)
     sentido = "adiantado" if off > 0 else "atrasado"
@@ -2655,12 +2655,12 @@ def format_duracao_curta(segundos):
 
 def render_custodia_da_captura(dados):
     """
-    [C-160] Custodia da captura inteira: digest, elo com a anterior, impressao
-    da chave, evento de identidade e o que o servidor conferiu na gravacao.
+    [C-160] Custody of the whole capture: digest, link to the previous one, key
+    fingerprint, identity event and what the server checked at write time.
 
-    Destaca o que importa para a peca: elo quebrado, cadeia reiniciada, chave
-    nova ou trocada, conteudo divergente. Relatorio gerado fora do servidor
-    (sem estes dados) nao ganha o bloco.
+    Highlights what matters for the piece: broken link, restarted chain, new
+    or replaced key, divergent content. A report generated outside the server
+    (without these data) does not get the block.
     """
     if not isinstance(dados, dict):
         return ""
@@ -2673,8 +2673,8 @@ def render_custodia_da_captura(dados):
     problemas = chk.get("problemas") or []
     evento = reg.get("agent_key_event")
     alerta = bool(problemas) or evento == "created"
-    # Sem conferencia na gravacao nao ha o que chamar de "sem problema": verde
-    # so quando houve conferencia e ela nao achou nada (D-020, AUD-057).
+    # Without a check at write time there is nothing to call "no problem": green
+    # only when there was a check and it found nothing (D-020, AUD-057).
     cor = ("#ff4d4d" if problemas else "#ffd166" if alerta
            else "#6bcB77" if chk else "#999")
     linhas = [
@@ -2716,8 +2716,8 @@ def render_custodia_da_captura(dados):
 
 def render_escalada(esc):
     """
-    [F-241] Faixa da captura disparada por gatilho: qual regra, que evento,
-    a posicao na cadeia e se o teto foi atingido.
+    [F-241] Band of a capture fired by a trigger: which rule, which event,
+    the position in the chain and whether the ceiling was reached.
     """
     if not isinstance(esc, dict) or not esc:
         return ""
@@ -2740,8 +2740,8 @@ def render_escalada(esc):
 
 def _contador_de_findings(acima_de_info, so_info):
     """
-    [UX-043] Contador da aba Findings, com o tooltip dizendo que ele soma so os
-    achados acima de Info e quantos registros Info ficaram de fora.
+    [UX-043] Counter of the Findings tab, with the tooltip saying it sums only the
+    findings above Info and how many Info records were left out.
     """
     if not acima_de_info:
         return ""
@@ -2755,9 +2755,9 @@ MAX_REGISTROS_NA_TELA = 200
 
 def _celula_pid_fora_da_janela(pid, pids_da_arvore):
     """
-    [UX-043] PID de um evento fora da janela: link para a aba Processes quando
-    o processo esta na arvore da captura; "PID n (encerrado)" quando ja tinha
-    terminado; o numero puro quando a arvore nao foi informada.
+    [UX-043] PID of an event outside the window: link to the Processes tab when
+    the process is in the capture tree; "PID n (encerrado)" when it had already
+    ended; the bare number when the tree was not provided.
     """
     if pid in (None, ""):
         return ""
@@ -2774,13 +2774,13 @@ def _celula_pid_fora_da_janela(pid, pids_da_arvore):
 
 def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     """
-    [F-241, C-155] O que as sondas viram fora da janela desde a captura
-    anterior. Sem o bloco (agente antigo ou modo captura), diz que nao foi
-    observado, que e diferente de nada ter acontecido (D-020).
+    [F-241, C-155] What the probes saw outside the window since the previous
+    capture. Without the block (old agent or capture mode), it says it was not
+    observed, which is different from nothing having happened (D-020).
 
-    PARAMETER pids_da_arvore: PIDs (texto) presentes na arvore da captura,
-              para o PID de cada evento virar link (UX-043); None mantem o
-              numero puro.
+    PARAMETER pids_da_arvore: PIDs (text) present in the capture tree,
+              so the PID of each event becomes a link (UX-043); None keeps the
+              bare number.
     """
     perda = ""
     try:
@@ -2822,9 +2822,9 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Quando</th><th>Evento</th>"
               "<th>PID</th><th>Processo</th><th>Alvo</th></tr></thead><tbody>%s"
               "</tbody></table>" % linhas) if linhas else ""
-    # D-044: recolhido por padrao, aberto so com evento de gatilho. A auditoria
-    # (AUD-103, 2026-11-27) pediu sempre recolhido; fica a decisao vigente ate
-    # nova decisao.
+    # D-044: collapsed by default, opened only with a trigger event. The audit
+    # (AUD-103, 2026-11-27) asked for always collapsed; the current decision stays until
+    # a new decision.
     return ("<details style='border-left:3px solid %s;padding:4px 10px;margin:6px 0;"
             "font-size:12px'%s><summary>Fora da janela (modo %s): %d evento(s) de "
             "seguranca, %d com gatilho, de %s a %s.%s</summary>%s%s</details>"
@@ -2838,11 +2838,11 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
 
 def render_desfecho_coletores(desfecho):
     """
-    [F-282] Linha que diz quais coletores rodaram nesta captura.
+    [F-282] Line that says which collectors ran in this capture.
 
-    So aparece com destaque quando algum falhou ou nao rodou: a ausencia de
-    achado de um coletor que falhou nao e "nada encontrado". Captura
-    anterior a este registro diz que o desfecho nao foi registrado.
+    It only shows highlighted when some failed or did not run: the absence of a
+    finding from a collector that failed is not "nothing found". A capture
+    older than this record says the outcome was not recorded.
     """
     if desfecho is None:
         return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>"
@@ -2851,7 +2851,7 @@ def render_desfecho_coletores(desfecho):
     ruins = [d for d in desfecho if d.get("situacao") != "concluido"]
     texto = "Coletores nesta captura: %d concluido(s)" % len(ok)
     if not ruins:
-        # [UX-028] Recolhido, com o resumo de uma linha: so abre se pedido.
+        # [UX-028] Collapsed, with the one-line summary: it only opens if asked.
         return ("<details class='blk-coletores' style='color:#a0a0a0;font-size:11px;"
                 "margin:4px 0'><summary>%s, nenhuma falha.</summary><div>%s</div></details>"
                 % (_esc(texto), _esc(", ".join(d.get("coletor", "?") for d in ok))))
@@ -2873,8 +2873,8 @@ NOME_DO_MOTOR = {"core": "CO-RE (libbpf)", "bcc": "BCC"}
 
 def render_mecanismos(deteccao):
     """
-    [C-122] Versao do conjunto de mecanismos de deteccao e de cada modulo,
-    ao lado do motor: quem reproduzir a analise sabe o que a produziu.
+    [C-122] Version of the set of detection mechanisms and of each module,
+    next to the engine: whoever reproduces the analysis knows what produced it.
     """
     if not isinstance(deteccao, dict) or not deteccao.get("versao"):
         return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>"
@@ -2890,10 +2890,10 @@ def render_mecanismos(deteccao):
 
 def render_conformidade(bloco):
     """
-    [C-060 a C-066] Avaliacao do OpenSCAP levada por esta captura: perfil,
-    conteudo, resultado por regra, regras violadas vistas em execucao, ARF
-    guardado no host e os scripts de correcao gerados pelo OpenSCAP (baixados
-    na tela de conformidade do servidor; a ferramenta nao os executa).
+    [C-060 to C-066] OpenSCAP evaluation carried by this capture: profile,
+    content, per-rule result, violated rules seen running, ARF
+    kept on the host and the remediation scripts generated by OpenSCAP (downloaded
+    on the server compliance screen; the tool does not run them).
     """
     if not isinstance(bloco, dict):
         return ""
@@ -2958,8 +2958,8 @@ def render_conformidade(bloco):
             _esc(oval.get("arquivo") or ""),
             _esc(oval.get("motivo") or "%s definicao(oes) verdadeira(s)"
                  % oval.get("total_verdadeiras", 0))))
-    # [UX-028] Recolhido como os outros blocos, com o resumo no titulo; abre
-    # sozinho quando ha regra violada vista em execucao.
+    # [UX-028] Collapsed like the other blocks, with the summary in the title; it opens
+    # by itself when there is a violated rule seen running.
     resumo = ("Conformidade (OpenSCAP): perfil %s, %s"
               % (_esc((perfil or {}).get("id")), _esc(contagem or "nenhuma regra")))
     return ("<details class='blk-conformidade'%s style='%s'><summary>%s</summary>%s%s%s"
@@ -2970,9 +2970,9 @@ def render_conformidade(bloco):
 
 def render_motor_das_sondas(motor, comparacao=None):
     """
-    [D-051, F-454] Linha com o motor de sondas que fez a captura e o motivo,
-    e, no modo comparar, a contagem de eventos de cada motor por tipo.
-    Captura anterior ao registro diz isso.
+    [D-051, F-454] Line with the probe engine that made the capture and the reason,
+    and, in compare mode, the count of events of each engine per type.
+    A capture older than the record says so.
     """
     if not isinstance(motor, dict):
         return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>"
@@ -2998,17 +2998,17 @@ def render_motor_das_sondas(motor, comparacao=None):
            _esc(NOME_DO_MOTOR.get(comparacao.get("secundario"), "secundario")), linhas))
 
 
-# [F-233, D-034] Nome do script do cenario de teste. E a UNICA coisa do
-# cenario mapeada diretamente: o aviso diz que ele rodava, e nao separa quais
-# achados vieram dele (se separasse, a afericao seria circular).
+# [F-233, D-034] Name of the test scenario script. It is the ONLY thing of the
+# scenario mapped directly: the notice says it was running, and does not separate which
+# findings came from it (if it did, the assessment would be circular).
 NOME_DO_CENARIO = "chaos_maker"
 
 
 def aviso_cenario_em_execucao(process_tree):
     """
-    Faixa no topo do laudo quando um processo do chaos_maker estava vivo na
-    captura, rodado pelo painel ou a mao. O laudo de laboratorio deixa de ser
-    indistinguivel de um laudo de host em uso.
+    Band at the top of the report when a chaos_maker process was alive in the
+    capture, run from the panel or by hand. A lab report is no longer
+    indistinguishable from the report of a host in use.
     """
     pids = []
     for pid, node in (getattr(process_tree, "nodes", {}) or {}).items():
@@ -3026,8 +3026,8 @@ def aviso_cenario_em_execucao(process_tree):
 
 def aviso_cenario_encerrado(janela):
     """
-    [C-153] Cenario que nao esta mais vivo, mas foi visto pelo agente ha pouco:
-    a captura pode trazer os artefatos dele sem o processo, e o relatorio diz.
+    [C-153] A scenario that is no longer alive, but was seen by the agent recently:
+    the capture may carry its artifacts without the process, and the report says so.
     """
     if not isinstance(janela, dict) or janela.get("ativo_agora") or not janela.get("visto_ate"):
         return ""
@@ -3044,9 +3044,9 @@ def aviso_cenario_encerrado(janela):
 
 def resumo_do_inventario(inventory):
     """
-    [UX-017] Linha unica que descreve o inventario recolhido: SO, kernel,
-    discos e interfaces. Campo sem dado aparece como "nao informado", e nao
-    some (D-020).
+    [UX-017] A single line that describes the collected inventory: OS, kernel,
+    disks and interfaces. A field without data shows as "nao informado", and does not
+    vanish (D-020).
     """
     os_d = inventory.get("os") or {}
     net = inventory.get("net") or {}
@@ -3069,11 +3069,11 @@ def generate_report(inventory, process_tree, output_file, version,
     """
     Full Static HTML Generator.
 
-    detalhe_so_com_sinal: visualizacao reduzida da tela (F-236). Quem gera
-    arquivo para anexar nunca liga esta opcao.
+    detalhe_so_com_sinal: reduced view of the screen (F-236). Whoever generates
+    a file to attach never turns this option on.
     """
-    # [F-480] Achado com molde (titulo e descricao) no idioma do pedido; o
-    # inventario recebido nao muda.
+    # [F-480] A finding with a template (title and description) in the request language; the
+    # received inventory does not change.
     if isinstance(inventory, dict) and inventory.get('findings'):
         inventory = dict(inventory, findings=achados_no_idioma(inventory['findings']))
     try:
@@ -3085,11 +3085,11 @@ def generate_report(inventory, process_tree, output_file, version,
         rows = render_process_rows(process_tree, mounts,
                                    so_com_sinal=detalhe_so_com_sinal)
 
-        # Achados normalizados capturados junto com a arvore (persistencia hoje,
-        # demais fontes conforme forem implementadas).
+        # Normalized findings captured together with the tree (persistence today,
+        # other sources as they are implemented).
         findings = inventory.get('findings', []) or []
-        # [F-361] Captura de cenario: a afericao do termometro vem antes de
-        # tudo, porque e a resposta que essa captura existe para dar.
+        # [F-361] Scenario capture: the thermometer assessment comes before
+        # everything, because it is the answer this capture exists to give.
         from src.core.cenario import aferir, render_aferimento
         findings_html = (
             render_escalada(inventory.get('escalation'))
@@ -3105,39 +3105,39 @@ def generate_report(inventory, process_tree, output_file, version,
             + render_mecanismos(inventory.get('detections'))
             + render_conformidade(inventory.get('scap'))
             + render_findings_panel(findings))
-        # Contagem de achados que exigem atencao, exibida na propria aba.
+        # Count of findings that require attention, shown on the tab itself.
         actionable = sum(1 for f in findings if f.get('severity') != SEV_INFO)
         findings_badge = _contador_de_findings(actionable, len(findings) - actionable)
-        # Quantas tecnicas ATT&CK distintas esta captura cita, no rotulo da aba.
+        # How many distinct ATT&CK techniques this capture cites, in the tab label.
         n_tec = len(used_techniques(findings))
-        # [F-029] Rotulo "ATT&CK (N tecnicas)", decidido em
-        # 2026-11-23; zero tambem aparece, porque e resposta.
-        # [AUD-215] Sem entidade acentuada: o texto passa pelo catalogo.
+        # [F-029] Label "ATT&CK (N tecnicas)", decided on
+        # 2026-11-23; zero shows too, because it is an answer.
+        # [AUD-215] No accented entity: the text goes through the catalogue.
         attack_badge = ("<span class='tab-count-txt'>%s</span>"
                         % _esc(t("(%d tecnica)" if n_tec == 1 else "(%d tecnicas)") % n_tec))
 
         html = HTML_TEMPLATE.format(
             LANG=lang_html(),
             VERSION=version,
-            # Favicon e simbolo embutidos: o relatorio abre sem rede.
+            # Embedded favicon and symbol: the report opens without network.
             ICONE=marca.link_icone_embutido(),
             SIMBOLO=marca.simbolo(),
-            # [F-235] O canto do laudo mostrava so o nome curto. A tela
-            # Manager ja exibe o FQDN, e o laudo, que e a peca que sai
-            # daqui, nao pode identificar o host com menos precisao que o
-            # painel. Quando nao ha dominio configurado, o nome curto
-            # continua sendo a resposta certa.
-            # [SEC-002] Nome e horario vem do host analisado: escapados.
+            # [F-235] The report corner showed only the short name. The
+            # Manager screen already shows the FQDN, and the report, which is the piece that leaves
+            # here, cannot identify the host with less precision than the
+            # panel. When there is no configured domain, the short name
+            # remains the right answer.
+            # [SEC-002] Name and time come from the analyzed host: escaped.
             HOSTNAME=_esc(inventory['os'].get('fqdn')
                           or inventory['os']['hostname']),
             TIMESTAMP=(_esc(inventory['generated'])
                        + linha_desvio_relogio(inventory)),
             CSS_BLOCK=CSS_BASE,
-            # [F-219] O nucleo do arraste de colunas entra AQUI, dentro do
-            # <script> que o template ja tem, em vez de virar um placeholder
-            # novo. Placeholder novo obriga todo teste que monta o template a
-            # mao a ser atualizado junto, e foi exatamente isso que dois testes
-            # acusaram na primeira tentativa.
+            # [F-219] The column drag core goes in HERE, inside the
+            # <script> the template already has, instead of becoming a new
+            # placeholder. A new placeholder forces every test that builds the template by
+            # hand to be updated along, and that is exactly what two tests
+            # flagged on the first attempt.
             JS_BLOCK=(JS_BLOCK + _JS_COLUNAS_CORE
                       + "\n    // Auto-start check handled by main.py injection or manual call"),
             LEGEND_HTML=LEGEND_HTML,
@@ -3152,9 +3152,9 @@ def generate_report(inventory, process_tree, output_file, version,
             ATTACK_BADGE=attack_badge,
             TABLE_ROWS=rows
         )
-        # [UX-017] Resumo do inventario ao lado do controle de recolher. Por
-        # substituicao, e nao placeholder novo: os testes que montam o
-        # template a mao continuam validos.
+        # [UX-017] Inventory summary next to the collapse control. By
+        # substitution, and not a new placeholder: the tests that build the
+        # template by hand stay valid.
         html = html.replace('<span id="inv-rotulo">',
                             resumo_do_inventario(inventory) + '<span id="inv-rotulo">', 1)
         aviso_cen = (aviso_cenario_em_execucao(process_tree)
@@ -3165,7 +3165,7 @@ def generate_report(inventory, process_tree, output_file, version,
         html = _com_aba_de_coleta(html, inventory)
         html = _com_aba_de_controles(html, inventory)
         html = _com_dicionario_de_sinais(html)
-        # [Rodada I] Rotulos pelo catalogo de idioma; dado da coleta fica como veio.
+        # Labels through the language catalogue; collection data stays as it came.
         from src.core.i18n import traduzir_html
         html = traduzir_html(html)
         with open(output_file, "w", encoding="utf-8") as f:
@@ -3183,10 +3183,10 @@ _ANCORA_PAINEL_PROCESSOS = '<div class="table-container panel-hidden" data-panel
 
 def _com_aba_de_vulnerabilidades(html, inventory, process_tree):
     """
-    [C-151] Aba "Vulnerabilidades" antes da ATT&CK, por substituicao: sem
-    placeholder novo no template, os testes que o montam a mao continuam
-    validos. O rotulo traz a contagem, ou "nao avaliado" quando o cruzamento
-    nao rodou (D-020: nao avaliado nao e zero).
+    [C-151] "Vulnerabilidades" tab before ATT&CK, by substitution: without a
+    new placeholder in the template, the tests that build it by hand stay
+    valid. The label carries the count, or "not evaluated" when the crossing
+    did not run (D-020: not evaluated is not zero).
     """
     conteudo, contagem = render_vulnerabilidades(inventory.get("vulnerabilidades"),
                                                  process_tree)
@@ -3203,19 +3203,19 @@ def _com_aba_de_vulnerabilidades(html, inventory, process_tree):
 
 
 # ------------------------------------------------------------------------------
-# [C-183] ABA COLETA E CUSTODIA
+# [C-183] COLLECTION AND CUSTODY TAB
 # ------------------------------------------------------------------------------
 _COR_ESTADO_COLETA = {"atendido": "#6bcB77", "com problema": "#ff4d4d",
                       "atencao": "#ffd166", "nao medido": "#a0a0a0"}
 
 
 def _pilula_coleta(estado):
-    """[UX-043] Selo do estado de coleta, no idioma da tela (td nao se traduz)."""
+    """[UX-043] Collection state badge, in the screen language (td is not translated)."""
     return _pilula(t(estado), _COR_ESTADO_COLETA.get(estado, "#a0a0a0"))
 
 
 def _rotulo_aba_coleta(problemas, avisos):
-    """[UX-043] Rotulo da aba: problemas e avisos contados em separado."""
+    """[UX-043] Tab label: problems and warnings counted separately."""
     partes = []
     if problemas:
         partes.append(t("%d com problema") % problemas)
@@ -3226,9 +3226,9 @@ def _rotulo_aba_coleta(problemas, avisos):
 
 def render_coleta_e_custodia(data):
     """
-    Cada requisito de coleta e custodia (standards.REQUISITOS_DE_COLETA)
-    medido nesta captura, com as normas que o pedem e o trecho lido. Devolve
-    (html, requisitos com problema, requisitos em atencao).
+    Each collection and custody requirement (standards.REQUISITOS_DE_COLETA)
+    measured in this capture, with the standards that ask for it and the excerpt read. Returns
+    (html, requirements with a problem, requirements in attention).
     """
     from src.core import standards
     linhas = standards.avaliar_coleta(data)
@@ -3253,8 +3253,8 @@ def render_coleta_e_custodia(data):
             "coleta e custodia: o que cada uma pede e o que a captura registrou. Nao e "
             "declaracao de conformidade juridica; os requisitos administrativos, fisicos "
             "e de procedimento humano ficam fora do que o agente mede.</div>"
-            # [UX-021] Normas no topo, recolhidas, como "Fontes e criterio" da
-            # aba Vulnerabilidades; no rodape ficavam fora da vista.
+            # [UX-021] Standards at the top, collapsed, like "Fontes e criterio" of the
+            # Vulnerabilities tab; in the footer they were out of view.
             "<details class='det-recolhido'><summary>Normas e base de cada uma (%d)</summary>"
             "<div class='list-box'>%s</div></details>"
             "<table class='fnd-ev-tab coleta-tab'><thead><tr><th>Requisito</th><th>Estado</th>"
@@ -3268,7 +3268,7 @@ _ANCORA_ABA_ATTACK_COLETA = '<span class="tab" data-tab="attack"'
 
 
 def _com_aba_de_coleta(html, inventory):
-    """[C-183] Aba "Coleta e Custodia" antes da ATT&CK, por substituicao."""
+    """[C-183] "Coleta e Custodia" tab before ATT&CK, by substitution."""
     if (_ANCORA_ABA_ATTACK_COLETA not in html
             or _ANCORA_PAINEL_PROCESSOS not in html):
         return html
@@ -3295,32 +3295,32 @@ _TEXTO_DO_ESTADO = {"nao avaliado": "nao avaliado: base nao guardada no servidor
 
 
 def _lista_ou_estado(itens, estado, formato, mae=False):
-    """Itens formatados, ou a frase do estado quando nao ha ligacao (D-020)."""
+    """Formatted items, or the state sentence when there is no link (D-020)."""
     if not itens:
         return "<span class='probe-sig'>%s</span>" % _esc(
             _TEXTO_DO_ESTADO.get(estado, estado or "nao avaliado"))
-    # [F-430] Um item por linha: a lista corrida com ";" nao se lia.
+    # [F-430] One item per line: the run-on list with ";" could not be read.
     texto = "".join("<div class='ctl-item'>%s</div>" % formato(i) for i in itens)
     if mae:
         texto += "<div class='probe-sig'>(pela tecnica-mae)</div>"
     return texto
 
 
-# [UX-043] Bloco operacional do cartao: as acoes do D3FEND agrupadas pelo
-# que o operador faz. As demais taticas (Model, Deceive, Restore) entram em
-# "Outras", com o nome da tatica.
+# [UX-043] Operational block of the card: the D3FEND actions grouped by
+# what the operator does. The other tactics (Model, Deceive, Restore) go into
+# "Outras", with the tactic name.
 _GRUPO_OPERACIONAL = (("Detect", "Detectar"), ("Isolate", "Isolar"),
                       ("Harden", "Endurecer"), ("Evict", "Remover"))
 
 
 def _bloco_operacional(taticas, tid):
-    """[UX-043] Acoes do D3FEND pelo nome legivel, por grupo, e a volta aos achados."""
+    """[UX-043] D3FEND actions by readable name, per group, and the way back to the findings."""
     grupos = dict(_GRUPO_OPERACIONAL)
     linhas = []
     for tatica, rotulo in _GRUPO_OPERACIONAL:
         nomes = sorted(set(v[0] for v in (taticas.get(tatica) or {}).values() if v[0]))
         if nomes:
-            # Nome oficial do D3FEND entre parenteses; em ingles o rotulo ja e ele.
+            # Official D3FEND name in parentheses; in English the label is already it.
             texto = t(rotulo)
             if texto != tatica:
                 texto = "%s (%s)" % (texto, tatica)
@@ -3343,12 +3343,12 @@ def _bloco_operacional(taticas, tid):
 
 
 def _bloco_da_tecnica(linha, subcategorias):
-    """Um bloco por tecnica: resposta, controles e o que vem pelo CSF 2.0."""
+    """One block per technique: response, controls and what comes through CSF 2.0."""
     tid = linha.get("tecnica") or ""
     info = describe(tid)
     nome = info[0] if info else ""
-    # Uma tecnica defensiva por tatica, com os artefatos juntos: o D3FEND
-    # devolve uma ligacao por artefato, e a lista repetia o mesmo nome.
+    # One defensive technique per tactic, with the artifacts together: D3FEND
+    # returns one link per artifact, and the list repeated the same name.
     taticas = {}
     for item in linha.get("d3fend") or []:
         por_def = taticas.setdefault(item[2] or "-", {})
@@ -3357,8 +3357,8 @@ def _bloco_da_tecnica(linha, subcategorias):
         if artefato and artefato not in artefatos:
             artefatos.append(artefato)
     if taticas:
-        # [F-430] Taticas na ordem da matriz do D3FEND, cada uma com o que ela
-        # quer dizer; uma tecnica defensiva por linha.
+        # [F-430] Tactics in the order of the D3FEND matrix, each with what it
+        # means; one defensive technique per line.
         from src.core.controls import TATICAS_D3FEND
         ordem = [t for t, _s in TATICAS_D3FEND]
         sentido = dict(TATICAS_D3FEND)
@@ -3388,7 +3388,7 @@ def _bloco_da_tecnica(linha, subcategorias):
     elif csf is None:
         via_csf = "<span class='probe-sig'>nao avaliado: depende do SP 800-53 e do NIST OLIR</span>"
     elif not csf and linha.get("nist_estado") == "sem controle publicado":
-        # [AUD-100] Sem controle ligado nao ha subcategoria a procurar.
+        # [AUD-100] Without a linked control there is no subcategory to look for.
         via_csf = ("<span class='probe-sig'>o SP 800-53 cita a tecnica sem controle ligado, "
                    "logo sem caminho ao CSF 2.0</span>")
     elif not csf:
@@ -3404,9 +3404,9 @@ def _bloco_da_tecnica(linha, subcategorias):
                    % (len(csf), len(linha.get("iso27001") or []), len(linha.get("pci") or []),
                       subs, _esc("; ".join(linha.get("iso27001") or [])) or "-",
                       _esc("; ".join(linha.get("pci") or [])) or "-"))
-    # [F-428] Volta aos achados da tecnica e a ela na aba ATT&CK.
-    # [UX-021] Os botoes ficam no resumo do cartao recolhivel: preventDefault
-    # impede que o clique no botao abra ou feche o cartao.
+    # [F-428] Back to the findings of the technique and to it in the ATT&CK tab.
+    # [UX-021] The buttons sit in the summary of the collapsible card: preventDefault
+    # keeps a click on the button from opening or closing the card.
     volta = ("<div class='fnd-nav'><span class='fnd-pivot' data-tid='%s' "
              "onclick=\"filterFindingsByTechnique(this.dataset.tid); event.preventDefault(); "
              "event.stopPropagation();\" "
@@ -3419,12 +3419,12 @@ def _bloco_da_tecnica(linha, subcategorias):
     contagem = ("D3FEND %d &middot; NIST %d &middot; CIS %d &middot; CSF %d"
                 % (n_def, len(linha.get("nist") or []), len(linha.get("cis") or []),
                    len(csf or [])))
-    # [UX-020] Um cartao por tecnica: cabecalho com a tecnica e os botoes,
-    # grade de duas colunas (resposta de um lado, controles do outro).
-    # [UX-021] Recolhido: o resumo de uma linha traz a tecnica, as contagens
-    # e os botoes; o salto de outra aba abre o cartao (pivotToControls).
-    # [UX-043] Dentro do cartao: o bloco operacional aberto; o detalhe por
-    # tatica e as normas ficam num <details> recolhido.
+    # [UX-020] One card per technique: header with the technique and the buttons,
+    # two-column grid (response on one side, controls on the other).
+    # [UX-021] Collapsed: the one-line summary carries the technique, the counts
+    # and the buttons; a jump from another tab opens the card (pivotToControls).
+    # [UX-043] Inside the card: the operational block open; the per-tactic detail
+    # and the standards stay in a collapsed <details>.
     return ("<details class='ctl-card' id='ctl-%s'><summary class='ctl-cab'><b>%s</b> "
             "<span class='ctl-nome'>%s</span><span class='ctl-conta'>%s</span>%s</summary>"
             "%s<details class='det-recolhido ctl-normas'><summary>%s</summary>"
@@ -3443,8 +3443,8 @@ def _bloco_da_tecnica(linha, subcategorias):
 
 def _como_usar_controles(agent_uuid=None):
     """
-    [UX-043] Faixa "Como usar esta aba" e, com o relatorio servido pelo
-    painel (http ou https), o atalho para a matriz de controles do host.
+    [UX-043] "Como usar esta aba" band and, with the report served by the
+    panel (http or https), the shortcut to the host controls matrix.
     """
     faixa = ("<div class='vuln-cab ctl-como-usar'><b>%s</b> %s</div>"
              % (_esc(t("Como usar esta aba:")),
@@ -3465,8 +3465,8 @@ def _como_usar_controles(agent_uuid=None):
 
 def render_controles(resultado, agent_uuid=None):
     """
-    Controles e resposta das tecnicas ATT&CK da captura. Devolve (html,
-    numero de tecnicas, ou None quando nao avaliado).
+    Controls and response of the ATT&CK techniques of the capture. Returns (html,
+    number of techniques, or None when not evaluated).
     """
     from src.core import controls
     if not isinstance(resultado, dict):
@@ -3497,7 +3497,7 @@ def render_controles(resultado, agent_uuid=None):
            "o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz "
            "que o host o atende. Situacao: %s.</div>" % _esc(situacao))
     if tecnicas:
-        # [UX-021] Abrir ou recolher todos os cartoes de uma vez.
+        # [UX-021] Open or collapse all cards at once.
         botoes = ("<div class='fnd-nav ctl-todos'><span class='fnd-pivot' "
                   "onclick=\"abreCartoesDeControle(true)\" title='Abre todos os cartoes'>"
                   "Expandir todas</span><span class='fnd-pivot' "
@@ -3506,8 +3506,8 @@ def render_controles(resultado, agent_uuid=None):
         tabela = "%s<div class='controles-tab'>%s</div>" % (botoes, corpo)
     else:
         tabela = "<div class='fnd-empty'>%s</div>" % _esc(situacao or "sem tecnica")
-    # [F-444] LGPD e fontes sao explicacao: no topo, recolhidas; os cartoes
-    # das tecnicas (conteudo) vem depois.
+    # [F-444] LGPD and sources are explanation: at the top, collapsed; the cards
+    # of the techniques (content) come after.
     html = (_como_usar_controles(agent_uuid) + cab
             + "<details class='det-recolhido'><summary>LGPD (Lei 13.709/2018): referencia da "
               "ferramenta, %s</summary><div class='list-box'><div class='probe-sig'>Nao ha "
@@ -3524,17 +3524,17 @@ def render_controles(resultado, agent_uuid=None):
 
 def _com_dicionario_de_sinais(html):
     """
-    [F-426] Explicacao de cada sinal das sondas, uma vez por relatorio, para a
-    pagina preencher as linhas de sinal sem disparo (data-sig).
+    [F-426] Explanation of each probe signal, once per report, so the
+    page fills the rows of signals without firing (data-sig).
     """
     import json as _json
-    # [AUD-215] O dicionario vai como dado (JSON), fora do alcance do
-    # tradutor da pagina: a explicacao sai aqui no idioma do pedido.
+    # [AUD-215] The dictionary goes as data (JSON), out of reach of the page
+    # translator: the explanation comes out here in the request language.
     dados = _json.dumps(dict((k, traduzir_frase(v)) for k, v in _EXPLICACAO_RISCO_POR_CHAVE.items()),
                         ensure_ascii=True, sort_keys=True).replace("</", "<\\/")
     bloco = "<script>window.SI_SINAIS = %s;</script>\n" % dados
-    # A ULTIMA ocorrencia: o JavaScript do relatorio tem "</body>" dentro de
-    # uma string (printStorage), e inserir na primeira quebrava o script todo.
+    # The LAST occurrence: the report JavaScript has "</body>" inside
+    # a string (printStorage), and inserting at the first one broke the whole script.
     corte = html.rfind("</body>")
     if corte >= 0:
         return html[:corte] + bloco + html[corte:]
@@ -3542,7 +3542,7 @@ def _com_dicionario_de_sinais(html):
 
 
 def _com_aba_de_controles(html, inventory):
-    """[C-183] Aba "Controles e Resposta" antes da ATT&CK, por substituicao."""
+    """[C-183] "Controles e Resposta" tab before ATT&CK, by substitution."""
     if _ANCORA_ABA_ATTACK not in html or _ANCORA_PAINEL_PROCESSOS not in html:
         return html
     conteudo, contagem = render_controles(inventory.get("controles"), inventory.get("agent_uuid"))
@@ -3567,14 +3567,14 @@ def generate_table_fragment(inventory, process_tree):
 
 
 # ------------------------------------------------------------------------------
-# [F-061] RELATORIO EXECUTIVO
+# [F-061] EXECUTIVE REPORT
 # ------------------------------------------------------------------------------
-# Uma pagina por captura para quem decide: a situacao do host numa frase, os
-# achados que pedem acao com o que fazer e o que essa acao destroi, se o host
-# pede aquisicao de memoria antes de conter, a integridade da captura e o que
-# nao foi medido. Sem arvore de processos, sem evidencia bruta: isso fica no
-# relatorio tecnico, que esta pagina aponta. Mesmo dado, outra leitura; a
-# fonte continua sendo a captura cifrada no banco.
+# One page per capture for whoever decides: the host situation in one sentence, the
+# findings that call for action with what to do and what that action destroys, whether the host
+# calls for memory acquisition before containment, the capture integrity and what
+# was not measured. No process tree, no raw evidence: that stays in the
+# technical report, which this page points to. Same data, another reading; the
+# source remains the encrypted capture in the database.
 MAX_ACHADOS_EXECUTIVO = 10
 
 _FRASE_DA_SITUACAO = (
@@ -3585,7 +3585,7 @@ _FRASE_DA_SITUACAO = (
 
 
 def _situacao_executiva(findings):
-    """(severidade que manda, frase) da pior severidade entre os achados."""
+    """(ruling severity, sentence) of the worst severity among the findings."""
     presentes = set(f.get("severity") for f in findings or [])
     for sev, frase in _FRASE_DA_SITUACAO:
         if sev in presentes:
@@ -3594,7 +3594,7 @@ def _situacao_executiva(findings):
 
 
 def _custodia_executiva(dados):
-    """Uma frase sobre a integridade da captura, com a cor do estado."""
+    """One sentence about the capture integrity, with the state color."""
     from src.core.i18n import t
     if not isinstance(dados, dict) or not dados.get("record"):
         return "#c586c0", t("Captura gravada sem registro de custodia.")
@@ -3609,14 +3609,14 @@ def _custodia_executiva(dados):
 
 def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico=""):
     """
-    HTML completo do relatorio executivo de uma captura, no idioma do pedido.
+    Full HTML of the executive report of a capture, in the request language.
 
-    PARAMETER inventory: os dados decifrados da captura, como o relatorio
-              tecnico os recebe (findings, os, custody_capture,
+    PARAMETER inventory: the decrypted capture data, as the technical
+              report receives them (findings, os, custody_capture,
               collector_outcome, generated).
-    PARAMETER process_tree: a arvore, so para o aviso de cenario em execucao.
-    PARAMETER version: versao do codigo que gera a pagina.
-    PARAMETER link_tecnico: endereco do relatorio tecnico desta captura.
+    PARAMETER process_tree: the tree, only for the running scenario notice.
+    PARAMETER version: version of the code that generates the page.
+    PARAMETER link_tecnico: address of the technical report of this capture.
     """
     from src.core.i18n import t, atual
     inventory = inventory or {}

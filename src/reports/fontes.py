@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/fontes.py
-# DESCRIPTION: Fontes de dados dos relatorios (F-464): o que o servidor ja
-#              guarda (hosts, eventos, rodadas do OpenSCAP, acessos, comandos)
-#              e a abertura de capturas cifradas para os relatorios que
-#              precisam do conteudo.
+# DESCRIPTION: Data sources of the reports (F-464): what the server already
+#              keeps (hosts, events, OpenSCAP runs, accesses, commands)
+#              and the opening of encrypted captures for the reports that
+#              need the content.
 #
-#              Toda captura aberta por relatorio passa pelo registro de
-#              acessos (C-184) com a acao "relatorio <chave>", pelo mesmo
-#              caminho das telas. Os relatorios abrem so a ULTIMA captura
-#              completa de cada host filtrado, com teto de hosts, e o teto
-#              atingido sai no bloco de transparencia (D-020).
+#              Every capture opened by a report goes through the access
+#              record (C-184) with the action "relatorio <chave>", through the same
+#              path as the screens. Reports open only the LAST full
+#              capture of each filtered host, with a host ceiling, and the ceiling
+#              reached comes out in the transparency block (D-020).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,20 +19,20 @@ import logging
 
 LOG = logging.getLogger("Relatorios")
 
-# Quantos hosts um relatorio que decifra abre de uma vez.
+# How many hosts a decrypting report opens at once.
 TETO_DE_HOSTS_DECIFRADOS = 200
-# Tipos de captura que trazem inventario e achados (o ocioso nao traz).
+# Capture types that carry inventory and findings (the idle one does not).
 TIPOS_COM_CONTEUDO = (None, "full", "chaos", "escalation")
 
 
 class FontesDoServidor(object):
     """
-    Adaptador do controlador do servidor para os relatorios.
+    Adapter of the server controller for the reports.
 
-    PARAMETER controller: o ServerController (db, events, scap, acessos,
+    PARAMETER controller: the ServerController (db, events, scap, acessos,
                           commands, decrypt).
-    PARAMETER registrar:  funcao(agent_uuid, capture_id, acao) que grava o
-                          acesso a evidencia; obrigatoria para decifrar.
+    PARAMETER registrar:  function(agent_uuid, capture_id, action) that records the
+                          access to evidence; required to decrypt.
     """
 
     def __init__(self, controller, registrar=None, versao=None):
@@ -54,18 +54,18 @@ class FontesDoServidor(object):
                 LOG.warning("[RELATORIO] Indice de vulnerabilidades indisponivel: %s", exc)
 
     def pode_decifrar(self):
-        """Se ha chave privada e registro de acesso para abrir capturas."""
+        """Whether there is a private key and an access record to open captures."""
         return bool(getattr(self.controller, "priv_key", None)) and self.registrar is not None
 
     def ultima_captura(self, agent_uuid, chave):
         """
-        (capture_id, instante, dados) da ultima captura completa do agente,
-        com o acesso registrado; None quando nao ha captura legivel.
+        (capture_id, instant, data) of the last full capture of the agent,
+        with the access recorded; None when there is no readable capture.
         """
         if not self.pode_decifrar() or self.db is None:
             return None
-        # Capturas com conteudo (completa, cenario, escalada), sem o heartbeat
-        # ocioso e sem corte pelo relogio do servidor (AUD-181).
+        # Captures with content (full, scenario, escalation), without the idle
+        # heartbeat and without a cut by the server clock (AUD-181).
         if hasattr(self.db, "ultimas_capturas_com_conteudo"):
             candidatas = [{"id": r[0], "timestamp": r[1], "capture_type": r[2]}
                           for r in self.db.ultimas_capturas_com_conteudo(agent_uuid, 10)]
@@ -83,7 +83,7 @@ class FontesDoServidor(object):
         return None
 
     def vulnerabilidades(self, capture_id, dados):
-        """vulndb.cruzar da captura (com o cache do servidor), ou None."""
+        """vulndb.cruzar of the capture (with the server cache), or None."""
         try:
             from src.controllers.server_controller import vulnerabilidades_da_captura
         except Exception as exc:
@@ -93,7 +93,7 @@ class FontesDoServidor(object):
                                            (dados or {}).get("packages") or {})
 
     def controles(self, tecnicas):
-        """controls.cruzar das tecnicas, com as bases guardadas no servidor."""
+        """controls.cruzar of the techniques, with the bases kept on the server."""
         try:
             from src.controllers.server_controller import fontes_de_controles
             from src.core import controls
@@ -103,7 +103,7 @@ class FontesDoServidor(object):
             return None
 
     def metricas(self):
-        """Metricas do servidor (as mesmas do /metrics), ou lista vazia."""
+        """Server metrics (the same as /metrics), or an empty list."""
         try:
             from src.controllers.server_controller import epoch_do_last_seen
             from src.core.metricas import coletar

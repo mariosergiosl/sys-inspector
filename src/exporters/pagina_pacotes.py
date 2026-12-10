@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/pagina_pacotes.py
-# DESCRIPTION: Pagina "Pacotes" de uma captura (UX-023, C-067): o inventario
-#              completo que o agente mandou, com o que o servidor sabe de cada
-#              pacote (processos que o usam, enderecos em escuta, CVEs cruzadas,
-#              chave de assinatura, fornecedor, licenca), filtro, ordenacao e
-#              os dois downloads do SBOM. Fica fora do relatorio para nao
-#              aumentar o arquivo com ~2.000 linhas por host (F-426).
+# DESCRIPTION: "Pacotes" page of a capture (UX-023, C-067): the full
+#              inventory the agent sent, with what the server knows about each
+#              package (processes that use it, listening addresses, crossed CVEs,
+#              signing key, vendor, license), filter, sorting and
+#              the two SBOM downloads. It stays out of the report so as not to
+#              grow the file by ~2,000 rows per host (F-426).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -16,13 +16,13 @@ from src.core.i18n import t, traduzir_frase
 from src.exporters.html_report import _COR_PRIORIDADE, _esc, _pilula
 
 ORDEM_PRIORIDADE = ("imediata", "alta", "planejar", "conferir")
-# [UX-024] CVEs mostradas por pacote antes de recolher o resto: o kernel da
-# captura 937 tinha 175, numa linha de 5.611 px.
+# [UX-024] CVEs shown per package before collapsing the rest: the kernel of
+# capture 937 had 175, in a 5,611 px row.
 MAX_CVES_ABERTAS = 5
 
 
 def _lang():
-    """Atributo lang da pagina no idioma do pedido."""
+    """Page lang attribute in the request language."""
     from src.core.i18n import lang_html
     return lang_html()
 
@@ -36,13 +36,13 @@ def _valor(item, campos, nome):
 
 
 def _cvss(linha):
-    """Maior nota CVSS da linha (v4 ou v3), ou None quando o OVAL nao traz."""
+    """Highest CVSS score of the row (v4 or v3), or None when the OVAL does not carry it."""
     notas = [n for n in (linha.get("cvss4"), linha.get("cvss3")) if n is not None]
     return max(notas) if notas else None
 
 
 def _cves_por_pacote(vulns):
-    """{nome do pacote: [(cve, prioridade, cvss)]}, da avaliacao do servidor."""
+    """{package name: [(cve, priority, cvss)]}, from the server evaluation."""
     saida = {}
     for l in ((vulns or {}).get("linhas") or []) if isinstance(vulns, dict) else []:
         for p in l.get("pacotes") or []:
@@ -57,8 +57,8 @@ def _cves_por_pacote(vulns):
 
 def linhas_do_inventario(bloco, vulns):
     """
-    Uma linha por pacote (dicts), na ordem do inventario, sem repeticao de
-    nome e arquitetura. Tambem usada pelos testes.
+    One row per package (dicts), in inventory order, without repeating
+    name and architecture. Also used by the tests.
     """
     campos = list((bloco or {}).get("fields") or [])
     uso = (bloco or {}).get("in_use") or {}
@@ -80,7 +80,7 @@ def linhas_do_inventario(bloco, vulns):
             "licenca": _valor(item, campos, "license"),
             "pids": list(u.get("pids") or []), "n_proc": int(u.get("n") or 0),
             "escuta": list(u.get("escuta") or []),
-            # Prioridade primeiro, depois a maior nota (UX-024).
+            # Priority first, then the highest score (UX-024).
             "cves": sorted(cves.get(nome, []), key=lambda c: (
                 ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9,
                 -(c[2] if c[2] is not None else -1), c[0]))})
@@ -95,7 +95,7 @@ def _resumo(linhas, gerenciador):
     sem = sum(1 for l in linhas if not l["chave"])
     por_chave = ", ".join("%s (%d)" % (_esc(k), n)
                           for k, n in sorted(chaves.items(), key=lambda kv: -kv[1]))
-    # [AUD-215] A nota entra dentro de outra frase: vai traduzida aqui.
+    # [AUD-215] The score goes inside another sentence: it is translated here.
     nota_chave = (t("pacotes .deb nao trazem chave por pacote: a confianca vem da assinatura "
                     "do repositorio") if gerenciador == "dpkg" else
                   t("%d sem assinatura; por chave: %s") % (sem, por_chave or t("nenhuma")))
@@ -157,8 +157,8 @@ _CSS = (
     "table{width:100%;border-collapse:collapse;font-size:12px}"
     "th{text-align:left;color:#a0a0a0;border-bottom:1px solid #444;padding:6px;cursor:pointer;"
     "white-space:nowrap;position:sticky;top:44px;background:#1e1e1e}"
-    # Quebra so entre palavras (e palavra longa demais quebra nela); arquitetura
-    # e chave numa linha so: "x86_64" partido no meio nao se le.
+    # Breaks only between words (and a word too long breaks inside it); architecture
+    # and key on a single line: "x86_64" split in the middle cannot be read.
     "td{padding:5px 6px;border-bottom:1px solid #333;vertical-align:top;"
     "overflow-wrap:break-word;word-break:normal}"
     "td.pk-nq{white-space:nowrap}td.pk-forn{font-size:11px;color:#bbb;max-width:220px}"
@@ -169,8 +169,8 @@ _CSS = (
     "th,.pk-sub,.pk-meta{color:#333}th{position:static}.pk-resumo{background:#fff}}"
 )
 
-# Busca com espera de 180 ms (UX-023) e filtros rapidos; clicar no titulo da
-# coluna ordena (de novo, inverte).
+# Search with a 180 ms wait (UX-023) and quick filters; clicking the column
+# title sorts (again, reverses).
 _JS = (
     "(function(){var t=null;var corpo=document.getElementById('pk-corpo');"
     "function aplica(){var q=(document.getElementById('pk-busca').value||'').toLowerCase();"
@@ -198,7 +198,7 @@ _JS = (
 
 
 def gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnico=""):
-    """Pagina Pacotes, com os rotulos pelo catalogo de idioma (Rodada I); None sem inventario."""
+    """Pacotes page, with labels through the language catalogue; None without inventory."""
     from src.core.i18n import traduzir_html
     pagina = _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnico)
     return None if pagina is None else traduzir_html(pagina)
@@ -206,18 +206,18 @@ def gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnic
 
 def _gerar_pagina_pacotes(inventory, version, agent_uuid, capture_id, link_tecnico=""):
     """
-    HTML completo da pagina de pacotes de uma captura.
+    Full HTML of the packages page of a capture.
 
     Args:
-        inventory (dict): dados decifrados da captura, com "vulnerabilidades"
-            ja cruzadas pelo servidor.
-        version (str): versao do codigo que gera a pagina.
-        agent_uuid (str): agente, para os links do SBOM.
-        capture_id (int): captura, para os links do SBOM e do relatorio.
-        link_tecnico (str): endereco do relatorio tecnico desta captura.
+        inventory (dict): decrypted capture data, with "vulnerabilidades"
+            already crossed by the server.
+        version (str): version of the code that generates the page.
+        agent_uuid (str): agent, for the SBOM links.
+        capture_id (int): capture, for the SBOM and report links.
+        link_tecnico (str): address of the technical report of this capture.
 
     Returns:
-        str: pagina HTML, ou None quando a captura nao traz o inventario.
+        str: HTML page, or None when the capture does not carry the inventory.
     """
     inventory = inventory or {}
     bloco = inventory.get("packages")

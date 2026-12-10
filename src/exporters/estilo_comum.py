@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/estilo_comum.py
-# DESCRIPTION: CSS comum a todas as telas do servidor e ao relatorio do host
-#              (UX-033, 2026-12-04): variaveis de tema, espacamentos e
-#              tipografia numa fonte so, e a barra superior de navegacao
-#              (nav.si-menu) com a mesma geometria em toda rota: largura total,
-#              acima do cabecalho, alinhada a esquerda, altura fixa e presa ao
-#              topo ao rolar. A reserva da barra de rolagem fica estavel para a
-#              barra nao saltar na horizontal entre telas com e sem rolagem.
+# DESCRIPTION: CSS common to all server screens and to the host report
+#              (UX-033, 2026-12-04): theme variables, spacing and
+#              typography in a single source, and the top navigation bar
+#              (nav.si-menu) with the same geometry on every route: full width,
+#              above the header, left aligned, fixed height and stuck to the
+#              top when scrolling. The scrollbar reservation stays stable so the
+#              bar does not jump horizontally between screens with and without scrolling.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -39,7 +39,7 @@ CSS_MENU = (
     ".si-menu select{background:#1e1e1e;color:#ddd;border:1px solid #444;"
     "border-radius:4px;font-size:11px;padding:1px 4px}" % ALTURA_DO_MENU)
 
-# Controles de formulario no tema escuro (usados nos filtros das telas).
+# Form controls in the dark theme (used in the screen filters).
 CSS_FORMULARIOS = (
     "select.si-campo,input.si-campo{background:#1e1e1e;color:#e0e0e0;"
     "border:1px solid #444;border-radius:4px;padding:3px 6px;font-size:12px;"
@@ -47,9 +47,9 @@ CSS_FORMULARIOS = (
     "select.si-campo:focus,input.si-campo:focus{outline:1px solid #4ec9b0;"
     "border-color:#4ec9b0}")
 
-# [F-464] Base visual de toda tela: controles de formulario escuros por
-# padrao (nenhuma tela nova volta a mostrar o controle branco do navegador),
-# botoes unificados e os componentes reutilizaveis das telas novas.
+# [F-464] Visual base of every screen: dark form controls by
+# default (no new screen shows the white browser control again),
+# unified buttons and the reusable components of the new screens.
 CSS_BASE = (
     "input,select,textarea,button{background:#1e1e1e;color:#e0e0e0;"
     "border:1px solid #444;border-radius:4px;padding:4px 8px;font-size:12px;"
@@ -77,8 +77,8 @@ CSS_BASE = (
     ".si-card .val{font-size:20px;color:#e0e0e0;margin-top:2px}"
     ".si-card .det{color:#a0a0a0;font-size:12px;margin:4px 0 8px}"
     ".si-card .acoes{display:flex;gap:6px;flex-wrap:wrap}"
-    # [UX-040] Catalogo em grade de largura igual em todas as secoes, com os
-    # botoes sempre na base do cartao.
+    # [UX-040] Catalogue in a grid of equal width in all sections, with the
+    # buttons always at the bottom of the card.
     ".si-catalogo{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));"
     "gap:12px;margin:6px 0 14px}"
     ".si-catalogo .si-card{display:flex;flex-direction:column;justify-content:space-between;"
@@ -88,7 +88,7 @@ CSS_BASE = (
     ".si-card .normas .si-pill{margin:0 4px 4px 0;font-size:10px}"
     ".si-grupo{font-size:13px;color:#ccc;font-weight:400;margin:16px 0 4px;"
     "border-bottom:1px solid #2a2a2a;padding-bottom:4px}"
-    # Divisoes retrateis da tela Relatorios: seta propria no lugar do marcador.
+    # Collapsible sections of the Reports screen: its own arrow in place of the marker.
     "details.si-grupo{border-bottom:0;padding:0}"
     "details.si-grupo>summary{cursor:pointer;list-style:none;font-size:13px;color:#ccc;"
     "border-bottom:1px solid #2a2a2a;padding:4px 0}"
@@ -116,8 +116,8 @@ CSS_BASE = (
     ".si-pill.time{color:#c0a8ff;border-color:#4b3d7a}"
     ".si-fraco{color:#949494;font-size:11px}")
 
-# [UX-042] Tabelas ordenaveis e identificacao da maquina em tres colunas
-# (Host, IP, ID), com a mesma tipografia em todas as telas auxiliares.
+# [UX-042] Sortable tables and machine identification in three columns
+# (Host, IP, ID), with the same typography on all auxiliary screens.
 CSS_TABELAS = (
     "table.si-ordenavel td{font-size:13px}"
     "table.si-ordenavel th{cursor:pointer;user-select:none;white-space:nowrap}"
@@ -132,10 +132,10 @@ CSS_TABELAS = (
 
 CSS_COMUM = CSS_VARIAVEIS + CSS_MENU + CSS_FORMULARIOS + CSS_BASE + CSS_TABELAS
 
-# [UX-042] Ordenacao por coluna em toda table.si-ordenavel: clique no
-# cabecalho alterna crescente e decrescente; data-sort da celula (instante,
-# numero) vale sobre o texto; endereco IPv4 ordena por octeto. Linhas com
-# colspan (mensagem de tabela vazia) ficam onde estao.
+# [UX-042] Column sorting on every table.si-ordenavel: clicking the
+# header toggles ascending and descending; the cell data-sort (instant,
+# number) beats the text; an IPv4 address sorts by octet. Rows with
+# colspan (empty table message) stay where they are.
 JS_ORDENAVEL = (
     "<script>(function(){"
     "function chave(td){if(!td)return [2,''];var v=td.getAttribute('data-sort');"
@@ -165,10 +165,10 @@ JS_ORDENAVEL = (
 
 def celulas_do_host(hostname, ip, uuid, fqdn=None, link=None, esc=None):
     """
-    [UX-042] Tres celulas da maquina: Host (13px), IP (12px mono) e ID (os
-    8 primeiros caracteres do UUID, 11px mono; o completo no balao).
-    PARAMETER link: endereco do nome do host, quando houver.
-    PARAMETER esc: funcao de escape (html.escape por padrao).
+    [UX-042] Three machine cells: Host (13px), IP (12px mono) and ID (the
+    first 8 characters of the UUID, 11px mono; the full one in the tooltip).
+    PARAMETER link: address of the host name, when there is one.
+    PARAMETER esc: escape function (html.escape by default).
     """
     if esc is None:
         import html
@@ -187,17 +187,17 @@ CABECALHO_DO_HOST = "<th>Host</th><th>IP</th><th>ID</th>"
 
 
 def pill(texto, classe="info"):
-    """Pilula de estado; texto ja escapado pelo chamador."""
+    """State pill; text already escaped by the caller."""
     return "<span class='si-pill %s'>%s</span>" % (classe, texto)
 
 
 def estilo():
-    """Bloco <style> com o CSS comum."""
+    """<style> block with the common CSS."""
     return "<style>%s</style>" % CSS_COMUM
 
 
 def barra_superior(links_html, rotulo=None):
-    """A barra de navegacao comum, com os links ja montados."""
-    # [AUD-215] O rotulo do leitor de tela vai no idioma do pedido.
+    """The common navigation bar, with the links already built."""
+    # [AUD-215] The screen reader label goes in the request language.
     from src.core.i18n import t
     return "<nav class='si-menu' aria-label='%s'>%s</nav>" % (rotulo or t("Telas do servidor"), links_html)

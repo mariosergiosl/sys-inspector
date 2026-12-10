@@ -157,7 +157,7 @@ def test_o_tooltip_e_escapado():
     defeito ja corrigido no tooltip do processo pai.
     """
     src = _fonte("src/exporters/html_report.py")
-    inicio = src.index("[F-243] A conta do badge de rede")
+    inicio = src.index("[F-243] The network badge count")
     bloco = src[inicio:inicio + 2200]
     assert 'title="{_esc(tooltip)}"' in bloco, (
         "o tooltip do badge de rede voltou a entrar sem escapar (F-243)")

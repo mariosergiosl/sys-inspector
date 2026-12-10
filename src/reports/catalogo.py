@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/catalogo.py
-# DESCRIPTION: Catalogo de relatorios (F-464 a F-467, D-052 a D-058).
+# DESCRIPTION: Reports catalogue (F-464 to F-467, D-052 to D-058).
 #
-#              Cada relatorio recebe as fontes (src/reports/fontes.py, ou um
-#              objeto com os mesmos atributos nos testes) e os filtros comuns,
-#              e devolve um Relatorio. Fonte ausente, teto atingido ou filtro
-#              que nao se aplica viram linha no bloco de transparencia (D-020),
-#              nunca excecao nem tabela vazia sem explicacao.
+#              Each report receives the sources (src/reports/fontes.py, or an
+#              object with the same attributes in the tests) and the common filters,
+#              and returns a Relatorio. A missing source, a ceiling reached or a filter
+#              that does not apply become a row in the transparency block (D-020),
+#              never an exception nor an empty table without explanation.
 #
-#              Os relatorios de uma captura so (executivo, pericial,
-#              comparacao, tres camadas) ja existem na pagina do host: o
-#              catalogo os lista com o endereco, sem gerar outra versao.
+#              The reports of a single capture (executive, forensic,
+#              comparison, three layers) already exist on the host page: the
+#              catalogue lists them with the address, without generating another version.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -27,7 +27,7 @@ from src.reports.saidas import data_legivel
 _SEVERIDADES = ("critical", "high", "medium", "low")
 _GRAVES = ("critical", "high")
 
-# Grupos de publico, na ordem da tela.
+# Audience groups, in screen order.
 GRUPOS = (("gestao", "Diretoria e gestao"),
           ("grc", "Auditoria, GRC e protecao de dados"),
           ("soc", "SOC e resposta a incidente"),
@@ -36,7 +36,7 @@ GRUPOS = (("gestao", "Diretoria e gestao"),
           ("pericia", "Pericia"),
           ("troca", "Intercambio com outras ferramentas"))
 
-# Tetos de leitura; atingido, o relatorio diz.
+# Read ceilings; when reached, the report says so.
 TETO_EVENTOS = 5000
 TETO_ACESSOS = 1000
 TETO_COMANDOS = 1000
@@ -44,11 +44,11 @@ TETO_HISTORICO = 20000
 TETO_CUSTODIA = 5000
 # Limite padrao de rodadas_de_todos_os_hosts (src/core/scap.py).
 TETO_RODADAS_SCAP = 5000
-# Teto de registros lidos por host na certidao de custodia (AUD-191).
+# Ceiling of records read per host in the custody certificate (AUD-191).
 TETO_SERIE_CUSTODIA = 200000
 SEM_PERIODO = "Este relatorio mostra o estado atual: o filtro de periodo nao se aplica."
-# Janela padrao quando o periodo nao foi informado (AUD-182): sem ela a linha
-# do tempo inteira virava centenas de paginas.
+# Default window when the period was not given (AUD-182): without it the whole
+# timeline became hundreds of pages.
 UM_DIA = 86400.0
 UMA_SEMANA = 7 * UM_DIA
 
@@ -58,9 +58,9 @@ UMA_SEMANA = 7 * UM_DIA
 # ------------------------------------------------------------------------------
 def epoch(valor):
     """
-    Instante como epoch: numero passa direto; texto "AAAA-MM-DD HH:MM:SS" e o
-    last_seen gravado pelo CURRENT_TIMESTAMP, em UTC nos dois motores (F-413).
-    Valor ilegivel vira None.
+    Instant as epoch: a number goes straight through; the text "YYYY-MM-DD HH:MM:SS" is the
+    last_seen written by CURRENT_TIMESTAMP, in UTC on both engines (F-413).
+    An unreadable value becomes None.
     """
     if valor is None or valor == "":
         return None
@@ -83,8 +83,8 @@ def _fonte(fontes, nome):
 
 def _com_janela(rel, filtros, segundos, agora, rotulo):
     """
-    Filtros com "desde" preenchido quando nenhum periodo foi informado; o
-    relatorio diz qual janela usou.
+    Filters with "desde" filled in when no period was given; the
+    report says which window it used.
     """
     if filtros.get("desde") is not None or filtros.get("ate") is not None:
         return filtros
@@ -123,7 +123,7 @@ def tamanho_legivel(octetos):
 
 
 def _agentes(fontes, filtros):
-    """(agentes filtrados, etiquetas) a partir do db; listas vazias sem db."""
+    """(filtered agents, labels) from the db; empty lists without a db."""
     db = _fonte(fontes, "db")
     if db is None:
         return [], {}
@@ -134,9 +134,9 @@ def _agentes(fontes, filtros):
 
 def _uuids_filtrados(fontes, filtros):
     """
-    UUIDs que atendem aos filtros de host e de etiqueta, pelo mesmo criterio
-    da tela Hosts, ou None quando nenhum desses filtros foi pedido (todos passam).
-    Assim "Host ou UUID" aceita o nome do host em qualquer relatorio.
+    UUIDs that meet the host and label filters, by the same criterion
+    as the Hosts screen, or None when none of these filters was requested (all pass).
+    That way "Host ou UUID" accepts the host name in any report.
     """
     if not any(filtros.get(c) for c in ("agente", "ambiente", "criticidade", "dono")):
         return None
@@ -152,8 +152,8 @@ def _nomes(fontes):
 
 def _pacote_legivel(pacote):
     """
-    [AUD-220] Pacote da linha de vulnerabilidade (vulndb.cruzar grava dict com
-    nome, arch, instalado e corrigido_em) como texto: "nome versao (fix: X)".
+    [AUD-220] Package of the vulnerability row (vulndb.cruzar stores a dict with
+    name, arch, installed and fixed_in) as text: "name version (fix: X)".
     """
     if not isinstance(pacote, dict):
         return str(pacote)
@@ -176,7 +176,7 @@ def _contagem_findings(agente):
 
 
 def _sem_contato(agente, agora):
-    """Mesma regra da tela Hosts (metricas._agente_ativo): dois ciclos, ou 90 s."""
+    """Same rule as the Hosts screen (metricas._agente_ativo): two cycles, or 90 s."""
     visto = epoch(agente.get("last_seen"))
     if visto is None:
         return True
@@ -192,7 +192,7 @@ def _sem_banco(rel, fontes):
 
 
 def _eventos(rel, fontes, filtros, tipos=None):
-    """Eventos do periodo e dos hosts filtrados (teto declarado)."""
+    """Events of the period and of the filtered hosts (declared ceiling)."""
     ev = _fonte(fontes, "events")
     if ev is None:
         rel.avisar("Linha do tempo de eventos indisponivel.")
@@ -215,8 +215,8 @@ def _instante_evento(e):
 
 def _capturas(rel, fontes, filtros, chave):
     """
-    [(agente, capture_id, instante, dados)] da ultima captura completa de cada
-    host filtrado, decifrada com o acesso registrado. Declara o que nao abriu.
+    [(agent, capture_id, instant, data)] of the last full capture of each
+    filtered host, decrypted with the access recorded. Declares what did not open.
     """
     from src.reports.fontes import TETO_DE_HOSTS_DECIFRADOS
     rel.avisar("Este relatorio decifra a ultima captura completa de cada host; cada "
@@ -265,7 +265,7 @@ def _nome_tecnica(tecnica):
 # Diretoria e gestao
 # ------------------------------------------------------------------------------
 def panorama_executivo(fontes, filtros, agora=None):
-    """Panorama executivo de risco (DIR-01): hosts, achados, conformidade, sem decifrar."""
+    """Executive risk overview (DIR-01): hosts, findings, compliance, without decrypting."""
     agora = time.time() if agora is None else agora
     rel = Relatorio("panorama", "Panorama executivo de risco", filtros, agora)
     _sem_banco(rel, fontes)
@@ -313,7 +313,7 @@ def panorama_executivo(fontes, filtros, agora=None):
 
 
 def _nivel_de_alerta(score):
-    """O alert_score e um campo de bits (src/core/risk.py): vira o nivel nomeado."""
+    """alert_score is a bit field (src/core/risk.py): it becomes the named level."""
     if not score:
         return "nada encontrado"
     try:
@@ -354,7 +354,7 @@ def placar_por_grupo(fontes, filtros, agora=None):
 # Auditoria e GRC
 # ------------------------------------------------------------------------------
 def conformidade_openscap(fontes, filtros, agora=None):
-    """Conformidade OpenSCAP de varios hosts e deriva (GRC-01), numa consulta so."""
+    """OpenSCAP compliance of several hosts and drift (GRC-01), in a single query."""
     rel = Relatorio("conformidade", "Conformidade OpenSCAP de varios hosts e deriva",
                     filtros, agora)
     scap = _fonte(fontes, "scap")
@@ -408,13 +408,13 @@ def conformidade_openscap(fontes, filtros, agora=None):
     return rel
 
 
-# Colunas da matriz e o nome de cada base na secao de controles tocados.
+# Matrix columns and the name of each base in the touched controls section.
 _BASES_DA_MATRIZ = (("nist", "NIST SP 800-53"), ("cis", "CIS v8"), ("csf", "NIST CSF 2.0"),
                     ("d3fend", "D3FEND"))
 
 
 def matriz_de_controles(fontes, filtros, agora=None):
-    """Matriz de controles tocados (GRC-02): tecnicas dos achados x controles."""
+    """Touched controls matrix (GRC-02): techniques of the findings x controls."""
     rel = Relatorio("controles", "Matriz de controles tocados", filtros, agora)
     eventos = _eventos(rel, fontes, filtros, ("finding.raised",))
     tecnicas = {}
@@ -434,7 +434,7 @@ def matriz_de_controles(fontes, filtros, agora=None):
                        dado=(0,))
 
     def ids(valor):
-        """Identificadores sem repeticao, na ordem da base."""
+        """Identifiers without repetition, in base order."""
         vistos = []
         for v in valor or []:
             ident = str(v[0] if isinstance(v, (list, tuple)) else v)
@@ -447,8 +447,8 @@ def matriz_de_controles(fontes, filtros, agora=None):
             return "nao avaliado"
         return ", ".join(ids(valor)) or "-"
     linhas = []
-    # [Rodada 43] Controles tocados por base: nome (da propria base), tecnicas
-    # e hosts que os tocaram; a contagem vai ao resumo.
+    # Touched controls per base: name (from the base itself), techniques
+    # and hosts that touched them; the count goes to the summary.
     tocados = {}
     subcategorias = (cruz or {}).get("subcategorias") or {}
     por_tecnica = dict((l.get("tecnica"), l) for l in (cruz or {}).get("tecnicas") or [])
@@ -492,7 +492,7 @@ def matriz_de_controles(fontes, filtros, agora=None):
 
 
 def auditoria_de_acessos(fontes, filtros, agora=None):
-    """Auditoria de acesso a evidencia (GRC-03). So leitura: nao refaz a cadeia."""
+    """Evidence access audit (GRC-03). Read only: it does not redo the chain."""
     rel = Relatorio("acessos", "Auditoria de acesso a evidencia", filtros, agora)
     acessos = _fonte(fontes, "acessos")
     if acessos is None:
@@ -537,7 +537,7 @@ def auditoria_de_acessos(fontes, filtros, agora=None):
 
 
 def _distribuicao(bloco):
-    """Rotulo da distribuicao do inventario (o.s. e versao), ou o gerenciador."""
+    """Label of the inventory distribution (OS and version), or the package manager."""
     so = bloco.get("os")
     if isinstance(so, dict):
         rot = " ".join(str(so.get(k)) for k in ("id", "version_id") if so.get(k))
@@ -546,7 +546,7 @@ def _distribuicao(bloco):
 
 
 def inventario_de_software(fontes, filtros, agora=None):
-    """Inventario de software de varios hosts (GRC-04), da ultima captura."""
+    """Software inventory of several hosts (GRC-04), from the last capture."""
     rel = Relatorio("software", "Inventario de software e SBOM de varios hosts", filtros, agora)
     por_pacote, hosts = {}, []
     for a, cid, ts, dados in _capturas(rel, fontes, filtros, "software"):
@@ -587,8 +587,8 @@ def inventario_de_software(fontes, filtros, agora=None):
     return rel
 
 
-# Parametro do kernel -> (valor minimo aceito, recomendado, motivo). Referencia:
-# CIS Benchmarks para Linux e documentacao do kernel (admin-guide/sysctl).
+# Kernel parameter -> (minimum accepted value, recommended, reason). Reference:
+# CIS Benchmarks for Linux and kernel documentation (admin-guide/sysctl).
 _KERNEL_RECOMENDADO = (
     ("kernel.randomize_va_space", 2, "2",
      "ASLR completo: enderecos de memoria imprevisiveis para exploits."),
@@ -617,7 +617,7 @@ _RECOMENDACAO_DE_CONTA = {
 
 
 def _desvios_do_kernel(postura):
-    """[(parametro, valor lido, recomendado, motivo)] fora do recomendado."""
+    """[(parameter, value read, recommended, reason)] outside the recommendation."""
     saida = []
     for nome, minimo, recomendado, motivo in _KERNEL_RECOMENDADO:
         valor = (postura or {}).get(nome)
@@ -640,13 +640,13 @@ def _desvios_do_kernel(postura):
 
 
 def endurecimento(fontes, filtros, agora=None):
-    """Endurecimento de kernel e contas locais (GRC-05), da ultima captura."""
+    """Kernel and local accounts hardening (GRC-05), from the last capture."""
     rel = Relatorio("endurecimento", "Endurecimento de kernel e contas locais", filtros, agora)
     kernel, contas, por_host, nao_lidos = [], [], [], set()
     for a, cid, ts, dados in _capturas(rel, fontes, filtros, "endurecimento"):
         n_kernel = n_contas = 0
-        # Achado de parametro isolado e postura geral falam do mesmo parametro;
-        # cada parametro entra uma vez por host.
+        # An isolated parameter finding and the general posture speak of the same parameter;
+        # each parameter goes in once per host.
         vistos = set()
         for f in _achados(dados):
             cat = f.get("category")
@@ -704,8 +704,8 @@ def endurecimento(fontes, filtros, agora=None):
 
 def insumos_de_incidente(fontes, filtros, agora=None):
     """
-    Insumos para comunicacao de incidente (GRC-06, D-056): os fatos que a
-    comunicacao a autoridade e aos titulares pede, sem juizo juridico.
+    Inputs for incident notification (GRC-06, D-056): the facts that the
+    notification to the authority and to data subjects asks for, without legal judgement.
     """
     rel = Relatorio("incidente", "Insumos para comunicacao de incidente", filtros, agora)
     capturas = _capturas(rel, fontes, filtros, "incidente")
@@ -721,8 +721,8 @@ def insumos_de_incidente(fontes, filtros, agora=None):
                 tecnicas.add(f["technique"])
     eventos = [e for e in _eventos(rel, fontes, filtros, ("finding.raised",))
                if str(e.get("severity")).lower() in _GRAVES]
-    # O periodo junta os eventos graves lidos e as capturas com achado grave,
-    # para o cartao nao contradizer a tabela (AUD-183).
+    # The period joins the severe events read and the captures with a severe finding,
+    # so the card does not contradict the table (AUD-183).
     instantes = [_instante_evento(e) for e in eventos if _instante_evento(e)]
     instantes += [float(ts) for _a, _c, ts, d in capturas
                   if ts and any(str(f.get("severity")).lower() in _GRAVES for f in _achados(d))]
@@ -780,7 +780,7 @@ def correlacao(fontes, filtros, agora=None):
 
 
 def mapa_attck(fontes, filtros, agora=None):
-    """Mapa de calor ATT&CK e contramedidas D3FEND (SOC-02)."""
+    """ATT&CK heat map and D3FEND countermeasures (SOC-02)."""
     rel = Relatorio("attck", "Mapa de calor ATT&CK e contramedidas D3FEND", filtros, agora)
     eventos = _eventos(rel, fontes, filtros, ("finding.raised",))
     por_tecnica = {}
@@ -815,7 +815,7 @@ def mapa_attck(fontes, filtros, agora=None):
 
 
 def _sem_repeticao(valores):
-    """Codigos D3FEND (texto ou tuplas, com virgulas dentro) sem repeticao, em ordem."""
+    """D3FEND codes (text or tuples, with commas inside) without repetition, in order."""
     vistos = []
     for v in valores or []:
         texto = str(v[0] if isinstance(v, (list, tuple)) else v)
@@ -846,7 +846,7 @@ def _categoria_soc05(tecnica):
 
 
 def persistencia_e_privilegio(fontes, filtros, agora=None):
-    """Persistencia, rootkit, privilegios e memoria em varios hosts (SOC-05)."""
+    """Persistence, rootkit, privileges and memory across several hosts (SOC-05)."""
     rel = Relatorio("persistencia", "Persistencia, rootkit, privilegios e memoria em "
                     "varios hosts", filtros, agora)
     filtros = _com_janela(rel, filtros, UMA_SEMANA, agora, "ultimos 7 dias")
@@ -875,7 +875,7 @@ def persistencia_e_privilegio(fontes, filtros, agora=None):
 
 
 def stix_dos_hosts(fontes, filtros, agora=None):
-    """STIX 2.1 de varios hosts (INT-01): um bundle com os achados da ultima captura."""
+    """STIX 2.1 of several hosts (INT-01): one bundle with the findings of the last capture."""
     rel = Relatorio("stix", "STIX de varios hosts", filtros, agora)
     from src.exporters.stix import bundle_da_captura
     objetos, vistos, hosts = [], set(), []
@@ -906,7 +906,7 @@ def _uuid5(texto):
 # Vulnerabilidades
 # ------------------------------------------------------------------------------
 def _copias_apagadas(dados):
-    """Pacotes cujo binario em uso foi apagado do disco (vem so do inventario)."""
+    """Packages whose binary in use was deleted from disk (comes only from the inventory)."""
     uso = ((dados or {}).get("packages") or {}).get("in_use") or {}
     return sorted([{"pacote": p, "pids": r.get("pids", []), "n": r.get("n", 0)}
                    for p, r in uso.items() if isinstance(r, dict) and r.get("apagado")],
@@ -915,9 +915,9 @@ def _copias_apagadas(dados):
 
 def _cruzamentos(rel, fontes, filtros, chave):
     """
-    [(agente, captura, instante, dados, cruzamento)]. Sem fontes de
-    vulnerabilidade o host continua (AUD-180): assinatura e copias apagadas
-    vem do inventario da captura, nao do OVAL.
+    [(agent, capture, instant, data, crossing)]. Without vulnerability
+    sources the host stays (AUD-180): signature and deleted copies
+    come from the capture inventory, not from OVAL.
     """
     saida = []
     for a, cid, ts, dados in _capturas(rel, fontes, filtros, chave):
@@ -934,9 +934,9 @@ def _cruzamentos(rel, fontes, filtros, chave):
 
 def _ssvc_aproximado(linha):
     """
-    Decisao SSVC aproximada (D-055): exploracao pelo KEV ou EPSS, exposicao
-    pelo uso e pela escuta. Nao e a arvore completa do CISA (falta impacto na
-    missao e no bem-estar, que a ferramenta nao mede).
+    Approximate SSVC decision (D-055): exploitation by KEV or EPSS, exposure
+    by use and by listening. It is not the full CISA tree (impact on the
+    mission and on well-being is missing, which the tool does not measure).
     """
     explorada = bool(linha.get("kev")) or (linha.get("epss") or 0) >= 0.1
     exposta = bool(linha.get("escuta"))
@@ -955,7 +955,7 @@ _ORDEM_SSVC = {"Act": 0, "Attend": 1, "Track*": 2, "Track": 3}
 
 
 def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
-    """Priorizacao de vulnerabilidades por execucao (VUL-01), com SSVC aproximado."""
+    """Vulnerability prioritization by execution (VUL-01), with approximate SSVC."""
     rel = Relatorio("vulnerabilidades", "Priorizacao de vulnerabilidades por execucao",
                     filtros, agora)
     graves, por_host, por_cve = [], [], {}
@@ -1021,7 +1021,7 @@ def priorizacao_de_vulnerabilidades(fontes, filtros, agora=None):
 
 
 def _processos_por_pid(dados):
-    """pid (texto) -> nome curto do processo, da arvore da captura."""
+    """pid (text) -> short process name, from the capture tree."""
     saida = {}
     procs = (dados or {}).get("processes") or {}
     if isinstance(procs, dict):
@@ -1033,7 +1033,7 @@ def _processos_por_pid(dados):
 
 
 def servicos_para_reiniciar(fontes, filtros, agora=None):
-    """Servicos que precisam reiniciar apos atualizacao (VUL-02)."""
+    """Services that need a restart after an update (VUL-02)."""
     rel = Relatorio("reiniciar", "Servicos que precisam reiniciar apos atualizacao",
                     filtros, agora)
     linhas = []
@@ -1052,7 +1052,7 @@ def servicos_para_reiniciar(fontes, filtros, agora=None):
 
 
 def integridade_de_pacotes(fontes, filtros, agora=None):
-    """Integridade de pacotes e cadeia de suprimentos (VUL-03)."""
+    """Package integrity and supply chain (VUL-03)."""
     rel = Relatorio("integridade", "Integridade de pacotes e cadeia de suprimentos",
                     filtros, agora)
     por_host, sem_assinatura, outra_chave = [], [], []
@@ -1064,7 +1064,7 @@ def integridade_de_pacotes(fontes, filtros, agora=None):
             i_c, i_n = campos.index("sigkey"), campos.index("name")
             i_v = campos.index("vendor") if "vendor" in campos else None
             for it in bloco.get("items") or []:
-                # Linha sem a coluna da chave nao e "sem assinatura": e ilegivel.
+                # A row without the key column is not "without signature": it is unreadable.
                 if not isinstance(it, (list, tuple)) or max(i_n, i_c) >= len(it):
                     continue
                 ch = it[i_c]
@@ -1094,7 +1094,7 @@ def integridade_de_pacotes(fontes, filtros, agora=None):
 
 
 def evolucao_de_vulnerabilidades(fontes, filtros, agora=None):
-    """Evolucao das vulnerabilidades no tempo (VUL-04), pelo indice em claro (F-465)."""
+    """Vulnerability evolution over time (VUL-04), from the clear index (F-465)."""
     rel = Relatorio("evolucao", "Evolucao das vulnerabilidades no tempo", filtros, agora)
     indice = _fonte(fontes, "indice")
     if indice is None:
@@ -1111,7 +1111,7 @@ def evolucao_de_vulnerabilidades(fontes, filtros, agora=None):
         if uuids is not None and l["agent_uuid"] not in uuids:
             continue
         dia = time.strftime("%Y-%m-%d", time.gmtime(l["ts"]))
-        # Por dia e host vale a ultima captura do dia.
+        # Per day and host the last capture of the day applies.
         chave = (dia, l["agent_uuid"])
         if chave not in por_dia or por_dia[chave]["ts"] < l["ts"]:
             por_dia[chave] = l
@@ -1149,7 +1149,7 @@ def evolucao_de_vulnerabilidades(fontes, filtros, agora=None):
 # Operacoes
 # ------------------------------------------------------------------------------
 def saude_e_cobertura(fontes, filtros, agora=None):
-    """Saude e cobertura dos agentes (OPS-01)."""
+    """Agent health and coverage (OPS-01)."""
     agora = time.time() if agora is None else agora
     rel = Relatorio("saude", "Saude e cobertura dos agentes", filtros, agora)
     _sem_banco(rel, fontes)
@@ -1175,7 +1175,7 @@ def saude_e_cobertura(fontes, filtros, agora=None):
 
 
 def tendencia_de_recursos(fontes, filtros, agora=None):
-    """Tendencia de recursos dos hosts (OPS-02): CPU e memoria por dia, em claro."""
+    """Host resource trend (OPS-02): CPU and memory per day, in clear."""
     agora = time.time() if agora is None else agora
     rel = Relatorio("recursos", "Tendencia de recursos dos hosts", filtros, agora)
     db = _fonte(fontes, "db")
@@ -1213,7 +1213,7 @@ def tendencia_de_recursos(fontes, filtros, agora=None):
 
 
 def operacao_do_servidor(fontes, filtros, agora=None):
-    """Operacao do servidor e retencao (OPS-03)."""
+    """Server operation and retention (OPS-03)."""
     rel = Relatorio("operacao", "Operacao do servidor e retencao", filtros, agora)
     metricas = fontes.metricas() if hasattr(fontes, "metricas") else []
     if not metricas:
@@ -1245,7 +1245,7 @@ _CHAVES_SECRETAS = ("senha", "password", "passwd", "token", "secret", "segredo",
 
 
 def _sem_segredos(valor):
-    """Copia do dicionario sem chaves que guardam segredo, em qualquer nivel (AUD-192)."""
+    """Copy of the dictionary without keys that hold secrets, at any level (AUD-192)."""
     if isinstance(valor, dict):
         return dict((k, _sem_segredos(v)) for k, v in valor.items()
                     if not any(s in str(k).lower() for s in _CHAVES_SECRETAS))
@@ -1255,7 +1255,7 @@ def _sem_segredos(valor):
 
 
 def _valor_de_config(chave, valor):
-    """Valor de configuracao legivel: bytes e segundos com unidade."""
+    """Readable configuration value: bytes and seconds with a unit."""
     if isinstance(valor, (dict, list)):
         return json.dumps(valor, ensure_ascii=False)
     k = str(chave).lower()
@@ -1268,7 +1268,7 @@ def _valor_de_config(chave, valor):
 
 
 def comandos_remotos(fontes, filtros, agora=None):
-    """Comandos remotos e afericao dos cenarios (OPS-04)."""
+    """Remote commands and scenario assessment (OPS-04)."""
     rel = Relatorio("comandos", "Comandos remotos e afericao dos cenarios", filtros, agora)
     fila = _fonte(fontes, "commands")
     if fila is None:
@@ -1307,7 +1307,7 @@ def comandos_remotos(fontes, filtros, agora=None):
 # Pericia
 # ------------------------------------------------------------------------------
 def certidao_de_custodia(fontes, filtros, agora=None):
-    """Certidao da cadeia de custodia da serie (FOR-02), sem decifrar."""
+    """Custody chain certificate of the series (FOR-02), without decrypting."""
     rel = Relatorio("custodia", "Certidao da cadeia de custodia da serie", filtros, agora)
     db = _fonte(fontes, "db")
     if db is None:
@@ -1317,17 +1317,17 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                                   SIG_INVALIDA, SIG_CHAVE_DIVERGENTE)
     agentes, _ = _agentes(fontes, filtros)
     linhas, problemas = [], []
-    # Chave publica de assinatura de cada agente, para conferir a assinatura de
-    # cada registro (desde 2026-12-08). Sem a tabela, a coluna diz que nao
-    # houve conferencia.
+    # Public signing key of each agent, to check the signature of
+    # each record (since 2026-12-08). Without the table, the column says there was
+    # no check.
     try:
         from src.core.chaves_agentes import ChavesDosAgentes
         chaves = ChavesDosAgentes(db.db_path)
     except Exception:
         chaves = None
     for a in agentes:
-        # A serie e conferida inteira (o primeiro elo e o registro inicial);
-        # o periodo so recorta o que e exibido (AUD-179).
+        # The series is checked whole (the first link is the initial record);
+        # the period only trims what is displayed (AUD-179).
         todos = db.get_custody_rows(a.get("uuid"), limite=TETO_SERIE_CUSTODIA) or []
         if len(todos) >= TETO_SERIE_CUSTODIA:
             rel.avisar("%s: teto de %d registros lidos; a conferencia cobre so os primeiros.",
@@ -1349,7 +1349,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         regs = [r for r in todos if instante_passa(epoch(r.get("collected_at")), filtros)]
         ids_periodo = set(r.get("id") for r in regs)
         no_periodo = [v for i, v in vivas if i in ids_periodo]
-        # [AUD-217] "3 de 5" com o molde guardado: o HTML o mostra no idioma do pedido.
+        # [AUD-217] "3 de 5" with the template kept: the HTML shows it in the request language.
         assinadas = (TextoDoServidor.de_molde(
             "%d de %d", sum(1 for v in no_periodo if v["assinatura"] == SIG_VERIFICADA),
             len(no_periodo)) if chave else "sem chave cadastrada")
@@ -1389,7 +1389,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
 
 
 def linha_do_tempo(fontes, filtros, agora=None):
-    """Linha do tempo forense corrigida (FOR-03)."""
+    """Corrected forensic timeline (FOR-03)."""
     rel = Relatorio("linha_do_tempo", "Linha do tempo forense corrigida", filtros, agora)
     filtros = _com_janela(rel, filtros, UM_DIA, agora, "ultimas 24 horas")
     eventos = _eventos(rel, fontes, filtros)
@@ -1408,15 +1408,15 @@ def linha_do_tempo(fontes, filtros, agora=None):
 
 
 # ------------------------------------------------------------------------------
-# Intercambio (F-466): OCSF e CASE/UCO a partir dos eventos em claro
+# Exchange (F-466): OCSF and CASE/UCO from the clear events
 # ------------------------------------------------------------------------------
 _OCSF_SEVERIDADE = {"info": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
 
 
 def ocsf(fontes, filtros, agora=None):
     """
-    Eventos no formato OCSF 1.1: achados como Detection Finding (classe 2004),
-    o resto como Base Event (classe 0). JSON Lines no anexo.
+    Events in OCSF 1.1 format: findings as Detection Finding (class 2004),
+    the rest as Base Event (class 0). JSON Lines in the attachment.
     """
     agora = time.time() if agora is None else agora
     rel = Relatorio("ocsf", "Eventos em OCSF", filtros, agora)
@@ -1465,8 +1465,8 @@ def ocsf(fontes, filtros, agora=None):
 
 def case_uco(fontes, filtros, agora=None):
     """
-    Proveniencia em CASE/UCO 1.3 (JSON-LD): cada captura da serie como
-    ProvenanceRecord com o resumo SHA-256 registrado na custodia.
+    Provenance in CASE/UCO 1.3 (JSON-LD): each capture of the series as a
+    ProvenanceRecord with the SHA-256 digest recorded in custody.
     """
     rel = Relatorio("case_uco", "Proveniencia em CASE/UCO", filtros, agora)
     db = _fonte(fontes, "db")
@@ -1516,7 +1516,7 @@ def case_uco(fontes, filtros, agora=None):
                                                "@type": "uco-types:Hash",
                                                "uco-types:hashMethod": "SHA256",
                                                "uco-types:hashValue": resumo}] if resumo else [])}]}
-            # Assinatura do agente e carimbo RFC 3161, conferidos agora sem rede
+            # Agent signature and RFC 3161 stamp, checked now without network
             # (uco-observable:DigitalSignatureInfoFacet, UCO 1.5.0).
             viva = conferencia_viva(c, chave, r.get("check")) if c else None
             if viva:
@@ -1544,7 +1544,7 @@ def case_uco(fontes, filtros, agora=None):
                     "uco-action:object": [{"@id": dispositivo}],
                     "uco-action:result": [{"@id": item["@id"]}]}
             if quando is not None:
-                # Sem instante conhecido, o campo fica de fora (AUD-187).
+                # Without a known instant, the field is left out (AUD-187).
                 acao["uco-action:startTime"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                                              time.gmtime(quando))
             grafo.extend([item, acao])
@@ -1585,15 +1585,15 @@ class Item(object):
         self.funcao = funcao
         self.filtros = tuple(filtros)
         self.decifra = decifra
-        # Relatorio de uma captura que ja existe na pagina do host: so o endereco.
+        # Report of a capture that already exists on the host page: only the address.
         self.rota_do_host = rota_do_host
-        # Formato proprio do anexo (stix, ocsf, case_uco): sai alem de HTML/CSV/JSON.
+        # Own attachment format (stix, ocsf, case_uco): comes in addition to HTML/CSV/JSON.
         self.anexo = anexo
-        # [UX-040] Normas e referencias que o relatorio apoia (o mapeamento do
-        # estudo de relatorios) e a pergunta que ele responde.
+        # [UX-040] Standards and references the report supports (the mapping of the
+        # reports study) and the question it answers.
         self.normas = tuple(normas)
         self.para_que = para_que
-        # Times que usam o relatorio (preenchido por _times_do_item).
+        # Teams that use the report (filled by _times_do_item).
         self.times = ()
 
 
@@ -1750,17 +1750,17 @@ CATALOGO = (
 
 
 def item(chave):
-    """Entrada do catalogo pela chave, ou None."""
+    """Catalogue entry by key, or None."""
     return next((i for i in CATALOGO if i.chave == chave), None)
 
 
 def chaves():
-    """Chaves dos relatorios gerados pelo servidor, na ordem de exibicao."""
+    """Keys of the reports generated by the server, in display order."""
     return [i.chave for i in CATALOGO if i.funcao is not None]
 
 
-# Times que usam cada relatorio: Blue (defesa), Red (ataque e afericao dos
-# cenarios), Gray (governanca, auditoria e prova), mais o publico do grupo.
+# Teams that use each report: Blue (defense), Red (attack and scenario
+# assessment), Gray (governance, audit and proof), plus the group audience.
 TIMES = ("Blue Team", "Red Team", "Gray Team", "Diretoria", "GRC", "Ops", "Pericia")
 _BLUE = ("correlacao", "attck", "comparacao", "tres_camadas", "persistencia", "vulnerabilidades",
          "reiniciar", "integridade", "evolucao", "endurecimento", "saude", "comandos", "stix",
@@ -1773,7 +1773,7 @@ _TIME_DO_GRUPO = {"gestao": "Diretoria", "grc": "GRC", "ops": "Ops", "pericia": 
 
 
 def _times_do_item(it):
-    """Times do item, na ordem de TIMES."""
+    """Teams of the item, in TIMES order."""
     tem = set()
     for time_, chaves in (("Blue Team", _BLUE), ("Red Team", _RED), ("Gray Team", _GRAY)):
         if it.chave in chaves:
@@ -1788,7 +1788,7 @@ for _it in CATALOGO:
 
 
 def gerar_relatorio(chave, fontes, filtros, agora=None):
-    """Relatorio da chave pedida; KeyError se ela nao esta no catalogo."""
+    """Report of the requested key; KeyError if it is not in the catalogue."""
     entrada = item(chave)
     if entrada is None or entrada.funcao is None:
         raise KeyError(chave)

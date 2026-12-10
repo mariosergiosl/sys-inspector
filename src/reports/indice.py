@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/indice.py
-# DESCRIPTION: Indice de vulnerabilidades por captura (F-465, D-054, D-057).
+# DESCRIPTION: Vulnerability index per capture (F-465, D-054, D-057).
 #
-#              Para cada captura completa, as contagens por prioridade (em
-#              claro, para o relatorio de evolucao sem decifrar nada) e o
-#              detalhe por CVE cifrado com a chave publica do analista, o
-#              mesmo par das capturas. O preenchimento "desde sempre" decifra
-#              cada captura ainda fora do indice, uma vez, pela linha de
-#              comando (--report-index), com o acesso registrado.
+#              For each full capture, the counts per priority (in
+#              clear, for the evolution report without decrypting anything) and the
+#              per-CVE detail encrypted with the analyst public key, the
+#              same pair as the captures. The "since always" fill decrypts
+#              each capture still outside the index, once, from the command
+#              line (--report-index), with the access recorded.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,23 +19,23 @@ import time
 
 LOG = logging.getLogger("IndiceVuln")
 
-# Fim da janela de leitura do historico: capturas com relogio adiantado
-# tambem entram (o get_history pede um fim).
+# End of the history reading window: captures with a clock ahead
+# also go in (get_history asks for an end).
 FIM_DO_HISTORICO = 4102444800.0
-# Teto de linhas da serie de evolucao (AUD-191): o relatorio avisa quando bate.
+# Row ceiling of the evolution series (AUD-191): the report warns when it is hit.
 TETO_DA_SERIE = 100000
 
-# Tipos de captura que trazem o inventario de pacotes (AUD-181).
+# Capture types that carry the package inventory (AUD-181).
 TIPOS_COM_CONTEUDO = (None, "full", "chaos", "escalation")
 
-# Lapide (purgada ou arquivada) nao tem o que indexar (AUD-189).
+# A tombstone (purged or archived) has nothing to index (AUD-189).
 _COM_CONTEUDO = "(s.json_blob IS NOT NULL AND s.json_blob != '{\"_purged\": true}')"
 
 CONTAGENS = ("imediata", "alta", "planejar", "conferir", "kev", "em_uso", "total")
 
 
 def contagens(resultado):
-    """Contagens em claro de um vulndb.cruzar."""
+    """Clear counts of a vulndb.cruzar."""
     saida = dict((k, 0) for k in CONTAGENS)
     for l in (resultado or {}).get("linhas") or []:
         p = l.get("prioridade")
@@ -48,7 +48,7 @@ def contagens(resultado):
 
 
 class IndiceDeVulnerabilidades(object):
-    """Tabela vuln_index no banco do servidor (SQLite ou PostgreSQL)."""
+    """vuln_index table in the server database (SQLite or PostgreSQL)."""
 
     def __init__(self, db_path):
         from src.core import sqldb
@@ -79,7 +79,7 @@ class IndiceDeVulnerabilidades(object):
             LOG.error("[INDICE] Esquema falhou: %s", exc)
 
     def gravar(self, agent_uuid, capture_id, ts, resultado, detalhe_cifrado=None):
-        """Grava (ou substitui) a linha da captura."""
+        """Stores (or replaces) the capture row."""
         c = contagens(resultado)
         conn = self._sqldb.conectar(self.db_path)
         try:
@@ -96,7 +96,7 @@ class IndiceDeVulnerabilidades(object):
             conn.close()
 
     def serie(self, desde=None, ate=None, limite=TETO_DA_SERIE):
-        """Linhas avaliadas do periodo, em ordem de instante (sem o detalhe), ate 'limite'."""
+        """Evaluated rows of the period, in order of instant (without the detail), up to 'limite'."""
         condicoes, params = ["situacao = ?"], ["avaliado"]
         if desde is not None:
             condicoes.append("ts >= ?")
@@ -116,7 +116,7 @@ class IndiceDeVulnerabilidades(object):
         return [dict(zip(campos, [l[i] for i in range(len(campos))])) for l in linhas]
 
     def indexadas(self):
-        """Ids das capturas ja no indice."""
+        """Ids of the captures already in the index."""
         conn = self._sqldb.conectar(self.db_path)
         try:
             return set(int(l[0]) for l in conn.execute("SELECT capture_id FROM vuln_index"))
@@ -125,8 +125,8 @@ class IndiceDeVulnerabilidades(object):
 
     def pendentes(self, db=None):
         """
-        Quantas capturas com conteudo ainda estao fora do indice: uma contagem
-        no banco (AUD-184), sem carregar a lista de capturas.
+        How many captures with content are still outside the index: a count
+        in the database (AUD-184), without loading the capture list.
         """
         if db is None:
             return 0
@@ -146,7 +146,7 @@ class IndiceDeVulnerabilidades(object):
 
 
 def _historico_em_paginas(db, lote=500):
-    """Capturas com conteudo em ordem de id, pagina a pagina (AUD-191)."""
+    """Captures with content in id order, page by page (AUD-191)."""
     if not hasattr(db, "capturas_com_conteudo_apos"):
         for h in sorted(db.get_history(0, FIM_DO_HISTORICO) or [], key=lambda h: h["id"]):
             yield h
@@ -163,13 +163,13 @@ def _historico_em_paginas(db, lote=500):
 
 def preencher(db, indice, decifrar, cruzar, cifrar, registrar, limite=None, refazer=False):
     """
-    Indexa as capturas completas ainda fora do indice, da mais antiga para a
-    mais nova. Devolve (indexadas, ilegiveis).
+    Indexes the full captures still outside the index, from the oldest to the
+    newest. Returns (indexed, unreadable).
 
-    PARAMETER decifrar:  funcao(bundle) -> dict ou None.
-    PARAMETER cruzar:    funcao(capture_id, dados) -> resultado do vulndb.cruzar.
-    PARAMETER cifrar:    funcao(dict) -> texto cifrado do detalhe.
-    PARAMETER registrar: funcao(agent_uuid, capture_id) do registro de acessos.
+    PARAMETER decifrar:  function(bundle) -> dict or None.
+    PARAMETER cruzar:    function(capture_id, data) -> result of vulndb.cruzar.
+    PARAMETER cifrar:    function(dict) -> encrypted text of the detail.
+    PARAMETER registrar: function(agent_uuid, capture_id) of the access record.
     """
     feitas = set() if refazer else indice.indexadas()
     ok = ruins = 0
@@ -195,7 +195,7 @@ def preencher(db, indice, decifrar, cruzar, cifrar, registrar, limite=None, refa
 
 
 def cifrador(chave_publica):
-    """funcao(dict) -> texto, cifrando com a chave publica do analista."""
+    """function(dict) -> text, encrypting with the analyst public key."""
     from src.core.crypto import encrypt_data
 
     def cifrar(dados):

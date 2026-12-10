@@ -2,18 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/exporters/visao_tres_camadas.py
-# DESCRIPTION: Pagina "Visao em 3 camadas" de uma captura (C-183, F-428):
-#              camada 1, o fato tecnico (achado, processo, pacote, com
-#              ATT&CK, CWE e CVE); camada 2, a resposta (D3FEND, acao forense,
-#              correcao do pacote); camada 3, custodia e governanca (normas de
-#              coleta e controles tocados). Clicar num item destaca o que se
-#              liga a ele nas outras camadas, pela tecnica, pelo processo ou
-#              pela CVE.
+# DESCRIPTION: "Visao em 3 camadas" page of a capture (C-183, F-428):
+#              layer 1, the technical fact (finding, process, package, with
+#              ATT&CK, CWE and CVE); layer 2, the response (D3FEND, forensic action,
+#              package fix); layer 3, custody and governance (collection
+#              standards and touched controls). Clicking an item highlights what is
+#              linked to it in the other layers, by technique, by process or
+#              by CVE.
 #
-#              So usa o que a captura e o servidor ja tem (achados,
-#              vulnerabilidades e controles cruzados no servidor, requisitos
-#              de coleta medidos). O que a ferramenta nao mede aparece como
-#              tal (D-020): SCAP, SSVC e a ligacao com o NIST SP 800-61.
+#              It only uses what the capture and the server already have (findings,
+#              vulnerabilities and controls crossed on the server, measured collection
+#              requirements). What the tool does not measure shows as
+#              such (D-020): SCAP, SSVC and the link to NIST SP 800-61.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -25,29 +25,29 @@ from src.exporters.html_report import (SEVERITY_COLORS, _COR_ESTADO_COLETA,
                                        _COR_PRIORIDADE, _esc, _pids_do_achado,
                                        _pilula)
 
-# Vulnerabilidades mostradas por camada; o resto fica na aba do relatorio.
+# Vulnerabilities shown per layer; the rest stays in the report tab.
 MAX_VULNERABILIDADES = 40
 PRIORIDADES_DE_ACAO = ("imediata", "alta", "planejar")
 
 
 def _lang():
-    """Atributo lang da pagina no idioma do pedido."""
+    """Page lang attribute in the request language."""
     from src.core.i18n import lang_html
     return lang_html()
 
 
 def _chaves(tid=None, pids=(), cve=None, achado=None):
-    """Chaves de ligacao de um item: t:tecnica, p:pid, c:cve, a:achado."""
+    """Link keys of an item: t:technique, p:pid, c:cve, a:finding."""
     k = []
     if tid:
         k.append("t:" + str(tid))
-        # Subtecnica liga tambem a tecnica-mae (T1053.003 e T1053).
+        # A sub-technique also links the parent technique (T1053.003 and T1053).
         if "." in str(tid):
             k.append("t:" + str(tid).split(".")[0])
     k.extend("p:%s" % p for p in pids)
     if cve:
         k.append("c:" + str(cve))
-    # Um achado (int) ou varios, quando o item agrupa achados iguais (UX-022).
+    # One finding (int) or several, when the item groups identical findings (UX-022).
     for a in ([] if achado is None else achado if isinstance(achado, (list, tuple))
               else [achado]):
         k.append("a:%d" % a)
@@ -56,9 +56,9 @@ def _chaves(tid=None, pids=(), cve=None, achado=None):
 
 def _item(chaves, corpo):
     """
-    Um item clicavel da pagina; sem chave, so texto (nao liga a nada).
-    [AUD-105] Papel de botao alternavel para leitor de tela (aria-pressed),
-    ativado por clique, Enter ou Espaco.
+    A clickable item of the page; without a key, only text (links to nothing).
+    [AUD-105] Toggle button role for screen readers (aria-pressed),
+    activated by click, Enter or Space.
     """
     if not chaves:
         return "<div class='tc-item tc-solto'>%s</div>" % corpo
@@ -67,7 +67,7 @@ def _item(chaves, corpo):
 
 
 def _estado(texto):
-    """Frase de estado (D-020): o que nao foi avaliado ou nao existe."""
+    """State sentence (D-020): what was not evaluated or does not exist."""
     return "<div class='tc-estado'>%s</div>" % _esc(texto)
 
 
@@ -167,9 +167,9 @@ def _camada_resposta(findings, vulns, controles):
         partes.append(_item(_chaves(tid), cabeca + corpo))
     partes.append("<h3>Acao forense dos achados</h3>")
     com_acao = 0
-    # [UX-022] Achados com a mesma tecnica, a mesma recomendacao e a mesma
-    # analise encaminhada viram um item so, com os titulos, os PIDs e os
-    # objetos juntos: na captura 937 a lista repetida passava de 2.000 px.
+    # [UX-022] Findings with the same technique, the same recommendation and the same
+    # forwarded analysis become a single item, with the titles, PIDs and
+    # objects together: in capture 937 the repeated list went past 2,000 px.
     grupos = []
     por_chave = {}
     for i, f in enumerate(findings):
@@ -192,7 +192,7 @@ def _camada_resposta(findings, vulns, controles):
             g["objetos"].append(ref.get("object"))
     for g in grupos:
         ref = g["ref"]
-        # [AUD-215] Analise e motivo vem do catalogo de deteccoes; o objeto e dado.
+        # [AUD-215] Analysis and reason come from the detection catalogue; the object is data.
         enc = ("<div class='tc-sub'>%s</div>"
                % _esc(t("Encaminhar: %s (%s), objeto %s")
                       % (traduzir_frase(ref.get("analysis")), traduzir_frase(ref.get("reason")),
@@ -233,10 +233,10 @@ def _camada_resposta(findings, vulns, controles):
 # ------------------------------------------------------------------------------
 def _camada_governanca(inventory, controles):
     from src.core import controls, standards
-    # [UX-022, F-444] Explicacao no topo e recolhida (LGPD, referencia da
-    # ferramenta); depois os controles tocados, que se ligam aos achados; por
-    # fim a coleta e custodia, que vale para a captura inteira, recolhida com a
-    # contagem por estado no titulo.
+    # [UX-022, F-444] Explanation at the top and collapsed (LGPD, tool
+    # reference); then the touched controls, which link to the findings; at
+    # the end collection and custody, which applies to the whole capture, collapsed with the
+    # count per state in the title.
     lgpd = controls.referencia_lgpd()
     partes = ["<details class='tc-det'><summary>LGPD: referencia da ferramenta, %s</summary>"
               "<div class='tc-sub'>%s</div></details>"
@@ -253,8 +253,8 @@ def _camada_governanca(inventory, controles):
         cis = ", ".join(i[0] for i in (linha.get("cis") or [])) or (
             linha.get("cis_estado") or "nao avaliado")
         csf = linha.get("csf")
-        # Mesmas frases da aba Controles e Resposta: sem controle do 800-53 nao
-        # ha caminho ao CSF, o que nao e "nao avaliado".
+        # Same sentences as the Controls and Response tab: without an 800-53 control there is no
+        # path to CSF, which is not "not evaluated".
         if csf:
             csf_txt = ", ".join(csf)
         elif linha.get("nist_estado") in ("fora da base", "sem controle publicado"):
@@ -297,9 +297,9 @@ _CSS = (
     "@media (max-width:1000px){.tc-grade{grid-template-columns:minmax(0,1fr)}}"
     ".tc-col{background:#252526;border:1px solid #3a3a3a;border-radius:4px;padding:10px 12px;"
     "min-width:0;overflow-wrap:break-word}"
-    # [UX-024] Rolagem unica da pagina: as tres barras internas por coluna
-    # (UX-022) atrapalhavam; com "So ligados" ligado sozinho no clique, as
-    # colunas encolhem para os itens ligados e ficam alinhadas no topo.
+    # [UX-024] A single page scroll: the three inner bars per column
+    # (UX-022) got in the way; with "So ligados" turned on by itself on click, the
+    # columns shrink to the linked items and stay aligned at the top.
     ".tc-barra{position:sticky;top:0;z-index:5;background:#1e1e1e;border-bottom:1px solid #3a3a3a;"
     "padding:6px 0;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"
     "font-size:12px}#tc-sel{color:#ddd}#tc-contas{color:#a0a0a0}"
@@ -321,34 +321,34 @@ _CSS = (
     "white-space:nowrap}"
     "body.tc-foco .tc-col>.tc-item:not(.tc-on){opacity:.3}"
     ".tc-item.tc-on{border-left-color:#4ec9b0;background:rgba(78,201,176,.10)}"
-    # [UX-022] O item clicado se distingue dos ligados a ele.
+    # [UX-022] The clicked item stands apart from those linked to it.
     ".tc-item.tc-ativo{border-left-color:#ffd166;background:rgba(255,209,102,.14);"
     "outline:1px solid #ffd166}"
     ".tc-aviso{color:#a0a0a0;font-size:12px;margin:6px 0 12px}"
-    # [AUD-105] No papel, texto secundario e selo em contraste com o fundo
-    # branco; colunas sem rolagem; barra e botoes fora da impressao.
+    # [AUD-105] On paper, secondary text and badge in contrast with the white
+    # background; columns without scrolling; bar and buttons out of the print.
     "@media print{body{background:#fff;color:#000}.tc-col{background:#fff;max-height:none;"
     "overflow:visible}.tc-btn,.tc-barra{display:none}"
     ".tc-sub,.tc-estado,.tc-meta,.tc-aviso,h3,.tc-det summary{color:#333}"
     ".tc-selo{color:#000;border-color:#000}h2{color:#000}"
-    # [AUD-128] Com a mesma especificidade da regra de tela e !important: a
-    # impressao nao sai com os itens nao selecionados esmaecidos.
+    # [AUD-128] With the same specificity as the screen rule and !important: the
+    # print does not come out with the unselected items faded.
     "body.tc-foco .tc-item,body.tc-foco .tc-col>.tc-item:not(.tc-on){opacity:1!important}"
     "body.tc-so .tc-item,body.tc-so .tc-estado{display:block}"
-    # [AUD-114] A regra de tela (so os ligados) e mais especifica; a impressao
-    # sai com tudo mesmo com um item selecionado.
+    # [AUD-114] The screen rule (only the linked ones) is more specific; the print
+    # comes out with everything even with an item selected.
     "body.tc-foco.tc-so .tc-col>.tc-item:not(.tc-on),"
     "body.tc-foco.tc-so .tc-col>.tc-estado{display:block!important}"
     ".tc-vazio{display:none!important}}"
 )
 
-# Clicar num item destaca os que dividem alguma chave com ele (tecnica, PID,
-# CVE ou o proprio achado); clicar de novo, Esc ou "Limpar" limpa. A barra fixa
-# diz o que esta selecionado, por qual chave e quantos itens em cada camada.
-# [UX-024] "So ligados" liga sozinho no clique (o analista desliga na barra) e
-# fica desabilitado sem selecao. [AUD-107] Secao sem item ligado diz isso; a
-# coluna clicada nao rola; o texto da barra separa titulo e detalhe.
-# [AUD-105] Enter e Espaco ativam, aria-pressed acompanha.
+# Clicking an item highlights those that share some key with it (technique, PID,
+# CVE or the finding itself); clicking again, Esc or "Limpar" clears. The fixed bar
+# says what is selected, by which key and how many items in each layer.
+# [UX-024] "So ligados" turns on by itself on click (the analyst turns it off on the bar) and
+# stays disabled without a selection. [AUD-107] A section without a linked item says so; the
+# clicked column does not scroll; the bar text separates title and detail.
+# [AUD-105] Enter and Space activate, aria-pressed follows.
 _JS = (
     "(function(){var ativo=null;var NOMES={t:'ATT&CK',p:'PID',c:'CVE',a:'achado'};"
     "function $(i){return document.getElementById(i);}"
@@ -395,7 +395,7 @@ _JS = (
 
 
 def gerar_visao_tres_camadas(inventory, version, link_tecnico=""):
-    """Visao em 3 camadas, com os rotulos pelo catalogo de idioma (Rodada I)."""
+    """3-layer view, with labels through the language catalogue."""
     from src.core.i18n import traduzir_html
     pagina = _gerar_visao_tres_camadas(inventory, version, link_tecnico)
     return None if pagina is None else traduzir_html(pagina)
@@ -403,16 +403,16 @@ def gerar_visao_tres_camadas(inventory, version, link_tecnico=""):
 
 def _gerar_visao_tres_camadas(inventory, version, link_tecnico=""):
     """
-    HTML completo da Visao em 3 camadas de uma captura.
+    Full HTML of the 3-layer view of a capture.
 
     Args:
-        inventory (dict): dados decifrados da captura, com "vulnerabilidades"
-            e "controles" ja cruzados pelo servidor (_dados_da_captura).
-        version (str): versao do codigo que gera a pagina.
-        link_tecnico (str): endereco do relatorio tecnico desta captura.
+        inventory (dict): decrypted capture data, with "vulnerabilidades"
+            and "controles" already crossed by the server (_dados_da_captura).
+        version (str): version of the code that generates the page.
+        link_tecnico (str): address of the technical report of this capture.
 
     Returns:
-        str: pagina HTML.
+        str: HTML page.
     """
     inventory = inventory or {}
     findings = sorted(inventory.get("findings") or [],

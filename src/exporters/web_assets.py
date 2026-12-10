@@ -21,25 +21,25 @@ from src.core import badges as badges_reg
 # ------------------------------------------------------------------------------
 # 1. LEGEND COMPONENT
 # ------------------------------------------------------------------------------
-# Gerada a partir de src/core/risk.py, e nao escrita a mao.
+# Generated from src/core/risk.py, and not written by hand.
 #
-# A tabela que existia aqui era uma copia mantida em paralelo e ja tinha se
-# afastado da origem: anunciava "+512 EDR Latency (Process Frozen)", um bit que
-# nenhum coletor atribui, e omitia o nivel de cada sinal. Um laudo que descreve
-# uma regra que a ferramenta nao aplica e pior que um laudo sem legenda.
+# The table that existed here was a copy kept in parallel and had already
+# drifted from the source: it announced "+512 EDR Latency (Process Frozen)", a bit that
+# no collector assigns, and omitted the level of each signal. A report that describes
+# a rule the tool does not apply is worse than a report without a legend.
 
 
 def _linhas_legenda():
     """
-    Duas linhas por sinal: a compacta (bit/rotulo/severidade) e, logo
-    abaixo, a explicacao por extenso, sempre VISIVEL.
+    Two rows per signal: the compact one (bit/label/severity) and, right
+    below, the explanation in full, always VISIBLE.
 
-    [2026-08-18] Antes a explicacao so ia no title (hover): no teste, a
-    observacao foi "ainda estou tentando entender a numeracao e valores" -- um
-    popup cujo unico jeito de entender cada linha e passar o mouse em cima,
-    uma de cada vez, nao ensina nada de longe. A explicacao de risk.SINAIS
-    ja e escrita nesse tom (o que o sinal representa para seguranca/pericia,
-    nao so o nome tecnico); so precisava parar de estar escondida.
+    [2026-08-18] Before, the explanation only went in the title (hover): in testing, the
+    remark was "ainda estou tentando entender a numeracao e valores": a
+    popup whose only way to understand each row is to hover over it,
+    one at a time, teaches nothing at a glance. The explanation of risk.SINAIS
+    is already written in that tone (what the signal means for security/forensics,
+    not only the technical name); it only needed to stop being hidden.
     """
     linhas = ""
     for bit, _chave, rotulo, severidade, explicacao in risk.SINAIS:
@@ -54,21 +54,21 @@ def _linhas_legenda():
 
 
 def _esc_legenda(valor):
-    """Escape minimo para texto vindo de risk.SINAIS dentro de atributo/celula."""
+    """Minimal escape for text coming from risk.SINAIS inside an attribute/cell."""
     return (str(valor).replace("&", "&amp;").replace('"', "&quot;")
             .replace("<", "&lt;").replace(">", "&gt;"))
 
 
 def _botoes_filtro():
     """
-    Um botao de filtro por chave de src.core.badges.TAG_MAP, na mesma ordem.
+    One filter button per key of src.core.badges.TAG_MAP, in the same order.
 
-    Existia aqui uma lista de 11 botoes escrita a mao, que ja tinha ficado
-    para tras (IMMUTABLE e DELETED tinham badge e nenhum filtro) antes mesmo
-    do F-201 acrescentar 13 badges novos. Um sinal presente que ninguem
-    consegue isolar numa arvore de centenas de processos esta la so
-    formalmente (D-028); gerar daqui, do MESMO registro que desenha o badge,
-    e o que impede a proxima divergencia.
+    There was a hand-written list of 11 buttons here, which had already fallen
+    behind (IMMUTABLE and DELETED had a badge and no filter) even before
+    F-201 added 13 new badges. A present signal nobody
+    can isolate in a tree of hundreds of processes is there only
+    formally (D-028); generating from here, from the SAME registry that draws the badge,
+    is what prevents the next divergence.
     """
     linhas = ""
     for tag, (icone, _cls, tooltip, _sig) in badges_reg.TAG_MAP.items():
@@ -82,10 +82,10 @@ def _botoes_filtro():
 
 FILTER_BAR_HTML = _botoes_filtro()
 
-# Badges que a barra de filtro desenha por caminho proprio (fora do
-# TAG_MAP): NEW (node.is_new) e NET ERR (contadores agregados). Precisam de
-# legenda tambem, senao o popup mente por omissao sobre dois botoes que
-# estao bem ali do lado.
+# Badges the filter bar draws through its own path (outside the
+# TAG_MAP): NEW (node.is_new) and NET ERR (aggregated counters). They need a
+# legend too, otherwise the popup lies by omission about two buttons that
+# are right there next to it.
 _BADGES_FORA_DO_MAPA = (
     ("NEW", "✨", "Processo novo nesta captura, ausente na anterior.",
      "Sozinho e neutro (todo host cria processos o tempo todo). O valor "
@@ -1946,17 +1946,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 
 # ------------------------------------------------------------------------------
-# COLUNAS AJUSTAVEIS (F-219 na aba Processes, F-223 na tela Manager)
+# ADJUSTABLE COLUMNS (F-219 in the Processes tab, F-223 on the Manager screen)
 # ------------------------------------------------------------------------------
-# Escrito UMA vez e usado nas duas telas. Sao o mesmo pedido feito em
-# datas diferentes ("as colunas devem ter tamanho ajustavel"), e duas
-# implementacoes do mesmo comportamento e exatamente a divergencia silenciosa
-# que este projeto ja pagou caro: uma seria corrigida um dia e a outra nao.
+# Written ONCE and used on both screens. They are the same request made on
+# different dates ("as colunas devem ter tamanho ajustavel"), and two
+# implementations of the same behavior is exactly the silent divergence
+# this project has already paid dearly for: one would be fixed one day and the other not.
 #
-# Requisitos do lado do HTML, nos dois casos:
-#   - a tabela precisa de `table-layout:fixed`, senao o navegador recalcula as
-#     larguras e o arraste nao gruda;
-#   - cada `th` redimensionavel carrega um `<span class="col-grip"></span>`.
+# Requirements on the HTML side, in both cases:
+#   - the table needs `table-layout:fixed`, otherwise the browser recomputes the
+#     widths and the drag does not stick;
+#   - each resizable `th` carries a `<span class="col-grip"></span>`.
 _JS_COLUNAS_CORE = r"""
 (function(){
   function ligar(grip){
@@ -2074,6 +2074,6 @@ _JS_COLUNAS_CORE = r"""
 })();
 """
 
-# A Manager injeta o bloco pronto, com as tags; o laudo injeta o NUCLEO
-# dentro do <script> que ja existe la. Uma fonte, dois involucros.
+# The Manager injects the ready block, with the tags; the report injects the CORE
+# inside the <script> that already exists there. One source, two wrappers.
 JS_COLUNAS_AJUSTAVEIS = "<script>" + _JS_COLUNAS_CORE + "</script>"

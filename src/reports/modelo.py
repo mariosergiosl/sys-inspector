@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/modelo.py
-# DESCRIPTION: Modelo generico de relatorio e filtros comuns (F-464).
+# DESCRIPTION: Generic report model and common filters (F-464).
 #
-#              Um relatorio e uma lista de secoes; cada secao tem colunas e
-#              linhas (listas de valores simples). As saidas leem so este
-#              modelo, e nenhum relatorio monta HTML ou CSV por conta propria.
+#              A report is a list of sections; each section has columns and
+#              rows (lists of simple values). Outputs read only this
+#              model, and no report builds HTML or CSV on its own.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -17,10 +17,10 @@ import time
 
 class TextoDoServidor(str):
     """
-    [AUD-217] Valor de celula escrito pelo servidor numa coluna de dado
-    ("(sem etiqueta)" entre as etiquetas do usuario): o HTML o mostra no
-    idioma do pedido; CSV e JSON o recebem como texto comum. Com molde
-    ("%d de %d"), o HTML traduz o molde e repoe as partes.
+    [AUD-217] A cell value written by the server in a data column
+    ("(sem etiqueta)" among the user labels): the HTML shows it in the
+    request language; CSV and JSON receive it as plain text. With a template
+    ("%d de %d"), the HTML translates the template and puts the parts back.
     """
 
     def __new__(cls, texto, molde=None, partes=()):
@@ -30,18 +30,18 @@ class TextoDoServidor(str):
 
     @classmethod
     def de_molde(cls, molde, *partes):
-        """Texto montado do molde, que guarda molde e partes para o HTML."""
+        """Text built from the template, which keeps template and parts for the HTML."""
         return cls(molde % partes, molde, partes)
 
 
 class Secao(object):
     """
-    Uma tabela do relatorio: titulo, colunas, linhas e nota opcional.
-    pilulas: nomes das colunas cujo valor e estado (vira pilula no HTML);
-    numericas: nomes das colunas alinhadas a direita;
-    traduzidas: colunas cujo texto e escrito pelo servidor (estado, motivo,
-    o que fazer), que o HTML mostra no idioma do pedido. As demais colunas
-    levam dado do host e ficam como vieram (AUD-217).
+    A report table: title, columns, rows and an optional note.
+    pilulas: names of the columns whose value is a state (becomes a pill in the HTML);
+    numericas: names of the right-aligned columns;
+    traduzidas: columns whose text is written by the server (state, reason,
+    what to do), which the HTML shows in the request language. The other columns
+    carry host data and stay as they came (AUD-217).
     """
 
     def __init__(self, titulo, colunas, linhas=None, nota=None, pilulas=(), numericas=(),
@@ -61,7 +61,7 @@ class Secao(object):
 
 
 class Relatorio(object):
-    """Resultado de um relatorio do catalogo."""
+    """Result of a catalogue report."""
 
     def __init__(self, chave, titulo, filtros=None, gerado_em=None):
         self.chave = chave
@@ -70,23 +70,23 @@ class Relatorio(object):
         self.gerado_em = time.time() if gerado_em is None else gerado_em
         self.resumo = []
         self.secoes = []
-        # [D-020] O que o relatorio NAO pode medir (fonte ausente, teto
-        # atingido, filtro que nao se aplica): sai sempre visivel.
+        # [D-020] What the report CANNOT measure (missing source, ceiling
+        # reached, filter that does not apply): always shown.
         self.transparencia = []
-        # [AUD-217] Aviso montado de molde e partes: o HTML traduz o molde e as
-        # partes de texto; CSV e JSON levam o texto pronto, como antes.
+        # [AUD-217] A warning built from template and parts: the HTML translates the template and the
+        # text parts; CSV and JSON carry the ready text, as before.
         self.partes_dos_avisos = {}
-        # [UX-040] Para que o relatorio serve e as normas que ele apoia; o
-        # catalogo preenche a partir da entrada (gerar_relatorio).
+        # [UX-040] What the report is for and the standards it supports; the
+        # catalogue fills it from the entry (gerar_relatorio).
         self.para_que = None
         self.normas = ()
         self.times = ()
 
     def avisar(self, texto, *partes, **opcoes):
         """
-        Linha do bloco de transparencia (D-020). Com partes, texto e o molde
-        ("Sem captura completa legivel: %s."); opcoes["dado"] lista os indices
-        das partes que sao dado do host (nome, caminho) e nunca se traduzem.
+        Row of the transparency block (D-020). With parts, the text is the template
+        ("Sem captura completa legivel: %s."); opcoes["dado"] lists the indexes
+        of the parts that are host data (name, path) and are never translated.
         """
         if partes:
             molde = texto
@@ -96,12 +96,12 @@ class Relatorio(object):
             self.transparencia.append(texto)
 
     def acrescentar_resumo(self, rotulo, valor):
-        """Linha do quadro de resumo no topo (rotulo, valor)."""
+        """Row of the summary panel at the top (label, value)."""
         self.resumo.append((rotulo, valor))
 
     def secao(self, titulo, colunas, linhas=None, nota=None, pilulas=(), numericas=(),
               traduzidas=()):
-        """Acrescenta e devolve uma secao."""
+        """Adds and returns a section."""
         nova = Secao(titulo, colunas, linhas, nota, pilulas, numericas, traduzidas)
         self.secoes.append(nova)
         return nova
@@ -122,9 +122,9 @@ FILTROS_COMUNS = ("agente", "ambiente", "criticidade", "dono", "desde", "ate", "
 
 def ler_filtros(parametros):
     """
-    Filtros comuns a partir de um dict de parametros (consulta HTTP ou linha
-    de comando). Valor vazio e ignorado; desde/ate viram numero (epoch) ou
-    saem quando nao sao numero.
+    Common filters from a dict of parameters (HTTP query or command
+    line). An empty value is ignored; desde/ate become a number (epoch) or
+    are dropped when they are not a number.
     """
     filtros = {}
     for chave in FILTROS_COMUNS:
@@ -144,8 +144,8 @@ def ler_filtros(parametros):
 
 def data_do_filtro(texto, fim_do_dia=False):
     """
-    Data do filtro como epoch UTC: aceita epoch ou AAAA-MM-DD (o dia inteiro
-    em UTC; em "ate", ate o fim do dia). Texto ilegivel devolve None.
+    Filter date as UTC epoch: accepts epoch or YYYY-MM-DD (the whole day
+    in UTC; in "ate", up to the end of the day). Unreadable text returns None.
     """
     try:
         return float(texto)
@@ -160,7 +160,7 @@ def data_do_filtro(texto, fim_do_dia=False):
 
 
 def agente_passa(agente, etiquetas, filtros):
-    """True quando o agente atende aos filtros de agente e de etiqueta."""
+    """True when the agent meets the agent and label filters."""
     if filtros.get("agente") and filtros["agente"] not in (
             agente.get("uuid"), agente.get("hostname")):
         return False
@@ -172,7 +172,7 @@ def agente_passa(agente, etiquetas, filtros):
 
 
 def instante_passa(instante, filtros):
-    """True quando o instante cai dentro de desde/ate (sem filtro, passa)."""
+    """True when the instant falls within desde/ate (without a filter, it passes)."""
     if instante is None:
         return filtros.get("desde") is None and filtros.get("ate") is None
     if filtros.get("desde") is not None and instante < filtros["desde"]:

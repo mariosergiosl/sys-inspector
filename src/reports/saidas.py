@@ -2,20 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/reports/saidas.py
-# DESCRIPTION: Saidas do modulo de relatorios (F-464): HTML para impressao,
-#              CSV e JSON, todas a partir do mesmo modelo.
+# DESCRIPTION: Outputs of the reports module (F-464): HTML for printing,
+#              CSV and JSON, all from the same model.
 #
-#              CSV: UTF-8 com BOM (o Excel reconhece a codificacao) e celula
-#              que comeca por = + - @ tabulacao ou retorno ganha um apostrofo
-#              na frente, para a planilha nao executar o valor como formula
-#              (injecao de formula em CSV, OWASP).
+#              CSV: UTF-8 with BOM (Excel recognizes the encoding) and a cell
+#              that starts with = + - @ tab or carriage return gets an apostrophe
+#              in front, so the spreadsheet does not run the value as a formula
+#              (CSV formula injection, OWASP).
 #
-#              HTML: pagina autonoma, todo texto escapado, no tema escuro do
-#              painel (estilo_comum) na tela e em fundo branco na impressao; o
-#              PDF sai do "Imprimir" do navegador (D-053). Cabecalho com a
-#              versao, instante em UTC, filtros, SHA-256 dos dados (JSON
-#              canonico), resumo em cartoes, pilulas de estado e o bloco de
-#              transparencia (D-020: o que o relatorio nao pode medir).
+#              HTML: standalone page, all text escaped, in the dark theme of the
+#              panel (estilo_comum) on screen and on a white background when printed; the
+#              PDF comes from the browser "Print" (D-053). Header with the
+#              version, instant in UTC, filters, SHA-256 of the data (canonical
+#              JSON), summary in cards, state pills and the transparency
+#              block (D-020: what the report cannot measure).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -29,8 +29,8 @@ import time
 from src.core import marca
 
 FORMATOS = ("html", "csv", "json")
-# Teto de linhas por tabela na pagina HTML (AUD-182): o resto sai no CSV e no
-# JSON, que trazem tudo. A pagina diz quantas linhas ficaram de fora.
+# Row ceiling per table in the HTML page (AUD-182): the rest goes in the CSV and the
+# JSON, which carry everything. The page says how many rows were left out.
 TETO_LINHAS_HTML = 200
 TIPO_DE_CONTEUDO = {"html": "text/html; charset=utf-8",
                     "csv": "text/csv; charset=utf-8",
@@ -40,7 +40,7 @@ BOM = "\ufeff"
 
 
 def texto_da_celula(valor):
-    """Valor simples como texto: None vira vazio, float sem casas inuteis."""
+    """Simple value as text: None becomes empty, float without useless decimals."""
     if valor is None:
         return ""
     if isinstance(valor, bool):
@@ -51,17 +51,17 @@ def texto_da_celula(valor):
 
 
 def celula_segura_csv(valor):
-    """Texto da celula com a protecao contra formula (tambem apos espacos)."""
+    """Cell text with the formula protection (also after spaces)."""
     texto = texto_da_celula(valor)
-    # lstrip() sem argumento: tabulacao, quebra de linha e espacos Unicode
-    # tambem escondem a formula (AUD-192).
+    # lstrip() without an argument: tab, line break and Unicode spaces
+    # also hide the formula (AUD-192).
     if texto.lstrip().startswith(_INICIO_DE_FORMULA) or texto.startswith(_INICIO_DE_FORMULA):
         return "'" + texto
     return texto
 
 
 def data_legivel(instante):
-    """Epoch como data e hora em UTC, com o sufixo; vazio so sem valor."""
+    """Epoch as date and time in UTC, with the suffix; empty only without a value."""
     if instante is None or instante == "":
         return ""
     try:
@@ -71,7 +71,7 @@ def data_legivel(instante):
 
 
 def para_csv(relatorio):
-    """Bytes do CSV: cada secao precedida da linha com o titulo dela."""
+    """CSV bytes: each section preceded by the row with its title."""
     saida = io.StringIO()
     escritor = csv.writer(saida, lineterminator="\r\n")
     escritor.writerow([celula_segura_csv(relatorio.titulo)])
@@ -89,13 +89,13 @@ def para_csv(relatorio):
 
 
 def para_json(relatorio):
-    """Bytes do JSON do relatorio."""
+    """Bytes of the report JSON."""
     return json.dumps(relatorio.para_dict(), ensure_ascii=False, indent=2,
                       default=str).encode("utf-8")
 
 
 def resumo_criptografico(relatorio):
-    """SHA-256 dos dados do relatorio (JSON canonico, sem o instante)."""
+    """SHA-256 of the report data (canonical JSON, without the instant)."""
     dados = relatorio.para_dict()
     dados.pop("gerado_em", None)
     canon = json.dumps(dados, ensure_ascii=False, sort_keys=True,
@@ -103,8 +103,8 @@ def resumo_criptografico(relatorio):
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
-# Valor de estado -> classe da pilula. Comparacao sem caixa; o que nao esta
-# aqui sai como "info", nunca some.
+# State value -> pill class. Case-insensitive comparison; what is not
+# here comes out as "info", never vanishes.
 _CLASSE_DA_PILULA = {
     "ok": "ok", "done": "ok", "online": "ok", "pass": "ok", "ativo": "ok",
     "confere": "ok", "sim": "ok", "aprovado": "ok",
@@ -113,7 +113,7 @@ _CLASSE_DA_PILULA = {
     "rompida": "erro", "negado": "erro", "recusado": "erro",
     "pending": "alerta", "sent": "alerta", "cancelled": "alerta", "high": "alerta",
     "alto": "alerta", "medium": "alerta", "medio": "alerta", "alerta": "alerta",
-    # Prioridade de vulnerabilidade e decisao SSVC aproximada (AUD-183).
+    # Vulnerability priority and approximate SSVC decision (AUD-183).
     "imediata": "erro", "act": "erro", "alta": "alerta", "attend": "alerta",
     "planejar": "info", "conferir": "info", "track": "info", "track*": "info",
 }
@@ -162,8 +162,8 @@ def _celula_html(secao, coluna, valor):
     from src.reports.modelo import TextoDoServidor
     esc = html.escape
     texto = texto_da_celula(valor)
-    # [AUD-217] Estado e texto escritos pelo servidor no idioma do pedido; a
-    # classe da pilula sai do valor gravado. Dado do host fica como veio.
+    # [AUD-217] State and text written by the server in the request language; the
+    # pill class comes from the stored value. Host data stays as it came.
     if isinstance(valor, TextoDoServidor) and valor.molde:
         from src.core.i18n import t
         texto = t(valor.molde) % valor.partes
@@ -180,7 +180,7 @@ def _celula_html(secao, coluna, valor):
 
 
 def _ligacoes(links, r):
-    """Botoes de download dos outros formatos (links: [(rotulo, url)])."""
+    """Download buttons of the other formats (links: [(label, url)])."""
     esc = html.escape
     if not links:
         return ""
@@ -191,9 +191,9 @@ def _ligacoes(links, r):
 
 def _aviso_no_idioma(relatorio, texto):
     """
-    [AUD-217] Linha de transparencia no idioma do pedido. Aviso de molde e
-    partes: o molde pelo catalogo e cada parte de texto pela frase; as partes
-    marcadas como dado (nome de host) ficam como vieram.
+    [AUD-217] Transparency row in the request language. A template and
+    parts warning: the template through the catalogue and each text part through the sentence; the parts
+    marked as data (host name) stay as they came.
     """
     from src.core.i18n import t, traduzir_frase
     partes = getattr(relatorio, "partes_dos_avisos", {}).get(texto)
@@ -209,18 +209,18 @@ def _aviso_no_idioma(relatorio, texto):
 
 def para_html(relatorio, rotulos=None, versao=None, links=None):
     """
-    Bytes da pagina HTML. rotulos: textos da interface, para a pagina sair no
-    idioma do usuario; versao: a do servidor que gerou; links: [(rotulo, url)]
-    dos mesmos dados em CSV, JSON e no formato de intercambio, quando houver.
+    Bytes of the HTML page. rotulos: interface texts, so the page comes out in the
+    user language; versao: that of the server that generated it; links: [(label, url)]
+    of the same data in CSV, JSON and in the exchange format, when there is one.
     """
     from src.exporters.estilo_comum import CSS_COMUM
-    # [AUD-217] traduzir_frase, e nao t(): os avisos e notas tem partes
-    # variaveis e so casam com a chave pelo molde.
+    # [AUD-217] traduzir_frase, and not t(): warnings and notes have variable
+    # parts and only match the key through the template.
     from src.core.i18n import traduzir_frase as t
     if versao is None:
         from src.version import __version__ as versao
-    # [Rodada I] So a pagina HTML passa pelo catalogo (idioma e acentos); o
-    # CSV e o JSON mantem o texto base, estavel para quem le por programa.
+    # Only the HTML page goes through the catalogue (language and accents); the
+    # CSV and the JSON keep the base text, stable for whoever reads them by program.
     padrao = {"gerado": "Gerado em", "filtros": "Filtros", "nenhum": "nenhum",
               "imprimir": "Imprimir ou salvar em PDF", "sem_linhas": "Sem linhas.",
               "resumo": "Resumo", "sha": "SHA-256 dos dados",
@@ -240,7 +240,7 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
     partes = ["<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"utf-8\">" % lang_html(),
               "%s<title>Sys-Inspector v%s | %s</title><style>%s%s</style></head><body>"
               % (marca.link_icone_embutido(), esc(versao), esc(titulo), CSS_COMUM, _ESTILO_RELATORIO),
-              # Simbolo embutido a esquerda do titulo: o relatorio abre sem rede.
+              # Embedded symbol to the left of the title: the report opens without network.
               "<div class='hdr'><div style='display:flex;align-items:center'>%s<div>"
               "<h1>Sys-Inspector <b>%s</b><span>v%s</span></h1>"
               "<div class='sub'>Observability Suite - Enterprise Forensic Report</div></div></div></div>"
@@ -303,7 +303,7 @@ ANEXOS = {"stix": ("application/stix+json; charset=utf-8", "json"),
 
 
 def para_anexo(relatorio):
-    """Bytes do formato proprio do relatorio (STIX, OCSF em JSON Lines, CASE/UCO)."""
+    """Bytes of the report own format (STIX, OCSF in JSON Lines, CASE/UCO)."""
     linhas = getattr(relatorio, "anexo_linhas", None)
     if linhas is not None:
         return "".join(json.dumps(l, ensure_ascii=False, sort_keys=True, default=str) + "\n"
@@ -313,7 +313,7 @@ def para_anexo(relatorio):
 
 
 def gerar(relatorio, formato, rotulos=None, versao=None, links=None):
-    """(bytes, tipo de conteudo) no formato pedido; ValueError se desconhecido."""
+    """(bytes, content type) in the requested format; ValueError if unknown."""
     if formato in ANEXOS:
         return para_anexo(relatorio), ANEXOS[formato][0]
     if formato == "csv":
