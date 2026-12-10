@@ -54,7 +54,7 @@ if RAIZ not in sys.path:
 from src.core import sqldb  # noqa: E402
 from src.version import __version__  # noqa: E402
 
-# Ordem de copia e chave primaria de cada tabela conhecida.
+# Copy order and primary key of each known table.
 TABELAS = (
     ("agents", "uuid"),
     ("agent_priority", "agent_uuid"),
@@ -67,24 +67,24 @@ TABELAS = (
     ("agent_settings", "agent_uuid"),
     ("retention_settings", "tipo"),
     ("evidence_access", "id"),
-    # [AUD-134] Conformidade (OpenSCAP), conferencia do registro de acessos,
-    # usuarios do painel e certificados dos agentes. Sessoes e tentativas de
-    # login nao sao copiadas: quem entra de novo no servidor novo abre outra.
+    # [AUD-134] Compliance (OpenSCAP), access log verification, panel users
+    # and agent certificates. Sessions and login attempts are not copied:
+    # whoever logs in again on the new server opens a new one.
     ("scap_runs", "id"),
     ("evidence_access_conferencia", "id"),
     ("painel_usuarios", "id"),
     ("agent_certificates", "id"),
     ("agent_enrollment_tokens", "id"),
-    # [AUD-157] Tokens da API publica, etiquetas dos agentes e arquivos frios.
-    # Sem os tokens copiados, o --substituir deixava no destino tokens antigos
-    # que podiam cair num usuario_id novo; sem archive_files, a conferencia e
-    # a volta do arquivo frio falhavam no PostgreSQL.
+    # [AUD-157] Public API tokens, agent labels and cold archives. Without the
+    # copied tokens, --substituir left old tokens in the destination that could
+    # land on a new usuario_id; without archive_files, the check and the
+    # restore of the cold archive failed on PostgreSQL.
     ("painel_tokens_api", "id"),
     ("agent_labels", "agent_uuid"),
     ("archive_files", "nome"),
-    # [AUD-188] Indice de vulnerabilidades dos relatorios (src/reports/indice.py).
+    # [AUD-188] Vulnerability index of the reports (src/reports/indice.py).
     ("vuln_index", "id"),
-    # Chave publica de assinatura de cada agente (conferencia da custodia).
+    # Public signing key of each agent (custody verification).
     ("agent_signing_keys", "agent_uuid"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
@@ -92,16 +92,16 @@ COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "evidence_access_conferencia", "painel_usuarios",
                  "agent_certificates", "agent_enrollment_tokens", "painel_tokens_api",
                  "vuln_index")
-# Chave de texto: a ordem do ORDER BY muda entre os motores (idioma do banco no
-# PostgreSQL, binaria no SQLite), entao essas tabelas sao ordenadas em Python.
-# Sao as pequenas (um registro por agente); as grandes tem chave inteira e sao
-# lidas em lotes ja ordenadas pelo banco.
+# Text key: the ORDER BY order differs between engines (database collation on
+# PostgreSQL, binary on SQLite), so these tables are sorted in Python. They
+# are the small ones (one row per agent); the large ones have an integer key
+# and are read in batches already sorted by the database.
 CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings",
                   "agent_labels", "archive_files", "agent_signing_keys")
 LOTE = 500
-# [AUD-146] Sessoes e tentativas de login nao sao copiadas, mas no destino sao
-# apagadas junto no --substituir: sessao antiga nao pode valer para o usuario
-# de mesmo id que a copia gravar.
+# [AUD-146] Sessions and login attempts are not copied, but in the
+# destination they are deleted too with --substituir: an old session must not
+# be valid for the user with the same id that the copy writes.
 SEM_COPIA = ("painel_sessoes", "painel_tentativas")
 
 SAIDA_OK = 0
@@ -110,7 +110,7 @@ SAIDA_RECUSA = 2
 
 
 def criar_esquema(destino, pasta_estado):
-    """Cria as tabelas no destino com os proprios modulos do servidor."""
+    """Create the tables in the destination with the server's own modules."""
     from src.core.database import DatabaseManager
     from src.core.ingest import IngestQueue
     from src.core.commands import CommandQueue
@@ -128,7 +128,7 @@ def criar_esquema(destino, pasta_estado):
     from src.core.autenticacao import Autenticacao, Cofre
     from src.core.mtls import Certificados
     ScapStore(destino)
-    # Cofre sem uso aqui: so o esquema das tabelas do login.
+    # Vault unused here: only the schema of the login tables.
     Autenticacao(destino, Cofre(os.path.join(pasta_estado, "auth-secret.key")))
     Certificados(destino)
     pol = RetentionPolicy(destino)
@@ -148,12 +148,12 @@ def criar_esquema(destino, pasta_estado):
 
 def copia_consistente(origem, pasta):
     """
-    Copia o arquivo SQLite de forma consistente e devolve o caminho da copia.
+    Copy the SQLite file consistently and return the path of the copy.
 
-    Connection.backup so existe do Python 3.7 em diante; o Python 3.6 do SLES
-    15 e do Leap 15 nao o tem. VACUUM INTO (SQLite 3.27 em diante) faz a mesma
-    copia consistente numa transacao de leitura, inclusive do que esta no
-    arquivo WAL, e roda nas duas versoes do Python.
+    Connection.backup only exists from Python 3.7 on; the Python 3.6 of SLES 15
+    and Leap 15 lacks it. VACUUM INTO (SQLite 3.27 on) makes the same
+    consistent copy in a read transaction, including what is in the WAL file,
+    and runs on both Python versions.
     """
     destino = os.path.join(pasta, "origem.db")
     fonte = sqlite3.connect("file:%s?mode=ro" % origem, uri=True)
@@ -172,18 +172,18 @@ def copia_consistente(origem, pasta):
 
 
 def contar(conn, tabela):
-    """Linhas de uma tabela."""
+    """Rows of a table."""
     return conn.execute("SELECT COUNT(*) FROM %s" % tabela).fetchone()[0]
 
 
 def resumo(conn, tabela, colunas, chave):
     """
-    SHA-256 de todas as linhas, em ordem de chave, e a contagem.
+    SHA-256 of all rows, in key order, and the count.
 
-    Tabela de chave inteira: lida em lotes ja ordenada pelo banco, um lote por
-    vez na memoria (AUD-083; antes a tabela inteira era carregada e ordenada em
-    Python). Tabela de chave de texto: ordenada em Python, porque a ordem de
-    texto difere entre os motores; sao as tabelas de um registro por agente.
+    Integer key table: read in batches already sorted by the database, one
+    batch at a time in memory (AUD-083; before, the whole table was loaded and
+    sorted in Python). Text key table: sorted in Python, because the text order
+    differs between engines; these are the one-row-per-agent tables.
     """
     lista = ", ".join(colunas)
     h = hashlib.sha256()
@@ -212,7 +212,7 @@ def resumo(conn, tabela, colunas, chave):
 
 
 def copiar(origem, destino, substituir=False, saida=print):
-    """Executa a copia. Devolve o codigo de saida."""
+    """Run the copy. Returns the exit code."""
     if sqldb.motor_do_destino(destino) != sqldb.MOTOR_POSTGRESQL:
         saida("[RECUSA] --destino deve ser um endereco postgresql://")
         return SAIDA_RECUSA
@@ -238,9 +238,9 @@ def copiar(origem, destino, substituir=False, saida=print):
                       "nao copiada" % sobra)
             plano = [(t, k) for t, k in TABELAS if t in presentes_o]
 
-            # Conferido ANTES de criar o esquema, e em todas as tabelas do
-            # sys-inspector que o destino tenha, nao so nas que a origem tem:
-            # um destino recusado sai sem nenhuma alteracao (AUD-087).
+            # Checked BEFORE creating the schema, and in every sys-inspector
+            # table the destination has, not only the ones the source has: a
+            # refused destination leaves with no change at all (AUD-087).
             com_dados = []
             for t in [t for t, _ in TABELAS] + list(SEM_COPIA):
                 if t in presentes_d:
@@ -258,8 +258,8 @@ def copiar(origem, destino, substituir=False, saida=print):
                 for t, _ in com_dados:
                     if (t == "evidence_access"
                             and sqldb.motor_da_conexao(dest) == sqldb.MOTOR_POSTGRESQL):
-                        # O registro de acessos e so de acrescimo (gatilho);
-                        # --substituir e a ordem explicita de apagar.
+                        # The access log is append-only (trigger);
+                        # --substituir is the explicit order to delete.
                         saida("--- Gatilho de so-acrescimo de evidence_access "
                               "suspenso para a substituicao")
                         dest.execute("ALTER TABLE evidence_access DISABLE TRIGGER "
@@ -283,8 +283,9 @@ def copiar(origem, destino, substituir=False, saida=print):
                 lista = ", ".join(colunas)
                 sql = "INSERT INTO %s (%s) VALUES (%s)" % (
                     tabela, lista, ", ".join("?" * len(colunas)))
-                # Um lote por vez da origem para o destino, na mesma transacao
-                # da tabela: a memoria guarda LOTE linhas, nao a tabela (AUD-083).
+                # One batch at a time from source to destination, in the same
+                # transaction as the table: memory holds LOTE rows, not the
+                # table (AUD-083).
                 copiadas = 0
                 for lote in sqldb.ler_em_lotes(
                         orig, "SELECT %s FROM %s" % (lista, tabela), (), LOTE):
@@ -319,7 +320,7 @@ def copiar(origem, destino, substituir=False, saida=print):
 
 
 def main(argv=None):
-    """Interpreta a linha de comando e executa a copia."""
+    """Parse the command line and run the copy."""
     p = argparse.ArgumentParser(
         description="Copia o banco do servidor do SQLite para o PostgreSQL, "
                     "com conferencia linha a linha.")

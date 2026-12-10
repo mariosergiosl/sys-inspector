@@ -1,10 +1,10 @@
 # =======================================================================
 # FILE:         tools/rootkit_demo/Makefile
-# DESCRIPTION:  Compila o artefato de teste do coletor de rootkit (C-037).
-#               Exige headers do kernel em execucao (kernel-devel) e gcc.
-#               NAO e compilado nem instalado por nenhum pacote do projeto:
-#               a compilacao e um passo manual e deliberado, porque o
-#               resultado tinge o kernel do host que o carregar.
+# DESCRIPTION:  Builds the test artifact of the rootkit collector (C-037).
+#               Needs the headers of the running kernel (kernel-devel) and gcc.
+#               It is NOT built or installed by any package of the project:
+#               building it is a manual, deliberate step, because the result
+#               taints the kernel of the host that loads it.
 # AUTHOR:       Mario Luz
 # VERSION:      1.0
 # CREATED:      2026-08-19

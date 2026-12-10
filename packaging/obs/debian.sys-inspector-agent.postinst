@@ -1,11 +1,11 @@
 #!/bin/sh
 set -e
-# Como o %attr(0640) do RPM: o arquivo cita arquivos de segredo (token, chaves).
+# Like the %attr(0640) of the RPM: the file names secret files (token, keys).
 if [ "$1" = configure ] && [ -f /etc/sys-inspector/config-agent.yaml ]; then
     chmod 0640 /etc/sys-inspector/config-agent.yaml
 fi
-# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
-# usado. O dpkg mantem o conffile obsoleto no lugar; avisa em vez de migrar.
+# [AUD-211] Upgrade from 1.4.1: the single config.yaml is no longer used.
+# dpkg keeps the obsolete conffile in place; warn instead of migrating.
 if [ "$1" = configure ]; then
     for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.dpkg-old; do
         if [ -f "$antigo" ]; then

@@ -61,8 +61,9 @@ CRON_EVIL="/etc/cron.d/evil-cron"
 CRON_HIDDEN="/etc/cron.d/.hidden-cron"
 MINER="/dev/shm/miner.sh"
 CHAOS_HOME="/opt/sys-inspector"
-# Endereco do gateway do lab: o host que o possui roteia a rede das outras VMs,
-# entao nao pode rodar o caos de REDE (derrubaria os hosts e o proprio SSH).
+# Address of the lab gateway: the host that owns it routes the network of the
+# other VMs, so it must not run the NETWORK chaos (it would take down the
+# hosts and SSH itself).
 LAB_GATEWAY_IP="${LAB_GATEWAY_IP:-192.168.56.200}"
 # Absolute path of this script, so the end-of-run cleanup can call it back.
 SELF="$(readlink -f "$0")"
@@ -230,9 +231,9 @@ launch_tainted_process() {
 #=======================================================================================
 find_chaos_maker() {
     local c
-    # [2026-10-09] Primeiro o chaos_maker que esta AO LADO deste script, como o
-    # agente ja faz. Na .161 havia uma copia de 13/08 em /tmp, que este laco
-    # escolheria antes do chaos_maker 1.3.1 implantado junto com o script.
+    # [2026-10-09] First the chaos_maker NEXT TO this script, as the agent
+    # already does. On .161 there was a copy from 08-13 in /tmp, which this loop
+    # would pick before the chaos_maker 1.3.1 deployed together with the script.
     for c in "$(dirname "${SELF}")/chaos_maker.sh" \
              /usr/bin/chaos_maker.sh \
              "${CHAOS_HOME}/tools/chaos_maker.sh" \
@@ -261,18 +262,19 @@ run_chaos() {
         schedule_cleanup "sleep ${dur}"
         return 0
     fi
-    # MODULOS.
+    # MODULES.
     #
-    # Padrao: --all, inclusive nos hosts que roteiam a rede das outras VMs. O
-    # caos de rede (--net via tc) e de firewall (--firewall via iptables) e
-    # TRANSITORIO: o proprio chaos_maker o desfaz ao fim da duracao, e um reboot
-    # o zera. O que exige cuidado num gateway nao e o caos de rede, e sim
-    # mudanca de configuracao PERSISTENTE; por isso a limpeza ao fim precisa ser
-    # rigorosa (ver cleanup_previous e o script de limpeza do certificador).
+    # Default: --all, including the hosts that route the network of the other
+    # VMs. The network chaos (--net via tc) and firewall chaos (--firewall via
+    # iptables) are TRANSIENT: chaos_maker itself undoes them at the end of the
+    # duration, and a reboot clears them. What needs care on a gateway is not
+    # the network chaos but a PERSISTENT configuration change; that is why the
+    # final cleanup must be strict (see cleanup_previous and the certifier
+    # cleanup script).
     #
-    # A trava de gateway continua disponivel para uso deliberado: exportar
-    # SAFE_ON_GATEWAY=1 antes de chamar roda so os modulos locais no host que
-    # possui o IP de gateway do lab.
+    # The gateway lock is still available for deliberate use: exporting
+    # SAFE_ON_GATEWAY=1 before the call runs only the local modules on the host
+    # that owns the lab gateway IP.
     local modulos="--all"
     if [ "${SAFE_ON_GATEWAY:-0}" = "1" ] \
        && ip -o addr 2>/dev/null | grep -q "${LAB_GATEWAY_IP}"; then

@@ -2,7 +2,7 @@
 # ==============================================================================
 # FILE: scripts/setup_env.sh
 # USAGE: ./scripts/setup_env.sh [--install]
-# DESCRIPTION: Environment validator for Sys-Inspector v0.80.
+# DESCRIPTION: Environment validator for Sys-Inspector.
 #              Checks for OS binaries, Python libraries (bcc, yaml, crypto, flask).
 #              Can optionally install missing dependencies via zypper.
 #

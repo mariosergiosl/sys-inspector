@@ -105,7 +105,7 @@ def test_sem_btf_o_agente_exige_o_bcc_e_nao_gera_o_objeto():
     spec = _ler("sys-inspector.spec")
     assert "%if 0%{?sle_version} && 0%{?sle_version} < 150500\n%global with_core 0" in spec
     agente = spec.split("%package agent")[1].split("%description agent")[0]
-    sem = agente.split("%else\n# Kernel sem BTF")[1].split("%endif")[0]
+    sem = agente.split("%else\n# Kernel without BTF")[1].split("%endif")[0]
     assert "Requires:       python3-bcc" in sem and "libbpf" not in sem
     build = spec.split("%build")[1].split("%install")[0]
     assert build.index("%if %{with_core}") < build.index("test -s src/probes/core/base_trace.bpf.o")

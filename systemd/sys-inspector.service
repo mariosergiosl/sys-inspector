@@ -4,7 +4,7 @@
 # DESCRIPTION: Systemd unit file for Sys-Inspector Daemon.
 # OPTIONS: None
 # AUTHOR: Mario Luz
-# VERSION: v0.90.15
+# VERSION: 2.0.0 (single source in src/version.py)
 # ==============================================================================
 
 [Unit]
@@ -15,20 +15,20 @@ After=network.target
 [Service]
 Type=simple
 User=root
-# O agente. O modo local-live saiu na 1.1.0 (um caminho so: agente e
-# servidor) e a unit continuou chamando-o: o servico falhava ao subir.
+# The agent. The local-live mode was removed in 1.1.0 (a single path: agent
+# and server) and the unit kept calling it: the service failed to start.
 ExecStart=/usr/bin/sys-inspector --mode daemon --config /etc/sys-inspector/config-agent.yaml
 Restart=on-failure
 RestartSec=5s
-# [F-263] Host sem suporte: o agente sai com 78 e diz o motivo no journal;
-# reiniciar a cada 5 s nao muda o host.
+# [F-263] Unsupported host: the agent exits with 78 and gives the reason in
+# the journal; restarting every 5 s does not change the host.
 RestartPreventExitStatus=78
 LimitMEMLOCK=infinity
-# [C-095] Teto de consumo no host inspecionado: o agente nao pode virar o
-# incidente. CPU ate meia CPU; memoria com teto de 768 MB (o BCC compila as
-# sondas na subida e passa de 200 MB; o CO-RE fica perto de 15 MB), e acima de
-# 512 MB o kernel recupera memoria do agente antes de tocar no resto do host.
-# Prioridade de CPU e de disco abaixo dos servicos do host.
+# [C-095] Resource ceiling on the inspected host: the agent must not become
+# the incident. CPU up to half a CPU; memory capped at 768 MB (BCC compiles
+# the probes at startup and goes past 200 MB; CO-RE stays near 15 MB), and
+# above 512 MB the kernel reclaims agent memory before touching the rest of
+# the host. CPU and disk priority below the host services.
 CPUQuota=50%
 MemoryHigh=512M
 MemoryMax=768M

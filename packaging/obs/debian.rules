@@ -1,9 +1,9 @@
 #!/usr/bin/make -f
-# Debian e Ubuntu: agente e cenarios (o servidor e empacotado so para SUSE).
+# Debian and Ubuntu: agent and scenarios (the server is packaged for SUSE only).
 export PYBUILD_NAME=sys-inspector
 export PYBUILD_DISABLE=test
-# Ubuntu: /usr/sbin/bpftool (linux-tools-common) e um script que procura o
-# binario do kernel em execucao; o binario fica em /usr/lib/linux-tools/<versao>/.
+# Ubuntu: /usr/sbin/bpftool (linux-tools-common) is a script that looks for
+# the binary of the running kernel; the binary is in /usr/lib/linux-tools/<version>/.
 BPFTOOL := $(firstword $(wildcard /usr/lib/linux-tools/*/bpftool) $(shell command -v bpftool) /usr/sbin/bpftool)
 
 %:
@@ -17,14 +17,14 @@ override_dh_auto_build:
 
 override_dh_auto_install:
 	dh_auto_install --destdir=debian/tmp
-	# O pybuild instala em debian/python3-sys-inspector mesmo com --destdir.
+	# pybuild installs into debian/python3-sys-inspector even with --destdir.
 	if [ -d debian/python3-sys-inspector ]; then \
 		cp -a debian/python3-sys-inspector/. debian/tmp/ && rm -rf debian/python3-sys-inspector; \
 	fi
 	install -D -m 0644 src/probes/core/base_trace.bpf.o debian/tmp/usr/lib/sys-inspector/base_trace.bpf.o
 	install -D -m 0644 debian/tmp/etc/systemd/system/sys-inspector.service debian/tmp/usr/lib/systemd/system/sys-inspector.service
 	rm -rf debian/tmp/etc/systemd
-	# Um arquivo por papel; o Debian so tem o agente (ver o sys-inspector.spec).
+	# One file per role; Debian has only the agent (see sys-inspector.spec).
 	sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
 		debian/tmp/etc/sys-inspector/config.yaml > debian/tmp/etc/sys-inspector/config-agent.yaml
 	rm -f debian/tmp/etc/sys-inspector/config.yaml

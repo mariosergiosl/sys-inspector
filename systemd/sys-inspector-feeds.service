@@ -17,7 +17,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 User=root
-# "hosts": produtos OVAL dos hosts registrados mais os ja guardados.
+# "hosts": OVAL products of the registered hosts plus the ones already stored.
 ExecStart=/usr/bin/sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
 Nice=10
 IOSchedulingClass=idle

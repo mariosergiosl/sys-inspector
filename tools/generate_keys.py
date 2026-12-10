@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tools/generate_keys.py
-# DESCRIPTION: Utility helper to generate RSA Key Pairs for Sys-Inspector v0.70.
+# DESCRIPTION: Utility helper to generate RSA Key Pairs for Sys-Inspector.
 #              Wraps the src.core.crypto logic.
 #
 # USAGE: python3 tools/generate_keys.py [--output-dir DIR] [--force]
@@ -18,9 +18,10 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.abspath(os.path.join(current_dir, ".."))
 sys.path.insert(0, project_root)
 
-# Pasta padrao quando o script vem do pacote (/usr/bin/generate_keys.py): a
-# mesma do config.yaml instalado. Em 2026-12-08 o script instalado gravava em
-# /usr/conf, porque calculava a pasta a partir do proprio caminho.
+# Default folder when the script comes from the package
+# (/usr/bin/generate_keys.py): the same as the installed config.yaml. On
+# 2026-12-08 the installed script wrote to /usr/conf, because it computed the
+# folder from its own path.
 INSTALLED_DIR = "/etc/sys-inspector"
 
 

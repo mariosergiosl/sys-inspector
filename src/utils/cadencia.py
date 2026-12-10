@@ -23,8 +23,8 @@ import os
 import re
 import tempfile
 
-# Faixa aceita para capture_every, em segundos. Zero desliga a cadencia (so
-# captura por pedido). Abaixo de um minuto a captura pesada quase nao para.
+# Accepted range for capture_every, in seconds. Zero turns the cadence off
+# (capture on request only). Below one minute the heavy capture barely stops.
 CADENCIA_MINIMA = 60
 CADENCIA_MAXIMA = 7 * 24 * 3600
 
@@ -34,13 +34,13 @@ _FALSO = ("0", "false", "nao", "off", "desligar", "no")
 
 def validar_cadencia(params):
     """
-    Normaliza o pedido de cadencia, ou levanta ValueError.
+    Normalize the cadence request, or raise ValueError.
 
-    PARAMETER params: dict com capture_every (inteiro, segundos) e, opcional,
-              idle_mode (booleano ou texto). Sem idle_mode, o modo atual do
-              agente fica como esta.
+    PARAMETER params: dict with capture_every (integer, seconds) and,
+              optionally, idle_mode (boolean or text). Without idle_mode, the
+              current mode of the agent stays as it is.
 
-    Devolve {"capture_every": int, "idle_mode": True, False ou None}.
+    Returns {"capture_every": int, "idle_mode": True, False or None}.
     """
     if not isinstance(params, dict):
         raise ValueError("pedido de cadencia sem parametros")
@@ -70,9 +70,9 @@ def validar_cadencia(params):
 
 def _troca_chave(linhas, ini, fim, chave, valor):
     """
-    Troca o valor de `chave` dentro do bloco [ini, fim) mantendo o recuo e o
-    comentario da linha. Sem a chave no bloco, insere logo apos o cabecalho.
-    Devolve o novo fim do bloco.
+    Replace the value of `chave` inside the block [ini, fim) keeping the
+    indentation and the comment of the line. Without the key in the block,
+    insert it right after the header. Returns the new end of the block.
     """
     padrao = re.compile(r"^(\s+)" + re.escape(chave)
                         + r":(\s*)([^#\r\n]*?)(\s*#[^\r\n]*)?(\r?\n?)$")
@@ -95,9 +95,9 @@ def _troca_chave(linhas, ini, fim, chave, valor):
 
 def editar_texto(texto, capture_every, idle_mode=None):
     """
-    Texto do config.yaml com a cadencia nova no bloco daemon.
+    Text of config.yaml with the new cadence in the daemon block.
 
-    Levanta ValueError quando nao ha bloco daemon no nivel de cima.
+    Raises ValueError when there is no top-level daemon block.
     """
     linhas = texto.splitlines(True)
     ini = None
@@ -122,14 +122,14 @@ def editar_texto(texto, capture_every, idle_mode=None):
 
 def gravar_cadencia(caminho, capture_every, idle_mode=None, carregar=None):
     """
-    Grava a cadencia no config.yaml do agente, de forma atomica.
+    Write the cadence to the agent config.yaml, atomically.
 
-    O texto editado e relido antes de substituir o arquivo: se ele nao parsear
-    para os valores pedidos, nada e gravado. O arquivo novo mantem o modo de
-    permissao do antigo.
+    The edited text is parsed again before replacing the file: if it does not
+    parse to the requested values, nothing is written. The new file keeps the
+    permission mode of the old one.
 
-    PARAMETER carregar: funcao texto -> dict (padrao: yaml.safe_load), para o
-              teste poder medir a conferencia.
+    PARAMETER carregar: function text -> dict (default: yaml.safe_load), so
+              the test can measure the check.
     """
     if carregar is None:
         import yaml

@@ -9,14 +9,14 @@
 #              Orchestrates the two modes that remain: daemon (the agent that
 #              collects) and server (the one that receives and renders).
 #
-#              [2026-08-19, C-134] Os modos snapshot, live e local-live foram
-#              REMOVIDOS. Eram tres implementacoes paralelas do mesmo ato de
-#              coletar, e elas divergiram em silencio (ver C-132). O caso de uso
-#              local passa a ser agente e servidor na MESMA maquina, e o uso
-#              pontual continua cabendo em uma linha, com --once.
+#              [2026-08-19, C-134] The snapshot, live and local-live modes
+#              were REMOVED. They were three parallel implementations of the
+#              same act of collecting, and they diverged silently (see C-132).
+#              Local use is now agent and server on the SAME machine, and a
+#              one-off run still fits in one line, with --once.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: v0.91.0
+# VERSION: 2.0.0 (single source in src/version.py; this header only mirrors it)
 # ==============================================================================
 
 import sys
@@ -40,8 +40,8 @@ def ensure_environment():
     Triggers setup_env.sh if ANY dependency is missing.
     This ensures SLES environments are auto-configured on first run.
     """
-    # Flask so e necessario para os modos com interface web; exigir de todos
-    # obrigaria um coletor puro a carregar um servidor web sem uso.
+    # Flask is only needed by the modes with a web interface; requiring it
+    # everywhere would force a pure collector to carry an unused web server.
     required_modules = ['yaml', 'cryptography']
     missing_modules = []
 
@@ -56,8 +56,8 @@ def ensure_environment():
         print("[*] Triggering auto-setup...")
 
         # [SEC] Resolve setup_env.sh only from trusted, fixed locations.
-        # Nao usar shutil.which(): buscar no $PATH como root permitiria que
-        # um 'setup_env.sh' malicioso, colocado antes no PATH, fosse executado.
+        # Do not use shutil.which(): searching $PATH as root would let a
+        # malicious 'setup_env.sh', placed earlier in PATH, be executed.
         base_dir = os.path.dirname(os.path.abspath(__file__))
         candidate_paths = [
             os.path.join(base_dir, "tools", "setup_env.sh"),  # dev / source tree
@@ -104,9 +104,9 @@ def signal_handler(sig, frame):
 
 def executar_comando_de_vulnerabilidade(args, db):
     """
-    --vuln-baixar, --vuln-importar e --vuln-situacao. Devolve o codigo de
-    saida: 0 quando tudo deu certo, 1 quando alguma fonte falhou, 2 quando o
-    comando esta incompleto.
+    --vuln-baixar, --vuln-importar and --vuln-situacao. Returns the exit
+    code: 0 when everything worked, 1 when some source failed, 2 when the
+    command is incomplete.
     """
     import datetime
     import os as _os
@@ -128,7 +128,8 @@ def executar_comando_de_vulnerabilidade(args, db):
             print("[FALHA] importacao de %s: %s" % (args.vuln_importar, exc))
             codigo = 1
     if args.vuln_baixar is not None:
-        # "hosts": os produtos dos hosts registrados e os OVAL ja guardados.
+        # "hosts": the products of the registered hosts and the OVAL already
+        # stored.
         produtos = vulndb.produtos_a_baixar(
             args.vuln_baixar, db.get_fleet_status() if "hosts" in args.vuln_baixar else [],
             fontes.manifesto())
@@ -157,8 +158,8 @@ def executar_comando_de_vulnerabilidade(args, db):
 
 def executar_comando_de_controles(args, db):
     """
-    [C-183] --controles-baixar, --controles-importar e --controles-situacao,
-    com os mesmos codigos de saida do comando de vulnerabilidade.
+    [C-183] --controles-baixar, --controles-importar and --controles-situacao,
+    with the same exit codes as the vulnerability command.
     """
     import datetime
     import os as _os
@@ -200,8 +201,9 @@ def executar_comando_de_controles(args, db):
 
 def regerar_par_tls(config):
     """
-    [AUD-102] --regen-tls-cert: gera um par autoassinado novo nos caminhos da
-    configuracao, guardando o anterior com sufixo de data. Devolve 0 ou 1.
+    [AUD-102] --regen-tls-cert: generates a new self-signed pair at the
+    configured paths, keeping the previous one with a date suffix. Returns 0
+    or 1.
     """
     from src.controllers.server_controller import caminhos_tls, nomes_extras_tls
     from src.core.tls import regerar_certificado
@@ -227,8 +229,8 @@ def regerar_par_tls(config):
 # ------------------------------------------------------------------------------
 def registrar_acesso_da_linha_de_comando(config, capture_id):
     """
-    [AUD-114] Decifrar pela linha de comando entra no mesmo registro de
-    acessos do painel, com o usuario do sistema e a origem "linha de comando".
+    [AUD-114] Decrypting from the command line goes into the same access log
+    as the panel, with the system user and the origin "linha de comando".
     """
     try:
         import getpass
@@ -248,13 +250,13 @@ def registrar_acesso_da_linha_de_comando(config, capture_id):
 
 def _controlador_de_relatorio(config, db):
     """
-    [F-464] As mesmas fontes que o painel usa, abertas sobre o banco do
-    servidor, para os relatorios e o indice pela linha de comando.
+    [F-464] The same sources the panel uses, opened on the server database,
+    for the reports and the index from the command line.
     """
     from src.core import sqldb
 
     class Controlador(object):
-        """Subconjunto do ServerController que os relatorios leem."""
+        """Subset of the ServerController that the reports read."""
         pass
 
     destino = sqldb.destino_da_config(config['storage'])
@@ -291,7 +293,7 @@ def _controlador_de_relatorio(config, db):
 
 
 def _registro_da_linha_de_comando(ctl, rotulo):
-    """funcao(agent_uuid, capture_id, acao) que grava no registro de acessos (C-184)."""
+    """function(agent_uuid, capture_id, acao) that writes to the access log (C-184)."""
     import getpass
     try:
         usuario = getpass.getuser()
@@ -308,10 +310,10 @@ def _registro_da_linha_de_comando(ctl, rotulo):
 
 def executar_relatorio(args, config, db):
     """
-    --report, --report-list e --report-index [F-464, F-465]: gera um
-    relatorio do catalogo no servidor, sem o painel, com os mesmos filtros da
-    tela, ou preenche o indice de vulnerabilidades. Devolve o codigo de saida.
-    Saida padrao quando --report-output nao e informado.
+    --report, --report-list and --report-index [F-464, F-465]: generates a
+    catalog report on the server, without the panel, with the same filters
+    as the screen, or fills the vulnerability index. Returns the exit code.
+    Standard output when --report-output is not given.
     """
     from src.reports import catalogo, saidas
     from src.reports.fontes import FontesDoServidor
@@ -364,7 +366,7 @@ def executar_relatorio(args, config, db):
 
 
 def executar_indice(ctl):
-    """--report-index [F-465]: indexa as capturas ainda fora do indice (desde sempre)."""
+    """--report-index [F-465]: indexes the captures not yet in the index (all of them)."""
     from src.core import sqldb
     from src.core.crypto import load_public_key
     from src.reports.indice import IndiceDeVulnerabilidades, cifrador, preencher
@@ -392,7 +394,7 @@ def executar_indice(ctl):
 
 
 def executar_copia_de_seguranca(args, config, config_path):
-    """--backup, --backup-check e --restore. Devolve o codigo de saida."""
+    """--backup, --backup-check and --restore. Returns the exit code."""
     import time
     from src.core import backup
     from src.version import __version__
@@ -428,7 +430,7 @@ def executar_copia_de_seguranca(args, config, config_path):
 
 
 def _decifrador_do_servidor(config):
-    """Funcao que decifra um blob gravado, ou None sem a chave privada."""
+    """Function that decrypts a stored blob, or None without the private key."""
     from src.core.crypto import decrypt_data, load_private_key
     caminho = ((config.get("security") or {}).get("private_key_path") or "")
     if not caminho or not os.path.isfile(caminho):
@@ -439,9 +441,9 @@ def _decifrador_do_servidor(config):
 
 def executar_chaves_dos_agentes(args, config):
     """
-    --register-agent-key, --approve-agent-key e --list-agent-keys: a chave
-    publica de assinatura de cada agente, usada pelo servidor para conferir a
-    assinatura do registro de custodia. Devolve o codigo de saida.
+    --register-agent-key, --approve-agent-key and --list-agent-keys: the
+    public signing key of each agent, used by the server to verify the
+    signature of the custody record. Returns the exit code.
     """
     from src.core import sqldb
     from src.core.chaves_agentes import ChavesDosAgentes, ErroDeChave
@@ -471,7 +473,7 @@ def executar_chaves_dos_agentes(args, config):
 
 
 def executar_arquivo_frio(args, config):
-    """--archive-cold, --archive-check e --archive-restore. Devolve o codigo de saida."""
+    """--archive-cold, --archive-check and --archive-restore. Returns the exit code."""
     import time
     from src.core import arquivo_frio, sqldb
     from src.version import __version__
@@ -523,8 +525,8 @@ def executar_arquivo_frio(args, config):
 
 def main():
 
-    # [6.7 da auditoria] Provisionamento por papel: sys-inspector init-server
-    # e init-agent, antes de qualquer outra coisa (nao leem config nem banco).
+    # [Audit item 6.7] Provisioning by role: sys-inspector init-server and
+    # init-agent, before anything else (they read neither config nor database).
     if len(sys.argv) > 1 and sys.argv[1] in ("init-server", "init-agent"):
         from src.core.provisionamento import principal
         sys.exit(principal(sys.argv[1:]))
@@ -533,11 +535,11 @@ def main():
     ensure_environment()
 
     # 2. Delayed Imports (To prevent ModuleNotFoundError before Setup)
-    # Apenas o que TODO modo usa. Os controllers sao importados sob demanda,
-    # ja que cada modo tem exigencias diferentes: coletar precisa de eBPF (bcc,
-    # headers do kernel), receber e analisar nao. Importar todos aqui obrigava
-    # um servidor a ter o ferramental de compilacao eBPF instalado sem nunca
-    # usa-lo, o que impedia rodar o servidor em hosts sem esse toolchain.
+    # Only what EVERY mode uses. The controllers are imported on demand,
+    # since each mode has different needs: collecting needs eBPF (bcc, kernel
+    # headers), receiving and analyzing do not. Importing all of them here
+    # forced a server to have the eBPF build toolchain installed without ever
+    # using it, which prevented running the server on hosts without it.
     try:
         from src.utils.config_loader import load_config
         from src.core.database import DatabaseManager
@@ -550,10 +552,11 @@ def main():
 
     def load_controller(mode_name):
         """
-        Importa o controller do modo escolhido, e so ele.
+        Imports the controller of the chosen mode, and only that one.
 
-        Uma dependencia ausente e reportada com o motivo e a acao, em vez de um
-        ModuleNotFoundError cru que nao diz ao operador o que instalar.
+        A missing dependency is reported with the reason and the action,
+        instead of a bare ModuleNotFoundError that does not tell the
+        operator what to install.
         """
         controllers = {
             'daemon': ('src.controllers.daemon_controller', 'DaemonController'),
@@ -576,7 +579,7 @@ def main():
             sys.exit(1)
 
     # 3. Argument Parsing
-    # A descricao usa a versao da fonte unica; estava fixa em "v0.80 Agent".
+    # The description uses the version from the single source.
     from src.version import __version__ as versao_atual
     parser = argparse.ArgumentParser(
         description="Sys-Inspector %s (agent and server)" % versao_atual)
@@ -588,10 +591,10 @@ def main():
     parser.add_argument("--config", default="conf/config.yaml",
                         help="Path to configuration file")
 
-    # [C-134] Preserva o primeiro uso em UMA LINHA, que era o que o modo
-    # snapshot oferecia. Nao e um modo novo: e o mesmo agente, parando apos um
-    # ciclo. Sem server_ip e sem token, o Outbox ja fica desligado sozinho e a
-    # captura fica guardada localmente.
+    # [C-134] Keeps the first use in ONE LINE, which is what the snapshot
+    # mode offered. It is not a new mode: it is the same agent, stopping after
+    # one cycle. Without server_ip and token, the Outbox is already off by
+    # itself and the capture stays stored locally.
     parser.add_argument("--once", action="store_true",
                         help="Run a single collection cycle and exit "
                              "(daemon mode only)")
@@ -601,8 +604,8 @@ def main():
 
     parser.add_argument("--decrypt-snapshot", type=int, metavar="ID",
                         help="Utility: Decrypt and view a specific snapshot ID")
-    # [C-068, D-041] Dados de vulnerabilidade do servidor: download sob
-    # comando ou importacao de arquivo, guardados em <estado>/vuln.
+    # [C-068, D-041] Server vulnerability data: download on command or import
+    # from a file, stored in <state>/vuln.
     parser.add_argument("--vuln-baixar", nargs="*", metavar="PRODUTO",
                         help="Server: download EPSS, KEV and the OVAL of each "
                              "product given (e.g. opensuse.leap.15.6, "
@@ -616,8 +619,8 @@ def main():
                         help="Product of an OVAL file given to --vuln-importar")
     parser.add_argument("--vuln-situacao", action="store_true",
                         help="Server: list the vulnerability sources stored")
-    # [C-183] Bases de controles (CTID, NIST OLIR, D3FEND), guardadas em
-    # <estado>/controles do mesmo jeito.
+    # [C-183] Control databases (CTID, NIST OLIR, D3FEND), stored in
+    # <state>/controles the same way.
     parser.add_argument("--controles-baixar", action="store_true",
                         help="Server: download the control mappings (CTID ATT&CK to "
                              "NIST SP 800-53 and CIS Controls, NIST CSF 2.0 informative "
@@ -628,7 +631,7 @@ def main():
                         help="Type of the file given to --controles-importar")
     parser.add_argument("--controles-situacao", action="store_true",
                         help="Server: list the control mappings stored")
-    # [AUD-102] Par TLS novo, com o nome e os enderecos da maquina.
+    # [AUD-102] New TLS pair, with the name and addresses of the machine.
     parser.add_argument("--register-agent-key", nargs=2, metavar=("UUID", "PEM"),
                         help="cadastra a chave publica de assinatura do agente (servidor); "
                              "com outra chave ja cadastrada, so com --force")
@@ -699,9 +702,10 @@ def main():
     # Load Config: Handle FHS fallback if running globally
     config_path = args.config
 
-    # Se o caminho for o default relativo e não existir no local, tenta o global
-    # Pacotes: um arquivo por papel (config-agent.yaml, config-server.yaml);
-    # pip: o config.yaml unico, como sempre foi.
+    # If the path is the relative default and does not exist here, try the
+    # global one.
+    # Packages: one file per role (config-agent.yaml, config-server.yaml);
+    # pip: the single config.yaml, as it always was.
     if config_path == "conf/config.yaml" and not os.path.exists(config_path):
         papel = "config-server.yaml" if args.mode == "server" else "config-agent.yaml"
         for candidato in ("/etc/sys-inspector/" + papel, "/etc/sys-inspector/config.yaml"):
@@ -717,13 +721,13 @@ def main():
     config = load_config(config_path)
 
     # Apply the configured log level (overrides the INFO bootstrap default).
-    # Fallback seguro para INFO se o valor estiver ausente ou invalido.
+    # Safe fallback to INFO if the value is missing or invalid.
     log_level_name = config.get('general', {}).get('log_level', 'INFO').upper()
     logging.getLogger().setLevel(getattr(logging, log_level_name, logging.INFO))
 
-    # Copia de seguranca e restauracao: antes de gerar chave ou abrir o banco,
-    # para a restauracao num servidor novo nao encontrar par nem banco recem-
-    # criados no lugar dos que vai gravar.
+    # Backup and restore: before generating a key or opening the database, so
+    # that a restore on a new server does not find a freshly created pair or
+    # database in place of the ones it is about to write.
     if args.backup or args.backup_check or args.restore:
         sys.exit(executar_copia_de_seguranca(args, config, config_path))
     if args.archive_cold or args.archive_check or args.archive_restore:
@@ -731,12 +735,13 @@ def main():
     if args.register_agent_key or args.approve_agent_key or args.list_agent_keys:
         sys.exit(executar_chaves_dos_agentes(args, config))
 
-    # [F-263] O agente confere o host ANTES de gerar chave ou banco: num host
-    # onde nao consegue capturar, recusa subir dizendo cada requisito, sem
-    # deixar nada gravado. Os comandos de servidor nao passam por aqui.
-    # [AUD-108] Os utilitarios (decifrar, bases de vulnerabilidade e de
-    # controles, regerar o certificado) nao capturam: nao passam pela
-    # conferencia do host do agente, mesmo com mode: daemon no config.yaml.
+    # [F-263] The agent checks the host BEFORE generating a key or database:
+    # on a host where it cannot capture, it refuses to start, naming each
+    # requirement, without leaving anything written. Server commands do not
+    # go through here.
+    # [AUD-108] The utilities (decrypt, vulnerability and control databases,
+    # regenerate the certificate) do not capture: they skip the agent host
+    # check, even with mode: daemon in config.yaml.
     utilitario = bool(args.decrypt_snapshot or args.regen_tls_cert
                       or args.vuln_baixar is not None or args.vuln_importar
                       or args.vuln_situacao or args.controles_baixar
@@ -764,18 +769,18 @@ def main():
         from src.core.crypto import ensure_crypto_environment
         seguranca = config.get('security', {}) or {}
         caminho_publica = seguranca['public_key_path']
-        # A chave PRIVADA do analista e opcional, e num agente ela deve mesmo
-        # estar ausente: ele cifra o que coleta e nao consegue reabrir.
+        # The analyst PRIVATE key is optional, and on an agent it must indeed
+        # be absent: the agent encrypts what it collects and cannot reopen it.
         #
-        # Ate 2026-09-18 isto era lido com acesso direto e estourava KeyError,
-        # de modo que a configuracao CORRETA de um agente era recusada na
-        # partida. Na pratica obrigava todo agente a declarar um caminho para
-        # a chave que ele nao pode ter, e foi o que se encontrou no
-        # laboratorio: config apontando um arquivo que nunca existiu.
+        # Until 2026-09-18 this was read with direct access and raised
+        # KeyError, so the CORRECT configuration of an agent was refused at
+        # startup. In practice it forced every agent to declare a path for a
+        # key it cannot have, which is what the lab showed: a config pointing
+        # to a file that never existed.
         #
-        # O destino so e usado quando a chave PUBLICA falta e o par precisa
-        # nascer; nesse caso a privada nasce ao lado dela, que e onde alguem
-        # iria procurar.
+        # The destination is only used when the PUBLIC key is missing and the
+        # pair must be created; then the private key is created next to it,
+        # which is where someone would look for it.
         caminho_privada = seguranca.get('private_key_path') or os.path.join(
             os.path.dirname(caminho_publica) or ".", "private_key.pem")
         ensure_crypto_environment(caminho_publica, caminho_privada)
@@ -789,8 +794,9 @@ def main():
 
     # Override Interval if provided in CLI (applies to Snapshot duration or Daemon interval)
     if args.interval:
-        # A secao snapshot nao existe mais no config.yaml (o modo snapshot saiu
-        # em C-134); o acesso direto levantava KeyError com --interval.
+        # The snapshot section no longer exists in config.yaml (the snapshot
+        # mode was removed in C-134); direct access raised KeyError with
+        # --interval.
         config.setdefault('snapshot', {})['duration'] = args.interval
         # Note: For daemon, CLI interval usually overrides the sleep interval,
         # but config.yaml is preferred for complex duty cycles.
@@ -799,16 +805,19 @@ def main():
 
     # Initialize Database (SQLite + Retention + Encryption Support)
     try:
-        # No servidor quem limita o acervo e a RetentionPolicy (idade, tamanho,
-        # cota por agente, sempre por lapide). O teto por contagem do
-        # DatabaseManager ficava por cima dela e cortava cada agente em
-        # max_snapshots, abaixo da cota configurada. Fica so no agente.
+        # On the server the RetentionPolicy limits the store (age, size, quota
+        # per agent, always by tombstone). The DatabaseManager count ceiling
+        # sat on top of it and cut each agent at max_snapshots, below the
+        # configured quota. It stays only on the agent.
         teto = config['storage'].get('max_snapshots', 100)
         if config['general'].get('mode') == 'server':
             teto = 0
-        # storage.type escolhe o motor: sqlite (padrao) ou postgresql, este
-        # so no servidor. O estado local (.agent_id) fica na pasta do
-        # sqlite_path nos dois casos.
+        # On the server the RetentionPolicy limits the store (age, size, quota
+        # per agent, always by tombstone). The DatabaseManager count ceiling
+        # sat on top of it and cut each agent at max_snapshots, below the
+        # storage.type chooses the engine: sqlite (default) or postgresql, the
+        # latter only on the server. The local state (.agent_id) stays in the
+        # sqlite_path folder in both cases.
         destino = sqldb.destino_da_config(config['storage'])
         if (sqldb.motor_do_destino(destino) != sqldb.MOTOR_SQLITE
                 and config['general'].get('mode') != 'server'):
@@ -829,8 +838,8 @@ def main():
         sys.exit(1)
 
     # Register Signal Handler
-    # SIGTERM e o que o systemd manda no stop. So com SIGINT registrado, o
-    # processo morria sem passar pelo desligamento limpo das threads.
+    # SIGTERM is what systemd sends on stop. With only SIGINT registered, the
+    # process died without the clean shutdown of the threads.
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
 
@@ -840,7 +849,8 @@ def main():
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI
     # --------------------------------------------------------------------------
-    # --vuln-* e --controles-* juntos rodam os dois (antes, o 2o era ignorado).
+    # --vuln-* and --controles-* together run both (before, the second was
+    # ignored).
     codigos = []
     if (args.vuln_baixar is not None or args.vuln_importar
             or args.vuln_situacao):
@@ -868,10 +878,11 @@ def main():
 
         priv_key = load_private_key(priv_path)
 
-        # Leitura pelo DatabaseManager ja aberto acima, e nao por um
-        # sqlite3.connect proprio no storage.sqlite_path: com storage.type
-        # postgresql o comando lia um arquivo SQLite que nao e o banco do
-        # servidor e falhava sempre (AUD-081); a conexao tambem nao era fechada.
+        # Read through the DatabaseManager already opened above, not through a
+        # separate sqlite3.connect on storage.sqlite_path: with storage.type
+        # postgresql the command read a SQLite file that is not the server
+        # database and always failed (AUD-081); the connection was not closed
+        # either.
         try:
             import json
             blob_dict = db.get_snapshot_details(args.decrypt_snapshot)
@@ -897,14 +908,14 @@ def main():
     # --------------------------------------------------------------------------
     # CONTROLLER DISPATCH
     # --------------------------------------------------------------------------
-    # Codigo de saida real. O finally forcava sempre a saida com zero, e o
-    # systemd (Restart=on-failure) lia uma excecao fatal como parada normal.
+    # Real exit code. The finally block always forced exit code zero, and
+    # systemd (Restart=on-failure) read a fatal exception as a normal stop.
     codigo_saida = 0
     try:
         mode = config['general']['mode']
 
         if mode == 'daemon':
-            # O agente. Coleta, cifra, guarda e entrega ao servidor.
+            # The agent. Collects, encrypts, stores and delivers to the server.
             if args.once:
                 logging.info("[START] Starting Daemon Mode (single cycle)...")
             else:
@@ -916,10 +927,11 @@ def main():
         elif mode == 'server':
             if args.once:
                 logging.warning("[ARGS] --once so vale no modo daemon; ignorado.")
-            # [F-251] Ate 2026-10-09 aqui havia um aviso "[BETA] Server Mode logic
-            # is being refactored for v0.80", emitido a cada partida de um
-            # servidor 1.3.x. O modo servidor e o unico caminho desde a 1.1.0, e
-            # o aviso nao era mais verdade. No lugar, a versao real.
+            # [F-251] Until 2026-10-09 a "[BETA] Server Mode logic is being
+            # refactored" warning was printed at every start of a 1.3.x
+            # server. The server mode has been the only path since 1.1.0 and
+            # the warning was no longer true. The real version is printed
+            # instead.
             logging.info("[SERVER] Sys-Inspector v%s", __version__)
             ctrl = load_controller('server')(config, db, SHUTDOWN_EVENT)
             ctrl.run()
@@ -935,12 +947,12 @@ def main():
         traceback.print_exc()
         codigo_saida = 1
     except SystemExit as e:
-        # sys.exit(1) dentro deste bloco ("modo desconhecido", por exemplo)
-        # tambem era engolido pela saida forcada com zero do finally.
+        # sys.exit(1) inside this block ("unknown mode", for example) was also
+        # swallowed by the forced zero exit of the finally block.
         codigo_saida = e.code if isinstance(e.code, int) else 1
     finally:
         logging.info("[EXIT] Application terminated.")
-        # [FIX] Force kill all threads (Flask) to ensure port 8080 is released immediately
+        # Force kill all threads (Flask) to ensure port 8080 is released immediately
         # Standard sys.exit() is not enough for threaded Flask.
         os._exit(codigo_saida)
 

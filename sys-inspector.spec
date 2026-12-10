@@ -4,25 +4,27 @@
 # AUTHOR: Mario Luz
 # ==============================================================================
 
-# [F-081] Objeto CO-RE so onde o kernel tem BTF. SLE/Leap 15 SP3 e anteriores
-# (kernel 5.3) nao tem: o agente usa o BCC, que passa a ser exigido. A regra e
-# pelo kernel, nao pela versao: 15.4 em diante (kernel 5.14) tem BTF. O 15.4
-# tem BTF, mas o libbpf dele e o 0.5 (construcao e execucao), anterior ao 1.0
-# que as sondas exigem: tambem fica no BCC.
+# [F-081] CO-RE object only where the kernel has BTF. SLE/Leap 15 SP3 and
+# earlier (kernel 5.3) do not: the agent uses BCC, which becomes required.
+# The rule follows the kernel, not the release: 15.4 onward (kernel 5.14) has
+# BTF. 15.4 has BTF, but its libbpf is 0.5 (build and runtime), older than
+# the 1.0 the probes need: it also stays on BCC.
 %if 0%{?sle_version} && 0%{?sle_version} < 150500
 %global with_core 0
 %else
 %global with_core 1
 %endif
-# Fora da SUSE o rpmbuild gera um pacote debugsource, que sai vazio: o unico
-# binario e o objeto eBPF, sem fontes C de espaco de usuario (Fedora 45).
+# Outside SUSE, rpmbuild generates a debugsource package that comes out
+# empty: the only binary is the eBPF object, with no user space C sources
+# (Fedora 45).
 %if !0%{?suse_version}
 %global debug_package %{nil}
 %endif
-# SLE 15: o clang padrao e o 7, que nao conhece preserve_access_index (CO-RE).
-# Versao mais nova disponivel em cada SP: 15 no 15.5, 17 do 15.6 em diante. O
-# llvm15 do Leap 15.5 nao traz llvm-strip-15: vale o primeiro que existir (o
-# strip so tira o DWARF; sem ele o objeto fica maior e funciona igual).
+# SLE 15: the default clang is 7, which does not know preserve_access_index
+# (CO-RE). Newest version available in each SP: 15 on 15.5, 17 from 15.6
+# onward. The llvm15 of Leap 15.5 has no llvm-strip-15: the first one found
+# is used (strip only removes DWARF; without it the object is larger and
+# works the same).
 %if 0%{?suse_version} && 0%{?suse_version} < 1600
 %if 0%{?sle_version} == 150500
 %global clang_ver 15
@@ -42,16 +44,18 @@ License:        AGPL-3.0-only
 URL:            https://github.com/mariosergiosl/sys-inspector
 Source0:        %{name}-%{version}.tar.gz
 
-# [D-051, F-438] O pacote deixou de ser noarch: o objeto CO-RE das sondas
-# (base_trace.bpf.o) e compilado por arquitetura, e vai no subpacote agent. O
-# codigo Python continua o mesmo em todas; server e scenarios seguem noarch.
-# O pacote base tambem fica por arquitetura, mesmo so com Python: no RPM um
-# subpacote nao pode ser por arquitetura quando o principal e noarch (AUD-121).
+# [D-051, F-438] The package is no longer noarch: the CO-RE object of the
+# probes (base_trace.bpf.o) is built per architecture and goes in the agent
+# subpackage. The Python code is the same on all; server and scenarios stay
+# noarch. The base package is also per architecture, even with only Python:
+# in RPM a subpackage cannot be per architecture when the main package is
+# noarch (AUD-121).
 
-# [F-081] Familias: SUSE (agente, servidor e cenarios) e, so para o agente e os
-# cenarios, Red Hat e derivados (RHEL, Rocky, AlmaLinux, Oracle Linux), Fedora e
-# Amazon Linux 2023. O servidor fica so em SUSE (decisao do estudo de varias
-# distribuicoes, 2026-11-27). Debian e Ubuntu: packaging/obs/debian.*.
+# [F-081] Families: SUSE (agent, server and scenarios) and, for the agent and
+# the scenarios only, Red Hat and derivatives (RHEL, Rocky, AlmaLinux, Oracle
+# Linux), Fedora and Amazon Linux 2023. The server is SUSE only (decision of
+# the multi-distribution study, 2026-11-27). Debian and Ubuntu:
+# packaging/obs/debian.*.
 
 # Build Dependencies
 BuildRequires:  python3-devel
@@ -69,28 +73,27 @@ BuildRequires:  clang
 BuildRequires:  llvm
 %endif
 BuildRequires:  bpftool
-# BPF_KPROBE_SYSCALL (bpf_tracing.h) exige libbpf 1.0; o Oracle Linux 9 oferece o 0.6.0 fora do CodeReady.
+# BPF_KPROBE_SYSCALL (bpf_tracing.h) needs libbpf 1.0; Oracle Linux 9 offers 0.6.0 outside CodeReady.
 BuildRequires:  libbpf-devel >= 1.0
 BuildRequires:  xz
 %if 0%{?suse_version}
-# BTF do kernel para o vmlinux.h, quando a maquina de construcao nao expoe
-# /sys/kernel/btf/vmlinux (AUD-121): o vmlinux do pacote do kernel tem a secao .BTF.
+# Kernel BTF for vmlinux.h, when the build machine does not expose
+# /sys/kernel/btf/vmlinux (AUD-121): the vmlinux of the kernel package has the .BTF section.
 BuildRequires:  kernel-default
 %endif
 %endif
 
 # ------------------------------------------------------------------------------
-# DEPENDENCIAS POR PAPEL
+# DEPENDENCIES BY ROLE
 #
-# O pacote base carrega apenas o que TODO papel precisa. Antes ele exigia tudo,
-# e o resultado foi medido: um agente instalado no gateway trouxe doze
-# pacotes de servidor web (Flask, Jinja2, Werkzeug, Babel e cadeia) para um host
-# sob inspecao que jamais os usaria, enquanto o servidor era obrigado a instalar
-# bcc e os cabecalhos do kernel que nunca carregou.
+# The base package carries only what EVERY role needs. It used to require
+# everything, and the result was measured: an agent installed on the gateway
+# brought twelve web server packages (Flask, Jinja2, Werkzeug, Babel and
+# their chain) to a host under inspection that would never use them, while
+# the server had to install bcc and kernel headers it never loaded.
 #
-# Nos dois casos o custo nao e disco: e superficie de ataque acrescentada
-# onde nao ha funcao que a justifique, justamente pela ferramenta que existe
-# para reduzi-la.
+# In both cases the cost is not disk: it is attack surface added where no
+# function justifies it, by the very tool that exists to reduce it.
 # ------------------------------------------------------------------------------
 Requires:       python3
 Requires:       python3-cryptography
@@ -119,13 +122,13 @@ native systemd integration.
 Designed for SREs and Forensic Analysts.
 
 # ------------------------------------------------------------------------------
-# SUBPACOTE: AGENTE
+# SUBPACKAGE: AGENT
 # ------------------------------------------------------------------------------
 %package agent
 Summary:        Sys-Inspector collection agent (eBPF)
 Requires:       %{name} = %{version}-%{release}
-# [D-051] CO-RE e o motor padrao: libbpf e o objeto pronto, sem compilador e sem
-# cabecalhos no host. BCC e kernel-devel ficam como reserva para kernel sem BTF.
+# [D-051] CO-RE is the default engine: libbpf and the prebuilt object, with no
+# compiler and no headers on the host. BCC and kernel-devel stay as fallback for kernels without BTF.
 %if %{with_core}
 %if 0%{?suse_version}
 Requires:       libbpf1
@@ -135,7 +138,7 @@ Requires:       libbpf >= 1.0
 Recommends:     python3-bcc
 Recommends:     kernel-devel
 %else
-# Kernel sem BTF: o BCC e o unico motor (F-081).
+# Kernel without BTF: BCC is the only engine (F-081).
 Requires:       python3-bcc
 Requires:       kernel-devel
 %endif
@@ -157,7 +160,7 @@ agent never holds the private key: a compromised host cannot read what has
 already been collected on it.
 
 # ------------------------------------------------------------------------------
-# SUBPACOTE: SERVIDOR (so SUSE)
+# SUBPACKAGE: SERVER (SUSE only)
 # ------------------------------------------------------------------------------
 %if 0%{?suse_version}
 %package server
@@ -177,7 +180,7 @@ no listening service.
 %endif
 
 # ------------------------------------------------------------------------------
-# SUBPACOTE: CENARIOS DE TESTE
+# SUBPACKAGE: TEST SCENARIOS
 # ------------------------------------------------------------------------------
 %package scenarios
 Summary:        Sys-Inspector detection test scenarios (laboratory only)
@@ -209,15 +212,17 @@ each scenario is declared alongside it.
 %else
 %{__python3} setup.py build
 %endif
-# [F-081] bpftool fica em /usr/sbin, fora do PATH do usuario de construcao do
-# OBS: chamado pelo caminho encontrado.
+# [F-081] bpftool lives in /usr/sbin, outside the PATH of the OBS build user:
+# it is called by the path found.
 %if %{with_core}
 BPFTOOL=$(command -v bpftool || echo /usr/sbin/bpftool)
-# [D-051] Objeto CO-RE das sondas. vmlinux.h vem do BTF do kernel da maquina de
-# construcao; o CO-RE ajusta os deslocamentos no host na hora da carga. Sem BTF
-# aqui o objeto nao e gerado e o agente usa o BCC (o log e o relatorio dizem).
-# [AUD-121] Sem BTF nenhum, a construcao PARA: um pacote agent sem o objeto
-# CO-RE passaria por bom e o agente cairia sempre no BCC sem ninguem saber.
+# [D-051] CO-RE object of the probes. vmlinux.h comes from the BTF of the build
+# machine kernel; CO-RE adjusts the offsets on the host at load time. Without
+# BTF here the object is not generated and the agent uses BCC (the log and
+# the report say so).
+# [AUD-121] With no BTF at all, the build STOPS: an agent package without the
+# CO-RE object would pass as good and the agent would always fall back to BCC
+# without anyone knowing.
 if [ -r /sys/kernel/btf/vmlinux ]; then
     make -C src/probes/core BPFTOOL="$BPFTOOL" %{?core_make}
 else
@@ -247,10 +252,10 @@ test -s src/probes/core/base_trace.bpf.o
 mkdir -p %{buildroot}/etc/sys-inspector
 mkdir -p %{buildroot}/var/lib/sys-inspector
 mkdir -p %{buildroot}/var/log/sys-inspector/reports
-# Um arquivo por papel, gerados do mesmo modelo (conf/config.yaml). Em
-# 2026-12-08, com um config.yaml so, servidor e agente da mesma maquina
-# abriam o mesmo banco, e o agente liberava pelo id capturas recebidas de
-# outros hosts.
+# One file per role, generated from the same template (conf/config.yaml). On
+# 2026-12-08, with a single config.yaml, server and agent on the same machine
+# opened the same database, and the agent released by id captures received
+# from other hosts.
 sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
     %{buildroot}/etc/sys-inspector/config.yaml > %{buildroot}/etc/sys-inspector/config-agent.yaml
 %if 0%{?suse_version}
@@ -264,42 +269,42 @@ mkdir -p %{buildroot}%{_unitdir}
 if [ -f %{buildroot}/etc/systemd/system/sys-inspector.service ]; then
     mv %{buildroot}/etc/systemd/system/sys-inspector.service %{buildroot}%{_unitdir}/
 fi
-# Unit do papel de servidor (F-315), no subpacote server.
+# Unit of the server role (F-315), in the server subpackage.
 if [ -f %{buildroot}/etc/systemd/system/sys-inspector-server.service ]; then
     mv %{buildroot}/etc/systemd/system/sys-inspector-server.service %{buildroot}%{_unitdir}/
 fi
-# Objeto CO-RE no subpacote agent (procurado tambem aqui por backend_core.py).
+# CO-RE object in the agent subpackage (backend_core.py also looks for it here).
 mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
 %if %{with_core}
 install -m 0644 src/probes/core/base_trace.bpf.o %{buildroot}%{_prefix}/lib/sys-inspector/
 %endif
 %if 0%{?suse_version}
 # SUSE convention: rc symlink for the service (rcsys-inspector -> service),
-# fixes rpmlint suse-missing-rclink. O diretorio vem antes dos dois links: o
-# link do servidor era criado antes dele e o rpmbuild parava (AUD-050).
+# fixes rpmlint suse-missing-rclink. The directory comes before both links:
+# the server link was created before it and rpmbuild stopped (AUD-050).
 mkdir -p %{buildroot}%{_sbindir}
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}
 ln -sf %{_sbindir}/service %{buildroot}%{_sbindir}/rc%{name}-server
 %else
-# Sem subpacote server fora de SUSE: a unit dele nao e empacotada.
+# No server subpackage outside SUSE: its unit is not packaged.
 rm -f %{buildroot}%{_unitdir}/sys-inspector-server.service
 %endif
 %if 0%{?suse_version}
-# Atualizacao semanal das bases do servidor, entregue DESLIGADA: ligar faz o
-# servidor acessar a internet uma vez por semana (systemctl enable --now).
+# Weekly update of the server databases, shipped DISABLED: enabling it makes
+# the server reach the internet once a week (systemctl enable --now).
 install -m 0644 systemd/sys-inspector-feeds.service %{buildroot}%{_unitdir}/
 install -m 0644 systemd/sys-inspector-feeds.timer %{buildroot}%{_unitdir}/
 %endif
 
-# A unit do agente e do subpacote agent (AUD-121).
+# The agent unit belongs to the agent subpackage (AUD-121).
 %if 0%{?suse_version}
 %pre agent
 %service_add_pre sys-inspector.service
 
 %post agent
 %service_add_post sys-inspector.service
-# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
-# usado (cada papel le o seu arquivo). Avisa em vez de migrar sozinho.
+# [AUD-211] Upgrade from 1.4.1: the single config.yaml is no longer used
+# (each role reads its own file). Warn instead of migrating on its own.
 for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave; do
     if [ -f "$antigo" ]; then
         echo "sys-inspector: $antigo is no longer read. Each role now has its own file and"
@@ -317,8 +322,8 @@ done
 %else
 %post agent
 %systemd_post sys-inspector.service
-# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
-# usado (cada papel le o seu arquivo). Avisa em vez de migrar sozinho.
+# [AUD-211] Upgrade from 1.4.1: the single config.yaml is no longer used
+# (each role reads its own file). Warn instead of migrating on its own.
 for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave; do
     if [ -f "$antigo" ]; then
         echo "sys-inspector: $antigo is no longer read. Each role now has its own file and"
@@ -341,16 +346,17 @@ done
 
 %post server
 %service_add_post sys-inspector-server.service sys-inspector-feeds.service sys-inspector-feeds.timer
-# Timer das bases: ligado so na instalacao nova; na atualizacao fica como o
-# administrador deixou (servidor isolado o desliga e importa offline).
+# Database timer: enabled only on a new installation; on upgrade it stays as
+# the administrator left it (an isolated server disables it and imports
+# offline).
 if [ "$1" -eq 1 ] && [ -x /usr/bin/systemctl ]; then
     systemctl enable sys-inspector-feeds.timer >/dev/null 2>&1 || :
     if [ -d /run/systemd/system ]; then
         systemctl start sys-inspector-feeds.timer >/dev/null 2>&1 || :
     fi
 fi
-# [AUD-211] Instalacao vinda da 1.4.1: o config.yaml unico deixou de ser
-# usado (cada papel le o seu arquivo). Avisa em vez de migrar sozinho.
+# [AUD-211] Upgrade from 1.4.1: the single config.yaml is no longer used
+# (each role reads its own file). Warn instead of migrating on its own.
 for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.rpmsave; do
     if [ -f "$antigo" ]; then
         echo "sys-inspector: $antigo is no longer read. Each role now has its own file and"
@@ -368,13 +374,13 @@ done
 %endif
 
 # ------------------------------------------------------------------------------
-# ARQUIVOS
+# FILES
 #
-# O codigo-fonte NAO e dividido: o mesmo pacote base carrega todos os modulos, e
-# main.py importa o controlador sob demanda, de modo que o modo servidor nunca
-# toca no codigo de eBPF e vice-versa. Dividir os arquivos criaria dois lugares
-# para a mesma logica; o que se divide sao as DEPENDENCIAS, que e onde esta o
-# custo.
+# The source code is NOT split: the same base package carries all modules,
+# and main.py imports the controller on demand, so the server mode never
+# touches the eBPF code and vice versa. Splitting the files would create two
+# places for the same logic; what is split are the DEPENDENCIES, which is
+# where the cost is.
 # ------------------------------------------------------------------------------
 %files
 %defattr(-,root,root,-)
@@ -386,8 +392,8 @@ done
 %{_bindir}/install_service.bash
 %{_bindir}/generate_keys.py
 %{python3_sitelib}/*
-# Configuracao e pastas de estado: comuns aos dois papeis (AUD-121: estavam
-# listadas depois da lista do subpacote de cenarios e caiam nele).
+# Configuration and state folders: common to both roles (AUD-121: they were
+# listed after the scenarios subpackage list and fell into it).
 %dir /etc/sys-inspector
 %dir %attr(0750,root,root) /var/lib/sys-inspector
 %dir %attr(0750,root,root) /var/log/sys-inspector

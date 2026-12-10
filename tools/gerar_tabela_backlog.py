@@ -4,24 +4,26 @@
 # ==============================================================================
 # FILE: tools/gerar_tabela_backlog.py
 # USAGE: gerar_tabela_backlog.py [--stamp] [--backlog CAMINHO] [--saida CAMINHO]
-# DESCRIPTION: Gera a tabela linear de acompanhamento a partir do backlog.
+# DESCRIPTION: Generates the linear tracking table from the backlog.
 #
-# WHY:         O backlog detalhado e a FONTE; a tabela e uma VISTA. Manter as duas
-#              a mao recriaria a divergencia silenciosa que este projeto ja pagou
-#              caro (o mesmo fato em dois lugares, afastando-se sem avisar). Aqui
-#              a tabela e verdadeira por construcao: pode ser apagada do disco e
-#              volta identica a partir do backlog.
+# WHY:         The detailed backlog is the SOURCE; the table is a VIEW.
+#              Keeping both by hand would recreate the silent divergence this
+#              project already paid for (the same fact in two places, drifting
+#              apart without warning). Here the table is true by construction:
+#              it can be deleted from disk and comes back identical from the
+#              backlog.
 #
-#              O --stamp escreve os IDs DE VOLTA no backlog, uma unica vez. Sem
-#              isso o identificador dependeria da posicao da linha e mudaria a
-#              cada insercao, e um ID que muda nao serve para virar tarefa.
+#              --stamp writes the IDs BACK into the backlog, only once.
+#              Without it the identifier would depend on the line position and
+#              change at every insertion, and an ID that changes cannot become
+#              a task.
 #
-# OPTIONS:      ver a funcao usage
+# OPTIONS:      see the usage function
 # REQUIREMENTS: Python 3.6+
 # BUGS:         ---
 # NOTES:        ---
 # AUTHOR:       Mario Luz
-# VERSION:      ver src/version.py (versao unica do produto)
+# VERSION:      see src/version.py (single product version)
 # CREATED:      2026-08-18
 # REVISION:     ---
 # ==============================================================================
@@ -35,8 +37,8 @@ import datetime
 BACKLOG = "docs/internal/backlog-completo.md"
 SAIDA = "docs/internal/TABELA-acompanhamento.md"
 
-# Estados reconhecidos, do concluido ao nao iniciado. Esta ordem e tambem a ordem
-# de exibicao dentro de cada tema.
+# Recognized states, from done to not started. This order is also the display
+# order within each theme.
 ESTADOS = ["OK", "PARC", "DIREC", "ADIADO", "FORA", "--", "REGRA"]
 
 ROTULO = {
@@ -49,7 +51,7 @@ ROTULO = {
     "REGRA": "regra permanente",
 }
 
-# Gaveta por secao (D-023). O que nao casar cai em F.
+# Drawer per section (D-023). Anything that does not match falls into F.
 GAVETA_POR_SECAO = {
     "1.": "C", "2.": "C", "3.": "C", "4.": "C", "5.": "C",
     "7.": "C", "9.": "C", "13.": "C", "14.": "C", "15.": "C",
@@ -57,23 +59,24 @@ GAVETA_POR_SECAO = {
 }
 
 # --------------------------------------------------------------------------
-# TEMA: a vista reagrupa, porque o backlog guarda por PROCEDENCIA
+# THEME: the view regroups, because the backlog stores by ORIGIN
 # --------------------------------------------------------------------------
-# O backlog e um registro historico e agrupa por ONDE o item foi descoberto:
-# a secao 0 e "pendencias acumuladas ate o release", a 15 e "itens que estavam
-# fora do inventario". Isso tem valor e nao se mexe. Mas quem procura um ajuste
-# de interface vai na secao "Interface", e ali so encontra o que ja foi feito:
-# medido em 2026-08-20, 14 itens de interface estavam na secao 8 e 33 espalhados
-# pelas outras. A tabela e uma VISTA, entao ela pode reagrupar por assunto sem
-# tocar na fonte. A coluna "Origem" preserva de onde o item veio, para que a
-# reclassificacao nunca esconda a procedencia.
-# [2026-08-20] QUATRO temas, e nao dezesseis. A taxonomia anterior
-# separava "Sustentacao operacional" de "Modo ocioso" de "Frota e distribuido",
-# e o proprio dono do projeto nao reconhecia essas caixas: "eu vejo interface,
-# coletores, agente e servidor". Classificacao que o leitor nao reconhece nao
-# organiza, espalha: o mesmo assunto cai em duas caixas conforme a palavra usada,
-# e ai some ou duplica. O que a tabela precisa responder e o que ha para fazer e
-# o que depende do que.
+# The backlog is a historical record and groups by WHERE the item was found:
+# section 0 is "pending items accumulated up to the release", section 15 is
+# "items that were outside the inventory". That has value and is not touched.
+# But someone looking for an interface change goes to the "Interface" section
+# and only finds what is already done there: measured on 2026-08-20, 14
+# interface items were in section 8 and 33 were spread over the others. The
+# table is a VIEW, so it can regroup by subject without touching the source.
+# The "Origem" column keeps where the item came from, so the reclassification
+# never hides the origin.
+# [2026-08-20] FOUR themes, not sixteen. The previous taxonomy separated
+# operational support from idle mode from distributed hosts, and the project
+# owner did not recognize those boxes: "I see interface, collectors, agent
+# and server". A classification the reader does not recognize does not
+# organize, it scatters: the same subject falls into two boxes depending on
+# the word used, and then disappears or duplicates. What the table must
+# answer is what there is to do and what depends on what.
 TEMA_POR_SECAO = {
     "1.": "Coletores",
     "2.": "Coletores",
@@ -92,11 +95,11 @@ TEMA_POR_SECAO = {
     "14.": "Coletores",
 }
 
-# Secoes que sao GAVETA DE PROCEDENCIA, nao tema: os itens delas sao
-# redistribuidos por palavra-chave. Qualquer outra secao mantem o tema dela.
+# Sections that are ORIGIN DRAWERS, not themes: their items are redistributed
+# by keyword. Any other section keeps its own theme.
 SECOES_PROCEDENCIA = ("0.", "15.")
 
-# Ordem de exibicao dos temas. Primeiro o que se olha mais.
+# Display order of the themes. The most viewed first.
 ORDEM_TEMA = [
     "Interface",
     "Coletores",
@@ -106,10 +109,10 @@ ORDEM_TEMA = [
     "Sem tema definido",
 ]
 
-# Classificacao por palavra-chave, aplicada SO aos itens das gavetas de
-# procedencia. A ordem importa: o primeiro que casar vence, entao o mais
-# especifico vem antes. Erro de classificacao aqui e visivel (o item aparece no
-# tema errado) e nao silencioso (o item some), que e a troca certa.
+# Keyword classification, applied ONLY to the items of the origin drawers.
+# Order matters: the first match wins, so the most specific comes first. A
+# classification error here is visible (the item shows in the wrong theme)
+# and not silent (the item disappears), which is the right trade-off.
 TEMA_PALAVRAS = [
     ("Projeto",
      r"\brpm\b|pypi|\bobs\b|pacote|empacota|\.spec|release|versionamento|"
@@ -132,11 +135,11 @@ TEMA_PALAVRAS = [
      r"alerta|telegram|chaos|caos|fila|comando|ocioso"),
 ]
 
-# Bloco em negrito sem ID: o gerador era CEGO a isto ate 2026-08-20, e por isso
-# a "NAVEGACAO DE CAPTURAS", decidida em 2026-08-14, nunca apareceu na
-# tabela. Agora aparece numa secao propria, marcada, em vez de sumir.
+# Bold block without an ID: the generator was BLIND to it until 2026-08-20,
+# and so the capture navigation decided on 2026-08-14 never showed in the
+# table. Now it shows in a section of its own, marked, instead of vanishing.
 BLOCO_SOLTO = re.compile(r"^\*\*([^*].{12,})\*\*\s*:?\s*$")
-# Rotulos internos de um item (nao sao itens): "**Why:**", "**Peso**", etc.
+# Internal labels of an item (not items): "**Why:**", "**Peso**", etc.
 ROTULO_INTERNO = re.compile(
     r"^(why|how to apply|motivo|nota|aten[cç][aã]o|peso|regra|decis[aã]o|"
     r"argumento|proposta|ressalva|dire[cç][aã]o|a[cç][aã]o aqui|consequ|"
@@ -146,9 +149,9 @@ ITEM = re.compile(r"^(\s*)-\s+\*\*\[(OK|PARC|DIREC|ADIADO|FORA|REGRA|--)\]\*\*\s
 ID_JA = re.compile(r"^`([A-Z]{1,2}-\d{3})`\s+")
 SECAO = re.compile(r"^##\s+(.*)$")
 SUBSECAO = re.compile(r"^###\s+(.*)$")
-# Dependencia declarada no proprio item: "(dep: C-001, F-014)". Fica no backlog,
-# junto do item, porque dependencia e propriedade DELE: mantida numa lista a
-# parte, ela envelheceria sem ninguem perceber.
+# Dependency declared in the item itself: "(dep: C-001, F-014)". It stays in
+# the backlog, next to the item, because a dependency is a property OF the
+# item: kept in a separate list, it would go stale without anyone noticing.
 DEP = re.compile(r"\(dep:\s*([A-Z]{1,2}-\d{3}(?:\s*,\s*[A-Z]{1,2}-\d{3})*)\)")
 
 
@@ -189,7 +192,7 @@ vivessem na mesma lista.
 
 
 def gaveta(secao):
-    """Descobre a gaveta (F ou C) pelo numero da secao."""
+    """Find the drawer (F or C) from the section number."""
     for prefixo, g in GAVETA_POR_SECAO.items():
         if secao.strip().startswith(prefixo):
             return g
@@ -198,34 +201,33 @@ def gaveta(secao):
 
 def tema(item):
     """
-    Assunto do item, para a VISTA. Nao altera nada no backlog.
+    Subject of the item, for the VIEW. Changes nothing in the backlog.
 
-    Secao tematica manda: e a classificacao que o autor deu. Secao de
-    procedencia (0 e 15) nao diz assunto nenhum, entao o item e classificado
-    pelo texto. Sem casar nenhuma palavra, cai em "Sem tema definido", que e
-    visivel de proposito: nao classificado tem que incomodar.
+    A theme section decides: it is the classification the author gave. An
+    origin section (0 and 15) says no subject, so the item is classified by
+    its text. With no keyword match it falls into "Sem tema definido", which
+    is visible on purpose: an unclassified item must be noticed.
     """
     s = item["secao"].strip()
     for prefixo in SECOES_PROCEDENCIA:
         if s.startswith(prefixo):
-            # O nome da secao de procedencia NAO entra: "PENDENCIAS ACUMULADAS
-            # ATE O RELEASE 1.0.0" contem "release", e isso mandava a secao 0
-            # inteira para Empacotamento. Classificar pelo nome da gaveta e
-            # classificar pelo acaso do titulo dela.
+            # The name of the origin section is NOT used: "PENDENCIAS
+            # ACUMULADAS ATE O RELEASE 1.0.0" contains "release", and that sent
+            # the whole section 0 to packaging. Classifying by the drawer name
+            # is classifying by the accident of its title.
             #
-            # Duas passadas, e a ordem importa. A PRIMEIRA LINHA e o item se
-            # declarando, e vale mais: "Espacos vazios desperdicando altura de
-            # tela no laudo" e interface, sem duvida. O corpo e explicacao, e
-            # explicacao cita tudo: esse mesmo item menciona "durante o teste" e
-            # ia parar em Qualidade. Por isso o corpo so decide quando a
-            # primeira linha nao disse nada.
-            # Tres passadas, da fonte mais especifica para a mais generica. O
-            # TITULO DA SUBSECAO fica por ULTIMO pelo mesmo motivo que o titulo
-            # da secao ficou de fora: e o nome de um recipiente, nao do item.
-            # A subsecao "0.8 ABA PROCESSES: correlacao EDR, documentacao e UX"
-            # mandava para Projeto (por "documentacao") um item que fala de
-            # colunas ajustaveis na aba Processes. Nome de gaveta classifica
-            # pelo acaso do titulo dela.
+            # Three passes, from the most specific source to the most generic,
+            # and the order matters. The FIRST LINE is the item declaring
+            # itself, and weighs most: "Espacos vazios desperdicando altura de
+            # tela no laudo" is interface, no doubt. The body is explanation,
+            # and explanation mentions everything: that same item mentions
+            # "durante o teste" and went to quality. So the body only decides
+            # when the first line said nothing. The SUBSECTION TITLE comes
+            # LAST for the same reason the section title is left out: it is the
+            # name of a container, not of the item. The subsection "0.8 ABA
+            # PROCESSES: correlacao EDR, documentacao e UX" sent to project (by
+            # "documentacao") an item about adjustable columns in the Processes
+            # tab.
             for fonte in (item["texto"],
                           item.get("corpo_todo") or "",
                           item["subsecao"]):
@@ -240,14 +242,15 @@ def tema(item):
 
 
 def rotulo_secao(secao):
-    """Nome curto da secao de origem, para a coluna Origem."""
+    """Short name of the origin section, for the Origem column."""
     s = re.sub(r"\s*\[.*?\]\s*", "", secao).strip()
     return re.sub(r"\s+", " ", s)[:34]
 
 
 def limpa(texto):
-    """Texto legivel numa celula: sem marcacao e sem quebrar a coluna."""
-    # A dependencia tem coluna propria; repeti-la no texto so rouba espaco.
+    """Readable text in a cell: no markup and without breaking the column."""
+    # The dependency has its own column; repeating it in the text only wastes
+    # space.
     t = DEP.sub("", texto)
     t = re.sub(r"\*\*|~~", "", t)
     t = t.replace("`", "").replace("|", "/").replace("\n", " ")
@@ -256,12 +259,12 @@ def limpa(texto):
 
 def ler_itens(caminho):
     """
-    Percorre o backlog e devolve um registro por linha marcada.
+    Walk the backlog and return one record per marked line.
 
-    Devolve TAMBEM os blocos em negrito sem ID. Ate 2026-08-20 eles eram
-    simplesmente ignorados, e conteudo decidido ficava fora da vista
-    que ele usa para dirigir o projeto. Agora saem numa secao propria: melhor
-    aparecer marcado como nao classificado do que nao aparecer.
+    ALSO returns the bold blocks without an ID. Until 2026-08-20 they were
+    simply ignored, and decided content stayed out of the view used to steer
+    the project. Now they come out in a section of their own: better to show
+    marked as unclassified than not to show.
     """
     itens = []
     soltos = []
@@ -282,8 +285,8 @@ def ler_itens(caminho):
             continue
         m = ITEM.match(linha.rstrip("\n"))
         if not m:
-            # Bloco solto: so nas secoes numeradas. Os apendices (A a I) sao
-            # registro de decisao e nota de projeto, nao fila de trabalho.
+            # Loose block: only in the numbered sections. The appendices (A to
+            # I) are decision records and project notes, not a work queue.
             b = BLOCO_SOLTO.match(linha.rstrip("\n"))
             if b and secao and secao[0].isdigit():
                 titulo = b.group(1).strip()
@@ -294,10 +297,10 @@ def ler_itens(caminho):
         corpo = m.group(3)
         existente = ID_JA.match(corpo)
         deps = DEP.search(corpo)
-        # Continuacao do item, para a CLASSIFICACAO por tema apenas. Um item de
-        # varias linhas costuma dizer o assunto so a partir da segunda ("Deve ser
-        # possivel dizer quais arquivos..."), e classificar pela primeira linha
-        # jogava esses itens em "Sem tema definido" sem motivo.
+        # Continuation of the item, for the theme CLASSIFICATION only. A
+        # multi-line item often states its subject only from the second line
+        # on, and classifying by the first line sent those items to "Sem tema
+        # definido" for no reason.
         corpo_todo = [corpo]
         for adiante in linhas[n + 1:]:
             texto_adiante = adiante.rstrip("\n")
@@ -320,7 +323,7 @@ def ler_itens(caminho):
 
 
 def carimbar(itens, linhas, caminho):
-    """Escreve os IDs de volta no backlog, preservando os que ja existem."""
+    """Write the IDs back into the backlog, keeping the existing ones."""
     contador = {}
     for item in itens:
         if item["id"]:
@@ -346,14 +349,15 @@ def carimbar(itens, linhas, caminho):
 
 def gerar(itens, soltos, saida, origem):
     """
-    Escreve a tabela de acompanhamento: UMA fila, na ordem de execucao.
+    Write the tracking table: ONE queue, in execution order.
 
-    [2026-08-20] A versao anterior tinha legenda longa, panorama, barras
-    de progresso por tema, uma lista "ordem logica" quebrada por tema, outra de
-    travados, e depois uma tabela por tema. O mesmo item aparecia em tres
-    lugares, e achar um exigia saber em qual secao ele tinha caido. O pedido foi
-    direto: uma tabela grande, na ordem do proximo a executar, dizendo do que
-    depende e o que libera. E so isso que uma fila precisa responder.
+    [2026-08-20] The previous version had a long legend, an overview,
+    progress bars per theme, a "logical order" list split by theme, another of
+    blocked items, and then one table per theme. The same item showed in three
+    places, and finding one required knowing which section it had fallen
+    into. The request was direct: one large table, in the order of the next
+    to run, saying what it depends on and what it unblocks. That is all a
+    queue needs to answer.
     """
     hoje = datetime.date.today().isoformat()
     for i in itens:
@@ -363,8 +367,8 @@ def gerar(itens, soltos, saida, origem):
     for i in itens:
         total[i["estado"]] += 1
 
-    # Quem cada item destrava. Um item com muitos dependentes e gargalo, e
-    # gargalo pequeno merece prioridade sobre item grande e isolado.
+    # What each item unblocks. An item with many dependents blocks others,
+    # and a small blocking item deserves priority over a large isolated one.
     destrava = {}
     por_id = dict((i["id"], i) for i in itens if i["id"])
     for i in itens:
@@ -379,9 +383,9 @@ def gerar(itens, soltos, saida, origem):
         i["espera"] = pendentes
         (travados if pendentes else prontos).append(i)
 
-    # Ordem da fila: primeiro o que ja da para comecar, e dentro disso o que
-    # mais destrava. Depois o que espera alguem, que so entra na fila quando a
-    # dependencia sair.
+    # Queue order: first what can already start, and within it what unblocks
+    # most. Then what waits on something, which only enters the queue when
+    # the dependency is done.
     prontos.sort(key=lambda i: (-len(destrava.get(i["id"], [])),
                                 ORDEM_TEMA.index(i["tema"])
                                 if i["tema"] in ORDEM_TEMA else 99,
@@ -405,7 +409,7 @@ def gerar(itens, soltos, saida, origem):
                "(D-023). Tema: onde o trabalho acontece.\n\n")
 
     # ------------------------------------------------------------------
-    # A FILA
+    # THE QUEUE
     # ------------------------------------------------------------------
     out.append("## A fila: proximo a executar primeiro\n\n")
     out.append("Ordenado por quanto cada item DESTRAVA. Os que esperam outro\n")
@@ -432,7 +436,7 @@ def gerar(itens, soltos, saida, origem):
     out.append("\n")
 
     # ------------------------------------------------------------------
-    # NAO CLASSIFICADO: o que o gerador via mas nao sabia contar
+    # UNCLASSIFIED: what the generator saw but could not count
     # ------------------------------------------------------------------
     if soltos:
         out.append("## Fora da fila: blocos sem ID\n\n")
@@ -451,7 +455,7 @@ def gerar(itens, soltos, saida, origem):
         out.append("\n")
 
     # ------------------------------------------------------------------
-    # CONCLUIDOS: fora do caminho, mas nao apagados
+    # DONE: out of the way, but not deleted
     # ------------------------------------------------------------------
     feitos = [i for i in itens if i["estado"] not in ("--", "PARC")]
     if feitos:
@@ -473,7 +477,7 @@ def gerar(itens, soltos, saida, origem):
 
 
 def usage():
-    """Mostra a ajuda de uso."""
+    """Show the usage help."""
     print("Uso: gerar_tabela_backlog.py [--stamp] [--backlog X] [--saida Y]")
     print("  --stamp    escreve os IDs de volta no backlog (uma vez)")
     print("  --backlog  caminho do backlog (padrao: %s)" % BACKLOG)
@@ -483,7 +487,7 @@ def usage():
 
 
 def main():
-    """Fluxo principal."""
+    """Main flow."""
     backlog = BACKLOG
     saida = SAIDA
     stamp = False

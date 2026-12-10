@@ -2,22 +2,23 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: tools/certify_chaos.py
-# DESCRIPTION: Le a captura decifrada de um agente numa janela de tempo e imprime,
-#              em JSON, os SINAIS DETECTADOS: rotulos de processo, tecnicas ATT&CK,
-#              fontes de achado, o maior anomaly score e o total de processos.
+# DESCRIPTION: Reads the decrypted capture of an agent in a time window and
+#              prints, as JSON, the DETECTED SIGNALS: process labels, ATT&CK
+#              techniques, finding sources, the highest anomaly score and the
+#              process total.
 #
-# WHY:         A certificacao do chaos precisa cruzar duas coisas: o que o cenario
-#              RODOU (lido do chaos.log no agente) e o que a captura DETECTOU. Este
-#              script produz o segundo lado, de forma auditavel: roda no servidor,
-#              que e onde a chave privada decifra o bundle, e nao inventa nada -- so
-#              relata o que a captura de fato contem.
+# WHY:         Chaos certification has to cross two things: what the scenario
+#              RAN (read from chaos.log on the agent) and what the capture
+#              DETECTED. This script produces the second side, auditably: it
+#              runs on the server, where the private key decrypts the bundle,
+#              and invents nothing; it only reports what the capture contains.
 #
 # USAGE:       python3 certify_chaos.py <agent_uuid_prefix> <since_epoch>
-#              Imprime uma linha JSON com os sinais detectados na captura mais
-#              recente daquele agente dentro da janela.
+#              Prints one JSON line with the signals detected in the most
+#              recent capture of that agent within the window.
 #
-# NOTES:       Compativel com Python 3.6. Sem dependencia alem do que o servidor
-#              ja tem instalado (o pacote src).
+# NOTES:       Compatible with Python 3.6. No dependency beyond what the server
+#              already has installed (the src package).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,7 +36,7 @@ KEY = "/etc/sys-inspector/private_key.pem"
 
 
 def _snapshots_in_window(conn, uuid_prefix, since):
-    """Todas as capturas de um agente dentro da janela, da mais antiga."""
+    """All captures of an agent within the window, oldest first."""
     return conn.execute(
         "SELECT id, agent_uuid, timestamp, json_blob FROM snapshots "
         "WHERE agent_uuid LIKE ? AND timestamp >= ? "
@@ -45,15 +46,15 @@ def _snapshots_in_window(conn, uuid_prefix, since):
 
 def detected_signals(uuid_prefix, since):
     """
-    Une os sinais detectados em TODAS as capturas da janela.
+    Merge the signals detected in ALL captures of the window.
 
-    A pergunta da certificacao e "esta capacidade foi detectada em algum momento
-    da rodada?", nao "esta na ultima captura?". Uma so captura herda a
-    fragilidade de timing: o artefato pode ter sido plantado depois dela ou
-    limpo antes. Unir a janela responde a pergunta certa e nao depende de qual
-    captura caiu por ultimo.
+    The certification question is "was this capability detected at some
+    point of the run?", not "is it in the last capture?". A single capture
+    inherits the timing fragility: the artifact may have been planted after
+    it or cleaned before. Merging the window answers the right question and
+    does not depend on which capture came last.
 
-    Tudo e lido do dado decifrado, sem suposicao.
+    Everything is read from the decrypted data, with no assumption.
     """
     key = load_private_key(KEY)
     conn = sqlite3.connect(DB)

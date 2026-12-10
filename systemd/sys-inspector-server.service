@@ -16,9 +16,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-# O papel de servidor nao tinha unit: so o agente (sys-inspector.service) era
-# instalado, e o servidor so subia a mao. Nao carrega eBPF, entao nao precisa de
-# LimitMEMLOCK. Recusa subir sem TLS (D-033): a falha aparece no journal.
+# The server role had no unit: only the agent (sys-inspector.service) was
+# installed, and the server was started by hand. It loads no eBPF, so it does
+# not need LimitMEMLOCK. It refuses to start without TLS (D-033): the failure
+# shows in the journal.
 ExecStart=/usr/bin/sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml
 Restart=on-failure
 RestartSec=5s
