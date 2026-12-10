@@ -266,15 +266,21 @@ def tela_login(h, controller, erro=""):
     estilo_campo = ("display:block;width:260px;margin:4px 0 12px;padding:6px;background:#111;"
                     "color:#eee;border:1px solid #444;border-radius:4px")
     from src.core import marca
+    from src.version import __version__
     corpo = ("<html><head><meta charset='UTF-8'>" + marca.LINK_ICONE_PAINEL
              + "<title>Sys-Inspector | Login</title></head>"
              "<body style='background:#1e1e1e;color:#ccc;font-family:sans-serif;margin:0;"
              "min-height:100vh;display:flex;align-items:center;justify-content:center'>"
              "<div style='background:#252526;border:1px solid #333;border-radius:8px;"
              "padding:24px 30px'>" + marca.mascote(120) +
-             "<h2 style='font-weight:300;margin:0;text-align:center'>Sys-Inspector</h2>"
-             "<div style='color:#888;font-size:12px;margin:2px 0 16px'>Observability suite: "
-             "painel do servidor</div>%s"
+             # Mesmo titulo e subtitulo do cabecalho das telas (Manager).
+             "<h1 style='font-weight:300;font-size:26px;margin:0;color:#4da3ff;"
+             "letter-spacing:-0.5px;text-align:center'>Sys-Inspector"
+             "<b style='font-weight:600;color:#e0e0e0'> Login</b>"
+             "<span style='font-size:0.6em;color:#949494;margin-left:10px'>v" + __version__ + "</span></h1>"
+             "<div style='color:#949494;font-size:0.85em;text-transform:uppercase;letter-spacing:2px;"
+             "font-weight:bold;margin:4px 0 18px;text-align:center'>OBSERVABILITY SUITE - "
+             "Enterprise Forensic Report</div>%s"
              "<form method='post' action='/login' autocomplete='off'>"
              "<input type='hidden' name='volta' value='%s'>"
              "<label>Usuario<input name='usuario' style='%s' autofocus></label>"

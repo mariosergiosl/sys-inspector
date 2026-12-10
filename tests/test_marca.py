@@ -127,6 +127,12 @@ def test_login_mostra_mascote_e_favicon():
     assert "class='marca-mascote'" in pagina and "data:image/png;base64," in pagina
     assert "href='/favicon.ico'" in pagina
     assert pagina.index("marca-mascote") < pagina.index("<form")
+    # Mesmo padrao do cabecalho da Manager: nome em azul, tela, versao e subtitulo.
+    from src.version import __version__
+    assert "color:#4da3ff" in pagina and " Login</b>" in pagina
+    assert ">v%s</span></h1>" % __version__ in pagina
+    assert "OBSERVABILITY SUITE - Enterprise Forensic Report" in pagina
+    assert "painel do servidor" not in pagina
     # Perda de funcionalidade: o formulario continua inteiro.
     assert "name='usuario'" in pagina and "name='senha'" in pagina and "name='codigo'" in pagina
 
