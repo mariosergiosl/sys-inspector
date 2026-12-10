@@ -2,33 +2,33 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/retention.py
-# DESCRIPTION: Quanto tempo a evidencia fica, e o que se pode apagar dela.
+# DESCRIPTION: How long evidence stays, and what may be deleted from it.
 #
-# WHY:         Sem politica, o banco cresce ate acabar o disco. Medido em uso:
-#              1.2 GB em um dia com dois agentes. Mas apagar evidencia nao e uma
-#              decisao de armazenamento, e uma decisao PERICIAL, e por isso este
-#              modulo trata as duas coisas juntas.
+# WHY:         Without a policy, the database grows until the disk runs out. Measured in use:
+#              1.2 GB in one day with two agents. But deleting evidence is not a
+#              storage decision, it is a FORENSIC decision, and that is why this
+#              module handles both things together.
 #
-# THE PROBLEM: As capturas sao encadeadas por digest, cada uma referenciando a
-#              anterior. Apagar a captura N rompe a cadeia entre N-1 e N+1, e a
-#              verificacao de integridade do conjunto passa a falhar. Ou seja,
-#              uma politica de retencao ingenua destroi em silencio justamente a
-#              propriedade que da valor pericial ao material.
+# THE PROBLEM: Captures are chained by digest, each one referencing the
+#              previous. Deleting capture N breaks the chain between N-1 and N+1, and the
+#              integrity check of the set starts to fail. That is,
+#              a naive retention policy silently destroys precisely the
+#              property that gives the material its forensic value.
 #
-# THE ANSWER:  Dois modos declarados, escolhidos pelo operador e REGISTRADOS na
-#              propria captura, mais a lapide.
+# THE ANSWER:  Two declared modes, chosen by the operator and RECORDED in the
+#              capture itself, plus the tombstone.
 #
-#              - `forensic`: nada e apagado. Investigacao criminal ou pericia
-#                nao admite lacuna, e o custo em disco e o menor dos problemas.
-#              - `security`: retencao normal, mas o payload apagado deixa uma
-#                LAPIDE com digest, assinatura e carimbo. A cadeia continua
-#                verificavel ponta a ponta mesmo sem o conteudo.
+#              - `forensic`: nothing is deleted. A criminal investigation or forensic examination
+#                admits no gap, and the disk cost is the least of the problems.
+#              - `security`: normal retention, but the deleted payload leaves a
+#                TOMBSTONE with digest, signature and stamp. The chain stays
+#                verifiable end to end even without the content.
 #
-#              O modo fica visivel no laudo. Sem isso, alguem apresentaria em
-#              juizo material coletado em modo relaxado acreditando ser o outro,
-#              que e um erro caro e irreversivel.
+#              The mode is visible in the report. Without that, someone would present in
+#              court material collected in the relaxed mode believing it was the other,
+#              which is a costly and irreversible mistake.
 #
-# NOTES:       Compativel com Python 3.6.
+# NOTES:       Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -43,25 +43,25 @@ from src.core.database import TOMBSTONE, HAS_PAYLOAD, apagar_detalhe_do_indice
 
 LOG = logging.getLogger("Retention")
 
-# Modos de operacao. O nome aparece no laudo.
+# Operating modes. The name shows in the report.
 MODE_FORENSIC = "forensic"
 MODE_SECURITY = "security"
 
-# Padroes. Seguem a pratica corrente de gestao de log de seguranca: manter o
-# detalhe por semanas e o rastro por muito mais tempo. Numeros conservadores de
-# proposito, ja que a personalizacao existe e o dano de guardar demais e menor
-# do que o de apagar cedo.
-DEFAULT_MAX_AGE_DAYS = 90        # idade maxima do payload
-DEFAULT_MAX_TOTAL_MB = 10240     # teto de disco para as capturas (10 GB)
-DEFAULT_MAX_PER_AGENT = 500      # teto por agente, para um host falante nao empurrar os outros para fora
-DEFAULT_VACUUM_EVERY = 500       # a cada N remocoes, devolve espaco ao sistema
+# Defaults. They follow current security log management practice: keep the
+# detail for weeks and the trail for much longer. Conservative numbers on
+# purpose, since customization exists and the harm of keeping too much is smaller
+# than that of deleting early.
+DEFAULT_MAX_AGE_DAYS = 90        # maximum payload age
+DEFAULT_MAX_TOTAL_MB = 10240     # disk ceiling for the captures (10 GB)
+DEFAULT_MAX_PER_AGENT = 500      # ceiling per agent, so a chatty host does not push the others out
+DEFAULT_VACUUM_EVERY = 500       # every N removals, gives space back to the system
 
-# [C-116] Politica por tipo de captura. "full" e "chaos" sao evidencia cara e
-# probatoria: limpeza automatica DESLIGADA por padrao, porque apagar evidencia
-# sozinho nao e decisao de software. "idle" e o heartbeat do agente ocioso,
-# barato e abundante: automatico, 7 dias. O heartbeat nao entra na cadeia de
-# custodia (nao e captura assinada), entao sai por linha; as capturas saem
-# sempre por lapide (C-117).
+# [C-116] Policy per capture type. "full" and "chaos" are costly, probative
+# evidence: automatic cleanup OFF by default, because deleting evidence
+# on its own is not a software decision. "idle" is the idle agent heartbeat,
+# cheap and plentiful: automatic, 7 days. The heartbeat is not part of the custody
+# chain (it is not a signed capture), so it leaves row by row; captures always leave
+# through a tombstone (C-117).
 TIPOS_DE_CAPTURA = ("full", "escalation", "chaos", "idle")
 PADRAO_POR_TIPO = {
     "full": {"auto": False, "max_age_days": DEFAULT_MAX_AGE_DAYS,
@@ -72,7 +72,7 @@ PADRAO_POR_TIPO = {
               "max_per_agent": 100},
     "idle": {"auto": True, "max_age_days": 7},
 }
-# Capturas de cada tipo. Captura antiga sem tipo (NULL) e completa.
+# Captures of each type. An old capture without a type (NULL) is full.
 FILTRO_DO_TIPO = {
     "full": "(capture_type IS NULL OR capture_type NOT IN ('chaos', 'idle', 'escalation'))",
     "escalation": "capture_type = 'escalation'",
@@ -82,13 +82,13 @@ FILTRO_DO_TIPO = {
 
 class RetentionPolicy(object):
     """
-    Politica de retencao aplicada ao armazenamento definitivo.
+    Retention policy applied to the final storage.
 
-    Os tres limites convivem porque respondem a perguntas diferentes: idade
-    protege o disco de um historico eterno, tamanho protege de um pico, e o
-    limite por agente impede que um host de ciclo curto consuma a cota de todos.
-    Usar apenas contagem, como era antes, fazia um agente rapido apagar o
-    proprio historico em horas enquanto ocupava o mesmo disco de um lento.
+    The three limits coexist because they answer different questions: age
+    protects the disk from an endless history, size protects from a peak, and the
+    per-agent limit keeps a short-cycle host from consuming everyone's quota.
+    Using only a count, as before, made a fast agent delete its
+    own history in hours while it took the same disk as a slow one.
     """
 
     def __init__(self, db_path, config=None):
@@ -100,9 +100,9 @@ class RetentionPolicy(object):
         self.max_per_agent = int(cfg.get("max_per_agent", DEFAULT_MAX_PER_AGENT))
         self.vacuum_every = int(cfg.get("vacuum_every", DEFAULT_VACUUM_EVERY))
         self._since_vacuum = 0
-        # [C-116] Politica de cada tipo. Sem bloco by_type, limites escritos no
-        # nivel de cima (formato anterior) valem para full e chaos e ficam
-        # automaticos, como eram: quem os escreveu pediu que fossem aplicados.
+        # [C-116] Policy of each type. Without a by_type block, limits written at the
+        # top level (previous format) apply to full and chaos and stay
+        # automatic, as they were: whoever wrote them asked for them to be applied.
         legado = any(k in cfg for k in ("max_age_days", "max_total_mb", "max_per_agent"))
         por_tipo = cfg.get("by_type") or {}
         self.por_tipo = {}
@@ -128,24 +128,24 @@ class RetentionPolicy(object):
 
     @property
     def preserves_everything(self):
-        """No modo forense nada e apagado, e o disco e problema do operador."""
+        """In forensic mode nothing is deleted, and the disk is the operator's problem."""
         return self.mode == MODE_FORENSIC
 
     # --------------------------------------------------------------------------
     def _tombstone(self, conn, ids):
         """
-        Substitui o conteudo por uma lapide, preservando a cadeia.
+        Replaces the content with a tombstone, preserving the chain.
 
-        Guarda-se digest, digest anterior, assinatura e carimbo: e o suficiente
-        para verificar que a sequencia de capturas nao foi adulterada, mesmo sem
-        o conteudo. Apagar a linha inteira romperia o encadeamento e faria toda
-        a verificacao posterior falhar, sem que ninguem soubesse por que.
+        Digest, previous digest, signature and stamp are kept: that is enough
+        to verify that the sequence of captures was not tampered with, even without
+        the content. Deleting the whole row would break the chaining and make every
+        later verification fail, without anyone knowing why.
         """
-        # Marcador e nao NULL: json_blob e NOT NULL desde o esquema original, e
-        # o NULL que estava aqui falhava com IntegrityError a cada aplicacao,
-        # entao a retencao nunca tirou conteudo nenhum (medido em 2026-11-20).
-        # Em lotes de 500: lista longa de parametros passa do limite do
-        # SQLite antigo (999) e pesa no PostgreSQL (AUD-118).
+        # A marker and not NULL: json_blob is NOT NULL since the original schema, and
+        # the NULL that was here failed with IntegrityError on every run,
+        # so retention never removed any content (measured on 2026-11-20).
+        # In batches of 500: a long parameter list goes past the limit of old
+        # SQLite (999) and weighs on PostgreSQL (AUD-118).
         ids = list(ids)
         agora = time.time()
         for i in range(0, len(ids), 500):
@@ -169,7 +169,7 @@ class RetentionPolicy(object):
     # [C-116, C-118] INTERRUPTOR DO AUTOMATICO, POR TIPO
     # --------------------------------------------------------------------------
     def automatico(self, conn, tipo):
-        """(ligado, origem): a escolha feita na tela vale sobre o config.yaml."""
+        """(enabled, origin): the choice made on the screen beats config.yaml."""
         linha = conn.execute("SELECT auto FROM retention_settings WHERE tipo = ?",
                              (tipo,)).fetchone()
         if linha is not None:
@@ -177,7 +177,7 @@ class RetentionPolicy(object):
         return bool(self.por_tipo[tipo]["auto"]), "config.yaml"
 
     def definir_automatico(self, tipo, ligado, quem="dashboard"):
-        """Grava a escolha da tela. Devolve True quando gravou."""
+        """Stores the screen choice. Returns True when it stored it."""
         if tipo not in TIPOS_DE_CAPTURA:
             return False
         with closing(self._conn()) as conn:
@@ -194,10 +194,10 @@ class RetentionPolicy(object):
     # --------------------------------------------------------------------------
     def apply(self):
         """
-        Aplica a politica e devolve o que foi feito.
+        Applies the policy and returns what was done.
 
-        Nada e removido antes de a captura estar efetivamente gravada; este
-        metodo roda depois da ingestao, nunca durante.
+        Nothing is removed before the capture is actually stored; this
+        method runs after ingestion, never during it.
         """
         if self.preserves_everything:
             return {"mode": self.mode, "purged": 0, "reason": "forensic mode"}
@@ -217,7 +217,7 @@ class RetentionPolicy(object):
             LOG.error("Applying retention failed: %s", exc)
             return {"mode": self.mode, "purged": 0, "error": str(exc)}
 
-        # Linhas de heartbeat removidas tambem liberam paginas (AUD-118).
+        # Removed heartbeat rows also free pages (AUD-118).
         self._since_vacuum += removidos + heartbeats
         if self._since_vacuum >= self.vacuum_every:
             self.reclaim_space()
@@ -226,7 +226,7 @@ class RetentionPolicy(object):
         return {"mode": self.mode, "purged": removidos, "heartbeats": heartbeats}
 
     def _aplicar_tipo(self, conn, tipo):
-        """Limites do tipo (idade, por agente, teto de disco), por lapide."""
+        """Limits of the type (age, per agent, disk ceiling), through tombstones."""
         cfg = self.por_tipo[tipo]
         filtro = FILTRO_DO_TIPO[tipo]
         return (self._por_idade(conn, cfg["max_age_days"], filtro)
@@ -234,7 +234,7 @@ class RetentionPolicy(object):
                 + self._por_tamanho(conn, cfg["max_total_mb"], filtro))
 
     def _limpar_heartbeats(self, conn, dias=None):
-        """Heartbeats mais velhos que a idade do tipo idle saem por linha."""
+        """Heartbeats older than the idle type age leave row by row."""
         dias = self.por_tipo["idle"]["max_age_days"] if dias is None else dias
         if dias <= 0:
             return 0
@@ -243,13 +243,13 @@ class RetentionPolicy(object):
                                (time.time() - dias * 86400,))
             return cur.rowcount or 0
         except Exception:
-            return 0          # servidor sem a tabela (nunca recebeu heartbeat)
+            return 0          # server without the table (never received a heartbeat)
 
     def limpar_agora(self, tipo, dias=None, quem="dashboard"):
         """
-        [C-118] Limpeza manual pedida na tela, mesmo com o automatico
-        desligado. Com `dias`, so o anterior a essa idade; sem, os limites do
-        tipo. No modo forense nada e apagado.
+        [C-118] Manual cleanup requested on the screen, even with automatic
+        off. With `dias`, only what is older than that age; without it, the limits of the
+        type. In forensic mode nothing is deleted.
         """
         if tipo not in TIPOS_DE_CAPTURA:
             return {"purged": 0, "error": "tipo desconhecido"}
@@ -274,7 +274,7 @@ class RetentionPolicy(object):
         return [r["id"] for r in linhas]
 
     def _por_idade(self, conn, dias, filtro):
-        """O detalhe antigo perde utilidade operacional; o rastro permanece."""
+        """Old detail loses operational usefulness; the trail remains."""
         if dias <= 0:
             return 0
         limite = time.time() - (dias * 86400)
@@ -286,7 +286,7 @@ class RetentionPolicy(object):
         return len(ids)
 
     def _por_agente(self, conn, maximo, filtro):
-        """Impede que um host falante consuma a cota de todos os hosts."""
+        """Keeps a chatty host from consuming the quota of all hosts."""
         if maximo <= 0:
             return 0
         total = 0
@@ -305,10 +305,10 @@ class RetentionPolicy(object):
 
     def _por_tamanho(self, conn, teto_mb, filtro):
         """
-        Teto de disco, aplicado do mais antigo para o mais novo.
+        Disk ceiling, applied from the oldest to the newest.
 
-        E o limite que de fato protege o servidor: idade e contagem podem ser
-        satisfeitas e ainda assim um pico de capturas grandes encher o volume.
+        It is the limit that actually protects the server: age and count can be
+        satisfied and still a peak of large captures fills the volume.
         """
         if teto_mb <= 0:
             return 0
@@ -333,11 +333,11 @@ class RetentionPolicy(object):
     # --------------------------------------------------------------------------
     def reclaim_space(self):
         """
-        Devolve ao sistema o espaco das linhas removidas.
+        Gives the space of the removed rows back to the system.
 
-        O SQLite marca a pagina como livre e a reutiliza, mas NUNCA encolhe o
-        arquivo sozinho. Sem isto, apagar capturas nao libera um byte de disco e
-        a politica de retencao parece nao funcionar.
+        SQLite marks the page as free and reuses it, but NEVER shrinks the
+        file on its own. Without this, deleting captures frees no disk byte and
+        the retention policy seems not to work.
         """
         try:
             with closing(self._conn()) as conn:
@@ -350,7 +350,7 @@ class RetentionPolicy(object):
 
     # --------------------------------------------------------------------------
     def usage(self):
-        """Situacao atual, para o painel e para decidir se a politica basta."""
+        """Current state, for the panel and to decide whether the policy is enough."""
         try:
             with closing(self._conn()) as conn:
                 dados = conn.execute(
@@ -372,7 +372,7 @@ class RetentionPolicy(object):
             return {}
 
     def _uso_por_tipo(self, conn):
-        """[C-118] Contagem, peso, lapides e automatico de cada tipo."""
+        """[C-118] Count, weight, tombstones and automatic setting of each type."""
         self._ensure_schema(conn)
         saida = {}
         for tipo in ("full", "escalation", "chaos"):

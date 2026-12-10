@@ -2,25 +2,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/mtls.py
-# DESCRIPTION: Identidade por agente com certificado de cliente (F-035) e
-#              troca do certificado antes de vencer (F-036).
+# DESCRIPTION: Per-agent identity with a client certificate (F-035) and
+#              certificate renewal before it expires (F-036).
 #
-#              O servidor mantem uma CA de agentes (par proprio, chave 0600).
-#              O agente gera a propria chave (ela nunca sai do host), manda um
-#              pedido de assinatura (CSR) com o token de registro e recebe o
-#              certificado: CN e SAN URI urn:sys-inspector:agent:<uuid>, uso so
-#              de cliente, 90 dias por padrao. A API dos agentes fica numa
-#              porta propria (server.agent_port), separada do painel: exigir
-#              certificado de cliente na porta do painel derrubaria o navegador
-#              (avaliacao de 2026-11-30, mudanca 2).
+#              The server keeps an agent CA (its own pair, key 0600).
+#              The agent generates its own key (it never leaves the host), sends a
+#              certificate signing request (CSR) with the registration token and receives the
+#              certificate: CN and SAN URI urn:sys-inspector:agent:<uuid>, client
+#              use only, 90 days by default. The agents API sits on its own
+#              port (server.agent_port), separate from the panel: requiring a
+#              client certificate on the panel port would break the browser
+#              (review of 2026-11-30, change 2).
 #
-#              Adaptado do estudo da auditoria (estudo-seguranca-auth), com as
-#              correcoes da avaliacao:
-#              - ponto 6: depois da troca, o certificado anterior so vale pela
-#                janela de transicao configurada, nao ate vencer;
-#              - ponto 7: o uso do token de registro e contado numa so
-#                instrucao condicional do banco: pedidos simultaneos nao passam
-#                do limite.
+#              Adapted from the audit study (estudo-seguranca-auth), with the
+#              fixes of the review:
+#              - point 6: after renewal, the previous certificate is only valid for the
+#                configured transition window, not until it expires;
+#              - point 7: the use of the registration token is counted in a single
+#                conditional database statement: simultaneous requests do not go past
+#                the limit.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -44,7 +44,7 @@ ATIVO, TROCADO, REVOGADO = "ativo", "trocado", "revogado"
 
 
 class ErroMtls(RuntimeError):
-    """CA, pedido de assinatura, certificado ou registro recusado."""
+    """CA, signing request, certificate or registration refused."""
 
 
 def _gravar_privado(caminho, dados):
@@ -67,7 +67,7 @@ def _agora_utc():
 
 
 def garantir_ca(cert, chave, nome="Sys-Inspector Agent CA", dias=1825):
-    """Cria a CA dos agentes se faltar. Devolve True quando criou."""
+    """Creates the agent CA if missing. Returns True when it created it."""
     from cryptography import x509
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import hashes, serialization
@@ -99,7 +99,7 @@ def garantir_ca(cert, chave, nome="Sys-Inspector Agent CA", dias=1825):
 
 
 def gerar_pedido(agent_uuid):
-    """(csr_pem, chave_pem) novos para o agente; a chave fica no host."""
+    """New (csr_pem, key_pem) for the agent; the key stays on the host."""
     from cryptography import x509
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import hashes, serialization
@@ -122,8 +122,8 @@ def gerar_pedido(agent_uuid):
 
 def assinar_pedido(csr_pem, ca_cert_pem, ca_chave_pem, agent_uuid, dias=90):
     """
-    Assina o CSR do agente (so uso de cliente). Recusa CSR de assinatura
-    invalida ou com CN diferente do uuid esperado. Devolve (cert_pem, meta).
+    Signs the agent CSR (client use only). Refuses a CSR with an invalid
+    signature or with a CN different from the expected uuid. Returns (cert_pem, meta).
     """
     from cryptography import x509
     from cryptography.hazmat.backends import default_backend
@@ -139,8 +139,8 @@ def assinar_pedido(csr_pem, ca_cert_pem, ca_chave_pem, agent_uuid, dias=90):
         raise ErroMtls("CSR ilegivel")
     if not pedido.is_signature_valid:
         raise ErroMtls("assinatura do CSR invalida")
-    # [AUD-149] Chave fraca recusada: RSA com menos de 2048 bits, curva menor
-    # que P-256, ou outro tipo.
+    # [AUD-149] Weak key refused: RSA below 2048 bits, a curve smaller
+    # than P-256, or another type.
     from cryptography.hazmat.primitives.asymmetric import ec, rsa
     chave_pub = pedido.public_key()
     if isinstance(chave_pub, rsa.RSAPublicKey):
@@ -181,7 +181,7 @@ def assinar_pedido(csr_pem, ca_cert_pem, ca_chave_pem, agent_uuid, dias=90):
 
 
 def identidade(der):
-    """uuid, serial e impressao do certificado DER apresentado pelo agente."""
+    """uuid, serial and fingerprint of the DER certificate presented by the agent."""
     from cryptography import x509
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import hashes
@@ -202,7 +202,7 @@ def identidade(der):
 
 
 def dias_restantes(cert_pem, agora=None):
-    """Dias ate o certificado vencer (negativo: vencido)."""
+    """Days until the certificate expires (negative: expired)."""
     from cryptography import x509
     from cryptography.hazmat.backends import default_backend
     cert = x509.load_pem_x509_certificate(cert_pem, default_backend())
@@ -212,8 +212,8 @@ def dias_restantes(cert_pem, agora=None):
 
 def contexto_da_porta_dos_agentes(cert, chave, ca_dos_agentes):
     """
-    TLS 1.2+ da porta dos agentes. Certificado de cliente opcional no aperto
-    de mao (o registro chega sem certificado); a exigencia e por rota.
+    TLS 1.2+ of the agents port. Optional client certificate in the
+    handshake (registration arrives without a certificate); the requirement is per route.
     """
     ctx = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
     ctx.load_cert_chain(certfile=cert, keyfile=chave)
@@ -223,7 +223,7 @@ def contexto_da_porta_dos_agentes(cert, chave, ca_dos_agentes):
 
 
 class Certificados(object):
-    """Certificados emitidos e tokens de registro, no banco do servidor."""
+    """Issued certificates and registration tokens, in the server database."""
 
     def __init__(self, destino, transicao_horas=24):
         self.destino = destino
@@ -267,7 +267,7 @@ class Certificados(object):
         return sqldb.conectar(self.destino)
 
     def criar_token(self, criado_por, rotulo="", so_uuid="", usos_max=1, validade_min=60):
-        """Token de registro (devolvido uma vez; o banco guarda o hash)."""
+        """Registration token (returned once; the database keeps the hash)."""
         if so_uuid and not UUID_SEGURO.match(so_uuid):
             raise ErroMtls("uuid invalido")
         bruto = "si_enroll_" + secrets.token_hex(24)
@@ -283,8 +283,8 @@ class Certificados(object):
 
     def consumir_token(self, bruto, agent_uuid, agora=None):
         """
-        [F-450, ponto 7] Conta um uso numa instrucao so: a condicao (nao vencido,
-        nao revogado, abaixo do limite, uuid permitido) e o incremento vao juntos.
+        [F-450, point 7] Counts a use in a single statement: the condition (not expired,
+        not revoked, below the limit, allowed uuid) and the increment go together.
         """
         if not bruto or not str(bruto).startswith("si_enroll_"):
             return False
@@ -298,7 +298,7 @@ class Certificados(object):
             return (cur.rowcount or 0) == 1
 
     def revogar_token(self, ident):
-        """[AUD-149] Revoga um token de registro pelo id. Devolve se havia o que revogar."""
+        """[AUD-149] Revokes a registration token by id. Returns whether there was anything to revoke."""
         with closing(self._conn()) as conn:
             cur = conn.execute("UPDATE agent_enrollment_tokens SET revogado = 1 WHERE id = ? AND "
                                "revogado = 0", (int(ident),))
@@ -306,14 +306,14 @@ class Certificados(object):
             return (cur.rowcount or 0) > 0
 
     def situacao(self, serial):
-        """Situacao do certificado pelo serial (ativo, trocado, revogado) ou None."""
+        """Certificate state by serial (active, renewed, revoked) or None."""
         with closing(self._conn()) as conn:
             linha = conn.execute("SELECT situacao FROM agent_certificates WHERE serial = ?",
                                  (str(serial),)).fetchone()
         return linha[0] if linha else None
 
     def tokens(self):
-        """Tokens de registro, sem o valor."""
+        """Registration tokens, without the value."""
         with closing(self._conn()) as conn:
             linhas = conn.execute("SELECT id, rotulo, so_uuid, usos_max, usos, criado_por, "
                                   "criado, vence, revogado FROM agent_enrollment_tokens "
@@ -323,7 +323,7 @@ class Certificados(object):
         return [dict(zip(nomes, l)) for l in linhas]
 
     def registrar(self, meta, trocando=False):
-        """Grava o certificado emitido; na troca, marca os anteriores do agente."""
+        """Stores the issued certificate; on renewal, marks the previous ones of the agent."""
         agora = time.time()
         with closing(self._conn()) as conn:
             if trocando:
@@ -337,7 +337,7 @@ class Certificados(object):
             conn.commit()
 
     def revogar(self, serial, quem, motivo="comprometido"):
-        """Revoga um certificado na hora. Devolve se havia o que revogar."""
+        """Revokes a certificate at once. Returns whether there was anything to revoke."""
         with closing(self._conn()) as conn:
             cur = conn.execute("UPDATE agent_certificates SET situacao = ?, revogado_em = ?, "
                                "revogado_por = ?, motivo = ? WHERE serial = ? AND situacao <> ?",
@@ -347,7 +347,7 @@ class Certificados(object):
             return (cur.rowcount or 0) > 0
 
     def do_agente(self, agent_uuid=None):
-        """Certificados (todos ou de um agente), mais recentes primeiro."""
+        """Certificates (all or of one agent), newest first."""
         nomes = ("id", "agent_uuid", "serial", "impressao", "de", "ate", "situacao", "emitido",
                  "trocado_em", "revogado_em", "revogado_por", "motivo")
         sql = "SELECT %s FROM agent_certificates" % ", ".join(nomes)
@@ -361,9 +361,9 @@ class Certificados(object):
 
     def autorizar(self, ident, uuid_do_corpo=None, agora=None):
         """
-        (True, "ok") quando o certificado apresentado e conhecido, do mesmo
-        agente do corpo, nao revogado, dentro da validade e, se trocado, dentro
-        da janela de transicao (ponto 6). Senao (False, motivo).
+        (True, "ok") when the presented certificate is known, of the same
+        agent as the body, not revoked, within validity and, if renewed, within
+        the transition window (point 6). Otherwise (False, reason).
         """
         if uuid_do_corpo is not None and ident.get("agent_uuid") != str(uuid_do_corpo):
             return False, "uuid do certificado diferente do corpo"

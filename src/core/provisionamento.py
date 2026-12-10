@@ -2,26 +2,26 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/provisionamento.py
-# DESCRIPTION: Provisionamento por papel (secao 6.7 da auditoria, D-049):
+# DESCRIPTION: Provisioning by role (section 6.7 of the audit, D-049):
 #
-#              sys-inspector init-server  config de servidor, token dos agentes,
-#                                         senha do painel, par de chaves de
-#                                         custodia, certificado TLS, banco
-#                                         (PostgreSQL local por padrao, D-049;
-#                                         SQLite ou PostgreSQL remoto a pedido)
-#                                         e, a pedido, o pacote de entrada dos
-#                                         agentes.
-#              sys-inspector init-agent   config de agente apontando para o
-#                                         servidor, chave publica do analista,
-#                                         CA do servidor (daemon.ca_cert), teste
-#                                         de conexao e, a pedido, o servico.
+#              sys-inspector init-server  server config, agents token,
+#                                         panel password, custody
+#                                         key pair, TLS certificate, database
+#                                         (local PostgreSQL by default, D-049;
+#                                         SQLite or remote PostgreSQL on request)
+#                                         and, on request, the agents enrollment
+#                                         package.
+#              sys-inspector init-agent   agent config pointing to the
+#                                         server, analyst public key,
+#                                         server CA (daemon.ca_cert), connection
+#                                         test and, on request, the service.
 #
-#              Idempotente: o que ja existe fica, e o relatorio diz que ficou;
-#              --force regera token, senha e chaves (as antigas ficam com o
-#              sufixo da data). Segredos vao para arquivos 0600, nunca para a
-#              tela nem para a linha de comando (o token e a senha entram por
-#              arquivo). O config.yaml e editado no texto, chave a chave: os
-#              comentarios do arquivo do pacote continuam.
+#              Idempotent: what already exists stays, and the report says it stayed;
+#              --force regenerates token, password and keys (the old ones keep the
+#              date suffix). Secrets go to 0600 files, never to the
+#              screen nor to the command line (token and password come in through a
+#              file). config.yaml is edited as text, key by key: the
+#              comments of the package file stay.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -45,20 +45,20 @@ import urllib.request
 
 PASTA = "/etc/sys-inspector"
 CONFIG = os.path.join(PASTA, "config.yaml")
-ARQ_TOKEN = "agent_token"            # token dos agentes (0600)
-ARQ_SENHA = "painel-senha"           # senha do painel em claro, para o operador (0600)
-ARQ_PGPASS = "pgpass"                # formato .pgpass (0600)
+ARQ_TOKEN = "agent_token"            # agents token (0600)
+ARQ_SENHA = "painel-senha"           # panel password in clear, for the operator (0600)
+ARQ_PGPASS = "pgpass"                # .pgpass format (0600)
 ARQ_CA_DO_AGENTE = "server_ca.pem"
 PATH_PUBKEY = "/api/v1/pubkey"
-MAX_MEMBRO = 1048576                 # teto de cada arquivo do pacote e da resposta
+MAX_MEMBRO = 1048576                 # ceiling of each package file and of the response
 SAIDA_OK, SAIDA_FALHA, SAIDA_RECUSA = 0, 1, 2
 
 
 # ------------------------------------------------------------------------------
-# EDICAO DO CONFIG.YAML NO TEXTO
+# EDITING CONFIG.YAML AS TEXT
 # ------------------------------------------------------------------------------
 def valor_yaml(valor):
-    """Valor escrito em YAML: texto entre aspas duplas (JSON e YAML valido)."""
+    """Value written in YAML: text in double quotes (valid JSON and YAML)."""
     if isinstance(valor, bool):
         return "true" if valor else "false"
     if isinstance(valor, (int, float)):
@@ -68,9 +68,9 @@ def valor_yaml(valor):
 
 def definir(texto, caminho, valor):
     """
-    Troca o valor da chave `caminho` (ex.: ["daemon", "server_ip"] ou
-    ["network", "auth", "enabled"]) mantendo recuo e comentario da linha; sem a
-    chave, insere logo apos o cabecalho do bloco. Levanta ValueError sem o bloco.
+    Replaces the value of the `caminho` key (e.g. ["daemon", "server_ip"] or
+    ["network", "auth", "enabled"]) keeping the line indentation and comment; without the
+    key, inserts it right after the block header. Raises ValueError without the block.
     """
     nl = "\r\n" if "\r\n" in texto else "\n"
     linhas = texto.split(nl)
@@ -109,8 +109,8 @@ def ler(caminho):
 
 def gravar(caminho, conteudo, modo=0o640, guardar_anterior=True):
     """
-    Grava por arquivo temporario e rename. Conteudo diferente do anterior
-    deixa a copia anterior com o sufixo da data.
+    Writes through a temporary file and rename. Content different from the previous one
+    leaves the previous copy with the date suffix.
     """
     pasta = os.path.dirname(os.path.abspath(caminho))
     os.makedirs(pasta, exist_ok=True)
@@ -134,8 +134,8 @@ def gravar(caminho, conteudo, modo=0o640, guardar_anterior=True):
 
 def copiar_protegido(origem, destino):
     """
-    [AUD-122] Copia nascida em 0600 (O_EXCL), com o dono da origem: a copia de
-    um arquivo com token ou senha nunca existe legivel por outra conta.
+    [AUD-122] A copy born in 0600 (O_EXCL), with the source owner: the copy of
+    a file with a token or password never exists readable by another account.
     """
     dados = ler_bytes(origem)
     fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -166,10 +166,10 @@ def carregar_yaml(texto):
 
 
 # ------------------------------------------------------------------------------
-# RELATORIO DOS PASSOS
+# STEPS REPORT
 # ------------------------------------------------------------------------------
 class Passos(object):
-    """Cada passo: o que foi feito, o que ja estava, o que falhou."""
+    """Each step: what was done, what was already there, what failed."""
 
     def __init__(self, saida=print):
         self.itens = []
@@ -200,7 +200,7 @@ class Passos(object):
 # SERVIDOR
 # ------------------------------------------------------------------------------
 def _executar(comando, entrada=None):
-    """Roda um comando sem shell; devolve (codigo, saida)."""
+    """Runs a command without a shell; returns (code, output)."""
     try:
         r = subprocess.run(comando, input=entrada, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)
@@ -210,7 +210,7 @@ def _executar(comando, entrada=None):
 
 
 def _campo_pgpass(valor):
-    """[AUD-120] Campo do .pgpass: \\ e : escapados; quebra de linha recusada."""
+    """[AUD-120] .pgpass field: \\ and : escaped; a line break is refused."""
     valor = str(valor)
     if "\n" in valor or "\r" in valor:
         raise ValueError("campo do pgpass com quebra de linha")
@@ -218,12 +218,12 @@ def _campo_pgpass(valor):
 
 
 def linha_pgpass(host, porta, banco, usuario, senha):
-    """Uma linha do .pgpass (formato da libpq), com os campos escapados."""
+    """One .pgpass line (libpq format), with the fields escaped."""
     return ":".join(_campo_pgpass(v) for v in (host, porta, banco, usuario, senha))
 
 
 def _host_valido(host):
-    """[AUD-124] Nome DNS ou endereco IPv4/IPv6, sem barra, espaco ou outro separador."""
+    """[AUD-124] DNS name or IPv4/IPv6 address, with no slash, space or other separator."""
     import ipaddress
     try:
         ipaddress.ip_address(host)
@@ -234,7 +234,7 @@ def _host_valido(host):
 
 
 def host_na_url(host):
-    """[AUD-139] Endereco IPv6 entre colchetes na URL; nome e IPv4 como estao."""
+    """[AUD-139] IPv6 address in brackets in the URL; name and IPv4 as they are."""
     import ipaddress
     try:
         if ipaddress.ip_address(host).version == 6:
@@ -259,15 +259,15 @@ def _identificador(nome):
 
 def preparar_postgresql_local(banco, usuario, pgpass, executar=_executar, passos=None):
     """
-    Cria o usuario e o banco no PostgreSQL local, pela conta postgres, de
-    forma idempotente; a senha vai para o pgpass (0600). Devolve a DSN.
+    Creates the user and the database in the local PostgreSQL, through the postgres account,
+    idempotently; the password goes to pgpass (0600). Returns the DSN.
     """
     passos = passos or Passos()
     banco, usuario = _identificador(banco), _identificador(usuario)
 
     def psql(sql):
-        # [AUD-119] O SQL vai pela entrada padrao: nunca na linha de comando
-        # (ps, /proc/<pid>/cmdline, auditd e a propria sonda de execve).
+        # [AUD-119] The SQL goes through standard input: never on the command line
+        # (ps, /proc/<pid>/cmdline, auditd and the execve probe itself).
         return executar(["runuser", "-u", "postgres", "--", "psql", "-v", "ON_ERROR_STOP=1",
                          "-tA"], entrada=sql + ";\n")
     rc, saida = psql("SELECT 1 FROM pg_roles WHERE rolname = '%s'" % usuario)
@@ -280,7 +280,7 @@ def preparar_postgresql_local(banco, usuario, pgpass, executar=_executar, passos
         verbo = "ALTER" if existe_usuario else "CREATE"
         rc, _saida = psql("%s ROLE %s LOGIN PASSWORD '%s'" % (verbo, usuario, senha))
         if rc != 0:
-            # A saida do psql pode repetir o comando, que leva a senha: nao entra.
+            # The psql output may repeat the command, which carries the password: it does not go in.
             raise RuntimeError("criar o usuario %s falhou (codigo %d; saida omitida por "
                                "conter a senha)" % (usuario, rc))
         gravar(pgpass, linha_pgpass("127.0.0.1", 5432, banco, usuario, senha) + "\n",
@@ -302,11 +302,11 @@ def preparar_postgresql_local(banco, usuario, pgpass, executar=_executar, passos
 
 def liberar_no_pg_hba(banco, usuario, executar=_executar, passos=None):
     """
-    Acrescenta no topo do pg_hba.conf uma linha so para este banco e usuario
-    (senha scram-sha-256 em 127.0.0.1), com copia do arquivo antes, e recarrega
-    a configuracao. Medido em 2026-12-01 na .161 (openSUSE Leap 15.6,
-    PostgreSQL 16): o pg_hba do pacote autentica 127.0.0.1 por ident, e a senha
-    do pgpass nao vale sem esta linha.
+    Adds at the top of pg_hba.conf a line only for this database and user
+    (scram-sha-256 password on 127.0.0.1), copying the file first, and reloads
+    the configuration. Measured on 2026-12-01 on .161 (openSUSE Leap 15.6,
+    PostgreSQL 16): the package pg_hba authenticates 127.0.0.1 by ident, and the
+    pgpass password does not work without this line.
     """
     passos = passos or Passos()
     banco, usuario = _identificador(banco), _identificador(usuario)
@@ -322,7 +322,7 @@ def liberar_no_pg_hba(banco, usuario, executar=_executar, passos=None):
     copia = copiar_protegido(hba, "%s.bak-%s" % (hba, time.strftime("%Y%m%d-%H%M%S")))
     novo = "\n".join(["# sys-inspector init-server (%s): senha para o banco do servidor"
                       % time.strftime("%Y-%m-%d"), linha, texto])
-    # Gravacao atomica, com o dono e o modo do original (AUD-130).
+    # Atomic write, with the owner and mode of the original (AUD-130).
     st = os.stat(hba)
     fd, tmp = tempfile.mkstemp(prefix=".si-hba-", dir=os.path.dirname(hba))
     try:
@@ -353,13 +353,13 @@ def stat_modo(st):
 
 
 def sql_para_dba(banco, usuario):
-    """SQL de criacao para o DBA de um PostgreSQL remoto."""
+    """Creation SQL for the DBA of a remote PostgreSQL."""
     return ("CREATE ROLE %s LOGIN PASSWORD '<senha do arquivo pgpass>';\n"
             "CREATE DATABASE %s OWNER %s;\n" % (usuario, banco, usuario))
 
 
 def testar_banco(dsn):
-    """(True, "") quando a conexao abre; (False, motivo)."""
+    """(True, "") when the connection opens; (False, reason)."""
     try:
         from src.core import sqldb
         conn = sqldb.conectar(dsn)
@@ -371,7 +371,7 @@ def testar_banco(dsn):
 
 
 def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testar_banco):
-    """Provisiona o papel de servidor. Devolve o codigo de saida."""
+    """Provisions the server role. Returns the exit code."""
     passos = Passos(saida)
     config = os.path.join(pasta, "config.yaml")
     if not os.path.exists(config):
@@ -381,7 +381,7 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
     atual = carregar_yaml(texto)
     texto = definir(texto, ["general", "mode"], "server")
 
-    # Chaves de custodia: a privada fica so no servidor.
+    # Custody keys: the private one stays only on the server.
     seg = atual.get("security") or {}
     privada = seg.get("private_key_path") or os.path.join(pasta, "private_key.pem")
     publica = seg.get("public_key_path") or os.path.join(pasta, "public_key.pem")
@@ -410,7 +410,7 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
         passos.feito("certificado TLS autoassinado em %s (com os nomes e enderecos do host)"
                      % cert)
 
-    # Token dos agentes.
+    # Agents token.
     arq_token = os.path.join(pasta, ARQ_TOKEN)
     token = (srv.get("auth_token") or "").strip()
     if token and token != "CHANGE_ME" and not args.force:
@@ -513,8 +513,8 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
 
 def exportar_pacote_do_agente(destino, publica, cert, token, args, ca=None):
     """
-    Pacote de entrada dos agentes: chave publica do analista, certificado (ou CA)
-    do servidor e o trecho daemon. NUNCA leva a chave privada.
+    Agents enrollment package: analyst public key, server certificate (or CA)
+    and the daemon section. It NEVER carries the private key.
     """
     trecho = {"daemon": {"server_ip": args.server_name or _nome_do_host(),
                          "server_port": int(args.server_port), "auth_token": token,
@@ -552,15 +552,15 @@ def _nome_do_host():
 # AGENTE
 # ------------------------------------------------------------------------------
 def contexto_tls(ca):
-    """Contexto que confia so na CA (ou certificado) dado, TLS 1.2 ou mais novo."""
+    """Context that trusts only the given CA (or certificate), TLS 1.2 or newer."""
     from src.core.tls import confia_no_fixado, tls_minimo_12
     return confia_no_fixado(tls_minimo_12(ssl.create_default_context(cafile=ca)))
 
 
 def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
     """
-    Busca a chave publica do analista no servidor (POST autenticado). Prova ao
-    mesmo tempo que o endereco, o certificado e o token valem.
+    Fetches the analyst public key from the server (authenticated POST). It proves at
+    the same time that the address, the certificate and the token are valid.
     """
     if not _host_valido(servidor) or not _porta_valida(porta):
         raise ValueError("servidor ou porta invalidos: %r:%r" % (servidor, porta))
@@ -582,9 +582,9 @@ def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
 
 def _abrir_pacote(caminho, pasta_tmp):
     """
-    Le o pacote de entrada sem tar.extract: so os quatro nomes esperados, cada
-    um um arquivo comum de no maximo MAX_MEMBRO bytes, e os dois SHA-256 do
-    manifesto conferidos (chave publica e certificado do servidor, AUD-123).
+    Reads the enrollment package without tar.extract: only the four expected names, each
+    one a regular file of at most MAX_MEMBRO bytes, and the two SHA-256 of the
+    manifest checked (public key and server certificate, AUD-123).
     """
     esperados = ("public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json")
     conteudo = {}
@@ -615,7 +615,7 @@ def _abrir_pacote(caminho, pasta_tmp):
 
 
 def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, executar=_executar):
-    """Provisiona o papel de agente. Devolve o codigo de saida."""
+    """Provisions the agent role. Returns the exit code."""
     passos = Passos(saida)
     config = os.path.join(pasta, "config.yaml")
     if not os.path.exists(config):
@@ -626,13 +626,13 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
     seg = atual.get("security") or {}
     publica = seg.get("public_key_path") or os.path.join(pasta, "public_key.pem")
     ca_destino = os.path.join(pasta, ARQ_CA_DO_AGENTE)
-    # [AUD-130] Agente ja provisionado (token proprio no config) so muda com --force.
+    # [AUD-130] An already provisioned agent (its own token in the config) only changes with --force.
     token_atual = ((atual.get("daemon") or {}).get("auth_token") or "").strip()
     if token_atual and token_atual != "CHANGE_ME" and not args.force:
         passos.falha("agente ja provisionado (daemon.auth_token definido); use --force "
                      "para trocar servidor, token e chave")
         return SAIDA_RECUSA
-    # [AUD-130] A impressao esperada e conferida ANTES de o token sair do host.
+    # [AUD-130] The expected fingerprint is checked BEFORE the token leaves the host.
     if args.fetch_pubkey and not re.match(r"^[0-9a-fA-F]{64}$", args.pubkey_sha256 or ""):
         passos.falha("--fetch-pubkey exige --pubkey-sha256 com 64 digitos hexadecimais "
                      "(impressao conferida fora da rede)")
@@ -662,13 +662,13 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
         if not servidor or not token:
             passos.falha("servidor ou token ausentes")
             return SAIDA_RECUSA
-        # [AUD-139] Endereco invalido nao chega ao config.yaml, com ou sem
+        # [AUD-139] An invalid address does not reach config.yaml, with or without
         # --fetch-pubkey.
         if not _host_valido(servidor) or not _porta_valida(porta):
             passos.falha("servidor ou porta invalidos: %r:%r" % (servidor, porta))
             return SAIDA_RECUSA
 
-        # Conexao, certificado e token, numa ida so; a chave vem junto.
+        # Connection, certificate and token, in a single round trip; the key comes along.
         try:
             recebida = pedir(servidor, porta, token, ca_origem)
             passos.feito("servidor %s:%d respondeu com TLS conferido pela CA e o token aceito"
@@ -723,7 +723,7 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
 
 
 # ------------------------------------------------------------------------------
-# LINHA DE COMANDO
+# COMMAND LINE
 # ------------------------------------------------------------------------------
 def parser():
     p = argparse.ArgumentParser(prog="sys-inspector", description="Provisionamento por papel")

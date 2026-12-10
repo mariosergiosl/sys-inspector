@@ -8,7 +8,7 @@
 #
 # NOTES: This is a self-signed certificate for transport encryption on trusted
 #        networks. Browsers will warn about the unknown issuer; that is expected
-#        for a self-signed cert. For production PKI, provide your own cert/key
+#        for a self-signed cert. For a managed PKI, provide your own cert/key
 #        in the configured paths and they will be used instead of generating one.
 #
 # DEPENDENCIES: cryptography (already required by the project).
@@ -31,10 +31,10 @@ from cryptography.hazmat.backends import default_backend
 
 def tls_minimo_12(context):
     """
-    Recusa TLS 1.0 e 1.1 no contexto dado (servidor e agente).
+    Refuses TLS 1.0 and 1.1 on the given context (server and agent).
 
-    minimum_version so existe a partir do Python 3.7; no 3.6 do laboratorio o
-    mesmo efeito vem das opcoes OP_NO_TLSv1 e OP_NO_TLSv1_1.
+    minimum_version only exists from Python 3.7 on; on the lab 3.6 the
+    same effect comes from the OP_NO_TLSv1 and OP_NO_TLSv1_1 options.
     """
     if hasattr(ssl, "TLSVersion") and hasattr(context, "minimum_version"):
         context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -43,33 +43,33 @@ def tls_minimo_12(context):
     return context
 
 
-# Valor do OpenSSL (X509_V_FLAG_PARTIAL_CHAIN); o ssl so expoe o nome a partir do 3.10.
+# OpenSSL value (X509_V_FLAG_PARTIAL_CHAIN); ssl only exposes the name from 3.10 on.
 PARTIAL_CHAIN = getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0x80000)
 
 
 def confia_no_fixado(context):
     """
-    Aceita como ancora o certificado fixado em cafile, mesmo sem CA:TRUE.
+    Accepts as anchor the certificate pinned in cafile, even without CA:TRUE.
 
-    O certificado autoassinado do servidor e de folha (CA:FALSE). O Python 3.13
-    liga essa opcao sozinho; o OpenSSL 1.1.1d do Leap 15.3 com o Python 3.6
-    recusava a cadeia ("unable to get local issuer certificate"), medido em
-    2026-12-09, e o agente nunca entregava.
+    The self-signed server certificate is a leaf (CA:FALSE). Python 3.13
+    turns this option on by itself; OpenSSL 1.1.1d of Leap 15.3 with Python 3.6
+    refused the chain ("unable to get local issuer certificate"), measured on
+    2026-12-09, and the agent never delivered.
     """
     context.verify_flags |= PARTIAL_CHAIN
     return context
 
 
-# [AUD-102] Validade do autoassinado: 398 dias, o teto que os navegadores
-# aceitam para certificado de servidor desde 2020.
+# [AUD-102] Validity of the self-signed certificate: 398 days, the ceiling browsers
+# accept for a server certificate since 2020.
 VALIDADE_DIAS = 398
 
 
 def ips_locais(fib_trie="/proc/net/fib_trie", if_inet6="/proc/net/if_inet6"):
     """
-    Enderecos IPv4 e IPv6 da maquina, sem loopback e sem link-local, lidos do
-    proprio kernel (fib_trie traz os IPv4 LOCAL; if_inet6, os IPv6). Fora do
-    Linux, ou sem os arquivos, fica a resolucao do nome da maquina.
+    IPv4 and IPv6 addresses of the machine, without loopback and link-local, read from the
+    kernel itself (fib_trie carries the LOCAL IPv4; if_inet6, the IPv6). Outside
+    Linux, or without the files, the machine name resolution applies.
     """
     ips = []
 
@@ -110,7 +110,7 @@ def ips_locais(fib_trie="/proc/net/fib_trie", if_inet6="/proc/net/if_inet6"):
 
 
 def nome_da_maquina():
-    """FQDN, ou o nome curto quando o FQDN nao resolve para algo melhor."""
+    """FQDN, or the short name when the FQDN does not resolve to something better."""
     curto = socket.gethostname() or "localhost"
     try:
         fqdn = socket.getfqdn() or curto
@@ -121,11 +121,11 @@ def nome_da_maquina():
 
 def nomes_alternativos(common_name, extras=(), ips=None):
     """
-    Nomes do certificado autoassinado (AUD-102): o nome comum, o nome curto e
-    o FQDN da maquina, localhost, os nomes extras da configuracao
-    (server.tls_san), 127.0.0.1, ::1 e os enderecos da maquina. Sem o endereco
-    por onde o cliente conecta, o navegador recusa o par mesmo confiando nele
-    (ERR_CERT_COMMON_NAME_INVALID). Nome que e endereco entra como IPAddress.
+    Names of the self-signed certificate (AUD-102): the common name, the short name and
+    the machine FQDN, localhost, the extra names of the configuration
+    (server.tls_san), 127.0.0.1, ::1 and the machine addresses. Without the address
+    the client connects through, the browser refuses the pair even when trusting it
+    (ERR_CERT_COMMON_NAME_INVALID). A name that is an address goes in as IPAddress.
     """
     vistos = set()
     nomes = []
@@ -189,14 +189,14 @@ def ensure_self_signed_cert(cert_path, key_path, common_name=None, days=VALIDADE
     )
 
     subject = issuer = x509.Name([
-        # O CN aceita no maximo 64 caracteres (RFC 5280); o nome inteiro vai no SAN.
+        # The CN accepts at most 64 characters (RFC 5280); the whole name goes in the SAN.
         x509.NameAttribute(NameOID.COMMON_NAME, common_name[:64]),
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Sys-Inspector"),
     ])
 
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    # [AUD-104] O fim conta a partir do inicio recuado em 1 minuto: a vida
-    # total fica em exatamente `days` dias, sem passar do teto de 398.
+    # [AUD-104] The end counts from the start moved back 1 minute: the total
+    # life is exactly `days` days, without going past the 398 ceiling.
     inicio = now - datetime.timedelta(minutes=1)
     cert = (
         x509.CertificateBuilder()
@@ -214,8 +214,8 @@ def ensure_self_signed_cert(cert_path, key_path, common_name=None, days=VALIDADE
             x509.BasicConstraints(ca=False, path_length=None),
             critical=True,
         )
-        # [AUD-102] Uso da chave e uso estendido de servidor, como pede um
-        # certificado de servidor atual.
+        # [AUD-102] Key usage and server extended usage, as a current server
+        # certificate requires.
         .add_extension(
             x509.KeyUsage(digital_signature=True, content_commitment=False,
                           key_encipherment=True, data_encipherment=False,
@@ -235,7 +235,7 @@ def ensure_self_signed_cert(cert_path, key_path, common_name=None, days=VALIDADE
     )
 
     # Write the private key first (restricted), then the certificate.
-    # Chave criada ja com 0600 (SEC-004B), sem janela legivel pelo umask.
+    # Key created already with 0600 (SEC-004B), with no window readable through the umask.
     from src.core.crypto import grava_privado
     grava_privado(key_path, private_key.private_bytes(
         encoding=serialization.Encoding.PEM,
@@ -252,18 +252,18 @@ def ensure_self_signed_cert(cert_path, key_path, common_name=None, days=VALIDADE
 
 def regerar_certificado(cert_path, key_path, extras=(), ips=None):
     """
-    Gera um par novo (--regen-tls-cert). O par anterior nao e apagado: os dois
-    arquivos ganham o sufixo .ate-<AAAAMMDD-HHMMSS>, para voltar se preciso.
-    Devolve (lista de arquivos guardados, nomes do SAN, impressao SHA-256).
+    Generates a new pair (--regen-tls-cert). The previous pair is not deleted: both
+    files get the suffix .ate-<AAAAMMDD-HHMMSS>, to go back if needed.
+    Returns (list of kept files, SAN names, SHA-256 fingerprint).
     """
     marca = time.strftime("%Y%m%d-%H%M%S")
     guardados = []
-    movidos = []                       # (original, guardado) para desfazer
+    movidos = []                       # (original, kept) to undo
     try:
         for caminho in (cert_path, key_path):
             if os.path.exists(caminho):
-                # [AUD-104] Duas regeracoes no mesmo segundo nao sobrescrevem a
-                # copia anterior: o sufixo ganha um numero sequencial.
+                # [AUD-104] Two regenerations in the same second do not overwrite the
+                # previous copy: the suffix gets a sequence number.
                 destino = "%s.ate-%s" % (caminho, marca)
                 n = 1
                 while os.path.exists(destino):
@@ -274,8 +274,8 @@ def regerar_certificado(cert_path, key_path, extras=(), ips=None):
                 guardados.append(destino)
         ensure_self_signed_cert(cert_path, key_path, extras=extras, ips=ips)
     except Exception:
-        # [AUD-104] Falhou a geracao: remove o que ficou pela metade e devolve
-        # o par anterior ao lugar, para o servidor nao ficar sem TLS.
+        # [AUD-104] Generation failed: removes what was left half done and puts
+        # the previous pair back in place, so the server is not left without TLS.
         for original, guardado in movidos:
             if os.path.exists(original):
                 os.remove(original)

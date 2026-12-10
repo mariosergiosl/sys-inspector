@@ -48,7 +48,7 @@ _local = threading.local()
 
 
 def normalizar(valor):
-    """pt-BR, en ou None para um texto de idioma qualquer."""
+    """pt-BR, en or None for a text in any language."""
     texto = str(valor or "").strip().lower().replace("_", "-")
     if texto.startswith("en"):
         return EN
@@ -58,22 +58,22 @@ def normalizar(valor):
 
 
 def definir(idioma):
-    """Idioma do pedido em andamento nesta thread."""
+    """Language of the request in progress in this thread."""
     _local.idioma = normalizar(idioma) or PT
 
 
 def atual():
-    """Idioma do pedido em andamento; pt-BR fora de um pedido."""
+    """Language of the request in progress; pt-BR outside a request."""
     return getattr(_local, "idioma", PT)
 
 
 def idioma_do_pedido(caminho, cabecalhos, config=None):
     """
-    Idioma escolhido para um pedido HTTP.
+    Language chosen for an HTTP request.
 
-    PARAMETER caminho: self.path (com a consulta).
-    PARAMETER cabecalhos: mapeamento dos cabecalhos do pedido.
-    PARAMETER config: configuracao do servidor (general.language).
+    PARAMETER caminho: self.path (with the query).
+    PARAMETER cabecalhos: mapping of the request headers.
+    PARAMETER config: server configuration (general.language).
     """
     if _urlparse is not None:
         consulta = _urlparse.parse_qs(_urlparse.urlparse(caminho or "").query)
@@ -100,33 +100,33 @@ def idioma_do_pedido(caminho, cabecalhos, config=None):
 
 
 def t(texto, idioma=None):
-    """Texto no idioma do pedido. Sem traducao, o texto base (portugues)."""
+    """Text in the request language. Without a translation, the base text (Portuguese)."""
     idioma = idioma or atual()
     if idioma == EN:
         return INGLES.get(texto, texto)
     return PORTUGUES.get(texto, texto)
 
 
-# [Rodada I] Trechos do HTML: marcacao, comentario e texto entre elas.
-# [AUD-196] script e style entram inteiros, com o conteudo: um "<" de uma
-# comparacao em JavaScript nao abre marcacao nem engole o fechamento.
+# Pieces of the HTML: markup, comment and the text between them.
+# [AUD-196] script and style come in whole, with their content: a "<" of a
+# JavaScript comparison does not open markup nor swallow the closing tag.
 _PEDACOS_HTML = re.compile(r"(<!--.*?-->|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|<[^>]*>)",
                            re.S | re.I)
 _BLOCO_INTEIRO = re.compile(r"^<(script|style)\b.*</\1\s*>$", re.S | re.I)
 _ABRE_FECHA = re.compile(r"^<\s*(/?)\s*([A-Za-z0-9]+)")
 _ATRIBUTO = re.compile(r"""(\s(?:title|placeholder|aria-label)=)(['"])([^'"<>]*)\2""")
-# Dentro destes elementos o texto e dado (coleta, codigo, script), nunca rotulo.
-# [AUD-215] td saiu da lista: a celula traz tanto dado quanto rotulo, estado e
-# botao da tela, e so o no inteiro que for chave do catalogo (ou molde, cujos
-# valores ficam como vieram) muda; dado da coleta nao e frase do catalogo.
+# Inside these elements the text is data (collection, code, script), never a label.
+# [AUD-215] td left the list: the cell carries data as well as label, state and
+# screen button, and only a whole node that is a catalogue key (or a template, whose
+# values stay as they came) changes; collection data is not a catalogue sentence.
 _SEM_TRADUCAO = ("code", "pre", "script", "style", "textarea", "kbd", "samp")
 
 
 _VALOR = re.compile(r"%[sd]")
-# [AUD-195] Texto mais longo que isto nao passa pelos moldes. [AUD-221] Era 300
-# e pulava sem aviso as instrucoes de conteudo SCAP (384 e 388 caracteres de
-# molde, mais as partes). [AUD-223] O casamento e linear (_casar_molde), entao
-# o teto so limita o trabalho por texto, nao evita retrocesso.
+# [AUD-195] Text longer than this does not go through templates. [AUD-221] It was 300
+# and silently skipped the SCAP content instructions (384 and 388 characters of
+# template, plus the parts). [AUD-223] Matching is linear (_casar_molde), so
+# the ceiling only limits the work per text, it does not prevent backtracking.
 _MOLDE_TETO = 1200
 _MOLDES = None
 _MOLDES_TRAVA = threading.Lock()
@@ -137,9 +137,9 @@ _NUMERO = re.compile(r"-?\d+")
 
 def _molde_de(chave):
     """
-    Molde da chave: (partes fixas, tipos dos valores), e os trechos fixos nao
-    vazios para o filtro rapido. %d so casa numero; %s casa texto sem quebra
-    de linha.
+    Key template: (fixed parts, value types), and the non-empty fixed pieces
+    for the quick filter. %d only matches a number; %s matches text without a line
+    break.
     """
     partes = _VALOR.split(chave)
     return (tuple(partes), tuple(_VALOR.findall(chave))), tuple(p for p in partes if p.strip())
@@ -147,11 +147,11 @@ def _molde_de(chave):
 
 def _casar_molde(molde, texto):
     """
-    [AUD-223] Valores do texto pelo molde, ou None. Busca linear (str.find,
-    trecho a trecho, sem retrocesso): o regex com varios grupos preguicosos
-    custava O(N^4) num texto longo que quase casava (2,19 s com 1175
-    caracteres). Cada valor e o trecho ate a primeira ocorrencia do trecho
-    fixo seguinte; o ultimo trecho fixo ancora no fim do texto.
+    [AUD-223] Values of the text by the template, or None. Linear search (str.find,
+    piece by piece, no backtracking): the regex with several lazy groups
+    cost O(N^4) on a long text that almost matched (2.19 s with 1175
+    characters). Each value is the piece up to the first occurrence of the next
+    fixed piece; the last fixed piece anchors at the end of the text.
     """
     partes, tipos = molde
     if not texto.startswith(partes[0]):
@@ -179,8 +179,8 @@ def _casar_molde(molde, texto):
     return tuple(valores)
 
 
-# [AUD-215] Chaves com %s/%d usadas so por t() (busca exata) na montagem de
-# frases: genericas demais para molde, trocariam palavras de frases alheias.
+# [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
+# sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
     "%s em %s",
     "agente %s",
@@ -193,25 +193,25 @@ SO_POR_T = frozenset([
     "%s falhou",
 ])
 
-# [AUD-215] Letras fixas minimas de um molde. Com menos, ele casa com frases
-# alheias: "%s em %s" trocava o "em" de qualquer frase por "on".
+# [AUD-215] Minimum fixed letters of a template. With fewer, it matches unrelated
+# sentences: "%s em %s" swapped the "em" of any sentence for "on".
 _MOLDE_LETRAS = 5
 
 
 def molde_aceito(chave):
-    """True quando a chave com %s/%d tem ao menos _MOLDE_LETRAS letras fixas."""
+    """True when the key with %s/%d has at least _MOLDE_LETRAS fixed letters."""
     return len(re.sub(r"[^A-Za-z]", "", _VALOR.sub("", chave))) >= _MOLDE_LETRAS
 
 
 def _moldes():
     """
-    Chaves com %s ou %d viram moldes: o no de texto que casa com o molde e
-    traduzido e os valores entram como vieram (dado nao se traduz). Molde
-    com menos de _MOLDE_LETRAS letras fixas fica de fora, porque casaria com
-    frases alheias; o casamento e sempre do no inteiro.
-    [AUD-215] O corte antigo, de 8 letras, descartava sem aviso moldes
-    validos como "%d aviso(s)". [AUD-197] Montados uma vez, sob trava,
-    numa tupla imutavel.
+    Keys with %s or %d become templates: the text node that matches the template is
+    translated and the values go in as they came (data is not translated). A template
+    with fewer than _MOLDE_LETRAS fixed letters is left out, because it would match
+    unrelated sentences; matching is always of the whole node.
+    [AUD-215] The old cut, at 8 letters, silently discarded valid
+    templates like "%d aviso(s)". [AUD-197] Built once, under a lock,
+    in an immutable tuple.
     """
     global _MOLDES
     if _MOLDES is None:
@@ -225,21 +225,21 @@ def _moldes():
                         continue
                     padrao, fixos = _molde_de(chave)
                     lista.append((padrao, fixos, chave))
-                # [AUD-215] O molde mais especifico (mais texto fixo) casa
-                # primeiro: "(%d atencao, %d atendido)" antes de "(%s)".
+                # [AUD-215] The most specific template (more fixed text) matches
+                # first: "(%d atencao, %d atendido)" before "(%s)".
                 lista.sort(key=lambda m: -sum(len(f) for f in m[1]))
                 _MOLDES = tuple(lista)
     return _MOLDES
 
 
 def _pelo_molde(texto, idioma):
-    """Texto traduzido pelo molde que casar, ou None."""
+    """Text translated by the template that matches, or None."""
     longo = len(texto) > _MOLDE_TETO
     for padrao, fixos, chave in _moldes():
-        # [AUD-215] O teto vale para molde com %s; com so %d o casamento e linear.
+        # [AUD-215] The ceiling applies to a template with %s; with only %d matching is linear.
         if longo and "%s" in chave:
             continue
-        # [AUD-195] O regex so roda quando todos os trechos fixos estao no texto.
+        # [AUD-195] The regex only runs when all fixed pieces are in the text.
         if not all(f in texto for f in fixos):
             continue
         valores = _casar_molde(padrao, texto)
@@ -253,21 +253,21 @@ def _pelo_molde(texto, idioma):
 
 
 def sem_acento(texto):
-    """Texto sem os sinais de acento (a chave do catalogo e US-ASCII)."""
+    """Text without accent marks (the catalogue key is US-ASCII)."""
     return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c))
 
 
-# [AUD-215] Moldura do rotulo: simbolos e pontuacao antes (icone, ": ", "- ")
-# e dois-pontos ou ponto e virgula depois. O miolo e o que vai ao catalogo.
-# [AUD-218] Sem espaco na primeira classe: com \s nela e no \s* seguinte, o
-# texto longo de espacos que nao casa levava tempo quadratico (1 s para 8000).
+# [AUD-215] Frame of the label: symbols and punctuation before (icon, ": ", "- ")
+# and colon or semicolon after. The core is what goes to the catalogue.
+# [AUD-218] No space in the first class: with \s in it and in the following \s*, a
+# long text of spaces that does not match took quadratic time (1 s for 8000).
 _MOLDURA = re.compile(r"^([^\w\s(\[\"']*\s*)(\w.*?)(\s*[:;\u00b7(]?\s*)$", re.U | re.S)
 
 
 def _no_catalogo(chave, idioma):
-    """Traducao da chave (direta, sem acento ou por molde), ou None."""
-    # [AUD-215] Texto quebrado em varias linhas no fonte chega com quebras e
-    # recuo: o espaco e normalizado antes da busca.
+    """Translation of the key (direct, without accents or by template), or None."""
+    # [AUD-215] Text broken over several lines in the source arrives with breaks and
+    # indentation: whitespace is normalized before the lookup.
     candidatas = [chave, sem_acento(chave)]
     junto = " ".join(chave.split())
     if junto != chave:
@@ -284,9 +284,9 @@ def _no_catalogo(chave, idioma):
 
 def _emoldurado(chave, idioma):
     """
-    [AUD-215] Simbolo ou pontuacao em volta do rotulo ("&#128100; Conta",
-    ": descricao", "Custodia:"): ficam como vieram, e so o rotulo muda.
-    Texto puro no idioma, ou None.
+    [AUD-215] Symbol or punctuation around the label ("&#128100; Conta",
+    ": descricao", "Custodia:"): they stay as they came, and only the label changes.
+    Plain text in the language, or None.
     """
     m = _MOLDURA.match(chave)
     if not m or not (m.group(1) or m.group(3)):
@@ -298,7 +298,7 @@ def _emoldurado(chave, idioma):
 
 
 def _troca(texto, idioma):
-    """Texto do catalogo no idioma, ou None se o texto nao e uma chave nem casa com um molde."""
+    """Catalogue text in the language, or None if the text is neither a key nor matches a template."""
     chave = _html.unescape(texto)
     novo = _no_catalogo(chave, idioma)
     if novo is None:
@@ -308,11 +308,11 @@ def _troca(texto, idioma):
 
 def _texto_do_literal(miolo, idioma):
     """
-    [AUD-215] Traducao do miolo de um literal JS, ou None. Alem da chave
-    inteira: o rotulo com pontuacao em volta ("), tentando de novo") e o
-    texto com marcacao HTML dentro ("<span ...>Frase.</span>"), so os
-    trechos de texto. Os dois so com espaco no miolo: seletor e nome de
-    classe ('.ocultar') nunca sao traduzidos.
+    [AUD-215] Translation of the core of a JS literal, or None. Besides the whole
+    key: the label with punctuation around it ("), tentando de novo") and the
+    text with HTML markup inside ("<span ...>Frase.</span>"), only the
+    text pieces. Both only with a space in the core: a selector and a class
+    name ('.ocultar') are never translated.
     """
     novo = _no_catalogo(miolo, idioma)
     if novo is not None or " " not in miolo:
@@ -333,21 +333,21 @@ def _texto_do_literal(miolo, idioma):
     return "".join(partes) if mudou else None
 
 
-# [AUD-215] Texto de interface dentro do JavaScript: so literal entre aspas
-# simples que seja por inteiro uma chave do catalogo (dados em JSON usam
-# aspas duplas e ficam como vieram).
+# [AUD-215] Interface text inside JavaScript: only a literal in single
+# quotes that is entirely a catalogue key (JSON data uses
+# double quotes and stays as it came).
 _LITERAL_JS = re.compile(r"'((?:[^'\\\n]|\\.)*)'")
 _SCRIPT_DE_DADOS = re.compile(r"^<script\b[^>]*type=['\"]?application/(?:ld\+)?json", re.I)
 
 
 def _literal_js(m, idioma):
-    """Literal JS traduzido quando e por inteiro uma chave; senao, como veio."""
+    """JS literal translated when it is entirely a key; otherwise, as it came."""
     bruto = m.group(1)
     miolo = bruto.strip()
     if len(re.sub(r"[^A-Za-z]", "", miolo)) < 4:
         return m.group(0)
-    # Quebra de linha e aspas escapadas viram o texto da chave; outro escape,
-    # o literal fica como veio.
+    # Line breaks and escaped quotes become the key text; any other escape,
+    # the literal stays as it came.
     if "\\" in miolo:
         miolo = miolo.replace("\\n", "\n").replace("\\'", "'")
         if "\\" in miolo:
@@ -364,14 +364,14 @@ def _literal_js(m, idioma):
 
 
 def _traduz_script(bloco, idioma):
-    """Literais de interface de um bloco script; JSON de dados fica como veio."""
+    """Interface literals of a script block; data JSON stays as it came."""
     if _SCRIPT_DE_DADOS.match(bloco) or not bloco[:7].lower() == "<script":
         return bloco
     return _LITERAL_JS.sub(lambda m: _literal_js(m, idioma), bloco)
 
 
 def _atributo(a, idioma):
-    """title, placeholder ou aria-label traduzido pelo catalogo, ou como veio."""
+    """title, placeholder or aria-label translated by the catalogue, or as it came."""
     novo = _troca(a.group(3).strip(), idioma) if a.group(3).strip() else None
     if novo is None:
         return a.group(0)
@@ -381,29 +381,29 @@ def _atributo(a, idioma):
 
 
 def traduzir_frase(texto, idioma=None):
-    """Texto puro (sem HTML) pelo catalogo, inclusive por molde; sem chave, como veio."""
+    """Plain text (no HTML) through the catalogue, including by template; without a key, as it came."""
     if not texto:
         return texto
     return _no_catalogo(texto, idioma or atual()) or texto
 
 
 def lang_html(idioma=None):
-    """Valor do atributo lang do html no idioma do pedido."""
+    """Value of the html lang attribute in the request language."""
     return "en" if (idioma or atual()) == EN else "pt-BR"
 
 
 def traduzir_texto(texto, idioma=None):
-    """Texto solto (ja escapado para HTML) pelo catalogo; sem chave, como veio."""
+    """Loose text (already escaped for HTML) through the catalogue; without a key, as it came."""
     return _troca(texto or "", idioma or atual()) or texto
 
 
 def traduzir_html(pagina, idioma=None):
     """
-    Troca no HTML pronto, pelo catalogo, cada no de texto e cada title,
-    placeholder e aria-label que for por inteiro uma chave (espacos das bordas
-    mantidos). Texto e atributos dentro de code, pre, script, style,
-    textarea, kbd e samp ficam como estao: ali vai dado da coleta, que nunca
-    se traduz.
+    Replaces in the finished HTML, through the catalogue, each text node and each title,
+    placeholder and aria-label that is entirely a key (edge spaces
+    kept). Text and attributes inside code, pre, script, style,
+    textarea, kbd and samp stay as they are: that is where collection data goes, which is never
+    translated.
     """
     idioma = idioma or atual()
     pedacos = _PEDACOS_HTML.split(pagina or "")
@@ -423,7 +423,7 @@ def traduzir_html(pagina, idioma=None):
             nome = m.group(2).lower()
             if nome in dentro and not pedaco.rstrip().endswith("/>"):
                 dentro[nome] = max(0, dentro[nome] + (-1 if m.group(1) else 1))
-            # [AUD-196] Atributo de tag dentro (ou de abertura) de area de dado fica como veio.
+            # [AUD-196] A tag attribute inside (or opening) a data area stays as it came.
             if any(dentro.values()):
                 continue
             if "title=" in pedaco or "placeholder=" in pedaco or "aria-label=" in pedaco:
@@ -443,8 +443,8 @@ def traduzir_html(pagina, idioma=None):
 
 def seletor_de_idioma():
     """
-    Links PT / EN do menu. Gravam o cookie e recarregam a mesma pagina, sem
-    perder a captura nem os filtros da URL.
+    PT / EN links of the menu. They set the cookie and reload the same page, without
+    losing the capture or the URL filters.
     """
     partes = []
     for codigo, rotulo in ((PT, "PT"), (EN, "EN")):
@@ -453,10 +453,10 @@ def seletor_de_idioma():
         partes.append(
             "<a href='#' class='navlink si-lang' data-lang='%s' style='%s' "
             "title='%s' onclick=\"document.cookie='%s=%s;path=/;samesite=strict';"
-            # [AUD-079] O ?lang= da URL vence o cookie: so recarregar mantinha
-            # o idioma antigo. Troca o parametro, se houver, e recarrega.
-            # [UX-043] window.URL: no onclick inline o nome URL resolve primeiro
-            # como document.URL (texto), e o construtor sem window quebrava o clique.
+            # [AUD-079] The ?lang= of the URL beats the cookie: just reloading kept
+            # the old language. Swaps the parameter, if any, and reloads.
+            # [UX-043] window.URL: in the inline onclick the name URL resolves first
+            # as document.URL (text), and the constructor without window broke the click.
             "var u=new window.URL(location.href);if(u.searchParams.has('lang'))"
             "{u.searchParams.set('lang','%s');location.href=u.toString();}"
             "else{location.reload();}return false;\">%s</a>"
@@ -531,7 +531,7 @@ INGLES = {
     "Limpeza manual": "Manual cleanup",
     "Idioma da interface": "Interface language",
     "Voltar": "Back",
-    # Avisos de volta das acoes
+    # Feedback messages of the actions
     "Pedido enfileirado: o agente executa no proximo check-in.":
         "Request queued: the agent runs it on its next check-in.",
     "Pedido recusado: ja existe um igual em andamento para este agente, ou o "
@@ -657,7 +657,7 @@ INGLES = {
     "Relatorio tecnico": "Technical report",
     "Captura disparada por escalada": "Capture triggered by escalation",
     "Imprimir / PDF": "Print / PDF",
-    # Rodada H (2026-12-04): etiquetas, tela Saude.
+    # 2026-12-04: labels, Health screen.
     "Ambiente": "Environment",
     "Criticidade": "Criticality",
     "Dono": "Owner",
@@ -682,7 +682,7 @@ INGLES = {
     "Rotulos": "Labels",
     "Valor": "Value",
     "Descricao": "Description",
-    # [UX-034] Severidade com os nomes do filtro de criticidade.
+    # [UX-034] Severity with the names of the criticality filter.
     "Critica": "Critical",
     "Alta": "High",
     "Media": "Medium",
@@ -753,7 +753,7 @@ INGLES = {
     "livre no disco": "free on disk",
     "agente ativo": "agent active",
     "agente mudo": "agent silent",
-    # Telas do agente ocioso, retencao, cenarios e cobertura (Rodada I)
+    # Screens of the idle agent, retention, scenarios and coverage
     "Automatico": "Automatic",
     "Banco local": "Local database",
     "Boot do host": "Host boot",
@@ -833,7 +833,7 @@ INGLES = {
     "reiniciou sem parada limpa do agente": "restarted without a clean agent stop",
     "sem verbete": "no entry",
     "ultima mudanca:": "last change:",
-    # Tela Relatorios e relatorios (Rodada I)
+    # Reports screen and reports
     "Este relatorio decifra a ultima captura completa de cada host; cada abertura fica no registro de "
     "acessos a evidencia.":
         "This report decrypts the latest full capture of each host; each opening is recorded in the "
@@ -1315,13 +1315,13 @@ INGLES = {
     "Normas e referencias": "Standards and references",
     "Mostrando %d de %d linhas. A tabela completa esta no CSV e no JSON.":
         "Showing %d of %d rows. The full table is in the CSV and the JSON.",
-    # Times da tela Relatorios
+    # Teams of the Reports screen
     "Blue Team": "Blue Team",
     "Red Team": "Red Team",
     "Gray Team": "Gray Team",
     "GRC": "GRC",
     "Ops": "Ops",
-    # Textos de no das telas de acesso, calendario, cenario, pacotes, 3 camadas e relatorio do agente (Rodada I)
+    # Node texts of the access, calendar, scenario, packages, 3 layers and agent report screens
     "Observability suite: painel do servidor": "Observability suite: server panel",
     "Senha": "Password",
     "Codigo do segundo fator": "Second factor code",
@@ -1503,7 +1503,7 @@ INGLES = {
     "Legenda dos badges": "Badge legend",
     "Badges da arvore de processos": "Process tree badges",
     "Sinais do anomaly score (campo de bits)": "Anomaly score signals (bit field)",
-    # Moldes de frases com valor no meio (Rodada I)
+    # Templates of sentences with a value in the middle
     "Validade em dias (ate %d)": "Validity in days (up to %d)",
     ", porta dos agentes %s.": ", agent port %s.",
     "Usuario %s criado. Senha inicial (aparece so agora): %s":
@@ -1555,7 +1555,7 @@ INGLES = {
     "Nenhuma vulnerabilidade com prioridade de acao (%s).": "No vulnerability with action priority (%s).",
     "e mais %d na aba Vulnerabilidades do relatorio.":
         "and %d more in the Vulnerabilities tab of the report.",
-    # UX-043: clareza das abas do relatorio
+    # UX-043: clarity of the report tabs
     "%d achado(s) acima de Info; %d registro(s) Info nao entram nesta contagem":
         "%d finding(s) above Info; %d Info record(s) are not counted here",
     "%d aviso(s)": "%d warning(s)",
@@ -1586,7 +1586,7 @@ INGLES = {
     "modulo pulado: %s": "module skipped: %s",
     "nao estava em execucao na janela da captura": "was not running during the capture window",
     "sem %s no host": "no %s on the host",
-    # Custodia: assinatura do agente e carimbo RFC 3161 (2026-12-08)
+    # Custody: agent signature and RFC 3161 stamp (2026-12-08)
     'captura %s: assinatura do agente invalida ou com chave divergente':
         'capture %s: agent signature invalid or made with a different key',
     'captura %s: o carimbo de tempo nao cobre o registro':
@@ -1647,7 +1647,7 @@ INGLES = {
     "Agendar na proxima manutencao": "Schedule for the next maintenance window",
     "Verificar se o mantenedor ou o repositorio aplicou o patch":
         "Check whether the maintainer or the repository applied the patch",
-    # UX-043: versao do chaos_maker e do agente
+    # UX-043: version of the chaos_maker and of the agent
     "modulo %s ausente no chaos_maker deste agente (versao %s)":
         "module %s missing from this agent's chaos_maker (version %s)",
     "chaos_maker deste agente anterior a 2.0.0: o modulo %s pode nao existir nele":
@@ -1655,7 +1655,7 @@ INGLES = {
     "Agente na versao %s e servidor na %s: atualize o agente antes do cenario":
         "Agent on version %s and server on %s: update the agent before the scenario",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.": "Click a host to open its summary; the shortcut opens its latest capture.",
-    # Tela /fontes (rodada 38).
+    # /fontes screen.
     "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece so no servidor: os agentes nao precisam de instalacao nem de download para estas bases. Esta tela so mostra o que esta guardado; baixar e importar sao feitos no servidor, pelo comando, e a data do conteudo e a do arquivo publicado, nao a do download.":
         "Databases the server uses to cross-check the captures. The cross-check runs only on the server: the agents need no installation or download for these databases. This page only shows what is stored; downloading and importing are done on the server, by command, and the content date is the one of the published file, not of the download.",
     "Nenhuma base guardada: as abas do relatorio mostram \"nao avaliado\".":
@@ -1682,8 +1682,8 @@ INGLES = {
         "No OVAL source mapped (the vulnerabilities tab shows \"not evaluated\"):",
     "Agente sem os_id no registro (versao anterior):":
         "Agent without os_id in its registration (older version):",
-    # [AUD-215] Telas e rotas em EN sem texto em portugues: rotulos, dicas,
-    # avisos e moldes (%d e %s) medidos renderizando as telas do laboratorio.
+    # [AUD-215] Screens and routes in EN without Portuguese text: labels, hints,
+    # warnings and templates (%d and %s) measured by rendering the lab screens.
     "A ferramenta olhou e nao havia valor. A ausencia aqui e uma observacao, e nao uma falha de captura.":
         "The tool looked and there was no value. The absence here is an observation, not a capture failure.",
     "Capabilities de alto impacto que o processo tem efetivas (CapEff), como CAP_SYS_ADMIN, CAP_SYS_PTRACE e "
@@ -2747,7 +2747,7 @@ INGLES = {
         "%s (%s): install on the host with '%s %s'.",
     "%s (%s): pacote %s.":
         "%s (%s): package %s.",
-    # Usado so por t() em pacotes_requisitos: curto demais para molde (_MOLDE_LETRAS).
+    # Used only by t() in pacotes_requisitos: too short for a template (_MOLDE_LETRAS).
     "%s em %s":
         "%s on %s",
     "O servidor ja tem atualizacao diaria agendada pelo sys-inspector-feeds.timer "
@@ -2937,7 +2937,7 @@ INGLES = {
         "io_uring_setup or userfaultfd. Databases, QEMU and CRIU use them; io_uring also does I/O without going "
         "through the system calls the other probes see, and userfaultfd is a known primitive for exploiting kernel "
         "races.",
-    # [AUD-215] Textos achados pelo teste de regressao com dados sinteticos.
+    # [AUD-215] Texts found by the regression test with synthetic data.
     "Cadeia de custodia (Decreto-Lei 3.689/1941, redacao da Lei 13.964/2019)":
         "Chain of custody (Decree-Law 3,689/1941, as amended by Law 13,964/2019)",
     "Nao avaliadas: o servidor nao guarda as fontes de vulnerabilidade (--vuln-baixar).":
@@ -3064,11 +3064,11 @@ INGLES = {
         "deb packages carry no per-package key: the trust comes from the repository signature",
     "discos":
         "disks",
-    # [AUD-215] Titulos de pagina passados a _pagina().
+    # [AUD-215] Page titles passed to _pagina().
     "Cenarios de teste": "Test scenarios",
     "Comparacao de capturas": "Capture comparison",
     "Fila de ingestao": "Ingest queue",
-    # [AUD-215] Rotulos e significados dos badges (src/core/badges.py).
+    # [AUD-215] Labels and meanings of the badges (src/core/badges.py).
     "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, ainda nao implementada).":
         "Running via sudo. Routine administrative elevation by itself; the forensic input is in the PAIR sudo+credential change (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-001-L1, not yet implemented).",
     "Mudanca de credencial (uid) via commit_creds":
@@ -3109,9 +3109,9 @@ INGLES = {
         "chmod or fchmodat with setuid or setgid. The package installer does this on its own binaries; outside it, it is the way to leave a way back to root (T1548.001).",
     "resumo":
         "abstract",
-    # [F-480] Textos que o agente grava com molde e partes (src/core/scap.py e
-    # o achado de arquivo de credencial em src/collectors/process_security.py).
-    # O ingles do achado e exatamente o texto que o coletor grava.
+    # [F-480] Texts the agent stores with template and parts (src/core/scap.py and
+    # the credential file finding in src/collectors/process_security.py).
+    # The English of the finding is exactly the text the collector stores.
     "oscap ausente no host (comando nao encontrado no PATH)":
         "oscap missing on the host (command not found in PATH)",
     "conteudo SCAP ausente: nenhum de %s em %s; presentes, de outras versoes ou distribuicoes: %s":
@@ -3161,7 +3161,7 @@ INGLES = {
     "avaliacao falhou": "evaluation failed",
     "avaliacao nao executada": "evaluation not run",
     "avaliacao concluida": "evaluation completed",
-    # [Rodada 43] AUD-221 (Capabilities, pedido OpenSCAP) e tela /conformidade.
+    # AUD-221 (Capabilities, OpenSCAP request) and the /conformidade screen.
     "Avaliar agora": "Evaluate now",
     "Requisitos atendidos neste host: oscap e conteudo SCAP": "Requirements met on this host: oscap and SCAP content",
     "agente ainda nao identificado": "agent not identified yet",
@@ -3214,8 +3214,8 @@ INGLES = {
     "Recolher avisos": "Collapse notices",
     "%d pedidos em andamento ou recentes": "%d running or recent requests",
     "Base": "Framework",
-    # [AUD-217] Relatorios do catalogo (/relatorios/<chave>): avisos, notas e
-    # os valores escritos pelo servidor nas celulas.
+    # [AUD-217] Catalogue reports (/relatorios/<chave>): warnings, notes and
+    # the values the server writes into the cells.
     'Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.':
         'This report shows the current state: the period filter does not apply.',
     'Sem periodo informado: %s (de %s ate agora). Informe Desde e Ate para outro intervalo.':
@@ -3324,7 +3324,7 @@ INGLES = {
     "abrir": "open",
     "seguranca": "security",
     "assinatura diferente": "different signature",
-    # [AUD-215] Trilha do pedido na manager e no log.
+    # [AUD-215] Request trail in the manager and in the log.
     "%s (ha %s)": "%s (%s ago)",
     "Agora:": "Now:",
     "Ultimo pedido:": "Last request:",
@@ -3351,7 +3351,7 @@ INGLES = {
     "cancelado": "cancelled",
     "as %s": "at %s",
     "ha": "for",
-    # [AUD-215] Linhas da custodia e do registro de acessos (standards).
+    # [AUD-215] Custody and access record rows (standards).
     "painel sem autenticacao": "dashboard without authentication",
     "baixou o relatorio": "downloaded the report",
     "abriu o relatorio": "opened the report",
@@ -3386,7 +3386,7 @@ INGLES = {
         "access record altered: the chain breaks at line %s; %d access(es) to this capture recorded",
     "o registro de acessos nao pode ser lido: %s": "the access record could not be read: %s",
     "origem nao informada": "origin not informed",
-    # [AUD-215] Textos do JavaScript (painel, relatorio, visao em tres camadas).
+    # [AUD-215] JavaScript texts (panel, report, three-layer view).
     "Clique para remover o filtro":
         "Click to remove the filter",
     "Linha fixada no topo: clique para soltar":
@@ -3499,11 +3499,11 @@ INGLES = {
 
 
 # ------------------------------------------------------------------------------
-# CATALOGO PT-BR (texto base sem acento -> texto acentuado, em escapes \u)
+# PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
-    # [Rodada 43] Capabilities, pedido OpenSCAP e tela /conformidade.
-    # [AUD-224] Chaves que ficaram sem a forma acentuada.
+    # Capabilities, OpenSCAP request and the /conformidade screen.
+    # [AUD-224] Keys that were left without the accented form.
     "Avaliacoes": "Avalia\u00e7\u00f5es",
     "Coletas que dependem de instalacao": "Coletas que dependem de instala\u00e7\u00e3o",
     "Muda como conteiner e limite de recurso sao identificados":
@@ -3552,7 +3552,7 @@ PORTUGUES = {
         "o que a aferi\u00e7\u00e3o pode cobrar deste host. Um agente com cen\u00e1rio limitado n\u00e3o acusa menos por falha da ferramenta: ele n\u00e3o tem como gerar o que falta.",
     'quanto vale um relatorio produzido neste host. Sem eBPF a captura se reduz ao que /proc mostra; sem privilegio ela sai incompleta SEM erro aparente, que e o pior caso, porque o relatorio parece integro.':
         "quanto vale um relat\u00f3rio produzido neste host. Sem eBPF a captura se reduz ao que /proc mostra; sem privil\u00e9gio ela sai incompleta SEM erro aparente, que \u00e9 o pior caso, porque o relat\u00f3rio parece \u00edntegro.",
-    # [F-480] Moldes do agente com acento na tela pt-BR.
+    # [F-480] Agent templates with accents on the pt-BR screen.
     "oscap ausente no host (comando nao encontrado no PATH)":
         "oscap ausente no host (comando n\u00e3o encontrado no PATH)",
     "conteudo SCAP ausente: nenhum de %s em %s; presentes, de outras versoes ou distribuicoes: %s":
@@ -4532,7 +4532,7 @@ PORTUGUES = {
         "Agente na vers\u00e3o %s e servidor na %s: atualize o agente antes do cen\u00e1rio",
     "Clique no host para abrir o resumo; o atalho leva a captura mais recente dele.":
         "Clique no host para abrir o resumo; o atalho leva \u00e0 captura mais recente dele.",
-    # Tela /fontes (rodada 38).
+    # /fontes screen.
     "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece so no servidor: os agentes nao precisam de instalacao nem de download para estas bases. Esta tela so mostra o que esta guardado; baixar e importar sao feitos no servidor, pelo comando, e a data do conteudo e a do arquivo publicado, nao a do download.":
         "Bases que o servidor usa para cruzar as capturas. O cruzamento acontece s\u00f3 no servidor: os agentes n\u00e3o precisam de instala\u00e7\u00e3o nem de download para estas bases. Esta tela s\u00f3 mostra o que est\u00e1 guardado; baixar e importar s\u00e3o feitos no servidor, pelo comando, e a data do conte\u00fado \u00e9 a do arquivo publicado, n\u00e3o a do download.",
     "Nenhuma base guardada: as abas do relatorio mostram \"nao avaliado\".":
@@ -4543,7 +4543,7 @@ PORTUGUES = {
         "Sem fonte OVAL mapeada (a aba de vulnerabilidades mostra \"n\u00e3o avaliado\"):",
     "Agente sem os_id no registro (versao anterior):":
         "Agente sem os_id no registro (vers\u00e3o anterior):",
-    # [AUD-215] Textos marcados com t() nas telas e no relatorio.
+    # [AUD-215] Texts marked with t() on the screens and in the report.
     "%d acesso(s) a esta captura registrados no servidor, com usuario, origem e rota; cadeia de %d registro(s) conferida. Ultimos: %s":
         "%d acesso(s) a esta captura registrados no servidor, com usu\u00e1rio, origem e rota; cadeia de %d registro(s) conferida. \u00daltimos: %s",
     "%s em execucao no agente":

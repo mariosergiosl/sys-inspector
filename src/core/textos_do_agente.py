@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/textos_do_agente.py
-# DESCRIPTION: [F-480] Texto que o agente grava pronto na captura (motivo da
-#              verificacao SCAP, achado de coletor) leva tambem o molde e as
-#              partes variaveis; o servidor monta o texto no idioma do pedido.
-#              O texto gravado continua igual (CSV, JSON, API e capturas antigas
-#              sem molde), e a captura antiga e reconhecida pelo proprio texto.
+# DESCRIPTION: [F-480] Text the agent stores ready in the capture (SCAP check
+#              reason, collector finding) also carries the template and the
+#              variable parts; the server builds the text in the request language.
+#              The stored text stays the same (CSV, JSON, API and old captures
+#              without a template), and an old capture is recognized by the text itself.
 #
 # AUTHOR: Mario Luz
 # ==============================================================================
@@ -19,10 +19,10 @@ from src.core.i18n import EN, t, traduzir_frase
 SUFIXO_MOLDE = "_molde"
 SUFIXO_PARTES = "_partes"
 
-# [F-480] Achados cujo texto o coletor grava em ingles (titulo e descricao no
-# payload, como os demais) e que levam molde em portugues para a tela pt-BR.
-# Cada item: (titulo, descricao), moldes em portugues sem acento, chaves do
-# catalogo; o ingles de cada molde no catalogo e exatamente o texto gravado.
+# [F-480] Findings whose text the collector stores in English (title and description in the
+# payload, like the others) and that carry a Portuguese template for the pt-BR screen.
+# Each item: (title, description), templates in Portuguese without accents, catalogue
+# keys; the English of each template in the catalogue is exactly the stored text.
 MOLDE_ARQUIVO_DE_CREDENCIAL = (
     "Arquivo de credencial aberto por programa inesperado (PID %s)",
     "%s abriu %s durante a captura. So ferramentas de autenticacao e de contas "
@@ -33,7 +33,7 @@ ACHADOS_COM_MOLDE = (MOLDE_ARQUIVO_DE_CREDENCIAL,)
 
 
 def gravar(destino, campo, molde, *partes):
-    """Grava em destino[campo] o texto montado, e ao lado o molde e as partes."""
+    """Stores in destino[campo] the built text, and next to it the template and the parts."""
     partes = [str(p) for p in partes]
     destino[campo] = molde % tuple(partes)
     destino[campo + SUFIXO_MOLDE] = molde
@@ -42,7 +42,7 @@ def gravar(destino, campo, molde, *partes):
 
 
 def montar(molde, partes, idioma=None):
-    """Molde no idioma com as partes, que sao dado e ficam como vieram. None se nao fecha."""
+    """Template in the language with the parts, which are data and stay as they came. None if it does not fit."""
     if not isinstance(molde, str) or not isinstance(partes, (list, tuple)) \
             or molde.count("%s") != len(partes) or "%" in molde.replace("%s", ""):
         return None
@@ -53,7 +53,7 @@ def montar(molde, partes, idioma=None):
 
 
 def no_idioma(origem, campo, idioma=None):
-    """Texto de origem[campo] no idioma: pelo molde gravado, ou pelo catalogo (captura antiga)."""
+    """Text of origem[campo] in the language: by the stored template, or by the catalogue (old capture)."""
     origem = origem if isinstance(origem, dict) else {}
     texto = montar(origem.get(campo + SUFIXO_MOLDE), origem.get(campo + SUFIXO_PARTES), idioma)
     if texto is not None:
@@ -62,16 +62,16 @@ def no_idioma(origem, campo, idioma=None):
 
 
 def _padrao_do_ingles(molde):
-    """Expressao que reconhece o texto gravado em ingles pelo molde (partes nos grupos)."""
+    """Expression that recognizes the text stored in English by the template (parts in the groups)."""
     ingles = t(molde, EN)
     return re.compile("^" + "(.*?)".join(re.escape(p) for p in ingles.split("%s")) + "$", re.S)
 
 
 def partes_do_achado(achado):
     """
-    Molde e partes de titulo e descricao do achado: os gravados (campo
-    'textos'), ou os reconhecidos no texto em ingles da captura antiga. None se
-    o achado nao tem molde.
+    Template and parts of the finding title and description: the stored ones (field
+    'textos'), or those recognized in the English text of an old capture. None if
+    the finding has no template.
     """
     textos = achado.get("textos")
     if isinstance(textos, dict) and textos:
@@ -85,7 +85,7 @@ def partes_do_achado(achado):
 
 
 def achado_no_idioma(achado, idioma=None):
-    """Copia do achado com titulo e descricao no idioma; sem molde, o proprio achado."""
+    """Copy of the finding with title and description in the language; without a template, the finding itself."""
     if not isinstance(achado, dict):
         return achado
     textos = partes_do_achado(achado)
@@ -102,7 +102,7 @@ def achado_no_idioma(achado, idioma=None):
 
 
 def achados_no_idioma(achados, idioma=None):
-    """Lista de achados com o texto dos que tem molde no idioma do pedido."""
+    """List of findings with the text of those that have a template in the request language."""
     if not isinstance(achados, list):
         return achados
     return [achado_no_idioma(a, idioma) for a in achados]

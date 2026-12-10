@@ -40,18 +40,18 @@ MODO_CONTINUO = "continuo"
 MODOS = (MODO_CAPTURA, MODO_HIBRIDO, MODO_CONTINUO)
 MODO_PADRAO = MODO_HIBRIDO
 
-# Niveis do mapa si_nivel no kernel.
+# Levels of the si_nivel map in the kernel.
 NIVEL_NADA = 0
 NIVEL_SEGURANCA = 1
 NIVEL_TUDO = 2
 NIVEL_FORA_DA_JANELA = {MODO_CAPTURA: NIVEL_NADA, MODO_HIBRIDO: NIVEL_SEGURANCA,
                         MODO_CONTINUO: NIVEL_TUDO}
 
-# Tipos de evento de baixa frequencia (a mesma lista do si_pode_enviar do .c).
+# Low frequency event types (the same list as si_pode_enviar in the .c).
 TIPOS_SEGURANCA = "ESMPGZBCTKLUHJVFI"
-# No modo continuo, fora da janela, tambem viram registro.
+# In continuous mode, outside the window, they also become records.
 TIPOS_REGISTRO_CONTINUO = TIPOS_SEGURANCA + "NAQY"
-# Somados por processo, nunca guardados um a um.
+# Summed per process, never stored one by one.
 TIPOS_SOMADOS = "RWO"
 
 NOME_DO_TIPO = {
@@ -67,14 +67,14 @@ NOME_DO_TIPO = {
     "Q": "consulta DNS", "Y": "nome do destino TLS (SNI)",
 }
 
-# Teto de registros guardados entre duas capturas. Acima disso, conta-se o
-# que foi descartado: a perda fica dita, nunca silenciosa.
+# Ceiling of records kept between two captures. Above it, what was discarded
+# is counted: the loss is stated, never silent.
 MAX_REGISTROS = 5000
 MAX_ARQUIVOS_POR_PROCESSO = 50
-# [AUD-076] Teto de processos na soma do modo continuo; acima dele, contado.
+# [AUD-076] Ceiling of processes in the continuous mode sum; above it, counted.
 MAX_PROCESSOS_SOMADOS = 2000
 
-# Programas que trocam para root por oficio (regra "root sem sudo").
+# Programs that switch to root by trade (rule "root without sudo").
 TROCADORES_CONHECIDOS = frozenset((
     "sudo", "su", "pkexec", "sshd", "login", "systemd", "cron", "crond",
     "atd", "polkitd", "polkit-agent-he", "unix_chkpwd", "unix2_chkpwd", "doas",
@@ -97,17 +97,17 @@ REGRAS = {
 
 
 def modo_da_config(config):
-    """Modo das sondas na configuracao do agente; o padrao quando ausente ou invalido."""
+    """Probe mode in the agent configuration; the default when missing or invalid."""
     valor = str(((config or {}).get("daemon") or {}).get("probe_mode") or "").strip().lower()
     return valor if valor in MODOS else MODO_PADRAO
 
 
 def regra_disparada(registro, ligadas=None):
     """
-    Nome da regra de gatilho que o registro dispara, ou None.
+    Name of the trigger rule the record fires, or None.
 
-    PARAMETER registro: dict de registro_do_evento.
-    PARAMETER ligadas: conjunto de nomes de REGRAS ativas (None: todas).
+    PARAMETER registro: dict from registro_do_evento.
+    PARAMETER ligadas: set of active RULE names (None: all).
     """
     tipo = registro.get("tipo")
     comm = str(registro.get("comm") or "")
@@ -136,8 +136,8 @@ def regra_disparada(registro, ligadas=None):
 
 class Vigilancia(object):
     """
-    Registros guardados entre duas capturas, com teto e contagem do que passou
-    do teto. Uma instancia por agente; recolher() entrega e zera.
+    Records kept between two captures, with a ceiling and a count of what went past
+    the ceiling. One instance per agent; recolher() delivers and resets.
     """
 
     def __init__(self, maximo=MAX_REGISTROS, regras=None, agora=time.time):
@@ -151,7 +151,7 @@ class Vigilancia(object):
         self._desde = agora()
 
     def registrar(self, registro):
-        """Guarda o registro e devolve a regra que ele dispara, ou None."""
+        """Keeps the record and returns the rule it fires, or None."""
         if len(self._registros) >= self.maximo:
             self._descartados += 1
         else:
@@ -159,7 +159,7 @@ class Vigilancia(object):
         return regra_disparada(registro, self.regras)
 
     def somar(self, pid, comm, tipo, valor=0, arquivo=""):
-        """Modo continuo: I/O, rede e arquivos abertos somados por processo."""
+        """Continuous mode: I/O, network and opened files summed per process."""
         if int(pid) not in self._somados and len(self._somados) >= MAX_PROCESSOS_SOMADOS:
             self._somados_descartados += 1
             return
@@ -177,7 +177,7 @@ class Vigilancia(object):
             item["arquivos"].append(arquivo)
 
     def recolher(self, modo):
-        """Bloco que vai na captura seguinte; zera o acumulado."""
+        """Block that goes in the next capture; resets the accumulated data."""
         agora = self._agora()
         bloco = {"modo": modo, "desde": self._desde, "ate": agora,
                  "registros": list(self._registros),
@@ -196,7 +196,7 @@ class Vigilancia(object):
 
 
 def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **extra):
-    """Registro duravel de um evento de kernel observado fora da janela."""
+    """Durable record of a kernel event observed outside the window."""
     reg = {"ts": float(agora if agora is not None else time.time()), "tipo": tipo,
            "descricao": NOME_DO_TIPO.get(tipo, tipo), "pid": int(pid), "ppid": int(ppid),
            "uid": int(uid), "comm": str(comm or "")[:16], "arquivo": str(arquivo or "")[:256]}
@@ -211,10 +211,10 @@ def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **ext
 # ------------------------------------------------------------------------------
 class Escalada(object):
     """
-    Limites da escalada: cada gatilho pede uma captura completa; cada achado
-    NOVO dela pede a seguinte. Travas: intervalo minimo entre capturas de
-    escalada, numero maximo de escaladas na mesma cadeia e tempo maximo de uma
-    cadeia. Bater no teto encerra a cadeia e fica registrado.
+    Escalation limits: each trigger asks for a full capture; each NEW
+    finding of it asks for the next. Locks: minimum interval between escalation
+    captures, maximum number of escalations in the same chain and maximum duration of a
+    chain. Hitting the ceiling ends the chain and is recorded.
     """
 
     def __init__(self, config=None, agora=time.time):
@@ -227,14 +227,14 @@ class Escalada(object):
         regras = cfg.get("rules")
         self.regras = (set(r for r in regras if r in REGRAS)
                        if isinstance(regras, (list, tuple)) else set(REGRAS))
-        # [C-113] auto: o gatilho vira captura; suggest: vira sugestao para o
-        # operador decidir na tela. [C-115] receita: quantas capturas.
+        # [C-113] auto: the trigger becomes a capture; suggest: it becomes a suggestion for the
+        # operator to decide on the screen. [C-115] recipe: how many captures.
         self.modo = cfg.get("mode") if cfg.get("mode") in ("auto", "suggest") else "auto"
         self.receita = cfg.get("recipe") if cfg.get("recipe") in ("agora", "rajada") else "agora"
         self.sugestoes = []
         self._agora = agora
-        # [AUD-074] O gatilho chega pela thread de leitura das sondas e o laco
-        # principal consome: o estado da escalada so muda com a trava.
+        # [AUD-074] The trigger arrives through the probe reading thread and the main
+        # loop consumes it: the escalation state only changes under the lock.
         self._trava = threading.RLock()
         self.pendente = None
         self._ultima = 0.0
@@ -244,16 +244,16 @@ class Escalada(object):
 
     def pedir(self, gatilho):
         """
-        Pede uma captura de escalada. Devolve True quando o pedido fica pendente.
-        gatilho: dict com regra e descricao, e o registro ou o achado que o fez.
+        Asks for an escalation capture. Returns True when the request stays pending.
+        gatilho: dict with rule and description, and the record or finding that caused it.
         """
         if not self.ligada:
             return False
         with self._trava:
             agora = self._agora()
             if self.modo == "suggest":
-                # [C-113] Nada e capturado sozinho: o pedido fica como
-                # sugestao, enviada no heartbeat, e o operador decide.
+                # [C-113] Nothing is captured on its own: the request stays as a
+                # suggestion, sent in the heartbeat, and the operator decides.
                 self.sugestoes.append({"quando": agora, "gatilho": gatilho})
                 del self.sugestoes[:-20]
                 return False
@@ -270,8 +270,8 @@ class Escalada(object):
 
     def aplicar(self, ajustes):
         """
-        [C-112] Ajustes por agente vindos do servidor, ja validados (dict
-        chave -> valor). Chave ausente mantem o valor atual.
+        [C-112] Per-agent adjustments coming from the server, already validated (dict
+        key -> value). A missing key keeps the current value.
         """
         with self._trava:
             if "enabled" in ajustes:
@@ -288,24 +288,24 @@ class Escalada(object):
                 self.duracao = _inteiro(ajustes["capture_duration"], 30, 5, 600)
 
     def recolher_sugestoes(self):
-        """Sugestoes acumuladas desde o ultimo heartbeat (e as esvazia)."""
+        """Suggestions accumulated since the last heartbeat (and empties them)."""
         with self._trava:
             saida, self.sugestoes = self.sugestoes, []
         return saida
 
     def devolver_sugestoes(self, sugestoes):
-        """[AUD-116] Sugestoes nao entregues voltam a frente da fila, sob a trava."""
+        """[AUD-116] Undelivered suggestions go back to the front of the queue, under the lock."""
         with self._trava:
             self.sugestoes[:0] = list(sugestoes or [])
             del self.sugestoes[:-20]
 
     def tem_pendente(self):
-        """Ha escalada esperando (lida com a trava)."""
+        """There is an escalation waiting (read under the lock)."""
         with self._trava:
             return self.pendente is not None
 
     def pronta(self):
-        """Gatilho a atender agora, respeitando o intervalo minimo, ou None."""
+        """Trigger to serve now, respecting the minimum interval, or None."""
         with self._trava:
             if self.pendente is None:
                 return None
@@ -314,7 +314,7 @@ class Escalada(object):
             return self.pendente
 
     def iniciar(self):
-        """A captura de escalada comecou: consome o pendente, avanca a cadeia."""
+        """The escalation capture started: consumes the pending one, advances the chain."""
         with self._trava:
             gatilho = self.pendente
             self.pendente = None
@@ -332,19 +332,19 @@ class Escalada(object):
                 "receita": self.receita, "capturas": receita["capturas"]}
 
     def encerrar_cadeia(self):
-        """Sem achado novo: a cadeia termina e a proxima escalada recomeca do 1."""
+        """No new finding: the chain ends and the next escalation starts again from 1."""
         with self._trava:
             self._cadeia = 0
             self._inicio_cadeia = 0.0
 
 
 def chave_do_achado(achado):
-    """Identidade de um achado para dizer se ele e novo."""
+    """Identity of a finding to tell whether it is new."""
     return (str(achado.get("title") or ""), str(achado.get("target") or ""))
 
 
 def achados_novos(achados, conhecidos, severidades=("Critical", "High", "Medium")):
-    """Achados de severidade Medium ou acima que nao estavam em `conhecidos`."""
+    """Findings of severity Medium or above that were not in `conhecidos`."""
     return [a for a in (achados or []) if a.get("severity") in severidades
             and chave_do_achado(a) not in conhecidos]
 

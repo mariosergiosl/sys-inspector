@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/saida_cef.py
-# DESCRIPTION: Saida dos achados por syslog no formato CEF (ArcSight Common
-#              Event Format), lido sem conector proprio por QRadar, ArcSight,
-#              Wazuh, Graylog, Splunk e Elastic/Logstash. Cada achado novo de
-#              uma captura vira um evento; o mesmo achado no mesmo host nao se
-#              repete dentro da janela. Transporte por UDP, TCP ou TLS, com o
-#              enquadramento por contagem de octetos (RFC 6587) nos dois
-#              ultimos e o cabecalho do RFC 5424. Falha de envio e registrada e
-#              nunca segura a ingestao.
+# DESCRIPTION: Output of findings over syslog in CEF format (ArcSight Common
+#              Event Format), read without a dedicated connector by QRadar, ArcSight,
+#              Wazuh, Graylog, Splunk and Elastic/Logstash. Each new finding of
+#              a capture becomes an event; the same finding on the same host is not
+#              repeated within the window. Transport over UDP, TCP or TLS, with
+#              octet-counting framing (RFC 6587) on the last
+#              two and the RFC 5424 header. A send failure is logged and
+#              never holds ingestion.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,9 +28,9 @@ LOG = logging.getLogger("SaidaCEF")
 
 FORNECEDOR = "Sys-Inspector"
 PRODUTO = "Sys-Inspector"
-# Severidade do achado para a escala de 0 a 10 do CEF.
+# Finding severity to the CEF 0 to 10 scale.
 SEVERIDADE_CEF = {"Info": 1, "Low": 3, "Medium": 5, "High": 8, "Critical": 10}
-# Severidade do achado para a do syslog (RFC 5424, 0 = emergencia).
+# Finding severity to the syslog one (RFC 5424, 0 = emergency).
 SEVERIDADE_SYSLOG = {"Info": 6, "Low": 5, "Medium": 4, "High": 3, "Critical": 2}
 FACILIDADES = {"user": 1, "daemon": 3, "auth": 4, "authpriv": 10, "local0": 16,
                "local1": 17, "local2": 18, "local3": 19, "local4": 20, "local5": 21,
@@ -38,39 +38,39 @@ FACILIDADES = {"user": 1, "daemon": 3, "auth": 4, "authpriv": 10, "local0": 16,
 PROTOCOLOS = ("udp", "tcp", "tls")
 JANELA_REPETICAO = 3600
 TEMPO_LIMITE = 3.0
-# Datagrama UDP acima disto se fragmenta ou se perde: o texto longo e cortado.
+# A UDP datagram above this fragments or gets lost: long text is cut.
 MAXIMO_UDP = 8192
 MAXIMO_MSG = 1023
-# Fila do envio em segundo plano: a ingestao nunca espera o receptor.
+# Background send queue: ingestion never waits for the receiver.
 FILA_MAXIMA = 1000
-# Pausa depois de uma falha, dobrando a cada falha seguida, ate o teto.
+# Pause after a failure, doubling on each following failure, up to the ceiling.
 PAUSA_INICIAL = 5.0
 PAUSA_MAXIMA = 300.0
-# Teto da memoria de achados ja enviados (para nao repetir na janela).
+# Ceiling of the memory of already sent findings (so as not to repeat within the window).
 MAXIMO_LEMBRADOS = 50000
 
 
 def cortar_utf8(dado, maximo):
-    """Corta bytes UTF-8 no maximo sem partir um caractere multibyte."""
+    """Cuts UTF-8 bytes at the maximum without splitting a multibyte character."""
     if len(dado) <= maximo:
         return dado
     return dado[:maximo].decode("utf-8", "ignore").encode("utf-8")
 
 
 def _cabecalho(texto):
-    """Campo do cabecalho CEF: barra invertida e barra vertical escapadas."""
+    """CEF header field: backslash and vertical bar escaped."""
     return str(texto if texto is not None else "").replace("\\", "\\\\").replace("|", "\\|") \
         .replace("\r", " ").replace("\n", " ")
 
 
 def _extensao(texto):
-    """Valor da extensao CEF: barra invertida, igual e quebras escapados."""
+    """CEF extension value: backslash, equals and line breaks escaped."""
     return (str(texto if texto is not None else "").replace("\\", "\\\\").replace("=", "\\=")
             .replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\r"))
 
 
 def linha_cef(achado, host, agent_uuid, capture_id, versao, instante, url=""):
-    """Um achado como linha CEF (sem o cabecalho do syslog)."""
+    """A finding as a CEF line (without the syslog header)."""
     sev = achado.get("severity") or "Info"
     assinatura = "%s.%s" % (achado.get("source") or "sys-inspector",
                             achado.get("category") or "general")
@@ -93,7 +93,7 @@ def linha_cef(achado, host, agent_uuid, capture_id, versao, instante, url=""):
 
 
 def mensagem_syslog(linha, severidade, facilidade, host_servidor, instante):
-    """Cabecalho do RFC 5424 em volta da linha CEF."""
+    """RFC 5424 header around the CEF line."""
     pri = FACILIDADES.get(facilidade, FACILIDADES["local4"]) * 8 + \
         SEVERIDADE_SYSLOG.get(severidade, 6)
     carimbo = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(float(instante)))
@@ -102,7 +102,7 @@ def mensagem_syslog(linha, severidade, facilidade, host_servidor, instante):
 
 
 class SaidaCEF(object):
-    """Envio dos achados ao SIEM. Desligada quando a secao 'siem' nao existe."""
+    """Sending findings to the SIEM. Off when the 'siem' section does not exist."""
 
     def __init__(self, config=None, versao=""):
         cfg = (config or {}).get("siem", {}) or {}
@@ -118,7 +118,7 @@ class SaidaCEF(object):
         self.versao = versao
         self.host_servidor = socket.gethostname()
         self._enviados = {}
-        # Contadores da tela Saude e do /metrics.
+        # Counters of the Health screen and of /metrics.
         self.enviados_total = 0
         self.erros_total = 0
         self.descartados_total = 0
@@ -138,7 +138,7 @@ class SaidaCEF(object):
                 raise ValueError("siem.facility desconhecida: %s" % self.facilidade)
 
     def selecionar(self, agent_uuid, achados, agora):
-        """Achados graves o bastante e ainda nao enviados na janela."""
+        """Findings severe enough and not yet sent within the window."""
         corte = SEVERITY_ORDER.get(self.min_severity, 0)
         escolhidos = []
         for f in achados:
@@ -175,8 +175,8 @@ class SaidaCEF(object):
                        if self.protocolo == "tls" else bruto)
             # RFC 6587, contagem de octetos: "TAMANHO ESPACO MENSAGEM".
             conexao.sendall(b"".join(b"%d %s" % (len(d), d) for d in dados))
-            # Fechamento ordenado: sem o close_notify do TLS (ou o FIN do TCP
-            # antes do close), o receptor pode descartar o que ja chegou.
+            # Orderly close: without the TLS close_notify (or the TCP FIN
+            # before close), the receiver may discard what already arrived.
             if conexao is not bruto:
                 try:
                     conexao = conexao.unwrap()
@@ -191,14 +191,14 @@ class SaidaCEF(object):
 
     def enviar(self, host, agent_uuid, capture_id, achados, url="", agora=None):
         """
-        Envia os achados novos da captura. Devolve {"sent": n} ou
-        {"sent": 0, "error": texto}; nunca levanta.
+        Sends the new findings of the capture. Returns {"sent": n} or
+        {"sent": 0, "error": text}; never raises.
         """
         if not self.enabled:
             return {"sent": 0, "skipped": "disabled"}
         agora = time.time() if agora is None else agora
         if agora < self._pausado_ate:
-            # Receptor falhou ha pouco: nao tenta de novo ate a pausa acabar.
+            # The receiver failed recently: does not try again until the pause ends.
             self.descartados_total += 1
             return {"sent": 0, "skipped": "backoff"}
         escolhidos = self.selecionar(agent_uuid, achados, agora)
@@ -225,7 +225,7 @@ class SaidaCEF(object):
         return {"sent": len(mensagens)}
 
     def _podar(self, agora):
-        """Esquece o que saiu da janela e respeita o teto de memoria."""
+        """Forgets what left the window and respects the memory ceiling."""
         if len(self._enviados) <= MAXIMO_LEMBRADOS:
             return
         for chave in [k for k, v in self._enviados.items() if agora - v >= self.janela]:
@@ -237,8 +237,8 @@ class SaidaCEF(object):
 
     def enfileirar(self, host, agent_uuid, capture_id, achados, url=""):
         """
-        Envio em segundo plano: a ingestao so poe na fila. Fila cheia descarta e
-        conta (siem_events_dropped_total). Devolve True se entrou na fila.
+        Background sending: ingestion only enqueues. A full queue discards and
+        counts (siem_events_dropped_total). Returns True if it got into the queue.
         """
         if not self.enabled:
             return False

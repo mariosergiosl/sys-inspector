@@ -2,29 +2,29 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/tar_seguro.py
-# DESCRIPTION: Leitura de tar com tetos e gravacao exclusiva de arquivo, usadas
-#              pela copia de seguranca e pelo arquivamento frio: so membro
-#              regular, quantidade e tamanho limitados, e arquivo novo criado
-#              sem seguir link simbolico e sem bits especiais no modo.
+# DESCRIPTION: Tar reading with ceilings and exclusive file writing, used
+#              by the backup and by cold archiving: only regular
+#              members, limited count and size, and a new file created
+#              without following a symbolic link and without special bits in the mode.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
 import os
 
-# Tetos padrao: cobrem com folga o banco do laboratorio (cerca de 320 MB) e o
-# maior arquivo frio medido (538 capturas).
+# Default ceilings: they cover with room to spare the lab database (about 320 MB) and the
+# largest measured cold archive (538 captures).
 MAXIMO_DE_MEMBROS = 200000
 TETO_DO_MEMBRO = 8 * 1024 * 1024 * 1024
 TETO_DO_MANIFESTO = 64 * 1024 * 1024
 
 
 class ErroDeTar(ValueError):
-    """Membro ausente, nao regular, grande demais, ou tar com membros demais."""
+    """Member missing, not regular, too large, or a tar with too many members."""
 
 
 def conferir_membros(tar, maximo=MAXIMO_DE_MEMBROS):
-    """Recusa tar com mais membros que o maximo ou com membro nao regular."""
+    """Refuses a tar with more members than the maximum or with a non-regular member."""
     membros = 0
     for info in tar:
         membros += 1
@@ -36,7 +36,7 @@ def conferir_membros(tar, maximo=MAXIMO_DE_MEMBROS):
 
 
 def ler_membro(tar, nome, teto=TETO_DO_MEMBRO):
-    """Conteudo de um membro regular, com teto de tamanho."""
+    """Content of a regular member, with a size ceiling."""
     try:
         info = tar.getmember(nome)
     except KeyError:
@@ -47,8 +47,8 @@ def ler_membro(tar, nome, teto=TETO_DO_MEMBRO):
         raise ErroDeTar("Membro com tamanho negativo: %s" % nome)
     if info.size > teto:
         raise ErroDeTar("Membro maior que o teto (%d bytes): %s" % (teto, nome))
-    # Le o tamanho declarado (ja dentro do teto): read(teto + 1) faz o Python
-    # 3.6 reservar o teto inteiro na memoria (MemoryError com 8 GB).
+    # Reads the declared size (already within the ceiling): read(ceiling + 1) makes Python
+    # 3.6 reserve the whole ceiling in memory (MemoryError with 8 GB).
     dado = tar.extractfile(info).read(info.size)
     if len(dado) != info.size or len(dado) > teto:
         raise ErroDeTar("Membro maior que o teto (%d bytes): %s" % (teto, nome))
@@ -57,8 +57,8 @@ def ler_membro(tar, nome, teto=TETO_DO_MEMBRO):
 
 def gravar_exclusivo(caminho, dado, modo=0o600):
     """
-    Cria o arquivo (falha se ja existir, sem seguir link simbolico) ja com o
-    modo final sem setuid, setgid nem sticky, e grava o conteudo.
+    Creates the file (fails if it already exists, without following a symbolic link) already with the
+    final mode without setuid, setgid or sticky, and writes the content.
     """
     modo = int(modo) & 0o777
     bandeiras = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -67,8 +67,8 @@ def gravar_exclusivo(caminho, dado, modo=0o600):
     try:
         with os.fdopen(fd, "wb") as arq:
             fd = None
-            # Modo final pelo descritor, antes de fechar: sem janela em que o
-            # caminho possa ser trocado entre o fechamento e o chmod.
+            # Final mode through the descriptor, before closing: no window in which the
+            # path could be swapped between the close and the chmod.
             if hasattr(os, "fchmod"):
                 os.fchmod(arq.fileno(), modo)
             arq.write(dado)

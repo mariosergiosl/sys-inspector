@@ -33,7 +33,7 @@ def _campo(item, campos, nome, padrao=None):
 
 
 def namespace_purl(os_release):
-    """Namespace do purl pela distribuicao: opensuse, suse, debian, ubuntu."""
+    """purl namespace by distribution: opensuse, suse, debian, ubuntu."""
     ident = (os_release or {}).get("id", "")
     if ident.startswith("opensuse"):
         return "opensuse"
@@ -43,7 +43,7 @@ def namespace_purl(os_release):
 
 
 def purl(item, campos, gerenciador, os_release):
-    """purl do pacote, conforme https://github.com/package-url/purl-spec."""
+    """Package purl, according to https://github.com/package-url/purl-spec."""
     nome = _campo(item, campos, "name", "")
     versao = _campo(item, campos, "version", "")
     release = _campo(item, campos, "release", "")
@@ -63,8 +63,8 @@ def purl(item, campos, gerenciador, os_release):
                                   (os_release or {}).get("version_id")) if x)
     if distro:
         qualificadores.append("distro=" + quote(distro, safe=""))
-    # [AUD-098] A especificacao pede qualificadores em ordem pela chave e a
-    # versao opcional: sem versao, nada de "@" sozinho no fim.
+    # [AUD-098] The specification asks for qualifiers sorted by key and an
+    # optional version: without a version, no lone "@" at the end.
     base = "pkg:%s/%s/%s" % (tipo, quote(ns, safe=""), quote(nome, safe=""))
     if completa:
         base += "@" + quote(completa, safe="")
@@ -72,16 +72,16 @@ def purl(item, campos, gerenciador, os_release):
 
 
 def _quando(epoch):
-    # [AUD-098] utcfromtimestamp e depreciada desde o Python 3.12.
+    # [AUD-098] utcfromtimestamp is deprecated since Python 3.12.
     momento = datetime.datetime.fromtimestamp(float(epoch or 0), datetime.timezone.utc)
     return momento.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def cyclonedx(bloco, host=None, momento=None, serial=None):
     """
-    Documento CycloneDX 1.5 (JSON) do inventario da captura.
+    CycloneDX 1.5 document (JSON) of the capture inventory.
 
-    host: {"hostname", "agent_uuid", "snap_id"} para os metadados.
+    host: {"hostname", "agent_uuid", "snap_id"} for the metadata.
     """
     bloco = bloco or {}
     campos = list(bloco.get("fields") or [])
@@ -145,7 +145,7 @@ def cyclonedx(bloco, host=None, momento=None, serial=None):
 
 
 def _spdxid(texto):
-    """SPDXID so com letras, digitos, '.' e '-'."""
+    """SPDXID only with letters, digits, '.' and '-'."""
     return "".join(c if (c.isalnum() and c.isascii()) or c in ".-" else "-"
                    for c in texto) if hasattr(str, "isascii") else "".join(
         c if (("a" <= c.lower() <= "z") or ("0" <= c <= "9") or c in ".-") else "-"
@@ -153,7 +153,7 @@ def _spdxid(texto):
 
 
 def spdx(bloco, host=None, momento=None, namespace=None):
-    """Documento SPDX 2.3 (JSON) do inventario da captura."""
+    """SPDX 2.3 document (JSON) of the capture inventory."""
     bloco = bloco or {}
     campos = list(bloco.get("fields") or [])
     os_rel = bloco.get("os") or {}
@@ -216,10 +216,10 @@ def spdx(bloco, host=None, momento=None, namespace=None):
 
 def documento_da_captura(data, formato, host=None):
     """
-    [D-040] Documento SBOM (dict) do inventario de pacotes de uma captura, no
-    formato pedido ("cyclonedx" ou "spdx"), ou None quando a captura nao traz o
-    bloco "packages" com itens (agente anterior ao coletor, ou coletor
-    desligado). host vai para os metadados (hostname, agent_uuid, snap_id).
+    [D-040] SBOM document (dict) of the package inventory of a capture, in the
+    requested format ("cyclonedx" or "spdx"), or None when the capture does not carry the
+    "packages" block with items (agent older than the collector, or collector
+    off). host goes to the metadata (hostname, agent_uuid, snap_id).
     """
     bloco = (data or {}).get("packages")
     if not isinstance(bloco, dict) or not bloco.get("items"):

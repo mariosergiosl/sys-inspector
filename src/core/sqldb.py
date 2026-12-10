@@ -4,8 +4,8 @@
 # FILE: src/core/sqldb.py
 # DESCRIPTION: Single point of contact with the database engine.
 #
-#              Every module that keeps state in the database (capturas, fila de
-#              ingestao, pedidos, eventos, registro de execucao, retencao)
+#              Every module that keeps state in the database (captures, ingestion
+#              queue, commands, events, execution record, retention)
 #              opens the connection and asks for anything specific of the
 #              engine through this file. Outside it no module imports sqlite3
 #              or psycopg2.
@@ -47,21 +47,21 @@ try:
     import psycopg2
     import psycopg2.extensions
     import psycopg2.extras
-except ImportError:  # o PostgreSQL e opcional e so do servidor
+except ImportError:  # PostgreSQL is optional and server only
     psycopg2 = None
 
 MOTOR_SQLITE = "sqlite"
 MOTOR_POSTGRESQL = "postgresql"
 
-# Prefixos de destino que indicam PostgreSQL.
+# Destination prefixes that indicate PostgreSQL.
 PREFIXOS_POSTGRESQL = ("postgresql://", "postgres://")
 
-# Tempo de espera por trava, em segundos. Era 30 em cada um dos seis modulos.
+# Lock wait time, in seconds. It was 30 in each of the six modules.
 ESPERA_TRAVA = 30.0
 
-# Excecoes do motor, para os modulos nao dependerem do driver ao tratar
-# duplicidade e falha de esquema. Com o PostgreSQL instalado viram tuplas,
-# que o except e o pytest.raises aceitam do mesmo jeito.
+# Engine exceptions, so modules do not depend on the driver when handling
+# duplicates and schema failures. With PostgreSQL installed they become tuples,
+# which except and pytest.raises accept the same way.
 if psycopg2 is not None:
     ErroDeIntegridade = (sqlite3.IntegrityError, psycopg2.IntegrityError)
     ErroOperacional = (sqlite3.OperationalError, psycopg2.OperationalError,
@@ -72,9 +72,9 @@ else:
     ErroOperacional = sqlite3.OperationalError
     ErroDoBanco = sqlite3.Error
 
-# Tipos e construcoes de DDL que os modulos escrevem por marcador. Os valores
-# sao os do SQLite, que o esquema sempre usou; no PostgreSQL a traducao da DDL
-# (traduzir_ddl) converte estes mesmos tipos.
+# DDL types and constructs the modules write through a placeholder. The values
+# are SQLite's, which the schema always used; on PostgreSQL the DDL translation
+# (traduzir_ddl) converts these same types.
 DDL = {
     MOTOR_SQLITE: {
         "ID_AUTO": "INTEGER PRIMARY KEY AUTOINCREMENT",
@@ -83,11 +83,11 @@ DDL = {
     },
 }
 
-# "Sem limite" num LIMIT ... OFFSET. O SQLite aceita LIMIT -1 e o PostgreSQL
-# nao; o maior inteiro de 64 bits vale nos dois.
+# "No limit" in a LIMIT ... OFFSET. SQLite accepts LIMIT -1 and PostgreSQL
+# does not; the largest 64-bit integer works on both.
 SEM_LIMITE = "9223372036854775807"
 
-# Texto que o CURRENT_TIMESTAMP do SQLite grava: UTC, sem fracao, com espaco.
+# Text SQLite CURRENT_TIMESTAMP writes: UTC, no fraction, with a space.
 AGORA_UTC_PG = "(to_char(timezone('UTC', now()), 'YYYY-MM-DD HH24:MI:SS'))"
 
 _DML = ("INSERT", "UPDATE", "DELETE", "REPLACE")
@@ -95,7 +95,7 @@ _DDL = ("CREATE TABLE", "ALTER TABLE")
 
 
 class MotorIndisponivel(RuntimeError):
-    """O destino pede um motor que esta instalacao nao tem."""
+    """The destination asks for an engine this installation does not have."""
 
 
 # ------------------------------------------------------------------------------
@@ -103,10 +103,10 @@ class MotorIndisponivel(RuntimeError):
 # ------------------------------------------------------------------------------
 def motor_do_destino(destino):
     """
-    Diz qual motor atende este destino.
+    Says which engine serves this destination.
 
-    Um caminho de arquivo (ou ':memory:') e SQLite. Um endereco
-    postgresql:// e PostgreSQL.
+    A file path (or ':memory:') is SQLite. A
+    postgresql:// address is PostgreSQL.
     """
     texto = str(destino or "")
     if texto.lower().startswith(PREFIXOS_POSTGRESQL):
@@ -116,11 +116,11 @@ def motor_do_destino(destino):
 
 def conferir_destino(destino):
     """
-    Recusa o destino cujo motor esta instalacao nao tem. Devolve o motor.
+    Refuses a destination whose engine this installation does not have. Returns the engine.
 
-    Chamado antes de qualquer efeito no disco: sem isto, um endereco
-    postgresql://usuario@host/banco virava pasta e arquivo SQLite com esse
-    nome, criados pelo DatabaseManager ao preparar o diretorio do banco.
+    Called before any effect on disk: without it, a
+    postgresql://user@host/db address became a folder and a SQLite file with that
+    name, created by DatabaseManager while preparing the database directory.
     """
     motor = motor_do_destino(destino)
     if motor == MOTOR_POSTGRESQL and psycopg2 is None:
@@ -134,9 +134,9 @@ def conferir_destino(destino):
 
 def copiar_sqlite(origem, destino):
     """
-    Copia consistente de um banco SQLite, valida com outra conexao gravando.
-    Connection.backup quando existe (Python 3.7 em diante); no 3.6, VACUUM INTO
-    (SQLite 3.27 em diante), que tambem le uma transacao so.
+    Consistent copy of a SQLite database, valid with another connection writing.
+    Connection.backup when it exists (Python 3.7 onwards); on 3.6, VACUUM INTO
+    (SQLite 3.27 onwards), which also reads a single transaction.
     """
     fonte = sqlite3.connect("file:%s?mode=ro" % origem, uri=True)
     try:
@@ -153,7 +153,7 @@ def copiar_sqlite(origem, destino):
 
 
 def conferir_sqlite(caminho):
-    """(integrity_check, capturas ou None) de um banco SQLite, so leitura."""
+    """(integrity_check, captures or None) of a SQLite database, read only."""
     con = sqlite3.connect("file:%s?mode=ro" % caminho, uri=True)
     try:
         integro = con.execute("PRAGMA integrity_check").fetchone()[0]
@@ -168,10 +168,10 @@ def conferir_sqlite(caminho):
 
 def destino_da_config(storage):
     """
-    Destino do banco a partir do bloco storage da configuracao.
+    Database destination from the storage block of the configuration.
 
-    storage.type: postgresql usa storage.postgresql_dsn; qualquer outro valor
-    (inclusive ausente) usa storage.sqlite_path, como sempre foi.
+    storage.type: postgresql uses storage.postgresql_dsn; any other value
+    (including missing) uses storage.sqlite_path, as it always did.
     """
     storage = storage or {}
     if str(storage.get("type", "sqlite")).lower() in ("postgresql", "postgres"):
@@ -188,8 +188,8 @@ def destino_da_config(storage):
 
 def _senhas_do_destino(destino):
     """
-    Senhas presentes no endereco, como escritas e decodificadas: a do
-    usuario:senha@ e a do parametro password= da consulta.
+    Passwords present in the address, as written and decoded: the one of
+    user:password@ and the one of the password= query parameter.
     """
     texto = str(destino or "")
     achadas = set()
@@ -212,11 +212,11 @@ def _senhas_do_destino(destino):
 
 def destino_sem_senha(destino):
     """
-    Destino para mensagem e log, sem senha.
+    Destination for message and log, without the password.
 
-    Tira a senha do usuario:senha@ e o parametro password= da consulta, que o
-    libpq tambem aceita (AUD-084). Desmontado por urlsplit, e nao por corte no
-    ultimo '@': um '@' na consulta deslocava o corte e deixava a senha.
+    Strips the password of user:password@ and the password= query parameter, which
+    libpq also accepts (AUD-084). Split by urlsplit, and not by a cut at the
+    last '@': an '@' in the query shifted the cut and left the password.
     """
     texto = str(destino or "")
     if "://" not in texto:
@@ -234,8 +234,8 @@ def destino_sem_senha(destino):
         if par and par.partition("=")[0].strip().lower() != "password")
     limpo = urlunsplit((partes.scheme, local, partes.path, consulta,
                         partes.fragment))
-    # Rede de seguranca: senha que sobrou em outra parte do texto (endereco
-    # mal formado) nao sai.
+    # Safety net: a password left in another part of the text (malformed
+    # address) does not come out.
     for senha in _senhas_do_destino(texto):
         limpo = limpo.replace(senha, "***")
     return limpo
@@ -243,8 +243,8 @@ def destino_sem_senha(destino):
 
 def ocultar_senha(texto, destino):
     """
-    Mensagem (de erro do libpq, por exemplo) sem a senha do destino: troca o
-    endereco inteiro pela forma sem senha e cada senha restante por ***.
+    Message (a libpq error, for instance) without the destination password: replaces the
+    whole address with the password-free form and each remaining password with ***.
     """
     saida = str(texto).replace(str(destino), destino_sem_senha(destino))
     for senha in _senhas_do_destino(destino):
@@ -252,26 +252,26 @@ def ocultar_senha(texto, destino):
     return saida
 
 
-# Nome antigo, mantido para quem ja o chamava.
+# Old name, kept for whoever already called it.
 _destino_sem_senha = destino_sem_senha
 
 
 def motor_da_conexao(conn):
-    """Motor de uma conexao aberta por conectar()."""
+    """Engine of a connection opened by conectar()."""
     return getattr(conn, "motor", MOTOR_SQLITE)
 
 
 # ------------------------------------------------------------------------------
-# Traducao de SQL para o PostgreSQL
+# SQL translation for PostgreSQL
 # ------------------------------------------------------------------------------
-# Trechos que a traducao nao toca: literal entre aspas simples (com '' dentro),
-# identificador entre aspas duplas, comentario de linha e de bloco.
+# Pieces the translation does not touch: a single-quoted literal (with '' inside),
+# a double-quoted identifier, line and block comments.
 _PROTEGIDO = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/",
                         re.S)
 
 
 def _partes(sql):
-    """Divide o comando em (protegido, texto): literais e comentarios a parte."""
+    """Splits the command into (protected, text): literals and comments apart."""
     pos = 0
     for achado in _PROTEGIDO.finditer(sql):
         if achado.start() > pos:
@@ -283,32 +283,32 @@ def _partes(sql):
 
 
 def _marcadores_do_trecho(texto, protegido):
-    """'%' dobrado em todo lugar; '?' vira '%s' so fora de literal e comentario."""
+    """'%' doubled everywhere; '?' becomes '%s' only outside literals and comments."""
     texto = texto.replace("%", "%%")
     return texto if protegido else texto.replace("?", "%s")
 
 
 def traduzir_marcadores(sql):
     """
-    Troca '?' por '%s' fora de literal e de comentario, e dobra o '%'.
+    Replaces '?' with '%s' outside literals and comments, and doubles '%'.
 
-    O psycopg2 interpreta '%' como inicio de marcador em qualquer parte do
-    texto, inclusive em literal e comentario; um LIKE '%x' do modulo viraria
-    erro de formatacao sem o dobro. Um '?' dentro de comentario ou literal nao
-    e marcador (AUD-088).
+    psycopg2 reads '%' as the start of a placeholder anywhere in the
+    text, including in literals and comments; a LIKE '%x' of a module would become
+    a formatting error without doubling. A '?' inside a comment or literal is not
+    a placeholder (AUD-088).
     """
     return "".join(_marcadores_do_trecho(t, p) for p, t in _partes(sql))
 
 
 def _inicio(sql):
-    """Primeiras palavras do comando, em maiusculas, sem comentario."""
+    """First words of the command, in uppercase, without comments."""
     linhas = [l for l in sql.strip().splitlines()
               if l.strip() and not l.strip().startswith("--")]
     return " ".join(" ".join(linhas).split()).upper()
 
 
 def traduzir_ddl(sql):
-    """Tipos e clausulas do esquema SQLite no equivalente do PostgreSQL."""
+    """Types and clauses of the SQLite schema in their PostgreSQL equivalent."""
     s = re.sub(r"INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT",
                "BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY", sql,
                flags=re.I)
@@ -323,11 +323,11 @@ def traduzir_ddl(sql):
 
 def traduzir(sql):
     """
-    Comando escrito para o SQLite, pronto para o PostgreSQL.
+    Command written for SQLite, ready for PostgreSQL.
 
-    Tipos de DDL e CURRENT_TIMESTAMP sao trocados so fora de literal e de
-    comentario: o texto 'REAL' ou 'CURRENT_TIMESTAMP' gravado como valor
-    continua igual (AUD-088).
+    DDL types and CURRENT_TIMESTAMP are replaced only outside literals and
+    comments: the text 'REAL' or 'CURRENT_TIMESTAMP' stored as a value
+    stays the same (AUD-088).
     """
     eh_ddl = _inicio(sql).startswith(_DDL)
     saida = []
@@ -342,10 +342,10 @@ def traduzir(sql):
 
 
 # ------------------------------------------------------------------------------
-# Conexao PostgreSQL com o comportamento da conexao sqlite3
+# PostgreSQL connection with the behavior of the sqlite3 connection
 # ------------------------------------------------------------------------------
 def _numerico(valor, cursor):
-    """NUMERIC do PostgreSQL como int ou float, como o SQLite devolve."""
+    """PostgreSQL NUMERIC as int or float, as SQLite returns it."""
     if valor is None:
         return None
     if "." in valor or "e" in valor.lower():
@@ -354,16 +354,16 @@ def _numerico(valor, cursor):
 
 
 class _CursorPg(object):
-    """Resultado de um comando, com a interface usada do cursor sqlite3."""
+    """Result of a command, with the interface used from the sqlite3 cursor."""
 
     def __init__(self, cursor, lastrowid=None):
         self._cur = cursor
         self.lastrowid = lastrowid
         self.rowcount = cursor.rowcount if cursor is not None else -1
         self._descricao = cursor.description if cursor is not None else None
-        # Comando sem resultado (INSERT, UPDATE, DDL): o cursor fecha ja. Antes
-        # nenhum era fechado, e um laco de gravacao (EventStore.add) acumulava
-        # cursores abertos ate a conexao fechar (AUD-086).
+        # Command without a result (INSERT, UPDATE, DDL): the cursor closes at once. Before,
+        # none was closed, and a write loop (EventStore.add) piled up
+        # open cursors until the connection closed (AUD-086).
         if cursor is not None and self._descricao is None:
             cursor.close()
             self._cur = None
@@ -397,7 +397,7 @@ class _CursorPg(object):
 
 
 class ConexaoPg(object):
-    """Conexao PostgreSQL que se comporta como a sqlite3 que os modulos usam."""
+    """PostgreSQL connection that behaves like the sqlite3 one the modules use."""
 
     motor = MOTOR_POSTGRESQL
 
@@ -429,8 +429,8 @@ class ConexaoPg(object):
             cur.execute(texto, args)
         except Exception as erro:
             cur.close()
-            # Com a conexao caida, o ROLLBACK TO tambem falha; o erro que vale
-            # e o do comando, nao o da limpeza (AUD-086).
+            # With the connection down, ROLLBACK TO also fails; the error that counts
+            # is the command one, not the cleanup one (AUD-086).
             try:
                 self._cru("ROLLBACK TO SAVEPOINT si_comando")
                 self._cru("RELEASE SAVEPOINT si_comando")
@@ -442,21 +442,21 @@ class ConexaoPg(object):
 
     def ler_em_lotes(self, sql, parametros=(), pagina=500):
         """
-        Linhas de uma consulta em lotes de `pagina`, por cursor no servidor:
-        a memoria do processo guarda um lote por vez, nunca a tabela inteira
-        (o cursor comum do psycopg2 traz o resultado todo na execucao).
+        Rows of a query in batches of `pagina`, through a server-side cursor:
+        process memory keeps one batch at a time, never the whole table
+        (the plain psycopg2 cursor brings the whole result on execution).
         """
         texto = traduzir(sql)
         args = tuple(parametros) if parametros is not None else ()
         propria = not self._em_transacao
         if propria:
-            # O cursor nomeado precisa de transacao; fora da nossa, a do
-            # proprio psycopg2, desligando o autocommit so durante a leitura.
+            # A named cursor needs a transaction; outside ours, psycopg2's
+            # own, turning autocommit off only during the read.
             self._c.autocommit = False
         cur = None
         try:
-            # Dentro do try: se a criacao do cursor falhar, o finally ainda
-            # devolve o autocommit (antes a conexao ficava fora dele).
+            # Inside the try: if creating the cursor fails, the finally still
+            # restores autocommit (before, the connection stayed outside it).
             cur = self._c.cursor(name="si_lote_%d" % id(self),
                                  cursor_factory=psycopg2.extras.DictCursor,
                                  withhold=not propria)
@@ -468,8 +468,8 @@ class ConexaoPg(object):
                     break
                 yield lote
         finally:
-            # Limpeza que falha (conexao caida) nao substitui o erro da
-            # leitura, e o autocommit volta em qualquer caso.
+            # A cleanup that fails (connection down) does not replace the read
+            # error, and autocommit comes back in any case.
             try:
                 if cur is not None:
                     cur.close()
@@ -493,26 +493,26 @@ class ConexaoPg(object):
 
     def inserir_lote(self, sql, linhas, pagina=500):
         """
-        Grava muitas linhas numa transacao so, sem ponto de salvamento por
-        linha: qualquer falha desfaz o lote inteiro. Uso da ferramenta de
-        copia, onde a carga e tudo ou nada.
+        Writes many rows in a single transaction, without a savepoint per
+        row: any failure undoes the whole batch. Used by the copy
+        tool, where the load is all or nothing.
         """
         if not self._em_transacao:
             self._cru("BEGIN")
             self._em_transacao = True
         cur = None
         try:
-            # [AUD-098] O cursor nasce dentro do try: com a conexao caida, a
-            # falha dele tambem desfaz a transacao aberta acima.
+            # [AUD-098] The cursor is born inside the try: with the connection down, its
+            # failure also undoes the transaction opened above.
             cur = self._c.cursor()
-            # Gerador, e nao lista: as linhas passam uma pagina por vez, sem
-            # uma segunda copia do lote inteiro na memoria (AUD-083).
+            # A generator, not a list: rows pass one page at a time, without
+            # a second copy of the whole batch in memory (AUD-083).
             psycopg2.extras.execute_batch(cur, traduzir(sql),
                                           (tuple(l) for l in linhas),
                                           page_size=pagina)
         except Exception as erro:
-            # Com a conexao caida o ROLLBACK tambem falha; o erro que vale e o
-            # da gravacao.
+            # With the connection down ROLLBACK also fails; the error that counts is the
+            # write one.
             try:
                 self.rollback()
             except Exception:
@@ -539,29 +539,29 @@ class ConexaoPg(object):
         try:
             self.rollback()
         except Exception:
-            # Conexao ja caida: o ROLLBACK falha, mas fechar e o que importa, e
-            # uma excecao aqui, dentro do closing(), esconderia a original.
+            # Connection already down: ROLLBACK fails, but closing is what matters, and
+            # an exception here, inside closing(), would hide the original.
             self._em_transacao = False
         finally:
             self._c.close()
 
 
 # ------------------------------------------------------------------------------
-# API usada pelos modulos
+# API used by the modules
 # ------------------------------------------------------------------------------
 def conectar(destino):
     """
-    Abre uma conexao com o banco do destino.
+    Opens a connection to the destination database.
 
-    A linha devolvida aceita acesso por nome de coluna e por posicao, como o
-    sqlite3.Row que todos os modulos ja usavam.
+    The returned row allows access by column name and by position, like the
+    sqlite3.Row all modules already used.
     """
     motor = conferir_destino(destino)
     if motor == MOTOR_POSTGRESQL:
         try:
             bruta = psycopg2.connect(destino, connect_timeout=int(ESPERA_TRAVA))
         except psycopg2.Error as exc:
-            # A mensagem do libpq pode repetir o endereco, ou parte dele.
+            # The libpq message may repeat the address, or part of it.
             raise MotorIndisponivel("conexao com %s falhou: %s" % (
                 destino_sem_senha(destino), ocultar_senha(exc, destino)))
         return ConexaoPg(bruta)
@@ -572,12 +572,12 @@ def conectar(destino):
 
 def preparar(conn):
     """
-    Ajustes do motor feitos uma vez, na criacao do esquema.
+    Engine settings made once, when the schema is created.
 
-    No SQLite: diario WAL (leitores nao bloqueiam o gravador) e sincronizacao
-    NORMAL. Feito so na inicializacao, nunca a cada conexao, porque trocar o
-    modo do diario pede trava exclusiva (v0.90.02). O PostgreSQL nao precisa
-    de ajuste equivalente.
+    On SQLite: WAL journal (readers do not block the writer) and NORMAL
+    synchronization. Done only at initialization, never on every connection, because changing the
+    journal mode asks for an exclusive lock. PostgreSQL needs no
+    equivalent setting.
     """
     if motor_da_conexao(conn) != MOTOR_SQLITE:
         return
@@ -587,15 +587,15 @@ def preparar(conn):
 
 def travar_para_escrita(conn, tabela):
     """
-    Abre a transacao ja com a trava de escrita, antes das leituras que decidem
-    a gravacao (conferir duplicata e teto, escolher o que entregar). Sem isto
-    a transacao so comecava no primeiro INSERT ou UPDATE, e dois pedidos
-    simultaneos passavam ambos pela conferencia (AUD-030).
+    Opens the transaction already holding the write lock, before the reads that decide
+    the write (checking duplicate and ceiling, choosing what to deliver). Without it
+    the transaction only began at the first INSERT or UPDATE, and two simultaneous
+    requests both passed the check (AUD-030).
 
-    SQLite: BEGIN IMMEDIATE, que trava o banco para outros gravadores e deixa
-    os leitores seguirem. PostgreSQL: trava da tabela no modo SHARE ROW
-    EXCLUSIVE, que conflita consigo mesmo e nao bloqueia SELECT; solta no
-    COMMIT ou ROLLBACK.
+    SQLite: BEGIN IMMEDIATE, which locks the database for other writers and lets
+    readers go on. PostgreSQL: a table lock in SHARE ROW
+    EXCLUSIVE mode, which conflicts with itself and does not block SELECT; released on
+    COMMIT or ROLLBACK.
     """
     _nome_valido(tabela, "tabela")
     if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
@@ -610,21 +610,21 @@ def travar_para_escrita(conn, tabela):
 
 def ddl(texto, motor=MOTOR_SQLITE):
     """
-    Troca os marcadores {ID_AUTO}, {DATA_HORA} e {LOGICO} pelo tipo do motor.
+    Replaces the {ID_AUTO}, {DATA_HORA} and {LOGICO} placeholders with the engine type.
 
-    Marcador desconhecido levanta KeyError: um esquema com marcador errado nao
-    pode ser gravado em silencio. No PostgreSQL o texto sai com os tipos do
-    SQLite e a conexao o traduz (traduzir_ddl).
+    An unknown placeholder raises KeyError: a schema with a wrong placeholder cannot
+    be written silently. On PostgreSQL the text comes out with the SQLite
+    types and the connection translates it (traduzir_ddl).
     """
     return texto.format(**DDL[MOTOR_SQLITE])
 
 
 def inserir(conn, sql, parametros=(), coluna_id="id"):
     """
-    Executa um INSERT e devolve o id da linha criada.
+    Runs an INSERT and returns the id of the created row.
 
-    No SQLite e o lastrowid do cursor; o PostgreSQL nao tem lastrowid e
-    responde com RETURNING.
+    On SQLite it is the cursor lastrowid; PostgreSQL has no lastrowid and
+    answers with RETURNING.
     """
     if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
         if not coluna_id.replace("_", "").isalnum():
@@ -642,7 +642,7 @@ def _nome_valido(nome, oque):
 
 
 def colunas(conn, tabela):
-    """Nomes das colunas de uma tabela, em minusculas."""
+    """Column names of a table, in lowercase."""
     _nome_valido(tabela, "tabela")
     if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
         return {linha[0].lower() for linha in conn.execute(
@@ -654,7 +654,7 @@ def colunas(conn, tabela):
 
 
 def tabelas(conn):
-    """Nomes das tabelas do banco, em minusculas."""
+    """Table names of the database, in lowercase."""
     if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
         return {l[0].lower() for l in conn.execute(
             "SELECT table_name FROM information_schema.tables "
@@ -666,14 +666,14 @@ def tabelas(conn):
 
 def adicionar_coluna(conn, tabela, coluna, tipo):
     """
-    Acrescenta a coluna se ela ainda nao existe. Devolve se acrescentou.
+    Adds the column if it does not exist yet. Returns whether it added it.
 
-    Antes cada modulo tentava o ALTER e engolia o erro de coluna repetida. Com
-    a conferencia antes, o ALTER so roda quando falta a coluna: nenhum erro
-    esperado no caminho normal, e um erro de outra natureza (disco cheio, banco
-    somente leitura) deixa de ser confundido com "ja existe". No PostgreSQL
-    isso importa ainda mais, porque um erro dentro da transacao invalida o
-    resto dela.
+    Before, each module tried the ALTER and swallowed the duplicate column error. With
+    the check first, the ALTER only runs when the column is missing: no expected
+    error on the normal path, and an error of another nature (full disk, read-only
+    database) is no longer mistaken for "already exists". On PostgreSQL
+    that matters even more, because an error inside the transaction invalidates the
+    rest of it.
     """
     _nome_valido(coluna, "coluna")
     if coluna.lower() in colunas(conn, tabela):
@@ -684,11 +684,11 @@ def adicionar_coluna(conn, tabela, coluna, tipo):
 
 def tamanho(conn):
     """
-    Tamanho do banco em bytes: (ocupado, recuperavel).
+    Database size in bytes: (used, recoverable).
 
-    No SQLite o recuperavel e o das paginas livres, que so voltam ao disco com
-    compactar(). No PostgreSQL o ocupado e o pg_database_size, e o recuperavel
-    nao tem medida direta equivalente: fica 0.
+    On SQLite the recoverable part is that of the free pages, which only go back to disk with
+    compactar(). On PostgreSQL the used part is pg_database_size, and the recoverable
+    part has no direct equivalent measure: it stays 0.
     """
     if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
         ocupado = conn.execute(
@@ -701,15 +701,15 @@ def tamanho(conn):
 
 
 def compactar(conn):
-    """Devolve ao sistema o espaco das linhas removidas (VACUUM)."""
+    """Gives the space of the removed rows back to the system (VACUUM)."""
     conn.execute("VACUUM")
 
 
 def ler_em_lotes(conn, sql, parametros=(), pagina=500):
     """
-    Linhas de uma consulta em lotes de `pagina`, sem trazer a tabela inteira
-    para a memoria do processo (AUD-083). No SQLite, fetchmany do cursor; no
-    PostgreSQL, cursor no servidor.
+    Rows of a query in batches of `pagina`, without bringing the whole table
+    into process memory (AUD-083). On SQLite, the cursor fetchmany; on
+    PostgreSQL, a server-side cursor.
     """
     if motor_da_conexao(conn) == MOTOR_POSTGRESQL:
         for lote in conn.ler_em_lotes(sql, parametros, pagina):
@@ -725,8 +725,8 @@ def ler_em_lotes(conn, sql, parametros=(), pagina=500):
 
 def acertar_sequencia(conn, tabela, coluna="id"):
     """
-    Depois de gravar ids explicitos, faz o proximo id automatico vir depois
-    do maior existente. So o PostgreSQL precisa: o SQLite parte do maior id.
+    After writing explicit ids, makes the next automatic id come after
+    the largest existing one. Only PostgreSQL needs it: SQLite starts from the largest id.
     """
     if motor_da_conexao(conn) != MOTOR_POSTGRESQL:
         return

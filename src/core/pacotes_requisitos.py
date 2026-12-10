@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/pacotes_requisitos.py
-# DESCRIPTION: O que precisa estar instalado no host para cada coleta ou
-#              cenario que depende de ferramenta externa, e o comando que
-#              instala, por familia de distribuicao. Uma fonte so para o
-#              motivo que o agente devolve, a tela Conformidade e a tela
-#              Capabilities: a tela diz o que falta, onde e como resolver.
+# DESCRIPTION: What must be installed on the host for each collection or
+#              scenario that depends on an external tool, and the command that
+#              installs it, per distribution family. A single source for the
+#              reason the agent returns, the Compliance screen and the
+#              Capabilities screen: the screen says what is missing, where and how to solve it.
 #
-#              Nomes de pacote conferidos em 2026-12-04 nos repositorios das
-#              VMs do laboratorio (openSUSE Leap 15.6, Debian 13, Ubuntu 24.04,
+#              Package names checked on 2026-12-04 in the repositories of the
+#              lab VMs (openSUSE Leap 15.6, Debian 13, Ubuntu 24.04,
 #              Rocky 9.9, Fedora 45, Amazon Linux 2023, Oracle Linux 9.5,
-#              AlmaLinux 10.3), por instalacao ou por consulta ao repositorio.
-#              Compativel com Python 3.6.
+#              AlmaLinux 10.3), by installation or by querying the repository.
+#              Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -27,8 +27,8 @@ UBUNTU = "ubuntu"
 INSTALADOR = {SUSE: "zypper install", RPM: "dnf install", DEBIAN: "apt install",
               UBUNTU: "apt install"}
 
-# item -> (para que serve, {familia: pacotes}). Familia ausente: o pacote nao
-# existe nos repositorios dela.
+# item -> (what it is for, {family: packages}). Family missing: the package does not
+# exist in its repositories.
 REQUISITOS = {
     "oscap": ("avaliacao de conformidade (OpenSCAP)",
               {SUSE: "openscap-utils", RPM: "openscap-scanner",
@@ -57,8 +57,8 @@ REQUISITOS = {
                 {SUSE: "python3", RPM: "python3", DEBIAN: "python3", UBUNTU: "python3"}),
 }
 
-# Excecoes medidas em 2026-12-04: o pacote nao existe nos repositorios
-# habilitados daquela distribuicao. (item, palavra no nome da distribuicao, frase)
+# Exceptions measured on 2026-12-04: the package does not exist in the enabled
+# repositories of that distribution. (item, word in the distribution name, sentence)
 SEM_PACOTE = (
     ("podman", "amzn", "o Amazon Linux 2023 nao publica o podman"),
     ("yara", "amzn", "o Amazon Linux 2023 nao publica o python3-yara"),
@@ -70,7 +70,7 @@ SEM_PACOTE = (
 
 
 def familia(texto):
-    """Familia de pacotes a partir do ID do os-release ou do nome da distribuicao."""
+    """Package family from the os-release ID or the distribution name."""
     t = (texto or "").lower()
     if "suse" in t or t.startswith("sle") or "sles" in t:
         return SUSE
@@ -92,17 +92,17 @@ def _sem_pacote(item, texto):
 
 def instrucao(item, texto_distro):
     """
-    Frase com o pacote e o comando que instala o item nesta distribuicao, ou o
-    motivo de nao haver pacote. Distribuicao desconhecida: lista os nomes por
-    familia, para quem instala escolher.
+    Sentence with the package and the command that installs the item on this distribution, or the
+    reason there is no package. Unknown distribution: lists the names per
+    family, for the installer to choose.
     """
-    # [AUD-215] Frase no idioma do pedido (o agente, sem pedido, fica em pt).
+    # [AUD-215] Sentence in the request language (the agent, with no request, stays in pt).
     from src.core.i18n import t, traduzir_frase
     uso, pacotes = REQUISITOS.get(item, (item, {}))
     uso = t(uso)
     excecao = _sem_pacote(item, texto_distro)
     if excecao:
-        # [AUD-221] A chave do catalogo e a frase inteira ("yara: <motivo>.").
+        # [AUD-221] The catalogue key is the whole sentence ("yara: <motivo>.").
         return traduzir_frase("%s: %s." % (item, excecao))
     fam = familia(texto_distro)
     if fam and pacotes.get(fam):

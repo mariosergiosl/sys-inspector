@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/metricas.py
-# DESCRIPTION: Metricas de saude do servidor, numa lista so que alimenta a rota
-#              /metrics (formato de texto do Prometheus, lido tambem pelo
-#              receptor prometheus do OpenTelemetry Collector) e a tela Saude
-#              do painel. Cada leitura falha sozinha: a metrica some e as
-#              demais saem.
+# DESCRIPTION: Server health metrics, in a single list that feeds the
+#              /metrics route (Prometheus text format, also read by the
+#              prometheus receiver of the OpenTelemetry Collector) and the Health screen
+#              of the panel. Each read fails alone: the metric goes missing and the
+#              others come out.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -23,7 +23,7 @@ SEVERIDADES = ("Critical", "High", "Medium", "Low", "Info")
 
 
 class Metrica(object):
-    """Uma serie: nome, tipo (gauge ou counter), ajuda, rotulos e valor."""
+    """One series: name, type (gauge or counter), help, labels and value."""
 
     def __init__(self, nome, tipo, ajuda, valor, rotulos=None):
         self.nome = PREFIXO + nome
@@ -34,7 +34,7 @@ class Metrica(object):
 
 
 def _escapa(valor):
-    """Valor de rotulo no formato de texto: barra, aspas e quebra escapadas."""
+    """Label value in the text format: backslash, quotes and line break escaped."""
     return (str(valor).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
             .replace("\r", "\\r"))
 
@@ -48,7 +48,7 @@ def _numero(valor):
 
 
 def texto_prometheus(metricas):
-    """Lista de Metrica no formato de exposicao de texto (HELP e TYPE uma vez)."""
+    """List of Metrica in the text exposition format (HELP and TYPE once)."""
     linhas, vistos = [], set()
     for m in metricas:
         if m.nome not in vistos:
@@ -62,14 +62,14 @@ def texto_prometheus(metricas):
 
 
 def _agente_ativo(agente, agora, epoch_do_last_seen):
-    """Mesma regra da tela Hosts: dois ciclos informados, ou 90 s sem ciclo."""
+    """Same rule as the Hosts screen: two reported cycles, or 90 s without a cycle."""
     idade = agora - epoch_do_last_seen(agente.get("last_seen"))
     ciclo = int(agente.get("cycle_seconds") or 0)
     return idade, (idade < ciclo * 2) if ciclo else (idade < 90)
 
 
 def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
-    """Metricas do servidor agora. Leitura que falha so tira a propria metrica."""
+    """Server metrics now. A read that fails only removes its own metric."""
     agora = time.time() if agora is None else agora
     saida = [Metrica("build_info", "gauge", "Versao do servidor.", 1, {"version": versao})]
     inicio = getattr(controller, "inicio", None)

@@ -2,30 +2,30 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/scap.py
-# DESCRIPTION: Conformidade pelo OpenSCAP (C-060 a C-066).
+# DESCRIPTION: Compliance through OpenSCAP (C-060 to C-066).
 #
-#              No agente: roda o oscap sob pedido do painel (nunca a cada
-#              captura), com o conteudo SCAP instalado no host
-#              (scap-security-guide), guarda o ARF comprimido no proprio host
-#              com o SHA-256 e manda na captura so o resultado por regra, o
-#              script de correcao que o PROPRIO OpenSCAP gera (oferecido para
-#              baixar, nunca executado: D-050) e o cruzamento das regras
-#              violadas com o que a captura observou em execucao (C-066).
+#              On the agent: runs oscap on request from the panel (never on every
+#              capture), with the SCAP content installed on the host
+#              (scap-security-guide), keeps the compressed ARF on the host itself
+#              with its SHA-256 and sends in the capture only the per-rule result, the
+#              remediation script that OpenSCAP ITSELF generates (offered for
+#              download, never run: D-050) and the crossing of the violated
+#              rules with what the capture observed running (C-066).
 #
-#              O ARF de um perfil tem de 7 a 23 MB (medido na .161 em
-#              2026-12-01): transporta-lo em cada captura passaria da fronteira
-#              de aquisicao (D-032). O hash identifica o ARF guardado; quem
-#              precisar dele busca no host.
+#              The ARF of a profile is 7 to 23 MB (measured on .161 on
+#              2026-12-01): carrying it in every capture would cross the acquisition
+#              boundary (D-032). The hash identifies the stored ARF; whoever
+#              needs it fetches it from the host.
 #
-#              No servidor: guarda cada rodada (ScapStore) para medir a deriva
-#              entre rodadas do mesmo perfil (C-065).
+#              On the server: keeps each run (ScapStore) to measure the drift
+#              between runs of the same profile (C-065).
 #
-#              Interface medida, nao suposta (2026-12-01, .161, oscap 1.3.6,
-#              scap-security-guide 0.1.80): o oscap devolve 0 quando tudo passa
-#              ou nao se aplica, 2 quando alguma regra falha e 1 em erro; o
-#              datastream do SLE 15 referencia o OVAL de patches da SUSE como
-#              recurso remoto, que o oscap pula sem --fetch-remote-resources e
-#              avisa na saida de erro.
+#              Interface measured, not assumed (2026-12-01, .161, oscap 1.3.6,
+#              scap-security-guide 0.1.80): oscap returns 0 when everything passes
+#              or does not apply, 2 when some rule fails and 1 on error; the
+#              SLE 15 datastream references the SUSE patches OVAL as a
+#              remote resource, which oscap skips without --fetch-remote-resources and
+#              warns about on standard error.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -49,10 +49,10 @@ LOG = logging.getLogger("Scap")
 
 DIR_SSG = "/usr/share/xml/scap/ssg/content"
 PERFIL_PADRAO = "standard"
-# [Rodada 44] Pedido com o perfil padrao que o conteudo do host nao traz (o
-# conteudo do RHEL 9 e 10, Alma e Rocky, nao tem 'standard'): o agente usa o
-# primeiro desta lista que existir, e grava qual foi pedido. Perfil escolhido
-# na tela (diferente do padrao) continua recusado com a lista dos disponiveis.
+# Request with the default profile the host content does not carry (the
+# RHEL 9 and 10, Alma and Rocky content has no 'standard'): the agent uses the
+# first of this list that exists, and records which one was requested. A profile chosen
+# on the screen (other than the default) is still refused with the list of the available ones.
 PERFIS_DE_RESERVA = ("standard", "cis_server_l1", "cis_level1_server", "cis", "pci-dss", "pci-dss-4")
 PREFIXO_PERFIL = "xccdf_org.ssgproject.content_profile_"
 PREFIXO_REGRA = "xccdf_org.ssgproject.content_rule_"
@@ -76,7 +76,7 @@ SEVERIDADES = ("high", "medium", "low", "unknown")
 # CONTEUDO E PERFIS (C-060, C-061)
 # ------------------------------------------------------------------------------
 def ler_os_release(caminho="/etc/os-release"):
-    """Campos de /etc/os-release em minusculas, sem aspas."""
+    """/etc/os-release fields in lowercase, without quotes."""
     campos = {}
     try:
         with open(caminho) as arq:
@@ -90,7 +90,7 @@ def ler_os_release(caminho="/etc/os-release"):
 
 
 def candidatos_de_datastream(os_release):
-    """Nomes ssg-<produto>-ds.xml, na ordem de preferencia, para a distribuicao."""
+    """ssg-<product>-ds.xml names, in order of preference, for the distribution."""
     ident = (os_release.get("id") or "").lower()
     versao = os_release.get("version_id") or ""
     maior = versao.split(".")[0]
@@ -103,7 +103,7 @@ def candidatos_de_datastream(os_release):
     elif ident == "ubuntu":
         nomes = ["ubuntu%s" % versao.replace(".", "")]
     elif ident == "rocky":
-        # O scap-security-guide do Rocky publica 'ssg-rl9-ds.xml' (medido no Rocky 9.9).
+        # Rocky's scap-security-guide publishes 'ssg-rl9-ds.xml' (measured on Rocky 9.9).
         nomes = ["rl%s" % maior, "rocky%s" % maior, "rocky"]
     elif ident == "amzn":
         # Amazon Linux 2023: 'ssg-al2023-ds.xml' (medido em 2026-12-04).
@@ -116,7 +116,7 @@ def candidatos_de_datastream(os_release):
 
 
 def conteudo_do_host(os_release=None, dir_ssg=DIR_SSG):
-    """Arquivos de conteudo que o agente procura e os que a pasta tem."""
+    """Content files the agent looks for and those the folder has."""
     os_release = os_release if os_release is not None else ler_os_release()
     try:
         presentes = sorted(n for n in os.listdir(dir_ssg) if n.endswith("-ds.xml"))
@@ -126,10 +126,10 @@ def conteudo_do_host(os_release=None, dir_ssg=DIR_SSG):
             "pasta": dir_ssg}
 
 
-# [F-480] Motivos e instrucoes que o agente grava: molde (chave do catalogo,
-# em portugues sem acento) e partes, ao lado do texto montado. O servidor monta
-# no idioma do pedido (textos_do_agente.no_idioma); o texto montado continua o
-# mesmo de antes, e a captura antiga casa com o molde pelo catalogo.
+# [F-480] Reasons and instructions the agent stores: template (catalogue key,
+# in Portuguese without accents) and parts, next to the built text. The server builds
+# it in the request language (textos_do_agente.no_idioma); the built text stays the
+# same as before, and an old capture matches the template through the catalogue.
 MOTIVO_SEM_OSCAP = "oscap ausente no host (comando nao encontrado no PATH)"
 MOTIVO_SEM_CONTEUDO_OUTROS = ("conteudo SCAP ausente: nenhum de %s em %s; presentes, de outras "
                               "versoes ou distribuicoes: %s")
@@ -155,7 +155,7 @@ INSTRUCAO_SEM_CONTEUDO_DA_VERSAO_NENHUM = INSTRUCAO_SEM_CONTEUDO_DA_VERSAO.repla
 
 
 def _partes_sem_conteudo(esperados, presentes, dir_ssg):
-    """Molde e partes da instrucao de conteudo instalado sem o arquivo desta versao."""
+    """Template and parts of the instruction for content installed without the file of this version."""
     if esperados:
         return INSTRUCAO_SEM_CONTEUDO_DA_VERSAO, [", ".join(esperados), dir_ssg, ", ".join(presentes)]
     return INSTRUCAO_SEM_CONTEUDO_DA_VERSAO_NENHUM, [dir_ssg, ", ".join(presentes)]
@@ -163,10 +163,10 @@ def _partes_sem_conteudo(esperados, presentes, dir_ssg):
 
 def sem_conteudo_da_versao(esperados, presentes, dir_ssg=DIR_SSG):
     """
-    Frase para o caso em que o pacote de conteudo esta instalado mas nao traz o
-    arquivo desta versao da distribuicao (Debian 13 com ssg-debian 0.1.76, que
-    traz so Debian 11 e 12, medido em 2026-12-04): reinstalar nao resolve.
-    [F-480] No idioma do pedido (o agente, sem pedido, fica em portugues).
+    Sentence for the case where the content package is installed but does not carry the
+    file of this distribution version (Debian 13 with ssg-debian 0.1.76, which
+    carries only Debian 11 and 12, measured on 2026-12-04): reinstalling does not help.
+    [F-480] In the request language (the agent, with no request, stays in Portuguese).
     """
     from src.core.i18n import t
     molde, partes = _partes_sem_conteudo(esperados, presentes, dir_ssg)
@@ -174,14 +174,14 @@ def sem_conteudo_da_versao(esperados, presentes, dir_ssg=DIR_SSG):
 
 
 def _motivo(bloco, molde, *partes):
-    """[F-480] Grava o motivo montado e, ao lado, o molde e as partes."""
+    """[F-480] Stores the built reason and, next to it, the template and the parts."""
     from src.core.textos_do_agente import gravar
     gravar(bloco, "motivo", molde, *partes)
     return bloco
 
 
 def datastream_do_host(os_release, dir_ssg=DIR_SSG):
-    """Caminho do datastream do host, ou None quando o conteudo nao esta instalado."""
+    """Path of the host datastream, or None when the content is not installed."""
     for nome in candidatos_de_datastream(os_release):
         caminho = os.path.join(dir_ssg, nome)
         if os.path.isfile(caminho):
@@ -190,7 +190,7 @@ def datastream_do_host(os_release, dir_ssg=DIR_SSG):
 
 
 def ler_perfis(saida):
-    """[(id, titulo)] da saida de 'oscap info --profiles'."""
+    """[(id, title)] of the output of 'oscap info --profiles'."""
     perfis = []
     for linha in (saida or "").splitlines():
         ident, sep, titulo = linha.partition(":")
@@ -200,7 +200,7 @@ def ler_perfis(saida):
 
 
 def resolver_perfil(pedido, perfis):
-    """Id completo do perfil pedido (aceita o nome curto, como 'stig'), ou None."""
+    """Full id of the requested profile (accepts the short name, like 'stig'), or None."""
     pedido = (pedido or PERFIL_PADRAO).strip()
     if not _PERFIL_VALIDO.match(pedido):
         return None
@@ -212,7 +212,7 @@ def resolver_perfil(pedido, perfis):
 
 
 def perfil_de_reserva(perfis):
-    """Id completo do primeiro perfil de PERFIS_DE_RESERVA presente no conteudo, ou None."""
+    """Full id of the first profile of PERFIS_DE_RESERVA present in the content, or None."""
     for nome in PERFIS_DE_RESERVA:
         achado = resolver_perfil(nome, perfis)
         if achado:
@@ -221,7 +221,7 @@ def perfil_de_reserva(perfis):
 
 
 def nome_curto(ident, prefixo):
-    """Id sem o prefixo do projeto SSG."""
+    """Id without the SSG project prefix."""
     return ident[len(prefixo):] if ident and ident.startswith(prefixo) else (ident or "")
 
 
@@ -229,11 +229,11 @@ def nome_curto(ident, prefixo):
 # EXECUCAO
 # ------------------------------------------------------------------------------
 def _rodar(cmd, timeout):
-    """(rc, stdout, stderr), com prioridade baixa; mata e recolhe no tempo esgotado."""
+    """(rc, stdout, stderr), with low priority; kills and reaps on timeout."""
     if shutil.which("nice"):
         cmd = ["nice", "-n", "10"] + list(cmd)
-    # [AUD-136] Grupo de processos proprio: no tempo esgotado o sinal vai ao
-    # grupo inteiro (o oscap e as sondas que ele abriu), nao so ao primeiro.
+    # [AUD-136] Its own process group: on timeout the signal goes to the
+    # whole group (oscap and the probes it opened), not only to the first.
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             universal_newlines=True, start_new_session=True)
     try:
@@ -276,8 +276,8 @@ def _config(config):
 
 def _guardar_arf(arf, pasta_dados, perfil_curto, manter):
     """
-    ARF comprimido em <pasta_dados>/scap/, mantidos os 'manter' mais recentes.
-    Devolve (caminho, sha256 do comprimido) ou (None, None) com manter=0.
+    Compressed ARF in <pasta_dados>/scap/, keeping the 'manter' most recent ones.
+    Returns (path, sha256 of the compressed file) or (None, None) with manter=0.
     """
     if manter <= 0 or not pasta_dados:
         return None, None
@@ -286,8 +286,8 @@ def _guardar_arf(arf, pasta_dados, perfil_curto, manter):
     nome = "%s-%s.arf.xml.xz" % (time.strftime("%Y%m%dT%H%M%S"),
                                  re.sub(r"[^A-Za-z0-9_.-]", "_", perfil_curto))
     destino = os.path.join(destino_dir, nome)
-    # [AUD-140] Criado aqui, 0600, sem seguir link plantado com o mesmo nome:
-    # o lzma.open por caminho abria o que estivesse no lugar.
+    # [AUD-140] Created here, 0600, without following a link planted with the same name:
+    # lzma.open by path opened whatever was in its place.
     fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
                  0o600)
     with open(arf, "rb") as origem, os.fdopen(fd, "wb") as bruto, \
@@ -303,7 +303,7 @@ def _guardar_arf(arf, pasta_dados, perfil_curto, manter):
 
 
 def _ler_correcao(caminho):
-    """Texto do script gerado pelo OpenSCAP, com teto declarado."""
+    """Text of the script generated by OpenSCAP, with a declared ceiling."""
     tamanho = os.path.getsize(caminho)
     with open(caminho, "rb") as arq:
         bruto = arq.read(TETO_CORRECAO)
@@ -314,7 +314,7 @@ def _ler_correcao(caminho):
 
 
 def _soltar(elem, pilha):
-    """Limpa o elemento e o tira do pai (iterparse com pilha de abertos)."""
+    """Clears the element and removes it from the parent (iterparse with a stack of open ones)."""
     elem.clear()
     if pilha:
         try:
@@ -325,8 +325,8 @@ def _soltar(elem, pilha):
 
 def ler_arf(caminho):
     """
-    Resultado por regra do ARF (C-063): {regras, contagem, inicio, fim,
-    pontuacao}. Lido aos pedacos (iterparse): o ARF passa de 20 MB.
+    Per-rule result of the ARF (C-063): {rules, count, start, end,
+    score}. Read in pieces (iterparse): the ARF goes past 20 MB.
     """
     titulos, idents, regras = {}, {}, []
     inicio = fim = pontuacao = None
@@ -335,8 +335,8 @@ def ler_arf(caminho):
         return "{%s}%s" % (NS_XCCDF, nome)
     pilha = []
     for evento, elem in ET.iterparse(caminho, events=("start", "end")):
-        # [AUD-136] O pai continua guardando o filho limpo; sem tirar o filho
-        # do pai, o ARF inteiro (7 a 23 MB) ficava na memoria.
+        # [AUD-136] The parent keeps holding the cleared child; without removing the child
+        # from the parent, the whole ARF (7 to 23 MB) stayed in memory.
         if evento == "start":
             pilha.append(elem)
             continue
@@ -363,8 +363,8 @@ def ler_arf(caminho):
     for ident, resultado, severidade in regras:
         contagem[resultado] = contagem.get(resultado, 0) + 1
         if resultado == "notselected":
-            # O ARF lista todas as regras do conteudo; as fora do perfil so
-            # entram na contagem (medido: centenas por avaliacao).
+            # The ARF lists all rules of the content; those outside the profile only
+            # go into the count (measured: hundreds per evaluation).
             continue
         saida.append({"id": nome_curto(ident, PREFIXO_REGRA), "resultado": resultado,
                       "severidade": severidade if severidade in SEVERIDADES else "unknown",
@@ -374,7 +374,7 @@ def ler_arf(caminho):
 
 
 def ler_resultado_oval(caminho):
-    """Definicoes OVAL com resultado 'true' (C-062): [{id, classe, titulo}]."""
+    """OVAL definitions with result 'true' (C-062): [{id, class, title}]."""
     ns_res = "http://oval.mitre.org/XMLSchema/oval-results-5"
     ns_def = "http://oval.mitre.org/XMLSchema/oval-definitions-5"
     definicoes, verdadeiras = {}, []
@@ -399,8 +399,8 @@ def ler_resultado_oval(caminho):
 
 def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_SSG):
     """
-    [C-060] Avalia o host com o oscap. Devolve o bloco 'scap' da captura,
-    sempre com 'situacao' (concluido, nao_executado, falhou) e o motivo.
+    [C-060] Evaluates the host with oscap. Returns the 'scap' block of the capture,
+    always with 'situacao' (concluido, nao_executado, falhou) and the reason.
     """
     cfg = _config(config)
     params = params or {}
@@ -464,7 +464,7 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
     bloco["perfil"] = {"id": nome_curto(perfil, PREFIXO_PERFIL),
                        "titulo": dict(perfis).get(perfil, "")}
     if substituido:
-        # Perfil padrao ausente neste conteudo; o que rodou esta em "id".
+        # Default profile missing in this content; what ran is in "id".
         bloco["perfil"]["pedido"] = substituido
     pasta = tempfile.mkdtemp(prefix="si-scap-", dir=pasta_dados if pasta_dados and
                              os.path.isdir(pasta_dados) else None)
@@ -493,8 +493,8 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
         bloco["arf"] = {"sha256": _sha256(arf), "tamanho": os.path.getsize(arf),
                         "guardado_em": guardado, "sha256_guardado": sha_guardado,
                         "guardados_no_host": cfg["keep_arf"]}
-        # [C-064, D-050] Script de correcao do PROPRIO OpenSCAP, para baixar;
-        # a ferramenta nunca o executa.
+        # [C-064, D-050] Remediation script of OpenSCAP ITSELF, for download;
+        # the tool never runs it.
         correcoes = {}
         for tipo in cfg["fix_types"]:
             destino = os.path.join(pasta, "correcao.%s" % EXTENSAO[tipo])
@@ -524,7 +524,7 @@ def avaliar(config, params=None, pasta_dados=None, os_release=None, dir_ssg=DIR_
 
 
 def _avaliar_oval(oscap, arquivo, pasta, timeout):
-    """[C-062] Definicoes OVAL de um arquivo local (daemon.scap.oval_file)."""
+    """[C-062] OVAL definitions of a local file (daemon.scap.oval_file)."""
     if not os.path.isfile(arquivo):
         return _motivo({"situacao": SITUACAO_NAO_EXECUTADO}, MOTIVO_OVAL_SEM_ARQUIVO, arquivo)
     resultado = os.path.join(pasta, "oval-resultado.xml")
@@ -542,7 +542,7 @@ def _avaliar_oval(oscap, arquivo, pasta, timeout):
 
 
 # ------------------------------------------------------------------------------
-# CRUZAMENTO COM A EXECUCAO OBSERVADA (C-066)
+# CROSSING WITH THE OBSERVED EXECUTION (C-066)
 # ------------------------------------------------------------------------------
 _GRAVAVEIS = ("/tmp/", "/dev/shm/", "/var/tmp/")
 
@@ -565,7 +565,7 @@ def _rodando(nome):
     return lambda p: os.path.basename(((p.get("cmd") or "").split() or [""])[0]) == nome
 
 
-# (padrao da regra, o que foi observado, predicado sobre o processo)
+# (rule pattern, what was observed, predicate about the process)
 CRUZAMENTOS = (
     (re.compile(r"mount_option_(tmp|dev_shm|var_tmp)_noexec"),
      "programa executado de diretorio gravavel", _de_gravavel),
@@ -574,8 +574,8 @@ CRUZAMENTOS = (
      "bit setuid ou setgid aplicado em execucao", _com_sinal("SETID_BIT")),
     (re.compile(r"sysctl_kernel_yama_ptrace_scope"),
      "acesso a memoria de outro processo", _com_sinal("MEM_ACCESS")),
-    # So a regra que proibe QUALQUER carga: as kernel_module_<nome>_disabled
-    # tratam de um modulo especifico, e o sinal KMOD_LOAD nao diz qual foi.
+    # Only the rule that forbids ANY load: the kernel_module_<name>_disabled ones
+    # deal with a specific module, and the KMOD_LOAD signal does not say which one.
     (re.compile(r"sysctl_kernel_modules_disabled"),
      "carga de modulo de kernel", _com_sinal("KMOD_LOAD")),
     (re.compile(r"sysctl_kernel_kexec_load_disabled"),
@@ -586,7 +586,7 @@ CRUZAMENTOS = (
 
 
 def _cruzamento_de_servico(regra):
-    """service_<x>_disabled e package_<x>_removed: o proprio <x> em execucao."""
+    """service_<x>_disabled and package_<x>_removed: <x> itself running."""
     m = re.match(r"(?:service_([A-Za-z0-9_.-]+)_disabled|package_([A-Za-z0-9_.+-]+)_removed)$",
                  regra)
     if not m:
@@ -597,8 +597,8 @@ def _cruzamento_de_servico(regra):
 
 def cruzar_com_execucao(bloco, processos):
     """
-    [C-066] Regras violadas cujo assunto foi visto acontecendo na captura:
-    o desvio deixa de ser hipotetico. [{regra, observado, pids}]
+    [C-066] Violated rules whose subject was seen happening in the capture:
+    the deviation stops being hypothetical. [{rule, observed, pids}]
     """
     saida = []
     processos = processos or {}
@@ -620,9 +620,9 @@ def cruzar_com_execucao(bloco, processos):
 
 def achados(bloco):
     """
-    Findings da avaliacao: regra violada com execucao observada (High) e regra
-    de severidade alta violada (Medium). As demais ficam so na secao de
-    conformidade do relatorio, para a avaliacao nao afogar a lista de achados.
+    Findings of the evaluation: a violated rule with observed execution (High) and a violated
+    high severity rule (Medium). The others stay only in the compliance
+    section of the report, so the evaluation does not drown the findings list.
     """
     from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SRC_SCAP,
                                    CONF_CONFIRMED, make_referral)
@@ -672,16 +672,16 @@ def achados(bloco):
 # SERVIDOR: RODADAS E DERIVA (C-065)
 # ------------------------------------------------------------------------------
 def resumo_para_guardar(bloco):
-    """O que o servidor guarda de uma rodada (sem as correcoes, que ficam a parte)."""
+    """What the server keeps of a run (without the remediations, which are kept apart)."""
     return {"perfil": (bloco.get("perfil") or {}).get("id", ""),
-            # [Rodada 44] Perfil padrao pedido e trocado (vazio quando nao houve troca).
+            # Default profile requested and replaced (empty when there was no replacement).
             "perfil_pedido": (bloco.get("perfil") or {}).get("pedido", ""),
             "datastream": os.path.basename((bloco.get("datastream") or {}).get("caminho", "")),
             "contagem": bloco.get("contagem") or {},
             "regras": dict((r["id"], r["resultado"]) for r in bloco.get("regras") or []),
             "cruzamentos": len(bloco.get("cruzamentos") or []),
-            # Titulo e severidade so das violadas, para a tabela da tela sem
-            # guardar o texto das centenas de regras aprovadas.
+            # Title and severity only of the violated ones, for the screen table without
+            # keeping the text of the hundreds of passed rules.
             "detalhes": dict((r["id"], {"t": r.get("titulo") or "",
                                         "s": r.get("severidade") or "unknown"})
                              for r in bloco.get("regras") or [] if r.get("resultado") in FALHAS),
@@ -692,8 +692,8 @@ def resumo_para_guardar(bloco):
 
 def deriva(anterior, atual):
     """
-    Mudancas de resultado entre duas rodadas do mesmo perfil: regras que
-    passaram a falhar, que voltaram a passar, novas e removidas.
+    Result changes between two runs of the same profile: rules that
+    started failing, that passed again, new and removed.
     """
     antes = (anterior or {}).get("regras") or {}
     agora = (atual or {}).get("regras") or {}
@@ -710,7 +710,7 @@ MAX_RODADAS = 100
 
 
 class ScapStore(object):
-    """Rodadas de conformidade por agente, gravadas na ingestao."""
+    """Compliance runs per agent, stored at ingestion."""
 
     def __init__(self, db_path):
         from src.core import sqldb
@@ -738,7 +738,7 @@ class ScapStore(object):
             LOG.error("[SCAP] Esquema falhou: %s", exc)
 
     def add(self, agent_uuid, capture_id, bloco):
-        """Grava a rodada concluida; devolve True quando gravou."""
+        """Stores the finished run; returns True when it stored it."""
         if not isinstance(bloco, dict) or bloco.get("situacao") != SITUACAO_CONCLUIDO:
             return False
         resumo = resumo_para_guardar(bloco)
@@ -750,8 +750,8 @@ class ScapStore(object):
                          "correcoes) VALUES (?, ?, ?, ?, ?, ?)",
                          (agent_uuid, capture_id, float(bloco.get("pedido_em") or time.time()),
                           resumo["perfil"], json.dumps(resumo), json.dumps(correcoes)))
-            # [AUD-140] Retencao: o scap_runs crescia sem limite (cada rodada leva
-            # os scripts de correcao, ate 512 KB cada).
+            # [AUD-140] Retention: scap_runs grew without limit (each run carries
+            # the remediation scripts, up to 512 KB each).
             conn.execute("DELETE FROM scap_runs WHERE agent_uuid = ? AND id NOT IN "
                          "(SELECT id FROM scap_runs WHERE agent_uuid = ? ORDER BY id DESC "
                          "LIMIT %d)" % MAX_RODADAS, (agent_uuid, agent_uuid))
@@ -761,7 +761,7 @@ class ScapStore(object):
         return True
 
     def rodadas(self, agent_uuid, limite=50):
-        """Rodadas do agente, da mais recente para a mais antiga (sem correcoes)."""
+        """Runs of the agent, from the newest to the oldest (without remediations)."""
         conn = self._sqldb.conectar(self.db_path)
         try:
             linhas = conn.execute(
@@ -782,8 +782,8 @@ class ScapStore(object):
 
     def rodadas_de_todos_os_hosts(self, desde=None, ate=None, limite=5000):
         """
-        Rodadas de todos os agentes numa consulta so, da mais recente para a
-        mais antiga (desempate por id), com o periodo aplicado no SQL (F-464).
+        Runs of all agents in a single query, from the newest to the
+        oldest (tiebreak by id), with the period applied in SQL (F-464).
         """
         condicoes, params = [], []
         if desde is not None:
@@ -813,7 +813,7 @@ class ScapStore(object):
         return saida
 
     def correcao(self, agent_uuid, rodada_id, tipo):
-        """Script de correcao gerado pelo OpenSCAP numa rodada, ou None."""
+        """Remediation script generated by OpenSCAP in a run, or None."""
         if tipo not in TIPOS_DE_CORRECAO:
             return None
         conn = self._sqldb.conectar(self.db_path)

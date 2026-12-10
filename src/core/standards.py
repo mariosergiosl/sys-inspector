@@ -28,8 +28,8 @@ from src.core.i18n import t, traduzir_frase  # noqa: E402
 
 ATENDIDO = "atendido"
 PROBLEMA = "com problema"
-# [UX-043] Fato que pede leitura sem invalidar a evidencia: coletor opcional
-# desligado, captura com o cenario de teste, descarte pontual do buffer.
+# [UX-043] A fact that calls for reading without invalidating the evidence: an optional collector
+# turned off, a capture with the test scenario, a one-off buffer drop.
 ATENCAO = "atencao"
 NAO_MEDIDO = "nao medido"
 
@@ -83,7 +83,7 @@ def _medir_identificacao(data):
     host = os_d.get("fqdn") or os_d.get("hostname") or (registro or {}).get("hostname")
     if not agente and not host:
         return NAO_MEDIDO, "captura sem identificacao do agente e do host"
-    # [AUD-215] Pedacos no idioma do pedido (a tela de custodia e o relatorio).
+    # [AUD-215] Pieces in the request language (the custody screen and the report).
     partes = [t("agente %s") % (agente or t("nao informado")),
               "host %s" % (host or t("nao informado"))]
     for chave, rotulo in (("machine_id", "machine-id"), ("boot_id", "boot")):
@@ -98,8 +98,8 @@ def _medir_relogio(data):
     registro, _ = _custodia(data)
     quando = (registro or {}).get("captured_at_utc") or (data or {}).get("generated")
     desvio = (data or {}).get("clock_offset")
-    # Medido sem valor nao e desvio zero (AUD-090): fica "nao medido".
-    # [AUD-101] bool e subclasse de int: True nao e desvio medido.
+    # Measured without a value is not zero offset (AUD-090): it stays "not measured".
+    # [AUD-101] bool is a subclass of int: True is not a measured offset.
     if (not (data or {}).get("clock_measured") or isinstance(desvio, bool)
             or not isinstance(desvio, (int, float))):
         return NAO_MEDIDO, (t("instante %s") % (quando or t("nao informado")) + "; "
@@ -116,10 +116,10 @@ LIMITE_DESVIO_S = 1.0
 
 def _medir_integridade(data):
     """
-    Diz o que a conferencia da gravacao (custody.conferir_na_ingestao) mediu,
-    campo a campo. A assinatura tem requisito proprio (_medir_assinatura);
-    aqui ela aparece so como texto. Conteudo nao
-    conferido por falta da chave do analista e "nao medido", nunca "atendido"
+    Says what the write check (custody.conferir_na_ingestao) measured,
+    field by field. The signature has its own requirement (_medir_assinatura);
+    here it shows only as text. Content not
+    checked for lack of the analyst key is "not measured", never "met"
     (AUD-090).
     """
     registro, conferencia = _custodia(data)
@@ -131,12 +131,12 @@ def _medir_integridade(data):
         return NAO_MEDIDO, (t("digest %s, chave %s; conferencia nao feita na gravacao")
                             % (digest, chave))
     problemas = conferencia.get("problemas") or []
-    # [AUD-216] O estado sai dos valores brutos da conferencia; traduzidos
-    # antes, "primeira captura" virava "first capture" em ingles e a primeira
-    # captura valida caia de atendido para nao medido.
+    # [AUD-216] The state comes from the raw values of the check; translated
+    # before, "primeira captura" became "first capture" in English and the first
+    # valid capture fell from met to not measured.
     conteudo = conferencia.get("conteudo") or "nao informado"
     elo = conferencia.get("elo") or "nao informado"
-    # [AUD-215] Na linha exibida, os valores vao no idioma do pedido.
+    # [AUD-215] In the displayed row, the values go in the request language.
     texto = (t("digest %s; conteudo: %s; elo com a anterior: %s; chave %s; assinatura: %s")
              % (digest, traduzir_frase(conteudo), traduzir_frase(elo), chave,
                 traduzir_frase(conferencia.get("assinatura") or "nao conferida")))
@@ -149,9 +149,9 @@ def _medir_integridade(data):
 
 def _medir_assinatura(data):
     """
-    Assinatura rsa-pss-sha256 do agente, conferida pelo servidor com a chave
-    publica cadastrada (custody.conferir_assinatura). Invalida ou com chave
-    divergente e problema; agente sem chave cadastrada e "nao medido".
+    rsa-pss-sha256 signature of the agent, checked by the server with the registered
+    public key (custody.conferir_assinatura). Invalid or with a divergent
+    key is a problem; an agent without a registered key is "not measured".
     """
     from src.core import custody
     registro, conferencia = _custodia(data)
@@ -159,7 +159,7 @@ def _medir_assinatura(data):
         return NAO_MEDIDO, "captura gravada sem registro de custodia"
     status = (conferencia or {}).get("signature_status")
     impressao = registro.get("agent_key_fingerprint") or t("sem impressao digital")
-    # [AUD-215] Texto da assinatura no idioma do pedido.
+    # [AUD-215] Signature text in the request language.
     texto = t(custody.TEXTO_DA_ASSINATURA.get(status, ""))
     if status == custody.SIG_VERIFICADA:
         return ATENDIDO, "%s (%s)" % (texto, conferencia.get("impressao_verificada") or impressao)
@@ -174,9 +174,9 @@ def _medir_assinatura(data):
 
 def _medir_carimbo(data):
     """
-    Carimbo de tempo externo RFC 3161. Desligado (ambiente isolado) e "nao
-    medido", nunca problema; so token que nao cobre a captura, ou assinatura
-    da TSA recusada, e problema.
+    External RFC 3161 timestamp. Off (isolated environment) is "not
+    measured", never a problem; only a token that does not cover the capture, or a refused
+    TSA signature, is a problem.
     """
     from src.core import carimbo_tempo as ct
     registro, conferencia = _custodia(data)
@@ -213,8 +213,8 @@ def _medir_volatilidade(data):
     if perdidos:
         partes.append(t("%d evento(s) descartado(s) pelo kernel") % perdidos)
         return ATENCAO, "; ".join(partes)
-    # Rede e o segundo item mais volatil (RFC 3227, 2.1): sem ela, a ordem de
-    # volatilidade nao foi cumprida inteira (AUD-090).
+    # Network is the second most volatile item (RFC 3227, 2.1): without it, the order of
+    # volatility was not fully followed (AUD-090).
     if not tem_rede:
         return NAO_MEDIDO, "; ".join(partes)
     return ATENDIDO, "; ".join(partes)
@@ -224,8 +224,8 @@ def _medir_coletores(data):
     desfecho = (data or {}).get("collector_outcome")
     if not desfecho:
         return NAO_MEDIDO, "captura sem registro do desfecho de cada coletor"
-    # [UX-043] So falha e recusa sao problema; "nao executado" e coletor
-    # opcional desligado ou sem o que precisava, e vira atencao.
+    # [UX-043] Only failure and refusal are a problem; "not run" is an optional
+    # collector turned off or lacking what it needed, and becomes attention.
     falhas = [d.get("coletor") for d in desfecho
               if d.get("situacao") not in ("concluido", "nao executado")]
     if falhas:
@@ -259,8 +259,8 @@ def _medir_alteracao(data):
 
 def _medir_acesso(data):
     """
-    [C-184] Registro de quem decifrou esta captura no servidor. Sem o bloco
-    (relatorio gerado fora do servidor), nao medido; cadeia rompida e problema.
+    [C-184] Record of who decrypted this capture on the server. Without the block
+    (report generated outside the server), not measured; a broken chain is a problem.
     """
     reg = (data or {}).get("acessos_registrados")
     if not isinstance(reg, dict):
@@ -279,16 +279,16 @@ def _medir_acesso(data):
             datetime.datetime.fromtimestamp(l["instante"], datetime.timezone.utc)
             .strftime("%Y-%m-%d %H:%M:%S"), traduzir_frase(l["usuario"]),
             l["origem"] or t("origem nao informada"),
-            # [AUD-215] Usuario e acao ficam gravados em portugues (evidencia
-            # nao muda); a exibicao vai no idioma do pedido.
+            # [AUD-215] User and action stay stored in Portuguese (evidence
+            # does not change); the display goes in the request language.
             traduzir_frase(l["acao"])) for l in linhas[-3:])
     return ATENDIDO, (t("%d acesso(s) a esta captura registrados no servidor, com usuario, "
                         "origem e rota; cadeia de %d registro(s) conferida. Ultimos: %s")
                       % (len(linhas), valor, ultimos or t("nenhum")))
 
 
-# Cada requisito: o fato que a captura registra, a funcao que o mede, e as
-# referencias (norma, local, trecho curto do texto lido).
+# Each requirement: the fact the capture records, the function that measures it, and the
+# references (standard, location, short excerpt of the text read).
 REQUISITOS_DE_COLETA = (
     {"id": "identificacao", "fato": "Identificacao do equipamento e da sessao",
      "medir": _medir_identificacao,
@@ -349,9 +349,9 @@ REQUISITOS_DE_COLETA = (
 
 def avaliar_coleta(data):
     """
-    Cada requisito de coleta e custodia medido na captura: lista de
-    {id, fato, estado, detalhe, refs}. Falha de uma medicao vira "nao medido"
-    com o motivo; nunca derruba o relatorio.
+    Each collection and custody requirement measured in the capture: list of
+    {id, fact, state, detail, refs}. A failure of one measurement becomes "not measured"
+    with the reason; it never brings the report down.
     """
     linhas = []
     for req in REQUISITOS_DE_COLETA:

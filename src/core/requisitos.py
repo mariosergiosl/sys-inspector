@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/requisitos.py
-# DESCRIPTION: Conferencia do host antes de o agente subir (F-263). Num host
-#              onde o agente nao consegue capturar (kernel sem eBPF com
-#              kprobes, sem python3-bcc, sem os cabecalhos do kernel em uso,
-#              sem root), ele recusa subir com uma mensagem que diz cada
-#              requisito, o que foi encontrado e o que fazer, em vez de falhar
-#              mais adiante sem explicar.
+# DESCRIPTION: Host check before the agent comes up (F-263). On a host
+#              where the agent cannot capture (kernel without eBPF with
+#              kprobes, without python3-bcc, without the headers of the running kernel,
+#              without root), it refuses to come up with a message that states each
+#              requirement, what was found and what to do, instead of failing
+#              further on without explanation.
 #
-#              Cada requisito e medido por um fato do host (versao do kernel
-#              lida do uname, pasta de cabecalhos, importacao do modulo bcc,
-#              uid efetivo); as fontes podem ser trocadas nos testes.
+#              Each requirement is measured by a host fact (kernel version
+#              read from uname, headers folder, import of the bcc module,
+#              effective uid); the sources can be swapped in the tests.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -21,39 +21,39 @@ import platform
 import re
 import sys
 
-# Saida do agente que recusa subir. 78 e EX_CONFIG (sysexits.h); a unit do
-# systemd nao reinicia com ela (RestartPreventExitStatus=78), senao a recusa
-# viraria um laco de partidas a cada 5 s.
+# Exit of the agent that refuses to come up. 78 is EX_CONFIG (sysexits.h); the
+# systemd unit does not restart on it (RestartPreventExitStatus=78), otherwise the refusal
+# would become a loop of starts every 5 s.
 SAIDA_HOST_SEM_SUPORTE = 78
 
-# A documentacao do BCC (INSTALL.md, "Kernel Configuration") diz que, em geral,
-# usar estes recursos exige Linux 4.1 ou mais novo. Abaixo disso nao ha eBPF
-# ligado a kprobe, que e o que as sondas do agente usam.
+# The BCC documentation (INSTALL.md, "Kernel Configuration") says that, in general,
+# using these features requires Linux 4.1 or newer. Below that there is no eBPF
+# attached to kprobe, which is what the agent probes use.
 KERNEL_MINIMO = (4, 1)
-# Versoes de kernel em que o agente foi validado no laboratorio (a partir de
-# qual o aviso de "nao validado" deixa de aparecer).
+# Kernel versions on which the agent was validated in the lab (from
+# which the "not validated" warning stops showing).
 KERNEL_VALIDADO = (5, 3)
 PYTHON_MINIMO = (3, 6)
 KHEADERS = "/sys/kernel/kheaders.tar.xz"
 
 
 def _versao_do_kernel(release):
-    """(maior, menor) do uname -r, ou None quando o texto nao e reconhecido."""
+    """(major, minor) of uname -r, or None when the text is not recognized."""
     m = re.match(r"^(\d+)\.(\d+)", release or "")
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def _bcc_importa():
-    """Mensagem de erro da importacao do bcc, ou None quando importa."""
+    """Error message of the bcc import, or None when it imports."""
     try:
         __import__("bcc")
         return None
-    except Exception as exc:          # ImportError e falhas da libbcc
+    except Exception as exc:          # ImportError and libbcc failures
         return "%s: %s" % (type(exc).__name__, exc)
 
 
 def _core_disponivel():
-    """(True, "") quando o motor CO-RE pode carregar; (False, motivo) quando nao."""
+    """(True, "") when the CO-RE engine can load; (False, reason) when it cannot."""
     try:
         from src.probes.backend_core import disponivel
         return disponivel()
@@ -65,23 +65,23 @@ def conferir_host(release=None, euid=None, python=None, sistema=None,
                   existe=os.path.isdir, importar_bcc=_bcc_importa,
                   existe_arquivo=os.path.isfile, core=_core_disponivel, motor="auto"):
     """
-    Confere se o agente pode capturar neste host.
+    Checks whether the agent can capture on this host.
 
     Args:
-        release (str): uname -r; o do host quando None.
-        euid (int): uid efetivo; o do processo quando None.
-        python (tuple): versao do Python; a do interpretador quando None.
-        sistema (str): nome do sistema (platform.system()).
-        existe (callable): teste de pasta (trocado nos testes).
-        existe_arquivo (callable): teste de arquivo (trocado nos testes).
-        importar_bcc (callable): devolve o erro da importacao do bcc ou None.
-        core (callable): (pode, motivo) do motor CO-RE (trocado nos testes).
-        motor (str): daemon.probe_engine; auto aceita o host que roda qualquer
-                     um dos dois motores (D-051).
+        release (str): uname -r; the host one when None.
+        euid (int): effective uid; the process one when None.
+        python (tuple): Python version; the interpreter one when None.
+        sistema (str): system name (platform.system()).
+        existe (callable): folder test (swapped in the tests).
+        existe_arquivo (callable): file test (swapped in the tests).
+        importar_bcc (callable): returns the bcc import error or None.
+        core (callable): (can, reason) of the CO-RE engine (swapped in the tests).
+        motor (str): daemon.probe_engine; auto accepts a host that runs either
+                     of the two engines (D-051).
 
     Returns:
-        tuple: (recusas, avisos). Cada item e um dict com "requisito",
-        "encontrado" e "acao". Com recusa, o agente nao sobe.
+        tuple: (refusals, warnings). Each item is a dict with "requisito",
+        "encontrado" and "acao". With a refusal, the agent does not come up.
     """
     release = platform.release() if release is None else release
     euid = os.geteuid() if euid is None and hasattr(os, "geteuid") else euid
@@ -114,23 +114,23 @@ def conferir_host(release=None, euid=None, python=None, sistema=None,
         recusa("execucao como root", "uid efetivo %s" % euid,
                "carregar sondas eBPF exige root; rode o agente como root "
                "(a unit sys-inspector.service ja roda)")
-    # [AUD-118] Kernel de versao nao reconhecida tambem passa pela conferencia
-    # dos motores (antes pulava a do BCC).
+    # [AUD-118] A kernel of unrecognized version also goes through the engines
+    # check (before, it skipped the BCC one).
     if versao is None or versao >= KERNEL_MINIMO:
-        # [D-051] CO-RE primeiro; o BCC so e exigido quando o CO-RE nao pode.
+        # [D-051] CO-RE first; BCC is only required when CO-RE cannot run.
         pode_core, motivo_core = (False, "motor BCC pedido na configuracao") \
             if motor == "bcc" else core()
         faltas_bcc = []
-        # comparar (F-454) precisa dos dois: o BCC e conferido mesmo com o CO-RE.
+        # comparar (F-454) needs both: BCC is checked even with CO-RE.
         if motor == "comparar" or (motor != "core" and not pode_core):
             erro_bcc = importar_bcc()
             if erro_bcc:
                 faltas_bcc.append(("modulo python3-bcc", erro_bcc,
                                    "instalar o pacote python3-bcc da distribuicao"))
-            # O BCC compila as sondas contra os cabecalhos do kernel em uso: a
-            # pasta build do kernel-devel, ou os embutidos no proprio kernel
-            # (CONFIG_IKHEADERS, /sys/kernel/kheaders.tar.xz), segundo o
-            # INSTALL.md do BCC (lido em 2026-11-30).
+            # BCC compiles the probes against the headers of the running kernel: the
+            # build folder of kernel-devel, or those embedded in the kernel itself
+            # (CONFIG_IKHEADERS, /sys/kernel/kheaders.tar.xz), according to the
+            # BCC INSTALL.md (read on 2026-11-30).
             cabecalhos = "/lib/modules/%s/build" % release
             if not existe(cabecalhos) and not existe_arquivo(KHEADERS):
                 faltas_bcc.append((
@@ -165,7 +165,7 @@ def conferir_host(release=None, euid=None, python=None, sistema=None,
 
 
 def texto_da_recusa(recusas, avisos=()):
-    """Texto mostrado no terminal e no log: um requisito por linha."""
+    """Text shown in the terminal and in the log: one requirement per line."""
     linhas = ["[RECUSA] O agente nao sobe neste host: %d requisito(s) nao atendido(s)."
               % len(recusas)]
     for r in recusas:

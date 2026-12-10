@@ -2,29 +2,29 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/notify.py
-# DESCRIPTION: Avisa quem precisa saber, quando ainda da tempo de agir.
+# DESCRIPTION: Tells whoever needs to know, while there is still time to act.
 #
-# WHY:         Ninguem fica olhando painel. Uma deteccao que so existe numa tela
-#              que ninguem abriu equivale, na pratica, a deteccao que nao houve.
-#              Este modulo fecha essa distancia: o achado grave sai da ferramenta
-#              e chega a pessoa.
+# WHY:         Nobody keeps watching a panel. A detection that only exists on a screen
+#              nobody opened is, in practice, a detection that did not happen.
+#              This module closes that gap: the severe finding leaves the tool
+#              and reaches the person.
 #
-# THREE RULES: O que separa um alerta util de um ruido que sera silenciado:
+# THREE RULES: What separates a useful alert from noise that will be muted:
 #
-#              1. AGRUPAMENTO. Um unico incidente produz dezenas de achados. Sem
-#                 agrupar, o celular recebe 40 mensagens sobre a mesma coisa e a
-#                 proxima vez que algo importar ja ninguem estara lendo.
-#              2. REPETICAO CONTROLADA. O mesmo achado reaparece em toda captura
-#                 enquanto durar. Avisar de novo a cada ciclo transforma um
-#                 alerta legitimo em spam do proprio sistema.
-#              3. NADA SENSIVEL NA MENSAGEM. O destino e um servico de terceiro,
-#                 fora do controle de quem investiga. A mensagem diz que algo
-#                 aconteceu e onde olhar; a linha de comando, o caminho e a
-#                 evidencia ficam na ferramenta.
+#              1. GROUPING. A single incident produces dozens of findings. Without
+#                 grouping, the phone gets 40 messages about the same thing and the
+#                 next time something matters nobody will be reading.
+#              2. CONTROLLED REPETITION. The same finding shows up in every capture
+#                 while it lasts. Warning again on every cycle turns a
+#                 legitimate alert into spam from the system itself.
+#              3. NOTHING SENSITIVE IN THE MESSAGE. The destination is a third-party service,
+#                 outside the control of whoever investigates. The message says something
+#                 happened and where to look; the command line, the path and the
+#                 evidence stay in the tool.
 #
-# NOTES:       Somente biblioteca padrao, como o resto do transporte: uma
-#              dependencia nova aqui seria carregada para dentro do servidor por
-#              causa de uma funcionalidade acessoria. Compativel com Python 3.6.
+# NOTES:       Standard library only, like the rest of the transport: a
+#              new dependency here would be carried into the server because
+#              of an accessory feature. Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -45,9 +45,9 @@ LOG = logging.getLogger("Notify")
 
 class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
     """
-    Recusa redirecionamento: o aviso vai para o endereco configurado e so para
-    ele. Seguir um 302 levava o corpo (host e achados) para onde o destino
-    mandasse, inclusive enderecos internos (SEC-006).
+    Refuses redirection: the notice goes to the configured address and only to
+    it. Following a 302 took the body (host and findings) wherever the destination
+    pointed, including internal addresses (SEC-006).
     """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -56,7 +56,7 @@ class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
 
 
 def webhook_aceito(url):
-    """So http ou https com host; file:, ftp: e afins sao recusados."""
+    """Only http or https with a host; file:, ftp: and the like are refused."""
     try:
         partes = urllib.parse.urlparse(url or "")
     except ValueError:
@@ -65,17 +65,17 @@ def webhook_aceito(url):
 
 
 def sem_segredo(texto, segredo):
-    """Tira o segredo de uma mensagem antes de ela ir para o log."""
+    """Strips the secret from a message before it goes to the log."""
     texto = str(texto)
     return texto.replace(segredo, "***") if segredo else texto
 
 
-# Silencio para o mesmo achado, em segundos. Uma hora e o intervalo em que
-# reavisar deixa de ser informacao e vira insistencia: quem recebeu ja sabe.
+# Silence for the same finding, in seconds. One hour is the interval at which
+# warning again stops being information and becomes insistence: the recipient already knows.
 JANELA_REPETICAO = 3600
 
-# Teto por rodada. Um host recem-comprometido pode gerar dezenas de achados
-# graves de uma vez, e mandar todos garante que nenhum seja lido.
+# Ceiling per round. A freshly compromised host can produce dozens of severe
+# findings at once, and sending all of them guarantees none is read.
 MAXIMO_POR_RODADA = 3
 
 TIMEOUT = 10
@@ -102,7 +102,7 @@ def _ler_segredo(caminho, padrao):
 
 
 def _titulo_em_ingles(titulo):
-    """Titulo do achado em ingles quando o dicionario da interface tem a traducao."""
+    """Finding title in English when the interface dictionary has the translation."""
     titulo = str(titulo or "")
     try:
         from src.core.i18n import INGLES
@@ -113,10 +113,10 @@ def _titulo_em_ingles(titulo):
 
 class Notifier(object):
     """
-    Decide o que merece aviso e entrega ao destino configurado.
+    Decides what deserves a notice and delivers it to the configured destination.
 
-    A decisao (o que avisar) fica separada da entrega (por onde), para que
-    acrescentar um destino novo nao exija repensar as regras.
+    The decision (what to notify) stays separate from delivery (through where), so
+    adding a new destination does not require rethinking the rules.
     """
 
     def __init__(self, config=None):
@@ -129,14 +129,14 @@ class Notifier(object):
 
         self.telegram_token = cfg.get("telegram_token", "")
         self.telegram_chat = cfg.get("telegram_chat", "")
-        # Token e chat num arquivo proprio (0600), que vence o do config.yaml,
-        # no mesmo molde de daemon.auth_token_file.
+        # Token and chat in a file of their own (0600), which beats the one in config.yaml,
+        # in the same pattern as daemon.auth_token_file.
         self.telegram_token = _ler_segredo(cfg.get("telegram_token_file"), self.telegram_token)
         self.telegram_chat = _ler_segredo(cfg.get("telegram_chat_file"), self.telegram_chat)
         self.webhook_url = cfg.get("webhook_url", "")
         self.verify_tls = bool(cfg.get("verify_tls", True))
 
-        # Ultimo aviso por impressao digital, para nao repetir.
+        # Last notice per fingerprint, so as not to repeat.
         self._avisados = {}
 
     # --------------------------------------------------------------------------
@@ -153,11 +153,11 @@ class Notifier(object):
 
     def select(self, findings, agora=None):
         """
-        Escolhe o que sera avisado, aplicando as tres regras.
+        Chooses what will be notified, applying the three rules.
 
-        Devolve tambem quantos ficaram de fora, porque a mensagem precisa dizer
-        isso: "3 achados criticos" quando havia 40 induziria a conclusao errada
-        sobre o tamanho do incidente.
+        Also returns how many were left out, because the message needs to say
+        so: "3 critical findings" when there were 40 would lead to the wrong conclusion
+        about the size of the incident.
         """
         agora = agora or time.time()
         candidatos = [f for f in (findings or []) if self._grave_o_bastante(f)]
@@ -169,8 +169,8 @@ class Notifier(object):
                 continue
             novos.append(f)
 
-        # Mais graves primeiro: se algo vai ficar de fora do aviso, que seja o
-        # menos urgente.
+        # Most severe first: if something is going to be left out of the notice, let it be the
+        # least urgent.
         novos.sort(key=lambda f: -SEVERITY_ORDER.get(f.get("severity"), 0))
         return {"send": novos[:self.maximo],
                 "suppressed": max(0, len(novos) - self.maximo),
@@ -185,25 +185,25 @@ class Notifier(object):
     # --------------------------------------------------------------------------
     def compose(self, host, selecao, url="", origem=""):
         """
-        Monta o texto do aviso.
+        Builds the notice text.
 
-        Deliberadamente pobre em detalhe: o destino e um servico de terceiro. A
-        mensagem responde onde e quao grave, e aponta para a ferramenta. Levar
-        linha de comando ou caminho para fora seria vazar a propria investigacao
-        por um canal que nao controlamos.
+        Deliberately poor in detail: the destination is a third-party service. The
+        message answers where and how severe, and points to the tool. Taking a
+        command line or a path outside would leak the investigation itself
+        through a channel we do not control.
         """
         enviar = selecao["send"]
         if not enviar:
             return ""
 
-        # Mensagem toda em ingles, como a severidade e os titulos dos achados.
+        # The whole message in English, like the severity and the finding titles.
         linhas = ["Sys-Inspector ALERT", "", "Host: %s" % host,
                   "Serious findings: %d" % selecao["total_matching"], ""]
         if origem:
-            # [F-241] Captura de escalada: diz a regra, nunca o comando nem o
-            # caminho (o destino e um servico de terceiro).
+            # [F-241] Escalation capture: says the rule, never the command nor the
+            # path (the destination is a third-party service).
             linhas.insert(3, "Source: %s" % origem[:160])
-        # Titulos iguais com a mesma severidade viram uma linha "3x titulo".
+        # Identical titles with the same severity become one "3x title" line.
         grupos, ordem = {}, []
         for f in enviar:
             chave = (f.get("severity", "?"), _titulo_em_ingles(f.get("title"))[:120])
@@ -227,7 +227,7 @@ class Notifier(object):
     # ENTREGA
     # --------------------------------------------------------------------------
     def _contexto_tls(self):
-        # TLS 1.2 no minimo nos dois casos (AUD-172), como servidor e agente.
+        # TLS 1.2 at least in both cases (AUD-172), like server and agent.
         from src.core.tls import tls_minimo_12
         contexto = ssl.create_default_context()
         if not self.verify_tls:
@@ -247,18 +247,18 @@ class Notifier(object):
         }).encode("utf-8")
         try:
             req = urllib.request.Request(url, data=dados, method="POST")
-            # api.telegram.org tem certificado publico: a verificacao fica
-            # sempre ligada, mesmo com verify_tls desligado para o webhook de
-            # laboratorio. O token viaja na URL.
-            # [AUD-193] TLS 1.2 no minimo tambem no Telegram.
+            # api.telegram.org has a public certificate: verification stays
+            # always on, even with verify_tls off for the lab
+            # webhook. The token travels in the URL.
+            # [AUD-193] TLS 1.2 at least on Telegram too.
             from src.core.tls import tls_minimo_12
             with urllib.request.urlopen(req, timeout=TIMEOUT,
                                         context=tls_minimo_12(ssl.create_default_context())) as r:
                 return r.status == 200
         except Exception as exc:
-            # Falhar em avisar nunca pode derrubar a coleta: o dado ja esta
-            # guardado, e o aviso e acessorio ao registro. O token sai da
-            # mensagem, que pode trazer a URL.
+            # Failing to notify can never bring the collection down: the data is already
+            # stored, and the notice is accessory to the record. The token is stripped from the
+            # message, which may carry the URL.
             LOG.error("Telegram delivery failed: %s",
                       sem_segredo(exc, self.telegram_token))
             return False
@@ -287,10 +287,10 @@ class Notifier(object):
     # --------------------------------------------------------------------------
     def notify(self, host, findings, url="", agora=None, origem=""):
         """
-        Avalia os achados e avisa, se houver o que avisar.
+        Evaluates the findings and notifies, if there is anything to notify.
 
-        Retorna o que foi decidido e entregue, para o servidor registrar em log:
-        um alerta que ninguem sabe se saiu nao ajuda a investigar depois.
+        Returns what was decided and delivered, for the server to log:
+        an alert nobody knows was sent does not help the investigation later.
         """
         if not self.enabled:
             return {"sent": 0, "reason": "disabled"}

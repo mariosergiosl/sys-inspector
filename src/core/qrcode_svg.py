@@ -2,18 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/qrcode_svg.py
-# DESCRIPTION: QR code (ISO/IEC 18004) em SVG, sem biblioteca externa, para o
-#              cadastro do segundo fator (otpauth://) no aplicativo autenticador.
-#              Modo byte, correcao de erro nivel M, versoes 1 a 10 (ate 213
-#              bytes), as oito mascaras com a penalidade da norma.
+# DESCRIPTION: QR code (ISO/IEC 18004) in SVG, with no external library, for
+#              second factor enrollment (otpauth://) in the authenticator app.
+#              Byte mode, error correction level M, versions 1 to 10 (up to 213
+#              bytes), the eight masks with the standard penalty.
 #
-#              Conferido modulo a modulo contra a biblioteca qrcode do Python
-#              (tests/test_qrcode_svg.py), com versao e mascara fixas.
+#              Checked module by module against the Python qrcode library
+#              (tests/test_qrcode_svg.py), with fixed version and mask.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-# (codewords de correcao por bloco, [(blocos, codewords de dado por bloco)])
+# (correction codewords per block, [(blocks, data codewords per block)])
 TABELA_M = {
     1: (10, [(1, 16)]), 2: (16, [(1, 28)]), 3: (26, [(1, 44)]), 4: (18, [(2, 32)]),
     5: (24, [(2, 43)]), 6: (16, [(4, 27)]), 7: (18, [(4, 31)]), 8: (22, [(2, 38), (2, 39)]),
@@ -22,7 +22,7 @@ TABELA_M = {
 ALINHAMENTO = {1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34],
                7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50]}
 RESTO = {1: 0, 2: 7, 3: 7, 4: 7, 5: 7, 6: 7, 7: 0, 8: 0, 9: 0, 10: 0}
-NIVEL_M = 0  # bits do nivel M no formato
+NIVEL_M = 0  # bits of level M in the format
 
 # Tabelas do corpo GF(256), polinomio primitivo 0x11D.
 _EXP = [0] * 512
@@ -45,7 +45,7 @@ def _mul(a, b):
 
 
 def _gerador(n):
-    """Polinomio gerador de Reed-Solomon de grau n (coeficientes do maior grau)."""
+    """Reed-Solomon generator polynomial of degree n (highest degree coefficients first)."""
     g = [1]
     for i in range(n):
         novo = [0] * (len(g) + 1)
@@ -57,7 +57,7 @@ def _gerador(n):
 
 
 def _correcao(dados, n):
-    """n codewords de correcao de Reed-Solomon para os dados."""
+    """n Reed-Solomon correction codewords for the data."""
     g = _gerador(n)
     resto = list(dados) + [0] * n
     for i in range(len(dados)):
@@ -153,15 +153,15 @@ class _Matriz(object):
         ultimo = len(pos) - 1
         for ia, a in enumerate(pos):
             for ib, b in enumerate(pos):
-                # So os tres cantos dos localizadores ficam sem alinhamento;
-                # os que caem na linha de sincronismo sao desenhados por cima.
+                # Only the three finder corners stay without alignment;
+                # those falling on the timing line are drawn on top.
                 if (ia, ib) in ((0, 0), (0, ultimo), (ultimo, 0)):
                     continue
                 for i in range(-2, 3):
                     for j in range(-2, 3):
                         self.fixa(a + i, b + j, max(abs(i), abs(j)) != 1)
         self.fixa(4 * self.v + 9, 8, True)
-        # Reserva das areas de formato e versao (preenchidas depois).
+        # Reserve the format and version areas (filled in later).
         for i in range(9):
             for li, co in ((8, i), (i, 8)):
                 if self.m[li][co] is None:
@@ -206,7 +206,7 @@ class _Matriz(object):
         n = self.n
         bits = _bits_de_formato(mascara)
         b = [bool((bits >> i) & 1) for i in range(15)]
-        # Copia em volta do localizador do canto superior esquerdo.
+        # Copy around the finder of the upper left corner.
         for i in range(6):
             self.m[i][8] = b[i]
         self.m[7][8] = b[6]
@@ -265,7 +265,7 @@ def _penalidade(m):
 
 
 def matriz(texto, versao=None, mascara=None):
-    """Matriz booleana (True = modulo escuro) do QR do texto."""
+    """Boolean matrix (True = dark module) of the text QR."""
     dados = texto.encode("utf-8") if isinstance(texto, str) else bytes(texto)
     versao = versao or _escolher_versao(len(dados))
     palavras = _codewords(dados, versao)
@@ -287,7 +287,7 @@ def matriz(texto, versao=None, mascara=None):
 
 
 def svg(texto, modulo=6, margem=4):
-    """SVG do QR, escuro sobre fundo claro (o leitor do aplicativo precisa do contraste)."""
+    """QR SVG, dark on a light background (the app reader needs the contrast)."""
     m = matriz(texto)
     n = len(m)
     lado = (n + 2 * margem) * modulo

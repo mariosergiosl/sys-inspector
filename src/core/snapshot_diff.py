@@ -2,25 +2,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/snapshot_diff.py
-# DESCRIPTION: Comparacao entre duas capturas do mesmo host.
+# DESCRIPTION: Comparison between two captures of the same host.
 #
-# WHY:         Uma captura isolada responde "como o host esta". A investigacao
-#              quase sempre pergunta outra coisa: "o que MUDOU desde ontem?".
-#              Num host com centenas de processos, essa diferenca e invisivel a
-#              olho nu, e e exatamente onde mora o comprometimento: o processo
-#              que apareceu, o achado que surgiu, a persistencia plantada entre
-#              uma captura e a seguinte.
+# WHY:         An isolated capture answers "what the host looks like". The investigation
+#              almost always asks something else: "what CHANGED since yesterday?".
+#              On a host with hundreds of processes, that difference is invisible to the
+#              naked eye, and it is exactly where the compromise lives: the process
+#              that appeared, the finding that came up, the persistence planted between
+#              one capture and the next.
 #
-# IDENTITY:    PID nao identifica processo entre capturas: o kernel reaproveita
-#              numeros, e um PID repetido pode ser outro programa. A identidade
-#              usada aqui combina PID, comando e horario de inicio, de modo que
-#              reaproveitamento apareca como um processo que saiu e outro que
-#              entrou, que e a leitura correta.
+# IDENTITY:    A PID does not identify a process across captures: the kernel reuses
+#              numbers, and a repeated PID may be another program. The identity
+#              used here combines PID, command and start time, so that
+#              reuse shows as a process that left and another that
+#              came in, which is the correct reading.
 #
-# COST:        Roda no SERVIDOR, sobre dados ja decifrados. O laudo passa de
-#              10MB; calcular diferenca no navegador do analista nao e viavel.
+# COST:        Runs on the SERVER, over already decrypted data. The report goes past
+#              10MB; computing the difference in the analyst browser is not feasible.
 #
-# NOTES:       Compativel com Python 3.6.
+# NOTES:       Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -31,24 +31,24 @@ from src.core.risk import needs_attention, rank as risk_rank
 
 LOG = logging.getLogger("Diff")
 
-# Campos cuja mudanca em um processo que permaneceu vivo tem valor para a
-# investigacao. Nao se compara uso de CPU ou memoria: oscilam por natureza e
-# afogariam o que importa.
+# Fields whose change in a process that stayed alive has value for the
+# investigation. CPU or memory usage is not compared: they oscillate by nature and
+# would drown what matters.
 CAMPOS_VIGIADOS = ("exe_path", "uid", "ppid", "cmd")
 
 
 def _identidade(proc):
     """
-    Chave estavel de um processo entre duas capturas.
+    Stable key of a process across two captures.
 
-    Inclui o horario de inicio justamente para que o reaproveitamento de PID
-    nao passe por continuidade do mesmo processo.
+    It includes the start time precisely so that PID reuse
+    does not pass for continuity of the same process.
 
-    A linha de comando so entra quando falta o horario de inicio. Ate
-    2026-11-23 ela entrava sempre, e por isso o "cmd" de CAMPOS_VIGIADOS nunca
-    podia mudar: um processo que reescreve a propria linha de comando (disfarce,
-    ATT&CK T1036) aparecia como um que sumiu e outro que surgiu, em vez de um
-    processo vivo que trocou de nome (AUD-024B).
+    The command line only goes in when the start time is missing. Until
+    2026-11-23 it always went in, and that is why the "cmd" of CAMPOS_VIGIADOS could never
+    change: a process that rewrites its own command line (masquerading,
+    ATT&CK T1036) showed as one that vanished and another that appeared, instead of a
+    live process that changed its name (AUD-024B).
     """
     inicio = proc.get("start_time") or 0
     if inicio:
@@ -58,13 +58,13 @@ def _identidade(proc):
 
 def _resumo(proc):
     """
-    Versao enxuta de um processo, suficiente para o painel de diferencas.
+    Lean version of a process, enough for the differences panel.
 
-    Os nomes dos campos seguem ProcessNode: a linha de comando e `cmd` e o risco
-    e `anomaly_score`. Ler campos que nao existem devolve vazio em silencio, e
-    foi exatamente o que aconteceu na primeira versao desta tela: a comparacao
-    funcionava, mas mostrava so numeros de PID, sem dizer de que processo se
-    tratava.
+    Field names follow ProcessNode: the command line is `cmd` and the risk
+    is `anomaly_score`. Reading fields that do not exist silently returns empty, and
+    that is exactly what happened in the first version of this screen: the comparison
+    worked, but showed only PID numbers, without saying which process it
+    was.
     """
     return {"pid": proc.get("pid"),
             "ppid": proc.get("ppid"),
@@ -90,10 +90,10 @@ def _mapear_processos(payload):
 
 def _mapear_findings(payload):
     """
-    Indexa achados pela impressao digital.
+    Indexes findings by fingerprint.
 
-    E o campo pensado para ser estavel entre capturas; usar o texto da descricao
-    faria qualquer reformulacao parecer um achado novo.
+    It is the field designed to be stable across captures; using the description text
+    would make any rewording look like a new finding.
     """
     mapa = {}
     for f in (payload or {}).get("findings") or []:
@@ -106,13 +106,13 @@ def _mapear_findings(payload):
 
 def diff_snapshots(anterior, atual):
     """
-    Compara duas capturas ja decifradas e devolve o que mudou.
+    Compares two already decrypted captures and returns what changed.
 
-    PARAMETER anterior: payload da captura mais antiga.
-    PARAMETER atual: payload da captura mais recente.
+    PARAMETER anterior: payload of the older capture.
+    PARAMETER atual: payload of the more recent capture.
 
-    Retorna um dicionario com processos que apareceram, sumiram ou foram
-    alterados, achados novos e resolvidos, e um resumo contavel.
+    Returns a dictionary with processes that appeared, vanished or were
+    changed, new and resolved findings, and a countable summary.
     """
     antes = _mapear_processos(anterior)
     depois = _mapear_processos(atual)
@@ -139,13 +139,13 @@ def diff_snapshots(anterior, atual):
     f_depois = _mapear_findings(atual)
 
     novos = [f_depois[k] for k in f_depois if k not in f_antes]
-    # Um achado que deixou de aparecer nao e necessariamente um problema
-    # resolvido: pode ter sido apagado para encobrir rastro. Por isso e
-    # reportado como "sumiu", nao como "corrigido".
+    # A finding that stopped showing is not necessarily a resolved
+    # problem: it may have been deleted to cover tracks. That is why it is
+    # reported as "vanished", not as "fixed".
     sumidos = [f_antes[k] for k in f_antes if k not in f_depois]
 
-    # Ordenado pelo NIVEL de risco, nao pelo valor do score: ordenar pelo inteiro
-    # colocava um processo defunto acima de um binario apagado.
+    # Sorted by risk LEVEL, not by score value: sorting by the integer
+    # put a defunct process above a deleted binary.
     def _ordem(proc):
         return (-risk_rank(proc.get("alert_score")), proc.get("pid") or 0)
 
@@ -168,11 +168,11 @@ def diff_snapshots(anterior, atual):
 
 
 # ------------------------------------------------------------------------------
-# LEITURA DO QUE MUDOU
+# READING OF WHAT CHANGED
 # ------------------------------------------------------------------------------
-# Uma lista de PIDs nao e analise. O operador precisa saber, sem abrir o laudo,
-# se algo do que mudou merece atencao e POR QUE. Os rotulos abaixo respondem a
-# perguntas concretas, e cada um so aparece quando ha evidencia que o sustente.
+# A list of PIDs is not analysis. The operator needs to know, without opening the report,
+# whether something that changed deserves attention and WHY. The labels below answer
+# concrete questions, and each one only shows when there is evidence that supports it.
 ROTULO_CRITICO = ("critico", "&#128308;",
                   "Risco alto o bastante para ser examinado primeiro")
 ROTULO_REDE = ("rede", "&#127760;",
@@ -185,18 +185,18 @@ ROTULO_ORFAO = ("reparentado", "&#128128;",
                 "Pai e o init: perdeu o processo que o criou, o que apaga a "
                 "origem")
 
-# Quem merece exame imediato e decidido por src/core/risk.py, a partir dos SINAIS
-# presentes no score. O limiar numerico que existia aqui (>= 70) media a soma de
-# um campo de bits: promovia um processo defunto (128) e rebaixava um binario
-# apagado executando de diretorio gravavel (8+2=10).
+# Who deserves immediate examination is decided by src/core/risk.py, from the SIGNALS
+# present in the score. The numeric threshold that existed here (>= 70) measured the sum of
+# a bit field: it promoted a defunct process (128) and demoted a deleted
+# binary running from a writable directory (8+2=10).
 
 
 def classify(proc):
     """
-    Devolve os rotulos que se aplicam a um processo que apareceu ou sumiu.
+    Returns the labels that apply to a process that appeared or vanished.
 
-    Sao afirmacoes verificaveis sobre a evidencia coletada, nao conclusoes: cada
-    rotulo diz o que foi observado e deixa o julgamento com o analista.
+    They are verifiable statements about the collected evidence, not conclusions: each
+    label says what was observed and leaves the judgement to the analyst.
     """
     rotulos = []
 
@@ -213,8 +213,8 @@ def classify(proc):
     if proc.get("uid") == 0:
         rotulos.append(ROTULO_ROOT)
 
-    # Um processo cujo pai e o init nasceu de alguem que ja morreu. Numa
-    # investigacao isso importa: a cadeia que explicaria a origem se perdeu.
+    # A process whose parent is init was born from someone already dead. In an
+    # investigation that matters: the chain that would explain the origin was lost.
     if proc.get("ppid") == 1 and proc.get("pid") != 1:
         rotulos.append(ROTULO_ORFAO)
 
@@ -222,22 +222,22 @@ def classify(proc):
 
 
 def summarize_risk(itens):
-    """Conta quantos dos processos listados merecem atencao imediata."""
+    """Counts how many of the listed processes deserve immediate attention."""
     return sum(1 for p in itens if needs_attention(p.get("alert_score")))
 
 
 def build_timeline(capturas, minimo=2):
     """
-    Quantas vezes cada linha de comando apareceu ao longo das capturas.
+    How many times each command line appeared across the captures.
 
-    Responde a pergunta que uma captura isolada nao alcanca: "isso rodou uma vez
-    ou roda sempre?". Um artefato que reaparece a cada poucos minutos tem
-    persistencia ativa; um que apareceu uma unica vez pode ter sido acao manual.
-    A diferenca muda a resposta ao incidente.
+    Answers the question an isolated capture cannot reach: "did this run once
+    or does it run always?". An artifact that reappears every few minutes has
+    active persistence; one that appeared a single time may have been a manual action.
+    The difference changes the incident response.
 
-    PARAMETER capturas: lista de payloads decifrados, do mais antigo ao mais novo.
-    PARAMETER minimo: ignora o que apareceu menos vezes que isto, para a tela nao
-                      virar um inventario do sistema inteiro.
+    PARAMETER capturas: list of decrypted payloads, from the oldest to the newest.
+    PARAMETER minimo: ignores what appeared fewer times than this, so the screen does not
+                      become an inventory of the whole system.
     """
     ocorrencias = {}
     for indice, payload in enumerate(capturas):
@@ -254,11 +254,11 @@ def build_timeline(capturas, minimo=2):
                       "max_score": 0, "pids": []})
             registro["count"] += 1
             registro["captures"].append(indice)
-            # Guarda o score da ocorrencia de MAIOR RISCO, e nao o maior
-            # inteiro. Sao coisas diferentes num campo de bits: 128 (defunto) e
-            # numericamente maior que 10 (binario apagado em /dev/shm) e
-            # substituia justamente o que importava. Nao se combinam os bits de
-            # processos distintos, que descreveria um processo que nunca existiu.
+            # Keeps the score of the HIGHEST RISK occurrence, and not the largest
+            # integer. They are different things in a bit field: 128 (defunct) is
+            # numerically larger than 10 (deleted binary in /dev/shm) and
+            # replaced precisely what mattered. Bits of distinct processes are not
+            # combined, which would describe a process that never existed.
             score = proc.get("anomaly_score") or 0
             if risk_rank(score) > risk_rank(registro["max_score"]):
                 registro["max_score"] = score
@@ -266,15 +266,15 @@ def build_timeline(capturas, minimo=2):
                 registro["pids"].append(proc.get("pid"))
 
     resultado = [r for r in ocorrencias.values() if r["count"] >= minimo]
-    # O que reaparece muito e com risco alto vem primeiro: e a combinacao que
-    # descreve persistencia ativa. O criterio de "alto" e o nivel dos sinais
-    # presentes, nao o valor do campo de bits.
+    # What reappears a lot and with high risk comes first: it is the combination that
+    # describes active persistence. The "high" criterion is the level of the present
+    # signals, not the value of the bit field.
     resultado.sort(key=lambda r: (-risk_rank(r["max_score"]), -r["count"]))
     return resultado
 
 
 def has_changes(resultado):
-    """Diz se houve qualquer diferenca, para o painel nao abrir uma tela vazia."""
+    """Says whether there was any difference, so the panel does not open an empty screen."""
     resumo = (resultado or {}).get("summary") or {}
     return any(resumo.get(k) for k in ("appeared", "disappeared", "changed",
                                        "findings_new", "findings_gone"))

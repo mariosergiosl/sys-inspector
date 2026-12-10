@@ -2,22 +2,22 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/oidc.py
-# DESCRIPTION: Login do painel por OpenID Connect (F-037, F-450): fluxo de
-#              codigo de autorizacao com PKCE (RFC 7636), descoberta pelo
-#              /.well-known/openid-configuration, assinatura do id_token
-#              conferida pela chave publica do provedor (RS256/384/512 e
-#              ES256/384/512) e as reivindicacoes obrigatorias do OIDC Core 1.0
-#              (iss, aud, exp, nbf, nonce, sub). So biblioteca padrao e o
-#              cryptography, que o projeto ja usa.
+# DESCRIPTION: Panel login through OpenID Connect (F-037, F-450): authorization
+#              code flow with PKCE (RFC 7636), discovery through
+#              /.well-known/openid-configuration, id_token signature
+#              checked against the provider public key (RS256/384/512 and
+#              ES256/384/512) and the required claims of OIDC Core 1.0
+#              (iss, aud, exp, nbf, nonce, sub). Only the standard library and
+#              cryptography, which the project already uses.
 #
-#              Adaptado do estudo da auditoria (estudo-seguranca-auth). Correcao
-#              da avaliacao de 2026-11-30, ponto 9: o cliente nao segue
-#              redirecionamento para fora do HTTPS (mesma classe da base de
-#              vulnerabilidades). O perfil vem dos grupos do provedor; sem grupo
-#              mapeado, o login e recusado (falha fechada).
+#              Adapted from the audit study (estudo-seguranca-auth). Fix
+#              from the review of 2026-11-30, point 9: the client does not follow
+#              a redirection out of HTTPS (same class as the vulnerability
+#              base). The profile comes from the provider groups; with no mapped
+#              group, login is refused (fail closed).
 #
-#              O estado do fluxo (state, nonce, verificador PKCE) fica na
-#              memoria do processo por 10 minutos, um uso so.
+#              The flow state (state, nonce, PKCE verifier) stays in
+#              process memory for 10 minutes, single use.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -45,16 +45,16 @@ COOKIE_DO_ESTADO = "si_oidc"
 
 
 class ErroOidc(RuntimeError):
-    """Descoberta, troca do codigo ou conferencia do id_token falhou."""
+    """Discovery, code exchange or id_token check failed."""
 
 
 def b64url(dados):
-    """Base64URL sem preenchimento."""
+    """Unpadded Base64URL."""
     return base64.urlsafe_b64encode(dados).decode("ascii").rstrip("=")
 
 
 def de_b64url(texto):
-    """Bytes de um Base64URL sem preenchimento."""
+    """Bytes of an unpadded Base64URL."""
     cru = str(texto or "").encode("ascii")
     return base64.urlsafe_b64decode(cru + b"=" * ((4 - len(cru) % 4) % 4))
 
@@ -71,7 +71,7 @@ def _hash(alg):
 
 
 def chave_publica(jwk):
-    """Chave publica do cryptography a partir de um JWK RSA ou EC."""
+    """cryptography public key from an RSA or EC JWK."""
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives.asymmetric import ec, rsa
     tipo = str((jwk or {}).get("kty", "")).upper()
@@ -88,7 +88,7 @@ def chave_publica(jwk):
 
 
 def conferir_assinatura(token, jwk):
-    """(cabecalho, reivindicacoes) do JWT cuja assinatura confere com o JWK."""
+    """(header, claims) of the JWT whose signature checks with the JWK."""
     from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa, utils
     partes = str(token or "").split(".")
     if len(partes) != 3:
@@ -126,7 +126,7 @@ def conferir_assinatura(token, jwk):
 
 
 def perfil_dos_grupos(grupos, mapa, padrao=""):
-    """Perfil mais alto cujos grupos casam; sem casamento, o padrao (vazio recusa)."""
+    """Highest profile whose groups match; with no match, the default (empty refuses)."""
     meus = set(str(g).strip() for g in (grupos or []) if str(g).strip())
     for perfil in ORDEM_DOS_PERFIS:
         if meus & set(str(g).strip() for g in ((mapa or {}).get(perfil) or [])):
@@ -140,7 +140,7 @@ def _url_https(url):
 
 
 class ClienteOidc(object):
-    """Cliente do provedor OIDC configurado em network.auth.oidc."""
+    """Client of the OIDC provider configured in network.auth.oidc."""
 
     def __init__(self, opcoes, segredo_do_cliente=""):
         op = opcoes or {}
@@ -198,11 +198,11 @@ class ClienteOidc(object):
         return self._descoberta
 
     def iniciar(self, volta="/"):
-        """URL do provedor para onde mandar o navegador; guarda o estado."""
+        """Provider URL to send the browser to; keeps the state."""
         return self.iniciar_com_estado(volta)[0]
 
     def iniciar_com_estado(self, volta="/"):
-        """(URL do provedor, state): o state vai tambem no cookie de correlacao."""
+        """(provider URL, state): the state also goes in the correlation cookie."""
         doc = self.descobrir()
         estado = b64url(secrets.token_bytes(32))
         nonce = b64url(secrets.token_bytes(32))
@@ -212,8 +212,8 @@ class ClienteOidc(object):
             for k in [k for k, v in self._estados.items() if v["ate"] < agora]:
                 del self._estados[k]
             while len(self._estados) >= MAX_ESTADOS:
-                # [AUD-145] Cheio, sai o mais antigo: pedidos publicos em massa
-                # nao derrubam o login dos outros por 10 minutos.
+                # [AUD-145] When full, the oldest leaves: mass public requests
+                # do not break the login of others for 10 minutes.
                 del self._estados[min(self._estados, key=lambda k: self._estados[k]["ate"])]
             self._estados[hashlib.sha256(estado.encode("ascii")).hexdigest()] = {
                 "nonce": nonce, "verificador": verificador, "volta": volta,
@@ -237,7 +237,7 @@ class ClienteOidc(object):
         for forcar in (False, True):
             if forcar or not self._chaves or time.time() - self._chaves_em > 300:
                 doc = self._json(self.descobrir()["jwks_uri"])
-                # [AUD-149] So chave de assinatura (use ausente ou "sig").
+                # [AUD-149] Signing keys only (use missing or "sig").
                 self._chaves = dict((str(k["kid"]), k) for k in (doc.get("keys") or [])
                                     if k.get("kid") and k.get("use", "sig") == "sig")
                 self._chaves_em = time.time()
@@ -246,7 +246,7 @@ class ClienteOidc(object):
         raise ErroOidc("chave kid=%r ausente no JWKS" % kid)
 
     def conferir_id_token(self, token, nonce, agora=None):
-        """Reivindicacoes do id_token, com assinatura e campos obrigatorios conferidos."""
+        """Claims of the id_token, with signature and required fields checked."""
         try:
             cabecalho = json.loads(de_b64url(str(token).split(".")[0]).decode("utf-8"))
         except Exception:
@@ -259,8 +259,8 @@ class ClienteOidc(object):
         if self.cliente not in (aud if isinstance(aud, list) else [aud]):
             raise ErroOidc("id_token de outro cliente")
         if isinstance(aud, list) and len(aud) > 1 and rei.get("azp") != self.cliente:
-            # [AUD-149] OIDC Core 1.0, secao 3.1.3.7: com varios publicos, o azp
-            # tem de ser este cliente.
+            # [AUD-149] OIDC Core 1.0, section 3.1.3.7: with several audiences, azp
+            # must be this client.
             raise ErroOidc("id_token com varios publicos sem azp deste cliente")
         exp, nbf = rei.get("exp"), rei.get("nbf")
         if not isinstance(exp, (int, float)) or agora >= exp + self.folga:
@@ -274,7 +274,7 @@ class ClienteOidc(object):
         return rei
 
     def concluir(self, estado, codigo):
-        """Troca o codigo, confere o id_token e devolve a identidade com o perfil."""
+        """Exchanges the code, checks the id_token and returns the identity with the profile."""
         dados = self._estado(estado)
         formulario = {"grant_type": "authorization_code", "code": str(codigo),
                       "redirect_uri": self.retorno, "client_id": self.cliente,

@@ -2,41 +2,41 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/risk.py
-# DESCRIPTION: Leitura unica do anomaly_score: quais sinais ele carrega, e o que
-#              esse conjunto vale na escala de severidade do produto.
+# DESCRIPTION: Single reading of anomaly_score: which signals it carries, and what
+#              that set is worth on the product severity scale.
 #
-# WHY:         `anomaly_score` nunca foi um numero. E um CAMPO DE BITS: cada bit
-#              declara um sinal distinto que o coletor observou (ver os SCORE_*
-#              em src/collectors/process_tree.py). Somar bits produz um inteiro
-#              cujo VALOR nao tem significado; so o conjunto de bits tem.
+# WHY:         `anomaly_score` was never a number. It is a BIT FIELD: each bit
+#              declares a distinct signal the collector observed (see the SCORE_*
+#              in src/collectors/process_tree.py). Adding bits produces an integer
+#              whose VALUE has no meaning; only the set of bits does.
 #
-#              Tres partes da ferramenta liam esse inteiro como se fosse
-#              magnitude, cada uma com um limiar proprio: o laudo cortava em
-#              128/32/8, o diff e a linha do tempo cortavam em 70, e a tela de
-#              historico exibia o numero cru. As tres leituras discordavam entre
-#              si e as tres estavam erradas pelo mesmo motivo.
+#              Three parts of the tool read that integer as if it were a
+#              magnitude, each with its own threshold: the report cut at
+#              128/32/8, the diff and the timeline cut at 70, and the history
+#              screen showed the raw number. The three readings disagreed with each
+#              other and all three were wrong for the same reason.
 #
-#              O efeito e inversao de gravidade, nao imprecisao. Um processo
-#              defunto marca 128 (ZOMBIE) e era classificado como o pior caso
-#              possivel; um binario apagado do disco executando de /dev/shm marca
-#              8+2=10 e ficava abaixo do limiar, exibido como brando. O primeiro
-#              e rotina de sistema, o segundo e a assinatura que motiva resposta
-#              a incidente. A tela dizia o contrario.
+#              The effect is severity inversion, not imprecision. A defunct
+#              process marks 128 (ZOMBIE) and was classified as the worst possible
+#              case; a binary deleted from disk running from /dev/shm marks
+#              8+2=10 and stayed below the threshold, shown as mild. The first
+#              is system routine, the second is the signature that calls for incident
+#              response. The screen said the opposite.
 #
-# READING:     Um score vira: (1) a lista dos sinais presentes, cada um com nome,
-#              severidade e explicacao; (2) um nivel unico, que e o MAIOR entre os
-#              sinais presentes, elevado um degrau quando dois ou mais sinais de
-#              peso coincidem. Coincidencia importa: caminho gravavel sozinho e
-#              comum, caminho gravavel MAIS binario apagado descreve uma so coisa.
+# READING:     A score becomes: (1) the list of present signals, each with name,
+#              severity and explanation; (2) a single level, which is the HIGHEST among the
+#              present signals, raised one step when two or more weighty signals
+#              coincide. Coincidence matters: a writable path alone is
+#              common, a writable path PLUS a deleted binary describes a single thing.
 #
-# NEVER HIDE:  O numero cru continua disponivel e continua sendo exibido junto do
-#              rotulo. Ele e o dado coletado; o rotulo e a leitura dele. Trocar um
-#              pelo outro esconderia evidencia atras de interpretacao.
+# NEVER HIDE:  The raw number is still available and is still shown next to the
+#              label. It is the collected data; the label is its reading. Swapping one
+#              for the other would hide evidence behind interpretation.
 #
-# NOTES:       Sem dependencia de coletor (process_tree importa pwd/grp e so
-#              carrega em Linux). Os bits sao declarados aqui e conferidos contra
-#              a origem por teste, para as duas listas nao divergirem em silencio,
-#              que e a classe de falha mais cara deste projeto.
+# NOTES:       No collector dependency (process_tree imports pwd/grp and only
+#              loads on Linux). The bits are declared here and checked against
+#              the source by a test, so the two lists do not silently diverge,
+#              which is the most expensive class of failure in this project.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -46,13 +46,13 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH,
 
 
 # ------------------------------------------------------------------------------
-# OS SINAIS
+# THE SIGNALS
 # ------------------------------------------------------------------------------
-# Espelho dos SCORE_* de src/collectors/process_tree.py. A severidade de cada um
-# responde a uma pergunta so: se este fosse o UNICO sinal presente no host,
-# quanto ele justificaria de atencao?
+# Mirror of the SCORE_* of src/collectors/process_tree.py. The severity of each one
+# answers a single question: if this were the ONLY signal present on the host,
+# how much attention would it justify?
 #
-# (bit, chave, rotulo curto, severidade, o que foi observado)
+# (bit, key, short label, severity, what was observed)
 SINAIS = (
     (2, "unsafe_exec", "executa de diretorio gravavel", SEV_HIGH,
      "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software "
@@ -83,10 +83,10 @@ SINAIS = (
      "Terminou e aguarda o pai recolher o status. E rotina de sistema; so "
      "informa quando acumula ou quando o pai desapareceu."),
 
-    # [F-201] Sinais das 18 sondas eBPF de 2026-08-17. tcp_v6_connect e
-    # sched_process_exit ficam fora desta tabela de proposito: nao sao
-    # indicio de nada por si so e ja tem seu proprio lugar no laudo (lista de
-    # conexoes, status de saida do processo).
+    # [F-201] Signals of the 18 eBPF probes of 2026-08-17. tcp_v6_connect and
+    # sched_process_exit stay out of this table on purpose: they are not an
+    # indication of anything by themselves and already have their own place in the report (list of
+    # connections, process exit status).
     (1048576, "kexec_load", "carregou kernel via kexec", SEV_CRITICAL,
      "Troca do kernel em execucao por outro, sem reboot completo. Uso "
      "legitimo existe (kdump, atualizacao ao vivo), mas e raro fora de boot "
@@ -137,9 +137,9 @@ SINAIS = (
     (262144, "file_renamed", "renomeou arquivo", SEV_LOW,
      "vfs_rename. Tao comum quanto apagar (rotacao de log, mv); mesma "
      "ressalva do sinal anterior."),
-    # [C-170, 2026-11-24] Antiforense de arquivo. LOW como apagar e
-    # renomear: touch, cp -p, tar, logrotate e mkfifo fazem o mesmo; o peso
-    # vem da regra que cruza com o restante do processo.
+    # [C-170, 2026-11-24] File anti-forensics. LOW like delete and
+    # rename: touch, cp -p, tar, logrotate and mkfifo do the same; the weight
+    # comes from the rule that crosses it with the rest of the process.
     (33554432, "time_change", "alterou data de arquivo", SEV_LOW,
      "utimensat: a data de acesso ou de modificacao de um arquivo foi "
      "trocada. E o que o touch -d e o cp -p fazem, e tambem o que se faz para "
@@ -148,7 +148,7 @@ SINAIS = (
      "truncate ou ftruncate: o arquivo continua existindo e o conteudo some. "
      "Rotacao de log por copytruncate faz isso; zerar um log de autenticacao "
      "para apagar o rastro tambem (T1070.002)."),
-    # [F-436, 2026-12-01] Sondas novas, iguais nos dois motores.
+    # [F-436, 2026-12-01] New probes, the same on both engines.
     (268435456, "execveat", "executou por descritor (execveat)", SEV_MEDIUM,
      "execveat roda um programa a partir de um descritor aberto. Com um "
      "descritor de memfd_create e AT_EMPTY_PATH, e a execucao que nunca toca "
@@ -171,9 +171,9 @@ SINAIS = (
      "registro por enquanto; e o insumo da analise de periodicidade de "
      "beaconing (regra futura, ainda nao implementada)."),
 
-    # [Lote 2, 2026-08-19] Sinais das sondas de SNI (C-022) e de arvore de
-    # montagem (C-023). A ordem dentro da tabela segue a severidade, como o
-    # resto: pivot_root em HIGH sobe, mount e SNI descem.
+    # [2026-08-19] Signals of the SNI (C-022) and mount tree (C-023)
+    # probes. The order inside the table follows severity, like the
+    # rest: pivot_root in HIGH goes up, mount and SNI go down.
     (16777216, "pivot_root", "trocou a raiz do sistema de arquivos", SEV_HIGH,
      "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime "
      "de conteiner iniciando um conteiner, e o passo que transforma uma troca "
@@ -195,12 +195,12 @@ SINAIS = (
      "feita ao lado dele."),
 )
 
-# Ordem de exibicao ja e a ordem da tupla: do que mais pesa para o que menos.
+# Display order is already the tuple order: from the heaviest to the lightest.
 
-# A partir deste nivel o processo entra na frente da fila do analista.
+# From this level on the process goes to the front of the analyst queue.
 NIVEL_ATENCAO = SEV_HIGH
 
-# Coincidencia de sinais de peso eleva um degrau (ver ESCALADA no cabecalho).
+# Coincidence of weighty signals raises one step (see ESCALATION in the header).
 NIVEL_MINIMO_PARA_ESCALAR = SEV_MEDIUM
 
 CORES = {
@@ -216,11 +216,11 @@ _ESCALA = (SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL)
 
 def _inteiro(score):
     """
-    O score como inteiro nao negativo.
+    The score as a non-negative integer.
 
-    Negativo vira zero de proposito: em complemento de dois, -5 tem quase todos
-    os bits ligados, e a leitura ingenua acusaria oito sinais simultaneos a
-    partir de um valor que so pode ter vindo de dado corrompido.
+    Negative becomes zero on purpose: in two's complement, -5 has almost all
+    bits set, and the naive reading would flag eight simultaneous signals
+    from a value that can only have come from corrupted data.
     """
     try:
         valor = int(score or 0)
@@ -231,10 +231,10 @@ def _inteiro(score):
 
 def decode(score):
     """
-    Os sinais presentes num score, do que mais pesa para o que menos.
+    The signals present in a score, from the heaviest to the lightest.
 
-    Devolve lista de dicts com bit, chave, rotulo, severidade e explicacao. Lista
-    vazia significa que nenhum sinal foi levantado, e nao que nao se olhou.
+    Returns a list of dicts with bit, key, label, severity and explanation. An empty
+    list means no signal was raised, not that nobody looked.
     """
     valor = _inteiro(score)
     presentes = []
@@ -248,14 +248,14 @@ def decode(score):
 
 def level(score):
     """
-    Nivel unico de um score, na escala de severidade do produto.
+    Single level of a score, on the product severity scale.
 
-    E o maior nivel entre os sinais presentes, elevado um degrau quando dois ou
-    mais sinais de nivel Medium ou acima coincidem no mesmo processo: sinais que
-    isoladamente sao comuns, juntos deixam de descrever coincidencia.
+    It is the highest level among the present signals, raised one step when two or
+    more signals of level Medium or above coincide in the same process: signals that
+    are common in isolation stop describing coincidence together.
 
-    Devolve None quando nenhum sinal esta presente, para o chamador distinguir
-    "olhou e nada havia" de "nao olhou" (D-020).
+    Returns None when no signal is present, so the caller can tell
+    "looked and there was nothing" from "did not look" (D-020).
     """
     sinais = decode(score)
     if not sinais:
@@ -272,47 +272,47 @@ def level(score):
 
 
 def rank(score):
-    """Peso numerico do nivel, para ordenar. Sem sinal algum vale -1."""
+    """Numeric weight of the level, for sorting. With no signal at all it is -1."""
     nivel = level(score)
     return SEVERITY_ORDER[nivel] if nivel else -1
 
 
 def color(score):
-    """Cor do nivel, unica em toda a interface."""
+    """Level color, unique across the whole interface."""
     nivel = level(score)
     return CORES.get(nivel, "#6bcB77") if nivel else "#555"
 
 
 def needs_attention(score):
     """
-    Se este score coloca o processo na frente da fila.
+    Whether this score puts the process at the front of the queue.
 
-    Substitui a comparacao `score >= 70`, que media a soma dos bits e por isso
-    promovia um processo defunto e rebaixava um binario apagado.
+    Replaces the comparison `score >= 70`, which measured the sum of the bits and therefore
+    promoted a defunct process and demoted a deleted binary.
     """
     return rank(score) >= SEVERITY_ORDER[NIVEL_ATENCAO]
 
 
 def summary(score):
     """
-    Frase curta com os sinais presentes, para tooltip e coluna estreita.
+    Short sentence with the present signals, for a tooltip and a narrow column.
 
-    Ex.: "executa de diretorio gravavel + binario apagado em execucao".
+    E.g.: "executa de diretorio gravavel + binario apagado em execucao".
     """
     from src.core.i18n import t
     sinais = decode(score)
     if not sinais:
         return ""
-    # [AUD-215] Nome do sinal no idioma do pedido.
+    # [AUD-215] Signal name in the request language.
     return " + ".join(t(s["label"]) for s in sinais)
 
 
 def unknown_bits(score):
     """
-    Bits ligados que esta tabela nao sabe nomear.
+    Set bits this table cannot name.
 
-    Existe para o mesmo fim do rotulo desconhecido na arvore: um sinal novo no
-    coletor aparece como sinal desconhecido em vez de ser descartado sem rastro.
+    It exists for the same purpose as the unknown label in the tree: a new signal in the
+    collector shows as an unknown signal instead of being discarded without a trace.
     """
     valor = _inteiro(score)
     conhecidos = 0

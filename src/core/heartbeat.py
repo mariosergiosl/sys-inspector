@@ -2,25 +2,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/heartbeat.py
-# DESCRIPTION: O que o agente ocioso conta ao servidor a cada check-in (secao 13
-#              do backlog, C-107 a C-111). Custo e tamanho FIXOS: cada leitura e
-#              um arquivo de /proc de tamanho constante ou um stat, nunca uma
-#              varredura que cresce com o numero de processos ou conexoes.
+# DESCRIPTION: What the idle agent tells the server on each check-in (section 13
+#              of the backlog, C-107 to C-111). FIXED cost and size: each read is
+#              a constant-size /proc file or a stat, never a
+#              scan that grows with the number of processes or connections.
 #
-#              Quatro blocos:
-#                vitais     carga, memoria, disco de /, /var e /tmp, instante
-#                           do boot, sessoes abertas (C-107)
-#                saude      fila local, tamanho do banco, idade da ultima
-#                           captura pesada, memoria e descritores do proprio
-#                           agente, falhas de entrega (C-108)
-#                alarmes    arquivos sensiveis de uma lista declarada, so o que
-#                           MUDOU desde o check-in anterior (C-109)
+#              Four blocks:
+#                vitais     load, memory, disk of /, /var and /tmp, boot
+#                           instant, open sessions (C-107)
+#                saude      local queue, database size, age of the last
+#                           heavy capture, memory and descriptors of the agent
+#                           itself, delivery failures (C-108)
+#                alarmes    sensitive files of a declared list, only what
+#                           CHANGED since the previous check-in (C-109)
 #                rede       /proc/net/sockstat (C-110)
 #
-#              E os gatilhos: um limiar dos vitais cruzado, ou um alarme de
-#              arquivo, pede a captura pesada (C-111). Cada gatilho dispara na
-#              PASSAGEM do limiar, nao a cada check-in em que ele continua
-#              cruzado.
+#              And the triggers: a vitals threshold crossed, or a file
+#              alarm, asks for the heavy capture (C-111). Each trigger fires on the
+#              CROSSING of the threshold, not on every check-in in which it stays
+#              crossed.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -29,8 +29,8 @@ import json
 import os
 import time
 
-# Arquivos e pastas vigiados por padrao (daemon.heartbeat.tripwires). Pasta e
-# vigiada pelo stat dela: o mtime muda quando um arquivo entra ou sai.
+# Files and folders watched by default (daemon.heartbeat.tripwires). A folder is
+# watched by its stat: the mtime changes when a file enters or leaves.
 TRIPWIRES_PADRAO = (
     "/etc/ld.so.preload",
     "/etc/crontab",
@@ -44,20 +44,20 @@ TRIPWIRES_PADRAO = (
     "/etc/systemd/system",
 )
 
-# Arquivo cujo SURGIMENTO ou mudanca pede captura sempre (C-111): preload de
-# biblioteca em todo processo e a assinatura de rootkit de espaco de usuario.
+# File whose APPEARANCE or change always asks for a capture (C-111): a library
+# preload in every process is the signature of a user space rootkit.
 TRIPWIRE_QUE_ESCALA = "/etc/ld.so.preload"
 
-# Limiares padrao dos gatilhos dos vitais.
-CARGA_POR_CPU_PADRAO = 4.0      # media de 5 min dividida pelo numero de CPUs
-DISCO_PERCENTUAL_PADRAO = 95    # ocupacao de /var
+# Default thresholds of the vitals triggers.
+CARGA_POR_CPU_PADRAO = 4.0      # 5-minute average divided by the number of CPUs
+DISCO_PERCENTUAL_PADRAO = 95    # /var usage
 
-# Estado guardado entre execucoes do agente (instante do boot e parada limpa),
-# ao lado do banco local. Sem ele, um reboot nao se distingue de um restart.
+# State kept between agent runs (boot instant and clean shutdown),
+# next to the local database. Without it, a reboot cannot be told from a restart.
 ARQUIVO_DE_ESTADO = "heartbeat_estado.json"
 
-# Teto do tamanho do bloco enviado: a lista de alarmes e declarada pelo
-# operador e poderia crescer; o heartbeat nao.
+# Ceiling of the size of the block sent: the alarm list is declared by the
+# operator and could grow; the heartbeat cannot.
 MAX_TRIPWIRES = 64
 
 
@@ -70,7 +70,7 @@ def _ler(caminho):
 
 
 def _na_raiz(raiz, caminho):
-    """Caminho dentro de uma raiz alternativa (testes); '/' e o host."""
+    """Path inside an alternative root (tests); '/' is the host."""
     if not raiz or raiz == "/":
         return caminho
     return os.path.join(raiz, caminho.lstrip("/"))
@@ -80,7 +80,7 @@ def _na_raiz(raiz, caminho):
 # VITAIS DO HOST (C-107)
 # ------------------------------------------------------------------------------
 def ler_vitais(raiz="/", pontos=("/", "/var", "/tmp")):
-    """Vitais do host. Campo que nao pode ser lido fica None, nunca inventado."""
+    """Host vitals. A field that cannot be read stays None, never invented."""
     v = {"carga": None, "cpus": None, "memoria": None, "discos": {},
          "boot": None, "sessoes": None}
     bruto = _ler(_na_raiz(raiz, "/proc/loadavg"))
@@ -141,15 +141,15 @@ def _cpus_do_stat(raiz):
 
 def contar_sessoes(caminho_utmp):
     """
-    Sessoes de usuario abertas (registros USER_PROCESS do utmp). Leitura de
-    tamanho limitado: o utmp tem um registro por terminal, nao por processo.
+    Open user sessions (USER_PROCESS records of utmp). A read of
+    limited size: utmp has one record per terminal, not per process.
     """
     try:
         with open(caminho_utmp, "rb") as arq:
             dados = arq.read(384 * 512)
     except Exception:
         return None
-    tamanho = 384                     # struct utmp no Linux x86_64 e aarch64
+    tamanho = 384                     # struct utmp on Linux x86_64 and aarch64
     usuario_processo = 7
     n = 0
     for i in range(0, len(dados) - tamanho + 1, tamanho):
@@ -164,7 +164,7 @@ def contar_sessoes(caminho_utmp):
 # ------------------------------------------------------------------------------
 def saude_do_agente(pendentes=None, banco=None, ultima_captura=None,
                     falhas=None, agora=None, raiz="/"):
-    """Situacao do proprio agente: o vazamento de descritores apareceria aqui."""
+    """State of the agent itself: a descriptor leak would show here."""
     agora = time.time() if agora is None else agora
     s = {"fila_pendente": pendentes, "banco_mb": None,
          "idade_ultima_captura": None, "rss_kb": None, "descritores": None,
@@ -193,12 +193,12 @@ def saude_do_agente(pendentes=None, banco=None, ultima_captura=None,
 
 
 # ------------------------------------------------------------------------------
-# ALARMES DE ARQUIVO (C-109)
+# FILE ALARMS (C-109)
 # ------------------------------------------------------------------------------
 class Tripwires(object):
     """
-    Lista declarada de arquivos e pastas sensiveis. A cada medida, um stat por
-    item; o que vai ao servidor e so o que mudou desde a medida anterior.
+    Declared list of sensitive files and folders. On each measurement, one stat per
+    item; what goes to the server is only what changed since the previous measurement.
     """
 
     def __init__(self, caminhos=None, raiz="/"):
@@ -216,8 +216,8 @@ class Tripwires(object):
 
     def medir(self):
         """
-        Devolve (primeira, mudancas). Na primeira medida nao ha delta: ela e a
-        base, e o servidor recebe so quais itens existem.
+        Returns (first, changes). On the first measurement there is no delta: it is the
+        baseline, and the server receives only which items exist.
         """
         atual = dict((c, self._estado(c)) for c in self.caminhos)
         if self._anterior is None:
@@ -242,9 +242,9 @@ class Tripwires(object):
 # ------------------------------------------------------------------------------
 def ler_sockstat(raiz="/"):
     """
-    /proc/net/sockstat: contadores de socket de tamanho fixo. Lista de portas
-    em escuta exige /proc/net/tcp, que cresce com as conexoes, e fica na
-    captura pesada.
+    /proc/net/sockstat: fixed-size socket counters. The list of listening
+    ports requires /proc/net/tcp, which grows with connections, and stays in the
+    heavy capture.
     """
     bruto = _ler(_na_raiz(raiz, "/proc/net/sockstat"))
     if not bruto:
@@ -269,9 +269,9 @@ def ler_sockstat(raiz="/"):
 # ------------------------------------------------------------------------------
 class EstadoDoAgente(object):
     """
-    Guarda o instante do boot visto e se a ultima execucao terminou limpa. Um
-    reboot pedido para o servico (parada limpa gravada); queda de energia ou
-    travamento nao deixam a marca, e e isso que separa o reboot inesperado.
+    Keeps the boot instant seen and whether the last run ended cleanly. A
+    reboot requested from the service (clean shutdown recorded); a power loss or
+    a hang leave no mark, and that is what separates an unexpected reboot.
     """
 
     def __init__(self, pasta):
@@ -297,9 +297,9 @@ class EstadoDoAgente(object):
 
     def avaliar_boot(self, boot):
         """
-        Compara o boot atual com o guardado. Devolve None (sem reboot ou sem
-        historico), "reboot" (com parada limpa antes) ou "reboot_inesperado".
-        Marca a execucao atual como nao terminada.
+        Compares the current boot with the stored one. Returns None (no reboot or no
+        history), "reboot" (with a clean shutdown before) or "reboot_inesperado".
+        Marks the current run as not finished.
         """
         anterior = self.dados.get("boot")
         limpa = bool(self.dados.get("parada_limpa"))
@@ -316,12 +316,12 @@ class EstadoDoAgente(object):
 
 
 # ------------------------------------------------------------------------------
-# GATILHOS DOS VITAIS (C-111)
+# VITALS TRIGGERS (C-111)
 # ------------------------------------------------------------------------------
 class GatilhosDosVitais(object):
     """
-    Transforma vitais e alarmes em pedidos de captura. Cada condicao dispara
-    na passagem (estava abaixo, cruzou), e volta a armar quando sai.
+    Turns vitals and alarms into capture requests. Each condition fires
+    on the crossing (was below, crossed), and re-arms when it goes back.
     """
 
     def __init__(self, carga_por_cpu=CARGA_POR_CPU_PADRAO,
@@ -368,10 +368,10 @@ class GatilhosDosVitais(object):
 
 
 # ------------------------------------------------------------------------------
-# AJUSTES DA ESCALADA POR AGENTE (C-112)
+# PER-AGENT ESCALATION ADJUSTMENTS (C-112)
 # ------------------------------------------------------------------------------
-# Chaves que o servidor pode ajustar por agente, com a faixa aceita. Valor fora
-# da faixa e descartado e o global continua valendo.
+# Keys the server may adjust per agent, with the accepted range. A value out
+# of range is discarded and the global one still applies.
 AJUSTES_DA_ESCALADA = {
     "enabled": ("bool", None, None),
     "mode": ("escolha", ("auto", "suggest"), None),
@@ -385,7 +385,7 @@ AJUSTES_DA_ESCALADA = {
 
 
 def validar_ajustes(ajustes):
-    """Filtra um dict de ajustes pela tabela acima; devolve so o valido."""
+    """Filters a dict of adjustments by the table above; returns only the valid ones."""
     saida = {}
     for chave, valor in (ajustes or {}).items():
         regra = AJUSTES_DA_ESCALADA.get(chave)
@@ -415,8 +415,8 @@ def validar_ajustes(ajustes):
 
 def efetivos(global_cfg, por_agente):
     """
-    Valor em vigor de cada ajuste e de onde ele veio ("agente" ou "global"),
-    para a tela dizer qual vale (D-020).
+    Value in force of each adjustment and where it came from ("agente" or "global"),
+    so the screen says which one applies (D-020).
     """
     g = dict(global_cfg or {})
     g.setdefault("enabled", True)
@@ -438,19 +438,19 @@ def efetivos(global_cfg, por_agente):
 
 
 # ------------------------------------------------------------------------------
-# SANEAMENTO NO SERVIDOR (AUD-111 a AUD-113)
+# SANITIZING ON THE SERVER (AUD-111 to AUD-113)
 # ------------------------------------------------------------------------------
-# O heartbeat chega de um agente que pode estar comprometido: o servidor guarda
-# so a estrutura conhecida, com tipos conferidos e tamanho limitado. Assim o
-# JSON gravado nunca precisa ser cortado, e a tela nunca recebe tipo errado.
-MAX_CORPO_DO_CHECKIN = 65536      # bytes aceitos no POST do check-in
+# The heartbeat comes from an agent that may be compromised: the server keeps
+# only the known structure, with checked types and limited size. That way the
+# stored JSON never needs to be cut, and the screen never receives a wrong type.
+MAX_CORPO_DO_CHECKIN = 65536      # bytes accepted in the check-in POST
 MAX_SUGESTOES = 20
 MUDANCAS = ("apareceu", "sumiu", "alterado")
 BOOTS = ("reboot", "reboot_inesperado")
 
 
 def _num(valor, inteiro=False):
-    """Numero finito (int ou float) ou None. bool nao conta como numero."""
+    """Finite number (int or float) or None. bool does not count as a number."""
     import math
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
         return None
@@ -550,7 +550,7 @@ def sanear_sugestoes(lista):
 
 
 def sanear_heartbeat(bruto):
-    """Heartbeat recebido, reduzido a estrutura conhecida. None se nao for dict."""
+    """Received heartbeat, reduced to the known structure. None if it is not a dict."""
     if not isinstance(bruto, dict):
         return None
     esc = bruto.get("escalada") if isinstance(bruto.get("escalada"), dict) else {}
@@ -579,7 +579,7 @@ def sanear_heartbeat(bruto):
 
 RECEITAS_VALIDAS = ("agora", "rajada")
 
-# Receitas da escalada (C-115): quantas capturas e de quanto tempo cada uma.
+# Escalation recipes (C-115): how many captures and how long each one lasts.
 RECEITAS = {
     "agora": {"capturas": 1, "duracao": None},       # duracao da escalada
     "rajada": {"capturas": 10, "duracao": 20},

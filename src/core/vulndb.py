@@ -37,7 +37,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
-# Endereco de cada fonte. {produto} e o nome do arquivo do OVAL sem extensao.
+# Address of each source. {produto} is the OVAL file name without extension.
 FONTES_PADRAO = {
     "oval": "https://ftp.suse.com/pub/projects/security/oval/{produto}.xml.gz",
     "epss": "https://epss.cyentia.com/epss_scores-current.csv.gz",
@@ -52,19 +52,19 @@ ATRIBUICAO = {
 }
 TIPOS = ("oval", "epss", "kev")
 PRAZO_DOWNLOAD_S = 300
-TAMANHO_MAXIMO = 512 * 1024 * 1024   # nenhum arquivo legitimo chega perto
+TAMANHO_MAXIMO = 512 * 1024 * 1024   # no legitimate file comes close
 
-# Limites da prioridade, configuraveis em vulnerability.priority.
-EPSS_PROVAVEL = 0.1      # probabilidade de exploracao em 30 dias
+# Priority limits, configurable in vulnerability.priority.
+EPSS_PROVAVEL = 0.1      # probability of exploitation in 30 days
 CVSS_ALTO = 7.0
 
 
 class FonteInvalida(ValueError):
-    """Arquivo que nao e do tipo declarado, ou que nao deu para ler."""
+    """A file that is not of the declared type, or that could not be read."""
 
 
 # ------------------------------------------------------------------------------
-# Comparacao de versao do rpm
+# rpm version comparison
 # ------------------------------------------------------------------------------
 def _alnum(c):
     return ("0" <= c <= "9") or ("a" <= c <= "z") or ("A" <= c <= "Z")
@@ -76,13 +76,13 @@ def _digito(c):
 
 def rpmvercmp(a, b):
     """
-    Compara duas versoes como o rpmvercmp do rpm: -1, 0 ou 1.
+    Compares two versions like rpm's rpmvercmp: -1, 0 or 1.
 
-    Segue o algoritmo do rpm (lib/rpmvercmp.c): separadores sao ignorados,
-    segmentos numericos ou alfabeticos sao comparados um a um, numero vence
-    letra, '~' ordena antes de tudo e '^' (rpm 4.15 em diante) ordena depois do
-    fim e antes de qualquer outro segmento. Apenas ASCII conta como letra ou
-    digito, como no rpm.
+    Follows the rpm algorithm (lib/rpmvercmp.c): separators are ignored,
+    numeric or alphabetic segments are compared one by one, a number beats a
+    letter, '~' sorts before everything and '^' (rpm 4.15 onwards) sorts after the
+    end and before any other segment. Only ASCII counts as letter or
+    digit, as in rpm.
     """
     if a == b:
         return 0
@@ -148,7 +148,7 @@ def rpmvercmp(a, b):
 
 
 def _ordem_deb(c):
-    """Peso de um caractere na parte nao numerica (dpkg, lib/dpkg/version.c)."""
+    """Weight of a character in the non-numeric part (dpkg, lib/dpkg/version.c)."""
     if c == "~":
         return -1
     if _digito(c):
@@ -194,8 +194,8 @@ def _debvercmp_parte(a, b):
 
 def debvercmp(a, b):
     """
-    [F-442] Compara duas versoes do Debian ([epoch:]upstream[-revisao]) como o
-    dpkg: -1, 0 ou 1. '~' ordena antes de tudo, inclusive do fim.
+    [F-442] Compares two Debian versions ([epoch:]upstream[-revision]) like
+    dpkg: -1, 0 or 1. '~' sorts before everything, including the end.
     """
     def partes(v):
         v = str(v or "")
@@ -226,7 +226,7 @@ def ler_evr(texto):
 
 
 def comparar_evr(a, b):
-    """Compara (epoch, versao, release) como o rpm; release vazio nao conta."""
+    """Compares (epoch, version, release) like rpm; an empty release does not count."""
     try:
         ea, eb = int(a[0] or 0), int(b[0] or 0)
     except ValueError:
@@ -240,38 +240,38 @@ def comparar_evr(a, b):
 
 
 def evr_do_pacote(item):
-    """(epoch, versao, release) de uma linha do inventario."""
+    """(epoch, version, release) of an inventory line."""
     return (str(item[1] or "0"), item[2] or "", item[3] or "")
 
 
 def texto_evr(evr):
-    """Forma legivel: epoch so quando diferente de zero."""
+    """Readable form: epoch only when different from zero."""
     epoch, versao, release = evr
     base = "%s-%s" % (versao, release) if release else versao
     return base if str(epoch) in ("", "0") else "%s:%s" % (epoch, base)
 
 
 # ------------------------------------------------------------------------------
-# Leitura das fontes
+# Reading the sources
 # ------------------------------------------------------------------------------
 def _local(tag):
     return tag.split("}", 1)[-1]
 
 
-# Teto do conteudo DESCOMPACTADO (AUD-092). Medido em 2026-11-26: o maior
-# arquivo, o OVAL do SLE 15 SP6, tem 239.812.896 bytes descompactado; o teto
-# deixa oito vezes isso de folga e barra o arquivo pequeno que infla sem fim.
+# Ceiling of the DECOMPRESSED content (AUD-092). Measured on 2026-11-26: the largest
+# file, the SLE 15 SP6 OVAL, is 239,812,896 bytes decompressed; the ceiling
+# leaves eight times that of room and stops a small file that inflates endlessly.
 TETO_DESCOMPACTADO = 2 * 1024 * 1024 * 1024
-# Declaracao de tipo e de entidade nao aparecem nos arquivos da SUSE, do NIST
-# e do Mappings Explorer (medido em 2026-11-26); recusadas, fecham a expansao
-# de entidades no expat antigo do Python 3.6 (AUD-092, AUD-099).
+# Doctype and entity declarations do not show in the SUSE, NIST
+# and Mappings Explorer files (measured on 2026-11-26); refused, they close entity
+# expansion in the old expat of Python 3.6 (AUD-092, AUD-099).
 _PROIBIDO_XML = (b"<!DOCTYPE", b"<!ENTITY")
 
 
 def recusar_declaracoes_xml(dados):
     """
-    Levanta FonteInvalida se o trecho de XML declara tipo ou entidade, em
-    UTF-8 ou em UTF-16 (as duas ordens de bytes; AUD-101).
+    Raises FonteInvalida if the XML piece declares a doctype or entity, in
+    UTF-8 or UTF-16 (both byte orders; AUD-101).
     """
     for marca in _PROIBIDO_XML:
         texto = marca.decode("ascii")
@@ -281,7 +281,7 @@ def recusar_declaracoes_xml(dados):
 
 
 class _LeitorLimitado(io.RawIOBase):
-    """Leitura com teto de bytes e, para XML, recusa de DOCTYPE e ENTITY."""
+    """Read with a byte ceiling and, for XML, refusal of DOCTYPE and ENTITY."""
 
     def __init__(self, bruto, teto, xml=False):
         super(_LeitorLimitado, self).__init__()
@@ -301,9 +301,9 @@ class _LeitorLimitado(io.RawIOBase):
             raise FonteInvalida("conteudo descompactado acima do teto de %d bytes"
                                 % self._teto)
         if self._xml and dados:
-            # A cauda cobre a marca partida entre dois blocos.
+            # The tail covers a marker split between two blocks.
             recusar_declaracoes_xml(self._cauda + dados)
-            # [AUD-101] Blocos menores que 16 bytes nao apagam a cauda anterior.
+            # [AUD-101] Blocks smaller than 16 bytes do not erase the previous tail.
             self._cauda = (self._cauda + dados)[-32:]
         destino[:len(dados)] = dados
         return len(dados)
@@ -317,15 +317,15 @@ class _LeitorLimitado(io.RawIOBase):
 
 def _abrir(caminho, xml=False, teto=None):
     """
-    Arquivo cru ou compactado com gzip, pelo cabecalho e nao pelo nome, lido
-    com teto do conteudo descompactado (AUD-092).
+    Raw or gzip-compressed file, by the header and not by the name, read
+    with a ceiling on the decompressed content (AUD-092).
     """
     with open(caminho, "rb") as arq:
         cabeca = arq.read(3)
     if cabeca[:2] == b"\x1f\x8b":
         bruto = gzip.open(caminho, "rb")
     elif cabeca == b"BZh":
-        # [F-442] Red Hat, Oracle, Debian e Ubuntu publicam o OVAL em bzip2.
+        # [F-442] Red Hat, Oracle, Debian and Ubuntu publish OVAL in bzip2.
         bruto = bz2.open(caminho, "rb")
     else:
         bruto = open(caminho, "rb")
@@ -344,7 +344,7 @@ def _cvss(texto):
 
 
 def _soltar(el, pilha):
-    """Limpa o elemento lido e o tira do pai (iterparse com pilha de abertos)."""
+    """Clears the read element and removes it from the parent (iterparse with a stack of open ones)."""
     el.clear()
     if pilha:
         try:
@@ -355,15 +355,15 @@ def _soltar(el, pilha):
 
 def ler_oval(caminho):
     """
-    Indice compacto de um OVAL da SUSE.
+    Compact index of a SUSE OVAL.
 
-    {"meta": {...}, "testes": [...], "defs": [...]}. Cada teste e
-    [nome, check, estado], com estado {"evr": [op, evr], "arch": padrao,
-    "version": [op, valor]} ou None quando traz elemento que esta leitura nao
-    avalia. Cada definicao guarda o CVE, a gravidade, o CVSS 3 e 4 e a arvore
-    de criterios: [operador, filhos], onde filho e outra arvore ou o numero do
-    teste. Lido por iterparse: o arquivo do SLE 15 tem centenas de MB
-    descompactado.
+    {"meta": {...}, "testes": [...], "defs": [...]}. Each test is
+    [name, check, state], with state {"evr": [op, evr], "arch": pattern,
+    "version": [op, value]} or None when it carries an element this reading does not
+    evaluate. Each definition keeps the CVE, the severity, CVSS 3 and 4 and the criteria
+    tree: [operator, children], where a child is another tree or the test
+    number. Read through iterparse: the SLE 15 file has hundreds of MB
+    decompressed.
     """
     testes_por_id, objetos, estados, arquivos, variaveis = {}, {}, {}, {}, {}
     defs = []
@@ -372,8 +372,8 @@ def ler_oval(caminho):
     try:
         pilha = []
         for evento, el in ET.iterparse(origem, events=("start", "end")):
-            # [AUD-150] Com a pilha dos abertos, o elemento ja lido sai do pai:
-            # so limpar deixava o esqueleto de cada um preso na raiz.
+            # [AUD-150] With the stack of open ones, an already read element leaves the parent:
+            # just clearing left the skeleton of each one stuck to the root.
             if evento == "start":
                 pilha.append(el)
                 continue
@@ -398,8 +398,8 @@ def ler_oval(caminho):
                         elif _local(filho.tag) == "state":
                             est = filho.get("state_ref")
                             n_estados += 1
-                    # Mais de um state combina por state_operator, que nao e
-                    # avaliado aqui: o teste fica "nao avaliado" (AUD-091).
+                    # More than one state combines through state_operator, which is not
+                    # evaluated here: the test stays "not evaluated" (AUD-091).
                     testes_por_id[el.get("id")] = None if n_estados > 1 else {
                         "obj": obj, "est": est,
                         "check": el.get("check") or "all",
@@ -407,11 +407,11 @@ def ler_oval(caminho):
                         "deb": t == "dpkginfo_test"}
                 elif t == "rpmverifyfile_test":
                     # [F-442] "Red Hat Enterprise Linux N is installed" (check
-                    # at least one) e "must be installed" (none satisfy): o
-                    # OVAL foi escolhido pelo /etc/os-release, entao o
-                    # primeiro conta como atendido e o segundo como falso.
-                    # [AUD-148] So quando o objeto e o arquivo de versao do
-                    # sistema; outro arquivo fica nao avaliado.
+                    # at least one) and "must be installed" (none satisfy): the
+                    # OVAL was chosen from /etc/os-release, so the
+                    # first counts as met and the second as false.
+                    # [AUD-148] Only when the object is the system version
+                    # file; any other file stays not evaluated.
                     obj = next((f.get("object_ref") for f in el
                                 if _local(f.tag) == "object"), None)
                     testes_por_id[el.get("id")] = {
@@ -425,8 +425,8 @@ def ler_oval(caminho):
                     testes_por_id[el.get("id")] = None
                 _soltar(el, pilha)
             elif t == "constant_variable" and el.get("id"):
-                # [F-442] Ubuntu: o nome do pacote vem de uma variavel com um
-                # ou mais valores (pacotes binarios do mesmo fonte).
+                # [F-442] Ubuntu: the package name comes from a variable with one
+                # or more values (binary packages of the same source).
                 variaveis[el.get("id")] = [(f.text or "").strip() for f in el
                                            if _local(f.tag) == "value" and (f.text or "").strip()]
                 _soltar(el, pilha)
@@ -464,13 +464,13 @@ def ler_oval(caminho):
                     elif nome == "arch" and op == "pattern match":
                         estado["arch"] = valor
                     elif nome == "arch" and op == "equals":
-                        # [F-442] Medido em 2026-12-02: 593 estados do OVAL do
-                        # RHEL 9 comparam a arquitetura por igualdade.
+                        # [F-442] Measured on 2026-12-02: 593 states of the
+                        # RHEL 9 OVAL compare the architecture by equality.
                         estado["arch"] = "^%s$" % re.escape(valor)
                     elif nome == "version" and op == "equals":
                         estado["version"] = ["equals", valor]
                     elif nome in ("version", "release") and op == "pattern match":
-                        # [F-442] Oracle Linux: "^9" na versao do pacote de release.
+                        # [F-442] Oracle Linux: "^9" in the version of the release package.
                         estado[nome + "_padrao"] = valor
                     elif nome == "signature_keyid" and op == "equals":
                         estado["signature_keyid"] = valor.lower()
@@ -484,21 +484,21 @@ def ler_oval(caminho):
     except (ET.ParseError, OSError, EOFError) as exc:
         raise FonteInvalida("OVAL ilegivel: %s" % exc)
     except RecursionError:
-        # [AUD-152] Ultima barreira: aninhamento que ainda estoure a pilha
-        # recusa o arquivo, em vez de derrubar o servidor ou o comando.
+        # [AUD-152] Last barrier: nesting that still overflows the stack
+        # refuses the file, instead of bringing down the server or the command.
         raise FonteInvalida("OVAL ilegivel: aninhamento de criterios profundo demais")
     finally:
         origem.close()
     if not defs:
         raise FonteInvalida("arquivo sem definicoes OVAL")
-    # Testes numerados uma vez; a arvore guarda o numero.
+    # Tests numbered once; the tree keeps the number.
     numero, testes = {}, []
     for ident, teste in testes_por_id.items():
         if teste is None:
             compacto = None
         elif "plataforma" in teste:
-            # [F-442] Familia ou arquivo de versao do sistema: atendido, porque o
-            # OVAL foi escolhido pelo sistema do host. Outro arquivo: nao avaliado.
+            # [F-442] Family or system version file: met, because the
+            # OVAL was chosen by the host system. Any other file: not evaluated.
             if teste["plataforma"] == "rpmverifyfile_test":
                 if arquivos.get(teste["obj"]) in ARQUIVOS_DE_VERSAO:
                     compacto = [NAO_PLATAFORMA if teste.get("nega") else PLATAFORMA, "", {}]
@@ -529,11 +529,11 @@ def ler_oval(caminho):
 
 def _ler_criterios(el, nivel=0):
     """
-    Arvore de criterios com o id do teste nas folhas.
+    Criteria tree with the test id on the leaves.
 
-    [AUD-152] Alem de PROFUNDIDADE_MAXIMA niveis o ramo vira None (nao
-    avaliado), o mesmo teto da avaliacao: um <criteria> aninhado sem fim nao
-    chega a estourar a pilha do Python durante a leitura.
+    [AUD-152] Beyond PROFUNDIDADE_MAXIMA levels the branch becomes None (not
+    evaluated), the same ceiling as evaluation: an endlessly nested <criteria> does not
+    get to overflow the Python stack during reading.
     """
     if nivel > PROFUNDIDADE_MAXIMA:
         return None
@@ -546,10 +546,10 @@ def _ler_criterios(el, nivel=0):
             filhos.append(["T", filho.get("test_ref"),
                            filho.get("negate") == "true"])
         elif t == "extend_definition":
-            # Referencia a outra definicao: nao e resolvida aqui, entao o ramo
-            # fica "nao avaliado" (D-039). Ignorada, deixava o AND vazio
-            # verdadeiro (AUD-091). Medido em 2026-11-26: nao aparece nos OVAL
-            # da SUSE do Leap 15.3, 15.6 e SLE 15 SP6.
+            # Reference to another definition: it is not resolved here, so the branch
+            # stays "not evaluated" (D-039). Ignored, it left the empty AND
+            # true (AUD-091). Measured on 2026-11-26: it does not show in the SUSE OVAL
+            # of Leap 15.3, 15.6 and SLE 15 SP6.
             filhos.append(["X", filho.get("definition_ref"),
                            filho.get("negate") == "true"])
     return [el.get("operator") or "AND", el.get("negate") == "true", filhos]
@@ -643,8 +643,8 @@ def ler_kev(caminho):
                          "dueDate": v.get("dueDate"),
                          "ransomware": v.get("knownRansomwareCampaignUse"),
                          "nome": v.get("vulnerabilityName"),
-                         # CWE da vulnerabilidade, quando o catalogo informa
-                         # (campo "cwes"); o OVAL da SUSE nao traz CWE.
+                         # CWE of the vulnerability, when the catalogue reports it
+                         # (field "cwes"); the SUSE OVAL carries no CWE.
                          "cwes": [c for c in (v.get("cwes") or []) if isinstance(c, str)]}
     return {"meta": {"catalogVersion": dados.get("catalogVersion"),
                      "dateReleased": dados.get("dateReleased"),
@@ -679,7 +679,7 @@ def _gravar_json_gz(caminho, dados):
 
 
 def user_agent():
-    """Nome do cliente nos downloads: generico, sem dado de quem opera."""
+    """Client name in downloads: generic, with no data about who operates it."""
     try:
         from src.version import __version__
     except ImportError:
@@ -689,9 +689,9 @@ def user_agent():
 
 def abrir_url_padrao(url, timeout=None):
     """
-    urlopen com User-Agent proprio. Medido em 2026-11-26: o csrc.nist.gov
-    responde 403 ao User-Agent padrao do urllib ("Python-urllib/3.6") e 200
-    ao "sys-inspector/1.4"; o proxy do ambiente (https_proxy) continua valendo.
+    urlopen with its own User-Agent. Measured on 2026-11-26: csrc.nist.gov
+    answers 403 to the default urllib User-Agent ("Python-urllib/3.6") and 200
+    to "sys-inspector/1.4"; the environment proxy (https_proxy) still applies.
     """
     abridor = urllib.request.build_opener(RedirecionamentoSoHttps())
     pedido = urllib.request.Request(url, headers={"User-Agent": user_agent()})
@@ -699,10 +699,10 @@ def abrir_url_padrao(url, timeout=None):
 
 
 class RedirecionamentoSoHttps(urllib.request.HTTPRedirectHandler):
-    """Segue redirecionamento so para https:// (AUD-094)."""
+    """Follows redirection only to https:// (AUD-094)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        """Recusa o destino que nao for https://; o resto segue o padrao do urllib."""
+        """Refuses a destination that is not https://; the rest follows the urllib default."""
         if not str(newurl).lower().startswith("https://"):
             raise FonteInvalida("redirecionamento recusado para %r: so https:// e aceito"
                                 % newurl)
@@ -712,8 +712,8 @@ class RedirecionamentoSoHttps(urllib.request.HTTPRedirectHandler):
 
 def ler_resposta(resposta, destino=None):
     """
-    Le a resposta HTTP inteira com o teto TAMANHO_MAXIMO e a fecha sempre
-    (AUD-094). Com destino, grava nele e devolve None; sem, devolve os bytes.
+    Reads the whole HTTP response with the TAMANHO_MAXIMO ceiling and always closes it
+    (AUD-094). With a destination, writes into it and returns None; without, returns the bytes.
     """
     partes = []
     lidos = 0
@@ -737,8 +737,8 @@ def ler_resposta(resposta, destino=None):
 
 
 def _nome_seguro(texto):
-    """Nome de produto: letras, digitos, ponto, sublinhado e hifen, sem comecar por ponto."""
-    # [AUD-098] Sem ponto no inicio: "." e ".." passavam pelo filtro.
+    """Product name: letters, digits, dot, underscore and hyphen, not starting with a dot."""
+    # [AUD-098] No dot at the start: "." and ".." went through the filter.
     if not re.match(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*\Z", texto or ""):
         raise ValueError("nome de fonte invalido: %r" % texto)
     return texto
@@ -746,19 +746,19 @@ def _nome_seguro(texto):
 
 class Fontes(object):
     """
-    Arquivos de vulnerabilidade guardados pelo servidor.
+    Vulnerability files kept by the server.
 
-    <pasta>/<chave>.raw       o arquivo como veio (baixado ou importado);
-    <pasta>/<chave>.idx.json.gz  o indice lido dele;
-    <pasta>/fontes.json       o manifesto: tipo, produto, origem, SHA-256,
-                              tamanho, data de obtencao e data do conteudo.
+    <pasta>/<chave>.raw       the file as it came (downloaded or imported);
+    <pasta>/<chave>.idx.json.gz  the index read from it;
+    <pasta>/fontes.json       the manifest: type, product, origin, SHA-256,
+                              size, date obtained and content date.
 
-    A chave e o tipo, ou "oval-<produto>" para o OVAL, que e um por produto.
-    Trocar uma fonte substitui as tres partes juntas.
+    The key is the type, or "oval-<produto>" for OVAL, which is one per product.
+    Replacing a source replaces the three parts together.
 
-    Tipos, leitores, enderecos e atribuicao vem dos atributos da classe, para
-    que outra base guardada do mesmo jeito (src/core/controls.py) reaproveite
-    o armazenamento sem copiar o codigo.
+    Types, readers, addresses and attribution come from the class attributes, so
+    another base kept the same way (src/core/controls.py) reuses
+    the storage without copying the code.
     """
 
     TIPOS = TIPOS
@@ -769,8 +769,8 @@ class Fontes(object):
     def __init__(self, pasta):
         self.pasta = pasta
         self._cache = {}
-        # O servidor atende cada pedido numa thread (ThreadingHTTPServer):
-        # leitura e troca do cache passam por esta trava (AUD-095).
+        # The server serves each request in a thread (ThreadingHTTPServer):
+        # cache reading and swapping go through this lock (AUD-095).
         self._trava = threading.Lock()
 
     def _manifesto_caminho(self):
@@ -782,8 +782,8 @@ class Fontes(object):
                 dados = json.load(arq)
         except (OSError, ValueError):
             return {}
-        # [AUD-151] Entradas gravadas antes da correcao: atribuicao refeita na
-        # leitura, e o caminho no servidor de cada base (UX-030).
+        # [AUD-151] Entries stored before the fix: attribution redone on
+        # reading, and the path on the server of each base (UX-030).
         for chave, entrada in (dados.items() if isinstance(dados, dict) else []):
             if isinstance(entrada, dict) and entrada.get("tipo"):
                 if entrada["tipo"] == "oval":
@@ -801,7 +801,7 @@ class Fontes(object):
                 json.dump(dados, arq, indent=1, sort_keys=True)
             os.replace(tmp, self._manifesto_caminho())
         finally:
-            # [AUD-098] Falha antes do replace nao deixa .tmp-* para tras.
+            # [AUD-098] A failure before replace leaves no .tmp-* behind.
             if os.path.exists(tmp):
                 os.unlink(tmp)
 
@@ -815,10 +815,10 @@ class Fontes(object):
 
     def guardar(self, tipo, arquivo, origem, produto=None):
         """
-        Le, confere e guarda um arquivo; devolve a entrada do manifesto.
+        Reads, checks and stores a file; returns the manifest entry.
 
-        O arquivo e lido ANTES de substituir o anterior: arquivo invalido nao
-        apaga a fonte boa que ja existia.
+        The file is read BEFORE replacing the previous one: an invalid file does not
+        erase the good source that already existed.
         """
         chave = self.chave(tipo, produto)
         os.makedirs(self.pasta, exist_ok=True)
@@ -859,18 +859,18 @@ class Fontes(object):
         return entrada
 
     def importar(self, tipo, arquivo, produto=None):
-        """Importacao manual (D-041): a origem registrada e o arquivo."""
+        """Manual import (D-041): the recorded origin is the file."""
         return self.guardar(tipo, arquivo, "importado de %s" % os.path.abspath(arquivo),
                             produto)
 
     def baixar(self, tipo, produto=None, url=None, abrir_url=None):
         """
-        Download sob comando (D-041). Respeita o proxy do ambiente
-        (https_proxy), com prazo; o arquivo passa pela mesma conferencia da
-        importacao.
+        Download on command (D-041). Honours the environment proxy
+        (https_proxy), with a deadline; the file goes through the same check as the
+        import.
         """
         if url is None:
-            # So o OVAL tem produto no endereco; EPSS e KEV sao um arquivo so.
+            # Only OVAL has a product in the address; EPSS and KEV are a single file.
             if tipo == "oval":
                 url = url_do_oval(produto)
             else:
@@ -891,11 +891,11 @@ class Fontes(object):
 
     def indice(self, chave):
         """
-        Indice lido de uma fonte guardada, ou None.
+        Index read from a stored source, or None.
 
-        O cache vale enquanto o SHA-256 da fonte no manifesto e o mesmo: a
-        importacao e o download rodam em outro processo (linha de comando), e
-        o servidor no ar precisa enxergar a fonte nova sem reiniciar.
+        The cache is valid while the SHA-256 of the source in the manifest is the same: the
+        import and the download run in another process (command line), and
+        the running server needs to see the new source without restarting.
         """
         marca = (self.manifesto().get(chave) or {}).get("sha256")
         if marca is None:
@@ -916,11 +916,11 @@ class Fontes(object):
 
 
 # ------------------------------------------------------------------------------
-# Produto da captura
+# Capture product
 # ------------------------------------------------------------------------------
-# [F-442] Endereco do OVAL de cada distribuicao. Os enderecos fora da SUSE foram
-# escritos a partir da documentacao de cada fornecedor e ainda nao foram baixados
-# e lidos pela ferramenta: a primeira importacao de cada um e a conferencia.
+# [F-442] OVAL address of each distribution. The addresses outside SUSE were
+# written from each vendor documentation and were not yet downloaded
+# and read by the tool: the first import of each one is the check.
 CODINOMES_DEBIAN = {"11": "bullseye", "12": "bookworm", "13": "trixie"}
 CODINOMES_UBUNTU = {"20.04": "focal", "22.04": "jammy", "24.04": "noble"}
 
@@ -936,8 +936,8 @@ FORNECEDOR_DO_OVAL = (
 
 def atribuicao(tipo, produto=None):
     """
-    [AUD-151] Atribuicao da fonte pelo fornecedor: o OVAL de outra
-    distribuicao saia com a atribuicao da SUSE.
+    [AUD-151] Source attribution by vendor: another distribution's
+    OVAL came out with the SUSE attribution.
     """
     if tipo == "oval" and produto:
         for prefixo, texto in FORNECEDOR_DO_OVAL:
@@ -949,10 +949,10 @@ def atribuicao(tipo, produto=None):
 
 def produtos_dos_hosts(hosts):
     """
-    Produto OVAL de cada host registrado, pelo os_id e os_version_id que o
-    agente manda no check-in. Devolve (por_produto, sem_fonte, sem_dado):
-    por_produto {produto: [host]}, sem_fonte [(host, "id versao")] e sem_dado
-    [host] (agente que ainda nao manda os campos).
+    OVAL product of each registered host, by the os_id and os_version_id the
+    agent sends at check-in. Returns (por_produto, sem_fonte, sem_dado):
+    por_produto {product: [host]}, sem_fonte [(host, "id version")] and sem_dado
+    [host] (agent that does not send the fields yet).
     """
     por_produto, sem_fonte, sem_dado = {}, [], []
     for h in hosts or []:
@@ -971,9 +971,9 @@ def produtos_dos_hosts(hosts):
 
 def produtos_a_baixar(pedidos, hosts, manifesto):
     """
-    Lista de produtos OVAL do --vuln-baixar. O valor especial "hosts" vira os
-    produtos dos hosts registrados mais os OVAL ja guardados (o que o timer
-    semanal atualiza); os demais valores passam como vieram, sem repetir.
+    List of OVAL products of --vuln-baixar. The special value "hosts" becomes the
+    products of the registered hosts plus the OVAL already stored (what the weekly
+    timer updates); the other values pass as they came, without repetition.
     """
     saida = []
     for pedido in pedidos or []:
@@ -990,7 +990,7 @@ def produtos_a_baixar(pedidos, hosts, manifesto):
 
 
 def url_do_oval(produto):
-    """Endereco do OVAL do produto (nome devolvido por produto_oval)."""
+    """OVAL address of the product (name returned by produto_oval)."""
     produto = str(produto or "")
     if produto.startswith("rhel-"):
         n = produto[5:]
@@ -1012,11 +1012,11 @@ RHEL_COM_OVAL = ("5", "6", "7", "8", "9")
 
 def produto_oval(os_release):
     """
-    Nome do arquivo OVAL da SUSE para o sistema da captura, ou None.
+    SUSE OVAL file name for the capture system, or None.
 
     openSUSE Leap 15.6 -> opensuse.leap.15.6; SLES/SLED/SLE 15 SP6 (VERSION_ID
-    15.6) -> suse.linux.enterprise.15-sp6; 15 (sem SP) -> ...15; 16.0 ->
-    suse.linux.enterprise.16.0. Outras distribuicoes ainda nao tem fonte.
+    15.6) -> suse.linux.enterprise.15-sp6; 15 (no SP) -> ...15; 16.0 ->
+    suse.linux.enterprise.16.0. Other distributions have no source yet.
     """
     ident = (os_release or {}).get("id", "")
     versao = (os_release or {}).get("version_id", "")
@@ -1025,13 +1025,13 @@ def produto_oval(os_release):
     if ident == "opensuse-leap":
         return "opensuse.leap." + versao
     principal = versao.split(".")[0]
-    # [F-442] Outras distribuicoes. Rocky e AlmaLinux usam o OVAL da Red Hat:
-    # mesmas versoes de pacote, chave de assinatura diferente (o achado sai como
-    # "assinatura diferente", D-043).
+    # [F-442] Other distributions. Rocky and AlmaLinux use the Red Hat OVAL:
+    # same package versions, different signing key (the finding comes out as
+    # "different signature", D-043).
     if ident in ("rhel", "rocky", "almalinux", "centos"):
-        # A Red Hat publica o OVAL v2 so ate o RHEL 9: em 2026-12-09 a pasta
-        # https://security.access.redhat.com/data/oval/v2/ listava RHEL5 a
-        # RHEL9, e RHEL10/ respondia 404.
+        # Red Hat publishes OVAL v2 only up to RHEL 9: on 2026-12-09 the folder
+        # https://security.access.redhat.com/data/oval/v2/ listed RHEL5 to
+        # RHEL9, and RHEL10/ answered 404.
         return "rhel-" + principal if principal in RHEL_COM_OVAL else None
     if ident == "ol":
         return "ol" + principal
@@ -1041,7 +1041,7 @@ def produto_oval(os_release):
         return "ubuntu-" + versao
     if ident in ("sles", "sled", "sles_sap", "sle_hpc", "sle-micro", "sl-micro"):
         if ident in ("sle-micro", "sl-micro"):
-            return None   # SLE Micro tem arquivo proprio, ainda nao mapeado
+            return None   # SLE Micro has its own file, not mapped yet
         principal, _, menor = versao.partition(".")
         if principal == "15":
             return "suse.linux.enterprise.15" + ("-sp" + menor if menor and menor != "0" else "")
@@ -1051,20 +1051,20 @@ def produto_oval(os_release):
 
 
 # ------------------------------------------------------------------------------
-# Avaliacao do OVAL e cruzamento
+# OVAL evaluation and crossing
 # ------------------------------------------------------------------------------
 _PADROES = {}
 TETO_DO_PADRAO = 200
-# Repeticao aninhada ("(a+)+", "(.*)*"): a forma classica de retrocesso
-# exponencial. Recusada antes de compilar.
+# Nested repetition ("(a+)+", "(.*)*"): the classic form of exponential
+# backtracking. Refused before compiling.
 _ANINHADO = re.compile(r"\([^()]*[+*][^()]*\)\s*[+*{]")
 
 
 def padrao_seguro(texto):
     """
-    [AUD-144] Expressao regular vinda do OVAL, compilada uma vez; None quando
-    passa do tamanho, tem repeticao aninhada ou nao compila. O teste que a usa
-    fica nao avaliado (None), sem derrubar o cruzamento inteiro.
+    [AUD-144] Regular expression coming from OVAL, compiled once; None when it
+    goes past the size, has nested repetition or does not compile. The test that uses it
+    stays not evaluated (None), without bringing down the whole crossing.
     """
     if texto in _PADROES:
         return _PADROES[texto]
@@ -1087,18 +1087,18 @@ ARQUIVOS_DE_VERSAO = ("/etc/debian_version", "/etc/lsb-release", "/etc/os-releas
 
 def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
     """
-    True, False ou None (nao avaliado) para um rpminfo_test.
+    True, False or None (not evaluated) for an rpminfo_test.
 
-    check_existence padrao (at_least_one_exists): sem pacote com o nome, o
-    teste e falso. Depois, check sobre os itens: "at least one" (algum
-    satisfaz), "all" (todos satisfazem), "none satisfy" (nenhum satisfaz).
-    Item cuja comparacao nao da para fazer (assinatura ausente no inventario)
-    torna o teste nao avaliado. Devolve tambem os itens que satisfizeram, para a
-    evidencia.
+    Default check_existence (at_least_one_exists): with no package of that name, the
+    test is false. Then, check over the items: "at least one" (some
+    satisfy), "all" (all satisfy), "none satisfy" (none satisfies).
+    An item whose comparison cannot be done (signature missing in the inventory)
+    makes the test not evaluated. It also returns the items that satisfied, for the
+    evidence.
 
-    relaxar_assinatura: o teste de chave de assinatura conta como atendido.
-    Serve so para a segunda avaliacao, que separa "versao vulneravel com pacote
-    assinado por outra chave" do resultado a risca (D-043).
+    relaxar_assinatura: the signing key test counts as met.
+    It only serves the second evaluation, which separates "vulnerable version with a package
+    signed by another key" from the strict result (D-043).
     """
     if teste is None:
         return None, []
@@ -1124,14 +1124,14 @@ def _avaliar_teste(teste, por_nome, relaxar_assinatura=False):
     if check == "all":
         return len(satisfazem) == len(itens), satisfazem
     if check == "none satisfy":
-        # Verdadeiro: nenhum instalado chega a versao do state; os instalados
-        # sao a evidencia (AUD-096, padrao do kernel no OVAL da SUSE).
+        # True: no installed one reaches the state version; the installed ones
+        # are the evidence (AUD-096, kernel pattern in the SUSE OVAL).
         return not satisfazem, ([] if satisfazem else itens)
     return None, []
 
 
 def _satisfaz(item, estado):
-    """True, False, ou None quando o inventario nao traz o dado pedido."""
+    """True, False, or None when the inventory does not carry the requested data."""
     for chave, campo in (("arch", 4), ("version_padrao", 2), ("release_padrao", 3)):
         if chave in estado:
             padrao = padrao_seguro(estado[chave])
@@ -1167,9 +1167,9 @@ PROFUNDIDADE_MAXIMA = 64
 
 
 def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
-    """Logica de tres valores do OVAL: True, False ou None (nao avaliado)."""
+    """Three-valued OVAL logic: True, False or None (not evaluated)."""
     if arvore is None or nivel > PROFUNDIDADE_MAXIMA:
-        # [AUD-148] Arvore funda demais: nao avaliado, sem RecursionError.
+        # [AUD-148] Tree too deep: not evaluated, without RecursionError.
         return None
     if arvore[0] == "T":
         idx, negar = arvore[1], arvore[2]
@@ -1181,8 +1181,8 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
             valor, itens = _avaliar_teste(testes[idx], por_nome, relaxar)
             memo[idx] = (valor, itens)
         op_evr = testes[idx][2].get("evr", [""])[0] if valor is True else ""
-        # "less than X" casa o instalado vulneravel; "none satisfy" com ">= X"
-        # diz que nenhum instalado chega a X. Nos dois, X e a versao corrigida.
+        # "less than X" matches the vulnerable installed one; "none satisfy" with ">= X"
+        # says no installed one reaches X. In both, X is the fixed version.
         if valor is True and not negar and itens and (
                 op_evr == "less than"
                 or (testes[idx][1] == "none satisfy" and op_evr == "greater than or equal")):
@@ -1191,9 +1191,9 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
             return None
         return (not valor) if negar else valor
     if arvore[0] == "X":
-        # [F-442] extend_definition: avalia a definicao citada (o Ubuntu cita a
-        # de inventario "Ubuntu 24.04 esta instalado" em toda definicao).
-        # Definicao desconhecida ou referencia circular: nao avaliado.
+        # [F-442] extend_definition: evaluates the cited definition (Ubuntu cites the
+        # inventory one "Ubuntu 24.04 is installed" in every definition).
+        # An unknown definition or a circular reference: not evaluated.
         defs = memo.get("__defs__") or {}
         pilha = memo.setdefault("__pilha__", [])
         alvo = defs.get(arvore[1])
@@ -1218,7 +1218,7 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
     elif operador == "AND":
         r = False if False in valores else (None if None in valores else True)
     else:
-        # XOR e ONE nao sao avaliados aqui (AUD-091): antes caiam no AND.
+        # XOR and ONE are not evaluated here (AUD-091): before, they fell into AND.
         return None
     if r is None:
         return None
@@ -1226,7 +1226,7 @@ def _avaliar(arvore, testes, por_nome, memo, evidencia, relaxar=False, nivel=0):
 
 
 def _usa_assinatura(arvore, testes):
-    """A arvore tem algum teste de chave de assinatura?"""
+    """Does the tree have any signing key test?"""
     if arvore is None:
         return False
     if arvore[0] == "T":
@@ -1239,17 +1239,17 @@ def _usa_assinatura(arvore, testes):
 
 def avaliar_oval(indice, itens):
     """
-    Definicoes verdadeiras (vulnerabilidade presente) para o inventario.
+    True definitions (vulnerability present) for the inventory.
 
-    Duas avaliacoes (D-043). A primeira segue o OVAL a risca. A segunda, so para
-    as definicoes falsas ou nao avaliadas que testam chave de assinatura,
-    considera esse teste atendido: verdadeira ali, a definicao sai na categoria
-    "assinatura_diferente", ou seja, versao vulneravel num pacote assinado por
-    chave diferente da que o OVAL espera.
+    Two evaluations (D-043). The first follows the OVAL strictly. The second, only for
+    the false or not evaluated definitions that test the signing key,
+    considers that test met: true there, the definition comes out in the category
+    "assinatura_diferente", that is, a vulnerable version in a package signed by a
+    key different from the one the OVAL expects.
 
-    Devolve (achados, nao_avaliadas): achado = {definicao, categoria, pacotes:
-    [{nome, arch, instalado, corrigido_em}]}; nao_avaliadas conta as
-    definicoes que nem a segunda avaliacao resolveu.
+    Returns (findings, not_evaluated): finding = {definition, category, packages:
+    [{name, arch, installed, fixed_in}]}; not_evaluated counts the
+    definitions that not even the second evaluation resolved.
     """
     por_nome = {}
     for item in itens:
@@ -1258,13 +1258,13 @@ def avaliar_oval(indice, itens):
     referencias = dict((d.get("id"), d.get("arvore")) for d in indice["defs"] if d.get("id"))
     memo, memo_relaxado = {"__defs__": referencias}, {"__defs__": referencias}
     achados, nao_avaliadas = [], 0
-    # Inventario sem chave nenhuma (agente anterior a 25/11/2026): a segunda
-    # avaliacao nao sabe se a chave e outra, so que nao foi conferida.
+    # Inventory with no key at all (agent older than 2026-11-25): the second
+    # evaluation does not know whether the key is another one, only that it was not checked.
     tem_chave = any(len(i) > 8 and i[8] for i in itens)
     rotulo_relaxado = "assinatura_diferente" if tem_chave else "assinatura_nao_conferida"
     for d in indice["defs"]:
-        # Definicao de inventario ou de conformidade nao e vulnerabilidade:
-        # verdadeira, ela diz que o produto esta instalado (AUD-091).
+        # An inventory or compliance definition is not a vulnerability:
+        # true, it says the product is installed (AUD-091).
         if d.get("classe") not in (None, "vulnerability", "patch"):
             continue
         evidencia = []
@@ -1297,12 +1297,12 @@ def avaliar_oval(indice, itens):
 
 def prioridade(linha, epss_provavel=EPSS_PROVAVEL, cvss_alto=CVSS_ALTO):
     """
-    Regra da ferramenta, documentada, nao uma pontuacao externa:
+    Tool rule, documented, not an external score:
 
-    imediata   em uso (binario ou biblioteca carregada) e com exploracao
-               registrada no KEV ou EPSS >= epss_provavel;
-    alta       em uso e CVSS >= cvss_alto, ou no KEV mesmo sem uso;
-    planejar   o restante, que ja tem correcao publicada.
+    imediata   in use (binary or loaded library) and with exploitation
+               recorded in KEV or EPSS >= epss_provavel;
+    alta       in use and CVSS >= cvss_alto, or in KEV even without use;
+    planejar   the rest, which already has a published fix.
     """
     em_uso = bool(linha.get("em_uso"))
     explorada = bool(linha.get("kev")) or (linha.get("epss") or 0) >= epss_provavel
@@ -1319,8 +1319,8 @@ ORDEM_PRIORIDADE = {"imediata": 0, "alta": 1, "planejar": 2, "conferir": 3}
 
 def cruzar(bloco_pacotes, fontes, config=None):
     """
-    Vulnerabilidades da captura: OVAL do produto x inventario, com EPSS, KEV,
-    uso e prioridade. Diz tambem o que faltou para avaliar, sem presumir.
+    Vulnerabilities of the capture: product OVAL x inventory, with EPSS, KEV,
+    use and priority. It also says what was missing to evaluate, without assuming.
     """
     cfg = ((config or {}).get("vulnerability") or {}).get("priority") or {}
     limite_epss = float(cfg.get("epss_probable", EPSS_PROVAVEL))
@@ -1366,11 +1366,11 @@ def cruzar(bloco_pacotes, fontes, config=None):
         cve = d.get("cve")
         nomes = [p["nome"] for p in achado["pacotes"]]
         uso_def = [dict(uso[n], pacote=n) for n in nomes if n in uso]
-        # Enderecos em escuta dos processos que usam o pacote, no momento da
-        # captura (bloco "listening" do agente): pacote vulneravel em uso E
-        # exposto na rede.
-        # O agente novo manda "escuta" por pacote, de todos os processos dele;
-        # a busca pelos pids citados fica para captura anterior (AUD-096).
+        # Listening addresses of the processes that use the package, at the time of the
+        # capture ("listening" block of the agent): a vulnerable package in use AND
+        # exposed on the network.
+        # The new agent sends "escuta" per package, from all its processes;
+        # the search by the cited pids stays for older captures (AUD-096).
         escutando = (bloco.get("listening") or {})
         escuta = sorted(set(e for u in uso_def for p in u.get("pids", [])
                             for e in escutando.get(str(p), []))
@@ -1386,10 +1386,10 @@ def cruzar(bloco_pacotes, fontes, config=None):
             linha["epss"], linha["epss_percentil"] = epss["scores"][cve]
         if kev and cve in kev["cves"]:
             linha["kev"] = kev["cves"][cve]
-        # So o resultado a risca recebe prioridade de acao. A categoria de
-        # assinatura diferente fica para conferir: o OVAL do produto nao avalia
-        # pacote assinado por outra chave (medido no Leap 15.3 em 25/11/2026:
-        # 8 definicoes verdadeiras a risca, 653 com a assinatura relevada).
+        # Only the strict result gets an action priority. The different signature
+        # category stays to be checked: the product OVAL does not evaluate a
+        # package signed by another key (measured on Leap 15.3 on 2026-11-25:
+        # 8 strictly true definitions, 653 with the signature relaxed).
         if linha["categoria"] == "vulneravel":
             linha["prioridade"] = prioridade(linha, limite_epss, limite_cvss)
         else:
