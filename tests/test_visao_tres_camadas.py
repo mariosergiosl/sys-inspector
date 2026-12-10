@@ -21,6 +21,9 @@ from tests.test_idioma_e_relatorio_executivo import (  # noqa: F401 (fixture)
 from src.controllers import server_controller as srv
 
 
+from src.core.i18n import sem_acento  # noqa: E402
+
+
 def _achado(**k):
     base = {"title": "x", "severity": "High", "category": "c", "target": "t",
             "description": "d", "source": "heuristic"}
@@ -74,13 +77,13 @@ def test_subtecnica_liga_a_tecnica_mae():
 
 def test_o_que_nao_foi_avaliado_aparece_como_tal():
     html = gerar_visao_tres_camadas(_inv(), "9.9")
-    assert "Nao avaliadas: o servidor nao guarda as fontes de vulnerabilidade" in html
-    assert "Nao avaliada: o servidor nao cruzou esta captura" in html
+    assert "Nao avaliadas: o servidor nao guarda as fontes de vulnerabilidade" in sem_acento(html)
+    assert "Nao avaliada: o servidor nao cruzou esta captura" in sem_acento(html)
     # F-469: o OpenSCAP passou a ser medido; o texto aponta a tela Conformidade.
     assert "Medida pelo OpenSCAP (oscap) no agente" in html
-    assert "Sem ligacao: nao ha mapeamento publicado das tecnicas ATT&amp;CK" in html
-    assert "SSVC nao e calculado nesta versao" not in html     # so com vulnerabilidades
-    assert "referencia da ferramenta" in html                  # selo da LGPD
+    assert "Sem ligacao: nao ha mapeamento publicado das tecnicas ATT&amp;CK" in sem_acento(html)
+    assert "SSVC nao e calculado nesta versao" not in sem_acento(html)  # so com vulnerabilidades
+    assert "referencia da ferramenta" in sem_acento(html)                 # selo da LGPD
 
 
 def test_valores_da_captura_saem_escapados():

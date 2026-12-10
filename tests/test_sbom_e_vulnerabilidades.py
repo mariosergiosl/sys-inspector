@@ -37,6 +37,9 @@ RESPOSTAS_RPM = os.path.join(RAIZ, "tests", "dados",
 CAMPOS = list(packages.CAMPOS)
 
 
+from src.core.i18n import sem_acento  # noqa: E402
+
+
 def _item(nome, versao, release, arch="x86_64", epoch="", chave="aaaa000011112222"):
     return [nome, epoch, versao, release, arch, "SUSE LLC", "GPL-2.0-only",
             1700000000, chave]
@@ -608,7 +611,7 @@ def test_aba_sem_avaliacao_diz_o_motivo_e_nao_conta_zero(tmp_path):
     from src.exporters import html_report as hr
     r = vulndb.cruzar(_bloco([]), vulndb.Fontes(str(tmp_path / "vazio")))
     html, n = hr.render_vulnerabilidades(r)
-    assert n is None and "ainda nao obtido" in html
+    assert n is None and "ainda nao obtido" in sem_acento(html)
     html, n = hr.render_vulnerabilidades(None)
     assert n is None and "nao avaliadas nesta geracao" in html
 

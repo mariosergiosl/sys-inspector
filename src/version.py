@@ -2,32 +2,32 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/version.py
-# DESCRIPTION: A versao do produto, em um unico lugar.
+# DESCRIPTION: The product version, in a single place.
 #
-# WHY:         A versao estava repetida no setup.py, no arquivo .spec e no
-#              cabecalho de cada modulo, e ja tinha divergido em cinco valores
-#              diferentes ao mesmo tempo. E a mesma classe de defeito que fez um
-#              sinal detectado desaparecer na renderizacao: duas representacoes
-#              do mesmo fato, mantidas em lugares distintos, que se afastam sem
-#              nada denunciar.
+# WHY:         The version was repeated in setup.py, in the .spec file and in
+#              the header of each module, and had already diverged into five different
+#              values at the same time. It is the same class of defect that made a
+#              detected signal vanish in rendering: two representations of the same
+#              fact, kept in separate places, that drift apart with nothing
+#              exposing it.
 #
-#              Numa ferramenta forense a versao nao e detalhe de vitrine. O
-#              laudo a carrega, e quem for reproduzir uma analise meses depois
-#              precisa saber exatamente qual codigo a produziu. Uma versao
-#              errada no laudo compromete a reproducao da pericia.
+#              In a forensic tool the version is not a showcase detail. The
+#              report carries it, and whoever reproduces an analysis months later
+#              needs to know exactly which code produced it. A wrong version in the
+#              report compromises the reproduction of the examination.
 #
-# NOTES:       Deliberadamente sem imports. E lido pelo setup.py durante o
-#              empacotamento, quando as dependencias do projeto ainda nao estao
-#              disponiveis, e qualquer import aqui quebraria a construcao do
-#              pacote.
+# NOTES:       Deliberately without imports. It is read by setup.py during
+#              packaging, when the project dependencies are not yet available,
+#              and any import here would break the package
+#              build.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
 __version__ = "2.0.0"
 
-# Papeis de instalacao. O mesmo codigo-fonte serve aos tres; o que muda e o que
-# cada maquina precisa ter instalado junto.
-ROLE_AGENT = "agent"      # coleta no host inspecionado: precisa de eBPF
-ROLE_SERVER = "server"    # recebe e apresenta: precisa de web, nunca de eBPF
-ROLE_COMMON = "common"    # modelo de dados, criptografia, custodia
+# Installation roles. The same source code serves all three; what changes is what
+# each machine needs installed alongside.
+ROLE_AGENT = "agent"      # collects on the inspected host: needs eBPF
+ROLE_SERVER = "server"    # receives and presents: needs web, never eBPF
+ROLE_COMMON = "common"    # data model, cryptography, custody

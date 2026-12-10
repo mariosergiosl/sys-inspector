@@ -339,7 +339,7 @@ class GatilhosDosVitais(object):
         return False
 
     def avaliar(self, vitais, mudancas=(), boot=None):
-        """Lista de gatilhos {regra, descricao} deste check-in."""
+        """List of triggers {regra, descricao} of this check-in."""
         saida = []
         if boot == "reboot_inesperado":
             saida.append({"regra": "reboot_inesperado",

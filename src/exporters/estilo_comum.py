@@ -37,7 +37,11 @@ CSS_MENU = (
     ".si-menu .navlink:hover{background:#222;color:#fff}"
     ".si-menu .navlink.atual{background:#222;border-color:#4ec9b0}"
     ".si-menu select{background:#1e1e1e;color:#ddd;border:1px solid #444;"
-    "border-radius:4px;font-size:11px;padding:1px 4px}" % ALTURA_DO_MENU)
+    "border-radius:4px;font-size:11px;padding:1px 4px}"
+    # [AUD-226] Up to 1400px the links are tighter, so the bar fits 1280px
+    # without cutting Conta and PT|EN.
+    "@media (max-width:1400px){.si-menu{gap:2px;padding:0 8px}"
+    ".si-menu .navlink{padding:3px 5px}}" % ALTURA_DO_MENU)
 
 # Form controls in the dark theme (used in the screen filters).
 CSS_FORMULARIOS = (

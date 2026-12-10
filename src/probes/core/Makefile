@@ -25,7 +25,7 @@ BPF_CFLAGS := -O2 -g -target bpf -D__TARGET_ARCH_$(ARCH) -Wall
 
 all: base_trace.bpf.o
 
-# Por arquivo temporario: um bpftool que falha nao deixa vmlinux.h vazio (AUD-130).
+# Through a temporary file: a failing bpftool does not leave an empty vmlinux.h (AUD-130).
 vmlinux.h:
 	$(BPFTOOL) btf dump file /sys/kernel/btf/vmlinux format c > $@.tmp
 	mv $@.tmp $@

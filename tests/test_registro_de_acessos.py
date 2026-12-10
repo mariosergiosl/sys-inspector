@@ -19,6 +19,9 @@ from tests.test_idioma_e_relatorio_executivo import (  # noqa: F401 (fixture)
     UUID, _DbExec, _achados, _get, _inventario, servidor)
 
 
+from src.core.i18n import sem_acento  # noqa: E402
+
+
 def _reg(tmp_path):
     return RegistroDeAcessos(str(tmp_path / "acessos.db"))
 
@@ -75,7 +78,7 @@ def test_medicao_na_aba_coleta_e_custodia():
     estado, texto = standards._medir_acesso(ok)
     assert estado == standards.ATENDIDO
     assert "1 acesso(s)" in texto and "cadeia de 4 registro(s) conferida" in texto
-    assert "2026-11-30 00:53:20 UTC, admin, 10.0.0.1, abriu o relatorio" in texto
+    assert "2026-11-30 00:53:20 UTC, admin, 10.0.0.1, abriu o relatorio" in sem_acento(texto)
     ruim = {"acessos_registrados": {"linhas": [], "cadeia": (False, 7)}}
     assert standards._medir_acesso(ruim)[0] == standards.PROBLEMA
 

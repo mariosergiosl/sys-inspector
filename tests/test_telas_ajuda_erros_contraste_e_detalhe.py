@@ -35,6 +35,9 @@ precisa_chrome = pytest.mark.skipif(caminho_do_chrome() is None,
 # ------------------------------------------------------------------------------
 # UX-011: ajuda clicavel
 # ------------------------------------------------------------------------------
+from src.core.i18n import sem_acento  # noqa: E402
+
+
 @precisa_chrome
 def test_ajuda_abre_por_clique_teclado_e_fecha_com_esc():
     """REPROVA 9df0828: a bolha so abria com o mouse em cima."""
@@ -296,7 +299,8 @@ def test_detalhe_de_um_processo_igual_ao_da_arvore():
     from tests.test_rodada_b_interface import _arvore
     from src.exporters.html_report import detalhe_de_um_processo, _get_details_html
     t = _arvore()
-    assert detalhe_de_um_processo({}, t, 101) == _get_details_html(t.nodes[101], {}, t)
+    from src.core.i18n import traduzir_html
+    assert detalhe_de_um_processo({}, t, 101) == traduzir_html(_get_details_html(t.nodes[101], {}, t))
     assert detalhe_de_um_processo({}, t, 999) is None
 
 
@@ -377,4 +381,4 @@ def test_abrir_a_linha_busca_o_detalhe_e_mostra_falha_como_texto():
       }, 500);
     """ % pronto)
     assert r["ok"] is True
-    assert "Nao foi possivel carregar" in r["falha"]
+    assert "Nao foi possivel carregar" in sem_acento(r["falha"])

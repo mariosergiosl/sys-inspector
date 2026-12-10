@@ -42,7 +42,7 @@ TETO_ACESSOS = 1000
 TETO_COMANDOS = 1000
 TETO_HISTORICO = 20000
 TETO_CUSTODIA = 5000
-# Limite padrao de rodadas_de_todos_os_hosts (src/core/scap.py).
+# Default limit of rodadas_de_todos_os_hosts (src/core/scap.py).
 TETO_RODADAS_SCAP = 5000
 # Ceiling of records read per host in the custody certificate (AUD-191).
 TETO_SERIE_CUSTODIA = 200000
@@ -97,7 +97,7 @@ def _com_janela(rel, filtros, segundos, agora, rotulo):
 
 
 def duracao_legivel(segundos):
-    """Segundos como texto curto: 45 s, 12 min, 5 h, 3 d."""
+    """Seconds as short text: 45 s, 12 min, 5 h, 3 d."""
     try:
         s_ = float(segundos)
     except (TypeError, ValueError):
@@ -109,7 +109,7 @@ def duracao_legivel(segundos):
 
 
 def tamanho_legivel(octetos):
-    """Bytes como texto curto: 512 B, 20 MB, 1.5 GB."""
+    """Bytes as short text: 512 B, 20 MB, 1.5 GB."""
     try:
         b = float(octetos)
     except (TypeError, ValueError):

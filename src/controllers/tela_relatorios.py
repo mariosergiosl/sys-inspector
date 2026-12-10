@@ -52,7 +52,7 @@ def _opcoes(valores, rotulo_vazio="todos"):
 
 
 def opcoes_dos_filtros(controller):
-    """(hosts, ambientes, criticidades, donos, perfis) existentes no servidor."""
+    """(hosts, environments, criticalities, owners, profiles) present on the server."""
     hosts, etiquetas, perfis = [], {}, set()
     db = getattr(controller, "db", None)
     if db is not None:
@@ -209,7 +209,7 @@ def _fontes(handler, controller, chave):
 
 
 def atender(handler, controller, principal, css=""):
-    """Responde /relatorios, /relatorios/abrir e /relatorios/<chave>."""
+    """Answers /relatorios, /relatorios/abrir and /relatorios/<chave>."""
     from urllib import parse as urlparse
     partes = urlparse.urlparse(handler.path)
     rota = partes.path.rstrip("/")

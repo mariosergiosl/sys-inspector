@@ -472,7 +472,9 @@ def render_mes(ano, mes, dias, link_dia, link_mes, geral, dia_sel=None):
               hosts had something to look at).
     """
     def celula(d, r):
-        hosts = (" &middot; %d hosts" % len(r["hosts"])) if geral else ""
+        # [AUD-228] Singular for one host ("1 hosts" before).
+        hosts = ((" &middot; %d host" if len(r["hosts"]) == 1 else " &middot; %d hosts")
+                 % len(r["hosts"])) if geral else ""
         atencao = ""
         if geral and r["hosts_atencao"]:
             atencao = ("<div style='color:#ffd166'>%d host(s) a olhar</div>"
@@ -605,7 +607,9 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                        dia_sel=None):
     """[F-258] Calendar of FINDINGS AND DISCOVERIES, same colors as the other one."""
     def celula(d, r):
-        hosts = (" &middot; %d hosts" % len(r["hosts"])) if geral else ""
+        # [AUD-228] Singular for one host ("1 hosts" before).
+        hosts = ((" &middot; %d host" if len(r["hosts"]) == 1 else " &middot; %d hosts")
+                 % len(r["hosts"])) if geral else ""
         marcas = ""
         if r["novos"]:
             marcas += ("<span class='cal-marca cal-delta' title='Achados que "

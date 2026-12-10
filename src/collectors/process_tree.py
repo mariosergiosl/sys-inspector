@@ -9,7 +9,7 @@
 #              UPDATED v0.70:
 #              - FEAT: Added 'Duration' (Uptime - Starttime) calculation.
 #              - FEAT: Added 'Started ON' absolute timestamp.
-#              - FEAT: Horizontal EDR Detection (Wchan check) -> Badge 🧊
+#              - FEAT: Horizontal EDR Detection (Wchan check) -> EDR-WAIT badge
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -89,7 +89,7 @@ UNSAFE_EXEC_PREFIXES = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/shm/")
 # subtree showed correctly (it does not depend on this list), but the BADGE that
 # explains that score vanished, because "the number rises, the icon that
 # names it does not" is exactly the kind of silent loss D-028 forbids.
-# NET ERR, NEW, WARN and the loose EDR-WAIT icon (🧊) are not keys of
+# NET ERR, NEW, WARN and the loose EDR-WAIT icon are not keys of
 # TAG_MAP (they have their own rendering in _render_badges), and so they come
 # in here separately.
 TAGS_QUE_SOBEM_NA_ARVORE = frozenset(badges_reg.TAG_MAP.keys()) | {

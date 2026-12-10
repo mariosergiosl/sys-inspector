@@ -30,6 +30,9 @@ DESCRICAO_EN = ("cat opened /etc/shadow during the capture. Only authentication 
                 "dump candidate.")
 
 
+from src.core.i18n import sem_acento  # noqa: E402
+
+
 @pytest.fixture
 def idioma():
     """Restaura o idioma do pedido depois do teste."""
@@ -79,7 +82,7 @@ def test_conteudo_de_outra_versao_grava_motivo_e_instrucao(monkeypatch, tmp_path
     assert en.startswith("SCAP content missing: none of ssg-debian13-ds.xml, ssg-debian-ds.xml in ") and "ssg-debian12" in en
     assert bloco["instrucao_molde"] == scap.INSTRUCAO_SEM_CONTEUDO_DA_VERSAO
     assert no_idioma(bloco, "instrucao", i18n.EN).startswith("the SCAP content package is installed")
-    assert no_idioma(bloco, "instrucao", i18n.PT) == bloco["instrucao"]
+    assert sem_acento(no_idioma(bloco, "instrucao", i18n.PT)) == sem_acento(bloco["instrucao"])
 
 
 def test_captura_antiga_sem_molde_traduz_pelo_texto():

@@ -421,7 +421,7 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
     gravar(arq_token, token + "\n", modo=0o600, guardar_anterior=False)
     texto = definir(texto, ["server", "auth_token"], token)
 
-    # Senha do painel (login ligado).
+    # Panel password (login on).
     auth = ((atual.get("network") or {}).get("auth") or {})
     arq_senha = os.path.join(pasta, ARQ_SENHA)
     if auth.get("password_hash") and not args.force:
@@ -436,7 +436,7 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
                      % (arq_senha, auth.get("username") or "admin"))
     texto = definir(texto, ["network", "auth", "enabled"], True)
 
-    # Banco (D-049: PostgreSQL por padrao no servidor).
+    # Database (D-049: PostgreSQL by default on the server).
     pgpass = os.path.join(pasta, ARQ_PGPASS)
     if args.db == "sqlite":
         texto = definir(texto, ["storage", "type"], "sqlite")

@@ -65,7 +65,7 @@ def _ou_traco(valor, sufixo=""):
 
 
 # ------------------------------------------------------------------------------
-# PAINEL DO AGENTE
+# AGENT PANEL
 # ------------------------------------------------------------------------------
 def _numero(valor):
     """[AUD-128] Finite number, or None (bool, text, NaN and infinity are left out)."""

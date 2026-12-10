@@ -66,7 +66,7 @@ def summarize_metrics(processes):
     # Alert score: peak anomaly_score in the tree (most suspicious process).
     score = max((_number(p.get("anomaly_score"), int) for p in nodes), default=0)
 
-    # Memoria usada (MB) via /proc/meminfo: MemTotal - MemAvailable.
+    # Used memory (MB) from /proc/meminfo: MemTotal - MemAvailable.
     mem_used = 0
     try:
         info = {}

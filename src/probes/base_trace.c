@@ -473,7 +473,7 @@ int si_kr_vfs_read(struct pt_regs *ctx) {
 
     ssize_t ret = PT_REGS_RC(ctx);
     if (ret <= 0) return 0;
-    // [C-174] Soma no mapa, nenhum evento por operacao.
+    // [C-174] Sum in the map, no event per operation.
     struct io_soma_t zero = {};
     struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
     if (!soma) return 0;

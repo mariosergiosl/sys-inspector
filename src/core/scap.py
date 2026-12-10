@@ -73,7 +73,7 @@ SEVERIDADES = ("high", "medium", "low", "unknown")
 
 
 # ------------------------------------------------------------------------------
-# CONTEUDO E PERFIS (C-060, C-061)
+# CONTENT AND PROFILES (C-060, C-061)
 # ------------------------------------------------------------------------------
 def ler_os_release(caminho="/etc/os-release"):
     """/etc/os-release fields in lowercase, without quotes."""

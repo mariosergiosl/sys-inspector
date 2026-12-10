@@ -84,12 +84,16 @@ def test_relative_age_is_shown(codigo):
 
 def test_human_age_reads_naturally():
     """A idade e apresentada na maior unidade que faz sentido."""
+    from src.core.i18n import definir
+    definir("en")
     assert _human_age(12) == "12s ago"
     assert _human_age(75) == "1m ago"
     assert _human_age(3700) == "1h ago"
     assert _human_age(90000) == "1d ago"
+    definir("pt-BR")
 
 
 def test_human_age_handles_zero():
     """Reporte recem-chegado nao quebra a formatacao."""
-    assert _human_age(0) == "0s ago"
+    from src.core.i18n import t
+    assert _human_age(0) == t("ha %s") % "0s"

@@ -155,7 +155,7 @@ from src.core.provisionamento import PATH_PUBKEY
 from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
-# [F-062] Idioma da interface por pedido (ver src/core/i18n.py).
+# [F-062] Interface language per request (see src/core/i18n.py).
 from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
                            seletor_de_idioma, traduzir_html,
                            traduzir_texto, traduzir_frase, lang_html)
@@ -1707,15 +1707,25 @@ def coletas_com_instalacao(caps, distro):
         # [AUD-221] "OpenSCAP: oscap instalado" and "YARA: falta yara" in the language.
         if coletas[nome]:
             partes.append("<div style='color:#6bcB77;font-size:11px'>%s</div>"
-                          % _esc(t("%s: %s instalado") % (coleta, nome)))
+                          % _esc(t("%s: %s instalado") % (coleta, _nome_da_coleta(nome))))
         else:
             partes.append("<div class='coleta-falta' style='color:#ffd166;font-size:11px'>"
                           "%s<div style='color:#c8d6e5;font-size:10px'>%s"
-                          "</div></div>" % (_esc(t("%s: falta %s") % (coleta, nome)), _esc(
+                          "</div></div>" % (_esc(t("%s: falta %s") % (coleta, _nome_da_coleta(nome))), _esc(
                               _falta_conteudo_scap((caps or {}).get("scap_conteudo"), distro)
                               if nome == "conteudo-scap" else
                               pacotes_requisitos.instrucao(nome, distro))))
     return "".join(partes)
+
+
+def _nome_da_coleta(nome):
+    """
+    Readable name of a collection requirement. [AUD-225] 'conteudo-scap' is the
+    internal key and showed half in Portuguese on the English screen.
+    """
+    if nome == "conteudo-scap":
+        return t("conteudo SCAP")
+    return nome
 
 
 def nome_do_script_scap(host, ts, agent_uuid, rodada, tipo):
@@ -2260,16 +2270,25 @@ def _dur_humana(seconds):
     return "%ds" % sec
 
 
-def _human_age(seconds):
-    """Readable age ("12s atras"), so the analyst does not need to compute it."""
+def _idade_curta(seconds):
+    """Age in its largest unit, without language ("12s", "3m", "2h", "1d")."""
     seconds = int(seconds)
     if seconds < 60:
-        return "%ds ago" % seconds
+        return "%ds" % seconds
     if seconds < 3600:
-        return "%dm ago" % (seconds // 60)
+        return "%dm" % (seconds // 60)
     if seconds < 86400:
-        return "%dh ago" % (seconds // 3600)
-    return "%dd ago" % (seconds // 86400)
+        return "%dh" % (seconds // 3600)
+    return "%dd" % (seconds // 86400)
+
+
+def _human_age(seconds):
+    """
+    Readable age in the request language ("12s ago", "ha 12s"), so the analyst
+    does not need to compute it. [AUD-228] It was always "12s ago", also on the
+    Portuguese screen.
+    """
+    return t("ha %s") % _idade_curta(seconds)
 
 
 def faixa_do_ultimo_cenario(db, db_commands, agent_uuid, host="",
@@ -2298,6 +2317,18 @@ def faixa_do_ultimo_cenario(db, db_commands, agent_uuid, host="",
                          compacta=compacta), est)
 
 
+def _rotulo_etiqueta(campo, valor):
+    """
+    Screen label of a host tag value. [AUD-225] The importance levels are a
+    closed list (baixa, media, alta, critica) and show in the request language;
+    the stored value and the filter key do not change. Free text tags
+    (environment, owner) are data and stay as they came.
+    """
+    if campo == "criticidade" and valor:
+        return t(valor)
+    return valor
+
+
 def _filtro_de_etiquetas(filtro, valores, ha_etiquetas=True):
     """
     Filter line of the Hosts screen by environment, criticality and owner. [UX-034]
@@ -2317,7 +2348,7 @@ def _filtro_de_etiquetas(filtro, valores, ha_etiquetas=True):
                       % (_esc(rotulos.get(campo, campo)), campo, _esc(t("todos")),
                          "".join("<option value='%s'%s>%s</option>"
                                  % (_esc(v), " selected" if filtro.get(campo) == v else "",
-                                    _esc(v)) for v in opcoes)))
+                                    _esc(_rotulo_etiqueta(campo, v))) for v in opcoes)))
     limpar = (" <a href='/' style='color:#4ec9b0'>%s</a>" % _esc(t("limpar filtro"))
               if filtro else "")
     aviso = ("" if ha_etiquetas else
@@ -2521,7 +2552,9 @@ _NOME_DO_PEDIDO = {"collect": "captura sob demanda",
                    "cadence": "troca de cadencia"}
 
 
-_CABECALHOS_DA_MANAGER = ("Severidade", "Next / cadencia", "Status do agente")
+# [AUD-228] Last Seen, Uptime and Action were English also on the Portuguese screen.
+_CABECALHOS_DA_MANAGER = ("Severidade", "Next / cadencia", "Status do agente",
+                          "Ultimo contato", "Tempo ligado")
 
 
 def _traduz_cabecalhos_da_manager(html):
@@ -2531,7 +2564,7 @@ def _traduz_cabecalhos_da_manager(html):
         if traducao != rotulo:
             html = html.replace(">%s<span class=\"col-grip\"" % rotulo,
                                 ">%s<span class=\"col-grip\"" % traducao)
-    return html
+    return html.replace(">Acao</th>", ">%s</th>" % t("Acao"))
 
 
 def texto_da_cadencia(capture_every, idle_mode):
@@ -3256,7 +3289,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # [C-064, D-050] /scap-correcao/<uuid>?rodada=<id>&tipo=bash|ansible
             partes_sc = rota.strip('/').split('/')
             alvo_sc = partes_sc[-1]
-            # [AUD-140] Aridade fixa: /scap-correcao/<uuid> e nada mais.
+            # [AUD-140] Fixed arity: /scap-correcao/<uuid> and nothing else.
             if len(partes_sc) != 2 or not id_valido(alvo_sc):
                 self._recusa_id(alvo_sc)
                 return
@@ -5078,7 +5111,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return
         atuais = controller.db.get_agent_labels().get(agent_uuid) or {}
         opcoes = "".join("<option value='%s'%s>%s</option>"
-                         % (c, " selected" if atuais.get("criticidade") == c else "", c)
+                         % (c, " selected" if atuais.get("criticidade") == c else "",
+                            _esc(_rotulo_etiqueta("criticidade", c)))
                          for c in ("",) + CRITICIDADES)
         campo = ("<label style='display:block;margin:8px 0'>%s<br><input name='%s' "
                  "value='%s' maxlength='%d' pattern='[A-Za-z0-9 ._@-]*' style='width:280px'>"
@@ -6449,14 +6483,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # the agent stopped talking.
                     is_online = idade < (ciclo * 2)
                     if restante > 0:
-                        proximo = "em %s" % _human_age(restante).replace(" ago", "")
+                        proximo = t("em %s") % _idade_curta(restante)
                         cor = "#6bcB77"
                     else:
-                        proximo = "atrasado %s" % _human_age(-restante).replace(" ago", "")
+                        proximo = t("atrasado %s") % _idade_curta(-restante)
                         cor = "#ffd166" if idade < ciclo * 2 else "#ff4d4d"
+                    # [AUD-225] Cadence texts through the catalogue (they were
+                    # Portuguese on the English screen).
                     proximo_html = ("<div style='color:%s; font-size:11px'>%s</div>"
-                                    "<div style='color:#a0a0a0; font-size:10px'>ciclo %ss</div>"
-                                    % (cor, proximo, ciclo))
+                                    "<div style='color:#a0a0a0; font-size:10px'>%s</div>"
+                                    % (cor, _esc(proximo), _esc(t("ciclo %ss") % ciclo)))
                 else:
                     proximo_html = "<span style='color:#949494'>-</span>"
                 # [F-225] The cadence leads to the window where it is changed.
@@ -6619,7 +6655,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                "margin-left:5px'>agente ativo</span></div>"
                                "<div style='color:#a0a0a0;font-size:10px' "
                                "title='Ultima vez que este AGENTE falou com o "
-                               "servidor'>falou ha %s</div>" % desde)
+                               "servidor'>%s</div>" % _esc(t("falou ha %s") % desde))
             else:
                 status_cell = ("<div><span title='O AGENTE passou de dois ciclos "
                                "sem falar com o servidor. O host pode estar de pe: "
@@ -6648,7 +6684,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             et = etiquetas_todos.get(uuid) or {}
             selo_conteiner += "".join(
                 " <a class='selo-etiqueta' href='/?%s=%s' title='%s: %s (filtrar)'>%s</a>"
-                % (c, _esc(urlparse.quote(et[c])), c, _esc(et[c]), _esc(et[c]))
+                % (c, _esc(urlparse.quote(et[c])), c, _esc(_rotulo_etiqueta(c, et[c])),
+                   _esc(_rotulo_etiqueta(c, et[c])))
                 for c in _CAMPOS_ET if et.get(c))
             # [UX-037] Readable button; without a tag, it invites registering.
             selo_conteiner += (" <a href='/etiquetas/%s' class='selo-etiqueta-editar' "
@@ -6793,6 +6830,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 --m-w-stat: 150px;
                 --m-w-act: 420px;
             }}
+            /* [AUD-226] At 1280x800 the fixed widths summed 1730px and the page
+               scrolled sideways. Up to 1400px the columns sum 1235px, which fits
+               the viewport minus the scrollbar and the body margin. */
+            @media (max-width: 1400px) {{
+                :root {{
+                    --m-w-host: 180px; --m-w-ip: 120px; --m-w-fqdn: 130px;
+                    --m-w-sev: 120px; --m-w-seen: 130px; --m-w-next: 110px;
+                    --m-w-up: 95px; --m-w-stat: 120px; --m-w-act: 230px;
+                }}
+            }}
             table {{ width: 100%; margin: 12px 0 30px 0; border-collapse: separate;
                      border-spacing: 0 8px; table-layout: fixed; }}
             th {{ text-align: left; color: #a0a0a0; text-transform: uppercase; font-size: 10px; padding: 4px 10px 6px 10px; letter-spacing: 1px; position: relative; }}
@@ -6927,11 +6974,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 <th data-ordem="ip" tabindex="0" title="Enderecos deste host. O primeiro e o usado na rota de saida ate o servidor">IP<span class="col-grip" data-col="--m-w-ip"></span></th>
                 <th data-ordem="fqdn" tabindex="0" title="Nomes de dominio deste host. O principal em destaque; os demais sao aliases e reverso de DNS">FQDN<span class="col-grip" data-col="--m-w-fqdn"></span></th>
                 <th data-ordem="sev" tabindex="0" title="Achados da ultima captura, por severidade">Severidade{rotulos_de_severidade()}<span class="col-grip" data-col="--m-w-sev"></span></th>
-                <th class="col-agente" data-ordem="seen" tabindex="0" title="Momento da ultima captura recebida, hora local e UTC">Last Seen<span class="col-grip" data-col="--m-w-seen"></span></th>
+                <th class="col-agente" data-ordem="seen" tabindex="0" title="Momento da ultima captura recebida, hora local e UTC">Ultimo contato<span class="col-grip" data-col="--m-w-seen"></span></th>
                 <th class="col-agente" data-ordem="next" tabindex="0" title="AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.">Next / cadencia<span class="col-grip" data-col="--m-w-next"></span></th>
-                <th class="col-agente" data-ordem="uptime" tabindex="0" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Uptime<span class="col-grip" data-col="--m-w-up"></span></th>
+                <th class="col-agente" data-ordem="uptime" tabindex="0" title="Uptime do host (desde o boot) e do agente (desde que subiu)">Tempo ligado<span class="col-grip" data-col="--m-w-up"></span></th>
                 <th class="col-agente" data-ordem="status" tabindex="0" title="Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar">Status do agente<span class="col-grip" data-col="--m-w-stat"></span></th>
-                <th title="Abrir relatorio, historico, pedir captura agora, cenario de teste (lab), reiniciar">Action</th>
+                <th title="Abrir relatorio, historico, pedir captura agora, cenario de teste (lab), reiniciar">Acao</th>
             </tr></thead>
             <tbody>{rows}</tbody>
         </table>

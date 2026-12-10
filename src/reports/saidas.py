@@ -195,10 +195,10 @@ def _aviso_no_idioma(relatorio, texto):
     parts warning: the template through the catalogue and each text part through the sentence; the parts
     marked as data (host name) stay as they came.
     """
-    from src.core.i18n import t, traduzir_frase
+    from src.core.i18n import t, traduzir_frase, acentuar
     partes = getattr(relatorio, "partes_dos_avisos", {}).get(texto)
     if not partes:
-        return traduzir_frase(texto)
+        return acentuar(traduzir_frase(texto))
     molde, valores, dado = partes
     try:
         return t(molde) % tuple(v if i in dado or not isinstance(v, str) else traduzir_frase(v)
@@ -216,7 +216,11 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
     from src.exporters.estilo_comum import CSS_COMUM
     # [AUD-217] traduzir_frase, and not t(): warnings and notes have variable
     # parts and only match the key through the template.
-    from src.core.i18n import traduzir_frase as t
+    from src.core.i18n import traduzir_frase, acentuar
+
+    def t(texto):
+        """[AUD-228] Server prose through the catalogue and with its accents."""
+        return acentuar(traduzir_frase(texto))
     if versao is None:
         from src.version import __version__ as versao
     # Only the HTML page goes through the catalogue (language and accents); the

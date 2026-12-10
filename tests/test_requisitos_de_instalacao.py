@@ -15,6 +15,9 @@ from src.core import pacotes_requisitos as requisitos
 from src.core import scap
 
 
+from src.core.i18n import sem_acento  # noqa: E402
+
+
 def test_familia_por_id_do_os_release_e_por_nome():
     assert requisitos.familia("opensuse-leap suse") == requisitos.SUSE
     assert requisitos.familia("rocky rhel centos fedora") == requisitos.RPM
@@ -30,7 +33,7 @@ def test_instrucao_com_pacote_e_comando_da_distribuicao():
     assert "apt install ssg-base ssg-debderived" in requisitos.instrucao(
         "conteudo-scap", "Ubuntu 24.04")
     assert "dnf install iproute-tc" in requisitos.instrucao("tc", "AlmaLinux 10.3")
-    assert "nao publica o podman" in requisitos.instrucao("podman", "Amazon Linux 2023")
+    assert "nao publica o podman" in sem_acento(requisitos.instrucao("podman", "Amazon Linux 2023"))
     # Distribuicao desconhecida: lista os nomes por familia.
     assert "openscap-utils em suse" in requisitos.instrucao("oscap", "")
 
@@ -55,7 +58,6 @@ def test_conformidade_mostra_requisitos_e_falha_destacada():
     pedidos = [{"id": 9, "command": "scap", "status": "FAILED",
                 "result": "avaliacao nao_executado: oscap ausente no host. Como resolver: "
                           "oscap (x): instalar no host com 'dnf install openscap-scanner'."}]
-    from src.core.i18n import sem_acento
     corpo = sem_acento(srv.corpo_da_conformidade("u-1", [], "stig", scap, pedidos, "Rocky Linux 9.9"))
     assert "class='scap-requisitos'" in corpo and "Rocky Linux 9.9" in corpo
     assert "dnf install scap-security-guide" in corpo
@@ -114,8 +116,7 @@ def test_capabilities_mostra_coletas_que_dependem_de_instalacao():
     falta = srv.coletas_com_instalacao({"coletas": {"oscap": False, "conteudo-scap": True}},
                                        "Rocky Linux 9.9")
     assert "OpenSCAP: falta oscap" in falta and "dnf install openscap-scanner" in falta
-    assert "conteudo-scap instalado" in falta
-    from src.core.i18n import sem_acento
+    assert "conteudo SCAP instalado" in sem_acento(falta)
     assert "nao informado pelo agente" in sem_acento(srv.coletas_com_instalacao({}, ""))
     assert capabilities.missing_for_collections({"coletas": {"oscap": False}}) == ["oscap"]
 
@@ -139,8 +140,8 @@ def test_nome_do_script_de_correcao_com_host_data_e_uuid():
 def test_yara_na_capabilities_com_instrucao_por_distribuicao():
     html = srv.coletas_com_instalacao({"coletas": {"yara": False}}, "Fedora Linux 45")
     assert "YARA: falta yara" in html and "dnf install python3-yara" in html
-    assert "nao publica o python3-yara" in requisitos.instrucao("yara", "Amazon Linux 2023")
-    assert "repositorios padrao do Rocky" in requisitos.instrucao("yara", "Rocky Linux 9.9")
+    assert "nao publica o python3-yara" in sem_acento(requisitos.instrucao("yara", "Amazon Linux 2023"))
+    assert "repositorios padrao do Rocky" in sem_acento(requisitos.instrucao("yara", "Rocky Linux 9.9"))
 
 
 def test_yara_sem_modulo_diz_como_resolver(monkeypatch):
@@ -178,11 +179,11 @@ def test_pacote_instalado_sem_o_arquivo_da_versao_diz_que_reinstalar_nao_resolve
                  "pasta": "/usr/share/xml/scap/ssg/content"}
     html = srv.corpo_da_conformidade("u-1", [], "standard", scap, [], "Debian GNU/Linux 13",
                                      {"oscap": True, "conteudo-scap": False}, caps_scap)
-    assert "Reinstalar o pacote nao resolve" in html and "ssg-debian12-ds.xml" in html
+    assert "Reinstalar o pacote nao resolve" in sem_acento(html) and "ssg-debian12-ds.xml" in html
     assert "apt install" not in html.split("Falta no host")[1]
     cap = srv.coletas_com_instalacao({"coletas": {"conteudo-scap": False},
                                       "scap_conteudo": caps_scap}, "Debian GNU/Linux 13")
-    assert "Reinstalar o pacote nao resolve" in cap
+    assert "Reinstalar o pacote nao resolve" in sem_acento(cap)
 
 
 def test_agente_com_conteudo_de_outra_versao_nao_manda_reinstalar(monkeypatch, tmp_path):
@@ -190,7 +191,7 @@ def test_agente_com_conteudo_de_outra_versao_nao_manda_reinstalar(monkeypatch, t
     monkeypatch.setattr(scap.shutil, "which", lambda n: "/usr/bin/oscap")
     bloco = scap.avaliar({}, os_release={"id": "debian", "version_id": "13"},
                          dir_ssg=str(tmp_path))
-    assert "Reinstalar o pacote nao resolve" in bloco["instrucao"]
+    assert "Reinstalar o pacote nao resolve" in sem_acento(bloco["instrucao"])
     assert "daemon.scap.datastream" in bloco["instrucao"]
 
 

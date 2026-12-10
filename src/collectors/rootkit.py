@@ -492,7 +492,7 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
     kallsyms = modulos_em_kallsyms(raiz)
     btime = _boot_time(raiz)
 
-    # --- S5: divergencia entre as fontes (o indicio mais forte) ---------------
+    # --- S5: divergence between the sources (the strongest indicator) ---------------
     if proc or sysfs:
         for nome in sorted(kallsyms - set(proc)):
             # Symbols of a module the module list does not know. Filters

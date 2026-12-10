@@ -414,7 +414,7 @@ _AVISOS_DA_CONTA = {
 
 
 def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None):
-    """GET /conta: identidade, troca de senha, segundo fator, links por perfil."""
+    """GET /conta: identity, password change, second factor, links by profile."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     aviso = aviso or _AVISOS_DA_CONTA.get((consulta.get("aviso_conta") or [""])[0], "")
     partes = ["<p>Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.</p>"

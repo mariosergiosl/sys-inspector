@@ -323,7 +323,7 @@ class BackendCore(object):
     # NIVEL, JANELA E FILTRO
     # ------------------------------------------------------------------
     def ajustar(self, indice, valor):
-        """si_nivel: 0 nivel, 1 janela, 2 PID do agente (filtrado)."""
+        """si_nivel: 0 level, 1 window, 2 agent PID (filtered)."""
         chave = ctypes.c_uint32(int(indice))
         v = ctypes.c_uint32(int(valor))
         rc = self.lib.bpf_map_update_elem(self._fds["si_nivel"], ctypes.byref(chave),
