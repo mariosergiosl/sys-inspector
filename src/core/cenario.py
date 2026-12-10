@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/cenario.py
-# DESCRIPTION: Fluxo do cenario de teste na tela: em que estado a rodada esta
-#              (aguardando, montando, ativo, encerrado), ha quanto tempo roda,
-#              quanto falta, qual captura ela produziu, e a afericao do
-#              termometro (o que o cenario gerou contra o que a captura viu).
+# DESCRIPTION: Test scenario flow on screen: which state the run is in
+#              (waiting, setting up, active, finished), how long it has been running,
+#              how long is left, which capture it produced, and the gauge
+#              assessment (what the scenario produced against what the capture saw).
 #
-# WHY:         Conferencia em 2026-11-23 (F-357 a F-363 do backlog):
-#              depois de clicar no cenario nao dava para saber se ele estava
-#              rodando, quando acabava, nem achar o relatorio dele; e o
-#              resultado do termometro nao aparecia em lugar nenhum. Norma dele:
-#              o cenario gera todos os cenarios e a ferramenta detecta todos.
+# WHY:         Review on 2026-11-23 (F-357 to F-363 of the backlog):
+#              after clicking the scenario there was no way to know whether it was
+#              running, when it would end, nor to find its report; and the
+#              gauge result showed nowhere. The rule:
+#              the scenario produces every scenario and the tool detects all of them.
 #
-# NOTES:       Compativel com Python 3.6. Nao toca no banco: recebe as linhas
-#              ja lidas e devolve dados ou HTML.
+# NOTES:       Compatible with Python 3.6. It does not touch the database: it receives the rows
+#              already read and returns data or HTML.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,24 +28,24 @@ import time
 from src.core.detection_check import (check_detection, OK, NAO_GERADO,
                                       NAO_VISTO, SEM_ROTULO)
 
-# Pedido SEM duracao registrada: e rodada anterior a 2026-11-23, quando o
-# servidor nao mandava a duracao e o agente usava 300 s. Pedido novo sempre
-# traz a duracao (server.chaos_duration, padrao 90 s).
+# Request WITHOUT a recorded duration: it is a run from before 2026-11-23, when the
+# server did not send the duration and the agent used 300 s. A new request always
+# carries the duration (server.chaos_duration, default 90 s).
 DURACAO_PADRAO = 300
 
-# Estados da rodada na tela.
-AGUARDANDO = "aguardando"      # pedido na fila, o agente ainda nao buscou
-MONTANDO = "montando"          # entregue ao agente: cenario subindo e captura
-ATIVO = "ativo"                # captura feita, cenario ainda de pe
-ENCERRADO = "encerrado"        # passou do fim previsto
+# Run states on screen.
+AGUARDANDO = "aguardando"      # request in the queue, the agent has not fetched it yet
+MONTANDO = "montando"          # delivered to the agent: scenario coming up and capture
+ATIVO = "ativo"                # capture done, scenario still up
+ENCERRADO = "encerrado"        # past the planned end
 FALHOU = "falhou"
 CANCELADO = "cancelado"
 
 _COR = {AGUARDANDO: "#7fb3d5", MONTANDO: "#ffd166", ATIVO: "#ff8c42",
         ENCERRADO: "#6bcB77", FALHOU: "#ff4d4d", CANCELADO: "#9aa0a6"}
 
-# [F-365] O que cada cor da faixa quer dizer, na ordem em que a rodada anda.
-# A mesma tabela alimenta a dica da faixa e a legenda da tela Cenarios.
+# [F-365] What each color of the bar means, in the order the run moves.
+# The same table feeds the bar hint and the legend of the Scenarios screen.
 SIGNIFICADO_DA_COR = (
     (AGUARDANDO, "azul", "pedido na fila: o agente ainda nao buscou"),
     (MONTANDO, "amarelo", "entregue ao agente: cenario subindo e captura em curso"),
@@ -57,13 +57,13 @@ SIGNIFICADO_DA_COR = (
 
 
 def dica_das_cores():
-    """Texto da dica (title) da faixa, uma linha por cor."""
+    """Hint text (title) of the bar, one line per color."""
     return "Cores da faixa:\n" + "\n".join(
         "%s: %s" % (nome, texto) for _e, nome, texto in SIGNIFICADO_DA_COR)
 
 
 def legenda_das_cores():
-    """Legenda visivel das cores da faixa, para a tela Cenarios."""
+    """Visible legend of the bar colors, for the Scenarios screen."""
     itens = "".join(
         "<span style='display:inline-flex;align-items:center;gap:4px;"
         "margin-right:12px'><span style='width:10px;height:10px;border-radius:2px;"
@@ -74,8 +74,8 @@ def legenda_das_cores():
             % itens)
 
 
-# Nome do modulo no log do chaos_maker -> o que ele planta, para dizer em
-# portugues o que ficou de fora.
+# Module name in the chaos_maker log -> what it plants, to say in
+# Portuguese what was left out.
 MODULOS = {
     "NET": "rede (trafego TCP/UDP/DNS)",
     "FW": "firewall (conexoes bloqueadas)",
@@ -89,12 +89,12 @@ MODULOS = {
 
 
 def _esc(valor):
-    """Escapa para HTML."""
+    """Escapes for HTML."""
     return html.escape("" if valor is None else str(valor), quote=True)
 
 
 def duracao_do_pedido(params):
-    """Duracao pedida para o cenario, em segundos (padrao 300)."""
+    """Duration requested for the scenario, in seconds (default 300)."""
     if isinstance(params, str):
         try:
             params = json.loads(params or "{}")
@@ -108,12 +108,12 @@ def duracao_do_pedido(params):
 
 def estado_da_rodada(cmd, agora=None):
     """
-    Estado de uma rodada de cenario a partir da linha do comando.
+    State of a scenario run from the command row.
 
-    PARAMETER cmd: dict da tabela agent_commands (status, created_at,
+    PARAMETER cmd: dict of the agent_commands table (status, created_at,
               delivered_at, finished_at, params, result).
-    Devolve dict com estado, inicio, fim_previsto, duracao, decorrido, restante.
-    O inicio e a entrega ao agente: o script sobe em segundos depois dela.
+    Returns a dict with estado, inicio, fim_previsto, duracao, decorrido, restante.
+    The start is the delivery to the agent: the script comes up seconds after it.
     """
     agora = time.time() if agora is None else agora
     status = cmd.get("status")
@@ -141,15 +141,15 @@ def estado_da_rodada(cmd, agora=None):
 
 def captura_da_rodada(cmd, capturas, ate=None):
     """
-    Captura que a rodada produziu (dict com id e timestamp): a primeira de tipo
-    "chaos" do mesmo agente gravada depois da entrega do comando e antes da
-    rodada seguinte. None quando ainda nao chegou.
+    Capture the run produced (dict with id and timestamp): the first "chaos"
+    type capture of the same agent stored after the command delivery and before the
+    next run. None when it has not arrived yet.
 
-    Rodada falha ou cancelada nao produz captura: ate 2026-11-23 ela era ligada
-    a captura da rodada seguinte (AUD-060).
+    A failed or cancelled run produces no capture: until 2026-11-23 it was tied
+    to the capture of the next run (AUD-060).
 
-    PARAMETER capturas: dicts com id, timestamp e capture_type do agente.
-    PARAMETER ate: entrega da rodada seguinte do mesmo agente, ou None.
+    PARAMETER capturas: dicts with id, timestamp and capture_type of the agent.
+    PARAMETER ate: delivery of the next run of the same agent, or None.
     """
     if cmd.get("status") in ("FAILED", "CANCELLED", "PENDING"):
         return None
@@ -168,9 +168,9 @@ def captura_da_rodada(cmd, capturas, ate=None):
 
 def _hora(epoch):
     """
-    Data e hora de um instante (AAAA-MM-DD HH:MM:SS); "?" quando o instante
-    nao foi registrado. [UX-026] So a hora nao dizia o dia de um cenario
-    antigo.
+    Date and time of an instant (YYYY-MM-DD HH:MM:SS); "?" when the instant
+    was not recorded. [UX-026] The time alone did not tell the day of an old
+    scenario.
     """
     if epoch in (None, ""):
         return "?"
@@ -179,9 +179,9 @@ def _hora(epoch):
 
 def _dur(segundos):
     """
-    Duracao legivel. Ate uma hora em minutos e segundos; depois em horas e
-    minutos, e a partir de um dia em dias e horas (em 2026-12-03 um pedido
-    de 31 horas aparecia como "1902m27s").
+    Readable duration. Up to one hour in minutes and seconds; then in hours and
+    minutes, and from one day on in days and hours (on 2026-12-03 a request
+    of 31 hours showed as "1902m27s").
     """
     s = int(max(0, segundos or 0))
     if s >= 86400:
@@ -192,8 +192,8 @@ def _dur(segundos):
     return "%dm%02ds" % (m, s) if m else "%ds" % s
 
 
-# Atualiza "ha quanto tempo" e "quanto falta" a cada segundo, sem recarregar.
-# Autocontido: a pagina do relatorio nao carrega o JS do painel.
+# Updates "how long ago" and "how long is left" every second, without reloading.
+# Self-contained: the report page does not load the panel JS.
 JS_CONTAGEM = (
     "<script>(function(){function d(s){s=Math.max(0,Math.floor(s));"
     "if(s>=86400)return Math.floor(s/86400)+'d '+Math.floor(s%86400/3600)+'h';"
@@ -216,20 +216,20 @@ JS_CONTAGEM = (
 
 def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
     """
-    Faixa do estado da rodada: o que acontece, ha quanto tempo, quanto falta e
-    o link para o relatorio da captura do cenario.
+    Run state bar: what is happening, for how long, how long is left and
+    the link to the report of the scenario capture.
 
-    PARAMETER est: saida de estado_da_rodada.
-    PARAMETER compacta: versao de uma linha, para a tabela do painel.
+    PARAMETER est: output of estado_da_rodada.
+    PARAMETER compacta: one-line version, for the panel table.
     """
     e = est["estado"]
     cor = _COR.get(e, "#888")
     quem = (" em <b>%s</b>" % _esc(host)) if host else ""
-    # Aceita a captura como dict (id, timestamp) ou so o id.
+    # Accepts the capture as a dict (id, timestamp) or just the id.
     captura_id = captura.get("id") if isinstance(captura, dict) else captura
     captura_ts = captura.get("timestamp") if isinstance(captura, dict) else None
-    # Rodada entregue sem hora de entrega registrada: diz isso em vez de
-    # quebrar a pagina (AUD-053).
+    # A run delivered with no recorded delivery time: say so instead of
+    # breaking the page (AUD-053).
     if e in (MONTANDO, ATIVO, ENCERRADO) and not est.get("inicio"):
         texto = ("&#9760; Cenario%s: entregue ao agente, hora de entrega nao "
                  "registrada" % quem)
@@ -252,9 +252,9 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
                  % (quem, int(est["inicio"]), _dur(est["decorrido"]),
                     _dur(est["duracao"]), int(est["fim_previsto"]),
                     _dur(est["restante"]), _hora(est["fim_previsto"])))
-        # [F-366] A rodada tem UMA captura, feita logo depois de o cenario
-        # subir; o cenario segue de pe ate o fim, sem outra captura. Sem esta
-        # frase, "faltam 1m48s" ao lado de um relatorio pronto confundia.
+        # [F-366] The run has ONE capture, taken right after the scenario
+        # comes up; the scenario stays up until the end, with no other capture. Without this
+        # sentence, "faltam 1m48s" next to a finished report was confusing.
         if captura_ts:
             texto += (" &middot; captura ja feita as %s (unica da rodada)"
                       % _hora(captura_ts))
@@ -276,9 +276,9 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
               "de comandos</a>" % _esc(agent_uuid))
     cor = _COR.get(e, cor)
     destaque = e in (AGUARDANDO, MONTANDO, ATIVO)
-    # [UX-026] Moldura so com o cenario em andamento; encerrado vira uma linha
-    # discreta com os links. O texto quebra linha: a tabela de Hosts nao ganha
-    # rolagem lateral por causa dele.
+    # [UX-026] Frame only with the scenario running; a finished one becomes a
+    # discreet line with the links. The text wraps: the Hosts table does not get
+    # horizontal scrolling because of it.
     estilo = ("display:block;margin-top:4px;padding:%s;border-radius:4px;"
               "font-size:%s;border:1px solid %s;color:%s;white-space:normal;"
               "overflow-wrap:break-word;%s"
@@ -288,30 +288,30 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
                  cor if destaque else "#a0a0a0",
                  ("background:rgba(255,140,66,0.12);"
                   "animation:cenPulso 2s infinite;") if destaque else ""))
-    # A animacao vem do JS_CONTAGEM, uma vez por pagina: um <style> por faixa
-    # repetia o mesmo @keyframes (AUD-060).
+    # The animation comes from JS_CONTAGEM, once per page: one <style> per bar
+    # repeated the same @keyframes (AUD-060).
     return ("<span class='faixa-cenario' style='%s' title='%s'>%s</span>%s"
             % (estilo, _esc(dica_das_cores()), texto, JS_CONTAGEM))
 
 
 # ------------------------------------------------------------------------------
-# TERMOMETRO: o que o cenario gerou contra o que a captura viu
+# GAUGE: what the scenario produced against what the capture saw
 # ------------------------------------------------------------------------------
 _RE_PULADO = re.compile(r"\[(?:TYPE)\]\s*\[(\w+)\]\s*SKIPPED\s*(.*)")
 _RE_ERRO = re.compile(r"\[ERR\]\s*\[(\w+)\]\s*(.*)")
-# [UX-043] Linha que o chaos_maker imprime com os modulos que ele tem e liga
-# nesta rodada; script anterior a 2.0.0 nao a imprime.
+# [UX-043] Line the chaos_maker prints with the modules it has and turns on
+# in this run; a script older than 2.0.0 does not print it.
 _RE_MODULOS = re.compile(r"SI_MODULES:([A-Z0-9 ]*)(?:\(chaos_maker ([^)]*)\))?")
 
 
 def modulos_do_log(texto):
     """
-    Modulos pulados e com erro, lidos do log da rodada do chaos_maker.
+    Skipped and failed modules, read from the chaos_maker run log.
 
-    Devolve dict: pulados (modulo -> motivo), erros (modulo -> mensagem),
-    gateway (bool: trava de gateway ativa), rootkit_carregado (bool),
-    modulos (lista dos modulos da rodada, ou None quando o script nao a
-    imprime) e versao_script.
+    Returns a dict: pulados (module -> reason), erros (module -> message),
+    gateway (bool: gateway lock active), rootkit_carregado (bool),
+    modulos (list of the run modules, or None when the script does not
+    print it) and versao_script.
     """
     limpo = re.sub(r"\x1b\[[0-9;]*m", "", texto or "")
     pulados, erros = {}, {}
@@ -337,12 +337,12 @@ def modulos_do_log(texto):
 
 def aferir(chaos_check, processos, findings):
     """
-    Afericao do termometro para a captura de um cenario.
+    Gauge assessment for the capture of a scenario.
 
-    PARAMETER chaos_check: o que o agente gravou na captura (ps do host no
-              instante da captura e o resumo do log da rodada).
-    Devolve dict com as linhas por artefato, os modulos pulados ou com erro e
-    o resumo; None quando a captura nao traz chaos_check (captura anterior).
+    PARAMETER chaos_check: what the agent stored in the capture (host ps at the
+              capture instant and the summary of the run log).
+    Returns a dict with the rows per artifact, the skipped or failed modules and
+    the summary; None when the capture carries no chaos_check (older capture).
     """
     if not isinstance(chaos_check, dict):
         return None
@@ -350,8 +350,8 @@ def aferir(chaos_check, processos, findings):
                                   processos or {}, achados=findings or [])
     log = chaos_check.get("log") or {}
     linhas = list(conferencia["results"])
-    # Rootkit: o artefato nao e um processo, e o modulo escondido que a camada
-    # S5 do coletor de rootkit tem de acusar.
+    # Rootkit: the artifact is not a process, it is the hidden module that layer
+    # S5 of the rootkit collector must flag.
     if log.get("rootkit_carregado"):
         visto = any("sysinspector_demo_hide" in json.dumps(f)
                     for f in findings or [])
@@ -370,9 +370,9 @@ def aferir(chaos_check, processos, findings):
             "duracao": chaos_check.get("duracao")}
 
 
-# [UX-043] Modulo do cenario (o codigo que o log do chaos_maker usa em
-# "[NET] SKIPPED") que cria cada artefato, para o motivo de "nao gerado" sair
-# na propria linha da tabela.
+# [UX-043] Scenario module (the code the chaos_maker log uses in
+# "[NET] SKIPPED") that creates each artifact, so the "not produced" reason comes out
+# in the table row itself.
 _MODULO_DO_ARTEFATO = (
     ("artifact_net.py", "NET"), ("artifact_fw.py", "FW"), ("artifact_io.py", "DISK"),
     ("artifact_unsafe.py", "PROC"), ("artifact_zombie.py", "PROC"), ("nice_test_low", "PROC"),
@@ -383,7 +383,7 @@ _MODULO_DO_ARTEFATO = (
 
 
 def modulo_do_artefato(nome):
-    """Codigo do modulo do cenario que cria o artefato, ou '' se desconhecido."""
+    """Code of the scenario module that creates the artifact, or '' if unknown."""
     for prefixo, modulo in _MODULO_DO_ARTEFATO:
         if (nome or "").startswith(prefixo):
             return modulo
@@ -392,8 +392,8 @@ def modulo_do_artefato(nome):
 
 def motivo_nao_gerado(linha, afericao, idioma=None):
     """
-    [UX-043] Por que o artefato nao foi gerado, para a propria linha: falta de
-    ferramenta, erro ou modulo pulado (do log da rodada), ou fora da janela.
+    [UX-043] Why the artifact was not produced, for the row itself: missing
+    tool, error or skipped module (from the run log), or out of the window.
     """
     from src.core.i18n import t
     if linha.get("tool_missing") and linha.get("requires"):
@@ -413,14 +413,14 @@ def motivo_nao_gerado(linha, afericao, idioma=None):
         return t("modulo %s ausente no chaos_maker deste agente (versao %s)", idioma) % (
             modulo, afericao.get("versao_script") or "?")
     if modulo and modulos is None and afericao.get("log_lido"):
-        # Script anterior a lista de modulos: o modulo pode nem existir nele.
+        # A script older than the module list: the module may not even exist in it.
         return t("chaos_maker deste agente anterior a 2.0.0: o modulo %s pode nao existir nele",
                  idioma) % modulo
     return t("nao estava em execucao na janela da captura", idioma)
 
 
 def render_aferimento(afericao):
-    """Bloco do termometro no relatorio da captura de cenario."""
+    """Gauge block in the report of a scenario capture."""
     if afericao is None:
         return ""
     simbolo = {OK: ("detectado", "#6bcB77"),
@@ -434,8 +434,8 @@ def render_aferimento(afericao):
             rot = "%s (%s)" % (rot, _esc(motivo_nao_gerado(l, afericao)))
         obs = l["description"]
         if l["state"] == SEM_ROTULO:
-            # [UX-043] Diz o que faltou; antes, "(esperava )" quando a
-            # expectativa era a tecnica e nao a marca.
+            # [UX-043] Says what was missing; before, "(esperava )" when the
+            # expectation was the technique and not the mark.
             from src.core.detection_check import o_que_faltou
             from src.core.i18n import t
             obs += " (%s %s)" % (t("esperava"), o_que_faltou(l))
@@ -461,9 +461,9 @@ def render_aferimento(afericao):
     else:
         veredito = ("<b style='color:#6bcB77'>cenario completo: %d de %d "
                     "detectados</b>" % (n_ok, n_ger))
-    # [UX-021] Recolhido, com o veredito no resumo, para a aba abrir nos
-    # achados; abre sozinho so quando ha artefato gerado e nao detectado, a
-    # mesma regra do bloco "Fora da janela" (D-044).
+    # [UX-021] Collapsed, with the verdict in the summary, so the tab opens on the
+    # findings; it opens by itself only when there is an artifact produced and not detected, the
+    # same rule as the "Fora da janela" block (D-044).
     return ("<details class='termometro'%s style='border:1px solid #ff8c42;"
             "border-radius:6px;padding:10px 14px;margin:8px 0;"
             "background:rgba(255,140,66,0.06)'>"

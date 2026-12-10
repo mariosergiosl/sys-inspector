@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/chaves_agentes.py
-# DESCRIPTION: Chave publica de assinatura de cada agente, guardada no servidor
-#              para conferir a assinatura rsa-pss-sha256 do registro de
-#              custodia de cada captura.
+# DESCRIPTION: Public signing key of each agent, kept on the server
+#              to check the rsa-pss-sha256 signature of the custody
+#              record of each capture.
 #
-#              Cadastro: explicito (main.py --register-agent-key) ou, na
-#              primeira captura de um agente sem chave cadastrada, a chave que
-#              ele envia (confianca no primeiro uso, registrada como "tofu").
-#              Chave diferente da cadastrada NUNCA substitui a anterior: fica
-#              como pendente, a captura sai como "key_mismatch", e so o
-#              administrador aprova a troca (--approve-agent-key).
+#              Enrollment: explicit (main.py --register-agent-key) or, on the
+#              first capture of an agent with no enrolled key, the key it
+#              sends (trust on first use, recorded as "tofu").
+#              A key different from the enrolled one NEVER replaces the previous one: it stays
+#              pending, the capture comes out as "key_mismatch", and only the
+#              administrator approves the change (--approve-agent-key).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,14 +30,14 @@ TAMANHO_MINIMO = 2048
 
 
 class ErroDeChave(Exception):
-    """Chave publica recusada (ilegivel, divergente sem aprovacao)."""
+    """Public key refused (unreadable, divergent without approval)."""
 
 
 def impressao_do_pem(pem):
     """
-    'sha256:<hex>' do SubjectPublicKeyInfo, o mesmo calculo de
-    crypto.agent_key_fingerprint, para comparar com o que o agente grava no
-    registro. Levanta ErroDeChave se o PEM nao for chave publica RSA.
+    'sha256:<hex>' of the SubjectPublicKeyInfo, the same computation as
+    crypto.agent_key_fingerprint, to compare with what the agent writes in the
+    record. Raises ErroDeChave if the PEM is not an RSA public key.
     """
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import serialization
@@ -52,7 +52,7 @@ def impressao_do_pem(pem):
         raise ErroDeChave("chave publica ilegivel: %s" % exc)
     if not isinstance(chave, rsa.RSAPublicKey):
         raise ErroDeChave("a assinatura do agente usa RSA; a chave enviada e de outro tipo")
-    # [AUD-203] RSA abaixo de 2048 bits nao sustenta a assinatura.
+    # [AUD-203] RSA below 2048 bits does not support the signature.
     if chave.key_size < TAMANHO_MINIMO:
         raise ErroDeChave("chave RSA de %d bits; o minimo e %d" % (chave.key_size, TAMANHO_MINIMO))
     der = chave.public_bytes(encoding=serialization.Encoding.DER,
@@ -61,7 +61,7 @@ def impressao_do_pem(pem):
 
 
 class ChavesDosAgentes(object):
-    """Tabela agent_signing_keys: uma linha por agente, com a troca pendente."""
+    """agent_signing_keys table: one row per agent, with the pending change."""
 
     def __init__(self, destino):
         self.destino = destino
@@ -97,7 +97,7 @@ class ChavesDosAgentes(object):
                 "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6]}
 
     def listar(self):
-        """Todas as chaves, em ordem de agente."""
+        """All keys, in agent order."""
         with closing(self._conn()) as conn:
             linhas = conn.execute("SELECT agent_uuid, impressao, origem, registrada_em, "
                                   "pendente_impressao FROM agent_signing_keys").fetchall()
@@ -107,8 +107,8 @@ class ChavesDosAgentes(object):
 
     def cadastrar(self, agent_uuid, pem, por, substituir=False):
         """
-        Cadastro explicito pelo administrador. Com chave diferente ja
-        cadastrada, recusa, salvo substituir=True (rotacao decidida por ele).
+        Explicit enrollment by the administrator. With a different key already
+        enrolled, refuses, unless substituir=True (rotation decided by the administrator).
         """
         impressao = impressao_do_pem(pem)
         atual = self.chave(agent_uuid)
@@ -121,15 +121,15 @@ class ChavesDosAgentes(object):
 
     def primeiro_uso(self, agent_uuid, pem, registro):
         """
-        Chave enviada pelo agente junto da captura. Sem chave cadastrada,
-        registra (tofu). Com chave igual, nada muda. Com chave diferente, a
-        cadastrada fica e a nova vai para pendente. Devolve "registrada",
-        "igual", "pendente" ou "recusada".
+        Key sent by the agent with the capture. With no enrolled key,
+        records it (tofu). With the same key, nothing changes. With a different key, the
+        enrolled one stays and the new one goes to pending. Returns "registrada",
+        "igual", "pendente" or "recusada".
 
-        PARAMETER registro: o registro de custodia da captura. [AUD-202] A
-            chave so e aceita (cadastrada ou posta como pendente) quando a
-            impressao do registro e a dela e a assinatura do registro confere
-            com ela (prova de posse da chave privada).
+        PARAMETER registro: the custody record of the capture. [AUD-202] The
+            key is only accepted (enrolled or set as pending) when the
+            fingerprint in the record is its own and the record signature checks
+            with it (proof of possession of the private key).
         """
         if not pem:
             return "recusada"
@@ -167,7 +167,7 @@ class ChavesDosAgentes(object):
         return "pendente"
 
     def aprovar_pendente(self, agent_uuid, por):
-        """O administrador aceita a chave pendente como a nova chave do agente."""
+        """The administrator accepts the pending key as the new agent key."""
         with closing(self._conn()) as conn:
             r = conn.execute("SELECT pendente_pem FROM agent_signing_keys WHERE agent_uuid = ?",
                              (str(agent_uuid),)).fetchone()

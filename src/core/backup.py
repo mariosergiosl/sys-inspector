@@ -2,18 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/backup.py
-# DESCRIPTION: Copia de seguranca e restauracao do servidor: o arquivo de
-#              configuracao, o banco SQLite (copia consistente pela API de
-#              backup do SQLite, com o servidor no ar), todo caminho absoluto
-#              citado na configuracao (chaves, certificados, arquivos de
-#              segredo) e a pasta de segredos do servidor (chave das sessoes do
-#              painel, senha inicial, CA dos agentes). Sai um .tar.gz em 0600
-#              com um MANIFESTO.json que guarda o caminho de origem, o modo e o
-#              SHA-256 de cada arquivo. A restauracao confere todos os SHA-256
-#              antes de gravar qualquer coisa, nunca apaga: arquivo existente so
-#              e substituido com 'forcar', e a versao anterior fica ao lado com
-#              sufixo de data. O banco restaurado passa pelo integrity_check.
-#              Banco PostgreSQL fica fora: a copia dele e o pg_dump.
+# DESCRIPTION: Server backup and restore: the configuration
+#              file, the SQLite database (consistent copy through the SQLite
+#              backup API, with the server running), every absolute path
+#              cited in the configuration (keys, certificates, secret
+#              files) and the server secrets folder (panel session
+#              key, initial password, agent CA). It produces a .tar.gz in 0600
+#              with a MANIFESTO.json that keeps the source path, the mode and the
+#              SHA-256 of each file. Restore checks every SHA-256
+#              before writing anything, and never deletes: an existing file is only
+#              replaced with 'forcar', and the previous version stays beside it with a
+#              date suffix. The restored database goes through integrity_check.
+#              A PostgreSQL database is out: its copy is pg_dump.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -36,7 +36,7 @@ PREFIXO = "sys-inspector-backup"
 
 
 class ErroDeBackup(Exception):
-    """Falha que impede a copia ou a restauracao; a mensagem diz o motivo."""
+    """Failure that prevents the backup or the restore; the message says why."""
 
 
 def _sha256(caminho):
@@ -48,7 +48,7 @@ def _sha256(caminho):
 
 
 def _caminhos_da_config(valor, saida):
-    """Toda string da configuracao que e caminho absoluto existente."""
+    """Every configuration string that is an existing absolute path."""
     if isinstance(valor, dict):
         for v in valor.values():
             _caminhos_da_config(v, saida)
@@ -60,7 +60,7 @@ def _caminhos_da_config(valor, saida):
 
 
 def _expandir(caminhos):
-    """Arquivos regulares dos caminhos (pastas percorridas), sem links."""
+    """Regular files of the paths (folders walked), without links."""
     arquivos = set()
     for c in caminhos:
         if os.path.isdir(c):
@@ -76,8 +76,8 @@ def _expandir(caminhos):
 
 def itens_da_copia(config, caminho_config):
     """
-    (banco_sqlite, arquivos): o banco e copiado a parte; arquivos e a lista
-    ordenada do resto (configuracao, caminhos citados, pasta de segredos).
+    (banco_sqlite, arquivos): the database is copied separately; arquivos is the sorted
+    list of the rest (configuration, cited paths, secrets folder).
     """
     storage = (config or {}).get("storage") or {}
     destino = sqldb.destino_da_config(storage)
@@ -95,9 +95,9 @@ def itens_da_copia(config, caminho_config):
     except Exception:
         pass
     arquivos = _expandir(caminhos)
-    # O banco e seus arquivos de diario nao entram crus: saem pela API de backup.
+    # The database and its journal files are not taken raw: they go through the backup API.
     arquivos -= {banco, banco + "-wal", banco + "-shm", banco + "-journal"}
-    # A pasta do banco nunca e copiada inteira (bases baixadas, estado do agente).
+    # The database folder is never copied whole (downloaded databases, agent state).
     pasta_banco = os.path.dirname(banco) + os.sep
     arquivos = set(a for a in arquivos if not a.startswith(pasta_banco)
                    or a in caminhos)
@@ -105,15 +105,15 @@ def itens_da_copia(config, caminho_config):
 
 
 def _copia_do_banco(banco, destino):
-    """Copia consistente do SQLite, valida com o servidor gravando."""
+    """Consistent SQLite copy, valid with the server writing."""
     if not os.path.isfile(banco):
         raise ErroDeBackup("Banco nao encontrado: %s" % banco)
-    # Python 3.6 nao tem Connection.backup: a camada usa VACUUM INTO nele.
+    # Python 3.6 has no Connection.backup: the layer uses VACUUM INTO there.
     sqldb.copiar_sqlite(banco, destino)
 
 
 def criar(config, caminho_config, pasta_destino, agora=None, versao=""):
-    """Grava a copia em pasta_destino e devolve (caminho, manifesto)."""
+    """Writes the copy in pasta_destino and returns (path, manifest)."""
     agora = time.time() if agora is None else agora
     banco, arquivos = itens_da_copia(config, caminho_config)
     os.makedirs(pasta_destino, exist_ok=True)
@@ -146,8 +146,8 @@ def criar(config, caminho_config, pasta_destino, agora=None, versao=""):
                 info.size, info.mtime, info.mode = len(dado), int(agora), 0o600
                 tar.addfile(info, io.BytesIO(dado))
                 for it in itens:
-                    # Entrada montada aqui: sem dono nem grupo do host na copia;
-                    # o modo de origem fica no manifesto.
+                    # Entry built here: no host owner or group in the copy;
+                    # the source mode stays in the manifest.
                     info = tarfile.TarInfo(it["nome"])
                     info.size, info.mtime, info.mode = it["tamanho"], int(agora), 0o600
                     with open(it["local"], "rb") as arq:
@@ -162,7 +162,7 @@ def criar(config, caminho_config, pasta_destino, agora=None, versao=""):
 
 
 def _ler(arquivo):
-    """Manifesto e conteudo de cada item, com o SHA-256 conferido."""
+    """Manifest and content of each item, with the SHA-256 checked."""
     with tarfile.open(arquivo, "r:gz") as tar:
         try:
             conferir_membros(tar)
@@ -192,7 +192,7 @@ def _ler(arquivo):
 
 
 def conferir(arquivo):
-    """Confere a copia sem gravar nada; devolve o manifesto."""
+    """Checks the copy without writing anything; returns the manifest."""
     return _ler(arquivo)[0]
 
 
@@ -208,8 +208,8 @@ def _destino(origem, raiz):
 
 def restaurar(arquivo, raiz=None, forcar=False, agora=None):
     """
-    Restaura a copia. raiz != None grava tudo debaixo dela (ensaio sem tocar no
-    servidor). Devolve {"gravados": [...], "guardados": [...], "banco": {...}}.
+    Restores the copy. raiz != None writes everything under it (a trial without touching the
+    server). Returns {"gravados": [...], "guardados": [...], "banco": {...}}.
     """
     agora = time.time() if agora is None else agora
     manifesto, conteudos = _ler(arquivo)

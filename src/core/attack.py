@@ -16,12 +16,12 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-# id -> (nome, tatica, descricao curta em uma frase)
+# id -> (name, tactic, short one-sentence description)
 #
-# NOME e TATICA ficam nos termos oficiais do MITRE (em ingles): sao a taxonomia,
-# e traduzi-los quebraria o cruzamento com o catalogo publico e com outras
-# ferramentas. A DESCRICAO, que e a explicacao em linguagem simples para quem le
-# o laudo, fica em PORTUGUES SEM ACENTO (regra de codigo US-ASCII do projeto).
+# NAME and TACTIC keep the official MITRE terms (in English): they are the taxonomy,
+# and translating them would break the cross-reference with the public catalogue and other
+# tools. The DESCRIPTION, which is the plain-language explanation for the
+# report reader, stays in PORTUGUESE WITHOUT ACCENTS (the project US-ASCII code rule).
 TECHNIQUES = {
     "T1003.008": (
         "OS Credential Dumping: /etc/passwd and /etc/shadow",
@@ -81,7 +81,7 @@ TECHNIQUES = {
         "Credential Access, Discovery",
         "Uma interface em modo promiscuo recebe trafego destinado a outras "
         "maquinas, o que permite capturar credenciais e mapear a rede."),
-    # [C-039 a C-047] Modulos de deteccao de 2026-12-01 (src/detections).
+    # [C-039 to C-047] Detection modules of 2026-12-01 (src/detections).
     "T1059.004": (
         "Command and Scripting Interpreter: Unix Shell",
         "Execution",
@@ -108,7 +108,7 @@ TECHNIQUES = {
         "Processo de dentro de um conteiner que alcanca o host: troca de "
         "namespace, montagem do sistema de arquivos do host, nova raiz ou "
         "carga de modulo de kernel."),
-    # [F-436] Sinais das sondas de 2026-12-01.
+    # [F-436] Signals of the probes of 2026-12-01.
     "T1548.001": (
         "Abuse Elevation Control Mechanism: Setuid and Setgid",
         "Privilege Escalation, Defense Evasion",
@@ -121,7 +121,7 @@ TECHNIQUES = {
         "Carregar e executar codigo direto da memoria (memfd_create seguido de "
         "execveat) evita gravar o binario em disco, onde o antivirus e a pericia "
         "o encontrariam."),
-    # [C-170] Antiforense de arquivo observada pelas sondas de 2026-11-24.
+    # [C-170] File anti-forensics observed by the probes of 2026-11-24.
     "T1070.006": (
         "Indicator Removal: Timestomp",
         "Defense Evasion",
@@ -211,8 +211,8 @@ MITRE_URL = "https://attack.mitre.org/techniques/"
 
 def describe(technique_id):
     """
-    Devolve (nome, tatica, descricao) da tecnica, ou None se desconhecida.
-    Nunca levanta excecao: um id novo apenas nao ganha legenda.
+    Returns (name, tactic, description) of the technique, or None if unknown.
+    It never raises: a new id simply gets no caption.
     """
     if not technique_id:
         return None
@@ -221,7 +221,7 @@ def describe(technique_id):
 
 def technique_url(technique_id):
     """
-    Monta a URL da tecnica no site do MITRE. Sub-tecnicas usam barra:
+    Builds the technique URL on the MITRE site. Sub-techniques use a slash:
     T1053.003 -> https://attack.mitre.org/techniques/T1053/003/
     """
     if not technique_id:
@@ -231,8 +231,8 @@ def technique_url(technique_id):
 
 def used_techniques(findings):
     """
-    Extrai as tecnicas presentes numa lista de achados (dicts serializados),
-    ordenadas por identificador, para montar a legenda daquela captura.
+    Extracts the techniques present in a list of findings (serialized dicts),
+    sorted by identifier, to build the caption of that capture.
     """
     ids = set()
     for finding in findings or []:

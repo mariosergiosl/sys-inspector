@@ -2,30 +2,30 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/autenticacao.py
-# DESCRIPTION: Login do painel com varios usuarios e perfis (F-037, F-449,
-#              F-450). Nucleo unico: usuarios, sessoes no servidor, perfis e a
-#              matriz de permissoes; as formas de login (senha local com
-#              segundo fator, OIDC em src/core/oidc.py) so dizem quem e.
+# DESCRIPTION: Panel login with several users and profiles (F-037, F-449,
+#              F-450). A single core: users, server-side sessions, profiles and the
+#              permission matrix; the login methods (local password with
+#              second factor, OIDC in src/core/oidc.py) only say who it is.
 #
-#              Adaptado do estudo da auditoria (estudo-seguranca-auth), com as
-#              correcoes registradas na avaliacao de 2026-11-30:
-#              - codigo do segundo fator errado conta tentativa, e o mesmo
-#                codigo nao vale duas vezes (RFC 6238, secao 5.2);
-#              - o segredo do segundo fator fica cifrado (AES-GCM), com a
-#                chave num arquivo 0600 fora do banco;
-#              - usuario inexistente custa o mesmo calculo de hash que senha
-#                errada, para o tempo nao revelar quais nomes existem;
-#              - a conta de emergencia nao e travada por inteiro: as
-#                tentativas erradas travam so o endereco de onde vieram, e
-#                ninguem de fora consegue tranca-la;
-#              - troca de perfil, de senha ou desativacao derrubam as sessoes
-#                abertas (a sessao confere o perfil atual a cada pedido);
-#              - senha sempre, inclusive em 127.0.0.1 (F-449): nao existe modo
-#                de painel aberto;
-#              - um registro de acessos so (C-184, src/core/acessos.py), com o
-#                tipo do evento e o resultado.
-#              Fica fora desta versao o LDAP: o diretorio chega pelo OIDC
-#              (Keycloak, Dex, Entra ID), sem a senha passar pela ferramenta.
+#              Adapted from the audit study (estudo-seguranca-auth), with the
+#              fixes recorded in the review of 2026-11-30:
+#              - a wrong second factor code counts as an attempt, and the same
+#                code is not valid twice (RFC 6238, section 5.2);
+#              - the second factor secret is encrypted (AES-GCM), with the
+#                key in a 0600 file outside the database;
+#              - a nonexistent user costs the same hash computation as a wrong
+#                password, so timing does not reveal which names exist;
+#              - the emergency account is not locked as a whole: the
+#                wrong attempts lock only the address they came from, and
+#                nobody from outside can lock it;
+#              - a change of profile or password, or deactivation, drops the open
+#                sessions (the session checks the current profile on every request);
+#              - password always, including on 127.0.0.1 (F-449): there is no
+#                open panel mode;
+#              - a single access record (C-184, src/core/acessos.py), with the
+#                event type and the result.
+#              LDAP is out of this version: the directory comes through OIDC
+#              (Keycloak, Dex, Entra ID), without the password passing through the tool.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -55,11 +55,11 @@ NIVEL = {AUDITOR: 1, ANALISTA: 2, ADMIN: 3}
 ORIGEM_LOCAL = "local"
 ORIGEM_OIDC = "oidc"
 
-# Permissoes. Conferidas no servidor em todo pedido, antes do roteamento.
-VER = "ver"                        # telas e relatorios (cada abertura vai ao C-184)
-VER_ACESSOS = "ver_acessos"        # registro de acessos e conferencia da cadeia
-COMANDAR = "comandar"              # captura, cadencia, prioridade, fila, SCAP
-COMANDO_DE_RISCO = "comando_de_risco"  # cenario de teste, reinicio, retencao
+# Permissions. Checked on the server on every request, before routing.
+VER = "ver"                        # screens and reports (each opening goes to C-184)
+VER_ACESSOS = "ver_acessos"        # access record and chain check
+COMANDAR = "comandar"              # capture, cadence, priority, queue, SCAP
+COMANDO_DE_RISCO = "comando_de_risco"  # test scenario, restart, retention
 GERIR_USUARIOS = "gerir_usuarios"
 PROPRIA_CONTA = "propria_conta"
 
@@ -70,31 +70,31 @@ PERMISSOES = {
                       PROPRIA_CONTA]),
 }
 
-# Rotas que pedem mais que VER. A primeira que casar vale.
+# Routes that require more than VIEW. The first match wins.
 ROTAS_DE_RISCO = ('/cmd/chaos/', '/cmd/restart/', '/cmdretencao')
 ROTAS_DE_COMANDO = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/', '/cmdcadencia/',
                     '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/',
-                    # [AUD-167] O formulario das etiquetas so serve a quem grava.
+                    # [AUD-167] The labels form only serves those who write.
                     '/etiquetas/')
 ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados')
 ROTAS_DE_ACESSOS = ('/admin/acessos',)
 ROTAS_DA_CONTA = ('/conta',)
-# Abertas sem sessao: a propria entrada.
+# Open without a session: the login itself.
 ROTAS_PUBLICAS = ('/login', '/auth/oidc/login', '/auth/oidc/callback')
 
 SENHA_MINIMA = 12
-# Tokens da API publica de leitura.
+# Public read API tokens.
 PREFIXO_TOKEN_API = "si_"
 TOKEN_API_DIAS = 90
 TOKEN_API_DIAS_MAXIMO = 365
 PASSO_TOTP = 30
-# Hash de uma senha qualquer, so para gastar o mesmo tempo com usuario que
-# nao existe (calculado uma vez, na primeira necessidade).
+# Hash of any password, only to spend the same time on a user that
+# does not exist (computed once, the first time it is needed).
 _HASH_FICTICIO = []
 
 
 def permissao_da_rota(rota):
-    """Permissao exigida por uma rota do painel (None para as publicas)."""
+    """Permission required by a panel route (None for the public ones)."""
     rota = (rota or "/").split("?")[0]
     if rota.startswith(ROTAS_PUBLICAS):
         return None
@@ -109,7 +109,7 @@ def permissao_da_rota(rota):
 
 
 def pode(perfil, permissao, analista_com_risco=False):
-    """Se o perfil tem a permissao. Perfil ou permissao desconhecidos: nao."""
+    """Whether the profile has the permission. Unknown profile or permission: no."""
     if permissao is None:
         return True
     if permissao in PERMISSOES.get(perfil, ()):
@@ -125,8 +125,8 @@ ITERACOES_PBKDF2 = 600000
 
 def hash_da_senha(senha):
     """
-    PBKDF2-SHA256 no formato do Werkzeug ("pbkdf2:sha256:N$sal$hex"), o mesmo
-    do network.auth.password_hash, feito so com a biblioteca padrao.
+    PBKDF2-SHA256 in the Werkzeug format ("pbkdf2:sha256:N$sal$hex"), the same
+    as network.auth.password_hash, done with the standard library only.
     """
     sal = secrets.token_urlsafe(12)
     dk = hashlib.pbkdf2_hmac("sha256", str(senha).encode("utf-8"), sal.encode("utf-8"),
@@ -135,7 +135,7 @@ def hash_da_senha(senha):
 
 
 def _calcula(metodo, sal, senha):
-    """Hex do metodo do Werkzeug (pbkdf2:<hash>[:N] ou scrypt[:n:r:p]), ou None."""
+    """Hex of the Werkzeug method (pbkdf2:<hash>[:N] or scrypt[:n:r:p]), or None."""
     partes = metodo.split(":")
     try:
         if partes[0] == "pbkdf2":
@@ -154,7 +154,7 @@ def _calcula(metodo, sal, senha):
 
 
 def confere_senha(guardado, senha):
-    """Confere a senha; sem hash guardado, gasta o mesmo tempo e recusa."""
+    """Checks the password; without a stored hash, spends the same time and refuses."""
     if not guardado:
         if not _HASH_FICTICIO:
             _HASH_FICTICIO.append(hash_da_senha(secrets.token_hex(16)))
@@ -168,7 +168,7 @@ def confere_senha(guardado, senha):
 
 
 def senha_aleatoria():
-    """Senha inicial: 24 caracteres do alfabeto seguro para URL."""
+    """Initial password: 24 characters of the URL-safe alphabet."""
     return secrets.token_urlsafe(18)
 
 
@@ -176,14 +176,14 @@ def senha_aleatoria():
 # SEGUNDO FATOR (TOTP, RFC 6238)
 # ------------------------------------------------------------------------------
 def segredo_totp():
-    """Segredo novo em Base32, sem preenchimento."""
+    """New Base32 secret, without padding."""
     return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
 
 
 def uri_totp(segredo, usuario, emissor="Sys-Inspector"):
-    """URI otpauth:// para o aplicativo autenticador."""
-    # [AUD-149] Rotulo e emissor codificados: nome com espaco, ':' ou '&'
-    # quebrava a URI (e o QR code).
+    """otpauth:// URI for the authenticator app."""
+    # [AUD-149] Label and issuer encoded: a name with a space, ':' or '&'
+    # broke the URI (and the QR code).
     from urllib.parse import quote
     return ("otpauth://totp/%s:%s?secret=%s&issuer=%s&algorithm=SHA1&digits=6&period=30"
             % (quote(emissor, safe=""), quote(str(usuario), safe=""), segredo,
@@ -191,7 +191,7 @@ def uri_totp(segredo, usuario, emissor="Sys-Inspector"):
 
 
 def codigo_totp(segredo, passo):
-    """Codigo de 6 digitos do passo (contador de 30 s)."""
+    """6-digit code of the step (30 s counter)."""
     limpo = str(segredo or "").strip().upper().replace(" ", "")
     chave = base64.b32decode(limpo + "=" * ((8 - len(limpo) % 8) % 8), casefold=True)
     resumo = hmac.new(chave, struct.pack(">Q", int(passo)), hashlib.sha1).digest()
@@ -202,8 +202,8 @@ def codigo_totp(segredo, passo):
 
 def passo_do_codigo(segredo, codigo, ultimo_passo, agora=None, janela=1):
     """
-    Passo em que o codigo vale, ou None. So aceita passo maior que o ultimo ja
-    usado: o mesmo codigo nao entra duas vezes (RFC 6238, secao 5.2).
+    Step in which the code is valid, or None. Only accepts a step greater than the last one
+    used: the same code does not get in twice (RFC 6238, section 5.2).
     """
     codigo = str(codigo or "").strip()
     if not segredo or len(codigo) != 6 or not codigo.isdigit():
@@ -219,8 +219,8 @@ def passo_do_codigo(segredo, codigo, ultimo_passo, agora=None, janela=1):
 
 class Cofre(object):
     """
-    Cifra o segredo do segundo fator (AES-GCM). A chave fica num arquivo 0600
-    fora do banco: copia do banco sozinha nao entrega os segredos.
+    Encrypts the second factor secret (AES-GCM). The key lives in a 0600 file
+    outside the database: a copy of the database alone does not give away the secrets.
     """
 
     def __init__(self, caminho):
@@ -229,7 +229,7 @@ class Cofre(object):
         self._trava_da_chave = threading.Lock()
 
     def _carregar(self):
-        # [AUD-149] Duas threads na primeira carga nao criam duas chaves.
+        # [AUD-149] Two threads on the first load do not create two keys.
         with self._trava_da_chave:
             return self._carregar_sem_trava()
 
@@ -272,7 +272,7 @@ _COLUNAS_USUARIO = ("id", "nome", "exibicao", "email", "origem", "sub_externo", 
 
 
 class Autenticacao(object):
-    """Usuarios, sessoes e entrada no painel, no banco do servidor."""
+    """Users, sessions and panel login, in the server database."""
 
     def __init__(self, destino, cofre, acessos=None, opcoes=None):
         self.destino = destino
@@ -332,7 +332,7 @@ class Autenticacao(object):
                     motivo TEXT NOT NULL DEFAULT ''
                 )
             """))
-            # [F-450, ponto 4] Tentativas da conta de emergencia por endereco.
+            # [F-450, point 4] Emergency account attempts per address.
             conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS painel_tentativas (
                     usuario_id INTEGER NOT NULL,
@@ -342,9 +342,9 @@ class Autenticacao(object):
                     PRIMARY KEY (usuario_id, endereco)
                 )
             """))
-            # Tokens da API publica de leitura: so o SHA-256 fica guardado, o
-            # valor aparece uma vez, na criacao. O perfil e o do usuario no
-            # momento do uso, nao o da criacao.
+            # Public read API tokens: only the SHA-256 is stored, the
+            # value shows once, at creation. The profile is the user's at the
+            # time of use, not at creation.
             conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS painel_tokens_api (
                     id {ID_AUTO},
@@ -364,7 +364,7 @@ class Autenticacao(object):
     # ---------------------------------------------------------------- registro
     def _registrar(self, usuario, acao, resultado, endereco="", navegador="", detalhe="",
                    perfil=""):
-        """Evento de autenticacao ou de administracao no registro unico (C-184)."""
+        """Authentication or administration event in the single record (C-184)."""
         if self.acessos is None:
             return
         tipo = "administracao" if acao.startswith("usuario") else "autenticacao"
@@ -379,17 +379,17 @@ class Autenticacao(object):
         return dict(zip(_COLUNAS_USUARIO, linha)) if linha else None
 
     def usuario(self, usuario_id):
-        """Usuario pelo id (dict) ou None."""
+        """User by id (dict) or None."""
         with closing(self._conn()) as conn:
             return self._usuario(conn, "id = ?", (int(usuario_id),))
 
     def usuario_pelo_nome(self, nome):
-        """Usuario pelo nome (dict) ou None."""
+        """User by name (dict) or None."""
         with closing(self._conn()) as conn:
             return self._usuario(conn, "nome = ?", (str(nome or ""),))
 
     def usuarios(self):
-        """Todos os usuarios, sem hash nem segredo."""
+        """All users, without hash or secret."""
         with closing(self._conn()) as conn:
             linhas = conn.execute("SELECT %s FROM painel_usuarios ORDER BY nome"
                                   % ", ".join(_COLUNAS_USUARIO)).fetchall()
@@ -402,7 +402,7 @@ class Autenticacao(object):
         return saida
 
     def admins_locais_ativos(self, menos=None):
-        """Quantos administradores locais ativos existem (menos um id, opcional)."""
+        """How many active local administrators exist (minus one id, optional)."""
         with closing(self._conn()) as conn:
             linha = conn.execute(
                 "SELECT COUNT(*) FROM painel_usuarios WHERE origem = ? AND perfil = ? "
@@ -411,13 +411,13 @@ class Autenticacao(object):
         return int(linha[0])
 
     def validar_senha_nova(self, senha):
-        """Levanta ValueError quando a senha nao atende a politica."""
+        """Raises ValueError when the password does not meet the policy."""
         if not senha or len(str(senha)) < self.senha_minima:
             raise ValueError("A senha precisa ter ao menos %d caracteres." % self.senha_minima)
 
     def criar_local(self, nome, senha, perfil, exibicao="", email="", emergencia=False,
                     hash_pronto=None, trocar_senha=False, quem="sistema"):
-        """Cria usuario local; devolve o id."""
+        """Creates a local user; returns the id."""
         nome = str(nome or "").strip()
         if not nome or len(nome) > 64 or any(c in nome for c in " \t\r\n<>\"'&"):
             raise ValueError("Nome de usuario invalido.")
@@ -442,10 +442,10 @@ class Autenticacao(object):
 
     def garantir_admin_inicial(self, legado, arquivo_senha):
         """
-        [F-449] O painel nunca abre sem login. Sem administrador local ativo:
-        importa o usuario do network.auth antigo (com o hash dele), ou cria o
-        'admin' com senha aleatoria gravada em arquivo 0600. Devolve o que fez,
-        sem a senha.
+        [F-449] The panel never opens without login. With no active local administrator:
+        imports the user from the old network.auth (with its hash), or creates
+        'admin' with a random password written to a 0600 file. Returns what it did,
+        without the password.
         """
         if self.admins_locais_ativos() > 0:
             return "mantido"
@@ -479,7 +479,7 @@ class Autenticacao(object):
                             "AND revogado = 0", (int(usuario_id),)).rowcount
 
     def revogar_tokens_api_do_usuario(self, usuario_id, quem):
-        """Revogacao administrativa de todos os tokens da API de um usuario."""
+        """Administrative revocation of all API tokens of a user."""
         with closing(self._conn()) as conn:
             n = self._revogar_tokens_api(conn, usuario_id)
             conn.commit()
@@ -488,7 +488,7 @@ class Autenticacao(object):
         return n
 
     def alterar_perfil(self, usuario_id, perfil, quem):
-        """Troca o perfil e derruba as sessoes abertas do usuario (F-450, ponto 8)."""
+        """Changes the profile and drops the user's open sessions (F-450, point 8)."""
         if perfil not in PERFIS:
             raise ValueError("Perfil invalido.")
         alvo = self.usuario(usuario_id)
@@ -506,7 +506,7 @@ class Autenticacao(object):
                         detalhe="%s: %s -> %s" % (alvo["nome"], alvo["perfil"], perfil))
 
     def desativar(self, usuario_id, desativado, quem):
-        """Liga ou desliga a conta; nunca o ultimo administrador local ativo."""
+        """Turns the account on or off; never the last active local administrator."""
         alvo = self.usuario(usuario_id)
         if not alvo:
             raise ValueError("Usuario nao encontrado.")
@@ -519,15 +519,15 @@ class Autenticacao(object):
                          (1 if desativado else 0, time.time(), int(usuario_id)))
             if desativado:
                 self._revogar_do_usuario(conn, usuario_id, "conta desativada")
-            # [AUD-164] Desativar ou reativar invalida os tokens da API: a conta
-            # reativada nao recupera tokens emitidos antes.
+            # [AUD-164] Deactivating or reactivating invalidates the API tokens: a
+            # reactivated account does not get back tokens issued before.
             self._revogar_tokens_api(conn, usuario_id)
             conn.commit()
         self._registrar(quem, "usuario %s" % ("desativado" if desativado else "reativado"),
                         "ok", detalhe=alvo["nome"])
 
     def redefinir_senha(self, usuario_id, quem):
-        """Senha temporaria nova (devolvida uma vez), troca exigida no proximo login."""
+        """New temporary password (returned once), change required at the next login."""
         alvo = self.usuario(usuario_id)
         if not alvo or alvo["origem"] != ORIGEM_LOCAL:
             raise ValueError("So usuario local tem senha aqui.")
@@ -543,7 +543,7 @@ class Autenticacao(object):
         return senha
 
     def trocar_senha(self, usuario_id, atual, nova, hash_da_sessao=None):
-        """O proprio usuario troca a senha; as outras sessoes dele caem."""
+        """The user changes their own password; their other sessions drop."""
         alvo = self.usuario(usuario_id)
         if not alvo or alvo["origem"] != ORIGEM_LOCAL:
             raise ValueError("So usuario local tem senha aqui.")
@@ -562,7 +562,7 @@ class Autenticacao(object):
         self._registrar(alvo["nome"], "troca de senha", "ok")
 
     def iniciar_totp(self, usuario_id):
-        """Segredo novo, ainda desligado; liga so depois do primeiro codigo certo."""
+        """New secret, still off; turns on only after the first correct code."""
         alvo = self.usuario(usuario_id)
         if not alvo or alvo["origem"] != ORIGEM_LOCAL:
             raise ValueError("Segundo fator so para usuario local.")
@@ -575,7 +575,7 @@ class Autenticacao(object):
         return segredo, uri_totp(segredo, alvo["nome"])
 
     def confirmar_totp(self, usuario_id, codigo, hash_da_sessao=None):
-        """Liga o segundo fator com o primeiro codigo certo; as outras sessoes caem."""
+        """Turns on the second factor with the first correct code; the other sessions drop."""
         alvo = self.usuario(usuario_id)
         if not alvo or not alvo["totp_cifrado"]:
             raise ValueError("Inicie o segundo fator antes.")
@@ -586,14 +586,14 @@ class Autenticacao(object):
         with closing(self._conn()) as conn:
             conn.execute("UPDATE painel_usuarios SET totp_ligado = 1, totp_ultimo_passo = ?, "
                          "atualizado = ? WHERE id = ?", (passo, time.time(), int(usuario_id)))
-            # [AUD-146] Sessoes abertas antes do segundo fator nao continuam.
+            # [AUD-146] Sessions opened before the second factor do not continue.
             self._revogar_do_usuario(conn, usuario_id, "segundo fator ligado",
                                      menos_hash=hash_da_sessao)
             conn.commit()
         self._registrar(alvo["nome"], "segundo fator ligado", "ok")
 
     def desligar_totp(self, usuario_id, quem, hash_da_sessao=None):
-        """Desliga o segundo fator (o proprio usuario ou um administrador); sessoes caem."""
+        """Turns off the second factor (the user or an administrator); sessions drop."""
         alvo = self.usuario(usuario_id)
         if not alvo:
             raise ValueError("Usuario nao encontrado.")
@@ -601,7 +601,7 @@ class Autenticacao(object):
             conn.execute("UPDATE painel_usuarios SET totp_ligado = 0, totp_cifrado = '', "
                          "totp_ultimo_passo = 0, atualizado = ? WHERE id = ?",
                          (time.time(), int(usuario_id)))
-            # [AUD-146] Quem desligou fica; as outras sessoes do usuario caem.
+            # [AUD-146] Whoever turned it off stays; the other sessions of the user drop.
             self._revogar_do_usuario(conn, usuario_id, "segundo fator desligado",
                                      menos_hash=hash_da_sessao)
             conn.commit()
@@ -616,7 +616,7 @@ class Autenticacao(object):
         return float(alvo["travado_ate"] or 0) > agora
 
     def _falhou(self, conn, alvo, endereco, agora):
-        """Conta a tentativa errada; devolve True quando a trava foi armada agora."""
+        """Counts the wrong attempt; returns True when the lock was armed now."""
         if alvo["emergencia"]:
             linha = conn.execute("SELECT tentativas FROM painel_tentativas WHERE usuario_id = ? "
                                  "AND endereco = ?", (alvo["id"], endereco)).fetchone()
@@ -639,16 +639,16 @@ class Autenticacao(object):
 
     def entrar(self, nome, senha, codigo="", endereco="", navegador="", agora=None):
         """
-        Login local. Devolve (usuario, motivo): usuario (dict) quando entrou, ou
-        None com o motivo ("credencial", "travado", "segundo_fator",
-        "desativado"). A tela mostra uma frase so para todos os motivos.
+        Local login. Returns (user, reason): user (dict) when logged in, or
+        None with the reason ("credencial", "travado", "segundo_fator",
+        "desativado"). The screen shows a single sentence for all reasons.
         """
         agora = time.time() if agora is None else agora
         nome = str(nome or "").strip()[:64]
         endereco = str(endereco or "")[:64]
-        # [AUD-142] O hash (PBKDF2, 600 mil iteracoes) e calculado fora da trava
-        # e sem conexao aberta: tentativas simultaneas nao enfileiram os outros
-        # logins. Usuario inexistente ou desativado custa o mesmo calculo.
+        # [AUD-142] The hash (PBKDF2, 600 thousand iterations) is computed outside the lock
+        # and with no open connection: simultaneous attempts do not queue the other
+        # logins. A nonexistent or deactivated user costs the same computation.
         with closing(self._conn()) as conn:
             previo = self._usuario(conn, "nome = ? AND origem = ?", (nome, ORIGEM_LOCAL))
         hash_previo = previo["hash_senha"] if previo and not previo["desativado"] else ""
@@ -656,7 +656,7 @@ class Autenticacao(object):
         with self._trava, closing(self._conn()) as conn:
             alvo = self._usuario(conn, "nome = ? AND origem = ?", (nome, ORIGEM_LOCAL))
             if alvo is not None and alvo["hash_senha"] != hash_previo:
-                # A senha mudou entre as duas leituras: a conferencia nao vale.
+                # The password changed between the two reads: the check is not valid.
                 senha_ok = False
             if alvo is None:
                 motivo = "credencial"
@@ -701,7 +701,7 @@ class Autenticacao(object):
 
     def entrar_federado(self, origem, sub, nome, perfil, exibicao="", email="", endereco="",
                         navegador=""):
-        """Login pelo OIDC: cria ou atualiza o usuario (perfil pelos grupos)."""
+        """OIDC login: creates or updates the user (profile from the groups)."""
         if perfil not in PERFIS or not sub or not nome:
             raise ValueError("Identidade federada incompleta.")
         agora = time.time()
@@ -738,12 +738,12 @@ class Autenticacao(object):
 
     # ----------------------------------------------------------------- sessoes
     def abrir_sessao(self, usuario, endereco="", navegador="", agora=None):
-        """Sessao nova; devolve o identificador do cookie (o banco guarda o hash)."""
+        """New session; returns the cookie identifier (the database keeps the hash)."""
         agora = time.time() if agora is None else agora
         token = secrets.token_urlsafe(32)
         with closing(self._conn()) as conn:
-            # [AUD-149] Expurgo das sessoes vencidas ha mais de um dia e das
-            # tentativas de enderecos sem trava vigente.
+            # [AUD-149] Purge of sessions expired more than a day ago and of
+            # attempts from addresses with no lock in force.
             conn.execute("DELETE FROM painel_sessoes WHERE expira < ?", (agora - 86400,))
             conn.execute("DELETE FROM painel_tentativas WHERE travado_ate < ? AND tentativas = 0",
                          (agora,))
@@ -758,9 +758,9 @@ class Autenticacao(object):
 
     def sessao(self, token, agora=None):
         """
-        Quem esta na sessao (dict com id, nome, perfil, origem, trocar_senha e
-        hash da sessao) ou None. Sessao vencida, revogada, de conta desativada
-        ou com perfil diferente do atual do usuario nao vale.
+        Who is in the session (dict with id, nome, perfil, origem, trocar_senha and
+        session hash) or None. An expired or revoked session, of a deactivated account
+        or with a profile different from the user's current one is not valid.
         """
         if not token or len(token) > 100:
             return None
@@ -777,7 +777,7 @@ class Autenticacao(object):
             if agora >= float(linha[3]) or agora - float(linha[2]) > self.inatividade:
                 return None
             if linha[1] != linha[7]:
-                # [F-450, ponto 8] Perfil mudou depois do login: a sessao cai.
+                # [F-450, point 8] Profile changed after login: the session drops.
                 conn.execute("UPDATE painel_sessoes SET revogada = 1, motivo = ? WHERE id = ?",
                              ("perfil alterado", int(linha[0])))
                 conn.commit()
@@ -791,7 +791,7 @@ class Autenticacao(object):
                 "totp_ligado": bool(linha[12]), "sessao_hash": resumo}
 
     def encerrar_sessao(self, token, motivo="logout"):
-        """Revoga a sessao do cookie."""
+        """Revokes the cookie session."""
         if not token:
             return False
         resumo = hashlib.sha256(str(token).encode("utf-8")).hexdigest()
@@ -802,7 +802,7 @@ class Autenticacao(object):
         return True
 
     def encerrar_sessoes_do_usuario(self, usuario_id, quem):
-        """Derruba todas as sessoes de um usuario (tela de usuarios)."""
+        """Drops all sessions of a user (users screen)."""
         with closing(self._conn()) as conn:
             self._revogar_do_usuario(conn, usuario_id, "encerradas pelo administrador")
             conn.commit()
@@ -810,7 +810,7 @@ class Autenticacao(object):
         self._registrar(quem, "usuario sessoes encerradas", "ok", detalhe=alvo["nome"])
 
     def sessoes_ativas(self, agora=None):
-        """Sessoes validas por usuario_id (contagem), para a tela de usuarios."""
+        """Valid sessions per usuario_id (count), for the users screen."""
         agora = time.time() if agora is None else agora
         with closing(self._conn()) as conn:
             linhas = conn.execute(
@@ -822,8 +822,8 @@ class Autenticacao(object):
     # ---------------------------------------------------------- tokens da API
     def criar_token_api(self, usuario_id, nome, dias=TOKEN_API_DIAS, agora=None):
         """
-        Cria um token da API publica de leitura e devolve o valor, que nao fica
-        guardado em lugar nenhum: so o SHA-256 vai para o banco.
+        Creates a public read API token and returns the value, which is not
+        stored anywhere: only the SHA-256 goes to the database.
         """
         nome = str(nome or "").strip()[:60]
         if not nome:
@@ -847,7 +847,7 @@ class Autenticacao(object):
         return valor
 
     def tokens_api(self, usuario_id, agora=None):
-        """Tokens do usuario (sem o valor), do mais novo para o mais antigo."""
+        """Tokens of the user (without the value), newest to oldest."""
         agora = time.time() if agora is None else agora
         with closing(self._conn()) as conn:
             linhas = conn.execute(
@@ -859,7 +859,7 @@ class Autenticacao(object):
                  "revogado": bool(int(r[5]))} for r in linhas]
 
     def revogar_token_api(self, token_id, usuario_id, quem):
-        """Revoga um token do proprio usuario. Devolve True quando revogou."""
+        """Revokes a token of the user. Returns True when it revoked."""
         with closing(self._conn()) as conn:
             cur = conn.execute("UPDATE painel_tokens_api SET revogado = 1 WHERE id = ? AND "
                                "usuario_id = ? AND revogado = 0", (int(token_id), int(usuario_id)))
@@ -871,8 +871,8 @@ class Autenticacao(object):
 
     def principal_do_token(self, token, agora=None):
         """
-        Quem usa o token (o mesmo dict da sessao) ou None. Token revogado,
-        vencido ou de conta desativada nao vale; o perfil e o atual do usuario.
+        Who uses the token (the same dict as the session) or None. A revoked,
+        expired or deactivated-account token is not valid; the profile is the user's current one.
         """
         token = str(token or "")
         if not token.startswith(PREFIXO_TOKEN_API) or len(token) > 100:
@@ -885,8 +885,8 @@ class Autenticacao(object):
                 "u.origem, u.desativado, u.emergencia, u.trocar_senha FROM painel_tokens_api t "
                 "JOIN painel_usuarios u ON u.id = t.usuario_id WHERE t.hash = ?",
                 (resumo,)).fetchone()
-            # Troca de senha pendente (senha redefinida pelo administrador)
-            # tambem barra o token, como barra o login por Basic.
+            # A pending password change (password reset by the administrator)
+            # also blocks the token, as it blocks Basic login.
             if (not linha or int(linha[2]) or int(linha[8]) or int(linha[10] or 0)
                     or agora >= float(linha[1])):
                 return None

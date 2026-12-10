@@ -100,7 +100,7 @@ def test_the_reason_is_written_down(codigo):
     """
     bloco = codigo.split("def _poll_loop")[1].split("def start")[0]
     assert "thread" in bloco.lower()
-    assert "descritor" in bloco.lower()
+    assert "descriptor" in bloco.lower()
 
 
 # ------------------------------------------------------------------------------

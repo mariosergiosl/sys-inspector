@@ -2,28 +2,28 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/acessos.py
-# DESCRIPTION: Registro de quem acessou a evidencia (C-184). Cada vez que o
-#              servidor decifra uma captura para mostrar ou entregar (relatorio
-#              na tela ou em arquivo, executivo, tres camadas, pacotes, SBOM,
-#              detalhe de processo, comparacao), grava instante, usuario,
-#              origem, rota e acao. Pedido da RFC 3227, secao 4.2 ("access to
-#              evidence ... clearly documented") e do CPP, art. 158-E, par. 3
-#              (identificar quem teve acesso ao vestigio armazenado).
+# DESCRIPTION: Record of who accessed the evidence (C-184). Every time the
+#              server decrypts a capture to show or deliver it (report
+#              on screen or in a file, executive, three layers, packages, SBOM,
+#              process detail, comparison), it stores instant, user,
+#              origin, route and action. Required by RFC 3227, section 4.2 ("access to
+#              evidence ... clearly documented") and by the CPP, art. 158-E, par. 3
+#              (identify who had access to the stored trace).
 #
-#              As linhas sao encadeadas: cada uma guarda o SHA-256 da anterior
-#              e o proprio, calculado sobre os campos. Alterar ou apagar uma
-#              linha quebra a conferencia (conferir_cadeia), que a aba Coleta e
-#              Custodia mostra.
+#              The rows are chained: each one keeps the SHA-256 of the previous one
+#              and its own, computed over the fields. Changing or deleting a
+#              row breaks the check (conferir_cadeia), which the Collection and
+#              Custody tab shows.
 #
-#              [F-450, ponto 11] Registro unico: o mesmo encadeamento guarda os
-#              eventos de login e de administracao de usuarios (tipo,
-#              resultado, navegador, detalhe, perfil). As linhas novas sao da
-#              versao 2, com esses campos no hash; as antigas continuam
-#              conferidas pelos campos da versao 1.
-#              [F-450, ponto 12] Gatilhos no banco recusam UPDATE e DELETE na
-#              tabela; a gravacao pega a trava de escrita do banco (mais de um
-#              processo de servidor); a conferencia do dia a dia parte do
-#              ultimo ponto conferido, e a completa refaz tudo.
+#              [F-450, point 11] Single record: the same chain keeps the
+#              login and user administration events (type,
+#              result, browser, detail, profile). New rows are
+#              version 2, with those fields in the hash; the old ones are still
+#              checked by the version 1 fields.
+#              [F-450, point 12] Database triggers refuse UPDATE and DELETE on the
+#              table; writing takes the database write lock (more than one
+#              server process); the everyday check starts from the
+#              last checked point, and the full one redoes everything.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -39,7 +39,7 @@ from src.core import sqldb
 
 LOG = logging.getLogger("Acessos")
 
-# Hash da "linha anterior" da primeira linha da cadeia.
+# Hash of the "previous row" of the first row of the chain.
 INICIO_DA_CADEIA = "0" * 64
 
 _CAMPOS = ("instante", "usuario", "origem", "rota", "acao", "agent_uuid", "capture_id")
@@ -52,7 +52,7 @@ TIPO_ADMINISTRACAO = "administracao"
 
 
 def hash_da_linha(anterior, linha):
-    """SHA-256 da linha: o hash anterior mais os campos, em JSON canonico."""
+    """SHA-256 of the row: the previous hash plus the fields, in canonical JSON."""
     campos = _CAMPOS_V2 if int(linha.get("versao") or 1) >= 2 else _CAMPOS
     lista = [anterior] + [linha.get(c) for c in campos]
     if campos is _CAMPOS_V2:
@@ -79,17 +79,17 @@ _GATILHOS_PG = (
 
 
 class RegistroDeAcessos(object):
-    """Registro encadeado de acessos as capturas, no banco do servidor."""
+    """Chained record of accesses to captures, in the server database."""
 
     def __init__(self, destino):
         self.destino = destino
-        # O servidor atende cada pedido numa thread: ler o ultimo hash e
-        # gravar a linha nova tem de ser uma coisa so.
+        # The server serves each request in a thread: reading the last hash and
+        # writing the new row must be a single step.
         self._trava = threading.Lock()
-        # [AUD-114] O mesmo acesso repetido em seguida (mesmo usuario, origem,
-        # acao e captura, dentro de JANELA_DE_REPETICAO) nao gera linha nova:
-        # a linha do tempo decifra ate 12 capturas por visita, e cada
-        # atualizacao da tela repetia todas.
+        # [AUD-114] The same access repeated right after (same user, origin,
+        # action and capture, within JANELA_DE_REPETICAO) does not create a new row:
+        # the timeline decrypts up to 12 captures per visit, and each
+        # screen refresh repeated all of them.
         self._recentes = {}
         self._init_schema()
 
@@ -136,8 +136,8 @@ class RegistroDeAcessos(object):
     def registrar(self, usuario, origem, rota, acao, agent_uuid, capture_id, instante=None,
                   tipo=TIPO_EVIDENCIA, resultado="ok", navegador="", detalhe="", perfil=""):
         """
-        Grava um acesso e devolve o hash da linha. Falha de gravacao e logada
-        e devolve None: o acesso continua, mas o log diz que nao foi registrado.
+        Records an access and returns the hash of the row. A write failure is logged
+        and returns None: the access goes on, but the log says it was not recorded.
         """
         linha = {"instante": float(time.time() if instante is None else instante),
                  "usuario": str(usuario or "nao identificado")[:200],
@@ -150,18 +150,18 @@ class RegistroDeAcessos(object):
         chave = (linha["usuario"], linha["origem"], linha["acao"], linha["agent_uuid"],
                  linha["capture_id"], linha["tipo"], linha["resultado"])
         try:
-            # [AUD-128] A consulta e a atualizacao de _recentes ficam sob a
-            # mesma trava da gravacao: duas threads com o mesmo acesso nao
-            # gravam duas linhas. So o acesso a evidencia e agrupado; login e
-            # administracao gravam sempre.
+            # [AUD-128] The query and the update of _recentes stay under the
+            # same lock as the write: two threads with the same access do not
+            # write two rows. Only evidence access is grouped; login and
+            # administration are always written.
             with self._trava:
                 visto = self._recentes.get(chave)
                 if (linha["tipo"] == TIPO_EVIDENCIA and visto
                         and 0 <= linha["instante"] - visto[0] < JANELA_DE_REPETICAO):
                     return visto[1]
                 with closing(self._conn()) as conn:
-                    # [F-450, ponto 12] Trava de escrita do banco: outro
-                    # processo de servidor nao le o mesmo "ultimo hash".
+                    # [F-450, point 12] Database write lock: another
+                    # server process does not read the same "last hash".
                     sqldb.travar_para_escrita(conn, "evidence_access")
                     ultima = conn.execute("SELECT hash FROM evidence_access "
                                           "ORDER BY id DESC LIMIT 1").fetchone()
@@ -184,7 +184,7 @@ class RegistroDeAcessos(object):
             return None
 
     def da_captura(self, capture_id):
-        """Acessos a uma captura, do mais antigo ao mais recente (dicts)."""
+        """Accesses to a capture, oldest to newest (dicts)."""
         with closing(self._conn()) as conn:
             linhas = conn.execute(
                 "SELECT id, instante, usuario, origem, rota, acao FROM evidence_access "
@@ -193,7 +193,7 @@ class RegistroDeAcessos(object):
                 for l in linhas]
 
     def usuarios(self, limite=500):
-        """Usuarios distintos do registro, em ordem alfabetica (filtro da tela)."""
+        """Distinct users of the record, in alphabetical order (screen filter)."""
         with closing(self._conn()) as conn:
             return [str(l[0]) for l in conn.execute(
                 "SELECT DISTINCT usuario FROM evidence_access WHERE usuario IS NOT NULL "
@@ -202,11 +202,11 @@ class RegistroDeAcessos(object):
     def recentes(self, limite=200, tipo=None, usuario=None, antes_de=None, resultado=None,
                  desde=None, ate=None, busca=None):
         """
-        Linhas mais recentes primeiro, para a tela de acessos (filtros opcionais).
+        Newest rows first, for the access screen (optional filters).
 
-        PARAMETER resultado: "ok" (so sucesso) ou "erro" (qualquer outro resultado).
-        PARAMETER desde, ate: epoch do instante (UX-042).
-        PARAMETER busca: texto procurado em acao, detalhe e origem, sem caixa.
+        PARAMETER resultado: "ok" (success only) or "erro" (any other result).
+        PARAMETER desde, ate: epoch of the instant (UX-042).
+        PARAMETER busca: text searched in action, detail and origin, case-insensitive.
         """
         filtros, params = [], []
         if resultado == "ok":
@@ -219,11 +219,11 @@ class RegistroDeAcessos(object):
             filtros.append("instante >= ?")
             params.append(float(desde))
         if ate is not None:
-            # [AUD-194] ate exclusivo (fim do dia = inicio do seguinte).
+            # [AUD-194] ate is exclusive (end of day = start of the next one).
             filtros.append("instante < ?")
             params.append(float(ate))
         if busca:
-            # '!' escapa % e _ do texto digitado: busca literal, nunca curinga.
+            # '!' escapes % and _ of the typed text: literal search, never a wildcard.
             padrao = "%%%s%%" % str(busca)[:200].lower().replace("!", "!!").replace(
                 "%", "!%").replace("_", "!_")
             filtros.append("(LOWER(COALESCE(acao, '')) LIKE ? ESCAPE '!' OR "
@@ -254,9 +254,9 @@ class RegistroDeAcessos(object):
 
     def ultimo_ponto(self):
         """
-        Ultimo ponto conferido da cadeia, so leitura: {"ate_id", "total",
-        "instante"} ou None. Para relatorios gerados por GET, que nao refazem
-        a conferencia nem gravam ponto novo (F-464).
+        Last checked point of the chain, read-only: {"ate_id", "total",
+        "instante"} or None. For reports generated by GET, which neither redo
+        the check nor write a new point (F-464).
         """
         with closing(self._conn()) as conn:
             linha = conn.execute("SELECT ate_id, total, instante FROM evidence_access_conferencia "
@@ -270,12 +270,12 @@ class RegistroDeAcessos(object):
 
     def conferir_cadeia(self, completa=True):
         """
-        (True, n) quando todas as n linhas conferem; (False, id) com a primeira
-        linha cujo hash nao bate ou cujo elo com a anterior se rompeu.
+        (True, n) when all n rows check out; (False, id) with the first
+        row whose hash does not match or whose link to the previous one is broken.
 
-        completa=False parte do ultimo ponto conferido (o hash da linha do
-        ponto tem de continuar o mesmo); a conferencia completa refaz desde a
-        primeira linha. As duas gravam o ponto novo quando a cadeia confere.
+        completa=False starts from the last checked point (the hash of the
+        point row must still be the same); the full check redoes from the
+        first row. Both write the new point when the chain checks out.
         """
         anterior = INICIO_DA_CADEIA
         n = 0
@@ -288,8 +288,8 @@ class RegistroDeAcessos(object):
                 if not linha or linha[0] != ponto[1]:
                     return False, ponto[0]
                 anterior, n, ultimo_id = ponto[1], ponto[2], ponto[0]
-            # Em lotes nos dois motores: no PostgreSQL iterar o cursor comum
-            # trazia a tabela inteira para a memoria (AUD-114).
+            # In batches on both engines: on PostgreSQL iterating the plain cursor
+            # brought the whole table into memory (AUD-114).
             for lote in sqldb.ler_em_lotes(
                     conn, "SELECT %s FROM evidence_access WHERE id > ? ORDER BY id"
                     % ", ".join(_SELECAO), (ultimo_id,)):

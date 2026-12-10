@@ -2,48 +2,48 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/acquisition.py
-# DESCRIPTION: Aquisicao DIRIGIDA de evidencia (C-043): o minimo que impede a
-#              evidencia de evaporar entre o instante em que a lista de hosts aponta o
-#              host e o instante em que o perito chega nele.
+# DESCRIPTION: DIRECTED evidence acquisition (C-043): the minimum that keeps the
+#              evidence from evaporating between the moment the hosts list points to the
+#              host and the moment the examiner gets to it.
 #
-# WHY:         Hoje a ferramenta escreve, no achado de memoria gravavel-e-
-#              executavel: "capturar a memoria do processo ANTES de qualquer
-#              acao: encerra-lo apaga exatamente o conteudo que provaria a
-#              injecao". E nao faz nada. O achado sai com custodia "nada
-#              preservado". Quando o perito chega, o processo morreu, o binario
-#              sumiu, e sobra o laudo AFIRMANDO que havia algo ali.
+# WHY:         Before this module the tool wrote, in the writable-and-executable memory
+#              finding: "capture the process memory BEFORE any
+#              action: ending it erases exactly the content that would prove the
+#              injection". And it did nothing. The finding came out with custody "nothing
+#              preserved". When the examiner arrived, the process was dead, the binary
+#              gone, and all that was left was the report STATING there was something there.
 #
-# BOUNDARY:    A D-032 fixa o que este modulo pode e nao pode fazer, e a regra
-#              nao e "quanto couber": coleta de massa nao e trabalho desta
-#              ferramenta. Nem gigabytes de memoria, nem gigabytes de trafego,
-#              nem copia integral de artefato grande. Coleta-se o maximo
-#              necessario para DUAS finalidades, e nada alem delas:
+# BOUNDARY:    D-032 sets what this module may and may not do, and the rule
+#              is not "as much as fits": mass collection is not the job of this
+#              tool. Neither gigabytes of memory, nor gigabytes of traffic,
+#              nor a full copy of a large artifact. It collects the maximum
+#              needed for TWO purposes, and nothing beyond them:
 #
-#                1. IDENTIFICAR: reconhecer que existe um padrao, e qual;
-#                2. DIRECIONAR: dizer qual e o objeto e que analise o conclui.
+#                1. IDENTIFY: recognize that there is a pattern, and which one;
+#                2. DIRECT: say what the object is and which analysis concludes it.
 #
-#              A prova e atividade de bancada (coleta massiva, decifragem,
-#              analise manual ou assistida), e para isso ja existem ferramentas
-#              excelentes. Disputar esse espaco tiraria esta ferramenta do
-#              trabalho que so ela faz, que e olhar todos os hosts.
+#              Proof is bench work (mass collection, decryption,
+#              manual or assisted analysis), and excellent tools already exist
+#              for it. Competing for that space would take this tool away from the
+#              work only it does, which is looking at every host.
 #
-# THREE PARTS: Para todo objeto adquirido, nesta ordem de prioridade:
-#              - HASH do objeto inteiro: identidade sem transportar conteudo;
-#              - METADADOS: onde estava, de quem era, desde quando;
-#              - RECORTE pequeno, com teto: sustenta a leitura do PADRAO (e um
-#                ELF? e shellcode? tem string de comando e controle?).
+# THREE PARTS: For every acquired object, in this order of priority:
+#              - HASH of the whole object: identity without carrying the content;
+#              - METADATA: where it was, whose it was, since when;
+#              - a small EXCERPT, with a ceiling: supports reading the PATTERN (is it an
+#                ELF? is it shellcode? does it have a command-and-control string?).
 #
-# NEVER LIE:   Todo teto atingido vira campo declarado, nunca truncagem muda.
-#              Recorte cortado sem aviso e pior que recorte ausente: o leitor
-#              supoe que viu o artefato inteiro (D-020). Por isso todo retorno
-#              carrega o que foi feito E o que deixou de ser feito.
+# NEVER LIE:   Every ceiling reached becomes a declared field, never silent truncation.
+#              An excerpt cut without warning is worse than a missing excerpt: the reader
+#              assumes they saw the whole artifact (D-020). That is why every return
+#              carries what was done AND what was not done.
 #
-# OFF BY DEF:  Desligada por padrao. Ligar muda o comportamento de um agente em
-#              campo (passa a escrever no host medido), e essa e uma decisao de
-#              quem opera, nao um efeito colateral de atualizar a ferramenta.
+# OFF BY DEF:  Off by default. Turning it on changes the behavior of an agent in
+#              use (it starts writing on the measured host), and that is a decision of
+#              the operator, not a side effect of updating the tool.
 #
-# NOTES:       Compativel com Python 3.6. Sem dependencia de coletor: entra
-#              caminho ou par (pid, regiao) e sai dict de custodia.
+# NOTES:       Compatible with Python 3.6. No collector dependency: a
+#              path or a (pid, region) pair comes in and a custody dict comes out.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -59,68 +59,68 @@ from src.core.findings import (CUSTODY_NONE, CUSTODY_HASH, CUSTODY_FULL)
 
 LOG = logging.getLogger("Acquisition")
 
-# Tetos padrao. Escolhidos para caber no store-and-forward sem negociacao: uma
-# captura inteira com varios achados continua sendo um payload de rede comum.
+# Default ceilings. Chosen to fit store-and-forward without negotiation: a
+# whole capture with several findings is still an ordinary network payload.
 PADRAO = {
     "enabled": False,
-    # Recorte por artefato. 4 KB pegam com folga o cabecalho ELF, o inicio de um
-    # shellcode e as primeiras strings, que e o que responde "que padrao e este".
+    # Excerpt per artifact. 4 KB comfortably take the ELF header, the start of a
+    # shellcode and the first strings, which is what answers "what pattern is this".
     "excerpt_bytes": 4096,
-    # Acima disto, o hash passa a ser do RECORTE e nao do objeto inteiro. Existe
-    # porque hash e barato em espaco mas nao em LEITURA: varrer um objeto enorme
-    # no host medido custa I/O que ninguem pediu.
+    # Above this, the hash becomes that of the EXCERPT and not of the whole object. It exists
+    # because a hash is cheap in space but not in READING: scanning a huge object
+    # on the measured host costs I/O nobody asked for.
     "hash_max_bytes": 16 * 1024 * 1024,
-    # Copia integral so para artefato pequeno (o caso CUSTODY_FULL da D-032).
+    # Full copy only for a small artifact (the CUSTODY_FULL case of D-032).
     "copy_max_bytes": 262144,
-    # Orcamento da CAPTURA inteira. Sem ele, um host com 200 achados adquire 200
-    # vezes o teto individual, e o teto individual perde a funcao.
+    # Budget of the whole CAPTURE. Without it, a host with 200 findings acquires 200
+    # times the individual ceiling, and the individual ceiling loses its purpose.
     "capture_max_bytes": 4 * 1024 * 1024,
     "dir": "/var/lib/sys-inspector/acquired",
 }
 
-# Motivos de nao ter adquirido. Sao dados do laudo, nao mensagens de erro: cada
-# um deles responde "por que nao ha evidencia preservada aqui".
+# Reasons for not acquiring. They are report data, not error messages: each
+# one answers "why there is no preserved evidence here".
 NAO_LIGADA = "aquisicao desligada na configuracao deste agente"
 SEM_ORCAMENTO = "orcamento de aquisicao da captura esgotado"
 ILEGIVEL = "objeto nao pode ser lido pelo agente"
-# Motivo PROPRIO, e nao ILEGIVEL: "o alvo nao e um arquivo comum" e uma resposta
-# diferente de "nao consegui ler". A primeira diz que nao havia amostra a
-# preservar; a segunda diz que havia e a leitura falhou. O laudo precisa
-# distinguir as duas (D-020).
+# A reason OF ITS OWN, not ILEGIVEL: "the target is not a regular file" is an answer
+# different from "could not read it". The first says there was no sample to
+# preserve; the second says there was and the read failed. The report needs to
+# tell the two apart (D-020).
 NAO_E_ARQUIVO_COMUM = "o alvo existe mas nao e um arquivo comum"
 
-# O_NONBLOCK nao existe no Windows. Ausente, vale zero e a guarda de tipo
-# continua valendo -- ela e a defesa principal; o sinalizador e a segunda.
+# O_NONBLOCK does not exist on Windows. If missing, it is zero and the type guard
+# still holds: it is the main defense; the flag is the second one.
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 
 
 class ObjetoNaoRegular(OSError):
-    """O alvo existe, foi aberto, e nao e um arquivo comum."""
+    """The target exists, was opened, and is not a regular file."""
 
 
 def _abre_regular(caminho):
     """
-    Abre um arquivo COMUM para leitura, sem risco de pendurar o agente.
+    Opens a REGULAR file for reading, with no risk of hanging the agent.
 
-    Duas guardas, necessarias por motivos diferentes:
+    Two guards, needed for different reasons:
 
-    - S_ISREG: FIFO, socket e dispositivo nao sao amostra de coisa alguma, e
-      abrir um FIFO sem escritor BLOQUEIA INDEFINIDAMENTE. O caminho chega aqui,
-      em todos os chamadores, de conteudo escrito pelo ATACANTE: o coletor de
-      rootkit le /etc/ld.so.preload (cujo conteudo hostil e a premissa do
-      proprio achado) e a forense de memoria le caminhos de /proc/PID/maps.
-      Sem esta guarda, um `mkfifo /tmp/x` mais uma linha no ld.so.preload
-      desligam o agente: ele trava no meio da captura, para de coletar e para de
-      entregar. E o agente que emudece da D-015, causado pelo proprio detector,
-      que e o pior desfecho possivel -- a ferramenta vira o vetor.
+    - S_ISREG: FIFO, socket and device are not a sample of anything, and
+      opening a FIFO with no writer BLOCKS INDEFINITELY. The path gets here,
+      in every caller, from content written by the ATTACKER: the rootkit
+      collector reads /etc/ld.so.preload (whose hostile content is the premise of the
+      finding itself) and memory forensics reads paths from /proc/PID/maps.
+      Without this guard, a `mkfifo /tmp/x` plus one line in ld.so.preload
+      turn the agent off: it hangs in the middle of the capture, stops collecting and stops
+      delivering. It is the agent that goes silent of D-015, caused by the detector itself,
+      which is the worst possible outcome: the tool becomes the vector.
 
-    - O_NONBLOCK: fecha a corrida entre conferir e abrir. Entre o stat e o open
-      o atacante pode trocar o arquivo comum por um FIFO; com o sinalizador a
-      abertura retorna na hora em vez de pendurar.
+    - O_NONBLOCK: closes the race between checking and opening. Between stat and open
+      the attacker can swap the regular file for a FIFO; with the flag the
+      open returns at once instead of hanging.
 
-    A conferencia de tipo e refeita no DESCRITOR ja aberto (fstat), e nao apenas
-    no caminho, porque e o descritor que sera lido -- conferir o caminho e ler
-    outra coisa e exatamente a brecha que a corrida acima explora.
+    The type check is redone on the DESCRIPTOR already opened (fstat), and not only
+    on the path, because the descriptor is what will be read: checking the path and reading
+    something else is exactly the gap the race above exploits.
     """
     fd = os.open(caminho, os.O_RDONLY | _O_NONBLOCK)
     try:
@@ -134,7 +134,7 @@ def _abre_regular(caminho):
 
 
 def _config_de(config):
-    """Le a secao forensics.acquisition da configuracao, com os padroes."""
+    """Reads the forensics.acquisition section of the configuration, with the defaults."""
     valores = dict(PADRAO)
     try:
         secao = (config or {}).get("forensics", {}).get("acquisition", {}) or {}
@@ -148,12 +148,12 @@ def _config_de(config):
 
 class Acquirer(object):
     """
-    Executa a aquisicao dirigida dentro dos tetos declarados.
+    Runs the directed acquisition within the declared ceilings.
 
-    Uma instancia por CAPTURA: o orcamento total e por captura, e um objeto de
-    vida longa acumularia gasto entre capturas e desligaria a aquisicao sozinho
-    depois de algumas horas, silenciosamente. Esse e exatamente o tipo de falha
-    que este projeto ja pagou uma vez (o agente que emudece, D-015).
+    One instance per CAPTURE: the total budget is per capture, and a long-lived
+    object would accumulate spending across captures and turn acquisition off on its own
+    after a few hours, silently. That is exactly the kind of failure
+    this project has already paid for once (the agent that goes silent, D-015).
     """
 
     def __init__(self, config=None):
@@ -167,10 +167,10 @@ class Acquirer(object):
     # --------------------------------------------------------------------------
     def _sem_aquisicao(self, motivo, extra=None):
         """
-        Custodia de um objeto que NAO foi adquirido, com o motivo declarado.
+        Custody of an object that was NOT acquired, with the declared reason.
 
-        Devolve dict em vez de None de proposito: o laudo precisa poder dizer
-        "nao foi coletado" com a razao, que e diferente de "nada havia" (D-020).
+        Returns a dict instead of None on purpose: the report must be able to say
+        "not collected" with the reason, which is different from "there was nothing" (D-020).
         """
         base = {"level": CUSTODY_NONE, "acquired": False, "reason": motivo}
         if extra:
@@ -198,15 +198,15 @@ class Acquirer(object):
     # --------------------------------------------------------------------------
     def _digere(self, leitor, tamanho):
         """
-        Hash do objeto e recorte do inicio, numa passada so.
+        Hash of the object and an excerpt of its start, in a single pass.
 
-        PARAMETER leitor: funcao(n) -> bytes, ja posicionada no inicio do objeto.
-        PARAMETER tamanho: tamanho conhecido do objeto, ou 0 quando desconhecido.
+        PARAMETER leitor: function(n) -> bytes, already positioned at the start of the object.
+        PARAMETER tamanho: known size of the object, or 0 when unknown.
 
-        Devolve (sha256, escopo_do_hash, recorte, lidos). Escopo "full" significa
-        que o hash cobre o objeto inteiro e portanto identifica; "excerpt"
-        significa que ele cobre apenas o recorte, e o laudo TEM que dizer isso,
-        senao um hash parcial e lido como se identificasse o objeto todo.
+        Returns (sha256, escopo_do_hash, recorte, lidos). Scope "full" means
+        the hash covers the whole object and therefore identifies it; "excerpt"
+        means it covers only the excerpt, and the report MUST say so,
+        otherwise a partial hash is read as if it identified the whole object.
         """
         teto_hash = int(self.cfg["hash_max_bytes"])
         teto_recorte = int(self.cfg["excerpt_bytes"])
@@ -226,23 +226,23 @@ class Acquirer(object):
             if len(recorte) < teto_recorte:
                 recorte += pedaco[:teto_recorte - len(recorte)]
             lidos += len(pedaco)
-        # Tamanho desconhecido (0, como em /proc) e leitura parada no teto: o
-        # hash cobre so o comeco do objeto. Ate 2026-11-20 o escopo ficava
-        # "full" e o laudo dizia "objeto inteiro" sobre um hash truncado.
+        # Unknown size (0, as in /proc) and the read stopped at the ceiling: the
+        # hash covers only the start of the object. Until 2026-11-20 the scope stayed
+        # "full" and the report said "whole object" about a truncated hash.
         if escopo == "full" and not tamanho and lidos >= limite and leitor(1):
             escopo = "prefix"
         return h.hexdigest(), escopo, recorte, lidos
 
     # --------------------------------------------------------------------------
-    # ARQUIVO
+    # FILE
     # --------------------------------------------------------------------------
     def acquire_file(self, caminho, copiar=True):
         """
-        Adquire um arquivo suspeito: hash do inteiro, metadados e recorte.
+        Acquires a suspicious file: hash of the whole, metadata and excerpt.
 
-        A copia integral so acontece quando o arquivo cabe no teto de copia. Um
-        binario pequeno cabe e vira CUSTODY_FULL, que e o caso em que o perito
-        recebe a amostra e nao precisa voltar ao host (que pode ja nao existir).
+        The full copy only happens when the file fits the copy ceiling. A
+        small binary fits and becomes CUSTODY_FULL, which is the case where the examiner
+        receives the sample and does not need to go back to the host (which may no longer exist).
         """
         if not self.enabled:
             return self._sem_aquisicao(NAO_LIGADA)
@@ -252,9 +252,9 @@ class Acquirer(object):
             return self._sem_aquisicao(ILEGIVEL, {"error": str(exc),
                                                   "path": caminho})
 
-        # Guarda de TIPO antes de qualquer abertura. Ver _abre_regular: o
-        # caminho vem de conteudo escrito pelo atacante, e um FIFO aqui pendura
-        # o agente para sempre. Recusar cedo evita ate o custo de abrir.
+        # TYPE guard before any open. See _abre_regular: the
+        # path comes from content written by the attacker, and a FIFO here hangs
+        # the agent forever. Refusing early even avoids the cost of opening.
         if not stat.S_ISREG(st.st_mode):
             return self._sem_aquisicao(NAO_E_ARQUIVO_COMUM,
                                        {"path": caminho,
@@ -271,8 +271,8 @@ class Acquirer(object):
             finally:
                 fh.close()
         except ObjetoNaoRegular:
-            # O alvo trocou de tipo entre o stat e a abertura: a corrida existe,
-            # e o descritor ja aberto foi quem disse a verdade.
+            # The target changed type between stat and open: the race exists,
+            # and the descriptor already opened is what told the truth.
             return self._sem_aquisicao(NAO_E_ARQUIVO_COMUM, {"path": caminho})
         except (IOError, OSError) as exc:
             return self._sem_aquisicao(ILEGIVEL, {"error": str(exc),
@@ -305,15 +305,15 @@ class Acquirer(object):
                 self.cfg["dir"], "%s-%s" % (sha[:16],
                                             os.path.basename(caminho) or "obj"))
             try:
-                # A copia reabre o alvo, entao repete a guarda: entre a leitura
-                # do hash e esta linha o atacante teve outra janela para trocar
-                # o arquivo por um FIFO.
+                # The copy reopens the target, so it repeats the guard: between reading
+                # the hash and this line the attacker had another window to swap
+                # the file for a FIFO.
                 origem, _st_copia = _abre_regular(caminho)
-                # Hash dos bytes que de fato vao para a copia, calculado na
-                # gravacao. Ate 2026-11-20 a copia nao tinha hash proprio: se o
-                # arquivo mudasse entre a leitura do hash e esta reabertura, a
-                # copia guardada nao era o objeto do sha256 registrado, e nada
-                # dizia isso (referencia: o EscritorComHash do HexisForensics).
+                # Hash of the bytes that actually go into the copy, computed while
+                # writing. Until 2026-11-20 the copy had no hash of its own: if the
+                # file changed between the hash read and this reopening, the
+                # stored copy was not the object of the recorded sha256, and nothing
+                # said so (reference: the EscritorComHash of HexisForensics).
                 h_copia = hashlib.sha256()
                 try:
                     with open(destino, "wb") as saida:
@@ -332,16 +332,16 @@ class Acquirer(object):
                     LOG.warning("[ACQ] A copia de %s difere do objeto do hash: "
                                 "o arquivo mudou entre a leitura e a copia",
                                 caminho)
-                # O recorte ja foi contado acima e esta dentro da copia: somar
-                # o tamanho inteiro de novo contava o recorte duas vezes.
-                # Conta o que foi GRAVADO na copia, nao o tamanho lido no
-                # primeiro stat: o arquivo pode ter mudado entre os dois.
+                # The excerpt was already counted above and is inside the copy: adding
+                # the whole size again counted the excerpt twice.
+                # Counts what was WRITTEN to the copy, not the size read in the
+                # first stat: the file may have changed between the two.
                 self.gasto += max(0, copiados - len(recorte))
             except (IOError, OSError) as exc:
-                # ObjetoNaoRegular herda de OSError e cai aqui de proposito: a
-                # copia falhar NAO invalida a aquisicao, porque o hash e o
-                # recorte ja estao em maos. Mas nao pode passar em silencio,
-                # senao o laudo promete uma copia que nao existe.
+                # ObjetoNaoRegular inherits from OSError and lands here on purpose: a
+                # failed copy does NOT invalidate the acquisition, because the hash and the
+                # excerpt are already in hand. But it cannot go silently,
+                # otherwise the report promises a copy that does not exist.
                 LOG.error("[ACQ] Copia de %s falhou: %s", caminho, exc)
                 custodia["copy_error"] = str(exc)
 
@@ -352,16 +352,16 @@ class Acquirer(object):
     # --------------------------------------------------------------------------
     def acquire_memory_region(self, pid, inicio, fim):
         """
-        Adquire a regiao de memoria que a ferramenta JA sinalizou.
+        Acquires the memory region the tool ALREADY flagged.
 
-        Este e o ponto exato em que a D-027 trocou LiME por aquisicao dirigida:
-        nao se adquire "a memoria do processo", se adquire A REGIAO que um
-        detector apontou (hoje, a regiao gravavel-e-executavel). Sem modulo de
-        kernel, sem gcc, sem parar o processo: so leitura de /proc/PID/mem, o
-        mesmo principio de nao interferir no objeto sob analise que o modulo de
-        forense de memoria ja segue.
+        This is exactly where D-027 replaced LiME with directed acquisition:
+        it does not acquire "the process memory", it acquires THE REGION a
+        detector pointed to (today, the writable-and-executable region). No kernel
+        module, no gcc, without stopping the process: only a read of /proc/PID/mem, the
+        same principle of not interfering with the object under analysis that the memory
+        forensics module already follows.
 
-        PARAMETER inicio, fim: em hexadecimal, como aparecem em /proc/PID/maps.
+        PARAMETER inicio, fim: in hexadecimal, as they appear in /proc/PID/maps.
         """
         if not self.enabled:
             return self._sem_aquisicao(NAO_LIGADA)
@@ -369,8 +369,8 @@ class Acquirer(object):
         try:
             ini = int(str(inicio), 16)
             f = int(str(fim), 16)
-            # Convertido uma vez: o except abaixo chamava int(pid) de novo e,
-            # com pid invalido, levantava dentro do tratamento do erro.
+            # Converted once: the except below called int(pid) again and,
+            # with an invalid pid, raised inside the error handling.
             pid = int(pid)
         except (TypeError, ValueError):
             return self._sem_aquisicao(ILEGIVEL, {"region": regiao})
@@ -386,9 +386,9 @@ class Acquirer(object):
                 fh.seek(ini)
                 sha, escopo, recorte, lidos = self._digere(fh.read, tamanho)
         except (IOError, OSError, ValueError) as exc:
-            # Processo que terminou, regiao desmapeada, ou permissao negada.
-            # Nenhum dos tres e evidencia de coisa alguma, mas todos precisam
-            # aparecer no laudo: "nao consegui ler" nao e "nao havia nada".
+            # A process that ended, an unmapped region, or permission denied.
+            # None of the three is evidence of anything, but all of them must
+            # show in the report: "could not read" is not "there was nothing".
             return self._sem_aquisicao(ILEGIVEL,
                                        {"error": str(exc), "pid": int(pid),
                                         "region": regiao})

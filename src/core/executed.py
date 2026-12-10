@@ -2,33 +2,33 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/executed.py
-# DESCRIPTION: Registro local dos comandos que este agente ja executou.
+# DESCRIPTION: Local record of the commands this agent has already run.
 #
-# WHY:         Entrega confiavel de comandos so tem duas formas possiveis, e as
-#              duas sozinhas sao ruins:
+# WHY:         Reliable command delivery has only two possible forms, and
+#              both alone are bad:
 #
-#              - No MAXIMO uma vez: o servidor marca como entregue no momento em
-#                que responde. Se o agente morrer em seguida, ninguem executa e o
-#                pedido se perde.
-#              - PELO MENOS uma vez: o servidor so encerra o pedido quando recebe
-#                confirmacao, e reentrega enquanto nao receber. Nada se perde,
-#                mas uma confirmacao perdida na rede faz o mesmo comando rodar
-#                duas vezes.
+#              - AT MOST once: the server marks it as delivered at the moment
+#                it answers. If the agent dies right after, nobody runs it and the
+#                request is lost.
+#              - AT LEAST once: the server only closes the request when it receives
+#                a confirmation, and redelivers while it does not. Nothing is lost,
+#                but a confirmation lost on the network makes the same command run
+#                twice.
 #
-#              Para uma acao que ALTERA o host inspecionado, rodar duas vezes nao
-#              e aceitavel: seria plantar o cenario de teste em cima de si mesmo,
-#              ou reiniciar o agente no meio de uma captura.
+#              For an action that CHANGES the inspected host, running twice is not
+#              acceptable: it would plant the test scenario on top of itself,
+#              or restart the agent in the middle of a capture.
 #
-#              A saida e nao escolher: entregar pelo menos uma vez E tornar a
-#              execucao idempotente. O agente anota o que ja executou; se o mesmo
-#              pedido voltar, ele reconhece, confirma de novo e NAO executa.
-#              Assim nada se perde e nada roda em duplicidade.
+#              The way out is not to choose: deliver at least once AND make the
+#              execution idempotent. The agent notes what it already ran; if the same
+#              request comes back, it recognizes it, confirms again and does NOT run it.
+#              That way nothing is lost and nothing runs twice.
 #
-# WHERE:       O registro vive no agente, ao lado do banco local, porque e ele
-#              quem sabe o que de fato executou. Guardar isso no servidor seria
-#              confiar de novo na rede que ja se admitiu nao ser confiavel.
+# WHERE:       The record lives on the agent, next to the local database, because it is the agent
+#              that knows what it actually ran. Keeping it on the server would be
+#              trusting again the network already admitted to be unreliable.
 #
-# NOTES:       Compativel com Python 3.6.
+# NOTES:       Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -41,14 +41,14 @@ from src.core import sqldb
 
 LOG = logging.getLogger("Executed")
 
-# Por quanto tempo a lembranca e mantida. Precisa cobrir com folga qualquer
-# janela de reentrega; passado isso, o servidor ha muito desistiu do pedido e
-# guardar o registro so faria a tabela crescer sem servir a ninguem.
+# How long the memory is kept. It must comfortably cover any
+# redelivery window; past that, the server gave up on the request long ago and
+# keeping the record would only make the table grow without serving anyone.
 RETENCAO = 86400
 
 
 class ExecutionLedger(object):
-    """Lembra quais comandos ja foram executados por ESTE agente."""
+    """Remembers which commands were already run by THIS agent."""
 
     def __init__(self, db_path, retencao=RETENCAO):
         self.db_path = db_path
@@ -75,19 +75,19 @@ class ExecutionLedger(object):
 
     def already_done(self, command_id):
         """
-        Diz se este pedido ja foi executado, devolvendo o resultado anterior.
+        Says whether this request was already run, returning the previous result.
 
-        Devolver o resultado importa: permite ao agente reconfirmar ao servidor
-        exatamente o que aconteceu na primeira vez, em vez de responder algo
-        generico sobre uma execucao que ele nao repetiu.
+        Returning the result matters: it lets the agent reconfirm to the server
+        exactly what happened the first time, instead of answering something
+        generic about a run it did not repeat.
         """
         if command_id is None:
             return None
         try:
             with closing(self._conn()) as conn:
-                # Registro vencido nao conta, como na limpeza de remember(); e
-                # registro existente devolve sempre texto, mesmo com result
-                # nulo, para "ja executado" nunca virar "executar" (AUD-024B).
+                # An expired record does not count, as in the cleanup of remember(); and
+                # an existing record always returns text, even with a null
+                # result, so "already run" never becomes "run" (AUD-024B).
                 linha = conn.execute(
                     "SELECT result FROM executed_commands "
                     "WHERE command_id = ? AND finished_at >= ?",
@@ -95,13 +95,13 @@ class ExecutionLedger(object):
                 return (linha["result"] or "") if linha else None
         except Exception as exc:
             LOG.error("Ledger lookup failed: %s", exc)
-            # Na duvida, deixa executar. Perder um pedido e pior do que a
-            # possibilidade remota de repeti-lo quando o proprio registro
-            # esta inacessivel.
+            # When in doubt, let it run. Losing a request is worse than the
+            # remote possibility of repeating it when the record itself
+            # is unreachable.
             return None
 
     def remember(self, command_id, command, result=""):
-        """Anota que este pedido foi executado, com o que resultou."""
+        """Notes that this request was run, with what it resulted in."""
         if command_id is None:
             return
         try:
@@ -110,8 +110,8 @@ class ExecutionLedger(object):
                     "INSERT INTO executed_commands "
                     "(command_id, command, finished_at, result) "
                     "VALUES (?, ?, ?, ?) "
-                    # Forma comum ao SQLite e ao PostgreSQL; era
-                    # INSERT OR REPLACE, que so o SQLite conhece.
+                    # A form shared by SQLite and PostgreSQL; it was
+                    # INSERT OR REPLACE, which only SQLite knows.
                     "ON CONFLICT(command_id) DO UPDATE SET "
                     "command = excluded.command, "
                     "finished_at = excluded.finished_at, "

@@ -65,7 +65,7 @@ ATRIBUICAO = {
 TIPOS = ("ctid_80053", "ctid_cis", "olir", "d3fend")
 FORMATO_D3FEND = "sys-inspector-d3fend-1"
 
-# Prefixos das referencias informativas do NIST OLIR que a aba usa.
+# Prefixes of the NIST OLIR informative references the tab uses.
 PREFIXO_80053 = "SP 800-53 Rev 5"
 PREFIXOS_POR_CSF = (("iso27001", "ISO/IEC 27001"), ("pci", "PCI DSS"),
                     ("cis_csf", "CIS Controls v8.1"))
@@ -79,20 +79,20 @@ _RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 # ------------------------------------------------------------------------------
 def controle_80053(texto):
     """
-    Identificador do SP 800-53 sem zero a esquerda e sem aprimoramento:
-    "AC-02" e "AC-02(01)" viram "AC-2". O CTID e o NIST escrevem diferente.
+    SP 800-53 identifier without leading zero and without enhancement:
+    "AC-02" and "AC-02(01)" become "AC-2". CTID and NIST write it differently.
     """
     m = re.match(r"^\s*([A-Z]{2})-0*(\d+)", texto or "")
     return "%s-%s" % (m.group(1), m.group(2)) if m else None
 
 
 def tecnica_mae(tid):
-    """T1053.003 -> T1053; tecnica sem sub-tecnica -> None."""
+    """T1053.003 -> T1053; a technique without sub-technique -> None."""
     return tid.split(".")[0] if tid and "." in tid else None
 
 
 def ler_ctid(caminho):
-    """Mapeamento do Mappings Explorer: so as ligacoes "mitigates"."""
+    """Mappings Explorer mapping: only the "mitigates" links."""
     try:
         with open(caminho, "r", encoding="utf-8") as arq:
             dados = json.load(arq)
@@ -120,28 +120,28 @@ def ler_ctid(caminho):
                      "base": meta.get("mapping_framework"),
                      "versao_base": meta.get("mapping_framework_version")},
             "por_tecnica": por_tecnica,
-            # Tecnicas que a base cita, com ou sem controle ("non_mappable"):
-            # separa "a base diz que nao ha controle" de "fora da base".
+            # Techniques the base cites, with or without a control ("non_mappable"):
+            # separates "the base says there is no control" from "out of the base".
             "na_base": sorted(na_base),
             "grupos": meta.get("capability_groups") or {}}
 
 
-# Teto de cada XML dentro do .xlsx (AUD-099). Medido em 2026-11-26: o maior,
-# xl/sharedStrings.xml da planilha do NIST, tem 1.276.566 bytes descompactado.
+# Ceiling of each XML inside the .xlsx (AUD-099). Measured on 2026-11-26: the largest,
+# xl/sharedStrings.xml of the NIST spreadsheet, is 1,276,566 bytes uncompressed.
 TETO_XML_XLSX = 64 * 1024 * 1024
 
 
 def _xml_do_zip(z, nome):
     """
-    Le um XML de dentro do .xlsx com teto de tamanho descompactado e sem
-    declaracao de tipo ou entidade (AUD-099), e devolve a raiz.
+    Reads an XML from inside the .xlsx with an uncompressed size ceiling and without a
+    type or entity declaration (AUD-099), and returns the root.
     """
     info = z.getinfo(nome)
     if info.file_size > TETO_XML_XLSX:
         raise FonteInvalida("%s declara %d bytes, acima do teto de %d"
                             % (nome, info.file_size, TETO_XML_XLSX))
     with z.open(info) as arq:
-        # O tamanho declarado pode mentir: le no maximo um byte alem do teto.
+        # The declared size can lie: reads at most one byte past the ceiling.
         dados = arq.read(TETO_XML_XLSX + 1)
     if len(dados) > TETO_XML_XLSX:
         raise FonteInvalida("%s passa do teto de %d bytes" % (nome, TETO_XML_XLSX))
@@ -150,7 +150,7 @@ def _xml_do_zip(z, nome):
 
 
 def _celulas_xlsx(z, caminho, compartilhadas):
-    """Linhas de uma planilha como lista de {coluna: texto}."""
+    """Rows of a sheet as a list of {column: text}."""
     linhas = []
     raiz = _xml_do_zip(z, caminho)
     for row in raiz.findall(".//m:sheetData/m:row", _NS_XLSX):
@@ -171,7 +171,7 @@ def _celulas_xlsx(z, caminho, compartilhadas):
 
 
 def _data_excel(serial):
-    """Numero de serie de data do Excel para AAAA-MM-DD, ou None."""
+    """Excel date serial number to YYYY-MM-DD, or None."""
     try:
         dia = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(serial)))
         return dia.isoformat()
@@ -181,8 +181,8 @@ def _data_excel(serial):
 
 def _abas_e_linhas(caminho):
     """
-    Abre o .xlsx (fechado ao sair, AUD-100) e devolve ({aba: linhas}) das abas
-    "Introduction" e "CSF 2.0". Qualquer falha de leitura vira FonteInvalida.
+    Opens the .xlsx (closed on exit, AUD-100) and returns ({sheet: rows}) of the
+    "Introduction" and "CSF 2.0" sheets. Any read failure becomes FonteInvalida.
     """
     try:
         with zipfile.ZipFile(caminho) as z:
@@ -211,7 +211,7 @@ def _abas_e_linhas(caminho):
 
 
 def ler_olir(caminho):
-    """Planilha do CSF 2.0 Reference Tool: subcategorias e referencias."""
+    """CSF 2.0 Reference Tool spreadsheet: subcategories and references."""
     planilha = _abas_e_linhas(caminho)
     gerado = None
     for cel in planilha.get("Introduction", []):
@@ -239,8 +239,8 @@ def ler_olir(caminho):
                     if sub not in lista:
                         lista.append(sub)
                 continue
-            # [AUD-103] O NIST escreve "Mandatory Clause: None" quando nao ha
-            # clausula ligada (66 vezes na planilha de 2026-11-26): nao e item.
+            # [AUD-103] NIST writes "Mandatory Clause: None" when there is no
+            # linked clause (66 times in the 2026-11-26 spreadsheet): it is not an item.
             if item.rstrip().endswith(": None") or item.strip() == "None":
                 continue
             for chave, alvo_prefixo in PREFIXOS_POR_CSF:
@@ -255,9 +255,9 @@ def ler_olir(caminho):
 
 def ler_d3fend(caminho):
     """
-    Respostas da API do D3FEND por tecnica, num arquivo so:
+    D3FEND API responses per technique, in a single file:
     {"formato": "sys-inspector-d3fend-1", "obtido_em": ..., "tecnicas": {id: resposta}}.
-    Na importacao manual vale tambem o dicionario {id: resposta} puro.
+    On manual import the plain {id: response} dictionary is accepted too.
     """
     try:
         with open(caminho, "r", encoding="utf-8") as arq:
@@ -302,7 +302,7 @@ LEITORES = {"ctid_80053": ler_ctid, "ctid_cis": ler_ctid, "olir": ler_olir,
 # Armazenamento
 # ------------------------------------------------------------------------------
 def tecnicas_para_d3fend():
-    """As tecnicas do catalogo local e as tecnicas-mae, para baixar do D3FEND."""
+    """The techniques of the local catalogue and the parent techniques, to download from D3FEND."""
     from src.core.attack import TECHNIQUES
     ids = set(TECHNIQUES)
     ids.update(m for m in (tecnica_mae(t) for t in TECHNIQUES) if m)
@@ -313,7 +313,7 @@ ID_TECNICA = re.compile(r"^T\d{4}(\.\d{3})?\Z")
 
 
 class FontesDeControles(vulndb.Fontes):
-    """Bases de controles guardadas como as de vulnerabilidade."""
+    """Control bases stored like the vulnerability ones."""
 
     TIPOS = TIPOS
     LEITORES = LEITORES
@@ -322,9 +322,9 @@ class FontesDeControles(vulndb.Fontes):
 
     def baixar(self, tipo, produto=None, url=None, abrir_url=None, tecnicas=None):
         """
-        O D3FEND e um pedido por tecnica (as do catalogo local e as
-        tecnicas-mae), reunidos num arquivo so antes da conferencia. As outras
-        bases sao um arquivo cada, pelo caminho do vulndb.
+        D3FEND is one request per technique (those of the local catalogue and the
+        parent techniques), gathered into a single file before the check. The other
+        bases are one file each, through the vulndb path.
         """
         if tipo != "d3fend":
             return vulndb.Fontes.baixar(self, tipo, produto, url, abrir_url)
@@ -336,14 +336,14 @@ class FontesDeControles(vulndb.Fontes):
         respostas, falhas = {}, {}
         total = 0
         lista = list(tecnicas or tecnicas_para_d3fend())
-        # O id entra na URL: so o formato de tecnica ATT&CK, conferido na lista
-        # inteira antes do primeiro pedido (AUD-100).
+        # The id goes into the URL: only the ATT&CK technique format, checked on the whole
+        # list before the first request (AUD-100).
         invalidos = [t for t in lista if not ID_TECNICA.match(str(t))]
         if invalidos:
             raise ValueError("identificador de tecnica invalido: %r" % invalidos[0])
         for tid in lista:
-            # Uma tecnica que falha (404, 429, rede) nao derruba as outras: fica
-            # registrada e aparece como "nao avaliado" na tela (AUD-100).
+            # A technique that fails (404, 429, network) does not bring down the others: it stays
+            # recorded and shows as "nao avaliado" on screen (AUD-100).
             try:
                 corpo = vulndb.ler_resposta(abrir_url(modelo.format(tecnica=tid),
                                                       timeout=vulndb.PRAZO_DOWNLOAD_S))
@@ -372,9 +372,9 @@ class FontesDeControles(vulndb.Fontes):
                 os.unlink(tmp)
 
 
-# Taticas do D3FEND, na ordem da matriz, com o sentido de cada uma resumido da
-# definicao da propria ontologia (d3fend.json, campo d3f:definition, lido em
-# 2026-11-26 na copia guardada em sys-inspector-feeds/2026-11-26/d3fend/).
+# D3FEND tactics, in matrix order, with the meaning of each one summarized from the
+# ontology's own definition (d3fend.json, field d3f:definition, read on
+# 2026-11-26 in the copy kept in sys-inspector-feeds/2026-11-26/d3fend/).
 TATICAS_D3FEND = (
     ("Model", "entender o que se defende: engenharia de seguranca e analise de "
               "vulnerabilidade, ameaca e risco dos sistemas"),
@@ -393,8 +393,8 @@ TATICAS_D3FEND = (
 # LGPD: referencia propria da ferramenta
 # ------------------------------------------------------------------------------
 URL_LGPD = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm"
-# Texto lido em 2026-11-26 no endereco acima. Trecho literal quando curto;
-# os demais estao marcados como resumo.
+# Text read on 2026-11-26 at the address above. A literal excerpt when short;
+# the others are marked as a summary.
 REFERENCIA_LGPD = (
     ("art. 6, VIII", "adocao de medidas para prevenir a ocorrencia de danos em virtude do "
                      "tratamento de dados pessoais", True),
@@ -410,9 +410,9 @@ REFERENCIA_LGPD = (
 )
 
 
-# GDPR (Regulamento (UE) 2016/679): referencia propria, par da LGPD no
-# relatorio de insumos para comunicacao de incidente (F-467). Os trechos sao
-# resumos do conteudo de cada artigo, nao texto literal.
+# GDPR (Regulation (EU) 2016/679): a reference of its own, the LGPD pair in the
+# inputs report for incident notification (F-467). The excerpts are
+# summaries of the content of each article, not literal text.
 URL_GDPR = "https://eur-lex.europa.eu/eli/reg/2016/679/oj"
 REFERENCIA_GDPR = (
     ("art. 32", "seguranca do tratamento: medidas tecnicas e organizativas adequadas ao risco",
@@ -425,7 +425,7 @@ REFERENCIA_GDPR = (
 
 
 def referencia_gdpr():
-    """Bloco da GDPR: vale para a captura, nao para uma tecnica."""
+    """GDPR block: applies to the capture, not to a technique."""
     return {"url": URL_GDPR, "propria": True,
             "aplica_se": "quando o host trata dados pessoais de titulares na Uniao Europeia",
             "itens": [{"local": l, "trecho": t, "literal": lit}
@@ -433,7 +433,7 @@ def referencia_gdpr():
 
 
 def referencia_lgpd():
-    """Bloco da LGPD: vale para a captura, nao para uma tecnica."""
+    """LGPD block: applies to the capture, not to a technique."""
     return {"url": URL_LGPD, "propria": True,
             "aplica_se": "quando o host trata dados pessoais",
             "itens": [{"local": l, "trecho": t, "literal": lit}
@@ -445,9 +445,9 @@ def referencia_lgpd():
 # ------------------------------------------------------------------------------
 def _da_tecnica(indice, tid):
     """
-    (itens, pela_mae) da tecnica; sem ligacao propria, tenta a tecnica-mae.
-    Devolve None nos itens quando nem a tecnica nem a mae estao na base: fora
-    da base nao e o mesmo que "a base diz que nao ha controle" (lista vazia).
+    (items, pela_mae) of the technique; without a link of its own, tries the parent technique.
+    Returns None in the items when neither the technique nor the parent is in the base: out
+    of the base is not the same as "the base says there is no control" (empty list).
     """
     por = (indice or {}).get("por_tecnica") or {}
     na_base = set((indice or {}).get("na_base") or por)
@@ -463,8 +463,8 @@ def _da_tecnica(indice, tid):
 
 def cruzar(tecnicas, fontes):
     """
-    Controles e resposta de cada tecnica da captura. Base sem fonte guardada
-    fica "nao avaliado" (D-020), nunca lista vazia que pareca "nada se aplica".
+    Controls and response of each technique of the capture. A base with no stored source
+    is "nao avaliado" (D-020), never an empty list that looks like "nothing applies".
     """
     manifesto = fontes.manifesto() if fontes else {}
     indices = dict((tipo, fontes.indice(tipo) if fontes else None) for tipo in TIPOS)
@@ -503,7 +503,7 @@ def cruzar(tecnicas, fontes):
                 for sub in olir.get("por_80053", {}).get(controle_80053(ctl[0]) or "", []):
                     if sub not in csf:
                         csf.append(sub)
-        # CSF, ISO e PCI vem pelos controles do 800-53: sem eles, nao avaliado.
+        # CSF, ISO and PCI come through the 800-53 controls: without them, not assessed.
         linha["csf"] = (sorted(csf) if indices["olir"] is not None
                         and linha["nist"] is not None else None)
         for chave, _p in PREFIXOS_POR_CSF:

@@ -2,34 +2,34 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/clock.py
-# DESCRIPTION: Mede o desvio do relogio do host contra o tempo de referencia.
+# DESCRIPTION: Measures the host clock offset against the reference time.
 #
-# WHY:         A linha do tempo ENTRE HOSTS e o artefato que responde a pergunta
-#              central de uma pericia distribuida: o que aconteceu primeiro? Se
-#              os relogios nao forem comparaveis, a ordenacao produz uma sequencia
-#              plausivel e ERRADA, o que e pior que nao ter timeline, porque
-#              parece resposta (D-019). Doze segundos de defasagem bastam para
-#              inverter a relacao entre um shell reverso abrindo num host e uma
-#              persistencia sendo plantada em outro.
+# WHY:         The timeline ACROSS HOSTS is the artifact that answers the central
+#              question of a distributed examination: what happened first? If
+#              the clocks are not comparable, ordering produces a sequence that is
+#              plausible and WRONG, which is worse than having no timeline, because
+#              it looks like an answer (D-019). Twelve seconds of skew are enough to
+#              invert the relation between a reverse shell opening on one host and a
+#              persistence being planted on another.
 #
-#              O evento ja carrega um `clock_offset` e o `corrected_ts` ja o usa
-#              (corrected = ts - offset). O que faltava era MEDIR: o agente
-#              gravava 0.0 fixo, e 0.0 ASSUMIDO e chute, nao fato. Mesmo com NTP,
-#              o desvio medido tem que viajar junto para a ordenacao ser
-#              verificavel, e nao confiada.
+#              The event already carries a `clock_offset` and `corrected_ts` already uses it
+#              (corrected = ts - offset). What was missing was MEASURING: the agent
+#              wrote a fixed 0.0, and an ASSUMED 0.0 is a guess, not a fact. Even with NTP,
+#              the measured offset has to travel along so the ordering is
+#              verifiable, and not trusted.
 #
-# MEASURED:    A medicao distingue tres estados, no espirito do D-020: medido com
-#              valor, medido e zero, e NAO medido (chrony ausente). Um 0.0 medido
-#              afirma "os relogios batem"; um 0.0 nao medido nao afirma nada, e a
-#              timeline precisa saber a diferenca para nao dar como comparavel o
-#              que nunca foi conferido.
+# MEASURED:    The measurement tells three states apart, in the spirit of D-020: measured with a
+#              value, measured and zero, and NOT measured (chrony missing). A measured 0.0
+#              states "the clocks agree"; an unmeasured 0.0 states nothing, and the
+#              timeline needs to know the difference so it does not treat as comparable what
+#              was never checked.
 #
-# SIGN:        offset > 0  => relogio do host ADIANTADO (fast) em relacao a
-#              referencia; o carimbo esta alto, e corrected_ts subtrai o offset.
-#              offset < 0  => relogio ATRASADO (slow).
+# SIGN:        offset > 0  => host clock AHEAD (fast) of the
+#              reference; the timestamp is high, and corrected_ts subtracts the offset.
+#              offset < 0  => clock BEHIND (slow).
 #
-# NOTES:       Compativel com Python 3.6. Sem dependencia externa; le a saida do
-#              chronyc, que e o servico de tempo dos hosts do lab.
+# NOTES:       Compatible with Python 3.6. No external dependency; reads the output of
+#              chronyc, which is the time service of the lab hosts.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -49,11 +49,11 @@ _RE_SYSTIME = re.compile(
 
 def _from_chrony():
     """
-    Le o desvio que o chrony ja calcula contra a fonte de tempo.
+    Reads the offset chrony already computes against the time source.
 
-    Devolve (offset_segundos, fonte) ou None se o chrony nao estiver presente ou
-    a saida nao trouxer a linha esperada. 'fast' e desvio positivo (adiantado),
-    'slow' e negativo (atrasado).
+    Returns (offset_seconds, source) or None if chrony is not present or
+    the output does not carry the expected line. 'fast' is a positive offset (ahead),
+    'slow' is negative (behind).
     """
     if not shutil.which("chronyc"):
         return None
@@ -68,7 +68,7 @@ def _from_chrony():
         if proc:
             try:
                 proc.kill()
-                proc.wait(timeout=1)    # sem wait, o chronyc ficava zumbi
+                proc.wait(timeout=1)    # without wait, chronyc became a zombie
             except Exception: pass
         return None
 
@@ -83,20 +83,20 @@ def _from_chrony():
 
 def measure_offset():
     """
-    Desvio conhecido do relogio deste host, para viajar junto da captura.
+    Known clock offset of this host, to travel along with the capture.
 
-    Devolve um dict:
-      offset:   segundos (float); positivo = adiantado.
-      measured: True se foi realmente medido; False se assumido por falta de
-                fonte (chrony ausente). Um 0.0 medido afirma sincronia; um 0.0
-                NAO medido nao afirma nada.
-      source:   de onde veio ("chrony" ou "unavailable").
+    Returns a dict:
+      offset:   seconds (float); positive = ahead.
+      measured: True if it was actually measured; False if assumed for lack of a
+                source (chrony missing). A measured 0.0 states sync; an
+                UNmeasured 0.0 states nothing.
+      source:   where it came from ("chrony" or "unavailable").
 
-    Nunca levanta: uma falha de medicao vira 'nao medido', e a captura segue.
+    Never raises: a measurement failure becomes 'not measured', and the capture goes on.
     """
     try:
         via_chrony = _from_chrony()
-    except Exception as exc:  # defesa extra; _from_chrony ja engole o esperado
+    except Exception as exc:  # extra defense; _from_chrony already swallows the expected cases
         LOG.debug("Clock offset via chrony failed: %s", exc)
         via_chrony = None
 

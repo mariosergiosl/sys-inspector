@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/cobertura.py
-# DESCRIPTION: Matriz de cobertura ATT&CK (F-070): o que o cenario de teste
-#              exercita contra o que a ferramenta detecta. A diferenca e o
-#              roteiro: tecnica exercitada e nao detectada e lacuna medida;
-#              detectada e nao exercitada e deteccao sem prova pelo cenario.
+# DESCRIPTION: ATT&CK coverage matrix (F-070): what the test scenario
+#              exercises against what the tool detects. The difference is the
+#              roadmap: a technique exercised and not detected is a measured gap;
+#              detected and not exercised is a detection without proof by the scenario.
 #
-#              As tecnicas detectadas saem do proprio codigo (quem emite um
-#              achado com technique="Txxxx": coletores, correlacao, modulos de
-#              deteccao), e nao de uma lista escrita a mao, que envelheceria
-#              sozinha; as exercitadas, do manifesto do cenario
+#              The detected techniques come from the code itself (whoever emits a
+#              finding with technique="Txxxx": collectors, correlation, detection
+#              modules), and not from a hand-written list, which would go stale
+#              by itself; the exercised ones, from the scenario manifest
 #              (detection_check.ARTEFATOS).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
@@ -29,7 +29,7 @@ LACUNA = "exercitada, sem deteccao (lacuna medida)"
 
 
 def tecnicas_detectadas(raiz=RAIZ_SRC):
-    """{tecnica: [arquivos que emitem achado com ela]}."""
+    """{technique: [files that emit a finding with it]}."""
     saida = {}
     for fonte in FONTES:
         caminho = os.path.join(raiz, fonte)
@@ -42,8 +42,8 @@ def tecnicas_detectadas(raiz=RAIZ_SRC):
                     texto = arq.read()
             except (OSError, UnicodeDecodeError):
                 continue
-            # [AUD-138] Barra normal em qualquer sistema: no Windows o mesmo
-            # arquivo aparecia duas vezes (com \\ e com /).
+            # [AUD-138] Forward slash on any system: on Windows the same
+            # file showed twice (with \ and with /).
             relativo = os.path.relpath(arquivo, raiz).replace(os.sep, "/")
             for tecnica in set(_PADRAO.findall(texto)):
                 lista = saida.setdefault(tecnica, [])
@@ -64,7 +64,7 @@ def tecnicas_detectadas(raiz=RAIZ_SRC):
 
 
 def tecnicas_exercitadas():
-    """{tecnica: [artefatos do cenario que a exercitam]}."""
+    """{technique: [scenario artifacts that exercise it]}."""
     from src.core.detection_check import ARTEFATOS, _artefato
     saida = {}
     for item in ARTEFATOS:
@@ -95,7 +95,7 @@ def matriz():
 
 
 def corpo_da_tela(linhas, esc, t=lambda x: x):
-    """HTML da tela /cobertura."""
+    """HTML of the /cobertura screen."""
     cores = {EXERCITADA_E_DETECTADA: "#6bcb77", SO_DETECTADA: "#ffd166", LACUNA: "#ff4d4d"}
     contagem = dict((s, sum(1 for l in linhas if l["situacao"] == s)) for s in cores)
     topo = ("<p style='color:#bbb;font-size:12px'>%s</p><p style='font-size:12px'>%s</p>"

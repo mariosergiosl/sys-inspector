@@ -2,25 +2,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/carimbo_tempo.py
-# DESCRIPTION: Carimbo de tempo externo RFC 3161 para o registro de custodia de
-#              cada captura. Desligado por padrao (custody.tsa.enabled), para
-#              nao depender de internet em ambiente isolado.
+# DESCRIPTION: External RFC 3161 timestamp for the custody record of
+#              each capture. Off by default (custody.tsa.enabled), so as
+#              not to depend on the internet in an isolated environment.
 #
-#              O pedido (TimeStampReq) e montado em DER aqui mesmo, sem
-#              dependencia nova; a resposta (TimeStampResp) e lida por um
-#              leitor DER minimo, que extrai o estado, o token e, de dentro
-#              dele, o TSTInfo (genTime, serial, politica e messageImprint).
-#              A assinatura da TSA sobre o token e conferida pelo comando
-#              "openssl ts -verify" contra o ca_cert configurado.
+#              The request (TimeStampReq) is built in DER right here, with no
+#              new dependency; the response (TimeStampResp) is read by a
+#              minimal DER reader, which extracts the status, the token and, from inside
+#              it, the TSTInfo (genTime, serial, policy and messageImprint).
+#              The TSA signature over the token is checked by the
+#              "openssl ts -verify" command against the configured ca_cert.
 #
-#              O que se carimba: SHA-256 do registro de custodia como o agente
-#              o assinou (com a assinatura, e com timestamp_authority em None),
-#              de modo que o carimbo cobre o digest da captura, a cadeia e a
-#              assinatura do agente.
+#              What gets stamped: SHA-256 of the custody record as the agent
+#              signed it (with the signature, and with timestamp_authority as None),
+#              so the stamp covers the capture digest, the chain and the
+#              agent signature.
 #
-#              Estruturas conforme a RFC 3161, secoes 2.4.1 (TimeStampReq,
+#              Structures per RFC 3161, sections 2.4.1 (TimeStampReq,
 #              MessageImprint), 2.4.2 (TimeStampResp, PKIStatusInfo, TSTInfo,
-#              id-ct-TSTInfo) e 3.4 (transporte por HTTP).
+#              id-ct-TSTInfo) and 3.4 (HTTP transport).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -43,11 +43,11 @@ import urllib.request
 
 LOG = logging.getLogger("CarimboTempo")
 
-# Tipo de conteudo do pedido e da resposta (RFC 3161, 3.4).
+# Content type of the request and the response (RFC 3161, 3.4).
 TIPO_PEDIDO = "application/timestamp-query"
 TIPOS_RESPOSTA = ("application/timestamp-reply", "application/timestamp-response")
-# A resposta de uma TSA tem alguns KB; o teto impede ler sem fim de um destino
-# que mande outra coisa.
+# A TSA response is a few KB; the ceiling prevents reading endlessly from a destination
+# that sends something else.
 MAX_RESPOSTA = 256 * 1024
 
 # Estados gravados em timestamp_authority["status"].
@@ -55,7 +55,7 @@ CARIMBADO = "carimbado"
 RECUSADO = "recusado"
 ERRO = "erro"
 
-# Estados da conferencia, gravados em custody_check["carimbo"]["estado"].
+# Check states, stored in custody_check["carimbo"]["estado"].
 C_DESLIGADO = "desligado"
 C_PENDENTE = "pendente"
 C_VALIDO = "valido"
@@ -67,18 +67,18 @@ _OID_SHA256 = bytes((0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02,
 _OID_TSTINFO = "1.2.840.113549.1.9.16.1.4"
 _OID_SIGNED_DATA = "1.2.840.113549.1.7.2"
 
-# Campos que o servidor acrescenta ao registro depois de o agente assinar; na
-# conferencia da assinatura e no calculo do que se carimba, voltam ao valor
-# que o agente gravou.
+# Fields the server adds to the record after the agent signs; in the
+# signature check and in computing what gets stamped, they go back to the value
+# the agent stored.
 CAMPOS_DO_SERVIDOR = {"timestamp_authority": None}
 
 
 class ErroDeCarimbo(Exception):
-    """Pedido ou resposta de carimbo de tempo que nao pode ser usada."""
+    """Timestamp request or response that cannot be used."""
 
 
 # ------------------------------------------------------------------------------
-# DER: o minimo para montar o pedido e ler a resposta
+# DER: the minimum to build the request and read the response
 # ------------------------------------------------------------------------------
 def _comprimento(n):
     if n < 0x80:
@@ -100,9 +100,9 @@ def _inteiro(n):
 
 def montar_pedido(digest_hex, nonce=None):
     """
-    TimeStampReq em DER (RFC 3161, 2.4.1): versao 1, messageImprint com
-    SHA-256, nonce e certReq verdadeiro (o token traz o certificado da TSA,
-    para a conferencia offline). Devolve (bytes, nonce).
+    TimeStampReq in DER (RFC 3161, 2.4.1): version 1, messageImprint with
+    SHA-256, nonce and certReq true (the token carries the TSA certificate,
+    for the offline check). Returns (bytes, nonce).
     """
     hashed = bytes.fromhex(digest_hex)
     if len(hashed) != 32:
@@ -115,7 +115,7 @@ def montar_pedido(digest_hex, nonce=None):
 
 
 def _ler(dados, pos):
-    """(etiqueta, inicio do conteudo, fim do conteudo) do elemento em pos."""
+    """(tag, content start, content end) of the element at pos."""
     if pos + 2 > len(dados):
         raise ErroDeCarimbo("DER truncado")
     etiqueta = dados[pos]
@@ -133,7 +133,7 @@ def _ler(dados, pos):
 
 
 def _filhos(dados, inicio, fim):
-    """Elementos dentro de um SEQUENCE/SET/[n]: lista de (etiqueta, ini, fim, ini_tlv)."""
+    """Elements inside a SEQUENCE/SET/[n]: list of (tag, start, end, tlv_start)."""
     saida, pos = [], inicio
     while pos < fim:
         etiqueta, ini, f = _ler(dados, pos)
@@ -167,8 +167,8 @@ def _gentime_utc(texto):
 
 def ler_tstinfo(token):
     """
-    Do token (ContentInfo com SignedData), o TSTInfo: genTime em UTC, serial,
-    politica, algoritmo e valor do messageImprint (RFC 3161, 2.4.2).
+    From the token (ContentInfo with SignedData), the TSTInfo: genTime in UTC, serial,
+    policy, algorithm and value of the messageImprint (RFC 3161, 2.4.2).
     """
     et, ini, fim = _ler(token, 0)
     ci = _filhos(token, ini, fim)
@@ -189,8 +189,8 @@ def ler_tstinfo(token):
     campos = _filhos(tst, ini, fim)
     if len(campos) < 5:
         raise ErroDeCarimbo("TSTInfo incompleto")
-    # [AUD-205] Estrutura conferida antes de indexar: DER malformado vira
-    # ErroDeCarimbo, nunca IndexError.
+    # [AUD-205] Structure checked before indexing: malformed DER becomes
+    # ErroDeCarimbo, never IndexError.
     if campos[2][0] != 0x30:
         raise ErroDeCarimbo("messageImprint fora do formato DER esperado")
     imp = _filhos(tst, campos[2][1], campos[2][2])
@@ -201,9 +201,9 @@ def ler_tstinfo(token):
         raise ErroDeCarimbo("algoritmo do messageImprint ausente")
     if campos[4][0] != 0x18:
         raise ErroDeCarimbo("genTime fora do formato DER esperado")
-    # [AUD-200] nonce (RFC 3161, 2.4.2): primeiro INTEGER depois do genTime
-    # (accuracy e ordering, opcionais, vem antes; tsa [0] e extensions [1],
-    # depois). None quando a TSA nao devolveu nonce.
+    # [AUD-200] nonce (RFC 3161, 2.4.2): first INTEGER after genTime
+    # (accuracy and ordering, optional, come before; tsa [0] and extensions [1],
+    # after). None when the TSA returned no nonce.
     nonce = None
     for c in campos[5:]:
         if c[0] == 0x02:
@@ -224,8 +224,8 @@ def ler_tstinfo(token):
 
 def ler_resposta(resposta):
     """
-    TimeStampResp (RFC 3161, 2.4.2): (status PKIStatus, token em bytes ou None).
-    status 0 (granted) e 1 (grantedWithMods) trazem token.
+    TimeStampResp (RFC 3161, 2.4.2): (PKIStatus status, token in bytes or None).
+    status 0 (granted) and 1 (grantedWithMods) carry a token.
     """
     et, ini, fim = _ler(resposta, 0)
     if et != 0x30:
@@ -242,17 +242,17 @@ def ler_resposta(resposta):
 
 
 # ------------------------------------------------------------------------------
-# O QUE SE CARIMBA
+# WHAT GETS STAMPED
 # ------------------------------------------------------------------------------
 def registro_do_agente(registro):
-    """O registro como o agente o assinou: campos do servidor no valor original."""
+    """The record as the agent signed it: server fields at their original value."""
     original = dict(registro or {})
     original.update(CAMPOS_DO_SERVIDOR)
     return original
 
 
 def digest_a_carimbar(registro):
-    """SHA-256 (hex) do registro do agente, com a assinatura, em forma canonica."""
+    """SHA-256 (hex) of the agent record, with the signature, in canonical form."""
     from src.core.custody import canonical_bytes
     return hashlib.sha256(canonical_bytes(registro_do_agente(registro))).hexdigest()
 
@@ -261,7 +261,7 @@ def digest_a_carimbar(registro):
 # CONFIGURACAO E TRANSPORTE
 # ------------------------------------------------------------------------------
 def config_tsa(config):
-    """custody.tsa normalizado; enabled falso quando a URL nao e http(s)."""
+    """custody.tsa normalized; enabled false when the URL is not http(s)."""
     bruto = (((config or {}).get("custody") or {}).get("tsa") or {})
     url = str(bruto.get("url") or "").strip()
     cfg = {"enabled": bool(bruto.get("enabled")), "url": url,
@@ -275,7 +275,7 @@ def config_tsa(config):
 
 
 def url_aceita(url):
-    """So http ou https com host."""
+    """Only http or https with a host."""
     try:
         partes = urllib.parse.urlparse(url or "")
     except ValueError:
@@ -284,14 +284,14 @@ def url_aceita(url):
 
 
 class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
-    """O pedido vai para a TSA configurada e so para ela (mesma regra do notify)."""
+    """The request goes to the configured TSA and only to it (same rule as notify)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
 
 
 def enviar_http(url, corpo, timeout, verify_tls=True):
-    """POST do TimeStampReq; devolve o corpo da resposta (bytes)."""
+    """POST of the TimeStampReq; returns the response body (bytes)."""
     from src.core.tls import tls_minimo_12
     if not url_aceita(url):
         raise ErroDeCarimbo("URL da TSA recusada")
@@ -317,8 +317,8 @@ def enviar_http(url, corpo, timeout, verify_tls=True):
 
 def obter_carimbo(registro, cfg, enviar=None, agora=None):
     """
-    Pede o carimbo da TSA para o registro. Nunca levanta: falha vira
-    {"status": "erro"} com o motivo, para ficar registrada na captura.
+    Asks the TSA for the record stamp. Never raises: a failure becomes
+    {"status": "erro"} with the reason, so it is recorded in the capture.
     """
     enviar = enviar or enviar_http
     agora = time.time() if agora is None else agora
@@ -336,8 +336,8 @@ def obter_carimbo(registro, cfg, enviar=None, agora=None):
         if info["digest"] != alvo:
             return dict(base, status=RECUSADO,
                         erro="o token da TSA nao cobre o digest pedido")
-        # [AUD-200] RFC 3161, 2.4.2: o nonce do token tem de ser o do pedido;
-        # ausente ou diferente, a resposta pode ser repeticao de outra.
+        # [AUD-200] RFC 3161, 2.4.2: the token nonce must be the request one;
+        # missing or different, the response may be a replay of another one.
         if info["nonce"] != nonce:
             return dict(base, status=RECUSADO,
                         erro="o token da TSA nao traz o nonce do pedido")
@@ -353,11 +353,11 @@ def obter_carimbo(registro, cfg, enviar=None, agora=None):
 # ------------------------------------------------------------------------------
 def conferir_carimbo(registro, ca_cert="", openssl=None):
     """
-    Confere, sem rede, o carimbo gravado no registro:
-      1. o token cobre exatamente o digest do registro do agente (sempre);
-      2. a assinatura da TSA, com "openssl ts -verify" contra o ca_cert,
-         quando houver ca_cert e openssl.
-    Devolve {"estado", "detalhe", "gen_time_utc"}.
+    Checks, with no network, the stamp stored in the record:
+      1. the token covers exactly the digest of the agent record (always);
+      2. the TSA signature, with "openssl ts -verify" against ca_cert,
+         when there are ca_cert and openssl.
+    Returns {"estado", "detalhe", "gen_time_utc"}.
     """
     carimbo = (registro or {}).get("timestamp_authority")
     if not carimbo:
@@ -385,7 +385,7 @@ def conferir_carimbo(registro, ca_cert="", openssl=None):
     pasta = tempfile.mkdtemp(prefix="si_tsa_")
     try:
         arq = os.path.join(pasta, "token.der")
-        # [AUD-205] token gravado so para o dono (0600).
+        # [AUD-205] token written for the owner only (0600).
         fd = os.open(arq, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(token)
@@ -398,8 +398,8 @@ def conferir_carimbo(registro, ca_cert="", openssl=None):
                 "detalhe": ok_digest + "; openssl falhou: %s" % exc}
     finally:
         shutil.rmtree(pasta, ignore_errors=True)
-    # O fato medido e a linha "Verification: OK"; o codigo de retorno sozinho
-    # nao basta.
+    # The measured fact is the "Verification: OK" line; the return code alone
+    # is not enough.
     if r.returncode == 0 and "Verification: OK" in saida:
         return {"estado": C_VALIDO, "gen_time_utc": info["gen_time_utc"],
                 "detalhe": ok_digest + "; assinatura da TSA conferida contra o ca_cert"}
@@ -409,13 +409,13 @@ def conferir_carimbo(registro, ca_cert="", openssl=None):
 
 
 # ------------------------------------------------------------------------------
-# FILA PROPRIA: a ingestao nunca espera a TSA
+# OWN QUEUE: ingestion never waits for the TSA
 # ------------------------------------------------------------------------------
 class FilaDeCarimbos(object):
     """
-    Thread propria que pede o carimbo de cada captura gravada. A ingestao so
-    enfileira; TSA fora do ar vira erro registrado na captura e no log, sem
-    atrasar nem rejeitar nada.
+    Own thread that asks for the stamp of each stored capture. Ingestion only
+    enqueues; a TSA that is down becomes an error recorded in the capture and in the log, without
+    delaying or rejecting anything.
     """
 
     def __init__(self, db, cfg, enviar=None, teto=1000):
@@ -424,13 +424,13 @@ class FilaDeCarimbos(object):
         self.enviar = enviar
         self.fila = queue.Queue(maxsize=teto)
         self.contadores = {"carimbado": 0, "falha": 0, "descartado": 0}
-        # [AUD-205] contadores mudados pela ingestao e pela thread da fila.
+        # [AUD-205] counters changed by ingestion and by the queue thread.
         self._trava = threading.Lock()
         self._thread = threading.Thread(target=self._laco, name="tsa", daemon=True)
         self._thread.start()
 
     def pedir(self, snap_id):
-        """Enfileira sem bloquear; fila cheia descarta e conta."""
+        """Enqueues without blocking; a full queue discards and counts."""
         try:
             self.fila.put_nowait(snap_id)
             return True
@@ -440,7 +440,7 @@ class FilaDeCarimbos(object):
             return False
 
     def processar(self, snap_id):
-        """Pede, grava e confere o carimbo de uma captura (usado pelo laco e nos testes)."""
+        """Asks for, stores and checks the stamp of one capture (used by the loop and in tests)."""
         registro, _ = self.db.get_custody_of(snap_id)
         if not registro:
             return None

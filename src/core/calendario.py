@@ -2,32 +2,32 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/calendario.py
-# DESCRIPTION: Calendario de capturas e coletas (F-259): agrupa as capturas por
-#              dia, marca o que mudou, o que foge do padrao do host e as
-#              lacunas, e desenha o mes, na visao geral (todos os hosts) e na
-#              individual (um host).
+# DESCRIPTION: Calendar of captures and collections (F-259): groups captures by
+#              day, marks what changed, what departs from the host pattern and the
+#              gaps, and draws the month, in the overview (all hosts) and in the
+#              single-host view.
 #
-# WHY:         Pedido em 2026-10-09. Com uma captura a cada ~40 s, a
-#              navegacao sequencial entre capturas nao leva ao incidente: sao
-#              ~90 por hora por host, todas parecidas. O calendario responde
-#              "em que dia aconteceu algo diferente" sem abrir nenhuma.
+# WHY:         Requested on 2026-10-09. With one capture every ~40 s,
+#              sequential navigation between captures does not lead to the incident: there are
+#              ~90 per hour per host, all alike. The calendar answers
+#              "on which day did something different happen" without opening any.
 #
-#              Decisoes dele que este modulo segue:
-#              - captura e do agente, coleta e do servidor; as duas datas
-#                aparecem, e a diferenca e o atraso de entrega;
-#              - Info e inventario e fica fora da faixa de severidade;
-#              - a contagem vale pelo DESVIO: dez capturas com 1 e uma com 15
-#                e o que se olha;
-#              - "o que mudou" e um MARCADOR, nao a contagem;
-#              - nem so nivel nem so quantidade: a celula mostra a composicao
-#                por severidade (20 medios nao sao 1 critico nem 20 criticos).
+#              Decisions this module follows:
+#              - capture belongs to the agent, collection to the server; both dates
+#                show, and the difference is the delivery delay;
+#              - Info is inventory and stays out of the severity bar;
+#              - the count matters by DEVIATION: ten captures with 1 and one with 15
+#                is what to look at;
+#              - "what changed" is a MARKER, not the count;
+#              - neither level alone nor quantity alone: the cell shows the composition
+#                by severity (20 medium are neither 1 critical nor 20 critical).
 #
-#              Usa so colunas em claro (custodia, tipo, resumo de achados):
-#              nao decifra captura nenhuma, e por isso abre rapido mesmo com
-#              milhares de capturas.
+#              Uses only clear-text columns (custody, type, findings summary):
+#              it decrypts no capture at all, and so it opens fast even with
+#              thousands of captures.
 #
-#              Sem dependencia de Linux (pwd, eBPF): os testes rodam em
-#              qualquer plataforma.
+#              No Linux dependency (pwd, eBPF): the tests run on
+#              any platform.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -42,54 +42,54 @@ from src.core.findings import (SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL)
 from src.core.risk import CORES
 from src.core.i18n import t
 
-# Ordem de exibicao da faixa, do mais grave ao menos. Info fica fora de
-# proposito: e inventario, aparece em toda captura e nao separa nada.
+# Display order of the bar, from most to least severe. Info is out on
+# purpose: it is inventory, shows in every capture and separates nothing.
 SEVERIDADES = (SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM, SEV_LOW)
 SIGLA = {SEV_CRITICAL: "C", SEV_HIGH: "A", SEV_MEDIUM: "M", SEV_LOW: "B"}
 NOME = {SEV_CRITICAL: "Critico", SEV_HIGH: "Alto", SEV_MEDIUM: "Medio",
         SEV_LOW: "Baixo"}
 
-# Severidades que contam para "mudou", "fora do padrao" e para separar grupos.
-# Baixo fica de fora pela mesma razao da regra de alerta (F-261): e atividade
-# rotineira e varia o tempo todo. Medido em 2026-10-10 no dia 09/10 da .161:
-# com o Baixo indo de 4 a 23 entre capturas seguidas, 99 de ~150 capturas
-# sairam "fora do padrao" e 22 "mudaram", e o marcador deixou de separar.
-# O Baixo continua na faixa; so nao dispara marcador.
+# Severities that count for "changed", "off pattern" and for splitting groups.
+# Low is left out for the same reason as the alert rule (F-261): it is routine
+# activity and varies all the time. Measured on 2026-10-10 on day 10/09 of .161:
+# with Low going from 4 to 23 between consecutive captures, 99 of ~150 captures
+# came out "off pattern" and 22 "changed", and the marker stopped separating.
+# Low stays in the bar; it just does not trigger a marker.
 RELEVANTES = (SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM)
 
-# Lacuna: intervalo entre duas capturas do mesmo host maior que este multiplo
-# do intervalo tipico daquele host, com um piso para nao acusar variacao normal
-# de poucos segundos.
+# Gap: interval between two captures of the same host larger than this multiple
+# of the typical interval of that host, with a floor so normal variation
+# of a few seconds is not flagged.
 MULTIPLO_LACUNA = 3
 PISO_LACUNA_S = 120
-# [F-274] O intervalo tipico e a mediana dos ULTIMOS intervalos do host, e
-# nao do periodo carregado inteiro. Medido em 2026-10-10: com o mes
-# dominado por capturas a cada ~35 s, a mediana ficava em 35 s e, depois de
-# o agente passar ao modo ocioso (uma captura a cada 300 s), TODA captura
-# saia como lacuna. Com a janela recente, a troca de cadencia marca as
-# primeiras capturas (a troca aconteceu) e para quando a nova cadencia vira
-# a maioria. Com menos de LACUNA_MINIMO intervalos nao ha tipico, e a marca
-# nao acende.
+# [F-274] The typical interval is the median of the LAST intervals of the host, and
+# not of the whole loaded period. Measured on 2026-10-10: with the month
+# dominated by captures every ~35 s, the median stayed at 35 s and, after
+# the agent moved to idle mode (one capture every 300 s), EVERY capture
+# came out as a gap. With the recent window, the cadence change marks the
+# first captures (the change happened) and stops when the new cadence becomes
+# the majority. With fewer than LACUNA_MINIMO intervals there is no typical value, and the mark
+# does not light up.
 JANELA_INTERVALOS = 5
 LACUNA_MINIMO = 3
 
-# [F-265] Padrao do host: o total de achados Medio ou acima mais comum nas
-# capturas das ULTIMAS 24 HORAS antes de cada captura. Ate 2026-10-10 era o
-# mais comum do mes inteiro, e as primeiras capturas LIMPAS da .161, logo
-# depois de remover artefatos plantados, sairam "fora do padrao" porque o mes
-# ainda era dominado pelo estado de antes. Um padrao recente acompanha a
-# mudanca de estado do host. Com menos de PADRAO_MINIMO capturas na janela nao
-# ha padrao para comparar, e a marca nao acende.
+# [F-265] Host pattern: the most common total of Medium or higher findings in the
+# captures of the LAST 24 HOURS before each capture. Until 2026-10-10 it was the
+# most common of the whole month, and the first CLEAN captures of .161, right
+# after removing planted artifacts, came out "off pattern" because the month
+# was still dominated by the earlier state. A recent pattern follows the
+# host state change. With fewer than PADRAO_MINIMO captures in the window there is no
+# pattern to compare, and the mark does not light up.
 JANELA_PADRAO_S = 24 * 3600
 PADRAO_MINIMO = 3
-# [F-275] A janela das 24 h passa a ter tambem um teto de capturas. Medido em
-# 2026-10-10: as 24 h anteriores tinham centenas de capturas de ~35 s do
-# estado antigo contra poucas de 300 s do estado novo, e o padrao ficava
-# preso ao estado antigo o dia inteiro, so por causa da cadencia. Contando
-# so as ultimas PADRAO_MAXIMO capturas, o estado novo vira padrao depois de
-# poucas capturas, qualquer que seja a cadencia. A captura do cenario de
-# teste (capture_type chaos) e anormal de proposito e nao entra na
-# referencia; ela propria continua comparada com o padrao.
+# [F-275] The 24 h window now also has a capture ceiling. Measured on
+# 2026-10-10: the previous 24 h had hundreds of ~35 s captures of the
+# old state against a few 300 s captures of the new state, and the pattern stayed
+# stuck to the old state the whole day, only because of the cadence. Counting
+# only the last PADRAO_MAXIMO captures, the new state becomes the pattern after
+# a few captures, whatever the cadence. The test scenario capture
+# (capture_type chaos) is abnormal on purpose and does not enter the
+# reference; it is still compared with the pattern itself.
 PADRAO_MAXIMO = 12
 TIPO_CENARIO = "chaos"
 
@@ -99,7 +99,7 @@ DIAS_SEMANA = ("seg", "ter", "qua", "qui", "sex", "sab", "dom")
 
 
 def _num(valor):
-    """Inteiro tolerante: resumo vindo de outra versao nao derruba a tela."""
+    """Tolerant integer: a summary from another version does not bring the screen down."""
     try:
         return int(valor or 0)
     except (TypeError, ValueError):
@@ -108,16 +108,16 @@ def _num(valor):
 
 def preparar(linhas, nomes=None):
     """
-    Enriquece cada captura com o que o calendario precisa.
+    Enriches each capture with what the calendar needs.
 
-    PARAMETER linhas: dicts com id, agent_uuid, collected_at, captured_at,
-              capture_type e findings_summary (como devolve
+    PARAMETER linhas: dicts with id, agent_uuid, collected_at, captured_at,
+              capture_type and findings_summary (as returned by
               DatabaseManager.get_calendar_rows).
-    PARAMETER nomes: {agent_uuid: hostname}, para exibir.
-    Devolve a lista ordenada por instante de captura, cada item com: sev
-    (contagens por severidade, sem Info), total, atraso, mudou, fora_do_padrao,
-    lacuna_antes e captura_estimada (True quando a data de captura nao veio da
-    custodia e foi usada a de coleta).
+    PARAMETER nomes: {agent_uuid: hostname}, for display.
+    Returns the list sorted by capture instant, each item with: sev
+    (counts by severity, without Info), total, atraso, mudou, fora_do_padrao,
+    lacuna_antes and captura_estimada (True when the capture date did not come from
+    custody and the collection date was used).
     """
     nomes = nomes or {}
     itens = []
@@ -162,9 +162,9 @@ def preparar(linhas, nomes=None):
         janela = deque()
         contagem = Counter()
         for c in capturas:
-            # Janela deslizante das 24 h anteriores a ESTA captura, com o
-            # contador mantido incrementalmente (meses de capturas a cada ~40 s
-            # nao podem custar uma varredura por captura).
+            # Sliding window of the 24 h before THIS capture, with the
+            # counter kept incrementally (months of captures every ~40 s
+            # cannot cost a scan per capture).
             while janela and (len(janela) > PADRAO_MAXIMO - 1
                               or c["captured_at"] - janela[0]["captured_at"]
                               > JANELA_PADRAO_S):
@@ -173,8 +173,8 @@ def preparar(linhas, nomes=None):
                 if not contagem[velha["total_relevante"]]:
                     del contagem[velha["total_relevante"]]
             if len(janela) >= PADRAO_MINIMO:
-                # Empate fica com o menor, que e a leitura conservadora ("o
-                # normal e ter menos").
+                # A tie goes to the lower one, which is the conservative reading ("the
+                # normal is to have less").
                 maior = max(contagem.values())
                 c["padrao"] = min(t for t, n in contagem.items() if n == maior)
                 c["padrao_n"] = len(janela)
@@ -202,11 +202,11 @@ def _dia(ts):
 
 def resumir_dias(itens):
     """
-    Agrega as capturas por dia (data local da CAPTURA).
+    Aggregates captures by day (local date of the CAPTURE).
 
-    Por dia: capturas, hosts, pior composicao (o maximo de cada severidade
-    entre as capturas do dia), tipos, quantas mudaram, quantas fogem do padrao,
-    lacunas, hosts com algo a olhar (mudou ou fora do padrao) e o maior atraso.
+    Per day: captures, hosts, worst composition (the maximum of each severity
+    among the captures of the day), types, how many changed, how many are off pattern,
+    gaps, hosts with something to look at (changed or off pattern) and the largest delay.
     """
     dias = {}
     for it in itens:
@@ -231,7 +231,7 @@ def resumir_dias(itens):
 
 
 def severidade_mais_alta(composicao):
-    """Primeira severidade com contagem, na ordem do mais grave; ou None."""
+    """First severity with a count, in order of severity; or None."""
     for s in SEVERIDADES:
         if composicao.get(s):
             return s
@@ -240,13 +240,13 @@ def severidade_mais_alta(composicao):
 
 def _faixa(composicao, largura=100, contexto=""):
     """
-    Faixa empilhada por severidade, com as contagens escritas.
+    Stacked bar by severity, with the counts written.
 
-    Cada pedaco diz por extenso o que conta ao passar o mouse ("Critico: 3
-    achados"): a letra sozinha era um codigo que so quem escreveu entendia.
+    Each piece says in full what it counts on mouse hover ("Critico: 3
+    achados"): the letter alone was a code only its author understood.
 
-    PARAMETER contexto: complemento da dica, por exemplo "na pior captura do
-              dia".
+    PARAMETER contexto: complement of the hint, for example "in the worst capture of the
+              day".
     """
     total = sum(composicao.values())
     if not total:
@@ -306,13 +306,13 @@ CSS = (
     ".cal-hora{background:var(--drk);border:1px solid #333;border-top-width:4px;"
     "border-radius:3px;padding:3px;font-size:10px;color:#bbb;"
     "text-decoration:none;text-align:center;display:block}"
-    # [F-276] Na celula da hora o pedaco estreito encolhia ate cortar a
-    # letra ("C1" virava um traco). Cada pedaco ocupa ao menos o proprio
-    # texto; se a celula nao couber, o que se corta e o fim da faixa, o
-    # Baixo, e nao o Critico, que vem primeiro.
+    # [F-276] In the hour cell the narrow piece shrank until it cut the
+    # letter ("C1" became a dash). Each piece takes at least its own
+    # text; if the cell does not fit, what gets cut is the end of the bar,
+    # Low, and not Critical, which comes first.
     ".cal-hora .cal-faixa span{min-width:max-content;flex-shrink:0}"
     ".cal-hora.sel{outline:2px solid var(--cyn)}"
-    # Botoes no desenho dos da tela Manager, e nao links sublinhados.
+    # Buttons drawn like those of the Manager screen, and not underlined links.
     ".cal-btn{color:var(--cyn);text-decoration:none;border:1px solid #2f4f4a;"
     "border-radius:4px;padding:2px 9px;font-size:11px;white-space:nowrap;"
     "margin-right:4px;display:inline-block}"
@@ -324,12 +324,12 @@ CSS = (
 
 def bolha(titulo, conteudo):
     """
-    O "?" de ajuda, no mesmo desenho das outras telas (classe .ajuda, cujo
-    estilo vem em toda pagina do servidor). Fica aqui para o calendario nao
-    depender do controlador.
+    The help "?", drawn like the other screens (class .ajuda, whose
+    style comes in every server page). It lives here so the calendar does not
+    depend on the controller.
     """
-    # [AUD-129] Mesmo comportamento do "?" das outras telas: abre por clique,
-    # Enter ou Espaco, e fecha pelo X ou Esc (funcoes de JS_AJUDA).
+    # [AUD-129] Same behavior as the "?" of the other screens: opens on click,
+    # Enter or Space, and closes with the X or Esc (functions of JS_AJUDA).
     return ("<span class='ajuda'><span class='icone' role='button' tabindex='0' "
             "aria-expanded='false' title='Ajuda' onclick=\"alternarAjuda(this)\" "
             "onkeydown=\"teclaAjuda(event, this)\">?</span>"
@@ -370,8 +370,8 @@ AJUDA_MARCAS = (
 
 def resumo_das_siglas():
     """
-    [UX-027] Como ler o calendario, no topo da tela: as siglas e marcas que
-    antes so apareciam dentro dos "?".
+    [UX-027] How to read the calendar, at the top of the screen: the abbreviations and marks that
+    used to show only inside the "?".
     """
     return (
         "<div class='cal-resumo' style='background:#1a1a1a;border-left:3px solid "
@@ -391,7 +391,7 @@ def resumo_das_siglas():
 
 
 def _marcas(r):
-    """Contadores do dia em palavras: mudaram, fora do padrao, lacunas."""
+    """Day counters in words: changed, off pattern, gaps."""
     saida = ""
     if r["mudou"]:
         saida += ("<div class='cal-delta' title='Capturas com achados Medio ou "
@@ -411,11 +411,11 @@ def _marcas(r):
 def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
            vazio="sem captura"):
     """
-    Grade do mes, comum aos dois calendarios (capturas e achados): as mesmas
-    cores e a mesma leitura nos dois, como pedido.
+    Month grid, shared by both calendars (captures and findings): the same
+    colors and the same reading in both, as requested.
 
-    PARAMETER celula: funcao(date, resumo_do_dia) -> (cor_da_borda, url,
-              html_interno, dica). Chamada so para dias com dado.
+    PARAMETER celula: function(date, resumo_do_dia) -> (cor_da_borda, url,
+              html_interno, dica). Called only for days with data.
     """
     anterior = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
     proximo = (ano + 1, 1) if mes == 12 else (ano, mes + 1)
@@ -424,8 +424,8 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
              "<a href='%s'>&#9654;</a></div>"
              % (link_mes(*anterior), NOMES_MES[mes - 1], ano,
                 link_mes(*proximo)))
-    # [UX-037] Legenda e ajuda acima da grade: no rodape o balao da ajuda
-    # ficava cortado pela borda de baixo da janela.
+    # [UX-037] Legend and help above the grid: in the footer the help balloon
+    # was cut by the bottom edge of the window.
     ajuda = bolha("Como ler o calendario",
                   AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
     saida += ("<div class='cal-legenda cal-titulo'>%s %s</div>" % (ajuda, legenda))
@@ -451,7 +451,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
 
 
 def _cor_borda(composicao):
-    """Cor da severidade mais alta presente; cinza quando nao ha nenhuma."""
+    """Color of the highest severity present; gray when there is none."""
     alta = severidade_mais_alta(composicao)
     return CORES.get(alta, "#444") if alta else "#444"
 
@@ -463,13 +463,13 @@ LEGENDA_CORES = ("Borda: severidade mais alta do dia. Faixa: composicao por "
 
 def render_mes(ano, mes, dias, link_dia, link_mes, geral, dia_sel=None):
     """
-    Calendario de CAPTURAS E COLETAS.
+    Calendar of CAPTURES AND COLLECTIONS.
 
-    PARAMETER dias: resultado de resumir_dias.
-    PARAMETER link_dia: funcao(date) -> URL do dia.
-    PARAMETER link_mes: funcao(ano, mes) -> URL do mes.
-    PARAMETER geral: True na visao de todos os hosts (a celula diz quantos
-              hosts tiveram algo a olhar).
+    PARAMETER dias: result of resumir_dias.
+    PARAMETER link_dia: function(date) -> URL of the day.
+    PARAMETER link_mes: function(ano, mes) -> URL of the month.
+    PARAMETER geral: True in the all-hosts view (the cell says how many
+              hosts had something to look at).
     """
     def celula(d, r):
         hosts = (" &middot; %d hosts" % len(r["hosts"])) if geral else ""
@@ -477,8 +477,8 @@ def render_mes(ano, mes, dias, link_dia, link_mes, geral, dia_sel=None):
         if geral and r["hosts_atencao"]:
             atencao = ("<div style='color:#ffd166'>%d host(s) a olhar</div>"
                        % len(r["hosts_atencao"]))
-        # [AUD-215] A contagem vai traduzida aqui: junto com os hosts, o no
-        # de texto nao casa com chave nenhuma do catalogo.
+        # [AUD-215] The count is translated here: together with the hosts, the text
+        # node matches no catalogue key.
         interno = ("<div>%s%s</div>%s%s%s"
                    % (t("%d capturas") % r["capturas"], hosts,
                       _faixa(r["pior"], contexto="na pior captura do dia"),
@@ -486,22 +486,22 @@ def render_mes(ano, mes, dias, link_dia, link_mes, geral, dia_sel=None):
         return (_cor_borda(r["pior"]), link_dia(d), interno,
                 "Composicao da pior captura do dia; clique para listar as "
                 "capturas")
-    # [UX-031] A leitura das siglas ja esta no topo da tela (resumo_das_siglas);
-    # no rodape fica so o "?" de ajuda.
+    # [UX-031] The reading of the abbreviations is already at the top of the screen (resumo_das_siglas);
+    # only the help "?" stays in the footer.
     return _grade(ano, mes, dias, link_mes, celula, "", dia_sel)
 
 
-# Tipo de evento dos achados e da captura, como gravados pela EventStore.
+# Event type of findings and of the capture, as stored by EventStore.
 EV_ACHADO = "finding.raised"
 EV_CAPTURA = "capture.taken"
 
 
 def _resumir_achados(eventos, chave_tempo):
     """
-    Agrega eventos por uma chave de tempo (dia ou hora) para o calendario de
-    achados: achados distintos por severidade, novos, demais eventos,
-    capturas e hosts. "Novo" e a primeira vez, na sequencia recebida, que
-    aquele host mostra aquele achado.
+    Aggregates events by a time key (day or hour) for the findings
+    calendar: distinct findings by severity, new ones, other events,
+    captures and hosts. "New" is the first time, in the received sequence, that
+    that host shows that finding.
     """
     ordem = {sv: i for i, sv in enumerate(reversed(SEVERIDADES))}
     ja_visto = set()
@@ -540,15 +540,15 @@ def _resumir_achados(eventos, chave_tempo):
 
 def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
     """
-    [F-258] Faixa das 24 horas na lista de eventos de um dia, no mesmo desenho
-    da faixa do calendario de capturas. Pedido em 2026-10-10: "pode
-    colocar nessa tela aquela mesma barra de filtro de hora?". Reduz o corte
-    em 1500 eventos, mas nao o elimina: medido no mesmo dia, a hora das 18h da
-    .161 tinha 3140 eventos, 1367 deles o mesmo achado reemitido a cada
-    captura. Agrupar o evento repetido na lista e o que resolve (F-266).
+    [F-258] 24-hour bar in the event list of a day, drawn like the
+    bar of the capture calendar. Requested on 2026-10-10: "pode
+    colocar nessa tela aquela mesma barra de filtro de hora?". It reduces the cut
+    at 1500 events, but does not remove it: measured the same day, the 18h hour of
+    .161 had 3140 events, 1367 of them the same finding re-emitted at every
+    capture. Grouping the repeated event in the list is what solves it (F-266).
 
-    PARAMETER eventos_do_dia: dicts de EventStore.daily_rows do dia.
-    PARAMETER link_hora: funcao(hora ou None) -> URL; None volta ao dia todo.
+    PARAMETER eventos_do_dia: dicts of EventStore.daily_rows of the day.
+    PARAMETER link_hora: function(hour or None) -> URL; None goes back to the whole day.
     """
     horas = _resumir_achados(
         eventos_do_dia, lambda ts: datetime.datetime.fromtimestamp(ts).hour)
@@ -588,22 +588,22 @@ def render_horas_achados(eventos_do_dia, link_hora, hora_sel=None):
 
 def resumir_dias_achados(eventos):
     """
-    [F-258] Agrega os eventos por dia para o calendario de ACHADOS.
+    [F-258] Aggregates events per day for the FINDINGS calendar.
 
-    Por dia: achados DISTINTOS (o mesmo achado do mesmo host conta uma vez no
-    dia, com a severidade mais alta vista), composicao por severidade desses
-    achados, quantos sao NOVOS (primeira vez que aquele host mostra aquele
-    achado na janela carregada), descobertas (os demais eventos, exceto o
-    registro da propria captura), capturas e hosts.
+    Per day: DISTINCT findings (the same finding of the same host counts once in the
+    day, with the highest severity seen), composition by severity of those
+    findings, how many are NEW (first time that host shows that
+    finding in the loaded window), discoveries (the other events, except the
+    record of the capture itself), captures and hosts.
 
-    PARAMETER eventos: dicts de EventStore.daily_rows, em ordem de tempo.
+    PARAMETER eventos: dicts of EventStore.daily_rows, in time order.
     """
     return _resumir_achados(eventos, _dia)
 
 
 def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                        dia_sel=None):
-    """[F-258] Calendario de ACHADOS E DESCOBERTAS, mesmas cores do outro."""
+    """[F-258] Calendar of FINDINGS AND DISCOVERIES, same colors as the other one."""
     def celula(d, r):
         hosts = (" &middot; %d hosts" % len(r["hosts"])) if geral else ""
         marcas = ""
@@ -630,9 +630,9 @@ def render_mes_achados(ano, mes, dias, link_dia, link_mes, geral,
                "dia (o mesmo achado do mesmo host conta uma vez). "
                "<span class='cal-delta'>novos</span> achados vistos pela "
                "primeira vez. Clique no dia para a lista completa de eventos.")
-    # A Linha do tempo conta EVENTOS: dia sem evento pode ter tido captura
-    # (ocioso, sem nada novo), e "sem captura" ali afirmava o que nao foi
-    # medido (apontado em 2026-11-20). Capturas ficam na outra tela.
+    # The Timeline counts EVENTS: a day without events may have had a capture
+    # (idle, nothing new), and "no capture" there asserted what was not
+    # measured (pointed out on 2026-11-20). Captures stay on the other screen.
     return _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel,
                   vazio="sem evento")
 
@@ -643,14 +643,14 @@ def _hora(ts):
 
 def render_horas(do_dia, link_hora, hora_sel=None):
     """
-    Faixa das 24 horas de um dia, com as mesmas cores do mes.
+    24-hour bar of a day, with the same colors as the month.
 
-    Com uma captura a cada ~40 s, um dia tem centenas de capturas: medido em
-    2026-10-09, a .161 tinha 148 so naquele dia, e a lista inteira nao deixava
-    quem olha achar nada. A faixa e o mesmo raciocinio do mes, um nivel abaixo:
-    quantas capturas em cada hora e a composicao da pior delas.
+    With one capture every ~40 s, a day has hundreds of captures: measured on
+    2026-10-09, .161 had 148 on that day alone, and the whole list did not let
+    the viewer find anything. The bar is the same reasoning as the month, one level down:
+    how many captures in each hour and the composition of the worst of them.
 
-    PARAMETER link_hora: funcao(hora ou None) -> URL; None volta ao dia todo.
+    PARAMETER link_hora: function(hour or None) -> URL; None goes back to the whole day.
     """
     por_hora = defaultdict(list)
     for it in do_dia:
@@ -700,14 +700,14 @@ def render_horas(do_dia, link_hora, hora_sel=None):
 def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
                         link_hora=None, link_eventos=None):
     """
-    Capturas de um dia, agrupadas por host, com a faixa de horas no topo.
+    Captures of a day, grouped by host, with the hour bar at the top.
 
-    PARAMETER selo: funcao(capture_type) -> HTML do selo de tipo.
-    PARAMETER link_captura: funcao(agent_uuid, id) -> URL do relatorio.
-    PARAMETER hora: se informada (0 a 23), lista so as capturas daquela hora.
-    PARAMETER link_hora: funcao(hora ou None) -> URL; sem ela, nao ha faixa.
-    PARAMETER link_eventos: funcao(agent_uuid, id) -> URL da lista de eventos
-              daquela captura na Linha do tempo.
+    PARAMETER selo: function(capture_type) -> HTML of the type seal.
+    PARAMETER link_captura: function(agent_uuid, id) -> report URL.
+    PARAMETER hora: if given (0 to 23), lists only the captures of that hour.
+    PARAMETER link_hora: function(hour or None) -> URL; without it, there is no bar.
+    PARAMETER link_eventos: function(agent_uuid, id) -> URL of the event list
+              of that capture in the Timeline.
     """
     do_dia = [i for i in itens if _dia(i["captured_at"]) == dia]
     if not do_dia:
@@ -773,16 +773,16 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
 
 def agrupar_iguais(caps):
     """
-    Capturas seguidas do mesmo host com a mesma leitura viram um grupo.
+    Consecutive captures of the same host with the same reading become a group.
 
-    Pedido em 2026-10-09 olhando a lista do dia: 144 linhas
-    identicas (C2 A2 B2) a cada ~36 s, e "esta confuso". Mesma leitura =
-    mesmos achados Medio ou acima, mesmo tipo e mesma marca de fora do
-    padrao. O Baixo nao separa grupo (varia com a atividade normal) e aparece
-    no grupo como intervalo. Uma captura que MUDOU, ou que vem depois de uma LACUNA, sempre abre
-    grupo novo: o que muda nunca fica escondido dentro de uma sequencia.
+    Requested on 2026-10-09 looking at the day list: 144 identical rows
+    (C2 A2 B2) every ~36 s, and "esta confuso". Same reading =
+    same Medium or higher findings, same type and same off-pattern
+    mark. Low does not split a group (it varies with normal activity) and shows
+    in the group as a range. A capture that CHANGED, or that comes after a GAP, always opens
+    a new group: what changes is never hidden inside a sequence.
 
-    PARAMETER caps: capturas de UM host, em ordem de captura.
+    PARAMETER caps: captures of ONE host, in capture order.
     """
     grupos = []
     for c in caps:
@@ -800,7 +800,7 @@ def agrupar_iguais(caps):
 
 
 def _diferenca(antes, depois):
-    """'Alto 2->4, Critico 2->3' com as severidades Medio+ que mudaram."""
+    """'Alto 2->4, Critico 2->3' with the Medium+ severities that changed."""
     partes = []
     for sv in RELEVANTES:
         a, d = (antes or {}).get(sv, 0), depois.get(sv, 0)
@@ -811,9 +811,9 @@ def _diferenca(antes, depois):
 
 def _marcas_captura(c):
     """
-    Marcas de uma captura, com o DETALHE de cada uma: o que mudou, qual e o
-    padrao do host e quanto durou a lacuna. Pedido: a marca sozinha
-    dizia que algo era diferente, mas nao o que.
+    Marks of a capture, with the DETAIL of each one: what changed, what the
+    host pattern is and how long the gap lasted. Requested: the mark alone
+    said something was different, but not what.
     """
     marcas = ""
     if c["mudou"]:
@@ -834,7 +834,7 @@ def _marcas_captura(c):
 
 
 def _linha_captura(c, selo, link_captura, link_eventos):
-    """Uma linha da lista: uma captura."""
+    """One row of the list: one capture."""
     capt = _fmt_hora(c["captured_at"])
     if c["captura_estimada"]:
         capt = ("<span title='Captura sem data na custodia: usada a "
@@ -852,20 +852,20 @@ def _linha_captura(c, selo, link_captura, link_eventos):
                if link_eventos else ""))
 
 
-# [F-266] Quantas ocorrencias de um evento repetido a linha abre por extenso.
-# Uma hora pode ter 81 repeticoes; a lista inteira so empurraria a tela, e o
-# que interessa e o intervalo e o acesso as capturas de onde elas sairam.
+# [F-266] How many occurrences of a repeated event the row opens in full.
+# An hour can have 81 repetitions; the whole list would only push the screen, and
+# what matters is the range and access to the captures they came from.
 REPETICOES_LISTADAS = 30
 
 
 def render_repeticao(grupo, link_captura=None):
     """
-    [F-266] "visto N vezes, de HH:MM:SS a HH:MM:SS", abrivel, para um evento
-    repetido na Linha do tempo. Grupo de um evento so nao ganha nada.
+    [F-266] "seen N times, from HH:MM:SS to HH:MM:SS", expandable, for an event
+    repeated in the Timeline. A group of a single event gains nothing.
 
-    PARAMETER grupo: eventos iguais, em ordem (ver correlation.agrupar_eventos).
-    PARAMETER link_captura: funcao(evento) -> URL da captura de onde ele saiu,
-              ou None.
+    PARAMETER grupo: identical events, in order (see correlation.agrupar_eventos).
+    PARAMETER link_captura: function(event) -> URL of the capture it came from,
+              or None.
     """
     if not grupo or len(grupo) < 2:
         return ""

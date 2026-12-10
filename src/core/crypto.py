@@ -30,30 +30,30 @@ from cryptography.hazmat.backends import default_backend
 # ------------------------------------------------------------------------------
 # AGENT IDENTITY AND SIGNING
 # ------------------------------------------------------------------------------
-# A cifra usa a chave PUBLICA do analista: o agente consegue proteger o dado,
-# mas nao consegue assinar com uma chave que nao possui. Para atestar a origem
-# da captura o agente precisa de identidade propria, que e este par de chaves,
-# separado do par usado para confidencialidade.
+# Encryption uses the analyst PUBLIC key: the agent can protect the data,
+# but cannot sign with a key it does not have. To attest the origin
+# of the capture the agent needs an identity of its own, which is this key pair,
+# separate from the pair used for confidentiality.
 
-# Resultados possiveis de ensure_agent_identity. Sao dados de custodia, nao
-# mensagens de log: cada um responde POR QUE a chave que assinou esta captura e
-# a que esta.
-IDENTITY_EXISTING = "existing"    # o par ja estava no lugar
-IDENTITY_MIGRATED = "migrated"    # veio de um caminho antigo, mesma chave
-IDENTITY_CREATED = "created"      # par NOVO, e a cadeia muda de chave aqui
+# Possible results of ensure_agent_identity. They are custody data, not
+# log messages: each one answers WHY the key that signed this capture is
+# the one it is.
+IDENTITY_EXISTING = "existing"    # the pair was already in place
+IDENTITY_MIGRATED = "migrated"    # came from an old path, same key
+IDENTITY_CREATED = "created"      # NEW pair, and the chain changes key here
 
 
 def agent_key_fingerprint(public_path):
     """
-    Impressao digital da chave publica do agente: sha256 do SubjectPublicKeyInfo.
+    Fingerprint of the agent public key: sha256 of the SubjectPublicKeyInfo.
 
-    Vai no registro de custodia de TODA captura. Sem ela, uma troca de chave so
-    aparece para quem comparar assinaturas de capturas distintas, que e
-    exatamente o trabalho que a parte contraria faz e nos nao. Com ela, a troca
-    fica visivel na propria peca.
+    It goes in the custody record of EVERY capture. Without it, a key change only
+    shows to whoever compares signatures of different captures, which is
+    exactly the work the opposing party does and we do not. With it, the change
+    is visible in the piece itself.
 
-    PARAMETER public_path: caminho do PEM da chave publica do agente.
-    Devolve None quando a chave nao pode ser lida: e campo ausente, nao erro.
+    PARAMETER public_path: path of the PEM of the agent public key.
+    Returns None when the key cannot be read: it is a missing field, not an error.
     """
     try:
         with open(public_path, "rb") as handle:
@@ -69,29 +69,29 @@ def agent_key_fingerprint(public_path):
 
 def ensure_agent_identity(private_path, public_path, legacy_paths=None):
     """
-    Garante o par de chaves de identidade do agente, criando na primeira
-    execucao. A chave privada fica legivel apenas pelo dono (0600).
+    Ensures the agent identity key pair, creating it on the first
+    run. The private key is readable only by the owner (0600).
 
-    [C-158] Devolve QUAL dos tres casos ocorreu, e aceita um caminho antigo de
-    onde herdar o par. As duas coisas existem pelo mesmo motivo.
+    [C-158] Returns WHICH of the three cases happened, and accepts an old path
+    from which to inherit the pair. Both things exist for the same reason.
 
-    O defeito observado em 2026-08-20: a chave morava dentro do diretorio de
-    implantacao e sumia com ele. Numa simples troca de diretorio o agente da
-    161 passou a assinar com outra chave, de `13e2eb55...` para `dcab6e89...`,
-    em silencio. O UUID sobrevive, porque fica ao lado do banco; a chave nao
-    sobrevivia. Quem fosse verificar a cadeia veria o MESMO agente assinando com
-    DUAS chaves diferentes, sem nada explicando, que e precisamente o sinal que
-    a parte contraria procura, e produzido por nos.
+    The defect observed on 2026-08-20: the key lived inside the deployment
+    folder and vanished with it. On a simple folder change the agent of
+    161 started signing with another key, from `13e2eb55...` to `dcab6e89...`,
+    silently. The UUID survives, because it sits next to the database; the key did not
+    survive. Whoever checked the chain would see the SAME agent signing with
+    TWO different keys, with nothing explaining it, which is precisely the signal
+    the opposing party looks for, and produced by us.
 
-    A assimetria era o defeito: o numero da identidade durava mais que a
-    identidade. Herdar do caminho antigo corrige isso sem exigir nada de quem
-    opera, e quando ainda assim nascer chave nova, o chamador REGISTRA o evento
-    na cadeia em vez de trocar calado.
+    The asymmetry was the defect: the identity number lasted longer than the
+    identity. Inheriting from the old path fixes that without demanding anything from the
+    operator, and when a new key is born anyway, the caller RECORDS the event
+    in the chain instead of changing silently.
 
-    PARAMETER private_path: destino da chave privada.
-    PARAMETER public_path: destino da chave publica.
-    PARAMETER legacy_paths: par (privada, publica) de um local anterior, de onde
-              herdar o par quando o destino ainda nao existe.
+    PARAMETER private_path: destination of the private key.
+    PARAMETER public_path: destination of the public key.
+    PARAMETER legacy_paths: (private, public) pair of an earlier location, from which
+              to inherit the pair when the destination does not exist yet.
     """
     if os.path.exists(private_path) and os.path.exists(public_path):
         return IDENTITY_EXISTING
@@ -101,8 +101,8 @@ def ensure_agent_identity(private_path, public_path, legacy_paths=None):
         if directory and not os.path.exists(directory):
             os.makedirs(directory, exist_ok=True)
 
-    # Heranca antes de geracao: gerar quando havia o que herdar seria criar a
-    # descontinuidade que este item existe para evitar.
+    # Inheritance before generation: generating when there was something to inherit would create the
+    # discontinuity this item exists to avoid.
     if legacy_paths:
         velha_priv, velha_pub = legacy_paths
         if (velha_priv and velha_pub
@@ -116,14 +116,14 @@ def ensure_agent_identity(private_path, public_path, legacy_paths=None):
                     conteudo = origem.read()
                 with open(public_path, "wb") as destino:
                     destino.write(conteudo)
-                # COPIA, e nao mudanca de lugar: um processo antigo ainda
-                # apontado para o caminho velho continua assinando com a MESMA
-                # chave, em vez de gerar outra por nao encontrar nada.
+                # A COPY, not a move: an old process still
+                # pointed at the old path keeps signing with the SAME
+                # key, instead of generating another for finding nothing.
                 return IDENTITY_MIGRATED
             except Exception:
-                # Heranca falhou: segue para a geracao, e o chamador registra
-                # que nasceu chave nova. Falhar calado aqui seria repetir o
-                # defeito.
+                # Inheritance failed: go on to generation, and the caller records
+                # that a new key was born. Failing silently here would repeat the
+                # defect.
                 pass
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072,
@@ -144,11 +144,11 @@ def ensure_agent_identity(private_path, public_path, legacy_paths=None):
 
 def grava_privado(caminho, dados):
     """
-    Grava material secreto ja com modo 0600.
+    Writes secret material already with mode 0600.
 
-    open() seguido de chmod deixava a chave legivel pelo umask (0644 em geral)
-    entre a criacao e o chmod; os.open com o modo cria o arquivo restrito desde
-    o primeiro byte, e o fchmod cobre o arquivo que ja existia com modo largo.
+    open() followed by chmod left the key readable per the umask (0644 in general)
+    between creation and chmod; os.open with the mode creates the file restricted from
+    the first byte, and fchmod covers a file that already existed with a wide mode.
     """
     fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
@@ -163,8 +163,8 @@ def grava_privado(caminho, dados):
 
 def sign_bytes(data, private_key):
     """
-    Assina bytes com RSA-PSS/SHA-256, o esquema recomendado para assinaturas
-    RSA novas. Devolve a assinatura em bytes.
+    Signs bytes with RSA-PSS/SHA-256, the recommended scheme for new RSA
+    signatures. Returns the signature in bytes.
     """
     return private_key.sign(
         data,
@@ -175,8 +175,8 @@ def sign_bytes(data, private_key):
 
 def verify_bytes(data, signature, public_key):
     """
-    Confere a assinatura. Retorna True se valida, False caso contrario, sem
-    levantar excecao: uma assinatura invalida e um resultado, nao um erro.
+    Checks the signature. Returns True if valid, False otherwise, without
+    raising: an invalid signature is a result, not an error.
     """
     try:
         public_key.verify(
@@ -222,14 +222,14 @@ def generate_key_pair(private_key_path="private_key.pem", public_key_path="publi
 
 def ensure_crypto_environment(public_key_path, private_key_path):
     """
-    Garante que exista uma chave publica para cifrar as capturas.
+    Ensures there is a public key to encrypt the captures.
 
-    So provisiona quando a chave PUBLICA falta. Um agente que tem apenas a
-    chave publica do analista e a implantacao correta em uso: ele cifra e nao
-    consegue reabrir o que coletou (zero-knowledge). Tratar a ausencia da chave
-    privada como "faltam chaves" faria o agente gerar um par proprio e
-    SOBRESCREVER a chave do analista, e todas as capturas seguintes ficariam
-    ilegiveis para quem deveria analisa-las, sem nenhum aviso.
+    Only provisions when the PUBLIC key is missing. An agent that has only the
+    analyst public key is the correct deployment in use: it encrypts and
+    cannot reopen what it collected (zero-knowledge). Treating the absence of the private
+    key as "keys missing" would make the agent generate a pair of its own and
+    OVERWRITE the analyst key, and every following capture would become
+    unreadable to whoever should analyze them, without any warning.
     """
     if not os.path.exists(public_key_path):
         print("[!] Public key not found. Auto-provisioning identity...")
@@ -264,12 +264,12 @@ def load_private_key(path):
 # ------------------------------------------------------------------------------
 # HYBRID ENCRYPTION (AES-GCM + RSA)
 # ------------------------------------------------------------------------------
-# Marcador que distingue payload comprimido de payload antigo em texto puro.
-# Escolhido para nunca colidir com o inicio de um JSON.
+# Marker that tells a compressed payload from an old plain-text payload.
+# Chosen to never collide with the start of a JSON.
 MAGIC_COMPRESSED = b"SIZ1"
 
-# Nivel 6 e o joelho da curva: praticamente o mesmo tamanho do nivel 9 com uma
-# fracao do custo de CPU, que aqui e gasto no host sob investigacao.
+# Level 6 is the knee of the curve: practically the same size as level 9 at a
+# fraction of the CPU cost, which here is spent on the host under investigation.
 COMPRESSION_LEVEL = 6
 
 
@@ -291,24 +291,24 @@ def encrypt_data(data_dict, public_key, compress=True):
     """
     # 1. Prepare Data
     #
-    # COMPRIME ANTES DE CIFRAR. A ordem nao e escolha de estilo: dado cifrado e
-    # indistinguivel de aleatorio e nao comprime nada, entao o unico ponto em
-    # que a compressao rende e este. O ganho medido em captura medida e de 13x
-    # (180 KB -> 14 KB), e a captura e 93% arvore de processos, um texto com
-    # enorme repeticao de caminhos e nomes.
+    # COMPRESS BEFORE ENCRYPTING. The order is not a matter of style: encrypted data is
+    # indistinguishable from random and does not compress at all, so the only point
+    # where compression pays off is this one. The gain measured on a capture is 13x
+    # (180 KB -> 14 KB), and the capture is 93% process tree, a text with
+    # huge repetition of paths and names.
     #
-    # RESSALVA DE SEGURANCA: comprimir antes de cifrar expoe, em tese, a classe
-    # de ataque CRIME/BREACH, na qual quem observa o TAMANHO do resultado e
-    # consegue injetar texto escolhido varias vezes deduz o conteudo. Aqui isso
-    # nao se aplica: nao ha oraculo adaptativo, o atacante nao escolhe o que
-    # entra na captura nem observa o tamanho de cada tentativa, e a captura e
-    # cifrada uma unica vez. Fica registrado porque a premissa pode mudar, e
-    # `compress=False` desliga sem tocar em mais nada.
+    # SECURITY CAVEAT: compressing before encrypting exposes, in theory, the
+    # CRIME/BREACH attack class, in which whoever observes the SIZE of the result and
+    # can inject chosen text several times infers the content. Here that
+    # does not apply: there is no adaptive oracle, the attacker neither chooses what
+    # goes into the capture nor observes the size of each attempt, and the capture is
+    # encrypted a single time. It is recorded because the premise may change, and
+    # `compress=False` turns it off without touching anything else.
     json_data = json.dumps(data_dict).encode('utf-8')
     if compress:
         comprimido = zlib.compress(json_data, COMPRESSION_LEVEL)
-        # So vale se de fato encolher: payload minusculo pode crescer com o
-        # cabecalho do zlib.
+        # Only worth it if it actually shrinks: a tiny payload can grow with the
+        # zlib header.
         if len(comprimido) < len(json_data):
             json_data = MAGIC_COMPRESSED + comprimido
 
@@ -340,15 +340,15 @@ def encrypt_data(data_dict, public_key, compress=True):
     }
 
 
-# Teto do conteudo descomprimido de uma captura. O pacote e autenticado (GCM),
-# mas a chave publica que cifra esta em todo agente: um agente comprometido
-# podia mandar poucos KB que viram gigabytes no zlib.decompress do servidor.
+# Ceiling of the decompressed content of a capture. The package is authenticated (GCM),
+# but the public key that encrypts is on every agent: a compromised agent
+# could send a few KB that become gigabytes in the server zlib.decompress.
 MAX_DESCOMPRIMIDO = 512 * 1024 * 1024
 
 
 def descomprime_com_teto(dados, teto=MAX_DESCOMPRIMIDO):
     """
-    Descomprime zlib sem passar de teto bytes; levanta ValueError se passar.
+    Decompresses zlib without exceeding teto bytes; raises ValueError if it does.
     """
     d = zlib.decompressobj()
     saida = d.decompress(dados, teto)
@@ -384,9 +384,9 @@ def decrypt_data(encrypted_bundle, private_key):
         decryptor = cipher.decryptor()
         json_data = decryptor.update(ciphertext) + decryptor.finalize()
 
-        # Capturas anteriores a v0.92 nao sao comprimidas e nao tem o marcador.
-        # A deteccao pelo prefixo mantem as duas legiveis pelo mesmo caminho:
-        # material forense antigo precisa continuar abrindo, sempre.
+        # Captures before v0.92 are not compressed and have no marker.
+        # Detection by the prefix keeps both readable through the same path:
+        # old forensic material must keep opening, always.
         if json_data.startswith(MAGIC_COMPRESSED):
             json_data = descomprime_com_teto(json_data[len(MAGIC_COMPRESSED):])
 

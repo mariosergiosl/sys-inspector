@@ -2,32 +2,32 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/events.py
-# DESCRIPTION: O evento como entidade de primeira classe.
+# DESCRIPTION: The event as a first-class entity.
 #
-# WHY:         Ate aqui a ferramenta guarda ESTADO: como o host estava no
-#              instante da captura. Estado responde "o que existe". A pericia
-#              precisa de outra resposta, que estado nenhum alcanca: "o que
-#              aconteceu, e em que ordem".
+# WHY:         Up to here the tool keeps STATE: how the host was at the
+#              capture instant. State answers "what exists". Forensics
+#              needs another answer, which no state reaches: "what
+#              happened, and in what order".
 #
-#              A frase que so um evento produz e do tipo "o cron foi plantado
-#              quatro segundos DEPOIS de o shell reverso abrir". Nenhuma captura
-#              isolada contem isso, por mais completa que seja, porque ordem nao
-#              e propriedade de um retrato. E dessa frase que sai a conclusao de
-#              um laudo, e e por ela que este modulo existe.
+#              The sentence only an event produces is of the kind "the cron was planted
+#              four seconds AFTER the reverse shell opened". No isolated
+#              capture contains that, however complete, because order is not
+#              a property of a snapshot. The conclusion of a report comes from that
+#              sentence, and that is why this module exists.
 #
-# ADDITIVE:    Nao substitui nem migra o modelo de capturas. Uma tabela ao lado,
-#              alimentada pelo que ja se coleta. Capturas continuam sendo a
-#              evidencia assinada; eventos sao a leitura temporal dela. Trocar um
-#              pelo outro exigiria reescrever a cadeia de custodia inteira para
-#              ganhar o que se ganha somando.
+# ADDITIVE:    It neither replaces nor migrates the capture model. A table beside it,
+#              fed by what is already collected. Captures are still the
+#              signed evidence; events are its temporal reading. Swapping one
+#              for the other would require rewriting the whole chain of custody to
+#              gain what is gained by adding.
 #
-# CLOCK:       Todo evento carrega o desvio de relogio conhecido do host que o
-#              produziu. Ordenar eventos de maquinas diferentes sem isso gera uma
-#              sequencia plausivel e ERRADA, o que e pior que nao ter sequencia:
-#              parece resposta. O desvio viaja junto para que a ordenacao seja
-#              verificavel e nao confiada.
+# CLOCK:       Every event carries the known clock offset of the host that
+#              produced it. Ordering events from different machines without it produces a
+#              plausible and WRONG sequence, which is worse than having no sequence:
+#              it looks like an answer. The offset travels along so the ordering is
+#              verifiable and not trusted.
 #
-# NOTES:       Compativel com Python 3.6.
+# NOTES:       Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -45,11 +45,11 @@ from src.core.risk import level as risk_level, summary as risk_summary
 LOG = logging.getLogger("Events")
 
 # ------------------------------------------------------------------------------
-# TIPOS DE EVENTO
+# EVENT TYPES
 #
-# Vocabulario fechado, pelo mesmo motivo da escala unica de severidade: eventos
-# de fontes diferentes so se comparam se falarem a mesma lingua. Um tipo novo
-# entra aqui e passa a valer para correlacao, ordenacao e exibicao de uma vez.
+# A closed vocabulary, for the same reason as the single severity scale: events
+# from different sources only compare if they speak the same language. A new type
+# enters here and applies to correlation, ordering and display at once.
 # ------------------------------------------------------------------------------
 EV_PROCESS_START = "process.start"
 EV_PROCESS_END = "process.end"
@@ -61,29 +61,29 @@ EV_FINDING = "finding.raised"
 EV_AUTH = "auth.session"
 EV_CAPTURE = "capture.taken"
 EV_COMMAND = "command.executed"
-# [C-155] Evento de kernel visto pelas sondas FORA da janela de captura, com o
-# instante proprio dele (nao o da captura).
+# [C-155] Kernel event seen by the probes OUTSIDE the capture window, with its
+# own instant (not that of the capture).
 EV_KERNEL = "kernel.observed"
-# [F-452] Sinal do agente ocioso: alarme de arquivo, gatilho dos vitais, reboot
-# sem parada limpa. Vem do heartbeat, nao de uma captura.
+# [F-452] Idle agent signal: file alarm, vitals trigger, reboot
+# without a clean shutdown. It comes from the heartbeat, not from a capture.
 EV_HOST = "host.signal"
-# Registros do journald e do auditd do host, com o instante deles.
+# journald and auditd records of the host, with their instant.
 EV_LOG_JOURNALD = "log.journald"
 EV_LOG_AUDITD = "log.auditd"
 TIPOS = (EV_PROCESS_START, EV_PROCESS_END, EV_CONNECTION, EV_FILE_WRITE,
          EV_FILE_DELETE, EV_PERSISTENCE, EV_FINDING, EV_AUTH, EV_CAPTURE,
          EV_COMMAND, EV_KERNEL, EV_HOST, EV_LOG_JOURNALD, EV_LOG_AUDITD)
-# Tipos do auditd de anomalia, e os de autenticacao que contam quando falham.
+# auditd anomaly types, and the authentication ones that count when they fail.
 _AUDIT_ANOMALIA = "ANOM_"
 _AUDIT_AUTENTICACAO = ("USER_AUTH", "USER_LOGIN", "USER_ACCT", "USER_ERR")
 
 
 def events_from_heartbeat(hb, agent_uuid, clock_offset=0.0, agora=None):
     """
-    [F-452] Eventos da linha do tempo a partir de um heartbeat ja saneado
-    (src/core/heartbeat.sanear_heartbeat): mudancas de alarme de arquivo,
-    gatilhos dos vitais e reboot sem parada limpa. O preload aparecendo ou
-    mudando e High; o resto, Medium.
+    [F-452] Timeline events from an already sanitized heartbeat
+    (src/core/heartbeat.sanear_heartbeat): file alarm changes,
+    vitals triggers and reboot without a clean shutdown. The preload showing up or
+    changing is High; the rest, Medium.
     """
     if not isinstance(hb, dict):
         return []
@@ -118,11 +118,11 @@ def events_from_heartbeat(hb, agent_uuid, clock_offset=0.0, agora=None):
 def make_event(ts, tipo, agent_uuid, subject="", detail=None,
                severity=None, clock_offset=0.0, capture_id=None, observed_at=None):
     """
-    Monta um evento normalizado.
+    Builds a normalized event.
 
-    PARAMETER ts: quando aconteceu, segundo o relogio do HOST que observou.
-    PARAMETER clock_offset: desvio conhecido desse relogio, em segundos. E o que
-                            permite comparar com eventos de outra maquina.
+    PARAMETER ts: when it happened, by the clock of the HOST that observed it.
+    PARAMETER clock_offset: known offset of that clock, in seconds. It is what
+                            allows comparing with events from another machine.
     """
     return {"ts": float(ts or 0),
             "type": tipo,
@@ -132,19 +132,19 @@ def make_event(ts, tipo, agent_uuid, subject="", detail=None,
             "severity": severity or "",
             "clock_offset": float(clock_offset or 0.0),
             "capture_id": capture_id,
-            # [C-157] Dois tempos por fato: ts e quando ocorreu (relogio do host
-            # que viu); observed_at, quando a ferramenta o observou (a captura,
-            # ou o heartbeat). Iguais quando o fato so existe na captura.
+            # [C-157] Two times per fact: ts is when it happened (clock of the host
+            # that saw it); observed_at, when the tool observed it (the capture,
+            # or the heartbeat). Equal when the fact only exists in the capture.
             "observed_at": float(observed_at) if observed_at is not None else float(ts or 0)}
 
 
 def event_fingerprint(evento):
     """
-    Identidade estavel do evento, para nao duplicar no reenvio.
+    Stable identity of the event, so it is not duplicated on resend.
 
-    Inclui o instante porque duas execucoes do mesmo comando em momentos
-    distintos sao eventos DIFERENTES; e justamente essa repeticao no tempo que a
-    correlacao usa para distinguir acao pontual de persistencia ativa.
+    Includes the instant because two runs of the same command at different
+    moments are DIFFERENT events; it is precisely this repetition in time that
+    correlation uses to tell a one-off action from active persistence.
     """
     base = "|".join([str(evento.get("ts")), evento.get("type", ""),
                      evento.get("agent_uuid", ""), evento.get("subject", "")])
@@ -153,12 +153,12 @@ def event_fingerprint(evento):
 
 def corrected_ts(evento):
     """
-    Instante corrigido pelo desvio de relogio do host.
+    Instant corrected by the host clock offset.
 
-    E o unico valor que pode ser usado para ordenar eventos de maquinas
-    diferentes. O instante bruto serve para o laudo daquele host; a ordem entre
-    hosts exige a correcao, senao 12 segundos de defasagem invertem a relacao
-    entre causa e efeito.
+    It is the only value that can be used to order events from different
+    machines. The raw instant serves the report of that host; ordering across
+    hosts requires the correction, otherwise 12 seconds of skew invert the relation
+    between cause and effect.
     """
     # "or 0": ts ou clock_offset None levantava TypeError (AUD-024B).
     return (float(evento.get("ts") or 0)
@@ -166,7 +166,7 @@ def corrected_ts(evento):
 
 
 class EventStore(object):
-    """Armazenamento dos eventos, ao lado das capturas."""
+    """Event storage, beside the captures."""
 
     def __init__(self, db_path):
         self.db_path = db_path
@@ -193,9 +193,9 @@ class EventStore(object):
                         capture_id INTEGER
                     )
                 """))
-                # A consulta dominante e "o que aconteceu nesta janela, em
-                # ordem", entre um ou varios hosts. O indice segue essa forma.
-                # [C-157] Instante em que o fato foi observado.
+                # The dominant query is "what happened in this window, in
+                # order", across one or several hosts. The index follows that shape.
+                # [C-157] Instant the fact was observed.
                 sqldb.adicionar_coluna(conn, "events", "observed_at", "REAL")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_ev_tempo "
                              "ON events(corrected_ts)")
@@ -208,12 +208,12 @@ class EventStore(object):
     # --------------------------------------------------------------------------
     def add(self, eventos):
         """
-        Grava eventos, ignorando os que ja existem.
+        Stores events, ignoring those that already exist.
 
-        A deduplicacao pela impressao digital permite reenvio sem cuidado
-        especial: a mesma captura processada duas vezes nao duplica a linha do
-        tempo, o que seria pior que perder um evento, porque inventaria
-        repeticao onde nao houve.
+        Deduplication by fingerprint allows resending without special
+        care: the same capture processed twice does not duplicate the
+        timeline, which would be worse than losing an event, because it would invent
+        repetition where there was none.
         """
         if not eventos:
             return 0
@@ -227,8 +227,8 @@ class EventStore(object):
                             "corrected_ts, type, agent_uuid, subject, detail, "
                             "severity, clock_offset, capture_id, observed_at) "
                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                            # Forma comum ao SQLite e ao PostgreSQL; era
-                            # INSERT OR IGNORE, que so o SQLite conhece.
+                            # A form shared by SQLite and PostgreSQL; it was
+                            # INSERT OR IGNORE, which only SQLite knows.
                             "ON CONFLICT DO NOTHING",
                             (event_fingerprint(ev), ev.get("ts"),
                              corrected_ts(ev), ev.get("type"),
@@ -238,11 +238,11 @@ class EventStore(object):
                              ev.get("clock_offset") or 0.0,
                              ev.get("capture_id"),
                              ev.get("observed_at", ev.get("ts"))))
-                        # cursor.rowcount, nao conn.total_changes: o segundo e
-                        # CUMULATIVO da conexao, entao depois do primeiro insert
-                        # ficava sempre verdadeiro e contava tambem os eventos
-                        # ignorados por duplicidade. O log vinha reportando
-                        # numero inflado desde o inicio.
+                        # cursor.rowcount, not conn.total_changes: the latter is
+                        # CUMULATIVE for the connection, so after the first insert
+                        # it was always true and also counted the events
+                        # ignored as duplicates. The log had been reporting an
+                        # inflated number from the start.
                         gravados += 1 if cur.rowcount else 0
                     except Exception:
                         continue
@@ -254,11 +254,11 @@ class EventStore(object):
     def timeline(self, inicio=None, fim=None, agent_uuid=None, limit=500,
                  capture_id=None):
         """
-        A linha do tempo: tudo que aconteceu, em ordem, de um ou de todos.
+        The timeline: everything that happened, in order, for one host or all.
 
-        Ordenada pelo instante CORRIGIDO, porque e o unico comparavel entre
-        maquinas. Sem filtro de agente, atravessa a lista de hosts, que e onde aparece o
-        encadeamento que uma maquina sozinha nao mostra.
+        Sorted by the CORRECTED instant, because it is the only one comparable across
+        machines. Without an agent filter, it crosses the hosts list, which is where the
+        chaining a single machine does not show appears.
         """
         sql = "SELECT * FROM events WHERE 1=1"
         params = []
@@ -271,24 +271,24 @@ class EventStore(object):
         if agent_uuid:
             sql += " AND agent_uuid = ?"
             params.append(agent_uuid)
-        # [F-258] Os eventos de UMA captura: e o "explodir" do calendario de
-        # capturas para a lista, a partir da captura escolhida.
+        # [F-258] The events of ONE capture: it is the "drill down" of the capture
+        # calendar into the list, from the chosen capture.
         if capture_id is not None:
             sql += " AND capture_id = ?"
             params.append(int(capture_id))
-        # Os mais RECENTES, apresentados em ordem crescente.
+        # The most RECENT ones, presented in ascending order.
         #
-        # A forma ingenua (ORDER BY ASC LIMIT n) devolve os mais ANTIGOS, e foi
-        # o que aconteceu: a tela dizia "os N mais recentes" e mostrava os
-        # processos do boot, de horas antes. O efeito para quem olhava era
-        # concluir que a captura nao pegara nada do que acabara de acontecer,
-        # quando os eventos estavam gravados o tempo todo. Pior ainda, a
-        # correlacao analisava essa mesma janela errada e por isso nunca
-        # encontrava nada.
+        # The naive form (ORDER BY ASC LIMIT n) returns the OLDEST, and that was
+        # what happened: the screen said "the N most recent" and showed the
+        # boot processes, from hours before. The effect for the viewer was to
+        # conclude the capture had caught nothing of what had just happened,
+        # when the events had been stored all along. Worse still, the
+        # correlation analyzed that same wrong window and so never
+        # found anything.
         #
-        # Seleciona-se descendente para pegar o fim da linha, e reordena-se
-        # ascendente para exibir, porque sequencia so se le do passado para o
-        # presente.
+        # It selects descending to take the end of the line, and reorders
+        # ascending to display, because a sequence is only read from past to
+        # present.
         sql += " ORDER BY corrected_ts DESC LIMIT ?"
         params.append(int(limit))
 
@@ -302,7 +302,7 @@ class EventStore(object):
                     except Exception:
                         item["detail"] = {}
                     saida.append(item)
-                # Volta a ordem cronologica para exibicao.
+                # Back to chronological order for display.
                 saida.reverse()
                 return saida
         except Exception as exc:
@@ -311,11 +311,11 @@ class EventStore(object):
 
     def daily_rows(self, inicio, fim, agent_uuid=None):
         """
-        [F-258] Eventos do periodo, so com o que o calendario de achados usa.
+        [F-258] Events of the period, with only what the findings calendar uses.
 
-        Sem limite de quantidade: o calendario agrega o mes inteiro, e cortar
-        por contagem faria dias inteiros sumirem justamente nos de mais
-        atividade. Por isso so as colunas leves, sem o detalhe.
+        No quantity limit: the calendar aggregates the whole month, and cutting
+        by count would make whole days vanish precisely on those with the most
+        activity. That is why only the light columns, without the detail.
         """
         sql = ("SELECT agent_uuid, type, severity, subject, corrected_ts, "
                "capture_id FROM events WHERE corrected_ts >= ? "
@@ -333,7 +333,7 @@ class EventStore(object):
             return []
 
     def stats(self):
-        """Quantos eventos, de que tipo, para o painel."""
+        """How many events, of which type, for the panel."""
         try:
             with closing(self._conn()) as conn:
                 total = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
@@ -342,42 +342,42 @@ class EventStore(object):
                         "SELECT type, COUNT(*) FROM events GROUP BY type"))
                 return {"total": total, "by_type": por_tipo}
         except Exception as exc:
-            # None, e nao 0: a tela dizia "0 eventos no total" com 21 na
-            # janela quando a consulta falhava (banco ilegivel em 2026-11-20).
+            # None, and not 0: the screen said "0 eventos no total" with 21 in the
+            # window when the query failed (unreadable database on 2026-11-20).
             LOG.error("Counting events failed: %s", exc)
             return {"total": None, "by_type": {}}
 
 
 # ------------------------------------------------------------------------------
-# EXTRACAO A PARTIR DO QUE JA SE COLETA
+# EXTRACTION FROM WHAT IS ALREADY COLLECTED
 # ------------------------------------------------------------------------------
 # ------------------------------------------------------------------------------
-# O QUE MERECE ESTAR NA LINHA DO TEMPO
+# WHAT DESERVES TO BE IN THE TIMELINE
 #
-# A captura guarda TUDO, e continua sendo a evidencia. A linha do tempo e uma
-# LEITURA dela, e leitura que inclui tudo nao le nada.
+# The capture keeps EVERYTHING, and is still the evidence. The timeline is a
+# READING of it, and a reading that includes everything reads nothing.
 #
-# Medido em uso: derivar um evento para cada processo de cada captura produziu
-# ~260 eventos por minuto num conjunto de quatro agentes, dominados por processos
-# efemeros do sistema (`head`, `sleep`, `sh`, milhares de execucoes distintas e
-# legitimas). Os artefatos do cenario de teste eram 0,2% do volume, e qualquer
-# janela de tempo os enterrava. A linha existia, funcionava, e era inutil.
+# Measured in use: deriving one event for each process of each capture produced
+# ~260 events per minute on a set of four agents, dominated by ephemeral
+# system processes (`head`, `sleep`, `sh`, thousands of distinct and
+# legitimate runs). The test scenario artifacts were 0.2% of the volume, and any
+# time window buried them. The timeline existed, worked, and was useless.
 #
-# O criterio abaixo NAO descarta informacao: o processo continua na captura,
-# assinado e completo. Ele decide o que entra na leitura temporal.
+# The criterion below does NOT discard information: the process stays in the capture,
+# signed and complete. It decides what enters the temporal reading.
 # ------------------------------------------------------------------------------
 CAMINHOS_NOTAVEIS = ("/tmp/", "/dev/shm/", "/var/tmp/", "/home/")
 
 
 def _merece_linha_do_tempo(proc):
     """
-    Se este processo diz algo sobre a sequencia dos acontecimentos.
+    Whether this process says something about the sequence of events.
 
-    Entra o que tem risco atribuido, o que carrega rotulo de contexto, o que
-    fala com a rede, e o que executa de diretorio gravavel. Fica de fora o
-    processo de sistema banal, que e a esmagadora maioria e nao informa nada
-    sobre ORDEM: saber que `sleep` rodou pela milesima vez nao ajuda a
-    reconstituir um incidente.
+    What gets in is whatever has an assigned risk, carries a context label,
+    talks to the network, or runs from a writable folder. Left out is the
+    mundane system process, which is the overwhelming majority and tells nothing
+    about ORDER: knowing that `sleep` ran for the thousandth time does not help
+    reconstruct an incident.
     """
     if (proc.get("anomaly_score") or 0) > 0:
         return True
@@ -392,8 +392,8 @@ def _merece_linha_do_tempo(proc):
 
 
 def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
-    """Uma entrada do bloco logs_do_host como evento da linha do tempo."""
-    # Mascara de novo no servidor: agente antigo manda a mensagem sem mascara.
+    """An entry of the logs_do_host block as a timeline event."""
+    # Masks again on the server: an old agent sends the message unmasked.
     from src.collectors.logs_do_host import mascarar
     if entrada.get("fonte") == "auditd":
         campos = dict((k, mascarar(v)) for k, v in (entrada.get("campos") or {}).items())
@@ -426,16 +426,16 @@ def _evento_de_log(entrada, agent_uuid, clock_offset, capture_id):
 
 def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     """
-    Deriva eventos de uma captura ja existente.
+    Derives events from an already existing capture.
 
-    Nada de novo e coletado: o que se faz e LER como sequencia o que ja estava
-    guardado como estado. Por isso o modelo pode ser introduzido sem tocar no
-    agente, e por isso capturas antigas tambem alimentam a linha do tempo.
+    Nothing new is collected: what happens is READING as a sequence what was already
+    stored as state. That is why the model can be introduced without touching the
+    agent, and why old captures also feed the timeline.
 
-    O inicio de um processo tem instante proprio (start_time) e portanto vira
-    evento com hora medida. Um achado nao tem instante proprio, entao herda o da
-    captura: e o momento em que passou a ser observado, e nao quando o artefato
-    surgiu, distincao que o painel precisa preservar para nao afirmar demais.
+    A process start has its own instant (start_time) and therefore becomes an
+    event with a measured time. A finding has no instant of its own, so it inherits the
+    capture one: it is the moment it started being observed, and not when the artifact
+    appeared, a distinction the panel must preserve so as not to assert too much.
     """
     eventos = []
     if not payload:
@@ -457,20 +457,20 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
             detail={"pid": proc.get("pid"), "ppid": proc.get("ppid"),
                     "user": proc.get("username"),
                     "score": proc.get("anomaly_score") or 0,
-                    # Os sinais por extenso viajam com o evento: a linha do tempo
-                    # exibe o motivo sem precisar reabrir a captura.
+                    # The signals in full travel with the event: the timeline
+                    # shows the reason without reopening the capture.
                     "signals": risk_summary(proc.get("anomaly_score"))},
-            # A severidade sai do NIVEL dos sinais presentes. O corte anterior
-            # (score >= 70) lia um campo de bits como magnitude e marcava como
-            # High todo processo defunto (128), enquanto um binario apagado
-            # executando de /dev/shm (8+2=10) entrava sem severidade alguma.
+            # Severity comes from the LEVEL of the present signals. The previous cut
+            # (score >= 70) read a bit field as a magnitude and marked as
+            # High every defunct process (128), while a deleted binary
+            # running from /dev/shm (8+2=10) went in with no severity at all.
             severity=(risk_level(proc.get("anomaly_score")) or ""),
             clock_offset=clock_offset, capture_id=capture_id))
 
-        # Instante da CAPTURA, em que a conexao foi vista. Ate 2026-11-23 a
-        # conexao entrava com o inicio do processo: a de um servico iniciado
-        # ha dias aparecia dias antes na linha do tempo (AUD-024B). O instante
-        # exato da conexao nao e coletado; o detalhe diz isso.
+        # Instant of the CAPTURE, when the connection was seen. Until 2026-11-23 the
+        # connection went in with the process start: that of a service started
+        # days before showed days earlier in the timeline (AUD-024B). The exact
+        # instant of the connection is not collected; the detail says so.
         for conexao in (proc.get("connections") or [])[:10]:
             eventos.append(make_event(
                 ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
@@ -478,8 +478,8 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
                         "observed_at_capture": True},
                 clock_offset=clock_offset, capture_id=capture_id))
 
-    # [C-155] Registros de fora da janela: cada um com o instante em que o
-    # kernel o viu. O que disparou escalada sai como Medium.
+    # [C-155] Records from outside the window: each one with the instant the
+    # kernel saw it. What triggered escalation comes out as Medium.
     bloco = payload.get("eventos_entre_capturas") or {}
     for reg in (bloco.get("registros") or [])[:2000]:
         if not isinstance(reg, dict) or not reg.get("ts"):
@@ -495,8 +495,8 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
             severity="Medium" if reg.get("gatilho") else "",
             clock_offset=clock_offset, capture_id=capture_id))
 
-    # Registros do journald e do auditd do intervalo da captura, cada um com o
-    # instante proprio.
+    # journald and auditd records of the capture interval, each one with its
+    # own instant.
     for entrada in ((payload.get("logs_do_host") or {}).get("entradas") or [])[:2000]:
         if isinstance(entrada, dict) and entrada.get("ts"):
             try:
@@ -516,23 +516,23 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
             severity=f.get("severity") or "",
             clock_offset=clock_offset, capture_id=capture_id))
 
-        # Um achado de PERSISTENCIA tambem e um evento de persistencia, e nao so
-        # um achado generico. Sem esta linha, a deteccao de persistencia
-        # (systemd, cron, ld.so.preload) so existia como finding.raised, e a
-        # regra de correlacao temporal que depende de EV_PERSISTENCE
-        # ("o cron surgiu logo depois do shell abrir") nunca tinha material para
-        # rodar em uso: o tipo de evento que ela le nao era gerado.
+        # A PERSISTENCE finding is also a persistence event, and not only
+        # a generic finding. Without this line, persistence detection
+        # (systemd, cron, ld.so.preload) only existed as finding.raised, and the
+        # temporal correlation rule that depends on EV_PERSISTENCE
+        # ("the cron showed up right after the shell opened") never had material to
+        # run in use: the event type it reads was not produced.
         #
-        # O instante do artefato, quando conhecido (mtime na evidencia), e mais
-        # preciso que o da captura: e quando o artefato foi criado, nao quando
-        # passou a ser observado. A regra de ordem se beneficia disso.
+        # The instant of the artifact, when known (mtime in the evidence), is more
+        # precise than that of the capture: it is when the artifact was created, not when
+        # it started being observed. The ordering rule benefits from that.
         if f.get("source") == "persistence":
             meta = (f.get("evidence") or {}).get("meta") or {}
             quando = meta.get("mtime") or ts_captura
             try:
                 quando = float(quando)
             except (TypeError, ValueError):
-                quando = ts_captura      # mtime ilegivel nao derruba a captura
+                quando = ts_captura      # an unreadable mtime does not bring the capture down
             eventos.append(make_event(
                 quando, EV_PERSISTENCE, agent_uuid,
                 subject=(f.get("target") or f.get("title") or "")[:300],
@@ -549,8 +549,8 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
                 "findings": len(payload.get("findings") or [])},
         clock_offset=clock_offset, capture_id=capture_id))
 
-    # [C-157] Tudo o que veio desta captura foi OBSERVADO no instante dela,
-    # mesmo o que ocorreu antes (os registros do kernel de fora da janela).
+    # [C-157] Everything that came from this capture was OBSERVED at its instant,
+    # even what happened before (the kernel records from outside the window).
     for ev in eventos:
         ev["observed_at"] = ts_captura
     return eventos

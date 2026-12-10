@@ -31,8 +31,8 @@ import os
 import json
 import time
 
-# A versao do coletor entra na cadeia de custodia; vem da FONTE UNICA para o
-# carimbo forense nao divergir do resto do produto (D-018).
+# The collector version enters the chain of custody; it comes from the SINGLE SOURCE so the
+# forensic stamp does not diverge from the rest of the product (D-018).
 from src.version import __version__
 import base64
 import hashlib
@@ -41,23 +41,23 @@ import platform
 
 LOG = logging.getLogger("Custody")
 
-# Digest de um encadeamento que ainda nao tem antecessor (primeira captura).
+# Digest of a chain that has no predecessor yet (first capture).
 GENESIS = "0" * 64
 
 
 def canonical_bytes(payload):
     """
-    Serializa o conteudo de forma canonica e reproduzivel.
+    Serializes the content in a canonical and reproducible way.
 
-    Duas execucoes sobre o mesmo dado precisam produzir exatamente os mesmos
-    bytes, senao o digest muda sem que a evidencia tenha mudado. Chaves
-    ordenadas, sem espacos superfluos e sem escapar caracteres nao-ASCII.
+    Two runs over the same data must produce exactly the same
+    bytes, otherwise the digest changes without the evidence having changed. Sorted
+    keys, no superfluous spaces and no escaping of non-ASCII characters.
 
-    O conteudo passa antes por uma normalizacao em JSON, o mesmo caminho que a
-    evidencia percorre ao ser cifrada e recuperada. Sem isso o digest calculado
-    na coleta nao bateria com o calculado apos descriptografar: em memoria as
-    chaves de processos sao inteiros e, ordenadas, dao 1, 2, 10; depois do JSON
-    viram texto e dao "1", "10", "2". Mesma evidencia, bytes diferentes.
+    The content first goes through a JSON normalization, the same path the
+    evidence goes through when encrypted and recovered. Without it the digest computed
+    at collection would not match the one computed after decrypting: in memory the
+    process keys are integers and, sorted, give 1, 2, 10; after JSON
+    they become text and give "1", "10", "2". Same evidence, different bytes.
     """
     normalized = json.loads(json.dumps(payload, default=str))
     return json.dumps(normalized, sort_keys=True, separators=(",", ":"),
@@ -65,15 +65,15 @@ def canonical_bytes(payload):
 
 
 def compute_digest(payload):
-    """SHA-256 do conteudo canonico, em hexadecimal."""
+    """SHA-256 of the canonical content, in hexadecimal."""
     return hashlib.sha256(canonical_bytes(payload)).hexdigest()
 
 
 def _boot_id():
     """
-    Identificador do boot atual. Amarra a captura a uma sessao especifica do
-    sistema: se o host reiniciou, capturas de antes e depois sao distinguiveis
-    mesmo com o relogio adulterado.
+    Identifier of the current boot. Ties the capture to a specific session of the
+    system: if the host rebooted, captures before and after are distinguishable
+    even with a tampered clock.
     """
     try:
         with open("/proc/sys/kernel/random/boot_id", "r") as handle:
@@ -83,7 +83,7 @@ def _boot_id():
 
 
 def _machine_id():
-    """Identidade estavel do host, independente de hostname (que muda)."""
+    """Stable host identity, independent of hostname (which changes)."""
     for path in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
         try:
             with open(path, "r") as handle:
@@ -99,21 +99,21 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
                  case_id="", operator="", signer=None,
                  key_fingerprint=None, key_event=None):
     """
-    Monta o registro de custodia de uma captura.
+    Builds the custody record of a capture.
 
-    PARAMETER payload: o conteudo capturado (dict), antes de cifrar.
-    PARAMETER agent_uuid: identidade do agente que coletou.
-    PARAMETER collector_version: versao do coletor, para reproduzir a analise.
-    PARAMETER previous_digest: digest da captura anterior deste agente; None na
-        primeira, que usa GENESIS.
-    PARAMETER case_id: numero do caso/procedimento, quando informado.
-    PARAMETER operator: quem conduziu a coleta.
-    PARAMETER signer: funcao que recebe bytes e devolve assinatura em bytes;
-        None produz um registro sem assinatura (ainda com digest e cadeia).
-    PARAMETER key_fingerprint: [C-158] impressao digital da chave que assina.
-    PARAMETER key_event: [C-158] como essa chave chegou aqui nesta execucao:
-        "existing", "migrated" ou "created". "created" e o unico que significa
-        descontinuidade da identidade, e por isso precisa estar escrito.
+    PARAMETER payload: the captured content (dict), before encrypting.
+    PARAMETER agent_uuid: identity of the agent that collected.
+    PARAMETER collector_version: collector version, to reproduce the analysis.
+    PARAMETER previous_digest: digest of the previous capture of this agent; None on the
+        first, which uses GENESIS.
+    PARAMETER case_id: case/procedure number, when given.
+    PARAMETER operator: who conducted the collection.
+    PARAMETER signer: function that receives bytes and returns a signature in bytes;
+        None produces a record without a signature (still with digest and chain).
+    PARAMETER key_fingerprint: [C-158] fingerprint of the signing key.
+    PARAMETER key_event: [C-158] how this key got here in this run:
+        "existing", "migrated" or "created". "created" is the only one that means
+        discontinuity of identity, and that is why it must be written.
     """
     digest = compute_digest(payload)
     prev = previous_digest or GENESIS
@@ -125,8 +125,8 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
         "algorithm": "sha256",
         "agent_uuid": agent_uuid,
         "collector_version": collector_version,
-        # Um instante so para os dois campos: duas leituras do relogio podiam
-        # cair em segundos diferentes (AUD-024B).
+        # A single instant for both fields: two clock reads could
+        # fall on different seconds (AUD-024B).
         "captured_at": agora,
         "captured_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                          time.gmtime(agora)),
@@ -135,25 +135,25 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
         "hostname": platform.node(),
         "case_id": case_id or "",
         "operator": operator or "",
-        # [C-158] Quem assinou, e por que e esta a chave.
+        # [C-158] Who signed, and why this is the key.
         #
-        # A impressao digital vai em TODA captura, e nao so quando muda: assim a
-        # troca aparece na propria peca, em vez de so aparecer para quem
-        # comparar assinaturas de capturas distintas, que e o trabalho que a
-        # parte contraria faz e nos nao.
+        # The fingerprint goes in EVERY capture, and not only when it changes: that way the
+        # change shows in the piece itself, instead of showing only to whoever
+        # compares signatures of different captures, which is the work the
+        # opposing party does and we do not.
         #
-        # O evento explica a descontinuidade quando ela existe. Uma chave nova
-        # nascendo e um fato legitimo (agente novo, primeira execucao); o que
-        # nao pode e nascer CALADA, porque ai o mesmo agente aparece assinando
-        # com duas chaves sem nada dizendo por que.
+        # The event explains the discontinuity when it exists. A new key
+        # being born is a legitimate fact (new agent, first run); what
+        # cannot happen is for it to be born SILENTLY, because then the same agent shows up signing
+        # with two keys with nothing saying why.
         "agent_key_fingerprint": key_fingerprint or None,
         "agent_key_event": key_event or None,
-        "timestamp_authority": None,  # reservado para carimbo RFC 3161
+        "timestamp_authority": None,  # reserved for the RFC 3161 stamp
     }
 
-    # A assinatura cobre o registro inteiro, nao apenas o digest do conteudo:
-    # assim os metadados de custodia (quem, quando, qual cadeia) tambem ficam
-    # protegidos contra alteracao.
+    # The signature covers the whole record, not only the content digest:
+    # that way the custody metadata (who, when, which chain) are also
+    # protected against change.
     if signer:
         try:
             signature = signer(canonical_bytes(record))
@@ -170,41 +170,41 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
 
 def caminhos_da_identidade(db, config):
     """
-    (privada, publica, legado) da identidade de assinatura do agente.
+    (private, public, legacy) of the agent signing identity.
 
-    Usada por build_for_capture e pelo envio da captura (outbox), que manda a
-    chave publica ao servidor: os dois leem o mesmo par, por uma regra so.
+    Used by build_for_capture and by the capture sending (outbox), which sends the
+    public key to the server: both read the same pair, by a single rule.
     """
     config = config or {}
     sec = config.get("security", {}) or {}
 
-    # [C-158] A identidade do agente e ESTADO, e mora onde o estado mora: ao
-    # lado do banco, junto do `.agent_id`. Antes ela era derivada do diretorio
-    # da chave do analista, que e CONFIGURACAO, e configuracao se recria: numa
-    # troca de diretorio de implantacao a chave desaparecia e uma nova nascia em
-    # silencio, enquanto o UUID, que mora ao lado do banco, sobrevivia.
+    # [C-158] The agent identity is STATE, and lives where state lives: next to
+    # the database, together with `.agent_id`. Before, it was derived from the folder
+    # of the analyst key, which is CONFIGURATION, and configuration gets recreated: on a
+    # deployment folder change the key disappeared and a new one was born
+    # silently, while the UUID, which lives next to the database, survived.
     #
-    # Era essa assimetria o defeito. O numero da identidade durava mais que a
-    # identidade, e quem fosse verificar a cadeia via o mesmo agente assinando
-    # com duas chaves diferentes, sem explicacao.
+    # That asymmetry was the defect. The identity number lasted longer than the
+    # identity, and whoever checked the chain saw the same agent signing
+    # with two different keys, with no explanation.
     #
-    # Um caminho declarado na configuracao continua mandando: quem escolheu onde
-    # a chave fica escolheu por algum motivo, e nao cabe a uma atualizacao mudar
-    # isso por conta propria.
-    # [C-158] De onde vem o diretorio de CONFIGURACAO, que e onde a chave do
-    # agente morava antes e de onde ela precisa ser herdada.
+    # A path declared in the configuration still rules: whoever chose where
+    # the key lives chose it for some reason, and it is not up to an update to change
+    # that on its own.
+    # [C-158] Where the CONFIGURATION folder comes from, which is where the agent key
+    # lived before and from where it must be inherited.
     #
-    # Derivar isso de `private_key_path` sozinho era um furo, achado ao preparar
-    # o laboratorio em 2026-09-18: essa e a chave do ANALISTA, e um agente
-    # corretamente enrijecido NAO a possui. Nesses hosts o caminho virava ".",
-    # relativo ao diretorio de trabalho do processo, a heranca nao encontrava
-    # nada e o agente gerava chave nova. Ou seja, o defeito que este item existe
-    # para evitar sobreviveria dentro da propria correcao, e justamente nos
-    # agentes mais bem configurados.
+    # Deriving this from `private_key_path` alone was a hole, found while preparing
+    # the lab on 2026-09-18: that is the ANALYST key, and a correctly
+    # hardened agent does NOT have it. On those hosts the path became ".",
+    # relative to the process working folder, inheritance found
+    # nothing and the agent generated a new key. That is, the defect this item exists
+    # to avoid would survive inside the fix itself, and precisely on the
+    # best configured agents.
     #
-    # A ordem abaixo vai do mais especifico ao mais generico, e termina na chave
-    # PUBLICA, que todo agente tem por definicao: sem ela ele nao consegue
-    # cifrar o que coleta.
+    # The order below goes from the most specific to the most generic, and ends at the
+    # PUBLIC key, which every agent has by definition: without it it cannot
+    # encrypt what it collects.
     base_conf = "."
     for chave in ("agent_private_key_path", "private_key_path",
                   "public_key_path"):
@@ -213,21 +213,21 @@ def caminhos_da_identidade(db, config):
             base_conf = caminho
             break
 
-    # estado_dir: com o PostgreSQL o db_path e um endereco, nao um arquivo.
+    # estado_dir: with PostgreSQL db_path is an address, not a file.
     base_estado = (getattr(db, "estado_dir", None)
                    or os.path.dirname(getattr(db, "db_path", "") or "")
                    or base_conf)
 
-    # O PAR mora junto, sempre.
+    # The PAIR always lives together.
     #
-    # Antes, cada metade era resolvida por conta propria: declarar so a privada
-    # deixava a publica no diretorio do banco, o par ficava partido em dois
-    # lugares, o codigo concluia que estava incompleto e GERAVA UMA CHAVE NOVA
-    # POR CIMA da que o operador tinha declarado. E o mesmo defeito da chave que
-    # some no deploy, chegando por outro caminho, e ele destroi a identidade que
-    # alguem escolheu preservar. Achado por teste em 2026-09-18.
+    # Before, each half was resolved on its own: declaring only the private one
+    # left the public one in the database folder, the pair was split between two
+    # places, the code concluded it was incomplete and GENERATED A NEW KEY
+    # ON TOP of the one the operator had declared. It is the same defect as the key that
+    # vanishes on deploy, arriving by another path, and it destroys the identity that
+    # someone chose to preserve. Found by a test on 2026-09-18.
     #
-    # Declarar uma metade fixa o diretorio das duas.
+    # Declaring one half fixes the folder of both.
     agent_priv = sec.get("agent_private_key_path")
     agent_pub = sec.get("agent_public_key_path")
     if agent_priv and not agent_pub:
@@ -240,9 +240,9 @@ def caminhos_da_identidade(db, config):
         agent_priv = os.path.join(base_estado, "agent_private_key.pem")
         agent_pub = os.path.join(base_estado, "agent_public_key.pem")
 
-    # De onde herdar, quando o destino ainda nao existe: o local antigo, dentro
-    # do diretorio de configuracao. Herdar e o que impede que a PROPRIA correcao
-    # produza a troca de chave que ela existe para evitar.
+    # Where to inherit from, when the destination does not exist yet: the old location, inside
+    # the configuration folder. Inheriting is what keeps the fix ITSELF from
+    # producing the key change it exists to avoid.
     legado = (os.path.join(base_conf, "agent_private_key.pem"),
               os.path.join(base_conf, "agent_public_key.pem"))
     return agent_priv, agent_pub, legado
@@ -250,22 +250,22 @@ def caminhos_da_identidade(db, config):
 
 def build_for_capture(db, config, payload, collector_version=None):
     """
-    Monta o registro de custodia de uma captura, resolvendo a identidade do
-    agente e o elo anterior a partir do banco e da configuracao.
+    Builds the custody record of a capture, resolving the agent identity
+    and the previous link from the database and the configuration.
 
-    Compartilhado por todos os modos que coletam (snapshot e daemon), para que
-    uma captura feita por um agente em uso tenha exatamente a mesma cadeia de
-    custodia de uma coleta pontual: perder a custodia justamente nas capturas
-    automaticas seria o pior dos casos.
+    Shared by every mode that collects (snapshot and daemon), so that
+    a capture taken by an agent in use has exactly the same chain of
+    custody as a one-off collection: losing custody precisely on the automatic
+    captures would be the worst case.
 
-    Nunca levanta: falhar aqui nao pode custar a captura, entao a coleta segue
-    sem assinatura e o problema fica registrado.
+    Never raises: failing here cannot cost the capture, so the collection goes on
+    without a signature and the problem is recorded.
     """
-    # Sem versao explicita, carimba a versao do produto (fonte unica).
+    # Without an explicit version, stamps the product version (single source).
     if collector_version is None:
         collector_version = __version__
 
-    # Importado aqui para manter este modulo utilizavel sem o backend de cripto.
+    # Imported here to keep this module usable without the crypto backend.
     from src.core.crypto import (ensure_agent_identity, agent_key_fingerprint,
                                  load_private_key, sign_bytes,
                                  IDENTITY_CREATED)
@@ -280,9 +280,9 @@ def build_for_capture(db, config, payload, collector_version=None):
                                           legacy_paths=legado)
         key_fp = agent_key_fingerprint(agent_pub)
         if key_event == IDENTITY_CREATED:
-            # Alto por escolha: uma identidade nova rompe a continuidade das
-            # assinaturas deste agente. Legitimo na primeira execucao, e sinal
-            # de que algo se perdeu em qualquer outra.
+            # High by choice: a new identity breaks the continuity of the
+            # signatures of this agent. Legitimate on the first run, and a sign
+            # that something was lost on any other.
             LOG.warning("New agent identity created (%s). Signatures before "
                         "this point were made with a different key; the "
                         "custody record states the change.", key_fp)
@@ -316,8 +316,8 @@ def build_for_capture(db, config, payload, collector_version=None):
 
 def verify_payload(payload, record):
     """
-    Confere se o conteudo ainda corresponde ao digest registrado.
-    Retorna True se integro, False se foi alterado.
+    Checks whether the content still matches the recorded digest.
+    Returns True if intact, False if it was changed.
     """
     if not record or "digest" not in record:
         return False
@@ -326,11 +326,11 @@ def verify_payload(payload, record):
 
 def verify_signature(record, verifier):
     """
-    Confere a assinatura do registro.
+    Checks the record signature.
 
-    PARAMETER verifier: funcao (bytes, bytes) -> bool, recebendo o conteudo
-        assinado e a assinatura.
-    Retorna None quando nao ha assinatura para verificar.
+    PARAMETER verifier: function (bytes, bytes) -> bool, receiving the signed
+        content and the signature.
+    Returns None when there is no signature to verify.
     """
     if not record or not record.get("signature"):
         return None
@@ -345,21 +345,21 @@ def verify_signature(record, verifier):
 
 def verify_chain(records):
     """
-    Valida uma serie de registros em ordem cronologica.
+    Validates a series of records in chronological order.
 
-    Cada registro precisa apontar para o digest do anterior. Se uma captura for
-    removida, reordenada ou substituida, o elo quebra e o indice do ponto de
-    ruptura e reportado.
+    Each record must point to the digest of the previous one. If a capture is
+    removed, reordered or replaced, the link breaks and the index of the
+    break point is reported.
 
-    Retorna (ok, problemas), onde problemas descreve cada quebra encontrada.
+    Returns (ok, problems), where problems describes each break found.
     """
     problems = []
     if not records:
         return True, problems
 
     for index, record in enumerate(records):
-        # Registro sem digest nao pode ser elo: dois seguidos sem digest
-        # passavam como cadeia integra (None == None), achado em 2026-11-20.
+        # A record without a digest cannot be a link: two in a row without a digest
+        # passed as an intact chain (None == None), found on 2026-11-20.
         if not record.get("digest"):
             problems.append("record %d has no digest" % index)
         expected = GENESIS if index == 0 else records[index - 1].get("digest")
@@ -374,22 +374,22 @@ def verify_chain(records):
 
 
 # ------------------------------------------------------------------------------
-# CONFERENCIA (C-171)
+# CHECK (C-171)
 # ------------------------------------------------------------------------------
-# Ate 2026-11-20 a cadeia era gerada e nunca conferida: verify_payload,
-# verify_signature e verify_chain existiam, tinham teste e nenhum chamador no
-# produto (referencia: o teste de conferencia do HexisForensics, criado quando se
-# descobriu que aquela ferramenta "selava e nunca conferia").
+# Until 2026-11-20 the chain was generated and never checked: verify_payload,
+# verify_signature and verify_chain existed, had tests and no caller in the
+# product (reference: the check test of HexisForensics, created when it was
+# found that that tool "sealed and never checked").
 #
-# O servidor confere o que ele tem como conferir. A assinatura nao entra: ela e
-# feita com a chave privada do AGENTE, e a chave publica correspondente nunca
-# chega ao servidor; so a impressao digital viaja. Dizer "assinatura conferida"
-# sem a chave seria afirmar o que nao foi medido, entao o resultado diz isso.
+# The server checks what it has a way to check. The signature does not go in: it is
+# made with the AGENT private key, and the matching public key never
+# reaches the server; only the fingerprint travels. Saying "signature checked"
+# without the key would assert what was not measured, so the result says so.
 ASSINATURA_NAO_CONFERIDA = ("nao conferida: o servidor nao tem a chave publica "
                             "do agente, so a impressao digital")
 
-# Estados da assinatura conferida no servidor (desde 2026-12-08, com a chave
-# publica de cada agente guardada em agent_signing_keys).
+# States of the signature checked on the server (since 2026-12-08, with the public
+# key of each agent kept in agent_signing_keys).
 SIG_VERIFICADA = "verified"
 SIG_INVALIDA = "invalid"
 SIG_CHAVE_DIVERGENTE = "key_mismatch"
@@ -407,16 +407,16 @@ TEXTO_DA_ASSINATURA = {
 
 def conferir_assinatura(registro, chave_cadastrada):
     """
-    Confere a assinatura rsa-pss-sha256 do registro com a chave publica
-    cadastrada do agente.
+    Checks the rsa-pss-sha256 signature of the record with the enrolled public key
+    of the agent.
 
-    A assinatura cobre o registro como o agente o gravou: os campos que o
-    servidor acrescenta depois (timestamp_authority, com o carimbo RFC 3161)
-    voltam ao valor original antes de canonicalizar.
+    The signature covers the record as the agent wrote it: the fields the
+    server adds later (timestamp_authority, with the RFC 3161 stamp)
+    go back to their original value before canonicalizing.
 
-    PARAMETER registro: custodia da captura (dict).
-    PARAMETER chave_cadastrada: {"pem", "impressao"} de ChavesDosAgentes, ou None.
-    Devolve {"signature_status", "impressao_verificada", "impressao_do_registro"}.
+    PARAMETER registro: custody of the capture (dict).
+    PARAMETER chave_cadastrada: {"pem", "impressao"} from ChavesDosAgentes, or None.
+    Returns {"signature_status", "impressao_verificada", "impressao_do_registro"}.
     """
     from src.core.carimbo_tempo import registro_do_agente
     registro = registro or {}
@@ -450,16 +450,16 @@ def conferir_assinatura(registro, chave_cadastrada):
 def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
                          assinatura=None):
     """
-    Confere uma captura recem-gravada contra a propria custodia e a anterior.
+    Checks a freshly stored capture against its own custody and the previous one.
 
-    PARAMETER registro: custodia da captura (dict) ou None.
-    PARAMETER conteudo: captura decifrada (dict) ou None, quando nao ha chave.
-    PARAMETER anterior: custodia da captura anterior do MESMO agente, ou None.
-    PARAMETER falha_decifragem: True quando o servidor TEM a chave e mesmo
-              assim nao conseguiu decifrar (pacote corrompido ou adulterado).
-    PARAMETER assinatura: resultado de conferir_assinatura, ou None quando o
-              servidor nao conferiu (texto antigo, ASSINATURA_NAO_CONFERIDA).
-    Devolve dict com conteudo, elo, chave, assinatura e a lista de problemas.
+    PARAMETER registro: custody of the capture (dict) or None.
+    PARAMETER conteudo: decrypted capture (dict) or None, when there is no key.
+    PARAMETER anterior: custody of the previous capture of the SAME agent, or None.
+    PARAMETER falha_decifragem: True when the server HAS the key and even
+              so could not decrypt (corrupted or tampered package).
+    PARAMETER assinatura: result of conferir_assinatura, or None when the
+              server did not check (old text, ASSINATURA_NAO_CONFERIDA).
+    Returns a dict with conteudo, elo, chave, assinatura and the list of problems.
     """
     problemas = []
     if not registro or not registro.get("digest"):
@@ -468,9 +468,9 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
                 "problemas": ["captura sem registro de custodia"],
                 "conferido_em": time.time()}
 
-    # Decifragem que falha com a chave presente nao e "sem chave": ate
-    # 2026-11-20 os dois casos davam o mesmo None e o pacote corrompido passava
-    # como "nao conferido", sem problema registrado.
+    # Decryption that fails with the key present is not "no key": until
+    # 2026-11-20 both cases gave the same None and the corrupted package passed
+    # as "not checked", with no problem recorded.
     if conteudo is None and falha_decifragem:
         estado_conteudo = "falha ao decifrar"
         problemas.append("o servidor tem a chave e nao conseguiu decifrar a "
@@ -483,10 +483,10 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
         estado_conteudo = "divergente"
         problemas.append("o conteudo nao corresponde ao digest registrado")
 
-    # GENESIS so vale como primeira captura quando o servidor nao guarda
-    # nenhuma anterior do agente. Com anterior guardada, e a cadeia reiniciada
-    # no meio da serie (banco local do agente apagado ou trocado), que a
-    # conferencia da serie acusa como ruptura; a ingestao passava como valida.
+    # GENESIS is only valid as the first capture when the server keeps
+    # no previous one of the agent. With a previous one stored, it is the chain restarted
+    # in the middle of the series (agent local database deleted or swapped), which the
+    # series check flags as a break; ingestion let it pass as valid.
     tem_anterior = bool(anterior and anterior.get("digest"))
     if registro.get("previous_digest") == GENESIS and not tem_anterior:
         estado_elo = "primeira captura"
@@ -533,15 +533,15 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
 
 def conferir_serie(registros):
     """
-    Confere a serie inteira de um agente, em ordem cronologica.
+    Checks the whole series of an agent, in chronological order.
 
-    Junta verify_chain (elos e digests) com a continuidade da chave. Usada pela
-    tela de conferencia sob demanda.
+    Combines verify_chain (links and digests) with key continuity. Used by the
+    on-demand check screen.
     """
     ok, problemas = verify_chain(registros)
-    # Compara com a ULTIMA impressao digital conhecida, nao so com o registro
-    # imediatamente anterior: um registro sem impressao no meio escondia a
-    # troca de chave entre o anterior a ele e o seguinte.
+    # Compares with the LAST known fingerprint, not only with the
+    # immediately previous record: a record without a fingerprint in the middle hid the
+    # key change between the one before it and the next.
     ant = None
     for i, registro in enumerate(registros or []):
         fp = registro.get("agent_key_fingerprint")
@@ -554,9 +554,9 @@ def conferir_serie(registros):
     return (not problemas), problemas
 
 
-# Rotulo curto e cor de cada estado, para a tela de custodia, a certidao e a
-# aba Coleta e Custodia. Desligado e pendente ficam neutros: ambiente isolado,
-# sem TSA, nunca aparece como problema.
+# Short label and color of each state, for the custody screen, the certificate and the
+# Collection and Custody tab. Off and pending stay neutral: an isolated environment,
+# with no TSA, never shows as a problem.
 ROTULO_DA_ASSINATURA = {
     SIG_VERIFICADA: ("conferida", "#6bcB77"),
     SIG_INVALIDA: ("invalida", "#ff4d4d"),
@@ -570,12 +570,12 @@ COR_DO_CARIMBO = {"valido": "#6bcB77", "invalido": "#ff4d4d", "erro": "#ffd166",
 
 def conferencia_viva(registro, chave_cadastrada, check=None):
     """
-    Assinatura e carimbo de uma captura conferidos AGORA, sem rede: a
-    assinatura contra a chave cadastrada hoje, e o token RFC 3161 contra o
-    registro (cobre exatamente este registro?). A assinatura da TSA sobre o
-    token, conferida na gravacao contra o ca_cert, vem do custody_check
-    quando a conferencia de agora nao tem como refaze-la.
-    Devolve {"assinatura": status, "carimbo": estado}.
+    Signature and stamp of a capture checked NOW, with no network: the
+    signature against the key enrolled today, and the RFC 3161 token against the
+    record (does it cover exactly this record?). The TSA signature over the
+    token, checked at storage time against ca_cert, comes from custody_check
+    when the check now has no way to redo it.
+    Returns {"assinatura": status, "carimbo": estado}.
     """
     from src.core import carimbo_tempo as ct
     sig = conferir_assinatura(registro, chave_cadastrada)["signature_status"]

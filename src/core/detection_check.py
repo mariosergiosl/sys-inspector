@@ -2,22 +2,22 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/detection_check.py
-# DESCRIPTION: Afere o termometro: compara o que o cenario GEROU com o que a
-#              captura ENXERGOU.
+# DESCRIPTION: Calibrates the gauge: compares what the scenario PRODUCED with what the
+#              capture SAW.
 #
-# WHY:         O chaos_maker e o instrumento com que se mede se a deteccao
-#              funciona. Um instrumento que nunca e aferido nao mede nada: se um
-#              artefato deixa de ser detectado, o resultado continua parecendo
-#              normal, e a conclusao errada e indistinguivel da certa.
+# WHY:         The chaos_maker is the instrument that measures whether detection
+#              works. An instrument that is never calibrated measures nothing: if an
+#              artifact stops being detected, the result still looks
+#              normal, and the wrong conclusion is indistinguishable from the right one.
 #
-#              A conferencia precisa comparar contra a REALIDADE do host, e nao
-#              contra o que o script diz ter feito. Um modulo do cenario pode
-#              pular por falta de ferramenta (gcc, podman) e isso e legitimo; o
-#              que nao pode e um artefato existir no host e a captura nao ve-lo.
-#              Sao situacoes diferentes e o relatorio as separa, porque tratar
-#              as duas como falha esconderia a unica que importa.
+#              The check must compare against the host REALITY, and not
+#              against what the script says it did. A scenario module may
+#              skip for lack of a tool (gcc, podman) and that is legitimate; what
+#              cannot happen is an artifact existing on the host and the capture not seeing it.
+#              They are different situations and the report separates them, because treating
+#              both as failure would hide the only one that matters.
 #
-# NOTES:       Compativel com Python 3.6. So leitura.
+# NOTES:       Compatible with Python 3.6. Read-only.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -26,10 +26,10 @@ import logging
 
 LOG = logging.getLogger("DetectionCheck")
 
-# Artefatos que o cenario cria, com o rotulo que a captura deveria atribuir a
-# cada um. O rotulo vazio significa que basta o processo ser visto: nem todo
-# artefato existe para disparar um sinal especifico, alguns existem para gerar
-# carga ou ruido.
+# Artifacts the scenario creates, with the label the capture should assign to
+# each one. An empty label means it is enough for the process to be seen: not every
+# artifact exists to trigger a specific signal, some exist to produce
+# load or noise.
 ARTEFATOS = (
     ("artifact_net.py", "", "trafego TCP/UDP/DNS"),
     ("artifact_fw.py", "", "conexoes bloqueadas por firewall"),
@@ -42,15 +42,15 @@ ARTEFATOS = (
     ("kryptominer", "MINER", "assinatura de mineracao"),
     ("fake_edr", "EDR/AV", "processo que se apresenta como seguranca"),
     ("victim_loader", "", "processo congelado pelo falso EDR"),
-    # [F-436] Sete sondas de baixa frequencia (MODULE 7.8 do cenario).
+    # [F-436] Seven low-frequency probes (MODULE 7.8 of the scenario).
     ("probe_f436_execveat", "EXECVEAT", "execucao por descritor (memfd)", ""),
     ("probe_f436_kexec_file", "KEXEC_LOAD", "kexec_file_load de kernel do cenario", ""),
     ("probe_f436_setuid", "SETID_BIT", "bit setuid em arquivo do cenario", ""),
     ("probe_f436_uring_uffd", "KERNEL_PRIMITIVE", "io_uring e userfaultfd", ""),
     ("probe_f436_vm_writev", "MEM_ACCESS", "escrita na memoria de outro processo", ""),
-    # [F-279, F-071] Tecnicas do catalogo Atomic Red Team (MODULE 7.9),
-    # escritas no cenario, sem rodar os YAML do Atomic (D-036). A tecnica
-    # esperada e conferida nos ACHADOS da captura, alem da marca.
+    # [F-279, F-071] Techniques of the Atomic Red Team catalogue (MODULE 7.9),
+    # written into the scenario, without running the Atomic YAML (D-036). The expected
+    # technique is checked in the capture FINDINGS, besides the mark.
     ("atomic_t1059_004_shell_reverso", "", "shell reverso para ouvinte local", "T1059.004"),
     ("atomic_t1548_001_setuid", "SETID_BIT", "setuid numa copia propria", "T1548.001"),
     ("si_chaos_renomeado", "", "utilitario renomeado (cp de /bin/sleep)", "T1036.003"),
@@ -61,31 +61,31 @@ ARTEFATOS = (
      "T1552.004"),
 )
 
-# Modulos que dependem de ferramenta externa. Ausente a ferramenta, o cenario
-# pula o modulo e a ausencia do artefato NAO e falha de deteccao.
+# Modules that depend on an external tool. With the tool missing, the scenario
+# skips the module and the absence of the artifact is NOT a detection failure.
 DEPENDENCIAS = {
     "artifact_unsafe.py": "gcc",
     "fake_edr": "gcc",
     "victim_loader": "gcc",
 }
 
-# Estados possiveis de cada artefato na conferencia.
-OK = "ok"                    # existe no host e a captura viu
-NAO_GERADO = "nao_gerado"    # nem o host tem: modulo pulado, nao e falha
-NAO_VISTO = "nao_visto"      # existe no host e a captura NAO viu: FALHA
-SEM_ROTULO = "sem_rotulo"    # a captura viu, mas nao atribuiu o sinal esperado
+# Possible states of each artifact in the check.
+OK = "ok"                    # exists on the host and the capture saw it
+NAO_GERADO = "nao_gerado"    # not even the host has it: skipped module, not a failure
+NAO_VISTO = "nao_visto"      # exists on the host and the capture did NOT see it: FAILURE
+SEM_ROTULO = "sem_rotulo"    # the capture saw it, but did not assign the expected signal
 
 
 def available_tools(candidatas=None):
     """
-    Quais ferramentas exigidas pelo cenario existem neste host.
+    Which tools required by the scenario exist on this host.
 
-    E o que permite dizer se um artefato faltou porque o modulo nao pode rodar
-    ou porque simplesmente nao estava em execucao. Sem isso o relatorio atribui
-    a ausencia a uma causa que pode nao ser a verdadeira.
+    It is what allows saying whether an artifact was missing because the module could not run
+    or because it simply was not running. Without it the report assigns
+    the absence to a cause that may not be the true one.
     """
-    # shutil.which: o shell por ferramenta nao tinha timeout e interpolava o
-    # nome na linha de comando (AUD-024B).
+    # shutil.which: the shell per tool had no timeout and interpolated the
+    # name into the command line (AUD-024B).
     import shutil
     presentes = set()
     for ferramenta in (candidatas or set(DEPENDENCIAS.values())):
@@ -95,15 +95,15 @@ def available_tools(candidatas=None):
 
 
 def _artefato(item):
-    """(nome, marca, descricao, tecnica) de uma linha de ARTEFATOS (3 ou 4 campos)."""
+    """(name, mark, description, technique) of an ARTEFATOS row (3 or 4 fields)."""
     nome, rotulo, descricao = item[:3]
     return nome, rotulo, descricao, (item[3] if len(item) > 3 else "")
 
 
 def _descendentes(pid, arvore):
     """
-    [UX-043] PIDs dos processos filhos e netos de pid na arvore capturada.
-    O shell reverso do cenario e o /bin/sh aberto pelo script, nao o script.
+    [UX-043] PIDs of the children and grandchildren of pid in the captured tree.
+    The scenario reverse shell is the /bin/sh opened by the script, not the script.
     """
     filhos = {}
     for p, dados in (arvore or {}).items():
@@ -120,8 +120,8 @@ def _descendentes(pid, arvore):
 
 def _tecnica_vista(tecnica, pid, nome, achados, arvore=None):
     """
-    [F-069] Algum achado da captura com a tecnica esperada e ligado ao
-    artefato: pelo nome, pelo pid ou pelo pid de um descendente (UX-043).
+    [F-069] Some capture finding with the expected technique and tied to the
+    artifact: by name, by pid or by the pid of a descendant (UX-043).
     """
     import json
     pids = [pid] if pid is not None else []
@@ -138,8 +138,8 @@ def _tecnica_vista(tecnica, pid, nome, achados, arvore=None):
 
 def _pid_no_achado(achado, pid):
     """
-    [AUD-138] O pid aparece no achado como valor (evidence.pid, related_pids
-    ou "pid N" no alvo), e nao como pedaco de outro numero: 12 nao casa 1234.
+    [AUD-138] The pid shows in the finding as a value (evidence.pid, related_pids
+    or "pid N" in the target), and not as a piece of another number: 12 does not match 1234.
     """
     import re
     alvo = str(pid)
@@ -153,21 +153,21 @@ def _pid_no_achado(achado, pid):
 
 def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achados=None):
     """
-    Compara a realidade do host com o que a captura registrou.
+    Compares the host reality with what the capture recorded.
 
-    PARAMETER processos_do_host: texto com a listagem de processos do sistema
-                                 (a saida de `ps -eo pid,args`), usada como
-                                 verdade de referencia.
-    PARAMETER arvore_capturada: dict pid -> dados do processo, como a captura
-                                produziu.
-    PARAMETER ferramentas: conjunto de ferramentas presentes no host. Sem ele, a
-                           ausencia de um artefato compilado e atribuida a falta
-                           da ferramenta mesmo quando ela existe, o que aponta a
-                           causa errada.
+    PARAMETER processos_do_host: text with the system process listing
+                                 (the output of `ps -eo pid,args`), used as the
+                                 reference truth.
+    PARAMETER arvore_capturada: dict pid -> process data, as the capture
+                                produced it.
+    PARAMETER ferramentas: set of tools present on the host. Without it, the
+                           absence of a compiled artifact is assigned to the lack
+                           of the tool even when it exists, which points to the
+                           wrong cause.
 
-    Retorna a lista de resultados por artefato e um resumo. Falha e apenas
-    NAO_VISTO e SEM_ROTULO: sao os casos em que o host tem o artefato e a
-    ferramenta nao o representa corretamente.
+    Returns the list of results per artifact and a summary. Failure is only
+    NAO_VISTO and SEM_ROTULO: they are the cases where the host has the artifact and the
+    tool does not represent it correctly.
     """
     resultados = []
 
@@ -181,8 +181,8 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achad
                 visto, pid_visto = dados, pid
                 break
 
-        # [UX-043] faltou: o que a captura nao trouxe ("marca", "tecnica" ou os
-        # dois), para a tela dizer o que esperava em vez de "(esperava )".
+        # [UX-043] faltou: what the capture did not bring ("marca", "tecnica" or
+        # both), so the screen says what it expected instead of "(esperava )".
         faltou = []
         if not no_host:
             estado = NAO_GERADO
@@ -193,7 +193,7 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achad
                 faltou.append("marca")
             if tecnica and achados is not None and not _tecnica_vista(
                     tecnica, pid_visto, nome, achados, arvore_capturada):
-                # [F-069] A marca existe, mas o achado com a tecnica esperada nao.
+                # [F-069] The mark exists, but the finding with the expected technique does not.
                 faltou.append("tecnica")
             estado = SEM_ROTULO if faltou else OK
 
@@ -228,12 +228,12 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achad
 
 def o_que_faltou(r, idioma=None):
     """
-    [UX-043] Texto do que a captura nao trouxe para um artefato visto: a
-    marca no processo, o achado com a tecnica ATT&CK, ou os dois.
+    [UX-043] Text of what the capture did not bring for a seen artifact: the
+    mark on the process, the finding with the ATT&CK technique, or both.
     """
     from src.core.i18n import t
     faltou = r.get("faltou")
-    if faltou is None:  # resultado gravado antes do campo existir
+    if faltou is None:  # result stored before the field existed
         faltou = ["marca"] if r.get("expected_label") else ["tecnica"]
     partes = []
     if "marca" in faltou and r.get("expected_label"):
@@ -245,7 +245,7 @@ def o_que_faltou(r, idioma=None):
 
 
 def format_report(conferencia):
-    """Relatorio em texto, para rodar por ssh sem depender de interface."""
+    """Text report, to run over ssh without depending on an interface."""
     linhas = ["%-22s %-12s %-10s %s" % ("ARTEFATO", "ESTADO", "SINAL", "OBSERVACAO")]
     simbolos = {OK: "ok", NAO_GERADO: "nao gerado", NAO_VISTO: "NAO VISTO",
                 SEM_ROTULO: "SEM SINAL"}

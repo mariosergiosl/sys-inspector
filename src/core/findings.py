@@ -19,7 +19,7 @@ import hashlib
 
 
 # ------------------------------------------------------------------------------
-# SEVERITY SCALE (unica para todo o produto)
+# SEVERITY SCALE (single for the whole product)
 # ------------------------------------------------------------------------------
 SEV_INFO = "Info"
 SEV_LOW = "Low"
@@ -27,7 +27,7 @@ SEV_MEDIUM = "Medium"
 SEV_HIGH = "High"
 SEV_CRITICAL = "Critical"
 
-# Ordem para ranqueamento/ordenacao (maior = mais grave).
+# Order for ranking/sorting (higher = more severe).
 SEVERITY_ORDER = {
     SEV_INFO: 0,
     SEV_LOW: 1,
@@ -38,23 +38,23 @@ SEVERITY_ORDER = {
 
 
 # ------------------------------------------------------------------------------
-# SOURCES (quem produziu o achado; exibido na interface)
+# SOURCES (who produced the finding; shown in the interface)
 # ------------------------------------------------------------------------------
-SRC_EBPF = "ebpf"                 # heuristicas de runtime via probes eBPF
-SRC_PERSISTENCE = "persistence"   # enumeracao de mecanismos de persistencia
-SRC_INTEGRITY = "integrity"       # verificacao de integridade (rpm -Va, hashes)
-SRC_SCAP = "scap"                 # OpenSCAP/OVAL/XCCDF (futuro)
-SRC_HEURISTIC = "heuristic"       # regras locais genericas
+SRC_EBPF = "ebpf"                 # runtime heuristics through eBPF probes
+SRC_PERSISTENCE = "persistence"   # enumeration of persistence mechanisms
+SRC_INTEGRITY = "integrity"       # integrity check (rpm -Va, hashes)
+SRC_SCAP = "scap"                 # OpenSCAP/OVAL/XCCDF (future)
+SRC_HEURISTIC = "heuristic"       # generic local rules
 
 
 # ------------------------------------------------------------------------------
-# CONFIDENCE (quao seguro e o achado; honestidade pericial, D-022)
+# CONFIDENCE (how sure the finding is; forensic honesty, D-022)
 # ------------------------------------------------------------------------------
-# Separa fato de indicio de hipotese, para o laudo nao apresentar heuristica como
-# verdade. E o direcionamento "confianca" do contrato de resposta do achado.
-CONF_CONFIRMED = "confirmed"   # fato verificado (o objeto existe, foi lido)
-CONF_PROBABLE = "probable"     # forte indicio, coerente, mas nao confirmado
-CONF_HEURISTIC = "heuristic"   # regra local; admite falso positivo conhecido
+# Separates fact from indication from hypothesis, so the report does not present a heuristic as
+# truth. It is the "confidence" next step of the finding answer contract.
+CONF_CONFIRMED = "confirmed"   # verified fact (the object exists, was read)
+CONF_PROBABLE = "probable"     # strong indication, coherent, but not confirmed
+CONF_HEURISTIC = "heuristic"   # local rule; admits a known false positive
 
 CONFIDENCE_ORDER = {
     CONF_HEURISTIC: 0,
@@ -62,7 +62,7 @@ CONFIDENCE_ORDER = {
     CONF_CONFIRMED: 2,
 }
 
-# Rotulo em PT para a interface (o codigo/dado fica em ingles).
+# Portuguese label for the interface (the code/data stays in English).
 CONFIDENCE_LABELS = {
     CONF_CONFIRMED: "confirmado",
     CONF_PROBABLE: "provavel",
@@ -71,15 +71,15 @@ CONFIDENCE_LABELS = {
 
 
 # ------------------------------------------------------------------------------
-# CUSTODY (o que foi preservado do artefato; forense-first, D-022)
+# CUSTODY (what was preserved of the artifact; forensic-first, D-022)
 # ------------------------------------------------------------------------------
-# Declara o quanto da evidencia foi de fato retido. Hoje a ferramenta coleta so
-# metadado; hash e copia do artefato entram no roadmap. O campo existe para o
-# laudo dizer a verdade sobre o que tem em maos, em vez de deixar o leitor supor.
-CUSTODY_NONE = "none"          # nada preservado (ex.: achado de runtime sem arquivo)
-CUSTODY_METADATA = "metadata"  # so metadado (mtime, tamanho, dono) -- estado atual
-CUSTODY_HASH = "hash"          # metadado + hash do conteudo do artefato
-CUSTODY_FULL = "full"          # metadado + hash + copia preservada do artefato
+# Declares how much of the evidence was actually retained. Originally the tool collected only
+# metadata; hash and copy of the artifact were on the roadmap. The field exists so the
+# report tells the truth about what it has in hand, instead of letting the reader assume.
+CUSTODY_NONE = "none"          # nothing preserved (e.g. a runtime finding with no file)
+CUSTODY_METADATA = "metadata"  # metadata only (mtime, size, owner)
+CUSTODY_HASH = "hash"          # metadata + hash of the artifact content
+CUSTODY_FULL = "full"          # metadata + hash + preserved copy of the artifact
 
 CUSTODY_ORDER = {
     CUSTODY_NONE: 0,
@@ -97,39 +97,39 @@ CUSTODY_LABELS = {
 
 
 # ------------------------------------------------------------------------------
-# REFERRAL / ENCAMINHAMENTO PARA ANALISE (C-044, decisoes D-028 e D-032)
+# REFERRAL FOR ANALYSIS (C-044, decisions D-028 and D-032)
 # ------------------------------------------------------------------------------
-# O campo que impede a fronteira de escopo de virar omissao.
+# The field that keeps the scope boundary from becoming an omission.
 #
-# A D-032 fixou que esta ferramenta coleta o suficiente para IDENTIFICAR e
-# DIRECIONAR, e nao a massa que PROVA: nada de gigabytes de memoria ou de
-# trafego. Essa e uma decisao de produto defensavel, mas ela so e honesta se
-# vier acompanhada da outra metade -- dizer quem termina o servico. Uma
-# ferramenta que decide deliberadamente nao trazer a prova contrai a obrigacao
-# de apontar onde ela esta.
+# D-032 set that this tool collects enough to IDENTIFY and
+# DIRECT, and not the mass that PROVES: no gigabytes of memory or of
+# traffic. That is a defensible product decision, but it is only honest if
+# it comes with the other half: saying who finishes the job. A
+# tool that deliberately decides not to bring the proof takes on the obligation
+# of pointing to where it is.
 #
-# Por que nao serve o campo `recommendation` que ja existia: ele fala com o
-# OPERADOR dos hosts, que age no host (contenha, isole, remova), e e prosa livre.
-# O encaminhamento fala com quem trabalha FORA dos hosts, e precisa ser
-# estruturado para que a proxima ferramenta receba um objeto, e nao um paragrafo.
+# Why the `recommendation` field that already existed does not serve: it speaks to the
+# OPERATOR of the hosts, who acts on the host (contain, isolate, remove), and it is free prose.
+# The referral speaks to whoever works OUTSIDE the hosts, and needs to be
+# structured so the next tool receives an object, and not a paragraph.
 #
-# As tres perguntas, e por que sao exatamente estas tres:
-#   analysis -> QUE analise conclui o que este achado nao conclui
-#   reason   -> POR QUE este achado especifico a motiva (sem isto o
-#               encaminhamento vira boilerplate colado em todo achado)
-#   object   -> QUAL o objeto, com precisao suficiente para ser buscado depois
-#               (pid, regiao de memoria, caminho de arquivo, host)
+# The three questions, and why they are exactly these three:
+#   analysis -> WHICH analysis concludes what this finding does not conclude
+#   reason   -> WHY this specific finding motivates it (without this the
+#               referral becomes boilerplate pasted into every finding)
+#   object   -> WHICH object, precisely enough to be looked up later
+#               (pid, memory region, file path, host)
 REFERRAL_CAMPOS = ("analysis", "reason", "object")
 
 
 def make_referral(analysis, reason, obj):
     """
-    Monta um encaminhamento para analise.
+    Builds a referral for analysis.
 
-    Os tres campos sao OBRIGATORIOS juntos: um encaminhamento que diz a analise
-    e nao diz o objeto nao encaminha nada, so recomenda genericamente. Devolve
-    dict vazio se algum faltar, para o laudo poder distinguir "nao encaminhado"
-    de "encaminhado pela metade" (D-020).
+    The three fields are REQUIRED together: a referral that names the analysis
+    and does not name the object refers nothing, it only recommends generically. Returns an
+    empty dict if any is missing, so the report can tell "not referred"
+    from "half referred" (D-020).
     """
     if not (analysis and reason and obj):
         return {}
@@ -138,20 +138,20 @@ def make_referral(analysis, reason, obj):
 
 
 def has_referral(referral):
-    """Se um achado de fato declara encaminhamento (os tres campos presentes)."""
+    """Whether a finding actually declares a referral (the three fields present)."""
     return (isinstance(referral, dict)
             and all(referral.get(c) for c in REFERRAL_CAMPOS))
 
 
 def confidence_label(confidence):
-    """Rotulo PT de um nivel de confianca, ou vazio se nao declarado."""
+    """Portuguese label of a confidence level, or empty if not declared."""
     return CONFIDENCE_LABELS.get(confidence, "")
 
 
 def custody_level(custody):
     """
-    Nivel de custodia de um achado (dict de custodia). Devolve CUSTODY_NONE
-    quando nada foi declarado, nunca None: ausencia de custodia e uma resposta.
+    Custody level of a finding (custody dict). Returns CUSTODY_NONE
+    when nothing was declared, never None: absence of custody is an answer.
     """
     if isinstance(custody, dict):
         level = custody.get("level")
@@ -161,18 +161,18 @@ def custody_level(custody):
 
 
 def custody_label(custody):
-    """Rotulo PT do nivel de custodia de um achado."""
+    """Portuguese label of the custody level of a finding."""
     return CUSTODY_LABELS.get(custody_level(custody), CUSTODY_LABELS[CUSTODY_NONE])
 
 
 class Finding(object):
     """
-    Unidade normalizada de achado.
+    Normalized finding unit.
 
-    Um Finding responde: o que foi encontrado, quao grave e, quem encontrou
-    (source), onde (target) e qual a evidencia bruta que sustenta a conclusao.
-    A evidencia e mantida junto do achado para a cadeia de custodia: o analista
-    deve conseguir refazer o raciocinio sem confiar apenas no rotulo.
+    A Finding answers: what was found, how severe it is, who found it
+    (source), where (target) and which raw evidence supports the conclusion.
+    The evidence is kept with the finding for the chain of custody: the analyst
+    must be able to redo the reasoning without trusting only the label.
     """
 
     def __init__(self, title, severity, source, category=None, target=None,
@@ -180,23 +180,23 @@ class Finding(object):
                  references=None, recommendation=None,
                  confidence=None, custody=None, referral=None):
         """
-        PARAMETER title: resumo curto do achado (aparece na lista).
-        PARAMETER severity: um dos SEV_* (escala unica do produto).
-        PARAMETER source: um dos SRC_* (quem produziu; visivel na interface).
-        PARAMETER category: agrupamento logico (ex.: "persistence", "network").
-        PARAMETER target: objeto afetado (caminho de arquivo, PID, unit, usuario).
-        PARAMETER description: explicacao do porque isso importa.
-        PARAMETER evidence: dict com a prova bruta (conteudo, mtime, hash, etc.).
-        PARAMETER technique: tecnica MITRE ATT&CK (ex.: "T1053.003").
-        PARAMETER references: lista de referencias (CVE/CWE/controle/URL).
-        PARAMETER recommendation: acao sugerida ao responder o incidente.
-        PARAMETER confidence: um dos CONF_* (quao seguro e o achado). None quando
-                  o coletor ainda nao declarou; a interface trata como nao dito.
-        PARAMETER custody: dict de custodia {"level": CUSTODY_*, "sha256": ...,
-                  "copy_path": ...}. Declara o que foi preservado do artefato.
-        PARAMETER referral: dict de encaminhamento para analise (ver make_referral),
-                  com analysis/reason/object. Vazio quando o achado se conclui
-                  dentro do alcance dos hosts, e isso tambem e uma resposta.
+        PARAMETER title: short summary of the finding (shows in the list).
+        PARAMETER severity: one of SEV_* (the single product scale).
+        PARAMETER source: one of SRC_* (who produced it; visible in the interface).
+        PARAMETER category: logical grouping (e.g. "persistence", "network").
+        PARAMETER target: affected object (file path, PID, unit, user).
+        PARAMETER description: explanation of why this matters.
+        PARAMETER evidence: dict with the raw proof (content, mtime, hash, etc.).
+        PARAMETER technique: MITRE ATT&CK technique (e.g. "T1053.003").
+        PARAMETER references: list of references (CVE/CWE/control/URL).
+        PARAMETER recommendation: suggested action when responding to the incident.
+        PARAMETER confidence: one of CONF_* (how sure the finding is). None when
+                  the collector has not declared it yet; the interface treats it as unstated.
+        PARAMETER custody: custody dict {"level": CUSTODY_*, "sha256": ...,
+                  "copy_path": ...}. Declares what was preserved of the artifact.
+        PARAMETER referral: referral-for-analysis dict (see make_referral),
+                  with analysis/reason/object. Empty when the finding concludes
+                  within the reach of the hosts, and that is an answer too.
         """
         self.title = title
         self.severity = severity if severity in SEVERITY_ORDER else SEV_INFO
@@ -210,18 +210,18 @@ class Finding(object):
         self.recommendation = recommendation or ""
         self.confidence = confidence if confidence in CONFIDENCE_ORDER else None
         self.custody = custody if isinstance(custody, dict) else {}
-        # So encaminhamento completo entra, e so com os tres campos em texto:
-        # um dict qualquer passava inteiro e o laudo o tratava como
-        # encaminhamento (AUD-024B, D-020).
+        # Only a complete referral gets in, and only with the three fields as text:
+        # any dict used to pass whole and the report treated it as a
+        # referral (AUD-024B, D-020).
         self.referral = (dict((c, str(referral[c])) for c in REFERRAL_CAMPOS)
                          if has_referral(referral) else {})
 
     @property
     def fingerprint(self):
         """
-        Identificador estavel do achado, usado para deduplicar entre capturas
-        e correlacionar o mesmo achado em varios agentes. Baseado nos campos
-        que definem a identidade (nao inclui a evidencia, que pode variar).
+        Stable identifier of the finding, used to deduplicate across captures
+        and correlate the same finding on several agents. Based on the fields
+        that define identity (does not include the evidence, which may vary).
         """
         raw = "|".join([str(self.source), str(self.category),
                         str(self.title), str(self.target)])
@@ -229,11 +229,11 @@ class Finding(object):
 
     @property
     def rank(self):
-        """Peso numerico da severidade, para ordenar do mais grave ao menos."""
+        """Numeric weight of the severity, to sort from most to least severe."""
         return SEVERITY_ORDER.get(self.severity, 0)
 
     def to_dict(self):
-        """Serializa o achado para o payload da captura (JSON-friendly)."""
+        """Serializes the finding for the capture payload (JSON-friendly)."""
         return {
             "fingerprint": self.fingerprint,
             "title": self.title,
@@ -250,8 +250,8 @@ class Finding(object):
             "confidence": self.confidence,
             "custody": self.custody,
             "referral": self.referral,
-            # [F-480] Molde e partes de titulo e descricao, quando o coletor os
-            # grava: a tela monta o texto no idioma do pedido.
+            # [F-480] Template and parts of title and description, when the collector
+            # stores them: the screen builds the text in the request language.
             **({"textos": self.textos} if getattr(self, "textos", None) else {}),
         }
 
@@ -262,16 +262,16 @@ class Finding(object):
 
 def sort_findings(findings):
     """
-    Ordena achados do mais grave para o menos grave; empate resolvido por
-    categoria e titulo, para a saida ser estavel entre execucoes.
+    Sorts findings from most to least severe; a tie is resolved by
+    category and title, so the output is stable across runs.
     """
-    # "or ''": titulo None quebrava a comparacao com texto (AUD-024B).
+    # "or ''": a None title broke the comparison with text (AUD-024B).
     return sorted(findings,
                   key=lambda f: (-f.rank, f.category or "", f.title or ""))
 
 
 def dedupe_findings(findings):
-    """Remove achados repetidos pelo fingerprint, preservando a ordem."""
+    """Removes findings repeated by fingerprint, preserving the order."""
     seen = set()
     unique = []
     for f in findings:
@@ -283,7 +283,7 @@ def dedupe_findings(findings):
 
 
 def summarize_by_severity(findings):
-    """Conta achados por severidade (para cabecalho/painel de resumo)."""
+    """Counts findings by severity (for the summary header/panel)."""
     counts = {}
     for level in SEVERITY_ORDER:
         counts[level] = 0

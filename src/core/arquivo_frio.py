@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/arquivo_frio.py
-# DESCRIPTION: Arquivamento frio das capturas: o conteudo cifrado sai do banco
-#              para um arquivo .tar.gz (0600) e o banco guarda a lapide, que ja
-#              preserva o registro de custodia (digest, digest anterior,
-#              assinatura), mais o nome do arquivo e o SHA-256 do conteudo
-#              arquivado. A cadeia continua conferivel ponta a ponta no banco,
-#              e o arquivo e conferivel contra ele: o SHA-256 do arquivo inteiro
-#              fica registrado, o de cada captura tambem, e a conferencia
-#              completa decifra cada captura e compara com o digest da cadeia.
-#              O banco so muda depois de o arquivo ser relido e conferido. A
-#              volta ao banco (restauracao) passa pela mesma conferencia.
-#              Compativel com Python 3.6.
+# DESCRIPTION: Cold archiving of captures: the encrypted content leaves the database
+#              for a .tar.gz file (0600) and the database keeps the tombstone, which already
+#              preserves the custody record (digest, previous digest,
+#              signature), plus the file name and the SHA-256 of the archived
+#              content. The chain stays checkable end to end in the database,
+#              and the file is checkable against it: the SHA-256 of the whole file
+#              is recorded, that of each capture too, and the full check
+#              decrypts each capture and compares it with the chain digest.
+#              The database only changes after the file is reread and checked. The
+#              way back to the database (restore) goes through the same check.
+#              Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,7 +37,7 @@ LOTE = 500
 
 
 class ErroDeArquivo(Exception):
-    """Falha que impede arquivar, conferir ou restaurar; a mensagem diz o motivo."""
+    """Failure that prevents archiving, checking or restoring; the message says why."""
 
 
 def _sha(dado):
@@ -55,7 +55,7 @@ def _sha_do_arquivo(caminho):
 
 
 def preparar(conn):
-    """Colunas e tabela do arquivamento (idempotente)."""
+    """Archiving columns and table (idempotent)."""
     sqldb.adicionar_coluna(conn, "snapshots", "purged_at", "REAL")
     sqldb.adicionar_coluna(conn, "snapshots", "archive_file", "TEXT")
     sqldb.adicionar_coluna(conn, "snapshots", "archive_sha256", "TEXT")
@@ -79,7 +79,7 @@ def _json(bruto):
 
 
 def candidatas(conn, antes_de, agent_uuid=None, limite=None):
-    """Capturas com conteudo, gravadas antes de antes_de (epoch), em ordem."""
+    """Captures with content, stored before antes_de (epoch), in order."""
     sql = ("SELECT id, agent_uuid, timestamp, capture_type, json_blob, custody, "
            "custody_check FROM snapshots WHERE " + HAS_PAYLOAD + " AND timestamp < ?")
     params = [float(antes_de)]
@@ -95,8 +95,8 @@ def candidatas(conn, antes_de, agent_uuid=None, limite=None):
 def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite=None,
              agora=None, versao=""):
     """
-    Arquiva as capturas anteriores a antes_de. Devolve o resumo, ou None quando
-    nao ha o que arquivar.
+    Archives the captures before antes_de. Returns the summary, or None when
+    there is nothing to archive.
     """
     agora = time.time() if agora is None else agora
     with closing(sqldb.conectar(destino_banco)) as conn:
@@ -136,7 +136,7 @@ def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite
     finally:
         os.umask(antigo)
     os.chmod(parcial, 0o600)
-    # Relido e conferido antes de o banco mudar.
+    # Reread and checked before the database changes.
     _ler(parcial)
     os.rename(parcial, final)
     sha_arquivo = _sha_do_arquivo(final)
@@ -145,7 +145,7 @@ def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite
     with closing(sqldb.conectar(destino_banco)) as conn:
         for i in range(0, len(itens), LOTE):
             for it in itens[i:i + LOTE]:
-                # So vira lapide se o conteudo ainda e o que foi arquivado.
+                # It only becomes a tombstone if the content is still what was archived.
                 antes = viraram
                 viraram += conn.execute("UPDATE snapshots SET json_blob = ?, purged_at = ?, "
                                         "archive_file = ?, archive_sha256 = ? WHERE id = ? AND "
@@ -159,15 +159,15 @@ def arquivar(destino_banco, pasta, antes_de, agent_uuid=None, quem="cli", limite
                      (nome, sha_arquivo, len(itens), itens[0]["timestamp"],
                       itens[-1]["timestamp"], agora, str(quem)[:64]))
         conn.commit()
-    # Captura alterada entre a leitura e a lapide continua com o conteudo no
-    # banco; a conferencia do arquivo aponta o desencontro.
+    # A capture changed between the read and the tombstone keeps its content in the
+    # database; the file check points out the mismatch.
     return {"arquivo": final, "sha256": sha_arquivo, "capturas": len(itens),
             "primeira": itens[0]["id"], "ultima": itens[-1]["id"],
             "viraram_lapide": viraram}
 
 
 def _ler(caminho):
-    """Manifesto e conteudos, com o SHA-256 de cada captura conferido."""
+    """Manifest and contents, with the SHA-256 of each capture checked."""
     try:
         tar = tarfile.open(caminho, "r:gz")
     except (OSError, tarfile.TarError) as exc:
@@ -197,12 +197,12 @@ def _ler(caminho):
 
 def conferir(destino_banco, caminho, decifrar=None):
     """
-    Confere o arquivo contra o banco. decifrar (funcao do blob gravado para o
-    conteudo) liga a conferencia do conteudo contra o digest da cadeia.
-    Devolve {"ok": bool, "problemas": [...], "problemas_do_arquivo": [...],
-    "problemas_da_cadeia": [...], ...}. Os do arquivo dizem que ele nao e o que
-    o banco registrou; os da cadeia sao rupturas da serie no banco, que podem
-    ser anteriores ao arquivamento e nao impedem a volta do conteudo.
+    Checks the file against the database. decifrar (function from the stored blob to the
+    content) turns on the check of the content against the chain digest.
+    Returns {"ok": bool, "problemas": [...], "problemas_do_arquivo": [...],
+    "problemas_da_cadeia": [...], ...}. Those of the file say it is not what
+    the database recorded; those of the chain are breaks of the series in the database, which may
+    predate the archiving and do not prevent the content from coming back.
     """
     manifesto, blobs = _ler(caminho)
     nome = os.path.basename(caminho)
@@ -257,9 +257,9 @@ def conferir(destino_banco, caminho, decifrar=None):
 
 def restaurar(destino_banco, caminho, decifrar=None):
     """
-    Devolve ao banco o conteudo das capturas do arquivo (so as que estao como
-    lapide deste arquivo), depois da conferencia. Devolve (quantas voltaram,
-    rupturas da cadeia no banco). So problema do proprio arquivo impede a volta.
+    Returns to the database the content of the captures in the file (only those that are
+    tombstones of this file), after the check. Returns (how many came back,
+    chain breaks in the database). Only a problem of the file itself prevents the return.
     """
     resultado = conferir(destino_banco, caminho, decifrar)
     if resultado["problemas_do_arquivo"]:

@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/etiquetas.py
-# DESCRIPTION: Etiquetas dos agentes (ambiente, criticidade e dono) para agrupar
-#              os hosts e filtrar a tela Hosts. Ambiente e dono sao texto curto
-#              livre; criticidade e uma escala fechada. Valor fora do formato e
-#              descartado, nunca gravado.
+# DESCRIPTION: Agent labels (environment, criticality and owner) to group
+#              the hosts and filter the Hosts screen. Environment and owner are short
+#              free text; criticality is a closed scale. A value out of format is
+#              discarded, never stored.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -24,7 +24,7 @@ def _texto(valor):
 
 
 def validar(campos):
-    """Etiquetas validas do formulario (dict so com os campos preenchidos)."""
+    """Valid labels of the form (dict with only the filled fields)."""
     saida = {}
     for campo in ("ambiente", "dono"):
         valor = _texto((campos or {}).get(campo))
@@ -37,13 +37,13 @@ def validar(campos):
 
 
 def filtro_do_pedido(args):
-    """Filtro da tela Hosts a partir da query (parse_qs); so campos validos."""
+    """Hosts screen filter from the query (parse_qs); only valid fields."""
     return validar(dict((k, (v or [""])[0]) for k, v in (args or {}).items()
                         if k in CAMPOS))
 
 
 def casa(etiquetas, filtro):
-    """O host passa no filtro? Comparacao sem diferenca de maiusculas."""
+    """Does the host pass the filter? Case-insensitive comparison."""
     for campo, valor in (filtro or {}).items():
         if str((etiquetas or {}).get(campo) or "").lower() != valor.lower():
             return False

@@ -2,28 +2,28 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/correlation.py
-# DESCRIPTION: Varios sinais fracos viram uma conclusao que nenhum sustenta.
+# DESCRIPTION: Several weak signals become a conclusion none of them supports alone.
 #
-# WHY:         A ferramenta ja produz achados individuais, e cada um deles,
-#              sozinho, e fraco demais para justificar acao. Um processo em
-#              /tmp acontece; uma conexao de saida acontece; um processo que
-#              reaparece acontece. Nenhum dos tres, isolado, faz alguem agir.
+# WHY:         The tool already produces individual findings, and each one,
+#              alone, is too weak to justify action. A process in
+#              /tmp happens; an outgoing connection happens; a process that
+#              reappears happens. None of the three, isolated, makes anyone act.
 #
-#              Os tres JUNTOS, no mesmo processo, nao sao tres observacoes: sao
-#              uma so, e ela tem nome. E essa a diferenca entre uma lista de
-#              alertas e uma conclusao, e e a unica coisa que transforma ATT&CK
-#              de etiqueta em encadeamento.
+#              The three TOGETHER, in the same process, are not three observations: they are
+#              one, and it has a name. That is the difference between a list of
+#              alerts and a conclusion, and it is the only thing that turns ATT&CK
+#              from a label into a chain.
 #
-# CONFIDENCE:  Nenhuma regra afirma comprometimento. Cada uma diz o que foi
-#              observado, quais sinais a sustentam e o que verificar em seguida.
-#              A decisao continua sendo do analista, e a regra existe para
-#              levar ate ele um caso montado, nao um veredito.
+# CONFIDENCE:  No rule asserts compromise. Each one says what was
+#              observed, which signals support it and what to check next.
+#              The decision stays with the analyst, and the rule exists to
+#              bring them an assembled case, not a verdict.
 #
-# ORDER:       As regras que dependem de SEQUENCIA usam o instante corrigido
-#              pelo desvio de relogio. Sem isso, "A aconteceu antes de B" entre
-#              hosts diferentes e chute com aparencia de fato.
+# ORDER:       The rules that depend on SEQUENCE use the instant corrected
+#              by the clock offset. Without it, "A happened before B" across
+#              different hosts is a guess that looks like a fact.
 #
-# NOTES:       Compativel com Python 3.6.
+# NOTES:       Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -40,63 +40,63 @@ from src.core import risk
 
 LOG = logging.getLogger("Correlation")
 
-# Ordem canonica do kill chain, das primeiras taticas as ultimas. Serve para
-# apresentar as taticas observadas na sequencia em que um ataque as percorre, e
-# nao na ordem em que os achados chegaram. A fonte da tatica de cada tecnica e o
-# catalogo local (src/core/attack.py); nao ha uma segunda copia aqui, para as
-# duas nao divergirem.
+# Canonical kill chain order, from the first tactics to the last. It serves to
+# present the observed tactics in the sequence an attack goes through them, and
+# not in the order the findings arrived. The source of the tactic of each technique is the
+# local catalogue (src/core/attack.py); there is no second copy here, so the
+# two do not diverge.
 ORDEM_TATICAS = (
     "Initial Access", "Execution", "Persistence", "Privilege Escalation",
     "Defense Evasion", "Credential Access", "Discovery", "Lateral Movement",
     "Collection", "Command and Control", "Exfiltration", "Impact",
 )
 
-# A partir de quantas taticas distintas no mesmo host a leitura deixa de ser um
-# conjunto de achados e passa a descrever uma progressao de ataque.
+# From how many distinct tactics on the same host the reading stops being a
+# set of findings and starts describing an attack progression.
 MIN_TATICAS_CADEIA = 3
 
-# Janela em que dois eventos sao considerados relacionados. Curta de proposito:
-# quanto maior, mais coincidencia entra como se fosse causa, e uma correlacao
-# que aceita qualquer coisa deixa de informar.
+# Window in which two events are considered related. Short on purpose:
+# the larger it is, the more coincidence enters as if it were cause, and a correlation
+# that accepts anything stops informing.
 JANELA_RELACAO = 300
 
-# Quantas capturas um artefato precisa atravessar para deixar de ser acao
-# pontual e passar a caracterizar persistencia ativa.
+# How many captures an artifact needs to cross to stop being a one-off
+# action and start characterizing active persistence.
 MIN_RECORRENCIA = 3
 
 
-# Interpretadores: quando o executavel e um deles, o risco esta no ARGUMENTO,
-# porque e ele que carrega o codigo.
+# Interpreters: when the executable is one of them, the risk is in the ARGUMENT,
+# because that is what carries the code.
 INTERPRETADORES = ("bash", "sh", "dash", "zsh", "python", "python3", "perl",
                    "ruby", "node", "php", "lua", "awk")
 
 DIRETORIOS_GRAVAVEIS = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/user/")
 
-# Nome do executavel de um interpretador: o nome exato, com sufixo de versao
-# opcional (python3.6, perl5.30). Ate 2026-11-20 era startswith, e "sh" casava
-# shred e shutdown, "node" casava node_exporter.
+# Executable name of an interpreter: the exact name, with an optional version
+# suffix (python3.6, perl5.30). Until 2026-11-20 it was startswith, and "sh" matched
+# shred and shutdown, "node" matched node_exporter.
 _RE_INTERPRETADOR = re.compile(
     r"^(%s)(\d+(\.\d+)*)?$" % "|".join(re.escape(i) for i in INTERPRETADORES))
 
-# Tamanho comum da linha de comando nos dois tipos de evento. events.py corta
-# o inicio de processo em 300 e a conexao em 200; agrupar pelo texto inteiro
-# fazia um comando longo nunca casar com a propria conexao.
+# Common command line length in both event types. events.py cuts
+# the process start at 300 and the connection at 200; grouping by the whole text
+# made a long command never match its own connection.
 TAMANHO_CHAVE_CMD = 200
 
 
 def e_interpretador(executavel):
-    """Se o executavel (caminho ou nome) e um dos interpretadores."""
+    """Whether the executable (path or name) is one of the interpreters."""
     nome = (executavel or "").rsplit("/", 1)[-1].lower()
     return bool(_RE_INTERPRETADOR.match(nome))
 
 
 def _sinal_grave(score):
     """
-    Se o campo de sinais tem algum sinal de nivel High ou acima.
+    Whether the signals field has any High or higher signal.
 
-    O anomaly_score e um campo de BITS: o valor numerico nao e magnitude.
-    "score >= 70" marcava zombie (128), cred_change (512), dns_query e tls_sni
-    como graves e deixava de fora deleted_exe (8), que e High.
+    anomaly_score is a BIT field: the numeric value is not a magnitude.
+    "score >= 70" marked zombie (128), cred_change (512), dns_query and tls_sni
+    as severe and left out deleted_exe (8), which is High.
     """
     try:
         return risk.rank(int(score or 0)) >= \
@@ -111,23 +111,23 @@ def _em_diretorio_gravavel(token):
 
 def _e_caminho_gravavel(texto):
     """
-    Se a linha de comando EXECUTA algo de um diretorio gravavel.
+    Whether the command line EXECUTES something from a writable folder.
 
-    A distincao aqui foi aprendida em uso, e nos dois sentidos.
+    The distinction here was learned in use, and in both directions.
 
-    Procurar o diretorio em qualquer parte do texto produz falso positivo: o
-    servico legitimo `/usr/lib/gvfs/gvfsd-fuse /run/user/0/gvfs -f` foi acusado
-    em quatro hosts de uma vez, porque o caminho gravavel aparecia como
-    argumento de DIRETORIO de trabalho, nao como codigo. Falso positivo nessa
-    regra e caro de um jeito especifico: ela afirma "campanha", e uma campanha
-    inventada manda o analista procurar vetor comum que nao existe.
+    Looking for the folder anywhere in the text produces a false positive: the
+    legitimate service `/usr/lib/gvfs/gvfsd-fuse /run/user/0/gvfs -f` was flagged
+    on four hosts at once, because the writable path showed as a
+    working FOLDER argument, not as code. A false positive in this
+    rule is costly in a specific way: it asserts "campaign", and an invented
+    campaign sends the analyst looking for a common vector that does not exist.
 
-    Olhar apenas o executavel produz falso NEGATIVO, e ja produziu: rodar por
-    interpretador (`/bin/bash /dev/shm/miner.sh`) e evasao trivial, porque o
-    binario e legitimo e o codigo esta no argumento.
+    Looking only at the executable produces a false NEGATIVE, and it already did: running through an
+    interpreter (`/bin/bash /dev/shm/miner.sh`) is trivial evasion, because the
+    binary is legitimate and the code is in the argument.
 
-    A regra que cobre os dois: o executavel esta em diretorio gravavel, OU o
-    executavel e um interpretador e algum argumento esta.
+    The rule that covers both: the executable is in a writable folder, OR the
+    executable is an interpreter and some argument is.
     """
     partes = (texto or "").split()
     if not partes:
@@ -144,15 +144,15 @@ def _e_caminho_gravavel(texto):
 
 
 # ------------------------------------------------------------------------------
-# REGRA 1: PERSISTENCIA COM CANAL ATIVO
+# RULE 1: PERSISTENCE WITH AN ACTIVE CHANNEL
 # ------------------------------------------------------------------------------
 def rule_active_c2(eventos):
     """
-    Processo de caminho gravavel, com conexao de saida, que reaparece.
+    A process from a writable path, with an outgoing connection, that reappears.
 
-    Sozinhos os tres sinais sao banais. Somados descrevem um artefato que se
-    mantem vivo no host e fala com fora, que e a forma corrente de um canal de
-    comando: matar o processo nao resolve, porque ele volta.
+    Alone the three signals are mundane. Together they describe an artifact that keeps
+    itself alive on the host and talks to the outside, which is the common form of a command
+    channel: killing the process does not solve it, because it comes back.
     """
     por_comando = {}
     for ev in eventos:
@@ -162,9 +162,9 @@ def rule_active_c2(eventos):
         cmd = cmd[:TAMANHO_CHAVE_CMD]
         if not cmd:
             continue
-        # Por HOST: "reapareceu em N execucoes" e sobre o mesmo processo no
-        # mesmo host. Somar inicios de hosts diferentes inventava recorrencia
-        # (achado em 2026-11-20); o mesmo artefato em varios hosts e a regra 3.
+        # Per HOST: "reappeared in N runs" is about the same process on the
+        # same host. Adding starts from different hosts invented recurrence
+        # (found on 2026-11-20); the same artifact on several hosts is rule 3.
         registro = por_comando.setdefault((ev.get("agent_uuid"), cmd), {
             "cmd": cmd, "inicios": [], "conexoes": [], "agentes": set()})
         registro["agentes"].add(ev.get("agent_uuid"))
@@ -210,16 +210,16 @@ def rule_active_c2(eventos):
 
 
 # ------------------------------------------------------------------------------
-# REGRA 2: PERSISTENCIA PLANTADA LOGO APOS ATIVIDADE SUSPEITA
+# RULE 2: PERSISTENCE PLANTED RIGHT AFTER SUSPICIOUS ACTIVITY
 # ------------------------------------------------------------------------------
 def rule_persistence_after_activity(eventos):
     """
-    Mecanismo de persistencia criado logo depois de um processo suspeito.
+    Persistence mechanism created right after a suspicious process.
 
-    E a regra que so o modelo de eventos torna possivel, porque depende de
-    ORDEM. "O cron surgiu quatro segundos depois do shell abrir" e uma frase
-    que nenhuma captura isolada produz, e e exatamente o tipo de encadeamento
-    que sustenta a conclusao de um laudo.
+    It is the rule only the event model makes possible, because it depends on
+    ORDER. "The cron showed up four seconds after the shell opened" is a sentence
+    no isolated capture produces, and it is exactly the kind of chaining
+    that supports the conclusion of a report.
     """
     suspeitos = sorted(
         (e for e in eventos
@@ -234,8 +234,8 @@ def rule_persistence_after_activity(eventos):
     achados = []
     for p in persistencias:
         t_p = corrected_ts(p)
-        # Mesmo host: atividade num host e persistencia em outro nao formam
-        # sequencia nenhuma (ate 2026-11-20 a regra cruzava os dois).
+        # Same host: activity on one host and persistence on another form no
+        # sequence at all (until 2026-11-20 the rule crossed the two).
         anteriores = [s for s in suspeitos
                       if s.get("agent_uuid") == p.get("agent_uuid")
                       and 0 <= (t_p - corrected_ts(s)) <= JANELA_RELACAO]
@@ -269,23 +269,23 @@ def rule_persistence_after_activity(eventos):
 
 
 # ------------------------------------------------------------------------------
-# REGRA 3: O MESMO ARTEFATO EM VARIOS HOSTS
+# RULE 3: THE SAME ARTIFACT ON SEVERAL HOSTS
 # ------------------------------------------------------------------------------
 def rule_fleet_campaign(eventos):
     """
-    O mesmo artefato observado em maquinas diferentes.
+    The same artifact observed on different machines.
 
-    Um host comprometido e um incidente. O mesmo artefato em varios e uma
-    campanha, e a resposta muda inteiramente: deixa de ser limpar uma maquina e
-    passa a ser encontrar o vetor comum. E a leitura que so existe olhando a
-    hosts, e por isso nenhuma analise por host a alcanca.
+    One compromised host is an incident. The same artifact on several is a
+    campaign, and the response changes entirely: it stops being cleaning a machine and
+    becomes finding the common vector. It is the reading that only exists looking at the
+    hosts together, and that is why no per-host analysis reaches it.
     """
     por_alvo = {}
     for ev in eventos:
         if ev.get("type") not in (EV_PROCESS_START, EV_FINDING):
             continue
-        # No evento de achado o subject e o TITULO; o caminho esta em
-        # detail["target"]. Lendo o subject, o ramo de achados nunca casava.
+        # In the finding event the subject is the TITLE; the path is in
+        # detail["target"]. Reading the subject, the findings branch never matched.
         if ev.get("type") == EV_FINDING:
             alvo = ((ev.get("detail") or {}).get("target") or "").strip()
         else:
@@ -325,10 +325,10 @@ def rule_fleet_campaign(eventos):
 # ------------------------------------------------------------------------------
 def _taticas_de(tecnica):
     """
-    Taticas de uma tecnica, lidas do catalogo local (fonte unica).
+    Tactics of a technique, read from the local catalogue (single source).
 
-    Uma tecnica pode pertencer a mais de uma tatica; o catalogo guarda a lista
-    separada por virgula. Tecnica sem verbete devolve vazio: nao inventa tatica.
+    A technique can belong to more than one tactic; the catalogue keeps the list
+    separated by commas. A technique without an entry returns empty: it does not invent a tactic.
     """
     dados = describe(tecnica)
     if not dados:
@@ -339,22 +339,22 @@ def _taticas_de(tecnica):
 
 def rule_attack_chain(eventos):
     """
-    Varias taticas do ATT&CK observadas no MESMO host.
+    Several ATT&CK tactics observed on the SAME host.
 
-    Oito achados, todos de persistencia, sao oito observacoes da mesma coisa.
-    Oito achados que atravessam execucao, persistencia, evasao e canal de
-    comando sao uma progressao: descrevem um ataque avancando pelo kill chain, e
-    a resposta a uma progressao e diferente da resposta a um alerta isolado.
+    Eight findings, all of persistence, are eight observations of the same thing.
+    Eight findings that cross execution, persistence, evasion and command
+    channel are a progression: they describe an attack advancing through the kill chain, and
+    the response to a progression is different from the response to an isolated alert.
 
-    A regra nao afirma comprometimento. Diz quais estagios do ataque tem sinal
-    presente naquele host, apresentados na ordem canonica do kill chain, e deixa
-    a leitura da amplitude com o analista: quanto mais estagios cobertos, menos
-    provavel que sejam achados independentes e sem relacao.
+    The rule does not assert compromise. It says which attack stages have a signal
+    present on that host, presented in the canonical kill chain order, and leaves
+    the reading of the breadth to the analyst: the more stages covered, the less
+    likely they are independent and unrelated findings.
 
-    A tatica de cada tecnica vem do catalogo local, entao a regra herda tudo que
-    ele souber sem manter uma segunda lista.
+    The tactic of each technique comes from the local catalogue, so the rule inherits everything
+    it knows without keeping a second list.
     """
-    # Tecnica observada por host, com o instante mais recente de cada uma.
+    # Technique observed per host, with the most recent instant of each one.
     por_host = {}
     for ev in eventos:
         if ev.get("type") != EV_FINDING:
@@ -364,21 +364,21 @@ def rule_attack_chain(eventos):
             continue
         host = ev.get("agent_uuid")
         registro = por_host.setdefault(host, {})
-        # Guarda o evento mais recente daquela tecnica, para datar a etapa.
+        # Keeps the most recent event of that technique, to date the stage.
         anterior = registro.get(tecnica)
         if anterior is None or corrected_ts(ev) > corrected_ts(anterior):
             registro[tecnica] = ev
 
     achados = []
     for host, tecnicas in por_host.items():
-        # Uma cadeia e uma PROGRESSAO, entao exige mais de uma acao. Uma unica
-        # tecnica que por si so pertence a varias taticas (T1053.003 cobre tres)
-        # nao e progressao: e um artefato so. Sem esta guarda, um unico achado
-        # viraria "cadeia", que e o oposto do que a regra quer dizer.
+        # A chain is a PROGRESSION, so it requires more than one action. A single
+        # technique that by itself belongs to several tactics (T1053.003 covers three)
+        # is not a progression: it is a single artifact. Without this guard, a single finding
+        # would become a "chain", which is the opposite of what the rule means.
         if len(tecnicas) < 2:
             continue
 
-        # Mapeia tatica -> as tecnicas observadas que a exercitam.
+        # Maps tactic -> the observed techniques that exercise it.
         por_tatica = {}
         for tecnica in tecnicas:
             for tatica in _taticas_de(tecnica):
@@ -387,8 +387,8 @@ def rule_attack_chain(eventos):
         if len(por_tatica) < MIN_TATICAS_CADEIA:
             continue
 
-        # Apresenta as taticas na ordem do kill chain; as que o catalogo trouxer
-        # e que nao estejam na ordem canonica vao ao final, preservadas.
+        # Presents the tactics in kill chain order; those the catalogue brings
+        # that are not in the canonical order go at the end, preserved.
         ordenadas = [t for t in ORDEM_TATICAS if t in por_tatica]
         ordenadas += [t for t in por_tatica if t not in ORDEM_TATICAS]
 
@@ -398,8 +398,8 @@ def rule_attack_chain(eventos):
             etapas.append("%s (%s)" % (t, ", ".join(tecs)))
         sequencia = "  ->  ".join(etapas)
 
-        # A severidade acompanha a amplitude: quanto mais estagios, mais forte a
-        # leitura de que ha um so ataque por tras.
+        # Severity follows breadth: the more stages, the stronger the
+        # reading that there is a single attack behind it.
         severidade = SEV_CRITICAL if len(ordenadas) >= 4 else SEV_HIGH
 
         achados.append(Finding(
@@ -418,8 +418,8 @@ def rule_attack_chain(eventos):
             evidence={"host": host,
                       "taticas": ordenadas,
                       "tecnicas": sorted(tecnicas.keys())},
-            # A tecnica do achado e a da etapa mais avancada observada, que e a
-            # que melhor resume ate onde a progressao chegou.
+            # The technique of the finding is that of the most advanced stage observed, which is the
+            # one that best sums up how far the progression got.
             technique=sorted(
                 tecnicas.keys(),
                 key=lambda tc: max(
@@ -440,21 +440,21 @@ def rule_attack_chain(eventos):
 # REGRA 5: CONEXAO PERIODICA (C-038)
 # ------------------------------------------------------------------------------
 MIN_REPETICOES_BEACON = 5
-INTERVALO_MINIMO_BEACON = 10.0     # segundos: abaixo disso e rajada, nao batimento
-VARIACAO_MAXIMA_BEACON = 0.15      # desvio padrao / media dos intervalos
+INTERVALO_MINIMO_BEACON = 10.0     # seconds: below this it is a burst, not a beat
+VARIACAO_MAXIMA_BEACON = 0.15      # standard deviation / mean of the intervals
 
 
 def rule_beacon_periodicity(eventos):
     """
-    A mesma conexao de saida, do mesmo programa no mesmo host, repetida em
-    intervalos regulares: o batimento de um canal de comando (beacon).
+    The same outgoing connection, from the same program on the same host, repeated at
+    regular intervals: the beat of a command channel (beacon).
 
-    So entram conexoes com o instante do KERNEL (kernel.observed, tipo N, do
-    modo continuo): as conexoes vistas na captura carregam o instante da
-    captura, e a regularidade delas seria a da cadencia do agente, nao a do
-    programa. O limiar de variacao segue a pratica de deteccao de beacon por
-    dispersao dos intervalos; jitter alto de proposito escapa, e o relatorio
-    diz que a regra e de regularidade.
+    Only connections with the KERNEL instant count (kernel.observed, type N, of the
+    continuous mode): connections seen in the capture carry the capture
+    instant, and their regularity would be that of the agent cadence, not that of the
+    program. The variation threshold follows the practice of beacon detection by
+    dispersion of intervals; high jitter on purpose escapes, and the report
+    says the rule is about regularity.
     """
     series = {}
     for ev in eventos or []:
@@ -508,11 +508,11 @@ REGRAS = (rule_active_c2, rule_persistence_after_activity, rule_fleet_campaign,
 
 def correlate(eventos):
     """
-    Aplica todas as regras sobre a linha do tempo.
+    Applies all rules over the timeline.
 
-    Uma regra que falha nao pode calar as outras: sao leituras independentes do
-    mesmo material, e perder todas por causa de uma seria trocar analise parcial
-    por nenhuma.
+    A rule that fails cannot silence the others: they are independent readings of the
+    same material, and losing all of them because of one would trade partial analysis
+    for none.
     """
     achados = []
     for regra in REGRAS:
@@ -526,21 +526,21 @@ def correlate(eventos):
 
 def agrupar_conclusoes(conclusoes):
     """
-    [F-260] Junta conclusoes que dizem a mesma coisa, com a contagem.
+    [F-260] Merges conclusions that say the same thing, with the count.
 
-    Medido no print em 2026-10-09: a "Leitura da sequencia" mostrava
-    oito cartoes de "Persistencia criada logo apos atividade suspeita", um por
-    captura que viu o mesmo par processo e arquivo, mudando so os segundos na
-    descricao. Para quem le, e um fato visto oito vezes. Mesma coisa = mesmo
-    titulo, severidade, tecnica e recomendacao; a descricao fica a da primeira.
+    Measured on the screenshot on 2026-10-09: the "Leitura da sequencia" showed
+    eight cards of "Persistencia criada logo apos atividade suspeita", one per
+    capture that saw the same process and file pair, changing only the seconds in the
+    description. To the reader, it is one fact seen eight times. Same thing = same
+    title, severity, technique and recommendation; the description is that of the first.
 
-    Devolve lista de (conclusao, quantidade), na ordem da primeira aparicao.
+    Returns a list of (conclusion, count), in order of first appearance.
     """
     grupos = {}
     ordem = []
     for c in conclusoes or []:
-        # Alvo e host entram na chave: sem eles, conclusoes iguais de hosts ou
-        # alvos diferentes viravam um cartao so (achado em 2026-11-20).
+        # Target and host go into the key: without them, identical conclusions from different hosts or
+        # targets became a single card (found on 2026-11-20).
         evid = getattr(c, "evidence", None) or {}
         hosts = evid.get("host") or tuple(sorted(evid.get("hosts") or []))
         chave = (getattr(c, "title", ""), getattr(c, "severity", ""),
@@ -555,17 +555,17 @@ def agrupar_conclusoes(conclusoes):
 
 def agrupar_eventos(eventos):
     """
-    [F-266] Junta o mesmo evento repetido em uma linha da Linha do tempo.
+    [F-266] Merges the same repeated event into one Timeline row.
 
-    Medido em 2026-10-10 na .161: a hora das 18h de 09/10 tinha 3140 eventos,
-    1367 deles o mesmo achado reemitido por cada uma das 81 capturas. Para quem
-    le, e um fato visto 81 vezes. Mesmo evento = mesmo tipo, host, assunto,
-    severidade e PID: o PID entra para que dois processos distintos com a mesma
-    linha de comando continuem sendo duas linhas.
+    Measured on 2026-10-10 on .161: the 18h hour of 10/09 had 3140 events,
+    1367 of them the same finding re-emitted by each of the 81 captures. To the
+    reader, it is one fact seen 81 times. Same event = same type, host, subject,
+    severity and PID: the PID goes in so two distinct processes with the same
+    command line remain two rows.
 
-    PARAMETER eventos: em ordem cronologica, como devolve EventStore.
-    Devolve lista de listas de eventos, cada grupo na ordem em que ocorreu e os
-    grupos na ordem da PRIMEIRA ocorrencia, para a lista seguir cronologica.
+    PARAMETER eventos: in chronological order, as returned by EventStore.
+    Returns a list of lists of events, each group in the order it happened and the
+    groups in the order of the FIRST occurrence, so the list stays chronological.
     """
     grupos = {}
     ordem = []

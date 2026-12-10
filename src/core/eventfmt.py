@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/eventfmt.py
-# DESCRIPTION: Formatacao dos eventos de rede vindos das sondas eBPF.
+# DESCRIPTION: Formatting of the network events coming from the eBPF probes.
 #
-# WHY:         Estas funcoes viviam dentro do laco de eventos do engine, que
-#              importa BCC no topo do modulo. Isso tornava impossivel testa-las
-#              fora de um host com eBPF: para conferir se um endereco IPv6 e
-#              formatado certo era preciso um kernel, um agente rodando e um
-#              cenario. Na pratica, nao eram testadas.
+# WHY:         These functions lived inside the engine event loop, which
+#              imports BCC at the top of the module. That made it impossible to test them
+#              outside a host with eBPF: to check whether an IPv6 address is
+#              formatted right you needed a kernel, a running agent and a
+#              scenario. In practice, they were not tested.
 #
-#              A decisao de projeto e simples: o que TRADUZ dado nao precisa
-#              saber de onde o dado veio. Aqui entra bytes e sai texto, sem
-#              kernel, sem socket aberto, sem BCC.
+#              The design decision is simple: whatever TRANSLATES data does not need
+#              to know where the data came from. Here bytes come in and text comes out, with no
+#              kernel, no open socket, no BCC.
 #
-# NOTES:       Compativel com Python 3.6.
+# NOTES:       Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -24,7 +24,7 @@ import struct
 
 
 def _ipv4(bruto):
-    """Endereco IPv4 de 32 bits, na ordem em que o kernel entrega."""
+    """32-bit IPv4 address, in the order the kernel delivers it."""
     return socket.inet_ntop(socket.AF_INET, struct.pack("I", bruto))
 
 
@@ -35,13 +35,13 @@ def _ipv6(bruto):
 
 def formata_conexao(ip_ver, daddr, daddr6, dport_rede):
     """
-    Descreve uma conexao de SAIDA.
+    Describes an OUTGOING connection.
 
-    O endereco v6 vai entre colchetes porque contem dois-pontos: sem eles nao ha
-    como separar o endereco da porta na leitura.
+    The v6 address goes inside brackets because it contains colons: without them there is no
+    way to separate the address from the port when reading.
 
-    Familia zero significa evento anterior a existencia da sonda IPv6, e e lido
-    como IPv4, que era o unico caso possivel na epoca.
+    Family zero means an event older than the IPv6 probe, and is read
+    as IPv4, which was the only possible case at the time.
     """
     porta = socket.ntohs(dport_rede)
     if int(ip_ver or 4) == 6:
@@ -51,11 +51,11 @@ def formata_conexao(ip_ver, daddr, daddr6, dport_rede):
 
 def formata_escuta(ip_ver, daddr, daddr6, dport_rede):
     """
-    Descreve um socket que passou a ESCUTAR.
+    Describes a socket that started LISTENING.
 
-    Familia desconhecida nao e erro: um bind em socket de dominio unix e
-    legitimo e nao tem endereco de rede. Dizer isso e melhor do que inventar um
-    endereco ou omitir o evento.
+    An unknown family is not an error: a bind on a unix domain socket is
+    legitimate and has no network address. Saying so is better than inventing an
+    address or omitting the event.
     """
     porta = socket.ntohs(dport_rede)
     familia = int(ip_ver or 0)
@@ -68,10 +68,10 @@ def formata_escuta(ip_ver, daddr, daddr6, dport_rede):
 
 def formata_aceita(ip_ver, daddr, daddr6, porta_local):
     """
-    Descreve uma conexao ACEITA: de onde veio e em que porta local entrou.
+    Describes an ACCEPTED connection: where it came from and which local port it came in on.
 
-    A porta local vem de skc_num, ja em ordem do host. Ate 2026-11-23 a sonda
-    mandava toda conexao como IPv4 e o endereco v6 chegava como 0.0.0.0 (C-176).
+    The local port comes from skc_num, already in host order. Until 2026-11-23 the probe
+    sent every connection as IPv4 and the v6 address arrived as 0.0.0.0 (C-176).
     """
     if int(ip_ver or 4) == 6:
         return "aceita de [%s] na porta %d" % (_ipv6(daddr6), int(porta_local))
@@ -80,16 +80,16 @@ def formata_aceita(ip_ver, daddr, daddr6, porta_local):
 
 def decodifica_saida(exit_code_bruto):
     """
-    Codigo de saida do processo.
+    Process exit code.
 
-    O kernel guarda o valor deslocado em oito bits, junto com o sinal que
-    encerrou o processo. Publicar o numero bruto faria uma saida limpa aparecer
-    como um codigo enorme e sem sentido no laudo.
+    The kernel keeps the value shifted by eight bits, together with the signal that
+    ended the process. Publishing the raw number would make a clean exit show
+    as a huge meaningless code in the report.
     """
-    # O valor do kernel e (status << 8) | sinal. Ate 2026-11-20 so o status
-    # era lido, e um processo morto por SIGKILL (9) ou SIGSEGV (11) aparecia
-    # com saida 0, como se tivesse terminado bem. Morte por sinal sai como o
-    # numero do sinal negativo (-9), a mesma convencao do subprocess do Python.
+    # The kernel value is (status << 8) | signal. Until 2026-11-20 only the status
+    # was read, and a process killed by SIGKILL (9) or SIGSEGV (11) showed
+    # with exit 0, as if it had ended well. Death by signal comes out as the
+    # negative signal number (-9), the same convention as Python subprocess.
     bruto = int(exit_code_bruto or 0)
     sinal = bruto & 0x7f
     if sinal:
@@ -100,40 +100,40 @@ def decodifica_saida(exit_code_bruto):
 # ------------------------------------------------------------------------------
 # DNS
 # ------------------------------------------------------------------------------
-# Cabecalho DNS: 12 bytes antes da primeira pergunta.
+# DNS header: 12 bytes before the first question.
 _DNS_CABECALHO = 12
-# Teto de rotulos por nome. Existe para o laco nunca depender do conteudo do
-# pacote: um datagrama truncado ou malformado nao pode prender o agente.
+# Ceiling of labels per name. It exists so the loop never depends on the packet
+# content: a truncated or malformed datagram cannot trap the agent.
 _MAX_ROTULOS = 40
 
 
 def nome_dns(payload, tamanho=None):
     """
-    Extrai o nome consultado de um datagrama DNS.
+    Extracts the queried name from a DNS datagram.
 
-    Recebe o pedaco BRUTO copiado pela sonda e devolve o nome, ou None quando o
-    pacote nao e uma consulta legivel. E aqui que o parse acontece, e nao no eBPF:
-    no espaco de usuario nao ha verificador limitando laco, e um nome truncado
-    resulta em None em vez de travar o kernel (D-030).
+    Receives the RAW piece copied by the probe and returns the name, or None when the
+    packet is not a readable query. Parsing happens here, and not in eBPF:
+    in user space there is no verifier limiting loops, and a truncated name
+    results in None instead of hanging the kernel (D-030).
 
-    So le a secao de PERGUNTA, onde o nome aparece sem compressao. A compressao de
-    rotulos so ocorre nas respostas, que nao sao coletadas.
+    Only reads the QUESTION section, where the name appears uncompressed. Label
+    compression only happens in responses, which are not collected.
     """
     if not payload:
         return None
     dados = bytes(bytearray(payload))
-    # Tamanho zero e "nada enviado", nao "sem limite": ate 2026-11-23 o zero
-    # caia no falso e o buffer inteiro era lido (AUD-024B).
+    # Size zero is "nothing sent", not "no limit": until 2026-11-23 the zero
+    # fell into the false branch and the whole buffer was read (AUD-024B).
     if tamanho is not None:
         dados = dados[:int(tamanho)]
     if len(dados) <= _DNS_CABECALHO:
         return None
 
-    # QR=0 indica consulta; resposta nao interessa aqui.
+    # QR=0 means a query; a response does not matter here.
     flags = (dados[2] << 8) | dados[3]
     if flags & 0x8000:
         return None
-    # QDCOUNT: sem pergunta nao ha nome a extrair.
+    # QDCOUNT: without a question there is no name to extract.
     if ((dados[4] << 8) | dados[5]) < 1:
         return None
 
@@ -141,19 +141,19 @@ def nome_dns(payload, tamanho=None):
     i = _DNS_CABECALHO
     for _ in range(_MAX_ROTULOS):
         if i >= len(dados):
-            return None            # datagrama cortado antes do fim do nome
+            return None            # datagram cut before the end of the name
         tam = dados[i]
         if tam == 0:
             break                  # fim do nome
         if tam & 0xC0:
-            return None            # ponteiro de compressao: nao ocorre em pergunta
+            return None            # compression pointer: does not occur in a question
         i += 1
         if i + tam > len(dados):
             return None
-        # [C-136] Estrito, como o SNI: byte fora do ASCII imprimivel recusa o
-        # nome inteiro. Ate 2026-11-24 o rotulo caia num decode tolerante e
-        # "exemplo.co\xff" virava "exemplo.co?", uma string que parece um
-        # dominio, entra no relatorio como fato e nao existe.
+        # [C-136] Strict, like SNI: a byte outside printable ASCII refuses the
+        # whole name. Until 2026-11-24 the label fell into a tolerant decode and
+        # "exemplo.co\xff" became "exemplo.co?", a string that looks like a
+        # domain, enters the report as a fact and does not exist.
         rotulo = dados[i:i + tam]
         if any(b < 0x21 or b > 0x7e for b in bytearray(rotulo)):
             return None
@@ -163,7 +163,7 @@ def nome_dns(payload, tamanho=None):
             return None
         i += tam
     else:
-        return None                # excedeu o teto de rotulos
+        return None                # exceeded the label ceiling
 
     return ".".join(partes) if partes else None
 
@@ -171,37 +171,37 @@ def nome_dns(payload, tamanho=None):
 # ------------------------------------------------------------------------------
 # TLS / SNI
 # ------------------------------------------------------------------------------
-# O ClientHello e uma sequencia de campos de tamanho variavel, cada um precedido
-# do proprio tamanho. Nao ha deslocamento fixo para o SNI: e preciso caminhar.
-# Por isso o parse vive AQUI e nao no eBPF (D-030) -- caminhar por campos de
-# tamanho variavel dentro do verificador do kernel e caro e limitado, e aqui um
-# ClientHello cortado simplesmente devolve None.
-_TLS_HANDSHAKE = 0x16      # tipo de registro: handshake
-_TLS_CLIENT_HELLO = 0x01   # tipo de mensagem de handshake
-_EXT_SERVER_NAME = 0x0000  # extensao server_name (RFC 6066)
-_SNI_HOST_NAME = 0x00      # unico tipo de nome definido na extensao
-# Teto de extensoes percorridas. Mesma razao do teto de rotulos do DNS: o laco
-# nunca pode depender do conteudo do pacote.
+# ClientHello is a sequence of variable-size fields, each one preceded
+# by its own size. There is no fixed offset for SNI: one has to walk.
+# That is why parsing lives HERE and not in eBPF (D-030): walking variable-size
+# fields inside the kernel verifier is expensive and limited, and here a
+# cut ClientHello simply returns None.
+_TLS_HANDSHAKE = 0x16      # record type: handshake
+_TLS_CLIENT_HELLO = 0x01   # handshake message type
+_EXT_SERVER_NAME = 0x0000  # server_name extension (RFC 6066)
+_SNI_HOST_NAME = 0x00      # only name type defined in the extension
+# Ceiling of extensions walked. Same reason as the DNS label ceiling: the loop
+# can never depend on the packet content.
 _MAX_EXTENSOES = 64
 
 
-# Bytes que um nome de servidor pode conter. Deliberadamente estreito: letras,
-# digitos, ponto, hifen e sublinhado (que aparece em nome de servico interno).
-# Um SNI legitimo, inclusive internacionalizado, chega aqui ja em punycode
-# ("xn--..."), que cabe inteiro neste conjunto.
+# Bytes a server name may contain. Deliberately narrow: letters,
+# digits, dot, hyphen and underscore (which shows in internal service names).
+# A legitimate SNI, even an internationalized one, arrives here already in punycode
+# ("xn--..."), which fits entirely in this set.
 _HOSTNAME_OK = frozenset(
     b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")
 
 
 def _hostname_valido(bruto):
     """
-    Se estes bytes podem ser um nome de servidor.
+    Whether these bytes can be a server name.
 
-    Existe por causa de um caso achado em teste: com a decodificacao tolerante
-    ("replace"), um nome cortado no meio de um byte invalido virava
-    "exemplo.co\ufffd" -- uma string que PARECE um dominio, entra no laudo como
-    fato observado, e nunca cruza com lista de ameaca nenhuma porque nao existe.
-    Recusar e melhor: nome ausente e uma resposta honesta, nome inventado nao.
+    It exists because of a case found in testing: with tolerant decoding
+    ("replace"), a name cut in the middle of an invalid byte became
+    "exemplo.co\ufffd": a string that LOOKS like a domain, enters the report as an
+    observed fact, and never matches any threat list because it does not exist.
+    Refusing is better: a missing name is an honest answer, an invented name is not.
     """
     if not bruto:
         return False
@@ -209,7 +209,7 @@ def _hostname_valido(bruto):
 
 
 def _u16(dados, i):
-    """Inteiro de 16 bits em ordem de rede, ou None se nao couber."""
+    """16-bit integer in network order, or None if it does not fit."""
     if i + 2 > len(dados):
         return None
     return (dados[i] << 8) | dados[i + 1]
@@ -217,35 +217,35 @@ def _u16(dados, i):
 
 def nome_sni(payload, tamanho=None):
     """
-    Extrai o SNI (nome do servidor) de um ClientHello TLS.
+    Extracts the SNI (server name) from a TLS ClientHello.
 
-    Recebe o pedaco BRUTO copiado pela sonda e devolve o nome, ou None quando os
-    bytes nao sao um ClientHello legivel ou quando o nome ficou fora do trecho
-    copiado. None nao e erro: e a resposta "estes bytes nao carregam nome".
+    Receives the RAW piece copied by the probe and returns the name, or None when the
+    bytes are not a readable ClientHello or when the name fell outside the copied
+    excerpt. None is not an error: it is the answer "these bytes carry no name".
 
-    O SNI viaja EM CLARO, antes de qualquer cifragem: ele existe justamente para
-    o servidor saber qual certificado apresentar. Por isso e METADADO ("com
-    quem"), nao conteudo, e permanece no escopo depois da D-029.
+    SNI travels IN CLEAR, before any encryption: it exists precisely for
+    the server to know which certificate to present. That is why it is METADATA ("with
+    whom"), not content, and stays in scope after D-029.
 
-    Nao ha aqui nenhuma tentativa de decifrar coisa alguma, e nem seria possivel:
-    o que vem depois do ClientHello ja esta cifrado e a ferramenta nao o coleta.
+    There is no attempt here to decrypt anything, nor would it be possible:
+    what comes after the ClientHello is already encrypted and the tool does not collect it.
     """
     if not payload:
         return None
     dados = bytes(bytearray(payload))
-    # Tamanho zero e "nada enviado", nao "sem limite": ate 2026-11-23 o zero
-    # caia no falso e o buffer inteiro era lido (AUD-024B).
+    # Size zero is "nothing sent", not "no limit": until 2026-11-23 the zero
+    # fell into the false branch and the whole buffer was read (AUD-024B).
     if tamanho is not None:
         dados = dados[:int(tamanho)]
 
-    # Cabecalho de registro (5) + cabecalho de handshake (4) + versao (2) +
-    # random (32) + tamanho do session_id (1) = 44 bytes minimos.
+    # Record header (5) + handshake header (4) + version (2) +
+    # random (32) + session_id size (1) = 44 bytes minimum.
     if len(dados) < 44:
         return None
     if dados[0] != _TLS_HANDSHAKE or dados[1] != 0x03:
-        return None            # nao e registro de handshake TLS 1.x
+        return None            # not a TLS 1.x handshake record
     if dados[5] != _TLS_CLIENT_HELLO:
-        return None            # e handshake, mas nao e o Hello do cliente
+        return None            # a handshake, but not the client Hello
 
     # 5 registro + 4 handshake + 2 versao + 32 random.
     i = 43
@@ -261,7 +261,7 @@ def nome_sni(payload, tamanho=None):
         return None
     i += 1 + dados[i]          # metodos de compressao
 
-    total_ext = _u16(dados, i)  # tamanho total do bloco de extensoes
+    total_ext = _u16(dados, i)  # total size of the extensions block
     if total_ext is None:
         return None
     i += 2
@@ -269,7 +269,7 @@ def nome_sni(payload, tamanho=None):
 
     for _ in range(_MAX_EXTENSOES):
         if i + 4 > fim:
-            return None        # acabaram as extensoes sem server_name
+            return None        # extensions ran out without server_name
         tipo = _u16(dados, i)
         tam = _u16(dados, i + 2)
         if tipo is None or tam is None:
@@ -279,8 +279,8 @@ def nome_sni(payload, tamanho=None):
             i += tam
             continue
 
-        # Dentro da extensao: tamanho da lista (2), tipo do nome (1),
-        # tamanho do nome (2), o nome.
+        # Inside the extension: list size (2), name type (1),
+        # name size (2), the name.
         j = i + 2
         if j + 3 > len(dados):
             return None
@@ -291,9 +291,9 @@ def nome_sni(payload, tamanho=None):
             return None
         j += 3
         if tam_nome <= 0 or j + tam_nome > len(dados):
-            # O nome comecou dentro do trecho copiado e terminou fora dele.
-            # Devolver o pedaco seria pior que devolver nada: um dominio
-            # truncado parece um dominio valido e entra no laudo como fato.
+            # The name started inside the copied excerpt and ended outside it.
+            # Returning the piece would be worse than returning nothing: a truncated
+            # domain looks like a valid domain and enters the report as a fact.
             return None
         bruto = dados[j:j + tam_nome]
         if not _hostname_valido(bruto):
@@ -303,7 +303,7 @@ def nome_sni(payload, tamanho=None):
 
 
 # ------------------------------------------------------------------------------
-# [C-168, F-202, C-170] Campos dos eventos novos
+# [C-168, F-202, C-170] Fields of the new events
 # ------------------------------------------------------------------------------
 TAMANHO_DA_PASTA = 64      # SI_PASTA do base_trace.c
 TAMANHO_DO_ARGUMENTO = 48  # SI_ARG do base_trace.c
@@ -311,7 +311,7 @@ MAX_NOMES_POR_PROCESSO = 50
 
 
 def _texto_c(bruto):
-    """Bytes de um campo char[] do C ate o primeiro zero, decodificados."""
+    """Bytes of a C char[] field up to the first zero, decoded."""
     if bruto is None:
         return ""
     dados = bytes(bytearray(bruto))
@@ -319,7 +319,7 @@ def _texto_c(bruto):
 
 
 def junta_argumentos(args, mais=0):
-    """argv[1..4] do execve numa linha; reticencias quando havia mais."""
+    """argv[1..4] of execve in one line; ellipsis when there were more."""
     partes = [_texto_c(a) for a in (args or [])]
     partes = [p for p in partes if p]
     texto = " ".join(partes)
@@ -329,7 +329,7 @@ def junta_argumentos(args, mais=0):
 
 
 def pasta_e_nome(filename_bruto):
-    """Evento U: os primeiros TAMANHO_DA_PASTA bytes sao a pasta, o resto o nome."""
+    """Event U: the first TAMANHO_DA_PASTA bytes are the folder, the rest the name."""
     dados = bytes(bytearray(filename_bruto or b""))
     pasta = _texto_c(dados[:TAMANHO_DA_PASTA])
     nome = _texto_c(dados[TAMANHO_DA_PASTA:])
@@ -346,7 +346,7 @@ _TIPOS_MKNOD = ((0o140000, "socket"), (0o060000, "dispositivo de bloco"),
 
 
 def descreve_mknod(caminho, modo):
-    """Caminho e tipo do arquivo especial criado, a partir do modo."""
+    """Path and type of the special file created, from the mode."""
     try:
         formato = int(modo) & 0o170000
     except (TypeError, ValueError):
@@ -356,7 +356,7 @@ def descreve_mknod(caminho, modo):
 
 
 def descreve_truncate(caminho, tamanho, fd=None):
-    """Arquivo zerado ou cortado: caminho, ou descritor, e o tamanho final."""
+    """File emptied or cut: path, or descriptor, and the final size."""
     alvo = caminho or ("descritor %s" % fd if fd is not None else "?")
     try:
         tam = int(tamanho)
