@@ -8,6 +8,9 @@
   <meta property="og:title" content="Sys-Inspector v2.0.0 | Linux eBPF Forensics &amp; Security">
   <meta property="og:description" content="44 eBPF probes (CO-RE + BCC), RSA-PSS + RFC 3161 chain of custody, OVAL + KEV/EPSS execution-aware vulnerabilities, OpenSCAP compliance and 28 reports. AGPL-3.0-only.">
   <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
@@ -19,7 +22,7 @@
   <header class="topbar">
     <div class="topbar-left">
       <a href="#overview" class="brand-cell" aria-label="Sys-Inspector home">
-        <span class="brand-mark" aria-hidden="true">SI</span>
+        <img class="brand-logo" src="sys-inspector-mark-64.png" alt="" width="26" height="26" aria-hidden="true">
         <span>Sys-Inspector</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
@@ -75,10 +78,13 @@
               <span class="dot-live" aria-hidden="true"></span>
               <span data-i18n="hero.kicker">LINUX eBPF FORENSICS &middot; VERSION 2.0.0</span>
             </div>
-            <h1 class="hero-title">
-              <span data-i18n="hero.title.a">Kernel visibility.</span><br>
-              <span class="accent" data-i18n="hero.title.b">Forensic custody.</span>
-            </h1>
+            <div class="hero-head">
+              <img class="hero-mark" src="sys-inspector-mark.png" alt="Sys-Inspector" width="124" height="124">
+              <h1 class="hero-title">
+                <span data-i18n="hero.title.a">Kernel visibility.</span><br>
+                <span class="accent" data-i18n="hero.title.b">Forensic custody.</span>
+              </h1>
+            </div>
             <p class="hero-desc" data-i18n="hero.desc">
               Linux system inspection, security and digital forensics platform with 44 eBPF probes (CO-RE and BCC), verifiable RSA-PSS and RFC 3161 chain of custody, execution-aware vulnerability prioritization and 28 technical and executive reports.
             </p>
@@ -851,7 +857,7 @@
     <div class="footer-grid">
       <div class="footer-col">
         <div class="brand-cell" style="border:0;padding:0;">
-          <span class="brand-mark" aria-hidden="true">SI</span>
+          <img class="brand-logo" src="sys-inspector-mark-64.png" alt="" width="26" height="26" aria-hidden="true">
           <span>Sys-Inspector</span>
         </div>
         <p class="footer-brand-desc">Linux eBPF system inspection, vulnerability prioritization and verifiable forensic chain of custody.</p>

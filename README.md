@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/branding/sys-inspector-mascot.png" alt="Sys-Inspector" width="148">
+</p>
+
 # Sys-Inspector (v2.0.0)
 
 **Language / Idioma:** English | [Português](README.pt-BR.md)
