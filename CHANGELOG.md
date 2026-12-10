@@ -64,6 +64,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Reports and screens
 
+- **Visual identity.** The panel serves `/favicon.ico` and `/favicon-32.png`
+  without login (cached for one day) and links them from every page. The
+  login page shows the mascot above the form. Every panel screen, the
+  technical report and the catalog reports show the geometric mark to the
+  left of the two title lines; in the exported reports the mark and the
+  favicon are inline, so the files still open offline. The images come from
+  `docs/assets/branding/` through `tools/gera_marca.py`, which writes them as
+  a Python module, so the RPM, DEB and PyPI packages carry them without
+  extra rules.
 - **Readable packages.** The Packages column of the vulnerability
   prioritization and package integrity reports shows "name version (fix:
   version)" instead of the raw record.

@@ -134,7 +134,7 @@ def test_401_em_html_com_o_desafio(servidor):
 def test_recusa_nao_ecoa_o_valor(servidor):
     r, corpo = _get(servidor, "/history/" + "A" * 40 + "%22%3E%3Cimg")
     assert r.status == 400
-    assert "AAAA" not in corpo and "<img" not in corpo
+    assert "A" * 40 not in corpo and "\"><img" not in corpo
 
 
 # ------------------------------------------------------------------------------

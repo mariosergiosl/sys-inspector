@@ -265,12 +265,14 @@ def tela_login(h, controller, erro=""):
     aviso = ("<p style='color:#ff8c42'>%s</p>" % _esc(erro)) if erro else ""
     estilo_campo = ("display:block;width:260px;margin:4px 0 12px;padding:6px;background:#111;"
                     "color:#eee;border:1px solid #444;border-radius:4px")
-    corpo = ("<html><head><meta charset='UTF-8'><title>Sys-Inspector | Login</title></head>"
+    from src.core import marca
+    corpo = ("<html><head><meta charset='UTF-8'>" + marca.LINK_ICONE_PAINEL
+             + "<title>Sys-Inspector | Login</title></head>"
              "<body style='background:#1e1e1e;color:#ccc;font-family:sans-serif;margin:0;"
              "min-height:100vh;display:flex;align-items:center;justify-content:center'>"
              "<div style='background:#252526;border:1px solid #333;border-radius:8px;"
-             "padding:24px 30px'>"
-             "<h2 style='font-weight:300;margin:0'>Sys-Inspector</h2>"
+             "padding:24px 30px'>" + marca.mascote(120) +
+             "<h2 style='font-weight:300;margin:0;text-align:center'>Sys-Inspector</h2>"
              "<div style='color:#888;font-size:12px;margin:2px 0 16px'>Observability suite: "
              "painel do servidor</div>%s"
              "<form method='post' action='/login' autocomplete='off'>"

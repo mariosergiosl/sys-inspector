@@ -131,7 +131,7 @@ def test_aba_no_relatorio():
         "VERSION", "HOSTNAME", "TIMESTAMP", "CSS_BLOCK", "JS_BLOCK", "LEGEND_HTML",
         "FILTER_BAR_HTML", "BADGE_LEGEND_HTML", "OS_CONTENT", "DISK_CONTENT",
         "NET_CONTENT", "FINDINGS_CONTENT", "FINDINGS_BADGE", "ATTACK_CONTENT",
-        "ATTACK_BADGE", "TABLE_ROWS", "LANG")))
+        "ATTACK_BADGE", "TABLE_ROWS", "LANG", "ICONE", "SIMBOLO")))
     html = hr._com_aba_de_coleta(base, _captura(eventos_perdidos=2))
     assert html.index('data-tab="coleta"') < html.index('data-tab="attack"')
     assert "(1 aviso(s))" in html

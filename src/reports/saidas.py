@@ -26,6 +26,8 @@ import io
 import json
 import time
 
+from src.core import marca
+
 FORMATOS = ("html", "csv", "json")
 # Teto de linhas por tabela na pagina HTML (AUD-182): o resto sai no CSV e no
 # JSON, que trazem tudo. A pagina diz quantas linhas ficaram de fora.
@@ -236,11 +238,13 @@ def para_html(relatorio, rotulos=None, versao=None, links=None):
         for k, v in sorted(relatorio.filtros.items())) or esc(r["nenhum"])
     from src.core.i18n import lang_html
     partes = ["<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"utf-8\">" % lang_html(),
-              "<title>Sys-Inspector v%s | %s</title><style>%s%s</style></head><body>"
-              % (esc(versao), esc(titulo), CSS_COMUM, _ESTILO_RELATORIO),
-              "<div class='hdr'><div><h1>Sys-Inspector <b>%s</b><span>v%s</span></h1>"
-              "<div class='sub'>Observability Suite - Enterprise Forensic Report</div></div></div>"
-              % (esc(titulo), esc(versao)),
+              "%s<title>Sys-Inspector v%s | %s</title><style>%s%s</style></head><body>"
+              % (marca.link_icone_embutido(), esc(versao), esc(titulo), CSS_COMUM, _ESTILO_RELATORIO),
+              # Simbolo embutido a esquerda do titulo: o relatorio abre sem rede.
+              "<div class='hdr'><div style='display:flex;align-items:center'>%s<div>"
+              "<h1>Sys-Inspector <b>%s</b><span>v%s</span></h1>"
+              "<div class='sub'>Observability Suite - Enterprise Forensic Report</div></div></div></div>"
+              % (marca.simbolo(), esc(titulo), esc(versao)),
               "<div class='conteudo'><div class='acoes'>"
               "<button class='btn btn-primario' onclick='window.print()'>%s</button>%s</div>"
               % (esc(r["imprimir"]), _ligacoes(links, r)),

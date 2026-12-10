@@ -26,6 +26,7 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEVERITY_ORDER, confidence_lab
                                custody_label, custody_level, has_referral,
                                CONF_CONFIRMED,
                                CONF_PROBABLE, CONF_HEURISTIC, CUSTODY_NONE)
+from src.core import marca
 from src.core import risk
 from src.core.i18n import t, lang_html, traduzir_frase
 from src.core.textos_do_agente import achados_no_idioma, no_idioma
@@ -3118,6 +3119,9 @@ def generate_report(inventory, process_tree, output_file, version,
         html = HTML_TEMPLATE.format(
             LANG=lang_html(),
             VERSION=version,
+            # Favicon e simbolo embutidos: o relatorio abre sem rede.
+            ICONE=marca.link_icone_embutido(),
+            SIMBOLO=marca.simbolo(),
             # [F-235] O canto do laudo mostrava so o nome curto. A tela
             # Manager ja exibe o FQDN, e o laudo, que e a peca que sai
             # daqui, nao pode identificar o host com menos precisao que o

@@ -1777,6 +1777,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="{LANG}">
 <head>
 <meta charset="UTF-8">
+{ICONE}
 <title>Sys-Inspector v{VERSION}</title>
 <style>
     {CSS_BLOCK}
@@ -1788,7 +1789,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <body>
     <div class="sticky-wrapper">
         <div class="hdr">
-            <div class="logo-area">
+            <div class="logo-area" style="display:flex;align-items:center">
+                {SIMBOLO}
                 <div>
                     <div class="title"><h1>Sys-Inspector<span>v{VERSION}</span></h1></div>
                     <div class="subtitle">OBSERVABILITY SUITE - Enterprise Forensic Report</div>

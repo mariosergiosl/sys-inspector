@@ -49,6 +49,7 @@ from src.core.retention import RetentionPolicy
 from src.core.notify import Notifier
 from src.core.capabilities import missing_for_scenarios
 from src.core.events import EventStore, events_from_capture
+from src.core import marca
 from src.core import risk
 from src.core import sqldb
 from src.core import vulndb
@@ -947,12 +948,13 @@ def _cabecalho_identidade(direita="", nome_tela=""):
     # laudo continua "Sys-Inspector" puro, porque ali o nome do produto e a
     # marca do documento. A versao vem sempre da fonte unica.
     nome = (" %s" % nome_tela) if nome_tela else ""
-    return ("<div class='hdr'><div class='title'>"
+    # Simbolo da marca a esquerda das duas linhas do titulo, fora do menu.
+    return ("<div class='hdr'><div class='title' style='display:flex;align-items:center'>%s<div>"
             "<h1>Sys-Inspector<b style='font-weight:600;color:#e0e0e0'>%s</b>"
             "<span>v%s</span></h1>"
             "<div class='subtitle'>OBSERVABILITY SUITE - Enterprise Forensic "
-            "Report</div></div><div class='meta'>%s</div></div>"
-            % (nome, __version__, direita))
+            "Report</div></div></div><div class='meta'>%s</div></div>"
+            % (marca.simbolo(), nome, __version__, direita))
 
 
 def _selo_attck(tecnica, texto=None):
@@ -2717,9 +2719,28 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def end_headers(self):
         """Acrescenta os cabecalhos de seguranca a toda resposta (SEC-007)."""
+        cache_publico = getattr(self, "_cache_publico", False)
         for nome, valor in CABECALHOS_SEGURANCA:
+            # O favicon e publico e igual para todos: pode ficar em cache.
+            if cache_publico and nome in ("Cache-Control", "Pragma"):
+                continue
             self.send_header(nome, valor)
         BaseHTTPRequestHandler.end_headers(self)
+
+    def _serve_ativo_publico(self, nome):
+        """GET /favicon.ico e /favicon-32.png: sem login, com cache de um dia."""
+        tipo, dados = marca.conteudo(nome)
+        self._cache_publico = True
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Content-Length", str(len(dados)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+        finally:
+            self._cache_publico = False
+        if self.command != "HEAD":
+            self.wfile.write(dados)
 
     def _set_headers(self, content_type="text/html; charset=utf-8", status=200):
         self.send_response(status)
@@ -3032,6 +3053,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # [F-035] Porta so dos agentes: nenhuma tela.
         if getattr(self.server, "papel", "ambos") == "agentes":
             self._responde_erro(404, "Pagina nao encontrada.")
+            return
+        # Favicon: recurso estatico publico, sem sessao (o navegador o pede
+        # tambem na tela de login).
+        if rota_pedida in marca.ROTAS_PUBLICAS:
+            self._serve_ativo_publico(marca.ROTAS_PUBLICAS[rota_pedida])
             return
         # [F-037] Entrada no painel: as unicas rotas sem sessao.
         if rota_pedida == '/login' and self.command == "GET":
@@ -3791,7 +3817,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     def _pede_credencial(self):
         """Resposta 401 com o desafio Basic."""
         # Sem o menu: quem nao entrou ainda nao tem para onde ir.
-        corpo = ("<html lang='" + lang_html() + "'><head><meta charset='UTF-8'><title>Sys-Inspector | "
+        corpo = ("<html lang='" + lang_html() + "'><head><meta charset='UTF-8'>" + marca.LINK_ICONE_PAINEL
+                 + "<title>Sys-Inspector | "
                  "Login</title></head><body style='background:#1e1e1e;"
                  "color:#ccc;font-family:sans-serif;padding:40px'>"
                  "<h2 style='font-weight:300'>Sys-Inspector</h2>"
@@ -4103,7 +4130,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # [F-464] O cabecalho de identidade ja diz "Sys-Inspector <tela>": o
         # titulo nao se repete logo abaixo do botao Voltar.
         cabeca = ""
-        return ("<html lang='" + lang_html() + "'><head><meta charset='UTF-8'><title>"
+        return ("<html lang='" + lang_html() + "'><head><meta charset='UTF-8'>" + marca.LINK_ICONE_PAINEL
+                + "<title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"
                 "<style>%s"
                 "table{width:100%%;border-collapse:separate;border-spacing:0 3px}"
@@ -6717,7 +6745,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         faixas_pedidos_html = bloco_de_pedidos(faixas_pedidos)
         html = f"""
-        <html lang="{lang_html()}"><head><meta charset="UTF-8">
+        <html lang="{lang_html()}"><head><meta charset="UTF-8">{marca.LINK_ICONE_PAINEL}
         <title>Sys-Inspector v{__version__} | Manager</title>
         <style>
             {_CSS_IDENTIDADE}

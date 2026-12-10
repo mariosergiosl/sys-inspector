@@ -88,7 +88,7 @@ def test_template_formats_with_all_placeholders():
         LEGEND_HTML="", FILTER_BAR_HTML="", BADGE_LEGEND_HTML="",
         OS_CONTENT="", DISK_CONTENT="", NET_CONTENT="",
         FINDINGS_CONTENT="", FINDINGS_BADGE="", ATTACK_CONTENT="",
-        ATTACK_BADGE="<span>3</span>", TABLE_ROWS="")
+        ATTACK_BADGE="<span>3</span>", TABLE_ROWS="", ICONE="", SIMBOLO="")
     saida = HTML_TEMPLATE.format(**campos)
     assert "read-guide" in saida
     assert "<span>3</span>" in saida
