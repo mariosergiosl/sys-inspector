@@ -29,35 +29,35 @@ import shutil
 import subprocess
 import time
 
-# Campos de cada linha de pacote, na ordem em que vao na captura. Linha em
-# lista, e nao dicionario, porque um host tem de 1500 a 3000 pacotes e o nome
-# de cada campo repetido em cada linha triplicaria o tamanho.
+# Fields of each package row, in the order they go in the capture. A row as a
+# list, not a dictionary, because a host has 1500 to 3000 packages and the name
+# of each field repeated in every row would triple the size.
 CAMPOS = ("name", "epoch", "version", "release", "arch", "vendor", "license",
           "installtime", "sigkey")
 
-PRAZO_S = 30          # tempo maximo de cada chamada ao rpm ou dpkg
-LOTE_DE_CAMINHOS = 200  # caminhos por chamada de rpm -qf
-MAX_PIDS = 20         # processos citados por pacote (o total vai em "n")
+PRAZO_S = 30          # maximum time of each rpm or dpkg call
+LOTE_DE_CAMINHOS = 200  # paths per rpm -qf call
+MAX_PIDS = 20         # processes listed per package (the total goes in "n")
 PROC = "/proc"
 
-# Formato do rpm -qa: um pacote por linha, campos separados por tabulacao.
-# %{EPOCH} sai "(none)" quando o pacote nao tem epoch. O ultimo campo e a
-# assinatura do cabecalho ("RSA/SHA256, <data>, Key ID <16 hex>"), de onde sai a
-# chave que assinou o pacote: o OVAL do openSUSE exige pacote assinado pela
-# chave dele ("is signed with openSUSE key"), e sem esse dado a definicao nao
-# pode ser avaliada. Medido no rpm 4.14.3 do Leap 15.6 em 25/11/2026: 0,56 s
-# para 2269 pacotes.
+# rpm -qa format: one package per line, fields separated by tabs.
+# %{EPOCH} comes out "(none)" when the package has no epoch. The last field is the
+# header signature ("RSA/SHA256, <date>, Key ID <16 hex>"), which gives the
+# key that signed the package: the openSUSE OVAL requires a package signed with
+# its key ("is signed with openSUSE key"), and without this data the definition
+# cannot be evaluated. Measured on rpm 4.14.3 of Leap 15.6 on 2026-11-25: 0.56 s
+# for 2269 packages.
 FORMATO_RPM = ("%{NAME}\\t%{EPOCH}\\t%{VERSION}\\t%{RELEASE}\\t%{ARCH}\\t"
                "%{VENDOR}\\t%{LICENSE}\\t%{INSTALLTIME}\\t"
                "%|RSAHEADER?{%{RSAHEADER:pgpsig}}:{%|DSAHEADER?{%{DSAHEADER:pgpsig}}:{(none)}|}|"
                "\\n")
 FORMATO_DPKG = "${Package}\\t${Version}\\t${Architecture}\\t${Maintainer}\\n"
 
-# Pseudo-pacotes do rpm que guardam chaves GPG, nao software instalado.
+# rpm pseudo-packages that hold GPG keys, not installed software.
 IGNORADOS = ("gpg-pubkey",)
 
-# Cache dos donos dos arquivos, valido enquanto o banco do gerenciador nao
-# muda: a cada captura so os caminhos novos sao consultados.
+# Cache of file owners, valid while the manager database does not
+# change: each capture only queries the new paths.
 _DONOS = {}
 _MARCA_DO_BANCO = [None]
 
@@ -66,7 +66,7 @@ BANCO_DPKG = "/var/lib/dpkg/status"
 
 
 def _rodar(cmd, prazo=PRAZO_S):
-    """Executa sem shell; devolve (codigo, saida). Falha vira (-1, motivo)."""
+    """Runs without a shell; returns (code, output). A failure becomes (-1, reason)."""
     try:
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            timeout=prazo)
@@ -79,10 +79,10 @@ def _rodar(cmd, prazo=PRAZO_S):
 
 def ler_os_release(caminho="/etc/os-release"):
     """
-    ID, VERSION_ID, ID_LIKE, CPE_NAME e PRETTY_NAME do /etc/os-release.
+    ID, VERSION_ID, ID_LIKE, CPE_NAME and PRETTY_NAME from /etc/os-release.
 
-    E por eles que o servidor escolhe o arquivo de vulnerabilidade do produto:
-    o nome legivel ("openSUSE Leap 15.6") nao serve de chave.
+    They are what the server uses to pick the product vulnerability file:
+    the readable name ("openSUSE Leap 15.6") is not a usable key.
     """
     dados = {}
     try:
@@ -101,7 +101,7 @@ def ler_os_release(caminho="/etc/os-release"):
 
 
 def gerenciador():
-    """'rpm', 'dpkg' ou None, pelo banco presente e pelo binario no PATH."""
+    """'rpm', 'dpkg' or None, by the database present and the binary in PATH."""
     if shutil.which("rpm") and any(os.path.isdir(b) for b in BANCOS_RPM):
         rc, _ = _rodar(["rpm", "-q", "rpm"], prazo=10)
         if rc == 0:
@@ -112,7 +112,7 @@ def gerenciador():
 
 
 def marca_do_banco(tipo):
-    """Data e tamanho dos arquivos do banco: muda quando um pacote muda."""
+    """Date and size of the database files: they change when a package changes."""
     alvos = []
     if tipo == "rpm":
         for base in BANCOS_RPM:
@@ -133,10 +133,10 @@ def marca_do_banco(tipo):
 
 def chave_da_assinatura(texto):
     """
-    Os 16 digitos hexadecimais depois de "Key ID", em minusculas, ou "".
+    The 16 hexadecimal digits after "Key ID", in lowercase, or "".
 
     "RSA/SHA256, Mon Oct 13 11:48:16 2025, Key ID 70af9e8139db7c82" (rpm 4.14.3,
-    medido em 25/11/2026). Pacote sem assinatura sai "(none)" e vira "".
+    measured on 2026-11-25). An unsigned package comes out "(none)" and becomes "".
     """
     marca = "Key ID "
     if marca not in (texto or ""):
@@ -146,7 +146,7 @@ def chave_da_assinatura(texto):
 
 
 def ler_saida_rpm(texto):
-    """Linhas do rpm -qa no formato FORMATO_RPM, sem os pseudo-pacotes."""
+    """rpm -qa lines in the FORMATO_RPM format, without the pseudo-packages."""
     itens = []
     for linha in texto.splitlines():
         partes = linha.split("\t")
@@ -166,10 +166,10 @@ def ler_saida_rpm(texto):
 
 def ler_saida_dpkg(texto):
     """
-    Linhas do dpkg-query no formato FORMATO_DPKG.
+    dpkg-query lines in the FORMATO_DPKG format.
 
-    A versao do Debian e [epoch:]upstream[-revision]; a revisao e o ultimo
-    hifen, porque o upstream pode ter hifen tambem.
+    The Debian version is [epoch:]upstream[-revision]; the revision is the last
+    hyphen, because upstream may have hyphens too.
     """
     itens = []
     for linha in texto.splitlines():
@@ -188,7 +188,7 @@ def ler_saida_dpkg(texto):
 
 
 def listar_pacotes(tipo):
-    """(itens, erro): os pacotes instalados, ordenados por nome e arquitetura."""
+    """(items, error): the installed packages, sorted by name and architecture."""
     if tipo == "rpm":
         rc, saida = _rodar(["rpm", "-qa", "--queryformat", FORMATO_RPM])
         if rc != 0:
@@ -207,10 +207,10 @@ def listar_pacotes(tipo):
 
 def arquivos_em_uso(proc=PROC):
     """
-    {caminho: {"pids": set, "exe": bool, "apagado": bool}} dos processos vivos.
+    {path: {"pids": set, "exe": bool, "apagado": bool}} of the live processes.
 
-    Le /proc/PID/exe e /proc/PID/maps. Um mapeamento marcado "(deleted)" e um
-    arquivo que saiu do disco e continua na memoria do processo.
+    Reads /proc/PID/exe and /proc/PID/maps. A mapping marked "(deleted)" is a
+    file that left the disk and stays in the process memory.
     """
     uso = {}
 
@@ -257,15 +257,15 @@ def arquivos_em_uso(proc=PROC):
     return uso
 
 
-MAX_ENDERECOS = 10    # enderecos em escuta citados por processo
+MAX_ENDERECOS = 10    # listening addresses listed per process
 
 
 def _endereco_hex(texto):
     """
-    "0100007F:0016" de /proc/net/tcp em ("127.0.0.1", 22).
+    "0100007F:0016" from /proc/net/tcp into ("127.0.0.1", 22).
 
-    O endereco vem em palavras de 32 bits na ordem nativa do host (uma para
-    IPv4, quatro para IPv6); a porta, em hexadecimal comum.
+    The address comes in 32-bit words in the host native order (one for
+    IPv4, four for IPv6); the port, in plain hexadecimal.
     """
     import socket
     import struct
@@ -283,11 +283,11 @@ def _endereco_hex(texto):
 
 def ler_sockets_em_escuta(texto, protocolo):
     """
-    {inode: "tcp 0.0.0.0:22"} das linhas de /proc/net/<protocolo>.
+    {inode: "tcp 0.0.0.0:22"} from the lines of /proc/net/<protocol>.
 
-    TCP: estado 0A (LISTEN). UDP: estado 07 com endereco remoto zerado, o
-    socket ligado a uma porta e esperando datagramas. Linha fora do formato e
-    ignorada.
+    TCP: state 0A (LISTEN). UDP: state 07 with a zeroed remote address, the
+    socket bound to a port and waiting for datagrams. A line out of format is
+    ignored.
     """
     escuta = {}
     for linha in texto.splitlines()[1:]:
@@ -304,7 +304,7 @@ def ler_sockets_em_escuta(texto, protocolo):
             ip, porta = _endereco_hex(local)
         except (ValueError, OSError):
             continue
-        # [AUD-098] Porta 0 nao recebe nada: socket UDP ainda sem bind.
+        # [AUD-098] Port 0 receives nothing: a UDP socket not yet bound.
         if porta == 0:
             continue
         nome = "%s %s:%d" % (protocolo.rstrip("6"), "[%s]" % ip if ":" in ip else ip, porta)
@@ -315,12 +315,12 @@ def ler_sockets_em_escuta(texto, protocolo):
 
 def sockets_em_escuta(proc=PROC):
     """
-    {pid: ["tcp 0.0.0.0:22", ...]} dos processos com socket em escuta agora.
+    {pid: ["tcp 0.0.0.0:22", ...]} of the processes with a listening socket now.
 
-    Diferente do sinal 'listening' das sondas, que registra so o socket aberto
-    para escuta DURANTE a janela: aqui entram tambem os servicos que ja
-    escutavam antes (sshd, por exemplo). E o que diz se um pacote vulneravel em
-    uso esta exposto na rede.
+    Unlike the 'listening' signal of the probes, which records only the socket opened
+    for listening DURING the window: here the services that were already
+    listening before (sshd, for example) are included too. It says whether a
+    vulnerable package in use is exposed on the network.
     """
     por_inode = {}
     for protocolo in ("tcp", "tcp6", "udp", "udp6"):
@@ -360,16 +360,16 @@ def sockets_em_escuta(proc=PROC):
 
 def ler_donos_rpm(caminhos, saida, marcador):
     """
-    Dono de cada caminho na saida de
+    Owner of each path in the output of
     'rpm -qf --qf "%{NAME}\\n" c1 MARCADOR c2 MARCADOR ...'.
 
-    Medido no rpm 4.14.3 (Leap 15.6, 25/11/2026): o dono sai no stdout, um por
-    linha; arquivo sem dono sai como "file X is not owned by any package",
-    tambem no stdout; arquivo de dois pacotes sai em duas linhas; caminho
-    inexistente sai so no stderr, e o stdout perde o alinhamento. Por isso cada
-    caminho e seguido do MARCADOR, um arquivo sem dono: as linhas antes de cada
-    mensagem do marcador pertencem ao caminho daquela posicao. Nome de pacote
-    nao tem espaco; linha com espaco e mensagem.
+    Measured on rpm 4.14.3 (Leap 15.6, 2026-11-25): the owner goes to stdout, one per
+    line; a file without owner comes out as "file X is not owned by any package",
+    also on stdout; a file of two packages comes out in two lines; a nonexistent
+    path only goes to stderr, and stdout loses alignment. That is why each
+    path is followed by the MARCADOR, a file without owner: the lines before each
+    marker message belong to the path in that position. A package name
+    has no space; a line with a space is a message.
     """
     grupos, atual = [], []
     for linha in saida.splitlines():
@@ -382,7 +382,7 @@ def ler_donos_rpm(caminhos, saida, marcador):
         else:
             atual.append(linha)
     if len(grupos) != len(caminhos):
-        # Resposta fora do formato medido: nada e atribuido por palpite.
+        # An answer outside the measured format: nothing is attributed by guess.
         return dict((c, None) for c in caminhos)
     donos = {}
     for caminho, linhas in zip(caminhos, grupos):
@@ -392,7 +392,7 @@ def ler_donos_rpm(caminhos, saida, marcador):
 
 
 def _consultar_donos_rpm(lote):
-    """Executa o rpm -qf de um lote com o marcador intercalado."""
+    """Runs rpm -qf for a batch with the marker interleaved."""
     import tempfile
     existentes = [c for c in lote if os.path.exists(c)]
     donos = dict((c, None) for c in lote)
@@ -423,9 +423,9 @@ def _consultar_donos_rpm(lote):
 
 def ler_saida_dpkg_s(texto):
     """
-    {caminho: pacote} da saida de "dpkg -S" com varios caminhos: uma linha
-    "pacote[:arq][, outro]: caminho" por caminho encontrado; linhas de
-    diversion ficam de fora (as mesmas que integrity._parse_dpkg_search ignora).
+    {path: package} from the output of "dpkg -S" with several paths: one line
+    "package[:arch][, other]: path" per path found; diversion
+    lines are left out (the same ones integrity._parse_dpkg_search ignores).
     """
     donos = {}
     for linha in (texto or "").splitlines():
@@ -457,8 +457,8 @@ def _candidatos_dpkg(caminho):
 
 def _consultar_donos_dpkg(lote):
     """
-    Dono de cada caminho do lote numa chamada so de "dpkg -S" (AUD-096: antes
-    era um subprocesso por caminho, milhares por captura em Debian e Ubuntu).
+    Owner of each path of the batch in a single "dpkg -S" call (AUD-096: before
+    it was one subprocess per path, thousands per capture on Debian and Ubuntu).
     """
     por_caminho = dict((c, _candidatos_dpkg(c)) for c in lote)
     todos = []
@@ -466,8 +466,8 @@ def _consultar_donos_dpkg(lote):
         for cand in cands:
             if cand not in todos:
                 todos.append(cand)
-    # Caminho nao encontrado so aparece no stderr, e o codigo de saida vira 1
-    # mesmo com os outros encontrados: vale o que saiu no stdout.
+    # A path not found only shows on stderr, and the exit code becomes 1
+    # even with the others found: what came out on stdout is what counts.
     _rc, saida = _rodar(["dpkg", "-S"] + todos)
     achados = ler_saida_dpkg_s(saida)
     return dict((c, next((achados[x] for x in cands if x in achados), None))
@@ -475,7 +475,7 @@ def _consultar_donos_dpkg(lote):
 
 
 def donos_dos_arquivos(tipo, caminhos):
-    """{caminho: pacote ou None}, consultando so o que nao esta no cache."""
+    """{path: package or None}, querying only what is not in the cache."""
     marca = marca_do_banco(tipo)
     if marca != _MARCA_DO_BANCO[0]:
         _DONOS.clear()
@@ -497,11 +497,11 @@ def pacotes_em_uso(tipo, uso, escutando=None):
     {pacote: {"pids": [..], "n": total, "exe": bool, "apagado": bool,
     "escuta": [enderecos]}}.
 
-    "exe": algum processo executa um binario do pacote. "apagado": algum
-    processo ainda usa uma copia removida do disco de um arquivo do pacote.
-    "escuta": enderecos em escuta de TODOS os processos do pacote, nao so dos
-    MAX_PIDS citados; e os que escutam vem primeiro na lista de pids (AUD-096:
-    com o corte, servico em escuta de biblioteca comum sumia da aba).
+    "exe": some process runs a binary of the package. "apagado": some
+    process still uses a copy removed from disk of a package file.
+    "escuta": listening addresses of ALL processes of the package, not just of
+    the MAX_PIDS listed; and those listening come first in the pids list (AUD-096:
+    with the cut, a listening service of a common library vanished from the tab).
     """
     escutando = escutando or {}
     donos = donos_dos_arquivos(tipo, list(uso))
@@ -526,10 +526,10 @@ def pacotes_em_uso(tipo, uso, escutando=None):
 
 def collect_packages(config=None):
     """
-    Bloco "packages" da captura.
+    "packages" block of the capture.
 
-    Desligado por packages.enabled: false no config. Qualquer falha fica
-    registrada em "erro", com o que deu para levantar.
+    Turned off by packages.enabled: false in the config. Any failure is
+    recorded in "erro", with what could be gathered.
     """
     cfg = (config or {}).get("packages", {}) or {}
     if cfg.get("enabled", True) is False:
@@ -545,7 +545,7 @@ def collect_packages(config=None):
         erros.append(erro)
     bloco["items"] = itens
     bloco["count"] = len(itens)
-    # Escuta antes do uso: o uso por pacote precisa dela (AUD-096).
+    # Listening before use: the per-package use needs it (AUD-096).
     try:
         bloco["listening"] = sockets_em_escuta()
     except Exception as exc:
@@ -554,7 +554,7 @@ def collect_packages(config=None):
     try:
         bloco["in_use"] = (pacotes_em_uso(tipo, arquivos_em_uso(), bloco["listening"])
                            if tipo else {})
-    except Exception as exc:   # o inventario nao derruba a captura
+    except Exception as exc:   # the inventory does not take down the capture
         bloco["in_use"] = {}
         erros.append("pacotes em uso: %s" % exc)
     if erros:

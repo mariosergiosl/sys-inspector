@@ -44,11 +44,11 @@ def load_probe_source(probe_name="base_trace.c"):
 
     # Runtime Injection: Ignore Own PID
     # We replace the C macro definition directly in the source string.
-    # A troca e conferida: se o marcador mudar de forma no .c, o replace nao
-    # trocava nada e o agente passava a rastrear a si mesmo sem aviso (cada
-    # escrita no proprio banco virava evento). Erro de leitura levanta para o
-    # chamador, em vez de sys.exit(1) encerrar o agente de dentro de uma
-    # biblioteca (AUD-013).
+    # The replacement is checked: if the marker changes shape in the .c, the
+    # replace changed nothing and the agent started tracing itself without warning
+    # (every write to its own database became an event). A read error is raised to
+    # the caller, instead of sys.exit(1) ending the agent from inside a
+    # library (AUD-013).
     marcador = "#define FILTER_PID 00000"
     if source_code.count(marcador) != 1:
         raise ValueError("FILTER_PID marker not found exactly once in %s"

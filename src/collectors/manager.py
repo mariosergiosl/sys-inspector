@@ -2,21 +2,21 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/manager.py
-# DESCRIPTION: Pecas compartilhadas da coleta: resumo de metricas, composicao de
-#              achados e a ligacao entre achado estatico e processo em execucao.
+# DESCRIPTION: Shared parts of collection: metrics summary, composition of
+#              findings and the link between a static finding and a running process.
 #
-# [2026-08-19] A classe CollectionManager saiu daqui junto com os modos
-#              snapshot, live e local-live (C-134). Ela era a TERCEIRA
-#              implementacao do ato de coletar, ao lado de
-#              LiveController._collection_loop e DaemonController
-#              .collect_and_store, e as tres divergiram: o C-132 foi o sintoma
-#              -- collect_findings() recebia a arvore de processos no daemon e
-#              NAO recebia nos outros dois, que por isso pulavam a forense de
-#              memoria em silencio. Com um caminho so, esse defeito deixa de
-#              existir em vez de precisar de conserto.
+# [2026-08-19] The CollectionManager class left this file together with the
+#              snapshot, live and local-live modes (C-134). It was the THIRD
+#              implementation of the act of collecting, next to
+#              LiveController._collection_loop and DaemonController
+#              .collect_and_store, and the three diverged: C-132 was the symptom,
+#              collect_findings() received the process tree in the daemon and
+#              did NOT receive it in the other two, which therefore skipped memory
+#              forensics silently. With a single path, that defect stops
+#              existing instead of needing a fix.
 #
-#              O que sobrou neste arquivo sao FUNCOES, nao um orquestrador:
-#              cada uma faz uma coisa e o daemon as compoe.
+#              What is left in this file are FUNCTIONS, not an orchestrator:
+#              each one does one thing and the daemon composes them.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,14 +30,14 @@ from src.core.findings import sort_findings, dedupe_findings
 
 def summarize_metrics(processes):
     """
-    Resume as metricas quentes de uma captura a partir da arvore ja agregada
-    (aggregate_stats roda em engine.stop). Alimenta as colunas estruturadas da
-    tabela 'snapshots' (cpu_avg, mem_used_mb, pids_count, alert_score), usadas
-    para timeline e ordenacao por alerta sem descriptografar o blob. Helper
-    compartilhado por snapshot e daemon para manter um unico modelo.
+    Summarizes the hot metrics of a capture from the already aggregated tree
+    (aggregate_stats runs in engine.stop). Feeds the structured columns of the
+    'snapshots' table (cpu_avg, mem_used_mb, pids_count, alert_score), used
+    for the timeline and ordering by alert without decrypting the blob. Helper
+    shared by snapshot and daemon to keep a single model.
 
-    PARAMETER processes: dict pid -> dados do processo (data['processes']).
-    Retorna dict com chaves cpu, mem, pids, score.
+    PARAMETER processes: dict pid -> process data (data['processes']).
+    Returns a dict with keys cpu, mem, pids, score.
     """
     nodes = list(processes.values()) if processes else []
 
@@ -45,25 +45,25 @@ def summarize_metrics(processes):
 
     def _number(value, cast):
         """
-        Converte um valor da captura, tolerando dado ausente ou malformado.
+        Converts a capture value, tolerating missing or malformed data.
 
-        Este resumo roda em TODA captura: deixar uma excecao escapar por causa
-        de um unico processo com valor estranho custaria a coleta inteira, que
-        e justamente o que nao se pode perder numa pericia.
+        This summary runs on EVERY capture: letting an exception escape because
+        of a single process with an odd value would cost the whole collection, which
+        is exactly what cannot be lost in an investigation.
         """
         try:
             return cast(value or 0)
         except (TypeError, ValueError):
             return cast(0)
 
-    # CPU: utilizacao media por core no periodo. cpu_usage_pct ja vem calculado
-    # na janela de captura; somamos por processo e dividimos pelo numero de
-    # cores para obter um percentual medio de ocupacao.
+    # CPU: average utilization per core over the period. cpu_usage_pct is already
+    # computed over the capture window; it is summed per process and divided by
+    # the number of cores to get an average occupation percentage.
     total_cpu = sum(_number(p.get("cpu_usage_pct"), float) for p in nodes)
     ncpu = os.cpu_count() or 1
     cpu_avg = round(total_cpu / ncpu, 1)
 
-    # Score de alerta: pico de anomaly_score na arvore (processo mais suspeito).
+    # Alert score: peak anomaly_score in the tree (most suspicious process).
     score = max((_number(p.get("anomaly_score"), int) for p in nodes), default=0)
 
     # Memoria usada (MB) via /proc/meminfo: MemTotal - MemAvailable.
@@ -83,18 +83,18 @@ def summarize_metrics(processes):
     return {"cpu": cpu_avg, "mem": mem_used, "pids": pids, "score": score}
 
 
-# Alvo de achado que aponta um processo: "pid:1234".
+# Target of a finding that points to a process: "pid:1234".
 _ALVO_PID = re.compile(r'^pid:(\d+)$')
 
 
 def _pid_declarado(finding):
     """
-    O PID que o proprio achado ja nomeia, quando existe.
+    The PID the finding itself already names, when there is one.
 
-    Duas fontes, nesta ordem: o campo `target` no formato "pid:NNNN", que e
-    como os coletores de runtime identificam o objeto, e `evidence["pid"]`.
-    Devolve None quando o achado nao e sobre um processo (um achado de kernel,
-    de arquivo ou de hosts nao tem PID, e isso nao e ausencia de dado).
+    Two sources, in this order: the `target` field in the "pid:NNNN" format, which
+    is how the runtime collectors identify the object, and `evidence["pid"]`.
+    Returns None when the finding is not about a process (a kernel, file
+    or hosts finding has no PID, and that is not missing data).
     """
     alvo = str(finding.get("target") or "")
     m = _ALVO_PID.match(alvo)
@@ -109,34 +109,34 @@ def _pid_declarado(finding):
 
 def correlate_findings_with_processes(findings, processes):
     """
-    Liga cada achado aos processos a que ele se refere, por DUAS vias.
+    Links each finding to the processes it refers to, in TWO ways.
 
-    1. Por PID declarado. Um achado de runtime (memoria gravavel-e-executavel,
-       binario substituido, biblioteca estranha) JA sabe o PID: ele esta no
-       titulo, no alvo e na evidencia. Este caminho existe desde 2026-08-20 e
-       corrige uma lacuna que vinha de antes: o achado com a identificacao mais
-       precisa possivel era justamente o unico que nunca ganhava o atalho para
-       a arvore, porque a correlacao so sabia casar CAMINHO.
+    1. By declared PID. A runtime finding (writable-and-executable memory,
+       replaced binary, odd library) ALREADY knows the PID: it is in the
+       title, the target and the evidence. This path exists since 2026-08-20 and
+       fixes a gap from before: the finding with the most precise
+       identification possible was exactly the only one that never got the shortcut to
+       the tree, because the correlation could only match a PATH.
 
-    2. Por caminho denunciado. Um achado de persistencia aponta para um
-       ARQUIVO (a unit, a entrada de cron), nao para um PID. O valor pericial
-       aparece quando esse caminho esta de fato rodando: a persistencia deixa
-       de ser teorica e passa a ser atividade em curso.
+    2. By reported path. A persistence finding points to a
+       FILE (the unit, the cron entry), not to a PID. The forensic value
+       shows when that path is actually running: persistence stops
+       being theoretical and becomes ongoing activity.
 
-    As duas vias respondem perguntas diferentes e por isso convivem. A ausencia
-    do atalho continua significando alguma coisa: no caso 2, que o artefato
-    plantado nao esta em execucao agora; no caso 1, que o processo ja terminou
-    entre a deteccao e a montagem do laudo.
+    The two ways answer different questions and so they coexist. The absence
+    of the shortcut still means something: in case 2, that the planted
+    artifact is not running now; in case 1, that the process already ended
+    between the detection and the report assembly.
 
-    PARAMETER findings: lista de dicts (Finding.to_dict).
-    PARAMETER processes: dict pid -> dados do processo (data['processes']).
+    PARAMETER findings: list of dicts (Finding.to_dict).
+    PARAMETER processes: dict pid -> process data (data['processes']).
     """
     if not findings or not processes:
         return findings
 
-    # As chaves da captura chegam como texto no JSON e como int no objeto vivo.
-    # Normalizar uma vez evita o atalho sumir por causa do tipo da chave, que e
-    # o tipo de defeito que ninguem procura quando "o botao nao aparece".
+    # The capture keys arrive as text in JSON and as int in the live object.
+    # Normalizing once keeps the shortcut from vanishing because of the key type,
+    # the kind of defect nobody looks for when "the button does not show".
     por_pid = {}
     for pid, proc in processes.items():
         try:
@@ -147,12 +147,12 @@ def correlate_findings_with_processes(findings, processes):
     for finding in findings:
         matches = []
 
-        # --- 1. PID que o achado ja nomeia -----------------------------------
+        # --- 1. PID the finding already names ---------------------------------
         declarado = _pid_declarado(finding)
         if declarado is not None and declarado in por_pid:
             matches.append(declarado)
 
-        # --- 2. Caminho denunciado, executado por alguem ---------------------
+        # --- 2. Reported path, executed by someone ---------------------------
         evidence = finding.get("evidence") or {}
         candidates = []
         reference = evidence.get("reference")
@@ -170,12 +170,12 @@ def correlate_findings_with_processes(findings, processes):
                         matches.append(pid)
                         break
 
-        # --- 3. O proprio alvo e o executavel em execucao --------------------
-        # Ate 2026-11-23 o alvo do achado era ignorado (AUD-021): um achado
-        # sobre um binario (alvo = o caminho dele) so ganhava o atalho se o
-        # caminho tambem estivesse em evidence["reference"]. Aqui so a igualdade
-        # exata com o executavel conta; casar o alvo dentro da linha de comando
-        # ligaria um arquivo de configuracao a qualquer editor que o abrisse.
+        # --- 3. The target itself is the running executable --------------------
+        # Until 2026-11-23 the finding target was ignored (AUD-021): a finding
+        # about a binary (target = its path) only got the shortcut if the
+        # path was also in evidence["reference"]. Here only an exact match
+        # with the executable counts; matching the target inside the command line
+        # would link a configuration file to any editor that opened it.
         alvo = str(finding.get("target") or "")
         if alvo.startswith("/") and len(alvo) >= 4:
             for pid, proc in por_pid.items():
@@ -189,7 +189,7 @@ def correlate_findings_with_processes(findings, processes):
 
 
 def _registra(desfecho, coletor, situacao, motivo=None):
-    """Acrescenta o desfecho de um coletor, quando ha lista para isso."""
+    """Adds the outcome of a collector, when there is a list for it."""
     if desfecho is None:
         return
     item = {"coletor": coletor, "situacao": situacao}
@@ -200,24 +200,24 @@ def _registra(desfecho, coletor, situacao, motivo=None):
 
 def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     """
-    Executa os coletores de achados estaticos e devolve a lista normalizada,
-    deduplicada e ordenada por severidade (mais grave primeiro).
+    Runs the static finding collectors and returns the normalized list,
+    deduplicated and sorted by severity (most severe first).
 
-    Hoje cobre a enumeracao de persistencia; novas fontes (integridade, SCAP)
-    entram aqui e herdam automaticamente a deduplicacao e a ordenacao, mantendo
-    um unico ponto de composicao de Findings.
+    Today it covers the persistence enumeration; new sources (integrity, SCAP)
+    come in here and automatically inherit deduplication and ordering, keeping
+    a single point of Finding composition.
 
-    PARAMETER config: configuracao do agente. Serve a aquisicao dirigida
-              (C-043): o Acquirer nasce AQUI, um por captura, porque o orcamento
-              total de bytes e por captura. Um objeto de vida longa acumularia
-              gasto entre capturas e desligaria a aquisicao sozinho depois de
-              algumas horas, sem avisar (a falha do agente que emudece, D-015).
+    PARAMETER config: agent configuration. Serves directed acquisition
+              (C-043): the Acquirer is born HERE, one per capture, because the total
+              byte budget is per capture. A long-lived object would accumulate
+              spending across captures and turn acquisition off on its own after
+              a few hours, without warning (the agent failure that goes silent, D-015).
     """
-    # [F-282] desfecho: lista que recebe, por coletor, concluido, falhou (com
-    # o motivo) ou nao executado. Sem ela, um coletor que falhou e um que nao
-    # achou nada eram a mesma ausencia de achado, e quem le o relatorio
-    # concluia "host limpo" onde a verificacao nem rodou (referencia: os tres
-    # desfechos do HexisForensics, D-038).
+    # [F-282] desfecho: list that receives, per collector, completed, failed (with
+    # the reason) or not executed. Without it, a collector that failed and one that
+    # found nothing were the same absence of findings, and the report reader
+    # concluded "clean host" where the check did not even run (reference: the three
+    # outcomes of HexisForensics, D-038).
     findings = []
     acquirer = None
     try:
@@ -238,10 +238,10 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Hidden scan failed: {exc}")
         _registra(desfecho, "hidden processes", "falhou", exc)
-    # [C-037] Rootkit: o detector de processo oculto acima pega quem esconde
-    # PROCESSO; este pega quem esconde a si mesmo dentro do kernel, cruzando as
-    # tres listas de modulos e o taint. Sao perguntas diferentes, e por isso dois
-    # coletores e nao um.
+    # [C-037] Rootkit: the hidden process detector above catches whoever hides a
+    # PROCESS; this one catches whoever hides itself inside the kernel, crossing the
+    # three module lists and the taint. They are different questions, hence two
+    # collectors and not one.
     try:
         from src.collectors.rootkit import collect_rootkit
         findings.extend(collect_rootkit(acquirer=acquirer))
@@ -249,8 +249,8 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     except Exception as exc:
         logging.getLogger("CollectorMgr").error(f"[COLLECT] Rootkit scan failed: {exc}")
         _registra(desfecho, "rootkit", "falhou", exc)
-    # Reusa a arvore ja coletada em vez de varrer /proc de novo: o custo extra
-    # no host inspecionado fica proximo de zero.
+    # Reuses the tree already collected instead of scanning /proc again: the extra
+    # cost on the inspected host stays close to zero.
     if processos:
         try:
             from src.collectors.memory_forensics import collect_memory_forensics
@@ -263,7 +263,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     else:
         _registra(desfecho, "memory forensics", "nao executado",
                   "captura sem arvore de processos")
-    # Contas locais e postura do kernel (C-040, C-041, Parte 4 da auditoria).
+    # Local accounts and kernel posture (C-040, C-041, Part 4 of the audit).
     from src.collectors import host_posture
     for rotulo, carregar in (("accounts", host_posture.collect_accounts),
                              ("kernel posture",
@@ -287,9 +287,9 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
     else:
         _registra(desfecho, "process privileges", "nao executado",
                   "captura sem arvore de processos")
-    # [C-120 a C-122] Mecanismos de deteccao em modulos (src/detections),
-    # descobertos na carga, com versao propria. deteccao recebe o inventario
-    # (versao do conjunto e de cada modulo) que vai na captura.
+    # [C-120 to C-122] Detection mechanisms as modules (src/detections),
+    # discovered at load time, with their own version. deteccao receives the inventory
+    # (version of the set and of each module) that goes in the capture.
     try:
         from src import detections
         banco = ((config or {}).get("storage") or {}).get("sqlite_path") or ""

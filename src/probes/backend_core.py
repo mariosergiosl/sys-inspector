@@ -2,23 +2,23 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/probes/backend_core.py
-# DESCRIPTION: Motor de sondas CO-RE (C-024, D-051): carrega o objeto ja
-#              compilado src/probes/core/base_trace.bpf.o pela libbpf, chamada
-#              direto pelo ctypes, como o BCC faz com a biblioteca dele. Mesmo
-#              contrato do BackendBcc (src/probes/backend.py): o motor nao sabe
-#              qual dos dois esta carregado.
+# DESCRIPTION: CO-RE probe engine (C-024, D-051): loads the prebuilt object
+#              src/probes/core/base_trace.bpf.o through libbpf, called
+#              directly through ctypes, as BCC does with its own library. Same
+#              contract as BackendBcc (src/probes/backend.py): the engine does not
+#              know which of the two is loaded.
 #
-#              Por que ctypes e nao um carregador em processo separado (o do
-#              estudo da auditoria): o processo separado mandava texto e perdia
-#              dado (DNS e SNI so com o tamanho, nome de arquivo cortado no
-#              primeiro zero) e nao alcancava os mapas (nivel, contadores). Aqui
-#              o tratador recebe a estrutura com os bytes crus, e os mapas sao
-#              lidos e zerados pelo descritor.
+#              Why ctypes and not a loader in a separate process (the one from
+#              the audit study): the separate process sent text and lost
+#              data (DNS and SNI only with their length, file name cut at the
+#              first zero) and could not reach the maps (level, counters). Here
+#              the handler receives the structure with the raw bytes, and the maps
+#              are read and cleared through their descriptor.
 #
-#              Requisitos no host: kernel com BTF (/sys/kernel/btf/vmlinux),
-#              ring buffer (kernel 5.8 ou mais novo) e libbpf 1.x (as secoes
-#              ksyscall/ do objeto sao da libbpf 1.0 em diante). Faltando um,
-#              disponivel() diz qual, e a escolha do motor cai no BCC.
+#              Host requirements: kernel with BTF (/sys/kernel/btf/vmlinux),
+#              ring buffer (kernel 5.8 or newer) and libbpf 1.x (the ksyscall/
+#              sections of the object need libbpf 1.0 or newer). If one is missing,
+#              disponivel() says which, and the engine choice falls back to BCC.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -32,8 +32,8 @@ import re
 
 from src.probes.backend import (bytes_do_campo, CANAL_PRINCIPAL, CANAIS_OPCIONAIS)
 
-# Objeto compilado: ao lado do codigo (copia de desenvolvimento) ou onde o
-# pacote agent o instala.
+# Compiled object: next to the code (development copy) or where the
+# agent package installs it.
 CANDIDATOS_DO_OBJETO = (
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "core", "base_trace.bpf.o"),
     "/usr/lib/sys-inspector/base_trace.bpf.o",
@@ -41,7 +41,7 @@ CANDIDATOS_DO_OBJETO = (
 
 
 def objeto_padrao(existe=os.path.exists):
-    """Primeiro objeto CO-RE presente, ou o primeiro candidato (para a mensagem)."""
+    """First CO-RE object present, or the first candidate (for the message)."""
     return next((c for c in CANDIDATOS_DO_OBJETO if existe(c)), CANDIDATOS_DO_OBJETO[0])
 
 
@@ -54,7 +54,7 @@ SI_ARG = 48
 
 
 # ------------------------------------------------------------------------------
-# ESTRUTURAS (espelho de src/probes/core/common.h e de base_trace.c)
+# STRUCTURES (mirror of src/probes/core/common.h and of base_trace.c)
 # ------------------------------------------------------------------------------
 class EventoT(ctypes.Structure):
     """struct event_data_t."""
@@ -100,9 +100,9 @@ class IoSomaT(ctypes.Structure):
 ESTRUTURA_DO_CANAL = {"events": EventoT, "args_events": ArgsT,
                       "dns_events": DnsT, "tls_events": TlsT}
 
-# Programas do objeto: (nome no .bpf.c, simbolo registrado em opcionais, descricao,
-# obrigatorio). O simbolo das chamadas de sistema segue o do BCC (prefixo da
-# arquitetura), para as duas listas de opcionais serem comparaveis.
+# Object programs: (name in the .bpf.c, symbol recorded in opcionais, description,
+# mandatory). The syscall symbol follows the BCC one (architecture
+# prefix), so the two opcionais lists can be compared.
 PROGRAMAS = (
     ("si_sys_execve", "sys:execve", "execucao de programa", True),
     ("si_sys_openat", "sys:openat", "abertura de arquivo", True),
@@ -153,7 +153,7 @@ PROGRAMAS = (
 PREFIXO_DE_SYSCALL = {"x86_64": "__x64_sys_", "aarch64": "__arm64_sys_",
                       "s390x": "__s390x_sys_", "ppc64le": "sys_"}
 
-# Assinatura do callback do ring buffer: int (*)(void *ctx, void *data, size_t size).
+# Ring buffer callback signature: int (*)(void *ctx, void *data, size_t size).
 _CALLBACK = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)
 
 
@@ -163,7 +163,7 @@ def _versao_do_kernel(release=None):
 
 
 def carregar_libbpf():
-    """A libbpf.so.1 do sistema (ctypes.CDLL), ou None."""
+    """The system libbpf.so.1 (ctypes.CDLL), or None."""
     for nome in ("libbpf.so.1", ctypes.util.find_library("bpf")):
         if not nome:
             continue
@@ -175,7 +175,7 @@ def carregar_libbpf():
 
 
 def versao_da_libbpf(lib):
-    """(maior, menor) pela propria biblioteca; None quando ela nao informa."""
+    """(major, minor) from the library itself; None when it does not report it."""
     try:
         lib.libbpf_major_version.restype = ctypes.c_uint32
         lib.libbpf_minor_version.restype = ctypes.c_uint32
@@ -187,8 +187,8 @@ def versao_da_libbpf(lib):
 def disponivel(objeto=None, release=None, existe=os.path.exists,
                carregar=carregar_libbpf):
     """
-    (True, "") quando o CO-RE pode carregar neste host; (False, motivo) quando
-    nao. O motivo vai para o log e para o relatorio (D-051).
+    (True, "") when CO-RE can load on this host; (False, reason) when it
+    cannot. The reason goes to the log and to the report (D-051).
     """
     objeto = objeto or objeto_padrao(existe)
     if not existe(BTF):
@@ -209,7 +209,7 @@ def disponivel(objeto=None, release=None, existe=os.path.exists,
 
 
 class BackendCore(object):
-    """Sondas CO-RE ja compiladas, carregadas pela libbpf do sistema."""
+    """Prebuilt CO-RE probes, loaded by the system libbpf."""
 
     nome = "core"
 
@@ -257,7 +257,7 @@ class BackendCore(object):
             f.argtypes = args
 
     def _erro(self, ponteiro):
-        """Erro de um ponteiro da libbpf: NULL (1.x) ou ERR_PTR (compatibilidade)."""
+        """Error of a libbpf pointer: NULL (1.x) or ERR_PTR (compatibility)."""
         if not ponteiro:
             return -(ctypes.get_errno() or 1)
         return int(self.lib.libbpf_get_error(ponteiro))
@@ -268,7 +268,7 @@ class BackendCore(object):
         return simbolo
 
     def carregar(self):
-        """Abre, carrega e anexa o objeto. Levanta com a falha, sem deixar nada preso."""
+        """Opens, loads and attaches the object. Raises on failure, leaving nothing held."""
         if self.lib is None:
             self.lib = carregar_libbpf()
         if self.lib is None:
@@ -332,7 +332,7 @@ class BackendCore(object):
             raise OSError(-rc, "si_nivel[%d]" % indice)
 
     def definir_filtro(self, pid):
-        """O PID do agente sai das sondas (no BCC isso vai compilado no fonte)."""
+        """The agent PID is excluded from the probes (in BCC it is compiled into the source)."""
         self.ajustar(2, pid)
 
     # ------------------------------------------------------------------
@@ -340,9 +340,9 @@ class BackendCore(object):
     # ------------------------------------------------------------------
     def abrir_canais(self, tratadores, ao_perder):
         """
-        Um ring buffer so, com os canais pedidos; cada registro chega ao
-        tratador ja decodificado (estrutura com os bytes copiados). Uma vez na
-        vida do objeto.
+        A single ring buffer, with the requested channels; each record reaches
+        the handler already decoded (structure with the copied bytes). Once in
+        the object's lifetime.
         """
         if self._canais_abertos:
             return
@@ -352,7 +352,7 @@ class BackendCore(object):
             if canal not in tratadores:
                 continue
             cb = _CALLBACK(self._fazer_callback(canal, tratadores[canal]))
-            self._callbacks.append(cb)            # o ctypes nao guarda referencia
+            self._callbacks.append(cb)            # ctypes keeps no reference
             if rb is None:
                 rb = self.lib.ring_buffer__new(self._fds[canal], cb, None, None)
                 if self._erro(rb):
@@ -367,8 +367,8 @@ class BackendCore(object):
         tamanho = ctypes.sizeof(estrutura)
 
         def recebe(_ctx, dados, tam):
-            # Registro menor que a estrutura indicaria objeto e codigo de
-            # versoes diferentes: contado, nunca lido fora dos limites.
+            # A record smaller than the structure would mean object and code from
+            # different versions: counted, never read out of bounds.
             if tam < tamanho:
                 self.tamanho_errado += 1
                 return 0
@@ -380,11 +380,11 @@ class BackendCore(object):
         return recebe
 
     def sondar(self, ms=200):
-        """Drena os canais; perda nova no kernel vai para ao_perder."""
+        """Drains the channels; a new loss in the kernel goes to ao_perder."""
         for rb in self._rings:
             rc = self.lib.ring_buffer__poll(rb, int(ms))
-            # [AUD-125] Erro que nao e interrupcao por sinal sobe: o motor
-            # registra a leitura parada (falha_leitura) em vez de girar mudo.
+            # [AUD-125] An error that is not a signal interruption is raised: the
+            # engine records the stalled read (falha_leitura) instead of spinning silently.
             if rc < 0 and rc != -errno.EINTR:
                 raise OSError(-rc, "ring_buffer__poll: %s" % os.strerror(-rc))
         perdidos = self._ler_u64("si_perdidos", 0)
@@ -393,7 +393,7 @@ class BackendCore(object):
         self._perdidos_vistos = max(self._perdidos_vistos, perdidos)
 
     def evento(self, canal, dados):
-        """Compatibilidade: decodifica bytes crus de um canal."""
+        """Compatibility: decodes raw bytes of a channel."""
         estrutura = ESTRUTURA_DO_CANAL[canal]
         return estrutura.from_buffer_copy(bytes(dados)[:ctypes.sizeof(estrutura)])
 
@@ -431,7 +431,7 @@ class BackendCore(object):
                        int(v.operacoes))
 
     def por_pid(self, mapa):
-        """(pid, valor) de um mapa de contagem por processo."""
+        """(pid, value) from a per-process count map."""
         fd = self._fds[mapa]
         for k in self._chaves(fd, ctypes.c_uint32):
             v = ctypes.c_uint64(0)
@@ -439,7 +439,7 @@ class BackendCore(object):
                 yield int(k.value), int(v.value)
 
     def zerar(self, *mapas):
-        """Esvazia os mapas dados (io_start tem chave de 64 bits)."""
+        """Empties the given maps (io_start has a 64-bit key)."""
         for mapa in mapas:
             tipo = ctypes.c_uint64 if mapa == "io_start" else ctypes.c_uint32
             fd = self._fds[mapa]
@@ -450,7 +450,7 @@ class BackendCore(object):
     # FIM
     # ------------------------------------------------------------------
     def descarregar(self, silencioso=False):
-        """Solta ring buffers, desanexa as sondas e fecha o objeto."""
+        """Releases the ring buffers, detaches the probes and closes the object."""
         if self.lib is None:
             return
         for rb in self._rings:

@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/utilitario_renomeado.py
-# DESCRIPTION: Utilitario do sistema copiado com outro nome e executado de fora
-#              dos diretorios de programa (T1036.003, Masquerading: Rename
-#              System Utilities). O executavel de cada processo que roda fora
-#              de /usr/bin, /bin e afins e comparado, pelo tamanho e depois
-#              pelo SHA-256, com os binarios do sistema; conteudo identico com
-#              nome diferente e o achado. Conteudo identico e fato medido, por
-#              isso a confianca e confirmada.
+# DESCRIPTION: System utility copied under another name and run from outside
+#              the program folders (T1036.003, Masquerading: Rename
+#              System Utilities). The executable of each process running outside
+#              /usr/bin, /bin and the like is compared, by size and then
+#              by SHA-256, with the system binaries; identical content with a
+#              different name is the finding. Identical content is a measured fact,
+#              so the confidence is confirmed.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -31,19 +31,19 @@ META = {
     "emite": ["T1036.003"],
 }
 
-# Onde ficam os utilitarios que se comparam com o executavel do processo.
+# Where the utilities compared with the process executable live.
 DIRS_DO_SISTEMA = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-# Tetos: binario maior que isso nao e lido, e por tamanho no maximo tantos
-# candidatos sao comparados por hash (o custo fica limitado em qualquer host).
+# Ceilings: a binary larger than this is not read, and per size at most this many
+# candidates are compared by hash (the cost stays bounded on any host).
 MAX_BYTES = 64 * 1024 * 1024
 MAX_CANDIDATOS = 8
 
 
 def _sha256(arquivo):
     """
-    [AUD-204] Abre sem bloquear (FIFO nao trava), confere no descritor aberto
-    que e arquivo regular (sem janela entre stat e open) e le no maximo
-    MAX_BYTES. Levanta OSError fora disso.
+    [AUD-204] Opens without blocking (a FIFO does not hang), checks on the open
+    descriptor that it is a regular file (no window between stat and open) and reads
+    at most MAX_BYTES. Raises OSError otherwise.
     """
     fd = os.open(arquivo, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     try:
@@ -70,7 +70,7 @@ def _sha256(arquivo):
 
 
 def indice_do_sistema(contexto):
-    """{tamanho: [caminho no host]} dos binarios regulares dos DIRS_DO_SISTEMA."""
+    """{size: [host path]} of the regular binaries of DIRS_DO_SISTEMA."""
     indice, vistos = {}, set()
     for pasta in DIRS_DO_SISTEMA:
         real = caminho(contexto, pasta)
@@ -86,7 +86,7 @@ def indice_do_sistema(contexto):
                 continue
             if not stat.S_ISREG(st.st_mode) or st.st_size == 0 or st.st_size > MAX_BYTES:
                 continue
-            # /bin pode ser link para /usr/bin: o mesmo arquivo entra uma vez.
+            # /bin may be a link to /usr/bin: the same file is counted once.
             chave = (st.st_dev, st.st_ino)
             if chave in vistos:
                 continue
@@ -96,7 +96,7 @@ def indice_do_sistema(contexto):
 
 
 def _executavel(contexto, pid, no):
-    """(caminho exibido, caminho para ler) do executavel do processo, ou None."""
+    """(displayed path, path to read) of the process executable, or None."""
     exe = (no.get("exe_path") or "").replace(" (deleted)", "")
     pelo_proc = caminho(contexto, "/proc", str(pid), "exe")
     if os.path.exists(pelo_proc):

@@ -2,57 +2,57 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/rootkit.py
-# DESCRIPTION: Indicios de rootkit, do kernel e do espaco de usuario (C-037).
+# DESCRIPTION: Rootkit indications, in the kernel and in user space (C-037).
 #
-# WHY:         O detector de processo oculto que ja existe compara /proc com a
-#              resposta do kernel a um sinal. Isso pega o rootkit que esconde
-#              PROCESSO, e por desenho nao pega o que se esconde a si MESMO
-#              dentro do kernel: quando o codigo hostil e um modulo, ele nao
-#              aparece como processo em lugar nenhum.
+# WHY:         The existing hidden process detector compares /proc with the
+#              kernel answer to a signal. That catches the rootkit that hides a
+#              PROCESS, and by design does not catch the one that hides ITSELF
+#              inside the kernel: when the hostile code is a module, it does not
+#              show as a process anywhere.
 #
-# METHOD:      Nao ha aqui nenhuma tentativa de "detectar rootkit" por assinatura,
-#              que e corrida perdida. O metodo e outro, e e o mesmo que este
-#              projeto ja usa como principio: CRUZAR FONTES INDEPENDENTES DO
-#              MESMO FATO e denunciar a divergencia. Um rootkit de kernel precisa
-#              mentir para alguem; ele raramente mente para todos ao mesmo tempo,
-#              e a mentira aparece como desacordo entre listas que deveriam
-#              concordar.
+# METHOD:      There is no attempt here to "detect a rootkit" by signature,
+#              which is a lost race. The method is another, and it is the same this
+#              project already uses as a principle: CROSS INDEPENDENT SOURCES OF THE
+#              SAME FACT and report the divergence. A kernel rootkit has to
+#              lie to someone; it rarely lies to everyone at the same time,
+#              and the lie shows as a disagreement between lists that should
+#              agree.
 #
-# FIVE LAYERS: Nao sao cinco assinaturas, sao cinco perguntas independentes:
-#              S1. Algum modulo foi carregado FORA do boot?
-#              S2. Algum modulo carregado nao pertence a pacote nenhum?
-#              S3. Ha sequestro por biblioteca no espaco de usuario
+# FIVE LAYERS: Not five signatures, but five independent questions:
+#              S1. Was any module loaded OUTSIDE boot?
+#              S2. Does any loaded module belong to no package at all?
+#              S3. Is there library hijacking in user space
 #                  (/etc/ld.so.preload)?
-#              S4. O kernel esta TINGIDO por modulo fora da arvore ou nao
-#                  assinado?
-#              S5. As tres listas de modulos DIVERGEM entre si?
+#              S4. Is the kernel TAINTED by an out-of-tree or unsigned
+#                  module?
+#              S5. Do the three module lists DIVERGE from each other?
 #
-# THE LIMIT:   S5 e a unica camada que aponta um modulo ATIVAMENTE ESCONDIDO, e
-#              e tambem a unica que nao se prova com artefato de espaco de
-#              usuario: esconder um modulo da lista exige codigo rodando dentro
-#              do kernel. Ver tools/rootkit_demo/ para o modulo didatico que o
-#              cenario de teste usa, e a ressalva que ele carrega.
+# THE LIMIT:   S5 is the only layer that points to an ACTIVELY HIDDEN module, and
+#              it is also the only one that cannot be proved with a user space
+#              artifact: hiding a module from the list requires code running inside
+#              the kernel. See tools/rootkit_demo/ for the teaching module the
+#              test scenario uses, and the caveat it carries.
 #
-# FALSE POS:   Dito de frente, porque cada camada tem o seu:
-#              - S1: modulo carregado por automontagem (usb, sistema de arquivo
-#                    novo) e rotina, nao ataque. Por isso e LOW e traz o nome.
-#              - S2: DKMS, VirtualBox, nvidia e drivers compilados no host nao
-#                    pertencem a pacote e sao legitimos.
-#              - S4: o bit "proprietary" sobe com qualquer driver fechado.
-#              - S5-a: /proc/kallsyms anota trampolim de ftrace e programa eBPF
-#                    com a MESMA notacao "[nome]" dos modulos. Sem filtrar, o
-#                    proprio agente desta ferramenta faria o detector acusar
-#                    rootkit em toda captura (medido num host, 2026-08-19).
-#              - S5-c: uma corrida entre carga e leitura pode produzir
-#                    divergencia momentanea.
+# FALSE POS:   Stated up front, because each layer has its own:
+#              - S1: a module loaded by automount (usb, a new
+#                    filesystem) is routine, not an attack. That is why it is LOW and carries the name.
+#              - S2: DKMS, VirtualBox, nvidia and drivers built on the host do not
+#                    belong to a package and are legitimate.
+#              - S4: the "proprietary" bit rises with any closed driver.
+#              - S5-a: /proc/kallsyms annotates ftrace trampolines and eBPF programs
+#                    with the SAME "[name]" notation as modules. Without filtering, the
+#                    agent of this tool itself would make the detector flag a
+#                    rootkit in every capture (measured on a host, 2026-08-19).
+#              - S5-c: a race between load and read can produce a
+#                    momentary divergence.
 #
-# TESTABLE:    Toda funcao recebe `raiz`, um prefixo de caminho. Em uso e
-#              vazio (le /proc e /sys de verdade); no teste aponta para uma
-#              arvore sintetica. E assim que o caminho POSITIVO de cada camada e
-#              provado sem precisar de um rootkit instalado na maquina de quem roda os
-#              testes (D-025, caminho sintetico).
+# TESTABLE:    Every function receives `raiz`, a path prefix. In use it is
+#              empty (reads the actual /proc and /sys); in tests it points to a
+#              synthetic tree. That is how the POSITIVE path of each layer is
+#              proved without needing a rootkit installed on the machine of whoever runs the
+#              tests (D-025, synthetic path).
 #
-# NOTES:       Compativel com Python 3.6. So leitura, nada e modificado.
+# NOTES:       Compatible with Python 3.6. Read-only, nothing is modified.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -71,13 +71,13 @@ from src.core.findings import (Finding, SEV_CRITICAL, SEV_HIGH, SEV_MEDIUM,
 
 LOG = logging.getLogger("Rootkit")
 
-# Folga apos o instante de boot dentro da qual uma carga de modulo ainda conta
-# como "do boot". A inicializacao de um host nao termina no segundo zero: udev,
-# systemd e automontagem continuam carregando modulo por um bom tempo depois.
+# Margin after the boot instant within which a module load still counts
+# as "from boot". A host startup does not end at second zero: udev,
+# systemd and automount keep loading modules for a good while after.
 FOLGA_DE_BOOT_S = 300
 
-# Bits de taint do kernel que interessam a esta analise, com o que cada um
-# significa aqui. Referencia: Documentation/admin-guide/tainted-kernels.rst.
+# Kernel taint bits that matter to this analysis, with what each one
+# means here. Reference: Documentation/admin-guide/tainted-kernels.rst.
 TAINT_BITS = {
     0: ("P", "modulo proprietario carregado", SEV_INFO,
         "Sobe com qualquer driver de codigo fechado (nvidia, VirtualBox). "
@@ -100,7 +100,7 @@ TAINT_BITS = {
 
 
 def _ler(caminho):
-    """Conteudo de um arquivo, ou None. Ausencia nao e erro nesta analise."""
+    """Content of a file, or None. Absence is not an error in this analysis."""
     try:
         with open(caminho, "r") as fh:
             return fh.read()
@@ -109,14 +109,14 @@ def _ler(caminho):
 
 
 # ------------------------------------------------------------------------------
-# AS TRES FONTES DA MESMA LISTA
+# THE THREE SOURCES OF THE SAME LIST
 # ------------------------------------------------------------------------------
 def modulos_em_proc(raiz=""):
     """
-    Modulos segundo /proc/modules: a lista que lsmod mostra.
+    Modules according to /proc/modules: the list lsmod shows.
 
-    E a PRIMEIRA lista que um rootkit de modulo apaga, porque e a que o
-    administrador consulta.
+    It is the FIRST list a module rootkit erases, because it is the one the
+    administrator checks.
     """
     texto = _ler(os.path.join(raiz, "proc/modules") if raiz else "/proc/modules")
     if not texto:
@@ -135,13 +135,13 @@ def modulos_em_proc(raiz=""):
 
 def modulos_em_sysfs(raiz=""):
     """
-    Modulos segundo /sys/module: a arvore de objetos do kernel.
+    Modules according to /sys/module: the kernel object tree.
 
-    So conta o que tem `initstate`. Sem esse filtro a lista incluiria os modulos
-    COMPILADOS DENTRO do kernel (que aparecem aqui so para expor parametros) e
-    toda comparacao com /proc/modules acusaria dezenas de divergencias em
-    qualquer host saudavel -- o classico detector que grita sempre e por isso
-    deixa de ser lido.
+    Only counts what has `initstate`. Without that filter the list would include the modules
+    BUILT INTO the kernel (which show here only to expose parameters) and
+    every comparison with /proc/modules would flag dozens of divergences on
+    any healthy host: the classic detector that always shouts and therefore
+    stops being read.
     """
     base = os.path.join(raiz, "sys/module") if raiz else "/sys/module"
     achados = {}
@@ -153,7 +153,7 @@ def modulos_em_sysfs(raiz=""):
         caminho = os.path.join(base, nome)
         estado = _ler(os.path.join(caminho, "initstate"))
         if estado is None:
-            continue                      # embutido no kernel, nao carregado
+            continue                      # built into the kernel, not loaded
         try:
             carga = int(os.stat(caminho).st_mtime)
         except OSError:
@@ -162,31 +162,31 @@ def modulos_em_sysfs(raiz=""):
     return achados
 
 
-# Nomes que aparecem entre colchetes em /proc/kallsyms e NAO sao modulos.
+# Names that show between brackets in /proc/kallsyms and are NOT modules.
 #
-# Achado Medindo num host (2026-08-19), e o achado mais importante deste
-# coletor: o kernel usa a mesma notacao "[nome]" para anotar simbolos que nao
-# pertencem a modulo nenhum -- trampolins de ftrace e programas eBPF compilados
-# em tempo de execucao. Sem esta lista, os dois viravam achado CRITICAL de
-# "modulo escondido" em qualquer host com eBPF ativo, o que inclui **o proprio
-# agente desta ferramenta**: ela acusaria rootkit por causa de si mesma, em toda
-# captura, em todo host.
+# Found by measuring on a host (2026-08-19), and the most important finding of this
+# collector: the kernel uses the same "[name]" notation to annotate symbols that
+# belong to no module, ftrace trampolines and eBPF programs compiled
+# at run time. Without this list, both became a CRITICAL finding of
+# "hidden module" on any host with active eBPF, which includes **the agent of
+# this tool itself**: it would flag a rootkit because of itself, in every
+# capture, on every host.
 #
-# Um detector que acusa sempre nao e um detector sensivel, e um detector morto:
-# depois do terceiro alarme falso ninguem mais le o quarto, e o achado
-# verdadeiro passa junto com o resto.
+# A detector that always flags is not a sensitive detector, it is a dead one:
+# after the third false alarm nobody reads the fourth, and the true
+# finding goes by with the rest.
 PSEUDO_MODULOS_KALLSYMS = frozenset(("bpf", "ftrace", "kprobes", "ftrace_mod"))
 PREFIXO_PSEUDO = "__builtin__"
 
 
 def modulos_em_kallsyms(raiz=""):
     """
-    Modulos citados em /proc/kallsyms, pelo sufixo "[nome]" dos simbolos.
+    Modules cited in /proc/kallsyms, by the "[name]" suffix of the symbols.
 
-    E a terceira fonte, e a mais interessante: um rootkit que se remove da lista
-    de modulos frequentemente DEIXA os simbolos dele na tabela, porque apaga-los
-    quebraria o proprio codigo. Divergencia aqui e o indicio mais forte que este
-    coletor produz.
+    It is the third source, and the most interesting one: a rootkit that removes itself
+    from the module list often LEAVES its symbols in the table, because erasing them
+    would break its own code. A divergence here is the strongest indication this
+    collector produces.
     """
     caminho = os.path.join(raiz, "proc/kallsyms") if raiz else "/proc/kallsyms"
     texto = _ler(caminho)
@@ -199,7 +199,7 @@ def modulos_em_kallsyms(raiz=""):
 
 
 def _boot_time(raiz=""):
-    """Instante do boot, de /proc/stat (btime). Zero quando indisponivel."""
+    """Boot instant, from /proc/stat (btime). Zero when unavailable."""
     texto = _ler(os.path.join(raiz, "proc/stat") if raiz else "/proc/stat")
     if not texto:
         return 0
@@ -213,7 +213,7 @@ def _boot_time(raiz=""):
 
 
 def taint_flags(raiz=""):
-    """Bits de taint ligados no kernel, dos que esta analise sabe interpretar."""
+    """Taint bits set in the kernel, among those this analysis can interpret."""
     caminho = (os.path.join(raiz, "proc/sys/kernel/tainted") if raiz
                else "/proc/sys/kernel/tainted")
     texto = _ler(caminho)
@@ -229,14 +229,14 @@ def taint_flags(raiz=""):
 
 def modulos_tingidos(raiz=""):
     """
-    [F-267] Modulos CARREGADOS que levam marca de taint, com as letras.
+    [F-267] LOADED modules that carry a taint mark, with the letters.
 
-    O kernel diz, modulo a modulo, em /sys/module/<nome>/taint, qual marca
-    cada um deixou (as mesmas letras de /proc/sys/kernel/tainted). Ate
-    2026-10-10 o achado lia so o numero global e mandava o analista "levantar
-    quais modulos" a mao; medido na .161 e na gwlocal, a resposta estava ali:
-    vboxguest e vboxsf, "OE". Devolve [(nome, letras)] so com as letras que
-    esta analise interpreta, em ordem de nome.
+    The kernel says, module by module, in /sys/module/<name>/taint, which mark
+    each one left (the same letters as /proc/sys/kernel/tainted). Until
+    2026-10-10 the finding read only the global number and told the analyst to "find
+    out which modules" by hand; measured on .161 and on gwlocal, the answer was there:
+    vboxguest and vboxsf, "OE". Returns [(name, letters)] only with the letters
+    this analysis interprets, in name order.
     """
     base = os.path.join(raiz, "sys/module") if raiz else "/sys/module"
     letras_validas = {v[0] for v in TAINT_BITS.values()}
@@ -255,9 +255,9 @@ def modulos_tingidos(raiz=""):
 
 def _pacote_dono(caminho):
     """
-    Nome do pacote dono do arquivo; False se nenhum pacote o possui; None se
-    nao foi possivel perguntar (sem rpm, sem arquivo). As tres respostas sao
-    diferentes num laudo, como em _tem_pacote.
+    Name of the package that owns the file; False if no package owns it; None if
+    it could not be asked (no rpm, no file). The three answers are
+    different in a report, as in _tem_pacote.
     """
     if not caminho or not os.path.exists(caminho):
         return None
@@ -281,9 +281,9 @@ def _pacote_dono(caminho):
 
 def _dono_dpkg(caminho):
     """
-    Pacote dpkg dono do arquivo; False se o dpkg responde que nenhum; None sem
-    dpkg. O rpm sozinho deixava sem resposta os hosts Debian e Ubuntu, e
-    respondia "sem pacote" num host com rpm de banco vazio (AUD-020).
+    dpkg package that owns the file; False if dpkg answers that none does; None
+    without dpkg. rpm alone left Debian and Ubuntu hosts without an answer, and
+    answered "no package" on a host with an empty rpm database (AUD-020).
     """
     if not shutil.which("dpkg"):
         return None
@@ -292,8 +292,8 @@ def _dono_dpkg(caminho):
 
 
 def _modinfo(campo, alvo):
-    """Um campo do modinfo; "" quando vazio; None quando nao deu para
-    perguntar (sem modinfo, tempo esgotado, modulo desconhecido)."""
+    """A modinfo field; "" when empty; None when it could not be
+    asked (no modinfo, timeout, unknown module)."""
     try:
         r = subprocess.run(["modinfo", "-F", campo, alvo],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -305,19 +305,19 @@ def _modinfo(campo, alvo):
 
 def arquivo_do_modulo(nome, raiz=""):
     """
-    [F-267] Arquivo .ko do modulo CARREGADO, conferido contra a memoria.
+    [F-267] The .ko file of the LOADED module, checked against memory.
 
-    Medido em 2026-10-10 na gwlocal: _caminho_do_ko devolvia o PRIMEIRO
-    arquivo com o nome em /lib/modules, o vboxguest da distribuicao
-    (kernel/drivers/virt/..., pacote kernel-default-extra), quando o carregado
-    era misc/vboxguest.ko, sem pacote e sem assinatura. O achado atribuia o
-    modulo ao pacote do kernel, o contrario da verdade.
+    Measured on 2026-10-10 on gwlocal: _caminho_do_ko returned the FIRST
+    file with the name in /lib/modules, the distribution vboxguest
+    (kernel/drivers/virt/..., package kernel-default-extra), when the loaded one
+    was misc/vboxguest.ko, with no package and no signature. The finding attributed the
+    module to the kernel package, the opposite of the truth.
 
-    O arquivo vem do modinfo, que segue a ordem de busca do modprobe, e e
-    CONFERIDO pelo srcversion: o de /sys/module/<nome>/srcversion (o que esta
-    na memoria) contra o do arquivo. Devolve (caminho, confere), com confere
-    True, False (arquivo em disco difere do carregado, e isso e indicio) ou
-    None (sem srcversion para comparar).
+    The file comes from modinfo, which follows the modprobe search order, and is
+    CHECKED by srcversion: that of /sys/module/<name>/srcversion (what is
+    in memory) against that of the file. Returns (path, matches), with matches
+    True, False (the file on disk differs from the loaded one, and that is an indication) or
+    None (no srcversion to compare).
     """
     caminho = _modinfo("filename", nome)
     if not caminho or caminho.startswith("("):
@@ -331,7 +331,7 @@ def arquivo_do_modulo(nome, raiz=""):
 
 
 def _sha256(caminho):
-    """sha256 do arquivo, para comparar com outro host ou base de referencia."""
+    """sha256 of the file, to compare with another host or a reference base."""
     import hashlib
     try:
         h = hashlib.sha256()
@@ -344,9 +344,9 @@ def _sha256(caminho):
 
 
 def _quando_carregou(nome, raiz=""):
-    """Instante de carga (data do diretorio em /sys/module) e distancia do
-    boot. Aproximacao documentada: e a mesma fonte do detector de modulo
-    carregado fora do boot."""
+    """Load instant (date of the folder in /sys/module) and distance from
+    boot. A documented approximation: it is the same source as the detector of a module
+    loaded outside boot."""
     info = modulos_em_sysfs(raiz).get(nome) or {}
     carga = info.get("loaded_at") or 0
     if not carga:
@@ -363,13 +363,13 @@ def _quando_carregou(nome, raiz=""):
 
 def _descreve_modulo(nome, letras, raiz=""):
     """
-    Uma linha por modulo, com o que a pos-analise precisa: marca, quando
-    carregou, de que arquivo (conferido contra a memoria), hash, pacote dono e
-    assinatura. Pedido: "adicionou mais informacao mas ainda nao ajuda
-    na pos analise".
+    One row per module, with what post-analysis needs: mark, when it
+    loaded, from which file (checked against memory), hash, owning package and
+    signature. Added because the earlier rows added information but still did
+    not help post-analysis.
 
-    Com raiz (arvore sintetica de teste) so marca e carga: nao ha arquivo no disco
-    para perguntar a modinfo ou rpm.
+    With raiz (synthetic test tree) only mark and load: there is no file on disk
+    to ask modinfo or rpm about.
     """
     partes = ["%s [%s]" % (nome, ", ".join(letras)),
               _quando_carregou(nome, raiz)]
@@ -399,19 +399,19 @@ def _descreve_modulo(nome, letras, raiz=""):
 
 def _tem_pacote(caminho):
     """
-    Se um arquivo pertence a algum pacote instalado.
+    Whether a file belongs to some installed package.
 
-    Devolve None quando nao da para saber (host sem rpm, tempo esgotado). None e
-    diferente de False, e o laudo precisa dessa diferenca: "nao pertence a
-    pacote" e um indicio, "nao consegui perguntar" nao e.
+    Returns None when it cannot be known (host without rpm, timeout). None is
+    different from False, and the report needs that difference: "does not belong to a
+    package" is an indication, "could not ask" is not.
     """
     if not caminho or not os.path.exists(caminho):
         return None
     perguntou = False
     if shutil.which("rpm"):
         try:
-            # Com timeout, como as outras consultas ao rpm deste modulo: um banco
-            # rpm travado prendia a captura inteira (AUD-020).
+            # With a timeout, like the other rpm queries of this module: a hung rpm
+            # database held up the whole capture (AUD-020).
             r = subprocess.call(["rpm", "-qf", caminho],
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, timeout=10)
@@ -430,7 +430,7 @@ def _tem_pacote(caminho):
 # COMPOSICAO
 # ------------------------------------------------------------------------------
 def _finding_modulo_escondido(nome, onde_aparece, onde_falta, confianca):
-    """Achado de divergencia entre as listas de modulos (camada S5)."""
+    """Divergence finding between the module lists (layer S5)."""
     return Finding(
         title="Modulo de kernel ausente da lista de modulos: %s" % nome,
         severity=SEV_CRITICAL,
@@ -471,18 +471,18 @@ def _finding_modulo_escondido(nome, onde_aparece, onde_falta, confianca):
 
 def collect_rootkit(raiz="", agora=None, acquirer=None):
     """
-    Roda as cinco camadas e devolve os Findings.
+    Runs the five layers and returns the Findings.
 
-    PARAMETER raiz: prefixo de caminho, vazio em uso. Existe para os testes
-              montarem uma arvore /proc + /sys sintetica e exercitarem o caminho
-              POSITIVO de cada camada sem um rootkit instalado na maquina.
-    PARAMETER agora: instante de referencia, para o teste nao depender do relogio.
-    PARAMETER acquirer: core.acquisition.Acquirer (C-043), ou None. Serve a
-              camada S3: a biblioteca pre-carregada E a amostra, e ate aqui o
-              achado mandava preserva-la sem preservar nada.
+    PARAMETER raiz: path prefix, empty in use. It exists so the tests can
+              build a synthetic /proc + /sys tree and exercise the
+              POSITIVE path of each layer without a rootkit installed on the machine.
+    PARAMETER agora: reference instant, so the test does not depend on the clock.
+    PARAMETER acquirer: core.acquisition.Acquirer (C-043), or None. It serves
+              layer S3: the preloaded library IS the sample, and until then the
+              finding said to preserve it without preserving anything.
     """
-    # Indice de .ko refeito a cada captura: guardado pela vida do agente, um
-    # kernel atualizado ou um modulo instalado depois nao entrava (AUD-061).
+    # .ko index rebuilt at each capture: kept for the agent lifetime, an
+    # updated kernel or a module installed later did not get in (AUD-061).
     _INDICE_KO.clear()
     achados = []
     agora = int(agora if agora is not None else time.time())
@@ -495,9 +495,9 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
     # --- S5: divergencia entre as fontes (o indicio mais forte) ---------------
     if proc or sysfs:
         for nome in sorted(kallsyms - set(proc)):
-            # Simbolos de um modulo que a lista de modulos nao conhece. Filtra
-            # contra o sysfs para nao acusar um modulo que acabou de descarregar
-            # e ainda tem simbolo residual.
+            # Symbols of a module the module list does not know. Filters
+            # against sysfs so as not to flag a module that was just unloaded
+            # and still has a residual symbol.
             if nome in sysfs or not kallsyms:
                 continue
             achados.append(_finding_modulo_escondido(
@@ -533,15 +533,15 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
                     "Divergencia persistente entre as duas fontes pede o mesmo "
                     "tratamento de um modulo escondido.")))
 
-    # --- S1 e S2: carga fora do boot, e procedencia de pacote -----------------
+    # --- S1 and S2: load outside boot, and package provenance -----------------
     for nome, dados in sorted(sysfs.items()):
         carga = dados.get("loaded_at") or 0
         if not (btime and carga and carga > btime + FOLGA_DE_BOOT_S):
             continue
         pertence = None
         if not raiz:
-            # So consulta o gerenciador de pacote em execucao fora de teste: dentro de uma
-            # arvore sintetica de teste a pergunta nao faz sentido.
+            # Only queries the package manager when running outside tests: inside a
+            # synthetic test tree the question makes no sense.
             caminho_ko = _caminho_do_ko(nome)
             pertence = _tem_pacote(caminho_ko) if caminho_ko else None
 
@@ -577,7 +577,7 @@ def collect_rootkit(raiz="", agora=None, acquirer=None):
                 "Cruzar o horario da carga com o log de autenticacao e com o "
                 "historico de comandos: quem estava no host naquele minuto.")))
 
-    # --- S3: sequestro por biblioteca no espaco de usuario --------------------
+    # --- S3: library hijacking in user space ----------------------------------
     achados.extend(_camada_preload(raiz, acquirer))
 
     # --- S4: taint do kernel --------------------------------------------------
@@ -590,13 +590,13 @@ _INDICE_KO = {}
 
 
 def _nome_de_modulo(texto):
-    """Nome de modulo normalizado: o kernel troca "-" por "_" no nome."""
+    """Normalized module name: the kernel replaces "-" with "_" in the name."""
     return texto.split(".")[0].replace("-", "_")
 
 
 def indice_de_modulos(base):
     """
-    Nome normalizado -> caminho do .ko, montado UMA vez por diretorio base.
+    Normalized name -> path of the .ko, built ONCE per base folder.
 
     PARAMETER base: /lib/modules/<release>.
     """
@@ -613,11 +613,11 @@ def indice_de_modulos(base):
 
 def _caminho_do_ko(nome, base=None):
     """
-    Caminho do arquivo .ko de um modulo carregado, quando descobrivel.
+    Path of the .ko file of a loaded module, when discoverable.
 
-    Ate 2026-11-23 cada modulo percorria a arvore inteira de /lib/modules (custo
-    quadratico na S2) e o nome do arquivo era comparado sem normalizar: o
-    modulo snd_hda_intel mora em snd-hda-intel.ko e nunca era achado
+    Until 2026-11-23 each module walked the whole /lib/modules tree (quadratic
+    cost in S2) and the file name was compared without normalizing: the
+    snd_hda_intel module lives in snd-hda-intel.ko and was never found
     (AUD-020).
     """
     if base is None:
@@ -630,16 +630,16 @@ def _caminho_do_ko(nome, base=None):
 
 def _camada_preload(raiz="", acquirer=None):
     """
-    S3: rootkit de espaco de usuario via /etc/ld.so.preload.
+    S3: user space rootkit through /etc/ld.so.preload.
 
-    Este arquivo faz TODO processo iniciado depois carregar a biblioteca listada,
-    antes de qualquer outra. E o mecanismo de toda uma familia de rootkits de
-    usuario, que interceptam as funcoes de listagem para esconder arquivo,
-    processo e conexao sem tocar no kernel.
+    This file makes EVERY process started afterwards load the listed library,
+    before any other. It is the mechanism of a whole family of user space
+    rootkits, which intercept the listing functions to hide files,
+    processes and connections without touching the kernel.
 
-    A enumeracao de persistencia ja registra a EXISTENCIA do arquivo (T1574.006).
-    O que se faz aqui e diferente e complementar: julgar o CONTEUDO dele, item a
-    item, pela procedencia de pacote de cada biblioteca listada.
+    The persistence enumeration already records the EXISTENCE of the file (T1574.006).
+    What is done here is different and complementary: judging its CONTENT, item by
+    item, by the package provenance of each listed library.
     """
     caminho = (os.path.join(raiz, "etc/ld.so.preload") if raiz
                else "/etc/ld.so.preload")
@@ -647,9 +647,9 @@ def _camada_preload(raiz="", acquirer=None):
     if not texto or not texto.strip():
         return []
 
-    # O ld.so le o arquivo como lista separada por espaco em branco (ld.so(8)):
-    # duas bibliotecas na mesma linha sao duas bibliotecas, e a leitura por
-    # linha tratava "a.so b.so" como um caminho so, inexistente (AUD-020).
+    # ld.so reads the file as a whitespace-separated list (ld.so(8)):
+    # two libraries on the same line are two libraries, and reading per
+    # line treated "a.so b.so" as a single, nonexistent path (AUD-020).
     bibliotecas = [lib for linha in texto.splitlines()
                    if not linha.strip().startswith("#")
                    for lib in linha.split()]
@@ -658,9 +658,9 @@ def _camada_preload(raiz="", acquirer=None):
         pertence = _tem_pacote(lib) if not raiz else None
         existe = os.path.exists(lib if not raiz
                                 else os.path.join(raiz, lib.lstrip("/")))
-        # [C-043] A biblioteca E a amostra: e ela que o perito precisa ler para
-        # dizer o que o rootkit esconde. A recomendacao abaixo ja mandava
-        # preserva-la; sem isto, mandava e nao fazia.
+        # [C-043] The library IS the sample: it is what the examiner needs to read to
+        # say what the rootkit hides. The recommendation below already said to
+        # preserve it; without this, it said so and did not do it.
         custodia = {"level": CUSTODY_METADATA}
         if acquirer is not None and existe and not raiz:
             try:
@@ -711,12 +711,12 @@ def _camada_preload(raiz="", acquirer=None):
 
 def _camada_taint(raiz=""):
     """
-    S4: o proprio kernel declarando que aceitou codigo de fora.
+    S4: the kernel itself declaring that it accepted outside code.
 
-    Leitura de custo zero e frequentemente esquecida. Um bit de taint nao acusa
-    ninguem, mas responde uma pergunta que nenhuma outra fonte responde: se algum
-    modulo NAO ASSINADO ou fora da arvore ja entrou neste kernel desde o boot,
-    inclusive um que ja tenha sido descarregado e nao apareca em lista nenhuma.
+    A zero-cost read that is often forgotten. A taint bit accuses
+    nobody, but it answers a question no other source answers: whether any
+    UNSIGNED or out-of-tree module has entered this kernel since boot,
+    including one already unloaded that shows in no list.
     """
     bits = taint_flags(raiz)
     if not bits:
@@ -730,10 +730,10 @@ def _camada_taint(raiz=""):
                                           "Low": 1, "Info": 0}.get(b[3], 0))
     detalhe = "; ".join("%s (%s): %s" % (b[1], b[2], b[4]) for b in relevantes)
 
-    # [F-267] Quais modulos carregados agora levam a marca. E o que transforma
-    # o achado de "o kernel esta tainted" em "estes modulos o marcaram, vindos
-    # daqui". Quando a marca existe e NENHUM modulo carregado a carrega, o
-    # responsavel entrou e saiu: e o caso mais grave, e o achado diz isso.
+    # [F-267] Which loaded modules carry the mark now. It is what turns
+    # the finding from "the kernel is tainted" into "these modules marked it, coming
+    # from here". When the mark exists and NO loaded module carries it, the
+    # culprit came and went: it is the most serious case, and the finding says so.
     letras_marca = {b[1] for b in relevantes}
     culpados = [(n, l) for n, l in modulos_tingidos(raiz)
                 if letras_marca & set(l)]

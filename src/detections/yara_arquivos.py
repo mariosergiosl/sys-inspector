@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/yara_arquivos.py
-# DESCRIPTION: Regras YARA sobre os executaveis dos processos com sinal (C-042).
-#              Desligado por padrao: as regras sao do operador (pasta em
-#              forensics.yara.rules_dir) e o modulo yara-python e opcional. So
-#              os executaveis de processo com sinal ou de pasta gravavel sao
-#              lidos, com teto de arquivos e de tamanho por captura (D-032: o
-#              suficiente para identificar e direcionar). Sem o modulo ou sem
-#              regras, o desfecho diz qual dos dois faltou.
+# DESCRIPTION: YARA rules over the executables of processes with signals (C-042).
+#              Off by default: the rules belong to the operator (folder in
+#              forensics.yara.rules_dir) and the yara-python module is optional. Only
+#              executables of processes with signals or from writable folders are
+#              read, with a ceiling on files and size per capture (D-032: enough
+#              to identify and direct). Without the module or without
+#              rules, the outcome says which of the two was missing.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -26,11 +26,11 @@ LOG = logging.getLogger("Deteccao")
 
 def ler_executavel(contexto, pid, exe, teto):
     """
-    Bytes do executavel do processo: pelo /proc/<pid>/exe (o que roda, mesmo
-    apagado do disco). [AUD-138] Na falta dele, o caminho em disco so quando
-    nao e link simbolico nem outra coisa que arquivo regular, e nunca para
-    executavel marcado "(deleted)" (o nome no disco ja pode ser outro arquivo).
-    None quando nao ha o que ler ou passa do teto.
+    Bytes of the process executable: through /proc/<pid>/exe (what runs, even
+    deleted from disk). [AUD-138] Without it, the path on disk only when it
+    is neither a symbolic link nor anything other than a regular file, and never for
+    an executable marked "(deleted)" (the name on disk may already be another file).
+    None when there is nothing to read or it exceeds the ceiling.
     """
     arquivo = caminho(contexto, "/proc", str(pid), "exe")
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
@@ -83,7 +83,7 @@ def carregar_regras(pasta, yara_mod):
 
 
 def alvos(contexto, max_arquivos):
-    """Executaveis a varrer: de processo com sinal ou de pasta gravavel, sem repetir."""
+    """Executables to scan: of processes with signals or from writable folders, no repeats."""
     vistos, saida = set(), []
     for pid, no in sorted((contexto.processos or {}).items(), key=lambda kv: str(kv[0])):
         if not isinstance(no, dict):
@@ -124,7 +124,7 @@ def detectar(contexto, yara_mod=None):
         if dados is None:
             continue
         try:
-            # [AUD-132] Regra com retrocesso caro nao prende a captura.
+            # [AUD-132] A rule with expensive backtracking does not hold up the capture.
             casados = regras.match(data=dados, timeout=tempo)
         except Exception as exc:
             LOG.warning("[YARA] pid %s (%s): %s: %s", pid, exe, type(exc).__name__, exc)

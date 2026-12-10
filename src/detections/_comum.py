@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/_comum.py
-# DESCRIPTION: Apoio dos modulos de deteccao (nao e modulo: comeca com "_" e a
-#              descoberta o pula): estado guardado entre capturas, no diretorio
-#              de estado do agente, e leitura de /proc com raiz alternativa.
+# DESCRIPTION: Support for the detection modules (not a module: it starts with "_"
+#              and discovery skips it): state kept between captures, in the agent
+#              state folder, and /proc reading with an alternate root.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -15,17 +15,17 @@ import tempfile
 
 
 class NaoExecutado(Exception):
-    """O modulo nao tem como rodar nesta captura; a mensagem diz por que."""
+    """The module cannot run in this capture; the message says why."""
 
 
 def caminho(contexto, *partes):
-    """Caminho dentro da raiz do contexto ('/' no host; outra pasta nos testes)."""
+    """Path inside the context root ('/' on the host; another folder in tests)."""
     raiz = getattr(contexto, "raiz", "/") or "/"
     return os.path.join(raiz, *[p.lstrip("/") for p in partes])
 
 
 def ler_estado(contexto, nome, padrao):
-    """Estado do modulo gravado na captura anterior, ou o padrao."""
+    """Module state written in the previous capture, or the default."""
     if not contexto.estado_dir:
         return padrao
     arquivo = os.path.join(contexto.estado_dir, "deteccao_%s.json" % nome)
@@ -38,7 +38,7 @@ def ler_estado(contexto, nome, padrao):
 
 
 def gravar_estado(contexto, nome, valor):
-    """Grava o estado por arquivo temporario e rename, 0600."""
+    """Writes the state through a temporary file and rename, 0600."""
     if not contexto.estado_dir:
         return
     arquivo = os.path.join(contexto.estado_dir, "deteccao_%s.json" % nome)
@@ -55,7 +55,7 @@ def gravar_estado(contexto, nome, valor):
 
 
 def nome_do_programa(no):
-    """Nome do programa de um processo da captura: do executavel, senao do comando."""
+    """Program name of a captured process: from the executable, else from the command."""
     exe = (no.get("exe_path") or "").replace(" (deleted)", "")
     if exe:
         return os.path.basename(exe)
@@ -63,19 +63,19 @@ def nome_do_programa(no):
     return os.path.basename(cmd[0]) if cmd else ""
 
 
-# [AUD-131] Diretorios onde fica o programa instalado pelo sistema: os do
-# AUD-058 (src/collectors/process_security.py) mais /opt, onde navegadores
-# empacotados pelo fabricante se instalam (so root escreve ali).
+# [AUD-131] Folders where programs installed by the system live: those of
+# AUD-058 (src/collectors/process_security.py) plus /opt, where browsers
+# packaged by the vendor install themselves (only root writes there).
 DIRS_DE_PROGRAMA_INSTALADO = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/",
                               "/usr/lib64/", "/usr/libexec/", "/lib/", "/lib64/", "/opt/")
 
 
 def programa_instalado(no):
     """
-    [AUD-131] Nome do programa so quando o executavel prova quem ele e:
-    instalado num diretorio do sistema, ainda no disco e fora de /memfd:.
-    Senao "" (nenhum dono legitimo). Sem exe_path, o nome do comando (captura
-    antiga), como antes.
+    [AUD-131] Program name only when the executable proves what it is:
+    installed in a system folder, still on disk and outside /memfd:.
+    Otherwise "" (no legitimate owner). Without exe_path, the command name (old
+    capture), as before.
     """
     exe = (no.get("exe_path") or "").strip()
     if exe:

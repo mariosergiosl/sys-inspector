@@ -2,38 +2,38 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/memory_forensics.py
-# DESCRIPTION: O que o processo carrega em memoria, e o que isso denuncia.
+# DESCRIPTION: What the process loads into memory, and what that gives away.
 #
-# WHY:         A arvore de processos responde "o que esta rodando". A pericia
-#              precisa de outra resposta: "esse processo ainda e o que dizia
-#              ser?". Um atacante que ja executou nao precisa de processo novo:
-#              ele injeta codigo em um legitimo, troca o binario no disco, ou
-#              executa a partir de memoria sem tocar em arquivo nenhum. Nos tres
-#              casos a lista de processos continua parecendo normal.
+# WHY:         The process tree answers "what is running". The investigation
+#              needs another answer: "is this process still what it claimed
+#              to be?". An attacker who already executed needs no new process:
+#              they inject code into a legitimate one, swap the binary on disk, or
+#              execute from memory without touching any file. In all three
+#              cases the process list keeps looking normal.
 #
-# METHOD:      Tudo aqui vem de /proc, so leitura, sem parar nem alterar o
-#              processo observado. Uma ferramenta forense que interfere no
-#              objeto sob analise destroi a propria evidencia.
+# METHOD:      Everything here comes from /proc, read-only, without stopping or
+#              changing the observed process. A forensic tool that interferes with the
+#              object under analysis destroys its own evidence.
 #
 # THREE SIGNALS:
-#              1. Regiao de memoria gravavel E executavel ao mesmo tempo. Um
-#                 programa compilado normalmente nao precisa disso: codigo fica
-#                 em regiao so de leitura. W+X e a assinatura de codigo escrito
-#                 em tempo de execucao, que e o que shellcode e injecao fazem.
-#              2. Executavel mapeado que ja nao existe no disco, ou que passou a
-#                 ser outro arquivo. Denuncia substituicao de binario e execucao
-#                 a partir de arquivo apagado.
-#              3. Biblioteca carregada de fora dos diretorios do sistema, com o
-#                 dono e a permissao do arquivo, para separar o caso legitimo do
-#                 sequestro por LD_PRELOAD.
+#              1. A memory region writable AND executable at the same time. A
+#                 normally compiled program does not need that: code lives
+#                 in a read-only region. W+X is the signature of code written
+#                 at run time, which is what shellcode and injection do.
+#              2. A mapped executable that no longer exists on disk, or that became
+#                 another file. It gives away a binary replacement and execution
+#                 from a deleted file.
+#              3. A library loaded from outside the system folders, with the
+#                 owner and permission of the file, to separate the legitimate case from
+#                 LD_PRELOAD hijacking.
 #
-# LIMITS:      Nada disto e prova de comprometimento. Interpretadores (JIT de
-#              Java, Python, navegadores) usam W+X legitimamente, e o modulo diz
-#              isso em vez de acusar. Prova exige captura de memoria com
-#              ferramenta dedicada; aqui se produz o INDICIO que justifica ir
-#              buscar essa prova.
+# LIMITS:      None of this is proof of compromise. Interpreters (JIT of
+#              Java, Python, browsers) use W+X legitimately, and the module says
+#              so instead of accusing. Proof requires a memory capture with a
+#              dedicated tool; what is produced here is the INDICATION that justifies
+#              going after that proof.
 #
-# NOTES:       Compativel com Python 3.6.
+# NOTES:       Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -50,13 +50,13 @@ LOG = logging.getLogger("MemForensics")
 
 PROC = "/proc"
 
-# Diretorios de onde o sistema legitimamente carrega codigo. Fora daqui, uma
-# biblioteca merece explicacao.
+# Folders from which the system legitimately loads code. Outside them, a
+# library deserves an explanation.
 DIRETORIOS_DO_SISTEMA = ("/lib", "/lib64", "/usr/lib", "/usr/lib64",
                          "/usr/local/lib", "/opt")
 
-# Programas que geram codigo em tempo de execucao por natureza. Nao sao
-# isentados: a severidade cai e o motivo aparece, para o analista decidir.
+# Programs that generate code at run time by nature. They are not
+# exempted: the severity drops and the reason shows, for the analyst to decide.
 GERADORES_DE_CODIGO = ("java", "python", "node", "chrome", "firefox", "mono",
                        "dotnet", "ruby", "perl", "php", "wine", "qemu")
 
@@ -66,11 +66,11 @@ LINHA_MAPA = re.compile(
 
 def _ler_mapas(pid):
     """
-    Regioes de memoria de um processo.
+    Memory regions of a process.
 
-    Falhar aqui e comum e esperado: processos terminam durante a varredura e
-    processos de outro usuario podem ser ilegiveis. Nenhum dos dois casos e
-    evidencia de coisa alguma.
+    Failing here is common and expected: processes end during the scan and
+    processes of another user may be unreadable. Neither case is
+    evidence of anything.
     """
     regioes = []
     try:
@@ -100,11 +100,11 @@ def _gerador_de_codigo(cmd):
 # ------------------------------------------------------------------------------
 def find_wx_regions(pid):
     """
-    Regioes que aceitam escrita E execucao simultaneas.
+    Regions that accept writing AND execution at the same time.
 
-    Um binario compilado nao precisa disso: o codigo fica em regiao apenas de
-    leitura e execucao. W+X significa que algo pode ser escrito e imediatamente
-    executado, que e exatamente o que shellcode injetado precisa.
+    A compiled binary does not need that: code lives in a read and
+    execute only region. W+X means something can be written and immediately
+    executed, which is exactly what injected shellcode needs.
     """
     achadas = []
     for r in _ler_mapas(pid):
@@ -114,17 +114,17 @@ def find_wx_regions(pid):
 
 
 # ------------------------------------------------------------------------------
-# 2. EXECUTAVEL QUE MUDOU OU SUMIU
+# 2. EXECUTABLE THAT CHANGED OR VANISHED
 # ------------------------------------------------------------------------------
 def check_executable_backing(pid):
     """
-    Confere se o executavel mapeado ainda corresponde ao arquivo em disco.
+    Checks whether the mapped executable still matches the file on disk.
 
-    Compara o inode do mapeamento com o do caminho atual. Divergencia significa
-    que o caminho aponta hoje para OUTRO arquivo: o binario foi substituido
-    enquanto o processo continuava rodando com o original em memoria. E uma
-    troca que nenhuma verificacao feita so no disco perceberia, porque o disco
-    ja mostra o arquivo novo, coerente consigo mesmo.
+    Compares the inode of the mapping with that of the current path. A divergence
+    means the path now points to ANOTHER file: the binary was replaced
+    while the process kept running with the original in memory. It is a
+    swap no disk-only check would notice, because the disk
+    already shows the new file, consistent with itself.
     """
     try:
         alvo = os.readlink("%s/%d/exe" % (PROC, pid))
@@ -138,10 +138,10 @@ def check_executable_backing(pid):
                  "replaced": False, "mapped_inode": None, "disk_inode": None}
 
     if apagado:
-        # Apagado E com arquivo novo no mesmo caminho e substituicao (mv por
-        # cima, ou unlink e gravacao nova), nao so remocao. Ate 2026-11-20 este
-        # ramo devolvia replaced=False antes de comparar, e a troca mais comum
-        # nunca era dita aqui.
+        # Deleted AND with a new file at the same path is a replacement (mv on
+        # top, or unlink and a new write), not just a removal. Until 2026-11-20 this
+        # branch returned replaced=False before comparing, and the most common swap
+        # was never reported here.
         try:
             resultado["disk_inode"] = os.stat(caminho).st_ino
         except OSError:
@@ -173,15 +173,15 @@ def check_executable_backing(pid):
 
 
 # ------------------------------------------------------------------------------
-# 3. BIBLIOTECA DE FORA DO SISTEMA
+# 3. LIBRARY FROM OUTSIDE THE SYSTEM
 # ------------------------------------------------------------------------------
 def find_foreign_libraries(pid):
     """
-    Bibliotecas carregadas de diretorios que nao sao os do sistema.
+    Libraries loaded from folders that are not the system ones.
 
-    Traz dono e permissao do arquivo porque e isso que separa o caso legitimo
-    (software instalado em /opt proprio) do sequestro: uma biblioteca gravavel
-    por qualquer usuario, carregada de /tmp, e outra conversa.
+    Brings the file owner and permission because that is what separates the
+    legitimate case (software installed in its own /opt) from hijacking: a library
+    writable by any user, loaded from /tmp, is another story.
     """
     vistos = set()
     achadas = []
@@ -210,17 +210,17 @@ def find_foreign_libraries(pid):
 # ------------------------------------------------------------------------------
 def collect_memory_forensics(processos, acquirer=None):
     """
-    Converte os tres sinais em Findings.
+    Turns the three signals into Findings.
 
-    PARAMETER processos: dict pid -> dados, como a arvore ja produziu. Reusar a
-                         arvore evita uma segunda varredura de /proc e mantem o
-                         custo no host inspecionado proximo de zero.
-    PARAMETER acquirer: instancia de core.acquisition.Acquirer (C-043), ou None.
-                        Quando presente, o achado deixa de apenas RECOMENDAR
-                        preservar a evidencia e passa a preserva-la: hash da
-                        regiao/arquivo, metadados e recorte, dentro dos tetos da
-                        D-032. None mantem o comportamento anterior, e o campo de
-                        custodia continua dizendo a verdade sobre isso.
+    PARAMETER processos: dict pid -> data, as the tree already produced. Reusing
+                         the tree avoids a second /proc scan and keeps the
+                         cost on the inspected host close to zero.
+    PARAMETER acquirer: instance of core.acquisition.Acquirer (C-043), or None.
+                        When present, the finding no longer just RECOMMENDS
+                        preserving the evidence and preserves it: hash of the
+                        region/file, metadata and excerpt, within the ceilings of
+                        D-032. None keeps the earlier behavior, and the custody
+                        field still tells the truth about it.
     """
     achados = []
 
@@ -240,11 +240,11 @@ def collect_memory_forensics(processos, acquirer=None):
             interpretador = _gerador_de_codigo(cmd)
             total = sum(r["size"] for r in regioes)
 
-            # [C-043] A regiao MAIOR e a que se adquire. Nao e escolha
-            # arbitraria: um shellcode desempacotado ocupa a regiao que cresceu,
-            # e adquirir todas multiplicaria o custo sem multiplicar a
-            # informacao. Se a aquisicao estiver desligada, o dict volta dizendo
-            # isso, e o laudo continua honesto sobre o que tem em maos.
+            # [C-043] The LARGEST region is the one acquired. It is not an arbitrary
+            # choice: an unpacked shellcode takes the region that grew,
+            # and acquiring all of them would multiply the cost without multiplying the
+            # information. If acquisition is off, the dict comes back saying
+            # so, and the report stays honest about what it has in hand.
             maior = max(regioes, key=lambda r: r["size"])
             custodia = {"level": CUSTODY_NONE}
             if acquirer is not None:
@@ -310,10 +310,10 @@ def collect_memory_forensics(processos, acquirer=None):
         except Exception:
             lastro = None
         if lastro and lastro.get("replaced"):
-            # [C-043] Aqui a aquisicao vale ainda mais do que na memoria: o
-            # arquivo que esta HOJE no disco e o do atacante, e ele pode ser
-            # removido a qualquer momento. Hash mais recorte identificam a
-            # amostra mesmo depois de ela sumir do host.
+            # [C-043] Here acquisition is worth even more than for memory: the
+            # file on disk TODAY is the attacker's, and it can be
+            # removed at any moment. Hash plus excerpt identify the
+            # sample even after it vanishes from the host.
             custodia_arq = {"level": CUSTODY_METADATA}
             if acquirer is not None:
                 try:
@@ -321,10 +321,10 @@ def collect_memory_forensics(processos, acquirer=None):
                 except Exception as exc:
                     LOG.error("[MEM] Aquisicao de %s falhou: %s",
                               lastro["path"], exc)
-            # Atualizacao de pacote tambem troca o arquivo com o servico no ar:
-            # o arquivo novo confere com o pacote, e o processo so precisa ser
-            # reiniciado. Esse caso desce para Low e diz isso; arquivo novo
-            # fora de pacote, ou divergente dele, continua High.
+            # A package update also swaps the file with the service running:
+            # the new file matches the package, and the process only needs a
+            # restart. That case drops to Low and says so; a new file
+            # outside a package, or diverging from it, stays High.
             prov = {}
             try:
                 from src.collectors.integrity import describe_provenance

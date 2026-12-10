@@ -1011,9 +1011,9 @@ int BPF_KPROBE(si_kp_tcp_sendmsg, struct sock *sk, struct msghdr *msg, size_t si
     if (!ev)
         return 0;
     /*
-     * Zera a estrutura inteira (alinhada a 8): clang 23 transforma o memset de
-     * 512 bytes em payload (alinhamento 2) numa chamada externa a memset, que
-     * nenhum kernel resolve, e o objeto deixa de carregar (Fedora 45).
+     * Clears the whole structure (8-byte aligned): clang 23 turns the memset of
+     * 512 bytes into payload (2-byte alignment) into an external memset call,
+     * which no kernel resolves, and the object no longer loads (Fedora 45).
      */
     __builtin_memset(ev, 0, sizeof(*ev));
 

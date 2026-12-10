@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/primeira_execucao.py
-# DESCRIPTION: Linha de base do proprio host (C-059): executaveis que nunca
-#              rodaram nas capturas anteriores deste agente. Depois de
-#              CAPTURAS_PARA_A_BASE capturas, o que aparece pela primeira vez
-#              vira um achado Low, um so por captura, com a lista. Atualizacao
-#              de pacote tambem gera executavel novo: por isso e Low e por isso
-#              o achado diz se o arquivo pertence a pacote (evidencia), para
-#              quem le separar a rotina do resto.
+# DESCRIPTION: Baseline of the host itself (C-059): executables that never
+#              ran in the previous captures of this agent. After
+#              CAPTURAS_PARA_A_BASE captures, what shows up for the first time
+#              becomes a Low finding, one per capture, with the list. A package
+#              update also produces new executables: that is why it is Low and why
+#              the finding says whether the file belongs to a package (evidence), so
+#              the reader can separate routine from the rest.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -43,8 +43,8 @@ def detectar(contexto):
             if exe.startswith("/"):
                 agora.add(exe)
     novos = sorted(agora - vistos)
-    # [AUD-138] Ordem de chegada: os vistos agora vao para o fim, e o corte
-    # tira os que nao aparecem ha mais tempo.
+    # [AUD-138] Arrival order: those seen now go to the end, and the cut
+    # removes those not seen for the longest time.
     atualizada = [v for v in ordem if v not in agora] + sorted(agora)
     gravar_estado(contexto, "primeira_execucao", {
         "capturas": capturas + 1, "vistos": atualizada[-MAX_VISTOS:]})

@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/bit_setid.py
-# DESCRIPTION: Bit setuid ou setgid ligado fora do gerenciador de pacotes
-#              (T1548.001). A sonda de chmod (F-436) marca o processo com
-#              SETID_BIT e guarda o arquivo e o modo em setid_changes; este
-#              modulo transforma a marca em achado, com o arquivo e o modo.
-#              Ligar o bit e a forma de deixar uma porta de volta a root; o
-#              instalador de pacotes faz isso nos binarios dele, e por isso
-#              rpm, dpkg e afins ficam de fora.
+# DESCRIPTION: setuid or setgid bit set outside the package manager
+#              (T1548.001). The chmod probe (F-436) marks the process with
+#              SETID_BIT and keeps the file and mode in setid_changes; this
+#              module turns the mark into a finding, with the file and mode.
+#              Setting the bit is the way to leave a way back to root; the
+#              package installer does it on its own binaries, which is why
+#              rpm, dpkg and the like are left out.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -26,7 +26,7 @@ META = {
     "emite": ["T1548.001"],
 }
 
-# Programas que instalam pacotes e ligam o bit nos binarios que entregam.
+# Programs that install packages and set the bit on the binaries they ship.
 GERENCIADORES = frozenset(("rpm", "rpmkeys", "dpkg", "zypper", "apt", "apt-get", "dnf", "yum",
                            "microdnf", "pacman", "apk", "rpm-ostree", "transactional-update",
                            "snapd", "flatpak", "packagekitd"))
@@ -38,8 +38,8 @@ def detectar(contexto):
         if not isinstance(no, dict):
             continue
         mudancas = [m for m in (no.get("setid_changes") or []) if m]
-        # [AUD-201] So o gerenciador instalado num diretorio do sistema fica
-        # de fora; /tmp/rpm ou /dev/shm/dpkg continuam sendo achado.
+        # [AUD-201] Only the manager installed in a system folder is left
+        # out; /tmp/rpm or /dev/shm/dpkg are still findings.
         if not mudancas or programa_instalado(no) in GERENCIADORES:
             continue
         achados.append(Finding(

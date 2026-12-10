@@ -2,29 +2,29 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/hidden.py
-# DESCRIPTION: Procura processos e portas que o sistema esconde de si mesmo.
+# DESCRIPTION: Looks for processes and ports the system hides from itself.
 #
-# WHY:         Um rootkit de espaco de usuario nao apaga o processo: apaga a
-#              resposta que as ferramentas dao sobre ele. `ps` le /proc, e um
-#              /proc adulterado (ou um ps trocado) omite o que interessa. A
-#              deteccao aqui nao confia em uma unica resposta: pergunta a mesma
-#              coisa por caminhos independentes e trata a DIVERGENCIA como o
-#              achado.
+# WHY:         A user space rootkit does not delete the process: it deletes the
+#              answer the tools give about it. `ps` reads /proc, and a
+#              tampered /proc (or a replaced ps) leaves out what matters. The
+#              detection here does not trust a single answer: it asks the same
+#              thing through independent paths and treats the DIVERGENCE as the
+#              finding.
 #
-# METHOD:      Um processo que o kernel escalona mas que nao aparece na
-#              listagem de /proc so pode ser explicado por ocultacao. O mesmo
-#              raciocinio vale para uma porta que esta em uso mas nao consta na
-#              tabela de conexoes.
+# METHOD:      A process the kernel schedules but that does not show in the
+#              /proc listing can only be explained by hiding. The same
+#              reasoning holds for a port that is in use but is not in the
+#              connection table.
 #
-# LIMITS:      Isto detecta INCONSISTENCIA, nao rootkit. Um processo que nasce
-#              ou morre entre as duas leituras produz divergencia legitima, e
-#              por isso a confirmacao exige que a discrepancia persista. Um
-#              rootkit de kernel que mente para os dois caminhos ao mesmo tempo
-#              nao e pego aqui, e dize-lo e mais honesto do que sugerir uma
-#              garantia que o metodo nao da.
+# LIMITS:      This detects INCONSISTENCY, not a rootkit. A process born
+#              or dying between the two reads produces a legitimate divergence, and
+#              that is why confirmation requires the discrepancy to persist. A
+#              kernel rootkit that lies to both paths at the same time
+#              is not caught here, and saying so is more honest than suggesting a
+#              guarantee the method does not give.
 #
-# NOTES:       Compativel com Python 3.6. Somente leitura, sem dependencia
-#              externa: roda no host sob investigacao sem alterar estado.
+# NOTES:       Compatible with Python 3.6. Read-only, no external
+#              dependency: runs on the host under investigation without changing state.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -41,29 +41,29 @@ LOG = logging.getLogger("Hidden")
 
 PROC = "/proc"
 
-# Faixa varrida na segunda leitura. Cobre o espaco usual de PIDs sem transformar
-# a verificacao num custo perceptivel no host inspecionado.
+# Range scanned in the second read. Covers the usual PID space without turning
+# the check into a noticeable cost on the inspected host.
 PID_MAX_PADRAO = 65536
 
-# Quantas vezes a divergencia precisa se repetir para virar achado. Processo que
-# nasce ou morre entre as leituras diverge uma vez de forma legitima; o que
-# esconde continua divergindo.
+# How many times the divergence must repeat to become a finding. A process
+# born or dying between the reads diverges once, legitimately; one that
+# hides keeps diverging.
 CONFIRMACOES = 2
 
 
 def _pids_listados():
-    """PIDs que /proc admite ter, que e o que `ps` enxerga."""
+    """PIDs that /proc admits to having, which is what `ps` sees."""
     try:
         return set(int(nome) for nome in os.listdir(PROC) if nome.isdigit())
     except OSError as exc:
-        # None, e nao conjunto vazio: com a listagem vazia, todo PID vivo do
-        # host parecia ausente dela e era acusado de oculto (2026-11-20).
+        # None, not an empty set: with an empty listing, every live PID of the
+        # host looked absent from it and was flagged as hidden (2026-11-20).
         LOG.error("Listing %s failed: %s", PROC, exc)
         return None
 
 
 def _le_inteiro(caminho):
-    """Inteiro de um arquivo de /proc/sys, ou None."""
+    """Integer from a /proc/sys file, or None."""
     try:
         with open(caminho) as fh:
             return int(fh.read().strip())
@@ -73,18 +73,18 @@ def _le_inteiro(caminho):
 
 def limite_da_faixa(maior_visivel=0):
     """
-    Maior PID a varrer.
+    Highest PID to scan.
 
-    Era fixo em 65536, e hosts com pid_max maior (4194304 e comum hoje)
-    alocam PIDs acima disso: um processo escondido ali nunca era testado. Varrer
-    ate o pid_max inteiro custaria milhoes de testes, entao a faixa vai ate o
-    ultimo PID alocado (ns_last_pid) com folga, nunca abaixo de 65536 e nunca
-    acima do pid_max.
+    It was fixed at 65536, and hosts with a larger pid_max (4194304 is common today)
+    allocate PIDs above that: a process hidden there was never tested. Scanning
+    up to the whole pid_max would cost millions of tests, so the range goes up to the
+    last allocated PID (ns_last_pid) with a margin, never below 65536 and never
+    above pid_max.
 
-    PARAMETER maior_visivel: maior PID listado em /proc. Depois que a alocacao
-    da a volta no pid_max, o ns_last_pid volta a ser baixo enquanto processos
-    antigos seguem vivos com PID alto; sem este piso, a faixa encolhia para
-    65536 e deixava esses PIDs fora do teste.
+    PARAMETER maior_visivel: highest PID listed in /proc. After the allocation
+    wraps around pid_max, ns_last_pid becomes low again while old processes
+    are still alive with high PIDs; without this floor, the range shrank to
+    65536 and left those PIDs out of the test.
     """
     pid_max = _le_inteiro("%s/sys/kernel/pid_max" % PROC) or PID_MAX_PADRAO
     ultimo = _le_inteiro("%s/sys/kernel/ns_last_pid" % PROC) or 0
@@ -94,13 +94,13 @@ def limite_da_faixa(maior_visivel=0):
 
 def _tarefas_conhecidas():
     """
-    Todo identificador que o sistema admite: processos E threads.
+    Every identifier the system admits: processes AND threads.
 
-    O kernel responde a sinal tanto para um processo quanto para uma thread, mas
-    /proc so lista no topo o lider do grupo. Comparar com a listagem de topo,
-    portanto, marcava como escondida cada thread de cada processo com mais de
-    uma, o que num host comum sao dezenas de acusacoes falsas. Um falso positivo
-    aqui e caro: leva o analista a tratar um host integro como comprometido.
+    The kernel answers a signal both for a process and for a thread, but
+    /proc only lists the group leader at the top. Comparing with the top
+    listing therefore marked as hidden every thread of every process with more
+    than one, which on a common host means dozens of false accusations. A false
+    positive here is expensive: it leads the analyst to treat a clean host as compromised.
     """
     conhecidos = _pids_listados()
     if conhecidos is None:
@@ -111,19 +111,19 @@ def _tarefas_conhecidas():
                 if tid.isdigit():
                     conhecidos.add(int(tid))
         except OSError:
-            # Processo terminou durante a varredura; nada a concluir dai.
+            # The process ended during the scan; nothing to conclude from it.
             continue
     return conhecidos
 
 
 def _pid_existe(pid):
     """
-    Pergunta ao kernel se o PID existe, sem passar pela listagem de /proc.
+    Asks the kernel whether the PID exists, without going through the /proc listing.
 
-    O sinal 0 nao entrega nada ao processo: serve so para o kernel responder se
-    ele existe e se ha permissao. EPERM confirma existencia tanto quanto o
-    sucesso, e a distincao importa: um processo de outro usuario existe mesmo
-    que nao possa ser sinalizado.
+    Signal 0 delivers nothing to the process: it only makes the kernel answer whether
+    it exists and whether there is permission. EPERM confirms existence as much as
+    success does, and the distinction matters: a process of another user exists even
+    if it cannot be signaled.
     """
     try:
         os.kill(pid, 0)
@@ -138,11 +138,11 @@ def _pid_existe(pid):
 
 def _detalhe(pid):
     """
-    Tudo que ainda se consegue saber de um PID escondido da listagem.
+    Everything that can still be learned about a PID hidden from the listing.
 
-    Um rootkit costuma esconder o diretorio da listagem sem conseguir remover o
-    acesso direto, entao ler o caminho exato frequentemente devolve justamente o
-    que se queria esconder.
+    A rootkit usually hides the directory from the listing without being able to
+    remove direct access, so reading the exact path often returns exactly
+    what was meant to be hidden.
     """
     dados = {"pid": pid}
     for campo, caminho in (("cmdline", "cmdline"), ("comm", "comm"),
@@ -162,22 +162,22 @@ def _detalhe(pid):
 
 def find_hidden_pids(pid_max=None, confirmacoes=CONFIRMACOES):
     """
-    Varre a faixa de PIDs e devolve os que existem para o kernel mas nao para
-    a listagem de /proc.
+    Scans the PID range and returns those that exist for the kernel but not for
+    the /proc listing.
 
-    PARAMETER pid_max: maior PID testado.
-    PARAMETER confirmacoes: quantas rodadas a divergencia precisa se repetir.
+    PARAMETER pid_max: highest PID tested.
+    PARAMETER confirmacoes: how many passes the divergence must repeat.
 
-    Cada rodada re-testa apenas os suspeitos da anterior, e nao a faixa inteira:
-    o custo da confirmacao fica proximo de zero, e o que sobrevive a todas as
-    rodadas nao pode ser explicado por processo de vida curta.
+    Each pass re-tests only the suspects of the previous one, not the whole range:
+    the confirmation cost stays close to zero, and what survives every pass
+    cannot be explained by a short-lived process.
     """
     suspeitos = None
     for _ in range(max(1, confirmacoes)):
         listados = _tarefas_conhecidas()
         if listados is None:
-            # Sem a listagem nao ha comparacao: nao medido, nunca "todos
-            # ocultos".
+            # Without the listing there is no comparison: not measured, never "all
+            # hidden".
             LOG.error("Hidden process scan not performed: %s not readable",
                       PROC)
             return []
@@ -193,7 +193,7 @@ def find_hidden_pids(pid_max=None, confirmacoes=CONFIRMACOES):
 
 
 def _divergencia_de_threads(pid):
-    """(declarado, listado) quando Threads: e task/ divergem; senao None."""
+    """(declared, listed) when Threads: and task/ diverge; else None."""
     try:
         with open("%s/%d/status" % (PROC, pid), "r") as fh:
             declarado = 0
@@ -203,7 +203,7 @@ def _divergencia_de_threads(pid):
                     break
         reais = len(os.listdir("%s/%d/task" % (PROC, pid)))
     except (IOError, OSError, ValueError, IndexError):
-        # Processo que terminou durante a leitura: nao e evidencia de nada.
+        # A process that ended during the read: it is evidence of nothing.
         return None
     if declarado and reais and declarado != reais:
         return declarado, reais
@@ -212,15 +212,15 @@ def _divergencia_de_threads(pid):
 
 def find_hidden_threads(confirmacoes=CONFIRMACOES):
     """
-    Processos cujo numero de threads declarado nao bate com o que ha em task/.
+    Processes whose declared thread count does not match what is in task/.
 
-    Esconder uma thread e mais barato para o atacante do que esconder o processo
-    inteiro, e passa despercebido por qualquer ferramenta que so conte processos.
+    Hiding a thread is cheaper for the attacker than hiding the whole process,
+    and it goes unnoticed by any tool that only counts processes.
 
-    A divergencia precisa se repetir em todas as rodadas, como na varredura de
-    PIDs: um processo que cria ou encerra thread entre a leitura do status e a
-    de task/ diverge uma vez e nao e evidencia de nada (ate 2026-11-20 uma
-    leitura bastava).
+    The divergence must repeat in every pass, as in the PID
+    scan: a process that creates or ends a thread between reading status and
+    reading task/ diverges once and is evidence of nothing (until 2026-11-20 one
+    read was enough).
     """
     suspeitos = None
     for _ in range(max(1, confirmacoes)):
@@ -244,11 +244,11 @@ def find_hidden_threads(confirmacoes=CONFIRMACOES):
 
 def collect_hidden():
     """
-    Converte as divergencias encontradas em Findings.
+    Turns the divergences found into Findings.
 
-    A severidade e alta para PID oculto porque nao existe configuracao legitima
-    que produza esse estado, e media para divergencia de threads, onde uma
-    corrida de leitura ainda e explicacao plausivel.
+    Severity is high for a hidden PID because no legitimate configuration
+    produces that state, and medium for a thread divergence, where a read
+    race is still a plausible explanation.
     """
     achados = []
 
@@ -277,7 +277,7 @@ def collect_hidden():
                     "matar o processo destroi a evidencia. Comparar com uma "
                     "listagem obtida por outro caminho e verificar a integridade "
                     "dos binarios de ps, top e do proprio modulo de /proc."),
-                # [C-135] Ocultacao so se explica com a memoria do host.
+                # [C-135] Hiding can only be explained with the host memory.
                 referral=make_referral(
                     "Aquisicao de memoria do host e analise do que oculta o processo",
                     "a ocultacao acontece no kernel ou na biblioteca, fora do alcance da captura",

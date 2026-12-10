@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/contas_e_chaves.py
-# DESCRIPTION: Conta nova e chave SSH acrescentada (C-041, a parte que faltava:
-#              o UID 0 duplicado ja tinha regra). Compara /etc/passwd e os
-#              authorized_keys de cada conta com o que o agente viu na captura
-#              anterior, guardado no diretorio de estado. A primeira captura e a
-#              linha de base e diz isso.
+# DESCRIPTION: New account and added SSH key (C-041, the missing part:
+#              duplicate UID 0 already had a rule). Compares /etc/passwd and the
+#              authorized_keys of each account with what the agent saw in the
+#              previous capture, kept in the state folder. The first capture is
+#              the baseline and says so.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -53,9 +53,9 @@ def ler_contas(contexto):
 
 def ler_arquivo_comum(arquivo, teto):
     """
-    [AUD-133] Texto de um arquivo controlado por usuario local, lido como root:
-    sem seguir link simbolico no ultimo componente, sem bloquear em FIFO e so
-    se for arquivo regular. None quando nao da para ler assim.
+    [AUD-133] Text of a file controlled by a local user, read as root:
+    without following a symbolic link in the last component, without blocking
+    on a FIFO and only if it is a regular file. None when it cannot be read that way.
     """
     try:
         fd = os.open(arquivo, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -76,7 +76,7 @@ def ler_arquivo_comum(arquivo, teto):
 
 
 def ler_chaves(contexto, home):
-    """{arquivo: [linhas de chave]} dos authorized_keys da conta (so os que existem)."""
+    """{file: [key lines]} of the account authorized_keys (only those that exist)."""
     saida = {}
     for rel in ARQUIVOS_DE_CHAVE:
         arquivo = os.path.join(home or "/nonexistent", rel)

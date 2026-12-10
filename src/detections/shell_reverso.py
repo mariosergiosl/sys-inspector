@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/shell_reverso.py
-# DESCRIPTION: Shell reverso (C-039): um interpretador de comandos cuja entrada
-#              ou saida padrao e um socket. E a forma de `bash -i >& /dev/tcp/..`,
-#              `nc -e /bin/sh`, `socat exec:sh` e do shell aberto por um
-#              servico explorado: o shell fala com a rede em vez de um terminal.
-#              Sinal medido no /proc do host no instante da captura (os
-#              descritores 0, 1 e 2 apontam para "socket:[inode]").
+# DESCRIPTION: Reverse shell (C-039): a command interpreter whose standard
+#              input or output is a socket. It is the shape of `bash -i >& /dev/tcp/..`,
+#              `nc -e /bin/sh`, `socat exec:sh` and of the shell opened by an
+#              exploited service: the shell talks to the network instead of a terminal.
+#              Signal measured in the host /proc at capture time (descriptors
+#              0, 1 and 2 point to "socket:[inode]").
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -32,7 +32,7 @@ SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "fish", "
 
 
 def descritores_em_socket(contexto, pid):
-    """{fd: alvo} dos descritores 0, 1 e 2 que apontam para socket."""
+    """{fd: target} of descriptors 0, 1 and 2 that point to a socket."""
     saida = {}
     for fd in ("0", "1", "2"):
         try:
@@ -46,8 +46,8 @@ def descritores_em_socket(contexto, pid):
 
 def inodes_de_rede(contexto):
     """
-    [AUD-138] Inodes dos sockets TCP e UDP (IPv4 e IPv6) do host, de
-    /proc/net. None quando nenhuma tabela pode ser lida (sem como separar).
+    [AUD-138] Inodes of the host TCP and UDP sockets (IPv4 and IPv6), from
+    /proc/net. None when no table can be read (no way to tell them apart).
     """
     inodes, leu = set(), False
     for tabela in ("tcp", "tcp6", "udp", "udp6"):
@@ -81,10 +81,10 @@ def detectar(contexto):
         if sockets and not lida:
             rede, lida = inodes_de_rede(contexto), True
         if rede is not None:
-            # Socket local (AF_UNIX, o do systemd e do journald) nao e shell
-            # reverso: so conta o que esta nas tabelas de rede.
+            # A local socket (AF_UNIX, the one of systemd and journald) is not a reverse
+            # shell: only what is in the network tables counts.
             sockets = dict((fd, a) for fd, a in sockets.items() if _inode(a) in rede)
-        # Entrada E saida no socket: um shell interativo de terminal nunca tem.
+        # Input AND output on the socket: an interactive terminal shell never has that.
         if "0" not in sockets or "1" not in sockets:
             continue
         achados.append(Finding(

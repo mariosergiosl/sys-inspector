@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/process_security.py
-# DESCRIPTION: Ambiente de risco e privilegio efetivo de cada processo: uma
-#              lista FECHADA de variaveis de ambiente (LD_PRELOAD, LD_AUDIT e
-#              semelhantes) e as capabilities efetivas, NoNewPrivs e Seccomp de
+# DESCRIPTION: Risky environment and effective privilege of each process: a
+#              CLOSED list of environment variables (LD_PRELOAD, LD_AUDIT and
+#              similar) and the effective capabilities, NoNewPrivs and Seccomp from
 #              /proc/<pid>/status.
 #
-# WHY:         Parte 4.1 A da auditoria externa v1.4.1 (2026-11-20). Um
-#              LD_PRELOAD no ambiente de um processo injeta codigo em tudo que
-#              ele executa, e uma conta comum com CAP_SYS_ADMIN e root sem uid
-#              0; nenhum dos dois aparecia na captura.
+# WHY:         Part 4.1 A of the external audit v1.4.1 (2026-11-20). An
+#              LD_PRELOAD in a process environment injects code into everything
+#              it executes, and a regular account with CAP_SYS_ADMIN is root without
+#              uid 0; neither showed in the capture.
 #
-# PRIVACIDADE: do environ so ficam as chaves da lista fechada. Segredo de
-#              aplicacao (AWS_SECRET_ACCESS_KEY, senhas em variavel) nunca
-#              entra na captura, nem o nome dele.
+# PRIVACY: only the keys of the closed list are kept from environ. An
+#              application secret (AWS_SECRET_ACCESS_KEY, passwords in variables) never
+#              enters the capture, not even its name.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -31,21 +31,21 @@ LOG = logging.getLogger("ProcSecurity")
 
 PROC = "/proc"
 
-# Variaveis que mudam o que o processo carrega ou executa. Lista fechada: o
-# resto do ambiente e descartado na leitura.
+# Variables that change what the process loads or executes. Closed list: the
+# rest of the environment is discarded on read.
 AMBIENTE_DE_RISCO = ("LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "PYTHONPATH",
                      "PROMPT_COMMAND", "BASH_ENV", "HISTFILE", "HISTSIZE")
-# As que injetam biblioteca em tudo que o processo executa.
+# Those that inject a library into everything the process executes.
 AMBIENTE_DE_INJECAO = ("LD_PRELOAD", "LD_AUDIT")
 
 MAX_ENVIRON = 64 * 1024
 MAX_VALOR = 300
 
-# Bits de capability de alto impacto (include/uapi/linux/capability.h).
+# High-impact capability bits (include/uapi/linux/capability.h).
 CAPS_ALTAS = {
     1: "CAP_DAC_OVERRIDE",
-    # CAP_DAC_READ_SEARCH le qualquer arquivo (o shadow inclusive) e
-    # CAP_SETUID vira qualquer uid: equivalentes a root (AUD-058).
+    # CAP_DAC_READ_SEARCH reads any file (shadow included) and
+    # CAP_SETUID becomes any uid: equivalent to root (AUD-058).
     2: "CAP_DAC_READ_SEARCH",
     7: "CAP_SETUID",
     12: "CAP_NET_ADMIN",
@@ -57,14 +57,14 @@ CAPS_ALTAS = {
 }
 
 
-# As de rede sao comuns em servico legitimo sem root (systemd-networkd,
-# resolvedores, ferramentas de diagnostico): sozinhas, o achado fica Low. As
-# demais equivalem a root e o achado e High.
+# The network ones are common in legitimate services without root (systemd-networkd,
+# resolvers, diagnostic tools): alone, the finding is Low. The
+# others are equivalent to root and the finding is High.
 CAPS_DE_REDE = ("CAP_NET_ADMIN", "CAP_NET_RAW")
 
 
 def severidade_das_caps(caps):
-    """High com capability equivalente a root; Low so com as de rede."""
+    """High with a root-equivalent capability; Low with only the network ones."""
     if any(c not in CAPS_DE_REDE for c in caps or []):
         return SEV_HIGH
     return SEV_LOW if caps else None
@@ -72,10 +72,10 @@ def severidade_das_caps(caps):
 
 def ler_ambiente_de_risco(bruto):
     """
-    Variaveis da lista fechada encontradas num environ (bytes separados por NUL).
+    Variables of the closed list found in an environ (bytes separated by NUL).
 
-    PARAMETER bruto: conteudo de /proc/<pid>/environ, ou None.
-    Devolve dict nome -> valor (truncado); None quando bruto e None.
+    PARAMETER bruto: content of /proc/<pid>/environ, or None.
+    Returns a dict name -> value (truncated); None when bruto is None.
     """
     if bruto is None:
         return None
@@ -92,10 +92,10 @@ def ler_ambiente_de_risco(bruto):
 
 def ler_status_seguranca(texto):
     """
-    Capabilities efetivas, NoNewPrivs e Seccomp de /proc/<pid>/status.
+    Effective capabilities, NoNewPrivs and Seccomp from /proc/<pid>/status.
 
-    Devolve dict com cap_eff (hex), caps_altas (nomes), no_new_privs e seccomp
-    (inteiros, ou None quando o kernel nao traz a linha); None sem texto.
+    Returns a dict with cap_eff (hex), caps_altas (names), no_new_privs and seccomp
+    (integers, or None when the kernel does not provide the line); None without text.
     """
     if texto is None:
         return None
@@ -124,7 +124,7 @@ def ler_status_seguranca(texto):
 
 
 def _le(caminho, binario=False):
-    """Conteudo de um arquivo de /proc, ou None quando nao pode ser lido."""
+    """Content of a /proc file, or None when it cannot be read."""
     try:
         with open(caminho, "rb" if binario else "r") as fh:
             return fh.read(MAX_ENVIRON) if binario else fh.read()
@@ -137,10 +137,10 @@ TIPOS_DE_NAMESPACE = ("user", "mnt", "net", "pid", "ipc", "uts", "cgroup")
 
 def ler_namespaces(pid, raiz=PROC):
     """
-    Namespaces de um processo: tipo -> identificador ("mnt:[4026531840]").
+    Namespaces of a process: type -> identifier ("mnt:[4026531840]").
 
-    Devolve None quando nenhum pode ser lido (processo encerrado, sem
-    permissao).
+    Returns None when none can be read (process ended, no
+    permission).
     """
     ns = {}
     for tipo in TIPOS_DE_NAMESPACE:
@@ -156,10 +156,10 @@ _CACHE_INIT = {"quando": 0.0, "ns": None}
 
 def namespaces_do_init(validade=30.0):
     """
-    Namespaces do PID 1, lidos uma vez por captura.
+    Namespaces of PID 1, read once per capture.
 
-    Eram lidos de novo para cada processo (sete readlink por PID, a toa:
-    o PID 1 nao muda de namespace durante uma captura) (AUD-061).
+    They were read again for each process (seven readlink per PID, for nothing:
+    PID 1 does not change namespace during a capture) (AUD-061).
     """
     import time
     agora = time.monotonic()
@@ -171,12 +171,12 @@ def namespaces_do_init(validade=30.0):
 
 def namespaces_diferentes(do_processo, do_init):
     """
-    Tipos em que o processo esta num namespace diferente do PID 1.
+    Types in which the process is in a namespace different from PID 1.
 
-    Dado de inventario, sem achado: servicos do systemd com PrivateTmp ou
-    ProtectSystem ja rodam em namespace de montagem proprio, e conteiner
-    diverge em quase todos. O valor esta em ler junto com o contexto (Parte
-    4.1 A da auditoria). None quando um dos dois nao foi lido.
+    Inventory data, with no finding: systemd services with PrivateTmp or
+    ProtectSystem already run in their own mount namespace, and a container
+    diverges in almost all of them. The value is in reading it with the context (Part
+    4.1 A of the audit). None when one of the two was not read.
     """
     if not do_processo or not do_init:
         return None
@@ -185,13 +185,13 @@ def namespaces_diferentes(do_processo, do_init):
 
 
 def coletar_do_processo(pid, raiz=PROC):
-    """(ambiente_de_risco, seguranca) de um PID; cada um pode ser None."""
+    """(ambiente_de_risco, seguranca) of a PID; each may be None."""
     return (ler_ambiente_de_risco(_le("%s/%d/environ" % (raiz, pid), True)),
             ler_status_seguranca(_le("%s/%d/status" % (raiz, pid))))
 
 
-# Arquivos de credencial e quem tem motivo para abri-los (C-040). Programa
-# fora da lista que abre /etc/shadow na janela e leitura de hash de senha.
+# Credential files and who has a reason to open them (C-040). A program
+# outside the list that opens /etc/shadow in the window is a password hash read.
 ARQUIVOS_DE_CREDENCIAL = ("/etc/shadow", "/etc/gshadow", "/etc/security/opasswd")
 MEDIADORES_DE_CREDENCIAL = (
     "sshd", "login", "su", "sudo", "sudo-rs", "sudoedit", "passwd", "chpasswd",
@@ -204,23 +204,23 @@ MEDIADORES_DE_CREDENCIAL = (
     "faillock", "rpm", "zypper", "dnf", "yum", "apt", "dpkg")
 
 
-# [AUD-058] So conta como mediador o executavel instalado num diretorio do
-# sistema. Um "sshd" copiado para /tmp ou /dev/shm tem o mesmo nome.
+# [AUD-058] Only an executable installed in a system folder counts as a
+# mediator. An "sshd" copied to /tmp or /dev/shm has the same name.
 DIRS_DE_MEDIADOR = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/",
                     "/usr/lib64/", "/usr/libexec/", "/lib/", "/lib64/")
 
 
 def _programa(proc):
     """
-    Nome do executavel que o processo de fato roda.
+    Name of the executable the process actually runs.
 
-    Vem do caminho do executavel (/proc/<pid>/exe, gravado como exe_path) e
-    so na falta dele do argv[0]: o argv[0] e escolhido por quem executa
-    (exec -a sshd ...) e bastava para entrar na lista de mediadores (AUD-058).
+    It comes from the executable path (/proc/<pid>/exe, stored as exe_path) and
+    only without it from argv[0]: argv[0] is chosen by whoever executes
+    (exec -a sshd ...) and was enough to enter the mediator list (AUD-058).
 
-    Com exe_path presente, devolve "" (nenhum mediador) quando o binario foi
-    apagado do disco, roda de memoria (/memfd:) ou fica fora de
-    DIRS_DE_MEDIADOR: nesses tres casos o nome nao prova o programa.
+    With exe_path present, returns "" (no mediator) when the binary was
+    deleted from disk, runs from memory (/memfd:) or sits outside
+    DIRS_DE_MEDIADOR: in those three cases the name does not prove the program.
     """
     exe = (proc.get("exe_path") or "").strip()
     if exe:
@@ -236,10 +236,10 @@ def _programa(proc):
 
 def _e_o_proprio_agente(pid):
     """
-    O agente le o shadow para o inventario de contas; nao e achado.
+    The agent reads shadow for the account inventory; it is not a finding.
 
-    Pelo PID do proprio processo, e nao pela linha de comando: qualquer
-    programa com "main.py --mode" na linha escapava (AUD-058).
+    By the PID of the process itself, not by the command line: any
+    program with "main.py --mode" in its line escaped (AUD-058).
     """
     try:
         return int(pid) == os.getpid()
@@ -249,14 +249,14 @@ def _e_o_proprio_agente(pid):
 
 def collect_process_security(processos):
     """
-    Achados a partir do que a arvore ja coletou (env_risco e seguranca).
+    Findings from what the tree already collected (env_risco and seguranca).
 
-    - Conta nao root com capability de alto impacto: High, confirmado (o
-      kernel declarou a capability); Low quando sao so as de rede.
-    - LD_PRELOAD ou LD_AUDIT no ambiente: Medium, heuristico (ha usos
-      legitimos, como fakeroot e alocadores de memoria).
+    - A non-root account with a high-impact capability: High, confirmed (the
+      kernel declared the capability); Low when they are only the network ones.
+    - LD_PRELOAD or LD_AUDIT in the environment: Medium, heuristic (there are
+      legitimate uses, such as fakeroot and memory allocators).
 
-    PARAMETER processos: dict pid -> dados do processo (captura serializada).
+    PARAMETER processos: dict pid -> process data (serialized capture).
     """
     achados = []
     for pid, proc in (processos or {}).items():
@@ -302,8 +302,8 @@ def collect_process_security(processos):
                              % (programa or "?", ", ".join(sorted(set(abertos))))),
                 evidence={"pid": pid, "cmd": cmd, "files": sorted(set(abertos))},
                 technique="T1003.008", confidence=CONF_HEURISTIC))
-            # [F-480] Molde e partes ao lado do texto em ingles: a tela monta
-            # titulo e descricao no idioma do pedido.
+            # [F-480] Template and parts next to the English text: the screen builds
+            # title and description in the language of the request.
             molde_t, molde_d = MOLDE_ARQUIVO_DE_CREDENCIAL
             achados[-1].textos = {
                 "title": [molde_t, [str(pid)]],

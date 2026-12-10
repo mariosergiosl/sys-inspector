@@ -2,29 +2,29 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/probes/backend.py
-# DESCRIPTION: Interface entre o motor (src/core/engine.py) e quem carrega as
-#              sondas eBPF (C-025, D-010, D-047). O motor fala em sondas,
-#              canais de eventos, mapas por processo e no nivel de observacao;
-#              nunca chama o BCC direto. Dois motores cumprem o contrato: o
-#              BCC (compila base_trace.c na hora, este arquivo) e o CO-RE
-#              (objeto ja compilado, src/probes/backend_core.py, C-024). Quem
-#              escolhe e src/probes/selecao.py (D-051).
+# DESCRIPTION: Interface between the engine (src/core/engine.py) and whatever loads
+#              the eBPF probes (C-025, D-010, D-047). The engine talks about probes,
+#              event channels, per-process maps and the observation level;
+#              it never calls BCC directly. Two engines meet the contract:
+#              BCC (compiles base_trace.c on the fly, this file) and CO-RE
+#              (prebuilt object, src/probes/backend_core.py, C-024). The choice
+#              is made by src/probes/selecao.py (D-051).
 #
-#              Contrato (o que o motor usa):
-#                nome                          "bcc" ou "core"
-#                carregar()                    compila e anexa; levanta se falhar
-#                opcionais                     {simbolo: anexou (bool)}
-#                ajustar(indice, valor)        mapa si_nivel (0 nivel, 1 janela)
-#                definir_filtro(pid)           o agente sai das sondas
-#                abrir_canais(tratadores, ao_perder)   uma vez na vida do objeto;
-#                                              tratador(evento) recebe o evento
-#                                              JA decodificado (AUD-110)
-#                sondar(ms)                    drena os canais, chama os tratadores
-#                bytes_do_campo(ev, campo, n)  n bytes crus de um campo do evento
-#                somas_de_io()                 (pid, lidos, gravados, latencia, ops)
-#                por_pid(mapa)                 (pid, valor) de um mapa de contagem
-#                zerar(*mapas)                 esvazia mapas
-#                descarregar()                 desanexa e solta o objeto
+#              Contract (what the engine uses):
+#                nome                          "bcc" or "core"
+#                carregar()                    compiles and attaches; raises on failure
+#                opcionais                     {symbol: attached (bool)}
+#                ajustar(indice, valor)        si_nivel map (0 level, 1 window)
+#                definir_filtro(pid)           the agent is excluded from the probes
+#                abrir_canais(tratadores, ao_perder)   once in the object's lifetime;
+#                                              tratador(evento) receives the event
+#                                              ALREADY decoded (AUD-110)
+#                sondar(ms)                    drains the channels, calls the handlers
+#                bytes_do_campo(ev, campo, n)  n raw bytes of an event field
+#                somas_de_io()                 (pid, read, written, latency, ops)
+#                por_pid(mapa)                 (pid, value) from a count map
+#                zerar(*mapas)                 empties maps
+#                descarregar()                 detaches and releases the object
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -33,8 +33,8 @@ import ctypes
 
 from src.probes.loader import load_probe_source
 
-# Sondas de syscall opcionais: um simbolo ausente num kernel nao pode derrubar
-# as outras, e a ausencia fica registrada (opcionais), nunca em silencio.
+# Optional syscall probes: a symbol missing in one kernel must not take
+# down the others, and the absence is recorded (opcionais), never silently.
 SYSCALLS_OPCIONAIS = (
     ("init_module", "syscall__init_module", "carga de modulo de kernel"),
     ("finit_module", "syscall__finit_module", "carga de modulo por descritor"),
@@ -47,18 +47,18 @@ SYSCALLS_OPCIONAIS = (
     ("setns", "syscall__setns", "entrada em namespace alheio"),
     ("unshare", "syscall__unshare", "criacao de namespace"),
     ("kexec_load", "syscall__kexec_load", "troca de kernel"),
-    # [C-023] Completam setns/unshare na fuga de conteiner: o processo troca de
-    # namespace (ja coberto) e ENTAO monta o sistema de arquivos do host, ou
-    # troca a propria raiz.
+    # [C-023] Complete setns/unshare in a container escape: the process switches
+    # namespace (already covered) and THEN mounts the host filesystem, or
+    # switches its own root.
     ("mount", "syscall__mount", "montagem de sistema de arquivos"),
     ("pivot_root", "syscall__pivot_root", "troca da raiz do sistema de arquivos"),
-    # [C-170] Antiforense de arquivo.
+    # [C-170] File anti-forensics.
     ("utimensat", "syscall__utimensat", "data de arquivo alterada"),
     ("truncate", "syscall__truncate", "arquivo zerado ou cortado"),
     ("ftruncate", "syscall__ftruncate", "arquivo zerado ou cortado por descritor"),
     ("mknodat", "syscall__mknodat", "arquivo especial criado"),
     ("mknod", "syscall__mknod", "arquivo especial criado"),
-    # [F-436] Sete sondas de baixa frequencia, iguais nos dois motores.
+    # [F-436] Seven low-frequency probes, identical in both engines.
     ("execveat", "syscall__execveat", "execucao por descritor (sem arquivo)"),
     ("process_vm_writev", "syscall__process_vm_writev", "escrita em memoria alheia"),
     ("kexec_file_load", "syscall__kexec_file_load", "troca de kernel por arquivo"),
@@ -68,19 +68,19 @@ SYSCALLS_OPCIONAIS = (
     ("userfaultfd", "syscall__userfaultfd", "userfaultfd criado"),
 )
 
-# Sondas de funcao interna do kernel (sem prefixo de syscall), opcionais.
+# Probes on internal kernel functions (no syscall prefix), optional.
 FUNCOES_OPCIONAIS = (
     ("commit_creds", "si_kp_commit_creds", "mudanca de credencial"),
     ("vfs_unlink", "si_kp_vfs_unlink", "arquivo apagado"),
     ("vfs_rename", "si_kp_vfs_rename", "arquivo renomeado"),
     ("udp_sendmsg", "si_kp_udp_sendmsg", "consulta DNS (nome do destino)"),
-    # [C-022] SNI: o nome dito PELA conexao TLS, que cobre o caso em que nao
-    # houve consulta DNS nenhuma (cache, IP fixo, DoH).
+    # [C-022] SNI: the name stated BY the TLS connection, which covers the case
+    # with no DNS query at all (cache, fixed IP, DoH).
     ("tcp_sendmsg", "si_kp_tcp_sendmsg", "SNI do ClientHello TLS (nome do destino)"),
 )
 
-# Canais de eventos: o principal e obrigatorio; os outros dependem de sondas
-# opcionais, e a falta deles nao derruba a coleta.
+# Event channels: the main one is mandatory; the others depend on optional
+# probes, and their absence does not take down the collection.
 CANAL_PRINCIPAL = "events"
 CANAIS_OPCIONAIS = (("dns_events", "DNS"), ("tls_events", "TLS/SNI"),
                     ("args_events", "argumentos do execve"))
@@ -88,8 +88,8 @@ CANAIS_OPCIONAIS = (("dns_events", "DNS"), ("tls_events", "TLS/SNI"),
 
 def bytes_do_campo(evento, campo, tamanho):
     """
-    tamanho bytes crus de um campo do evento, sem o corte no primeiro zero
-    que o ctypes faz ao ler um vetor de char. Serve aos dois motores.
+    tamanho raw bytes of an event field, without the cut at the first zero
+    that ctypes makes when reading a char array. Used by both engines.
     """
     try:
         deslocamento = getattr(type(evento), campo).offset
@@ -99,13 +99,13 @@ def bytes_do_campo(evento, campo, tamanho):
 
 
 def bcc_importa():
-    """O modulo bcc importado, ou levanta ImportError (so quando o BCC for usado)."""
-    from bcc import BPF   # [AUD-109] Importacao so no motor BCC.
+    """The imported bcc module, or raises ImportError (only when BCC is used)."""
+    from bcc import BPF   # [AUD-109] Import only in the BCC engine.
     return BPF
 
 
 class BackendBcc(object):
-    """Sondas compiladas na hora pelo BCC, a partir de src/probes/base_trace.c."""
+    """Probes compiled on the fly by BCC, from src/probes/base_trace.c."""
 
     nome = "bcc"
 
@@ -113,10 +113,10 @@ class BackendBcc(object):
         self.bpf = None
         self.opcionais = {}
         self._log = log
-        # Os canais (perf buffers) sao abertos UMA VEZ na vida do processo:
-        # o BCC abre um descritor por CPU a cada abertura e nao fecha os
-        # anteriores, e reabrir a cada ciclo esgotava os descritores do agente
-        # em cerca de duas horas (ver o historico em engine._poll_loop).
+        # The channels (perf buffers) are opened ONCE in the process lifetime:
+        # BCC opens one descriptor per CPU on every open and does not close the
+        # previous ones, and reopening every cycle exhausted the agent
+        # descriptors in about two hours (see the history in engine._poll_loop).
         self._canais_abertos = False
 
     # ------------------------------------------------------------------
@@ -124,9 +124,9 @@ class BackendBcc(object):
     # ------------------------------------------------------------------
     def carregar(self):
         """
-        Compila base_trace.c e anexa as sondas. Levanta a excecao da falha,
-        depois de soltar o objeto parcial (com ele preenchido, o proximo ciclo
-        nao tentaria de novo e a leitura rodaria sobre ele).
+        Compiles base_trace.c and attaches the probes. Raises the failure
+        exception after releasing the partial object (with it set, the next
+        cycle would not retry and the read would run on it).
         """
         try:
             BPF = bcc_importa()
@@ -135,15 +135,15 @@ class BackendBcc(object):
             b.attach_kprobe(event=b.get_syscall_fnname("execve"), fn_name="syscall__execve")
             b.attach_kprobe(event=b.get_syscall_fnname("openat"), fn_name="syscall__openat")
             b.attach_kprobe(event="tcp_v4_connect", fn_name="si_kp_tcp_v4_connect")
-            # IPv6 e OPCIONAL: um kernel sem a funcao (IPv6 compilado fora)
-            # faria o attach levantar e derrubaria TODAS as sondas junto.
+            # IPv6 is OPTIONAL: a kernel without the function (IPv6 compiled out)
+            # would make the attach raise and take down ALL probes with it.
             self.opcionais = {}
             self._anexar_opcional("tcp_v6_connect", "si_kp_tcp_v6_connect", "conexao IPv6")
             for chamada, funcao, desc in SYSCALLS_OPCIONAIS:
                 self._anexar_opcional(b.get_syscall_fnname(chamada), funcao, desc)
             for evento, funcao, desc in FUNCOES_OPCIONAIS:
                 self._anexar_opcional(evento, funcao, desc)
-            # Conexao aceita: e kretprobe, o socket so existe no retorno.
+            # Accepted connection: it is a kretprobe, the socket only exists on return.
             try:
                 b.attach_kretprobe(event="inet_csk_accept", fn_name="si_kr_inet_csk_accept")
                 self.opcionais["inet_csk_accept"] = True
@@ -151,8 +151,8 @@ class BackendBcc(object):
             except Exception as exc:
                 self.opcionais["inet_csk_accept"] = False
                 self._log("[!] eBPF: inet_csk_accept INDISPONIVEL: %s" % exc)
-            # Fim de processo e tracepoint: o BCC anexa sozinho pelo nome.
-            # Latencia de disco.
+            # Process exit is a tracepoint: BCC attaches it by name on its own.
+            # Disk latency.
             b.attach_kprobe(event="vfs_read", fn_name="si_kp_vfs_read")
             b.attach_kretprobe(event="vfs_read", fn_name="si_kr_vfs_read")
             b.attach_kprobe(event="vfs_write", fn_name="si_kp_vfs_write")
@@ -162,7 +162,7 @@ class BackendBcc(object):
             raise
 
     def _anexar_opcional(self, evento, funcao, descricao):
-        """Anexa uma sonda cuja ausencia e aceitavel e REGISTRA o desfecho."""
+        """Attaches a probe whose absence is acceptable and RECORDS the outcome."""
         try:
             self.bpf.attach_kprobe(event=evento, fn_name=funcao)
             self.opcionais[evento] = True
@@ -178,26 +178,26 @@ class BackendBcc(object):
     # NIVEL E JANELA
     # ------------------------------------------------------------------
     def ajustar(self, indice, valor):
-        """Mapa si_nivel: indice 0 e o nivel (0 nada, 1 seguranca, 2 tudo), 1 a janela."""
+        """si_nivel map: index 0 is the level (0 none, 1 security, 2 all), 1 the window."""
         tabela = self.bpf["si_nivel"]
         tabela[tabela.Key(int(indice))] = tabela.Leaf(int(valor))
 
     def definir_filtro(self, pid):
-        """No BCC o PID do agente vai compilado no fonte (loader.py)."""
+        """In BCC the agent PID is compiled into the source (loader.py)."""
         return None
 
     # ------------------------------------------------------------------
     # CANAIS DE EVENTOS
     # ------------------------------------------------------------------
     def _decodifica(self, canal, tratador):
-        """[AUD-110] O tratador recebe o evento decodificado, nunca (cpu, dados, tamanho)."""
+        """[AUD-110] The handler receives the decoded event, never (cpu, data, size)."""
         tabela = self.bpf[canal]
         return lambda _cpu, dados, _tam: tratador(tabela.event(dados))
 
     def abrir_canais(self, tratadores, ao_perder):
         """
-        Abre os canais uma vez na vida do processo. tratadores: {canal:
-        funcao(evento)}; ao_perder(quantos) recebe o aviso de buffer cheio
+        Opens the channels once in the process lifetime. tratadores: {channel:
+        function(event)}; ao_perder(count) receives the buffer-full warning
         (C-026).
         """
         if self._canais_abertos:
@@ -216,17 +216,17 @@ class BackendBcc(object):
         self._canais_abertos = True
 
     def sondar(self, ms=200):
-        """Drena os canais por ate ms milissegundos."""
+        """Drains the channels for up to ms milliseconds."""
         self.bpf.perf_buffer_poll(timeout=int(ms))
 
     def evento(self, canal, dados):
-        """Evento decodificado (estrutura com os campos de base_trace.c)."""
+        """Decoded event (structure with the fields of base_trace.c)."""
         return self.bpf[canal].event(dados)
 
     bytes_do_campo = staticmethod(bytes_do_campo)
 
     # ------------------------------------------------------------------
-    # MAPAS POR PROCESSO
+    # PER-PROCESS MAPS
     # ------------------------------------------------------------------
     def somas_de_io(self):
         """[C-174] (pid, lidos, gravados, latencia_ns, operacoes) do mapa io_soma."""
@@ -235,7 +235,7 @@ class BackendBcc(object):
                    int(v.operacoes))
 
     def por_pid(self, mapa):
-        """(pid, valor) de um mapa de contagem por processo."""
+        """(pid, value) from a per-process count map."""
         for k, v in self.bpf[mapa].items():
             yield k.value, int(v.value)
 
@@ -248,7 +248,7 @@ class BackendBcc(object):
     # FIM
     # ------------------------------------------------------------------
     def descarregar(self, silencioso=False):
-        """Desanexa as sondas e solta o objeto (C-130)."""
+        """Detaches the probes and releases the object (C-130)."""
         if self.bpf is None:
             return
         try:

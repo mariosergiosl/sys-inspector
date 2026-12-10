@@ -2,32 +2,32 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/__init__.py
-# DESCRIPTION: Mecanismos de deteccao como modulos (C-120 a C-122, D-024): o
-#              motor (coleta, custodia, correlacao, relatorio) segue a versao do
-#              produto; os mecanismos que transformam o coletado em achado
-#              ficam em arquivos desta pasta, descobertos na carga, com versao
-#              propria. Mesma separacao do ClamAV (motor e definicoes), do
-#              Suricata (motor e regras) e do OpenSCAP (motor e conteudo).
+# DESCRIPTION: Detection mechanisms as modules (C-120 to C-122, D-024): the
+#              engine (collection, custody, correlation, report) follows the product
+#              version; the mechanisms that turn what was collected into findings
+#              live in files of this folder, discovered at load time, with their own
+#              version. Same split as ClamAV (engine and definitions),
+#              Suricata (engine and rules) and OpenSCAP (engine and content).
 #
-#              Contrato de um modulo (um arquivo .py nesta pasta):
+#              Module contract (one .py file in this folder):
 #                META = {
-#                  "nome": "shell_reverso",          # identificador
-#                  "versao": "1.0",                  # do mecanismo
+#                  "nome": "shell_reverso",          # identifier
+#                  "versao": "1.0",                  # of the mechanism
 #                  "descricao": "...",
-#                  "custo": "captura" | "ocioso",    # ocioso: cabe no heartbeat
-#                  "precisa": ["processos"],         # o que tem de estar coletado
-#                  "motor_minimo": "1.4.1",          # versao minima do produto
-#                  "emite": ["T1059.004"],           # tecnicas ATT&CK possiveis
+#                  "custo": "captura" | "ocioso",    # ocioso: fits in the heartbeat
+#                  "precisa": ["processos"],         # what must have been collected
+#                  "motor_minimo": "1.4.1",          # minimum product version
+#                  "emite": ["T1059.004"],           # possible ATT&CK techniques
 #                }
-#                def detectar(contexto): -> lista de Finding
+#                def detectar(contexto): -> list of Finding
 #
-#              Um modulo que falha nao derruba os outros e fica no desfecho da
-#              captura com o motivo; um modulo que precisa de algo que a
-#              captura nao tem fica "nao executado", com o que faltou (D-020).
+#              A module that fails does not take down the others and stays in the
+#              capture outcome with the reason; a module that needs something the
+#              capture lacks stays "not executed", with what was missing (D-020).
 #
-#              Empacotamento (C-123): os modulos vao no pacote do agente, com o
-#              resto do codigo; um quinto pacote so quando houver mecanismos
-#              publicados fora do ciclo do produto.
+#              Packaging (C-123): the modules ship in the agent package, with the
+#              rest of the code; a fifth package only when there are mechanisms
+#              published outside the product cycle.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,7 +37,7 @@ import logging
 import os
 import re
 
-# Versao do CONJUNTO de mecanismos, ao lado da versao do motor no relatorio.
+# Version of the mechanism SET, next to the engine version in the report.
 VERSAO_DOS_MECANISMOS = "2026.12.2"
 
 CAMPOS_DO_META = ("nome", "versao", "descricao", "custo", "precisa", "motor_minimo", "emite")
@@ -46,7 +46,7 @@ LOG = logging.getLogger("Detections")
 
 
 class Contexto(object):
-    """O que um modulo recebe: o coletado nesta captura e onde guardar estado."""
+    """What a module receives: what this capture collected and where to keep state."""
 
     def __init__(self, processos=None, config=None, estado_dir=None, raiz="/", agora=None,
                  acquirer=None):
@@ -58,7 +58,7 @@ class Contexto(object):
         self.acquirer = acquirer
 
     def tem(self, requisito):
-        """True quando a captura tem o requisito declarado pelo modulo."""
+        """True when the capture has the requirement declared by the module."""
         if requisito == "processos":
             return bool(self.processos)
         if requisito == "estado":
@@ -71,7 +71,7 @@ def _versao(texto):
 
 
 def validar_meta(meta):
-    """Lista de problemas do META (vazia quando o contrato e cumprido)."""
+    """List of META problems (empty when the contract is met)."""
     if not isinstance(meta, dict):
         return ["META ausente"]
     problemas = ["campo %s ausente" % c for c in CAMPOS_DO_META if c not in meta]
@@ -84,9 +84,9 @@ def validar_meta(meta):
 
 def descobrir(pasta=None, pacote="src.detections"):
     """
-    Modulos desta pasta, em ordem de nome: (nome, modulo, problemas). Arquivo
-    que nao importa ou que nao cumpre o contrato volta com o problema, para o
-    desfecho dizer, e nao some.
+    Modules of this folder, in name order: (name, module, problems). A file
+    that does not import or does not meet the contract comes back with the
+    problem, so the outcome reports it instead of it vanishing.
     """
     pasta = pasta or os.path.dirname(os.path.abspath(__file__))
     achados = []
@@ -108,8 +108,8 @@ def descobrir(pasta=None, pacote="src.detections"):
 
 def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_custo=None):
     """
-    Roda os modulos descobertos sobre o contexto. Devolve (achados, inventario):
-    inventario e a lista {nome, versao, situacao, motivo} que vai na captura.
+    Runs the discovered modules over the context. Returns (findings, inventory):
+    inventory is the list {nome, versao, situacao, motivo} stored in the capture.
     """
     if versao_do_motor is None:
         from src.version import __version__ as versao_do_motor
@@ -117,7 +117,7 @@ def executar(contexto, desfecho=None, versao_do_motor=None, modulos=None, so_cus
     for nome, modulo, problemas in (modulos if modulos is not None else descobrir()):
         meta = getattr(modulo, "META", {}) or {}
         if not isinstance(meta, dict):
-            # [AUD-138] META torto vira recusa do modulo, nao excecao no laco.
+            # [AUD-138] A malformed META becomes a module refusal, not an exception in the loop.
             problemas = list(problemas or []) + ["META nao e um dicionario"]
             meta = {}
         item = {"nome": meta.get("nome", nome), "versao": meta.get("versao")}

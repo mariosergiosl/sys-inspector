@@ -2,20 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/probes/selecao.py
-# DESCRIPTION: Escolha do motor de sondas na subida do agente (D-051).
+# DESCRIPTION: Choice of the probe engine when the agent starts (D-051).
 #
 #              daemon.probe_engine:
-#                auto     (padrao) CO-RE quando o host permite (BTF, ring
-#                         buffer, libbpf 1.x, objeto presente); BCC quando nao,
-#                         ou quando a carga do CO-RE falha.
-#                core     so o CO-RE; sem ele, o agente fica sem sondas e diz.
-#                bcc      so o BCC.
-#                comparar CO-RE alimenta a captura e o BCC roda junto so
-#                         contando eventos, nas daemon.probe_compare_captures
-#                         primeiras capturas (F-454); so em SLE e openSUSE.
+#                auto     (default) CO-RE when the host allows it (BTF, ring
+#                         buffer, libbpf 1.x, object present); BCC otherwise,
+#                         or when loading CO-RE fails.
+#                core     CO-RE only; without it, the agent runs with no probes and says so.
+#                bcc      BCC only.
+#                comparar CO-RE feeds the capture and BCC runs alongside only
+#                         counting events, for the first daemon.probe_compare_captures
+#                         captures (F-454); SLE and openSUSE only.
 #
-#              O motor usado e o motivo vao para o log e para o relatorio: a
-#              captura diz com qual motor foi feita.
+#              The engine used and the reason go to the log and to the report: the
+#              capture states which engine produced it.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -25,13 +25,13 @@ CAPTURAS_COMPARADAS_PADRAO = 3
 
 
 def modo_do_motor(config):
-    """daemon.probe_engine validado; valor desconhecido vira auto."""
+    """daemon.probe_engine validated; an unknown value becomes auto."""
     valor = str(((config or {}).get("daemon") or {}).get("probe_engine") or "auto").lower()
     return valor if valor in MOTORES else "auto"
 
 
 def _carregar(backend):
-    """carregar() que devolve o erro em vez de levantar."""
+    """carregar() that returns the error instead of raising it."""
     try:
         backend.carregar()
         return None
@@ -52,9 +52,9 @@ def _criar_bcc(log):
 def criar_motor(config, log=print, disponivel=None, criar_core=_criar_core,
                 criar_bcc=_criar_bcc):
     """
-    Carrega o motor conforme daemon.probe_engine. Devolve (backend, info,
-    secundario): backend carregado ou None; info com "modo", "motor", "motivo"
-    e "tentativas"; secundario e o BCC carregado no modo comparar, ou None.
+    Loads the engine per daemon.probe_engine. Returns (backend, info,
+    secondary): the loaded backend or None; info with "modo", "motor", "motivo"
+    and "tentativas"; secondary is the BCC loaded in comparar mode, or None.
     """
     if disponivel is None:
         from src.probes.backend_core import disponivel

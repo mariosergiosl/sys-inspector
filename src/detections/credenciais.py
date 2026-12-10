@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/credenciais.py
-# DESCRIPTION: Acesso a credenciais guardadas em arquivo (C-040, a parte que
-#              faltava): chave privada SSH de usuario e de host, chaveiro do
-#              GnuPG e do GNOME, e banco de senhas do navegador, abertos na
-#              janela por um programa que nao e o dono natural deles. A leitura
-#              de /etc/shadow ja tinha regra propria; a de /proc/<pid>/mem entra
-#              pelo sinal de acesso a memoria alheia (engine.py).
+# DESCRIPTION: Access to credentials stored in files (C-040, the missing
+#              part): user and host SSH private keys, the GnuPG and GNOME
+#              keyrings, and the browser password database, opened during the
+#              window by a program that is not their natural owner. Reading
+#              /etc/shadow already had its own rule; reading /proc/<pid>/mem comes
+#              in through the foreign memory access signal (engine.py).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,7 +28,7 @@ META = {
     "emite": ["T1552.004", "T1555", "T1555.003"],
 }
 
-# (padrao do caminho, o que e, tecnica, severidade, programas que o abrem por oficio)
+# (path pattern, what it is, technique, severity, programs that open it by trade)
 ALVOS = (
     (re.compile(r"/\.ssh/id_(rsa|dsa|ecdsa|ed25519)(_sk)?$"), "chave privada SSH de usuario",
      "T1552.004", SEV_HIGH, ("ssh", "ssh-add", "ssh-agent", "ssh-keygen", "scp", "sftp",
@@ -51,8 +51,8 @@ def detectar(contexto):
         if not isinstance(no, dict):
             continue
         programa = nome_do_programa(no)
-        # [AUD-131] Dono legitimo so pelo executavel instalado: "ssh" copiado
-        # para /tmp ou rodando apagado nao passa pela lista.
+        # [AUD-131] Legitimate owner only through the installed executable: "ssh"
+        # copied to /tmp or running deleted does not pass the list.
         dono = programa_instalado(no)
         for arquivo in sorted(no.get("open_files") or []):
             for padrao, oque, tecnica, severidade, donos in ALVOS:

@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/logs_do_host.py
-# DESCRIPTION: Registros do journald e do auditd do intervalo da captura (desde
-#              a captura anterior, com teto), para a linha do tempo do servidor
-#              mostra-los ao lado dos eventos das sondas. journald pelo
-#              'journalctl -o json' (prioridade ate info, por padrao); auditd
-#              pelo fim do /var/log/audit/audit.log, com os registros do mesmo
-#              evento (mesmo numero de serie) juntos numa entrada. Fonte
-#              ausente ou ilegivel fica registrada no bloco e nunca derruba a
-#              captura. Compativel com Python 3.6.
+# DESCRIPTION: journald and auditd records of the capture interval (since
+#              the previous capture, with a ceiling), so the server timeline can
+#              show them next to the probe events. journald through
+#              'journalctl -o json' (priority up to info, by default); auditd
+#              through the end of /var/log/audit/audit.log, with the records of the same
+#              event (same serial number) together in one entry. A missing or
+#              unreadable source is recorded in the block and never takes down the
+#              capture. Compatible with Python 3.6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -31,14 +31,14 @@ CAMPOS_JOURNALD = ("__REALTIME_TIMESTAMP,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNI
                    "_PID,_COMM,_UID,MESSAGE")
 RE_AUDIT = re.compile(r"type=(\S+) msg=audit\((\d+(?:\.\d+)?):(\d+)\):\s?(.*)")
 RE_CAMPO = re.compile(r"(\w+)=(\"[^\"]*\"|'[^']*'|\S+)")
-# Campos do auditd que identificam quem fez o que.
+# auditd fields that identify who did what.
 CAMPOS_AUDIT = ("comm", "exe", "pid", "ppid", "uid", "auid", "ses", "key", "res",
                 "success", "syscall", "acct", "op", "terminal", "addr", "name")
 MENSAGEM_MAXIMA = 300
-# Teto da saida do journalctl lida para a memoria (alem do -n).
+# Ceiling of the journalctl output read into memory (beyond -n).
 SAIDA_MAXIMA_JOURNALD = 16 * 1024 * 1024
-# Valor de chave sensivel (senha, token, segredo, chave) em texto livre: a
-# tabela de eventos do servidor nao e cifrada, entao o valor sai mascarado.
+# Value of a sensitive key (password, token, secret, key) in free text: the
+# server event table is not encrypted, so the value is masked.
 RE_SEGREDO = re.compile(
     r"(?i)((?:pass(?:word|wd)?|senha|secret|token|api[_-]?key|access[_-]?key|"
     r"private[_-]?key|authorization|auth|credential|pwd)\s*[=:]\s*(?:bearer\s+|basic\s+)?)"
@@ -47,13 +47,13 @@ RE_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 
 
 def mascarar(texto):
-    """Troca o valor de chaves sensiveis por *** e corta no tamanho maximo."""
+    """Replaces the value of sensitive keys with *** and cuts at the maximum size."""
     texto = RE_SEGREDO.sub(lambda m: m.group(1) + "***", str(texto or ""))
     return RE_BEARER.sub(lambda m: m.group(1) + " ***", texto)[:MENSAGEM_MAXIMA]
 
 
 def _texto(valor):
-    """MESSAGE do journald: texto, ou lista de bytes quando nao e UTF-8."""
+    """journald MESSAGE: text, or a list of bytes when it is not UTF-8."""
     if isinstance(valor, list):
         try:
             return bytes(valor).decode("utf-8", "replace")
@@ -63,7 +63,7 @@ def _texto(valor):
 
 
 def ler_journald(desde, ate, limite, prioridade=PRIORIDADE_JOURNALD, executar=None):
-    """Entradas do journald entre desde e ate (epoch). Devolve (entradas, estado)."""
+    """journald entries between desde and ate (epoch). Returns (entries, state)."""
     if executar is None:
         if not shutil.which("journalctl"):
             return [], {"estado": "ausente", "motivo": "journalctl nao encontrado"}
@@ -99,20 +99,20 @@ def ler_journald(desde, ate, limite, prioridade=PRIORIDADE_JOURNALD, executar=No
             "pid": d.get("_PID"), "uid": d.get("_UID"),
             "mensagem": mascarar(_texto(d.get("MESSAGE")))})
     cortado = len(entradas) > limite
-    # Os mais recentes ficam: sao os mais proximos da captura.
+    # The most recent ones are kept: they are the closest to the capture.
     entradas = entradas[-limite:] if cortado else entradas
     return entradas, {"estado": "ok", "lidas": len(entradas), "cortado": cortado}
 
 
 def _decodificar(valor):
-    """Saida do processo em texto, sem depender do LANG (bytes invalidos viram U+FFFD)."""
+    """Process output as text, independent of LANG (invalid bytes become U+FFFD)."""
     if isinstance(valor, bytes):
         return valor.decode("utf-8", "replace")
     return str(valor or "")
 
 
 def _abrir_audit(caminho):
-    """Abre o audit.log sem seguir link simbolico e so se for arquivo regular."""
+    """Opens audit.log without following a symbolic link and only if it is a regular file."""
     fd = os.open(caminho, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
                  | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -125,8 +125,8 @@ def _campos(texto):
     saida = {}
     for k, v in RE_CAMPO.findall(texto):
         if k == "msg" and v[:1] == "'":
-            # Registros USER_* levam os campos de autenticacao (acct, exe, res)
-            # dentro de msg='...'.
+            # USER_* records carry the authentication fields (acct, exe, res)
+            # inside msg='...'.
             for k2, v2 in _campos(v.strip("'")).items():
                 saida.setdefault(k2, v2)
         elif k in CAMPOS_AUDIT and k not in saida:
@@ -135,7 +135,7 @@ def _campos(texto):
 
 
 def ler_auditd(desde, ate, limite, caminho=ARQUIVO_AUDIT):
-    """Eventos do auditd (registros agrupados pela serie). Devolve (entradas, estado)."""
+    """auditd events (records grouped by serial). Returns (entries, state)."""
     if not os.path.lexists(caminho):
         return [], {"estado": "ausente", "motivo": "%s nao existe" % caminho}
     if limite <= 0:
@@ -173,14 +173,14 @@ def ler_auditd(desde, ate, limite, caminho=ARQUIVO_AUDIT):
     cortado = len(entradas) > limite
     entradas = entradas[-limite:] if cortado else entradas
     estado = {"estado": "ok", "lidas": len(entradas), "cortado": cortado}
-    # O trecho lido nao chega ao inicio do intervalo (arquivo grande ou girado).
+    # The part read does not reach the start of the interval (large or rotated file).
     if mais_antigo is not None and mais_antigo > desde and tamanho > LEITURA_AUDIT:
         estado["incompleto_desde"] = mais_antigo
     return entradas, estado
 
 
 def coletar(config, desde, ate, executar=None, caminho_audit=ARQUIVO_AUDIT):
-    """Bloco 'logs_do_host' da captura, ou None com a coleta desligada."""
+    """The 'logs_do_host' block of the capture, or None with the collection off."""
     cfg = ((config or {}).get("forensics") or {}).get("host_logs") or {}
     if cfg.get("enabled", True) is False:
         return None

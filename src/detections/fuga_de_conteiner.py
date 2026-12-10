@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/detections/fuga_de_conteiner.py
-# DESCRIPTION: Fuga de conteiner (C-047, a parte que nao depende de amostra de
-#              cluster): processo identificado como de conteiner que troca de
-#              namespace, monta sistema de arquivos, troca a raiz ou carrega
-#              modulo de kernel. Isolado, cada sinal ja tem selo; junto com a
-#              identidade de conteiner, e o desenho da fuga para o host
-#              (T1611). A identidade de pod do Kubernetes segue no C-167, que
-#              pede uma linha de cgroup de cluster em uso antes de mudar o parser.
+# DESCRIPTION: Container escape (C-047, the part that does not depend on a
+#              cluster sample): a process identified as belonging to a container that switches
+#              namespace, mounts a filesystem, switches root or loads a
+#              kernel module. Alone, each signal already has a badge; together with
+#              the container identity, it is the shape of an escape to the host
+#              (T1611). Kubernetes pod identity stays in C-167, which needs
+#              a cgroup line from a cluster in use before changing the parser.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

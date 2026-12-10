@@ -203,4 +203,4 @@ def test_nothing_is_presented_as_proof(proc_falso):
     fonte = io.open(os.path.join("src", "collectors", "memory_forensics.py"),
                     encoding="utf-8").read()
     assert "LIMITS:" in fonte
-    assert "nao e prova" in fonte or "nao ha prova" in fonte or "INDICIO" in fonte
+    assert "is proof of compromise" in fonte and "INDICATION" in fonte

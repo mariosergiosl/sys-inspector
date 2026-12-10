@@ -2,18 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/host_posture.py
-# DESCRIPTION: Contas locais (UID 0 duplicado, conta de sistema com shell,
-#              senha vazia) e postura de endurecimento do kernel (sysctl de
-#              protecao, Lockdown, LSMs ativos, FIPS, linha de boot).
+# DESCRIPTION: Local accounts (duplicate UID 0, system account with a shell,
+#              empty password) and kernel hardening posture (protection
+#              sysctl, Lockdown, active LSMs, FIPS, boot command line).
 #
-# WHY:         Parte 4.1 C e D da auditoria externa v1.4.1 (2026-11-20), itens
-#              C-040 e C-041 do backlog. Uma segunda conta com UID 0 e root com
-#              outro nome; uma conta de servico com shell vira porta de login;
-#              e a postura do kernel diz o quanto o host resiste antes de
-#              qualquer achado.
+# WHY:         Part 4.1 C and D of the external audit v1.4.1 (2026-11-20), items
+#              C-040 and C-041 of the backlog. A second account with UID 0 is root under
+#              another name; a service account with a shell becomes a login door;
+#              and the kernel posture says how much the host resists before
+#              any finding.
 #
-# PRIVACIDADE: do /etc/shadow sai so o ESTADO de cada conta (sem senha,
-#              bloqueada, com senha). O hash nunca e lido para a captura.
+# PRIVACY: only the STATE of each account comes out of /etc/shadow (no
+#              password, locked, with password). The hash is never read for the capture.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -23,15 +23,15 @@ import os
 from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
                                SEV_INFO, SRC_HEURISTIC, CONF_CONFIRMED)
 
-# Shells que nao dao sessao interativa.
+# Shells that give no interactive session.
 SHELLS_SEM_LOGIN = ("nologin", "false", "sync", "shutdown", "halt", "")
-# Contas abaixo deste UID sao de sistema (login.defs, SYS_UID_MAX tipico 999).
+# Accounts below this UID are system accounts (login.defs, SYS_UID_MAX typically 999).
 UID_MINIMO_DE_PESSOA = 1000
-# Contas de sistema que, por convencao das distribuicoes, tem shell.
+# System accounts that, by distribution convention, have a shell.
 CONTAS_DE_SISTEMA_COM_SHELL = ("root", "sync", "shutdown", "halt")
 
-# Parametros de endurecimento lidos de /proc/sys, com o valor que protege.
-# Fonte dos significados: Documentation/admin-guide/sysctl/kernel.rst e fs.rst.
+# Hardening parameters read from /proc/sys, with the value that protects.
+# Source of the meanings: Documentation/admin-guide/sysctl/kernel.rst and fs.rst.
 SYSCTL_DE_ENDURECIMENTO = (
     ("kernel.kptr_restrict", "kernel/kptr_restrict"),
     ("kernel.dmesg_restrict", "kernel/dmesg_restrict"),
@@ -46,15 +46,15 @@ SYSCTL_DE_ENDURECIMENTO = (
 )
 
 
-# Teto de leitura das bases de contas. Era 64 KiB: um /etc/shadow com umas
-# 450 contas era cortado no meio de uma linha, a linha final "usuario:" virava
-# senha vazia (falso positivo High) e as contas depois do corte sumiam
+# Read ceiling of the account databases. It was 64 KiB: an /etc/shadow with about
+# 450 accounts was cut in the middle of a line, the final line "usuario:" became
+# an empty password (High false positive) and the accounts after the cut vanished
 # (AUD-054).
 MAX_BASE_DE_CONTAS = 16 * 1024 * 1024
 
 
 def _le(caminho, limite=65536):
-    """Texto de um arquivo, ou None quando nao pode ser lido."""
+    """Text of a file, or None when it cannot be read."""
     try:
         with open(caminho, "r", errors="replace") as fh:
             return fh.read(limite)
@@ -64,10 +64,10 @@ def _le(caminho, limite=65536):
 
 def _le_base_de_contas(caminho):
     """
-    (texto, truncado) de passwd ou shadow, sem linha parcial.
+    (text, truncated) of passwd or shadow, with no partial line.
 
-    Quando o teto e atingido, a ultima linha (possivelmente cortada) e
-    descartada e o chamador diz no inventario que a leitura foi parcial.
+    When the ceiling is reached, the last line (possibly cut) is
+    discarded and the caller states in the inventory that the read was partial.
     """
     texto = _le(caminho, MAX_BASE_DE_CONTAS + 1)
     if texto is None:
@@ -82,7 +82,7 @@ def _le_base_de_contas(caminho):
 # CONTAS
 # ------------------------------------------------------------------------------
 def ler_passwd(texto):
-    """Contas de /etc/passwd: lista de dicts nome, uid, home, shell."""
+    """Accounts from /etc/passwd: list of dicts nome, uid, home, shell."""
     contas = []
     for linha in (texto or "").splitlines():
         if not linha or linha.startswith("#"):
@@ -94,8 +94,8 @@ def ler_passwd(texto):
             uid = int(c[2])
         except ValueError:
             continue
-        # Campo de senha VAZIO no proprio passwd (sem o "x" que manda olhar o
-        # shadow) e login sem senha (AUD-063).
+        # EMPTY password field in passwd itself (without the "x" that says to look at
+        # shadow) is a login without a password (AUD-063).
         contas.append({"name": c[0], "uid": uid, "home": c[5], "shell": c[6],
                        "passwd_empty": c[1] == ""})
     return contas
@@ -103,10 +103,10 @@ def ler_passwd(texto):
 
 def estados_do_shadow(texto):
     """
-    Estado da senha de cada conta de /etc/shadow, SEM o hash.
+    Password state of each account from /etc/shadow, WITHOUT the hash.
 
-    Devolve dict nome -> "empty" (campo vazio: entra sem senha), "locked"
-    (comeca com ! ou *) ou "set".
+    Returns a dict name -> "empty" (empty field: logs in without a password),
+    "locked" (starts with ! or *) or "set".
     """
     estados = {}
     for linha in (texto or "").splitlines():
@@ -124,16 +124,16 @@ def estados_do_shadow(texto):
 
 
 def _tem_shell_interativo(shell):
-    """Se o shell da conta abre sessao interativa."""
+    """Whether the account shell opens an interactive session."""
     return os.path.basename(shell or "") not in SHELLS_SEM_LOGIN
 
 
 def analisar_contas(contas, estados, truncado=False):
     """
-    Achados de contas a partir de passwd (e shadow, quando lido).
+    Account findings from passwd (and shadow, when read).
 
-    PARAMETER contas: saida de ler_passwd.
-    PARAMETER estados: saida de estados_do_shadow, ou None (shadow ilegivel).
+    PARAMETER contas: output of ler_passwd.
+    PARAMETER estados: output of estados_do_shadow, or None (unreadable shadow).
     """
     achados = []
     raiz_extra = [c for c in contas if c["uid"] == 0 and c["name"] != "root"]
@@ -198,7 +198,7 @@ def analisar_contas(contas, estados, truncado=False):
 
 
 def collect_accounts(raiz=""):
-    """Le passwd e shadow (raiz opcional, para teste) e devolve os achados."""
+    """Reads passwd and shadow (optional root, for tests) and returns the findings."""
     passwd, corte_p = _le_base_de_contas(os.path.join(raiz or "/", "etc/passwd"))
     if passwd is None:
         return []
@@ -213,10 +213,10 @@ def collect_accounts(raiz=""):
 # ------------------------------------------------------------------------------
 def ler_postura(raiz_proc="/proc", raiz_sys="/sys"):
     """
-    Postura de endurecimento do kernel.
+    Kernel hardening posture.
 
-    Cada valor e o texto lido, ou None quando a fonte nao existe ou nao pode
-    ser lida (D-020: nao lido nao e desligado).
+    Each value is the text read, or None when the source does not exist or cannot
+    be read (D-020: not read is not off).
     """
     postura = {}
     for nome, caminho in SYSCTL_DE_ENDURECIMENTO:
@@ -224,13 +224,13 @@ def ler_postura(raiz_proc="/proc", raiz_sys="/sys"):
         postura[nome] = valor.strip() if valor is not None else None
     lockdown = _le(os.path.join(raiz_sys, "kernel/security/lockdown"))
     if lockdown is not None:
-        # Formato "none [integrity] confidentiality": o ativo vem entre colchetes.
+        # Format "none [integrity] confidentiality": the active one is in brackets.
         ativo = [p.strip("[]") for p in lockdown.split()
                  if p.startswith("[")]
         lockdown = ativo[0] if ativo else lockdown.strip()
     postura["lockdown"] = lockdown
     lsm = _le(os.path.join(raiz_sys, "kernel/security/lsm"))
-    # Arquivo lido e vazio e lista vazia, nao [""] (AUD-063); nao lido e None.
+    # A file read and empty is an empty list, not [""] (AUD-063); not read is None.
     postura["lsm"] = ([m for m in lsm.strip().split(",") if m]
                       if lsm is not None else None)
     cmdline = _le(os.path.join(raiz_proc, "cmdline"))
@@ -239,7 +239,7 @@ def ler_postura(raiz_proc="/proc", raiz_sys="/sys"):
 
 
 def analisar_postura(postura):
-    """Achados da postura: inventario sempre; ASLR desligado e Medium."""
+    """Posture findings: inventory always; ASLR off is Medium."""
     achados = []
     if postura.get("kernel.randomize_va_space") == "0":
         achados.append(Finding(
@@ -263,5 +263,5 @@ def analisar_postura(postura):
 
 
 def collect_kernel_posture():
-    """Le e analisa a postura do kernel do host."""
+    """Reads and analyzes the host kernel posture."""
     return analisar_postura(ler_postura())
