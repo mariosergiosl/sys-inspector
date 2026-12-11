@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="615" viewBox="0 0 1280 615">
+  <rect x="0" y="0" width="1280" height="615" fill="#ffffff" />
+  <rect x="0" y="0" width="1280" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="146" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="101.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">PRIVACIDADE / LGPD</text>
+  <text x="186" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Pipeline de Minimização de Dados, Privacidade (LGPD) e Zero-Knowledge</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Separação entre dados descartados na origem, metadados de triagem e conteúdo selado no envelope híbrido</text>
+  <line x1="28" y1="68" x2="1252" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="102" width="290" height="155" rx="6" fill="#ffffff" stroke="#455a64" stroke-width="1.4" />
+  <rect x="24" y="102" width="290" height="28" rx="5" fill="#eceff1" stroke="#455a64" stroke-width="1.2" />
+  <text x="169.0" y="120" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">1. Fontes no Host</text>
+  <text x="35" y="148" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- /etc/passwd e /etc/shadow</text>
+  <text x="35" y="165" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- /proc/&lt;pid&gt;/environ</text>
+  <text x="35" y="182" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Processos, eBPF, rede, pacotes</text>
+  <text x="35" y="199" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Arquivos suspeitos (opcional)</text>
+  <text x="35" y="216" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Credenciais, DSN e tokens</text>
+  <rect x="365" y="102" width="355" height="155" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.4" />
+  <rect x="365" y="102" width="355" height="28" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="542.5" y="120" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">2. Barreiras de Filtragem no Código</text>
+  <text x="376" y="148" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- host_posture.py: descarta hashes de senha</text>
+  <text x="376" y="165" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- process_security.py: allowlist de 8 vars (64 KiB)</text>
+  <text x="376" y="182" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- acquisition.py: desligada por padrão (4 MiB)</text>
+  <text x="376" y="199" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- notify.py: bloqueia cmdline, caminhos e HTTP 302</text>
+  <text x="376" y="216" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- sqldb.py e notify.py: mascaram senhas e tokens</text>
+  <line x1="314" y1="180" x2="365" y2="180" stroke="#455a64" stroke-width="1.4" />
+  <polygon points="365.0,180.0 358.0,183.9 358.0,176.1" fill="#455a64" />
+  <rect x="780" y="96" width="474" height="155" rx="6" fill="#fff8f8" stroke="#c62828" stroke-width="1.4" />
+  <rect x="780" y="96" width="474" height="28" rx="5" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="1017.0" y="114" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">BLOQUEADO NA ORIGEM (Nunca sai do host)</text>
+  <text x="791" y="142" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Hashes criptográficos de /etc/shadow</text>
+  <text x="791" y="159" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Variáveis de ambiente fora das 8 chaves permitidas</text>
+  <text x="791" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Dump integral de memória RAM ou tráfego (PCAP)</text>
+  <text x="791" y="193" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Conteúdo de documentos de usuário ou bancos de negócio</text>
+  <text x="791" y="210" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Senhas em DSN PostgreSQL ou token Telegram em logs</text>
+  <rect x="780" y="274" width="474" height="145" rx="6" fill="#fffdf5" stroke="#ef6c00" stroke-width="1.4" />
+  <rect x="780" y="274" width="474" height="28" rx="5" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="1017.0" y="292" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">METADADOS DE TRIAGEM (Em claro no JSON, protegidos por TLS)</text>
+  <text x="791" y="320" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- agent_uuid, hostname, FQDN, IPs, SO, uptime, capacidades</text>
+  <text x="791" y="337" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- capture_type (full/chaos/idle), clock_offset, timestamps</text>
+  <text x="791" y="354" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Contagem de achados por severidade (sem detalhes)</text>
+  <text x="791" y="371" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Registro de custódia (digest, previous_digest, assinatura)</text>
+  <rect x="780" y="442" width="474" height="145" rx="6" fill="#f4fbf4" stroke="#2e7d32" stroke-width="1.4" />
+  <rect x="780" y="442" width="474" height="28" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="1017.0" y="460" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">ENVELOPE ZERO-KNOWLEDGE (AES-256-GCM + RSA-4096-OAEP)</text>
+  <text x="791" y="488" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Árvore completa de processos, argumentos (cmdline) e UIDs</text>
+  <text x="791" y="505" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Achados detalhados (Finding), evidências e recortes 4 KiB</text>
+  <text x="791" y="522" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Conexões de rede, módulos de kernel, persistência e SBOM</text>
+  <text x="791" y="539" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Ilegível pelo agente após cifrar e opcionalmente no servidor</text>
+  <polyline points="720,145 750,145 750,170 780,170" fill="none" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="780.0,170.0 773.0,173.9 773.0,166.1" fill="#c62828" />
+  <polyline points="720,182 748,182 748,345 780,345" fill="none" stroke="#ef6c00" stroke-width="1.4" />
+  <polygon points="780.0,345.0 773.0,348.9 773.0,341.1" fill="#ef6c00" />
+  <polyline points="720,220 738,220 738,515 780,515" fill="none" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="780.0,515.0 773.0,518.9 773.0,511.1" fill="#2e7d32" />
+  <rect x="24" y="290" width="696" height="297" rx="6" fill="#f8fafc" stroke="#0f4c81" stroke-width="1.4" />
+  <rect x="24" y="290" width="696" height="28" rx="5" fill="#e3f2fd" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="372.0" y="308" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Princípios de Minimização e Enquadramento LGPD (Lei 13.709/2018)</text>
+  <text x="35" y="336" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Finalidade e necessidade (Art. 6, I e III): coleta restrita a telemetria técnica de segurança e perícia.</text>
+  <text x="35" y="353" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Dados potencialmente pessoais tratados: UIDs, nomes de usuário (/etc/passwd), linhas de comando,</text>
+  <text x="35" y="370" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">  endereços IP de origem SSH e caminhos de arquivos abertos em sessões de trabalho.</text>
+  <text x="35" y="387" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Proteção por desenho (Art. 46): cifra híbrida antes do disco (AES-256-GCM + RSA-4096-OAEP),</text>
+  <text x="35" y="404" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">  transporte obrigatoriamente cifrado (TLS &gt;= 1.2) e retenção configurável (max_age_days=90).</text>
+  <text x="35" y="421" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Zero-Knowledge opcional: o servidor central pode operar sem private_key.pem, armazenando apenas</text>
+  <text x="35" y="438" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">  envelopes cifrados e delegando a decifragem para estação isolada do perito ou encarregado.</text>
+  <text x="35" y="455" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Expurgo com rastreabilidade: no modo security, RetentionPolicy remove o payload antigo mantendo</text>
+  <text x="35" y="472" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">  apenas a lápide (TOMBSTONE) para não romper a cadeia criptográfica de auditoria.</text>
+</svg>

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="390" viewBox="0 0 1160 390">
+  <rect x="0" y="0" width="1160" height="390" fill="#ffffff" />
+  <rect x="0" y="0" width="1160" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="167" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="111.5" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">CADEIA DE SUPRIMENTOS</text>
+  <text x="207" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Cadeia de Suprimentos: Controles por Elo (v2.0.0 e Evolução)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Mitigação ponta a ponta de ataques de dependências, build, empacotamento, distribuição e verificação no host</text>
+  <line x1="28" y1="68" x2="1132" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="100" width="168" height="168" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.5" />
+  <rect x="24" y="100" width="168" height="30" rx="5" fill="#e0f2fe" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="108.0" y="119" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">1. Código-fonte</text>
+  <text x="34" y="152" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Repositório Git único</text>
+  <text x="34" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- SECURITY.md (privado)</text>
+  <text x="34" y="200" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- yaml.safe_load</text>
+  <text x="34" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Sem $PATH no setup</text>
+  <line x1="192" y1="184.0" x2="212" y2="184.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="212.0,184.0 205.0,187.9 205.0,180.1" fill="#334155" />
+  <rect x="212" y="100" width="168" height="168" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.5" />
+  <rect x="212" y="100" width="168" height="30" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="296.0" y="119" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">2. Dependências</text>
+  <text x="222" y="152" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Stdlib para HTTP/TLS</text>
+  <text x="222" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Só 3-4 libs da distro</text>
+  <text x="222" y="200" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Sem pip no contêiner</text>
+  <text x="222" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Separação por papel</text>
+  <line x1="380" y1="184.0" x2="400" y2="184.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="400.0,184.0 393.0,187.9 393.0,180.1" fill="#334155" />
+  <rect x="400" y="100" width="168" height="168" rx="6" fill="#ffffff" stroke="#6a1b9a" stroke-width="1.5" />
+  <rect x="400" y="100" width="168" height="30" rx="5" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <text x="484.0" y="119" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">3. Build e CI</text>
+  <text x="410" y="152" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- pytest + flake8</text>
+  <text x="410" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- pylint &gt;= 9.5</text>
+  <text x="410" y="200" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- .dockerignore isola</text>
+  <text x="410" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- segredos e chaves</text>
+  <line x1="568" y1="184.0" x2="588" y2="184.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="588.0,184.0 581.0,187.9 581.0,180.1" fill="#334155" />
+  <rect x="588" y="100" width="168" height="168" rx="6" fill="#ffffff" stroke="#00695c" stroke-width="1.5" />
+  <rect x="588" y="100" width="168" height="30" rx="5" fill="#e0f2f1" stroke="#00695c" stroke-width="1.2" />
+  <text x="672.0" y="119" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">4. Empacotamento</text>
+  <text x="598" y="152" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- RPM multi-subpacote</text>
+  <text x="598" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- leap:15.6 + zypper</text>
+  <text x="598" y="200" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- --no-recommends</text>
+  <text x="598" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- siserver UID 990</text>
+  <line x1="756" y1="184.0" x2="776" y2="184.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="776.0,184.0 769.0,187.9 769.0,180.1" fill="#334155" />
+  <rect x="776" y="100" width="168" height="168" rx="6" fill="#ffffff" stroke="#ef6c00" stroke-width="1.5" />
+  <rect x="776" y="100" width="168" height="30" rx="5" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="860.0" y="119" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">5. Distribuição</text>
+  <text x="786" y="152" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- GitHub + SHA256SUMS</text>
+  <text x="786" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- OBS com assinatura GPG</text>
+  <text x="786" y="200" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- OCI digest imutável</text>
+  <text x="786" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Sem auto-update</text>
+  <line x1="944" y1="184.0" x2="964" y2="184.0" stroke="#334155" stroke-width="1.4" />
+  <polygon points="964.0,184.0 957.0,187.9 957.0,180.1" fill="#334155" />
+  <rect x="964" y="100" width="168" height="168" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="1.5" />
+  <rect x="964" y="100" width="168" height="30" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="1048.0" y="119" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">6. Host e SBOM</text>
+  <text x="974" y="152" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Conferência rpm -Vf</text>
+  <text x="974" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- sbom.py CycloneDX 1.5</text>
+  <text x="974" y="200" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- e SPDX 2.3 (purl)</text>
+  <text x="974" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Rota/CLI planejados</text>
+  <rect x="24" y="290" width="1112" height="34" rx="5" fill="#e8f5e9" stroke="#43a047" stroke-width="1.2" />
+  <text x="36" y="310" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Ativo em v2.0.0: biblioteca padrão, pacotes assinados da distro, .dockerignore, CI (pytest/flake8/pylint), módulo sbom.py.</text>
+  <rect x="24" y="336" width="1112" height="34" rx="5" fill="#eef3f8" stroke="#64748b" stroke-width="1.2" />
+  <text x="36" y="356" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Evolução planejada (NIST SSDF / SLSA): SAST (bandit), SCA (pip-audit), gitleaks, assinatura de releases e exposição HTTP/CLI do SBOM.</text>
+</svg>

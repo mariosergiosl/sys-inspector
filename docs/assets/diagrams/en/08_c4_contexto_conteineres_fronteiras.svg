@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740">
+  <rect x="0" y="0" width="1280" height="740" fill="#ffffff" />
+  <rect x="0" y="0" width="1280" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="90" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="73.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">C4 + TRUST</text>
+  <text x="130" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">C4 Architecture (Context, Containers and Trust Boundaries)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Unidirectional traffic (Agent -&gt; Server), key isolation and trust boundaries TB-1 to TB-4</text>
+  <line x1="28" y1="68" x2="1252" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="92" width="310" height="582" rx="8" fill="#fff8f8" stroke="#c62828" stroke-width="1.6" stroke-dasharray="5,4" />
+  <rect x="24" y="92" width="310" height="28" rx="6" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="179.0" y="110" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#c62828">TB-1: Inspected Host (Agent | root)</text>
+  <rect x="354" y="92" width="250" height="582" rx="8" fill="#fffaf2" stroke="#ef6c00" stroke-width="1.6" stroke-dasharray="5,4" />
+  <rect x="354" y="92" width="250" height="28" rx="6" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="479.0" y="110" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#ef6c00">TB-2: Corporate Network</text>
+  <rect x="624" y="92" width="336" height="582" rx="8" fill="#f4f8ff" stroke="#1565c0" stroke-width="1.6" stroke-dasharray="5,4" />
+  <rect x="624" y="92" width="336" height="28" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="792.0" y="110" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#1565c0">TB-3: Central Server (siserver UID 990)</text>
+  <rect x="980" y="92" width="276" height="582" rx="8" fill="#f4fbf4" stroke="#2e7d32" stroke-width="1.6" stroke-dasharray="5,4" />
+  <rect x="980" y="92" width="276" height="28" rx="6" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="1118.0" y="110" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#2e7d32">TB-4: Operations and Alerts</text>
+  <rect x="42" y="148" width="274" height="155" rx="6" fill="#ffffff" stroke="#c62828" stroke-width="1.4" />
+  <rect x="42" y="148" width="274" height="40" rx="5" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="179.0" y="162" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" font-style="italic" fill="#475569">&lt;&lt;container: eBPF Agent + Collectors&gt;&gt;</text>
+  <text x="179.0" y="179" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">sys-inspector --mode daemon</text>
+  <text x="53" y="206" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- 37 eBPF probes + 11 /proc collectors</text>
+  <text x="53" y="223" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Zero open TCP/UDP ports</text>
+  <text x="53" y="240" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Analyst public key (encryption)</text>
+  <text x="53" y="257" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Agent own RSA-3072 private key (signing)</text>
+  <text x="53" y="274" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Local SQLite queue (store-and-forward)</text>
+  <rect x="42" y="345" width="274" height="128" rx="6" fill="#ffffff" stroke="#ad1457" stroke-width="1.4" />
+  <rect x="42" y="345" width="274" height="28" rx="5" fill="#fce4ec" stroke="#ad1457" stroke-width="1.2" />
+  <text x="179.0" y="363" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Host Network Posture</text>
+  <text x="53" y="391" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- No open TCP/UDP ports</text>
+  <text x="53" y="408" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Operates behind NAT and restrictive firewall</text>
+  <text x="53" y="425" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Rejects storage.type = postgresql</text>
+  <text x="53" y="442" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Never stores analyst private key</text>
+  <rect x="370" y="178" width="218" height="150" rx="6" fill="#ffffff" stroke="#ef6c00" stroke-width="1.4" />
+  <rect x="370" y="178" width="218" height="28" rx="5" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="479.0" y="196" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Single HTTPS Channel (TLS &gt;= 1.2)</text>
+  <text x="381" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- No cleartext HTTP (D-033)</text>
+  <text x="381" y="241" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Bearer Token (hmac.compare_digest)</text>
+  <text x="381" y="258" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- X-Agent-Id + allowed_agents (403)</text>
+  <text x="381" y="275" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Body &lt;= 256 MiB | Encrypted payload</text>
+  <text x="381" y="292" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- AES-256-GCM + RSA-4096-OAEP</text>
+  <rect x="642" y="140" width="300" height="160" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.4" />
+  <rect x="642" y="140" width="300" height="40" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="792.0" y="154" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" font-style="italic" fill="#475569">&lt;&lt;container: Ingestion + Web Panel&gt;&gt;</text>
+  <text x="792.0" y="171" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">sys-inspector --mode server</text>
+  <text x="653" y="198" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- API routes /api/v1/{queue,ingest,commands}</text>
+  <text x="653" y="215" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- HTTPS panel + Basic Auth (PBKDF2)</text>
+  <text x="653" y="232" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- CSRF guard (Sec-Fetch-Site/Origin)</text>
+  <text x="653" y="249" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- CSP, HSTS, X-Frame DENY headers</text>
+  <text x="653" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Analyst private key (optional)</text>
+  <rect x="642" y="392" width="300" height="145" rx="6" fill="#ffffff" stroke="#00695c" stroke-width="1.4" />
+  <rect x="642" y="392" width="300" height="40" rx="5" fill="#e0f2f1" stroke="#00695c" stroke-width="1.2" />
+  <text x="792.0" y="406" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" font-style="italic" fill="#475569">&lt;&lt;database: SQLite or PostgreSQL 16&gt;&gt;</text>
+  <text x="792.0" y="423" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">Evidence Database</text>
+  <text x="653" y="450" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Internal Compose network (no exposed port)</text>
+  <text x="653" y="467" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Credential via pgpass 0600 (no DSN)</text>
+  <text x="653" y="484" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Parameterized queries (sqldb.py)</text>
+  <text x="653" y="501" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Tombstone retention (TOMBSTONE)</text>
+  <rect x="998" y="145" width="240" height="130" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="1.4" />
+  <rect x="998" y="145" width="240" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="1118.0" y="159" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" font-style="italic" fill="#475569">&lt;&lt;person: HTTPS Browser&gt;&gt;</text>
+  <text x="1118.0" y="176" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">Analyst / Operator</text>
+  <text x="1009" y="203" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Basic Auth (PBKDF2-SHA256)</text>
+  <text x="1009" y="220" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Actions via POST + confirmation</text>
+  <text x="1009" y="237" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Enqueues only 4 fixed commands</text>
+  <rect x="998" y="392" width="240" height="130" rx="6" fill="#ffffff" stroke="#558b2f" stroke-width="1.4" />
+  <rect x="998" y="392" width="240" height="40" rx="5" fill="#f1f8e9" stroke="#558b2f" stroke-width="1.2" />
+  <text x="1118.0" y="406" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.8" font-style="italic" fill="#475569">&lt;&lt;external: Notification Channel&gt;&gt;</text>
+  <text x="1118.0" y="423" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">Telegram / Webhook</text>
+  <text x="1009" y="450" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Disabled by default (opt-in)</text>
+  <text x="1009" y="467" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- No command line or file path</text>
+  <text x="1009" y="484" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- Rejects HTTP 302 (_SemRedirecionamento)</text>
+  <line x1="316" y1="220" x2="370" y2="220" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="370.0,220.0 363.0,223.9 363.0,216.1" fill="#c62828" />
+  <line x1="588" y1="220" x2="642" y2="220" stroke="#ef6c00" stroke-width="1.4" />
+  <polygon points="642.0,220.0 635.0,223.9 635.0,216.1" fill="#ef6c00" />
+  <text x="479" y="164" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#b71c1c">1. POST /api/v1/* (pull-only)</text>
+  <line x1="642" y1="290" x2="588" y2="290" stroke="#1565c0" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="588.0,290.0 595.0,286.1 595.0,293.9" fill="#1565c0" />
+  <line x1="370" y1="290" x2="316" y2="290" stroke="#1565c0" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="316.0,290.0 323.0,286.1 323.0,293.9" fill="#1565c0" />
+  <text x="479" y="355" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#1565c0">2. Response carries commands + slots</text>
+  <line x1="792" y1="300" x2="792" y2="392" stroke="#00695c" stroke-width="1.4" />
+  <polygon points="792.0,392.0 788.1,385.0 795.9,385.0" fill="#00695c" />
+  <text x="852.0" y="346.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#00695c">Parameterized SQL</text>
+  <line x1="998" y1="210" x2="942" y2="210" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="942.0,210.0 949.0,206.1 949.0,213.9" fill="#2e7d32" />
+  <text x="970" y="198" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="bold" fill="#1b5e20">HTTPS</text>
+  <text x="970" y="224" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.5" fill="#1b5e20">8443/8080</text>
+  <polyline points="942,270 968,270 968,455 998,455" fill="none" stroke="#558b2f" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="998.0,455.0 991.0,458.9 991.0,451.1" fill="#558b2f" />
+  <text x="1118" y="544" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.3" font-weight="bold" fill="#33691e">Minimal summary (no evidence)</text>
+  <rect x="24" y="686" width="1232" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="706" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Note: the server never initiates connections to the agent. Traffic always originates from the inspected host.</text>
+</svg>

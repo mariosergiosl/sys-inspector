@@ -1,254 +1,117 @@
-# sys-inspector - Inspetor de Sistema e Ferramenta de Auditoria baseada em eBPF
+<p align="center">
+  <img src="docs/assets/branding/sys-inspector-mascot.png" alt="Sys-Inspector" width="148">
+</p>
+
+# Sys-Inspector (v2.0.0)
 
 **Language / Idioma:** [English](README.md) | Português
 
+> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
+
 [![OBS Build Status](https://build.opensuse.org/projects/home:mariosergiosl:sys-inspector/packages/sys-inspector/badge.svg)](https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector)
+[![CI Build Status](https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/ci.yml?branch=main&label=ci)](https://github.com/mariosergiosl/sys-inspector/actions/workflows/ci.yml)
+[![Security CI](https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/security.yml?label=security)](https://github.com/mariosergiosl/sys-inspector/actions/workflows/security.yml)
 [![PyPI version](https://img.shields.io/pypi/v/sys-inspector.svg)](https://pypi.org/project/sys-inspector/)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![Platform: Linux](https://img.shields.io/badge/platform-linux-green.svg?logo=linux&logoColor=white)](https://www.kernel.org/)
 [![GitHub Release](https://img.shields.io/github/v/release/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/releases)
+[![Licença: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE.md)
+[![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![eBPF C (CO-RE + BCC)](https://img.shields.io/badge/eBPF-C%20(CO--RE%20%2B%20BCC)-22c55e.svg?logo=c&logoColor=white)](docs/pt-BR/metodologia-forense-e-captura.md)
+[![Platform: Linux](https://img.shields.io/badge/platform-linux-green.svg?logo=linux&logoColor=white)](https://www.kernel.org/)
+[![13 Distros Linux](https://img.shields.io/badge/distros-13%20Linux-a855f7.svg?logo=linux&logoColor=white)](docs/pt-BR/matriz-de-testes.md)
+[![MITRE ATT&CK + D3FEND](https://img.shields.io/badge/MITRE-ATT%26CK%20%2B%20D3FEND-0891b2.svg)](docs/pt-BR/conformidade-normas.md)
+[![OpenSCAP + OVAL](https://img.shields.io/badge/OpenSCAP-OVAL%20%2B%20ARF-0891b2.svg)](docs/pt-BR/conformidade-normas.md)
+[![GitHub Stars](https://img.shields.io/github/stars/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/network/members)
+[![GitHub Issues](https://img.shields.io/github/issues/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/issues)
+[![Code Size](https://img.shields.io/github/languages/code-size/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector)
+[![Last Commit](https://img.shields.io/github/last-commit/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/commits/main)
 
-O **Sys-Inspector** é uma ferramenta avançada de observabilidade e forense movida por **eBPF** (Extended Berkeley Packet Filter).
+O **Sys-Inspector** é uma plataforma focada exclusivamente em **Linux** para observabilidade forense, telemetria em tempo de execução, priorização de vulnerabilidades e conformidade, baseada em **eBPF** (`libbpf/CO-RE` como padrão e `BCC` de reserva).
 
-Diferente das ferramentas tradicionais que consultam o `/proc` periodicamente, o Sys-Inspector se conecta diretamente ao Kernel do Linux para capturar eventos (execução de processos, I/O de arquivos, conexões de rede) em tempo real.
+Reúne quatro disciplinas em uma arquitetura leve de servidor único (SQLite ou PostgreSQL 16, sem necessidade de cluster de busca):
 
-## Funcionalidades (v1.4.1)
+1. **Telemetria comportamental no kernel (`44` sondas eBPF):** objeto `CO-RE` carregado via `libbpf1` sem compilador nem cabeçalhos de kernel no host monitorado (fallback automático `BCC` em kernels antigos sem BTF), `31` bits de risco e `8` módulos de detecção plugáveis (`src/detections/`, conjunto `2026.12.2`).
+2. **Cadeia de custódia verificável externamente:** capturas cifradas antes do disco (`AES-256-GCM` + `RSA-4096-OAEP`), encadeamento `SHA-256` com retenção por lápide (`TOMBSTONE`), verificação criptográfica da assinatura `rsa-pss-sha256` do agente no servidor (`agent_signing_keys`, TOFU com prova de posse), carimbo de tempo externo RFC 3161 opcional (`custody.tsa`, verificável offline com `openssl ts -verify`), trilha nominal de acessos encadeada (`acessos.py`) e exportação CASE/UCO (`DigitalSignatureInfoFacet`).
+3. **Priorização de vulnerabilidades por execução efetiva e SBOM:** avaliação OVAL multi-distribuição (SUSE/openSUSE, Red Hat/Rocky/AlmaLinux, Oracle Linux, Ubuntu e Debian) combinada com CVSS v3.1/v4.0, FIRST EPSS, CISA KEV, uso efetivo em memória (`em_uso`), portas em escuta e `copias_apagadas`, além de exportação SBOM CycloneDX 1.5 e SPDX 2.3.
+4. **Conformidade, relatórios e integrações abertas:** avaliação OpenSCAP/ARF sob demanda com cálculo de deriva, `28` relatórios (`src/reports/`, `/relatorios` e `--report`), MITRE ATT&CK (`34` técnicas locais), MITRE D3FEND, NIST SP 800-53r5, CIS Controls v8.1.2, NIST CSF 2.0, ISO/IEC 27001:2022, PCI DSS, LGPD, GDPR, API REST somente leitura (`/api/pub/v1/`), Syslog CEF, STIX 2.1, OCSF 1.1, Prometheus `/metrics`, RBAC (`admin`/`analista`/`auditor`), TOTP 2FA, OIDC com PKCE e mTLS por agente.
 
-* **Alterado na v1.4.1 - Todo campo vazio diz o que é:** Nenhuma tela mostra mais um traço sozinho. O estado "olhou e não havia" do relatório diz "nada encontrado", e as demais células vazias dizem o que aconteceu no contexto delas, como "sem captura" numa hora sem capturas. O bloco de encaminhamento de cada achado passou a se chamar "Encaminhamento para análise".
-* **Corrigido na v1.4.0 - A identidade que assina sobrevive ao deploy no agente bem configurado:** Três defeitos achados no laboratório dentro da correção da 1.3.0: a herança falhava no agente que tem só a chave pública do analista, declarar metade do par regerava a outra metade, e o agente sem a chave privada do analista era recusado na partida. A opção `verify_tls` passou a estar documentada no `conf/config.yaml`.
-* **Novo na v1.4.0 - Achar a captura que importa:** A barra de navegação mostra o tipo de cada captura, e a captura feita com o cenário de teste rodando sai marcada como tal, venha de onde vier. Os badges de SSH e de contêiner deixaram de acender em processos do host, e a interface passou a dizer Hosts e Relatório, com captura (agente) distinta de coleta (servidor).
-* **Novo na v1.3.0 - A identidade que assina sobrevive ao deploy:** A chave que assina as capturas passou a morar onde mora o estado, ao lado do banco, e é herdada do lugar antigo em vez de regerada. Toda captura carrega a impressão digital da chave que a assinou e diz como aquela chave chegou ali. Chave nova é legítima; nascer calada não é, porque o mesmo agente assinando com duas chaves sem nada explicando é exatamente o que a parte contrária procura.
-* **Novo na v1.3.0 - Um agente que pode de fato ficar ocioso:** Desligado por padrão. Ligado, a captura pesada deixa de rodar em todo ciclo e passa a acontecer por motivo: a cadência declarada, um comando do analista, ou o primeiro ciclo do agente. Um ciclo que não captura escreve por quê, com o tempo que falta, para que agente ocioso nunca se pareça com agente travado.
-* **Novo na v1.2.0 - O relatório como peça:** Baixa como arquivo nomeado pelo host e pelo instante da CAPTURA, sempre completo, montado pelo mesmo código que desenha a tela, e sem a barra de navegação, porque botão morto num documento pericial é pior que botão nenhum. A própria barra passou a andar entre as capturas (anterior, próxima, mais recente, "captura N de M"), e uma seta sem destino fica visível e apagada em vez de sumir: o limite da coleção é informação.
-* **Novo na v1.2.0 - Ausência responde, na tela:** Um filtro que não casa nada diz quantos processos examinou, em vez de apenas esvaziar a árvore, e o salto para o processo passou a aparecer em todo achado que diz respeito a um, e não só naqueles cujo caminho denunciado por acaso está rodando. Quando o processo já saiu da captura, a tela diz isso.
-* **Novo na v1.1.0 - Aquisição dirigida e encaminhamento:** Um arquivo ou região de memória suspeita é hasheada, recortada e, quando cabe no orçamento de bytes declarado, copiada - sempre registrando o ESCOPO do hash, para que um hash parcial nunca seja lido como identificação do objeto inteiro. Todo achado pode ainda dizer qual análise aprofundada conclui o que ele não conclui, por quê e sobre qual objeto: a ferramenta captura o suficiente para identificar e direcionar, nunca a massa que prova, e isso só é honesto quando ela diz quem termina o serviço.
-* **Novo na v1.1.0 - Caça a rootkit e fuga de contêiner:** Cruza as três listas de módulos do kernel com o taint, julga cada biblioteca do `/etc/ld.so.preload` pela procedência de pacote, e acompanha `mount` e `pivot_root` - o passo que transforma isolamento quebrado em acesso ao host. O SNI do TLS completa o "com quem" onde o DNS não alcança (cache, IP fixo, DoH).
-* **Novo na v1.1.0 - Um caminho de execução só:** Agente e servidor, nada além. Para uma máquina, instale os dois no mesmo host. HTTPS é o único transporte; o caminho em texto claro foi removido do código, e não desligado.
-* **Novo na v1.1.0 - Um relatório feito para a árvore:** O bloco de inventário recolhe para dar a tela à árvore de processos, as colunas se redimensionam arrastando a divisa no cabeçalho, e a árvore rola nos dois eixos com o cabeçalho fixo. Todo bloco de detalhe está sempre presente, em um de três estados: um valor, "olhou e não havia", ou "não capturado por esta captura".
+## Por que o Sys-Inspector existe
 
-* **Novo na v1.0.0 - Contrato de resposta do achado:** Todo achado declara sua **confiança** (confirmado / provável / heurístico), para uma heurística nunca aparecer como fato, e sua **custódia** (o que foi preservado do artefato). O relatório se lê como uma investigação: faixa "como ler" (Findings -> Processes -> ATT&CK), legenda de severidade com a ação do operador, tooltips em cada campo da evidência e pivôs clicáveis nos dois sentidos entre um achado e sua técnica ATT&CK.
-* **Novo na v1.0.0 - Hosts distribuídos:** Agentes em modelo pull encaminham capturas cifradas a um servidor central (outbox store-and-forward, fila de ingestão priorizada, fila de comandos auditada, capacidades por agente, HTTPS). A Manager mostra o progresso de cada comando como um stepper ao vivo.
-* **Novo na v1.0.0 - Detecção de runtime e anti-forense:** Processos ocultos, divergência de contagem de threads, memória W+X, binário substituído no disco, bibliotecas não confiáveis e arquivos imutáveis em diretórios graváveis.
-* **Achados forenses (Findings):** Todo coletor emite achados normalizados numa escala única de severidade (Info a Crítico), cada um informando a fonte que o produziu, a técnica MITRE ATT&CK, a evidência bruta e a ação recomendada.
-* **Enumeração de persistência:** Responde à primeira pergunta diante de suspeita de comprometimento, como um invasor sobreviveria a um reboot: units systemd, tarefas cron/at, scripts de inicialização e de perfil, `/etc/ld.so.preload`, autoload de módulos de kernel, regras udev, pilhas PAM e `authorized_keys` por usuário. Itens de baseline permanecem informativos; a severidade só sobe diante de indicadores reais, como execução a partir de diretórios graváveis por usuário, arquivos graváveis por todos, nomes ocultos ou alteração recente.
+Com o avanço da automação e dos modelos de linguagem, inclusive executados localmente, qualquer serviço Linux exposto sofre varredura e tentativa de exploração em escala e velocidade cada vez maiores. Manter a infraestrutura segura, em conformidade com normas de mercado e com visibilidade contínua normalmente obriga as equipes a costurar quatro ou cinco ferramentas separadas: uma para telemetria, outra para vulnerabilidades em disco, outra para conformidade, outra para coleta forense e relatórios manuais para a gestão. Esse modelo fragmentado torna a operação lenta, cara e imprecisa.
 
-* **Painel de Hosts (Manager):** Monitora vários nós da infraestrutura a partir de uma interface web centralizada.
-* **Time Machine Forense:** Pausa a execução ao vivo e volta no tempo para inspecionar snapshots históricos armazenados em SQLite.
-* **Visibilidade em Nível de Kernel:** Usa kprobes/tracepoints do eBPF para monitoramento sem pontos cegos.
-* **Forense Profunda:**
-  * **Hashes MD5 em tempo real:** Calcula o hash dos binários executados na hora.
-  * **Consciência de Contexto:** Detecta IPs de origem SSH, usuários Sudo e sessões Tmux.
-  * **Propagação Recursiva de Alertas:** Anomalias em processos filhos (libs inseguras, erros de rede) sobem como aviso até o processo pai na árvore.
-* **Topologia e Infraestrutura:**
-  * **Topologia de Armazenamento:** Visão hierárquica de Discos -> Partições -> LVM -> Pontos de Montagem, com HCTL.
-  * **Topologia de Rede:** Autodetecção de Gateway, servidores DNS e interfaces.
-* **Relatórios Corporativos:**
-  * Gera **Dashboards HTML** interativos e autocontidos.
-  * **Suporte a Logo:** Embute o logo da sua organização automaticamente.
-  * **Badges Visuais:** Identificação instantânea de `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]`.
-  * **Barra com Estado Ativo:** A barra do relatório destaca a ordenação e o filtro aplicados no momento.
-* **Segurança do Dashboard (opcional):**
-  * **Autenticação HTTP Basic:** Credenciais com hash PBKDF2, funcionando em HTTP e HTTPS.
-  * **HTTPS com certificado autoassinado automático:** Sem PKI manual; certificados próprios são respeitados.
-  * Ambos desligados por padrão (veja a seção "Segurança do Dashboard" abaixo).
+O Sys-Inspector foi construído a partir dessa lacuna: reunir observabilidade de kernel por eBPF, triagem forense com cadeia de custódia verificável, priorização de vulnerabilidades pelo que está em execução e conformidade OpenSCAP em uma única plataforma Linux, atendendo da operação técnica (SRE, SOC e perícia) à visão executiva e de auditoria.
 
-## Requisitos
+## Modelo de detecção em três camadas
 
-* Kernel Linux 4.15+ (5.x+ recomendado para suporte a BTF).
-* Privilégios de root (`sudo`).
-* Python 3.6+.
-* BCC Tools (`python3-bcc`).
-* `iproute2` (para o comando `tc`, necessário apenas para o Chaos Maker).
-* Bibliotecas Python adicionais: `flask`, `cryptography`, `pyyaml`.
+O Sys-Inspector combina três camadas complementares em vez de depender apenas de nomes de binários ou hashes conhecidos:
 
-## Instalação (PyPI)
+1. **Detecção comportamental / por primitiva de kernel (camada principal):** `44` sondas eBPF (`CO-RE`/`BCC`) e `8` detectores modulares observam diretamente a ação no kernel (`memfd_create` + `execveat`, páginas de memória `W+X`, shell reverso por `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, fuga de contêiner por `setns`/`unshare` e PIDs ocultos), independentemente do nome do processo.
+2. **Heurística de risco e correlação:** combina `31` bits de risco (`src/core/risk.py`), contexto de execução (`CONTAINER`, `SSH`, `SUDO`, binário apagado em disco, utilitário renomeado) e regras de correlação entre múltiplos eventos, separando explicitamente fato observado de confiança (`confirmed`, `probable` ou `heuristic`).
+3. **Assinatura e integridade determinística (camada complementar):** regras YARA em arquivos (`src/detections/yara_arquivos.py`), bases OVAL multi-distribuição cruzadas com CISA KEV e EPSS, verificação de integridade de pacotes (`rpmverifyfile`/`dpkg`) e hashes `SHA-256`.
 
-Funciona em qualquer distribuição Linux com Python 3.6+.
+## Princípios arquiteturais
 
-```bash
-    pip install sys-inspector
-```
+- **Observador estritamente passivo (`D-024`):** nenhum bloqueio, encerramento de processo ou remediação automática nos hosts monitorados.
+- **Comunicação *pull-only*:** agentes não abrem nenhuma porta de escuta e nunca acessam a internet.
+- **Nenhum envio de arquivos do servidor aos agentes:** arquivos personalizados (regras YARA locais em `forensics.yara.rules_dir`, datastreams SCAP em `/usr/share/xml/scap/ssg/content/`, `config.yaml`, chaves e certificados) são entregues exclusivamente pelo gerenciador de configuração da organização (RPM/DEB, Ansible, Salt ou Uyuni).
+- **Foco exclusivo em Linux:** construído em Linux e para Linux, preservando profundidade técnica em eBPF CO-RE, `/proc`, `auditd`/`journald`, integridade RPM/`dpkg`, OVAL e OpenSCAP.
 
-## Instalação (RPM / openSUSE)
+## Matriz de distribuições (v2.0.0)
 
-Você pode instalar o **Sys-Inspector** diretamente via `zypper` usando o repositório do openSUSE Build Service.
+O papel **servidor** é empacotado nativamente para SUSE / openSUSE e distribuído universalmente via contêiner OCI (`containers/server/docker-compose.yml` com PostgreSQL 16). O papel **agente** é empacotado em RPM e DEB assinados por GPG no openSUSE Build Service (OBS) para **13 distribuições Linux**:
 
-1. **Adicione o repositório:**
+- **SUSE / openSUSE:** openSUSE Leap `15.6` (CO-RE), openSUSE Leap `15.3` (BCC), SLES `15 SP6`, SLES `15 SP7`, SLES `16.0`, SLES `16.1`.
+- **Família Red Hat e derivados:** Rocky Linux `9.9`, Oracle Linux `9.5` (UEK7), AlmaLinux `10.3`, Fedora `45`, Amazon Linux `2023`.
+- **Debian / Ubuntu (`packaging/obs/`):** Debian `13.8`, Ubuntu `24.04.3 LTS`.
+
+## Canais de instalação (v2.0.0)
+
+O Sys-Inspector é distribuído em cinco canais gratuitos:
+
+| Canal | Papel | Comando e conferência de integridade |
+| --- | --- | --- |
+| **OBS (RPM / DEB, assinado GPG)** | Servidor (SUSE/openSUSE) e Agente (13 distros Linux) | `zypper` / `dnf` / `apt-get`; conferir assinatura do RPM instalado com `rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent` (Key ID `9f8d1ac9e2beeabc`) |
+| **Contêineres OCI (`ghcr.io` e `docker.io`)** | Servidor + PostgreSQL 16 e Agente (CO-RE) | `podman` (incluindo *rootless* e rótulo `:Z` em SELinux) ou `docker` com `ghcr.io/mariosergiosl/sys-inspector-server:2.0.0` / `docker.io/mariosergiosl/sys-inspector-server:2.0.0` |
+| **GitHub Releases** | Tarball, `SHA256SUMS`, `SHA256SUMS.asc`, SBOM e PDFs | Conferir com `sha256sum -c SHA256SUMS` e `gpg --verify SHA256SUMS.asc SHA256SUMS` |
+| **PyPI** | CLI / Python 3.6 a 3.14 | `pip install sys-inspector` |
+| **Laboratório descartável (Vagrant)** | 2 VMs (`si-server` + `si-agent`) | `cd examples/lab-vagrant && vagrant up` |
+
+## Início rápido
 
 ```bash
-    zypper addrepo https://download.opensuse.org/repositories/home:mariosergiosl:sys-inspector/15.6/home:mariosergiosl:sys-inspector.repo
+# Captura pontual local (sem servidor)
+sudo sys-inspector --mode daemon --once
+
+# Inicializar e subir o servidor central
+sudo sys-inspector init-server
+sudo sys-inspector --mode server
+
+# Inicializar e subir o agente apontando para o servidor
+sudo sys-inspector init-agent --server https://<IP_DO_SERVIDOR>:8080
+sudo sys-inspector --mode daemon
 ```
 
-2. **Atualize e aceite a chave GPG:**
-Durante a atualização, será solicitada a confiança na chave GPG do repositório.
+## Suíte oficial de documentação (v2.0.0)
 
-**Fingerprint:** 7CF0 5795 053C F397 8E00 948E 9F8D 1AC9 E2BE EABC
+| Documento | Português | English |
+| --- | --- | --- |
+| Guia de Início Rápido | [docs/pt-BR/inicio-rapido.md](docs/pt-BR/inicio-rapido.md) | [docs/en/quick-start.md](docs/en/quick-start.md) |
+| Manual de Instalação, Configuração e Operação | [docs/pt-BR/manual-instalacao-configuracao.md](docs/pt-BR/manual-instalacao-configuracao.md) | [docs/en/installation-configuration-guide.md](docs/en/installation-configuration-guide.md) |
+| Manual do Analista e da Interface Web | [docs/pt-BR/interface-do-relatorio.md](docs/pt-BR/interface-do-relatorio.md) | [docs/en/report-interface.md](docs/en/report-interface.md) |
+| Dossiê de Arquitetura, Segurança e Modelo de Ameaças | [docs/pt-BR/seguranca-e-auditoria.md](docs/pt-BR/seguranca-e-auditoria.md) | [docs/en/security-and-auditing.md](docs/en/security-and-auditing.md) |
+| Metodologia Forense, Captura e Cadeia de Custódia | [docs/pt-BR/metodologia-forense-e-captura.md](docs/pt-BR/metodologia-forense-e-captura.md) | [docs/en/forensic-methodology-and-capture.md](docs/en/forensic-methodology-and-capture.md) |
+| Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades | [docs/pt-BR/conformidade-normas.md](docs/pt-BR/conformidade-normas.md) | [docs/en/standards-compliance.md](docs/en/standards-compliance.md) |
+| Referência de API Pública e Integrações SIEM/SOAR | [docs/pt-BR/api-e-integracoes.md](docs/pt-BR/api-e-integracoes.md) | [docs/en/api-and-integrations.md](docs/en/api-and-integrations.md) |
+| Catálogo Público de Decisões de Arquitetura (ADR) | [docs/pt-BR/decisoes-de-arquitetura.md](docs/pt-BR/decisoes-de-arquitetura.md) | [docs/en/architecture-decisions.md](docs/en/architecture-decisions.md) |
+| Guia de Equipes de Segurança, Papéis e Casos de Uso | [docs/pt-BR/equipes-e-casos-de-uso.md](docs/pt-BR/equipes-e-casos-de-uso.md) | [docs/en/teams-and-use-cases.md](docs/en/teams-and-use-cases.md) |
+| Guia de Infraestrutura, Rede, Diretórios e Dimensionamento | [docs/pt-BR/infraestrutura-requisitos-e-dimensionamento.md](docs/pt-BR/infraestrutura-requisitos-e-dimensionamento.md) | [docs/en/infrastructure-requirements-and-sizing.md](docs/en/infrastructure-requirements-and-sizing.md) |
+| Catálogo e Arquitetura do Motor de Relatórios | [docs/pt-BR/motor-de-relatorios.md](docs/pt-BR/motor-de-relatorios.md) | [docs/en/reporting-engine.md](docs/en/reporting-engine.md) |
+| Manual do Operador e Playbooks de Ataque | [docs/pt-BR/manual-do-operador.md](docs/pt-BR/manual-do-operador.md) | [docs/en/operator-manual.md](docs/en/operator-manual.md) |
+| Referência Completa de Configuração e CLI | [docs/pt-BR/referencia-configuracao-e-cli.md](docs/pt-BR/referencia-configuracao-e-cli.md) | [docs/en/configuration-and-cli-reference.md](docs/en/configuration-and-cli-reference.md) |
 
-```bash
-    zypper refresh
-    # Digite 'a' para confiar sempre quando solicitado.
-```
+## Licença, governança e suporte comercial
 
-3. **Instale o pacote:**
-
-```bash
-    zypper install sys-inspector
-```
-
-4. **Execute:**
-Uma vez instalado, o comando fica disponível globalmente:
-
-```bash
-    sys-inspector
-```
-
-## Telas
-
-![Tela de Hosts](docs/Capturas/01_hosts/hosts.jpg)
-
-![Calendário de Capturas / Coletas, um dia](docs/Capturas/03_capturas_coletas/dia_horas_e_lista.jpg)
-
-![Relatório, achado com o encaminhamento para análise](docs/Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
-
-Todas as telas, com o texto de cada tooltip, estão em [docs/Capturas](docs/Capturas/README.md).
-
-## Uso
-
-O Sys-Inspector é orquestrado pelo ponto de entrada `main.py` (ou globalmente como `sys-inspector`). Ele suporta vários modos de execução.
-
-A ferramenta tem um caminho só: um **agente** que captura e um **servidor** que
-coleta e renderiza. Para uma máquina só, instale os dois no mesmo host.
-
-### 1. Servidor (dashboard)
-
-Recebe as capturas dos agentes e serve o dashboard dos hosts.
-
-```bash
-    sudo sys-inspector --mode server
-    # Acesse o dashboard em https://localhost:8080
-    # TLS vem ligado; um par autoassinado e gerado na primeira subida,
-    # entao o navegador avisa do emissor desconhecido.
-```
-
-### 2. Agente (coletor)
-
-Captura, cifra, guarda e entrega ao servidor configurado em `daemon.server_ip`.
-
-```bash
-    sudo sys-inspector --mode daemon
-```
-
-### 3. Execução pontual (sem servidor)
-
-Um único ciclo de captura, guardado localmente. É a forma mais curta de
-experimentar a ferramenta: sem troca de chaves, sem token, sem segundo processo.
-
-```bash
-    sudo sys-inspector --mode daemon --once
-```
-
-### 4. Logo Personalizado
-
-Para incluir o logo da sua empresa no cabeçalho do relatório, basta colocar um arquivo PNG no caminho:
-
-```bash
-    /etc/sys-inspector/logo.png
-```
-
-A aplicação detecta, redimensiona (altura máxima de 40px), codifica em Base64 e embute no HTML automaticamente.
-
-## Segurança do Dashboard (Autenticação e HTTPS)
-
-Ambos são **opcionais e desligados por padrão**, então instalações existentes não são afetadas. Configure na seção `network` do `conf/config.yaml` (ou `/etc/sys-inspector/config.yaml`).
-
-### Autenticação HTTP Basic
-
-1. Gere o hash da senha (rode na máquina que serve o dashboard, para o hash bater com a versão do `werkzeug` dela):
-
-```bash
-    python3 tools/gen_password.py
-```
-
-2. Cole o resultado no `config.yaml` e habilite:
-
-```yaml
-    network:
-      auth:
-        enabled: true
-        username: "admin"
-        password_hash: "pbkdf2:sha256:..."
-```
-
-A autenticação funciona em HTTP e HTTPS. Se habilitada sem hash, o servidor falha fechado e rejeita todas as requisições.
-
-### HTTPS (TLS)
-
-Habilite o TLS no `config.yaml`. Se o certificado/chave abaixo faltarem, um par autoassinado é gerado automaticamente na primeira execução (o navegador avisará sobre o emissor desconhecido, o que é esperado):
-
-```yaml
-    network:
-      tls_enabled: true
-      ssl_cert: "/etc/sys-inspector/server_cert.pem"
-      ssl_key: "/etc/sys-inspector/server_key.pem"
-```
-
-Para usar sua própria PKI, coloque o certificado e a chave nos caminhos configurados e eles serão usados no lugar de gerar um novo.
-
-Veja [docs/pt-BR/seguranca_dashboard.md](docs/pt-BR/seguranca_dashboard.md) para detalhes.
-
-## Chaos Engineering (Ferramenta de Teste)
-
-Incluído em `tools/chaos_maker.sh` há uma ferramenta de teste de estresse feita para validar as capacidades de detecção do inspetor.
-
-**AVISO: NÃO EXECUTE EM SISTEMAS DE PRODUÇÃO.**
-Este script usa `tc` (Traffic Control) para degradar propositalmente a qualidade da rede (perda de pacotes/latência) e consome recursos de CPU/Disco.
-
-### Capacidades
-
-* **Degradação de Rede:** Injeta latência e perda de pacotes para disparar alertas `[NET ERR]` no relatório.
-* **Anomalias de Processo:** Esconde processos em `/dev/shm` para disparar alertas `[WARN]`.
-* **Carga de Bibliotecas Inseguras:** Força o carregamento de bibliotecas de `/tmp` para disparar alertas `[UNSAFE]`.
-* **Estresse de Disco:** Gera alto throughput de I/O para testar a contabilização.
-
-### Como Executar
-
-```bash
-    sudo ./tools/chaos_maker.sh
-```
-
-Para parar: pressione Ctrl+C. O script captura o sinal e limpa automaticamente as regras de rede (tc qdisc del) e os arquivos temporários.
-
-### Estrutura do Projeto
-
-```bash
-    ├── conf/                  # Configuração e Chaves Criptográficas
-    ├── data/                  # Persistência SQLite e IDs de Agente
-    ├── docs/                  # Documentação narrativa (docs/en, docs/pt-BR)
-    ├── scripts/               # Auxiliares de desenvolvimento (formatação, venv, testes)
-    ├── src/
-    │   ├── collectors/        # Engine eBPF e Construtores da Árvore de Processos
-    │   ├── controllers/       # Agente (daemon) e servidor
-    │   ├── core/              # Lógica de Banco de Dados e Criptografia
-    │   ├── exporters/         # HTML e Web Assets
-    │   ├── probes/            # Código-fonte C do eBPF
-    │   ├── storage/           # Interface e handlers de armazenamento
-    │   └── utils/             # Carregadores de configuração
-    ├── tests/                 # Suíte de testes automatizados (pytest)
-    ├── tools/                 # Ferramentas operacionais (chaos_maker, setup_env, geração de chaves/senha)
-    └── main.py                # Ponto de Entrada Unificado
-```
-
-## Licença
-
-O Sys-Inspector é software livre distribuído sob a **GNU Affero General Public
-License v3.0 only (AGPL-3.0-only)**. O texto completo está em [LICENSE.md](LICENSE.md).
-
-A AGPL foi escolhida porque o Sys-Inspector pode ser operado como serviço de rede
-(servidor multiagente e painel web). Quem executar uma versão modificada e
-disponibilizá-la a usuários pela rede precisa oferecer a esses usuários o código
-correspondente da versão modificada.
-
-A licença cobre apenas o código-fonte. **"Sys-Inspector" e seu logotipo são
-marcas** e não são licenciados junto com o código; veja [TRADEMARK.md](TRADEMARK.md)
-e [NOTICE](NOTICE).
+- **Licença de código aberto:** `AGPL-3.0-only` para o núcleo da `v2.0.0` (`GPL-2.0-only OR AGPL-3.0-only` para as sondas eBPF de kernel).
+- **Governança:** contribuições exigem aceite de `CLA.md`; diretrizes de marca constam em `TRADEMARK.md`; relatos privados de vulnerabilidade seguem `SECURITY.md`.
+- **Open Core (próximas versões):** módulos corporativos opcionais de grande escala (alta disponibilidade multi-nó, multi-tenancy e conectores bidirecionais) seguem modelo Open Core / licença comercial, mantendo o núcleo da `v2.0.0` aberto sob `AGPL-3.0-only`.
+- **Contato oficial:** `sys-inspector@nordico.club` (suporte, licenciamento comercial e relatos de segurança).

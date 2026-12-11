@@ -1,292 +1,147 @@
-# The report and the Manager screen
+# Analyst and Web Interface Manual
 
-> How to operate the tool's two screens, and why each control exists.
->
-> This document covers what version 1.1.0 changed in the interface. It does not
-> repeat what each finding means (that is in the report itself, as tooltips) nor
-> the architecture (see `docs/en/`).
-
-## 1. Manager screen (the hosts)
-
-![Manager screen](../Capturas/01_hosts/hosts.jpg)
-
-The first screen: one row per agent.
-
-### 1.1 Host identity
-
-**HOSTNAME / UUID**, **IP** and **FQDN** identify the machine. The UUID is stable
-and survives a change of name or address, so it is what ties one host's captures
-together over time.
-
-From 1.1.0, **IP and FQDN show every value**, not just the primary one. The first
-address is the one used on the route to the server, which is what the server
-actually sees; the others appear below it, smaller. The same applies to names:
-`/etc/hosts` aliases and reverse DNS come in as extra lines.
-
-**Why it matters:** the same host shows up under different names in different
-systems (inventory, ticket, firewall). Showing one name hides half of what ties
-the machine to the report.
-
-### 1.2 Severity
-
-One cell with the four counters side by side: Critical, High, Medium and Low from
-the **latest capture**. Zero stays visible, only dimmed. A counter that
-disappears leaves the operator unable to tell zero from a screen that stopped
-reporting.
-
-### 1.3 The "Agent: presence and rhythm" block
-
-Four columns under one label, because they answer one question:
-
-| Column | Answers |
-|---|---|
-| **Last Seen** | when the last capture arrived, local time and UTC |
-| **Next / cadence** | when the next one is expected, from the agent's own cycle |
-| **Uptime** | how long the host has been up, and how long the agent has collected |
-| **Agent status** | whether the agent spoke to the server within the expected interval, and how long ago |
-
-The status is the **agent's**, not the host's. A host can be up with the agent
-mute, and that is precisely the interesting case: so the column says "agent
-active" or "agent silent", not just a colour.
-
-### 1.4 Action column
-
-Five icons: open the report, previous captures, request a capture now, test
-scenario (lab only) and restart the agent. Beside them, that agent's command
-queue count, clickable.
-
-Below the icons, the state of the last command, in stages.
-
-### 1.5 Resizable columns
-
-Every column has a **draggable divider** on the right edge of its title. The mark
-highlights on hover and the cursor changes to the resize cursor.
-
-### 1.6 Calendars: Timeline and Captures / Collections
-
-![Timeline calendar](../Capturas/02_linha_do_tempo/calendario_todos_os_hosts.jpg)
-
-![Captures / Collections, one day](../Capturas/03_capturas_coletas/dia_horas_e_lista.jpg)
-
-Two buttons in the navigation bar open month calendars, and the same two buttons
-exist inside every host (in the report bar), already filtered to it. Above the
-month, a selector switches between all hosts and each host.
-
-Both use the same colours: the day border takes the colour of the highest
-severity, and the strip shows the composition by severity (C critical, A high,
-M medium, B low). Info is left out: it is inventory and appears in every capture.
-
-**Timeline** ("Linha do tempo") opens on the calendar of **findings and
-discoveries**. Each day shows the distinct findings (the same finding on the same
-host counts once per day), how many are new (the first time that host shows that
-finding) and how many other events happened. Clicking a day opens the list of
-that day's events, the same list as before, with the sequence reading on top; a
-reading repeated on every capture appears once, with "seen N times". The day list
-has on top the same 24-hour strip as the other calendar, counting the distinct
-findings of each hour; clicking an hour narrows the list, and type filters keep
-the day and hour. The same event repeated on every capture (same type, host,
-subject, severity and PID) takes a single row, at its first occurrence, with
-"visto N vezes, de HH:MM:SS a HH:MM:SS" (seen N times, from ... to ...);
-clicking it lists the times, each one leading to the capture it came from.
-The window buttons (15min, 1h, 6h, 24h) still lead to the
-recent list.
-
-**Captures / Collections** ("Capturas / Coletas") counts captures per day.
-Capturing is the agent obtaining data from the host; collecting is the server
-receiving what was captured, and the gap between the two moments is the
-collection delay. Day marks: Δ for captures whose composition changed against the
-previous capture of the same host, ≠ for captures whose total departs from the
-host's usual value (the most common one in its latest captures, up to twelve
-within the previous 24 hours, leaving out test scenario captures and needing at
-least three to compare), and ⚠ for gaps, intervals with no capture much longer
-than the host's recent typical interval. Counting captures rather than hours
-lets a new state become the usual one within a few captures whatever the
-cadence; and when the cadence changes (switching to idle mode, for example),
-only the first captures at the new cadence are marked as gaps. In the all-hosts view, the day says how many hosts
-have something to look at. The three marks only look at Medium-or-above findings:
-Low ones vary with the host's normal activity and, if they counted, almost every
-capture would be marked. They stay in the strip and, in a group, appear as a
-range ("Low from 4 to 23"). Every piece of the strip and every mark says in words
-what it counts on hover, and the "?" next to the legend, the hours and the Marks
-column explains how to read them. In the list, the Marks column gives the detail:
-what changed ("Critical 2->3"), what the host's usual value is and how long the
-gap lasted.
-
-Clicking a day shows a 24-hour strip with the number of captures per hour, in the
-same colours; clicking an hour narrows the list. In the list, identical
-consecutive captures collapse into one line ("N identical captures", first to last
-time), which opens on demand; a capture that changed, or that follows a gap,
-always starts a new group. Each capture links to its report and to its event
-list.
-
-## 2. Report (per agent)
-
-![Report, Findings tab](../Capturas/07_relatorio/achados.jpg)
-
-### 2.1 Top bar
-
-**Manager** button (back to the host list), the stamp of when the capture was taken
-and how old it is, navigation between captures, the download button, and the
-same commands as the previous screen for that agent.
-
-**Navigation between captures.** Four controls: previous capture (older), next
-(more recent), jump to the latest, and the current position as "capture N of M".
-The count is chronological, oldest to newest, which is how a timeline reads; the
-database returns them the other way round.
-
-An arrow with nowhere to go stays **visible and dimmed** rather than
-disappearing. The edge of the collection is information: an arrow that vanishes
-changes the width of the bar and leaves the reader unsure whether they reached
-the end or the screen broke. With a single capture there are no arrows, but the
-count is still stated, because "capture 1 of 1" is also an answer.
-
-**Capture type.** Next to the count, a badge says what kind of capture is on
-screen: "completa" (the agent's normal cycle), "cenario de teste" (test
-scenario, highlighted) or "ociosa" (idle-mode heartbeat). Each arrow's tooltip
-says what kind of capture it leads to, so you can decide before clicking. A
-capture is a test scenario capture when the agent saw `chaos_maker.sh` running
-during it, whether the scenario was started from the button or by hand: its
-findings were planted on purpose. A capture stored before the type existed shows
-"tipo nao registrado" (type not recorded) and is not presumed complete.
-
-**Downloading the report.** The floppy icon delivers the report as a **file**,
-named `sys-inspector_<host>_<YYYYMMDD-HHMMSS>.html`. The timestamp in the name is
-the **collection** time, not the download time: whoever receives the exhibit
-needs to know which moment it describes without opening it.
-
-Three properties matter:
-
-- **It is always the complete version.** An exhibit whose content changed
-  depending on who clicked could not be attached to any case.
-- **It is the same build as the screen.** File and page come from one code path,
-  so the attached exhibit is the exhibit that was read.
-- **It carries no navigation bar.** That bar points at a server the reader of the
-  case file cannot reach, and a dead button in a forensic document is worse than
-  no button.
-
-The download is also on the **History** screen, in its own column, so any
-capture can be downloaded without opening it first.
-
-The report lives on the **server**, not on the agent. This is not convenience:
-an agent writing to the inspected host would contaminate the target, the agent
-encrypts with the public key and **cannot read** what it collected, and the agent
-has no web server, only outbound calls, so a download would mean opening a port
-on the most privileged process in the fleet.
-
-### 2.2 Show / hide inventory
-
-The three top blocks (System, Storage Topology, Network Topology) collapse with
-the **SHOW INVENTORY / HIDE INVENTORY** control.
-
-**Why it exists:** those blocks take half the usable height and barely change
-during an analysis, while the process tree, which is where the work happens, was
-squeezed. The state is remembered by the browser, so someone working in the tree
-does not have to collapse it on every report they open.
-
-### 2.3 Tabs
-
-![Finding with the referral for analysis](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
-
-**Findings** (what is wrong), **Processes** (who executes) and **ATT&CK** (which
-technique). The "HOW TO READ" strip suggests that order.
-
-A finding that concerns a process carries a **View process** button, which jumps
-to it in the tree and highlights it. This happens in two cases: when the finding
-**names the PID** (writable-and-executable memory, hidden process, thread count
-divergence) and when the **reported path** is being executed by some captured
-process.
-
-If the process is no longer in the capture, the screen **says so** and suggests
-looking in the agent's history, instead of simply not reacting. Absence is an
-answer.
-
-A finding that is not about a process (a kernel module, a file, a fleet-wide
-pattern) still carries **no** button, and that absence informs as well: there is
-no process to go to.
-
-### 2.4 Process tree
-
-![Process tree](../Capturas/07_relatorio/processos_arvore.jpg)
-
-- **Its own scrolling**: the tree scrolls inside its own box, in both axes, and
-  the column header travels with it. The page itself does not scroll.
-- **Resizable columns**: the same draggable divider as the Manager screen.
-- **COMMAND TREE wraps to three lines**, so the argument at the end of a command
-  line is not hidden behind an ellipsis. That is often where the path the binary
-  was launched from lives.
-- **ALERTS uses two lines** when there are many signals.
-
-### 2.5 Process detail panel
-
-![Process detail](../Capturas/07_relatorio/processo_detalhe.jpg)
-
-Clicking a row opens the detail. **Every block always appears**, even with no
-data:
-
-| Block | When empty, it says |
-|---|---|
-| Executable Provenance | "no binary on disk (kernel process, or unreadable path)" |
-| Process Ancestry | "no ancestor captured in this window" |
-| Probe Signals | each field with "nada encontrado" (nothing found), or "not captured" |
-| Security Forensics | "no security reason fired for this process" |
-
-**Why the tool insists on this (decision D-020):** an omitted field makes the
-reader infer, and the two possible inferences lead to opposite places: "the host
-did not have it" versus "the tool did not look". The second invalidates any
-conclusion drawn from the absence. So every field appears, in one of three
-states:
-
-- **a value**: collection looked and found it;
-- **"nada encontrado"** (nothing found): looked and found nothing. The absence here is an
-  observation, not a failure;
-- **"not captured"**: this capture did not produce the field, which usually
-  happens with a report generated by an agent older than the version that started
-  collecting it. Nothing can be concluded from that absence.
-
-### 2.6 Filters and badges
-
-**The network failure badge counts the subtree.** The number next to ❌ sums TCP
-retransmits and dropped packets **for this process and every descendant of it**,
-including branches that have not been expanded. That is why a parent's badge can
-be larger than the sum of the children visible on screen.
-
-The detail panel shows both readings side by side, "Deste processo" (this
-process) and "Com os descendentes" (with descendants), and states the total the
-badge displays. Without those labels, a parent with badge 7 and detail 0 looked
-like a counting error, when it was simply the parent having no drops of its own.
-
-Each detected signal becomes a badge with its own icon in the tree, and the
-FILTERS bar has one button per signal. **Every signal has a unique icon** and a
-test enforces it: two signals drawn the same way are one signal to whoever reads
-the screen, and a forensic report cannot have two different facts looking
-identical.
-
-**A filter with no results answers.** A filter matching no process writes on
-screen how many processes were examined and that the absence is the answer,
-instead of just emptying the tree. From the screen, "no results" and "broken"
-used to be indistinguishable, and it was that ambiguity that got a correct
-filter reported as a defect.
-
-The notice sits in the document flow and stays until the filter changes, because
-it describes the **current state** of the screen and not a passing event.
-
-## 3. Known interface limitations
-
-Recorded so their absence is not read as oversight.
-
-**Resolved in 1.2.0.** The four limitations listed here up to 1.1.0 are gone: the
-report has a download again, the **View process** button now appears on every
-finding that concerns a process, navigation between captures moved into the
-report bar, and a filter with no results now gives feedback. The record stays
-here because it told the truth about the previous version, and an erased history
-of limitations is no use to anyone reading an older report.
-
-**Still open:**
-
-- the comparison between two captures shows processes that **appeared** and not
-  those that **disappeared**, which are often the more interesting ones;
-- the **capture-level custody record** is not shown in the report. The report
-  shows custody per finding, what was preserved of that object, but the record
-  for the capture itself, with its digest, its link to the previous capture, the
-  signature and the fingerprint of the signing key, lives only in the database.
-  Whoever reads the exhibit does not see it.
+> Complete operational guide to the Sys-Inspector `v2.0.0` web dashboard screens, covering unified navigation, internationalization (`pt-BR` and `en-US`), WCAG 2.2 AA accessibility, host triage, tabbed forensic report reading, timeline, capture comparison, OpenSCAP compliance, cryptographic custody, reporting engine, and administration.
+
+**Language / Idioma:** English | [Português](../pt-BR/interface-do-relatorio.md)
+
+> **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
+
+| Field | Value |
+| --- | --- |
+| Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
+| Author | Mario Luz |
+| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
+| Document version | `2.0` |
+| Date | 2026-12-08 |
+| Status | Under review (`v2.0.0`) |
+
+## Revision History
+
+| Version | Date | Author | Changes |
+| --- | --- | --- | --- |
+| 2.0 | 2026-12-08 | Mario Luz | Initial Analyst and Web Interface Manual synchronized with `v2.0.0` (`a887d8a`), including unified top bar (`estilo_comum.py`), WCAG 2.2 AA, full i18n (`pt-BR`/`en-US`), `/custodia`, `/relatorios`, `/saude`, `/fontes`, `/retencao`, the OpenSCAP Compliance view, and explicit placeholders for `v2.0.0` screenshots. |
+
+## Related Documents
+
+The table below points to the technical details underlying the information shown in the web interface.
+
+| Document | Relationship to this manual |
+| --- | --- |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Explains the origin of the 31 risk bits, the 8 detection modules, confidence/custody levels, and signature/TSA verification. |
+| [Standards, Frameworks, and Vulnerability Coverage Matrix](standards-compliance.md) | Details OVAL/EPSS/KEV prioritization rules, the four regulatory mapping states, and compliance boundaries. |
+| [Reporting Engine Catalog and Architecture](reporting-engine.md) | Complete catalog of the 28 items accessible at `/relatorios` and via `--report`. |
+| [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) | Shows how each team uses these screens in the operational cycle. |
+
+---
+
+## Table of Contents
+
+1. [Access, Language (`pt-BR` / `en-US`), WCAG 2.2 AA Accessibility, and Top Bar](#1-access-language-pt-br--en-us-wcag-22-aa-accessibility-and-top-bar)
+2. [Main Hosts Screen (Manager)](#2-main-hosts-screen-manager)
+3. [Host Report (`/agent/<uuid>`) and Reading Contract](#3-host-report-agentuuid-and-reading-contract)
+4. [Executive View (`/executivo/<uuid>`), 3-Layer View (`/normas/<uuid>`), and Packages/SBOM (`/pacotes/<uuid>`)](#4-executive-view-executivouuid-3-layer-view-normasuuid-and-packagessbom-pacotesuuid)
+5. [Timeline (`/timeline`), Calendar (`/calendario`), History (`/history/<uuid>`), and Diff (`/diff/`)](#5-timeline-timeline-calendar-calendario-history-historyuuid-and-diff-diff)
+6. [OpenSCAP Compliance, Custody (`/custodia`), and Reporting Engine (`/relatorios`)](#6-openscap-compliance-custody-custodia-and-reporting-engine-relatorios)
+7. [Operational and Administrative Screens (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)](#7-operational-and-administrative-screens-saude-fontes-retencao-log-conta-admin)
+8. [v2.0.0 Screenshot Capture Plan](#8-v200-screenshot-capture-plan)
+
+---
+
+## 1. Access, Language (`pt-BR` / `en-US`), WCAG 2.2 AA Accessibility, and Top Bar
+
+Dashboard access always happens over HTTPS with mandatory login at `/login` (local user with strong password `>= 12` characters and optional TOTP second factor, or corporate OIDC login button). Every server page shares a common stylesheet and unified top bar (`src/exporters/estilo_comum.py`), with three cross-cutting guarantees introduced in `v2.0.0`:
+
+- **Full internationalization (`PT` / `EN`):** all labels, menus, alerts, auxiliary screens, and the host report come from a single catalog in `pt-BR` and `en-US` (switchable via the `PT`/`EN` selector in the top bar, `si_lang` cookie, `?lang=` query parameter, or `Accept-Language` header). Data collected from hosts is never translated, and CSV/JSON exports preserve raw values.
+- **WCAG 2.2 AA accessibility:** minimum `4.5:1` contrast checked by automated tests across all literal colors and CSS variables (`var(--...)`) in `src/`, keyboard navigation, and closing help tooltips with the `Escape` key.
+- **Three explicit states per data item ([D-020](architecture-decisions.md#5-d-020-every-field-always-visible-in-three-explicit-states)):** no table cell displays an empty dash; every field states the observed value, `"nada encontrado"` (nothing found), or the reason for absence (`"nao capturado"`, `"sem captura"`, `"sem base"`).
+
+> **[PENDING SCREENSHOT v2.0.0: 01_login_e_barra_superior]** insert screenshot of the centered `/login` screen (with TOTP/OIDC options) and the unified top bar with the `PT`/`EN` switcher.
+
+---
+
+## 2. Main Hosts Screen (Manager)
+
+The root route (`/`) lists all known agents with text filters, tags (`ambiente`, `criticidade`, `dono`), alert state, an option to hide inactive agents, and clickable column sorting. Key operational features include:
+
+- **Collapse/expand all hosts:** a single arrow next to `Hostname / UUID` toggles between compact view (one row per host with full severity badges) and detailed view.
+- **Context badges:** show the active eBPF engine (`CO-RE` or `BCC`), container execution (`SI_EM_CONTEINER=1`), last contact status, and maximum observed severity (only `Medium` or higher findings trigger an alert).
+- **Command queue and actions:** allows queuing the five closed commands (`collect`, `scap`, `cadence`, `restart`, and `chaos` according to RBAC role), with a warning before queuing for a silent agent, step-by-step progress (*stepper*), and individual or batch cancellation.
+
+> **[PENDING SCREENSHOT v2.0.0: 02_hosts_manager]** insert screenshot of the `/` (Hosts) screen showing filters, tags, container badge, sort arrows, and command queue.
+
+---
+
+## 3. Host Report (`/agent/<uuid>`) and Reading Contract
+
+When opening a host, the navigation bar lets the analyst switch between previous, next, and latest captures (`capture N of M`), displaying the capture type (`completa`, `cenario de teste`, or `ociosa`) and the download button for the **standalone HTML report** (produced without the navigation bar for offline forensic archiving).
+
+The report structures the investigation into dedicated tabs and follows the reading strip **Findings -> Processes -> ATT&CK**:
+
+1. **Findings:** list ordered by severity (`Critical` to `Info`), each item carrying a confidence badge (`confirmed`, `probable`, `heuristic`), custody level (`none`, `metadata`, `hash`, `full`), bidirectional pivot to the process in the tree, pivot to the MITRE ATT&CK technique, and an **Analysis referral** block (`referral`) when the finding requires benchtop collection.
+2. **Process Tree:** resizable columns, sticky header with two-axis scrolling, recursive alert propagation from children to ancestors, `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]` badges, and a detailed panel decoding the 31 risk bits.
+3. **Vulnerabilities (OVAL):** cross-references installed packages against multi-distribution OVAL feeds, CVSS v3.1/v4.0 (with vector tooltip), EPSS, and CISA KEV, grouped by contextual priority (`imediata`, `alta`, `planejar`, `conferir`), highlighting `em_uso`, `escuta` listening ports, and `copias_apagadas` (services requiring restart).
+4. **Collection and Custody:** displays the 8 measured requirements (`standards.py`), `rsa-pss-sha256` signature status verified against `agent_signing_keys`, RFC 3161 timestamp status (`custody.tsa`), clock offset (`clock_offset`), and individual outcomes for each collector and detection module.
+5. **Controls and Standards:** lists MITRE D3FEND countermeasures (with official names), direct controls (NIST SP 800-53r5, CIS v8.1.2), indirect mappings via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022, PCI DSS), and dedicated **LGPD** and **GDPR** sections.
+
+> **[PENDING SCREENSHOT v2.0.0: 03_relatorio_host_abas]** insert screenshots of `/agent/<uuid>` highlighting the Findings tab (with Analysis referral), the process tree, and the Collection and Custody tab with verified signature and TSA.
+
+---
+
+## 4. Executive View (`/executivo/<uuid>`), 3-Layer View (`/normas/<uuid>`), and Packages/SBOM (`/pacotes/<uuid>`)
+
+Three complementary per-host pages serve specific audiences without requiring navigation through the full process tree:
+
+- **Executive View (`/executivo/<uuid>`):** management summary of a capture in clear language for fast decision-making.
+- **3-Layer View (`/normas/<uuid>`, `src/exporters/visao_tres_camadas.py`):** combines observed behavior (MITRE ATT&CK/D3FEND), execution-prioritized vulnerabilities (OVAL/EPSS/KEV), and host **OpenSCAP** compliance results on a single page.
+- **Packages and SBOM (`/pacotes/<uuid>` and `/sbom/<uuid>`):** displays the complete package inventory (RPM or `dpkg`), versions, signatures, and associated processes, offering direct SBOM download in **CycloneDX 1.5** and **SPDX 2.3** JSON.
+
+> **[PENDING SCREENSHOT v2.0.0: 04_visao_tres_camadas_e_pacotes]** insert screenshots of `/normas/<uuid>` (including the integrated OpenSCAP block) and `/pacotes/<uuid>` with SBOM download buttons.
+
+---
+
+## 5. Timeline (`/timeline`), Calendar (`/calendario`), History (`/history/<uuid>`), and Diff (`/diff/`)
+
+For temporal investigation and threat hunting across multiple servers:
+
+- **Timeline (`/timeline`):** paginated stream consolidating events and findings across all hosts (including `journald`/`auditd` logs from the window when enabled), ordered by `clock_offset`-corrected timestamp and displaying two timestamps per fact.
+- **Calendar (`/calendario`):** global and per-host monthly view with a 24-hour strip per day, grouping consecutive identical captures, with a clear legend of colors and markers.
+- **History (`/history/<uuid>`) and Diff (`/diff/`):** compares two complete captures from the same host, highlighting new or terminated processes, new persistence mechanisms, kernel module changes, and added or resolved findings.
+
+> **[PENDING SCREENSHOT v2.0.0: 05_timeline_calendario_diff]** insert screenshots of the paginated timeline, the per-host calendar, and the `/diff/` comparison view.
+
+---
+
+## 6. OpenSCAP Compliance, Custody (`/custodia`), and Reporting Engine (`/relatorios`)
+
+Three central screens consolidated in `v2.0.0` serve auditing, digital forensics, and governance:
+
+- **OpenSCAP Compliance (on the host page):** displays a visual summary of rules (`pass`, `fail`, `notapplicable`), table of failed rules, XCCDF profile selector, compact drift calculation between runs (`ScapStore`), a clear warning when the host's SCAP content belongs to another OS version, and download buttons for remediation scripts (`bash`/`ansible`, named with host, date, and UUID, never executed by the tool).
+- **Custody (`/custodia`):** presents the consolidated chain-of-custody status per host (`GENESIS`, `previous_digest` links, `rsa-pss-sha256` signature integrity against `agent_signing_keys`, pending keys or `key_mismatch` flags, and RFC 3161 timestamp status).
+- **Reporting Engine (`/relatorios`):** interactive catalog of the **28 reports** grouped by purpose (Management, GRC, SOC, Vulnerabilities, Operations, Forensics, and Exchange), with filters by agent, tags (`ambiente`, `criticidade`, `dono`), time range (`desde`/`ate`), and SCAP profile, generating output in **HTML**, **CSV**, **JSON**, or exchange attachments (**STIX 2.1**, **OCSF 1.1**, **CASE/UCO**).
+
+> **[PENDING SCREENSHOT v2.0.0: 06_conformidade_custodia_relatorios]** insert screenshots of the OpenSCAP Compliance view, `/custodia`, and `/relatorios`.
+
+---
+
+## 7. Operational and Administrative Screens (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)
+
+The table below summarizes the auxiliary operational and administrative screens, respecting the authenticated user's RBAC role.
+
+| Route | Minimum role | Operational purpose |
+| --- | :---: | --- |
+| `/saude` | `auditor` | Server health, last agent contact in columns, ingestion queue, SIEM drop metrics (`siem_events_dropped_total`), and link to `/metrics`. |
+| `/fontes` | `auditor` | Status, dates, item counts, and disk paths of vulnerability (`vuln/`) and control (`controles/`) databases. |
+| `/log` | `auditor` | Auditable history of the command queue with state filtering directly in the database. |
+| `/cenarios` | `analista` | Calibration results of test scenarios (`chaos_maker`) grouped by track, comparing expected versus detected markers and techniques. |
+| `/retencao` | `admin` | Storage usage by capture type (`full`, `chaos`, `idle`), retention policy adjustment, and on-demand tombstone (`TOMBSTONE`) cleanup. |
+| `/conta` | All | Password change, **TOTP** 2FA activation/deactivation (with SVG QR code), and creation/revocation of personal tokens (`si_...`) for the `/api/pub/v1/` public API. |
+| `/admin/usuarios` | `admin` | User creation, role editing (`admin`, `analista`, `auditor`), account locking, and session revocation. |
+| `/admin/certificados` | `admin` | Issuance of one-time mTLS enrollment tokens, viewing active agent certificates, and tracking renewals. |
+
+> **[PENDING SCREENSHOT v2.0.0: 07_saude_conta_admin]** insert screenshots of `/saude`, `/conta` (card layout with TOTP and API tokens), and `/admin/usuarios`.
+
+---
+
+## 8. v2.0.0 Screenshot Capture Plan
+
+Before final PDF generation and publishing the `v2.0.0` tag, capture and save the seven sequences marked above (`01_login_e_barra_superior` through `07_saude_conta_admin`) in `docs/Capturas/`, all at a standardized resolution (`1440x900`), using exclusively lab data (no client IPs or names) and maintaining consistency with the `v2.0.0` WCAG 2.2 AA theme.

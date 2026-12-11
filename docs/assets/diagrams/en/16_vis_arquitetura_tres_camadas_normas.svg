@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="500" viewBox="0 0 1180 500">
+  <rect x="0" y="0" width="1180" height="500" fill="#ffffff" />
+  <rect x="0" y="0" width="1180" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="104" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="80.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">ARCHITECTURE</text>
+  <text x="144" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Three-Layer Enrichment on the Server (Agent Sends Facts Only)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Separation between isolated host collection (no internet) and centralized standards cross-referencing on the server</text>
+  <line x1="28" y1="68" x2="1152" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="155" width="250" height="165" rx="6" fill="#fff8f8" stroke="#c62828" stroke-width="1.4" />
+  <rect x="24" y="155" width="250" height="28" rx="5" fill="#ffebee" stroke="#c62828" stroke-width="1.2" />
+  <text x="149.0" y="173" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">Host Agent (No Internet)</text>
+  <text x="36" y="203" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Sends only capture facts:</text>
+  <text x="36" y="221" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- custody_capture, clock_offset,</text>
+  <text x="36" y="239" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- collector_outcome, findings</text>
+  <text x="36" y="257" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- (with ATT&amp;CK technique) and</text>
+  <text x="36" y="275" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- packages block (RPM, in_use, listening)</text>
+  <rect x="322" y="92" width="500" height="344" rx="8" fill="#f5f9ff" stroke="#1565c0" stroke-width="1.6" stroke-dasharray="5,4" />
+  <rect x="322" y="92" width="500" height="26" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="572" y="109" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f4c81">Central Server (On-demand enrichment at view time)</text>
+  <rect x="340" y="130" width="464" height="92" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.4" />
+  <rect x="340" y="130" width="464" height="28" rx="5" fill="#e0f2fe" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="572.0" y="148" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">Layer 1: Collection and Custody (standards.py)</text>
+  <text x="352" y="178" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- 8 requirements measured per capture (3 states D-020)</text>
+  <text x="352" y="196" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- RFC 3227 | ISO/IEC 27037, 27042, 27043</text>
+  <text x="352" y="214" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- NIST SP 800-86 and 800-92 | CPP arts. 158-A to 158-F</text>
+  <rect x="340" y="234" width="464" height="92" rx="6" fill="#ffffff" stroke="#ef6c00" stroke-width="1.4" />
+  <rect x="340" y="234" width="464" height="28" rx="5" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="572.0" y="252" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">Layer 2: Vulnerabilities (vulndb.py)</text>
+  <text x="352" y="282" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- SUSE/openSUSE OVAL + EPSS (FIRST) + KEV (CISA)</text>
+  <text x="352" y="300" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- 3-value engine + rpmvercmp + dual signature check</text>
+  <text x="352" y="318" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Contextual priority: immediate, high, plan, verify</text>
+  <rect x="340" y="338" width="464" height="88" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="1.4" />
+  <rect x="340" y="338" width="464" height="28" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="572.0" y="356" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">Layer 3: Controls and Response (controls.py)</text>
+  <text x="352" y="386" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Direct: ATT&amp;CK -&gt; D3FEND, NIST 800-53r5, CIS v8.1.2</text>
+  <text x="352" y="404" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Indirect (OLIR): 800-53r5 -&gt; CSF 2.0 -&gt; ISO 27001, PCI DSS</text>
+  <text x="352" y="422" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Dedicated block (no ATT&amp;CK): LGPD (arts. 6, 46, 48, 49)</text>
+  <rect x="868" y="175" width="288" height="155" rx="6" fill="#faf5ff" stroke="#6a1b9a" stroke-width="1.4" />
+  <rect x="868" y="175" width="288" height="28" rx="5" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <text x="1012.0" y="193" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">External Feeds on Server</text>
+  <text x="880" y="223" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- &lt;state_dir&gt;/vuln/ (--vuln-baixar/importar)</text>
+  <text x="880" y="241" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- &lt;state_dir&gt;/controles/ (--controles-baixar/importar)</text>
+  <text x="880" y="259" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Manifest with SHA-256, date and source</text>
+  <text x="880" y="277" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#1e293b">- Cache reloaded without restarting server</text>
+  <polyline points="274,210 300,210 300,176 340,176" fill="none" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="340.0,176.0 333.0,179.9 333.0,172.1" fill="#c62828" />
+  <line x1="274" y1="280" x2="340" y2="280" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="340.0,280.0 333.0,283.9 333.0,276.1" fill="#c62828" />
+  <polyline points="274,280 300,280 300,382 340,382" fill="none" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="340.0,382.0 333.0,385.9 333.0,378.1" fill="#c62828" />
+  <polyline points="868,232 836,232 836,280 804,280" fill="none" stroke="#6a1b9a" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="804.0,280.0 811.0,276.1 811.0,283.9" fill="#6a1b9a" />
+  <polyline points="868,285 836,285 836,382 804,382" fill="none" stroke="#6a1b9a" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="804.0,382.0 811.0,378.1 811.0,385.9" fill="#6a1b9a" />
+  <rect x="24" y="450" width="1132" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="471" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Technical capture evidence, never an automated legal compliance attestation. Missing feeds evaluate to 'not evaluated' (D-020).</text>
+</svg>

@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sys-Inspector v2.0.0 | Linux eBPF Forensics &amp; Security Platform</title>
+  <meta name="description" content="Linux eBPF system inspection, security and digital forensics platform with 44 CO-RE and BCC probes, verifiable RSA-PSS and RFC 3161 chain of custody, execution-aware vulnerability prioritization and 28 technical and executive reports.">
+  <meta property="og:title" content="Sys-Inspector v2.0.0 | Linux eBPF Forensics &amp; Security">
+  <meta property="og:description" content="44 eBPF probes (CO-RE + BCC), RSA-PSS + RFC 3161 chain of custody, OVAL + KEV/EPSS execution-aware vulnerabilities, OpenSCAP compliance and 28 reports. AGPL-3.0-only.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Sticky Top Navigation Bar (49px) -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="#overview" class="brand-cell" aria-label="Sys-Inspector home">
+        <img class="brand-logo" src="sys-inspector-mark-64.png" alt="" width="26" height="26" aria-hidden="true">
+        <span>Sys-Inspector</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a class="nav-link active" href="#overview" data-i18n="nav.overview">Overview</a>
+        <a class="nav-link" href="#positioning" data-i18n="nav.positioning">Positioning</a>
+        <a class="nav-link" href="#modules" data-i18n="nav.modules">Modules</a>
+        <a class="nav-link" href="#principles" data-i18n="nav.principles">Principles</a>
+        <a class="nav-link" href="#distros" data-i18n="nav.distros">Distros</a>
+        <a class="nav-link" href="#install" data-i18n="nav.install">Install</a>
+        <a class="nav-link" href="#commercial" data-i18n="nav.commercial">Commercial</a>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <button type="button" id="lang-toggle" class="topbar-btn" aria-label="Switch language">PT-BR</button>
+      <button type="button" id="theme-toggle" class="topbar-btn" aria-label="Switch to light theme">LIGHT</button>
+      <a href="https://github.com/mariosergiosl/sys-inspector" class="topbar-cta" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
+    </div>
+  </header>
+
+  <!-- Floating Scroll-Spy Navigation (aligned below sticky sub-header) -->
+  <nav class="ruler-nav" aria-label="Section index">
+    <a href="#overview" class="active" data-i18n="nav.overview">Overview</a>
+    <a href="#positioning" data-i18n="nav.positioning">Positioning</a>
+    <a href="#modules" data-i18n="nav.modules">Modules</a>
+    <a href="#principles" data-i18n="nav.principles">Principles</a>
+    <a href="#distros" data-i18n="nav.distros">Distros</a>
+    <a href="#install" data-i18n="nav.install">Install</a>
+    <a href="#commercial" data-i18n="nav.commercial">Commercial</a>
+  </nav>
+
+  <!-- Right-Edge Technical Ruler -->
+  <aside class="edge-ruler" aria-hidden="true">
+    <div class="ruler-ticks" id="ruler-ticks">
+      <div class="ruler-indicator" id="ruler-indicator">
+        <span class="ruler-pct" id="ruler-pct">000 %</span>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+
+    <!-- 01 / OVERVIEW (HERO) -->
+    <section id="overview" class="section-band" data-spy>
+      <div class="section-strip">
+        <span><strong>01 /</strong><span data-i18n="strip.01">System Inspector</span></span>
+        <span class="section-meta">v2.0.0 &middot; AGPL-3.0-ONLY</span>
+      </div>
+
+      <div class="hero-grid">
+        <div class="hero-left">
+          <div>
+            <div class="hero-kicker">
+              <span class="dot-live" aria-hidden="true"></span>
+              <span data-i18n="hero.kicker">LINUX eBPF FORENSICS &middot; VERSION 2.0.0</span>
+            </div>
+            <p class="preview-note" data-i18n="preview.note">v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.</p>
+            <div class="hero-head">
+              <img class="hero-mark" src="sys-inspector-mark.png" alt="Sys-Inspector" width="124" height="124">
+              <h1 class="hero-title">
+                <span data-i18n="hero.title.a">Kernel visibility.</span><br>
+                <span class="accent" data-i18n="hero.title.b">Forensic custody.</span>
+              </h1>
+            </div>
+            <p class="hero-desc" data-i18n="hero.desc">
+              Linux system inspection, security and digital forensics platform with 44 eBPF probes (CO-RE and BCC), verifiable RSA-PSS and RFC 3161 chain of custody, execution-aware vulnerability prioritization and 28 technical and executive reports.
+            </p>
+            <div class="cta-row">
+              <a href="#install" class="btn btn-primary" data-i18n="hero.cta.install">Coming soon</a>
+              <a href="docs.html?doc=en/quick-start.md" data-href-en="docs.html?doc=en/quick-start.md" data-href-pt="docs.html?doc=pt-BR/inicio-rapido.md" class="btn" data-i18n="hero.cta.docs">Read Documentation</a>
+              <a href="https://github.com/mariosergiosl/sys-inspector" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="hero.cta.github">Browse on GitHub</a>
+            </div>
+            <p class="hero-spec-note">
+              <span data-i18n="hero.spec">LINUX x86_64 &middot; AGPL-3.0-ONLY &middot; 2,934 PASSING TESTS</span>
+              <a href="#distros" data-i18n="hero.spec.link">See 13 distros &#8595;</a>
+            </p>
+            <div class="badge-strip" aria-label="Project status badges">
+              <a href="https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector" target="_blank" rel="noopener noreferrer"><img src="https://build.opensuse.org/projects/home:mariosergiosl:sys-inspector/packages/sys-inspector/badge.svg" alt="OBS Build Status" loading="lazy"></a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/actions/workflows/ci.yml" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/ci.yml?branch=main&style=flat-square&label=ci" alt="CI Build Status" loading="lazy"></a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/actions/workflows/security.yml" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/security.yml?style=flat-square&label=security" alt="Security CI" loading="lazy"></a>
+              <a href="https://pypi.org/project/sys-inspector/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/pypi/v/sys-inspector?style=flat-square" alt="PyPI Version" loading="lazy"></a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/releases" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/v/release/mariosergiosl/sys-inspector?style=flat-square" alt="GitHub Release" loading="lazy"></a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/blob/main/LICENSE.md" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/License-AGPL--3.0--only-2563eb?style=flat-square" alt="License AGPL-3.0-only" loading="lazy"></a>
+              <a href="https://www.python.org/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/python-3.6+-2563eb?style=flat-square&logo=python&logoColor=white" alt="Python 3.6+" loading="lazy"></a>
+              <a href="#modules"><img src="https://img.shields.io/badge/eBPF-C%20(CO--RE%20%2B%20BCC)-22c55e?style=flat-square&logo=c&logoColor=white" alt="eBPF C CO-RE and BCC" loading="lazy"></a>
+              <a href="https://www.kernel.org/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/platform-linux-16a34a?style=flat-square&logo=linux&logoColor=white" alt="Platform Linux" loading="lazy"></a>
+              <a href="#distros"><img src="https://img.shields.io/badge/distros-13%20Linux-a855f7?style=flat-square&logo=linux&logoColor=white" alt="13 Linux Distributions" loading="lazy"></a>
+            </div>
+          </div>
+
+          <div class="share-bar" role="group" aria-label="Repository links">
+            <span class="share-label" data-i18n="share.label">Links</span>
+            <button type="button" id="copy-repo-url" class="share-item" data-i18n="share.copy">Copy URL</button>
+            <a class="share-item" href="https://github.com/mariosergiosl/sys-inspector/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+            <a class="share-item" href="https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector" target="_blank" rel="noopener noreferrer">OBS</a>
+            <a class="share-item" href="https://github.com/mariosergiosl/sys-inspector/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+          </div>
+        </div>
+
+        <div class="hero-right">
+          <div class="tile-matrix">
+            <div class="metric-tile" style="--tile-accent: var(--c-ebpf)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+                </span>
+                <span class="tile-code">BPF</span>
+              </div>
+              <div>
+                <div class="tile-value">44</div>
+                <div class="tile-label" data-i18n="tile.probes">eBPF Probes</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--c-scap)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16"/><path d="M9 9h6v6H9z"/></svg>
+                </span>
+                <span class="tile-code">ENG</span>
+              </div>
+              <div>
+                <div class="tile-value">CO-RE</div>
+                <div class="tile-label" data-i18n="tile.engines">CO-RE + BCC</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--c-custody)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/></svg>
+                </span>
+                <span class="tile-code">RFC</span>
+              </div>
+              <div>
+                <div class="tile-value">3161</div>
+                <div class="tile-label" data-i18n="tile.custody">RSA-PSS + TSA</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--c-reports)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M4 15l4-4 4 3 6-7"/></svg>
+                </span>
+                <span class="tile-code">RPT</span>
+              </div>
+              <div>
+                <div class="tile-value">28</div>
+                <div class="tile-label" data-i18n="tile.reports">Reports</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--c-detect)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                </span>
+                <span class="tile-code">OS</span>
+              </div>
+              <div>
+                <div class="tile-value">13</div>
+                <div class="tile-label" data-i18n="tile.distros">Linux Distros</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--c-siem)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>
+                </span>
+                <span class="tile-code">QA</span>
+              </div>
+              <div>
+                <div class="tile-value">2,934</div>
+                <div class="tile-label" data-i18n="tile.tests">Passing Tests</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--c-sec)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
+                </span>
+                <span class="tile-code">ENC</span>
+              </div>
+              <div>
+                <div class="tile-value">4096</div>
+                <div class="tile-label" data-i18n="tile.crypto">RSA + AES-GCM</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--c-vuln)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83"/></svg>
+                </span>
+                <span class="tile-code">CVE</span>
+              </div>
+              <div>
+                <div class="tile-value">OVAL</div>
+                <div class="tile-label" data-i18n="tile.standards">KEV + EPSS + SBOM</div>
+              </div>
+            </div>
+
+            <div class="metric-tile" style="--tile-accent: var(--accent)">
+              <div class="tile-head">
+                <span class="squircle" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/></svg>
+                </span>
+                <span class="tile-code">LIC</span>
+              </div>
+              <div>
+                <div class="tile-value">AGPL</div>
+                <div class="tile-label" data-i18n="tile.license">Open Core</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 / POSITIONING (COMPARATIVE MATRIX) -->
+    <section id="positioning" class="section-band" data-spy>
+      <div class="section-strip">
+        <span><strong>02 /</strong><span data-i18n="strip.pos">Positioning</span></span>
+        <span class="section-meta">ECOSYSTEM MATRIX</span>
+      </div>
+
+      <div class="section-intro">
+        <h2 class="section-h2">
+          <span data-i18n="pos.h2.a">Where Sys-Inspector</span>
+          <span class="accent" data-i18n="pos.h2.b">fits.</span>
+        </h2>
+        <p class="section-lead" data-i18n="pos.lead">Four disciplines unified in a single lightweight Linux server (SQLite or PostgreSQL, no search cluster), with explicit boundaries on what it does and does not replace.</p>
+        <div class="manifesto-box reveal">
+          <div class="manifesto-kicker" data-i18n="pos.why.kicker">WHY SYS-INSPECTOR EXISTS</div>
+          <div class="manifesto-cols">
+            <p data-i18n="pos.why.p1">As automation and language models mature, including locally hosted ones, any exposed Linux service faces scanning and exploitation at growing speed and scale. Keeping infrastructure secure, compliant with industry standards, and continuously visible usually forces teams to stitch together four or five disconnected tools: one for telemetry, another for disk-level vulnerability scans, another for compliance, another for forensic collection, and manual spreadsheets for leadership. That fragmented stack makes operations slow, costly, and imprecise.</p>
+            <p data-i18n="pos.why.p2">Sys-Inspector was built to close that gap: bringing eBPF kernel observability, verifiable forensic chain of custody, execution-aware vulnerability prioritization, and OpenSCAP compliance into a single Linux platform built for every level of the organization, from SRE, SOC, and forensics to audit and management.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="compare-wrap reveal">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th data-i18n="pos.col.cap">Capability</th>
+              <th class="col-si">Sys-Inspector v2.0.0</th>
+              <th>Wazuh</th>
+              <th>Falco / Tetragon</th>
+              <th>osquery</th>
+              <th>Velociraptor</th>
+              <th>Trivy / Grype</th>
+              <th>auditd / Lynis</th>
+              <th data-i18n="pos.col.edr">Proprietary EDR</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-i18n="pos.r1.c">Kernel eBPF telemetry (CO-RE + BCC)</td>
+              <td class="col-si"><span class="cmp-yes" data-i18n="pos.r1.si">Native (44 probes)</span></td>
+              <td data-i18n="pos.r1.w">Logs / auditd</td>
+              <td data-i18n="pos.r1.f">Native (runtime)</td>
+              <td data-i18n="pos.r1.o">Optional eBPF</td>
+              <td data-i18n="pos.r1.v">VQL polling</td>
+              <td data-i18n="pos.r1.t">No (static scan)</td>
+              <td data-i18n="pos.r1.a">Linux Audit (auditd)</td>
+              <td data-i18n="pos.r1.e">Closed kernel sensor</td>
+            </tr>
+            <tr>
+              <td data-i18n="pos.r2.c">Verifiable chain of custody (RSA-PSS + RFC 3161 + CASE/UCO)</td>
+              <td class="col-si"><span class="cmp-yes" data-i18n="pos.r2.si">Native</span></td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.r2.v">Artifact hashes</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.no">No</td>
+            </tr>
+            <tr>
+              <td data-i18n="pos.r3.c">Execution-aware vulnerabilities (OVAL + KEV/EPSS + RAM)</td>
+              <td class="col-si"><span class="cmp-yes" data-i18n="pos.r3.si">Native (in-memory)</span></td>
+              <td data-i18n="pos.r3.w">Package inventory</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.r3.o">Inventory only</td>
+              <td data-i18n="pos.r3.v">Manual VQL</td>
+              <td data-i18n="pos.r3.t">Static / SBOM only</td>
+              <td data-i18n="pos.r3.a">Package checks (Lynis)</td>
+              <td data-i18n="pos.addon">Paid add-on module</td>
+            </tr>
+            <tr>
+              <td data-i18n="pos.r4.c">OpenSCAP compliance + drift + remediation scripts</td>
+              <td class="col-si"><span class="cmp-yes" data-i18n="pos.r4.si">Native (ARF)</span></td>
+              <td data-i18n="pos.r4.w">SCA rules</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.r4.o">SQL checks</td>
+              <td data-i18n="pos.r4.v">Manual VQL</td>
+              <td data-i18n="pos.r4.t">IaC / K8s checks</td>
+              <td data-i18n="pos.r4.a">Hardening audit (Lynis)</td>
+              <td data-i18n="pos.addon">Paid add-on module</td>
+            </tr>
+            <tr>
+              <td data-i18n="pos.r5.c">Ready-made technical, executive and GRC reports</td>
+              <td class="col-si"><span class="cmp-yes" data-i18n="pos.r5.si">28 built-in reports</span></td>
+              <td data-i18n="pos.r5.w">Dashboards</td>
+              <td data-i18n="pos.r5.f">Alerts only</td>
+              <td data-i18n="pos.r5.o">External backend</td>
+              <td data-i18n="pos.r5.v">Notebooks</td>
+              <td data-i18n="pos.r5.t">CLI / JSON / SARIF</td>
+              <td data-i18n="pos.r5.a">CLI text report</td>
+              <td data-i18n="pos.r5.e">Cloud console</td>
+            </tr>
+            <tr>
+              <td data-i18n="pos.r6.c">Single-server footprint (no OpenSearch / search cluster)</td>
+              <td class="col-si"><span class="cmp-yes" data-i18n="pos.r6.si">SQLite / PostgreSQL</span></td>
+              <td data-i18n="pos.r6.w">OpenSearch cluster</td>
+              <td data-i18n="pos.r6.f">SIEM / K8s stack</td>
+              <td data-i18n="pos.r6.o">External server</td>
+              <td data-i18n="pos.r6.v">Single server</td>
+              <td data-i18n="pos.r6.t">CLI / CI scanner</td>
+              <td data-i18n="pos.r6.a">Local host only</td>
+              <td data-i18n="pos.r6.e">Vendor SaaS cloud</td>
+            </tr>
+            <tr>
+              <td data-i18n="pos.r7.c">Active blocking / kernel enforcement (EDR)</td>
+              <td class="col-si"><span class="cmp-scope" data-i18n="pos.r7.si">Passive by design</span></td>
+              <td data-i18n="pos.r7.w">Active response</td>
+              <td data-i18n="pos.r7.f">Yes (Tetragon)</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.r7.v">Live response</td>
+              <td data-i18n="pos.r7.t">CI gate only</td>
+              <td data-i18n="pos.no">No</td>
+              <td data-i18n="pos.r7.e">Yes (full EDR)</td>
+            </tr>
+            <tr>
+              <td data-i18n="pos.r8.c">Target operating systems</td>
+              <td class="col-si"><span class="cmp-scope" data-i18n="pos.r8.si">Linux + containers (13 distros)</span></td>
+              <td data-i18n="pos.r8.all">Linux, Win, macOS</td>
+              <td data-i18n="pos.r8.f">Linux / K8s</td>
+              <td data-i18n="pos.r8.all">Linux, Win, macOS</td>
+              <td data-i18n="pos.r8.all">Linux, Win, macOS</td>
+              <td data-i18n="pos.r8.t">Images / FS / K8s</td>
+              <td data-i18n="pos.r8.a">Linux / Unix</td>
+              <td data-i18n="pos.r8.all">Linux, Win, macOS</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="compare-footnote" data-i18n="pos.footnote">Trademarks belong to their respective owners. Matrix reflects each project's default scope; Sys-Inspector v2.0.0 observes Docker and Podman containers on Linux hosts (native Kubernetes pod enrichment is planned post-v2.0.0).</p>
+    </section>
+
+    <!-- 03 / THE MODULES (3-LAYER DETECTION SHOWCASE + 8-CARD LINEUP) -->
+    <section id="modules" class="section-band" data-spy>
+      <div class="section-strip">
+        <span><strong>03 /</strong><span data-i18n="strip.02">The Modules</span></span>
+        <span class="section-meta">3 DETECTION LAYERS &middot; 08 SUBSYSTEMS</span>
+      </div>
+
+      <div class="detect-showcase reveal">
+        <div class="detect-showcase-head">
+          <div class="cta-kicker" data-i18n="dl.kicker">THREE-LAYER DETECTION ARCHITECTURE</div>
+          <h2 class="section-h2">
+            <span data-i18n="dl.h2.a">Behavioral at the core.</span>
+            <span class="accent" data-i18n="dl.h2.b">Heuristic and signature combined.</span>
+          </h2>
+          <p class="section-lead" data-i18n="dl.lead">Sys-Inspector does not rely on known binary names or hashes alone. Three complementary layers observe kernel primitives, score execution context and verify deterministic signatures.</p>
+        </div>
+
+        <div class="detect-layers">
+          <article class="detect-layer" style="--layer-accent: var(--c-ebpf)">
+            <div class="detect-layer-top">
+              <span class="detect-layer-idx" data-i18n="dl.l1.idx">LAYER 01 &middot; PRIMARY</span>
+              <span class="detect-layer-badge" data-i18n="dl.l1.badge">TTP-BASED</span>
+            </div>
+            <h3 data-i18n="dl.l1.title">Kernel Behavioral</h3>
+            <p data-i18n="dl.l1.desc">44 eBPF probes (CO-RE and BCC) and 8 modular detectors observe kernel actions independently of process names: fileless execution (memfd + execveat), W+X memory, reverse shells (dup2 + socket), setuid/setgid outside package managers, container escape (setns/unshare) and hidden PIDs.</p>
+            <div class="chip-row" style="margin:0;">
+              <span class="chip">44 eBPF PROBES</span>
+              <span class="chip">MITRE ATT&amp;CK</span>
+              <span class="chip">ZERO NAME DEPENDENCY</span>
+            </div>
+          </article>
+
+          <article class="detect-layer" style="--layer-accent: var(--c-detect)">
+            <div class="detect-layer-top">
+              <span class="detect-layer-idx" data-i18n="dl.l2.idx">LAYER 02 &middot; CONTEXT</span>
+              <span class="detect-layer-badge" data-i18n="dl.l2.badge">HEURISTIC</span>
+            </div>
+            <h3 data-i18n="dl.l2.title">Heuristic Risk &amp; Correlation</h3>
+            <p data-i18n="dl.l2.desc">Combines 31 risk bits (src/core/risk.py), execution context (container, SSH, sudo, deleted binary on disk, renamed utility) and multi-event correlation rules across processes and captures, always separating observed facts from heuristic confidence.</p>
+            <div class="chip-row" style="margin:0;">
+              <span class="chip">31 RISK BITS</span>
+              <span class="chip">CORRELATION</span>
+              <span class="chip">CONFIDENCE LEVELS</span>
+            </div>
+          </article>
+
+          <article class="detect-layer" style="--layer-accent: var(--c-vuln)">
+            <div class="detect-layer-top">
+              <span class="detect-layer-idx" data-i18n="dl.l3.idx">LAYER 03 &middot; DETERMINISTIC</span>
+              <span class="detect-layer-badge" data-i18n="dl.l3.badge">SIGNATURE</span>
+            </div>
+            <h3 data-i18n="dl.l3.title">Signature &amp; Integrity</h3>
+            <p data-i18n="dl.l3.desc">Complements runtime telemetry with YARA file scanning (yara_arquivos), multi-distro OVAL feeds crossed with CISA KEV and EPSS, package integrity verification (rpmverifyfile / dpkg) and cryptographic SHA-256 hashes.</p>
+            <div class="chip-row" style="margin:0;">
+              <span class="chip">YARA</span>
+              <span class="chip">OVAL + KEV</span>
+              <span class="chip">RPM / DPKG INTEGRITY</span>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="lineup-grid">
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-ebpf)">
+          <div class="card-meta">
+            <span class="card-idx">01</span>
+            <span data-i18n="m01.cat">Kernel Telemetry</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">44 eBPF Probes &middot; CO-RE</div>
+              <div class="spec-line">execveat &middot; io_uring &middot; setid &middot; kexec</div>
+              <div class="spec-sub">195 ms load &middot; 13 MB RAM &middot; 0 lost</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">eBPF <span>Probes</span></h3>
+            <p class="card-desc" data-i18n="m01.desc">44 kprobe and tracepoint probes in libbpf/CO-RE (no compiler on host) with BCC fallback on older SLE and openSUSE kernels.</p>
+            <div class="chip-row">
+              <span class="chip">CO-RE</span>
+              <span class="chip">BCC</span>
+              <span class="chip">BTF</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/forensic-methodology-and-capture.md" data-href-en="docs.html?doc=en/forensic-methodology-and-capture.md" data-href-pt="docs.html?doc=pt-BR/metodologia-forense-e-captura.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-custody)">
+          <div class="card-meta">
+            <span class="card-idx">02</span>
+            <span data-i18n="m02.cat">Chain of Custody</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">GENESIS &rarr; RSA-PSS &rarr; TSA</div>
+              <div class="spec-line">SHA-256 chain + proof of possession</div>
+              <div class="spec-sub">RFC 3161 nonce + openssl ts -verify</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">Forensic <span>Custody</span></h3>
+            <p class="card-desc" data-i18n="m02.desc">Chained canonical digests, server-verified rsa-pss-sha256 agent signatures with proof of possession and optional RFC 3161 timestamps.</p>
+            <div class="chip-row">
+              <span class="chip">RSA-PSS</span>
+              <span class="chip">RFC 3161</span>
+              <span class="chip">CASE/UCO</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/forensic-methodology-and-capture.md" data-href-en="docs.html?doc=en/forensic-methodology-and-capture.md" data-href-pt="docs.html?doc=pt-BR/metodologia-forense-e-captura.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-vuln)">
+          <div class="card-meta">
+            <span class="card-idx">03</span>
+            <span data-i18n="m03.cat">Vulnerabilities</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">Immediate &middot; Active in RAM</div>
+              <div class="spec-line">OVAL + CISA KEV + EPSS + SSVC</div>
+              <div class="spec-sub">CycloneDX &middot; SPDX &middot; listening sockets</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">Active <span>Vulnerabilities</span></h3>
+            <p class="card-desc" data-i18n="m03.desc">Multi-distro OVAL, CISA KEV, EPSS and approximate SSVC distinguishing packages on disk from binaries loaded in memory or listening on sockets.</p>
+            <div class="chip-row">
+              <span class="chip">OVAL</span>
+              <span class="chip">CISA KEV</span>
+              <span class="chip">SBOM</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/standards-compliance.md" data-href-en="docs.html?doc=en/standards-compliance.md" data-href-pt="docs.html?doc=pt-BR/conformidade-normas.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-detect)">
+          <div class="card-meta">
+            <span class="card-idx">04</span>
+            <span data-i18n="m04.cat">Behavioral Detection</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">MITRE ATT&amp;CK + D3FEND</div>
+              <div class="spec-line">Hidden PID &middot; W+X &middot; setid &middot; renamed bin</div>
+              <div class="spec-sub">Modular detectors &middot; persistence audit</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">Modular <span>Detections</span></h3>
+            <p class="card-desc" data-i18n="m04.desc">Modular detectors for hidden processes, W+X memory, execveat, setid bits, renamed system binaries and persistence mapped to ATT&amp;CK and D3FEND.</p>
+            <div class="chip-row">
+              <span class="chip">ATT&amp;CK</span>
+              <span class="chip">D3FEND</span>
+              <span class="chip">ROOTKIT</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/standards-compliance.md" data-href-en="docs.html?doc=en/standards-compliance.md" data-href-pt="docs.html?doc=pt-BR/conformidade-normas.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-scap)">
+          <div class="card-meta">
+            <span class="card-idx">05</span>
+            <span data-i18n="m05.cat">Compliance</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">OpenSCAP XCCDF / ARF</div>
+              <div class="spec-line">CIS &middot; DISA STIG &middot; PCI-DSS &middot; LGPD &middot; GDPR</div>
+              <div class="spec-sub">Drift tracking + Bash / Ansible fixes</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">OpenSCAP <span>Compliance</span></h3>
+            <p class="card-desc" data-i18n="m05.desc">OpenSCAP ARF evaluation with configuration drift tracking, remediation script generation and runtime correlation against observed activity.</p>
+            <div class="chip-row">
+              <span class="chip">CIS</span>
+              <span class="chip">STIG</span>
+              <span class="chip">ARF</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/standards-compliance.md" data-href-en="docs.html?doc=en/standards-compliance.md" data-href-pt="docs.html?doc=pt-BR/conformidade-normas.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-reports)">
+          <div class="card-meta">
+            <span class="card-idx">06</span>
+            <span data-i18n="m06.cat">Reporting</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">28 Reports in Catalog</div>
+              <div class="spec-line">HTML &middot; CSV &middot; JSON &middot; Executive View</div>
+              <div class="spec-sub">Multi-host timeline + clock offset</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">Multi-Host <span>Reports</span></h3>
+            <p class="card-desc" data-i18n="m06.desc">28 multi-host and per-host reports in HTML, CSV, JSON, CASE/UCO and executive summaries, with clock-offset corrected timelines.</p>
+            <div class="chip-row">
+              <span class="chip">28 REPORTS</span>
+              <span class="chip">PT / EN</span>
+              <span class="chip">WCAG AA</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/reporting-engine.md" data-href-en="docs.html?doc=en/reporting-engine.md" data-href-pt="docs.html?doc=pt-BR/motor-de-relatorios.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-sec)">
+          <div class="card-meta">
+            <span class="card-idx">07</span>
+            <span data-i18n="m07.cat">Platform Security</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">TLS 1.2+ Only &middot; Zero Plaintext</div>
+              <div class="spec-line">RBAC &middot; TOTP &middot; OIDC &middot; Per-Agent mTLS</div>
+              <div class="spec-sub">Chained access log &middot; PostgreSQL 16</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">Hardened <span>Server</span></h3>
+            <p class="card-desc" data-i18n="m07.desc">Mandatory HTTPS (TLS 1.2+), RBAC with TOTP and OIDC, per-agent mTLS, CSRF protection, chained access audit log and PostgreSQL backend.</p>
+            <div class="chip-row">
+              <span class="chip">RBAC</span>
+              <span class="chip">OIDC</span>
+              <span class="chip">mTLS</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/security-and-auditing.md" data-href-en="docs.html?doc=en/security-and-auditing.md" data-href-pt="docs.html?doc=pt-BR/seguranca-e-auditoria.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="module-card reveal" style="--mod-accent: var(--c-siem)">
+          <div class="card-meta">
+            <span class="card-idx">08</span>
+            <span data-i18n="m08.cat">Integrations</span>
+          </div>
+          <div class="card-visual">
+            <div class="spec-box">
+              <div class="spec-head">REST API &middot; Syslog CEF</div>
+              <div class="spec-line">STIX 2.1 &middot; OCSF &middot; CASE/UCO &middot; SBOM</div>
+              <div class="spec-sub">Prometheus /metrics &middot; Telegram alerts</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">SIEM / SOAR <span>Exports</span></h3>
+            <p class="card-desc" data-i18n="m08.desc">Public REST API, async Syslog CEF, STIX 2.1, OCSF, SBOM (CycloneDX and SPDX), Prometheus /metrics and Telegram alerts.</p>
+            <div class="chip-row">
+              <span class="chip">STIX 2.1</span>
+              <span class="chip">CEF</span>
+              <span class="chip">OCSF</span>
+            </div>
+            <a class="card-link" href="docs.html?doc=en/api-and-integrations.md" data-href-en="docs.html?doc=en/api-and-integrations.md" data-href-pt="docs.html?doc=pt-BR/api-e-integracoes.md">
+              <span data-i18n="card.explore">Explore docs</span><span>&#8599;</span>
+            </a>
+          </div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- 04 / PRINCIPLES (3x2 GRID) -->
+    <section id="principles" class="section-band" data-spy>
+      <div class="section-strip">
+        <span><strong>04 /</strong><span data-i18n="strip.03">Principles</span></span>
+        <span class="section-meta">06 ENGINEERING RULES</span>
+      </div>
+
+      <div class="section-intro">
+        <h2 class="section-h2">
+          <span data-i18n="p.h2.a">Built for</span>
+          <span class="accent" data-i18n="p.h2.b">evidence.</span>
+        </h2>
+        <p class="section-lead" data-i18n="p.lead">Six engineering rules that separate routine monitoring from a tool built to hold up under technical audit and incident response.</p>
+      </div>
+
+      <div class="principles-grid">
+        <div class="principle-cell reveal">
+          <div class="principle-top">
+            <span class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+            </span>
+            <span class="principle-num">01</span>
+          </div>
+          <h3 data-i18n="p01.t">Pull-only architecture</h3>
+          <p data-i18n="p01.d">The server never opens a connection to an agent. Inspected hosts expose no listening port and carry no web server.</p>
+        </div>
+
+        <div class="principle-cell reveal">
+          <div class="principle-top">
+            <span class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
+            </span>
+            <span class="principle-num">02</span>
+          </div>
+          <h3 data-i18n="p02.t">Zero-knowledge envelope</h3>
+          <p data-i18n="p02.d">Captures are encrypted with AES-256-GCM and RSA-4096 before touching disk. The private key never enters an agent.</p>
+        </div>
+
+        <div class="principle-cell reveal">
+          <div class="principle-top">
+            <span class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/></svg>
+            </span>
+            <span class="principle-num">03</span>
+          </div>
+          <h3 data-i18n="p03.t">Verifiable custody</h3>
+          <p data-i18n="p03.d">Cryptographic hash chaining from genesis, server-verified RSA-PSS signatures and optional RFC 3161 trusted timestamps.</p>
+        </div>
+
+        <div class="principle-cell reveal">
+          <div class="principle-top">
+            <span class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M4 15l4-4 4 3 6-7"/></svg>
+            </span>
+            <span class="principle-num">04</span>
+          </div>
+          <h3 data-i18n="p04.t">Execution-aware priority</h3>
+          <p data-i18n="p04.d">Cross-references installed packages, CVEs, KEV and EPSS with processes running in memory and open kernel sockets.</p>
+        </div>
+
+        <div class="principle-cell reveal">
+          <div class="principle-top">
+            <span class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16"/><path d="M4 12h16M12 4v16"/></svg>
+            </span>
+            <span class="principle-num">05</span>
+          </div>
+          <h3 data-i18n="p05.t">Minimal attack surface</h3>
+          <p data-i18n="p05.d">Role-separated packages (base, agent, server, scenarios) and an agent container running with minimal capabilities, without --privileged.</p>
+        </div>
+
+        <div class="principle-cell reveal">
+          <div class="principle-top">
+            <span class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>
+            </span>
+            <span class="principle-num">06</span>
+          </div>
+          <h3 data-i18n="p06.t">Linux-first, open core</h3>
+          <p data-i18n="p06.d">Built exclusively for deep Linux kernel observability and enterprise distributions, with the core open under AGPL-3.0-only.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 / SUPPORTED DISTRIBUTIONS (13 DISTROS WITH CLEAR ROLE BANNERS) -->
+    <section id="distros" class="section-band" data-spy>
+      <div class="section-strip">
+        <span><strong>05 /</strong><span data-i18n="strip.04">Supported Distributions</span></span>
+        <span class="section-meta">13 LINUX TARGETS &middot; x86_64</span>
+      </div>
+
+      <div class="section-intro">
+        <h2 class="section-h2">
+          <span data-i18n="d.h2.a">13 distributions.</span>
+          <span class="accent" data-i18n="d.h2.b">Supported and tested.</span>
+        </h2>
+        <p class="section-lead" data-i18n="d.lead">The central server runs on SLE and openSUSE; the multi-distro CO-RE agent is supported and tested across all 13 distributions below.</p>
+      </div>
+
+      <div class="distro-grid">
+        <div class="distro-col reveal">
+          <div class="distro-col-head">
+            <h3 data-i18n="d.col1">SUSE Family</h3>
+            <span class="role-banner role-full" data-i18n="d.role1">Server + Agent</span>
+          </div>
+          <ul class="distro-list">
+            <li><span>openSUSE Leap 15.6</span><span class="distro-tag">CO-RE / BCC</span></li>
+            <li><span>openSUSE Leap 15.3</span><span class="distro-tag">BCC</span></li>
+            <li><span>SLES 15 SP6</span><span class="distro-tag">CO-RE</span></li>
+            <li><span>SLES 15 SP7</span><span class="distro-tag">CO-RE (PKG SP6)</span></li>
+            <li><span>SLES 16.0</span><span class="distro-tag">CO-RE (SLES_16.0)</span></li>
+            <li><span>SLES 16.1</span><span class="distro-tag">CO-RE (SLES_16.1)</span></li>
+          </ul>
+        </div>
+
+        <div class="distro-col reveal">
+          <div class="distro-col-head">
+            <h3 data-i18n="d.col2">Debian Family</h3>
+            <span class="role-banner role-agent" data-i18n="d.role2">Agent Only &middot; .DEB</span>
+          </div>
+          <ul class="distro-list">
+            <li><span>Debian 13.8 (trixie)</span><span class="distro-tag">CO-RE + dpkg</span></li>
+            <li><span>Ubuntu 24.04.3 LTS</span><span class="distro-tag">CO-RE + dpkg</span></li>
+          </ul>
+        </div>
+
+        <div class="distro-col reveal">
+          <div class="distro-col-head">
+            <h3 data-i18n="d.col3">Red Hat Family</h3>
+            <span class="role-banner role-agent" data-i18n="d.role3">Agent Only &middot; .RPM</span>
+          </div>
+          <ul class="distro-list">
+            <li><span>Rocky Linux 9.9</span><span class="distro-tag">CO-RE + SELinux</span></li>
+            <li><span>Oracle Linux 9.5 (UEK7)</span><span class="distro-tag">CO-RE + SELinux</span></li>
+            <li><span>AlmaLinux 10.3</span><span class="distro-tag">CO-RE + SELinux</span></li>
+            <li><span>Fedora 45</span><span class="distro-tag">CO-RE + SELinux</span></li>
+            <li><span>Amazon Linux 2023</span><span class="distro-tag">CO-RE</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 / QUICK INSTALL (CLEAR CLICKABLE CHANNEL SELECTOR) -->
+    <section id="install" class="section-band" data-spy>
+      <div class="section-strip">
+        <span><strong>06 /</strong><span data-i18n="strip.05">Quick Install</span></span>
+        <span class="section-meta">OBS GPG &middot; OCI &middot; PYPI &middot; VAGRANT</span>
+      </div>
+
+      <div class="section-intro">
+        <p class="preview-note" data-i18n="preview.note">v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.</p>
+        <h2 class="section-h2">
+          <span data-i18n="i.h2.a">Install by</span>
+          <span class="accent" data-i18n="i.h2.b">role.</span>
+        </h2>
+        <p class="section-lead" data-i18n="i.lead">Select a channel in the left column to copy the exact installation commands (OBS, DEB, RPM, Podman/Docker, PyPI or Vagrant).</p>
+      </div>
+
+      <div class="install-wrap">
+        <div class="install-sidebar">
+          <div class="install-sidebar-head" data-i18n="i.sidebar">Select channel (click)</div>
+          <div class="install-tabs" role="tablist" aria-label="Installation channels">
+            <button type="button" class="install-tab" role="tab" data-tab="suse" aria-selected="true">
+              <span class="tab-left"><span class="tab-arrow" aria-hidden="true">&#9656;</span><span>openSUSE / SLES</span></span>
+              <span class="tab-badge">OBS</span>
+            </button>
+            <button type="button" class="install-tab" role="tab" data-tab="debian" aria-selected="false">
+              <span class="tab-left"><span class="tab-arrow" aria-hidden="true">&#9656;</span><span>Debian / Ubuntu</span></span>
+              <span class="tab-badge">DEB</span>
+            </button>
+            <button type="button" class="install-tab" role="tab" data-tab="rhel" aria-selected="false">
+              <span class="tab-left"><span class="tab-arrow" aria-hidden="true">&#9656;</span><span>Rocky / Alma / Fedora</span></span>
+              <span class="tab-badge">RPM</span>
+            </button>
+            <button type="button" class="install-tab" role="tab" data-tab="container" aria-selected="false">
+              <span class="tab-left"><span class="tab-arrow" aria-hidden="true">&#9656;</span><span>Podman / Docker</span></span>
+              <span class="tab-badge">OCI</span>
+            </button>
+            <button type="button" class="install-tab" role="tab" data-tab="pypi" aria-selected="false">
+              <span class="tab-left"><span class="tab-arrow" aria-hidden="true">&#9656;</span><span>Python / pip</span></span>
+              <span class="tab-badge">PYPI</span>
+            </button>
+            <button type="button" class="install-tab" role="tab" data-tab="vagrant" aria-selected="false">
+              <span class="tab-left"><span class="tab-arrow" aria-hidden="true">&#9656;</span><span>Vagrant Lab</span></span>
+              <span class="tab-badge">VAGRANT</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="install-panel" role="tabpanel">
+          <div class="install-panel-head">
+            <span class="install-panel-title" id="install-title">openSUSE Leap 15.6 / SLES 15 SP6-SP7 / SLES 16 (OBS GPG-signed RPM)</span>
+            <button type="button" id="copy-install-btn" class="btn" style="padding:7px 14px;font-size:10.5px;">COPY</button>
+          </div>
+          <pre class="install-pre"><code id="install-code"></code></pre>
+          <p class="install-note" id="install-note"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 / OPEN SOURCE & COMMERCIAL (EMPHASIZED 2-COLUMN COMPARISON) -->
+    <section id="commercial" class="section-band" data-spy>
+      <div class="section-strip">
+        <span><strong>07 /</strong><span data-i18n="strip.06">Open Source &amp; Commercial</span></span>
+        <span class="section-meta">AGPL-3.0-ONLY &middot; CLA.MD</span>
+      </div>
+
+      <div class="commercial-wrap reveal">
+        <div class="commercial-header">
+          <div class="cta-kicker" data-i18n="c.kicker">AGPL-3.0-ONLY &middot; COMMERCIAL LICENSING &amp; SUPPORT</div>
+          <h2 class="section-h2">
+            <span data-i18n="c.h2.a">Open at the core.</span>
+            <span class="accent" data-i18n="c.h2.b">Ready for enterprises.</span>
+          </h2>
+          <p class="section-lead" data-i18n="c.desc">
+            The entire v2.0.0 core stays free and open source under AGPL-3.0-only. For commercial licensing outside AGPL, assisted deployment, consulting or upcoming enterprise modules, reach out directly through the official channel.
+          </p>
+        </div>
+
+        <div class="tier-grid">
+          <div class="tier-card">
+            <div>
+              <div class="tier-top">
+                <h3 data-i18n="c.t1.title">Community Core</h3>
+                <span class="tier-badge" data-i18n="c.t1.badge">AGPL-3.0-ONLY &middot; FREE</span>
+              </div>
+              <ul class="tier-list" style="margin-top:18px;">
+                <li data-i18n="c.t1.1">Full v2.0.0 core: 44 eBPF probes (CO-RE + BCC) and modular detectors</li>
+                <li data-i18n="c.t1.2">Verifiable chain of custody with RSA-PSS signatures and RFC 3161 TSA</li>
+                <li data-i18n="c.t1.3">28 technical and executive reports, OpenSCAP ARF, OVAL + KEV/EPSS and SBOM</li>
+                <li data-i18n="c.t1.4">GPG-signed OBS packages, OCI containers, PyPI and Vagrant lab</li>
+              </ul>
+            </div>
+            <div class="cta-row" style="margin:0;">
+              <a href="https://github.com/mariosergiosl/sys-inspector" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="c.btn.github">GitHub Repository</a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/blob/main/CLA.md" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="c.btn.cla">Contributor License (CLA)</a>
+            </div>
+          </div>
+
+          <div class="tier-card tier-commercial">
+            <div>
+              <div class="tier-top">
+                <h3 data-i18n="c.t2.title">Commercial &amp; Enterprise</h3>
+                <span class="tier-badge" data-i18n="c.t2.badge">LICENSE &amp; SUPPORT</span>
+              </div>
+              <ul class="tier-list" style="margin-top:18px;">
+                <li data-i18n="c.t2.1">Commercial licensing outside AGPL-3.0-only for proprietary or embedded use</li>
+                <li data-i18n="c.t2.2">Deployment at scale, architecture design, training and direct technical support</li>
+                <li data-i18n="c.t2.3">Upcoming modules: multi-node HA, multi-tenancy and native Kubernetes support</li>
+                <li data-i18n="c.t2.4">Local LLM triage module (OpenAI-compatible API, air-gapped) and turnkey appliance option</li>
+                <li data-i18n="c.t2.5">Bidirectional connectors for SIEM/SOAR and ticketing platforms</li>
+              </ul>
+            </div>
+            <div class="cta-row" style="margin:0;">
+              <a href="mailto:sys-inspector@nordico.club" class="btn btn-primary" data-i18n="c.btn.contact">Contact Commercial</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 5-Column Architectural Footer (including all 12 official v2.0.0 manuals) -->
+  <footer class="site-footer" id="footer-docs">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <div class="brand-cell" style="border:0;padding:0;">
+          <img class="brand-logo" src="sys-inspector-mark-64.png" alt="" width="26" height="26" aria-hidden="true">
+          <span>Sys-Inspector</span>
+        </div>
+        <p class="footer-brand-desc">Linux eBPF system inspection, vulnerability prioritization and verifiable forensic chain of custody.</p>
+        <a class="footer-email" href="mailto:sys-inspector@nordico.club">sys-inspector@nordico.club</a>
+      </div>
+
+      <div class="footer-col">
+        <h4 data-i18n="f.product">Product</h4>
+        <ul>
+          <li><a href="#overview" data-i18n="nav.overview">Overview</a></li>
+          <li><a href="#modules" data-i18n="nav.modules">Modules</a></li>
+          <li><a href="#principles" data-i18n="nav.principles">Principles</a></li>
+          <li><a href="#distros" data-i18n="nav.distros">Distros</a></li>
+          <li><a href="#install" data-i18n="nav.install">Install</a></li>
+          <li><a href="#commercial" data-i18n="nav.commercial">Commercial</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4 data-i18n="f.docs">Official Documentation (v2.0.0)</h4>
+        <ul class="footer-docs-list">
+          <li><a href="docs.html?doc=en/quick-start.md" data-href-en="docs.html?doc=en/quick-start.md" data-href-pt="docs.html?doc=pt-BR/inicio-rapido.md" data-i18n="f.doc.01">Quick Start</a></li>
+          <li><a href="docs.html?doc=en/installation-configuration-guide.md" data-href-en="docs.html?doc=en/installation-configuration-guide.md" data-href-pt="docs.html?doc=pt-BR/manual-instalacao-configuracao.md" data-i18n="f.doc.02">Installation &amp; Configuration</a></li>
+          <li><a href="docs.html?doc=en/report-interface.md" data-href-en="docs.html?doc=en/report-interface.md" data-href-pt="docs.html?doc=pt-BR/interface-do-relatorio.md" data-i18n="f.doc.03">Report Interface</a></li>
+          <li><a href="docs.html?doc=en/reporting-engine.md" data-href-en="docs.html?doc=en/reporting-engine.md" data-href-pt="docs.html?doc=pt-BR/motor-de-relatorios.md" data-i18n="f.doc.04">Reporting Engine</a></li>
+          <li><a href="docs.html?doc=en/forensic-methodology-and-capture.md" data-href-en="docs.html?doc=en/forensic-methodology-and-capture.md" data-href-pt="docs.html?doc=pt-BR/metodologia-forense-e-captura.md" data-i18n="f.doc.05">Forensic Methodology</a></li>
+          <li><a href="docs.html?doc=en/security-and-auditing.md" data-href-en="docs.html?doc=en/security-and-auditing.md" data-href-pt="docs.html?doc=pt-BR/seguranca-e-auditoria.md" data-i18n="f.doc.06">Security &amp; Auditing</a></li>
+          <li><a href="docs.html?doc=en/standards-compliance.md" data-href-en="docs.html?doc=en/standards-compliance.md" data-href-pt="docs.html?doc=pt-BR/conformidade-normas.md" data-i18n="f.doc.07">Standards &amp; Compliance</a></li>
+          <li><a href="docs.html?doc=en/api-and-integrations.md" data-href-en="docs.html?doc=en/api-and-integrations.md" data-href-pt="docs.html?doc=pt-BR/api-e-integracoes.md" data-i18n="f.doc.08">Public API &amp; Integrations</a></li>
+          <li><a href="docs.html?doc=en/architecture-decisions.md" data-href-en="docs.html?doc=en/architecture-decisions.md" data-href-pt="docs.html?doc=pt-BR/decisoes-de-arquitetura.md" data-i18n="f.doc.09">Architecture Decisions (ADR)</a></li>
+          <li><a href="docs.html?doc=en/teams-and-use-cases.md" data-href-en="docs.html?doc=en/teams-and-use-cases.md" data-href-pt="docs.html?doc=pt-BR/equipes-e-casos-de-uso.md" data-i18n="f.doc.10">Security Teams &amp; Use Cases</a></li>
+          <li><a href="docs.html?doc=en/infrastructure-requirements-and-sizing.md" data-href-en="docs.html?doc=en/infrastructure-requirements-and-sizing.md" data-href-pt="docs.html?doc=pt-BR/infraestrutura-requisitos-e-dimensionamento.md" data-i18n="f.doc.11">Infrastructure &amp; Sizing</a></li>
+          <li><a href="docs.html?doc=en/test-matrix.md" data-href-en="docs.html?doc=en/test-matrix.md" data-href-pt="docs.html?doc=pt-BR/matriz-de-testes.md" data-i18n="f.doc.12">Test Matrix (13 Distros)</a></li>
+          <li><a href="docs.html?doc=en/operator-manual.md" data-href-en="docs.html?doc=en/operator-manual.md" data-href-pt="docs.html?doc=pt-BR/manual-do-operador.md" data-i18n="f.doc.13">Operator Manual &amp; Playbooks</a></li>
+          <li><a href="docs.html?doc=en/configuration-and-cli-reference.md" data-href-en="docs.html?doc=en/configuration-and-cli-reference.md" data-href-pt="docs.html?doc=pt-BR/referencia-configuracao-e-cli.md" data-i18n="f.doc.14">Config &amp; CLI Reference</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4 data-i18n="f.dist">Distribution</h4>
+        <ul>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a></li>
+          <li><a href="https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector" target="_blank" rel="noopener noreferrer">openSUSE Build Service</a></li>
+          <li><a href="https://pypi.org/project/sys-inspector/" target="_blank" rel="noopener noreferrer">PyPI</a></li>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/tree/main/examples/lab-vagrant" target="_blank" rel="noopener noreferrer">Vagrant Lab</a></li>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">Roadmap</a></li>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4 data-i18n="f.gov">Governance</h4>
+        <ul>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/blob/main/LICENSE.md" target="_blank" rel="noopener noreferrer" data-i18n="f.gov.lic">License (AGPL-3.0-only)</a></li>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/blob/main/CLA.md" target="_blank" rel="noopener noreferrer" data-i18n="f.gov.cla">Contributor License (CLA)</a></li>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/blob/main/TRADEMARK.md" target="_blank" rel="noopener noreferrer" data-i18n="f.gov.tm">Trademark Policy</a></li>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="f.gov.sec">Security Policy</a></li>
+          <li><a href="https://github.com/mariosergiosl/sys-inspector/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" data-i18n="f.gov.contrib">Contributing Guide</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <span>&copy; 2026 MARIO LUZ &middot; SYS-INSPECTOR</span>
+      <span>FREE AND OPEN SOURCE &middot; AGPL-3.0-ONLY</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

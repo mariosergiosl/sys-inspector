@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="480" viewBox="0 0 1180 480">
+  <rect x="0" y="0" width="1180" height="480" fill="#ffffff" />
+  <rect x="0" y="0" width="1180" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="104" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="80.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">CONFORMIDADE</text>
+  <text x="144" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Os Três Planos de uma Auditoria de Conformidade (Evidência vs Governança)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Separação entre o que o Sys-Inspector entrega automaticamente e o que exige infraestrutura externa ou controle humano</text>
+  <line x1="28" y1="68" x2="1152" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="92" width="1132" height="326" rx="10" fill="#faf5ff" stroke="#6a1b9a" stroke-width="1.8" stroke-dasharray="5,4" />
+  <rect x="24" y="92" width="1132" height="28" rx="8" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <text x="590" y="110" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#4a148c">PLANO 3: Controles Organizacionais e Governança (GRC, Jurídico, DPO, Peritos)</text>
+  <text x="590" y="138" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#4a148c">Políticas, gestão de mudanças, treinamento, comunicação ANPD (LGPD art. 48), CSF 2.0 GV, ISO 27001 cláusulas 4 a 10 e A.5 a A.7</text>
+  <rect x="58" y="154" width="1064" height="244" rx="9" fill="#fffaf2" stroke="#ef6c00" stroke-width="1.7" stroke-dasharray="5,4" />
+  <rect x="58" y="154" width="1064" height="28" rx="7" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="590" y="172" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#b45309">PLANO 2: Evidência Técnica de Infraestrutura Externa (Rede, SecOps, IAM, Backup)</text>
+  <text x="590" y="200" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#b45309">Firewall/WAF, NDR, proxy reverso SSO/OIDC (acesso nominal CPP art. 158-E § 3º), TSA RFC 3161, PKI e backup (CSF 2.0 RC)</text>
+  <rect x="92" y="218" width="996" height="158" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.4" />
+  <rect x="92" y="218" width="996" height="28" rx="5" fill="#e0f2fe" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="590.0" y="236" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">PLANO 1: Evidência Técnica Automática de Host (Sys-Inspector v2.0.0)</text>
+  <text x="104" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- Sondas eBPF (37) + coletores estáticos (persistência, rootkit, postura sysctl)</text>
+  <text x="104" y="284" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- 8 requisitos automáticos de coleta e custódia (standards.py: RFC 3227, ISO 27037, CPP)</text>
+  <text x="104" y="302" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- Inventário RPM + OVAL/CVSS/EPSS/KEV + uso em memória e portas em escuta (vulndb.py)</text>
+  <text x="104" y="320" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- Cruzamento ATT&amp;CK -&gt; D3FEND, NIST 800-53r5, CIS v8.1.2 e indireto CSF 2.0 DE/RS, ISO A.8</text>
+  <rect x="24" y="432" width="1132" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="453" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Regra de escopo: o Sys-Inspector produz evidência técnica de captura (Plano 1); nunca substitui os Planos 2 e 3 nem emite atestado legal.</text>
+</svg>

@@ -1,0 +1,369 @@
+# Referência Completa de Configuração e Comandos CLI
+
+**Language / Idioma:** [English](../en/configuration-and-cli-reference.md) | Português
+
+> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
+
+| Campo | Valor |
+| --- | --- |
+| Documento | Doc 13: Referência Completa de Configuração (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) e CLI |
+| Versão do documento | 2.0 |
+| Versão do produto | `2.0.0` (`src/version.py`) |
+| Autor | Mario Luz |
+| Data | 2026-12-09 |
+| Público | Administradores Linux, engenheiros de plataforma, analistas DFIR e operadores de automação |
+
+## Controle de versões
+
+| Versão | Data | Autor | Alterações |
+| --- | --- | --- | --- |
+| 2.0 | 2026-12-09 | Mario Luz | Criação da referência exaustiva dos arquivos de configuração por papel (`config.yaml`, `config-agent.yaml`, `config-server.yaml`), limites de units `systemd` e catálogo integral de comandos e flags da CLI (`main.py` e `src/core/provisionamento.py`). |
+
+## Documentos relacionados
+
+- [Manual de Instalação, Configuração e Operação](manual-instalacao-configuracao.md)
+- [Manual do Operador e Playbooks de Ataque](manual-do-operador.md)
+- [Guia de Infraestrutura, Requisitos, Rede, Diretórios e Dimensionamento](infraestrutura-requisitos-e-dimensionamento.md)
+- [Dossiê de Arquitetura, Segurança e Modelo de Ameaças](seguranca-e-auditoria.md)
+
+## Índice
+
+1. [Arquitetura dos arquivos de configuração por papel](#1-arquitetura-dos-arquivos-de-configuração-por-papel)
+2. [Seções comuns (`general`, `security`, `storage`)](#2-seções-comuns-general-security-storage)
+3. [Configuração do Agente (`config-agent.yaml`)](#3-configuração-do-agente-config-agentyaml)
+4. [Configuração do Servidor (`config-server.yaml`)](#4-configuração-do-servidor-config-serveryaml)
+5. [Referência completa de comandos CLI (`sys-inspector`)](#5-referência-completa-de-comandos-cli-sys-inspector)
+6. [Exemplos mínimos prontos por papel](#6-exemplos-mínimos-prontos-por-papel)
+7. [Referências](#7-referências)
+
+---
+
+## 1. Arquitetura dos arquivos de configuração por papel
+
+O **Sys-Inspector** compartilha um único esquema YAML (`conf/config.yaml`, instalado em `/etc/sys-inspector/config.yaml`), mas as duas units `systemd` separam explicitamente os arquivos de configuração do agente e do servidor para evitar conflitos quando os dois papéis convivem na mesma máquina e para impedir que credenciais exclusivas do servidor entrem no arquivo do agente.
+
+A tabela abaixo resume os arquivos de configuração e as units associadas.
+
+| Arquivo | Serviço / Uso | Papel | Observação operacional |
+| --- | --- | --- | --- |
+| `/etc/sys-inspector/config.yaml` | Modelo completo entregue pelo pacote e padrão de `--config` na CLI | Referência / Comum | Contém todas as 15 seções comentadas (`conf/config.yaml`). Permissões recomendadas: `0640 root:root`. |
+| `/etc/sys-inspector/config-agent.yaml` | `sys-inspector.service` (`--mode daemon --config /etc/sys-inspector/config-agent.yaml`) | Agente | Limitado pela unit `systemd` a `CPUQuota=50%`, `MemoryHigh=512M`, `MemoryMax=768M`, `Nice=5`, `LimitMEMLOCK=infinity` e `RestartPreventExitStatus=78`. **Nunca** deve conter `private_key_path`. |
+| `/etc/sys-inspector/config-server.yaml` | `sys-inspector-server.service` (`--mode server --config /etc/sys-inspector/config-server.yaml`) | Servidor | Não carrega eBPF nem `LimitMEMLOCK`. Recusa iniciar se TLS não puder ser ativado. |
+| `containers/server/config.yaml.template` | Contêiner OCI do servidor (`containers/server/docker-compose.yml`) | Servidor (OCI) | Modelo preenchido na subida do contêiner com PostgreSQL 16 e porta `8443`. |
+
+---
+
+## 2. Seções comuns (`general`, `security`, `storage`)
+
+Estas três seções estruturam o modo de execução, a cifra híbrida zero-knowledge e a persistência local ou central.
+
+### 2.1 Bloco `general`
+
+Controla o modo de operação, o nível de registro no log e o idioma padrão da interface.
+
+| Chave | Tipo | Padrão | Papel | Descrição |
+| --- | --- | --- | --- | --- |
+| `general.mode` | string | `"daemon"` | Comum | Modo de execução: `daemon` (agente) ou `server` (servidor central). Sobrescrito por `--mode`. |
+| `general.log_level` | string | `"INFO"` | Comum | Verbosidade do log: `DEBUG`, `INFO`, `WARN` ou `ERROR`. |
+| `general.language` | string | `"pt-BR"` | Servidor | Idioma padrão das telas e do relatório executivo (`pt-BR` ou `en`). A escolha no menu (`si_lang`) e `?lang=` têm prioridade. |
+
+### 2.2 Bloco `security`
+
+Define o par de chaves assimétricas RSA-4096 do analista usado na cifra híbrida das capturas.
+
+| Chave | Tipo | Padrão | Papel | Descrição |
+| --- | --- | --- | --- | --- |
+| `security.public_key_path` | string | `"/etc/sys-inspector/public_key.pem"` | Comum | Chave pública do analista obrigatória no agente para cifrar cada captura antes de tocar o disco. |
+| `security.private_key_path` | string | `"/etc/sys-inspector/private_key.pem"` | Servidor | Chave privada do analista usada apenas no servidor para decifrar capturas e gerar relatórios. **Nunca copiar para agentes.** |
+| `security.crypto_backend` | string | `"fernet"` | Comum | Backend de cifra simétrica do envelope (compatibilidade interna; o envelope híbrido usa AES-256-GCM + RSA-4096-OAEP). |
+
+### 2.3 Bloco `storage`
+
+Controla o banco de dados local (obrigatório SQLite no agente) ou central (SQLite ou PostgreSQL 16 no servidor).
+
+| Chave | Tipo | Padrão | Papel | Descrição |
+| --- | --- | --- | --- | --- |
+| `storage.type` | string | `"sqlite"` | Comum | `sqlite` (padrão) ou `postgresql` (exclusivo do servidor; o agente recusa iniciar com `postgresql`). |
+| `storage.postgresql_dsn` | string | *(comentado)* | Servidor | DSN PostgreSQL (`postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass`). A senha nunca entra neste arquivo: usar `passfile=` (`0600`), `PGPASSWORD` ou `~/.pgpass`. |
+| `storage.sqlite_path` | string | `"/var/lib/sys-inspector/sys_inspector.db"` | Comum | Caminho do banco SQLite. A pasta também armazena o estado local `.agent_id` mesmo quando o servidor usa PostgreSQL. |
+| `storage.max_snapshots` | int | `100` | Agente | Teto de capturas na fila local circular do agente. |
+
+---
+
+## 3. Configuração do Agente (`config-agent.yaml`)
+
+As seções abaixo atuam no host monitorado (`mode: daemon`). O agente nunca abre porta de escuta e nunca acessa a internet.
+
+### 3.1 Bloco `daemon`: ciclo, modo ocioso, motor eBPF e conexão ao servidor
+
+Esta tabela reúne as chaves principais de coleta, batimento (*heartbeat*), seleção de motor eBPF e entrega HTTPS.
+
+| Chave | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `daemon.capture_duration` | int | `15` | Duração da janela ativa de captura eBPF em segundos. |
+| `daemon.interval` | int | `15` | Intervalo de pausa em segundos entre ciclos no modo contínuo. |
+| `daemon.idle_mode` | bool | `false` | Quando `true`, o agente envia apenas batimentos leves e executa captura pesada na cadência `capture_every`, por escalada ou sob comando do analista. |
+| `daemon.capture_every` | int | `3600` | Segundos entre capturas completas agendadas com `idle_mode: true` (`0` desliga a cadência automática). |
+| `daemon.capabilities_refresh` | int | `21600` | Intervalo em segundos para renovar o cache de capacidades do host. |
+| `daemon.clock_refresh` | int | `600` | Intervalo em segundos para medir o desvio de relógio (`chronyc`). |
+| `daemon.heartbeat.enabled` | bool | `true` | Ativa o envio de vitais do host, saúde do agente, `/proc/net/sockstat` e alarmes de arquivo em todo check-in. |
+| `daemon.heartbeat.tripwires` | lista | 10 caminhos críticos | Lista de arquivos/diretórios monitorados via `stat` (`/etc/ld.so.preload`, `/etc/crontab`, `/etc/cron.d`, `/etc/passwd`, `/etc/shadow`, `/etc/ssh/sshd_config`, `/etc/sudoers`, `/etc/sudoers.d`, `/root/.ssh/authorized_keys`, `/etc/systemd/system`). |
+| `daemon.probe_mode` | string | `"hibrido"` | Comportamento das sondas eBPF entre janelas: `captura` (só na janela), `hibrido` (eventos de segurança de baixa frequência fora da janela) ou `continuo` (todas as sondas contínuas). |
+| `daemon.probe_engine` | string | `"auto"` | Seleção de motor eBPF: `auto` (`CO-RE` primeiro com fallback `BCC`), `core`, `bcc` ou `comparar` (validação paralela em SLE/openSUSE). |
+| `daemon.probe_compare_captures` | int | `3` | Quantidade inicial de capturas no modo `comparar`. |
+| `daemon.chaos_capture_min` | int | `20` | Duração mínima em segundos de uma captura durante cenário de teste. |
+| `daemon.chaos_next_capture_after` | int | `90` | Intervalo de espera (60 a 600 s) após o fim do cenário antes da próxima captura comum. |
+| `daemon.server_ip` | string | `"10.0.0.1"` | IP ou FQDN do servidor central. |
+| `daemon.server_port` | int | `443` | Porta HTTPS do servidor (`8080` no pacote padrão; porta `server.agent_port` quando mTLS estiver ligado). |
+| `daemon.auth_token` | string | `"CHANGE_ME"` | Token compartilhado em texto (evitar; preferir `auth_token_file`). |
+| `daemon.auth_token_file` | string | `""` | Caminho de arquivo `0600` contendo o token compartilhado (tem prioridade sobre `auth_token`). |
+| `daemon.client_cert` / `daemon.client_key` | string | `""` | Par de certificado e chave do agente para mTLS (`hibrido`/`mtls`). A chave privada nunca sai do host. |
+| `daemon.enroll_token_file` | string | `""` | Arquivo `0600` com o token de uso único emitido em `/admin/certificados`; esvaziado após o registro. |
+| `daemon.cert_renew_days` | int | `30` | Antecedência em dias para renovação automática do certificado mTLS do agente. |
+| `daemon.verify_tls` | bool | `true` | Valida a cadeia TLS do servidor. Manter `true`; desligar apenas em laboratório com certificado autoassinado sem `ca_cert`. |
+| `daemon.ca_cert` | string | `""` | Certificado do servidor ou da CA confiável pelo agente sem alterar a store do sistema. |
+
+### 3.2 Blocos `daemon.escalation` e `daemon.scap`
+
+Controlam a auto-escalada de capturas a partir de gatilhos de segurança e a execução sob demanda de avaliações OpenSCAP.
+
+| Chave | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `daemon.escalation.enabled` | bool | `true` | Dispara captura completa imediata quando uma regra de gatilho ou limiar de batimento é atingido. |
+| `daemon.escalation.min_interval` | int | `120` | Tempo mínimo de resfriamento em segundos entre capturas por escalada. |
+| `daemon.escalation.max_chain` | int | `3` | Máximo de capturas encadeadas dentro de `chain_window`. |
+| `daemon.escalation.chain_window` | int | `3600` | Janela em segundos da cadeia de escalada. |
+| `daemon.escalation.capture_duration` | int | `30` | Duração em segundos de cada captura iniciada por escalada. |
+| `daemon.escalation.rules` | lista | 6 regras | Regras ativas: `modulo_de_kernel`, `root_sem_trocador`, `memoria_alheia`, `executavel_inseguro`, `conta_alterada`, `kexec`. |
+| `daemon.escalation.load_per_cpu` | float | `4.0` | Gatilho de carga de 5 minutos por CPU no batimento. |
+| `daemon.escalation.disk_percent` | int | `95` | Gatilho de uso percentual de `/var` no batimento. |
+| `daemon.escalation.mode` | string | `"auto"` | `auto` (inicia captura) ou `suggest` (registra sugestão na tela `/ocioso/<agente>`). |
+| `daemon.escalation.recipe` | string | `"agora"` | `agora` (1 captura de `capture_duration`) ou `rajada` (10 capturas de 20 s). |
+| `daemon.scap.profile` | string | `"standard"` | Perfil OpenSCAP padrão quando não especificado no pedido do painel. |
+| `daemon.scap.timeout` | int | `1800` | Tempo limite em segundos da execução de `oscap`. |
+| `daemon.scap.keep_arf` | int | `3` | Quantidade de arquivos ARF comprimidos mantidos localmente (`0` não mantém). |
+| `daemon.scap.fix_types` | lista | `[bash, ansible]` | Formatos de scripts de remediação gerados pelo `oscap` para download (nunca executados automaticamente). |
+
+### 3.3 Blocos `features`, `packages` e `forensics`
+
+Definem recursos opcionais de coleta no agente, inventário de pacotes, logs locais e aquisição dirigida.
+
+| Chave | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `features.container_awareness` | bool | `true` | Identifica contêineres Docker/Podman/Kubernetes via `cgroups`. |
+| `features.gpu_monitoring` | bool | `true` | Coleta telemetria de GPU quando bibliotecas NVML estão presentes. |
+| `features.security_inspection` | bool | `true` | Detecta presença de sensores `fanotify`/EDR no host. |
+| `packages.enabled` | bool | `true` | Inclui inventário de pacotes (`rpm`/`dpkg`), uso em memória e sockets em escuta para OVAL e SBOM. |
+| `forensics.host_logs.enabled` | bool | `true` | Lê entradas de `journald` e `auditd` da janela com mascaramento de senhas e tokens. |
+| `forensics.host_logs.max_entries` | int | `500` | Limite de entradas por fonte em cada captura. |
+| `forensics.host_logs.max_lookback` | int | `3600` | Alcance máximo retrospectivo em segundos. |
+| `forensics.host_logs.journald_priority` | int | `6` | Prioridade máxima lida do `journald` (`0` emerg a `7` debug; `6` = info). |
+| `forensics.acquisition.enabled` | bool | `false` | Desligada por padrão (`D-032`). Quando `true`, preserva metadados, hash e trecho/cópia limitada de artefatos com achado. |
+| `forensics.acquisition.excerpt_bytes` | int | `4096` | Tamanho do trecho capturado por artefato em bytes. |
+| `forensics.acquisition.hash_max_bytes` | int | `16777216` | Limite (16 MiB) para cálculo de hash integral do arquivo. |
+| `forensics.acquisition.copy_max_bytes` | int | `262144` | Limite (256 KiB) para cópia completa do artefato. |
+| `forensics.acquisition.capture_max_bytes` | int | `4194304` | Orçamento total (4 MiB) de aquisição por captura. |
+| `forensics.acquisition.dir` | string | `"/var/lib/sys-inspector/acquired"` | Diretório local das cópias preservadas (pasta `0700`, arquivos `0400`). |
+| `forensics.yara.rules_dir` | string | *(opcional)* | Diretório local de regras `.yar`/`.yara` entregues pelo gerenciador de configuração para `yara_arquivos.py`. |
+
+---
+
+## 4. Configuração do Servidor (`config-server.yaml`)
+
+As seções abaixo aplicam-se exclusivamente ao servidor central (`mode: server`).
+
+### 4.1 Bloco `network` (painel HTTPS, RBAC, TOTP e OIDC)
+
+Controla escuta web, autenticação obrigatória, bloqueio por tentativas e integração com provedores OIDC.
+
+| Chave | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `network.bind_address` | string | `"0.0.0.0"` | Endereço IP de escuta do painel HTTPS e da API. |
+| `network.bind_port` | int | `8080` | Porta HTTPS do painel (`8080` no pacote; `8443` no contêiner/Vagrant). |
+| `network.public_url` | string | *(comentado)* | URL externa usada em links de alertas (ex.: Telegram). |
+| `network.ssl_cert` / `network.ssl_key` | string | `/etc/sys-inspector/server_*.pem` | Fallback do par TLS caso `server.ssl_cert`/`server.ssl_key` não estejam definidos. |
+| `network.auth.username` / `password_hash` | string | `"admin"` / `""` | Conta de emergência local; se `password_hash` estiver vazio, cria `admin` com senha aleatória em `initial_password_file` (`0600`). |
+| `network.auth.initial_password_file` | string | `""` | Caminho da senha inicial (`dashboard-password` ao lado do certificado por padrão). |
+| `network.auth.secret_key_path` | string | `""` | Chave AES (`0600`) que cifra os segredos TOTP no banco (`auth-secret.key` por padrão). |
+| `network.auth.session_idle_minutes` / `session_max_hours` | int | `30` / `8` | Tempo máximo de inatividade (minutos) e duração absoluta da sessão (horas). |
+| `network.auth.max_attempts` / `lockout_minutes` | int | `5` / `15` | Tentativas falhas de senha ou TOTP antes de bloquear o endereço de origem. |
+| `network.auth.min_password_length` | int | `12` | Comprimento mínimo exigido na definição e troca de senhas. |
+| `network.auth.analyst_can_run_destructive` | bool | `false` | Se `true`, libera ao perfil `analista` disparar cenário de teste e reinício de agente. |
+| `network.auth.oidc.*` | mapa | `enabled: false` | Integração OIDC com PKCE: `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri`, `scopes`, `groups_claim`, `role_map` (`admin`/`analista`/`auditor`), `default_role` e `ca_cert`. |
+
+### 4.2 Bloco `server` (TLS, controle de agentes, rotação de token e mTLS)
+
+Define o certificado do servidor, a lista de agentes aceitos e o modelo de autenticação dos agentes.
+
+| Chave | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `server.ssl_cert` / `server.ssl_key` | string | `/etc/sys-inspector/server_*.pem` | Par TLS principal do servidor (autoassinado de 398 dias criado na primeira subida se ausente). |
+| `server.tls_san` | lista | `[]` | Nomes DNS ou IPs NAT adicionais incluídos no SAN por `--regen-tls-cert`. |
+| `server.allowed_agents` | lista | `[]` | Lista fechada de UUIDs permitidos na API dos agentes (vazia aceita todos; UUID fora da lista recebe HTTP `403`). |
+| `server.auth_token_file` | string | `""` | Arquivo `0600` com o token compartilhado aceito dos agentes. |
+| `server.auth_token_previous` / `auth_token_previous_file` / `auth_token_previous_until` | string | `""` | Rotação sem parada: mantém o token anterior válido até a data/hora UTC definida em `auth_token_previous_until`. |
+| `server.agent_auth_mode` | string | `"token"` | Modo de autenticação dos agentes: `token`, `hibrido` (migração) ou `mtls` (somente certificado). |
+| `server.agent_port` | int | `0` | Porta dedicada para API de agentes em `hibrido`/`mtls`, separando-a da porta do painel. |
+| `server.agent_cert_days` / `agent_cert_transition_hours` | int | `90` / `24` | Validade do certificado do agente (dias) e janela de convivência do certificado substituído (horas). |
+| `server.agent_ca_cert` / `server.agent_ca_key` | string | `""` | CA própria dos agentes (`agent_ca_cert.pem` / `agent_ca_key.pem` `0600` criados por padrão). |
+| `server.chaos_duration` / `chaos_duration_per_agent` | int / mapa | `90` / `{}` | Duração (30 a 3600 s) do cenário de teste disparado pelo painel, global ou por UUID. |
+
+### 4.3 Blocos `custody.tsa`, `retention`, `vulnerability.priority` e `siem`
+
+Controlam carimbo de tempo externo, política de retenção, limiares de priorização de vulnerabilidades e envio Syslog CEF.
+
+| Chave | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `custody.tsa.enabled` | bool | `false` | Ativa carimbo de tempo externo RFC 3161 em fila assíncrona dedicada. |
+| `custody.tsa.url` | string | `""` | Endpoint `http` ou `https` da TSA (redirecionamentos são recusados). |
+| `custody.tsa.ca_cert` | string | `""` | CA PEM da TSA para verificação offline via `openssl ts -verify`. |
+| `custody.tsa.timeout` / `verify_tls` | int / bool | `5` / `true` | Timeout em segundos e verificação TLS da TSA. |
+| `retention.mode` | string | `"security"` | `security` (remove payload mantendo lápide `TOMBSTONE` e cadeia intacta) ou `forensic` (nada é removido). |
+| `retention.by_type.full` / `chaos` / `idle` | mapa | `auto: false` (`full`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A configuração salva em `/retencao` prevalece sobre o arquivo. |
+| `vulnerability.priority.epss_probable` | float | `0.1` | Probabilidade EPSS (0 a 1) a partir da qual a exploração conta como provável. |
+| `vulnerability.priority.cvss_high` | float | `7.0` | Nota CVSS (v4 ou v3) mínima para classificar pacote em uso como prioridade `alta`. |
+| `siem.enabled` | bool | `false` | Habilita envio assíncrono de achados em Syslog CEF (RFC 5424, fila de 1000 eventos com backoff de 5 a 300 s). |
+| `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destino e transporte (`udp`, `tcp` ou `tls`). |
+| `siem.min_severity` / `repeat_window` / `facility` | string / int | `"Medium"` / `3600` / `"local4"` | Severidade mínima enviada, janela de deduplicação em segundos e facility syslog. |
+| `siem.ca_file` / `verify_tls` | string / bool | *(opcional)* / `true` | CA e validação TLS quando `siem.protocol: "tls"`. |
+
+---
+
+## 5. Referência completa de comandos CLI (`sys-inspector`)
+
+Todos os comandos abaixo são executados via `/usr/bin/sys-inspector` (ou `python3 main.py` no código-fonte).
+
+### 5.1 Execução principal e inspeção local
+
+Estes parâmetros controlam o papel executado, o arquivo de configuração e a coleta pontual.
+
+| Comando / Flag | Papel | Função |
+| --- | --- | --- |
+| `--mode {daemon,server}` | Comum | Seleciona agente (`daemon`) ou servidor (`server`), sobrescrevendo `general.mode`. |
+| `--config ARQUIVO` | Comum | Caminho do arquivo YAML (padrão: `conf/config.yaml`; nas units: `config-agent.yaml` e `config-server.yaml`). |
+| `--once` | Agente | Executa um único ciclo de captura local e encerra (não precisa de servidor). |
+| `--interval SEGUNDOS` | Agente | Sobrescreve a duração/intervalo da coleta em segundos. |
+| `--decrypt-snapshot ID` | Servidor | Decifra e exibe o conteúdo de uma captura específica pelo ID numérico. |
+
+### 5.2 Provisionamento por papel (`init-server` e `init-agent`)
+
+Subcomandos idempotentes definidos em `src/core/provisionamento.py` para inicializar servidor e agentes com permissões `0600` em todos os segredos.
+
+| Subcomando e flags | Função |
+| --- | --- |
+| `sys-inspector init-server [--db {postgresql,sqlite}] [--pg-host HOST] [--pg-port 5432] [--pg-db sysinspector] [--pg-user sysinspector] [--pg-password-file ARQ] [--server-name NOME] [--server-port 8443] [--ca ARQ] [--bundle-out ARQ.tar.gz] [--force]` | Configura o servidor (PostgreSQL local por padrão), gera par RSA do analista, `agent_token` (`0600`), `painel-senha` (`0600`), par TLS e opcionalmente o pacote `agent-onboarding.tar.gz` (`0600`). |
+| `sys-inspector init-agent --bundle ARQ.tar.gz [--enable] [--force]` | Configura o agente a partir do pacote exportado pelo servidor, testa a conexão HTTPS e opcionalmente ativa `sys-inspector.service`. |
+| `sys-inspector init-agent --server URL [--port PORTA] [--token-file ARQ] [--ca ARQ] [--public-key ARQ \| --fetch-pubkey --pubkey-sha256 HASH] [--enable] [--force]` | Configura o agente apontando diretamente para o servidor, aceitando chave pública local ou obtida via `/api/v1/pubkey` validada por `SHA-256`. |
+
+### 5.3 Gestão de chaves de assinatura de agentes e TLS (servidor)
+
+Comandos administrativos para custódia externa e regeneração de certificado TLS.
+
+| Comando | Função |
+| --- | --- |
+| `sys-inspector --mode server --register-agent-key UUID PEM [--force]` | Cadastra a chave pública RSA (>= 2048 bits, arquivo <= 16 KB) de assinatura de um agente; `--force` substitui uma chave já cadastrada. |
+| `sys-inspector --mode server --approve-agent-key UUID` | Aprova a troca de chave pendente de um agente após confirmar reinstalação legítima. |
+| `sys-inspector --mode server --list-agent-keys` | Lista todas as chaves cadastradas, suas impressões `sha256:` e eventuais trocas pendentes. |
+| `sys-inspector --mode server --regen-tls-cert` | Regenera o par TLS autoassinado incluindo os SANs de `server.tls_san`, preservando o par anterior com sufixo de data. |
+
+### 5.4 Bases de vulnerabilidades e catálogos de controles (servidor)
+
+O agente nunca acessa a internet; todo download ou importação offline ocorre no servidor.
+
+| Comando | Função |
+| --- | --- |
+| `sys-inspector --mode server --vuln-baixar [PRODUTO ...]` | Baixa EPSS, CISA KEV e os arquivos OVAL dos produtos informados (ex.: `opensuse.leap.15.6`). |
+| `sys-inspector --mode server --vuln-importar ARQUIVO --vuln-tipo {oval,epss,kev} [--vuln-produto PRODUTO]` | Importa base de vulnerabilidades manualmente (ambientes isolados *air-gapped*). |
+| `sys-inspector --mode server --vuln-situacao` | Lista todas as bases de vulnerabilidades armazenadas, com data e `SHA-256`. |
+| `sys-inspector --mode server --controles-baixar` | Baixa catálogos de mapeamento de controles (MITRE CTID 800-53/CIS, NIST OLIR e D3FEND). |
+| `sys-inspector --mode server --controles-importar ARQUIVO --controles-tipo {ctid_80053,ctid_cis,olir,d3fend}` | Importa catálogo de controles manualmente em ambientes sem internet. |
+| `sys-inspector --mode server --controles-situacao` | Lista os catálogos de controles carregados no servidor. |
+
+### 5.5 Relatórios, backup, restauração e arquivamento frio (servidor)
+
+Comandos de operação contínua, auditoria e ciclo de vida das evidências.
+
+| Comando | Função |
+| --- | --- |
+| `sys-inspector --mode server --report-list` | Lista os 28 relatórios disponíveis no catálogo. |
+| `sys-inspector --mode server --report CHAVE [--report-format {html,csv,json,stix,ocsf,case_uco}] [--report-output ARQ] [--report-filter CAMPO=VALOR]` | Gera relatório do catálogo com filtros opcionais (`agente`, `ambiente`, `criticidade`, `dono`, `periodo`); `--report-output` grava em modo `0600`. |
+| `sys-inspector --mode server --report-index` | Indexa contagens de vulnerabilidades de capturas ainda não indexadas. |
+| `sys-inspector --mode server --backup PASTA` | Gera backup `.tar.gz` (`0600`) com manifesto `SHA-256`. |
+| `sys-inspector --mode server --backup-check ARQUIVO` | Confere todos os hashes `SHA-256` de um backup sem gravar nada em disco. |
+| `sys-inspector --mode server --restore ARQUIVO [--restore-root PASTA] [--force]` | Restaura backup (parar o servidor antes); `--restore-root` testa em pasta alternativa; `--force` substitui guardando cópia com data. |
+| `sys-inspector --mode server --archive-cold PASTA --archive-older-than DIAS [--archive-agent UUID]` | Move payloads cifrados antigos para `.tar.gz` (`0600`) preservando lápide e cadeia de custódia no banco. |
+| `sys-inspector --mode server --archive-check ARQUIVO` | Verifica integridade de um arquivo frio contra o banco e a cadeia de custódia. |
+| `sys-inspector --mode server --archive-restore ARQUIVO` | Restaura o conteúdo de um arquivo frio validado de volta ao banco operacional. |
+
+---
+
+## 6. Exemplos mínimos prontos por papel
+
+Os dois modelos abaixo mostram a configuração enxuta para separar agente e servidor nas respectivas units `systemd`.
+
+### 6.1 `/etc/sys-inspector/config-agent.yaml` (mínimo para agente)
+
+```yaml
+general:
+  mode: "daemon"
+  log_level: "INFO"
+
+security:
+  public_key_path: "/etc/sys-inspector/public_key.pem"
+
+storage:
+  type: "sqlite"
+  sqlite_path: "/var/lib/sys-inspector/sys_inspector.db"
+
+daemon:
+  server_ip: "192.168.56.161"
+  server_port: 8080
+  auth_token_file: "/etc/sys-inspector/agent_token"
+  verify_tls: true
+  ca_cert: "/etc/sys-inspector/server_cert.pem"
+  probe_engine: auto
+  probe_mode: hibrido
+  idle_mode: false
+```
+
+### 6.2 `/etc/sys-inspector/config-server.yaml` (mínimo para servidor)
+
+```yaml
+general:
+  mode: "server"
+  log_level: "INFO"
+  language: "pt-BR"
+
+network:
+  bind_address: "0.0.0.0"
+  bind_port: 8080
+
+security:
+  public_key_path: "/etc/sys-inspector/public_key.pem"
+  private_key_path: "/etc/sys-inspector/private_key.pem"
+
+storage:
+  type: "sqlite"
+  sqlite_path: "/var/lib/sys-inspector/sys_inspector.db"
+
+server:
+  ssl_cert: "/etc/sys-inspector/server_cert.pem"
+  ssl_key: "/etc/sys-inspector/server_key.pem"
+  auth_token_file: "/etc/sys-inspector/agent_token"
+  agent_auth_mode: token
+
+custody:
+  tsa:
+    enabled: false
+```
+
+---
+
+## 7. Referências
+
+- **Esquema completo comentado no repositório:** `conf/config.yaml`
+- **Units `systemd` por papel:** `systemd/sys-inspector.service` e `systemd/sys-inspector-server.service`
+- **Provisionamento automatizado:** `src/core/provisionamento.py`
+- **RFC 3161 (Time-Stamp Protocol):** <https://datatracker.ietf.org/doc/html/rfc3161>
+- **RFC 5424 (The Syslog Protocol):** <https://datatracker.ietf.org/doc/html/rfc5424>
+- **systemd Resource Control (`CPUQuota`, `MemoryHigh`, `MemoryMax`):** <https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html>

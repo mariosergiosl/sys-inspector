@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="740" viewBox="0 0 1180 740">
+  <rect x="0" y="0" width="1180" height="740" fill="#ffffff" />
+  <rect x="0" y="0" width="1180" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="84" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="70.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">UML CLASS</text>
+  <text x="124" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Forensic Evidence Domain Model and Answer Contract</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Sources: src/core/findings.py, src/core/custody.py, src/core/acquisition.py, src/core/clock.py</text>
+  <line x1="28" y1="68" x2="1152" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="36" y="92" width="290" height="188" rx="4" fill="#ffffff" stroke="#0f4c81" stroke-width="1.5" />
+  <rect x="36" y="92" width="290" height="38" rx="3" fill="#0f4c81" />
+  <text x="181.0" y="106" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-style="italic" fill="#e2e8f0">&lt;&lt;aggregate root&gt;&gt;</text>
+  <text x="181.0" y="122" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#ffffff">CapturePayload</text>
+  <text x="46" y="145" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ agent_uuid : str</text>
+  <text x="46" y="159" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ hostname : str</text>
+  <text x="46" y="173" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ capture_type : completo | cenario | ociosa</text>
+  <text x="46" y="187" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ processes : dict&lt;pid, ProcessNode&gt;</text>
+  <text x="46" y="201" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ inventory : SystemInventory</text>
+  <text x="46" y="215" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ packages : PackageInventory</text>
+  <text x="46" y="229" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ collector_outcomes : list&lt;Outcome&gt;</text>
+  <text x="46" y="243" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ vigilancia : VigilanceBlock</text>
+  <line x1="36" y1="254" x2="326" y2="254" stroke="#94a3b8" stroke-width="1" />
+  <text x="46" y="269" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ canonical_bytes() : bytes</text>
+  <rect x="410" y="92" width="335" height="244" rx="4" fill="#ffffff" stroke="#15803d" stroke-width="1.5" />
+  <rect x="410" y="92" width="335" height="38" rx="3" fill="#15803d" />
+  <text x="577.5" y="106" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-style="italic" fill="#e2e8f0">&lt;&lt;value object&gt;&gt;</text>
+  <text x="577.5" y="122" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#ffffff">CustodyRecord</text>
+  <text x="420" y="145" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ digest : sha256_hex</text>
+  <text x="420" y="159" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ previous_digest : sha256_hex | GENESIS</text>
+  <text x="420" y="173" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ algorithm : 'sha256'</text>
+  <text x="420" y="187" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ collector_version : str (src/version.py)</text>
+  <text x="420" y="201" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ captured_at : float / captured_at_utc : ISO8601</text>
+  <text x="420" y="215" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ boot_id : str / machine_id : str</text>
+  <text x="420" y="229" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ case_id : str / operator : str</text>
+  <text x="420" y="243" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ agent_key_fingerprint : 'sha256:...' | None</text>
+  <text x="420" y="257" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ agent_key_event : existing | migrated | created</text>
+  <text x="420" y="271" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ signature : base64 | None (rsa-pss-sha256)</text>
+  <line x1="410" y1="282" x2="745" y2="282" stroke="#94a3b8" stroke-width="1" />
+  <text x="420" y="297" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ verify_payload(payload, record) : bool</text>
+  <text x="420" y="311" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ verify_chain(records) : (bool, list)</text>
+  <text x="420" y="325" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ conferir_na_ingestao(...) : dict</text>
+  <rect x="825" y="92" width="318" height="132" rx="4" fill="#ffffff" stroke="#475569" stroke-width="1.5" />
+  <rect x="825" y="92" width="318" height="38" rx="3" fill="#475569" />
+  <text x="984.0" y="106" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-style="italic" fill="#e2e8f0">&lt;&lt;measurement&gt;&gt;</text>
+  <text x="984.0" y="122" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#ffffff">ClockOffset</text>
+  <text x="835" y="145" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ offset : float (seconds; &gt;0 fast, &lt;0 slow)</text>
+  <text x="835" y="159" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ measured : bool (True vs unmeasured)</text>
+  <text x="835" y="173" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ source : 'chrony' | 'unavailable'</text>
+  <line x1="825" y1="184" x2="1143" y2="184" stroke="#94a3b8" stroke-width="1" />
+  <text x="835" y="199" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ measure_offset() : dict</text>
+  <text x="835" y="213" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ corrected_ts(ts, offset) = ts - offset</text>
+  <rect x="36" y="366" width="365" height="244" rx="4" fill="#ffffff" stroke="#4338ca" stroke-width="1.5" />
+  <rect x="36" y="366" width="365" height="38" rx="3" fill="#4338ca" />
+  <text x="218.5" y="380" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-style="italic" fill="#e2e8f0">&lt;&lt;answer contract&gt;&gt;</text>
+  <text x="218.5" y="396" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#ffffff">Finding</text>
+  <text x="46" y="419" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ fingerprint : sha256[:16] (source|cat|title|target)</text>
+  <text x="46" y="433" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ title : str</text>
+  <text x="46" y="447" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ severity : Info | Low | Medium | High | Critical</text>
+  <text x="46" y="461" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ source : ebpf | persistence | integrity | scap | heuristic</text>
+  <text x="46" y="475" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ category : str / target : str</text>
+  <text x="46" y="489" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ confidence : confirmed | probable | heuristic | None</text>
+  <text x="46" y="503" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ technique : str (MITRE ATT&amp;CK ID)</text>
+  <text x="46" y="517" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ references : list&lt;str&gt;</text>
+  <text x="46" y="531" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ evidence : dict (raw observable facts)</text>
+  <text x="46" y="545" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ related_pids : list&lt;int&gt;</text>
+  <text x="46" y="559" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ recommendation : str</text>
+  <line x1="36" y1="570" x2="401" y2="570" stroke="#94a3b8" stroke-width="1" />
+  <text x="46" y="585" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ sort_findings(list) / dedupe_findings(list)</text>
+  <text x="46" y="599" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ to_dict() : dict</text>
+  <rect x="460" y="380" width="325" height="230" rx="4" fill="#ffffff" stroke="#b45309" stroke-width="1.5" />
+  <rect x="460" y="380" width="325" height="38" rx="3" fill="#b45309" />
+  <text x="622.5" y="394" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-style="italic" fill="#e2e8f0">&lt;&lt;directed custody&gt;&gt;</text>
+  <text x="622.5" y="410" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#ffffff">AcquisitionRecord</text>
+  <text x="470" y="433" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ level : none | metadata | hash | full</text>
+  <text x="470" y="447" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ acquired : bool</text>
+  <text x="470" y="461" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ reason : str (when acquired == False)</text>
+  <text x="470" y="475" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ sha256 : sha256_hex</text>
+  <text x="470" y="489" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ hash_scope : full | excerpt | prefix</text>
+  <text x="470" y="503" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ hash_bytes : int / size : int</text>
+  <text x="470" y="517" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ excerpt_b64 : base64 (&lt;= 4096 B)</text>
+  <text x="470" y="531" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ truncated : bool</text>
+  <text x="470" y="545" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ copy_path : str (mode 0400, &lt;= 256 KiB)</text>
+  <text x="470" y="559" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ copy_sha256 : sha256_hex / copy_mismatch : bool</text>
+  <line x1="460" y1="570" x2="785" y2="570" stroke="#94a3b8" stroke-width="1" />
+  <text x="470" y="585" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ acquire_file(path, copiar=True) : dict</text>
+  <text x="470" y="599" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ acquire_memory_region(pid, ini, fim) : dict</text>
+  <rect x="840" y="420" width="303" height="132" rx="4" fill="#ffffff" stroke="#b91c1c" stroke-width="1.5" />
+  <rect x="840" y="420" width="303" height="38" rx="3" fill="#b91c1c" />
+  <text x="991.5" y="434" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-style="italic" fill="#e2e8f0">&lt;&lt;handoff contract&gt;&gt;</text>
+  <text x="991.5" y="450" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#ffffff">Referral</text>
+  <text x="850" y="473" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ analysis : str</text>
+  <text x="850" y="487" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ reason : str</text>
+  <text x="850" y="501" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">+ object : str (PID, memory region, path, host)</text>
+  <line x1="840" y1="512" x2="1143" y2="512" stroke="#94a3b8" stroke-width="1" />
+  <text x="850" y="527" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ make_referral(analysis, reason, obj) : dict</text>
+  <text x="850" y="541" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#475569">+ has_referral(referral) : bool</text>
+  <line x1="326" y1="180" x2="410" y2="180" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="410.0,180.0 403.0,183.9 403.0,176.1" fill="#1e293b" />
+  <text x="368.0" y="172.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">1 .. 1</text>
+  <polyline points="326,250 368,250 368,352 984,352 984,212" fill="none" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="984.0,212.0 987.9,219.0 980.1,219.0" fill="#1e293b" />
+  <text x="700" y="344" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">1 .. 1 clock_offset</text>
+  <line x1="180" y1="290" x2="180" y2="366" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="180.0,366.0 176.1,359.0 183.9,359.0" fill="#1e293b" />
+  <text x="226.0" y="322.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">1 .. * findings</text>
+  <line x1="401" y1="480" x2="460" y2="480" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="460.0,480.0 453.0,483.9 453.0,476.1" fill="#1e293b" />
+  <text x="430.5" y="472.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">0..1 custody</text>
+  <polyline points="401,610 430,610 430,658 815,658 815,495 840,495" fill="none" stroke="#1e293b" stroke-width="1.4" />
+  <polygon points="840.0,495.0 833.0,498.9 833.0,491.1" fill="#1e293b" />
+  <text x="620" y="650" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">0..1 referral (all 3 fields required)</text>
+  <rect x="36" y="692" width="1107" height="28" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" />
+  <text x="48" y="710" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.2" fill="#475569">Design invariant: Every Finding separates fact from heuristic (confidence), declares what was preserved (custody), and directs follow-up when out of scope (referral).</text>
+</svg>
