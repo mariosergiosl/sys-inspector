@@ -7,10 +7,22 @@
 **Language / Idioma:** [English](README.md) | Português
 
 [![OBS Build Status](https://build.opensuse.org/projects/home:mariosergiosl:sys-inspector/packages/sys-inspector/badge.svg)](https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector)
+[![CI Build Status](https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/ci.yml?branch=main&label=ci)](https://github.com/mariosergiosl/sys-inspector/actions/workflows/ci.yml)
+[![Security CI](https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/security.yml?label=security)](https://github.com/mariosergiosl/sys-inspector/actions/workflows/security.yml)
 [![PyPI version](https://img.shields.io/pypi/v/sys-inspector.svg)](https://pypi.org/project/sys-inspector/)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+[![GitHub Release](https://img.shields.io/github/v/release/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/releases)
+[![Licença: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE.md)
 [![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![eBPF C (CO-RE + BCC)](https://img.shields.io/badge/eBPF-C%20(CO--RE%20%2B%20BCC)-22c55e.svg?logo=c&logoColor=white)](docs/pt-BR/metodologia-forense-e-captura.md)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-green.svg?logo=linux&logoColor=white)](https://www.kernel.org/)
+[![13 Distros Linux](https://img.shields.io/badge/distros-13%20Linux-a855f7.svg?logo=linux&logoColor=white)](docs/pt-BR/matriz-de-testes.md)
+[![MITRE ATT&CK + D3FEND](https://img.shields.io/badge/MITRE-ATT%26CK%20%2B%20D3FEND-0891b2.svg)](docs/pt-BR/conformidade-normas.md)
+[![OpenSCAP + OVAL](https://img.shields.io/badge/OpenSCAP-OVAL%20%2B%20ARF-0891b2.svg)](docs/pt-BR/conformidade-normas.md)
+[![GitHub Stars](https://img.shields.io/github/stars/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/network/members)
+[![GitHub Issues](https://img.shields.io/github/issues/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/issues)
+[![Code Size](https://img.shields.io/github/languages/code-size/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector)
+[![Last Commit](https://img.shields.io/github/last-commit/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/commits/main)
 
 O **Sys-Inspector** é uma plataforma focada exclusivamente em **Linux** para observabilidade forense, telemetria em tempo de execução, priorização de vulnerabilidades e conformidade, baseada em **eBPF** (`libbpf/CO-RE` como padrão e `BCC` de reserva).
 
@@ -20,6 +32,20 @@ Reúne quatro disciplinas em uma arquitetura leve de servidor único (SQLite ou 
 2. **Cadeia de custódia verificável externamente:** capturas cifradas antes do disco (`AES-256-GCM` + `RSA-4096-OAEP`), encadeamento `SHA-256` com retenção por lápide (`TOMBSTONE`), verificação criptográfica da assinatura `rsa-pss-sha256` do agente no servidor (`agent_signing_keys`, TOFU com prova de posse), carimbo de tempo externo RFC 3161 opcional (`custody.tsa`, verificável offline com `openssl ts -verify`), trilha nominal de acessos encadeada (`acessos.py`) e exportação CASE/UCO (`DigitalSignatureInfoFacet`).
 3. **Priorização de vulnerabilidades por execução efetiva e SBOM:** avaliação OVAL multi-distribuição (SUSE/openSUSE, Red Hat/Rocky/AlmaLinux, Oracle Linux, Ubuntu e Debian) combinada com CVSS v3.1/v4.0, FIRST EPSS, CISA KEV, uso efetivo em memória (`em_uso`), portas em escuta e `copias_apagadas`, além de exportação SBOM CycloneDX 1.5 e SPDX 2.3.
 4. **Conformidade, relatórios e integrações abertas:** avaliação OpenSCAP/ARF sob demanda com cálculo de deriva, `28` relatórios (`src/reports/`, `/relatorios` e `--report`), MITRE ATT&CK (`34` técnicas locais), MITRE D3FEND, NIST SP 800-53r5, CIS Controls v8.1.2, NIST CSF 2.0, ISO/IEC 27001:2022, PCI DSS, LGPD, GDPR, API REST somente leitura (`/api/pub/v1/`), Syslog CEF, STIX 2.1, OCSF 1.1, Prometheus `/metrics`, RBAC (`admin`/`analista`/`auditor`), TOTP 2FA, OIDC com PKCE e mTLS por agente.
+
+## Por que o Sys-Inspector existe
+
+Com o avanço da automação e dos modelos de linguagem, inclusive executados localmente, qualquer serviço Linux exposto sofre varredura e tentativa de exploração em escala e velocidade cada vez maiores. Manter a infraestrutura segura, em conformidade com normas de mercado e com visibilidade contínua normalmente obriga as equipes a costurar quatro ou cinco ferramentas separadas: uma para telemetria, outra para vulnerabilidades em disco, outra para conformidade, outra para coleta forense e relatórios manuais para a gestão. Esse modelo fragmentado torna a operação lenta, cara e imprecisa.
+
+O Sys-Inspector foi construído a partir dessa lacuna: reunir observabilidade de kernel por eBPF, triagem forense com cadeia de custódia verificável, priorização de vulnerabilidades pelo que está em execução e conformidade OpenSCAP em uma única plataforma Linux, atendendo da operação técnica (SRE, SOC e perícia) à visão executiva e de auditoria.
+
+## Modelo de detecção em três camadas
+
+O Sys-Inspector combina três camadas complementares em vez de depender apenas de nomes de binários ou hashes conhecidos:
+
+1. **Detecção comportamental / por primitiva de kernel (camada principal):** `44` sondas eBPF (`CO-RE`/`BCC`) e `8` detectores modulares observam diretamente a ação no kernel (`memfd_create` + `execveat`, páginas de memória `W+X`, shell reverso por `dup2` + socket, `setuid`/`setgid` fora do gerenciador de pacotes, fuga de contêiner por `setns`/`unshare` e PIDs ocultos), independentemente do nome do processo.
+2. **Heurística de risco e correlação:** combina `31` bits de risco (`src/core/risk.py`), contexto de execução (`CONTAINER`, `SSH`, `SUDO`, binário apagado em disco, utilitário renomeado) e regras de correlação entre múltiplos eventos, separando explicitamente fato observado de confiança (`confirmed`, `probable` ou `heuristic`).
+3. **Assinatura e integridade determinística (camada complementar):** regras YARA em arquivos (`src/detections/yara_arquivos.py`), bases OVAL multi-distribuição cruzadas com CISA KEV e EPSS, verificação de integridade de pacotes (`rpmverifyfile`/`dpkg`) e hashes `SHA-256`.
 
 ## Princípios arquiteturais
 

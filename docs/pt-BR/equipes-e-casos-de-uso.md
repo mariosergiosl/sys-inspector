@@ -52,7 +52,9 @@ A tabela abaixo orienta a navegação entre este guia de equipes e os demais doc
 
 ## 1. Visão geral: ecossistema de equipes e matriz consolidada
 
-O Sys-Inspector combina telemetria de kernel Linux via eBPF, detecções comportamentais modulares, cadeia de custódia criptográfica, inventário de pacotes com OVAL multi-distribuição, auditoria OpenSCAP/ARF sob demanda e cruzamento normativo no servidor central. Por reunir coleta passiva de host e enriquecimento centralizado, diferentes equipes consomem recortes distintos dos mesmos dados verificáveis, sem necessidade de múltiplos agentes concorrentes no mesmo servidor. A Figura 1 apresenta a ligação entre os quatro núcleos técnicos da ferramenta e os oito perfis organizacionais.
+Com o avanço da automação e dos modelos de linguagem, inclusive executados localmente, qualquer serviço Linux exposto sofre varredura e tentativa de exploração em escala e velocidade cada vez maiores. Manter a infraestrutura segura, em conformidade com normas de mercado e com visibilidade contínua normalmente obriga as equipes a costurar quatro ou cinco ferramentas separadas: uma para telemetria, outra para vulnerabilidades em disco, outra para conformidade, outra para coleta forense e relatórios manuais para a gestão. Esse modelo fragmentado torna a operação lenta, cara e imprecisa.
+
+O Sys-Inspector foi construído a partir dessa lacuna: combina telemetria de kernel Linux via eBPF, detecções comportamentais modulares, cadeia de custódia criptográfica, inventário de pacotes com OVAL multi-distribuição, auditoria OpenSCAP/ARF sob demanda e cruzamento normativo no servidor central. Por reunir coleta passiva de host e enriquecimento centralizado, diferentes equipes consomem recortes distintos dos mesmos dados verificáveis, sem necessidade de múltiplos agentes concorrentes no mesmo servidor. A Figura 1 apresenta a ligação entre os quatro núcleos técnicos da ferramenta e os oito perfis organizacionais.
 
 ![Ecossistema de Equipes de Segurança Atendidas pelo Sys-Inspector](../assets/diagrams/pt-BR/22_vis_ecossistema_equipes_seguranca.svg)
 

@@ -59,6 +59,8 @@ Cada subseção abaixo descreve a finalidade da tela, os elementos clicáveis e 
 
 O painel exige autenticação em todos os endereços (inclusive `127.0.0.1`). Na primeira entrada com o usuário `admin` (senha gravada em `/etc/sys-inspector/dashboard-password`, modo `0600`), o servidor obriga a definição de uma nova senha antes de liberar a navegação. A barra superior oferece alternância instantânea entre **PT** e **EN** (traduzindo rótulos e títulos de interface sem alterar os dados brutos coletados), perfil ativo (`admin`, `analista` ou `auditor`) e acesso rápido a todas as telas operacionais.
 
+> **Certificado HTTPS e HSTS:** como o servidor envia `Strict-Transport-Security` (HSTS), o navegador bloqueia o acesso sem opção de contorno se o certificado (ou a CA interna) não estiver na loja de confiança do sistema operacional. O passo a passo para importar o certificado no Windows, Linux e macOS, emitir certificados por CA própria ou PKI corporativa e redistribuir `daemon.ca_cert` após uma rotação no modo autoassinado está em [Manual de Instalação e Configuração, Seção 4.1](manual-instalacao-configuracao.md#41-certificado-tls-do-servidor).
+
 > `[CAPTURA PENDENTE v2.0.0: op_01_login_e_barra_superior.png]`
 
 ### 2.2 Tela Hosts (`/`)

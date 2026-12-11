@@ -59,6 +59,8 @@ Each subsection below explains the screen purpose, interactive controls and what
 
 The dashboard requires authentication on every address (including `127.0.0.1`). On first login as `admin` (initial password written to `/etc/sys-inspector/dashboard-password`, mode `0600`), the server requires setting a new password before unlocking navigation. The top bar provides instant **PT** / **EN** switching (translating interface labels and headings without altering collected raw data), active role indicator (`admin`, `analista` or `auditor`) and direct access to every operational screen.
 
+> **HTTPS certificate and HSTS:** because the server sends `Strict-Transport-Security` (HSTS), browsers block access with no bypass option if the server certificate (or internal CA) is not installed in the operating system trust store. Step-by-step instructions to trust the certificate on Windows, Linux, and macOS, issue certificates from a private CA or corporate PKI, and redistribute `daemon.ca_cert` after rotating a self-signed certificate are in the [Installation and Configuration Guide, Section 4.1](installation-configuration-guide.md#41-server-tls-certificate).
+
 > `[CAPTURA PENDENTE v2.0.0: op_01_login_e_barra_superior.png]`
 
 ### 2.2 Hosts screen (`/`)

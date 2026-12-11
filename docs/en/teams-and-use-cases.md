@@ -52,7 +52,9 @@ The table below guides navigation between this teams guide and the other technic
 
 ## 1. Overview: team ecosystem and consolidated matrix
 
-Sys-Inspector combines Linux kernel telemetry via eBPF, modular behavioral detections, cryptographic chain of custody, package inventory with multi-distribution OVAL, on-demand OpenSCAP/ARF auditing, and central server normative cross-referencing. By uniting passive host collection with centralized enrichment, different teams consume distinct slices of the same verifiable data without needing multiple competing agents on the same server. Figure 1 illustrates the link between the four technical cores of the tool and the eight organizational roles.
+As automation and language models mature, including locally hosted ones, any exposed Linux service faces scanning and exploitation at growing speed and scale. Keeping infrastructure secure, compliant with industry standards, and continuously visible usually forces teams to stitch together four or five disconnected tools: one for telemetry, another for disk-level vulnerability scans, another for compliance, another for forensic collection, and manual spreadsheets for leadership. That fragmented stack makes operations slow, costly, and imprecise.
+
+Sys-Inspector was built to close that gap: it combines Linux kernel telemetry via eBPF, modular behavioral detections, cryptographic chain of custody, package inventory with multi-distribution OVAL, on-demand OpenSCAP/ARF auditing, and central server normative cross-referencing. By uniting passive host collection with centralized enrichment, different teams consume distinct slices of the same verifiable data without needing multiple competing agents on the same server. Figure 1 illustrates the link between the four technical cores of the tool and the eight organizational roles.
 
 ![Security Teams Ecosystem Served by Sys-Inspector](../assets/diagrams/en/22_vis_ecossistema_equipes_seguranca.svg)
 

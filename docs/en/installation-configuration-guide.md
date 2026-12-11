@@ -225,15 +225,83 @@ On air-gapped servers without internet access, disable the timer (`sudo systemct
 
 ### 4.1 Server TLS Certificate
 
-HTTPS is mandatory ([D-033](architecture-decisions.md#11-d-033-https-as-the-sole-transport-with-no-cleartext-path)). The self-signed certificate generated on first startup is valid for `398` days and automatically includes the short hostname, FQDN, `localhost`, `127.0.0.1`, `::1`, and local host addresses in the SAN (hostnames exceeding `64` characters have their CN truncated to the RFC limit while preserving the full name in the SAN).
+HTTPS is mandatory ([D-033](architecture-decisions.md#11-d-033-https-as-the-sole-transport-with-no-cleartext-path)). The server supports three TLS certificate modes configured via `server.ssl_cert` and `server.ssl_key` in `/etc/sys-inspector/config-server.yaml`:
 
-To add DNS aliases or NAT addresses, populate `server.tls_san` in `/etc/sys-inspector/config.yaml` and regenerate the pair without losing the previous one (saved with a date suffix):
+1. **Self-signed (default on first startup):** created automatically with `398` days validity, including the short hostname, FQDN, `localhost`, `127.0.0.1`, `::1`, and local host addresses in the SAN (hostnames exceeding `64` characters have their CN truncated to the RFC limit while preserving the full name in the SAN). To add DNS aliases or NAT addresses, set `server.tls_san` in `/etc/sys-inspector/config-server.yaml` and regenerate the pair without losing the previous one (saved with a date suffix):
 
 ```bash
-sudo sys-inspector --mode server --regen-tls-cert
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --regen-tls-cert
+sudo systemctl restart sys-inspector-server
 ```
 
-In environments with a corporate PKI, replace `server.ssl_cert` and `server.ssl_key` with files issued by the organization's CA.
+2. **Private CA (recommended for internal networks and labs):** create and distribute the root CA once to agents and browsers. When the server certificate expires or needs new SAN entries, reissue only the server pair without touching any agent or workstation:
+
+```bash
+# 1. Create the root CA (store ca-key.pem in a vault, never on agents)
+openssl genrsa -out ca-key.pem 4096
+openssl req -x509 -new -nodes -key ca-key.pem -sha256 -days 3650 \
+  -subj "/CN=Sys-Inspector Internal CA" -out ca.pem
+
+# 2. Create server key and CSR
+openssl genrsa -out server-key.pem 2048
+openssl req -new -key server-key.pem -subj "/CN=sys-inspector.example.local" -out server.csr
+
+# 3. Issue the server certificate with SAN (adjust DNS and IP)
+cat > server-ext.cnf <<'EOF'
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:sys-inspector.example.local,IP:192.168.56.161
+EOF
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial \
+  -out server-cert.pem -days 398 -sha256 -extfile server-ext.cnf
+```
+
+Place `server-cert.pem` (`0644`) and `server-key.pem` (`0600`) in `/etc/sys-inspector/`, set `server.ssl_cert` and `server.ssl_key` in `/etc/sys-inspector/config-server.yaml`, restart `sys-inspector-server`, and distribute **only `ca.pem`** to agents (`daemon.ca_cert` in `/etc/sys-inspector/config-agent.yaml`) and browsers.
+
+3. **Corporate PKI:** create the key and CSR with the server SAN, request signing from your corporate CA, and point `server.ssl_cert` (including any intermediate chain) and `server.ssl_key` in `/etc/sys-inspector/config-server.yaml`. On agents, point `daemon.ca_cert` to the corporate root CA (or system CA bundle).
+
+#### Rotating an active certificate
+
+- **Self-signed mode:** after running `--regen-tls-cert`, the previous certificate no longer matches. Copy the new `/etc/sys-inspector/server_cert.pem` (default name of the generated pair) to each agent's `daemon.ca_cert` path (for example, `/etc/sys-inspector/server-ca.pem`), restart the agent service (`sudo systemctl restart sys-inspector`), and verify the `Delivered N capture(s)` line in `journalctl -u sys-inspector`.
+- **Private CA and corporate PKI modes:** rotating the server certificate requires no changes on agents or browsers as long as the root CA stays the same.
+
+#### Browser trust and HSTS enforcement
+
+The server sends the `Strict-Transport-Security` (HSTS) header with `max-age=31536000`. When the server certificate (or its issuing CA) is not in the operating system trust store, the browser shows the usual unknown-certificate warning, with a bypass option, and ignores the header (RFC 6797, section 8.1). After one access with a trusted certificate, the browser keeps the HSTS entry for that name for one year; if the certificate later stops being trusted (for example, after `--regen-tls-cert` without updating the workstation), access is blocked with no bypass option (RFC 6797, section 12.1). Install `ca.pem` (CA/PKI mode) or `server_cert.pem` (self-signed mode) on analyst workstations:
+
+- **Windows (Administrator PowerShell):**
+
+```powershell
+Import-Certificate -FilePath C:\path\ca.pem -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+- **Linux (Debian and Ubuntu):**
+
+```bash
+sudo cp /path/ca.pem /usr/local/share/ca-certificates/sys-inspector-ca.crt
+sudo update-ca-certificates
+```
+
+- **Linux (openSUSE and SLES):**
+
+```bash
+sudo cp /path/ca.pem /etc/pki/trust/anchors/sys-inspector-ca.crt
+sudo update-ca-certificates
+```
+
+- **Linux (RHEL, Rocky, AlmaLinux, Oracle Linux, Fedora, and Amazon Linux):**
+
+```bash
+sudo cp /path/ca.pem /etc/pki/ca-trust/source/anchors/sys-inspector-ca.crt
+sudo update-ca-trust extract
+```
+
+- **macOS:**
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /path/ca.pem
+```
 
 ### 4.2 Mandatory Login, RBAC, TOTP, and OIDC
 
@@ -363,6 +431,8 @@ The table below summarizes the most common startup and communication failures al
 | --- | --- | --- |
 | Agent exits with status code `78` | Missing host prerequisite (`requisitos.py`: no BTF/`libbpf1` for CO-RE and no `python3-bcc`/headers for BCC, or insufficient privileges). | Check `/sys/kernel/btf/vmlinux` and `libbpf1`; on kernels without BTF, install `python3-bcc` and kernel headers. |
 | Agent logs TLS error on delivery | Self-signed server certificate without `daemon.ca_cert` configured while `verify_tls: true`. | Configure `daemon.ca_cert` with the server certificate (or use `init-agent`). |
+| Agent fails with `CERTIFICATE_VERIFY_FAILED` after server certificate rotation | In self-signed mode, `--regen-tls-cert` replaced the server pair while agents still hold the previous certificate in `daemon.ca_cert`. | Copy the new server certificate to `daemon.ca_cert` on each agent, restart the `sys-inspector` service, and confirm `Delivered N capture(s)` in `journalctl -u sys-inspector` (or switch to a private CA, Section 4.1). |
+| Browser blocks the dashboard under HSTS with no bypass option | The browser already recorded HSTS for the name and the current certificate (or its issuing CA) is not in the operating system trust store, usually after a certificate rotation. | Import `ca.pem` (or `server_cert.pem` in self-signed mode) into the OS root store as described in Section 4.1 and restart the browser. |
 | Server refuses to start | Invalid or missing TLS pair without write permission in `/etc/sys-inspector/`. | Check permissions on `/etc/sys-inspector/` or run `--regen-tls-cert`. |
 | Capture marked as `key_mismatch` | Agent signing key differs from the key registered in `agent_signing_keys`. | Verify whether a legitimate host reinstall occurred; if confirmed, approve with `--approve-agent-key <UUID>`. |
 | OIDC login rejected after provider authentication | User has no group mapped in `network.auth.oidc.role_map` and `default_role` is empty. | Add the provider group to `role_map` (`admin`, `analista`, or `auditor`). |

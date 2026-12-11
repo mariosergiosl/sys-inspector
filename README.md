@@ -7,10 +7,22 @@
 **Language / Idioma:** English | [Português](README.pt-BR.md)
 
 [![OBS Build Status](https://build.opensuse.org/projects/home:mariosergiosl:sys-inspector/packages/sys-inspector/badge.svg)](https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector)
+[![CI Build Status](https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/ci.yml?branch=main&label=ci)](https://github.com/mariosergiosl/sys-inspector/actions/workflows/ci.yml)
+[![Security CI](https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/security.yml?label=security)](https://github.com/mariosergiosl/sys-inspector/actions/workflows/security.yml)
 [![PyPI version](https://img.shields.io/pypi/v/sys-inspector.svg)](https://pypi.org/project/sys-inspector/)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+[![GitHub Release](https://img.shields.io/github/v/release/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/releases)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE.md)
 [![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![eBPF C (CO-RE + BCC)](https://img.shields.io/badge/eBPF-C%20(CO--RE%20%2B%20BCC)-22c55e.svg?logo=c&logoColor=white)](docs/en/forensic-methodology-and-capture.md)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-green.svg?logo=linux&logoColor=white)](https://www.kernel.org/)
+[![13 Linux Distros](https://img.shields.io/badge/distros-13%20Linux-a855f7.svg?logo=linux&logoColor=white)](docs/en/test-matrix.md)
+[![MITRE ATT&CK + D3FEND](https://img.shields.io/badge/MITRE-ATT%26CK%20%2B%20D3FEND-0891b2.svg)](docs/en/standards-compliance.md)
+[![OpenSCAP + OVAL](https://img.shields.io/badge/OpenSCAP-OVAL%20%2B%20ARF-0891b2.svg)](docs/en/standards-compliance.md)
+[![GitHub Stars](https://img.shields.io/github/stars/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/network/members)
+[![GitHub Issues](https://img.shields.io/github/issues/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/issues)
+[![Code Size](https://img.shields.io/github/languages/code-size/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector)
+[![Last Commit](https://img.shields.io/github/last-commit/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/commits/main)
 
 **Sys-Inspector** is a Linux-only forensic observability, runtime telemetry, vulnerability prioritization and compliance platform powered by **eBPF** (`libbpf/CO-RE` default with `BCC` fallback).
 
@@ -20,6 +32,20 @@ It combines four disciplines in a lightweight single-server architecture (SQLite
 2. **External-grade chain of custody:** Captures encrypted before touching disk (`AES-256-GCM` + `RSA-4096-OAEP`), `SHA-256` hash chaining with `TOMBSTONE` retention, server-side `rsa-pss-sha256` agent signature verification (`agent_signing_keys`, TOFU with proof of possession), optional RFC 3161 external timestamping (`custody.tsa`, offline `openssl ts -verify`), `SHA-256` chained access log (`acessos.py`) and CASE/UCO (`DigitalSignatureInfoFacet`).
 3. **Execution-aware vulnerability prioritization and SBOM:** Multi-distro OVAL evaluation (SUSE/openSUSE, Red Hat/Rocky/AlmaLinux, Oracle Linux, Ubuntu and Debian) combined with CVSS v3.1/v4.0, FIRST EPSS, CISA KEV, in-memory process usage (`em_uso`), listening ports and `copias_apagadas`, plus CycloneDX 1.5 and SPDX 2.3 SBOM export.
 4. **Compliance, reporting and open integrations:** On-demand OpenSCAP/ARF evaluation with drift tracking, `28` reports (`src/reports/`, `/relatorios` and `--report`), MITRE ATT&CK (`34` local techniques), MITRE D3FEND, NIST SP 800-53r5, CIS Controls v8.1.2, NIST CSF 2.0, ISO/IEC 27001:2022, PCI DSS, LGPD, GDPR, read-only REST API (`/api/pub/v1/`), Syslog CEF, STIX 2.1, OCSF 1.1, Prometheus `/metrics`, RBAC (`admin`/`analista`/`auditor`), TOTP 2FA, OIDC with PKCE and per-agent mTLS.
+
+## Why Sys-Inspector Exists
+
+As automation and language models mature, including locally hosted ones, any exposed Linux service faces scanning and exploitation at growing speed and scale. Keeping infrastructure secure, compliant with industry standards, and continuously visible usually forces teams to stitch together four or five disconnected tools: one for telemetry, another for disk-level vulnerability scans, another for compliance, another for forensic collection, and manual spreadsheets for leadership. That fragmented stack makes operations slow, costly, and imprecise.
+
+Sys-Inspector was built to close that gap: bringing eBPF kernel observability, verifiable forensic chain of custody, execution-aware vulnerability prioritization, and OpenSCAP compliance into a single Linux platform built for every level of the organization, from SRE, SOC, and forensics to audit and management.
+
+## Three-Layer Detection Model
+
+Sys-Inspector combines three complementary detection layers rather than relying on binary names or static hashes alone:
+
+1. **Kernel behavioral / TTP-based detection (primary layer):** `44` eBPF probes (`CO-RE`/`BCC`) and `8` modular detectors observe kernel primitives directly (`memfd_create` + `execveat`, `W+X` memory pages, `dup2` + socket reverse shells, `setuid`/`setgid` outside package managers, `setns`/`unshare` container escapes, and hidden PIDs) independently of process names.
+2. **Heuristic risk scoring and correlation:** combines `31` risk bits (`src/core/risk.py`), execution context (`CONTAINER`, `SSH`, `SUDO`, deleted binary on disk, renamed utility), and multi-event correlation across processes and captures while explicitly declaring confidence (`confirmed`, `probable`, or `heuristic`).
+3. **Signature and deterministic integrity (complementary layer):** optional YARA file rules (`src/detections/yara_arquivos.py`), multi-distro OVAL feeds crossed with CISA KEV and EPSS, package integrity checks (`rpmverifyfile`/`dpkg`), and `SHA-256` hashes.
 
 ## Architecture Principles
 

@@ -94,22 +94,20 @@
               <a href="https://github.com/mariosergiosl/sys-inspector" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="hero.cta.github">Browse on GitHub</a>
             </div>
             <p class="hero-spec-note">
-              <span data-i18n="hero.spec">LINUX x86_64 &middot; AGPL-3.0-ONLY &middot; 2,740 PASSING TESTS</span>
+              <span data-i18n="hero.spec">LINUX x86_64 &middot; AGPL-3.0-ONLY &middot; 2,870 PASSING TESTS</span>
               <a href="#distros" data-i18n="hero.spec.link">See 13 distros &#8595;</a>
             </p>
             <div class="badge-strip" aria-label="Project status badges">
               <a href="https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector" target="_blank" rel="noopener noreferrer"><img src="https://build.opensuse.org/projects/home:mariosergiosl:sys-inspector/packages/sys-inspector/badge.svg" alt="OBS Build Status" loading="lazy"></a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/actions/workflows/ci.yml" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/ci.yml?branch=main&style=flat-square&label=ci" alt="CI Build Status" loading="lazy"></a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/actions/workflows/security.yml" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/security.yml?style=flat-square&label=security" alt="Security CI" loading="lazy"></a>
               <a href="https://pypi.org/project/sys-inspector/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/pypi/v/sys-inspector?style=flat-square" alt="PyPI Version" loading="lazy"></a>
+              <a href="https://github.com/mariosergiosl/sys-inspector/releases" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/v/release/mariosergiosl/sys-inspector?style=flat-square" alt="GitHub Release" loading="lazy"></a>
               <a href="https://github.com/mariosergiosl/sys-inspector/blob/main/LICENSE.md" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/License-AGPL--3.0--only-2563eb?style=flat-square" alt="License AGPL-3.0-only" loading="lazy"></a>
               <a href="https://www.python.org/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/python-3.6+-2563eb?style=flat-square&logo=python&logoColor=white" alt="Python 3.6+" loading="lazy"></a>
+              <a href="#modules"><img src="https://img.shields.io/badge/eBPF-C%20(CO--RE%20%2B%20BCC)-22c55e?style=flat-square&logo=c&logoColor=white" alt="eBPF C CO-RE and BCC" loading="lazy"></a>
               <a href="https://www.kernel.org/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/platform-linux-16a34a?style=flat-square&logo=linux&logoColor=white" alt="Platform Linux" loading="lazy"></a>
-              <a href="https://github.com/mariosergiosl/sys-inspector/releases" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/v/release/mariosergiosl/sys-inspector?style=flat-square" alt="GitHub Release" loading="lazy"></a>
-              <a href="https://github.com/mariosergiosl/sys-inspector/actions" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/actions/workflow/status/mariosergiosl/sys-inspector/ci.yml?branch=main&style=flat-square&label=ci" alt="CI Build Status" loading="lazy"></a>
-              <a href="https://github.com/mariosergiosl/sys-inspector/stargazers" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/stars/mariosergiosl/sys-inspector?style=flat-square" alt="GitHub Stars" loading="lazy"></a>
-              <a href="https://github.com/mariosergiosl/sys-inspector/network/members" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/forks/mariosergiosl/sys-inspector?style=flat-square" alt="GitHub Forks" loading="lazy"></a>
-              <a href="https://github.com/mariosergiosl/sys-inspector/issues" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/issues/mariosergiosl/sys-inspector?style=flat-square" alt="GitHub Issues" loading="lazy"></a>
-              <a href="https://github.com/mariosergiosl/sys-inspector" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/languages/code-size/mariosergiosl/sys-inspector?style=flat-square" alt="Code Size" loading="lazy"></a>
-              <a href="https://github.com/mariosergiosl/sys-inspector/commits/main" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/last-commit/mariosergiosl/sys-inspector?style=flat-square" alt="Last Commit" loading="lazy"></a>
+              <a href="#distros"><img src="https://img.shields.io/badge/distros-13%20Linux-a855f7?style=flat-square&logo=linux&logoColor=white" alt="13 Linux Distributions" loading="lazy"></a>
             </div>
           </div>
 
@@ -197,7 +195,7 @@
                 <span class="tile-code">QA</span>
               </div>
               <div>
-                <div class="tile-value">2,740</div>
+                <div class="tile-value">2,870</div>
                 <div class="tile-label" data-i18n="tile.tests">Passing Tests</div>
               </div>
             </div>
@@ -258,6 +256,13 @@
           <span class="accent" data-i18n="pos.h2.b">fits.</span>
         </h2>
         <p class="section-lead" data-i18n="pos.lead">Four disciplines unified in a single lightweight Linux server (SQLite or PostgreSQL, no search cluster), with explicit boundaries on what it does and does not replace.</p>
+        <div class="manifesto-box reveal">
+          <div class="manifesto-kicker" data-i18n="pos.why.kicker">WHY SYS-INSPECTOR EXISTS</div>
+          <div class="manifesto-cols">
+            <p data-i18n="pos.why.p1">As automation and language models mature, including locally hosted ones, any exposed Linux service faces scanning and exploitation at growing speed and scale. Keeping infrastructure secure, compliant with industry standards, and continuously visible usually forces teams to stitch together four or five disconnected tools: one for telemetry, another for disk-level vulnerability scans, another for compliance, another for forensic collection, and manual spreadsheets for leadership. That fragmented stack makes operations slow, costly, and imprecise.</p>
+            <p data-i18n="pos.why.p2">Sys-Inspector was built to close that gap: bringing eBPF kernel observability, verifiable forensic chain of custody, execution-aware vulnerability prioritization, and OpenSCAP compliance into a single Linux platform built for every level of the organization, from SRE, SOC, and forensics to audit and management.</p>
+          </div>
+        </div>
       </div>
 
       <div class="compare-wrap reveal">
@@ -370,11 +375,66 @@
       <p class="compare-footnote" data-i18n="pos.footnote">Trademarks belong to their respective owners. Matrix reflects each project's default scope; Sys-Inspector v2.0.0 observes Docker and Podman containers on Linux hosts (native Kubernetes pod enrichment is planned post-v2.0.0).</p>
     </section>
 
-    <!-- 03 / THE MODULES (8-CARD LINEUP WITH CRISP NATIVE TYPOGRAPHY) -->
+    <!-- 03 / THE MODULES (3-LAYER DETECTION SHOWCASE + 8-CARD LINEUP) -->
     <section id="modules" class="section-band" data-spy>
       <div class="section-strip">
         <span><strong>03 /</strong><span data-i18n="strip.02">The Modules</span></span>
-        <span class="section-meta">08 SUBSYSTEMS</span>
+        <span class="section-meta">3 DETECTION LAYERS &middot; 08 SUBSYSTEMS</span>
+      </div>
+
+      <div class="detect-showcase reveal">
+        <div class="detect-showcase-head">
+          <div class="cta-kicker" data-i18n="dl.kicker">THREE-LAYER DETECTION ARCHITECTURE</div>
+          <h2 class="section-h2">
+            <span data-i18n="dl.h2.a">Behavioral at the core.</span>
+            <span class="accent" data-i18n="dl.h2.b">Heuristic and signature combined.</span>
+          </h2>
+          <p class="section-lead" data-i18n="dl.lead">Sys-Inspector does not rely on known binary names or hashes alone. Three complementary layers observe kernel primitives, score execution context and verify deterministic signatures.</p>
+        </div>
+
+        <div class="detect-layers">
+          <article class="detect-layer" style="--layer-accent: var(--c-ebpf)">
+            <div class="detect-layer-top">
+              <span class="detect-layer-idx" data-i18n="dl.l1.idx">LAYER 01 &middot; PRIMARY</span>
+              <span class="detect-layer-badge" data-i18n="dl.l1.badge">TTP-BASED</span>
+            </div>
+            <h3 data-i18n="dl.l1.title">Kernel Behavioral</h3>
+            <p data-i18n="dl.l1.desc">44 eBPF probes (CO-RE and BCC) and 8 modular detectors observe kernel actions independently of process names: fileless execution (memfd + execveat), W+X memory, reverse shells (dup2 + socket), setuid/setgid outside package managers, container escape (setns/unshare) and hidden PIDs.</p>
+            <div class="chip-row" style="margin:0;">
+              <span class="chip">44 eBPF PROBES</span>
+              <span class="chip">MITRE ATT&amp;CK</span>
+              <span class="chip">ZERO NAME DEPENDENCY</span>
+            </div>
+          </article>
+
+          <article class="detect-layer" style="--layer-accent: var(--c-detect)">
+            <div class="detect-layer-top">
+              <span class="detect-layer-idx" data-i18n="dl.l2.idx">LAYER 02 &middot; CONTEXT</span>
+              <span class="detect-layer-badge" data-i18n="dl.l2.badge">HEURISTIC</span>
+            </div>
+            <h3 data-i18n="dl.l2.title">Heuristic Risk &amp; Correlation</h3>
+            <p data-i18n="dl.l2.desc">Combines 31 risk bits (src/core/risk.py), execution context (container, SSH, sudo, deleted binary on disk, renamed utility) and multi-event correlation rules across processes and captures, always separating observed facts from heuristic confidence.</p>
+            <div class="chip-row" style="margin:0;">
+              <span class="chip">31 RISK BITS</span>
+              <span class="chip">CORRELATION</span>
+              <span class="chip">CONFIDENCE LEVELS</span>
+            </div>
+          </article>
+
+          <article class="detect-layer" style="--layer-accent: var(--c-vuln)">
+            <div class="detect-layer-top">
+              <span class="detect-layer-idx" data-i18n="dl.l3.idx">LAYER 03 &middot; DETERMINISTIC</span>
+              <span class="detect-layer-badge" data-i18n="dl.l3.badge">SIGNATURE</span>
+            </div>
+            <h3 data-i18n="dl.l3.title">Signature &amp; Integrity</h3>
+            <p data-i18n="dl.l3.desc">Complements runtime telemetry with YARA file scanning (yara_arquivos), multi-distro OVAL feeds crossed with CISA KEV and EPSS, package integrity verification (rpmverifyfile / dpkg) and cryptographic SHA-256 hashes.</p>
+            <div class="chip-row" style="margin:0;">
+              <span class="chip">YARA</span>
+              <span class="chip">OVAL + KEV</span>
+              <span class="chip">RPM / DPKG INTEGRITY</span>
+            </div>
+          </article>
+        </div>
       </div>
 
       <div class="lineup-grid">

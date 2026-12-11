@@ -536,6 +536,58 @@ button:focus-visible {
 /* ----------------------------------------------------------------------------
  * Section 02: Ecosystem Positioning Matrix
  * ---------------------------------------------------------------------------- */
+.manifesto-box {
+  margin-top: 24px;
+  padding: 20px 24px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.manifesto-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.manifesto-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.manifesto-cols p {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.6;
+  color: var(--ink-muted);
+}
+
+.manifesto-cols p:last-child {
+  padding-left: 28px;
+  border-left: 1px solid var(--line);
+  color: var(--ink);
+}
+
+@media (max-width: 900px) {
+  .manifesto-cols {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .manifesto-cols p:last-child {
+    padding-left: 0;
+    border-left: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+
 .compare-wrap {
   overflow-x: auto;
   background: var(--bg);
@@ -647,8 +699,93 @@ button:focus-visible {
 }
 
 /* ----------------------------------------------------------------------------
- * Section 03: Capabilities / Modules Lineup (4-column hairline grid)
+ * Section 03: Three-Layer Detection Showcase + Modules Lineup
  * ---------------------------------------------------------------------------- */
+.detect-showcase {
+  padding: 48px 28px 36px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-elev);
+}
+
+.detect-showcase-head {
+  max-width: 72ch;
+  margin-bottom: 28px;
+}
+
+.detect-layers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.detect-layer {
+  padding: 24px;
+  border: 1px solid var(--line-strong);
+  border-top: 3px solid var(--layer-accent, var(--accent));
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.detect-layer:hover {
+  transform: translateY(-3px);
+  border-color: var(--layer-accent, var(--accent));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.detect-layer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.detect-layer-idx {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--layer-accent, var(--accent));
+}
+
+.detect-layer-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border: 1px solid var(--layer-accent, var(--accent));
+  color: var(--layer-accent, var(--accent));
+}
+
+.detect-layer h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.32rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.detect-layer p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-muted);
+  flex: 1;
+}
+
+@media (max-width: 960px) {
+  .detect-layers {
+    grid-template-columns: 1fr;
+  }
+}
+
 .lineup-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
