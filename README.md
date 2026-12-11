@@ -6,6 +6,8 @@
 
 **Language / Idioma:** English | [Português](README.pt-BR.md)
 
+**Website:** https://mariosergiosl.github.io/sys-inspector/
+
 > **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
 
 [![OBS Build Status](https://build.opensuse.org/projects/home:mariosergiosl:sys-inspector/packages/sys-inspector/badge.svg)](https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector)
