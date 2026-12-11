@@ -1,286 +1,147 @@
-# Interface do relatório e da tela Manager
+# Manual do Analista e da Interface Web
 
-> Como operar as duas telas da ferramenta, e por que cada controle existe.
->
-> Este documento cobre o que a versão 1.1.0 mudou na interface. Ele não repete o
-> que cada achado significa (isso está no próprio relatório, em tooltip) nem a
-> arquitetura (ver `docs/pt-BR/`).
-
-## 1. Tela Manager (os hosts)
-
-![Tela Manager](../Capturas/01_hosts/hosts.jpg)
-
-É a primeira tela: uma linha por agente.
-
-### 1.1 Identidade do host
-
-As colunas **HOSTNAME / UUID**, **IP** e **FQDN** identificam a máquina. O UUID é
-estável e sobrevive a mudança de nome ou de endereço, então é ele que amarra as
-capturas de um mesmo host ao longo do tempo.
-
-A partir da 1.1.0, **IP e FQDN mostram todos os valores**, e não apenas o
-principal. O primeiro endereço é o usado na rota até o servidor, que é o que o
-servidor de fato enxerga; os demais aparecem abaixo, menores. O mesmo vale para
-os nomes: aliases de `/etc/hosts` e o reverso de DNS entram como linhas
-adicionais.
-
-**Por que isso importa:** o mesmo host aparece com nomes diferentes em sistemas
-diferentes (inventário, chamado, firewall). Mostrar um nome só esconde metade do
-que amarra a máquina ao relatório.
-
-### 1.2 Severidade
-
-Uma célula com os quatro contadores lado a lado: Critical, High, Medium e Low da
-**última captura**. O zero continua visível, apenas apagado. Um contador que some
-deixa o operador sem saber se é zero ou se a tela parou de reportar.
-
-### 1.3 O bloco "Agente: presença e ritmo"
-
-Quatro colunas sob um rótulo comum, porque respondem à mesma pergunta:
-
-| Coluna | Responde |
-|---|---|
-| **Last Seen** | quando chegou a última captura, hora local e UTC |
-| **Next / cadência** | quando a próxima é esperada, a partir do ciclo do agente |
-| **Uptime** | há quanto tempo o host está ligado, e há quanto tempo o agente captura |
-| **Status do agente** | se o agente falou com o servidor dentro do esperado, e há quanto tempo |
-
-O status é **do agente**, não do host. Um host pode estar de pé com o agente
-mudo, e essa é justamente a situação que interessa: por isso a coluna diz
-"agente ativo" ou "agente mudo", e não apenas uma cor.
-
-### 1.4 Coluna Action
-
-Cinco ícones: abrir o relatório, capturas anteriores, pedir captura agora, cenário de
-teste (apenas laboratório) e reiniciar o agente. Ao lado, o número da fila de
-comandos daquele agente, clicável.
-
-Abaixo dos ícones aparece o estado do último comando, em etapas.
-
-### 1.5 Colunas ajustáveis
-
-Todas as colunas têm uma **divisa arrastável** na borda direita do título. O
-traço fica destacado ao passar o mouse, e o cursor muda para o de
-redimensionamento.
-
-### 1.6 Calendários: Linha do tempo e Capturas / Coletas
-
-![Calendário da Linha do tempo](../Capturas/02_linha_do_tempo/calendario_todos_os_hosts.jpg)
-
-![Capturas / Coletas, um dia](../Capturas/03_capturas_coletas/dia_horas_e_lista.jpg)
-
-Dois botões da barra de navegação abrem calendários do mês, e os mesmos dois
-botões existem dentro de cada host (na barra do relatório), já filtrados por ele.
-Acima do mês, um seletor alterna entre todos os hosts e cada host.
-
-Os dois usam as mesmas cores: a borda do dia tem a cor da severidade mais alta, e
-a faixa mostra a composição por severidade (C crítico, A alto, M médio, B baixo).
-Info fica de fora, porque é inventário e aparece em toda captura.
-
-**Linha do tempo** abre no calendário de **achados e descobertas**. Em cada dia:
-os achados distintos (o mesmo achado do mesmo host conta uma vez no dia), quantos
-são novos (primeira vez que aquele host mostra aquele achado) e quantos outros
-eventos houve. Clicar no dia abre a lista de eventos daquele dia, a mesma lista
-de antes, com a leitura da sequência no topo; uma leitura repetida a cada captura
-aparece uma vez, com "visto N vezes". A lista do dia tem no topo a mesma faixa de
-24 horas do outro calendário, contando os achados distintos de cada hora; clicar
-numa hora restringe a lista, e os filtros de tipo mantêm o dia e a hora. O mesmo
-evento repetido a cada captura (mesmo tipo, host, assunto, severidade e PID)
-ocupa uma linha só, na primeira vez em que apareceu, com "visto N vezes, de
-HH:MM:SS a HH:MM:SS"; clicar abre os horários, cada um levando à captura de
-onde saiu. Os botões
-de janela (15min, 1h, 6h, 24h) continuam levando à lista recente.
-
-**Capturas / Coletas** conta as capturas por dia. Capturar é o agente obtendo os
-dados do host; coletar é o servidor recebendo o que foi capturado, e a diferença
-entre os dois instantes é o atraso da coleta. Marcas do dia: Δ para capturas cuja
-composição mudou em relação à anterior do mesmo host, ≠ para capturas cujo total
-foge do padrão do host (o valor mais comum nas últimas capturas dele, até doze
-nas 24 horas anteriores, sem as do cenário de teste e com pelo menos três para
-comparar), e ⚠ para lacunas, intervalos sem captura bem maiores que o típico
-recente do host. Contar capturas, e não horas, faz o estado novo virar padrão
-em poucas capturas qualquer que seja a cadência; e, quando a cadência muda (ao
-passar ao modo ocioso, por exemplo), só as primeiras capturas da nova saem como
-lacuna. Na visão geral, o dia diz quantos hosts têm
-algo a olhar. As três marcas olham só os achados Médio ou acima: o Baixo varia
-com a atividade normal do host e, se contasse, quase toda captura sairia marcada.
-Ele continua na faixa e, num grupo, aparece como intervalo ("Baixo de 4 a 23").
-Cada pedaço da faixa e cada marca dizem por extenso o que contam ao passar o
-mouse, e o "?" ao lado da legenda, das horas e da coluna Marcas explica a leitura.
-Na lista, a coluna Marcas traz o detalhe: o que mudou ("Crítico 2→3"), qual é o
-padrão do host e quanto durou a lacuna.
-
-Ao clicar no dia, uma faixa de 24 horas mostra quantas capturas houve em cada
-hora, com as mesmas cores; clicar numa hora restringe a lista. Na lista, capturas
-iguais e seguidas aparecem numa linha só ("N capturas iguais", do primeiro ao
-último horário), que abre sob demanda; uma captura que mudou ou que vem depois de
-uma lacuna sempre começa um grupo novo. Cada captura leva ao relatório e à lista
-de eventos dela.
-
-## 2. Relatório (por agente)
-
-![Relatório, aba Findings](../Capturas/07_relatorio/achados.jpg)
-
-### 2.1 Barra superior
-
-Botão **Manager** (volta para os hosts), o carimbo de quando a captura foi feita e
-a idade dela, a navegação entre capturas, o botão de baixar o relatório e os mesmos
-comandos da tela anterior para aquele agente.
-
-**Navegação entre capturas.** Quatro controles: captura anterior (mais antiga),
-próxima (mais recente), ir para a mais recente, e a posição atual no formato
-"captura N de M". A contagem é cronológica, da mais antiga para a mais recente,
-que é como se lê uma linha do tempo; o banco devolve na ordem inversa.
-
-Uma seta sem destino fica **visível e apagada**, e não some. O limite da coleção
-é informação: uma seta que desaparece muda a largura da barra e deixa quem lê sem
-saber se chegou ao fim ou se a tela quebrou. Com uma única captura não há setas,
-mas a contagem continua sendo dita, porque "captura 1 de 1" também é resposta.
-
-**Tipo da captura.** Ao lado da contagem, um selo diz que captura está na tela:
-"completa" (ciclo normal do agente), "cenário de teste" (em amarelo) ou "ociosa"
-(heartbeat do modo ocioso). A dica de cada seta diz o tipo da captura para onde
-ela leva, para decidir antes de clicar. Uma captura é "cenário de teste" quando o
-agente viu o `chaos_maker.sh` rodando durante ela, tenha o cenário sido disparado
-pelo botão ou à mão: os achados dela foram plantados de propósito. Captura
-gravada antes de o tipo existir aparece como "tipo não registrado", e não é
-presumida completa.
-
-**Baixar o relatório.** O ícone de disquete entrega o relatório como **arquivo**, com
-nome no formato `sys-inspector_<host>_<AAAAMMDD-HHMMSS>.html`. O instante no nome
-é o da **captura**, não o do download: quem recebe a peça precisa saber a que
-momento ela se refere sem abrir o arquivo.
-
-Três propriedades importam:
-
-- **É sempre a versão completa.** Uma peça que mudasse de conteúdo conforme quem
-  clicou não se anexa a processo nenhum.
-- **É a mesma montagem que a tela.** Arquivo e página saem do mesmo código, para
-  que a peça anexada seja a peça lida.
-- **Não leva a barra de navegação.** Ela aponta para um servidor que quem lê o
-  processo não alcança, e botão morto num documento pericial é pior que botão
-  nenhum.
-
-O download também está na tela de **Histórico**, em coluna própria, para baixar
-qualquer captura sem precisar abri-la antes.
-
-O relatório fica no **servidor**, e não no agente. Não é conveniência: o agente
-escrever no host inspecionado contaminaria o alvo, o agente cifra com a chave
-pública e não consegue ler o que coletou, e o agente não tem servidor web, só
-chamadas de saída, de modo que um download abriria porta no processo mais
-privilegiado entre os hosts.
-
-### 2.2 Mostrar / ocultar inventário
-
-Os três blocos do topo (System, Storage Topology, Network Topology) recolhem no
-controle **MOSTRAR INVENTÁRIO / OCULTAR INVENTÁRIO**.
-
-**Por que existe:** esses blocos ocupam metade da altura útil e quase nunca mudam
-durante uma análise, enquanto a árvore de processos, que é onde se trabalha,
-ficava espremida. O estado é lembrado pelo navegador, então quem trabalha na
-árvore não precisa recolher o bloco a cada relatório que abre.
-
-### 2.3 Abas
-
-![Achado com o encaminhamento para análise](../Capturas/07_relatorio/achado_encaminhamento_para_analise.jpg)
-
-**Findings** (o que está errado), **Processes** (quem executa) e **ATT&CK** (que
-técnica é). A faixa "COMO LER" sugere essa ordem.
-
-Um achado que diz respeito a um processo traz o botão **Ver processo**, que pula
-para ele na árvore e o destaca. Isso acontece em dois casos: quando o achado
-**nomeia o PID** (memória gravável-e-executável, processo oculto, divergência de
-threads) e quando o **caminho denunciado** está sendo executado por algum
-processo capturado.
-
-Se o processo já não estiver na captura, a tela **diz isso** e sugere procurar no
-histórico do agente, em vez de simplesmente não reagir. Ausência é resposta.
-
-Um achado que não é sobre processo (um módulo de kernel, um arquivo, um padrão
-de todos os hosts) continua **sem** o botão, e essa ausência também informa: não há
-processo a que ir.
-
-### 2.4 Árvore de processos
-
-![Árvore de processos](../Capturas/07_relatorio/processos_arvore.jpg)
-
-- **Rolagem própria**: a árvore rola dentro da própria caixa, nos dois eixos, e o
-  cabeçalho das colunas acompanha. A página em si não rola.
-- **Colunas ajustáveis**: mesma divisa arrastável da tela Manager.
-- **COMMAND TREE quebra em até três linhas**, para o argumento do fim da linha de
-  comando não ficar escondido atrás de reticências. É frequentemente ali que está
-  o caminho de onde o binário foi lançado.
-- **ALERTS usa duas linhas** quando há muitos sinais.
-
-### 2.5 Painel de detalhe do processo
-
-![Detalhe do processo](../Capturas/07_relatorio/processo_detalhe.jpg)
-
-Clicar numa linha abre o detalhe. **Todos os blocos aparecem sempre**, mesmo sem
-dado:
-
-| Bloco | Quando vazio, diz |
-|---|---|
-| Executable Provenance | "sem binário em disco (processo de kernel, ou caminho ilegível)" |
-| Process Ancestry | "sem ancestral capturado nesta janela" |
-| Probe Signals | cada campo com "nada encontrado", ou "não capturado" |
-| Security Forensics | "nenhum motivo de segurança disparou para este processo" |
-
-**Por que a ferramenta insiste nisso (decisão D-020):** um campo omitido faz o
-leitor deduzir, e as duas deduções possíveis levam a lugares opostos: "o host não
-tinha" contra "a ferramenta não olhou". A segunda invalida qualquer conclusão
-tirada da ausência. Por isso todo campo aparece, em um de três estados:
-
-- **um valor**: a captura olhou e havia;
-- **"nada encontrado"**: olhou e não havia. A ausência aqui é observação, não
-  falha;
-- **"não capturado"**: esta captura não produziu o campo, o que costuma acontecer
-  com relatório gerado por agente anterior à versão que passou a capturar aquilo.
-  Nada se pode concluir dessa ausência.
-
-### 2.6 Filtros e badges
-
-**O badge de falha de rede conta a subárvore.** O número ao lado do ❌ soma
-retransmissões TCP e pacotes descartados **deste processo e de todos os
-descendentes dele**, inclusive os ramos que ainda não foram expandidos. Por isso
-o badge de um pai pode ser maior que a soma dos filhos visíveis na tela.
-
-O painel de detalhe mostra as duas leituras lado a lado, "Deste processo" e "Com
-os descendentes", e declara qual é o total que o badge exibe. Sem esses rótulos,
-um pai com badge 7 e detalhe 0 parecia erro de contagem, quando era apenas o pai
-não ter descarte próprio.
-
-Cada sinal detectado vira um badge com ícone próprio na árvore, e a barra de
-FILTROS tem um botão por sinal. **Cada sinal tem um ícone exclusivo** e isso é
-verificado por teste: dois sinais com o mesmo desenho são um sinal só aos olhos
-de quem lê, e num relatório forense dois fatos diferentes não podem ter a mesma
-aparência.
-
-**Filtro sem resultado responde.** Um filtro que não casa com nenhum processo
-escreve na tela quantos processos foram examinados e que a ausência é a resposta,
-em vez de apenas esvaziar a árvore. Da tela, "nenhum resultado" e "quebrado"
-eram indistinguíveis, e foi essa ambiguidade que fez um filtro correto ser
-reportado como defeito.
-
-O aviso fica no fluxo do documento e permanece até o filtro mudar, porque
-descreve o **estado atual** da tela e não um evento passageiro.
-
-## 3. Limitações conhecidas da interface
-
-Registradas para que a ausência não seja lida como esquecimento.
-
-**Resolvidas na 1.2.0.** As quatro limitações listadas aqui até a 1.1.0 deixaram
-de existir: o relatório voltou a ter download, o botão **Ver processo** passou a
-aparecer em todo achado que diz respeito a um processo, a navegação entre
-capturas entrou na barra do relatório, e filtro sem resultado passou a avisar. O
-registro fica aqui porque ele dizia a verdade sobre a versão anterior, e um
-histórico de limitações apagado não serve a quem lê um relatório antigo.
-
-**Em aberto:**
-
-- a comparação entre duas capturas mostra os processos que **apareceram** e não
-  os que **desapareceram**, que são frequentemente os mais interessantes;
-- a **custódia da captura inteira** não aparece no relatório. O relatório mostra a
-  custódia por achado, o que foi preservado daquele objeto, mas o registro da
-  captura, com digest, elo com a captura anterior, assinatura e a impressão
-  digital da chave que assinou, vive só no banco. Quem lê a peça não o vê.
+> Guia operacional completo das telas do painel web do Sys-Inspector `v2.0.0`, cobrindo navegação unificada, internacionalização (`pt-BR` e `en-US`), acessibilidade WCAG 2.2 AA, triagem de hosts, leitura do relatório forense por abas, linha do tempo, comparação entre capturas, conformidade OpenSCAP, custódia criptográfica, motor de relatórios e administração.
+
+**Language / Idioma:** [English](../en/report-interface.md) | Português
+
+> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
+
+| Campo | Valor |
+| --- | --- |
+| Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
+| Autor | Mario Luz |
+| Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
+| Versão do documento | `2.0` |
+| Data | 2026-12-08 |
+| Status | Em revisão (`v2.0.0`) |
+
+## Controle de versões
+
+| Versão | Data | Autor | Alterações |
+| --- | --- | --- | --- |
+| 2.0 | 2026-12-08 | Mario Luz | Criação do Manual do Analista e da Interface Web sincronizado à `v2.0.0` (`a887d8a`), incluindo barra superior comum (`estilo_comum.py`), WCAG 2.2 AA, i18n integral (`pt-BR`/`en-US`), tela `/custodia`, `/relatorios`, `/saude`, `/fontes`, `/retencao`, nova tela de Conformidade OpenSCAP e marcações explícitas dos pontos para inserção das capturas de tela da `v2.0.0`. |
+
+## Documentos relacionados
+
+A tabela abaixo indica onde encontrar os detalhes técnicos subjacentes às informações exibidas na interface.
+
+| Documento | Relação com este manual |
+| --- | --- |
+| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Explica a origem dos 31 bits de risco, dos 8 módulos de detecção, dos níveis de confiança/custódia e da verificação de assinatura/TSA. |
+| [Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades](conformidade-normas.md) | Detalha as regras de priorização OVAL/EPSS/KEV, os quatro estados de mapeamento normativo e os limites da conformidade. |
+| [Catálogo e Arquitetura do Motor de Relatórios](motor-de-relatorios.md) | Catálogo completo dos 28 itens acessíveis na tela `/relatorios` e via `--report`. |
+| [Guia de Equipes de Segurança, Papéis e Casos de Uso](equipes-e-casos-de-uso.md) | Mostra como cada equipe utiliza essas telas no ciclo operacional. |
+
+---
+
+## Índice
+
+1. [Acesso, idioma (`pt-BR` / `en-US`), acessibilidade WCAG 2.2 AA e barra superior](#1-acesso-idioma-pt-br--en-us-acessibilidade-wcag-22-aa-e-barra-superior)
+2. [Tela principal de Hosts (Manager)](#2-tela-principal-de-hosts-manager)
+3. [Relatório do host (`/agent/<uuid>`) e contrato de leitura](#3-relatório-do-host-agentuuid-e-contrato-de-leitura)
+4. [Visão Executiva (`/executivo/<uuid>`), Visão em 3 Camadas (`/normas/<uuid>`) e Pacotes/SBOM (`/pacotes/<uuid>`)](#4-visão-executiva-executivouuid-visão-em-3-camadas-normasuuid-e-pacotessbom-pacotesuuid)
+5. [Linha do tempo (`/timeline`), Calendário (`/calendario`), Histórico (`/history/<uuid>`) e Diferencial (`/diff/`)](#5-linha-do-tempo-timeline-calendário-calendario-histórico-historyuuid-e-diferencial-diff)
+6. [Conformidade OpenSCAP, Custódia (`/custodia`) e Motor de Relatórios (`/relatorios`)](#6-conformidade-openscap-custódia-custodia-e-motor-de-relatórios-relatorios)
+7. [Telas operacionais e administrativas (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)](#7-telas-operacionais-e-administrativas-saude-fontes-retencao-log-conta-admin)
+8. [Roteiro de capturas de tela da v2.0.0](#8-roteiro-de-capturas-de-tela-da-v200)
+
+---
+
+## 1. Acesso, idioma (`pt-BR` / `en-US`), acessibilidade WCAG 2.2 AA e barra superior
+
+O acesso ao painel ocorre sempre via HTTPS com login obrigatório em `/login` (usuário local com senha forte `>= 12` caracteres e segundo fator TOTP opcional, ou botão de login corporativo OIDC). Toda tela do servidor compartilha folha de estilo e barra superior unificada (`src/exporters/estilo_comum.py`), com três garantias transversais introduzidas na `v2.0.0`:
+
+- **Internacionalização completa (`PT` / `EN`):** todos os rótulos, menus, alertas, telas auxiliares e o relatório do host vêm de um catálogo único em `pt-BR` e `en-US` (alternável pelo seletor `PT`/`EN` da barra superior, cookie `si_lang`, parâmetro `?lang=` ou cabeçalho `Accept-Language`). Dados coletados do host nunca são traduzidos, e exportações CSV/JSON preservam os valores base.
+- **Acessibilidade WCAG 2.2 AA:** contraste mínimo de `4,5:1` verificado por testes automatizados sobre todas as cores literais e variáveis CSS (`var(--...)`) em `src/`, navegação por teclado e fechamento de dicas de ajuda via tecla `Escape`.
+- **Três estados explícitos por dado ([D-020](decisoes-de-arquitetura.md#5-d-020-todo-campo-sempre-visível-em-três-estados-explícitos)):** nenhuma célula exibe traço vazio; todo campo declara valor encontrado, `"nada encontrado"` ou motivo da ausência (`"nao capturado"`, `"sem captura"`, `"sem base"`).
+
+> **[CAPTURA PENDENTE v2.0.0: 01_login_e_barra_superior]** inserir aqui captura da tela `/login` centralizada (com opção TOTP/OIDC) e da barra superior unificada em `pt-BR` com seletor `PT`/`EN`.
+
+---
+
+## 2. Tela principal de Hosts (Manager)
+
+A rota raiz (`/`) apresenta todos os agentes conhecidos com filtros por texto, etiquetas (`ambiente`, `criticidade`, `dono`), estado de alerta, opção para ocultar agentes inativos e ordenação clicável nas colunas. Os recursos operacionais principais incluem:
+
+- **Recolher/expandir todos os hosts:** seta única ao lado de `Hostname / UUID` alterna entre visão compacta (uma linha por host com selos de severidade inteiros) e visão detalhada.
+- **Selos de contexto:** indica motor eBPF ativo (`CO-RE` ou `BCC`), execução em contêiner (`SI_EM_CONTEINER=1`), estado do último contato e severidade máxima observada (apenas achados `Medium` ou superiores acendem alerta).
+- **Fila de comandos e ações:** permite enfileirar os cinco comandos fechados (`collect`, `scap`, `cadence`, `restart` e `chaos` conforme perfil RBAC), com aviso prévio ao enfileirar para agente mudo, progresso em etapas (*stepper*) e cancelamento individual ou em lote.
+
+> **[CAPTURA PENDENTE v2.0.0: 02_hosts_manager]** inserir aqui captura da tela `/` (Hosts) mostrando filtros, etiquetas, selo de contêiner, setas de ordenação e fila de comandos.
+
+---
+
+## 3. Relatório do host (`/agent/<uuid>`) e contrato de leitura
+
+Ao abrir um host, a barra de navegação permite alternar entre capturas anteriores, próxima e mais recente (`captura N de M`), exibindo o tipo de captura (`completa`, `cenario de teste` ou `ociosa`) e o botão de download do **relatório HTML autônomo** (gerado sem barra de navegação para arquivamento pericial offline).
+
+O relatório organiza a investigação em abas dedicadas e segue a faixa de leitura **Achados -> Processos -> ATT&CK**:
+
+1. **Achados (*Findings*):** lista ordenada por severidade (`Critical` a `Info`), cada item com selo de confiança (`confirmed`, `probable`, `heuristic`), nível de custódia (`none`, `metadata`, `hash`, `full`), pivô bidirecional para o processo na árvore, pivô para a técnica MITRE ATT&CK e bloco **Encaminhamento para análise** (`referral`) quando o achado requer coleta de bancada.
+2. **Árvore de Processos:** colunas redimensionáveis, cabeçalho fixo com rolagem nos dois eixos, propagação recursiva de alertas de filhos para pais, selos `[SSH]`, `[SUDO]`, `[UNSAFE]`, `[NET ERR]` e painel detalhado dos 31 bits de risco decodificados.
+3. **Vulnerabilidades (OVAL):** cruzamento dos pacotes instalados contra OVAL multi-distribuição, CVSS v3.1/v4.0 (com vetor em tooltip), EPSS e CISA KEV, agrupados por prioridade contextual (`imediata`, `alta`, `planejar`, `conferir`), destacando `em_uso`, portas em `escuta` e `copias_apagadas` (serviços que exigem reinício).
+4. **Coleta e Custódia:** exibe os 8 requisitos medidos (`standards.py`), estado da assinatura `rsa-pss-sha256` verificada contra `agent_signing_keys`, estado do carimbo RFC 3161 (`custody.tsa`), desvio de relógio (`clock_offset`) e desfecho individual de cada coletor e módulo de detecção.
+5. **Controles e Normas:** lista contramedidas MITRE D3FEND (com nomes oficiais), controles diretos (NIST SP 800-53r5, CIS v8.1.2), indiretos via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022, PCI DSS) e os blocos próprios de **LGPD** e **GDPR**.
+
+> **[CAPTURA PENDENTE v2.0.0: 03_relatorio_host_abas]** inserir aqui capturas do relatório `/agent/<uuid>` destacando a aba Achados (com Encaminhamento para análise), a árvore de processos e a aba Coleta e Custódia com assinatura verificada e TSA.
+
+---
+
+## 4. Visão Executiva (`/executivo/<uuid>`), Visão em 3 Camadas (`/normas/<uuid>`) e Pacotes/SBOM (`/pacotes/<uuid>`)
+
+Três páginas complementares por host atendem públicos específicos sem exigir navegar pela árvore completa de processos:
+
+- **Visão Executiva (`/executivo/<uuid>`):** resumo gerencial de uma captura em linguagem objetiva para tomada de decisão rápida.
+- **Visão em 3 Camadas (`/normas/<uuid>`, `src/exporters/visao_tres_camadas.py`):** reúne em uma única página o comportamento observado (MITRE ATT&CK/D3FEND), as vulnerabilidades priorizadas por execução (OVAL/EPSS/KEV) e os resultados de conformidade **OpenSCAP** do host.
+- **Pacotes e SBOM (`/pacotes/<uuid>` e `/sbom/<uuid>`):** exibe o inventário completo de pacotes (RPM ou `dpkg`), versões, assinaturas e processos associados, oferecendo download direto de SBOM em **CycloneDX 1.5** e **SPDX 2.3** JSON.
+
+> **[CAPTURA PENDENTE v2.0.0: 04_visao_tres_camadas_e_pacotes]** inserir aqui capturas da página `/normas/<uuid>` (incluindo o bloco OpenSCAP integrado) e da página `/pacotes/<uuid>` com botões de SBOM.
+
+---
+
+## 5. Linha do tempo (`/timeline`), Calendário (`/calendario`), Histórico (`/history/<uuid>`) e Diferencial (`/diff/`)
+
+Para investigação temporal e caça a ameaças entre múltiplos servidores:
+
+- **Linha do tempo (`/timeline`):** fluxo paginado consolidando eventos e achados de todos os hosts (inclusive logs `journald`/`auditd` da janela quando habilitados), ordenados pelo instante corrigido por `clock_offset` e exibindo dois tempos por fato.
+- **Calendário (`/calendario`):** visão mensal global e por host com faixa de 24 horas por dia, agrupamento de capturas idênticas consecutivas e legenda clara de cores e marcas.
+- **Histórico (`/history/<uuid>`) e Diferencial (`/diff/`):** compara duas capturas completas do mesmo host, destacando processos novos ou encerrados, novos mecanismos de persistência, alteração de módulos de kernel e achados ganhos ou resolvidos.
+
+> **[CAPTURA PENDENTE v2.0.0: 05_timeline_calendario_diff]** inserir aqui capturas da linha do tempo paginada, do calendário por host e da comparação diferencial `/diff/`.
+
+---
+
+## 6. Conformidade OpenSCAP, Custódia (`/custodia`) e Motor de Relatórios (`/relatorios`)
+
+Três telas centrais consolidadas na `v2.0.0` atendem auditoria, perícia e governança:
+
+- **Conformidade OpenSCAP (na página do host):** exibe resumo visual das regras (`pass`, `fail`, `notapplicable`), tabela de regras violadas, seletor de perfil XCCDF, cálculo compacto de deriva entre rodadas (`ScapStore`), aviso claro quando o conteúdo SCAP do host pertence a outra versão e botões para download dos scripts de correção (`bash`/`ansible`, nomeados com host, data e UUID, nunca executados pela ferramenta).
+- **Custódia (`/custodia`):** apresenta o estado consolidado da cadeia de custódia por host (`GENESIS`, elos `previous_digest`, integridade de assinatura `rsa-pss-sha256` contra `agent_signing_keys`, eventuais chaves pendentes ou `key_mismatch` e estado dos carimbos RFC 3161).
+- **Motor de Relatórios (`/relatorios`):** catálogo interativo dos **28 relatórios** agrupados por finalidade (Gestão, GRC, SOC, Vulnerabilidades, Operações, Perícia e Troca), com filtros por agente, etiquetas (`ambiente`, `criticidade`, `dono`), período (`desde`/`ate`) e perfil SCAP, e geração em **HTML**, **CSV**, **JSON** ou anexo de intercâmbio (**STIX 2.1**, **OCSF 1.1**, **CASE/UCO**).
+
+> **[CAPTURA PENDENTE v2.0.0: 06_conformidade_custodia_relatorios]** inserir aqui capturas da nova tela de Conformidade OpenSCAP, da tela `/custodia` e da tela `/relatorios`.
+
+---
+
+## 7. Telas operacionais e administrativas (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)
+
+A tabela abaixo resume as telas auxiliares de operação e administração, respeitando o perfil RBAC do usuário autenticado.
+
+| Rota | Perfil mínimo | Finalidade operacional |
+| --- | :---: | --- |
+| `/saude` | `auditor` | Saúde do servidor, último contato dos agentes em colunas, fila de ingestão, métricas de descartes do SIEM (`siem_events_dropped_total`) e link para `/metrics`. |
+| `/fontes` | `auditor` | Situação, datas, contagem de itens e caminho em disco das bases de vulnerabilidades (`vuln/`) e controles (`controles/`). |
+| `/log` | `auditor` | Histórico auditável da fila de comandos com filtro de estado direto no banco. |
+| `/cenarios` | `analista` | Aferição dos cenários de teste (`chaos_maker`) agrupados por faixa, indicando marca e técnica esperada versus detectada. |
+| `/retencao` | `admin` | Uso de armazenamento por tipo de captura (`full`, `chaos`, `idle`), ajuste da política de retenção e limpeza sob demanda por lápide (`TOMBSTONE`). |
+| `/conta` | Todos | Troca de senha, ativação/desativação de 2FA **TOTP** (com QR code SVG) e criação/revogação de tokens pessoais (`si_...`) para a API pública `/api/pub/v1/`. |
+| `/admin/usuarios` | `admin` | Criação, edição de perfil (`admin`, `analista`, `auditor`), bloqueio e revogação de sessões de usuários. |
+| `/admin/certificados` | `admin` | Emissão de tokens de registro mTLS de uso único, visualização de certificados ativos e renovações de agentes. |
+
+> **[CAPTURA PENDENTE v2.0.0: 07_saude_conta_admin]** inserir aqui capturas das telas `/saude`, `/conta` (em cartões com TOTP e tokens API) e `/admin/usuarios`.
+
+---
+
+## 8. Roteiro de capturas de tela da v2.0.0
+
+Antes da geração final dos PDFs e da publicação da tag `v2.0.0`, capturar e salvar em `docs/Capturas/` as sete sequências marcadas acima (`01_login_e_barra_superior` a `07_saude_conta_admin`), todas em resolução padronizada (`1440x900`), usando exclusivamente dados de laboratório (sem IPs ou nomes de clientes) e garantindo consistência com o tema WCAG 2.2 AA da `v2.0.0`.

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="540" viewBox="0 0 1220 540">
+  <rect x="0" y="0" width="1220" height="540" fill="#ffffff" />
+  <rect x="0" y="0" width="1220" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="202" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="129.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">TOPOLOGIA DE REDE E PORTAS</text>
+  <text x="242" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Matriz Visual de Portas, Fluxos de Rede e Fontes Externas (HTTPS)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Comunicação pull-only a partir dos agentes (zero portas abertas nos hosts) e isolamento de downloads externos no servidor</text>
+  <line x1="28" y1="68" x2="1192" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="150" width="290" height="148" rx="6" fill="#f8fbff" stroke="#1565c0" stroke-width="1.4" />
+  <rect x="24" y="150" width="290" height="26" rx="5" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="169.0" y="167" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Hosts Monitorados (Agentes)</text>
+  <text x="34" y="194" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Nenhuma porta em escuta (0 portas)</text>
+  <text x="34" y="211" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Sem acesso à internet (D-041)</text>
+  <text x="34" y="228" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Saída única: HTTPS -&gt; Servidor</text>
+  <text x="34" y="245" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Auth: token ou mTLS (cert 90d)</text>
+  <text x="34" y="262" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Arquivos locais via Ansible/RPM</text>
+  <rect x="424" y="118" width="320" height="168" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.4" />
+  <rect x="424" y="118" width="320" height="26" rx="5" fill="#dbeafe" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="584.0" y="135" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Servidor Central Sys-Inspector</text>
+  <text x="434" y="162" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Painel + API Pública + /metrics</text>
+  <text x="434" y="179" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">  HTTPS (bind_port: 8080 / 8443)</text>
+  <text x="434" y="196" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Porta dedicada de agentes (mTLS):</text>
+  <text x="434" y="213" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">  HTTPS (server.agent_port)</text>
+  <text x="434" y="230" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- TLS obrigatório (sem HTTP claro)</text>
+  <text x="434" y="247" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Login RBAC + TOTP / OIDC PKCE</text>
+  <rect x="424" y="344" width="320" height="108" rx="6" fill="#f8fafc" stroke="#455a64" stroke-width="1.4" />
+  <rect x="424" y="344" width="320" height="26" rx="5" fill="#eceff1" stroke="#455a64" stroke-width="1.2" />
+  <text x="584.0" y="361" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Banco de Dados (Opcional)</text>
+  <text x="434" y="388" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- PostgreSQL 16 (TCP/5432 interno)</text>
+  <text x="434" y="405" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Rede local ou Compose privada</text>
+  <text x="434" y="422" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Ou SQLite local em /var/lib/...</text>
+  <rect x="856" y="98" width="340" height="108" rx="6" fill="#f6fcf7" stroke="#2e7d32" stroke-width="1.4" />
+  <rect x="856" y="98" width="340" height="26" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="1026.0" y="115" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Operadores, Monitoramento e IdP</text>
+  <text x="866" y="142" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Navegador / API -&gt; HTTPS (8080/8443)</text>
+  <text x="866" y="159" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Prometheus -&gt; GET /metrics (HTTPS)</text>
+  <text x="866" y="176" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Servidor -&gt; OIDC IdP (HTTPS/443)</text>
+  <rect x="856" y="224" width="340" height="108" rx="6" fill="#fffaf3" stroke="#ef6c00" stroke-width="1.4" />
+  <rect x="856" y="224" width="340" height="26" rx="5" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.2" />
+  <text x="1026.0" y="241" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">SIEM e Alertas (Opcional)</text>
+  <text x="866" y="268" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- SIEM Syslog CEF (RFC 5424):</text>
+  <text x="866" y="285" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">  UDP, TCP ou TLS (porta 514)</text>
+  <text x="866" y="302" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Telegram / Webhook (HTTPS/443)</text>
+  <rect x="856" y="350" width="340" height="124" rx="6" fill="#faf5ff" stroke="#6a1b9a" stroke-width="1.4" />
+  <rect x="856" y="350" width="340" height="26" rx="5" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <text x="1026.0" y="367" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Fontes Oficiais (CLI sob demanda)</text>
+  <text x="866" y="394" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Apenas saída HTTPS/443 no servidor:</text>
+  <text x="866" y="411" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- OVAL: SUSE, Red Hat, Oracle, Ubuntu, Debian</text>
+  <text x="866" y="428" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- EPSS, CISA KEV, CTID, NIST OLIR, D3FEND</text>
+  <text x="866" y="445" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Alternativa offline: --*-importar</text>
+  <line x1="314" y1="212" x2="424" y2="212" stroke="#1565c0" stroke-width="1.4" />
+  <polygon points="424.0,212.0 417.0,215.9 417.0,208.1" fill="#1565c0" />
+  <text x="369.0" y="204.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1565c0">HTTPS (443 / agent_port)</text>
+  <line x1="584" y1="286" x2="584" y2="344" stroke="#455a64" stroke-width="1.4" />
+  <polygon points="584.0,344.0 580.1,337.0 587.9,337.0" fill="#455a64" />
+  <text x="620.0" y="319.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#455a64">TCP/5432</text>
+  <line x1="856" y1="142" x2="744" y2="142" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="744.0,142.0 751.0,138.1 751.0,145.9" fill="#2e7d32" />
+  <text x="800.0" y="135.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">HTTPS (painel/API)</text>
+  <line x1="744" y1="168" x2="856" y2="168" stroke="#2e7d32" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="856.0,168.0 849.0,171.9 849.0,164.1" fill="#2e7d32" />
+  <text x="800.0" y="181.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">OIDC (443)</text>
+  <line x1="744" y1="250" x2="856" y2="266" stroke="#ef6c00" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="856.0,266.0 848.5,268.8 849.6,261.2" fill="#ef6c00" />
+  <text x="800.0" y="250.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#ef6c00">CEF 514 / 443</text>
+  <polyline points="744,272 792,272 792,408 856,408" fill="none" stroke="#6a1b9a" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="856.0,408.0 849.0,411.9 849.0,404.1" fill="#6a1b9a" />
+  <text x="824" y="396" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#6a1b9a">HTTPS/443</text>
+  <rect x="24" y="492" width="1172" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="513" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">Regra de firewall: o agente exige apenas saída TCP para o servidor; somente o servidor acessa HTTPS/443 externo (ou opera 100% offline por importação manual).</text>
+</svg>

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="550" viewBox="0 0 1240 550">
+  <rect x="0" y="0" width="1240" height="550" fill="#ffffff" />
+  <rect x="0" y="0" width="1240" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="335" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="195.5" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">SCENARIO 3: ISOLATED ENVIRONMENT (AIR-GAPPED)</text>
+  <text x="375" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Illustrated Topology: Isolated Network Without Internet Access (Air-Gapped)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Full operation with no external route: validated offline import (--vuln-importar / --controles-importar) and self-contained HTML reports</text>
+  <line x1="28" y1="68" x2="1212" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="96" width="336" height="386" rx="8" fill="#faf5ff" stroke="#6a1b9a" stroke-width="1.5" />
+  <rect x="24" y="96" width="336" height="28" rx="6" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <text x="192" y="114" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#4a148c">External Zone (With HTTPS/443 Access)</text>
+  <rect x="40" y="140" width="304" height="116" rx="6" fill="#ffffff" stroke="#6a1b9a" stroke-width="1.3" />
+  <rect x="58.2" y="184.5" width="33.6" height="14.700000000000001" rx="7.3500000000000005" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.3" />
+  <circle cx="68.7" cy="184.5" r="7.3500000000000005" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <circle cx="80.25" cy="183.45" r="8.4" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <rect x="60.3" y="185.55" width="29.400000000000002" height="11.55" rx="5.25" fill="#f3e5f5" stroke="#f3e5f5" stroke-width="0.5" />
+  <text x="108" y="162" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#4a148c">Fontes Públicas (HTTPS/443)</text>
+  <text x="108" y="180" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#334155">- OVAL: SUSE, RH, Oracle, Ubuntu, Debian</text>
+  <text x="108" y="196" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#334155">- FIRST EPSS + CISA KEV</text>
+  <text x="108" y="212" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#334155">- CTID (800-53, CIS) + NIST OLIR</text>
+  <text x="108" y="228" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#334155">- MITRE D3FEND API</text>
+  <rect x="40" y="296" width="304" height="108" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.3" />
+  <rect x="54" y="330" width="38.0" height="24.0" rx="3.0" fill="#1e293b" stroke="#0f172a" stroke-width="1.2" />
+  <rect x="57.0" y="333.0" width="32.0" height="18.0" rx="1.5" fill="#e0f2fe" stroke="#6a1b9a" stroke-width="0.8" />
+  <rect x="60.0" y="342.0" width="5.0" height="6.0" rx="0.5" fill="#6a1b9a" stroke="#6a1b9a" stroke-width="0.4" />
+  <rect x="67.0" y="338.0" width="5.0" height="10.0" rx="0.5" fill="#2e7d32" stroke="#2e7d32" stroke-width="0.4" />
+  <rect x="74.0" y="340.0" width="5.0" height="8.0" rx="0.5" fill="#ef6c00" stroke="#ef6c00" stroke-width="0.4" />
+  <rect x="81.0" y="336.0" width="5.0" height="12.0" rx="0.5" fill="#6a1b9a" stroke="#6a1b9a" stroke-width="0.4" />
+  <rect x="70.0" y="354.0" width="6.0" height="5.0" rx="0.5" fill="#64748b" stroke="#334155" stroke-width="0.8" />
+  <rect x="64.0" y="359.0" width="18.0" height="3.0" rx="1.0" fill="#475569" stroke="#334155" stroke-width="0.8" />
+  <text x="108" y="318" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#0f172a">Estação de Transferência</text>
+  <text x="108" y="336" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Baixa bases e confere SHA-256</text>
+  <text x="108" y="352" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Empacota para mídia aprovada</text>
+  <text x="108" y="368" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#64748b">- Sem acesso direto à rede interna</text>
+  <line x1="192" y1="256" x2="192" y2="296" stroke="#6a1b9a" stroke-width="1.4" />
+  <polygon points="192.0,296.0 188.1,289.0 195.9,289.0" fill="#6a1b9a" />
+  <text x="234.0" y="280.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#6a1b9a">HTTPS/443</text>
+  <line x1="410" y1="96" x2="410" y2="482" stroke="#b71c1c" stroke-width="2.6" stroke-dasharray="8,5" />
+  <rect x="368" y="128" width="84" height="36" rx="5" fill="#ffebee" stroke="#b71c1c" stroke-width="1.4" />
+  <text x="410" y="143" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.6" font-weight="bold" fill="#b71c1c">AIR-GAP</text>
+  <text x="410" y="157" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.2" fill="#b71c1c">Mídia / Repo</text>
+  <rect x="460" y="96" width="756" height="386" rx="8" fill="#f8fbff" stroke="#0f4c81" stroke-width="1.6" />
+  <rect x="460" y="96" width="756" height="28" rx="6" fill="#dbeafe" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="838" y="114" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f4c81">Isolated Internal Network (No Route to Internet)</text>
+  <rect x="480" y="144" width="326" height="152" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.4" />
+  <rect x="496" y="178" width="36.8" height="41.4" rx="4.6" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="499.45" y="182.6" width="29.9" height="8.625" rx="1.7249999999999999" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="504.05" cy="186.97" r="2.07" fill="#16a34a" />
+  <line x1="509.8" y1="186.97" x2="525.9" y2="186.97" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="499.45" y="194.1" width="29.9" height="8.625" rx="1.7249999999999999" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="504.05" cy="198.47" r="2.07" fill="#30ba78" />
+  <line x1="509.8" y1="198.47" x2="525.9" y2="198.47" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="499.45" y="205.6" width="29.9" height="8.625" rx="1.7249999999999999" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="504.05" cy="209.97" r="2.07" fill="#30ba78" />
+  <line x1="509.8" y1="209.97" x2="525.9" y2="209.97" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="546" y="168" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">Servidor Central Isolado</text>
+  <text x="546" y="186" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- --vuln-importar (OVAL/EPSS/KEV)</text>
+  <text x="546" y="202" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- --controles-importar (CTID/OLIR/D3FEND)</text>
+  <text x="546" y="218" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Bloqueio DOCTYPE/ENTITY + teto 2 GiB</text>
+  <text x="546" y="234" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Catálogo local: 34 técnicas ATT&amp;CK</text>
+  <text x="546" y="250" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" font-weight="bold" fill="#0f4c81">- Relatório HTML autônomo (100% offline)</text>
+  <text x="546" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#64748b">- PostgreSQL 16 ou SQLite interno</text>
+  <rect x="480" y="334" width="326" height="126" rx="6" fill="#ffffff" stroke="#4527a0" stroke-width="1.3" />
+  <rect x="494" y="372" width="39.9" height="25.200000000000003" rx="3.1500000000000004" fill="#1e293b" stroke="#0f172a" stroke-width="1.2" />
+  <rect x="497.15" y="375.15" width="33.6" height="18.900000000000002" rx="1.5750000000000002" fill="#e0f2fe" stroke="#4527a0" stroke-width="0.8" />
+  <rect x="500.3" y="384.6" width="5.25" height="6.300000000000001" rx="0.5" fill="#4527a0" stroke="#4527a0" stroke-width="0.4" />
+  <rect x="507.65" y="380.4" width="5.25" height="10.5" rx="0.5" fill="#2e7d32" stroke="#2e7d32" stroke-width="0.4" />
+  <rect x="515.0" y="382.5" width="5.25" height="8.4" rx="0.5" fill="#ef6c00" stroke="#ef6c00" stroke-width="0.4" />
+  <rect x="522.35" y="378.3" width="5.25" height="12.600000000000001" rx="0.5" fill="#6a1b9a" stroke="#6a1b9a" stroke-width="0.4" />
+  <rect x="510.8" y="397.2" width="6.300000000000001" height="5.25" rx="0.5" fill="#64748b" stroke="#334155" stroke-width="0.8" />
+  <rect x="504.5" y="402.45" width="18.900000000000002" height="3.1500000000000004" rx="1.05" fill="#475569" stroke="#334155" stroke-width="0.8" />
+  <text x="546" y="358" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#4527a0">Estação Offline (Perito / Auditor)</text>
+  <text x="546" y="378" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Consulta painel HTTPS interno</text>
+  <text x="546" y="394" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Verifica cadeia SHA-256 / RSA-PSS</text>
+  <text x="546" y="410" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Analisa HTML autônomo sem rede</text>
+  <text x="546" y="426" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Exporta SBOM e arquivo frio (.tar.gz)</text>
+  <rect x="856" y="144" width="340" height="68" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
+  <rect x="856" y="144" width="5" height="68" rx="2" fill="#0c322c" stroke="#0c322c" stroke-width="0.5" />
+  <rect x="870" y="156" width="29.44" height="33.120000000000005" rx="3.68" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="872.76" y="159.68" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="876.44" cy="163.17600000000002" r="1.6560000000000001" fill="#16a34a" />
+  <line x1="881.04" y1="163.17600000000002" x2="893.9200000000001" y2="163.17600000000002" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="872.76" y="168.88" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="876.44" cy="172.376" r="1.6560000000000001" fill="#0c322c" />
+  <line x1="881.04" y1="172.376" x2="893.9200000000001" y2="172.376" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="872.76" y="178.08" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="876.44" cy="181.57600000000002" r="1.6560000000000001" fill="#0c322c" />
+  <line x1="881.04" y1="181.57600000000002" x2="893.9200000000001" y2="181.57600000000002" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="910" y="164" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">Servidores RPM (SLES, Leap, RHEL/OL)</text>
+  <rect x="1125.6" y="151" width="62.4" height="16" rx="8" fill="#0c322c" stroke="#0c322c" stroke-width="0.5" />
+  <text x="1156.8" y="162" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">CO-RE RPM</text>
+  <text x="910" y="180" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">Sem internet, 0 portas abertas</text>
+  <text x="910" y="194" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">mTLS interno -&gt; Servidor Central</text>
+  <rect x="856" y="226" width="340" height="68" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
+  <rect x="856" y="226" width="5" height="68" rx="2" fill="#a81d33" stroke="#a81d33" stroke-width="0.5" />
+  <rect x="870" y="238" width="29.44" height="33.120000000000005" rx="3.68" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="872.76" y="241.68" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="876.44" cy="245.17600000000002" r="1.6560000000000001" fill="#16a34a" />
+  <line x1="881.04" y1="245.17600000000002" x2="893.9200000000001" y2="245.17600000000002" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="872.76" y="250.88" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="876.44" cy="254.376" r="1.6560000000000001" fill="#a81d33" />
+  <line x1="881.04" y1="254.376" x2="893.9200000000001" y2="254.376" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="872.76" y="260.08" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="876.44" cy="263.57599999999996" r="1.6560000000000001" fill="#a81d33" />
+  <line x1="881.04" y1="263.57599999999996" x2="893.9200000000001" y2="263.57599999999996" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="910" y="246" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">Servidores DEB (Ubuntu 24.04, Debian 13)</text>
+  <rect x="1125.6" y="233" width="62.4" height="16" rx="8" fill="#a81d33" stroke="#a81d33" stroke-width="0.5" />
+  <text x="1156.8" y="244" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">CO-RE DEB</text>
+  <text x="910" y="262" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">Sem internet, dpkg --verify</text>
+  <text x="910" y="276" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">mTLS interno -&gt; Servidor Central</text>
+  <rect x="856" y="334" width="340" height="126" rx="6" fill="#f6fcf7" stroke="#2e7d32" stroke-width="1.3" />
+  <rect x="872" y="368" width="33.6" height="37.800000000000004" rx="4.2" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="875.15" y="372.2" width="27.3" height="7.875" rx="1.5750000000000002" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="879.35" cy="376.19" r="1.8900000000000001" fill="#16a34a" />
+  <line x1="884.6" y1="376.19" x2="899.3000000000001" y2="376.19" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="875.15" y="382.7" width="27.3" height="7.875" rx="1.5750000000000002" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="879.35" cy="386.69" r="1.8900000000000001" fill="#2e7d32" />
+  <line x1="884.6" y1="386.69" x2="899.3000000000001" y2="386.69" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="875.15" y="393.2" width="27.3" height="7.875" rx="1.5750000000000002" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="879.35" cy="397.19" r="1.8900000000000001" fill="#2e7d32" />
+  <line x1="884.6" y1="397.19" x2="899.3000000000001" y2="397.19" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="922" y="358" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#1b5e20">Gestor Interno (Uyuni / Ansible / Salt)</text>
+  <text x="922" y="378" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Repositório interno de RPM / DEB</text>
+  <text x="922" y="394" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Regras YARA (forensics.yara.rules_dir)</text>
+  <text x="922" y="410" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Datastreams SCAP + OVAL local</text>
+  <text x="922" y="426" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Chaves públicas e certificados internos</text>
+  <polyline points="344,350 410,350 410,220 480,220" fill="none" stroke="#b71c1c" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="480.0,220.0 473.0,223.9 473.0,216.1" fill="#b71c1c" />
+  <text x="410" y="208" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#b71c1c">Mídia aprovada</text>
+  <line x1="856" y1="178" x2="806" y2="178" stroke="#1565c0" stroke-width="1.4" />
+  <polygon points="806.0,178.0 813.0,174.1 813.0,181.9" fill="#1565c0" />
+  <text x="831.0" y="171.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1565c0">mTLS</text>
+  <line x1="856" y1="258" x2="806" y2="258" stroke="#1565c0" stroke-width="1.4" />
+  <polygon points="806.0,258.0 813.0,254.1 813.0,261.9" fill="#1565c0" />
+  <text x="831.0" y="251.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1565c0">mTLS</text>
+  <line x1="643" y1="334" x2="643" y2="296" stroke="#4527a0" stroke-width="1.4" />
+  <polygon points="643.0,296.0 646.9,303.0 639.1,303.0" fill="#4527a0" />
+  <text x="671.0" y="319.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#4527a0">HTTPS</text>
+  <line x1="1026" y1="334" x2="1026" y2="294" stroke="#2e7d32" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="1026.0,294.0 1029.9,301.0 1022.1,301.0" fill="#2e7d32" />
+  <text x="1110.0" y="318.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Deploy (RPM/YARA/SCAP)</text>
+  <rect x="24" y="500" width="1192" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="521" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">Even without internet, the local catalog of 34 MITRE ATT&amp;CK techniques, the SHA-256/RSA-PSS chain and standalone HTML reports run fully offline.</text>
+</svg>

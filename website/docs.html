@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation | Sys-Inspector v2.0.0</title>
+  <meta name="description" content="Official Sys-Inspector v2.0.0 documentation: quick start, installation, forensic methodology, security, compliance, reporting engine, public API and test matrix.">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="docs-page">
+
+  <!-- Sticky Top Navigation Bar (49px) -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="index.html" class="brand-cell" aria-label="Sys-Inspector home">
+        <img class="brand-logo" src="sys-inspector-mark-64.png" alt="" width="26" height="26" aria-hidden="true">
+        <span>Sys-Inspector</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a class="nav-link" href="index.html#overview" data-i18n="nav.overview">Overview</a>
+        <a class="nav-link" href="index.html#modules" data-i18n="nav.modules">Modules</a>
+        <a class="nav-link" href="index.html#distros" data-i18n="nav.distros">Distros</a>
+        <a class="nav-link" href="index.html#install" data-i18n="nav.install">Install</a>
+        <a class="nav-link active" href="docs.html" data-i18n="nav.docs">Docs</a>
+        <a class="nav-link" href="index.html#commercial" data-i18n="nav.commercial">Commercial</a>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <button type="button" id="lang-toggle" class="topbar-btn" aria-label="Switch language">PT-BR</button>
+      <button type="button" id="theme-toggle" class="topbar-btn" aria-label="Switch to light theme">LIGHT</button>
+      <a href="https://github.com/mariosergiosl/sys-inspector" class="topbar-cta" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
+    </div>
+  </header>
+
+  <!-- Sticky Document Action Bar -->
+  <div class="docs-subbar">
+    <div class="docs-subbar-left">
+      <button type="button" id="docs-menu-btn" class="docs-menu-btn" aria-label="Toggle manuals list">MANUALS</button>
+      <span class="docs-breadcrumb"><strong>DOCS /</strong> <span id="doc-path-label">en/quick-start.md</span></span>
+    </div>
+    <div class="docs-subbar-actions">
+      <a id="doc-pdf-link" class="btn btn-primary docs-action-btn" href="https://github.com/mariosergiosl/sys-inspector/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="doc.pdf">Download PDF &#8599;</a>
+      <a id="doc-github-link" class="btn docs-action-btn" href="https://github.com/mariosergiosl/sys-inspector/blob/main/docs/en/quick-start.md" target="_blank" rel="noopener noreferrer" data-i18n="doc.source">Source on GitHub &#8599;</a>
+    </div>
+  </div>
+
+  <!-- 3-Column Documentation Layout -->
+  <div class="docs-shell">
+
+    <!-- Left Sidebar: 12 Official Manuals -->
+    <aside class="docs-sidebar" id="docs-sidebar" aria-label="Official manuals">
+      <div class="docs-sidebar-head" data-i18n="doc.manuals">Official Manuals (v2.0.0)</div>
+      <nav class="docs-nav-list" id="docs-nav-list"></nav>
+      <div class="docs-sidebar-footer">
+        <a href="https://github.com/mariosergiosl/sys-inspector/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="doc.allpdfs">All PDF manuals (GitHub Releases) &#8599;</a>
+      </div>
+    </aside>
+
+    <!-- Main Rendered Markdown Content -->
+    <main class="docs-main">
+      <article class="md-body" id="doc-content">
+        <p class="docs-loading">Loading documentation...</p>
+      </article>
+      <div class="docs-pager" id="docs-pager"></div>
+    </main>
+
+    <!-- Right Sidebar: Auto-generated Table of Contents -->
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="docs-toc-head" data-i18n="doc.onpage">On this page</div>
+      <nav class="docs-toc-list" id="docs-toc-list"></nav>
+    </aside>
+
+  </div>
+
+  <script src="docs.js"></script>
+</body>
+</html>

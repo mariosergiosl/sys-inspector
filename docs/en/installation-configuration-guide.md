@@ -1,0 +1,472 @@
+# Installation, Configuration, and Operations Guide
+
+> Complete guide to deployment, role-based configuration, key and certificate provisioning (TLS, mTLS, and agent signing), RFC 3161 timestamping, external database updates, backup, cold archiving, and ongoing maintenance of Sys-Inspector `v2.0.0`.
+
+**Language / Idioma:** English | [Português](../pt-BR/manual-instalacao-configuracao.md)
+
+> **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
+
+| Field | Value |
+| --- | --- |
+| Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
+| Author | Mario Luz |
+| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
+| Document version | `2.0` |
+| Date | 2026-12-08 |
+| Status | Under review (`v2.0.0`) |
+
+## Revision History
+
+| Version | Date | Author | Changes |
+| --- | --- | --- | --- |
+| 2.0 | 2026-12-08 | Mario Luz | Initial Installation, Configuration, and Operations Guide for `v2.0.0` (`a887d8a`), covering multi-distribution packaging across the 13 v2.0.0 distributions (RPM/OBS, DEB/`packaging/obs`, PyPI, and OCI), `init-server`/`init-agent`, RBAC/TOTP/OIDC, mTLS, `chaves_agentes.py`, `carimbo_tempo.py` (RFC 3161), OVAL/controls databases, `--backup`/`--restore`, and `--archive-cold`. |
+| 2.1 | 2026-12-08 | Mario Luz | Incorporated exact commands validated in the OBS installation test (`4e113d7`): Debian/Ubuntu repositories (`curl`, `gpg`, `Release.key`, `Debian_13`/`xUbuntu_24.04`), RPM repositories (`RockyLinux_9`, `AlmaLinux_10`, `Fedora_45`, `AmazonLinux_2023`, `--enablerepo=crb`, `--enablerepo=ol9_codeready_builder`), installed RPM GPG check (`rpm -q --qf`), SLES 15 SP7 note (uses `SLE_15_SP6` package due to `libexpat1`), default package port `8080`, initial password in `/etc/sys-inspector/dashboard-password`, and direct `/etc/sys-inspector/config.yaml` agent setup. |
+
+## Related Documents
+
+The table below connects this operational guide to the specialized references in the documentation suite.
+
+| Document | Relationship to this guide |
+| --- | --- |
+| [Quick Start Guide](quick-start.md) | Condensed steps to bring up a first environment in minutes. |
+| [Infrastructure, Requirements, Networking, Directories, and Sizing Guide](infrastructure-requirements-and-sizing.md) | Port matrix, 11 official external URLs, directory and permission map, illustrated topologies, and disk sizing formulas. |
+| [Architecture, Security, and Threat Model Dossier](security-and-auditing.md) | C4 model, trust boundaries, STRIDE, HTTP controls, and license/security governance. |
+| [Analyst and Web Interface Manual](report-interface.md) | Daily operation of the dashboard screens after deployment. |
+| [Public API and SIEM/SOAR Integrations Reference](api-and-integrations.md) | Configuration of `/api/pub/v1/` tokens, Syslog CEF, Prometheus `/metrics`, and exporters. |
+| [Reporting Engine Catalog and Architecture](reporting-engine.md) | Operational use of the 28 reports in `/relatorios` and via `--report`. |
+
+---
+
+## Table of Contents
+
+1. [Role Separation and Installation Channels](#1-role-separation-and-installation-channels)
+2. [Installation Across the 13 v2.0.0 Distributions (RPM, DEB, OCI, and PyPI)](#2-installation-across-the-13-v200-distributions-rpm-deb-oci-and-pypi)
+3. [Initial Provisioning (`init-server` and `init-agent`)](#3-initial-provisioning-init-server-init-agent-and-direct-configuration)
+4. [Security Configuration: TLS, RBAC, TOTP, OIDC, and mTLS](#4-security-configuration-tls-rbac-totp-oidc-and-mtls)
+5. [Agent Signing Key Management and RFC 3161 Timestamping](#5-agent-signing-key-management-and-rfc-3161-timestamping)
+6. [Delivering Custom Files (YARA and OpenSCAP)](#6-delivering-custom-files-yara-and-openscap)
+7. [Managing External Databases (OVAL, EPSS, KEV, and Controls)](#7-managing-external-databases-oval-epss-kev-and-controls)
+8. [Operational Routines: Retention, Backup, Restore, and Cold Archiving](#8-operational-routines-retention-backup-restore-and-cold-archiving)
+9. [Troubleshooting Common Failures](#9-troubleshooting-common-failures)
+10. [`conf/config.yaml` Key Reference](#10-confconfigyaml-key-reference)
+11. [References](#11-references)
+
+---
+
+## 1. Role Separation and Installation Channels
+
+Sys-Inspector splits its dependencies into four subpackages (`sys-inspector.spec` and `packaging/obs/`) to keep the attack surface minimal on every machine:
+
+| Subpackage | Where to install | Exclusive dependencies |
+| --- | --- | --- |
+| `sys-inspector` (base) | All hosts | `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML`, directories `/etc/sys-inspector`, `/var/lib/sys-inspector`, `/var/log/sys-inspector`. |
+| `sys-inspector-agent` | Monitored Linux hosts | CO-RE eBPF object (`base_trace.bpf.o`), `libbpf1`, `binutils` (and `python3-bcc` on kernels without BTF); no web server installed. |
+| `sys-inspector-server` | Central server (SLES / openSUSE) | `python3-Flask` and `sys-inspector-server.service` unit; no eBPF components or kernel headers. |
+| `sys-inspector-scenarios` | **Exclusively** lab VMs | Test scenario scripts (`chaos_maker.sh`); never install on corporate servers. |
+
+The **server** role is packaged natively on **SLES and openSUSE** and distributed universally as an **OCI container** (`containers/server/Containerfile` + `docker-compose.yml` with PostgreSQL 16). The **agent** role is packaged in RPM and DEB across all 13 v2.0.0 distributions and is also available as a CO-RE container (`containers/agent/Containerfile`).
+
+---
+
+## 2. Installation Across the 13 v2.0.0 Distributions (RPM, DEB, OCI, and PyPI)
+
+All RPM and DEB packages published on the **openSUSE Build Service (OBS)** are signed with the project GPG key (`7CF0 5795 053C F397 8E00 948E 9F8D 1AC9 E2BE EABC`, `Key ID 9f8d1ac9e2beeabc`). The server RPM package starts the HTTPS dashboard on **default port `8080`** (`network.bind_port`), whereas `docker-compose.yml` publishes port **`8443`**. The full matrix of the 13 distributions (including the status measured on `2026-12-08`) is detailed in the [Infrastructure, Requirements, Networking, Directories, and Sizing Guide](infrastructure-requirements-and-sizing.md).
+
+### 2.1 SUSE / openSUSE (zypper)
+
+Use the OBS repository matching your distribution version (`15.6`, `15.3`, `SLE_15_SP6`, `SLES_16.0`, or `SLES_16.1`; do not reuse the `15.6` repository across different releases). On **SLES 15 SP7**, the public OBS does not build a dedicated SP7 package because OBS provides `libexpat1 2.6.4` while SP7 Python requires `2.8.5`; install the **SLES 15 SP6** (`SLE_15_SP6`) package, validated on SP7.
+
+```bash
+# Replace <REPO> with 15.6, 15.3, SLE_15_SP6, SLES_16.0, or SLES_16.1
+sudo zypper addrepo https://download.opensuse.org/repositories/home:mariosergiosl:sys-inspector/<REPO>/home:mariosergiosl:sys-inspector.repo
+sudo zypper refresh
+
+# On the central server:
+sudo zypper install sys-inspector-server
+
+# On monitored hosts (agent):
+sudo zypper install sys-inspector-agent
+```
+
+On systems with a kernel lacking BTF (such as openSUSE Leap `15.3`), the `sys-inspector-agent` package automatically requires `python3-bcc` and the kernel headers.
+
+### 2.2 Red Hat Family, Oracle Linux, Fedora, and Amazon Linux 2023 (dnf)
+
+On RPM systems outside SUSE, create `/etc/yum.repos.d/sys-inspector.repo` with `baseurl`, `gpgcheck=1`, and `gpgkey` pointing to the distribution repository (`RockyLinux_9`, `AlmaLinux_10`, `Fedora_45`, or `AmazonLinux_2023`):
+
+```ini
+[sys-inspector]
+name=Sys-Inspector OBS Repository
+baseurl=https://download.opensuse.org/repositories/home:/mariosergiosl:/sys-inspector/<DISTRO>/
+enabled=1
+gpgcheck=1
+gpgkey=https://download.opensuse.org/repositories/home:/mariosergiosl:/sys-inspector/<DISTRO>/repodata/repomd.xml.key
+```
+
+Install the agent while enabling the extra dependency repository where required:
+
+```bash
+# Rocky Linux 9 and AlmaLinux 10 (require CRB for dependencies):
+sudo dnf --enablerepo=crb install -y sys-inspector-agent
+
+# Oracle Linux 9 (requires ol9_codeready_builder):
+sudo dnf --enablerepo=ol9_codeready_builder install -y sys-inspector-agent
+
+# Fedora 45 and Amazon Linux 2023:
+sudo dnf install -y sys-inspector-agent
+```
+
+With the default **CO-RE** engine (`base_trace.bpf.o` + `libbpf1`), installing `kernel-devel`, `kernel-uek-devel`, or `clang` is not required.
+
+**Verifying the GPG signature on the installed RPM package:** because `dnf` deletes cached `.rpm` files after installation, do not check `/var/cache/dnf/...`; query the RPM database directly and verify `Key ID 9f8d1ac9e2beeabc`:
+
+```bash
+rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent
+```
+
+### 2.3 Debian 13 and Ubuntu 24.04 (apt / DEB)
+
+The `.deb` packages built from `packaging/obs/` publish `sys-inspector`, `sys-inspector-agent`, and `sys-inspector-scenarios`. Minimal Debian installations do not ship `curl` or `gpg` by default; install both before importing the GPG key:
+
+```bash
+# Prerequisite on minimal Debian:
+sudo apt-get update && sudo apt-get install -y curl gpg
+
+# Replace <DISTRO> with Debian_13 (Debian 13) or xUbuntu_24.04 (Ubuntu 24.04):
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://download.opensuse.org/repositories/home:/mariosergiosl:/sys-inspector/<DISTRO>/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/sys-inspector.gpg
+
+echo "deb [signed-by=/etc/apt/keyrings/sys-inspector.gpg] https://download.opensuse.org/repositories/home:/mariosergiosl:/sys-inspector/<DISTRO>/ /" \
+  | sudo tee /etc/apt/sources.list.d/sys-inspector.list
+
+sudo apt-get update && sudo apt-get install -y sys-inspector-agent
+```
+
+### 2.4 OCI Container (Server with PostgreSQL 16 and CO-RE Agent)
+
+Official OCI images are published on **GHCR** (`ghcr.io/mariosergiosl/sys-inspector-server:2.0.0`, `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.0`) and **Docker Hub** (`docker.io/mariosergiosl/sys-inspector-server:2.0.0`, `docker.io/mariosergiosl/sys-inspector-agent:2.0.0`), compatible with **`podman`** (including *rootless* mode and `:Z` volume labels on SELinux hosts) and **`docker`**:
+
+- **Server + PostgreSQL 16:** use `containers/server/docker-compose.yml` with the secret stored in `segredo/pg_password.txt` (directory `0700`, file `0644` so UIDs `499` for openSUSE PostgreSQL and `990` for `siserver` can read it). The server listens on `https://127.0.0.1:8443` with volumes `si-config` (`/etc/sys-inspector`), `si-data` (`/var/lib/sys-inspector`), and `si-pg` (`/var/lib/pgsql/data`), via `podman compose up -d` or `docker compose up -d`. On SELinux *enforcing* hosts, append `:Z` to bind-mounted volumes.
+- **CO-RE agent in a container:** build or pull the image defined in `containers/agent/Containerfile` (2-stage build on `opensuse/leap:15.6`) and run it with minimal Linux capabilities (`--cap-add=BPF --cap-add=PERFMON --cap-add=SYS_PTRACE --cap-add=DAC_READ_SEARCH`, **without `--privileged`**), `--pid=host`, `--net=host`, read-only host mounts, and two dedicated writable volumes (`/config` and `/var/lib/sys-inspector`).
+
+### 2.5 Installation via PyPI and GitHub Releases (`SHA256SUMS`)
+
+For testing or environments running Python `3.6+`:
+
+```bash
+pip install sys-inspector
+```
+
+Source tarballs, SBOMs, and official PDF manuals are published on **GitHub Releases** alongside `SHA256SUMS` and its GPG signature `SHA256SUMS.asc`:
+
+```bash
+sha256sum -c SHA256SUMS
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+---
+
+## 3. Initial Provisioning (`init-server`, `init-agent`, and direct configuration)
+
+The `init-server` and `init-agent` subcommands automate secure key generation and initial configuration (prefer `sys-inspector init-server` to generate the analyst RSA key pair directly in `/etc/sys-inspector/`; avoid calling `/usr/bin/generate_keys.py` directly while its output directory fix is finalized in packaging):
+
+1. **On the central server (`src/core/provisionamento.py`):**
+
+```bash
+# Default: local PostgreSQL (D-049); pass --db sqlite for SQLite or --db postgresql-remoto
+sudo sys-inspector init-server --bundle-out /etc/sys-inspector/agent-onboarding.tar.gz
+sudo systemctl enable --now sys-inspector-server
+```
+
+The `init-server` subcommand is idempotent (existing files are kept; `--force` regenerates them and backs up previous copies with a date suffix). It generates `/etc/sys-inspector/private_key.pem` (`0600`), `/etc/sys-inspector/public_key.pem` (`0644`), the shared agent token at `/etc/sys-inspector/agent_token` (`0600`), the operator initial password at `/etc/sys-inspector/painel-senha` (`0600`), the TLS pair (`server_cert.pem`/`server_key.pem`), and `/etc/sys-inspector/config.yaml` (`mode: server`, default port **`8080`**). When the server starts for the first time without a preconfigured `password_hash`, it creates the `admin` user with a random password written to `/etc/sys-inspector/dashboard-password` (mode `0600`, never logged) and enforces a password change on first login. With `--bundle-out`, it exports `agent-onboarding.tar.gz` (`0600`) containing `public_key.pem`, `server_ca.pem`, and onboarding configuration.
+
+2. **Distributing at scale to agents:** copy exclusively `public_key.pem`, the server or CA certificate (`ca_cert`), and the token file (`auth_token_file` or `enroll_token_file` with mode `0600`), or `agent-onboarding.tar.gz`, to monitored hosts via your configuration management tool (**RPM/DEB, Ansible, Salt, Uyuni, or BigFix**). **Never** copy `private_key.pem` to agents.
+3. **On the monitored host (option A: direct configuration in `/etc/sys-inspector/config-agent.yaml`, validated in OBS tests):**
+
+```yaml
+general:
+  mode: "daemon"
+daemon:
+  server_ip: "<SERVER_IP_OR_FQDN>"
+  server_port: 8080
+  auth_token_file: "/etc/sys-inspector/auth_token"
+  verify_tls: true
+  ca_cert: "/etc/sys-inspector/server_cert.pem"
+```
+
+Enable the service after saving the file:
+
+```bash
+sudo systemctl enable --now sys-inspector
+```
+
+4. **On the monitored host (option B: `init-agent` helper via onboarding bundle or pinned public key fetch):**
+
+```bash
+# Using the bundle exported by init-server --bundle-out:
+sudo sys-inspector init-agent --bundle /path/to/agent-onboarding.tar.gz --enable
+
+# Or fetching the public key from /api/v1/pubkey with SHA-256 verification:
+sudo sys-inspector init-agent --server https://<SERVER>:8080 --fetch-pubkey --pubkey-sha256 <SHA256> --enable
+```
+
+5. **Server databases (OVAL, EPSS, KEV, and controls):** correlation runs exclusively on the central server (agents need no extra packages or downloads). The `sys-inspector-server` package automatically enables the daily `sys-inspector-feeds.timer` (`--vuln-baixar hosts --controles-baixar`). To trigger an immediate update on demand:
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
+```
+
+On air-gapped servers without internet access, disable the timer (`sudo systemctl disable --now sys-inspector-feeds.timer`) and import files offline as detailed in [Infrastructure, Requirements and Sizing](infrastructure-requirements-and-sizing.md).
+
+> **Upgrading from `v1.4.1`:** in `v2.0.0`, agent and server use separate configuration files and databases (`/etc/sys-inspector/config-agent.yaml` with `agent.db` and `/etc/sys-inspector/config-server.yaml` with `server.db`). When upgrading from `1.4.1`, the previous `/etc/sys-inspector/config.yaml` is preserved by the package manager (`.rpmsave` or `.dpkg-old`); copy your customized settings into the corresponding role file.
+
+---
+
+## 4. Security Configuration: TLS, RBAC, TOTP, OIDC, and mTLS
+
+### 4.1 Server TLS Certificate
+
+HTTPS is mandatory ([D-033](architecture-decisions.md#11-d-033-https-as-the-sole-transport-with-no-cleartext-path)). The server supports three TLS certificate modes configured via `server.ssl_cert` and `server.ssl_key` in `/etc/sys-inspector/config-server.yaml`:
+
+1. **Self-signed (default on first startup):** created automatically with `398` days validity, including the short hostname, FQDN, `localhost`, `127.0.0.1`, `::1`, and local host addresses in the SAN (hostnames exceeding `64` characters have their CN truncated to the RFC limit while preserving the full name in the SAN). To add DNS aliases or NAT addresses, set `server.tls_san` in `/etc/sys-inspector/config-server.yaml` and regenerate the pair without losing the previous one (saved with a date suffix):
+
+```bash
+sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --regen-tls-cert
+sudo systemctl restart sys-inspector-server
+```
+
+2. **Private CA (recommended for internal networks and labs):** create and distribute the root CA once to agents and browsers. When the server certificate expires or needs new SAN entries, reissue only the server pair without touching any agent or workstation:
+
+```bash
+# 1. Create the root CA (store ca-key.pem in a vault, never on agents)
+openssl genrsa -out ca-key.pem 4096
+openssl req -x509 -new -nodes -key ca-key.pem -sha256 -days 3650 \
+  -subj "/CN=Sys-Inspector Internal CA" -out ca.pem
+
+# 2. Create server key and CSR
+openssl genrsa -out server-key.pem 2048
+openssl req -new -key server-key.pem -subj "/CN=sys-inspector.example.local" -out server.csr
+
+# 3. Issue the server certificate with SAN (adjust DNS and IP)
+cat > server-ext.cnf <<'EOF'
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:sys-inspector.example.local,IP:192.168.56.161
+EOF
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial \
+  -out server-cert.pem -days 398 -sha256 -extfile server-ext.cnf
+```
+
+Place `server-cert.pem` (`0644`) and `server-key.pem` (`0600`) in `/etc/sys-inspector/`, set `server.ssl_cert` and `server.ssl_key` in `/etc/sys-inspector/config-server.yaml`, restart `sys-inspector-server`, and distribute **only `ca.pem`** to agents (`daemon.ca_cert` in `/etc/sys-inspector/config-agent.yaml`) and browsers.
+
+3. **Corporate PKI:** create the key and CSR with the server SAN, request signing from your corporate CA, and point `server.ssl_cert` (including any intermediate chain) and `server.ssl_key` in `/etc/sys-inspector/config-server.yaml`. On agents, point `daemon.ca_cert` to the corporate root CA (or system CA bundle).
+
+#### Rotating an active certificate
+
+- **Self-signed mode:** after running `--regen-tls-cert`, the previous certificate no longer matches. Copy the new `/etc/sys-inspector/server_cert.pem` (default name of the generated pair) to each agent's `daemon.ca_cert` path (for example, `/etc/sys-inspector/server-ca.pem`), restart the agent service (`sudo systemctl restart sys-inspector`), and verify the `Delivered N capture(s)` line in `journalctl -u sys-inspector`.
+- **Private CA and corporate PKI modes:** rotating the server certificate requires no changes on agents or browsers as long as the root CA stays the same.
+
+#### Browser trust and HSTS enforcement
+
+The server sends the `Strict-Transport-Security` (HSTS) header with `max-age=31536000`. When the server certificate (or its issuing CA) is not in the operating system trust store, the browser shows the usual unknown-certificate warning, with a bypass option, and ignores the header (RFC 6797, section 8.1). After one access with a trusted certificate, the browser keeps the HSTS entry for that name for one year; if the certificate later stops being trusted (for example, after `--regen-tls-cert` without updating the workstation), access is blocked with no bypass option (RFC 6797, section 12.1). Install `ca.pem` (CA/PKI mode) or `server_cert.pem` (self-signed mode) on analyst workstations:
+
+- **Windows (Administrator PowerShell):**
+
+```powershell
+Import-Certificate -FilePath C:\path\ca.pem -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+- **Linux (Debian and Ubuntu):**
+
+```bash
+sudo cp /path/ca.pem /usr/local/share/ca-certificates/sys-inspector-ca.crt
+sudo update-ca-certificates
+```
+
+- **Linux (openSUSE and SLES):**
+
+```bash
+sudo cp /path/ca.pem /etc/pki/trust/anchors/sys-inspector-ca.crt
+sudo update-ca-certificates
+```
+
+- **Linux (RHEL, Rocky, AlmaLinux, Oracle Linux, Fedora, and Amazon Linux):**
+
+```bash
+sudo cp /path/ca.pem /etc/pki/ca-trust/source/anchors/sys-inspector-ca.crt
+sudo update-ca-trust extract
+```
+
+- **macOS:**
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /path/ca.pem
+```
+
+### 4.2 Mandatory Login, RBAC, TOTP, and OIDC
+
+The dashboard requires authentication on every interface (including `127.0.0.1`). The three roles (`admin`, `analista`, and `auditor`) are managed at `/admin/usuarios`, and **TOTP** second factor (RFC 6238, with SVG QR code and secret encrypted with AES-GCM using `network.auth.secret_key_path`) is enabled per user at `/conta`.
+
+To integrate a corporate identity provider (**Keycloak**, **Dex**, or **Microsoft Entra ID**), configure `network.auth.oidc` in `/etc/sys-inspector/config.yaml` with `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri` (`https://<server>:<port>/auth/oidc/callback`), `groups_claim`, and `role_map` (`admin`, `analista`, `auditor`). Users without a mapped group are rejected by default (fail closed).
+
+### 4.3 Mutual Agent Authentication (mTLS)
+
+To migrate from a shared token to per-agent client certificates (`90` days validity, automatic renewal `30` days before expiration):
+
+1. On the server, set `server.agent_auth_mode: hibrido` (during migration) and `server.agent_port` (a dedicated port distinct from `network.bind_port`, so browsers are not prompted for client certificates).
+2. Issue a one-time enrollment token from `/admin/certificados` and place it on the agent at `daemon.enroll_token_file` (`0600`).
+3. Once all agents have enrolled their certificates (`SAN URI urn:sys-inspector:agent:<uuid>`), switch `server.agent_auth_mode` to `mtls`.
+
+---
+
+## 5. Agent Signing Key Management and RFC 3161 Timestamping
+
+### 5.1 `rsa-pss-sha256` Signature Verification (`src/core/chaves_agentes.py`)
+
+The server maintains agent signing public keys in the `agent_signing_keys` table (rejecting RSA keys smaller than `2048` bits or PEM files larger than `16 KiB`). On the first capture without prior registration, the server accepts the key via trust on first use (`tofu`), requiring proof of possession (a valid signature produced by the submitted key and matching fingerprint in the record). If an agent presents a divergent key, it **never replaces the existing key**: the capture is flagged as `key_mismatch` pending administrative review.
+
+The table below lists the CLI commands for managing agent signing keys on the server.
+
+| CLI command | Purpose |
+| --- | --- |
+| `sudo sys-inspector --mode server --register-agent-key <UUID> <path.pem>` | Pre-registers the agent's RSA public key (avoids TOFU). |
+| `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `tofu`, `troca aprovada`), and pending key changes. |
+| `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Formally approves a pending key after confirming a legitimate change on the host. |
+
+### 5.2 External RFC 3161 Timestamping (`src/core/carimbo_tempo.py`)
+
+Disabled by default (`custody.tsa.enabled: false`) so isolated environments have no external network dependency. To enable:
+
+```yaml
+custody:
+  tsa:
+    enabled: true
+    url: "https://tsa.example.org/tsr"
+    ca_cert: "/etc/sys-inspector/tsa-ca.pem"
+    timeout: 15
+```
+
+The server requests timestamps asynchronously through its own queue over TLS `1.2+` without redirects, strictly validates the `nonce` and `TSTInfo` in the response, writes the token with mode `0600`, and exposes its status on `/custodia`, on the **Collection and Custody** tab, in the custody certificate, and in **CASE/UCO** exports (`DigitalSignatureInfoFacet`). Independent offline verification of the token and TSA signature is performed with `openssl ts -verify`.
+
+---
+
+## 6. Delivering Custom Files (YARA and OpenSCAP)
+
+In accordance with the architectural rule documented in the [Infrastructure, Requirements, Networking, Directories, and Sizing Guide](infrastructure-requirements-and-sizing.md), **no custom file is pushed from the server to agents**. Use your organization's configuration management tool (**RPM/DEB, Ansible, Salt, or Uyuni**):
+
+- **YARA rules (`yara_arquivos`):** install `yara-python` on the host, place `.yar`/`.yara` files in the directory configured by `forensics.yara.rules_dir`, and enable `forensics.yara.enabled: true` in the agent's `config.yaml`.
+- **OpenSCAP (`scap`):** install `openscap-utils` (or `openscap-scanner`) and `scap-security-guide` on the host; custom datastreams go in `/usr/share/xml/scap/ssg/content/` (and an optional local OVAL file can be referenced in `daemon.scap.oval_file`).
+
+---
+
+## 7. Managing External Databases (OVAL, EPSS, KEV, and Controls)
+
+Vulnerability and regulatory control databases are managed exclusively on the central server:
+
+```bash
+# Environment with outbound HTTPS/443 access:
+sudo sys-inspector --mode server --vuln-baixar opensuse.leap.15.6 suse.linux.enterprise.15-sp6 rhel-9 ubuntu-24.04 debian-12
+sudo sys-inspector --mode server --controles-baixar
+
+# Air-gapped environment:
+sudo sys-inspector --mode server --vuln-importar /path/oval.xml.gz --vuln-tipo oval --vuln-produto opensuse.leap.15.6
+sudo sys-inspector --mode server --controles-importar /path/olir.xlsx --controles-tipo olir
+
+# Check stored manifest status (or via the /fontes screen):
+sudo sys-inspector --mode server --vuln-situacao
+sudo sys-inspector --mode server --controles-situacao
+```
+
+The server automatically reloads the indexes when the manifest `sha256` changes, without requiring a daemon restart.
+
+---
+
+## 8. Operational Routines: Retention, Backup, Restore, and Cold Archiving
+
+### 8.1 Capture Retention
+
+The default policy in `config.yaml` (`retention.mode: security`) preserves the chain of custody by replacing expired payloads with a tombstone (`TOMBSTONE`): `full` (`90` days, `10 GiB`, `500`/agent, `auto: false`), `chaos` (`30` days, `2 GiB`, `100`/agent, `auto: false`), and `idle` (`7` days, `auto: true`). Adjustments made in the `/retencao` screen override the file.
+
+### 8.2 Backup and Restore (`src/core/backup.py`)
+
+Backup creates a consistent `.tar.gz` archive (`0600`) containing the SQLite database (using `Connection.backup` or `VACUUM INTO` while the server is running), keys, certificates, secret files, `config.yaml`, and `MANIFESTO.json` with a `SHA-256` for each item. On PostgreSQL deployments, pair the configuration backup with `pg_dump`.
+
+```bash
+# Create a consistent backup
+sudo sys-inspector --mode server --backup /var/backups/sys-inspector
+
+# Verify all SHA-256 hashes without writing anything
+sudo sys-inspector --mode server --backup-check /var/backups/sys-inspector/sys-inspector-backup-*.tar.gz
+
+# Test restore into an isolated directory (without touching the running server)
+sudo sys-inspector --mode server --restore /var/backups/sys-inspector/sys-inspector-backup-*.tar.gz --restore-root /tmp/test-restore
+
+# Official restore (stop the server first; use --force to overwrite existing files while keeping a dated backup)
+sudo systemctl stop sys-inspector-server
+sudo sys-inspector --mode server --restore /var/backups/sys-inspector/sys-inspector-backup-*.tar.gz --force
+```
+
+### 8.3 Cold Archiving (`src/core/arquivo_frio.py`)
+
+Moves encrypted payloads of older captures out of the active database into a `.tar.gz` archive (`0600`), retaining the tombstone in the database with the complete custody record and `archive_sha256`:
+
+```bash
+# Archive captures older than 90 days
+sudo sys-inspector --mode server --archive-cold /mnt/worm/sys-inspector --archive-older-than 90
+
+# Verify integrity of the cold archive against the database and chain of custody
+sudo sys-inspector --mode server --archive-check /mnt/worm/sys-inspector/sys-inspector-arquivo-frio-*.tar.gz
+
+# Restore captures from a cold archive back into the database when needed
+sudo sys-inspector --mode server --archive-restore /mnt/worm/sys-inspector/sys-inspector-arquivo-frio-*.tar.gz
+```
+
+---
+
+## 9. Troubleshooting Common Failures
+
+The table below summarizes the most common startup and communication failures along with the immediate corrective action.
+
+| Symptom | Probable cause | Corrective action |
+| --- | --- | --- |
+| Agent exits with status code `78` | Missing host prerequisite (`requisitos.py`: no BTF/`libbpf1` for CO-RE and no `python3-bcc`/headers for BCC, or insufficient privileges). | Check `/sys/kernel/btf/vmlinux` and `libbpf1`; on kernels without BTF, install `python3-bcc` and kernel headers. |
+| Agent logs TLS error on delivery | Self-signed server certificate without `daemon.ca_cert` configured while `verify_tls: true`. | Configure `daemon.ca_cert` with the server certificate (or use `init-agent`). |
+| Agent fails with `CERTIFICATE_VERIFY_FAILED` after server certificate rotation | In self-signed mode, `--regen-tls-cert` replaced the server pair while agents still hold the previous certificate in `daemon.ca_cert`. | Copy the new server certificate to `daemon.ca_cert` on each agent, restart the `sys-inspector` service, and confirm `Delivered N capture(s)` in `journalctl -u sys-inspector` (or switch to a private CA, Section 4.1). |
+| Browser blocks the dashboard under HSTS with no bypass option | The browser already recorded HSTS for the name and the current certificate (or its issuing CA) is not in the operating system trust store, usually after a certificate rotation. | Import `ca.pem` (or `server_cert.pem` in self-signed mode) into the OS root store as described in Section 4.1 and restart the browser. |
+| Server refuses to start | Invalid or missing TLS pair without write permission in `/etc/sys-inspector/`. | Check permissions on `/etc/sys-inspector/` or run `--regen-tls-cert`. |
+| Capture marked as `key_mismatch` | Agent signing key differs from the key registered in `agent_signing_keys`. | Verify whether a legitimate host reinstall occurred; if confirmed, approve with `--approve-agent-key <UUID>`. |
+| OIDC login rejected after provider authentication | User has no group mapped in `network.auth.oidc.role_map` and `default_role` is empty. | Add the provider group to `role_map` (`admin`, `analista`, or `auditor`). |
+
+---
+
+## 10. `conf/config.yaml` Key Reference
+
+The table below summarizes the primary sections of `/etc/sys-inspector/config.yaml`, the role where each section applies, and its operational effect.
+
+| Section / Key | Role | Description and default |
+| --- | --- | --- |
+| `general.mode`, `general.language` | Common | Process role (`daemon` or `server`) and default interface language (`pt-BR` or `en`). |
+| `security.public_key_path`, `security.private_key_path` | Common / Server | Analyst RSA-4096 key pair (`public_key.pem` on all hosts; `private_key.pem` on server only). |
+| `daemon.server_ip`, `daemon.server_port`, `daemon.verify_tls`, `daemon.ca_cert` | Agent | Server HTTPS target (default port `8080`), mandatory TLS verification, and CA/server certificate path. |
+| `daemon.auth_token_file`, `daemon.enroll_token_file` | Agent | Mode `0600` file holding the ingestion token or one-time mTLS enrollment token. |
+| `daemon.capture_interval`, `daemon.capture_duration`, `daemon.idle_mode` | Agent | Capture cadence, eBPF window duration, and idle mode with auto-escalation. |
+| `network.bind_host`, `network.bind_port`, `network.auth.*` | Server | Dashboard bind address/port (`8080` in package, `8443` in container/Vagrant), RBAC, TOTP, and OIDC. |
+| `server.ssl_cert`, `server.ssl_key`, `server.tls_san` | Server | TLS certificate/key and SAN list used by `--regen-tls-cert`. |
+| `server.agent_auth_mode`, `server.agent_port`, `server.auth_token_file` | Server | Agent authentication mode (`token`, `hibrido`, or `mtls`), dedicated mTLS port, and token file. |
+| `storage.engine`, `storage.sqlite_path`, `storage.postgresql.*` | Server | Storage engine (`sqlite` or `postgresql`), SQLite file path, or PostgreSQL 16 settings. |
+| `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Server | External RFC 3161 timestamping (disabled by default), TSA URL, and CA bundle for `openssl ts -verify`. |
+| `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Server | `forensic` mode (no automatic deletion) or `security` mode (with `TOMBSTONE` records). |
+| `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agent | Local YARA rules directory delivered via configuration management and targeted acquisition switch (disabled by default). |
+
+---
+
+## 11. References
+
+- **openSUSE Build Service (OBS):** <https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector>
+- **RFC 3161 (Internet X.509 Public Key Infrastructure Time-Stamp Protocol):** <https://datatracker.ietf.org/doc/html/rfc3161>
+- **RFC 6238 (TOTP: Time-Based One-Time Password Algorithm):** <https://datatracker.ietf.org/doc/html/rfc6238>
+- **OpenID Connect Core 1.0:** <https://openid.net/specs/openid-connect-core-1_0.html>
+- **OpenSCAP Project:** <https://www.open-scap.org/>
+- **Podman Rootless Documentation:** <https://docs.podman.io/en/latest/markdown/podman-run.1.html>

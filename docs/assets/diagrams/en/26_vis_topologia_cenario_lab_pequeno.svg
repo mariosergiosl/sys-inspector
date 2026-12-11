@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="540" viewBox="0 0 1240 540">
+  <rect x="0" y="0" width="1240" height="540" fill="#ffffff" />
+  <rect x="0" y="0" width="1240" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="237" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="146.5" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">SCENARIO 1: LAB AND SMALL SCALE</text>
+  <text x="277" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Illustrated Topology: Lab and Small Scale (up to 20 Hosts)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Single server on openSUSE / SLE with local SQLite, CO-RE/BCC agents and a dedicated VM for validation scenarios</text>
+  <line x1="28" y1="68" x2="1212" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="96" width="376" height="376" rx="8" fill="#f8fbff" stroke="#1565c0" stroke-width="1.5" />
+  <rect x="24" y="96" width="376" height="28" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
+  <text x="212" y="114" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f4c81">Monitored Linux Hosts (Zero Open Ports)</text>
+  <rect x="38" y="138" width="348" height="66" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
+  <rect x="38" y="138" width="5" height="66" rx="2" fill="#30ba78" stroke="#30ba78" stroke-width="0.5" />
+  <rect x="52" y="150" width="29.44" height="33.120000000000005" rx="3.68" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="54.76" y="153.68" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="157.17600000000002" r="1.6560000000000001" fill="#16a34a" />
+  <line x1="63.04" y1="157.17600000000002" x2="75.92" y2="157.17600000000002" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="54.76" y="162.88" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="166.376" r="1.6560000000000001" fill="#30ba78" />
+  <line x1="63.04" y1="166.376" x2="75.92" y2="166.376" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="54.76" y="172.08" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="175.57600000000002" r="1.6560000000000001" fill="#30ba78" />
+  <line x1="63.04" y1="175.57600000000002" x2="75.92" y2="175.57600000000002" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="92" y="158" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">openSUSE Leap 15.6</text>
+  <rect x="315.6" y="145" width="62.4" height="16" rx="8" fill="#30ba78" stroke="#30ba78" stroke-width="0.5" />
+  <text x="346.8" y="156" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">RPM CO-RE</text>
+  <text x="92" y="174" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">Agente nativo (libbpf1, 44 sondas)</text>
+  <text x="92" y="188" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">Modo híbrido + escalada automática</text>
+  <rect x="38" y="218" width="348" height="66" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
+  <rect x="38" y="218" width="5" height="66" rx="2" fill="#0c322c" stroke="#0c322c" stroke-width="0.5" />
+  <rect x="52" y="230" width="29.44" height="33.120000000000005" rx="3.68" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="54.76" y="233.68" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="237.17600000000002" r="1.6560000000000001" fill="#16a34a" />
+  <line x1="63.04" y1="237.17600000000002" x2="75.92" y2="237.17600000000002" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="54.76" y="242.88" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="246.376" r="1.6560000000000001" fill="#0c322c" />
+  <line x1="63.04" y1="246.376" x2="75.92" y2="246.376" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="54.76" y="252.08" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="255.57600000000002" r="1.6560000000000001" fill="#0c322c" />
+  <line x1="63.04" y1="255.57600000000002" x2="75.92" y2="255.57600000000002" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="92" y="238" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">SLES 15 SP6 / 16.1</text>
+  <rect x="315.6" y="225" width="62.4" height="16" rx="8" fill="#0c322c" stroke="#0c322c" stroke-width="0.5" />
+  <text x="346.8" y="236" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">RPM CO-RE</text>
+  <text x="92" y="254" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">Kernel 6.12 / SELinux Enforcing</text>
+  <text x="92" y="268" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">Fallback BCC opcional em kernels sem BTF</text>
+  <rect x="38" y="298" width="348" height="66" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
+  <rect x="38" y="298" width="5" height="66" rx="2" fill="#b71c1c" stroke="#b71c1c" stroke-width="0.5" />
+  <rect x="52" y="310" width="29.44" height="33.120000000000005" rx="3.68" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="54.76" y="313.68" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="317.176" r="1.6560000000000001" fill="#16a34a" />
+  <line x1="63.04" y1="317.176" x2="75.92" y2="317.176" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="54.76" y="322.88" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="326.376" r="1.6560000000000001" fill="#b71c1c" />
+  <line x1="63.04" y1="326.376" x2="75.92" y2="326.376" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="54.76" y="332.08" width="23.92" height="6.9" rx="1.3800000000000001" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="58.44" cy="335.57599999999996" r="1.6560000000000001" fill="#b71c1c" />
+  <line x1="63.04" y1="335.57599999999996" x2="75.92" y2="335.57599999999996" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="92" y="318" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">VM Laboratório (Testes)</text>
+  <rect x="315.6" y="305" width="62.4" height="16" rx="8" fill="#b71c1c" stroke="#b71c1c" stroke-width="0.5" />
+  <text x="346.8" y="316" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">SCENARIOS</text>
+  <text x="92" y="334" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">Pacote sys-inspector-scenarios</text>
+  <text x="92" y="348" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">Validação controlada via chaos_maker.sh</text>
+  <rect x="38" y="380" width="348" height="76" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="5,4" />
+  <text x="50" y="400" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" font-weight="bold" fill="#0f4c81">Implantação em host único (--once):</text>
+  <text x="50" y="418" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#334155">- Sem servidor remoto: executa 1 ciclo local</text>
+  <text x="50" y="434" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#334155">- Grava relatório em /var/log/sys-inspector/reports/</text>
+  <rect x="468" y="126" width="316" height="316" rx="8" fill="#ffffff" stroke="#0f4c81" stroke-width="1.8" />
+  <rect x="468" y="126" width="316" height="28" rx="6" fill="#0f4c81" stroke="#0f4c81" stroke-width="1.2" />
+  <text x="626" y="144" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#ffffff">Central Server (Embedded SQLite)</text>
+  <rect x="488" y="174" width="40.0" height="45.0" rx="5.0" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
+  <rect x="491.75" y="179.0" width="32.5" height="9.375" rx="1.875" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="496.75" cy="183.75" r="2.25" fill="#16a34a" />
+  <line x1="503.0" y1="183.75" x2="520.5" y2="183.75" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="491.75" y="191.5" width="32.5" height="9.375" rx="1.875" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="496.75" cy="196.25" r="2.25" fill="#30ba78" />
+  <line x1="503.0" y1="196.25" x2="520.5" y2="196.25" stroke="#94a3b8" stroke-width="1.1" />
+  <rect x="491.75" y="204.0" width="32.5" height="9.375" rx="1.875" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
+  <circle cx="496.75" cy="208.75" r="2.25" fill="#30ba78" />
+  <line x1="503.0" y1="208.75" x2="520.5" y2="208.75" stroke="#94a3b8" stroke-width="1.1" />
+  <text x="540" y="190" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Servidor Sys-Inspector</text>
+  <rect x="540" y="198" width="140" height="17" rx="8" fill="#30ba78" stroke="#30ba78" stroke-width="0.5" />
+  <text x="610" y="210" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.6" font-weight="bold" fill="#ffffff">openSUSE / SLE 15-16</text>
+  <text x="488" y="240" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.3" fill="#1e293b">- HTTPS obrigatório (bind_port: 8080/8443)</text>
+  <text x="488" y="258" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.3" fill="#1e293b">- TLS autoassinado (398 dias, SAN do host)</text>
+  <text x="488" y="276" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.3" fill="#1e293b">- Login RBAC + TOTP + trilha acessos.py</text>
+  <text x="488" y="294" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.3" fill="#1e293b">- Chave privada RSA-4096 (0600)</text>
+  <rect x="486" y="316" width="280" height="108" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1.2" />
+  <rect x="500" y="355.775" width="33.6" height="24.150000000000002" rx="0" fill="#dbeafe" stroke="#0f4c81" stroke-width="1.3" />
+  <ellipse cx="516.8" cy="379.925" rx="16.8" ry="5.775" fill="#dbeafe" stroke="#0f4c81" stroke-width="1.3" />
+  <line x1="500" y1="368.90000000000003" x2="533.6" y2="368.90000000000003" stroke="#0f4c81" stroke-width="1.0" />
+  <ellipse cx="516.8" cy="355.775" rx="16.8" ry="5.775" fill="#ffffff" stroke="#0f4c81" stroke-width="1.3" />
+  <text x="548" y="344" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#0f4c81">SQLite Local + Bases</text>
+  <text x="548" y="362" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- /var/lib/sys-inspector/sys_inspector.db</text>
+  <text x="548" y="378" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- vuln/ (OVAL, EPSS, KEV)</text>
+  <text x="548" y="394" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- controles/ (CTID, OLIR, D3FEND)</text>
+  <text x="548" y="410" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" font-weight="bold" fill="#1e293b">- Disco recomendado: 10 a 20 GiB</text>
+  <rect x="852" y="96" width="364" height="376" rx="8" fill="#f6fcf7" stroke="#2e7d32" stroke-width="1.5" />
+  <rect x="852" y="96" width="364" height="28" rx="6" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
+  <text x="1034" y="114" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#1b5e20">Operations and Feed Updates</text>
+  <rect x="868" y="140" width="332" height="96" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="1.3" />
+  <rect x="882" y="168" width="41.800000000000004" height="26.400000000000002" rx="3.3000000000000003" fill="#1e293b" stroke="#0f172a" stroke-width="1.2" />
+  <rect x="885.3" y="171.3" width="35.2" height="19.8" rx="1.6500000000000001" fill="#e0f2fe" stroke="#0f4c81" stroke-width="0.8" />
+  <rect x="888.6" y="181.2" width="5.5" height="6.6000000000000005" rx="0.5" fill="#0f4c81" stroke="#0f4c81" stroke-width="0.4" />
+  <rect x="896.3" y="176.8" width="5.5" height="11.0" rx="0.5" fill="#2e7d32" stroke="#2e7d32" stroke-width="0.4" />
+  <rect x="904.0" y="179.0" width="5.5" height="8.8" rx="0.5" fill="#ef6c00" stroke="#ef6c00" stroke-width="0.4" />
+  <rect x="911.7" y="174.6" width="5.5" height="13.200000000000001" rx="0.5" fill="#6a1b9a" stroke="#6a1b9a" stroke-width="0.4" />
+  <rect x="899.6" y="194.4" width="6.6000000000000005" height="5.5" rx="0.5" fill="#64748b" stroke="#334155" stroke-width="0.8" />
+  <rect x="893.0" y="199.9" width="19.8" height="3.3000000000000003" rx="1.1" fill="#475569" stroke="#334155" stroke-width="0.8" />
+  <text x="938" y="162" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f172a">Estação do Analista / Admin</text>
+  <text x="938" y="180" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#334155">- Navegador HTTPS (painel + relatórios)</text>
+  <text x="938" y="196" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#334155">- Comandos: collect, scap, chaos, cadence</text>
+  <text x="938" y="212" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.1" fill="#334155">- Exportação SBOM e STIX 2.1</text>
+  <rect x="868" y="254" width="332" height="92" rx="6" fill="#ffffff" stroke="#6a1b9a" stroke-width="1.3" />
+  <rect x="884.2" y="292.5" width="33.6" height="14.700000000000001" rx="7.3500000000000005" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.3" />
+  <circle cx="894.7" cy="292.5" r="7.3500000000000005" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <circle cx="906.25" cy="291.45" r="8.4" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.2" />
+  <rect x="886.3" y="293.55" width="29.400000000000002" height="11.55" rx="5.25" fill="#f3e5f5" stroke="#f3e5f5" stroke-width="0.5" />
+  <text x="936" y="276" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#4a148c">Fontes Oficiais (CLI sob demanda)</text>
+  <text x="936" y="294" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- --vuln-baixar (OVAL, EPSS, KEV)</text>
+  <text x="936" y="310" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- --controles-baixar (CTID, OLIR, D3FEND)</text>
+  <text x="936" y="326" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#64748b">- Apenas saída HTTPS/443 no servidor</text>
+  <rect x="868" y="364" width="332" height="92" rx="6" fill="#ffffff" stroke="#455a64" stroke-width="1.3" />
+  <rect x="884" y="393.5" width="32.0" height="23.0" rx="0" fill="#eceff1" stroke="#455a64" stroke-width="1.3" />
+  <ellipse cx="900.0" cy="416.5" rx="16.0" ry="5.5" fill="#eceff1" stroke="#455a64" stroke-width="1.3" />
+  <line x1="884" y1="406.0" x2="916.0" y2="406.0" stroke="#455a64" stroke-width="1.0" />
+  <ellipse cx="900.0" cy="393.5" rx="16.0" ry="5.5" fill="#ffffff" stroke="#455a64" stroke-width="1.3" />
+  <text x="936" y="386" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#334155">Backup Local / Externo (CLI)</text>
+  <text x="936" y="404" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- --backup &lt;PASTA&gt; (.tar.gz 0600)</text>
+  <text x="936" y="420" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- MANIFESTO.json com SHA-256</text>
+  <text x="936" y="436" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#64748b">- Verificável via --backup-check</text>
+  <line x1="400" y1="254" x2="468" y2="254" stroke="#1565c0" stroke-width="1.4" />
+  <polygon points="468.0,254.0 461.0,257.9 461.0,250.1" fill="#1565c0" />
+  <text x="434.0" y="246.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1565c0">HTTPS</text>
+  <line x1="852" y1="188" x2="784" y2="188" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="784.0,188.0 791.0,184.1 791.0,191.9" fill="#2e7d32" />
+  <text x="818.0" y="180.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">HTTPS</text>
+  <line x1="784" y1="300" x2="852" y2="300" stroke="#6a1b9a" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="852.0,300.0 845.0,303.9 845.0,296.1" fill="#6a1b9a" />
+  <text x="818.0" y="292.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#6a1b9a">443</text>
+  <line x1="784" y1="408" x2="852" y2="408" stroke="#455a64" stroke-width="1.4" stroke-dasharray="5,4" />
+  <polygon points="852.0,408.0 845.0,411.9 845.0,404.1" fill="#455a64" />
+  <text x="818.0" y="400.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#455a64">.tar.gz</text>
+  <rect x="24" y="492" width="1192" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="513" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">Standalone mode (--once): for one-off inspection without a server, the agent can run a single local cycle writing to /var/log/sys-inspector/reports/.</text>
+</svg>

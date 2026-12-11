@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="560" viewBox="0 0 1220 560">
+  <rect x="0" y="0" width="1220" height="560" fill="#ffffff" />
+  <rect x="0" y="0" width="1220" height="6" fill="#0f4c81" />
+  <rect x="28" y="20" width="104" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
+  <text x="80.0" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">DECISÃO OVAL</text>
+  <text x="144" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Pipeline de Avaliação OVAL e Árvore de Priorização Contextual (vulndb.py)</text>
+  <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Lógica de três valores (True/False/None), dupla avaliação de assinatura e 4 níveis de prioridade</text>
+  <line x1="28" y1="68" x2="1192" y2="68" stroke="#94a3b8" stroke-width="1" />
+  <rect x="24" y="116" width="232" height="72" rx="8" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.4" />
+  <text x="140.0" y="141.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#0f172a">Inventário da Captura</text>
+  <text x="140.0" y="155.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">packages.items (EVR, arch, key)</text>
+  <text x="140.0" y="169.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">in_use (PIDs) + listening</text>
+  <rect x="24" y="212" width="232" height="72" rx="8" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.4" />
+  <text x="140.0" y="237.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#0f172a">Bases Locais (&lt;estado_dir&gt;/vuln/)</text>
+  <text x="140.0" y="251.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">OVAL (.xml.gz) | EPSS | KEV</text>
+  <text x="140.0" y="265.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">Teto 2 GiB | sem DOCTYPE/ENTITY</text>
+  <rect x="304" y="160" width="216" height="72" rx="8" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.4" />
+  <text x="412.0" y="185.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#0f172a">Motor OVAL 3 Valores</text>
+  <text x="412.0" y="199.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">rpmvercmp() + AND/OR</text>
+  <text x="412.0" y="213.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">Elemento desconhecido -&gt; None</text>
+  <rect x="304" y="272" width="216" height="72" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4" />
+  <text x="412.0" y="297.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">Dupla Avaliação de Assinatura</text>
+  <text x="412.0" y="311.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">1a: OVAL estrito -&gt; 'vulneravel'</text>
+  <text x="412.0" y="325.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">2a: relaxa keyid -&gt; 'assinatura_diferente'</text>
+  <polyline points="256,152 280,152 280,196 304,196" fill="none" stroke="#1565c0" stroke-width="1.4" />
+  <polygon points="304.0,196.0 297.0,199.9 297.0,192.1" fill="#1565c0" />
+  <polyline points="256,248 280,248 280,196 304,196" fill="none" stroke="#6a1b9a" stroke-width="1.4" />
+  <polygon points="304.0,196.0 297.0,199.9 297.0,192.1" fill="#6a1b9a" />
+  <line x1="412" y1="232" x2="412" y2="272" stroke="#ef6c00" stroke-width="1.4" />
+  <polygon points="412.0,272.0 408.1,265.0 415.9,265.0" fill="#ef6c00" />
+  <polygon points="662,266 748,308 662,350 576,308" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+  <text x="662" y="305.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.6" font-weight="bold" fill="#0f172a">Categoria ==</text>
+  <text x="662" y="318.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#0f172a">'vulneravel'?</text>
+  <line x1="520" y1="308" x2="576" y2="308" stroke="#0369a1" stroke-width="1.4" />
+  <polygon points="576.0,308.0 569.0,311.9 569.0,304.1" fill="#0369a1" />
+  <rect x="580" y="412" width="164" height="66" rx="8" fill="#eceff1" stroke="#546e7a" stroke-width="1.4" />
+  <text x="662.0" y="434.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#0f172a">CONFERIR</text>
+  <text x="662.0" y="448.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">(assinatura diferente</text>
+  <text x="662.0" y="462.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#0f172a">ou não conferida)</text>
+  <line x1="662" y1="350" x2="662" y2="412" stroke="#546e7a" stroke-width="1.4" />
+  <polygon points="662.0,412.0 658.1,405.0 665.9,405.0" fill="#546e7a" />
+  <text x="678.0" y="381.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#546e7a">Não</text>
+  <polygon points="662,116 758,160 662,204 566,160" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+  <text x="662" y="157.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">em_uso E</text>
+  <text x="662" y="170.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#0f172a">(KEV ou EPSS&gt;=0.1)?</text>
+  <line x1="662" y1="266" x2="662" y2="204" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="662.0,204.0 665.9,211.0 658.1,211.0" fill="#2e7d32" />
+  <text x="678.0" y="235.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Sim</text>
+  <rect x="998" y="126" width="194" height="68" rx="8" fill="#ffebee" stroke="#c62828" stroke-width="1.4" />
+  <text x="1095.0" y="149.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#0f172a">IMEDIATA</text>
+  <text x="1095.0" y="163.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#0f172a">(em uso + KEV</text>
+  <text x="1095.0" y="177.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#0f172a">ou EPSS &gt;= 0.1)</text>
+  <line x1="758" y1="160" x2="998" y2="160" stroke="#c62828" stroke-width="1.4" />
+  <polygon points="998.0,160.0 991.0,163.9 991.0,156.1" fill="#c62828" />
+  <text x="822.0" y="153.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#c62828">Sim</text>
+  <polygon points="876,264 968,308 876,352 784,308" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+  <text x="876" y="305.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" font-weight="bold" fill="#0f172a">(em_uso E CVSS&gt;=7)</text>
+  <text x="876" y="318.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.4" fill="#0f172a">ou KEV?</text>
+  <polyline points="662,116 662,98 876,98 876,264" fill="none" stroke="#ef6c00" stroke-width="1.4" />
+  <polygon points="876.0,264.0 872.1,257.0 879.9,257.0" fill="#ef6c00" />
+  <text x="770" y="92" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#ef6c00">Não</text>
+  <rect x="998" y="274" width="194" height="68" rx="8" fill="#fff3e0" stroke="#ef6c00" stroke-width="1.4" />
+  <text x="1095.0" y="297.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#0f172a">ALTA</text>
+  <text x="1095.0" y="311.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#0f172a">(em uso + CVSS &gt;= 7</text>
+  <text x="1095.0" y="325.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#0f172a">ou KEV sem uso)</text>
+  <line x1="968" y1="308" x2="998" y2="308" stroke="#ef6c00" stroke-width="1.4" />
+  <polygon points="998.0,308.0 991.0,311.9 991.0,304.1" fill="#ef6c00" />
+  <text x="983.0" y="301.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#ef6c00">Sim</text>
+  <rect x="998" y="412" width="194" height="68" rx="8" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.4" />
+  <text x="1095.0" y="435.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" font-weight="bold" fill="#0f172a">PLANEJAR</text>
+  <text x="1095.0" y="449.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#0f172a">(demais com correção</text>
+  <text x="1095.0" y="463.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.0" fill="#0f172a">publicada)</text>
+  <polyline points="876,352 876,446 998,446" fill="none" stroke="#2e7d32" stroke-width="1.4" />
+  <polygon points="998.0,446.0 991.0,449.9 991.0,442.1" fill="#2e7d32" />
+  <text x="896" y="438" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Não</text>
+  <rect x="24" y="504" width="1172" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
+  <text x="36" y="525" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Limiares configuráveis em vulnerability.priority (epss_probable=0.1, cvss_high=7.0). Processos com binário/lib apagado entram em copias_apagadas.</text>
+</svg>
