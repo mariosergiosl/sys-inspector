@@ -142,6 +142,8 @@ echo "deb [signed-by=/etc/apt/keyrings/sys-inspector.gpg] https://download.opens
 sudo apt-get update && sudo apt-get install -y sys-inspector-agent
 ```
 
+A new installation leaves the agent off: fill in `/etc/sys-inspector/config-agent.yaml` (server address and token) and run `sudo systemctl enable --now sys-inspector`. An upgrade restarts the agent where the service was enabled or running. When `config-agent.yaml` was changed locally and the new package brings another version of it, `dpkg` asks which one to keep; in an upgrade without a terminal (automation), add `-o Dpkg::Options::=--force-confold` to `apt-get` to keep the local file, and the package version is left beside it as `config-agent.yaml.dpkg-dist`.
+
 ### 2.4 OCI Container (Server with PostgreSQL 16 and CO-RE Agent)
 
 Official OCI images are published on **GHCR** (`ghcr.io/mariosergiosl/sys-inspector-server:2.0.0`, `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.0`) and **Docker Hub** (`docker.io/mariosergiosl/sys-inspector-server:2.0.0`, `docker.io/mariosergiosl/sys-inspector-agent:2.0.0`), compatible with **`podman`** (including *rootless* mode and `:Z` volume labels on SELinux hosts) and **`docker`**:
