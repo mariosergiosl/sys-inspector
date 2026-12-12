@@ -285,3 +285,19 @@ def test_site_probe_numbers_say_they_are_about_the_probes():
     index = _ler("website/index.html")
     assert "13 MB RAM" not in index
     assert "13 MB probe RAM" in index
+
+
+_PRODUCT_HEADERS = ("main.py", "conf/config.yaml", "src/probes/base_trace.c", "systemd/sys-inspector.service",
+                    "tools/install_service.bash")
+
+
+@pytest.mark.parametrize("rel", _PRODUCT_HEADERS)
+def test_product_header_version_follows_the_single_source(rel):
+    """[2026-12-12] conf/config.yaml still said 0.80.00 and two headers pointed to version.py in Portuguese."""
+    versao = re.search(r'__version__\s*=\s*"([^"]+)"', _ler("src/version.py")).group(1)
+    linhas = [ln for ln in _ler(rel).splitlines() if re.match(r"^\s*(#|\*)\s*VERSION:", ln)]
+    assert len(linhas) == 1, linhas
+    linha = linhas[0]
+    assert "src/version.py" in linha
+    assert re.search(r"\d+\.\d+", linha.split("src/version.py")[0]) is None or versao in linha
+    assert re.search(r"[^\x00-\x7f]|\bversao\b|\bver\b", linha) is None

@@ -6,7 +6,7 @@
 #              after a global pip installation.
 # OPTIONS: None
 # AUTHOR: Mario Luz
-# VERSION: ver src/version.py (versao unica do produto)
+# VERSION: see src/version.py (single product version)
 # ==============================================================================
 
 set -e
