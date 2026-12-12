@@ -29,8 +29,8 @@
     debian: {
       title_en: "Debian 13.8 (trixie) / Ubuntu 24.04.3 LTS (Agent CO-RE .deb)",
       title_pt: "Debian 13.8 (trixie) / Ubuntu 24.04.3 LTS (Agente CO-RE .deb)",
-      note_en: "Replace Debian_13 with xUbuntu_24.04 on Ubuntu 24.04. Configure /etc/sys-inspector/config.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) or run init-agent with the bundle exported by sys-inspector init-server --bundle-out. Package integrity is checked via dpkg --verify.",
-      note_pt: "Troque Debian_13 por xUbuntu_24.04 no Ubuntu 24.04. Configure /etc/sys-inspector/config.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) ou use init-agent com o pacote gerado por sys-inspector init-server --bundle-out. Integridade conferida via dpkg --verify.",
+      note_en: "Replace Debian_13 with xUbuntu_24.04 on Ubuntu 24.04. Configure /etc/sys-inspector/config-agent.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) or run init-agent with the bundle exported by sys-inspector init-server --bundle-out. Package integrity is checked via dpkg --verify.",
+      note_pt: "Troque Debian_13 por xUbuntu_24.04 no Ubuntu 24.04. Configure /etc/sys-inspector/config-agent.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) ou use init-agent com o pacote gerado por sys-inspector init-server --bundle-out. Integridade conferida via dpkg --verify.",
       code: [
         "sudo apt-get update && sudo apt-get install -y curl gpg",
         "sudo install -d -m 0755 /etc/apt/keyrings",
@@ -44,8 +44,8 @@
     rhel: {
       title_en: "Rocky Linux 9.9 / Oracle Linux 9.5 / AlmaLinux 10.3 / Fedora 45 / Amazon Linux 2023",
       title_pt: "Rocky Linux 9.9 / Oracle Linux 9.5 / AlmaLinux 10.3 / Fedora 45 / Amazon Linux 2023",
-      note_en: "Replace RockyLinux_9 with AlmaLinux_10, Fedora_45 or AmazonLinux_2023. Rocky and Alma need --enablerepo=crb; Oracle Linux 9 needs --enablerepo=ol9_codeready_builder. After installing, configure /etc/sys-inspector/config.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) and enable sys-inspector.service.",
-      note_pt: "Troque RockyLinux_9 por AlmaLinux_10, Fedora_45 ou AmazonLinux_2023. Rocky e Alma exigem --enablerepo=crb; Oracle Linux 9 exige --enablerepo=ol9_codeready_builder. Ap\u00f3s instalar, configure /etc/sys-inspector/config.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) e ative sys-inspector.service.",
+      note_en: "Replace RockyLinux_9 with AlmaLinux_10, Fedora_45 or AmazonLinux_2023. Rocky and Alma need --enablerepo=crb; Oracle Linux 9 needs --enablerepo=ol9_codeready_builder. After installing, configure /etc/sys-inspector/config-agent.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) and enable sys-inspector.service.",
+      note_pt: "Troque RockyLinux_9 por AlmaLinux_10, Fedora_45 ou AmazonLinux_2023. Rocky e Alma exigem --enablerepo=crb; Oracle Linux 9 exige --enablerepo=ol9_codeready_builder. Ap\u00f3s instalar, configure /etc/sys-inspector/config-agent.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) e ative sys-inspector.service.",
       code: [
         "# Repository: RockyLinux_9, AlmaLinux_10, Fedora_45 or AmazonLinux_2023",
         "sudo tee /etc/yum.repos.d/sys-inspector.repo <<'EOF'",
@@ -116,7 +116,7 @@
     "hero.cta.install": "Instalar v2.0.0",
     "hero.cta.docs": "Ler Documenta\u00e7\u00e3o",
     "hero.cta.github": "Ver no GitHub",
-    "hero.spec": "LINUX x86_64 \u00b7 AGPL-3.0-ONLY \u00b7 2.870 TESTES APROVADOS",
+    "hero.spec": "LINUX x86_64 \u00b7 AGPL-3.0-ONLY \u00b7 3.105 TESTES APROVADOS",
     "hero.spec.link": "Ver 13 distros \u2193",
     "share.label": "Links",
     "share.copy": "Copiar URL",

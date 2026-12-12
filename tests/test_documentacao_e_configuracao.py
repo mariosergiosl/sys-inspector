@@ -271,3 +271,17 @@ def test_ptbr_standards_document_covers_gdpr_like_the_english_one():
     assert "| **GDPR (Regulation (EU) 2016/679)** |" in en
     assert "| **GDPR (Regulamento (UE) 2016/679)** |" in pt
     assert pt.count("GDPR") >= en.count("GDPR") - 1
+
+
+def test_site_install_notes_name_the_agent_role_file():
+    """[2026-12-12] The site told Debian and RPM users to edit config.yaml, which the agent package does not install."""
+    app = _ler("website/app.js")
+    assert "/etc/sys-inspector/config.yaml" not in app
+    assert app.count("/etc/sys-inspector/config-agent.yaml") == 4
+
+
+def test_site_probe_numbers_say_they_are_about_the_probes():
+    """[2026-12-12] 13 MB is the memory to load the CO-RE probes, not the RSS of the whole agent."""
+    index = _ler("website/index.html")
+    assert "13 MB RAM" not in index
+    assert "13 MB probe RAM" in index
