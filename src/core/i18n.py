@@ -408,6 +408,90 @@ FRASES_EM_INGLES = {
         "Unit local do systemd sinalizada por: %s.",
     "Cron/at entry flagged by: %s.":
         "Entrada de cron/at sinalizada por: %s.",
+    "Local accounts read in this capture.":
+        "Contas locais lidas nesta captura.",
+    "Local accounts read; /etc/shadow could NOT be read, so empty and locked passwords were NOT checked.":
+        "Contas locais lidas; o /etc/shadow N\u00c3O p\u00f4de ser lido, ent\u00e3o senhas vazias e bloqueadas "
+        "N\u00c3O foram conferidas.",
+    "Hardening parameters, Lockdown mode and active security modules at capture time. A value of null was not "
+    "read, which is not the same as disabled.":
+        "Par\u00e2metros de endurecimento, modo Lockdown e m\u00f3dulos de seguran\u00e7a ativos no momento da "
+        "captura. Um valor null n\u00e3o foi lido, o que n\u00e3o \u00e9 o mesmo que desligado.",
+    "Accounts other than root have UID 0: %s. Any of them is root under another name, a classic way to keep "
+    "privileged access hidden from a review that looks for 'root'.":
+        "Contas al\u00e9m do root t\u00eam UID 0: %s. Qualquer uma delas \u00e9 root com outro nome, forma "
+        "cl\u00e1ssica de manter acesso privilegiado escondido de uma revis\u00e3o que procura por 'root'.",
+    "Service accounts below UID %d have a login shell and are not locked. Some packages ship them like this; "
+    "an account that should only run a service can also be used to log in.":
+        "Contas de servi\u00e7o abaixo do UID %d t\u00eam shell de login e n\u00e3o est\u00e3o bloqueadas. "
+        "Alguns pacotes as entregam assim; uma conta que deveria s\u00f3 rodar um servi\u00e7o tamb\u00e9m "
+        "pode ser usada para entrar.",
+    "These accounts have an empty password field: anyone can log in as them where the service accepts it "
+    "(console, su, some PAM stacks).":
+        "Estas contas t\u00eam o campo de senha vazio: qualquer pessoa pode entrar com elas onde o "
+        "servi\u00e7o aceita (console, su, algumas pilhas do PAM).",
+    "kernel.randomize_va_space is 0: memory addresses are predictable, which makes memory corruption exploits "
+    "reliable. Disabling it is also a known step before running an exploit.":
+        "kernel.randomize_va_space est\u00e1 em 0: os endere\u00e7os de mem\u00f3ria s\u00e3o "
+        "previs\u00edveis, o que torna confi\u00e1veis os exploits de corrup\u00e7\u00e3o de mem\u00f3ria. "
+        "Deslig\u00e1-lo tamb\u00e9m \u00e9 um passo conhecido antes de rodar um exploit.",
+    "Process of uid %d runs with %s. These capabilities give root-level power without uid 0 (module loading, "
+    "reading other processes, raw network, bypassing file permissions).":
+        "Processo do uid %d roda com %s. Essas capacidades d\u00e3o poder de root sem uid 0 (carga de "
+        "m\u00f3dulo, leitura de outros processos, rede crua, contorno das permiss\u00f5es de arquivo).",
+    "%s loads the listed library into every program this process starts. Legitimate tools use it (fakeroot, "
+    "memory allocators); a library from a writable directory or unknown to the host is injection.":
+        "%s carrega a biblioteca listada em todo programa que este processo inicia. Ferramentas leg\u00edtimas "
+        "usam isso (fakeroot, alocadores de mem\u00f3ria); uma biblioteca de diret\u00f3rio grav\u00e1vel ou "
+        "desconhecida do host \u00e9 inje\u00e7\u00e3o.",
+    "A process that is not the package manager turned on the setuid or setgid bit of a file. A file with the "
+    "bit runs with the owner's privilege, which is the usual way to keep a way back to root.":
+        "Um processo que n\u00e3o \u00e9 o gerenciador de pacotes ligou o bit setuid ou setgid de um arquivo. "
+        "Um arquivo com o bit roda com o privil\u00e9gio do dono, que \u00e9 a forma usual de manter um "
+        "caminho de volta ao root.",
+    "First capture with this check: the accounts and authorized_keys seen now are the baseline; the next "
+    "captures report what changes.":
+        "Primeira captura com esta verifica\u00e7\u00e3o: as contas e os authorized_keys vistos agora s\u00e3o "
+        "a refer\u00eancia; as pr\u00f3ximas capturas relatam o que mudar.",
+    "The account did not exist in the previous capture. A local account created outside the provisioning "
+    "process is a way back into the host.":
+        "A conta n\u00e3o existia na captura anterior. Uma conta local criada fora do processo de "
+        "provisionamento \u00e9 um caminho de volta ao host.",
+    "The account now has the UID of root.":
+        "A conta agora tem o UID do root.",
+    "authorized_keys gained keys since the previous capture: whoever holds the matching private key logs in as "
+    "%s.":
+        "O authorized_keys ganhou chaves desde a captura anterior: quem tem a chave privada correspondente "
+        "entra como %s.",
+    "A program that does not own this kind of credential opened it during the capture window. Collecting keys "
+    "and saved passwords is the step before lateral movement.":
+        "Um programa que n\u00e3o \u00e9 dono deste tipo de credencial a abriu durante a janela de captura. "
+        "Coletar chaves e senhas salvas \u00e9 o passo anterior ao movimento lateral.",
+    "A process inside a container did what crosses the container boundary: entering another namespace, "
+    "mounting, swapping the root or loading a kernel module. Container runtimes do this while starting a "
+    "container; a process already running inside one, not.":
+        "Um processo dentro de um cont\u00eainer fez o que atravessa o limite do cont\u00eainer: entrar em "
+        "outro namespace, montar, trocar a raiz ou carregar um m\u00f3dulo do kernel. Os runtimes de "
+        "cont\u00eainer fazem isso ao iniciar um cont\u00eainer; um processo j\u00e1 rodando dentro de um, "
+        "n\u00e3o.",
+    "These executables ran now and in none of the previous %d captures of this agent. Package updates also "
+    "produce new executables; the rest is what changed in how the host is used.":
+        "Estes execut\u00e1veis rodaram agora e em nenhuma das %d capturas anteriores deste agente. "
+        "Atualiza\u00e7\u00f5es de pacote tamb\u00e9m produzem execut\u00e1veis novos; o resto \u00e9 o que "
+        "mudou no uso do host.",
+    "The command interpreter reads its commands from a network socket and writes the answers back to it, "
+    "instead of a terminal. That is the shape of a reverse shell or of a shell opened by an exploited service.":
+        "O interpretador de comandos l\u00ea os comandos de um socket de rede e escreve as respostas nele, em "
+        "vez de um terminal. \u00c9 a forma de um shell reverso ou de um shell aberto por um servi\u00e7o "
+        "explorado.",
+    "The executable of this process has the same content (SHA-256) as a system utility, but another name and "
+    "another directory. Renaming a system tool hides what is running from lists and rules that look at the "
+    "name.":
+        "O execut\u00e1vel deste processo tem o mesmo conte\u00fado (SHA-256) de um utilit\u00e1rio do "
+        "sistema, mas outro nome e outro diret\u00f3rio. Renomear uma ferramenta do sistema esconde o que "
+        "est\u00e1 rodando de listas e regras que olham o nome.",
+    "An operator YARA rule matched the executable of a running process.":
+        "Uma regra YARA do operador casou com o execut\u00e1vel de um processo em execu\u00e7\u00e3o.",
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
@@ -3624,6 +3708,126 @@ INGLES = {
     "avaliacao falhou": "evaluation failed",
     "avaliacao nao executada": "evaluation not run",
     "avaliacao concluida": "evaluation completed",
+    # REV-055: descriptions of the collectors and detections, stored in Portuguese.
+    "O kernel confirma que este PID existe, mas ele nao aparece na listagem de /proc, que e a fonte usada por "
+    "ps e top. Nao ha configuracao legitima que produza essa divergencia; ocultacao deliberada e a explicacao "
+    "esperada. A divergencia foi confirmada em leituras sucessivas, o que descarta um processo de vida curta.":
+        "The kernel confirms that this PID exists, but it does not appear in the /proc listing, which is the "
+        "source used by ps and top. No legitimate configuration produces this divergence; deliberate hiding is "
+        "the expected explanation. The divergence was confirmed in successive readings, which rules out a "
+        "short-lived process.",
+    "O processo declara %d threads mas %d aparecem em task/. Esconder uma thread custa menos ao atacante do "
+    "que esconder o processo inteiro e escapa de qualquer ferramenta que so conte processos. Uma leitura feita "
+    "durante criacao ou termino de thread tambem produz essa diferenca, entao o achado pede confirmacao antes "
+    "de conclusao.":
+        "The process declares %d threads but %d appear in task/. Hiding a thread costs the attacker less than "
+        "hiding the whole process and escapes any tool that only counts processes. A reading taken while a "
+        "thread is created or ends also produces this difference, so the finding asks for confirmation before "
+        "a conclusion.",
+    "O processo carregou codigo de fora dos diretorios do sistema, a partir de arquivo gravavel por qualquer "
+    "usuario ou que ja nao existe. Quem pode escrever nesse arquivo executa codigo dentro deste processo, com "
+    "os privilegios dele.":
+        "The process loaded code from outside the system directories, from a file writable by any user or that "
+        "no longer exists. Whoever can write to that file runs code inside this process, with its privileges.",
+    "O modulo aparece em %s e NAO aparece em %s. Estas fontes descrevem o mesmo fato e deveriam concordar. Um "
+    "modulo que se remove da lista que o administrador consulta, mantendo o codigo carregado, e a definicao "
+    "operacional de um rootkit de kernel: nao ha uso legitimo conhecido para essa combinacao.":
+        "The module appears in %s and does NOT appear in %s. These sources describe the same fact and should "
+        "agree. A module that removes itself from the list the administrator checks, keeping its code loaded, "
+        "is the operational definition of a kernel rootkit: there is no known legitimate use for this "
+        "combination.",
+    "O modulo consta da lista de modulos mas nao tem entrada correspondente na arvore de objetos do kernel. O "
+    "caso benigno existe (leitura feita no exato instante de uma carga ou descarga), e por isso este achado "
+    "nasce como indicio e nao como fato: se ele persistir entre capturas, deixa de ser corrida e passa a ser "
+    "divergencia.":
+        "The module is in the module list but has no matching entry in the kernel object tree. The benign case "
+        "exists (a reading taken at the exact moment of a load or unload), so this finding starts as an "
+        "indication and not as a fact: if it persists between captures, it is no longer a race and becomes a "
+        "divergence.",
+    "%d regiao(oes), %d KB no total, aceitam escrita e execucao ao mesmo tempo. Um programa compilado nao "
+    "precisa disso: seu codigo fica em regiao apenas de leitura. Este processo gera codigo em tempo de "
+    "execucao por natureza (JIT), o que explica o achado sem inocenta-lo.":
+        "%d region(s), %d KB in total, accept writing and execution at the same time. A compiled program does "
+        "not need this: its code lives in a read-only region. This process generates code at run time by "
+        "nature (JIT), which explains the finding without clearing it.",
+    "%d regiao(oes), %d KB no total, aceitam escrita e execucao ao mesmo tempo. Um programa compilado nao "
+    "precisa disso: seu codigo fica em regiao apenas de leitura. Nao ha explicacao legitima aparente: e a "
+    "assinatura de codigo escrito e executado em tempo de execucao, como faz shellcode injetado.":
+        "%d region(s), %d KB in total, accept writing and execution at the same time. A compiled program does "
+        "not need this: its code lives in a read-only region. There is no apparent legitimate explanation: it "
+        "is the signature of code written and executed at run time, as injected shellcode does.",
+    "O processo executa o arquivo de inode %s, mas o caminho aponta hoje para o inode %s: o binario foi "
+    "trocado com o processo ainda rodando. Uma verificacao feita apenas no disco nao perceberia, porque o "
+    "disco ja mostra o arquivo novo, coerente consigo mesmo.":
+        "The process runs the file of inode %s, but the path now points to inode %s: the binary was replaced "
+        "while the process was still running. A check made only on disk would not notice, because the disk "
+        "already shows the new file, consistent with itself.",
+    "O processo executa o arquivo de inode %s, mas o caminho aponta hoje para o inode %s: o binario foi "
+    "trocado com o processo ainda rodando. Uma verificacao feita apenas no disco nao perceberia, porque o "
+    "disco ja mostra o arquivo novo, coerente consigo mesmo. O arquivo atual pertence ao pacote %s e confere "
+    "com ele: o mais provavel e uma atualizacao de pacote com o processo ainda rodando a versao anterior, que "
+    "precisa ser reiniciado.":
+        "The process runs the file of inode %s, but the path now points to inode %s: the binary was replaced "
+        "while the process was still running. A check made only on disk would not notice, because the disk "
+        "already shows the new file, consistent with itself. The current file belongs to package %s and "
+        "matches it: most likely a package update with the process still running the previous version, which "
+        "needs a restart.",
+    "O modulo entrou no kernel %d segundos apos o boot. Carga fora do boot e rotina em muitos casos "
+    "(automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha nao acusa "
+    "nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de modulo: nao existe rootkit de "
+    "kernel que nao tenha sido carregado em algum momento.":
+        "The module entered the kernel %d seconds after boot. Loading outside boot is routine in many cases "
+        "(media automount, a file system used for the first time, DKMS), so on its own it accuses nothing. It "
+        "matters because it is the FIRST mandatory step of every module rootkit: there is no kernel rootkit "
+        "that was not loaded at some point.",
+    "O modulo entrou no kernel %d segundos apos o boot. Carga fora do boot e rotina em muitos casos "
+    "(automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha nao acusa "
+    "nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de modulo: nao existe rootkit de "
+    "kernel que nao tenha sido carregado em algum momento. Este nao pertence a pacote nenhum instalado, o que "
+    "estreita bastante o conjunto de explicacoes legitimas.":
+        "The module entered the kernel %d seconds after boot. Loading outside boot is routine in many cases "
+        "(media automount, a file system used for the first time, DKMS), so on its own it accuses nothing. It "
+        "matters because it is the FIRST mandatory step of every module rootkit: there is no kernel rootkit "
+        "that was not loaded at some point. This one belongs to no installed package, which narrows the set of "
+        "legitimate explanations a lot.",
+    "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes "
+    "de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que "
+    "um rootkit de espaco de usuario esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso "
+    "legitimo existe e e raro (instrumentacao, malloc alternativo).":
+        "The /etc/ld.so.preload file makes this library load into EVERY process started on the host, before "
+        "any other. Whoever controls that file controls what each program on the host sees: that is how a "
+        "user-space rootkit hides files, processes and connections without entering the kernel. Legitimate use "
+        "exists and is rare (instrumentation, alternative malloc).",
+    "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes "
+    "de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que "
+    "um rootkit de espaco de usuario esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso "
+    "legitimo existe e e raro (instrumentacao, malloc alternativo). O arquivo listado nem sequer existe, o que "
+    "costuma ser resto de uma tentativa mal feita ou de uma limpeza parcial.":
+        "The /etc/ld.so.preload file makes this library load into EVERY process started on the host, before "
+        "any other. Whoever controls that file controls what each program on the host sees: that is how a "
+        "user-space rootkit hides files, processes and connections without entering the kernel. Legitimate use "
+        "exists and is rare (instrumentation, alternative malloc). The listed file does not even exist, which "
+        "is usually what is left of a botched attempt or of a partial cleanup.",
+    "O kernel registra, desde o boot, que aceitou codigo nestas condicoes: %s. Este registro e CUMULATIVO e "
+    "nao volta atras: ele vale mesmo que o modulo responsavel ja tenha sido descarregado e nao apareca em "
+    "nenhuma lista de modulos. E, por isso, a unica fonte que enxerga um modulo que passou por aqui e saiu. "
+    "Modulos carregados agora com essa marca: %s. A lista na evidencia diz de que arquivo cada um veio, se "
+    "pertence a algum pacote e quem o assinou.":
+        "Since boot, the kernel records that it accepted code under these conditions: %s. This record is "
+        "CUMULATIVE and never goes back: it holds even if the responsible module was already unloaded and "
+        "appears in no module list. That is why it is the only source that sees a module that came and went. "
+        "Modules loaded now with this mark: %s. The list in the evidence says which file each came from, "
+        "whether it belongs to a package and who signed it.",
+    "O kernel registra, desde o boot, que aceitou codigo nestas condicoes: %s. Este registro e CUMULATIVO e "
+    "nao volta atras: ele vale mesmo que o modulo responsavel ja tenha sido descarregado e nao apareca em "
+    "nenhuma lista de modulos. E, por isso, a unica fonte que enxerga um modulo que passou por aqui e saiu. "
+    "NENHUM modulo carregado agora leva essa marca: o modulo responsavel entrou no kernel e ja foi "
+    "descarregado.":
+        "Since boot, the kernel records that it accepted code under these conditions: %s. This record is "
+        "CUMULATIVE and never goes back: it holds even if the responsible module was already unloaded and "
+        "appears in no module list. That is why it is the only source that sees a module that came and went. "
+        "NO module loaded now carries this mark: the responsible module entered the kernel and was already "
+        "unloaded.",
     # REV-045: recommendations of the collectors, stored in Portuguese.
     "Preservar a memoria do host ANTES de qualquer intervencao: matar o processo destroi a evidencia. Comparar "
     "com uma listagem obtida por outro caminho e verificar a integridade dos binarios de ps, top e do proprio "
@@ -4681,6 +4885,135 @@ PORTUGUES = {
     "avaliacao falhou": "avalia\u00e7\u00e3o falhou",
     "avaliacao nao executada": "avalia\u00e7\u00e3o n\u00e3o executada",
     "avaliacao concluida": "avalia\u00e7\u00e3o conclu\u00edda",
+    # REV-055: descriptions of the collectors and detections, stored in Portuguese.
+    "O kernel confirma que este PID existe, mas ele nao aparece na listagem de /proc, que e a fonte usada por "
+    "ps e top. Nao ha configuracao legitima que produza essa divergencia; ocultacao deliberada e a explicacao "
+    "esperada. A divergencia foi confirmada em leituras sucessivas, o que descarta um processo de vida curta.":
+        "O kernel confirma que este PID existe, mas ele n\u00e3o aparece na listagem de /proc, que \u00e9 a "
+        "fonte usada por ps e top. N\u00e3o h\u00e1 configura\u00e7\u00e3o leg\u00edtima que produza essa "
+        "diverg\u00eancia; oculta\u00e7\u00e3o deliberada \u00e9 a explica\u00e7\u00e3o esperada. A "
+        "diverg\u00eancia foi confirmada em leituras sucessivas, o que descarta um processo de vida curta.",
+    "O processo declara %d threads mas %d aparecem em task/. Esconder uma thread custa menos ao atacante do "
+    "que esconder o processo inteiro e escapa de qualquer ferramenta que so conte processos. Uma leitura feita "
+    "durante criacao ou termino de thread tambem produz essa diferenca, entao o achado pede confirmacao antes "
+    "de conclusao.":
+        "O processo declara %d threads mas %d aparecem em task/. Esconder uma thread custa menos ao atacante "
+        "do que esconder o processo inteiro e escapa de qualquer ferramenta que s\u00f3 conte processos. Uma "
+        "leitura feita durante cria\u00e7\u00e3o ou t\u00e9rmino de thread tamb\u00e9m produz essa "
+        "diferen\u00e7a, ent\u00e3o o achado pede confirma\u00e7\u00e3o antes de conclus\u00e3o.",
+    "O processo carregou codigo de fora dos diretorios do sistema, a partir de arquivo gravavel por qualquer "
+    "usuario ou que ja nao existe. Quem pode escrever nesse arquivo executa codigo dentro deste processo, com "
+    "os privilegios dele.":
+        "O processo carregou c\u00f3digo de fora dos diret\u00f3rios do sistema, a partir de arquivo "
+        "grav\u00e1vel por qualquer usu\u00e1rio ou que j\u00e1 n\u00e3o existe. Quem pode escrever nesse "
+        "arquivo executa c\u00f3digo dentro deste processo, com os privil\u00e9gios dele.",
+    "O modulo aparece em %s e NAO aparece em %s. Estas fontes descrevem o mesmo fato e deveriam concordar. Um "
+    "modulo que se remove da lista que o administrador consulta, mantendo o codigo carregado, e a definicao "
+    "operacional de um rootkit de kernel: nao ha uso legitimo conhecido para essa combinacao.":
+        "O m\u00f3dulo aparece em %s e N\u00c3O aparece em %s. Estas fontes descrevem o mesmo fato e deveriam "
+        "concordar. Um m\u00f3dulo que se remove da lista que o administrador consulta, mantendo o c\u00f3digo "
+        "carregado, \u00e9 a defini\u00e7\u00e3o operacional de um rootkit de kernel: n\u00e3o h\u00e1 uso "
+        "leg\u00edtimo conhecido para essa combina\u00e7\u00e3o.",
+    "O modulo consta da lista de modulos mas nao tem entrada correspondente na arvore de objetos do kernel. O "
+    "caso benigno existe (leitura feita no exato instante de uma carga ou descarga), e por isso este achado "
+    "nasce como indicio e nao como fato: se ele persistir entre capturas, deixa de ser corrida e passa a ser "
+    "divergencia.":
+        "O m\u00f3dulo consta da lista de m\u00f3dulos mas n\u00e3o tem entrada correspondente na \u00e1rvore "
+        "de objetos do kernel. O caso benigno existe (leitura feita no exato instante de uma carga ou "
+        "descarga), e por isso este achado nasce como ind\u00edcio e n\u00e3o como fato: se ele persistir "
+        "entre capturas, deixa de ser corrida e passa a ser diverg\u00eancia.",
+    "%d regiao(oes), %d KB no total, aceitam escrita e execucao ao mesmo tempo. Um programa compilado nao "
+    "precisa disso: seu codigo fica em regiao apenas de leitura. Este processo gera codigo em tempo de "
+    "execucao por natureza (JIT), o que explica o achado sem inocenta-lo.":
+        "%d regi\u00e3o(\u00f5es), %d KB no total, aceitam escrita e execu\u00e7\u00e3o ao mesmo tempo. Um "
+        "programa compilado n\u00e3o precisa disso: seu c\u00f3digo fica em regi\u00e3o apenas de leitura. "
+        "Este processo gera c\u00f3digo em tempo de execu\u00e7\u00e3o por natureza (JIT), o que explica o "
+        "achado sem inocent\u00e1-lo.",
+    "%d regiao(oes), %d KB no total, aceitam escrita e execucao ao mesmo tempo. Um programa compilado nao "
+    "precisa disso: seu codigo fica em regiao apenas de leitura. Nao ha explicacao legitima aparente: e a "
+    "assinatura de codigo escrito e executado em tempo de execucao, como faz shellcode injetado.":
+        "%d regi\u00e3o(\u00f5es), %d KB no total, aceitam escrita e execu\u00e7\u00e3o ao mesmo tempo. Um "
+        "programa compilado n\u00e3o precisa disso: seu c\u00f3digo fica em regi\u00e3o apenas de leitura. "
+        "N\u00e3o h\u00e1 explica\u00e7\u00e3o leg\u00edtima aparente: \u00e9 a assinatura de c\u00f3digo "
+        "escrito e executado em tempo de execu\u00e7\u00e3o, como faz shellcode injetado.",
+    "O processo executa o arquivo de inode %s, mas o caminho aponta hoje para o inode %s: o binario foi "
+    "trocado com o processo ainda rodando. Uma verificacao feita apenas no disco nao perceberia, porque o "
+    "disco ja mostra o arquivo novo, coerente consigo mesmo.":
+        "O processo executa o arquivo de inode %s, mas o caminho aponta hoje para o inode %s: o bin\u00e1rio "
+        "foi trocado com o processo ainda rodando. Uma verifica\u00e7\u00e3o feita apenas no disco n\u00e3o "
+        "perceberia, porque o disco j\u00e1 mostra o arquivo novo, coerente consigo mesmo.",
+    "O processo executa o arquivo de inode %s, mas o caminho aponta hoje para o inode %s: o binario foi "
+    "trocado com o processo ainda rodando. Uma verificacao feita apenas no disco nao perceberia, porque o "
+    "disco ja mostra o arquivo novo, coerente consigo mesmo. O arquivo atual pertence ao pacote %s e confere "
+    "com ele: o mais provavel e uma atualizacao de pacote com o processo ainda rodando a versao anterior, que "
+    "precisa ser reiniciado.":
+        "O processo executa o arquivo de inode %s, mas o caminho aponta hoje para o inode %s: o bin\u00e1rio "
+        "foi trocado com o processo ainda rodando. Uma verifica\u00e7\u00e3o feita apenas no disco n\u00e3o "
+        "perceberia, porque o disco j\u00e1 mostra o arquivo novo, coerente consigo mesmo. O arquivo atual "
+        "pertence ao pacote %s e confere com ele: o mais prov\u00e1vel \u00e9 uma atualiza\u00e7\u00e3o de "
+        "pacote com o processo ainda rodando a vers\u00e3o anterior, que precisa ser reiniciado.",
+    "O modulo entrou no kernel %d segundos apos o boot. Carga fora do boot e rotina em muitos casos "
+    "(automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha nao acusa "
+    "nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de modulo: nao existe rootkit de "
+    "kernel que nao tenha sido carregado em algum momento.":
+        "O m\u00f3dulo entrou no kernel %d segundos ap\u00f3s o boot. Carga fora do boot \u00e9 rotina em "
+        "muitos casos (automontagem de m\u00eddia, sistema de arquivos usado pela primeira vez, DKMS), e por "
+        "isso sozinha n\u00e3o acusa nada. Ela importa por ser o PRIMEIRO passo obrigat\u00f3rio de todo "
+        "rootkit de m\u00f3dulo: n\u00e3o existe rootkit de kernel que n\u00e3o tenha sido carregado em algum "
+        "momento.",
+    "O modulo entrou no kernel %d segundos apos o boot. Carga fora do boot e rotina em muitos casos "
+    "(automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha nao acusa "
+    "nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de modulo: nao existe rootkit de "
+    "kernel que nao tenha sido carregado em algum momento. Este nao pertence a pacote nenhum instalado, o que "
+    "estreita bastante o conjunto de explicacoes legitimas.":
+        "O m\u00f3dulo entrou no kernel %d segundos ap\u00f3s o boot. Carga fora do boot \u00e9 rotina em "
+        "muitos casos (automontagem de m\u00eddia, sistema de arquivos usado pela primeira vez, DKMS), e por "
+        "isso sozinha n\u00e3o acusa nada. Ela importa por ser o PRIMEIRO passo obrigat\u00f3rio de todo "
+        "rootkit de m\u00f3dulo: n\u00e3o existe rootkit de kernel que n\u00e3o tenha sido carregado em algum "
+        "momento. Este n\u00e3o pertence a pacote nenhum instalado, o que estreita bastante o conjunto de "
+        "explica\u00e7\u00f5es leg\u00edtimas.",
+    "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes "
+    "de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que "
+    "um rootkit de espaco de usuario esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso "
+    "legitimo existe e e raro (instrumentacao, malloc alternativo).":
+        "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, "
+        "antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: "
+        "\u00e9 assim que um rootkit de espa\u00e7o de usu\u00e1rio esconde arquivo, processo e conex\u00e3o "
+        "sem precisar entrar no kernel. Uso leg\u00edtimo existe e \u00e9 raro (instrumenta\u00e7\u00e3o, "
+        "malloc alternativo).",
+    "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes "
+    "de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que "
+    "um rootkit de espaco de usuario esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso "
+    "legitimo existe e e raro (instrumentacao, malloc alternativo). O arquivo listado nem sequer existe, o que "
+    "costuma ser resto de uma tentativa mal feita ou de uma limpeza parcial.":
+        "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, "
+        "antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: "
+        "\u00e9 assim que um rootkit de espa\u00e7o de usu\u00e1rio esconde arquivo, processo e conex\u00e3o "
+        "sem precisar entrar no kernel. Uso leg\u00edtimo existe e \u00e9 raro (instrumenta\u00e7\u00e3o, "
+        "malloc alternativo). O arquivo listado nem sequer existe, o que costuma ser resto de uma tentativa "
+        "mal feita ou de uma limpeza parcial.",
+    "O kernel registra, desde o boot, que aceitou codigo nestas condicoes: %s. Este registro e CUMULATIVO e "
+    "nao volta atras: ele vale mesmo que o modulo responsavel ja tenha sido descarregado e nao apareca em "
+    "nenhuma lista de modulos. E, por isso, a unica fonte que enxerga um modulo que passou por aqui e saiu. "
+    "Modulos carregados agora com essa marca: %s. A lista na evidencia diz de que arquivo cada um veio, se "
+    "pertence a algum pacote e quem o assinou.":
+        "O kernel registra, desde o boot, que aceitou c\u00f3digo nestas condi\u00e7\u00f5es: %s. Este "
+        "registro \u00e9 CUMULATIVO e n\u00e3o volta atr\u00e1s: ele vale mesmo que o m\u00f3dulo "
+        "respons\u00e1vel j\u00e1 tenha sido descarregado e n\u00e3o apare\u00e7a em nenhuma lista de "
+        "m\u00f3dulos. \u00c9, por isso, a \u00fanica fonte que enxerga um m\u00f3dulo que passou por aqui e "
+        "saiu. M\u00f3dulos carregados agora com essa marca: %s. A lista na evid\u00eancia diz de que arquivo "
+        "cada um veio, se pertence a algum pacote e quem o assinou.",
+    "O kernel registra, desde o boot, que aceitou codigo nestas condicoes: %s. Este registro e CUMULATIVO e "
+    "nao volta atras: ele vale mesmo que o modulo responsavel ja tenha sido descarregado e nao apareca em "
+    "nenhuma lista de modulos. E, por isso, a unica fonte que enxerga um modulo que passou por aqui e saiu. "
+    "NENHUM modulo carregado agora leva essa marca: o modulo responsavel entrou no kernel e ja foi "
+    "descarregado.":
+        "O kernel registra, desde o boot, que aceitou c\u00f3digo nestas condi\u00e7\u00f5es: %s. Este "
+        "registro \u00e9 CUMULATIVO e n\u00e3o volta atr\u00e1s: ele vale mesmo que o m\u00f3dulo "
+        "respons\u00e1vel j\u00e1 tenha sido descarregado e n\u00e3o apare\u00e7a em nenhuma lista de "
+        "m\u00f3dulos. \u00c9, por isso, a \u00fanica fonte que enxerga um m\u00f3dulo que passou por aqui e "
+        "saiu. NENHUM m\u00f3dulo carregado agora leva essa marca: o m\u00f3dulo respons\u00e1vel entrou no "
+        "kernel e j\u00e1 foi descarregado.",
     # REV-045: recommendations of the collectors, stored in Portuguese.
     "Preservar a memoria do host ANTES de qualquer intervencao: matar o processo destroi a evidencia. Comparar "
     "com uma listagem obtida por outro caminho e verificar a integridade dos binarios de ps, top e do proprio "

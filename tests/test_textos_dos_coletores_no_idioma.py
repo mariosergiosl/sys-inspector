@@ -1,8 +1,9 @@
 # ==============================================================================
 # FILE: tests/test_textos_dos_coletores_no_idioma.py
-# DESCRIPTION: [REV-043, REV-045] Recommendations of the collectors, detections and
-#              correlations, and the descriptions of the persistence findings, appear in
-#              the screen language. The texts stored in Portuguese have English in the
+# DESCRIPTION: [REV-043, REV-045, REV-055] Recommendations of the collectors, detections
+#              and correlations, and the descriptions of the collector and detection
+#              findings, appear in the screen language. A description ending in a
+#              variable sentence ("... %s") has one catalogue entry per variant. The texts stored in Portuguese have English in the
 #              catalogue; those stored in English show in Portuguese on the Portuguese
 #              screen, without changing the stored text.
 #
@@ -19,6 +20,7 @@ import sys
 import pytest
 
 from src.core import i18n
+from src.core.textos_do_agente import ACHADOS_COM_MOLDE
 
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PT, EN = "pt-BR", "en"
@@ -42,26 +44,63 @@ def _textos(no):
     return []
 
 
+def _ultimo_argumento(no):
+    """Right side of "template % values": the last value."""
+    direita = no.right
+    return direita.elts[-1] if isinstance(direita, ast.Tuple) else direita
+
+
+def _variantes(arvore, no):
+    """
+    Sentences that can fill the final %s of a description: the constants of the last
+    value, or of every assignment of the variable that holds it.
+    """
+    ultimo = _ultimo_argumento(no)
+    if isinstance(ultimo, ast.Name):
+        return [t for n in ast.walk(arvore) if isinstance(n, ast.Assign) and len(n.targets) == 1
+                and getattr(n.targets[0], "id", "") == ultimo.id for t in _textos(n.value)]
+    return _textos(ultimo)
+
+
+def _expande(arvore, alvo):
+    """Texts of the expression; a description ending in a variable sentence gives one per variant."""
+    saida = []
+    for no in [alvo.body, alvo.orelse] if isinstance(alvo, ast.IfExp) else [alvo]:
+        for texto in _textos(no):
+            if (texto.endswith("%s") and isinstance(no, ast.BinOp) and texto not in i18n.INGLES
+                    and texto not in i18n.FRASES_EM_INGLES):
+                saida.extend(texto[:-2] + v for v in _variantes(arvore, no))
+            else:
+                saida.append(texto)
+    return saida
+
+
+# [F-480] English of the credential file template: translated by the template of the agent.
+COM_MOLDE_DO_AGENTE = frozenset(i18n.INGLES[m] for par in ACHADOS_COM_MOLDE for m in par)
+
+
 def _textos_dos_coletores():
-    """(file, text) of every recommendation and of every persistence description."""
+    """(file, text) of every recommendation and of every collector and detection description."""
     arquivos = (glob.glob(os.path.join(RAIZ, "src", "collectors", "*.py"))
                 + glob.glob(os.path.join(RAIZ, "src", "detections", "*.py"))
                 + [os.path.join(RAIZ, "src", "core", "correlation.py"),
                    os.path.join(RAIZ, "src", "core", "scap.py")])
     saida = []
     for arq in sorted(arquivos):
-        persistencia = arq.endswith("persistence.py")
-        for no in ast.walk(ast.parse(io.open(arq, encoding="utf-8").read())):
+        descricoes = os.sep + "collectors" + os.sep in arq or os.sep + "detections" + os.sep in arq
+        arvore = ast.parse(io.open(arq, encoding="utf-8").read())
+        for no in ast.walk(arvore):
             alvo = None
             if isinstance(no, ast.keyword) and (no.arg == "recommendation"
-                                                or (persistencia and no.arg == "description")):
+                                                or (descricoes and no.arg == "description")):
                 alvo = no.value
             elif isinstance(no, ast.Assign) and len(no.targets) == 1:
                 nome = getattr(no.targets[0], "id", "")
-                if nome == "recomendacao" or (persistencia and nome == "description"):
+                if nome == "recomendacao" or (descricoes and nome == "description"):
                     alvo = no.value
             if alvo is not None:
-                saida.extend((os.path.basename(arq), t) for t in _textos(alvo))
+                saida.extend((os.path.basename(arq), t) for t in _expande(arvore, alvo)
+                             if t not in COM_MOLDE_DO_AGENTE)
     return saida
 
 
@@ -75,7 +114,9 @@ def _amostra(molde):
 
 def test_os_textos_foram_encontrados():
     """The search itself works: without texts, the other tests would pass empty."""
-    assert len(TEXTOS) >= 45
+    assert len(TEXTOS) >= 85
+    assert any(t.endswith("o que e a explicacao legitima mais comum.") for _a, t in TEXTOS)
+    assert any(t.startswith("Local accounts read") for _a, t in TEXTOS)
     assert any(t.startswith("Flagged by:") for _a, t in TEXTOS)
     assert any(t.startswith("Capturar a memoria do processo") for _a, t in TEXTOS)
 
