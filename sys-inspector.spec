@@ -246,6 +246,9 @@ test -s src/probes/core/base_trace.bpf.o
 %else
 %{__python3} setup.py install -O1 --skip-build --root %{buildroot}
 %endif
+# [REV-005] chaos_maker.sh is not a setup.py script (it would come with the
+# agent); the scenarios subpackage gets it from here.
+install -D -m 0755 tools/chaos_maker.sh %{buildroot}%{_bindir}/chaos_maker.sh
 
 # Create FHS state and log directories
 mkdir -p %{buildroot}/etc/sys-inspector

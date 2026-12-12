@@ -169,3 +169,27 @@ def test_spec_sem_vocabulario_antigo():
     spec = _ler("sys-inspector.spec").split("%changelog")[0]
     for termo in ("em campo", "custo real", "Fleet", "fleet"):
         assert termo not in spec, termo
+
+
+def test_every_packaged_bindir_file_is_installed_by_someone():
+    """
+    [2026-12-12] REV-005 took chaos_maker.sh out of the setup.py scripts, but %files scenarios and the Debian
+    scenarios .install still listed /usr/bin/chaos_maker.sh: nothing installed it and both builds would stop on a
+    missing file. Every /usr/bin file a package lists comes from setup.py (scripts or entry point) or from an explicit
+    install line of the build.
+    """
+    setup = _ler("setup.py")
+    spec = _ler("sys-inspector.spec")
+    regras = _ler("packaging", "obs", "debian.rules")
+    instalacao = spec.split("%install", 1)[1].split("%files", 1)[0]
+    pelo_setup = set(re.findall(r"'tools/([^'/]+)'", setup)) | {"sys-inspector"}
+    for nome in re.findall(r"^%\{_bindir\}/(\S+)$", spec.split("%files", 1)[1], re.M):
+        assert nome in pelo_setup or ("%%{buildroot}%%{_bindir}/%s" % nome) in instalacao, nome
+    pasta = os.path.join(RAIZ, "packaging", "obs")
+    for arq in sorted(os.listdir(pasta)):
+        if not arq.endswith(".install"):
+            continue
+        for linha in _ler("packaging", "obs", arq).splitlines():
+            if linha.startswith("usr/bin/"):
+                nome = linha.split("/")[-1]
+                assert nome in pelo_setup or ("debian/tmp/usr/bin/%s" % nome) in regras, (arq, nome)

@@ -22,6 +22,8 @@ override_dh_auto_install:
 		cp -a debian/python3-sys-inspector/. debian/tmp/ && rm -rf debian/python3-sys-inspector; \
 	fi
 	install -D -m 0644 src/probes/core/base_trace.bpf.o debian/tmp/usr/lib/sys-inspector/base_trace.bpf.o
+	# chaos_maker.sh is not a setup.py script; the scenarios package gets it from here.
+	install -D -m 0755 tools/chaos_maker.sh debian/tmp/usr/bin/chaos_maker.sh
 	install -D -m 0644 debian/tmp/etc/systemd/system/sys-inspector.service debian/tmp/usr/lib/systemd/system/sys-inspector.service
 	rm -rf debian/tmp/etc/systemd
 	# One file per role; Debian has only the agent (see sys-inspector.spec).
