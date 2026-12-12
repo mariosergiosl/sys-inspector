@@ -234,8 +234,17 @@ def _moldes():
     return _MOLDES
 
 
+_LETRA_ASCII = re.compile(r"[A-Za-z]")
+
+
 def _pelo_molde(texto, idioma):
     """Text translated by the template that matches, or None."""
+    # [REV-040] A template matches the whole node, fixed text included, and every
+    # accepted template has at least _MOLDE_LETRAS fixed letters: a node with fewer
+    # letters (CVE id, version, number) cannot match any. Before this, each such
+    # node walked all the templates, and the 6,526-row vulnerability table took 20 s.
+    if len(_LETRA_ASCII.findall(texto)) < _MOLDE_LETRAS:
+        return None
     longo = len(texto) > _MOLDE_TETO
     for padrao, fixos, chave in _moldes():
         # [AUD-215] The ceiling applies to a template with %s; with only %d matching is linear.
@@ -508,6 +517,18 @@ def traduzir_html(pagina, idioma=None):
     idioma = idioma or atual()
     pedacos = _PEDACOS_HTML.split(pagina or "")
     dentro = dict((nome, 0) for nome in _SEM_TRADUCAO)
+    # [REV-040] The same text repeats in every row of a big table: it is looked up once.
+    ja_traduzido, atributos_traduzidos = {}, {}
+
+    def _troca_lembrada(texto):
+        if texto not in ja_traduzido:
+            ja_traduzido[texto] = _troca(texto, idioma)
+        return ja_traduzido[texto]
+
+    def _atributo_lembrado(a):
+        if a.group(0) not in atributos_traduzidos:
+            atributos_traduzidos[a.group(0)] = _atributo(a, idioma)
+        return atributos_traduzidos[a.group(0)]
     for i, pedaco in enumerate(pedacos):
         if not pedaco:
             continue
@@ -527,14 +548,14 @@ def traduzir_html(pagina, idioma=None):
             if any(dentro.values()):
                 continue
             if "title=" in pedaco or "placeholder=" in pedaco or "aria-label=" in pedaco:
-                pedacos[i] = _ATRIBUTO.sub(lambda a: _atributo(a, idioma), pedaco)
+                pedacos[i] = _ATRIBUTO.sub(_atributo_lembrado, pedaco)
             continue
         if any(dentro.values()):
             continue
         miolo = pedaco.strip()
         if not miolo:
             continue
-        novo = _troca(miolo, idioma)
+        novo = _troca_lembrada(miolo)
         if novo is not None:
             ini = pedaco.index(miolo)
             pedacos[i] = pedaco[:ini] + novo + pedaco[ini + len(miolo):]
@@ -674,6 +695,163 @@ INGLES = {
     "Identificador invalido.": "Invalid identifier.",
     "Agente nao encontrado, ou nenhuma captura recebida dele ainda.":
         "Agent not found, or no capture received from it yet.",
+    "A captura pedida nao existe para este host.":
+        "The requested capture does not exist for this host.",
+    "A captura foi expurgada: o conteudo saiu do banco, e a linha e o resumo continuam na "
+    "cadeia de custodia.":
+        "The capture was purged: its content left the database, and its row and summary stay in "
+        "the chain of custody.",
+    "A captura existe, mas nao pode ser decifrada com a chave deste servidor. O motivo esta "
+    "no log do servidor.":
+        "The capture exists, but it could not be decrypted with this server key. The reason is in "
+        "the server log.",
+    "A captura existe, mas o relatorio dela nao pode ser gerado. O motivo esta no log do "
+    "servidor.":
+        "The capture exists, but its report could not be generated. The reason is in the server "
+        "log.",
+    "A sessao continua aberta: a saida e pelo botao abaixo, ou pelo botao Sair da tela Conta.":
+        "The session is still open: leave with the button below, or with the Sign out button of "
+        "the Account screen.",
+    "A sessao tinha vencido e o pedido nao foi executado: repita a acao.":
+        "The session had expired and the request was not carried out: repeat the action.",
+    "Etiquetas recusadas: um campo preenchido tem caracteres nao aceitos. Nada foi gravado; "
+    "os valores anteriores continuam.":
+        "Labels refused: a filled field has characters that are not accepted. Nothing was saved; "
+        "the previous values stay.",
+    "Ajustes recusados: um campo preenchido esta fora da faixa aceita. Nada foi gravado; os "
+    "valores anteriores continuam.":
+        "Settings refused: a filled field is out of the accepted range. Nothing was saved; the "
+        "previous values stay.",
+    "Token sem agente serve so para registrar agente novo. Para reinstalar um agente que ja "
+    "tem certificado ativo, informe o uuid dele.":
+        "A token without an agent serves only to enroll a new agent. To reinstall an agent that "
+        "already has an active certificate, give its uuid.",
+    "Cenario de teste desligado neste agente (daemon.allow_scenarios: false no config.yaml do "
+    "agente)":
+        "Test scenario disabled on this agent (daemon.allow_scenarios: false in the agent "
+        "config.yaml)",
+    "Regra de sudo/doas executa comando de caminho inseguro":
+        "sudo/doas rule runs a command from an unsafe path",
+    "Regra de sudo/doas sem senha e sem restricao de comando":
+        "Passwordless sudo/doas rule without command restriction",
+    "Arquivo de regra de privilegio com atributos suspeitos":
+        "Privilege rule file with suspicious attributes",
+    "Regras de privilegio inventariadas":
+        "Privilege rules inventoried",
+    "Arquivos de inicializacao do shell inventariados":
+        "Shell startup files inventoried",
+    "Arquivo imutavel em diretorio gravavel":
+        "Immutable file in a writable directory",
+    "ld.so.preload presente":
+        "ld.so.preload is present",
+    "Unidade do systemd executa de caminho inseguro":
+        "systemd unit executes from an unsafe path",
+    "Unidade do systemd com atributos suspeitos":
+        "systemd unit with suspicious attributes",
+    "Unidades locais do systemd inventariadas":
+        "Local systemd units inventoried",
+    "Tarefa agendada executa de caminho inseguro":
+        "Scheduled task runs from an unsafe path",
+    "Tarefa agendada com atributos suspeitos":
+        "Scheduled task with suspicious attributes",
+    "Tarefas agendadas inventariadas":
+        "Scheduled tasks inventoried",
+    "Script de inicializacao referencia caminho inseguro":
+        "Startup script references an unsafe path",
+    "Script de inicializacao modificado recentemente":
+        "Startup script recently modified",
+    "Configuracao de carga automatica de modulo do kernel alterada":
+        "Kernel module autoload configuration changed",
+    "Regra do udev executa programa":
+        "udev rule executes a program",
+    "Configuracao do PAM referencia caminho inseguro":
+        "PAM configuration references an unsafe path",
+    "Configuracao do PAM modificada recentemente":
+        "PAM configuration recently modified",
+    "authorized_keys do SSH modificado recentemente":
+        "SSH authorized_keys recently modified",
+    "Chaves autorizadas do SSH presentes":
+        "SSH authorized keys present",
+    "Arquivo de inicializacao do shell de %s referencia caminho inseguro":
+        "Shell startup file of %s references an unsafe path",
+    "Arquivo de inicializacao do shell referencia caminho inseguro":
+        "Shell startup file references an unsafe path",
+    "Arquivo de inicializacao do shell de %s modificado recentemente":
+        "Shell startup file of %s recently modified",
+    "Arquivo de inicializacao do shell modificado recentemente":
+        "Shell startup file recently modified",
+    "Arquivo de %s e um link simbolico (nao seguido)":
+        "File of %s is a symbolic link (not followed)",
+    "a serie comeca antes deste banco: o primeiro registro aponta para a captura %s, que nao "
+    "esta no servidor":
+        "the series starts before this database: the first record points to capture %s, which is "
+        "not on the server",
+    "O sys-inspector-feeds.timer nao esta ligado neste servidor (estado: %s): as bases nao se "
+    "atualizam sozinhas. Para ligar: sudo systemctl enable --now sys-inspector-feeds.timer":
+        "sys-inspector-feeds.timer is not enabled on this server (state: %s): the bases are not "
+        "updated on their own. To enable it: sudo systemctl enable --now "
+        "sys-inspector-feeds.timer",
+    "Nao foi possivel consultar o sys-inspector-feeds.timer; confira com: systemctl "
+    "is-enabled sys-inspector-feeds.timer":
+        "Could not query sys-inspector-feeds.timer; check with: systemctl is-enabled "
+        "sys-inspector-feeds.timer",
+    "%d de %d avaliadas":
+        "%d of %d evaluated",
+    "O perfil administrador permite: tudo, inclusive usuarios, certificados e acoes de risco.":
+        "The administrator profile allows: everything, including users, certificates and risky "
+        "actions.",
+    "O perfil analista permite: telas, relatorios e pedidos aos agentes.":
+        "The analyst profile allows: screens, reports and requests to the agents.",
+    "O perfil auditor permite: leitura das telas e do registro de acessos.":
+        "The auditor profile allows: reading the screens and the access record.",
+    "administrador":
+        "administrator",
+    "analista":
+        "analyst",
+    "tornar administrador":
+        "make administrator",
+    "tornar analista":
+        "make analyst",
+    "tornar auditor":
+        "make auditor",
+    "desativar":
+        "disable",
+    "reativar":
+        "re-enable",
+    "nova senha":
+        "new password",
+    "desligar 2o fator":
+        "turn off 2nd factor",
+    "revogar tokens da API":
+        "revoke API tokens",
+    "encerrar sessoes":
+        "end sessions",
+    "Senha atual errada.":
+        "Wrong current password.",
+    "Codigo errado.":
+        "Wrong code.",
+    "O segundo fator ja esta ligado; desligue-o antes de gerar outro.":
+        "The second factor is already on; turn it off before generating another.",
+    "A tela estava desatualizada: o perfil de %s ja tinha mudado; nada foi alterado.":
+        "The screen was out of date: the profile of %s had already changed; nothing was changed.",
+    "O usuario %s ja tem esse perfil; nada foi alterado.":
+        "User %s already has that profile; nothing was changed.",
+    "Perfil de %s: %s -> %s; as sessoes abertas do usuario foram encerradas.":
+        "Profile of %s: %s -> %s; the user's open sessions were ended.",
+    "Conta desativada.":
+        "Account disabled.",
+    "Conta reativada.":
+        "Account re-enabled.",
+    "Segundo fator desligado.":
+        "Second factor turned off.",
+    "cadencia gravada em %s: capture_every=%ss, idle_mode=%s":
+        "cadence written to %s: capture_every=%ss, idle_mode=%s",
+    "Pede uma captura agora; o agente executa no proximo check-in":
+        "Requests a capture now; the agent runs it at the next check-in",
+    "capturar agora":
+        "capture now",
+    "cadencia":
+        "cadence",
     "Pagina nao encontrada.": "Page not found.",
     "Nenhuma captura deste agente ainda.": "No captures from this agent yet.",
     "Agente nao encontrado.": "Agent not found.",
@@ -776,6 +954,7 @@ INGLES = {
     "Dono": "Owner",
     "Etiquetas": "Labels",
     "Gravar": "Save",
+    "Sair": "Sign out",
     "Letras, numeros, espaco e . _ @ -, ate 40 caracteres. Campo vazio remove a etiqueta.":
         "Letters, digits, space and . _ @ -, up to 40 characters. An empty field removes "
         "the label.",
@@ -4330,6 +4509,109 @@ PORTUGUES = {
         "Identificador inv\u00e1lido.",
     "Agente nao encontrado, ou nenhuma captura recebida dele ainda.":
         "Agente n\u00e3o encontrado, ou nenhuma captura recebida dele ainda.",
+    "A captura pedida nao existe para este host.":
+        "A captura pedida n\u00e3o existe para este host.",
+    "A captura foi expurgada: o conteudo saiu do banco, e a linha e o resumo continuam na "
+    "cadeia de custodia.":
+        "A captura foi expurgada: o conte\u00fado saiu do banco, e a linha e o resumo continuam "
+        "na cadeia de cust\u00f3dia.",
+    "A captura existe, mas nao pode ser decifrada com a chave deste servidor. O motivo esta "
+    "no log do servidor.":
+        "A captura existe, mas n\u00e3o p\u00f4de ser decifrada com a chave deste servidor. O "
+        "motivo est\u00e1 no log do servidor.",
+    "A captura existe, mas o relatorio dela nao pode ser gerado. O motivo esta no log do "
+    "servidor.":
+        "A captura existe, mas o relat\u00f3rio dela n\u00e3o p\u00f4de ser gerado. O motivo "
+        "est\u00e1 no log do servidor.",
+    "A sessao continua aberta: a saida e pelo botao abaixo, ou pelo botao Sair da tela Conta.":
+        "A sess\u00e3o continua aberta: a sa\u00edda \u00e9 pelo bot\u00e3o abaixo, ou pelo "
+        "bot\u00e3o Sair da tela Conta.",
+    "A sessao tinha vencido e o pedido nao foi executado: repita a acao.":
+        "A sess\u00e3o tinha vencido e o pedido n\u00e3o foi executado: repita a a\u00e7\u00e3o.",
+    "Etiquetas recusadas: um campo preenchido tem caracteres nao aceitos. Nada foi gravado; "
+    "os valores anteriores continuam.":
+        "Etiquetas recusadas: um campo preenchido tem caracteres n\u00e3o aceitos. Nada foi "
+        "gravado; os valores anteriores continuam.",
+    "Ajustes recusados: um campo preenchido esta fora da faixa aceita. Nada foi gravado; os "
+    "valores anteriores continuam.":
+        "Ajustes recusados: um campo preenchido est\u00e1 fora da faixa aceita. Nada foi gravado; "
+        "os valores anteriores continuam.",
+    "Token sem agente serve so para registrar agente novo. Para reinstalar um agente que ja "
+    "tem certificado ativo, informe o uuid dele.":
+        "Token sem agente serve s\u00f3 para registrar agente novo. Para reinstalar um agente que "
+        "j\u00e1 tem certificado ativo, informe o uuid dele.",
+    "Cenario de teste desligado neste agente (daemon.allow_scenarios: false no config.yaml do "
+    "agente)":
+        "Cen\u00e1rio de teste desligado neste agente (daemon.allow_scenarios: false no "
+        "config.yaml do agente)",
+    "Regra de sudo/doas sem senha e sem restricao de comando":
+        "Regra de sudo/doas sem senha e sem restri\u00e7\u00e3o de comando",
+    "Arquivo de regra de privilegio com atributos suspeitos":
+        "Arquivo de regra de privil\u00e9gio com atributos suspeitos",
+    "Regras de privilegio inventariadas":
+        "Regras de privil\u00e9gio inventariadas",
+    "Arquivos de inicializacao do shell inventariados":
+        "Arquivos de inicializa\u00e7\u00e3o do shell inventariados",
+    "Arquivo imutavel em diretorio gravavel":
+        "Arquivo imut\u00e1vel em diret\u00f3rio grav\u00e1vel",
+    "Script de inicializacao referencia caminho inseguro":
+        "Script de inicializa\u00e7\u00e3o referencia caminho inseguro",
+    "Script de inicializacao modificado recentemente":
+        "Script de inicializa\u00e7\u00e3o modificado recentemente",
+    "Configuracao de carga automatica de modulo do kernel alterada":
+        "Configura\u00e7\u00e3o de carga autom\u00e1tica de m\u00f3dulo do kernel alterada",
+    "Configuracao do PAM referencia caminho inseguro":
+        "Configura\u00e7\u00e3o do PAM referencia caminho inseguro",
+    "Configuracao do PAM modificada recentemente":
+        "Configura\u00e7\u00e3o do PAM modificada recentemente",
+    "Arquivo de inicializacao do shell de %s referencia caminho inseguro":
+        "Arquivo de inicializa\u00e7\u00e3o do shell de %s referencia caminho inseguro",
+    "Arquivo de inicializacao do shell referencia caminho inseguro":
+        "Arquivo de inicializa\u00e7\u00e3o do shell referencia caminho inseguro",
+    "Arquivo de inicializacao do shell de %s modificado recentemente":
+        "Arquivo de inicializa\u00e7\u00e3o do shell de %s modificado recentemente",
+    "Arquivo de inicializacao do shell modificado recentemente":
+        "Arquivo de inicializa\u00e7\u00e3o do shell modificado recentemente",
+    "Arquivo de %s e um link simbolico (nao seguido)":
+        "Arquivo de %s \u00e9 um link simb\u00f3lico (n\u00e3o seguido)",
+    "a serie comeca antes deste banco: o primeiro registro aponta para a captura %s, que nao "
+    "esta no servidor":
+        "a s\u00e9rie come\u00e7a antes deste banco: o primeiro registro aponta para a captura "
+        "%s, que n\u00e3o est\u00e1 no servidor",
+    "O sys-inspector-feeds.timer nao esta ligado neste servidor (estado: %s): as bases nao se "
+    "atualizam sozinhas. Para ligar: sudo systemctl enable --now sys-inspector-feeds.timer":
+        "O sys-inspector-feeds.timer n\u00e3o est\u00e1 ligado neste servidor (estado: %s): as "
+        "bases n\u00e3o se atualizam sozinhas. Para ligar: sudo systemctl enable --now "
+        "sys-inspector-feeds.timer",
+    "Nao foi possivel consultar o sys-inspector-feeds.timer; confira com: systemctl "
+    "is-enabled sys-inspector-feeds.timer":
+        "N\u00e3o foi poss\u00edvel consultar o sys-inspector-feeds.timer; confira com: systemctl "
+        "is-enabled sys-inspector-feeds.timer",
+    "O perfil administrador permite: tudo, inclusive usuarios, certificados e acoes de risco.":
+        "O perfil administrador permite: tudo, inclusive usu\u00e1rios, certificados e "
+        "a\u00e7\u00f5es de risco.",
+    "O perfil analista permite: telas, relatorios e pedidos aos agentes.":
+        "O perfil analista permite: telas, relat\u00f3rios e pedidos aos agentes.",
+    "desligar 2o fator":
+        "desligar 2\u00ba fator",
+    "encerrar sessoes":
+        "encerrar sess\u00f5es",
+    "Codigo errado.":
+        "C\u00f3digo errado.",
+    "O segundo fator ja esta ligado; desligue-o antes de gerar outro.":
+        "O segundo fator j\u00e1 est\u00e1 ligado; desligue-o antes de gerar outro.",
+    "A tela estava desatualizada: o perfil de %s ja tinha mudado; nada foi alterado.":
+        "A tela estava desatualizada: o perfil de %s j\u00e1 tinha mudado; nada foi alterado.",
+    "O usuario %s ja tem esse perfil; nada foi alterado.":
+        "O usu\u00e1rio %s j\u00e1 tem esse perfil; nada foi alterado.",
+    "Perfil de %s: %s -> %s; as sessoes abertas do usuario foram encerradas.":
+        "Perfil de %s: %s -> %s; as sess\u00f5es abertas do usu\u00e1rio foram encerradas.",
+    "cadencia gravada em %s: capture_every=%ss, idle_mode=%s":
+        "cad\u00eancia gravada em %s: capture_every=%ss, idle_mode=%s",
+    "Pede uma captura agora; o agente executa no proximo check-in":
+        "Pede uma captura agora; o agente executa no pr\u00f3ximo check-in",
+    "cadencia":
+        "cad\u00eancia",
     "Pagina nao encontrada.":
         "P\u00e1gina n\u00e3o encontrada.",
     "Agente nao encontrado.":

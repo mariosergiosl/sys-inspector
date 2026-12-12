@@ -18,6 +18,7 @@ import os
 import pwd
 import grp
 import hashlib
+import stat
 import glob
 import re
 import time
@@ -119,7 +120,7 @@ def unsafe_path_in_cmdline(cmdline):
 # Get System Clock Ticks (usually 100) for uptime calc
 try:
     CLK_TCK = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
-except:
+except (OSError, ValueError, KeyError, AttributeError):
     CLK_TCK = 100
 
 
@@ -131,22 +132,45 @@ def get_username(uid):
     try:
         if uid == 4294967295 or uid == -1: return "unset"
         return pwd.getpwuid(uid).pw_name
-    except:
+    except (KeyError, TypeError, ValueError, OverflowError):
         return str(uid)
+
+
+def md5_e_stat(filepath):
+    """
+    MD5 and fstat of a regular file, read from ONE descriptor.
+
+    [REV-020] O_NONBLOCK and the type check on the opened descriptor: a FIFO put
+    at the path does not hang the capture, and the size and times describe the
+    same object the hash came from. Returns (md5, stat) or (None, None).
+    """
+    try:
+        fd = os.open(filepath, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None, None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, None
+        # MD5 identifies the file (forensic convention), it protects nothing.
+        hasher = hashlib.md5()  # nosec B324
+        with os.fdopen(fd, "rb") as f:
+            fd = None
+            for chunk in iter(lambda: f.read(65536), b""):
+                hasher.update(chunk)
+        return hasher.hexdigest(), st
+    except OSError:
+        return None, None
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def calculate_md5(filepath):
     """Calculates MD5 hash of a file."""
     if not os.path.exists(filepath): return "N/A"
-    try:
-        # MD5 identifies the file (forensic convention), it protects nothing.
-        hasher = hashlib.md5()  # nosec B324
-        with open(filepath, "rb") as f:
-            for chunk in iter(lambda: f.read(4096), b""):
-                hasher.update(chunk)
-        return hasher.hexdigest()
-    except:
-        return "ACCESS_DENIED"
+    md5, _st = md5_e_stat(filepath)
+    return md5 or "ACCESS_DENIED"
 
 
 def _eh_sessao_ssh(cmd):
@@ -224,7 +248,7 @@ def _get_container_info(pid):
                     c_type = "podman"
                     c_id = _CGROUP_LIBPOD.search(line).group(1)[:12]
                     break
-    except: pass
+    except Exception: pass
     return c_id, c_type
 
 
@@ -235,7 +259,7 @@ def _get_raw_cgroups(pid):
         with open(f"/proc/{pid}/cgroup", "r") as f:
             for line in f:
                 cgroups.append(line.strip())
-    except: pass
+    except Exception: pass
     return cgroups
 
 
@@ -250,7 +274,7 @@ def _read_maps(pid):
                     path = parts[5]
                     if path.startswith("/") and not path.startswith(("/dev", "[", "/sys", "/proc")):
                         libs.add(path)
-    except: pass
+    except Exception: pass
     return list(libs)
 
 
@@ -259,7 +283,7 @@ def _read_security_context(pid):
     try:
         with open(f"/proc/{pid}/attr/current", "r") as f:
             return f.read().strip().replace('\x00', '')
-    except:
+    except (OSError, UnicodeDecodeError):
         return "unconfined"
 
 
@@ -291,8 +315,8 @@ def _check_fanotify(pid):
                             else:
                                 inspector_details["mode"] = "ASYNC (Log Only)"
                         return inspector_details
-            except: continue
-    except: pass
+            except Exception: continue
+    except Exception: pass
     return False
 
 
@@ -307,7 +331,7 @@ def _check_wchan(pid):
             # Signatures of AV scanning/interception
             if any(x in wchan for x in ["fanotify", "fsnotify", "av_scan", "sophos", "falcon"]):
                 return True, wchan
-    except:
+    except (OSError, UnicodeDecodeError):
         pass
     return False, ""
 
@@ -338,8 +362,8 @@ def _scan_open_fds(pid):
                     continue
 
                 files.add(path)
-            except: pass
-    except: pass
+            except Exception: pass
+    except Exception: pass
     return files
 
 
@@ -550,7 +574,7 @@ def _get_udp_stats():
                     parts = line.split()
                     if parts[1].isdigit():
                         return int(parts[4])
-    except: pass
+    except Exception: pass
     return 0
 
 
@@ -675,10 +699,10 @@ class ProcessNode:
         # a try/except that swallowed the AttributeError silently. Every
         # outgoing connection captured by the eBPF probe (tcp_v4_connect and
         # tcp_v6_connect) was never actually stored; the list was always
-        # empty, with no warning. snapshot_controller.py converts to a set
-        # only when REREADING a saved snapshot, for the diff's own convenience; the
-        # live collector Node was always a list in practice, only the initial
-        # value was wrong.
+        # empty, with no warning. The old snapshot comparison (removed with
+        # the snapshot mode) converted to a set only when REREADING a saved
+        # capture; the live collector Node was always a list in practice, only
+        # the initial value was wrong.
         self.connections = []
         self.is_new = False
 
@@ -782,11 +806,11 @@ class ProcessNode:
                     u_name = get_username(st.st_uid)
                     try:
                         g_name = grp.getgrgid(st.st_gid).gr_name
-                    except:
+                    except (KeyError, OverflowError):
                         g_name = str(st.st_gid)
 
                     self.file_metadata[f] = f"{u_name}:{g_name} {mode}"
-                except:
+                except (OSError, ValueError, TypeError):
                     self.file_metadata[f] = ""  # Failed to stat (e.g. permission denied)
 
             if "/dev/nvidia" in f or "/dev/kfd" in f or "fake_dev_nvidia" in f:
@@ -901,8 +925,15 @@ class ProcessNode:
                 self.md5 = (hash_vivo if hash_vivo not in ("N/A", "ACCESS_DENIED")
                             else "N/A (not on disk)")
             elif os.path.exists(exe):
-                self.md5 = calculate_md5(exe)
-                st = os.stat(exe)
+                # [REV-020] Read through /proc/PID/exe, the image the process runs,
+                # and not through the path: between readlink and open the owner of
+                # a file in /tmp could swap it for a FIFO (capture hung) or a link
+                # to a root-only file (its hash attributed to the process).
+                md5, st = md5_e_stat("/proc/%d/exe" % self.pid)
+                if md5 is None:
+                    self.md5 = "ACCESS_DENIED"
+                    return
+                self.md5 = md5
                 self.exe_size = st.st_size
                 self.exe_mtime = st.st_mtime
                 self.exe_ctime = st.st_ctime
@@ -941,7 +972,7 @@ class ProcessTree:
             with open('/proc/uptime', 'r') as f:
                 uptime_seconds = float(f.readline().split()[0])
                 self.boot_time = datetime.now() - timedelta(seconds=uptime_seconds)
-        except:
+        except (OSError, ValueError, IndexError):
             self.boot_time = datetime.now()
 
     def reset(self):
@@ -965,13 +996,21 @@ class ProcessTree:
         self.prev_udp_out = 0
         self.first_scan = True
 
-    def add_or_update(self, pid, ppid, cmd, uid, prio, loginuid=None, state="R", duration_str="", start_ts_abs=""):
+    def add_or_update(self, pid, ppid, cmd, uid, prio, loginuid=None, state="R", duration_str="",
+                      start_ts_abs="", troca_identidade=True):
+        """
+        Creates the node of a PID or updates it.
+
+        troca_identidade: False for an event that is not an execve (REV-047): on a
+        node that already exists, the command line and the parent stay as they are,
+        because the comm of such an event is the name of the thread that produced it.
+        """
         if pid == 0: return None
 
         if pid not in self.nodes:
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
             try: node.start_time = os.path.getctime(f"/proc/{pid}")
-            except: node.start_time = time.time()
+            except Exception: node.start_time = time.time()
             node.state = state
             node.duration_str = duration_str
             node.start_ts_abs = start_ts_abs
@@ -984,13 +1023,18 @@ class ProcessTree:
             # a DIFFERENT command, which is not a prefix of the previous one, is a new
             # execve on the same PID and replaces it (AUD-018B).
             if cmd and cmd != "?":
-                if node.cmd in ("?", "") or len(cmd) > len(node.cmd):
+                if node.cmd in ("?", ""):
+                    node.cmd = cmd
+                elif not troca_identidade:
+                    pass
+                elif len(cmd) > len(node.cmd):
                     node.cmd = cmd
                 elif not node.cmd.startswith(cmd):
                     node.cmd = cmd
             # A parent change (adopted orphan) and a user change (setuid) are recorded
             # too, and not only the first time the PID shows up (AUD-018B).
-            if ppid is not None and ppid != node.ppid:
+            # [REV-047] Never from a thread event, and never to 0 (no parent).
+            if ppid and ppid != node.ppid and (troca_identidade or not node.ppid):
                 node.ppid = ppid
             if uid is not None and uid != node.uid:
                 node.uid = uid
@@ -1027,7 +1071,7 @@ class ProcessTree:
         try:
             with open('/proc/uptime', 'r') as uf:
                 sys_uptime = float(uf.readline().split()[0])
-        except: sys_uptime = 0
+        except Exception: sys_uptime = 0
 
         for path in glob.glob('/proc/[0-9]*'):
             try:
@@ -1041,7 +1085,7 @@ class ProcessTree:
                     with open(os.path.join(path, 'status'), 'r') as f:
                         s = f.read()
                     info = {l.split(':')[0]: l.split(':', 1)[1].strip() for l in s.splitlines() if ':' in l}
-                except: continue
+                except Exception: continue
 
                 prio_val = 120  # Default
                 duration_str = ""
@@ -1066,7 +1110,7 @@ class ProcessTree:
                                 abs_start = self.boot_time + timedelta(seconds=starttime_sec)
                                 start_ts_abs = abs_start.strftime("%a, %d %b %Y at %H:%M")
 
-                except: pass
+                except Exception: pass
 
                 name = info.get('Name', '?')
                 ppid = int(info.get('PPid', 0))
@@ -1082,7 +1126,7 @@ class ProcessTree:
                         with open(luid_path, 'r') as f:
                             val = f.read().strip()
                             if val: luid = int(val)
-                except: luid = None
+                except Exception: luid = None
 
                 try:
                     with open(os.path.join(path, 'cmdline'), 'rb') as f:
@@ -1090,7 +1134,7 @@ class ProcessTree:
                         if raw:
                             full_cmd = raw.replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
                             if full_cmd: name = full_cmd
-                except: pass
+                except Exception: pass
 
                 self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
                 count += 1
@@ -1099,7 +1143,7 @@ class ProcessTree:
                     node = self.nodes.get(pid)
                     if node:
                         try: node.rss = int(info['VmRSS'].replace('kB', '')) * 1024
-                        except: pass
+                        except Exception: pass
             except Exception: continue
         print(f"[+] Static Scan Complete. Found {count} processes.")
 

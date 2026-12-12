@@ -55,11 +55,44 @@ def ler_membro(tar, nome, teto=TETO_DO_MEMBRO):
     return dado
 
 
+def blocos_do_membro(tar, nome, teto=TETO_DO_MEMBRO, bloco=1 << 20):
+    """
+    [REV-007] Content of a regular member in blocks, with the same checks as
+    ler_membro: the caller never holds the whole member in memory.
+    """
+    try:
+        info = tar.getmember(nome)
+    except KeyError:
+        raise ErroDeTar("Membro ausente: %s" % nome)
+    if not info.isfile():
+        raise ErroDeTar("Membro que nao e arquivo regular: %s" % nome)
+    if info.size < 0 or info.size > teto:
+        raise ErroDeTar("Membro maior que o teto (%d bytes): %s" % (teto, nome))
+    origem = tar.extractfile(info)
+    falta = info.size
+    while falta > 0:
+        dado = origem.read(min(bloco, falta))
+        if not dado:
+            raise ErroDeTar("Membro menor que o declarado: %s" % nome)
+        falta -= len(dado)
+        yield dado
+
+
 def gravar_exclusivo(caminho, dado, modo=0o600):
     """
     Creates the file (fails if it already exists, without following a symbolic link) already with the
     final mode without setuid, setgid or sticky, and writes the content.
     """
+    gravar_exclusivo_em_blocos(caminho, (dado,), modo)
+
+
+def gravar_exclusivo_em_blocos(caminho, blocos, modo=0o600):
+    """
+    gravar_exclusivo for content that arrives in blocks (REV-007). Returns the
+    SHA-256 of what was written.
+    """
+    import hashlib
+    resumo = hashlib.sha256()
     modo = int(modo) & 0o777
     bandeiras = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
                  | getattr(os, "O_BINARY", 0))
@@ -71,9 +104,12 @@ def gravar_exclusivo(caminho, dado, modo=0o600):
             # path could be swapped between the close and the chmod.
             if hasattr(os, "fchmod"):
                 os.fchmod(arq.fileno(), modo)
-            arq.write(dado)
+            for dado in blocos:
+                resumo.update(dado)
+                arq.write(dado)
     finally:
         if fd is not None:
             os.close(fd)
     if not hasattr(os, "fchmod"):
         os.chmod(caminho, modo)
+    return resumo.hexdigest()

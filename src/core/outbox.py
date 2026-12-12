@@ -37,6 +37,8 @@ import platform
 import urllib.request
 import urllib.error
 
+from src.core.capabilities import cenario_permitido
+
 LOG = logging.getLogger("Outbox")
 
 # Protocol paths, versioned so the server can evolve without breaking
@@ -360,7 +362,10 @@ class Outbox(object):
                 "capture_every": daemon_cfg.get("capture_every"),
                 "idle_mode": bool(daemon_cfg.get("idle_mode", False)),
                 "hostnames": nomes, "ip_addresses": enderecos,
-                "capabilities": capacidades,
+                # [REV-005] The scenario switch goes with the capabilities, so the
+                # panel turns its button off for this host.
+                "capabilities": dict(capacidades or {},
+                                     scenarios_allowed=cenario_permitido(self.config)),
                 "host_uptime": host_uptime, "agent_uptime": agent_uptime,
                 "clock_offset": clock.get("offset", 0.0),
                 "clock_measured": clock.get("measured", False),
@@ -504,6 +509,17 @@ class Outbox(object):
             os.rename(self.client_cert + ".novo", self.client_cert)
             LOG.info("[MTLS] Agent certificate renewed")
             return "trocado"
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409:
+                # [REV-003] The server refuses an unbound token for an agent that
+                # already has a certificate: say so, the generic line said only "Conflict".
+                LOG.error("[MTLS] Enrollment refused: this agent uuid already has an active "
+                          "certificate on the server; reinstalling needs a registration token "
+                          "bound to this uuid")
+            else:
+                LOG.warning("[MTLS] Certificate enrollment or renewal failed: HTTP %s",
+                            exc.code)
+            self._certificado_conferido_em = agora - 3000
         except Exception as exc:
             LOG.warning("[MTLS] Certificate enrollment or renewal failed: %s: %s",
                         type(exc).__name__, str(exc)[:200])

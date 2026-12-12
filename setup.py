@@ -45,8 +45,9 @@ setup(
     # Source Layout Configuration
     packages=find_packages(),
     py_modules=['main'],
+    # [REV-005] chaos_maker.sh is not installed with the agent: it is a lab
+    # tool, shipped only in the scenarios package.
     scripts=[
-        'tools/chaos_maker.sh',
         'tools/setup_env.sh',
         'tools/install_deps.sh',
         'tools/install_service.bash',

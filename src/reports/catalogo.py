@@ -22,6 +22,7 @@ import json
 import time
 
 from src.reports.modelo import Relatorio, TextoDoServidor, agente_passa, instante_passa
+from src.core.entrada_do_agente import inteiro_tolerante, real_tolerante
 from src.reports.saidas import data_legivel
 
 _SEVERIDADES = ("critical", "high", "medium", "low")
@@ -172,7 +173,7 @@ def _contagem_findings(agente):
     if not isinstance(achados, dict):
         return dict((s, 0) for s in _SEVERIDADES)
     baixo = dict((str(k).lower(), v) for k, v in achados.items())
-    return dict((s, int(baixo.get(s) or 0)) for s in _SEVERIDADES)
+    return dict((s, inteiro_tolerante(baixo.get(s))) for s in _SEVERIDADES)
 
 
 def _sem_contato(agente, agora):
@@ -198,10 +199,11 @@ def _eventos(rel, fontes, filtros, tipos=None):
         rel.avisar("Linha do tempo de eventos indisponivel.")
         return []
     uuids = _uuids_filtrados(fontes, filtros)
-    agente = next(iter(uuids)) if uuids is not None and len(uuids) == 1 else None
+    # [REV-033] Hosts and types go into the query, before the ceiling.
     lidos = ev.timeline(inicio=filtros.get("desde"), fim=filtros.get("ate"),
-                        agent_uuid=agente, limit=TETO_EVENTOS) or []
-    if len(lidos) >= TETO_EVENTOS:
+                        limit=TETO_EVENTOS, agentes=uuids, tipos=tipos) or []
+    rel.teto_de_eventos = len(lidos) >= TETO_EVENTOS
+    if rel.teto_de_eventos:
         rel.avisar("Teto de %d eventos atingido: o periodo foi lido a partir do mais "
                    "recente. Estreite o periodo para ver o inicio." % TETO_EVENTOS)
     return [e for e in lidos
@@ -1199,8 +1201,8 @@ def tendencia_de_recursos(fontes, filtros, agora=None):
         g.append(h)
     linhas = []
     for (uuid, dia), lista in sorted(grupos.items(), key=lambda x: (nomes.get(x[0][0], ""), x[0][1])):
-        cpu = [float(x.get("cpu_avg") or 0) for x in lista]
-        mem = [float(x.get("mem_used_mb") or 0) for x in lista]
+        cpu = [real_tolerante(x.get("cpu_avg")) for x in lista]
+        mem = [real_tolerante(x.get("mem_used_mb")) for x in lista]
         linhas.append([nomes.get(uuid, uuid), dia, len(lista), round(sum(cpu) / len(cpu), 1),
                        round(max(cpu), 1), round(sum(mem) / len(mem)), round(max(mem)),
                        sum(1 for x in lista if x.get("is_alert"))])
@@ -1453,10 +1455,17 @@ def ocsf(fontes, filtros, agora=None):
             base.update({"class_uid": 0, "category_uid": 0, "type_uid": 0, "activity_id": 0})
         saida.append(base)
     rel.acrescentar_resumo("Eventos exportados", len(saida))
+    if getattr(rel, "teto_de_eventos", False):
+        # [REV-033] The attachment is what the SIEM imports: the cut is said in it
+        # too, as a last line that is not an event (no class_uid).
+        saida.append({"sys_inspector_export": {
+            "truncated": True, "ceiling": TETO_EVENTOS, "events": len(saida),
+            "note": "ceiling reached: only the most recent events of the period; "
+                    "narrow the period to export the beginning"}})
     rel.anexo_linhas = saida
     rel.secao("Classes OCSF", ["Classe", "Eventos"],
-              [["Detection Finding (2004)", sum(1 for x in saida if x["class_uid"] == 2004)],
-               ["Base Event (0)", sum(1 for x in saida if x["class_uid"] == 0)]],
+              [["Detection Finding (2004)", sum(1 for x in saida if x.get("class_uid") == 2004)],
+               ["Base Event (0)", sum(1 for x in saida if x.get("class_uid") == 0)]],
               numericas=("Eventos",))
     rel.avisar("Eventos que nao sao achado saem como Base Event; o tipo original fica em "
                "unmapped.sys_inspector_type.")

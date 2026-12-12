@@ -115,13 +115,6 @@ network:
 
 
 # ------------------------------------------------------------------------------
-# 3. COLLECTION SETTINGS
-# ------------------------------------------------------------------------------
-collection:
-  # [LEGACY v0.60] Global interval fallback
-  interval: 30
-
-# ------------------------------------------------------------------------------
 # 4. STORAGE SETTINGS (Local Persistence)
 # ------------------------------------------------------------------------------
 storage:
@@ -141,22 +134,6 @@ storage:
   # When limit is reached, oldest snapshots are deleted (Circular Buffer).
   max_snapshots: 100
 
-  # [LEGACY v0.61] Byte-based limit (Kept for compatibility with old controllers)
-  # Not actively used by DatabaseManager v0.70+ (relies on max_snapshots)
-  # db_size_limit_bytes: 20971520
-
-# ------------------------------------------------------------------------------
-# 5. FEATURE FLAGS (Enable/Disable specific probes)
-# ------------------------------------------------------------------------------
-features:
-  # Detect Docker/Podman/K8s containers via cgroups
-  container_awareness: true
-
-  # Detect Crypto-mining signatures and GPU usage (Needs NVML libs present)
-  gpu_monitoring: true
-
-  # Detect Security Inspectors (Fanotify/EDR presence)
-  security_inspection: true
 
 # ------------------------------------------------------------------------------
 # 5-A. PACKAGE INVENTORY (agent; C-067, C-069)
@@ -183,6 +160,11 @@ packages:
 # upgrading the tool. While disabled, every finding still says so explicitly,
 # so "not collected" is never read as "nothing was there".
 forensics:
+  # YARA rules (optional; needs the yara-python module): .yar/.yara files
+  # delivered by configuration management. Without the folder, the YARA
+  # detection reports "not run", never "nothing found".
+  # yara:
+  #   rules_dir: "/etc/sys-inspector/yara"
   # Host logs on the timeline: journald and auditd entries of the capture
   # window, read by the agent, with passwords and tokens masked.
   host_logs:
@@ -242,13 +224,6 @@ security:
 # ------------------------------------------------------------------------------
 # 7. MODE SPECIFIC SETTINGS
 # ------------------------------------------------------------------------------
-
-# Settings for 'snapshot' mode
-snapshot:
-  duration: 30 # Seconds to capture before exiting
-  # output_dir: "report"
-  output_dir: "/var/log/sys-inspector/reports"
-  format: "html" # html, json
 
 # Settings for 'daemon' mode (Agent)
 daemon:
@@ -326,6 +301,10 @@ daemon:
   # scenario left behind as if it were the host.
   chaos_capture_min: 20
   chaos_next_capture_after: 90
+  # [REV-005] Runs the test scenario when the panel asks for it. Off by default:
+  # the scenario plants persistence, changes ld.so.preload and may load a kernel
+  # module. Turn it on only on lab hosts, which also need the scenarios package.
+  allow_scenarios: false
   # [C-060] Compliance through OpenSCAP, only when requested from the panel
   # (host Compliance page). Needs oscap and the SCAP content of the
   # distribution on the host (packages per family in README, section 8; the

@@ -247,7 +247,12 @@ def conferir(destino_banco, caminho, decifrar=None):
                 "SELECT custody FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
                 (agente,)) if r[0]]
             ok, falhas = conferir_serie([r for r in registros if r])
+            # [REV-039] Starting outside this database is said, not failed.
+            from src.core.custody import inicio_da_serie
             series[agente] = {"ok": ok, "registros": len(registros)}
+            inicio = inicio_da_serie([r for r in registros if r])
+            if inicio:
+                series[agente]["inicio"] = inicio
             da_cadeia.extend("cadeia de %s: %s" % (agente, f) for f in falhas)
     return {"ok": not (problemas or da_cadeia), "problemas": problemas + da_cadeia,
             "problemas_do_arquivo": problemas, "problemas_da_cadeia": da_cadeia,

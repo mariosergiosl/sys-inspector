@@ -66,6 +66,8 @@ class _Daemon(object):
 
     def __init__(self):
         self.shutdown_event = threading.Event()
+        # REV-005: the scenario runs only on an agent that turned it on.
+        self.config = {"daemon": {"allow_scenarios": True}}
 
     def _limpar_logs_de_chaos_antigos(self):
         pass

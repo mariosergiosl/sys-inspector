@@ -252,13 +252,17 @@ class EventStore(object):
         return gravados
 
     def timeline(self, inicio=None, fim=None, agent_uuid=None, limit=500,
-                 capture_id=None):
+                 capture_id=None, agentes=None, tipos=None):
         """
         The timeline: everything that happened, in order, for one host or all.
 
         Sorted by the CORRECTED instant, because it is the only one comparable across
         machines. Without an agent filter, it crosses the hosts list, which is where the
         chaining a single machine does not show appears.
+
+        [REV-033] agentes (several hosts) and tipos (event types) filter in the
+        query, before the limit: filtered after it, a report with the ceiling
+        reached could hold far fewer events than the ceiling.
         """
         sql = "SELECT * FROM events WHERE 1=1"
         params = []
@@ -276,6 +280,13 @@ class EventStore(object):
         if capture_id is not None:
             sql += " AND capture_id = ?"
             params.append(int(capture_id))
+        for coluna, valores in (("agent_uuid", agentes), ("type", tipos)):
+            if valores is not None:
+                valores = sorted(set(str(v) for v in valores))
+                if not valores:
+                    return []
+                sql += " AND %s IN (%s)" % (coluna, ", ".join("?" * len(valores)))
+                params.extend(valores)
         # The most RECENT ones, presented in ascending order.
         #
         # The naive form (ORDER BY ASC LIMIT n) returns the OLDEST, and that was
@@ -316,6 +327,11 @@ class EventStore(object):
         No quantity limit: the calendar aggregates the whole month, and cutting
         by count would make whole days vanish precisely on those with the most
         activity. That is why only the light columns, without the detail.
+
+        [REV-041] A generator over the cursor, not a list: the calendar reads the
+        rows once, and the list of the month (2.4 million events in the lab)
+        took the server to 1.8 GB on each opening of the Timeline and, twice in
+        a row, to the OOM killer. Memory now follows the aggregate, not the rows.
         """
         sql = ("SELECT agent_uuid, type, severity, subject, corrected_ts, "
                "capture_id FROM events WHERE corrected_ts >= ? "
@@ -327,10 +343,15 @@ class EventStore(object):
         sql += " ORDER BY corrected_ts ASC"
         try:
             with closing(self._conn()) as conn:
-                return [dict(r) for r in conn.execute(sql, params)]
+                cursor = conn.execute(sql, params)
+                while True:
+                    lote = cursor.fetchmany(5000)
+                    if not lote:
+                        break
+                    for r in lote:
+                        yield dict(r)
         except Exception as exc:
             LOG.error("Reading daily rows failed: %s", exc)
-            return []
 
     def stats(self):
         """How many events, of which type, for the panel."""

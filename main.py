@@ -26,9 +26,13 @@ import threading
 import logging
 import os
 import subprocess
+import time
 
 # Global Shutdown Event for Threaded Modes
 SHUTDOWN_EVENT = threading.Event()
+# [REV-046] Seconds the agent waits, under systemd, before exiting when the local
+# database cannot be opened.
+ESPERA_APOS_FALHA_DO_BANCO = 60
 
 
 # ------------------------------------------------------------------------------
@@ -36,12 +40,12 @@ SHUTDOWN_EVENT = threading.Event()
 # ------------------------------------------------------------------------------
 def ensure_environment():
     """
-    Checks for critical dependencies (PyYAML, Cryptography, Flask).
+    Checks for critical dependencies (PyYAML, Cryptography).
     Triggers setup_env.sh if ANY dependency is missing.
     This ensures SLES environments are auto-configured on first run.
     """
-    # Flask is only needed by the modes with a web interface; requiring it
-    # everywhere would force a pure collector to carry an unused web server.
+    # Werkzeug is only needed by the server; requiring it everywhere would force
+    # a pure collector to carry an unused web stack.
     required_modules = ['yaml', 'cryptography']
     missing_modules = []
 
@@ -573,9 +577,9 @@ def main():
                 print("HINT: this mode collects with eBPF and needs 'python3-bcc' "
                       "plus the kernel headers. Modes that only receive or "
                       "analyse data (server) do not.")
-            elif "flask" in missing:
-                print("HINT: 'flask' is missing. Run 'pip install flask' or "
-                      "'./tools/setup_env.sh --install'")
+            elif "werkzeug" in missing:
+                print("HINT: 'werkzeug' is missing. Install 'python3-Werkzeug' or "
+                      "run './tools/setup_env.sh --install'")
             sys.exit(1)
 
     # 3. Argument Parsing
@@ -638,7 +642,7 @@ def main():
     parser.add_argument("--approve-agent-key", metavar="UUID",
                         help="aprova a troca de chave pendente do agente (servidor)")
     parser.add_argument("--list-agent-keys", action="store_true",
-                        help="lista as chaves de assinatura cadastradas (servidor)")
+                        help="list the registered agent signing keys (server)")
     parser.add_argument("--regen-tls-cert", action="store_true",
                         help="Server: generate a new self-signed TLS pair with the host "
                              "names and addresses; the previous pair is kept with a "
@@ -792,11 +796,10 @@ def main():
     if args.mode:
         config['general']['mode'] = args.mode
 
-    # Override Interval if provided in CLI (applies to Snapshot duration or Daemon interval)
+    # Override Interval if provided in CLI. [REV-013] The value goes to the
+    # snapshot section, which the snapshot mode read before it was removed in
+    # C-134; no mode reads it now. Kept so an old command line does not fail.
     if args.interval:
-        # The snapshot section no longer exists in config.yaml (the snapshot
-        # mode was removed in C-134); direct access raised KeyError with
-        # --interval.
         config.setdefault('snapshot', {})['duration'] = args.interval
         # Note: For daemon, CLI interval usually overrides the sleep interval,
         # but config.yaml is preferred for complex duty cycles.
@@ -835,6 +838,13 @@ def main():
                          sqldb.destino_sem_senha(destino))
     except Exception as e:
         logging.critical(f"Failed to initialize Database: {e}")
+        # [REV-046] Under systemd (INVOCATION_ID set) the agent waits before
+        # exiting: with a read-only disk it restarted every 19 s, 1,493 times,
+        # and the journal rotated away the first, useful entries.
+        if (config.get('general') or {}).get('mode') == 'daemon' and os.environ.get("INVOCATION_ID"):
+            logging.critical("[DB] Waiting %d s before exiting, to space out the restarts",
+                             ESPERA_APOS_FALHA_DO_BANCO)
+            time.sleep(ESPERA_APOS_FALHA_DO_BANCO)
         sys.exit(1)
 
     # Register Signal Handler
@@ -912,7 +922,7 @@ def main():
     # systemd (Restart=on-failure) read a fatal exception as a normal stop.
     codigo_saida = 0
     try:
-        mode = config['general']['mode']
+        mode = config['general'].get('mode')
 
         if mode == 'daemon':
             # The agent. Collects, encrypts, stores and delivers to the server.
@@ -936,6 +946,11 @@ def main():
             ctrl = load_controller('server')(config, db, SHUTDOWN_EVENT)
             ctrl.run()
 
+        elif not mode:
+            # [REV-013] No default mode any more: the file or the command line says it.
+            logging.error("general.mode is missing: set it in the configuration file "
+                          "or use --mode daemon|server")
+            sys.exit(1)
         else:
             logging.error(f"Unknown mode: {mode}")
             print("Usage: python3 main.py --mode [daemon|server]")

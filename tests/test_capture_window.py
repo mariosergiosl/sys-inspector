@@ -85,6 +85,6 @@ def test_daemon_resets_before_every_capture():
     """
     fonte = io.open(os.path.join("src", "controllers", "daemon_controller.py"),
                     encoding="utf-8").read()
-    bloco = fonte.split("def collect_and_store")[1][:1200]
+    bloco = fonte.split("def collect_and_store")[1][:2000]
     assert "engine.tree.reset()" in bloco
     assert bloco.index("engine.tree.reset()") < bloco.index("engine.start()")

@@ -533,7 +533,7 @@ def get_storage_info():
                         real_base = os.path.basename(real_path)
                         if real_base in all_devices:
                             matched_dev = all_devices[real_base]
-                    except: pass
+                    except Exception: pass
 
                 if matched_dev:
                     if not matched_dev.get('mountpoint'):

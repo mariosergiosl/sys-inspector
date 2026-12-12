@@ -3,7 +3,8 @@
 # FILE: scripts/setup_env.sh
 # USAGE: ./scripts/setup_env.sh [--install]
 # DESCRIPTION: Environment validator for Sys-Inspector.
-#              Checks for OS binaries, Python libraries (bcc, yaml, crypto, flask).
+#              Checks for OS binaries, Python libraries (yaml, crypto, werkzeug), libbpf
+#              for the CO-RE engine and, optionally, bcc for kernels without BTF.
 #              Can optionally install missing dependencies via zypper.
 #
 # OPTIONS:
@@ -94,11 +95,18 @@ check_python_crypto() {
     python3 -c "import cryptography" >/dev/null 2>&1
 }
 
-# NAME: check_python_flask
-# DESCRIPTION: Verifies if the Python Flask library is installed.
+# NAME: check_python_werkzeug
+# DESCRIPTION: Verifies if the Python Werkzeug library (server password check) is installed.
 # PARAMETERS: None
-check_python_flask() {
-    python3 -c "import flask" >/dev/null 2>&1
+check_python_werkzeug() {
+    python3 -c "import werkzeug" >/dev/null 2>&1
+}
+
+# NAME: check_libbpf
+# DESCRIPTION: Verifies if libbpf (CO-RE engine of the agent) is present.
+# PARAMETERS: None
+check_libbpf() {
+    ldconfig -p 2>/dev/null | grep -c "libbpf\.so" >/dev/null 2>&1
 }
 
 # ------------------------------------------------------------------------------
@@ -133,13 +141,20 @@ for dep in "${DEPENDENCIES[@]}"; do
 done
 
 # ------------------------------------------------------------------------------
-# 2. Python BCC Check
+# 2. libbpf (CO-RE engine) and, only as a fallback, Python BCC
 # ------------------------------------------------------------------------------
-if ! check_python_bcc; then
-    log_msg "WARN" "Python library 'bcc' is NOT installed or functional."
-    MISSING_PKGS+=("python3-bcc")
+if ! check_libbpf; then
+    log_msg "WARN" "libbpf is NOT installed (needed by the agent CO-RE engine)."
+    MISSING_PKGS+=("libbpf1")
 else
-    log_msg "INFO" "Python BCC library is functional."
+    log_msg "INFO" "libbpf is present."
+fi
+# BCC is only the fallback for kernels without BTF: reported, not required.
+if [[ ! -e /sys/kernel/btf/vmlinux ]] && ! check_python_bcc; then
+    log_msg "WARN" "Kernel without BTF and no Python 'bcc': the agent needs python3-bcc and the kernel headers."
+    MISSING_PKGS+=("python3-bcc")
+elif check_python_bcc; then
+    log_msg "INFO" "Python BCC library is functional (fallback engine)."
 fi
 
 # ------------------------------------------------------------------------------
@@ -163,13 +178,13 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 5. Python Flask Check (Required for Web Controller)
+# 5. Python Werkzeug Check (server: dashboard password check)
 # ------------------------------------------------------------------------------
-if ! check_python_flask; then
-    log_msg "WARN" "Python library 'flask' is NOT installed."
-    MISSING_PKGS+=("python3-Flask")
+if ! check_python_werkzeug; then
+    log_msg "WARN" "Python library 'werkzeug' is NOT installed (needed by the server)."
+    MISSING_PKGS+=("python3-Werkzeug")
 else
-    log_msg "INFO" "Python Flask library is functional."
+    log_msg "INFO" "Python Werkzeug library is functional."
 fi
 
 # ------------------------------------------------------------------------------

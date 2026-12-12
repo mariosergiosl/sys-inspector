@@ -487,13 +487,25 @@ class Autenticacao(object):
                         detalhe="usuario %s: %d" % (int(usuario_id), n))
         return n
 
-    def alterar_perfil(self, usuario_id, perfil, quem):
-        """Changes the profile and drops the user's open sessions (F-450, point 8)."""
+    def alterar_perfil(self, usuario_id, perfil, quem, esperado=None):
+        """
+        Changes the profile and drops the user's open sessions (F-450, point 8).
+
+        [REV-051] Returns (name, previous profile, new profile) for the notice.
+        A request for the current profile changes nothing (it was recorded as a
+        change and dropped the sessions), and esperado, the profile the screen
+        showed, refuses a click made on a screen loaded before another change.
+        """
         if perfil not in PERFIS:
             raise ValueError("Perfil invalido.")
         alvo = self.usuario(usuario_id)
         if not alvo:
             raise ValueError("Usuario nao encontrado.")
+        if esperado and esperado != alvo["perfil"]:
+            raise ValueError("A tela estava desatualizada: o perfil de %s ja tinha mudado; "
+                             "nada foi alterado." % alvo["nome"])
+        if perfil == alvo["perfil"]:
+            raise ValueError("O usuario %s ja tem esse perfil; nada foi alterado." % alvo["nome"])
         if (alvo["origem"] == ORIGEM_LOCAL and alvo["perfil"] == ADMIN and perfil != ADMIN
                 and self.admins_locais_ativos(menos=alvo["id"]) == 0):
             raise ValueError("Este e o ultimo administrador local ativo.")
@@ -504,6 +516,7 @@ class Autenticacao(object):
             conn.commit()
         self._registrar(quem, "usuario perfil alterado", "ok",
                         detalhe="%s: %s -> %s" % (alvo["nome"], alvo["perfil"], perfil))
+        return alvo["nome"], alvo["perfil"], perfil
 
     def desativar(self, usuario_id, desativado, quem):
         """Turns the account on or off; never the last active local administrator."""
@@ -562,16 +575,28 @@ class Autenticacao(object):
         self._registrar(alvo["nome"], "troca de senha", "ok")
 
     def iniciar_totp(self, usuario_id):
-        """New secret, still off; turns on only after the first correct code."""
+        """
+        New secret, still off; turns on only after the first correct code.
+
+        [REV-050] With the second factor already on, it refuses: starting again
+        turned it off silently (totp_ligado 0, no line in the record) and the
+        next login entered with the password alone. Turning it off is its own
+        action, which is recorded.
+        """
         alvo = self.usuario(usuario_id)
         if not alvo or alvo["origem"] != ORIGEM_LOCAL:
             raise ValueError("Segundo fator so para usuario local.")
+        if alvo["totp_ligado"]:
+            self._registrar(alvo["nome"], "segundo fator iniciado", "recusado",
+                            detalhe="segundo fator ja ligado")
+            raise ValueError("O segundo fator ja esta ligado; desligue-o antes de gerar outro.")
         segredo = segredo_totp()
         with closing(self._conn()) as conn:
             conn.execute("UPDATE painel_usuarios SET totp_cifrado = ?, totp_ligado = 0, "
                          "totp_ultimo_passo = 0, atualizado = ? WHERE id = ?",
                          (self.cofre.cifrar(segredo), time.time(), int(usuario_id)))
             conn.commit()
+        self._registrar(alvo["nome"], "segundo fator iniciado", "ok")
         return segredo, uri_totp(segredo, alvo["nome"])
 
     def confirmar_totp(self, usuario_id, codigo, hash_da_sessao=None):
@@ -582,6 +607,9 @@ class Autenticacao(object):
         passo = passo_do_codigo(self.cofre.decifrar(alvo["totp_cifrado"]), codigo,
                                 alvo["totp_ultimo_passo"])
         if passo is None:
+            # [REV-050] The wrong code is recorded, like the wrong password.
+            self._registrar(alvo["nome"], "segundo fator ligado", "recusado",
+                            detalhe="codigo errado")
             raise ValueError("Codigo errado.")
         with closing(self._conn()) as conn:
             conn.execute("UPDATE painel_usuarios SET totp_ligado = 1, totp_ultimo_passo = ?, "

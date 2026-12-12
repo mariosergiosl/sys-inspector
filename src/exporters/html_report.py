@@ -840,6 +840,12 @@ def _get_details_html(node, mounts, tree=None):
     html = "<div class='det-grid'><div><table class='ctx-tbl'>"
     html += f"<tr><td class='ctx-lbl'>Full Command:</td><td class='ctx-val'>{_esc(node.cmd)}</td></tr>"
     html += f"<tr><td class='ctx-lbl'>MD5:</td><td class='ctx-val'>{_esc(node.md5)}</td></tr>"
+    # [REV-002] Fields the server rejected because the capture carried another type.
+    invalidos = getattr(node, "invalid_fields", None)
+    if invalidos:
+        html += ("<tr><td class='ctx-lbl'>Invalid in capture:</td>"
+                 f"<td class='ctx-val' style='color:var(--red)'>{_esc(', '.join(invalidos))}"
+                 "</td></tr>")
 
     user_display = f"{_esc(node.username)} ({node.uid})"
     login_user = getattr(node, 'loginuser', None)
@@ -1378,6 +1384,10 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
     def walk(node, level, is_adopted=False):
         nonlocal rows_html
 
+        # [REV-001] PID and PPID go into attributes and onclick handlers without
+        # escaping: they must be integers here, whatever the capture carried.
+        node.pid = int(node.pid)
+        node.ppid = int(node.ppid)
         children = [n for pid, n in tree.nodes.items() if n.ppid == node.pid]
 
         if node.pid == 1 and system_root:

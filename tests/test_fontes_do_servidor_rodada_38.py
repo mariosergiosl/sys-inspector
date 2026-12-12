@@ -71,7 +71,7 @@ def test_tela_diz_que_o_timer_atualiza_todo_dia_e_os_comandos_para_ja(tmp_path):
     from src.core import i18n
     fv = vulndb.Fontes(str(tmp_path / "vuln"))
     cmd = "sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml"
-    html = srv.corpo_da_tela_das_fontes(fv, None, hosts=HOSTS)
+    html = srv.corpo_da_tela_das_fontes(fv, None, hosts=HOSTS, estado_timer="enabled")
     assert "atualiza" + chr(0xE7) + chr(0xE3) + "o di" + chr(0xE1) + "ria agendada" in html
     assert "sys-inspector-feeds.timer" in html
     assert "<code>" + cmd + " --vuln-baixar hosts --controles-baixar</code>" in html
@@ -79,7 +79,7 @@ def test_tela_diz_que_o_timer_atualiza_todo_dia_e_os_comandos_para_ja(tmp_path):
     anterior = i18n.atual()
     i18n.definir(i18n.EN)
     try:
-        en = srv.corpo_da_tela_das_fontes(fv, None, hosts=HOSTS)
+        en = srv.corpo_da_tela_das_fontes(fv, None, hosts=HOSTS, estado_timer="enabled")
     finally:
         i18n.definir(anterior)
     assert "The server already has a daily update scheduled through sys-inspector-feeds.timer" in en

@@ -96,8 +96,13 @@ class IngestQueue(object):
             """)
             # The digest identifies the capture: two deliveries of the same capture cannot
             # become two pieces of evidence.
-            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_digest "
-                         "ON ingest_queue(digest) WHERE digest IS NOT NULL")
+            # [REV-006] Unique per agent. The digest comes from the agent, so with a
+            # global index one agent could send a capture carrying the digest of
+            # another agent's capture still on its way, and the real one was then
+            # taken as a duplicate and lost. The global index goes away on upgrade.
+            conn.execute("DROP INDEX IF EXISTS idx_queue_digest")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_agent_digest "
+                         "ON ingest_queue(agent_uuid, digest) WHERE digest IS NOT NULL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_queue_status "
                          "ON ingest_queue(status, priority, received_at)")
             conn.commit()

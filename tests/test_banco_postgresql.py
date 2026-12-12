@@ -185,7 +185,7 @@ def _cenario(destino, estado, relogio):
     db.set_capabilities("a1", {"bcc": True, "gcc": False})
     s["capacidades"] = db.get_capabilities()
     s["capacidades_a1"] = db.get_capabilities("a1")
-    s["digests"] = db.digests_present(["d01", "d03", "zz"])
+    s["digests"] = db.digests_present(["d01", "d03", "zz"], "a1")
     s["historico"] = db.get_history(1800000000, 1800100000)
     s["historico_a1"] = db.get_history(1800000000, 1800100000, "a1")
     s["calendario"] = db.get_calendar_rows(1800003000, 1800100000)
@@ -227,7 +227,7 @@ def _cenario(destino, estado, relogio):
     s["eventos"] = [ev.add(eventos), ev.add(eventos)]
     s["linha_do_tempo"] = ev.timeline(limit=10)
     s["linha_do_tempo_a1"] = ev.timeline(1800000000, 1800000102, "a1")
-    s["por_dia"] = ev.daily_rows(1800000000, 1800100000)
+    s["por_dia"] = list(ev.daily_rows(1800000000, 1800100000))
     s["eventos_stats"] = ev.stats()
 
     reg = ExecutionLedger(destino)

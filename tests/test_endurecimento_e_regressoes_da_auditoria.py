@@ -73,7 +73,7 @@ def test_bashrc_limpo_nao_gera_achado_alem_do_inventario(monkeypatch, tmp_path):
     monkeypatch.setattr(P, "_is_recent", lambda m: False)
     achados = P._collect_user_shell_init()
     assert [a.severity for a in achados] == [SEV_INFO]
-    assert achados[0].title == "Shell startup files inventoried"
+    assert achados[0].title == "Arquivos de inicializacao do shell inventariados"
 
 
 def test_bashrc_alterado_agora_e_dito_como_medium(monkeypatch, tmp_path):
@@ -87,7 +87,7 @@ def test_bashrc_alterado_agora_e_dito_como_medium(monkeypatch, tmp_path):
                         lambda c: {"path": c, "world_writable": False})
     monkeypatch.setattr(P, "_is_recent", lambda m: True)
     alterados = [a for a in P._collect_user_shell_init()
-                 if "recently modified" in a.title]
+                 if "modificado recentemente" in a.title]
     assert [a.severity for a in alterados] == [SEV_MEDIUM]
 
 
@@ -114,7 +114,7 @@ def test_sudoers_sem_leitura_nao_conta_como_conferido(monkeypatch, tmp_path):
     monkeypatch.setattr(P.os, "access", lambda c, m: False)
     monkeypatch.setattr(P, "_read_text", lambda c, limit=8192: "")
     monkeypatch.setattr(P, "_stat_info", lambda c: {"path": c})
-    inv = [a for a in P._collect_sudoers() if a.title.endswith("inventoried")]
+    inv = [a for a in P._collect_sudoers() if a.title.endswith("inventariadas")]
     assert inv[0].evidence["unreadable"] == ["/etc/sudoers"]
     assert inv[0].evidence["count"] == 0
     assert "NOT checked" in inv[0].description
@@ -620,6 +620,8 @@ def test_duas_rodadas_de_cenario_no_mesmo_segundo_tem_logs_distintos(tmp_path,
 
         def __init__(self):
             self.shutdown_event = threading.Event()
+            # REV-005: the scenario runs only where the agent allows it.
+            self.config = {"daemon": {"allow_scenarios": True}}
 
         def _limpar_logs_de_chaos_antigos(self):
             pass

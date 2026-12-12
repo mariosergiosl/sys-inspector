@@ -145,7 +145,15 @@ schedule_cleanup() {
 #=======================================================================================
 plant_static_persistence() {
     echo "--- Planting static persistence artifacts ---"
-    mkdir -p "${MARK}"
+    # [REV-023] The marker path is fixed (the cleanup of a later run needs it), so it
+    # is taken only when it is ours: a link, or a folder another user created first,
+    # would let that user swap the implant this script writes and runs as root.
+    if [ -L "${MARK}" ] || { [ -e "${MARK}" ] && [ "$(stat -c %u "${MARK}")" != "$(id -u)" ]; }; then
+        echo "Refusing ${MARK}: it is a link or belongs to another user" >&2
+        return 1
+    fi
+    mkdir -p -m 0700 "${MARK}"
+    chmod 0700 "${MARK}"
 
     printf '#!/bin/bash\nsleep 3600\n' > "${MARK}/implant.sh"
     chmod +x "${MARK}/implant.sh"

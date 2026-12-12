@@ -143,9 +143,8 @@ Requires:       python3-bcc
 Requires:       kernel-devel
 %endif
 Requires:       binutils
-%if 0%{?suse_version}
-Recommends:     %{name}-scenarios = %{version}-%{release}
-%endif
+# [REV-005] No Recommends on the scenarios package: zypper installs
+# recommendations by default, and the scenario is for lab hosts only.
 
 %description agent
 Collection side of Sys-Inspector: attaches eBPF probes and captures process,

@@ -90,8 +90,28 @@ def _ler_mapas(pid):
     return regioes
 
 
-def _gerador_de_codigo(cmd):
-    alvo = (cmd or "").lower()
+def _gerador_de_codigo(cmd, pid=None):
+    """
+    Whether the process is a program that generates code at run time.
+
+    [REV-042] The recorded command may be the short name ("sys-inspector" for a
+    Python program started by a script with #!/usr/bin/python3), so the executable
+    (/proc/PID/exe) and the full command line count too. Only what the kernel
+    reports is read; a process name alone does not exempt anything.
+    """
+    alvos = [(cmd or "")]
+    if pid is not None:
+        try:
+            alvos.append(os.path.basename(os.readlink("/proc/%d/exe" % int(pid))))
+        except (OSError, ValueError):
+            pass
+        try:
+            with open("/proc/%d/cmdline" % int(pid), "rb") as fh:
+                argv0 = fh.read(4096).split(b"\0")[0]
+            alvos.append(os.path.basename(argv0.decode("utf-8", "replace")))
+        except (OSError, ValueError):
+            pass
+    alvo = " ".join(alvos).lower()
     return any(nome in alvo for nome in GERADORES_DE_CODIGO)
 
 
@@ -194,7 +214,10 @@ def find_foreign_libraries(pid):
             continue
         vistos.add(caminho)
 
-        item = {"path": caminho, "world_writable": False, "uid": None}
+        # [REV-009] The mapped object itself, reached through map_files: the
+        # name on disk may already point somewhere else.
+        item = {"path": caminho, "world_writable": False, "uid": None,
+                "map_file": "%s/%d/map_files/%s-%s" % (PROC, pid, r["start"], r["end"])}
         try:
             st = os.stat(caminho)
             item["uid"] = st.st_uid
@@ -237,7 +260,7 @@ def collect_memory_forensics(processos, acquirer=None):
         except Exception:
             regioes = []
         if regioes:
-            interpretador = _gerador_de_codigo(cmd)
+            interpretador = _gerador_de_codigo(cmd, pid)
             total = sum(r["size"] for r in regioes)
 
             # [C-043] The LARGEST region is the one acquired. It is not an arbitrary
@@ -317,7 +340,8 @@ def collect_memory_forensics(processos, acquirer=None):
             custodia_arq = {"level": CUSTODY_METADATA}
             if acquirer is not None:
                 try:
-                    custodia_arq = acquirer.acquire_file(lastro["path"])
+                    custodia_arq = acquirer.acquire_file(
+                        lastro["path"], inode=lastro.get("disk_inode"))
                 except Exception as exc:
                     LOG.error("[MEM] Aquisicao de %s falhou: %s",
                               lastro["path"], exc)
@@ -389,7 +413,8 @@ def collect_memory_forensics(processos, acquirer=None):
             alvo_lib = arriscadas[0].get("path")
             if acquirer is not None and alvo_lib:
                 try:
-                    custodia_lib = acquirer.acquire_file(alvo_lib)
+                    custodia_lib = acquirer.acquire_file(
+                        alvo_lib, abrir=arriscadas[0].get("map_file"))
                 except Exception as exc:
                     LOG.error("[MEM] Aquisicao de %s falhou: %s", alvo_lib, exc)
             achados.append(Finding(

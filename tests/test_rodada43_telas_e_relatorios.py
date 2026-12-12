@@ -167,7 +167,9 @@ def test_tela_conformidade_consolidada(em_ingles):
     pagina = sc.corpo_da_conformidade_geral(agentes, rodadas, pedidos)
     assert vazamentos(pagina) == [], vazamentos(pagina)
     assert "1 host(s) with an evaluation, 2 without an evaluation, 1 with the last request failed." in pagina
-    assert ">8<" in pagina and "href='/conformidade/u3'" in pagina
+    # Since REV-038 the failed-rules cell also shows how many rules were evaluated
+    # (fail 7 + error 1 + pass 90 = 98), so "0" no longer looks like a clean host.
+    assert ">8 of 98 evaluated<" in pagina and "href='/conformidade/u3'" in pagina
     assert "oscap" in pagina and "failed" in pagina
 
 

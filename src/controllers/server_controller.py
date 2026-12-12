@@ -39,6 +39,8 @@ from src.exporters.html_report import generate_report
 from src.exporters.web_assets import JS_COLUNAS_AJUSTAVEIS
 from src.exporters import estilo_comum
 from src.collectors.process_tree import ProcessTree, ProcessNode
+from src.core.entrada_do_agente import (reconstruir_arvore, sanear_resumo_achados,
+                                        real_tolerante)
 from src.core.crypto import load_private_key, decrypt_data
 from src.core.ingest import IngestQueue, process_batch
 from src.core.custody import (conferir_na_ingestao, conferir_serie, conferir_assinatura,
@@ -463,7 +465,56 @@ AVISOS_DA_ACAO = {
     "sugestoes": ("Sugestoes dispensadas.", "#6bcB77"),
     "retencao": ("Retencao: pedido aplicado; ver o resultado no log do "
                  "servidor e os numeros abaixo.", "#6bcB77"),
+    # [REV-052] An action asked with an expired session comes back from the login.
+    "repetir": ("A sessao tinha vencido e o pedido nao foi executado: repita a acao.",
+                "#ffd166"),
+    # [REV-044] A filled field failed validation: nothing was written.
+    "etiquetas_invalidas": ("Etiquetas recusadas: um campo preenchido tem caracteres nao "
+                            "aceitos. Nada foi gravado; os valores anteriores continuam.",
+                            "#ff4d4d"),
+    "escalada_invalida": ("Ajustes recusados: um campo preenchido esta fora da faixa "
+                          "aceita. Nada foi gravado; os valores anteriores continuam.",
+                          "#ff4d4d"),
 }
+
+# [REV-052] Screen each action is fired from, so the login can send the operator
+# back there instead of repeating the action as a GET (refused with 405). "{id}"
+# is the last part of the action path, used only when it is a valid identifier.
+ORIGEM_DA_ACAO = (('/cmd/', '/agent/{id}'), ('/cmdcadencia/', '/agent/{id}'),
+                  ('/cmdescalada/', '/ocioso/{id}'), ('/cmdsugestoes/', '/ocioso/{id}'),
+                  ('/cmdcancel/', '/log'), ('/cmdclear/', '/log'), ('/priority/', '/queue'),
+                  ('/cmdretencao', '/retencao'), ('/cmdetiquetas/', '/'))
+
+
+def cenario_liberado(db, agent_uuid):
+    """
+    [REV-005] Whether the panel offers the test scenario for this agent. Only an
+    agent that declares scenarios_allowed: false loses the button; an older agent,
+    which does not declare it, keeps it (the agent itself has the last word).
+    """
+    try:
+        caps = (db.get_capabilities() or {}).get(agent_uuid) or {}
+    except Exception:
+        return True
+    return caps.get("scenarios_allowed") is not False
+
+
+def volta_depois_do_login(caminho):
+    """
+    [REV-052] Destination after the login. A screen comes back as it was; an
+    action path becomes the screen it is fired from, with the notice to repeat it.
+    """
+    rota = str(caminho or "/").split("?")[0]
+    if not rota.startswith(ACOES_DO_PAINEL):
+        return caminho
+    for prefixo, origem in ORIGEM_DA_ACAO:
+        if rota.startswith(prefixo):
+            alvo = rota.rstrip("/").split("/")[-1]
+            if "{id}" in origem:
+                origem = origem.replace("{id}", alvo) if id_valido(alvo) else "/"
+            return origem + "?aviso=repetir"
+    return "/?aviso=repetir"
+
 
 # Accepted range and default value of the test scenario duration, in seconds.
 # 90 s by decision of 2026-11-23: the scenario takes ~20 s to set up, the
@@ -1572,7 +1623,11 @@ def corpo_da_conformidade_geral(agentes, rodadas, pedidos):
             if resumo.get("perfil_pedido"):
                 perfil += ("<div style='color:#949494;font-size:10px'>%s</div>"
                            % _esc(t("no lugar de %s, ausente no conteudo do host") % resumo["perfil_pedido"]))
-            celula_falhas = str(falhas)
+            # [REV-038] "0" alone looked the same for 3 rules and for hundreds:
+            # the cell also says how many rules were evaluated.
+            avaliadas = sum(int(v or 0) for k, v in contagem.items()
+                            if k not in ("notselected", "notapplicable", "notchecked"))
+            celula_falhas = t("%d de %d avaliadas") % (falhas, avaliadas)
         else:
             sem += 1
             datas = ("<td colspan='4' style='color:#949494;font-size:11px'>%s</td>"
@@ -1589,7 +1644,7 @@ def corpo_da_conformidade_geral(agentes, rodadas, pedidos):
             situacao = "<span style='color:#949494'>%s</span>" % _esc(t("nenhum pedido"))
         # Without evaluation, the "nenhuma avaliacao" cell covers date, profile and failures (D-020).
         meio = datas if perfil is None else ("%s<td>%s</td><td style='text-align:right'>%s</td>"
-                                             % (datas, perfil, celula_falhas))
+                                             % (datas, perfil, _esc(celula_falhas)))
         linhas += ("<tr class='item'>%s<td style='text-align:right'>%d</td>%s"
                    "<td class='si-quebra'>%s</td>"
                    "<td><a class='btn' href='/conformidade/%s'>%s</a></td></tr>"
@@ -2073,6 +2128,41 @@ TEXTO_DO_AGENDAMENTO = (
     "O servidor ja tem atualizacao diaria agendada pelo sys-inspector-feeds.timer "
     "(instalado e ligado pelo pacote do servidor)."
 )
+# [REV-031] The package enables the timer only on a new installation; an
+# upgrade keeps it as it was. The screen says what it measured.
+TEXTO_DO_TIMER_DESLIGADO = (
+    "O sys-inspector-feeds.timer nao esta ligado neste servidor (estado: %s): as bases nao "
+    "se atualizam sozinhas. Para ligar: sudo systemctl enable --now sys-inspector-feeds.timer"
+)
+TEXTO_DO_TIMER_NAO_MEDIDO = (
+    "Nao foi possivel consultar o sys-inspector-feeds.timer; confira com: "
+    "systemctl is-enabled sys-inspector-feeds.timer"
+)
+
+
+def estado_do_timer_das_fontes():
+    """
+    [REV-031] Output of `systemctl is-enabled sys-inspector-feeds.timer`
+    ("enabled", "disabled", "not-found", ...), or None when it could not be asked.
+    """
+    import subprocess
+    try:
+        saida = subprocess.run(["systemctl", "is-enabled", "sys-inspector-feeds.timer"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    estado = saida.decode("ascii", "replace").strip().splitlines()
+    return estado[0][:40] if estado else None
+
+
+def _texto_do_timer(estado):
+    """Line of the Fontes screen for the measured timer state."""
+    if estado is None:
+        return t(TEXTO_DO_TIMER_NAO_MEDIDO)
+    if estado in ("enabled", "enabled-runtime", "static", "alias", "indirect"):
+        return t(TEXTO_DO_AGENDAMENTO)
+    return t(TEXTO_DO_TIMER_DESLIGADO) % estado
 
 
 TEXTO_DA_TELA_DAS_FONTES = (
@@ -2129,7 +2219,7 @@ def _produtos_da_tela(fontes_vuln, hosts):
 
 
 def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminho=False,
-                             hosts=None):
+                             hosts=None, estado_timer=False):
     """
     HTML body of the /fontes screen: each base kept on the server (type, items,
     content date, when it was obtained and how many days ago, SHA-256, origin and
@@ -2139,6 +2229,8 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
     """
     from src.core import controls, vulndb
     agora = time.time() if agora is None else agora
+    if estado_timer is False:
+        estado_timer = estado_do_timer_das_fontes()
     cab = ("<thead><tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th>"
            "<th>SHA-256</th><th>Origem</th><th>Atribuicao</th></tr></thead>")
     partes = ["<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>%s</div>"
@@ -2147,7 +2239,7 @@ def corpo_da_tela_das_fontes(fontes_vuln, fontes_ctl, agora=None, mostrar_caminh
               "<div style='color:#a0a0a0;font-size:12px;margin-bottom:12px'>%s<br>%s "
               "<code>%s --vuln-baixar hosts --controles-baixar</code><br>%s <code>%s "
               "--controles-baixar</code></div>"
-              % (_esc(t(TEXTO_DO_AGENDAMENTO)),
+              % (_esc(_texto_do_timer(estado_timer)),
                  _esc(t("Para atualizar ja, vulnerabilidades e controles:")),
                  _esc(COMANDO_DO_SERVIDOR), _esc(t("Somente controles:")),
                  _esc(COMANDO_DO_SERVIDOR))]
@@ -2785,24 +2877,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         Converts JSON 'processes' dict back into a ProcessTree object.
         Needed to view Agent reports on the Server.
         """
-        tree = ProcessTree()
-        raw_procs = json_data.get('processes', {})
-
-        for pid, pdata in raw_procs.items():
-            node = ProcessNode(
-                int(pid),
-                int(pdata.get('ppid', 0)),
-                pdata.get('cmd', '?'),
-                int(pdata.get('uid', 0)),
-                pdata.get('prio', 120),
-                pdata.get('loginuid', None)
-            )
-            for k, v in pdata.items():
-                if k == 'open_files': v = set(v)
-                if k == 'connections': v = set(v)
-                if hasattr(node, k):
-                    setattr(node, k, v)
-            tree.nodes[int(pid)] = node
+        # [REV-001, REV-002] Each known field keeps the type of its initial value;
+        # the PID comes only from the dictionary key. Until 2026-12-12 any field
+        # with a matching attribute was copied as sent, so a text "pid" became
+        # script in the report and a text "rss" stopped the whole report.
+        tree = reconstruir_arvore(json_data, ProcessTree, ProcessNode)
+        for node in tree.nodes.values():
+            if not isinstance(getattr(node, "connections", None), set):
+                try:
+                    node.connections = set(node.connections or [])
+                except TypeError:
+                    node.connections = set()
+            if getattr(node, "invalid_fields", None):
+                logging.getLogger("SysInspector.Server").warning(
+                    "[CAPTURE] PID %s carried fields of the wrong type: %s",
+                    node.pid, ", ".join(node.invalid_fields))
         return tree
 
     # [C-184] Access name by the route that decrypted the capture.
@@ -2875,6 +2964,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         Returns (None, None, None, []) without a capture and (None, None, None,
         history) when decryption fails.
         """
+        # [REV-029] Why there is no data, for _responde_sem_captura. Until
+        # 2026-12-12 every case showed "no capture received yet", even a capture
+        # that exists and failed to decrypt or to render.
+        self._falha_da_captura = None
         historico = controller.db.get_history(0, time.time(),
                                               agent_filter=agent_uuid)
         if not historico:
@@ -2884,13 +2977,28 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if captura_pedida:
             escolhido = next((s for s in historico
                               if str(s.get("id")) == str(captura_pedida)), None)
+            if escolhido is None:
+                # A capture of another host, or one that does not exist: never
+                # fall back to the latest one, which would show other content
+                # under the number the analyst asked for.
+                self._falha_da_captura = (404, "A captura pedida nao existe para este host.")
+                return None, None, None, historico
         escolhido = escolhido or historico[0]
 
         # get_snapshot_details returns the encrypted bundle; decrypt it.
         data = controller.decrypt(
             controller.db.get_snapshot_details(escolhido["id"]))
         if not data:
-            return None, None, None, historico
+            meta = controller.db.get_capture_meta(escolhido["id"]) or {}
+            if meta.get("purged_at"):
+                self._falha_da_captura = (
+                    410, "A captura foi expurgada: o conteudo saiu do banco, e a linha e o "
+                         "resumo continuam na cadeia de custodia.")
+            else:
+                self._falha_da_captura = (
+                    500, "A captura existe, mas nao pode ser decifrada com a chave deste "
+                         "servidor. O motivo esta no log do servidor.")
+            return None, None, escolhido, historico
         # [C-184] Records the access before building the page, and carries the
         # check to the Collection and Custody tab (the current access is included).
         self._registrar_acesso(controller, agent_uuid, escolhido["id"])
@@ -2978,8 +3086,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                             suffix=".html")
         os.close(fd)
         try:
-            generate_report(data, tree, tmp_filename, __version__,
-                            detalhe_so_com_sinal=not detalhe_completo)
+            gerado = generate_report(data, tree, tmp_filename, __version__,
+                                     detalhe_so_com_sinal=not detalhe_completo)
             with open(tmp_filename, "r", encoding="utf-8") as fh:
                 html_content = fh.read()
         finally:
@@ -2987,8 +3095,36 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 os.remove(tmp_filename)
             except OSError:
                 pass
+        if gerado is False or not html_content:
+            # [REV-029] The capture exists and was decrypted; the report failed.
+            controller.logger.error("[REPORT] Capture %s of %s: report not generated",
+                                    escolhido.get("id"), agent_uuid)
+            self._falha_da_captura = (
+                500, "A captura existe, mas o relatorio dela nao pode ser gerado. O motivo "
+                     "esta no log do servidor.")
+            return None, escolhido, historico
 
         return html_content, escolhido, historico
+
+    def _serve_sair(self):
+        """[REV-004] GET /logout: says the session is still open and offers the button."""
+        corpo = ("<p style='color:#ccc;font-size:14px'>%s</p>"
+                 "<form method='post' action='/logout'><button type='submit' "
+                 "style='background:#ff8c42;color:#111;border:0;padding:6px 14px;"
+                 "border-radius:3px;cursor:pointer'>%s</button></form>"
+                 % (_esc(t("A sessao continua aberta: a saida e pelo botao abaixo, ou pelo "
+                           "botao Sair da tela Conta.")), _esc(t("Sair"))))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Sair"), corpo).encode("utf-8"))
+
+    def _responde_sem_captura(self):
+        """
+        [REV-029] Error page of the capture routes, with the reason recorded by
+        _dados_da_captura or _laudo_de; without one, the agent has no capture.
+        """
+        status, texto = (getattr(self, "_falha_da_captura", None)
+                         or (404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda."))
+        self._responde_erro(status, texto)
 
     def _navegacao_de_capturas(self, agent_uuid, escolhido, historico):
         """
@@ -3079,6 +3215,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         controller = self.server.controller
+        # [REV-029] One handler serves every request of a kept-alive connection:
+        # the reason of a previous request must not leak into this one.
+        self._falha_da_captura = None
         definir_idioma(idioma_do_pedido(self.path, self.headers,
                                         getattr(controller, "config", None)))
 
@@ -3182,10 +3321,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # --- DASHBOARD ---
             self._serve_dashboard(controller.db, controller.commands)
 
-        elif self.path.startswith('/log'):
-            # startswith, and not equality, because the screen accepts ?agent=<uuid>
-            # coming from the command queue badge on the Manager.
+        elif rota == '/log':
+            # [REV-004] Exact route; the query (?agent=<uuid> from the command queue
+            # badge) is read by the screen. With startswith, GET /logout opened this
+            # screen and the session stayed open.
             self._serve_command_log(controller)
+
+        elif rota == '/logout':
+            # [REV-004] Typing /logout in the address bar used to keep the session
+            # open. Leaving changes state, so it is a POST from this page.
+            self._serve_sair()
 
         elif self.path.startswith('/cmdcancel/'):
             # /cmdcancel/<id>[?agent=<uuid>]: cancels ONE waiting request.
@@ -3242,7 +3387,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        elif self.path.startswith('/timeline'):
+        elif rota == '/timeline':
             self._serve_timeline(controller)
 
         elif self.path.split('?')[0] == '/cenarios':
@@ -3524,7 +3669,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 controller, agent_uuid, captura_pedida)
 
             if not html_content or not escolhido:
-                self._responde_erro(404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda.")
+                self._responde_sem_captura()
                 return
 
             # File name: host and instant of the COLLECTION, not of the download. Whoever
@@ -3728,10 +3873,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
                             "executa no proximo check-in (ate ~1 ciclo)")
-                    + _acao("chaos", "&#9760;",
-                            "APENAS LAB: cenario de teste por %ds, depois captura"
-                            % duracao_do_cenario_para(controller.config,
-                                                      agent_uuid))
+                    + (_acao("chaos", "&#9760;",
+                             "APENAS LAB: cenario de teste por %ds, depois captura"
+                             % duracao_do_cenario_para(controller.config,
+                                                       agent_uuid))
+                       if cenario_liberado(controller.db, agent_uuid) else
+                       # [REV-005] The agent declared the scenario off: the
+                       # button stays visible, dimmed, saying why.
+                       "<span title=\"%s\" style=\"color:#999;padding:2px 3px;margin-left:3px;"
+                       "font-size:17px;cursor:not-allowed\">&#9760;</span>"
+                       % _esc(t("Cenario de teste desligado neste agente "
+                                "(daemon.allow_scenarios: false no config.yaml do agente)")))
                     + aviso_de_versao_do_agente(
                         controller.db.versao_do_coletor(escolhido.get("id")))
                     + _acao("restart", "&#128260;", "Restart the agent (queued)")
@@ -3783,7 +3935,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self.wfile.write(html_content.encode('utf-8'))
                 return
 
-            self._responde_erro(404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda.")
+            self._responde_sem_captura()
 
         else:
             self._responde_erro(404, "Pagina nao encontrada.")
@@ -4044,7 +4196,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 pedidos = data.get("confirm_digests") or []
                 if pedidos:
                     resposta["stored_digests"] = controller.db.digests_present(
-                        pedidos[:500])
+                        pedidos[:500], agent_uuid)
                 # Host identity also arrives at check-in, so an idle
                 # agent keeps showing correctly in the hosts list.
                 host = data.get('host') or {}
@@ -4510,7 +4662,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "<td style='width:70px'>%s</td>"
                        "<td style='width:70px'>%s</td></tr>"
                        % (c["id"], _fmt_ts(c["timestamp"]), idade, abre,
-                          round(c.get("cpu_avg") or 0, 1),
+                          round(real_tolerante(c.get("cpu_avg")), 1),
                           _selo_risco(c.get("alert_score")), botao, baixar))
 
         limite = ""
@@ -4569,6 +4721,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         linhas = controller.db.get_custody_rows(agent_uuid)
         registros = [l["custody"] for l in linhas if l["custody"]]
         ok, problemas = conferir_serie(registros)
+        from src.core.custody import inicio_da_serie
+        inicio = inicio_da_serie(registros)
         chave = controller.chaves.chave(agent_uuid)
         vivas = dict((l["id"], conferencia_viva(l["custody"], chave, l["check"]))
                      for l in linhas if l["custody"])
@@ -4606,6 +4760,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                lapides, arquivadas, _esc(", ".join(arquivos_frios) or "nenhum"),
                sem_custodia, len(conferidas), len(com_problema),
                _resumo_valor_probatorio(chave, vivas, controller.tsa)))
+        if inicio:
+            resumo += "<p style='color:#bbb'>%s</p>" % _esc(inicio)
         if problemas:
             resumo += ("<div style='color:#ff4d4d'>Rupturas na serie:<ul>%s"
                        "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
@@ -4731,8 +4887,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         data, tree, escolhido, _hist = self._dados_da_captura(
             controller, agent_uuid, captura_pedida)
         if data is None:
-            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
-                                "captura recebida dele ainda.")
+            self._responde_sem_captura()
             return
         link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
         # [AUD-215] Recommendations and cautions come from the detections catalogue:
@@ -4753,8 +4908,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         data, _tree, escolhido, _hist = self._dados_da_captura(
             controller, agent_uuid, captura_pedida)
         if data is None:
-            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
-                                "captura recebida dele ainda.")
+            self._responde_sem_captura()
             return
         ident = int(escolhido.get("id"))
         html = gerar_pagina_pacotes(data, __version__, agent_uuid, ident,
@@ -4780,8 +4934,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return
         historico = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
         if not historico:
-            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
-                                "captura recebida dele ainda.")
+            self._responde_sem_captura()
             return
         pedida = (args.get("capture") or [None])[0]
         escolhido = historico[0]
@@ -4827,8 +4980,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         args = urlparse.parse_qs(urlparse.urlparse(self.path).query)
         historico = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
         if not historico:
-            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
-                                "captura recebida dele ainda.")
+            self._responde_sem_captura()
             return
         pedida = (args.get("capture") or [None])[0]
         escolhido = historico[0]
@@ -4872,8 +5024,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         data, _tree, escolhido, _hist = self._dados_da_captura(
             controller, agent_uuid, captura_pedida)
         if data is None:
-            self._responde_erro(404, "Agente nao encontrado, ou nenhuma "
-                                "captura recebida dele ainda.")
+            self._responde_sem_captura()
             return
         link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
         dados = gerar_visao_tres_camadas(data, __version__,
@@ -5139,11 +5290,22 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
     def _grava_etiquetas(self, controller, agent_uuid):
         """Writes the form tags and goes back to the Hosts screen."""
-        from src.core.etiquetas import validar
-        etiquetas = validar(self._ler_formulario())
+        from src.core.etiquetas import campos_recusados, validar
+        campos = self._ler_formulario()
+        etiquetas = validar(campos)
         if not any(a.get("uuid") == agent_uuid for a in (controller.db.get_agents() or [])):
             # [AUD-167] Does not write a tag of a nonexistent agent.
             self._responde_erro(404, "Agente nao encontrado.")
+            return
+        recusados = campos_recusados(campos)
+        if recusados:
+            # [REV-044] A filled field that fails validation refuses the form:
+            # writing the rest erased the previous value and said it was saved.
+            controller.logger.warning("[LABELS] %s: form refused, invalid fields %s",
+                                      agent_uuid, ", ".join(recusados))
+            self.send_response(302)
+            self.send_header("Location", "/etiquetas/%s?aviso=etiquetas_invalidas" % agent_uuid)
+            self.end_headers()
             return
         ok = controller.db.set_agent_labels(agent_uuid, etiquetas,
                                             quem=self._usuario_do_pedido(controller))
@@ -5161,6 +5323,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if controller.db.clear_suggestions(agent_uuid):
                 aviso = "sugestoes"
         else:
+            from src.core.heartbeat import ajustes_recusados
+            recusados = ajustes_recusados(campos)
+            if recusados:
+                # [REV-044] Same rule as the labels: nothing is written, and the
+                # previous values stay, when a filled field is out of range.
+                controller.logger.warning("[ESCALATION] %s: form refused, invalid fields %s",
+                                          agent_uuid, ", ".join(recusados))
+                self.send_response(302)
+                self.send_header("Location", "/ocioso/%s?aviso=escalada_invalida" % agent_uuid)
+                self.end_headers()
+                return
             ajustes = validar_ajustes(campos)
             if controller.db.set_agent_settings(agent_uuid, ajustes,
                                                 quem=self._usuario_do_pedido(controller)):
@@ -6092,6 +6265,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """
         stats = controller.queue.stats()
         agentes = controller.db.get_fleet_status() or []
+        # [2026-12-12] The common requests (capture now, cadence, priority) are
+        # here too, but only for a profile that may make them; test scenario and
+        # restart stay on the host screen, behind their confirmation.
+        from src.core import autenticacao as aut_
+        perfil = (getattr(self, "principal", None) or {}).get("perfil")
+        pode_comandar = aut_.pode(perfil, aut_.COMANDAR)
 
         linhas = ""
         for a in agentes:
@@ -6100,10 +6279,22 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             prioridade = controller.queue.get_priority(uuid)
 
             botoes = ""
+            if pode_comandar:
+                botoes += ("<a href='/cmd/collect/%s' class='btn' title='%s' "
+                           "style='padding:3px 8px'>%s</a>"
+                           "<a href='/cadencia/%s' class='btn' title='%s' "
+                           "style='margin-left:4px;padding:3px 8px'>%s</a>"
+                           % (_esc(uuid), _esc(t("Pede uma captura agora; o agente executa no "
+                                                 "proximo check-in")),
+                              _esc(t("capturar agora")), _esc(uuid),
+                              _esc(t("Ver e mudar a cadencia de captura deste agente")),
+                              _esc(t("cadencia"))))
             for valor, rotulo, titulo in (
                     (10, "&#9650;", "Investigacao: atende este agente primeiro"),
                     (50, "&#9679;", "Padrao"),
                     (90, "&#9660;", "Baixa: atende depois dos demais")):
+                if not pode_comandar:
+                    break
                 ativo = ("background:#333;" if prioridade == valor else "")
                 botoes += ("<a href='/priority/%s/%s' title='%s' class='btn' "
                            "style='margin-left:4px;padding:3px 8px;%s'>%s</a>"
@@ -6165,7 +6356,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "<span style='margin-left:auto'>%s</span></div>%s"
                  "<table class='si-ordenavel'><thead><tr>"
                  "<th>Host</th><th>IP</th><th>ID</th>"
-                 "<th>Na fila</th><th>Prioridade</th><th class='si-sem-ordem'>Ordem</th></tr></thead>"
+                 "<th>Na fila</th><th>Prioridade</th><th class='si-sem-ordem'>Acoes</th></tr></thead>"
                  "<tbody>%s</tbody></table>"
                  % (ajuda, painel, linhas))
 
@@ -6407,7 +6598,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         agents = db.get_fleet_status()
 
         def _risk(item):
-            f = item.get('findings') or {}
+            # [REV-022] Counts only: one host with text here used to blank the panel.
+            f = sanear_resumo_achados(item.get('findings'))
             return (f.get('Critical', 0) * 1000 + f.get('High', 0) * 100
                     + f.get('Medium', 0) * 10 + f.get('Low', 0))
 

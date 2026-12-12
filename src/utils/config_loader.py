@@ -21,35 +21,23 @@ import os
 import sys
 import yaml
 
-# Default configuration structure to ensure the app runs even with minimal config
+# Default configuration structure to ensure the app runs even with minimal config.
+# [REV-013] Only keys that some code reads. general.mode has no default: the
+# snapshot mode it pointed to was removed, and a file without the mode now gets
+# a message asking for it instead of "Unknown mode: snapshot".
 DEFAULT_CONFIG = {
     "general": {
-        "mode": "snapshot",
         "log_level": "INFO"
     },
     "network": {
         "bind_address": "0.0.0.0",
         "bind_port": 8080
     },
-    "collection": {
-        "interval": 30
-    },
     "storage": {
         "type": "sqlite",
-        "sqlite_path": "data/sys_inspector.db",
-        "retention_days": 10,
-        "db_size_limit_bytes": 20971520  # 20MB Default
+        "sqlite_path": "data/sys_inspector.db"
     },
-    "features": {
-        "container_awareness": True,
-        "gpu_monitoring": False,
-        "security_inspection": True
-    },
-    "security": {
-        "encrypt_sensitive_data": False,
-        "key_file": "conf/secrets.key",
-        "anonymize_ips": False
-    }
+    "security": {}
 }
 
 

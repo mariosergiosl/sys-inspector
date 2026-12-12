@@ -14,6 +14,7 @@
 
 from src.core.i18n import t, traduzir_frase
 from src.exporters.html_report import _COR_PRIORIDADE, _esc, _pilula
+from src.core.entrada_do_agente import inteiro_tolerante
 
 ORDEM_PRIORIDADE = ("imediata", "alta", "planejar", "conferir")
 # [UX-024] CVEs shown per package before collapsing the rest: the kernel of
@@ -72,19 +73,28 @@ def linhas_do_inventario(bloco, vulns):
         vistos.add((nome, arch))
         versao = _valor(item, campos, "version")
         release = _valor(item, campos, "release")
-        u = uso.get(nome) or {}
+        # [REV-002] packages.in_use comes from the agent: a value of another type
+        # becomes empty instead of stopping the page.
+        u = uso.get(nome) if isinstance(uso, dict) else None
+        if not isinstance(u, dict):
+            u = {}
         linhas.append({
             "nome": nome, "versao": ("%s-%s" % (versao, release)) if release else versao,
             "arch": arch, "fornecedor": _valor(item, campos, "vendor"),
             "chave": _valor(item, campos, "sigkey"),
             "licenca": _valor(item, campos, "license"),
-            "pids": list(u.get("pids") or []), "n_proc": int(u.get("n") or 0),
-            "escuta": list(u.get("escuta") or []),
+            "pids": _lista(u.get("pids")), "n_proc": inteiro_tolerante(u.get("n")),
+            "escuta": _lista(u.get("escuta")),
             # Priority first, then the highest score (UX-024).
             "cves": sorted(cves.get(nome, []), key=lambda c: (
                 ORDEM_PRIORIDADE.index(c[1]) if c[1] in ORDEM_PRIORIDADE else 9,
                 -(c[2] if c[2] is not None else -1), c[0]))})
     return linhas
+
+
+def _lista(valor):
+    """List from an agent field; anything that is not a list or tuple becomes empty."""
+    return list(valor) if isinstance(valor, (list, tuple)) else []
 
 
 def _resumo(linhas, gerenciador):

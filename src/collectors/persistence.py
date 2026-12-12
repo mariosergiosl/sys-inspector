@@ -67,6 +67,36 @@ def _read_text(path, limit=MAX_READ_BYTES):
         return ""
 
 
+def _read_user_text(path, limit=MAX_READ_BYTES):
+    """
+    [REV-016] Text of a file inside a user folder, read as root: no symbolic link
+    followed, no FIFO opened, regular files only. None when it cannot be read
+    that way (the same reader as the accounts and keys detection).
+    """
+    from src.detections.contas_e_chaves import ler_arquivo_comum
+    return ler_arquivo_comum(path, limit)
+
+
+def _user_link_finding(user, path, technique):
+    """
+    [REV-016] A startup or key file of an account that is a symbolic link is a
+    signal by itself: it is recorded with its target and never followed, so the
+    agent does not read, as root, a file the user could not read.
+    """
+    try:
+        destino = os.readlink(path)
+    except OSError:
+        destino = "?"
+    return Finding(
+        title="Arquivo de %s e um link simbolico (nao seguido)" % user,
+        severity=SEV_LOW, source=SRC_PERSISTENCE, category="persistence",
+        target=path,
+        description=("A file in the account folder points to %s. The agent "
+                     "does not follow links in user folders." % destino),
+        evidence={"user": user, "link_target": destino},
+        technique=technique)
+
+
 def _stat_info(path):
     """
     Collects forensic metadata of the path: MAC times, owner and permissions.
@@ -325,7 +355,7 @@ def _collect_sudoers():
         severity, reasons = _escalate(meta, base=SEV_INFO)
         if unsafe:
             findings.append(_apply_provenance(Finding(
-                title="sudo/doas rule runs a command from an unsafe path",
+                title="Regra de sudo/doas executa comando de caminho inseguro",
                 severity=SEV_HIGH, source=SRC_PERSISTENCE,
                 category="persistence", target=path,
                 description=("A privilege rule lets a user run, as root, a "
@@ -336,7 +366,7 @@ def _collect_sudoers():
                 technique="T1548.003"), path))
         if livres:
             findings.append(_apply_provenance(Finding(
-                title="Passwordless sudo/doas rule without command restriction",
+                title="Regra de sudo/doas sem senha e sem restricao de comando",
                 severity=SEV_LOW, source=SRC_PERSISTENCE,
                 category="persistence", target=path,
                 description=("These rules grant root without a password for "
@@ -347,14 +377,14 @@ def _collect_sudoers():
                 technique="T1548.003"), path))
         if severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(_apply_provenance(Finding(
-                title="Privilege rule file with suspicious attributes",
+                title="Arquivo de regra de privilegio com atributos suspeitos",
                 severity=severity, source=SRC_PERSISTENCE,
                 category="persistence", target=path,
                 description="Flagged by: %s." % ", ".join(reasons),
                 evidence={"meta": meta}, technique="T1548.003"), path))
     if lidos:
         findings.append(Finding(
-            title="Privilege rules inventoried", severity=SEV_INFO,
+            title="Regras de privilegio inventariadas", severity=SEV_INFO,
             source=SRC_PERSISTENCE, category="persistence",
             target="/etc/sudoers, /etc/sudoers.d, doas.conf",
             description=("sudo and doas rule files read in this capture."
@@ -383,20 +413,28 @@ def _collect_user_shell_init():
             candidatos.append((usuario, os.path.join(home, nome)))
     lidos = 0
     for usuario, path in candidatos:
+        if usuario and os.path.islink(path):
+            findings.append(_user_link_finding(usuario, path, "T1546.004"))
+            continue
         if not os.path.isfile(path):
             continue
+        if usuario:
+            content = _read_user_text(path)
+            if content is None:
+                continue
+        else:
+            content = _read_text(path)
         lidos += 1
         meta = _stat_info(path)
-        content = _read_text(path)
         prefixos = UNSAFE_PREFIXES_USUARIO if usuario else UNSAFE_PREFIXES
         unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
                                   prefixos)
         severity, reasons = _escalate(meta, base=SEV_INFO,
                                       nome_oculto_esperado=bool(usuario))
-        dono = (" of %s" % usuario) if usuario else ""
         if unsafe:
             finding = Finding(
-                title="Shell startup file%s references an unsafe path" % dono,
+                title=(("Arquivo de inicializacao do shell de %s referencia caminho inseguro" % usuario)
+                       if usuario else "Arquivo de inicializacao do shell referencia caminho inseguro"),
                 severity=SEV_HIGH, source=SRC_PERSISTENCE,
                 category="persistence", target=path,
                 description=("A shell startup file runs content from a "
@@ -408,14 +446,15 @@ def _collect_user_shell_init():
                             else finding)
         elif severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
-                title="Shell startup file%s recently modified" % dono,
+                title=(("Arquivo de inicializacao do shell de %s modificado recentemente" % usuario)
+                       if usuario else "Arquivo de inicializacao do shell modificado recentemente"),
                 severity=severity, source=SRC_PERSISTENCE,
                 category="persistence", target=path,
                 description="Flagged by: %s." % ", ".join(reasons),
                 evidence={"meta": meta}, technique="T1546.004"))
     if lidos:
         findings.append(Finding(
-            title="Shell startup files inventoried", severity=SEV_INFO,
+            title="Arquivos de inicializacao do shell inventariados", severity=SEV_INFO,
             source=SRC_PERSISTENCE, category="persistence",
             target="~/.bashrc, ~/.profile, /etc/bashrc, zsh",
             description="Per-user and extra system shell startup files read.",
@@ -545,7 +584,7 @@ def _collect_immutable_files():
         atributos = entrada.rsplit(" (", 1)[-1].rstrip(")")
         meta = _stat_info(caminho)
         findings.append(Finding(
-            title="Immutable file in a writable directory",
+            title="Arquivo imutavel em diretorio gravavel",
             severity=SEV_HIGH,
             source=SRC_PERSISTENCE,
             category="persistence",
@@ -582,7 +621,7 @@ def _collect_ld_preload():
     meta = _stat_info(path)
     content = _read_text(path).strip()
     findings.append(Finding(
-        title="ld.so.preload is present",
+        title="ld.so.preload presente",
         severity=SEV_CRITICAL if content else SEV_HIGH,
         source=SRC_PERSISTENCE,
         category="persistence",
@@ -637,7 +676,7 @@ def _collect_systemd_units():
 
             if unsafe:
                 finding = Finding(
-                    title="systemd unit executes from an unsafe path",
+                    title="Unidade do systemd executa de caminho inseguro",
                     severity=SEV_CRITICAL,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -652,7 +691,7 @@ def _collect_systemd_units():
                 findings.append(_apply_provenance(finding, path))
             elif severity in (SEV_MEDIUM, SEV_HIGH):
                 findings.append(Finding(
-                    title="systemd unit with suspicious attributes",
+                    title="Unidade do systemd com atributos suspeitos",
                     severity=severity,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -664,7 +703,7 @@ def _collect_systemd_units():
 
     if total:
         findings.append(Finding(
-            title="Local systemd units inventoried",
+            title="Unidades locais do systemd inventariadas",
             severity=SEV_INFO,
             source=SRC_PERSISTENCE,
             category="persistence",
@@ -705,7 +744,7 @@ def _collect_cron():
 
             if unsafe:
                 finding = Finding(
-                    title="Scheduled task runs from an unsafe path",
+                    title="Tarefa agendada executa de caminho inseguro",
                     severity=SEV_CRITICAL,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -720,7 +759,7 @@ def _collect_cron():
                 findings.append(_apply_provenance(finding, path))
             elif severity in (SEV_MEDIUM, SEV_HIGH):
                 findings.append(Finding(
-                    title="Scheduled task with suspicious attributes",
+                    title="Tarefa agendada com atributos suspeitos",
                     severity=severity,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -732,7 +771,7 @@ def _collect_cron():
 
     if total:
         findings.append(Finding(
-            title="Scheduled tasks inventoried",
+            title="Tarefas agendadas inventariadas",
             severity=SEV_INFO,
             source=SRC_PERSISTENCE,
             category="persistence",
@@ -763,7 +802,7 @@ def _collect_startup_scripts():
 
         if unsafe:
             findings.append(Finding(
-                title="Startup script references an unsafe path",
+                title="Script de inicializacao referencia caminho inseguro",
                 severity=SEV_HIGH,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -775,7 +814,7 @@ def _collect_startup_scripts():
             ))
         elif severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
-                title="Startup script recently modified",
+                title="Script de inicializacao modificado recentemente",
                 severity=severity,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -807,7 +846,7 @@ def _collect_kernel_modules():
         severity, reasons = _escalate(meta, base=SEV_INFO)
         if severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
-                title="Kernel module autoload configuration changed",
+                title="Configuracao de carga automatica de modulo do kernel alterada",
                 severity=severity,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -837,7 +876,7 @@ def _collect_udev_rules():
             if unsafe or "RUN" in content:
                 severity = SEV_HIGH if unsafe else SEV_LOW
                 findings.append(Finding(
-                    title="udev rule executes a program",
+                    title="Regra do udev executa programa",
                     severity=severity,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -871,7 +910,7 @@ def _collect_pam_modules():
 
         if unsafe:
             findings.append(Finding(
-                title="PAM configuration references an unsafe path",
+                title="Configuracao do PAM referencia caminho inseguro",
                 severity=SEV_CRITICAL,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -884,7 +923,7 @@ def _collect_pam_modules():
             ))
         elif severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
-                title="PAM configuration recently modified",
+                title="Configuracao do PAM modificada recentemente",
                 severity=severity,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -921,11 +960,16 @@ def _collect_authorized_keys():
             continue
         for name in ("authorized_keys", "authorized_keys2"):
             path = os.path.join(home, ".ssh", name)
+            if os.path.islink(path):
+                findings.append(_user_link_finding(user, path, "T1098.004"))
+                continue
             if not os.path.isfile(path):
                 continue
 
+            content = _read_user_text(path)
+            if content is None:
+                continue
             meta = _stat_info(path)
-            content = _read_text(path)
             keys = [ln for ln in content.splitlines()
                     if ln.strip() and not ln.strip().startswith("#")]
             if not keys:
@@ -939,12 +983,12 @@ def _collect_authorized_keys():
                 comments.append(fields[-1] if len(fields) >= 3 else "(no comment)")
 
             if severity in (SEV_MEDIUM, SEV_HIGH):
-                title = "SSH authorized_keys recently modified"
+                title = "authorized_keys do SSH modificado recentemente"
                 description = ("Authorized SSH keys for user '%s' flagged by: %s. "
                                "Adding a key is the most common way to keep "
                                "persistent remote access." % (user, ", ".join(reasons)))
             else:
-                title = "SSH authorized keys present"
+                title = "Chaves autorizadas do SSH presentes"
                 description = ("User '%s' accepts %d SSH key(s) for remote login. "
                                "Confirm every key belongs to an authorized "
                                "operator." % (user, len(keys)))

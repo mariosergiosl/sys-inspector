@@ -111,8 +111,11 @@ class EventosFalso(object):
     def __init__(self):
         self.pedidos = []
 
-    def timeline(self, inicio=None, fim=None, agent_uuid=None, limit=500, capture_id=None):
-        self.pedidos.append((inicio, fim, agent_uuid))
+    def timeline(self, inicio=None, fim=None, agent_uuid=None, limit=500, capture_id=None,
+                 agentes=None, tipos=None):
+        # Since REV-033 the hosts filter goes as agentes; recorded as one value.
+        self.pedidos.append((inicio, fim, agent_uuid if agentes is None
+                             else ",".join(sorted(agentes))))
         ev = [{"id": 1, "fingerprint": "f1", "ts": AGORA - 200, "corrected_ts": AGORA - 199,
                "type": "finding.raised", "agent_uuid": "u1", "subject": "cron oculto",
                "detail": {"technique": "T1053.003"}, "severity": "High", "clock_offset": 1.0,
@@ -126,7 +129,9 @@ class EventosFalso(object):
                "detail": {}, "severity": "", "clock_offset": 0.0, "capture_id": None}]
         return [e for e in ev if (inicio is None or e["corrected_ts"] >= inicio)
                 and (fim is None or e["corrected_ts"] <= fim)
-                and (agent_uuid is None or e["agent_uuid"] == agent_uuid)]
+                and (agent_uuid is None or e["agent_uuid"] == agent_uuid)
+                and (agentes is None or e["agent_uuid"] in agentes)
+                and (tipos is None or e["type"] in tipos)]
 
 
 CAPTURA = {

@@ -161,9 +161,9 @@ def test_arquivo_trocado_entre_hash_e_copia_e_declarado(tmp_path, monkeypatch):
     real = acquisition._abre_regular
     chamadas = []
 
-    def abre(caminho):
+    def abre(caminho, *args):
         chamadas.append(caminho)
-        return real(outro if len(chamadas) > 1 else caminho)
+        return real(outro if len(chamadas) > 1 else caminho, *args)
     monkeypatch.setattr(acquisition, "_abre_regular", abre)
     r = acquisition.Acquirer(_cfg(tmp_path)).acquire_file(alvo)
     assert r["copy_mismatch"] is True

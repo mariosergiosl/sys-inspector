@@ -51,12 +51,17 @@
 # --------------------------------------------------------------------------------------
 # CONFIGURATION & CONSTANTS
 # --------------------------------------------------------------------------------------
-TEMP_DIR="/tmp/chaos_artifacts"
-FAKE_LIB="${TEMP_DIR}/libnvidia-ml.so"
-FAKE_DEV="${TEMP_DIR}/fake_dev_nvidia0"
+# [REV-023] The work folder is created by mktemp right before the modules run:
+# unpredictable name, mode 0700, owned by the user running the scenario (root).
+# Until 2026-12-12 it was the fixed /tmp/chaos_artifacts with mode 777, and any local
+# user could swap a script that the scenario then ran as root, or plant a link that
+# the scenario followed when writing. The modules find the folder in SI_CHAOS_DIR.
+TEMP_DIR=""
+FAKE_LIB=""
+FAKE_DEV=""
 # Use /dev/shm for realistic shared memory/driver simulation
 FAKE_GPU_HANDLE="/dev/shm/fake_dev_nvidia" 
-LOG_FILE="${TEMP_DIR}/chaos.log"
+LOG_FILE=""
 TARGET_URL="http://google.com"
 
 # Colors for Output (ANSI - US-ASCII)
@@ -434,10 +439,17 @@ echo -e "${CYAN}
               v1.0.1
 ${NC}"
 
+TEMP_DIR="$(mktemp -d /tmp/chaos_artifacts.XXXXXXXX)" || {
+    log_msg "ERR" "Could not create the scenario work folder under /tmp"
+    exit 1
+}
+chmod 0700 "$TEMP_DIR"
+FAKE_LIB="${TEMP_DIR}/libnvidia-ml.so"
+FAKE_DEV="${TEMP_DIR}/fake_dev_nvidia0"
+LOG_FILE="${TEMP_DIR}/chaos.log"
+export SI_CHAOS_DIR="$TEMP_DIR"
 log_msg "INFO" "Preparing Environment in ${TEMP_DIR}..."
 log_msg "INFO" "Test Duration: ${DURATION}s"
-mkdir -p "$TEMP_DIR"
-chmod 777 "$TEMP_DIR"
 
 # --------------------------------------------------------------------------------------
 # MODULE 1: NETWORK DEGRADATION (TCP/UDP + DNS Noise)
@@ -544,7 +556,7 @@ if [ "$ENABLE_DISK" = "true" ]; then
 import time, os
 while True:
     try:
-        with open("/tmp/chaos_artifacts/io_test.dat", "wb") as f:
+        with open(os.path.join(os.environ["SI_CHAOS_DIR"], "io_test.dat"), "wb") as f:
             f.write(os.urandom(1024*1024*5)) # 5MB
             f.flush()
             os.fsync(f.fileno())
@@ -820,9 +832,10 @@ if [ "$ENABLE_PROBES" = "true" ]; then
 
     # 1. cred_change: commit_creds, root changing uid through sudo.
     cat << 'EOF' > "${TEMP_DIR}/probe_cred_change.py"
+import os
 import subprocess
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
 
@@ -837,9 +850,10 @@ EOF
     # 2. kmod_load: init_module(NULL, 0, "") -> immediate EFAULT, no module
     #    actually loads (the kprobe at the function entry already fired).
     cat << 'EOF' > "${TEMP_DIR}/probe_kmod_load.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_INIT_MODULE
 
 
@@ -854,10 +868,11 @@ EOF
     #    connecting (same flow, it belongs in the same process: it is one
     #    thing, "this host opened and accepted a connection").
     cat << 'EOF' > "${TEMP_DIR}/probe_listener.py"
+import os
 import socket
 import sys
 import threading
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
 
@@ -891,10 +906,11 @@ EOF
     # 4. mem_access: ptrace attach/detach on a child OF THIS script (never
     #    on another process of the host).
     cat << 'EOF' > "${TEMP_DIR}/probe_mem_access.py"
+import os
 import subprocess
 import sys
 import time
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, PTRACE_ATTACH, PTRACE_DETACH
 
 
@@ -917,7 +933,7 @@ EOF
     cat << 'EOF' > "${TEMP_DIR}/probe_memfd_create.py"
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_MEMFD_CREATE
 
 
@@ -934,9 +950,10 @@ EOF
     #    anonymous page. Only the PERMISSION changes; nothing is written or
     #    executed.
     cat << 'EOF' > "${TEMP_DIR}/probe_exec_mem_grant.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop
 
 
@@ -959,9 +976,10 @@ EOF
     # 7. bpf_use: bpf() with an invalid command -> immediate -EINVAL, no eBPF
     #    program actually loads.
     cat << 'EOF' > "${TEMP_DIR}/probe_bpf_use.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_BPF
 
 
@@ -977,12 +995,12 @@ EOF
     cat << 'EOF' > "${TEMP_DIR}/probe_file_ops.py"
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
 
 def toca():
-    base = "/tmp/chaos_artifacts/probe_file_%d" % os.getpid()
+    base = os.path.join(os.environ["SI_CHAOS_DIR"], "probe_file_%d") % os.getpid()
     with open(base, "w") as f:
         f.write("chaos")
     os.rename(base, base + "_renamed")   # vfs_rename
@@ -996,9 +1014,10 @@ EOF
     #    kexec-tools uses. With no segment at all, there is no new kernel to
     #    switch to.
     cat << 'EOF' > "${TEMP_DIR}/probe_kexec_load.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_KEXEC_LOAD
 
 
@@ -1092,10 +1111,11 @@ while True:
 EOF
 
     cat << 'EOF' > "${TEMP_DIR}/probe_tls_sni.py"
+import os
 import socket
 import ssl
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
 # ARBITRARY, recognizable name: it is how the report shows that the captured
@@ -1145,7 +1165,7 @@ EOF
 # Mounts and unmounts in a loop. The umount comes right after the mount on
 # purpose: a scenario interrupted midway must not leave a dangling mount on
 # the host.
-BASE="/tmp/chaos_artifacts"
+BASE="${SI_CHAOS_DIR:?}"
 while true; do
     mount --bind "${BASE}/mnt_origem" "${BASE}/mnt_destino" 2>/dev/null
     sleep 1
@@ -1274,8 +1294,21 @@ fi
 # running a test script.
 if [ "$ENABLE_ROOTKIT" = "true" ]; then
     log_msg "TYPE" "[ROOTKIT] C-037 camada S5: modulo que se esconde da lista"
-    RK_KO="$(dirname "$0")/rootkit_demo/sysinspector_demo_hide.ko"
-    if [ -f "$RK_KO" ]; then
+    # [REV-049] Where the module is looked for, in order: SI_ROOTKIT_KO (any
+    # path), the install folder /usr/share/sys-inspector/rootkit_demo/ and the
+    # source tree next to this script. The installed script lives in /usr/bin, and
+    # the folder next to it never exists there.
+    RK_NOME="sysinspector_demo_hide.ko"
+    RK_PASTA_INSTALADA="/usr/share/sys-inspector/rootkit_demo"
+    RK_KO=""
+    for RK_CANDIDATO in "${SI_ROOTKIT_KO:-}" "${RK_PASTA_INSTALADA}/${RK_NOME}" \
+                        "$(dirname "$0")/rootkit_demo/${RK_NOME}"; do
+        if [ -n "$RK_CANDIDATO" ] && [ -f "$RK_CANDIDATO" ]; then
+            RK_KO="$RK_CANDIDATO"
+            break
+        fi
+    done
+    if [ -n "$RK_KO" ]; then
         log_msg "WARN" "[ROOTKIT] o kernel ficara TINGIDO (O+E) ate o proximo boot"
         # Module from an earlier run still present (F-368): try to remove it;
         # if it is still hidden, the run uses the one already loaded, and says
@@ -1299,7 +1332,7 @@ if [ "$ENABLE_ROOTKIT" = "true" ]; then
             log_msg "ERR" "[ROOTKIT] insmod falhou (Secure Boot? modulo ja carregado?)"
         fi
     else
-        log_msg "ERR" "[ROOTKIT] ${RK_KO} nao existe. Compile antes: cd tools/rootkit_demo && make"
+        log_msg "ERR" "[ROOTKIT] ${RK_NOME} nao encontrado. Compile-o a partir de tools/rootkit_demo do codigo-fonte (make) para o kernel deste host e copie para ${RK_PASTA_INSTALADA}/, ou informe o caminho em SI_ROOTKIT_KO"
     fi
 else
     log_msg "TYPE" "[ROOTKIT] SKIPPED (exige --rootkit explicito; nunca entra em --all)"
@@ -1348,7 +1381,7 @@ EOF
 import ctypes
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from f436_lib import libc, loop, NUMEROS
 
 
@@ -1372,7 +1405,7 @@ EOF
 import ctypes
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from f436_lib import libc, loop
 
 
@@ -1394,9 +1427,10 @@ def toca():
 loop(5, toca)
 EOF
     cat << 'EOF' > "${TEMP_DIR}/probe_f436_kexec_file.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from f436_lib import libc, loop, NUMEROS
 
 
@@ -1410,10 +1444,10 @@ EOF
     cat << 'EOF' > "${TEMP_DIR}/probe_f436_setuid.py"
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from f436_lib import loop
 
-ALVO = "/tmp/chaos_artifacts/si_chaos_setuid.txt"
+ALVO = os.path.join(os.environ["SI_CHAOS_DIR"], "si_chaos_setuid.txt")
 
 
 def toca():
@@ -1429,7 +1463,7 @@ EOF
 import ctypes
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from f436_lib import libc, loop, NUMEROS
 
 def toca():
@@ -1494,7 +1528,7 @@ import os
 import shutil
 import time
 
-ALVO = "/tmp/chaos_artifacts/atomic_true_copia"
+ALVO = os.path.join(os.environ["SI_CHAOS_DIR"], "atomic_true_copia")
 while True:
     shutil.copy("/bin/true", ALVO)
     os.chmod(ALVO, 0o4644)
@@ -1508,7 +1542,7 @@ EOF
 import os
 import time
 
-HIST = "/tmp/chaos_artifacts/home/.bash_history"
+HIST = os.path.join(os.environ["SI_CHAOS_DIR"], "home/.bash_history")
 while True:
     with open(HIST, "w") as arq:
         arq.write("ls\nid\n")
@@ -1521,7 +1555,7 @@ EOF
 import os
 import time
 
-ALVO = "/tmp/chaos_artifacts/home/plantado.txt"
+ALVO = os.path.join(os.environ["SI_CHAOS_DIR"], "home/plantado.txt")
 while True:
     with open(ALVO, "w") as arq:
         arq.write("arquivo do cenario\n")
@@ -1542,9 +1576,10 @@ EOF
 
     # T1552.004: FAKE private key, created by the scenario, read by another program.
     cat << 'EOF' > "${TEMP_DIR}/atomic_t1552_004_chave.py"
+import os
 import time
 
-CHAVE = "/tmp/chaos_artifacts/home/.ssh/id_rsa"
+CHAVE = os.path.join(os.environ["SI_CHAOS_DIR"], "home/.ssh/id_rsa")
 with open(CHAVE, "w") as arq:
     arq.write("-----BEGIN OPENSSH PRIVATE KEY-----\nchave falsa do cenario\n"
               "-----END OPENSSH PRIVATE KEY-----\n")

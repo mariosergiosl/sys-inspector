@@ -28,9 +28,30 @@ import tempfile
 import time
 
 from src.core import sqldb
-from src.core.tar_seguro import ErroDeTar, conferir_membros, gravar_exclusivo, ler_membro
+from src.core.tar_seguro import (ErroDeTar, blocos_do_membro, conferir_membros,
+                                 gravar_exclusivo_em_blocos, ler_membro)
 
 MANIFESTO = "MANIFESTO.json"
+
+# [REV-036] Configuration keys that name files of the tool itself. Only values
+# under keys with these endings enter the copy: the agent section lists host
+# files to watch (tripwires: /etc/shadow, /etc/sudoers, /root/.ssh/...), and
+# taking every absolute path of the configuration copied and restored them.
+SUFIXOS_DA_FERRAMENTA = ("_file", "_files", "_path", "_paths", "_cert", "_key",
+                         "_ca", "_dir", "_dirs", "cafile", "certfile", "keyfile")
+# The database goes through the SQLite copy; the others are not configuration files.
+CHAVES_FORA_DA_COPIA = ("sqlite_path", "log_path", "exe_path")
+# Host files the copy never takes nor writes, whatever the configuration says.
+ARQUIVOS_DO_SISTEMA = ("/etc/shadow", "/etc/gshadow", "/etc/passwd", "/etc/group",
+                       "/etc/sudoers", "/etc/crontab", "/etc/ld.so.preload",
+                       "/etc/hosts", "/etc/fstab")
+PASTAS_DO_SISTEMA = ("/etc/sudoers.d", "/etc/ssh", "/root", "/etc/cron.d",
+                     "/etc/cron.daily", "/etc/cron.hourly", "/etc/cron.weekly",
+                     "/etc/cron.monthly", "/etc/pam.d", "/etc/security",
+                     "/etc/systemd", "/usr/lib/systemd", "/etc/profile.d",
+                     "/etc/sysconfig", "/bin", "/sbin", "/usr/bin", "/usr/sbin",
+                     "/lib", "/lib64", "/usr/lib", "/usr/lib64", "/boot",
+                     "/proc", "/sys", "/dev", "/home")
 FORMATO = 1
 PREFIXO = "sys-inspector-backup"
 
@@ -47,15 +68,34 @@ def _sha256(caminho):
     return h.hexdigest()
 
 
-def _caminhos_da_config(valor, saida):
-    """Every configuration string that is an existing absolute path."""
+def do_sistema(caminho):
+    """[REV-036] True for a host file the copy never takes nor restores."""
+    c = os.path.normpath(caminho).replace("\\", "/")
+    return (c in ARQUIVOS_DO_SISTEMA
+            or any(c == p or c.startswith(p + "/") for p in PASTAS_DO_SISTEMA))
+
+
+def _chave_da_ferramenta(chave):
+    chave = (chave or "").lower()
+    return chave not in CHAVES_FORA_DA_COPIA and chave.endswith(SUFIXOS_DA_FERRAMENTA)
+
+
+def _caminhos_da_config(valor, saida, chave="", existentes=True):
+    """
+    Absolute paths named by the tool keys of the configuration (REV-036).
+
+    existentes=False also returns paths that do not exist here: the restore
+    checks destinations against the configuration inside the copy, on a server
+    where they may not exist yet (REV-008).
+    """
     if isinstance(valor, dict):
-        for v in valor.values():
-            _caminhos_da_config(v, saida)
+        for k, v in valor.items():
+            _caminhos_da_config(v, saida, str(k), existentes)
     elif isinstance(valor, (list, tuple)):
         for v in valor:
-            _caminhos_da_config(v, saida)
-    elif isinstance(valor, str) and os.path.isabs(valor) and os.path.exists(valor):
+            _caminhos_da_config(v, saida, chave, existentes)
+    elif (isinstance(valor, str) and _chave_da_ferramenta(chave) and os.path.isabs(valor)
+            and (not existentes or os.path.exists(valor)) and not do_sistema(valor)):
         saida.add(os.path.abspath(valor))
 
 
@@ -94,7 +134,7 @@ def itens_da_copia(config, caminho_config):
             caminhos.add(pasta_segredos)
     except Exception:
         pass
-    arquivos = _expandir(caminhos)
+    arquivos = set(a for a in _expandir(caminhos) if not do_sistema(a))
     # The database and its journal files are not taken raw: they go through the backup API.
     arquivos -= {banco, banco + "-wal", banco + "-shm", banco + "-journal"}
     # The database folder is never copied whole (downloaded databases, agent state).
@@ -128,8 +168,14 @@ def criar(config, caminho_config, pasta_destino, agora=None, versao=""):
         itens = [{"origem": banco, "nome": "arquivos/banco.db", "papel": "banco",
                   "modo": os.stat(banco).st_mode & 0o7777, "local": copia_banco}]
         for i, a in enumerate(arquivos):
+            # [REV-035] Each file is copied first and the hash, the size and the
+            # tar come from the copy: a file changed during the backup (the
+            # agent rewriting its config.yaml) made the tar fail with
+            # "unexpected end of data" or carry content different from the hash.
+            local = os.path.join(trabalho, "%04d" % i)
+            shutil.copyfile(a, local, follow_symlinks=False)
             itens.append({"origem": a, "nome": "arquivos/%04d_%s" % (i, os.path.basename(a)),
-                          "papel": "arquivo", "modo": os.stat(a).st_mode & 0o7777, "local": a})
+                          "papel": "arquivo", "modo": os.stat(a).st_mode & 0o7777, "local": local})
         for item in itens:
             item["sha256"] = _sha256(item["local"])
             item["tamanho"] = os.path.getsize(item["local"])
@@ -139,6 +185,7 @@ def criar(config, caminho_config, pasta_destino, agora=None, versao=""):
                                for it in itens]}
         parcial = final + ".parcial"
         antigo = os.umask(0o077)
+        concluida = False
         try:
             with tarfile.open(parcial, "w:gz") as tar:
                 dado = json.dumps(manifesto, indent=1, sort_keys=True).encode("utf-8")
@@ -152,17 +199,28 @@ def criar(config, caminho_config, pasta_destino, agora=None, versao=""):
                     info.size, info.mtime, info.mode = it["tamanho"], int(agora), 0o600
                     with open(it["local"], "rb") as arq:
                         tar.addfile(info, arq)
+            os.chmod(parcial, 0o600)
+            os.rename(parcial, final)
+            concluida = True
         finally:
             os.umask(antigo)
-        os.chmod(parcial, 0o600)
-        os.rename(parcial, final)
+            # [REV-035] A failed copy no longer leaves the .parcial (1.1 GB in the
+            # lab) in the destination folder.
+            if not concluida and os.path.lexists(parcial):
+                os.remove(parcial)
     finally:
         shutil.rmtree(trabalho, ignore_errors=True)
     return final, manifesto
 
 
 def _ler(arquivo):
-    """Manifest and content of each item, with the SHA-256 checked."""
+    """
+    Manifest of the copy, with the SHA-256 of every item checked.
+
+    [REV-007] Each item is hashed in blocks and nothing is kept: the copy holds
+    the whole database, and keeping every item in memory took the sum of the
+    copy (a 2 GB database on a 2 GB server ended in MemoryError).
+    """
     with tarfile.open(arquivo, "r:gz") as tar:
         try:
             conferir_membros(tar)
@@ -173,27 +231,66 @@ def _ler(arquivo):
             raise ErroDeBackup("Arquivo sem MANIFESTO.json legivel: nao e uma copia valida.")
         if manifesto.get("formato") != FORMATO:
             raise ErroDeBackup("Formato de copia desconhecido: %s" % manifesto.get("formato"))
-        conteudos = {}
         for it in manifesto.get("itens") or []:
+            resumo = hashlib.sha256()
             try:
-                dado = ler_membro(tar, it["nome"])
+                for dado in blocos_do_membro(tar, it["nome"]):
+                    resumo.update(dado)
             except (KeyError, ErroDeTar) as exc:
                 raise ErroDeBackup("Item ausente ou invalido na copia: %s (%s)"
                                    % (it.get("nome"), exc))
-            if hashlib.sha256(dado).hexdigest() != it.get("sha256"):
+            if resumo.hexdigest() != it.get("sha256"):
                 raise ErroDeBackup("SHA-256 diferente do manifesto em %s (%s): copia "
                                    "corrompida ou alterada." % (it["nome"], it.get("origem")))
             origem = it.get("origem") or ""
             partes = origem.replace("\\", "/").split("/")
             if not os.path.isabs(origem) or ".." in partes:
                 raise ErroDeBackup("Caminho de origem invalido no manifesto: %r" % origem)
-            conteudos[it["nome"]] = dado
-    return manifesto, conteudos
+        _conferir_destinos(tar, manifesto)
+    return manifesto
+
+
+def _conferir_destinos(tar, manifesto):
+    """
+    [REV-008] Every destination must be a file of the tool according to the
+    configuration inside the copy (the same rule the backup uses to choose the
+    files), and never a host file. Without this, an altered copy wrote, as
+    root, wherever its manifest said (/etc/cron.d/x, /root/.ssh/authorized_keys).
+    """
+    import yaml
+    itens = manifesto.get("itens") or []
+    config_destino = manifesto.get("config") or ""
+    if not config_destino.endswith((".yaml", ".yml")) or do_sistema(config_destino):
+        raise ErroDeBackup("Configuracao com caminho recusado no manifesto: %r" % config_destino)
+    item_config = [it for it in itens if it.get("origem") == config_destino]
+    if not item_config:
+        raise ErroDeBackup("Copia sem o arquivo de configuracao citado no manifesto.")
+    try:
+        config = yaml.safe_load(ler_membro(tar, item_config[0]["nome"], 16 * 1024 * 1024)) or {}
+    except (ErroDeTar, yaml.YAMLError) as exc:
+        raise ErroDeBackup("Configuracao da copia ilegivel: %s" % exc)
+    permitidos = {os.path.abspath(config_destino)}
+    _caminhos_da_config(config, permitidos, existentes=False)
+    banco = os.path.abspath(sqldb.destino_da_config((config or {}).get("storage") or {}))
+    pastas = set(p + os.sep for p in permitidos)
+    try:
+        from src.controllers.server_controller import caminhos_tls
+        pastas.add(os.path.dirname(os.path.abspath(caminhos_tls(config)[0])) + os.sep)
+    except Exception:
+        pass
+    for it in itens:
+        origem = os.path.abspath(it.get("origem") or "")
+        if it.get("papel") == "banco":
+            aceito = origem == banco
+        else:
+            aceito = origem in permitidos or any(origem.startswith(p) for p in pastas)
+        if not aceito or do_sistema(origem):
+            raise ErroDeBackup("Destino fora dos arquivos da ferramenta no manifesto: %s" % origem)
 
 
 def conferir(arquivo):
     """Checks the copy without writing anything; returns the manifest."""
-    return _ler(arquivo)[0]
+    return _ler(arquivo)
 
 
 def _destino(origem, raiz):
@@ -212,7 +309,7 @@ def restaurar(arquivo, raiz=None, forcar=False, agora=None):
     server). Returns {"gravados": [...], "guardados": [...], "banco": {...}}.
     """
     agora = time.time() if agora is None else agora
-    manifesto, conteudos = _ler(arquivo)
+    manifesto = _ler(arquivo)
     destinos = [(it, _destino(it["origem"], raiz)) for it in manifesto["itens"]]
     existentes = [d for _it, d in destinos if os.path.exists(d)]
     if existentes and not forcar:
@@ -221,22 +318,33 @@ def restaurar(arquivo, raiz=None, forcar=False, agora=None):
                            % (len(existentes), existentes[0]))
     sufixo = ".antes-restauracao-%s" % time.strftime("%Y%m%d-%H%M%SZ", time.gmtime(agora))
     resultado = {"gravados": [], "guardados": [], "banco": None}
-    for it, destino in destinos:
-        os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
-        if os.path.exists(destino):
-            guarda = destino + sufixo
-            os.rename(destino, guarda)
-            resultado["guardados"].append(guarda)
-        parcial = destino + ".parcial"
-        if os.path.lexists(parcial):
-            os.remove(parcial)
-        gravar_exclusivo(parcial, conteudos[it["nome"]], it.get("modo") or 0o600)
-        os.rename(parcial, destino)
-        if _sha256(destino) != it["sha256"]:
-            raise ErroDeBackup("SHA-256 diferente depois de gravar: %s" % destino)
-        resultado["gravados"].append(destino)
-        if it.get("papel") == "banco":
-            resultado["banco"] = _conferir_banco(destino)
+    # [REV-007] Second pass over the copy: each item goes from the tar to the
+    # .parcial in blocks, hashed again while written.
+    with tarfile.open(arquivo, "r:gz") as tar:
+        for it, destino in destinos:
+            os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
+            parcial = destino + ".parcial"
+            if os.path.lexists(parcial):
+                os.remove(parcial)
+            try:
+                gravado = gravar_exclusivo_em_blocos(parcial, blocos_do_membro(tar, it["nome"]),
+                                                     it.get("modo") or 0o600)
+            except ErroDeTar as exc:
+                os.remove(parcial)
+                raise ErroDeBackup("Item invalido na copia: %s (%s)" % (it["nome"], exc))
+            if gravado != it["sha256"]:
+                os.remove(parcial)
+                raise ErroDeBackup("SHA-256 diferente ao gravar: %s" % destino)
+            if os.path.exists(destino):
+                guarda = destino + sufixo
+                os.rename(destino, guarda)
+                resultado["guardados"].append(guarda)
+            os.rename(parcial, destino)
+            if _sha256(destino) != it["sha256"]:
+                raise ErroDeBackup("SHA-256 diferente depois de gravar: %s" % destino)
+            resultado["gravados"].append(destino)
+            if it.get("papel") == "banco":
+                resultado["banco"] = _conferir_banco(destino)
     return resultado
 
 

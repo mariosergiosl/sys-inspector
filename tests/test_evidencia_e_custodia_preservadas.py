@@ -153,7 +153,7 @@ def test_lapide_conta_como_recebida_e_digest_desconhecido_nao(tmp_path):
     """
     db = _banco(tmp_path, teto=1)
     _inserir(db, 2)
-    assert sorted(db.digests_present(["d0", "d1", "nunca"])) == ["d0", "d1"]
+    assert sorted(db.digests_present(["d0", "d1", "nunca"], db.agent_id)) == ["d0", "d1"]
 
 
 def test_purga_do_agente_registra_quando(tmp_path):
@@ -198,7 +198,7 @@ def test_gravacao_que_funciona_continua_concluindo(tmp_path):
     fila = IngestQueue(str(tmp_path / "q.db"))
     fila.enqueue("agente", {"bundle": {"x": 1}, "custody": {"digest": "dy"}})
     assert process_batch(fila, db) == 1
-    assert db.digests_present(["dy"]) == ["dy"]
+    assert db.digests_present(["dy"], "agente") == ["dy"]
 
 
 # ------------------------------------------------------------------------------

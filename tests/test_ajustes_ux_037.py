@@ -91,7 +91,8 @@ def test_modo_final_pelo_descritor(tmp_path):
     caminho = str(tmp_path / "x")
     tar_seguro.gravar_exclusivo(caminho, b"abc", 0o4640)
     assert os.stat(caminho).st_mode & 0o7777 == 0o640
-    assert "os.fchmod(" in inspect.getsource(tar_seguro.gravar_exclusivo)
+    # Since REV-007 the descriptor work lives in the block writer.
+    assert "os.fchmod(" in inspect.getsource(tar_seguro.gravar_exclusivo_em_blocos)
 
 
 def test_contagem_de_recusas_sob_trava():

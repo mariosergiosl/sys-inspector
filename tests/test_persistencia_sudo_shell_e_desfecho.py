@@ -87,8 +87,8 @@ def test_regra_sudo_que_executa_de_tmp_e_acusada(monkeypatch, tmp_path):
     monkeypatch.setattr(P.glob, "glob", lambda p: ["/etc/sudoers.d/x"])
     achados = P._collect_sudoers()
     titulos = [a.title for a in achados]
-    assert "sudo/doas rule runs a command from an unsafe path" in titulos
-    alvo = [a for a in achados if "unsafe" in a.title][0]
+    assert "Regra de sudo/doas executa comando de caminho inseguro" in titulos
+    alvo = [a for a in achados if "caminho inseguro" in a.title][0]
     assert alvo.target == "/etc/sudoers.d/x"
     assert alvo.technique == "T1548.003"
 
@@ -98,7 +98,7 @@ def test_nopasswd_all_e_dito_e_comentario_nao_conta(monkeypatch, tmp_path):
         "/etc/sudoers": "# testmec3 ALL=(ALL) NOPASSWD: ALL\n",
         "/etc/sudoers.d/lab": "testmec3 ALL=(ALL) NOPASSWD: ALL\n"})
     monkeypatch.setattr(P.glob, "glob", lambda p: ["/etc/sudoers.d/lab"])
-    livres = [a for a in P._collect_sudoers() if "Passwordless" in a.title]
+    livres = [a for a in P._collect_sudoers() if "sem senha" in a.title]
     assert [a.target for a in livres] == ["/etc/sudoers.d/lab"]
     assert livres[0].severity == "Low"
 
@@ -107,7 +107,7 @@ def test_doas_permit_nopass_sem_cmd_e_dito(monkeypatch, tmp_path):
     _arquivos(monkeypatch, tmp_path, {
         "/etc/doas.conf": "permit nopass maria\npermit nopass ana cmd reboot\n"})
     monkeypatch.setattr(P.glob, "glob", lambda p: [])
-    livres = [a for a in P._collect_sudoers() if "Passwordless" in a.title]
+    livres = [a for a in P._collect_sudoers() if "sem senha" in a.title]
     assert livres and livres[0].evidence["rules"] == ["permit nopass maria"]
 
 
@@ -124,10 +124,10 @@ def test_bashrc_de_usuario_que_roda_de_dev_shm_e_acusado(monkeypatch, tmp_path):
                         lambda: [("ana", str(home), "/bin/bash")])
     monkeypatch.setattr(P, "ARQUIVOS_SHELL_SISTEMA", ())
     achados = P._collect_user_shell_init()
-    inseguros = [a for a in achados if "unsafe" in a.title]
+    inseguros = [a for a in achados if "caminho inseguro" in a.title]
     assert [a.target for a in inseguros] == [str(home / ".bashrc")]
     assert inseguros[0].technique == "T1546.004"
-    assert "of ana" in inseguros[0].title
+    assert "de ana" in inseguros[0].title
 
 
 def test_home_do_proprio_usuario_nao_e_caminho_inseguro(monkeypatch, tmp_path):
@@ -138,7 +138,7 @@ def test_home_do_proprio_usuario_nao_e_caminho_inseguro(monkeypatch, tmp_path):
     monkeypatch.setattr(P, "_iter_user_homes",
                         lambda: [("bia", str(home), "/bin/bash")])
     monkeypatch.setattr(P, "ARQUIVOS_SHELL_SISTEMA", ())
-    assert not [a for a in P._collect_user_shell_init() if "unsafe" in a.title]
+    assert not [a for a in P._collect_user_shell_init() if "caminho inseguro" in a.title]
 
 
 def test_os_coletores_novos_estao_na_lista():

@@ -281,18 +281,22 @@ class Certificados(object):
             conn.commit()
         return bruto
 
-    def consumir_token(self, bruto, agent_uuid, agora=None):
+    def consumir_token(self, bruto, agent_uuid, agora=None, exigir_vinculo=False):
         """
         [F-450, point 7] Counts a use in a single statement: the condition (not expired,
         not revoked, below the limit, allowed uuid) and the increment go together.
+
+        [REV-003] exigir_vinculo: only a token bound to this uuid is accepted (the
+        agent already has an active certificate). An unbound token is not spent.
         """
         if not bruto or not str(bruto).startswith("si_enroll_"):
             return False
         agora = time.time() if agora is None else agora
+        condicao_uuid = "so_uuid = ?" if exigir_vinculo else "(so_uuid = '' OR so_uuid = ?)"
         with closing(self._conn()) as conn:
             cur = conn.execute(
                 "UPDATE agent_enrollment_tokens SET usos = usos + 1 WHERE hash = ? AND "
-                "revogado = 0 AND vence > ? AND usos < usos_max AND (so_uuid = '' OR so_uuid = ?)",
+                "revogado = 0 AND vence > ? AND usos < usos_max AND " + condicao_uuid,
                 (hashlib.sha256(str(bruto).encode("utf-8")).hexdigest(), agora, str(agent_uuid)))
             conn.commit()
             return (cur.rowcount or 0) == 1
@@ -345,6 +349,13 @@ class Certificados(object):
                                 str(serial), REVOGADO))
             conn.commit()
             return (cur.rowcount or 0) > 0
+
+    def tem_ativo(self, agent_uuid):
+        """[REV-003] Whether the agent already has an active certificate."""
+        with closing(self._conn()) as conn:
+            linha = conn.execute("SELECT 1 FROM agent_certificates WHERE agent_uuid = ? AND "
+                                 "situacao = ? LIMIT 1", (str(agent_uuid), ATIVO)).fetchone()
+        return linha is not None
 
     def do_agente(self, agent_uuid=None):
         """Certificates (all or of one agent), newest first."""

@@ -343,13 +343,17 @@ def verify_signature(record, verifier):
     return bool(verifier(canonical_bytes(unsigned), signature))
 
 
-def verify_chain(records):
+def verify_chain(records, inicio_externo=False):
     """
     Validates a series of records in chronological order.
 
     Each record must point to the digest of the previous one. If a capture is
     removed, reordered or replaced, the link breaks and the index of the
     break point is reported.
+
+    inicio_externo=True (REV-039): the first record may point to a capture that
+    is not in the series (the agent had a chain before this database existed).
+    Only the links inside the series are checked.
 
     Returns (ok, problems), where problems describes each break found.
     """
@@ -362,6 +366,8 @@ def verify_chain(records):
         # passed as an intact chain (None == None), found on 2026-11-20.
         if not record.get("digest"):
             problems.append("record %d has no digest" % index)
+        if index == 0 and inicio_externo:
+            continue
         expected = GENESIS if index == 0 else records[index - 1].get("digest")
         actual = record.get("previous_digest")
         if actual != expected:
@@ -537,8 +543,13 @@ def conferir_serie(registros):
 
     Combines verify_chain (links and digests) with key continuity. Used by the
     on-demand check screen.
+
+    [REV-039] The series of the database starts wherever the server started
+    receiving: an agent with a chain from before that has a first record that
+    does not point to the genesis. That is not a break (inicio_da_serie says it);
+    a missing link in the middle still is.
     """
-    ok, problemas = verify_chain(registros)
+    ok, problemas = verify_chain(registros, inicio_externo=True)
     # Compares with the LAST known fingerprint, not only with the
     # immediately previous record: a record without a fingerprint in the middle hid the
     # key change between the one before it and the next.
@@ -552,6 +563,20 @@ def conferir_serie(registros):
                              "event" % i)
         ant = fp
     return (not problemas), problemas
+
+
+def inicio_da_serie(registros):
+    """
+    [REV-039] Text for a series whose first record points to a capture outside
+    this database, or None when it starts at the genesis (or is empty).
+    """
+    if not registros:
+        return None
+    anterior = (registros[0] or {}).get("previous_digest")
+    if anterior in (None, GENESIS):
+        return None
+    return ("a serie comeca antes deste banco: o primeiro registro aponta para a "
+            "captura %s, que nao esta no servidor" % (str(anterior)[:16]))
 
 
 # Short label and color of each state, for the custody screen, the certificate and the

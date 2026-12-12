@@ -413,6 +413,17 @@ def validar_ajustes(ajustes):
     return saida
 
 
+def ajustes_recusados(ajustes):
+    """
+    [REV-044] Known adjustments that were filled and failed the table above
+    (type or range). Empty fields and unknown keys are not refused.
+    """
+    aceitos = validar_ajustes(ajustes)
+    return sorted(chave for chave, valor in (ajustes or {}).items()
+                  if chave in AJUSTES_DA_ESCALADA and valor is not None and valor != ""
+                  and chave not in aceitos)
+
+
 def efetivos(global_cfg, por_agente):
     """
     Value in force of each adjustment and where it came from ("agente" or "global"),

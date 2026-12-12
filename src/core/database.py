@@ -24,6 +24,8 @@ from contextlib import closing
 
 from src.core import risk
 from src.core import sqldb
+from src.core.entrada_do_agente import (sanear_metricas, sanear_resumo_achados,
+                                        inteiro_tolerante, real_tolerante)
 
 # DEFAULT_DB_PATH = "data/sys_inspector.db"
 DEFAULT_DB_PATH = "/var/lib/sys-inspector/sys_inspector.db"
@@ -109,6 +111,21 @@ CALENDARIO_SELECT = ("SELECT id, agent_uuid, timestamp, capture_type, "
                      "findings_summary, custody FROM snapshots")
 
 
+def _numeros_tolerantes(linha, reais, inteiros):
+    """
+    [REV-022] Numeric columns of a row made safe for the screens.
+
+    None stays None (no capture yet, or a column added later): the screens show
+    "not recorded" for it. Any other value that is not a finite number becomes 0.
+    """
+    for coluna in reais:
+        if linha.get(coluna) is not None:
+            linha[coluna] = real_tolerante(linha.get(coluna))
+    for coluna in inteiros:
+        if linha.get(coluna) is not None:
+            linha[coluna] = inteiro_tolerante(linha.get(coluna))
+
+
 def _json_ou(bruto, padrao):
     """JSON stored in a text column; unreadable or empty returns the default."""
     if not bruto:
@@ -118,6 +135,29 @@ def _json_ou(bruto, padrao):
     except Exception:
         return padrao
     return valor if isinstance(valor, type(padrao)) or padrao is None else padrao
+
+
+def causa_de_pasta_sem_escrita(pasta):
+    """
+    [REV-046] Why a folder does not accept writes, or None when it does.
+
+    A real write (create and remove a file) and not os.access: an I/O error
+    only shows when the disk is touched.
+    """
+    import errno
+    import tempfile
+    try:
+        fd, nome = tempfile.mkstemp(prefix=".si-escrita-", dir=pasta or ".")
+        os.close(fd)
+        os.unlink(nome)
+        return None
+    except OSError as exc:
+        motivos = {errno.EROFS: "read-only file system",
+                   errno.EIO: "I/O error on the disk",
+                   errno.ENOSPC: "no space left on the disk",
+                   errno.EACCES: "permission denied",
+                   errno.EPERM: "permission denied"}
+        return motivos.get(exc.errno, str(exc))
 
 
 class DatabaseManager:
@@ -345,7 +385,15 @@ class DatabaseManager:
 
                 conn.commit()
         except Exception as e:
-            self.logger.critical(f"Schema Initialization Failed: {e}")
+            # [REV-046] SQLite says "locking protocol" or "disk I/O error" when the
+            # folder is read-only or the disk fails; the cause goes in the log.
+            causa = (causa_de_pasta_sem_escrita(self.estado_dir)
+                     if self.motor == sqldb.MOTOR_SQLITE else None)
+            if causa:
+                self.logger.critical("Schema Initialization Failed: %s (the folder %s does not accept "
+                                     "writes: %s)", e, self.estado_dir, causa)
+            else:
+                self.logger.critical(f"Schema Initialization Failed: {e}")
             raise
 
     # --------------------------------------------------------------------------
@@ -498,7 +546,11 @@ class DatabaseManager:
     def insert_snapshot(self, encrypted_bundle, agent_uuid="local", metrics=None,
                         custody=None, findings_summary=None,
                         capture_type=CAPTURE_FULL):
-        if metrics is None: metrics = {}
+        # [REV-022] Metrics and the findings summary travel outside the encrypted
+        # envelope and come from the agent: only known keys and finite numbers are
+        # stored. A text value used to blank the panel for every host.
+        metrics = sanear_metricas(metrics)
+        findings_summary = sanear_resumo_achados(findings_summary)
 
         # Prepare JSON before lock
         blob_json = json.dumps(encrypted_bundle)
@@ -923,15 +975,18 @@ class DatabaseManager:
             self.logger.error(f"Storing agent settings failed: {e}")
             return False
 
-    def digests_present(self, digests):
+    def digests_present(self, digests, agent_uuid):
         """
-        Which of these digests are actually stored here.
+        Which of these digests are actually stored here for this agent.
 
         Called on the SERVER to answer the agent. Checking the digest, and not the
         id, is what makes the answer reliable: the id is local to each side, the
         digest identifies the content.
+
+        [REV-006] Only captures of the agent that asks: until 2026-12-12 any
+        agent learned which captures of the other agents were stored.
         """
-        if not digests:
+        if not digests or not agent_uuid:
             return []
         try:
             with closing(self._get_conn()) as conn:
@@ -944,8 +999,8 @@ class DatabaseManager:
                 # ORDER BY: without it the order is whatever the engine delivers, and it changes
                 # from SQLite to PostgreSQL.
                 cursor = conn.execute(
-                    "SELECT digest FROM snapshots WHERE digest IN (%s) "
-                    "ORDER BY id" % marcas, list(digests))
+                    "SELECT digest FROM snapshots WHERE agent_uuid = ? AND digest IN (%s) "
+                    "ORDER BY id" % marcas, [agent_uuid] + list(digests))
                 return [r[0] for r in cursor]
         except Exception as e:
             self.logger.error(f"Checking digests failed: {e}")
@@ -1084,10 +1139,14 @@ class DatabaseManager:
         try:
             with closing(self._get_conn()) as conn:
                 cursor = conn.execute(sql, params)
-                return [dict(zip(cols, row)) for row in cursor.fetchall()]
+                linhas = [dict(zip(cols, row)) for row in cursor.fetchall()]
         except Exception as e:
             self.logger.error(f"Get History Failed: {e}")
             return []
+        # [REV-022] Numeric columns stored before the check on entry may hold text.
+        for linha in linhas:
+            _numeros_tolerantes(linha, ("cpu_avg", "mem_used_mb"), ("alert_score", "is_alert"))
+        return linhas
 
     def get_calendar_rows(self, start_ts, end_ts, agent_filter=None):
         """
@@ -1233,7 +1292,8 @@ class DatabaseManager:
         if not row:
             return None
         item = dict(zip(cols, row))
-        item["findings_summary"] = _json_ou(item.get("findings_summary"), {})
+        item["findings_summary"] = sanear_resumo_achados(
+            _json_ou(item.get("findings_summary"), {}))
         return item
 
     def get_snapshot_details(self, snap_id):
@@ -1291,10 +1351,11 @@ class DatabaseManager:
                 for row in cursor:
                     item = dict(row)
                     raw = item.pop("findings_summary", None)
-                    try:
-                        item["findings"] = json.loads(raw) if raw else {}
-                    except Exception:
-                        item["findings"] = {}
+                    # [REV-022] Rows stored before the check on entry may still
+                    # carry text: the screens get only counts.
+                    item["findings"] = sanear_resumo_achados(_json_ou(raw, {}))
+                    _numeros_tolerantes(item, ("cpu_avg", "mem_used_mb"),
+                                        ("pids_count", "alert_score", "is_alert"))
                     # [F-227] Identity lists. Stored as JSON; an unreadable
                     # value becomes an empty list, and the screen falls back to the main name,
                     # instead of the whole hosts screen breaking over one bad record.

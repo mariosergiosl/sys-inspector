@@ -173,13 +173,15 @@ def check_detection(processos_do_host, arvore_capturada, ferramentas=None, achad
 
     for item in ARTEFATOS:
         nome, rotulo_esperado, descricao, tecnica = _artefato(item)
-        no_host = nome in (processos_do_host or "")
 
         visto, pid_visto = None, None
         for pid, dados in (arvore_capturada or {}).items():
             if isinstance(dados, dict) and nome in (dados.get("cmd") or ""):
                 visto, pid_visto = dados, pid
                 break
+        # [REV-048] An artifact in the captured tree was generated, even when it
+        # had already ended when the process list was taken.
+        no_host = nome in (processos_do_host or "") or visto is not None
 
         # [UX-043] faltou: what the capture did not bring ("marca", "tecnica" or
         # both), so the screen says what it expected instead of "(esperava )".

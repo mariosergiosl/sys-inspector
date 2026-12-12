@@ -124,7 +124,22 @@ def registrar_agente(h, controller):
         # [AUD-149] Registration follows the same agent list as ingestion.
         h._reply({"status": "agent_not_allowed"}, status=403)
         return
-    if not controller.certificados.consumir_token(token, agent_uuid):
+    ja_registrado = controller.certificados.tem_ativo(agent_uuid)
+    if not controller.certificados.consumir_token(token, agent_uuid,
+                                                  exigir_vinculo=ja_registrado):
+        if ja_registrado:
+            # [REV-003] A token without a bound uuid serves new agents only: it
+            # used to issue a certificate for the uuid of an agent in use and
+            # replace its certificate. Reinstalling needs a token bound to the uuid.
+            controller.logger.warning("[MTLS] Enrollment refused for %s: the agent already has "
+                                      "an active certificate and the token is not bound to it",
+                                      agent_uuid)
+            controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "",
+                                         "registro de agente", agent_uuid, None,
+                                         tipo="administracao", resultado="recusado",
+                                         detalhe="agente ja registrado; token sem vinculo ao uuid")
+            h._reply({"status": "agent_already_enrolled"}, status=409)
+            return
         controller.logger.warning("[MTLS] Enrollment refused for %s", agent_uuid)
         if _registrar_recusa(h.client_address[0]):
             controller.acessos.registrar("agente " + agent_uuid, h.client_address[0], "",

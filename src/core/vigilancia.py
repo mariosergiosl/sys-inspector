@@ -80,7 +80,11 @@ TROCADORES_CONHECIDOS = frozenset((
     "atd", "polkitd", "polkit-agent-he", "unix_chkpwd", "unix2_chkpwd", "doas",
     "run0", "systemd-logind", "gdm-session-wor", "lightdm", "sddm-helper",
     "newgrp", "sg", "chsh", "chfn", "passwd", "gpasswd", "dbus-daemon",
-    "dbus-daemon-lau"))
+    "dbus-daemon-lau",
+    # [REV-030] Children of PID 1 named in parentheses while they set up the user
+    # session (user@.service and its PAM helper). Without them, the first SSH
+    # login of any common user started an escalation chain.
+    "(systemd)", "(sd-pam)"))
 FERRAMENTAS_DE_CONTA = frozenset((
     "useradd", "usermod", "userdel", "groupadd", "groupmod", "groupdel",
     "chpasswd", "adduser", "deluser", "newusers", "vipw", "vigr"))

@@ -2,6 +2,10 @@ name: Code Quality
 
 on: [push, pull_request]
 
+# The workflow only reads the code and runs tests and analysis.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04

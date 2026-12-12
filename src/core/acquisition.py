@@ -48,6 +48,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import errno
 import os
 import stat
 import time
@@ -88,6 +89,13 @@ ILEGIVEL = "objeto nao pode ser lido pelo agente"
 # preserve; the second says there was and the read failed. The report needs to
 # tell the two apart (D-020).
 NAO_E_ARQUIVO_COMUM = "o alvo existe mas nao e um arquivo comum"
+# [REV-009] The path comes from a process of the user, and the agent reads as root:
+# a symbolic link put there after the process started would make the agent copy
+# a file the user cannot read (/etc/shadow) into the capture.
+LINK_SIMBOLICO = "o alvo e um link simbolico; o agente nao o segue"
+OBJETO_TROCADO = "o arquivo no caminho nao e mais o objeto que o detector viu"
+
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 # O_NONBLOCK does not exist on Windows. If missing, it is zero and the type guard
 # still holds: it is the main defense; the flag is the second one.
@@ -98,9 +106,19 @@ class ObjetoNaoRegular(OSError):
     """The target exists, was opened, and is not a regular file."""
 
 
-def _abre_regular(caminho):
+class ObjetoTrocado(OSError):
+    """The opened file is not the inode the detector saw (REV-009)."""
+
+
+def _abre_regular(caminho, seguir=False, inode=None):
     """
     Opens a REGULAR file for reading, with no risk of hanging the agent.
+
+    [REV-009] Without seguir, a symbolic link in the last component is refused
+    (O_NOFOLLOW). seguir=True is only for the /proc links (/proc/PID/exe,
+    /proc/PID/map_files/...), which the kernel resolves to the object mapped by
+    the process and not to the name on disk. inode, when given, must be the inode
+    of the opened descriptor.
 
     Two guards, needed for different reasons:
 
@@ -122,11 +140,13 @@ def _abre_regular(caminho):
     on the path, because the descriptor is what will be read: checking the path and reading
     something else is exactly the gap the race above exploits.
     """
-    fd = os.open(caminho, os.O_RDONLY | _O_NONBLOCK)
+    fd = os.open(caminho, os.O_RDONLY | _O_NONBLOCK | (0 if seguir else _O_NOFOLLOW))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise ObjetoNaoRegular(caminho)
+        if inode is not None and st.st_ino != int(inode):
+            raise ObjetoTrocado(caminho)
     except Exception:
         os.close(fd)
         raise
@@ -236,21 +256,31 @@ class Acquirer(object):
     # --------------------------------------------------------------------------
     # FILE
     # --------------------------------------------------------------------------
-    def acquire_file(self, caminho, copiar=True):
+    def acquire_file(self, caminho, copiar=True, abrir=None, inode=None):
         """
         Acquires a suspicious file: hash of the whole, metadata and excerpt.
 
         The full copy only happens when the file fits the copy ceiling. A
         small binary fits and becomes CUSTODY_FULL, which is the case where the examiner
         receives the sample and does not need to go back to the host (which may no longer exist).
+
+        [REV-009] caminho is what the custody records. abrir is the /proc link
+        that reaches the mapped object (map_files); without it the path is opened
+        without following a symbolic link. inode is the inode the detector saw;
+        a different file at the path is refused.
         """
         if not self.enabled:
             return self._sem_aquisicao(NAO_LIGADA)
+        alvo = abrir or caminho
+        seguir = abrir is not None
         try:
-            st = os.stat(caminho)
+            st = os.stat(alvo) if seguir else os.lstat(alvo)
         except OSError as exc:
             return self._sem_aquisicao(ILEGIVEL, {"error": str(exc),
                                                   "path": caminho})
+        if stat.S_ISLNK(st.st_mode):
+            LOG.warning("[ACQ] %s is a symbolic link; not followed", caminho)
+            return self._sem_aquisicao(LINK_SIMBOLICO, {"path": caminho})
 
         # TYPE guard before any open. See _abre_regular: the
         # path comes from content written by the attacker, and a FIFO here hangs
@@ -265,16 +295,20 @@ class Acquirer(object):
             return self._sem_aquisicao(SEM_ORCAMENTO, {"path": caminho})
 
         try:
-            fh, st = _abre_regular(caminho)
+            fh, st = _abre_regular(alvo, seguir, inode)
             try:
                 sha, escopo, recorte, lidos = self._digere(fh.read, st.st_size)
             finally:
                 fh.close()
+        except ObjetoTrocado:
+            return self._sem_aquisicao(OBJETO_TROCADO, {"path": caminho})
         except ObjetoNaoRegular:
             # The target changed type between stat and open: the race exists,
             # and the descriptor already opened is what told the truth.
             return self._sem_aquisicao(NAO_E_ARQUIVO_COMUM, {"path": caminho})
         except (IOError, OSError) as exc:
+            if getattr(exc, "errno", None) == errno.ELOOP:
+                return self._sem_aquisicao(LINK_SIMBOLICO, {"path": caminho})
             return self._sem_aquisicao(ILEGIVEL, {"error": str(exc),
                                                   "path": caminho})
 
@@ -308,7 +342,7 @@ class Acquirer(object):
                 # The copy reopens the target, so it repeats the guard: between reading
                 # the hash and this line the attacker had another window to swap
                 # the file for a FIFO.
-                origem, _st_copia = _abre_regular(caminho)
+                origem, _st_copia = _abre_regular(alvo, seguir)
                 # Hash of the bytes that actually go into the copy, computed while
                 # writing. Until 2026-11-20 the copy had no hash of its own: if the
                 # file changed between the hash read and this reopening, the

@@ -36,6 +36,22 @@ def validar(campos):
     return saida
 
 
+def campos_recusados(campos):
+    """
+    [REV-044] Names of the label fields that were filled and failed validation.
+    An empty field is not refused: it removes the label.
+    """
+    recusados = []
+    for campo in ("ambiente", "dono"):
+        bruto = str((campos or {}).get(campo) or "").strip()
+        if bruto and not _texto(bruto):
+            recusados.append(campo)
+    criticidade = str((campos or {}).get("criticidade") or "").strip().lower()
+    if criticidade and criticidade not in CRITICIDADES:
+        recusados.append("criticidade")
+    return recusados
+
+
 def filtro_do_pedido(args):
     """Hosts screen filter from the query (parse_qs); only valid fields."""
     return validar(dict((k, (v or [""])[0]) for k, v in (args or {}).items()

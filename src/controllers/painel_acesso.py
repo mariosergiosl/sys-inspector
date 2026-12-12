@@ -25,6 +25,7 @@ import time
 import urllib.parse as urlparse
 
 from src.core import autenticacao as aut
+from src.core.i18n import traduzir_texto
 from src.exporters.estilo_comum import pill
 from src.exporters.html_report import _esc
 
@@ -67,6 +68,9 @@ CARTAO = ("background:#1a1a1a;border:1px solid #333;border-radius:6px;padding:10
 LIMITE_DO_FORMULARIO = 16384
 ROTULO_DO_PERFIL = {aut.ADMIN: "administrador", aut.ANALISTA: "analista",
                     aut.AUDITOR: "auditor"}
+# [REV-051] The profile buttons say the action, not only the profile name.
+BOTAO_DO_PERFIL = {aut.ADMIN: "tornar administrador", aut.ANALISTA: "tornar analista",
+                   aut.AUDITOR: "tornar auditor"}
 _FRASE_DE_RECUSA = "Usuario, senha ou codigo invalidos, ou acesso temporariamente travado."
 
 
@@ -233,7 +237,10 @@ def porteiro(h, controller):
             h.send_header("Content-Length", "0")
             h.end_headers()
         else:
-            _redireciona(h, "/login?volta=" + urlparse.quote(volta_segura(h.path), safe=""))
+            # [REV-052] An action path comes back as the screen it is fired from.
+            from src.controllers.server_controller import volta_depois_do_login
+            _redireciona(h, "/login?volta=" + urlparse.quote(
+                volta_segura(volta_depois_do_login(h.path)), safe=""))
         return None
     if principal["trocar_senha"] and not rota.startswith(("/conta", "/logout")):
         _redireciona(h, "/conta?aviso_conta=trocar")
@@ -429,12 +436,13 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
         links.append("<a class='btn' href='/admin/certificados'>Certificados dos agentes</a>")
     if aut.pode(principal["perfil"], aut.VER_ACESSOS):
         links.append("<a class='btn' href='/admin/acessos'>Registro de acessos</a>")
-    escopo = {aut.ADMIN: "tudo, inclusive usuarios, certificados e acoes de risco",
-              aut.ANALISTA: "telas, relatorios e pedidos aos agentes",
-              aut.AUDITOR: "leitura das telas e do registro de acessos"}
-    partes.append("<p style='color:#a0a0a0;font-size:12px'>O perfil %s permite: %s.</p>"
-                  % (_esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
-                     _esc(escopo.get(principal["perfil"], ""))))
+    # [REV-045] One whole sentence per profile, so the catalogue translates it.
+    escopo = {aut.ADMIN: "O perfil administrador permite: tudo, inclusive usuarios, "
+                         "certificados e acoes de risco.",
+              aut.ANALISTA: "O perfil analista permite: telas, relatorios e pedidos aos agentes.",
+              aut.AUDITOR: "O perfil auditor permite: leitura das telas e do registro de acessos."}
+    partes.append("<p style='color:#a0a0a0;font-size:12px'>%s</p>"
+                  % _esc(escopo.get(principal["perfil"], "")))
     if links:
         # [UX-031] Administration separate from the data of the account itself.
         partes.append("<div style='border:1px solid #333;border-radius:6px;padding:8px 12px;"
@@ -547,6 +555,11 @@ def acao_da_conta(h, controller, principal):
             # [AUD-146] Touching the second factor asks for the current password.
             alvo = autz.usuario(principal["id"]) or {}
             if not aut.confere_senha(alvo.get("hash_senha", ""), campos.get("senha")):
+                # [REV-050] Refusal recorded, like the password change.
+                autz._registrar(alvo.get("nome") or principal.get("nome", ""),
+                                "segundo fator iniciado" if acao == "totp_iniciar"
+                                else "segundo fator desligado", "recusado",
+                                detalhe="senha atual errada")
                 raise ValueError("Senha atual errada.")
         if acao == "totp_iniciar":
             segredo = autz.iniciar_totp(principal["id"])
@@ -586,8 +599,8 @@ def tela_usuarios(h, controller, principal, aviso=""):
     sessoes = autz.sessoes_ativas()
     linhas = []
     for u in autz.usuarios():
-        acoes = [_form("perfil", [("id", u["id"]), ("perfil", p)], ROTULO_DO_PERFIL[p],
-                       destino="/admin/usuarios")
+        acoes = [_form("perfil", [("id", u["id"]), ("perfil", p), ("atual", u["perfil"])],
+                       BOTAO_DO_PERFIL[p], destino="/admin/usuarios")
                  for p in aut.PERFIS if p != u["perfil"]]
         acoes.append(_form("reativar" if u["desativado"] else "desativar", [("id", u["id"])],
                            "reativar" if u["desativado"] else "desativar", "#ff8c42",
@@ -645,8 +658,11 @@ def acao_de_usuarios(h, controller, principal):
             aviso = ("Usuario %s criado. Senha inicial (aparece so agora): %s"
                      % (_esc(campos.get("nome")), "<code>%s</code>" % _esc(senha)))
         elif acao == "perfil":
-            autz.alterar_perfil(alvo, campos.get("perfil"), quem)
-            aviso = "Perfil alterado; as sessoes abertas do usuario foram encerradas."
+            nome, antes, depois = autz.alterar_perfil(alvo, campos.get("perfil"), quem,
+                                                      esperado=campos.get("atual"))
+            aviso = ("Perfil de %s: %s -> %s; as sessoes abertas do usuario foram encerradas."
+                     % (_esc(nome), traduzir_texto(ROTULO_DO_PERFIL.get(antes, antes)),
+                        traduzir_texto(ROTULO_DO_PERFIL.get(depois, depois))))
         elif acao in ("desativar", "reativar"):
             if acao == "desativar" and alvo == principal["id"]:
                 raise ValueError("Nao desative a propria conta.")
@@ -834,7 +850,10 @@ def tela_certificados(h, controller, principal, aviso=""):
              "<label>So para o agente (uuid, opcional)<input name='so_uuid' %s></label>"
              "<label>Usos<input name='usos' value='1' size='3' %s></label>"
              "<label>Validade (min)<input name='validade' value='60' size='4' %s></label>%s"
-             "</form><table><tr><th>Rotulo</th><th>Agente</th><th>Usos</th><th>Vence</th><th>Acao</th>"
+             "</form><p style='color:#949494;font-size:12px'>Token sem agente serve so para "
+             "registrar agente novo. Para reinstalar um agente que ja tem certificado ativo, "
+             "informe o uuid dele.</p>"
+             "<table><tr><th>Rotulo</th><th>Agente</th><th>Usos</th><th>Vence</th><th>Acao</th>"
              "</tr>"
              "%s</table>"
              % (("<p style='color:#ffd166'>%s</p>" % aviso) if aviso else "",

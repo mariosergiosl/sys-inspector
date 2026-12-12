@@ -496,13 +496,18 @@ class SysInspectorEngine:
             return
 
         # Pass loginuid to process tree
+        # [REV-047] Only an execve (type E) changes what the process is. Any other
+        # event carries the comm of the THREAD that produced it (a named thread:
+        # Java, browsers, Python 3.14 and later), and it used to replace the
+        # command line of the process and zero its parent.
         node = self.tree.add_or_update(
             pid,
             event.ppid,
             event.comm.decode('utf-8', 'replace'),
             event.uid,
             event.prio,
-            event.loginuid
+            event.loginuid,
+            troca_identidade=(event.type_id[:1] == b'E')
         )
 
         if node is None: return
@@ -957,12 +962,3 @@ class SysInspectorEngine:
             self._collect_network_counters()
             self._collect_io_counters()
             self.tree.aggregate_stats()
-
-    # --- Legacy Wrappers (Kept for compatibility) ---
-    def run_snapshot(self, duration=30, output_file=None):
-        """Blocking wrapper for old behavior."""
-        self.start()
-        time.sleep(duration)
-        self.stop()
-
-        # Legacy Reporting logic removed (moved to SnapshotController)
