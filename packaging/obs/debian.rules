@@ -29,5 +29,10 @@ override_dh_auto_install:
 		debian/tmp/etc/sys-inspector/config.yaml > debian/tmp/etc/sys-inspector/config-agent.yaml
 	rm -f debian/tmp/etc/sys-inspector/config.yaml
 
+# Not enabled on install: the agent needs the server address and token first.
+# No --no-start: with it the postinst has no restart, and the preinst stop of
+# an upgrade left the agent off. deb-systemd-invoke does not start a disabled
+# unit that is not running, so a new install stays off and an upgrade restarts
+# the agent only where it was enabled or running (REV-056).
 override_dh_installsystemd:
-	dh_installsystemd -psys-inspector-agent --name=sys-inspector --no-enable --no-start
+	dh_installsystemd -psys-inspector-agent --name=sys-inspector --no-enable

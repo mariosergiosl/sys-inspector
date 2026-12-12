@@ -160,6 +160,22 @@ def test_servidor_exige_werkzeug_e_sugere_psycopg2():
     assert "'server': ['werkzeug']" in extras and "flask" not in extras.lower()
 
 
+def test_debian_upgrade_restarts_the_agent_and_install_does_not_start_it():
+    """
+    [REV-056] With --no-start the generated postinst had no restart, and the preinst stop
+    of an upgrade left the agent off on Debian and Ubuntu. Without it, deb-systemd-invoke
+    restarts only a unit that is enabled or running; --no-enable keeps a new install off.
+    """
+    rules = _ler("packaging", "obs", "debian.rules")
+    chamada = [l for l in rules.splitlines() if l.strip().startswith("dh_installsystemd")]
+    assert len(chamada) == 1, chamada
+    opcoes = chamada[0].split()
+    assert "--no-enable" in opcoes
+    proibidas = ("--no-start", "--no-restart-after-upgrade", "--no-restart-on-upgrade",
+                 "--no-stop-on-upgrade")
+    assert not [o for o in opcoes if o in proibidas], opcoes
+
+
 def test_postinst_debian_fecha_o_config_em_0640():
     """Equivalent to the RPM %attr(0640), in the package that carries the file (the agent)."""
     post = _ler("packaging/obs/debian.sys-inspector-agent.postinst")
