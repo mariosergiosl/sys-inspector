@@ -1,16 +1,15 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_notify.py
-# DESCRIPTION: O aviso que chega a pessoa, e o que o torna inutil.
+# DESCRIPTION: The notice that reaches the person, and what makes it useless.
 #
-#              Ninguem fica olhando painel: uma deteccao que so existe numa tela
-#              que ninguem abriu equivale, na pratica, a deteccao que nao houve.
-#              Mas alerta demais e pior que alerta nenhum, porque ensina o
-#              destinatario a ignorar, e ai o proximo, que importava, tambem
-#              passa batido.
+# Nobody keeps watching a panel: a detection that only exists on a screen nobody opened is, in practice, a detection
+# that
+# did not happen. But too many alerts are worse than none, because they teach the recipient to ignore, and then the next
+# one, which mattered, also goes unnoticed.
 #
-#              O destino e um servico de terceiro, fora do controle de quem
-#              investiga. A mensagem diz onde olhar; a evidencia fica aqui.
+# The destination is a third-party service, outside the control of whoever investigates. The message says where to look;
+# the evidence stays here.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,13 +34,10 @@ def avisador():
 
 
 # ------------------------------------------------------------------------------
-# O QUE MERECE AVISO
+# WHAT DESERVES A NOTICE
 # ------------------------------------------------------------------------------
 def test_only_serious_findings_are_reported(avisador):
-    """
-    Avisar sobre tudo garante que ninguem leia. O corte existe para o alerta
-    manter significado.
-    """
+    """Notifying about everything guarantees nobody reads. The cut exists so the alert keeps its meaning."""
     selecao = avisador.select([_achado("grave", SEV_CRITICAL),
                                _achado("banal", SEV_LOW)])
     assert [f["title"] for f in selecao["send"]] == ["grave"]
@@ -56,8 +52,9 @@ def test_the_threshold_is_configurable():
 
 def test_the_same_finding_is_not_repeated(avisador):
     """
-    O mesmo achado reaparece em toda captura enquanto durar. Avisar de novo a
-    cada ciclo transformaria um alerta legitimo em spam do proprio sistema.
+    The same finding reappears in every capture while it lasts. Notifying again each cycle would turn a legitimate
+    alert into
+    the system's own spam.
     """
     achados = [_achado("persistente")]
     primeira = avisador.select(achados, agora=1000)
@@ -67,7 +64,7 @@ def test_the_same_finding_is_not_repeated(avisador):
 
 
 def test_it_warns_again_once_the_window_passes(avisador):
-    """Silenciar para sempre esconderia um problema que nunca foi resolvido."""
+    """Silencing forever would hide a problem that was never solved."""
     achados = [_achado("persistente")]
     avisador._registrar(avisador.select(achados, agora=1000)["send"], 1000)
 
@@ -76,8 +73,7 @@ def test_it_warns_again_once_the_window_passes(avisador):
 
 def test_a_burst_is_capped(avisador):
     """
-    Um host recem-comprometido gera dezenas de achados graves de uma vez.
-    Mandar todos garante que nenhum seja lido.
+    A freshly compromised host generates dozens of serious findings at once. Sending them all guarantees none is read.
     """
     muitos = [_achado("achado-%d" % i) for i in range(40)]
     selecao = avisador.select(muitos)
@@ -87,19 +83,20 @@ def test_a_burst_is_capped(avisador):
 
 
 def test_the_most_serious_survives_the_cap(avisador):
-    """Se algo vai ficar de fora, que seja o menos urgente."""
+    """If something is left out, let it be the least urgent."""
     selecao = avisador.select([_achado("alto-%d" % i, SEV_HIGH) for i in range(5)]
                               + [_achado("critico", SEV_CRITICAL)])
     assert "critico" in [f["title"] for f in selecao["send"]]
 
 
 # ------------------------------------------------------------------------------
-# O QUE A MENSAGEM PODE DIZER
+# WHAT THE MESSAGE MAY SAY
 # ------------------------------------------------------------------------------
 def test_the_message_never_carries_the_evidence(avisador):
     """
-    O destino e um servico de terceiro. Levar linha de comando ou caminho para
-    fora seria vazar a propria investigacao por um canal que nao controlamos.
+    The destination is a third-party service. Taking a command line or a path outside would leak the investigation
+    itself
+    through a channel we do not control.
     """
     texto = avisador.compose("host-a", avisador.select([_achado("achado")]))
 
@@ -115,10 +112,7 @@ def test_the_message_says_where_to_look(avisador):
 
 
 def test_the_message_admits_what_it_left_out(avisador):
-    """
-    Dizer "3 achados" quando havia 40 induziria a conclusao errada sobre o
-    tamanho do incidente.
-    """
+    """Saying "3 findings" when there were 40 would lead to the wrong conclusion about the size of the incident."""
     muitos = [_achado("a-%d" % i) for i in range(40)]
     texto = avisador.compose("host-a", avisador.select(muitos))
 
@@ -130,21 +124,20 @@ def test_the_message_admits_what_it_left_out(avisador):
 # ROBUSTEZ
 # ------------------------------------------------------------------------------
 def test_disabled_by_default():
-    """
-    Alerta que sai sem alguem ter pedido e um vazamento, nao uma comodidade.
-    """
+    """An alert that goes out without anyone having asked is a leak, not a convenience."""
     assert Notifier({}).notify("h", [_achado("x")])["sent"] == 0
 
 
 def test_a_failed_delivery_never_breaks_the_capture(avisador, monkeypatch):
     """
-    O dado ja esta guardado; o aviso e acessorio ao registro. Uma falha de rede
-    do Telegram nao pode derrubar a coleta.
+    The data is already stored; the notice is accessory to the record. A Telegram network failure must not bring
+    collection
+    down.
     """
     monkeypatch.setattr(avisador, "_telegram",
                         lambda t: (_ for _ in ()).throw(IOError("sem rede")))
     with pytest.raises(IOError):
-        avisador._telegram("x")     # confirma que o teste realmente falha
+        avisador._telegram("x")  # confirms the test really fails
 
     monkeypatch.setattr(avisador, "_telegram", lambda t: False)
     assert avisador.notify("h", [_achado("x")])["sent"] == 0
@@ -156,8 +149,8 @@ def test_nothing_to_report_is_not_an_error(avisador):
 
 def test_credentials_are_not_hardcoded():
     """
-    Token no codigo vazaria para o repositorio publico e para todo pacote
-    distribuido. Ele vive na configuracao do servidor.
+    A token in the code would leak to the public repository and to every distributed package. It lives in the server
+    configuration.
     """
     import io
     import os
@@ -168,7 +161,7 @@ def test_credentials_are_not_hardcoded():
 
 
 def test_token_e_chat_lidos_de_arquivo(tmp_path):
-    # Em 2026-12-04 o segredo passou a poder ficar num arquivo 0600.
+    # On 2026-12-04 the secret could start living in a 0600 file.
     tok = tmp_path / "tok"
     tok.write_text("123:ABC\n")
     chat = tmp_path / "chat"

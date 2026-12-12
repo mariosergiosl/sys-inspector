@@ -46,7 +46,7 @@ def test_simbolo_embutido_e_pequeno_e_autocontido():
 
 
 # ------------------------------------------------------------------------------
-# Favicon: rota publica no handler de verdade
+# Favicon: public route on the actual handler
 # ------------------------------------------------------------------------------
 def _handler_real(caminho, comando="GET"):
     from src.controllers import server_controller as srv
@@ -85,7 +85,7 @@ def test_favicon_png_e_paginas_seguintes_voltam_ao_cache_proibido(monkeypatch):
     h.do_GET()
     cabecalho = h.wfile.getvalue().split(b"\r\n\r\n", 1)[0]
     assert b"Content-Type: image/png" in cabecalho
-    # Colisao: a proxima resposta do mesmo handler continua sem cache.
+    # Collision: the next answer of the same handler still has no cache.
     h.wfile = io.BytesIO()
     h.send_response(200)
     h.end_headers()
@@ -101,7 +101,7 @@ def test_rota_qualquer_continua_exigindo_login(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# /login, cabecalho do painel e relatorios
+# /login, panel header and reports
 # ------------------------------------------------------------------------------
 class _HandlerFalso(object):
     def __init__(self):
@@ -127,13 +127,13 @@ def test_login_mostra_mascote_e_favicon():
     assert "class='marca-mascote'" in pagina and "data:image/png;base64," in pagina
     assert "href='/favicon.ico'" in pagina
     assert pagina.index("marca-mascote") < pagina.index("<form")
-    # Mesmo padrao do cabecalho da Manager: nome em azul, tela, versao e subtitulo.
+    # Same pattern as the Manager header: name in blue, screen, version and subtitle.
     from src.version import __version__
     assert "color:#4da3ff" in pagina and " Login</b>" in pagina
     assert ">v%s</span></h1>" % __version__ in pagina
     assert "OBSERVABILITY SUITE - Enterprise Forensic Report" in pagina
     assert "painel do servidor" not in pagina
-    # Perda de funcionalidade: o formulario continua inteiro.
+    # Loss of functionality: the form stays whole.
     assert "name='usuario'" in pagina and "name='senha'" in pagina and "name='codigo'" in pagina
 
 

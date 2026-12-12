@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_arquivo_frio.py
-# DESCRIPTION: Arquivamento frio (rodada H, 2026-12-04): capturas antigas saem
-#              para o arquivo e viram lapide com o registro de custodia, a
-#              cadeia continua conferida no banco, o arquivo confere contra o
-#              banco (SHA-256 do arquivo e de cada captura) e o conteudo
-#              decifrado confere contra o digest da cadeia; arquivo alterado ou
-#              de outro banco reprova e nao restaura; restauracao devolve o
-#              conteudo; tela de custodia diz o que foi arquivado; linha de
-#              comando.
+# DESCRIPTION: Cold archiving (round H, 2026-12-04): old captures go out to the archive and become tombstones with the
+# custody record, the chain is still checked in the database, the archive is checked against the database (SHA-256 of
+# the archive and of each capture) and the decrypted content is checked against the chain digest; an altered archive or
+# one from another database fails and is not restored; restoring brings the content back; the custody screen says what
+# was archived; command line.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -33,7 +30,7 @@ AGENTE = "11111111-2222-3333-4444-555555555555"
 
 
 def _ambiente(tmp_path, n=5):
-    """Banco com n capturas cifradas e encadeadas, nos instantes 1000, 2000, ..."""
+    """Database with n encrypted and chained captures, at instants 1000, 2000, ..."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     priv, pub = str(tmp_path / "priv.pem"), str(tmp_path / "pub.pem")
     generate_key_pair(priv, pub)
@@ -74,14 +71,14 @@ def test_arquiva_confere_e_restaura(tmp_path):
     if os.name == "posix":
         assert os.stat(r["arquivo"]).st_mode & 0o777 == 0o600
     assert _estado(db) == [(1, 1, 1), (2, 1, 1), (3, 1, 1), (4, 0, 0), (5, 0, 0)]
-    # A tela de custodia continua conferindo a serie (lapide guarda o elo).
+    # The custody screen keeps checking the series (the tombstone keeps the link).
     linhas = db.get_custody_rows(AGENTE)
     assert [l["archive_file"] is not None for l in linhas] == [True, True, True, False, False]
 
     c = frio.conferir(db.db_path, r["arquivo"], decifrar)
     assert c["ok"] and c["conteudo_conferido"] and c["capturas"] == 3, c["problemas"]
     assert c["series"][AGENTE] == {"ok": True, "registros": 5}
-    # Nada novo para arquivar no mesmo corte.
+    # Nothing new to archive at the same cutoff.
     assert frio.arquivar(db.db_path, str(tmp_path / "frio"), antes_de=3500) is None
 
     assert frio.restaurar(db.db_path, r["arquivo"], decifrar) == (3, [])
@@ -113,7 +110,7 @@ def test_arquivo_alterado_reprova_e_nao_restaura(tmp_path):
 
 
 def test_manifesto_e_conteudo_coerentes_mas_digest_errado(tmp_path):
-    """Captura trocada com manifesto recalculado: so a conferencia do conteudo acusa."""
+    """Capture swapped with a recalculated manifest: only the content check reports it."""
     db, decifrar, _p, pub = _ambiente(tmp_path)
     r = frio.arquivar(db.db_path, str(tmp_path / "frio"), antes_de=1500)
     falso = json.dumps(encrypt_data({"timestamp": 1000.0, "findings": []}, load_public_key(pub)))
@@ -131,15 +128,15 @@ def test_manifesto_e_conteudo_coerentes_mas_digest_errado(tmp_path):
     assert any("SHA-256 do arquivo diferente" in p for p in c["problemas"])
     assert any("banco aponta outro arquivo ou outro SHA-256" in p for p in c["problemas"])
     assert any("nao bate com o digest da cadeia" in p for p in c["problemas"])
-    # Sem a chave, o conteudo nao e conferido, mas o resto acusa igual.
+    # Without the key, the content is not checked, but the rest reports all the same.
     assert not frio.conferir(db.db_path, r["arquivo"])["ok"]
 
 
 def test_ruptura_antiga_da_cadeia_nao_impede_a_volta(tmp_path):
     """
-    Em 2026-12-04, no banco do laboratorio, a restauracao recusava o arquivo por
-    rupturas da cadeia anteriores ao arquivamento, com todas as capturas
-    conferidas: o conteudo nao voltava nunca.
+    On 2026-12-04, on the lab database, restore refused the archive because of chain breaks older than the archiving,
+    with
+    every capture checked: the content never came back.
     """
     db, decifrar, _p, _u = _ambiente(tmp_path)
     conn = db._get_conn()

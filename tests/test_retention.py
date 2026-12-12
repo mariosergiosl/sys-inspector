@@ -1,18 +1,16 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_retention.py
-# DESCRIPTION: Quanto tempo a evidencia fica, e o que se pode apagar dela.
+# DESCRIPTION: How long the evidence stays, and what can be deleted from it.
 #
-#              Medido em campo: 1.2 GB de banco em um dia com dois agentes, dos
-#              quais 1.03 GB eram payloads que a fila de ingestao guardava para
-#              sempre depois de ja terem sido salvos. Cada captura existia em
-#              duplicidade.
+# Measured on deployed agents: 1.2 GB of database in one day with two agents, of which 1.03 GB were payloads the
+# ingestion
+# queue kept forever after they had already been saved. Each capture existed twice.
 #
-#              Mas apagar evidencia nao e decisao de armazenamento, e decisao
-#              PERICIAL: as capturas sao encadeadas por digest, e remover uma
-#              rompe a cadeia entre a anterior e a seguinte. Uma politica
-#              ingenua destruiria em silencio a propriedade que da valor
-#              pericial ao conjunto.
+# But deleting evidence is not a storage decision, it is a FORENSIC decision: the captures are chained by digest, and
+# removing one breaks the chain between the previous and the next. A naive policy would silently destroy the property
+# that
+# gives the set its forensic value.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -29,12 +27,13 @@ from src.core.database import DatabaseManager, HAS_PAYLOAD
 @pytest.fixture
 def banco(tmp_path):
     """
-    Banco com o esquema VERDADEIRO, criado pelo DatabaseManager.
+    Database with the ACTUAL schema, created by the DatabaseManager.
 
-    Ate 2026-11-20 este arquivo criava a propria tabela, com json_blob
-    aceitando NULL, e o esquema de uso tem json_blob NOT NULL. Os testes
-    passavam e a retencao falhava em todo host com IntegrityError: o teste
-    reproduzia a suposicao de quem o escreveu, nao o banco que roda.
+    Until 2026-11-20 this file created its own table, with json_blob accepting NULL, and the schema in use has
+    json_blob NOT
+    NULL. The tests passed and retention failed on every host with IntegrityError: the test reproduced the assumption
+    of
+    whoever wrote it, not the database that runs.
     """
     caminho = str(tmp_path / "s.db")
     DatabaseManager(db_path=caminho, max_snapshots=0)
@@ -72,8 +71,9 @@ def _linhas(caminho):
 # ------------------------------------------------------------------------------
 def test_forensic_mode_deletes_nothing(banco):
     """
-    Investigacao criminal nao admite lacuna. Em modo forense o disco e problema
-    do operador, nunca justificativa para apagar evidencia.
+    A criminal investigation admits no gap. In forensic mode the disk is the operator's problem, never a reason to
+    delete
+    evidence.
     """
     _inserir(banco, quando=time.time() - 400 * 86400, n=20)
     politica = RetentionPolicy(banco, {"retention": {"mode": MODE_FORENSIC}})
@@ -84,9 +84,9 @@ def test_forensic_mode_deletes_nothing(banco):
 
 def test_purging_never_removes_the_row(banco):
     """
-    A linha e o elo da cadeia. Apaga-la romperia o encadeamento entre a captura
-    anterior e a seguinte, e toda verificacao posterior falharia sem que
-    ninguem soubesse por que.
+    The row is the link of the chain. Deleting it would break the chaining between the previous and the next capture,
+    and
+    every later verification would fail without anyone knowing why.
     """
     _inserir(banco, quando=time.time() - 400 * 86400, n=5)
     RetentionPolicy(banco, {"retention": {"max_age_days": 90}}).apply()
@@ -96,7 +96,7 @@ def test_purging_never_removes_the_row(banco):
 
 
 def test_the_tombstone_keeps_what_verifies_the_chain(banco):
-    """Sem digest e digest anterior, a lapide nao serviria para nada."""
+    """Without digest and previous digest, the tombstone would be useless."""
     _inserir(banco, quando=time.time() - 400 * 86400)
     RetentionPolicy(banco, {"retention": {"max_age_days": 90}}).apply()
 
@@ -106,11 +106,11 @@ def test_the_tombstone_keeps_what_verifies_the_chain(banco):
     conn.close()
     assert linha[0] == "dig"
     assert linha[1] == "ant"
-    assert linha[2]          # momento da remocao registrado
+    assert linha[2]  # removal moment recorded
 
 
 # ------------------------------------------------------------------------------
-# OS TRES LIMITES
+# THE THREE LIMITS
 # ------------------------------------------------------------------------------
 def test_old_payload_is_purged(banco):
     _inserir(banco, quando=time.time() - 200 * 86400, n=3)
@@ -122,8 +122,9 @@ def test_old_payload_is_purged(banco):
 
 def test_a_noisy_agent_does_not_consume_the_whole_quota(banco):
     """
-    Era o defeito da retencao por contagem global: um host de ciclo curto
-    empurrava os outros para fora e apagava o proprio historico em horas.
+    It was the defect of retention by global count: a short-cycle host pushed the others out and deleted its own
+    history in
+    hours.
     """
     _inserir(banco, agente="falante", n=10)
     _inserir(banco, agente="quieto", n=2)
@@ -144,8 +145,9 @@ def test_a_noisy_agent_does_not_consume_the_whole_quota(banco):
 
 def test_size_ceiling_protects_the_volume(banco):
     """
-    E o unico limite que protege de verdade: idade e contagem podem estar
-    satisfeitas e ainda assim um pico de capturas grandes encher o disco.
+    It is the only limit that actually protects: age and count may be satisfied and still a peak of large captures
+    fills the
+    disk.
     """
     _inserir(banco, peso=1048576, n=10)   # 10 MB
 
@@ -156,7 +158,7 @@ def test_size_ceiling_protects_the_volume(banco):
 
 
 def test_the_oldest_goes_first_when_space_runs_out(banco):
-    """Descartar o mais recente inverteria o valor: o presente investiga-se."""
+    """Discarding the most recent would invert the value: the present is what gets investigated."""
     _inserir(banco, peso=1048576, n=4)
 
     RetentionPolicy(banco, {"retention": {"max_total_mb": 2,
@@ -168,7 +170,7 @@ def test_the_oldest_goes_first_when_space_runs_out(banco):
         "SELECT id FROM snapshots WHERE " + HAS_PAYLOAD + " ORDER BY id")]
     conn.close()
     assert vivos == sorted(vivos, reverse=False)
-    assert 1 not in vivos     # o mais antigo saiu
+    assert 1 not in vivos  # the oldest left
 
 
 def test_nothing_to_purge_is_not_an_error(banco):
@@ -181,9 +183,9 @@ def test_nothing_to_purge_is_not_an_error(banco):
 # ------------------------------------------------------------------------------
 def test_space_is_returned_to_the_system(banco):
     """
-    O SQLite marca a pagina como livre e a reutiliza, mas NUNCA encolhe o
-    arquivo sozinho. Sem VACUUM, apagar capturas nao libera um byte e a
-    politica parece nao funcionar.
+    SQLite marks the page as free and reuses it, but NEVER shrinks the file by itself. Without VACUUM, deleting
+    captures frees
+    not one byte and the policy looks like it does not work.
     """
     _inserir(banco, peso=200000, n=40)
     politica = RetentionPolicy(banco, {"retention": {"max_per_agent": 2,
@@ -208,22 +210,23 @@ def test_usage_reports_what_can_still_be_reclaimed(banco):
 
 def test_usage_reports_the_active_mode(banco):
     """
-    O modo precisa ser visivel: alguem apresentaria em juizo material coletado
-    em modo relaxado acreditando ser o outro.
+    The mode must be visible: someone could present in court material collected in relaxed mode believing it to be the
+    other.
     """
     uso = RetentionPolicy(banco, {"retention": {"mode": MODE_FORENSIC}}).usage()
     assert uso["mode"] == MODE_FORENSIC
 
 
 # ------------------------------------------------------------------------------
-# O VAZAMENTO QUE MOTIVOU TUDO
+# THE LEAK THAT MOTIVATED EVERYTHING
 # ------------------------------------------------------------------------------
 def test_the_queue_discards_the_payload_once_stored(tmp_path):
     """
-    A fila e um buffer de transporte, nao um segundo arquivo. Guardar o payload
-    depois de a captura estar salva mantinha cada evidencia em duplicidade, e
-    como a fila nunca teve retencao a copia crescia sem limite: medido em campo,
-    785 entradas ocupavam 1.03 GB, contra 65 MB das capturas de fato guardadas.
+    The queue is a transport buffer, not a second archive. Keeping the payload after the capture was saved kept each
+    piece of
+    evidence twice, and since the queue never had retention the copy grew without limit: measured on deployed agents,
+    785
+    entries took 1.03 GB, against 65 MB of the captures actually kept.
     """
     from src.core.ingest import IngestQueue
 
@@ -245,8 +248,9 @@ def test_the_queue_discards_the_payload_once_stored(tmp_path):
 
 def test_the_queue_keeps_the_trail_after_discarding(tmp_path):
     """
-    O conteudo vai embora, o rastro fica: quem entregou, quando, com que digest
-    e qual o desfecho. E o registro que importa para auditoria.
+    The content goes away, the trail stays: who delivered, when, with which digest and what the outcome was. It is the
+    record
+    that matters for audit.
     """
     from src.core.ingest import IngestQueue
 
@@ -265,7 +269,7 @@ def test_the_queue_keeps_the_trail_after_discarding(tmp_path):
 
 
 def test_a_processed_entry_is_not_handed_out_again(tmp_path):
-    """Sem payload, reprocessar produziria uma captura vazia no lugar da real."""
+    """Without a payload, reprocessing would produce an empty capture in place of the actual one."""
     from src.core.ingest import IngestQueue
 
     fila = IngestQueue(str(tmp_path / "q.db"))

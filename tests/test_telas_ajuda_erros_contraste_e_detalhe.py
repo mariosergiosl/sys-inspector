@@ -40,7 +40,7 @@ from src.core.i18n import sem_acento  # noqa: E402
 
 @precisa_chrome
 def test_ajuda_abre_por_clique_teclado_e_fecha_com_esc():
-    """REPROVA 9df0828: a bolha so abria com o mouse em cima."""
+    """FAILS on 9df0828: the bubble only opened with the mouse over it."""
     pagina = ("<html><head><style>" + srv._CSS_IDENTIDADE + "</style></head><body>"
               + srv._bolha_ajuda("Titulo", "<p>conteudo</p>")
               + srv._bolha_ajuda("Outra", "<p>2</p>") + srv.JS_AJUDA + "</body></html>")
@@ -71,7 +71,7 @@ def test_ajuda_tem_papel_de_botao_e_foco():
 
 
 # ------------------------------------------------------------------------------
-# F-063: paginas de erro na moldura das telas
+# F-063: error pages inside the screens frame
 # ------------------------------------------------------------------------------
 class _Ctl(object):
     def __init__(self):
@@ -111,7 +111,7 @@ def _get(httpd, caminho, cab=None):
     ("/cmd/collect/" + UUID, 405, "s\u00f3 \u00e9 aceita pelos bot\u00f5es do painel"),
 ])
 def test_erro_vem_na_moldura_das_telas(servidor, caminho, status, texto):
-    """REPROVA 9df0828: uma linha de texto puro, sem caminho de volta."""
+    """FAILS on 9df0828: a line of plain text, with no way back."""
     r, corpo = _get(servidor, caminho)
     assert r.status == status
     assert r.getheader("Content-Type").startswith("text/html")
@@ -157,17 +157,20 @@ def _contraste(a, b):
     return (la + 0.05) / (lb + 0.05)
 
 
-# Excecoes, cada uma com o motivo: texto escuro sobre fundo colorido (selos de
-# severidade, badges) e o cinza dos separadores e do icone desabilitado, que
-# nao sao texto informativo (WCAG 1.4.3 isenta componente inativo e decoracao).
+# Exceptions, each with the reason: dark text on a colored background (severity badges, badges) and the grey of the
+# separators and of the disabled icon, which are not informative text (WCAG 1.4.3 exempts inactive components and
+# decoration).
 EXCECOES = {"#000": "texto sobre fundo colorido", "#1e1e1e": "texto sobre fundo colorido",
             "#444": "separador decorativo e icone desabilitado",
             "#111": "texto sobre faixa colorida (calendario), fundo declarado em outra regra"}
 
 
 def _fundo_da_regra(texto, pos):
-    """Fundo contra o qual a cor e medida: o da propria regra CSS, o branco da
-    folha de impressao, ou o fundo escuro das telas."""
+    """
+    Background against which the color is measured: the one of the CSS rule itself, the white of the print sheet, or
+    the
+    dark background of the screens.
+    """
     ini = max(texto.rfind("{", 0, pos), texto.rfind("'", 0, pos), texto.rfind('"', 0, pos))
     fim = min([x for x in (texto.find("}", pos), texto.find("'", pos), texto.find('"', pos)) if x >= 0]
               + [len(texto)])
@@ -182,10 +185,11 @@ def _fundo_da_regra(texto, pos):
 
 def test_texto_das_telas_tem_contraste_minimo():
     """
-    REPROVA 9df0828: #555 dava 2,2:1 e #777 3,7:1 sobre o fundo da pagina.
-    Rodada I (F-063, UX-012): todo src/, cada cor medida contra o fundo da
-    propria regra (ou o branco da impressao); REPROVA 7183e7f, cujo calendario
-    ainda tinha #555 e #777 como texto sobre o fundo escuro.
+    FAILS on 9df0828: #555 gave 2.2:1 and #777 3.7:1 on the page background. Round I (F-063, UX-012): all of src/,
+    each color
+    measured against the background of its own rule (or the print white); FAILS on 7183e7f, whose calendar still had
+    #555 and
+    #777 as text on the dark background.
     """
     ruins = {}
     for pasta, _dirs, arquivos in os.walk(os.path.join(RAIZ, "src")):
@@ -210,10 +214,11 @@ def _na_impressao(texto, pos):
 
 def test_variaveis_css_usadas_como_texto_tem_contraste_minimo():
     """
-    AUD-198: color:var(--...) ficava fora da conferencia; --acc (#0078d4) dava
-    3,68:1 e --gry (#777) 3,72:1 sobre o fundo das telas. Cada variavel e
-    resolvida pela definicao da tela ou, dentro de @media print, pela da
-    impressao, e medida contra o fundo da regra.
+    AUD-198: color:var(--...) was left out of the check; --acc (#0078d4) gave 3.68:1 and --gry (#777) 3.72:1 on the
+    screens
+    background. Each variable is resolved by the screen definition or, inside @media print, by the print one, and
+    measured
+    against the rule background.
     """
     textos = {}
     for pasta, _dirs, arquivos in os.walk(os.path.join(RAIZ, "src")):
@@ -255,13 +260,13 @@ def test_contador_zerado_tem_contraste_sobre_o_fundo_dele():
 
 
 def test_calculo_do_contraste_confere_com_a_referencia():
-    """Branco sobre preto e 21:1; cinza #767676 sobre branco e 4,54:1 (W3C)."""
+    """White on black is 21:1; grey #767676 on white is 4.54:1 (W3C)."""
     assert round(_contraste("#ffffff", "#000000"), 1) == 21.0
     assert round(_contraste("#767676", "#ffffff"), 2) == 4.54
 
 
 # ------------------------------------------------------------------------------
-# F-005: icones da coluna Action
+# F-005: icons of the Action column
 # ------------------------------------------------------------------------------
 def _regra(css, seletor):
     m = re.search(re.escape(seletor) + r"\s*\{\{?\s*([^}]*)\}", css)
@@ -271,7 +276,7 @@ def _regra(css, seletor):
 
 
 def test_icones_da_action_na_geometria_da_barra_de_filtros():
-    """REPROVA 9df0828: 19px, margem 0 5px, opacidade 0.65 e escala 1.25."""
+    """FAILS on 9df0828: 19px, margin 0 5px, opacity 0.65 and scale 1.25."""
     from src.exporters.web_assets import CSS_BASE
     fonte = io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"),
                     encoding="utf-8").read()
@@ -292,7 +297,7 @@ def test_tela_reduzida_marca_o_detalhe_para_buscar():
     from src.exporters.html_report import render_process_rows
     html = render_process_rows(_arvore(), {}, so_com_sinal=True)
     assert "class='det-sob-demanda' data-pid='101'" in html
-    assert "class='det-sob-demanda' data-pid='100'" not in html   # tem badge
+    assert "class='det-sob-demanda' data-pid='100'" not in html  # has a badge
 
 
 def test_detalhe_de_um_processo_igual_ao_da_arvore():
@@ -340,7 +345,7 @@ def test_servidor_entrega_o_detalhe_de_um_processo(servidor_detalhe):
 
 
 @pytest.mark.parametrize("caminho, status", [
-    ("/detalhe/%s/101?capture=6" % UUID, 404),       # captura de outro agente
+    ("/detalhe/%s/101?capture=6" % UUID, 404),  # capture of another agent
     ("/detalhe/%s/999?capture=5" % UUID, 404),       # processo ausente
     ("/detalhe/%s/abc?capture=5" % UUID, 400),
     ("/detalhe/%s/101" % UUID, 400),

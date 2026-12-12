@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_sbom_e_tela_das_fontes.py
-# DESCRIPTION: Rota do SBOM da captura (D-040, 2026-11-30): /sbom/<uuid> em
-#              CycloneDX 1.5 ou SPDX 2.3, como arquivo, com recusa de formato,
-#              de identificador e de captura sem inventario de pacotes; links
-#              na barra do relatorio. Tela /fontes: cada base guardada no
-#              servidor (itens, data do conteudo, ha quantos dias foi obtida,
-#              SHA-256, origem, atribuicao) e o comando para a que falta.
+# DESCRIPTION: Capture SBOM route (D-040, 2026-11-30): /sbom/<uuid> in CycloneDX 1.5 or SPDX 2.3, as a file, refusing a
+#              bad
+# format, a bad identifier and a capture without a package inventory; links on the report bar. /fontes screen: each
+# source
+# stored on the server (items, content date, how many days ago it was fetched, SHA-256, origin, attribution) and the
+# command for the missing one.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -71,7 +71,7 @@ def test_sbom_nome_do_arquivo_sem_caractere_perigoso():
 
 
 def test_barra_do_relatorio_leva_a_pagina_de_pacotes():
-    # [UX-023] Um botao so na barra; os dois downloads ficam na pagina.
+    # [UX-023] A single button on the bar; the two downloads stay on the page.
     fonte = inspect.getsource(srv)
     assert '<a href=\\"/pacotes/%s?capture=%d\\" target=\\"_blank\\" ' in fonte
     assert "Pacotes / SBOM</a>" in fonte
@@ -90,7 +90,7 @@ def test_tela_das_fontes_com_base_guardada_e_base_faltando(tmp_path):
     assert fv.manifesto()["kev"]["sha256"][:16] in html
     assert "N" + chr(0xE3) + "o guardada(s): oval, epss." in html
     assert "--vuln-baixar &lt;produto&gt;" in html
-    # Sem nenhuma base de controles: estado escrito e o comando de cada tipo.
+    # Without any controls source: written state and the command for each type.
     assert "Nenhuma base guardada" in html
     assert "N" + chr(0xE3) + "o guardada(s): %s." % ", ".join(controls.TIPOS) in html
 
@@ -111,7 +111,7 @@ def test_tela_das_fontes_data_e_impressao_sem_quebra():
 
 
 # ------------------------------------------------------------------------------
-# AUD-106 (2026-11-30): itens vazios, idade negativa e nome do arquivo em UTC.
+# AUD-106 (2026-11-30): empty items, negative age and file name in UTC.
 # ------------------------------------------------------------------------------
 def test_tela_das_fontes_itens_vazios_e_idade_nunca_negativa():
     html = srv._linha_da_fonte("kev", {"itens": None, "obtido_em": 1796000000}, 1795990000)
@@ -134,8 +134,9 @@ def test_sbom_nome_do_arquivo_termina_em_z(servidor):  # noqa: F811
 
 def test_comandos_de_vulnerabilidade_e_controles_na_mesma_linha(tmp_path):
     """
-    Ate 2026-11-30, --vuln-situacao --controles-situacao saia depois do
-    primeiro e ignorava o segundo sem aviso. Roda o main.py de fato.
+    Until 2026-11-30, --vuln-situacao --controles-situacao exited after the first and ignored the second without
+    notice. Runs
+    main.py for real.
     """
     import os
     import subprocess

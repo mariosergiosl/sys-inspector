@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_vocabulario_comentarios.py
-# DESCRIPTION: Rodada I (higiene): comentarios e docstrings de src/ e tools/
-#              sem "frota", sem "em campo"/"de campo" como ambiente e sem
-#              "producao" como segmento. Identificadores (a variavel frota, o
-#              metodo get_fleet_status) ficam de fora: so texto de comentario.
+# DESCRIPTION: Round I (hygiene): comments and docstrings of src/ and tools/ without "frota", without "em campo"/"de
+#              campo"
+# as an environment and without "producao" as a segment. Identifiers (the frota variable, the get_fleet_status method)
+# are
+# left out: only comment text.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -15,13 +16,13 @@ import re
 import tokenize
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# "no campo" fica de fora: e o campo de uma estrutura ("no campo valor"); nome
-# antigo citado entre aspas tambem ("Frota e distribuido" era um tema).
+# "no campo" is left out: it is the field of a structure ("no campo valor"); an old name quoted also is ("Frota e
+# distribuido" was a theme).
 PROIBIDO = re.compile(r"(?<!\")\bfrota\b|\b(?:em|de) campo\b|\bproducao\b", re.I)
 
 
 def _textos(caminho):
-    """Comentarios e docstrings (string sozinha na linha) do arquivo."""
+    """Comments and docstrings (string alone on the line) of the file."""
     fonte = io.open(caminho, encoding="utf-8").read()
     toks = list(tokenize.generate_tokens(io.StringIO(fonte).readline))
     for i, t in enumerate(toks):

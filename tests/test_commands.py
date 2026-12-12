@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_commands.py
-# DESCRIPTION: Fila de comandos do analista para o agente.
+# DESCRIPTION: Command queue from the analyst to the agent.
 #
-#              DIRECAO DO TRAFEGO: o servidor nunca abre conexao com o agente.
-#              O agente pergunta e escreve. O host inspecionado nao expoe porta
-#              nem servico escutando, o que evita acrescentar superficie de
-#              ataque justamente na maquina sob investigacao e funciona atras
-#              de NAT ou firewall restritivo.
+# TRAFFIC DIRECTION: the server never opens a connection to the agent. The agent asks and writes. The inspected host
+# exposes no port or listening service, which avoids adding attack surface precisely on the machine under investigation
+# and works behind NAT or a restrictive firewall.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,13 +28,13 @@ def fila():
 
 
 def test_queued_command_waits_for_the_agent(fila):
-    """O pedido fica aguardando; nada e executado a distancia pelo servidor."""
+    """The request stays waiting; nothing is run remotely by the server."""
     fila.enqueue("a1", CMD_COLLECT, requested_by="dashboard")
     assert fila.pending_count("a1") == 1
 
 
 def test_agent_receives_only_its_own_commands(fila):
-    """Um agente nunca recebe ordem destinada a outro."""
+    """An agent never receives an order meant for another."""
     fila.enqueue("a1", CMD_COLLECT)
     fila.enqueue("a2", CMD_RESTART)
     recebidos = fila.take_for("a1")
@@ -46,8 +44,8 @@ def test_agent_receives_only_its_own_commands(fila):
 
 def test_command_is_delivered_once(fila):
     """
-    Entregue uma vez: se o agente perguntar de novo, nao repete a acao. Uma
-    coleta duplicada seria desperdicio; um restart duplicado, dano.
+    Delivered once: if the agent asks again, it does not repeat the action. A duplicated collection would be waste; a
+    duplicated restart, damage.
     """
     fila.enqueue("a1", CMD_COLLECT)
     assert len(fila.take_for("a1")) == 1
@@ -55,10 +53,7 @@ def test_command_is_delivered_once(fila):
 
 
 def test_only_known_commands_are_accepted(fila):
-    """
-    Lista fechada: o servidor nao manda o agente executar texto arbitrario,
-    mesmo que a interface seja comprometida.
-    """
+    """Closed list: the server does not have the agent run arbitrary text, even if the interface is compromised."""
     for proibido in ("rm -rf /", "shell", "exec", ""):
         with pytest.raises(ValueError):
             fila.enqueue("a1", proibido)
@@ -71,10 +66,7 @@ def test_all_supported_actions_are_accepted(fila):
 
 
 def test_expired_command_is_not_delivered():
-    """
-    Pedido esquecido nao pode ser executado muito depois, quando o motivo que
-    o gerou ja passou.
-    """
+    """A forgotten request must not run long afterwards, when the reason that generated it has passed."""
     d = tempfile.mkdtemp()
     curta = CommandQueue(os.path.join(d, "c.db"), ttl=0)
     curta.enqueue("a1", CMD_COLLECT)
@@ -84,7 +76,7 @@ def test_expired_command_is_not_delivered():
 
 
 def test_outcome_is_recorded(fila):
-    """O desfecho fecha o rastro: quem pediu, quando chegou, o que aconteceu."""
+    """The outcome closes the trail: who requested, when it arrived, what happened."""
     ident = fila.enqueue("a1", CMD_COLLECT, requested_by="mario")
     fila.take_for("a1")
     fila.report(ident, True, "capture collected")
@@ -96,7 +88,7 @@ def test_outcome_is_recorded(fila):
 
 
 def test_failure_is_recorded_too(fila):
-    """Falha tambem fica registrada, com o motivo."""
+    """Failure is recorded too, with the reason."""
     ident = fila.enqueue("a1", CMD_CHAOS_COLLECT)
     fila.take_for("a1")
     fila.report(ident, False, "chaos_maker.sh not installed")
@@ -104,7 +96,7 @@ def test_failure_is_recorded_too(fila):
 
 
 def test_state_moves_pending_to_sent(fila):
-    """O estado acompanha a entrega, para o painel mostrar o que falta."""
+    """The state follows the delivery, so the panel shows what is pending."""
     fila.enqueue("a1", CMD_COLLECT)
     assert fila.list_for("a1")[0]["status"] == ST_PENDING
     fila.take_for("a1")
@@ -112,7 +104,7 @@ def test_state_moves_pending_to_sent(fila):
 
 
 def test_pending_count_ignores_delivered(fila):
-    """O contador do painel reflete o que ainda aguarda o agente perguntar."""
+    """The panel counter reflects what is still waiting for the agent to ask."""
     fila.enqueue("a1", CMD_COLLECT)
     fila.enqueue("a1", CMD_RESTART)
     assert fila.pending_count("a1") == 2

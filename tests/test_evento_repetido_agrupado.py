@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_evento_repetido_agrupado.py
-# DESCRIPTION: A Linha do tempo agrupa o mesmo evento repetido em uma linha.
+# DESCRIPTION: The Timeline groups the same repeated event into one row.
 #
-# WHY:         Medido em 2026-10-10 na .161: a hora das 18h de 09/10 tinha 3140
-#              eventos, 1367 deles o mesmo achado reemitido por cada uma das 81
-#              capturas (F-266). Agora vira uma linha, na primeira ocorrencia,
-#              com "visto N vezes, de HH:MM:SS a HH:MM:SS" abrivel.
+# WHY: Measured on 2026-10-10 on .161: the 18h hour of 10/09 had 3140 events, 1367 of them the same finding re-emitted
+#      by
+# each of the 81 captures (F-266). Now it becomes one row, at the first occurrence, with an expandable "seen N times,
+# from
+# HH:MM:SS to HH:MM:SS".
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -31,7 +32,7 @@ def _ev(ts, tipo="finding.raised", subject="evil-cron", uuid="a", sev="High",
 
 
 def test_o_mesmo_achado_de_81_capturas_vira_um_grupo():
-    """REPROVA A 1.4.1: cada captura era uma linha."""
+    """FAILS on 1.4.1: each capture was a row."""
     eventos = [_ev(T0 + 40 * i, cap=i) for i in range(81)]
     grupos = agrupar_eventos(eventos)
     assert len(grupos) == 1 and len(grupos[0]) == 81
@@ -64,7 +65,7 @@ def test_linha_agrupada_diz_quantas_vezes_e_de_quando_a_quando():
     assert "<details" in html
     assert "/agent/a?capture=100" in html
     assert "/agent/a?capture=129" in html
-    assert "/agent/a?capture=130" not in html, "lista so as primeiras"
+    assert "/agent/a?capture=130" not in html, 'lists only the first ones'
     assert "e mais 51" in html
 
 
@@ -73,8 +74,11 @@ def test_evento_unico_nao_ganha_contagem():
 
 
 def test_a_linha_do_tempo_usa_o_agrupamento():
-    """O controlador nao importa no Windows (pwd): a ligacao e conferida na
-    fonte, e o comportamento acima nas funcoes puras."""
+    """
+    The controller does not import on Windows (pwd): the wiring is checked in the source, and the behavior above in
+    the pure
+    functions.
+    """
     with io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"),
                  encoding="utf-8") as fh:
         corpo = fh.read().split("def _serve_timeline(")[1].split("\n    def ")[0]

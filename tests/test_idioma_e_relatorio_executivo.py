@@ -27,7 +27,7 @@ UUID = "7daf4613-bb13-46b2-b208-69b651fc1079"
 
 
 # ------------------------------------------------------------------------------
-# Escolha do idioma
+# Language choice
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("caminho, cab, config, esperado", [
     ("/", {}, None, "pt-BR"),
@@ -65,7 +65,7 @@ def test_idioma_e_por_thread():
 
 
 def _textos_t_do_codigo():
-    """Todo literal passado a t(...) no codigo das telas e do relatorio."""
+    """Every literal passed to t(...) in the screen and report code."""
     achados = set()
     for rel in ("src/controllers/server_controller.py", "src/exporters/html_report.py",
                 "src/core/i18n.py"):
@@ -82,7 +82,7 @@ def _textos_t_do_codigo():
 
 
 def test_todo_texto_marcado_para_traduzir_tem_traducao():
-    """Texto passado a t() sem entrada no catalogo sairia em portugues em EN."""
+    """Text passed to t() without a catalogue entry would come out in Portuguese in EN."""
     faltando = sorted(x for x in _textos_t_do_codigo() if x not in i18n.INGLES)
     assert faltando == []
 
@@ -99,7 +99,7 @@ def test_catalogo_em_ascii():
 
 
 # ------------------------------------------------------------------------------
-# Telas do servidor no idioma do pedido
+# Server screens in the language of the request
 # ------------------------------------------------------------------------------
 class _Ctl(object):
     def __init__(self):
@@ -134,7 +134,7 @@ def _get(httpd, caminho, cab=None):
 
 
 def test_pagina_de_erro_e_menu_em_ingles_pelo_cookie(servidor):
-    """REPROVA 9df0828: nao havia idioma; tudo saia em portugues."""
+    """FAILS on 9df0828: there was no language; everything came out in Portuguese."""
     r, corpo = _get(servidor, "/nao-existe", {"Cookie": "si_lang=en"})
     assert r.status == 404
     assert "Page not found." in corpo and "Error 404" in corpo
@@ -190,10 +190,10 @@ def test_executivo_diz_a_situacao_e_o_que_fazer():
     html = _executivo(_inventario(_achados()))
     assert "A\u00e7\u00e3o imediata: h\u00e1 achado cr\u00edtico." in html
     assert "Isolar o host" in html and "Revisar o cron" in html
-    assert "sem recomenda\u00e7\u00e3o registrada no achado" in html       # o High sem recomendacao
-    assert "O host pede aquisi\u00e7\u00e3o de mem\u00f3ria" in html             # achado de memoria High
+    assert "sem recomenda\u00e7\u00e3o registrada no achado" in html  # the High without a recommendation
+    assert "O host pede aquisi\u00e7\u00e3o de mem\u00f3ria" in html  # High memory finding
     assert "Modulo escondido &lt;b&gt;x&lt;/b&gt;" in html and "<b>x</b>" not in html
-    assert "Inventario" not in html.split("O que pede a\u00e7\u00e3o")[1]   # Info fica fora
+    assert "Inventario" not in html.split("O que pede a\u00e7\u00e3o")[1]  # Info stays out
     assert "descarregar" in html.lower() or "O que a a\u00e7\u00e3o destr\u00f3i" in html
     assert "href='/agent/%s?capture=5'" % UUID in html
 

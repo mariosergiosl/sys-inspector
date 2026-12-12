@@ -34,7 +34,7 @@ def _reg(tipo, comm="x", arquivo="", uid=1000, **extra):
 
 
 # ------------------------------------------------------------------------------
-# Modo e regras
+# Mode and rules
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("config, esperado", [
     ({}, "hibrido"), ({"daemon": {"probe_mode": "CAPTURA"}}, "captura"),
@@ -51,8 +51,8 @@ def test_modo_da_config(config, esperado):
     (_reg("P", "gdb", pid_alvo=1), "memoria_alheia"),
     (_reg("S", "bash", uid_novo=0), "root_sem_trocador"),
     (_reg("S", "sudo", uid_novo=0), None),             # trocador conhecido
-    (_reg("S", "bash", uid=0, uid_novo=0), None),      # ja era root
-    (_reg("S", "bash", uid_novo=1001), None),          # nao virou root
+    (_reg("S", "bash", uid=0, uid_novo=0), None),  # was already root
+    (_reg("S", "bash", uid_novo=1001), None),  # did not become root
     (_reg("E", "x", "/tmp/.a/x"), "executavel_inseguro"),
     (_reg("E", "x", "/dev/shm/x"), "executavel_inseguro"),
     (_reg("E", "useradd", "/usr/sbin/useradd"), "conta_alterada"),
@@ -68,7 +68,7 @@ def test_regra_desligada_nao_dispara():
 
 
 def test_tipos_de_seguranca_iguais_no_kernel_e_no_python():
-    """O switch do si_pode_enviar no .c tem de ter os mesmos tipos."""
+    """The si_pode_enviar switch in the .c must have the same types."""
     c = io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
     corpo = c[c.index("static __always_inline int si_pode_enviar"):]
     corpo = corpo[:corpo.index("return 0;\n}")]
@@ -79,8 +79,8 @@ def test_todo_envio_das_sondas_passa_pelo_nivel():
     c = io.open(os.path.join(RAIZ, "src/probes/base_trace.c"), encoding="utf-8").read()
     for linha in c.splitlines():
         if ".perf_submit(" in linha and not linha.strip().startswith("//"):
-            # dns, tls e args: filtrados por retorno antecipado na mesma
-            # funcao (si_pode_enviar('Q'), ('Y') e o do execve).
+            # dns, tls and args: filtered by early return in the same function (si_pode_enviar('Q'), ('Y') and the
+            # execve one).
             assert "si_pode_enviar" in linha or "dns_events" in linha or \
                 "tls_events" in linha or "args_events" in linha, linha
     assert c.count("si_pode_enviar('Q')") == 1 and c.count("si_pode_enviar('Y')") == 1
@@ -88,7 +88,7 @@ def test_todo_envio_das_sondas_passa_pelo_nivel():
 
 
 # ------------------------------------------------------------------------------
-# Registros entre capturas
+# Records between captures
 # ------------------------------------------------------------------------------
 def test_vigilancia_guarda_conta_o_teto_e_zera():
     relogio = [100.0]
@@ -109,7 +109,7 @@ def test_vigilancia_guarda_conta_o_teto_e_zera():
 
 
 # ------------------------------------------------------------------------------
-# Limites da escalada
+# Escalation limits
 # ------------------------------------------------------------------------------
 def _escalada(relogio, **cfg):
     base = {"min_interval": 60, "max_chain": 2, "chain_window": 600}
@@ -124,11 +124,11 @@ def test_escalada_respeita_intervalo_e_teto_da_cadeia():
     info = e.iniciar()
     assert info["cadeia"] == 1 and e.pronta() is None
     assert e.pedir({"regra": "achado_novo"})
-    assert e.pronta() is None                       # antes do intervalo minimo
+    assert e.pronta() is None  # before the minimum interval
     relogio[0] += 61
     assert e.pronta()["regra"] == "achado_novo"
     assert e.iniciar()["cadeia"] == 2
-    assert e.pedir({"regra": "outro"}) is False     # teto: 2 por cadeia
+    assert e.pedir({"regra": "outro"}) is False  # cap: 2 per chain
     assert e.teto_atingido["cadeia"] == 2
 
 
@@ -161,7 +161,7 @@ def test_achados_novos_so_medium_ou_acima_e_fora_dos_conhecidos():
 
 
 # ------------------------------------------------------------------------------
-# O agente: gatilho, motivo, reescalada
+# The agent: trigger, reason, re-escalation
 # ------------------------------------------------------------------------------
 def _agente(relogio=None):
     D = pytest.importorskip("src.controllers.daemon_controller",
@@ -234,7 +234,7 @@ def test_dormir_acaba_no_gatilho():
 
 
 # ------------------------------------------------------------------------------
-# Servidor: linha do tempo, alerta, relatorio
+# Server: timeline, alert, report
 # ------------------------------------------------------------------------------
 def _payload():
     return {"timestamp": 2000.0, "processes": {}, "findings": [],

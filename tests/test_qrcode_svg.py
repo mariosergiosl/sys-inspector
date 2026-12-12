@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_qrcode_svg.py
-# DESCRIPTION: QR code do segundo fator (src/core/qrcode_svg.py): matriz
-#              conferida modulo a modulo contra a biblioteca qrcode do Python,
-#              com versao e mascara fixas, nas versoes 1 a 10 e nas oito
-#              mascaras. Sem a biblioteca, so os testes de estrutura rodam.
+# DESCRIPTION: Second factor QR code (src/core/qrcode_svg.py): matrix checked module by module against the Python qrcode
+# library, with fixed version and mask, in versions 1 to 10 and in the eight masks. Without the library, only the
+# structure
+# tests run.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

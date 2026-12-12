@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_immutable_finding.py
-# DESCRIPTION: Arquivo imutavel detectado como Finding de persistencia.
+# DESCRIPTION: Immutable file detected as a persistence Finding.
 #
-# WHY:         A certificacao do chaos revelou que a deteccao do arquivo imutavel
-#              saia INTERMITENTE: ela vivia como um bit somado ao anomaly_score do
-#              PID 1 dentro do motor eBPF, e ali era fragil. A deteccao confiavel
-#              vive no coletor de persistencia, que roda determinístico a cada
-#              captura e produz Findings decifrados no servidor pelo mesmo caminho
-#              dos demais (cron, systemd, ld.so.preload) -- que NUNCA falharam.
+# WHY: The chaos certification revealed that the immutable file detection came out INTERMITTENT: it lived as a bit added
+#      to
+# the anomaly_score of PID 1 inside the eBPF engine, and there it was fragile. Reliable detection lives in the
+# persistence
+# collector, which runs deterministically on every capture and produces Findings decrypted on the server through the
+# same
+# path as the others (cron, systemd, ld.so.preload), which NEVER failed.
 #
-# NOTES:       Nao depende de root nem de chattr: injeta a saida do scanner.
+# NOTES: Does not depend on root nor on chattr: injects the scanner output.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -45,7 +46,7 @@ def test_sem_imutavel_nenhum_finding(monkeypatch):
 
 
 def test_o_coletor_entra_na_composicao_de_persistencia():
-    """A busca de imutavel tem que estar entre os coletores executados."""
+    """The immutable search must be among the collectors run."""
     import inspect
     fonte = inspect.getsource(pers.collect_persistence)
     assert "_collect_immutable_files" in fonte
@@ -57,14 +58,14 @@ def test_a_tecnica_tem_verbete():
 
 def test_uma_falha_no_coletor_nao_derruba_os_demais(monkeypatch):
     """
-    collect_persistence isola cada coletor: se a busca de imutavel falhar, os
-    outros achados (cron, systemd) continuam. Sem isso, um erro no scanner
-    perderia a captura inteira.
+    collect_persistence isolates each collector: if the immutable search fails, the other findings (cron, systemd) go
+    on.
+    Without that, an error in the scanner would lose the whole capture.
     """
     def _explode(*_a, **_k):
         raise RuntimeError("scanner quebrou")
     monkeypatch.setattr(
         "src.collectors.process_tree._immutable_files_in", _explode)
-    # Nao deve levantar: collect_persistence engole a falha por coletor.
+    # Must not raise: collect_persistence swallows the failure per collector.
     findings = pers.collect_persistence()
     assert isinstance(findings, list)

@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_servidor_acoes_e_autenticacao.py
-# DESCRIPTION: Acoes do painel so da propria origem; token, comando e /tmp.
+# DESCRIPTION: Panel actions only from its own origin; token, command and /tmp.
 #
-# WHY:         Conferido em 2026-11-20 a partir da revisao externa:
-#              - /cmd, /cmdcancel, /cmdclear e /priority sao GET; com Basic Auth o
-#                navegador manda a credencial em pedido disparado por outra
-#                pagina, que podia enfileirar caos como root ou reinicio;
-#              - o Location do /cmdcancel copiava o resto da URL;
-#              - o token de ingestao era comparado com ==;
-#              - o resultado de comando fechava pelo id, sem conferir o agente;
-#              - o relatorio decifrado ia para /tmp com nome previsivel;
-#              - network.bind_address era ignorado.
+# WHY: Checked on 2026-11-20 from the external review:
+# - /cmd, /cmdcancel, /cmdclear and /priority are GET; with Basic Auth the browser sends the credential in a request
+#   fired
+# by another page, which could queue chaos as root or a restart;
+# - the Location of /cmdcancel copied the rest of the URL;
+# - the ingestion token was compared with ==;
+# - the command result was closed by id, without checking the agent;
+# - the decrypted report went to /tmp with a predictable name;
+# - network.bind_address was ignored.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,7 +37,7 @@ def mod():
 
 
 # ------------------------------------------------------------------------------
-# ACOES SO DA PROPRIA ORIGEM
+# ACTIONS ONLY FROM ITS OWN ORIGIN
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("cabecalhos, esperado", [
     ({"Sec-Fetch-Site": "same-origin"}, True),
@@ -56,7 +56,7 @@ def test_pedido_da_propria_origem(mod, cabecalhos, esperado):
 
 
 def test_a_guarda_vem_antes_das_quatro_acoes(codigo):
-    """REPROVA o servidor anterior: nenhuma acao conferia a origem."""
+    """FAILS on the previous server: no action checked the origin."""
     despacho = codigo[codigo.index("def do_GET(self):"):
                       codigo.index("def do_POST(self):")]
     guarda = despacho.index("pedido_da_propria_origem(self.headers)")
@@ -87,7 +87,7 @@ def test_volta_do_cancelamento_so_com_identificador_valido(mod):
 
 
 def test_o_cancelamento_nao_copia_mais_a_url(codigo):
-    """REPROVA o codigo anterior: split("agent=")[1] direto no Location."""
+    """FAILS on the previous code: split("agent=")[1] directly in the Location."""
     inicio = codigo.index("elif self.path.startswith('/cmdcancel/'):")
     bloco = codigo[inicio:codigo.index("elif self.path.startswith", inicio + 10)]
     assert 'self.path.split("agent=")[1]' not in bloco
@@ -95,7 +95,7 @@ def test_o_cancelamento_nao_copia_mais_a_url(codigo):
 
 
 # ------------------------------------------------------------------------------
-# TOKEN, /TMP E ENDERECO DE ESCUTA
+# TOKEN, /TMP AND LISTENING ADDRESS
 # ------------------------------------------------------------------------------
 def test_token_comparado_em_tempo_constante(codigo):
     bloco = codigo[codigo.index("def _authorized"):
@@ -116,7 +116,7 @@ def test_endereco_de_escuta_vem_da_configuracao(codigo):
 
 
 # ------------------------------------------------------------------------------
-# RESULTADO DE COMANDO SO DO DONO
+# COMMAND RESULT ONLY FROM THE OWNER
 # ------------------------------------------------------------------------------
 def _comando(tmp_path):
     from src.core.commands import CommandQueue
@@ -137,7 +137,7 @@ def _status(tmp_path, cid):
 
 
 def test_outro_agente_nao_fecha_o_comando(tmp_path):
-    """REPROVA o UPDATE so pelo id."""
+    """FAILS on the UPDATE by id only."""
     fila, cid = _comando(tmp_path)
     fila.report(cid, True, "forjado", agent_uuid="agente-b")
     status, resultado = _status(tmp_path, cid)

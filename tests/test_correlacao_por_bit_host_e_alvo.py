@@ -1,17 +1,16 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correlacao_por_bit_host_e_alvo.py
-# DESCRIPTION: As regras de correlacao leem o campo de bits, o host e o alvo.
+# DESCRIPTION: The correlation rules read the bit field, the host and the target.
 #
-# WHY:         Conferido em 2026-11-20 a partir da revisao externa:
-#              - "score >= 70" lia o campo de bits como magnitude;
-#              - interpretador por prefixo: "sh" casava shred e shutdown (a
-#                revisao citava sshd, que nao casa);
-#              - persistencia num host casava com atividade de outro;
-#              - canal ativo somava inicios de hosts diferentes e nunca casava
-#                comando longo (inicio cortado em 300, conexao em 200);
-#              - a campanha entre hosts lia o TITULO do achado como caminho;
-#              - o agrupamento das conclusoes juntava hosts e alvos diferentes.
+# WHY: Checked on 2026-11-20 from the external review:
+# - "score >= 70" read the bit field as a magnitude;
+# - interpreter by prefix: "sh" matched shred and shutdown (the review cited sshd, which does not match);
+# - persistence on one host matched activity on another;
+# - active channel added starts from different hosts and never matched a long command (start cut at 300, connection at
+# 200);
+# - the cross-host campaign read the finding TITLE as a path;
+# - grouping of conclusions merged different hosts and targets.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,9 +34,9 @@ def test_interpretador_pelo_nome_exato(executavel, esperado):
 
 def test_shred_com_argumento_em_tmp_nao_vira_execucao_em_gravavel():
     """
-    REPROVA o prefixo: shred e shutdown comecam com "sh" e o /tmp do argumento
-    contava como codigo executado. (A revisao externa citava sshd, que nao
-    comeca com "sh": conferido em 2026-11-20, esse exemplo nunca casou.)
+    FAILS on the prefix: shred and shutdown start with "sh" and the /tmp of the argument counted as executed code.
+    (The
+    external review cited sshd, which does not start with "sh": checked on 2026-11-20, that example never matched.)
     """
     assert C._e_caminho_gravavel("/usr/bin/shred -u /tmp/segredo") is False
     assert C._e_caminho_gravavel("/sbin/shutdown -r /tmp/x") is False
@@ -46,7 +45,7 @@ def test_shred_com_argumento_em_tmp_nao_vira_execucao_em_gravavel():
 
 
 def test_sinal_grave_pelo_bit_e_nao_pelo_numero():
-    """REPROVA score >= 70: 128 (zombie) e 512 (cred_change) nao sao graves."""
+    """FAILS on score >= 70: 128 (zombie) and 512 (cred_change) are not serious."""
     assert C._sinal_grave(128) is False
     assert C._sinal_grave(512) is False
     assert C._sinal_grave(8) is True        # deleted_exe, High
@@ -60,7 +59,7 @@ def _proc(ts, host, cmd, score=0):
 
 
 def test_persistencia_so_casa_com_atividade_do_mesmo_host():
-    """REPROVA a regra antiga: atividade em A + persistencia em B virava achado."""
+    """FAILS on the old rule: activity on A + persistence on B became a finding."""
     eventos = [_proc(1000, "A", "/tmp/x.sh"),
                make_event(1010, EV_PERSISTENCE, "B", subject="/etc/cron.d/y")]
     assert C.rule_persistence_after_activity(eventos) == []
@@ -84,7 +83,7 @@ def _conexao(ts, host, cmd):
 
 
 def test_canal_ativo_nao_soma_inicios_de_hosts_diferentes():
-    """REPROVA a soma: tres hosts com um inicio cada nao sao tres execucoes."""
+    """FAILS on the sum: three hosts with one start each are not three executions."""
     cmd = "/tmp/beacon"
     eventos = [_proc(1000 + i, h, cmd) for i, h in enumerate("ABC")]
     eventos.append(_conexao(1100, "A", cmd))
@@ -95,7 +94,7 @@ def test_canal_ativo_nao_soma_inicios_de_hosts_diferentes():
 
 
 def test_canal_ativo_casa_comando_longo_com_a_propria_conexao():
-    """REPROVA o corte: inicio com 300 caracteres e conexao com 200 nao casavam."""
+    """FAILS on the cut: a start with 300 characters and a connection with 200 did not match."""
     cmd = "/tmp/beacon " + "a" * 280
     eventos = [_proc(1000 + i, "A", cmd[:300]) for i in range(3)]
     eventos.append(_conexao(1100, "A", cmd))
@@ -108,7 +107,7 @@ def _achado(ts, host, alvo):
 
 
 def test_campanha_le_o_alvo_do_achado_e_nao_o_titulo():
-    """REPROVA o subject: o titulo nunca e caminho gravavel, o ramo nao casava."""
+    """FAILS on subject: the title is never a writable path, the branch did not match."""
     eventos = [_achado(1000, "A", "/tmp/payload"),
                _achado(1001, "B", "/tmp/payload")]
     achados = C.rule_fleet_campaign(eventos)
@@ -116,7 +115,7 @@ def test_campanha_le_o_alvo_do_achado_e_nao_o_titulo():
 
 
 def test_agrupamento_nao_junta_hosts_diferentes():
-    """REPROVA a chave sem host: dois hosts viravam um cartao com contagem 2."""
+    """FAILS on the key without host: two hosts became one card with count 2."""
     a = [_proc(1000, "A", "/tmp/x"),
          make_event(1010, EV_PERSISTENCE, "A", subject="/etc/cron.d/y"),
          _proc(1000, "B", "/tmp/x"),
@@ -127,7 +126,7 @@ def test_agrupamento_nao_junta_hosts_diferentes():
 
 
 def test_agrupamento_continua_juntando_o_mesmo_fato_repetido():
-    """O que o F-260 resolvia continua: mesmo host e alvo repetido vira um."""
+    """What F-260 solved still holds: same host and repeated target become one."""
     eventos = []
     for k in range(3):
         eventos += [_proc(1000 + k * 1000, "A", "/tmp/x"),

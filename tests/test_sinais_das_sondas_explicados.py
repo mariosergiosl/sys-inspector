@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_sinais_das_sondas_explicados.py
-# DESCRIPTION: F-423. Cada sinal das sondas mostra o que procura, inclusive os
-#              que nao dispararam.
+# DESCRIPTION: F-423. Each probe signal shows what it looks for, including the ones that did not fire.
 #
-#              Em 2026-11-25, navegando na ferramenta: no bloco "Probe
-#              Signals", os sinais sem disparo (bloco recolhido "Demais
-#              sinais") mostravam so o nome e "nada encontrado"; a explicacao
-#              estava apenas na dica do mouse desde a UX-007. Ela volta como
-#              linha visivel, e a dica continua.
+# On 2026-11-25, browsing the tool: in the "Probe Signals" block, the signals without a hit (collapsed "Demais sinais"
+# block) showed only the name and "nada encontrado"; the explanation was only in the mouse hint since UX-007. It comes
+# back
+# as a visible line, and the hint stays.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,7 +17,7 @@ from src.exporters import html_report as hr
 
 
 class _No(object):
-    """Processo com todos os campos das sondas, so um deles com valor."""
+    """A process with all the probe fields, only one of them with a value."""
 
     def __init__(self):
         for campo, _rotulo, modo, _chave in hr._PROBE_SIGNAL_ROWS:
@@ -34,14 +32,15 @@ def _explicacao(chave):
 
 
 def _sem_atributos(html):
-    """Texto visivel: tira as tags e o conteudo dos atributos (dica)."""
+    """Visible text: strips the tags and the attribute content (hint)."""
     return re.sub(r"<[^>]+>", " ", html)
 
 
 def test_sinal_sem_disparo_leva_a_chave_e_o_relatorio_traz_a_explicacao():
     """
-    F-426 (2026-11-27): a explicacao dos sinais sem disparo sai uma vez por
-    relatorio (window.SI_SINAIS); cada linha leva a chave dela.
+    F-426 (2026-11-27): the explanation of the signals without a hit goes out once per report (window.SI_SINAIS); each
+    row
+    carries its key.
     """
     html = hr._render_probe_signals(_No())
     demais = html.split("<details", 1)[1]
@@ -63,7 +62,7 @@ def test_disparado_continua_no_topo_com_explicacao():
 
 
 def test_abrir_o_bloco_mostra_a_explicacao_e_a_dica_no_navegador():
-    """F-423 e F-426: aberto o bloco, cada sinal sem disparo mostra o texto e a dica."""
+    """F-423 and F-426: with the block open, each signal without a hit shows the text and the hint."""
     import pytest
     from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
     from src.exporters.web_assets import JS_BLOCK
@@ -90,11 +89,11 @@ def test_abrir_o_bloco_mostra_a_explicacao_e_a_dica_no_navegador():
 
 
 # ------------------------------------------------------------------------------
-# D-044: os blocos recolhidos ficam. Recolhidos por padrao; abertos so quando ha
-# algo que exige atencao (custodia com problema, evento com gatilho).
+# D-044: the collapsed blocks stay. Collapsed by default; open only when there is something that requires attention
+# (custody with a problem, event with a trigger).
 # ------------------------------------------------------------------------------
 def _abertura(html):
-    """Atributos da tag <details> (ou None se nao houver bloco recolhido)."""
+    """Attributes of the <details> tag (or None if there is no collapsed block)."""
     m = re.search(r"<details([^>]*)>", html)
     return None if m is None else m.group(1)
 
@@ -128,7 +127,7 @@ def test_eventos_fora_da_janela_recolhidos_sem_gatilho():
 
 
 # ------------------------------------------------------------------------------
-# F-425: cada motivo do "Security Forensics" com a explicacao
+# F-425: each "Security Forensics" reason with the explanation
 # ------------------------------------------------------------------------------
 def test_cada_trecho_de_motivo_tem_explicacao():
     for trecho, tag in hr._ICONE_POR_TRECHO_DO_MOTIVO:
@@ -144,7 +143,7 @@ def test_motivo_de_zumbi_mostra_a_explicacao_do_badge():
 
 
 def test_detalhe_do_zumbi_uma_linha_e_a_explicacao():
-    """F-424 e F-425 juntos, no detalhe renderizado de um processo zumbi."""
+    """F-424 and F-425 together, in the rendered detail of a zombie process."""
     from src.collectors.process_tree import ProcessTree, ProcessNode
     from src.core import badges
     tree = ProcessTree()

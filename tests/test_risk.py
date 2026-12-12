@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_risk.py
-# DESCRIPTION: A leitura do anomaly_score como campo de bits.
+# DESCRIPTION: Reading anomaly_score as a bit field.
 #
-# WHY:         O teste que importa aqui nao e o de formatacao, e o de INVERSAO:
-#              enquanto o score era lido como magnitude, um processo defunto
-#              valia mais que um binario apagado executando de /dev/shm. Os casos
-#              abaixo travam essa relacao.
+# WHY: The test that matters here is not the formatting one, it is the INVERSION one: while the score was read as a
+# magnitude, a defunct process was worth more than a deleted binary running from /dev/shm. The cases below lock that
+# relation.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,15 +18,15 @@ from src.core.findings import (SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH,
 
 
 # ------------------------------------------------------------------------------
-# A TABELA NAO PODE DIVERGIR DA ORIGEM
+# THE TABLE MUST NOT DIVERGE FROM THE SOURCE
 # ------------------------------------------------------------------------------
 def test_bits_batem_com_o_coletor():
     """
-    Os bits declarados aqui sao os mesmos que o coletor atribui.
+    The bits declared here are the same ones the collector assigns.
 
-    Duas listas do mesmo fato divergindo em silencio ja custou caro neste
-    projeto mais de uma vez. Este teste e a trava: mexer no coletor sem mexer na
-    leitura quebra aqui, e nao no laudo de alguem.
+    Two lists of the same fact diverging silently have already cost dearly in this project more than once. This test
+    is the
+    lock: changing the collector without changing the reading breaks here, and not in someone's report.
     """
     pt = pytest.importorskip("src.collectors.process_tree")
 
@@ -41,7 +40,7 @@ def test_bits_batem_com_o_coletor():
         "net_error": pt.SCORE_NET_ISSUE,
         "zombie": pt.SCORE_ZOMBIE,
         "immutable": pt.SCORE_IMMUTABLE,
-        # [F-201] Sinais das 18 sondas eBPF de 2026-08-17.
+        # [F-201] Signals of the 18 eBPF probes of 2026-08-17.
         "cred_change": pt.SCORE_CRED_CHANGE,
         "kmod_load": pt.SCORE_KMOD_LOAD,
         "new_listener": pt.SCORE_NEW_LISTENER,
@@ -55,15 +54,15 @@ def test_bits_batem_com_o_coletor():
         "ns_change": pt.SCORE_NS_CHANGE,
         "kexec_load": pt.SCORE_KEXEC_LOAD,
         "dns_query": pt.SCORE_DNS_QUERY,
-        # [Lote 2] Sondas de 2026-08-19.
+        # [Lot 2] Probes of 2026-08-19.
         "tls_sni": pt.SCORE_TLS_SNI,
         "mount_op": pt.SCORE_MOUNT_OP,
         "pivot_root": pt.SCORE_PIVOT_ROOT,
-        # [C-170] Sondas de 2026-11-24.
+        # [C-170] Probes of 2026-11-24.
         "time_change": pt.SCORE_TIME_CHANGE,
         "file_truncated": pt.SCORE_FILE_TRUNCATED,
         "special_file": pt.SCORE_SPECIAL_FILE,
-        # [F-436] Sondas de 2026-12-01.
+        # [F-436] Probes of 2026-12-01.
         "execveat": pt.SCORE_EXECVEAT,
         "setid_bit": pt.SCORE_SETID_BIT,
         "kernel_primitive": pt.SCORE_KERNEL_PRIMITIVE,
@@ -100,18 +99,19 @@ def test_decode_ordena_do_que_mais_pesa_para_o_que_menos():
 
 
 # ------------------------------------------------------------------------------
-# A INVERSAO QUE MOTIVOU O MODULO
+# THE INVERSION THAT MOTIVATED THE MODULE
 # ------------------------------------------------------------------------------
 def test_defunto_sozinho_e_informativo_e_nao_critico():
-    """128 era o maior numero da tabela, e por isso virava o pior caso."""
+    """128 was the largest number of the table, and so it became the worst case."""
     assert risk.level(128) == SEV_INFO
     assert risk.needs_attention(128) is False
 
 
 def test_binario_apagado_em_diretorio_gravavel_pede_atencao():
     """
-    2 + 8 = 10 ficava abaixo do limiar 70 e era exibido como brando, embora
-    descreva a assinatura que motiva resposta a incidente.
+    2 + 8 = 10 stayed below the threshold of 70 and was shown as mild, although it describes the signature that
+    motivates an
+    incident response.
     """
     assert risk.needs_attention(2 + 8) is True
     assert risk.rank(2 + 8) > risk.rank(128)
@@ -124,7 +124,7 @@ def test_dois_sinais_de_peso_elevam_um_degrau():
 
 
 def test_sinal_fraco_nao_eleva_sinal_forte():
-    """Falha de rede e defunto sao ruido; nao promovem nada."""
+    """Network failure and defunct are noise; they promote nothing."""
     assert risk.level(2 + 64 + 128) == SEV_HIGH
 
 
@@ -164,54 +164,56 @@ def test_toda_severidade_tem_cor():
 
 
 def test_toda_explicacao_esta_preenchida():
-    """Rotulo sem explicacao obriga o leitor a deduzir, que e o que D-020 veda."""
+    """A label without explanation forces the reader to deduce, which is what D-020 forbids."""
     for _bit, chave, rotulo, _sev, explicacao in risk.SINAIS:
         assert rotulo and explicacao, chave
         assert len(explicacao) > 40, chave
 
 
 # ------------------------------------------------------------------------------
-# SINAL NOVO NAO PODE SUMIR
+# A NEW SIGNAL MUST NOT VANISH
 # ------------------------------------------------------------------------------
 def test_bit_desconhecido_e_denunciado():
     """
-    Um bit novo no coletor tem que aparecer como desconhecido, e nao ser
-    descartado em silencio: sinal perdido sem rastro leva o analista a concluir
-    que nao havia nada.
+    A new bit in the collector must appear as unknown, and not be discarded silently: a signal lost without a trace
+    leads
+    the analyst to conclude there was nothing.
     """
-    # O bit e CALCULADO a partir da propria tabela, e nao escrito a mao.
-    # A versao anterior fixava 4194304 ("acima de todos os conhecidos hoje") e
-    # quebrou no primeiro sinal novo que ocupou esse bit, no Lote 2. Um teste
-    # que envelhece assim ensina a errada: o proximo mantenedor troca o numero
-    # e segue, quando a pergunta que o teste faz ("um bit que ninguem conhece e
-    # denunciado?") nao depende de numero nenhum.
+    # The bit is COMPUTED from the table itself, and not written by hand. The previous version fixed 4194304 ("above all
+    # the
+    # ones known today") and broke at the first new signal that took that bit, in Lot 2. A test that ages like that
+    # teaches the
+    # wrong lesson: the next maintainer swaps the number and moves on, when the question the test asks ("is a bit nobody
+    # knows
+    # reported?") depends on no number at all.
     livre = max(bit for bit, _c, _r, _s, _e in risk.SINAIS) << 1
     assert risk.unknown_bits(livre) == livre
     assert risk.unknown_bits(2 + 8) == 0
 
 
 # ------------------------------------------------------------------------------
-# F-201: SINAIS DAS 18 SONDAS DE 2026-08-17
+# F-201: SIGNALS OF THE 18 PROBES OF 2026-08-17
 # ------------------------------------------------------------------------------
 def test_kexec_sozinho_e_critico():
     """
-    kexec_load troca o kernel em execucao. E o unico sinal desta tabela que,
-    sozinho, ja justifica o nivel mais alto da escala.
+    kexec_load swaps the running kernel. It is the only signal of this table that, alone, already justifies the
+    highest level
+    of the scale.
     """
     assert risk.level(1048576) == SEV_CRITICAL
     assert risk.needs_attention(1048576) is True
 
 
 def test_dns_query_sozinho_e_informativo():
-    """Consulta DNS e insumo (C-038, ainda nao implementado), nao suspeita."""
+    """A DNS query is input (C-038, not implemented yet), not suspicion."""
     assert risk.level(2097152) == SEV_INFO
     assert risk.needs_attention(2097152) is False
 
 
 def test_mem_access_e_ns_change_sao_altos_e_escalam_juntos():
     """
-    ptrace/process_vm_readv em outro pid + fuga de namespace no mesmo
-    processo descreve mais que a soma das partes.
+    ptrace/process_vm_readv on another pid + namespace escape in the same process describes more than the sum of the
+    parts.
     """
     assert risk.level(8192) == SEV_HIGH
     assert risk.level(524288) == SEV_HIGH
@@ -219,20 +221,18 @@ def test_mem_access_e_ns_change_sao_altos_e_escalam_juntos():
 
 
 def test_delete_e_rename_de_arquivo_sao_baixos_sozinhos():
-    """
-    Alto volume normal (rm, mv, gerenciador de pacote); o julgamento fino
-    fica para a regra do Lote 3, nao para F-201.
-    """
+    """Normal high volume (rm, mv, package manager); the fine judgment is left to the Lot 3 rule, not to F-201."""
     assert risk.level(131072) == SEV_LOW
     assert risk.level(262144) == SEV_LOW
 
 
 def test_cred_change_sozinho_e_apenas_informativo():
     """
-    commit_creds dispara em todo sudo/su/binario setuid/servico que larga
-    privilegio ao subir -- e o caso mais comum do host, nao a excecao. O
-    discriminante que separa rotina de escalada e a AUSENCIA de mediador
-    legitimo na arvore de ancestrais (AM-001-L1), nao este bit.
+    commit_creds fires on every sudo/su/setuid binary/service that drops privilege at startup; it is the most common
+    case on
+    the host, not the exception. The discriminator that separates routine from escalation is the ABSENCE of a
+    legitimate
+    mediator in the ancestor tree (AM-001-L1), not this bit.
     """
     assert risk.level(512) == SEV_INFO
     assert risk.needs_attention(512) is False
@@ -240,13 +240,13 @@ def test_cred_change_sozinho_e_apenas_informativo():
 
 def test_sudo_com_ld_preload_imutavel_nao_escala_por_causa_do_cred_change():
     """
-    Regressao (achado do Mario): com cred_change em MEDIUM, todo sudo (512)
-    combinado com QUALQUER outro sinal MEDIUM do host -- por exemplo
-    ld.so.preload marcado imutavel (256, "immutable") -- escalava sozinho
-    para HIGH pela regra de coincidencia, mesmo sem indicio nenhum de
-    escalada de privilegio de fato. cred_change em INFO tira o sudo de
-    dentro dessa contagem: o nivel deve continuar sendo o do sinal real
-    (immutable, MEDIUM), sem o degrau extra.
+    Regression (found on review): with cred_change at MEDIUM, every sudo (512) combined with ANY other MEDIUM signal
+    of the
+    host (for example ld.so.preload marked immutable, 256, "immutable") escalated by itself to HIGH through the
+    coincidence
+    rule, even without any sign of an actual privilege escalation. cred_change at INFO takes sudo out of that count:
+    the level
+    must stay the one of the meaningful signal (immutable, MEDIUM), without the extra step.
     """
     so_immutable = risk.level(256)
     com_sudo = risk.level(256 + 512)
@@ -257,17 +257,18 @@ def test_sudo_com_ld_preload_imutavel_nao_escala_por_causa_do_cred_change():
 
 def test_memfd_create_sozinho_e_baixo():
     """
-    memfd_create e uso corrente de software legitimo (systemd, navegadores,
-    IPC via shared-memory); so a EXECUCAO a partir dai (sinal proprio,
-    ja existente) e que pesa.
+    memfd_create is common use of legitimate software (systemd, browsers, IPC through shared memory); only EXECUTION
+    from
+    there (its own signal, already existing) weighs.
     """
     assert risk.level(16384) == SEV_LOW
 
 
 def test_conexao_v6_e_fim_de_processo_nao_tem_sinal_proprio():
     """
-    tcp_v6_connect e sched_process_exit sao dado renderizado em outro lugar
-    do laudo (lista de conexoes, status de saida), nunca bit de anomaly_score.
+    tcp_v6_connect and sched_process_exit are data rendered elsewhere in the report (connection list, exit status),
+    never an
+    anomaly_score bit.
     """
     chaves = {chave for _bit, chave, _r, _s, _e in risk.SINAIS}
     assert "tcp_v6_connect" not in chaves

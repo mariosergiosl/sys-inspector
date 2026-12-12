@@ -163,7 +163,7 @@ def test_bloco_de_etiquetas_e_filtros_da_lista():
 
 def test_manager_ordena_e_filtra_no_navegador():
     js = srv.JS_MANAGER_VIVO
-    # Fixados continuam no topo antes da coluna escolhida.
+    # Pinned ones stay on top before the chosen column.
     assert js.index("if(fa!==fb)return fa-fb;") < js.index("if(so&&so.col)")
     assert "ord-asc" in js and "ord-desc" in js and "aria-sort" in js
     assert "function passa(r)" in js and "data-busca" in js
@@ -186,7 +186,7 @@ def test_legenda_do_calendario_acima_da_grade():
     html = calendario._grade(2026, 12, {}, lambda a, m: "#", None, "LEGENDA")
     assert html.index("cal-legenda") < html.index("cal-grade")
     assert html.index("LEGENDA") < html.index("cal-grade")
-    assert datetime  # grade sem dias com dado nao chama a funcao de celula
+    assert datetime  # a grid without days with data does not call the cell function
 
 
 class _M(object):
@@ -219,7 +219,7 @@ def test_saude_sem_tabela_crua_e_sem_titulo_repetido():
 
 
 def test_cabecalho_da_manager_compacto_usa_a_classe_do_cabecalho():
-    # A faixa do titulo e '.hdr' (_cabecalho_identidade); '.header' nao existe.
+    # The title band is '.hdr' (_cabecalho_identidade); '.header' does not exist.
     fonte = inspect.getsource(srv.ServerHTTPHandler)
     assert ".hdr {{ padding:4px 30px; }}" in fonte
     assert ".header {{" not in fonte

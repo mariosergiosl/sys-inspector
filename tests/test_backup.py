@@ -1,13 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_backup.py
-# DESCRIPTION: Copia de seguranca e restauracao do servidor (rodada H,
-#              2026-12-04): itens copiados (configuracao, banco, caminhos da
-#              configuracao, pasta de segredos), copia do banco com outra
-#              conexao gravando, restauracao debaixo de uma raiz com o banco
-#              conferido, recusa de copia alterada antes de gravar qualquer
-#              arquivo, recusa de sobrescrever sem forcar, guarda da versao
-#              anterior ao forcar, banco PostgreSQL recusado e linha de comando.
+# DESCRIPTION: Server backup and restore (round H, 2026-12-04): items copied (configuration, database, configuration
+# paths, secrets folder), database copy with another connection writing, restore under a root with the database checked,
+# refusal of an altered copy before writing any file, refusal to overwrite without forcing, the previous version kept
+# when forcing, PostgreSQL database refused, and command line.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -27,7 +24,7 @@ from src.core import backup
 
 
 def _servidor(tmp_path):
-    """Layout de um servidor: etc/ (config, chaves, segredos) e lib/ (banco)."""
+    """Layout of a server: etc/ (config, keys, secrets) and lib/ (database)."""
     etc, lib = tmp_path / "etc", tmp_path / "lib"
     (etc / "segredos").mkdir(parents=True)
     (lib / "vuln").mkdir(parents=True)
@@ -68,7 +65,7 @@ def test_itens_da_copia(tmp_path):
 
 def test_copia_e_restauracao_em_outra_raiz(tmp_path):
     config, cfg, etc, lib = _servidor(tmp_path)
-    # Outra conexao gravando no meio (WAL ainda nao consolidado no arquivo).
+    # Another connection writing in the middle (WAL not yet merged into the file).
     escritor = sqlite3.connect(str(lib / "server.db"))
     escritor.execute("INSERT INTO snapshots (dado) VALUES ('em-andamento')")
     escritor.commit()
@@ -90,7 +87,7 @@ def test_copia_e_restauracao_em_outra_raiz(tmp_path):
 
 
 def _alterar(arquivo, nome_do_item):
-    """Reescreve a copia com um byte trocado no item (manifesto intacto)."""
+    """Rewrites the copy with one byte changed in the item (manifest intact)."""
     saida = arquivo + ".alterada.tar.gz"
     with tarfile.open(arquivo, "r:gz") as ori, tarfile.open(saida, "w:gz") as dst:
         for m in ori.getmembers():

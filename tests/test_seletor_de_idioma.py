@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_seletor_de_idioma.py
-# DESCRIPTION: UX-043: os botoes PT | EN nao trocavam o idioma. Dentro de um
-#              onclick inline o nome URL resolve como document.URL (texto), e
-#              "new URL(location.href)" levantava TypeError antes do reload.
+# DESCRIPTION: UX-043: the PT | EN buttons did not switch the language. Inside an inline onclick the name URL resolves
+#              as
+# document.URL (text), and "new URL(location.href)" raised TypeError before the reload.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -24,9 +24,9 @@ def test_seletor_usa_o_construtor_da_janela():
 
 def test_new_url_so_fora_de_onclick_inline():
     """
-    "new URL(" so pode aparecer em funcao de bloco <script>, onde URL e o
-    construtor. Excecao conferida: eAcao, em server_controller.py, e funcao de
-    script, nao onclick.
+    "new URL(" may only appear in a function of a <script> block, where URL is the constructor. Checked exception:
+    eAcao, in
+    server_controller.py, is a script function, not an onclick.
     """
     permitidos = {"server_controller.py": 1}
     achados = {}

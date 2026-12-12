@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_persistence.py
-# DESCRIPTION: Testa a heuristica do coletor de persistencia: deteccao de
-#              caminhos inseguros, escalonamento de severidade por indicadores
-#              forenses e robustez do coletor completo.
+# DESCRIPTION: Tests the persistence collector heuristic: detection of unsafe paths, severity escalation by forensic
+# indicators and robustness of the complete collector.
 #
-# NOTA: usa arquivos temporarios; roda em Linux (VM/CI).
+# NOTE: uses temporary files; runs on Linux (VM/CI).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,31 +18,31 @@ from src.core.findings import SEV_INFO, SEV_MEDIUM, SEV_HIGH, SRC_PERSISTENCE
 
 
 # ------------------------------------------------------------------------------
-# Deteccao de caminho inseguro
+# Unsafe path detection
 # ------------------------------------------------------------------------------
 def test_detects_unsafe_execution_paths():
-    """Referencias a diretorios graváveis por usuario sao detectadas."""
+    """References to user-writable directories are detected."""
     assert P._has_unsafe_path("ExecStart=/tmp/evil.sh") == "/tmp/evil.sh"
     assert P._has_unsafe_path("* * * * * root /dev/shm/x.py") == "/dev/shm/x.py"
     assert P._has_unsafe_path("bash /var/tmp/backdoor") == "/var/tmp/backdoor"
 
 
 def test_returns_only_the_path_not_surrounding_text():
-    """O achado devolve o caminho, sem a diretiva que o antecede."""
+    """The finding returns the path, without the directive before it."""
     assert P._has_unsafe_path("ExecStart=/tmp/evil.sh") == "/tmp/evil.sh"
 
 
 def test_prefix_must_be_on_a_path_boundary():
     """
-    '/tmp' nao pode casar dentro de '/var/tmp/...', senao o achado reportaria
-    um caminho que nao existe no host.
+    '/tmp' must not match inside '/var/tmp/...', otherwise the finding would report a path that does not exist on the
+    host.
     """
     assert P._has_unsafe_path("bash /var/tmp/backdoor") == "/var/tmp/backdoor"
     assert P._has_unsafe_path("/opt/mytmp/app") is None
 
 
 def test_ignores_legitimate_system_paths():
-    """Caminhos normais de sistema nao disparam alerta (evita falso-positivo)."""
+    """Normal system paths do not trigger an alert (avoids a false positive)."""
     assert P._has_unsafe_path("ExecStart=/usr/bin/sshd -D") is None
     assert P._has_unsafe_path("ExecStart=/usr/lib/systemd/systemd-logind") is None
     assert P._has_unsafe_path("") is None
@@ -51,31 +50,31 @@ def test_ignores_legitimate_system_paths():
 
 
 # ------------------------------------------------------------------------------
-# Escalonamento de severidade
+# Severity escalation
 # ------------------------------------------------------------------------------
 def test_world_writable_raises_to_high():
-    """Arquivo de persistencia gravavel por qualquer usuario e critico o bastante."""
+    """A persistence file writable by any user is critical enough."""
     severity, reasons = P._escalate({"path": "/etc/x", "world_writable": True})
     assert severity == SEV_HIGH
     assert "world-writable" in reasons
 
 
 def test_hidden_name_raises_to_high():
-    """Nome oculto em mecanismo de persistencia e indicador de evasao."""
+    """A hidden name in a persistence mechanism is an evasion indicator."""
     severity, reasons = P._escalate({"path": "/etc/cron.d/.hidden"})
     assert severity == SEV_HIGH
     assert "hidden name" in reasons
 
 
 def test_recent_modification_raises_from_low_to_medium():
-    """Alteracao nas ultimas 24h eleva a atencao sobre o item."""
+    """A change in the last 24h raises attention on the item."""
     severity, reasons = P._escalate({"path": "/etc/x", "mtime": time.time()})
     assert severity == SEV_MEDIUM
     assert any("24h" in r for r in reasons)
 
 
 def test_old_untouched_file_stays_at_base():
-    """Arquivo antigo e sem indicadores permanece na severidade base."""
+    """An old file without indicators stays at the base severity."""
     old = time.time() - (90 * 24 * 3600)
     severity, reasons = P._escalate({"path": "/etc/x", "mtime": old}, base=SEV_INFO)
     assert severity == SEV_INFO
@@ -86,7 +85,7 @@ def test_old_untouched_file_stays_at_base():
 # Metadados forenses
 # ------------------------------------------------------------------------------
 def test_stat_info_collects_forensic_metadata():
-    """MAC times, dono e permissoes sao capturados para a cadeia de custodia."""
+    """MAC times, owner and permissions are captured for the custody chain."""
     fd, path = tempfile.mkstemp()
     os.close(fd)
     meta = P._stat_info(path)
@@ -97,9 +96,9 @@ def test_stat_info_collects_forensic_metadata():
 
 def test_symlink_is_not_reported_world_writable():
     """
-    Em Linux todo symlink tem modo 0777. A permissao deve ser avaliada no ALVO,
-    senao cada unit habilitada em /etc/systemd/system (symlink para /usr/lib)
-    viraria falso-positivo "world-writable".
+    On Linux every symlink has mode 0777. The permission must be evaluated on the TARGET, otherwise every unit enabled
+    in
+    /etc/systemd/system (symlink to /usr/lib) would become a "world-writable" false positive.
     """
     tmpdir = tempfile.mkdtemp()
     target = os.path.join(tmpdir, "real.conf")
@@ -110,7 +109,7 @@ def test_symlink_is_not_reported_world_writable():
     try:
         os.symlink(target, link)
     except (OSError, NotImplementedError):
-        return  # symlink indisponivel (ex.: Windows sem privilegio)
+        return  # symlink unavailable (e.g. Windows without privilege)
 
     meta = P._stat_info(link)
     assert meta["is_symlink"] is True
@@ -120,12 +119,12 @@ def test_symlink_is_not_reported_world_writable():
 
 def test_masked_systemd_unit_is_not_flagged():
     """
-    Unit mascarada (symlink para /dev/null) e servico DESATIVADO. Como
-    /dev/null tem modo 0666, sem tratamento ela apareceria como
-    "world-writable" e viraria falso-positivo.
+    A masked unit (symlink to /dev/null) is a DISABLED service. Since /dev/null has mode 0666, without handling it
+    would show
+    as "world-writable" and become a false positive.
     """
     if not os.path.exists("/dev/null"):
-        return  # ambiente sem /dev/null (Windows)
+        return  # environment without /dev/null (Windows)
     tmpdir = tempfile.mkdtemp()
     link = os.path.join(tmpdir, "masked.service")
     try:
@@ -135,18 +134,17 @@ def test_masked_systemd_unit_is_not_flagged():
 
     meta = P._stat_info(link)
     assert meta["link_target"] == "/dev/null"
-    # O coletor deve pular esse caso; aqui garantimos que o dado necessario
-    # para reconhece-lo esta presente nos metadados.
+    # The collector must skip this case; here we ensure the data needed to recognize it is present in the metadata.
     assert meta["is_symlink"] is True
 
 
 def test_stat_info_on_missing_path_is_empty():
-    """Caminho inexistente nao quebra o coletor."""
+    """A nonexistent path does not break the collector."""
     assert P._stat_info("/nonexistent/path/xyz") == {}
 
 
 def test_read_text_is_truncated_and_safe():
-    """A leitura e limitada, para nao inflar o payload da captura."""
+    """The read is bounded, so as not to inflate the capture payload."""
     fd, path = tempfile.mkstemp()
     with os.fdopen(fd, "w") as handle:
         handle.write("A" * 50000)
@@ -159,7 +157,7 @@ def test_read_text_is_truncated_and_safe():
 # Coletor completo
 # ------------------------------------------------------------------------------
 def test_collect_persistence_runs_and_returns_findings():
-    """O coletor roda no host real sem levantar excecao e produz Findings."""
+    """The collector runs on the host without raising an exception and produces Findings."""
     findings = P.collect_persistence()
     assert isinstance(findings, list)
     for f in findings:

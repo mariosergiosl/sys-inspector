@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_api_publica.py
-# DESCRIPTION: API publica de leitura (/api/pub/v1, rodada H, 2026-12-04): token
-#              criado em /conta e guardado so como SHA-256; Bearer aceito so na
-#              API e a sessao do navegador recusada nela; perfil do usuario no
-#              momento do uso; token revogado, vencido ou de conta desativada
-#              recusado; so GET; leitura de captura no registro de acessos.
+# DESCRIPTION: Public read API (/api/pub/v1, round H, 2026-12-04): token created in /conta and kept only as SHA-256;
+# Bearer accepted only on the API and the browser session refused there; user profile at the time of use; revoked,
+# expired or disabled-account token refused; GET only; capture reads in the access log.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,7 +26,7 @@ ACHADOS = [{"fingerprint": "f1", "title": "Shell reverso", "severity": "High",
 
 
 class _Banco(object):
-    """Banco de mentira com uma captura do agente 'agente-a'."""
+    """Fake database with one capture of agent 'agente-a'."""
 
     def get_fleet_status(self):
         return [{"uuid": "agente-a", "hostname": "lab", "ip_address": "10.0.0.1",
@@ -137,7 +135,7 @@ def test_api_de_ponta_a_ponta(api):
     assert r.status == 400
     r, dados = _get(api, "/api/pub/v1/findings?min_severity=Grave", token)
     assert r.status == 400
-    # A leitura do conteudo entrou no registro de acessos, com o usuario.
+    # Reading the content entered the access log, with the user.
     linhas = api.controller.acessos.recentes(limite=50)
     assert any(l.get("acao") == "leu os achados pela API" and l.get("usuario") == "chefe"
                and l.get("capture_id") == 5 for l in linhas), linhas[:5]
@@ -151,7 +149,7 @@ def test_api_recusa_sem_token_e_com_sessao_do_navegador(api):
     assert r.status == 401
     r, dados = _get(api, "/api/pub/v1/hosts", "si_falso")
     assert r.status == 401
-    # O token nao abre as telas.
+    # The token does not open the screens.
     r, _ = _get(api, "/conta", token)
     assert r.status == 303 and r.getheader("Location").startswith("/login")
 

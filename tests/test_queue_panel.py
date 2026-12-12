@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_queue_panel.py
-# DESCRIPTION: Ordem de atendimento da fila de ingestao.
+# DESCRIPTION: Service order of the ingestion queue.
 #
-#              A fila existe para o servidor nao ser derrubado por uma frota
-#              inteira reportando ao mesmo tempo. Numa investigacao, porem, um
-#              host importa mais que os outros, e o analista precisa poder
-#              coloca-lo na frente sem parar a coleta dos demais.
+# The queue exists so the server is not brought down by all the hosts reporting at the same time. In an investigation,
+# however, one host matters more than the others, and the analyst must be able to put it first without stopping the
+# collection of the others.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,7 +34,7 @@ def codigo():
 # PRIORIDADE
 # ------------------------------------------------------------------------------
 def test_unknown_agent_uses_the_default(fila):
-    """Um agente sem ajuste explicito nao pode ficar sem posicao na fila."""
+    """An agent without an explicit setting must not be left without a position in the queue."""
     assert fila.get_priority("nunca-visto") == PRIORITY_DEFAULT
 
 
@@ -46,8 +45,9 @@ def test_priority_survives_a_reread(fila):
 
 def test_priority_change_reorders_what_is_already_waiting(fila):
     """
-    Se so valesse para o que chega depois, promover um host sob investigacao nao
-    adiantaria nada: o que ja estava na fila continuaria na frente.
+    If it only applied to what arrives later, promoting a host under investigation would achieve nothing: what was
+    already in
+    the queue would stay ahead.
     """
     fila.enqueue("agente-a", {"x": 1})
     fila.enqueue("agente-b", {"x": 2})
@@ -58,7 +58,7 @@ def test_priority_change_reorders_what_is_already_waiting(fila):
 
 
 def test_stats_report_what_is_waiting_per_agent(fila):
-    """O painel precisa mostrar quem esta acumulando, nao so o total."""
+    """The panel must show who is piling up, not only the total."""
     fila.enqueue("agente-a", {"x": 1})
     fila.enqueue("agente-a", {"x": 2})
     fila.enqueue("agente-b", {"x": 3})
@@ -83,8 +83,9 @@ def test_priority_can_be_changed_from_the_panel(codigo):
 
 def test_panel_explains_the_direction_of_the_scale(codigo):
     """
-    "Prioridade 10" nao diz por si se e mais ou menos urgente. Sem a legenda, o
-    analista pode atrasar justamente o host que queria adiantar.
+    "Priority 10" does not say by itself whether it is more or less urgent. Without the legend, the analyst may delay
+    exactly
+    the host they wanted to move forward.
     """
     bloco = codigo.split("def _serve_queue")[1].split("def _serve_command_log")[0]
     assert "menor" in bloco
@@ -92,16 +93,17 @@ def test_panel_explains_the_direction_of_the_scale(codigo):
 
 def test_panel_escapes_agent_names(codigo):
     """
-    Hostname vem do host inspecionado, que pode estar comprometido. Sem escapar,
-    ele injetaria HTML na tela de quem investiga.
+    The hostname comes from the inspected host, which may be compromised. Without escaping, it would inject HTML into
+    the
+    investigator's screen.
 
-    A identificacao do agente (nome, FQDN, IP e UUID) passou a ser feita por
-    `_identifica_agente`, entao e la que o escape precisa estar; a tela so o
-    chama. O teste confere os dois lados para o escape nao se perder na mudanca.
+    Agent identification (name, FQDN, IP and UUID) is now done by `_identifica_agente`, so that is where the escape
+    must be;
+    the screen only calls it. The test checks both sides so the escape is not lost in the change.
     """
     bloco = codigo.split("def _serve_queue")[1].split("def _serve_command_log")[0]
-    # [UX-042] Host, IP e ID em tres colunas, por _celulas_do_agente, que
-    # repassa _esc para estilo_comum.celulas_do_host.
+    # [UX-042] Host, IP and ID in three columns, through _celulas_do_agente, which passes _esc on to
+    # estilo_comum.celulas_do_host.
     assert "_celulas_do_agente(" in bloco
     helper = codigo.split("def _celulas_do_agente")[1].split("def _celulas_da_data")[0]
     assert "esc=_esc" in helper
@@ -111,6 +113,6 @@ def test_panel_escapes_agent_names(codigo):
 
 
 def test_queue_is_reachable_from_the_fleet(codigo):
-    """A rota vem da barra de navegacao unica, e nao de um link por tela."""
+    """The route comes from the single navigation bar, not from a link per screen."""
     assert '"/queue"' in codigo
     assert "_barra_navegacao" in codigo

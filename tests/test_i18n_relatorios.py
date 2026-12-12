@@ -37,7 +37,7 @@ def test_html_em_portugues_sai_acentuado():
                   "<th>Situa\u00e7\u00e3o</th>", "Banco do servidor indispon\u00edvel.",
                   "Sem per\u00edodo informado: \u00faltimos 30 dias.", "Vers\u00e3o do servidor"):
         assert texto in html, texto
-    # Celula de dado fica como veio da coleta.
+    # A data cell stays as it came from collection.
     assert "Kernel tainted" in html and "nao-traduz.lab" in html
 
 
@@ -65,7 +65,7 @@ def test_tela_relatorios_em_portugues_e_ingles():
     pt = _no_idioma("pt-BR", lambda: tela.corpo_do_catalogo(principal, True))
     assert "Diretoria e gest\u00e3o" in pt and "Relat\u00f3rio pericial de uma captura" in pt
     assert "data-recolher='Recolher todos'" in pt
-    # Valor do filtro de time fica no texto base; so o rotulo muda.
+    # The team filter value stays in the base text; only the label changes.
     assert "<option value='Pericia'>Per\u00edcia</option>" in pt
     en = _no_idioma("en", lambda: tela.corpo_do_catalogo(principal, True))
     assert "Board and management" in en and "Forensic report of a capture" in en

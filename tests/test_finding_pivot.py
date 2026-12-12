@@ -1,23 +1,20 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_finding_pivot.py
-# DESCRIPTION: O atalho do achado para o processo na arvore (related_pids).
+# DESCRIPTION: The shortcut from the finding to the process in the tree (related_pids).
 #
-# WHY:         Achado do Mario testando a tela em 2026-08-20: os achados de
-#              memoria nomeiam o PID no titulo, no alvo e na evidencia, e eram
-#              justamente os unicos que NUNCA ganhavam o botao "Ver processo".
+# WHY: Found while testing the screen on 2026-08-20: the memory findings name the PID in the title, the target and the
+# evidence, and they were exactly the only ones that NEVER got the "View process" button.
 #
-#              A causa era estreita e antiga: a correlacao so sabia casar
-#              CAMINHO (`evidence["reference"]` contra `exe_path`/`cmd`), que e
-#              a pergunta certa para um achado de persistencia ("a unit plantada
-#              esta rodando agora?") e a pergunta errada para um achado de
-#              runtime, que ja tem o PID na mao.
+# The cause was narrow and old: the correlation only knew how to match a PATH (`evidence["reference"]` against
+# `exe_path`/`cmd`), which is the right question for a persistence finding ("is the planted unit running now?") and the
+# wrong question for a runtime finding, which already has the PID at hand.
 #
-#              O resultado pratico era o pior possivel para quem le: o achado
-#              com a identificacao MAIS precisa era o que menos ajudava a
-#              navegar. Duas vias agora convivem, porque respondem perguntas
-#              diferentes, e a ausencia do atalho continua significando algo em
-#              cada uma delas.
+# The practical result was the worst possible for the reader: the finding with the MOST precise identification was the
+# one
+# that helped navigation the least. Two paths now coexist, because they answer different questions, and the absence of
+# the
+# shortcut still means something in each of them.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,10 +34,10 @@ def _achado(**kw):
 
 
 # ------------------------------------------------------------------------------
-# VIA 1: O PID QUE O ACHADO JA NOMEIA
+# PATH 1: THE PID THE FINDING ALREADY NAMES
 # ------------------------------------------------------------------------------
 def test_achado_de_processo_ganha_o_atalho_pelo_alvo():
-    """O caso do relato: alvo "pid:NNNN" e o processo existe na captura."""
+    """The reported case: target "pid:NNNN" and the process exists in the capture."""
     achados = [_achado(target="pid:2271",
                        evidence={"pid": 2271, "cmd": "python3"})]
     correlate_findings_with_processes(achados, _proc(2271))
@@ -48,7 +45,7 @@ def test_achado_de_processo_ganha_o_atalho_pelo_alvo():
 
 
 def test_o_pid_tambem_e_lido_da_evidencia():
-    """Nem todo coletor usa o alvo no formato pid:NNNN; a evidencia serve."""
+    """Not every collector uses the target in the pid:NNNN format; the evidence serves."""
     achados = [_achado(target="memoria", evidence={"pid": 2271})]
     correlate_findings_with_processes(achados, _proc(2271))
     assert achados[0]["related_pids"] == [2271]
@@ -56,9 +53,10 @@ def test_o_pid_tambem_e_lido_da_evidencia():
 
 def test_chave_de_processo_como_texto_ou_inteiro_da_no_mesmo():
     """
-    A captura chega com as chaves em TEXTO quando vem do JSON e em INTEIRO
-    quando vem do objeto vivo. Um atalho que some por causa do tipo da chave e
-    o tipo de defeito que ninguem procura quando "o botao nao aparece".
+    The capture arrives with the keys as TEXT when it comes from JSON and as INTEGER when it comes from the live
+    object. A
+    shortcut that vanishes because of the key type is the kind of defect nobody looks for when "the button does not
+    show".
     """
     achados = [_achado(target="pid:99", evidence={})]
     correlate_findings_with_processes(achados, {99: {"cmd": "x", "exe_path": "y"}})
@@ -67,9 +65,9 @@ def test_chave_de_processo_como_texto_ou_inteiro_da_no_mesmo():
 
 def test_processo_que_ja_terminou_nao_ganha_atalho():
     """
-    Ausencia continua significando alguma coisa: o processo morreu entre a
-    deteccao e a montagem do laudo. Apontar para um PID que nao esta na arvore
-    daria um botao que leva a lugar nenhum.
+    Absence still means something: the process died between detection and building the report. Pointing to a PID that
+    is not
+    in the tree would give a button that leads nowhere.
     """
     achados = [_achado(target="pid:4242", evidence={"pid": 4242})]
     correlate_findings_with_processes(achados, _proc(2271))
@@ -78,8 +76,9 @@ def test_processo_que_ja_terminou_nao_ganha_atalho():
 
 def test_achado_que_nao_e_sobre_processo_continua_sem_atalho():
     """
-    Um achado de kernel ou de arquivo nao tem PID, e isso nao e dado ausente:
-    e a natureza do achado. Inventar um atalho ali seria pior que nao ter.
+    A kernel or file finding has no PID, and that is not missing data: it is the nature of the finding. Inventing a
+    shortcut
+    there would be worse than not having one.
     """
     achados = [_achado(target="kernel", evidence={"taint_bits": []}),
                _achado(target="/etc/cron.d/evil", evidence={"content": "x"})]
@@ -88,7 +87,7 @@ def test_achado_que_nao_e_sobre_processo_continua_sem_atalho():
 
 
 def test_alvo_malformado_nao_quebra_a_captura():
-    """Dado do host inspecionado e nao confiavel por definicao."""
+    """Data from the inspected host is untrusted by definition."""
     for alvo in ("pid:", "pid:abc", "pid:-1", "pid:99999999999999999999"):
         achados = [_achado(target=alvo)]
         correlate_findings_with_processes(achados, _proc(2271))
@@ -96,13 +95,13 @@ def test_alvo_malformado_nao_quebra_a_captura():
 
 
 # ------------------------------------------------------------------------------
-# VIA 2: O CAMINHO DENUNCIADO, QUE CONTINUA VALENDO
+# PATH 2: THE FLAGGED PATH, WHICH STILL HOLDS
 # ------------------------------------------------------------------------------
 def test_persistencia_em_execucao_continua_ganhando_o_atalho():
     """
-    A via antiga nao foi substituida. Ela responde outra pergunta: a unit
-    plantada esta sendo executada AGORA? E isso e o que transforma persistencia
-    teorica em atividade em curso.
+    The old path was not replaced. It answers another question: is the planted unit being run NOW? And that is what
+    turns
+    theoretical persistence into ongoing activity.
     """
     achados = [_achado(target="/etc/systemd/system/evil.service",
                        evidence={"reference": "/tmp/evil-payload"})]
@@ -113,9 +112,9 @@ def test_persistencia_em_execucao_continua_ganhando_o_atalho():
 
 def test_persistencia_plantada_e_nao_executada_nao_ganha_atalho():
     """
-    O caso que o Mario viu na tela: o cron estava plantado e nao rodando, entao
-    o botao nao aparecia -- e isso esta certo. Sem essa distincao, o atalho
-    deixaria de informar se o artefato ja executou.
+    The case seen on screen: the cron was planted and not running, so the button did not show, and that is correct.
+    Without
+    this distinction, the shortcut would stop telling whether the artifact has already run.
     """
     achados = [_achado(target="/etc/cron.d/evil-cron",
                        evidence={"reference": "/tmp/nunca-executado"})]
@@ -124,7 +123,7 @@ def test_persistencia_plantada_e_nao_executada_nao_ganha_atalho():
 
 
 def test_as_duas_vias_somam_sem_duplicar():
-    """Achado que casa pelas duas vias lista cada PID uma vez so."""
+    """A finding that matches by both paths lists each PID only once."""
     achados = [_achado(target="pid:555",
                        evidence={"pid": 555, "reference": "/tmp/payload"})]
     processos = {"555": {"cmd": "/tmp/payload", "exe_path": "/tmp/payload"},
@@ -134,12 +133,13 @@ def test_as_duas_vias_somam_sem_duplicar():
 
 
 # ------------------------------------------------------------------------------
-# DA CORRELACAO ATE A TELA
+# FROM THE CORRELATION TO THE SCREEN
 # ------------------------------------------------------------------------------
 def test_o_atalho_chega_ao_laudo():
     """
-    Ponta a ponta: correlacionar sem desenhar o botao nao resolve nada, e foi
-    exatamente esse trecho do caminho que o relato apontou.
+    End to end: correlating without drawing the button solves nothing, and that stretch of the path is exactly what
+    the
+    report pointed to.
     """
     from src.exporters.html_report import render_findings_panel
 

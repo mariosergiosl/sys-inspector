@@ -29,7 +29,7 @@ def test_dado_da_coleta_nunca_se_traduz():
 
 
 def test_aud215_celula_traduz_so_o_rotulo_inteiro():
-    """AUD-215: rotulo, estado e botao dentro de td saiam em portugues em EN."""
+    """AUD-215: label, state and button inside td came out in Portuguese in EN."""
     pagina = "<table><tr><td>Sessao</td><td><b>Senha</b></td><td>Senha errada</td></tr></table>"
     assert traduzir_html(pagina, "en") == (
         "<table><tr><td>Session</td><td><b>Password</b></td><td>Senha errada</td></tr></table>")
@@ -72,11 +72,12 @@ def test_pagina_vazia():
 
 
 def test_aud195_texto_longo_sem_casamento_nao_trava():
-    """AUD-195: ~2 KB num no de texto levava mais de 12 s pelos moldes."""
+    """AUD-195: ~2 KB in a text node took more than 12 s through the templates."""
     import time
     from src.core import i18n
-    # Molde de 5 valores ("%sUltimo cenario%s: %s a %s (%s), encerrado"): no
-    # codigo antigo, 1,9 KB assim levavam 8 s num no so.
+    # 5-value template ("%sUltimo cenario%s: %s a %s (%s), encerrado"): in the old code, 1.9 KB like this took 8 s in a
+    # single
+    # node.
     lixo = "Ultimo cenario: " + "x a (y: " * 240 + "z"
     com_trechos = "(" + " em uso por algum processo, com CVE de acao ou a conferir, com endereco em escuta. " * 3
     inicio = time.time()

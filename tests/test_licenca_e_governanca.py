@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_licenca_e_governanca.py
-# DESCRIPTION: Licenca AGPL-3.0-only declarada igual em todo o repositorio,
-#              CLA exigido no CONTRIBUTING, contato do projeto na marca, na
-#              seguranca e nos READMEs, e nenhuma referencia restante a GPL-3.0
-#              como licenca do produto.
+# DESCRIPTION: AGPL-3.0-only license declared the same way across the whole repository, CLA required in CONTRIBUTING,
+# project contact in the trademark, security and READMEs, and no remaining reference to GPL-3.0 as the product license.
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
@@ -15,7 +13,7 @@ import re
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTATO = "sys-inspector@nordico.club"
-# SHA-256 de https://www.gnu.org/licenses/agpl-3.0.txt (sem CR), lido em 2026-12-08.
+# SHA-256 of https://www.gnu.org/licenses/agpl-3.0.txt (without CR), read on 2026-12-08.
 TEXTO_OFICIAL_AGPL_LINHAS = 661
 TEXTO_OFICIAL_AGPL_SHA256 = "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
 
@@ -52,8 +50,9 @@ def test_cla_exigido_e_contato_publicado():
     assert "AGPL-3.0-only" in cla and "commercial license" in cla
     for nome in ("CLA.md", "TRADEMARK.md", "SECURITY.md", "README.md", "README.pt-BR.md"):
         assert CONTATO in _ler(nome), nome
-    # Secao de licenca e suporte comercial dos READMEs da documentacao v2
-    # (titulo novo); continua apontando CLA, marca e politica de seguranca.
+    # License and commercial support section of the v2 documentation READMEs (new title); it still points to the CLA,
+    # the
+    # trademark and the security policy.
     for nome, titulo, comercial in (
             ("README.md", "## Licensing, Governance and Commercial Support", "commercial licensing"),
             ("README.pt-BR.md", "## Licença, governança e suporte comercial", "licenciamento comercial")):
@@ -66,15 +65,15 @@ def test_funding_aponta_o_mantenedor():
     assert _ler(".github/FUNDING.yml").strip() == "github: [mariosergiosl]"
 
 
-# Arquivos de texto publicos onde a licenca aparece por nome: a forma SPDX
-# completa (AGPL-3.0-only), nunca o identificador sem sufixo, que o SPDX marca
-# como obsoleto. URLs da gnu.org ficam de fora (agpl-3.0.txt, agpl-3.0.html).
+# Public text files where the license appears by name: the full SPDX form (AGPL-3.0-only), never the identifier without
+# a
+# suffix, which SPDX marks as deprecated. gnu.org URLs are left out (agpl-3.0.txt, agpl-3.0.html).
 _EXT_PUBLICAS = (".md", ".py", ".spec", ".yaml", ".yml", ".toml", ".cfg", ".txt", ".sh", ".html", ".c", ".h")
 _SEM_SUFIXO = re.compile(r"AGPL-3\.0(?![-\w.])")
 
 
 def _arquivos_versionados():
-    """Arquivos do repositorio: git ls-files, ou a arvore quando nao ha git (copia de teste)."""
+    """Repository files: git ls-files, or the tree when there is no git (test copy)."""
     import subprocess
     try:
         saida = subprocess.check_output(["git", "ls-files"], cwd=RAIZ,
@@ -91,7 +90,7 @@ def _arquivos_versionados():
 
 
 def test_nenhum_arquivo_publico_usa_agpl_3_0_sem_sufixo():
-    """Todo nome da licenca segue o SPDX: AGPL-3.0-only."""
+    """Every license name follows SPDX: AGPL-3.0-only."""
     achados = []
     for rel in _arquivos_versionados():
         if rel.startswith(("docs/internal/", "tests/")) or rel == "LICENSE.md":
@@ -109,10 +108,10 @@ def test_nenhum_arquivo_publico_usa_agpl_3_0_sem_sufixo():
 
 
 def test_py_de_src_e_tools_trazem_spdx():
-    """Cabecalho SPDX em todo .py de src/ e tools/ (menos tools/hooks/), main.py e setup.py."""
+    """SPDX header in every .py of src/ and tools/ (except tools/hooks/), main.py and setup.py."""
     faltam = []
     for rel in _arquivos_versionados():
-        # tools/hooks/ e copia byte a byte do hook canonico (fora do projeto).
+        # tools/hooks/ is a byte-for-byte copy of the canonical hook (outside the project).
         if rel not in ("main.py", "setup.py") and (
                 not (rel.startswith(("src/", "tools/")) and rel.endswith(".py")) or rel.startswith("tools/hooks/")):
             continue

@@ -1,24 +1,21 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_evidencia_e_custodia_preservadas.py
-# DESCRIPTION: A ferramenta nao perde evidencia nem rompe a propria cadeia.
+# DESCRIPTION: The tool does not lose evidence nor break its own chain.
 #
-# WHY:         Conferido em 2026-11-20, a partir de uma revisao externa colada
-#              pelo Mario e medido no banco do laboratorio:
-#              - insert_snapshot apagava a LINHA acima de max_snapshots: cada
-#                agente da .161 tinha exatamente 200 capturas e os ids antigos
-#                tinham sumido, com a cadeia encadeada por digest rompida;
-#              - a retencao correta (lapide) gravava NULL numa coluna NOT NULL e
-#                falhava com IntegrityError a cada aplicacao;
-#              - a fila dava a captura por gravada quando insert_snapshot
-#                devolvia None, e descartava o payload: perda nas duas pontas;
-#              - rpm -V com marcador de tipo (c = %config) era lido como
-#                integro, e host sem verificacao (dpkg) virava "corresponde ao
-#                pacote";
-#              - o aviso (Telegram/webhook) lia uma chave que o agente nunca
-#                manda e nunca disparou;
-#              - a unit do systemd chamava um modo removido na 1.1.0.
-#              Cada teste abaixo reprova o codigo anterior a esta correcao.
+# WHY: Checked on 2026-11-20, from an external review and measured in the lab database:
+# - insert_snapshot deleted the ROW above max_snapshots: each agent on .161 had exactly 200 captures and the old ids
+#   were
+# gone, with the digest-linked chain broken;
+# - the correct retention (tombstone) wrote NULL into a NOT NULL column and failed with IntegrityError on each run;
+# - the queue took the capture as stored when insert_snapshot returned None, and discarded the payload: loss at both
+#   ends;
+# - rpm -V with a type marker (c = %config) was read as intact, and a host without verification (dpkg) became "matches
+#   the
+# package";
+# - the notice (Telegram/webhook) read a key the agent never sends and never fired;
+# - the systemd unit called a mode removed in 1.1.0.
+# Each test below fails on the code before this fix.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -40,8 +37,7 @@ def _banco(tmp_path, teto=0):
 
 
 def _inserir(db, n, agente=None):
-    # Sem agente explicito, as capturas sao do proprio agente do banco: a fila
-    # local so trata as dele.
+    # Without an explicit agent, the captures belong to the database's own agent: the local queue only handles its own.
     agente = agente or db.agent_id
     ids = []
     for i in range(n):
@@ -61,10 +57,10 @@ def _linhas(db, sql, params=()):
 
 
 # ------------------------------------------------------------------------------
-# O TETO POR CONTAGEM NAO APAGA A LINHA
+# THE COUNT CAP DOES NOT DELETE THE ROW
 # ------------------------------------------------------------------------------
 def test_o_teto_por_contagem_vira_lapide_e_preserva_a_cadeia(tmp_path):
-    """REPROVA o DELETE: com teto 2 e 5 capturas, as 5 linhas e os 5 elos ficam."""
+    """FAILS on the DELETE: with cap 2 and 5 captures, the 5 rows and the 5 links stay."""
     db = _banco(tmp_path, teto=2)
     ids = _inserir(db, 5)
     todas = _linhas(db, "SELECT id, digest, previous_digest, json_blob "
@@ -76,7 +72,7 @@ def test_o_teto_por_contagem_vira_lapide_e_preserva_a_cadeia(tmp_path):
 
 
 def test_teto_zero_nao_tira_conteudo(tmp_path):
-    """O servidor passa 0: quem limita o acervo dele e a RetentionPolicy."""
+    """The server passes 0: what limits its holdings is the RetentionPolicy."""
     db = _banco(tmp_path, teto=0)
     _inserir(db, 5)
     assert _linhas(db, "SELECT COUNT(*) FROM snapshots WHERE "
@@ -84,17 +80,17 @@ def test_teto_zero_nao_tira_conteudo(tmp_path):
 
 
 def test_o_servidor_nao_usa_o_teto_por_contagem():
-    """main.py zera o teto no modo servidor (a cota dele e da RetentionPolicy)."""
+    """main.py zeroes the cap in server mode (its quota belongs to the RetentionPolicy)."""
     fonte = io.open(os.path.join(RAIZ, "main.py"), encoding="utf-8").read()
     assert "if config['general'].get('mode') == 'server':" in fonte
     assert "max_snapshots=teto" in fonte
 
 
 # ------------------------------------------------------------------------------
-# A RETENCAO FUNCIONA NO ESQUEMA DE VERDADE
+# RETENTION WORKS ON THE ACTUAL SCHEMA
 # ------------------------------------------------------------------------------
 def test_a_retencao_aplica_lapide_no_esquema_com_not_null(tmp_path):
-    """REPROVA o NULL: apply() devolvia erro (IntegrityError) e purged 0."""
+    """FAILS on the NULL: apply() returned an error (IntegrityError) and purged 0."""
     db = _banco(tmp_path)
     _inserir(db, 6)
     r = RetentionPolicy(db.db_path, {"retention": {"max_per_agent": 2,
@@ -108,7 +104,7 @@ def test_a_retencao_aplica_lapide_no_esquema_com_not_null(tmp_path):
 
 
 def test_a_retencao_nao_conta_a_lapide_como_conteudo(tmp_path):
-    """Aplicar duas vezes nao "apaga de novo" o que ja e lapide."""
+    """Applying twice does not "delete again" what is already a tombstone."""
     db = _banco(tmp_path)
     _inserir(db, 4)
     pol = RetentionPolicy(db.db_path, {"retention": {"max_per_agent": 1,
@@ -119,7 +115,7 @@ def test_a_retencao_nao_conta_a_lapide_como_conteudo(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# A LAPIDE NAO PASSA POR CONTEUDO
+# THE TOMBSTONE DOES NOT PASS FOR CONTENT
 # ------------------------------------------------------------------------------
 def test_lapide_nao_volta_como_candidata_a_limpeza(tmp_path):
     """REPROVA o IS NOT NULL: as purgadas voltavam e a limpeza parava."""
@@ -131,7 +127,7 @@ def test_lapide_nao_volta_como_candidata_a_limpeza(tmp_path):
 
 
 def test_lapide_nao_sobe_como_captura_pendente(tmp_path):
-    """Captura nao entregue que virou lapide nao pode subir como conteudo."""
+    """An undelivered capture that became a tombstone must not be uploaded as content."""
     db = _banco(tmp_path, teto=1)
     ids = _inserir(db, 3)
     assert [p["id"] for p in db.get_pending_snapshots()] == ids[2:]
@@ -146,10 +142,9 @@ def test_lapide_nao_e_entregue_para_decifrar(tmp_path):
 
 def test_lapide_conta_como_recebida_e_digest_desconhecido_nao(tmp_path):
     """
-    Revisto em 2026-11-23: a lapide e captura recebida cujo conteudo a retencao
-    do servidor removeu. Sem confirma-la, o agente nunca liberava a copia local
-    da captura que o servidor ja tinha limpado. Digest que o servidor nunca
-    recebeu continua sem confirmacao.
+    Revised on 2026-11-23: the tombstone is a received capture whose content the server retention removed. Without
+    confirming it, the agent never released the local copy of the capture the server had already cleaned. A digest the
+    server never received still has no confirmation.
     """
     db = _banco(tmp_path, teto=1)
     _inserir(db, 2)
@@ -165,10 +160,10 @@ def test_purga_do_agente_registra_quando(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# A FILA NAO DESCARTA O QUE NAO FOI GRAVADO
+# THE QUEUE DOES NOT DISCARD WHAT WAS NOT STORED
 # ------------------------------------------------------------------------------
 class _BancoQueFalha(object):
-    """insert_snapshot do jeito que falha de verdade: registra e devolve None."""
+    """insert_snapshot the way it actually fails: logs and returns None."""
 
     def insert_snapshot(self, *a, **k):
         return None
@@ -178,7 +173,7 @@ class _BancoQueFalha(object):
 
 
 def test_gravacao_que_falha_deixa_a_entrada_como_falha_com_o_payload(tmp_path):
-    """REPROVA o caminho antigo: a entrada ficava DONE e o payload, descartado."""
+    """FAILS on the old path: the entry stayed DONE and the payload was discarded."""
     from src.core.ingest import IngestQueue, process_batch, ST_FAILED
     fila = IngestQueue(str(tmp_path / "q.db"))
     fila.enqueue("agente", {"bundle": {"x": 1}, "custody": {"digest": "dx"}})
@@ -202,7 +197,7 @@ def test_gravacao_que_funciona_continua_concluindo(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# INTEGRIDADE DE PACOTE
+# PACKAGE INTEGRITY
 # ------------------------------------------------------------------------------
 def test_linha_do_rpm_com_marcador_de_config_e_lida_inteira():
     from src.collectors.integrity import parse_verify_line
@@ -229,7 +224,7 @@ def _verifica(monkeypatch, saida, caminho):
 
 
 def test_config_adulterado_nao_sai_como_integro(monkeypatch):
-    """REPROVA o split antigo: o caminho virava "c /etc/pam.d/sshd" e saia []."""
+    """FAILS on the old split: the path became "c /etc/pam.d/sshd" and came out []."""
     issues = _verifica(monkeypatch, "S.5....T.  c /etc/pam.d/sshd\n",
                        "/etc/pam.d/sshd")
     assert "content digest differs" in issues
@@ -249,7 +244,7 @@ def test_outro_arquivo_do_pacote_nao_contamina_o_nosso(monkeypatch):
 
 
 def test_pacote_sem_verificacao_nao_vira_corresponde_ao_pacote(monkeypatch):
-    """REPROVA o ramo antigo: verified None caia junto com True e virava Low."""
+    """FAILS on the old branch: verified None fell together with True and became Low."""
     from src.collectors import persistence
     from src.core.findings import Finding, SEV_CRITICAL, SRC_PERSISTENCE
     monkeypatch.setattr(persistence, "describe_provenance", lambda p: {
@@ -263,7 +258,7 @@ def test_pacote_sem_verificacao_nao_vira_corresponde_ao_pacote(monkeypatch):
 
 
 def test_cada_captura_comeca_com_a_verificacao_limpa(monkeypatch):
-    """REPROVA a memoria eterna: clear_cache existia e ninguem o chamava."""
+    """FAILS on the endless memory: clear_cache existed and nobody called it."""
     from src.collectors import persistence
     chamadas = []
     monkeypatch.setattr(persistence, "clear_cache",
@@ -281,7 +276,7 @@ def test_cada_captura_comeca_com_a_verificacao_limpa(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# O AVISO SAI
+# THE NOTICE GOES OUT
 # ------------------------------------------------------------------------------
 def test_o_aviso_le_os_achados_da_captura_decifrada():
     from src.controllers.server_controller import itens_para_alerta
@@ -301,7 +296,7 @@ def test_o_aviso_nao_depende_mais_da_chave_que_o_agente_nao_manda():
 
 
 def test_o_notificador_escolhe_os_achados_que_a_captura_traz():
-    """Ponta a ponta do formato: o que itens_para_alerta devolve o Notifier le."""
+    """End to end of the format: what itens_para_alerta returns, the Notifier reads."""
     from src.controllers.server_controller import itens_para_alerta
     from src.core.notify import Notifier
     n = Notifier({"notify": {"enabled": True, "min_severity": "High"}})
@@ -312,7 +307,7 @@ def test_o_notificador_escolhe_os_achados_que_a_captura_traz():
 
 
 # ------------------------------------------------------------------------------
-# O PROCESSO E O SERVICO
+# THE PROCESS AND THE SERVICE
 # ------------------------------------------------------------------------------
 def test_a_unit_do_systemd_chama_um_modo_que_existe():
     """REPROVA a unit antiga: --mode local-live saiu na 1.1.0."""

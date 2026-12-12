@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_server_dashboard.py
-# DESCRIPTION: Garante que a tela do gerente sinalize risco e permita voltar.
+# DESCRIPTION: Ensures the manager screen signals risk and allows going back.
 #
-#              Observado no teste distribuido real: com achados criticos
-#              acontecendo nos dois agentes, o gerente listava apenas hostname,
-#              endereco e status. O analista so descobriria o comprometimento
-#              entrando host a host, que e exatamente o que a tela de frota
-#              deveria evitar. E, uma vez dentro do relatorio, nao havia
-#              caminho de volta.
+# Observed in the distributed lab test: with critical findings happening on both agents, the manager listed only
+# hostname,
+# address and status. The analyst would only discover the compromise by entering host by host, which is exactly what the
+# hosts screen should avoid. And, once inside the report, there was no way back.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,63 +26,65 @@ def codigo():
 
 def test_dashboard_uses_the_fleet_risk_state(codigo):
     """
-    A tela usa o estado de risco da frota, nao a lista simples de agentes: os
-    dois trazem hostname e status, mas so o primeiro traz os achados.
+    The screen uses the risk state of the hosts, not the simple agent list: both carry hostname and status, but only
+    the
+    first carries the findings.
     """
     assert "db.get_fleet_status()" in codigo
     assert "agents = db.get_agents()" not in codigo
 
 
 def test_fleet_is_ordered_by_risk(codigo):
-    """O host mais comprometido aparece primeiro, respondendo por onde comecar."""
+    """The most compromised host appears first, answering where to start."""
     assert "reverse=True" in codigo
     assert "_risk" in codigo
 
 
 def test_every_severity_is_shown(codigo):
     """
-    As quatro severidades acionaveis continuam VISIVEIS, inclusive em zero
-    (D-020). O que mudou em 2026-08-20 (F-224) foi a forma: em vez de quatro
-    colunas largas para quatro numeros de um digito, uma celula so com os
-    quatro lado a lado. A premissa antiga do teste ("cada severidade tem uma
-    COLUNA") era sobre o desenho, e o desenho e que mudou; a exigencia real,
-    que e nenhuma severidade sumir, esta preservada abaixo.
+    The four actionable severities stay VISIBLE, even at zero (D-020). What changed on 2026-08-20 (F-224) was the
+    form:
+    instead of four wide columns for four one-digit numbers, a single cell with the four side by side. The old premise
+    of the
+    test ("each severity has a COLUMN") was about the design, and it is the design that changed; the actual
+    requirement, that
+    no severity vanishes, is kept below.
     """
     for level in ("Critical", "High", "Medium", "Low"):
         assert level in codigo, level
     assert "class='sev-bloco'" in codigo, (
-        "o bloco unico de severidades sumiu do fonte")
-    assert "sev-cel" in codigo, "as celulas de severidade sumiram"
-    # O zero continua desenhado, apenas apagado: um contador que some deixa o
-    # operador sem saber se e zero ou se a tela parou de reportar.
+        'the single severity block vanished from the source')
+    assert "sev-cel" in codigo, 'the severity cells vanished'
+    # Zero is still drawn, only greyed out: a counter that vanishes leaves the operator not knowing whether it is zero
+    # or the
+    # screen stopped reporting.
     assert 'background:#2a2a2a; color:#949494' in codigo
 
 
 def test_row_is_marked_by_the_worst_severity(codigo):
-    """A linha destaca a pior severidade, para o olho encontrar sem ler numeros."""
+    """The row highlights the worst severity, so the eye finds it without reading numbers."""
     assert "risk_border" in codigo
 
 
 def test_report_offers_a_way_back_to_the_fleet(codigo):
-    """
-    O relatorio de um agente precisa ter retorno para a frota; sem isso o
-    analista fica preso na pagina.
-    """
+    """An agent's report must have a way back to the hosts screen; without it the analyst is stuck on the page."""
     inicio = codigo.index("back = (")
     bloco = codigo[inicio:inicio + 1200]
-    # [F-232, 2026-08-20] O botao passou a se chamar "Manager", e nao "Fleet":
-    # ele volta para a tela Manager, e e o nome do DESTINO que o operador
-    # procura. O teste continua exigindo o retorno, que e o requisito; so o
-    # rotulo mudou.
+    # [F-232, 2026-08-20] The button is now called "Manager", not "Fleet": it goes back to the Manager screen, and the
+    # name of
+    # the DESTINATION is what the operator looks for. The test still requires the way back, which is the requirement;
+    # only the
+    # label changed.
     assert "Manager</a>" in bloco
-    # Aponta para a raiz, independente de como as aspas aparecem no fonte.
+    # Points to the root, regardless of how the quotes appear in the source.
     assert "href=" in bloco and "/" in bloco
 
 
 def test_back_bar_does_not_float_over_the_title(codigo):
     """
-    A barra de retorno ocupa espaco no fluxo do documento. Com position:fixed
-    ela flutuava sobre o cabecalho e cobria o nome da ferramenta.
+    The return bar takes space in the document flow. With position:fixed it floated over the header and covered the
+    tool
+    name.
     """
     inicio = codigo.index("back = (")
     trecho = codigo[inicio:inicio + 700]
@@ -93,9 +93,9 @@ def test_back_bar_does_not_float_over_the_title(codigo):
 
 def test_back_link_is_injected_once_on_a_safe_anchor(codigo):
     """
-    O link entra uma unica vez e numa ancora que existe apenas na marcacao.
-    Ancorar em "<body>" pegava a ocorrencia dentro do JavaScript do relatorio
-    e quebrava o script inteiro (ver test_html_injection_anchor.py).
+    The link goes in only once and at an anchor that exists only in the markup. Anchoring on "<body>" caught the
+    occurrence
+    inside the report JavaScript and broke the whole script (see test_html_injection_anchor.py).
     """
     assert "back + anchor, 1)" in codigo
     assert "sticky-wrapper" in codigo

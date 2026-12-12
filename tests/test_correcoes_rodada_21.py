@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correcoes_rodada_21.py
-# DESCRIPTION: Correcoes da rodada 21 da auditoria (2026-12-04): teto de
-#              profundidade na leitura dos criterios do OVAL (AUD-152), filtro
-#              de estado de /log no banco (AUD-153), segundo fator sem QR quando
-#              o endereco nao cabe (AUD-154), bordas menores (AUD-155) e
-#              acabamentos de tela (UX-032). Cada caso de correcao reprova o
-#              codigo de 6a1a18d.
+# DESCRIPTION: Fixes of audit round 21 (2026-12-04): depth cap when reading OVAL criteria (AUD-152), /log state filter
+#              in
+# the database (AUD-153), second factor without QR when the address does not fit (AUD-154), smaller edges (AUD-155) and
+# screen finishing (UX-032). Each fix case fails on the code of 6a1a18d.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -22,8 +20,7 @@ def test_aud_152_criterios_aninhados_sem_estouro_da_pilha(tmp_path):
     from tests.test_multidistro import OVAL_MEDIDO
     alvo = '<criteria operator="AND"><criterion test_ref="tst:rhel"/>'
     assert OVAL_MEDIDO.count(alvo) == 1
-    # Mais fundo que o limite de recursao do Python: sem teto, a leitura
-    # levantava RecursionError.
+    # Deeper than the Python recursion limit: without a cap, reading raised RecursionError.
     fundo = max(sys.getrecursionlimit() + 200, 3000)
     caminho = tmp_path / "fundo.xml"
     caminho.write_text(_aninha(OVAL_MEDIDO, alvo, fundo))
@@ -38,7 +35,7 @@ def test_aud_152_criterios_aninhados_sem_estouro_da_pilha(tmp_path):
 
 
 def _aninha(oval, alvo, fundo):
-    """Envolve o <criteria> alvo em 'fundo' niveis de <criteria> vazios."""
+    """Wraps the target <criteria> in 'fundo' levels of empty <criteria>."""
     inicio = oval.index(alvo)
     fim = oval.index("</criteria>", inicio) + len("</criteria>")
     return (oval[:inicio] + "<criteria>" * fundo + oval[inicio:fim]
@@ -46,7 +43,7 @@ def _aninha(oval, alvo, fundo):
 
 
 # ------------------------------------------------------------------------------
-# AUD-153 e a leitura dos parametros de /log (AUD-155)
+# AUD-153 and reading the /log parameters (AUD-155)
 # ------------------------------------------------------------------------------
 def test_aud_153_pendente_antigo_aparece_atras_de_200_concluidos(tmp_path):
     import sqlite3
@@ -87,11 +84,11 @@ def test_aud_154_segundo_fator_sem_qr_quando_o_endereco_nao_cabe(painel):  # noq
     from src.core import autenticacao as aut
     from tests.test_login_perfis_e_certificados import SENHA, _login, _pedido
     nome = "\u00e7\u00e3\u00f5\u00e9\u00ea" * 6
-    # O endereco tem de passar do que o QR comporta, senao o caso nao prova nada.
+    # The address must exceed what the QR holds, otherwise the case proves nothing.
     from src.core import qrcode_svg
     try:
         qrcode_svg.svg(aut.uri_totp("A" * 32, nome))
-        assert False, "o nome escolhido ainda cabe no QR"
+        assert False, 'the chosen name still fits in the QR'
     except ValueError:
         pass
     painel.controller.autenticacao.criar_local(nome, SENHA, aut.ANALISTA)
@@ -102,7 +99,7 @@ def test_aud_154_segundo_fator_sem_qr_quando_o_endereco_nao_cabe(painel):  # noq
                        cab={"Cookie": cookie})
     assert r.status == 200
     assert "n\u00e3o cabe num QR" in corpo and "Entrada manual: segredo <code>" in corpo
-    # Nome curto continua com o QR.
+    # A short name keeps the QR.
     cookie = _login(painel, "chefe")
     r, corpo = _pedido(painel, "POST", "/conta", "acao=totp_iniciar&senha=%s" % SENHA,
                        cab={"Cookie": cookie})
@@ -140,7 +137,7 @@ def test_aud_155_setinha_acessivel():
 
 
 # ------------------------------------------------------------------------------
-# UX-032: acabamentos de tela
+# UX-032: screen finishing
 # ------------------------------------------------------------------------------
 def _codigo():
     from src.controllers import server_controller as srv

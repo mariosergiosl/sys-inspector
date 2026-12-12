@@ -1,7 +1,6 @@
 """
-UX-042: tabelas ordenaveis, Host | IP | ID nas telas auxiliares, seletor de
-host no calendario e na linha do tempo, abas do calendario e filtros do
-registro de acessos.
+UX-042: sortable tables, Host | IP | ID on the auxiliary screens, host selector in the calendar and in the timeline,
+calendar tabs and access log filters.
 """
 import os
 import sys
@@ -14,7 +13,7 @@ from src.exporters import estilo_comum  # noqa: E402
 
 
 def test_celulas_do_host_em_tres_colunas_com_id_curto():
-    """Host 13px, IP mono ordenavel e os 8 primeiros caracteres do UUID."""
+    """Host 13px, sortable monospace IP and the first 8 characters of the UUID."""
     html = estilo_comum.celulas_do_host("fedora45.lab", "192.168.56.180",
                                         "528e7f27-aaaa-bbbb-cccc-0123456789ab")
     assert html.count("<td") == 3
@@ -31,7 +30,7 @@ def test_celulas_do_host_escapam_o_nome():
 
 
 def test_css_e_script_de_ordenacao():
-    """Ordenacao em toda table.si-ordenavel, com seta e data-sort."""
+    """Sorting on every table.si-ordenavel, with arrow and data-sort."""
     assert "table.si-ordenavel" in estilo_comum.CSS_COMUM
     assert "td.si-quebra{white-space:normal;overflow-wrap:break-word" in estilo_comum.CSS_COMUM
     js = estilo_comum.JS_ORDENAVEL
@@ -53,14 +52,14 @@ def _registro(tmp_path):
 
 
 def test_recentes_filtra_resultado_periodo_e_busca(tmp_path):
-    """Filtros novos do registro de acessos, aplicados no SQL."""
+    """New access log filters, applied in the SQL."""
     r = _registro(tmp_path)
     assert [l["usuario"] for l in r.recentes(resultado="erro")] == ["bia"]
     assert len(r.recentes(resultado="ok")) == 2
     assert [l["acao"] for l in r.recentes(desde=86400 * 15, ate=86400 * 25)] == ["login"]
     assert [l["acao"] for l in r.recentes(busca="CAPTURA")] == ["abriu captura"]
     assert [l["acao"] for l in r.recentes(busca="10.0.0.3")] == ["criou usuario"]
-    # % e _ digitados sao literais, nao curingas.
+    # Typed % and _ are literal, not wildcards.
     assert [l["acao"] for l in r.recentes(busca="50%_")] == ["abriu captura"]
     assert r.recentes(busca="5_%") == []
     assert r.usuarios() == ["ana", "bia"]
@@ -74,7 +73,7 @@ def test_dia_utc_do_filtro():
 
 
 def test_tela_de_acessos_tem_filtros_e_ordenacao(tmp_path):
-    """Usuario, resultado, periodo e busca no formulario; links mantem os filtros."""
+    """User, result, period and search in the form; links keep the filters."""
     from src.controllers import painel_acesso
     r = _registro(tmp_path)
 
@@ -99,17 +98,17 @@ def test_tela_de_acessos_tem_filtros_e_ordenacao(tmp_path):
         assert campo in corpo
     assert "<option value='ana' selected>" in corpo and "<option value='ok' selected>" in corpo
     assert "value='1970-01-05'" in corpo and "value='captura'" in corpo
-    # Botao de tipo leva os outros filtros junto.
+    # The type button carries the other filters along.
     assert "q=captura" in corpo and "resultado=ok" in corpo
     assert "abriu captura" in corpo and "criou usuario" not in corpo
     assert "Conferir a cadeia inteira" in corpo
 
 
 def test_telas_auxiliares_usam_o_padrao():
-    """Fonte das telas: Host | IP | ID, tabelas ordenaveis e seletor de host."""
+    """Source of the screens: Host | IP | ID, sortable tables and host selector."""
     fonte = open(os.path.join(RAIZ, "src", "controllers", "server_controller.py"),
                  encoding="utf-8").read()
-    # Rodada 43: tela /conformidade consolidada no mesmo padrao.
+    # Round 43: consolidated /conformidade screen in the same pattern.
     assert fonte.count("<th>Host</th><th>IP</th><th>ID</th>") == 5
     assert "<th>Pedido (Local)</th><th>Pedido (UTC)</th>" in fonte
     assert "<th>Agente</th>" not in fonte.split("def _serve_queue")[1].split("def _serve_command_log")[0]

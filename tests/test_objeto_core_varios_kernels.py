@@ -1,14 +1,12 @@
-"""O objeto CO-RE compila e carrega em kernels de 5.15 a 7.3 e com clang 15 a 23.
+"""
+The CO-RE object compiles and loads on kernels from 5.15 to 7.3 and with clang 15 to 23.
 
-Defeitos medidos em 2026-12-08 nas VMs do laboratorio (pacotes para varias
-distribuicoes):
-- Amazon Linux 2023 (kernel 6.1) e Oracle Linux UEK7 (5.15): o vmlinux.h nao
-  tem msg_iter.__iov (Linux 6.4) nem ITER_UBUF (Linux 6.0), e citar esses nomes
-  direto impede a compilacao;
-- Oracle Linux 9: o libbpf-devel fora do CodeReady e o 0.6.0, sem
-  BPF_KPROBE_SYSCALL;
-- Fedora 45 (clang 23): o memset de 512 bytes num campo de alinhamento 2 vira
-  chamada externa a memset, e o objeto deixa de carregar.
+Defects measured on 2026-12-08 on the lab VMs (packages for several distributions):
+- Amazon Linux 2023 (kernel 6.1) and Oracle Linux UEK7 (5.15): vmlinux.h has neither msg_iter.__iov (Linux 6.4) nor
+ITER_UBUF (Linux 6.0), and citing those names directly prevents compilation;
+- Oracle Linux 9: the libbpf-devel outside CodeReady is 0.6.0, without BPF_KPROBE_SYSCALL;
+- Fedora 45 (clang 23): the 512-byte memset on a field with alignment 2 becomes an external call to memset, and the
+object stops loading.
 """
 
 import io
@@ -24,7 +22,7 @@ CORE = os.path.join(RAIZ, "src", "probes", "core")
 
 
 def _fonte():
-    """Le o fonte das sondas CO-RE."""
+    """Reads the source of the CO-RE probes."""
     with io.open(os.path.join(CORE, "base_trace.bpf.c"), encoding="utf-8") as arq:
         return arq.read()
 
@@ -54,7 +52,7 @@ def test_spec_exige_libbpf_1_0_para_construir():
                          and (shutil.which("bpftool") or os.path.exists("/usr/sbin/bpftool"))),
                     reason="precisa de clang, llvm-nm, bpftool e BTF do kernel")
 def test_objeto_compilado_sem_simbolo_externo(tmp_path):
-    """O unico simbolo externo aceito e o LINUX_HAS_SYSCALL_WRAPPER, que o libbpf resolve."""
+    """The only accepted external symbol is LINUX_HAS_SYSCALL_WRAPPER, which libbpf resolves."""
     dest = str(tmp_path / "core")
     shutil.copytree(CORE, dest, ignore=shutil.ignore_patterns("*.o", "vmlinux.h"))
     bpftool = shutil.which("bpftool") or "/usr/sbin/bpftool"

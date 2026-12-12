@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correcoes_rodada_23.py
-# DESCRIPTION: Correcoes da auditoria da rodada 23 (AUD-156 a AUD-167), em
-#              2026-12-04: caminho com '..' na copia de seguranca, tabelas novas
-#              na migracao para PostgreSQL, tetos de leitura do journald e do
-#              audit.log, tela Saude sem HTML escapado, endereco dos links dos
-#              alertas, LIMIT e NaN na API publica, SIEM fora da thread de
-#              ingestao, tokens da API depois de reativar a conta ou redefinir
-#              a senha, gravacao exclusiva e tar so com membros regulares,
-#              mascara de segredos nos logs do host, e os itens menores.
+# DESCRIPTION: Fixes of the round 23 audit (AUD-156 to AUD-167), on 2026-12-04: path with '..' in the backup, new tables
+# in the PostgreSQL migration, read caps of journald and audit.log, Health screen without escaped HTML, address of the
+# alert links, LIMIT and NaN in the public API, SIEM outside the ingestion thread, API tokens after reactivating the
+# account or resetting the password, exclusive write and tar with regular members only, secret masking in the host logs,
+# and the smaller items.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -33,7 +30,7 @@ POSIX = os.name == "posix"
 
 
 def _tar(caminho, membros):
-    """Tar.gz com (nome, bytes) ou (nome, TarInfo pronto, None)."""
+    """Tar.gz with (name, bytes) or (name, ready TarInfo, None)."""
     with tarfile.open(caminho, "w:gz") as tar:
         for m in membros:
             if len(m) == 3:
@@ -67,7 +64,7 @@ def test_aud_156_destino_tem_de_ficar_dentro_da_raiz(tmp_path):
     raiz.mkdir()
     assert backup._destino("/etc/x.yaml", str(raiz)).startswith(str(raiz))
     if POSIX:
-        # Link simbolico dentro da raiz apontando para fora tambem e recusado.
+        # A symbolic link inside the root pointing outside is refused too.
         os.symlink(str(tmp_path), str(raiz / "etc"))
         with pytest.raises(backup.ErroDeBackup, match="fora da raiz"):
             backup._destino("/etc/x.yaml", str(raiz))
@@ -384,8 +381,9 @@ def test_aud_167_esteira_sem_escrita_aberta_no_repositorio():
 
 def test_aud_165_teto_grande_nao_reserva_memoria(tmp_path):
     """
-    Em 2026-12-04, no Python 3.6 da .161, read(teto + 1) com o teto de 8 GB
-    levantou MemoryError em toda leitura de copia e de arquivo frio.
+    On 2026-12-04, on the Python 3.6 of .161, read(cap + 1) with the 8 GB cap raised MemoryError on every read of a
+    backup
+    and of a cold archive.
     """
     arquivo = _tar(str(tmp_path / "h.tar.gz"), [("x", b"abc")])
     with tarfile.open(arquivo, "r:gz") as tar:

@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_navegacao_entre_abas.py
-# DESCRIPTION: Ajustes visuais e navegacao entre as abas do relatorio, pedidos
-#              em 2026-11-26 vendo os relatorios da .174 (F-427 a F-430, UX-019
-#              da auditoria): um botao por aba de destino em cada achado, volta
-#              de cada aba, faixa "Como ler" com as seis abas, tabelas na
-#              largura toda, coluna de estado sem quebra, um item por linha na
-#              aba de controles e "tainted" sem traducao.
+# DESCRIPTION: Visual adjustments and navigation between the report tabs, requested on 2026-11-26 looking at the .174
+# reports (F-427 to F-430, audit UX-019): one button per destination tab on each finding, a way back from each tab, a
+# "How
+# to read" strip with the six tabs, full-width tables, state column without wrapping, one item per line in the controls
+# tab and "tainted" untranslated.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -34,7 +33,7 @@ def test_achado_com_processo_e_tecnica_tem_um_botao_por_aba():
                            ("Controles e Resposta", "pivotToControls"), ("ATT&amp;CK", "pivotToAttack")):
         assert rotulo in nav and funcao in nav, rotulo
     assert "fnd-ir-off" not in nav
-    assert 'data-pids="42"' in html            # a volta dos achados filtra por aqui
+    assert 'data-pids="42"' in html  # the way back from the findings filters by here
 
 
 def test_destino_sem_ligacao_aparece_apagado_com_o_motivo():
@@ -116,8 +115,9 @@ def test_attack_sem_invasoes_reais():
 
 
 # ------------------------------------------------------------------------------
-# UX-020, F-431 e F-426 (2026-11-30): unificacao visual, abas Findings e ATT&CK
-# no padrao das novas, explicacao dos sinais uma vez por relatorio.
+# UX-020, F-431 and F-426 (2026-11-30): visual unification, Findings and ATT&CK tabs in the pattern of the new ones,
+# signal
+# explanation once per report.
 # ------------------------------------------------------------------------------
 def test_pilulas_de_prioridade_gravidade_e_estado():
     vuln = hr._linha_vuln({"cve": "CVE-1", "pacotes": [], "escuta": [], "em_uso": [],
@@ -135,7 +135,7 @@ def test_controles_em_cartao_por_tecnica():
              "cis_estado": "fora da base", "csf": None}
     bloco = hr._bloco_da_tecnica(linha, {})
     assert bloco.startswith("<details class='ctl-card' id='ctl-T1014'>")
-    assert "<div class='ctl-grade'>" in bloco and bloco.count("class='ctl-tit'") == 6  # UX-043: O que fazer + LGPD
+    assert "<div class='ctl-grade'>" in bloco and bloco.count("class='ctl-tit'") == 6  # UX-043: What to do + LGPD
     assert ".ctl-grade { display:grid;" in CSS_BASE
 
 
@@ -181,15 +181,16 @@ def test_attack_com_resumo_matriz_controles_e_fonte():
 def test_explicacao_dos_sinais_uma_vez_por_relatorio():
     pagina = hr._com_dicionario_de_sinais("<html><body><script>var s='</body>';</script>"
                                           "</body></html>")
-    # Inserido antes do ULTIMO </body>: o primeiro fica dentro de uma string.
+    # Inserted before the LAST </body>: the first one is inside a string.
     assert pagina.count("window.SI_SINAIS") == 1
     assert pagina.index("window.SI_SINAIS") > pagina.index("var s='</body>'")
     assert "function preencheSinais" in JS_BLOCK and "'beforeprint'" in JS_BLOCK
 
 
 # ------------------------------------------------------------------------------
-# UX-021 (2026-11-30): afericao do cenario recolhida, normas no topo da aba
-# Coleta e cartoes de controle recolhiveis, abertos pelo salto de outra aba.
+# UX-021 (2026-11-30): scenario calibration collapsed, standards at the top of the Collection tab and collapsible
+# control
+# cards, opened by the jump from another tab.
 # ------------------------------------------------------------------------------
 def _afericao(falhas):
     return {"linhas": [], "falhas": falhas, "pulados": {}, "erros": {},
@@ -261,8 +262,8 @@ def test_cartao_no_navegador_abre_no_salto_e_botao_nao_alterna():
 
 
 # ------------------------------------------------------------------------------
-# F-444 (2026-11-30): blocos explicativos no topo das abas, recolhidos; o
-# conteudo segue na ordem. Padrao tirado de "Normas e base" da aba Coleta.
+# F-444 (2026-11-30): explanatory blocks at the top of the tabs, collapsed; the content follows in order. Pattern taken
+# from "Standards and basis" of the Collection tab.
 # ------------------------------------------------------------------------------
 def test_attack_fonte_do_catalogo_antes_do_conteudo():
     atk = hr.render_attack_panel([_achado(technique="T1014")])

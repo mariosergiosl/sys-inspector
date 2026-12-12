@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_host_names.py
-# DESCRIPTION: Coleta e exibicao dos nomes do host.
+# DESCRIPTION: Collection and display of the host names.
 #
-#              Um host raramente tem um nome so: existe o nome curto, o FQDN,
-#              os aliases de /etc/hosts e os nomes que o DNS reverso devolve
-#              para cada interface. Numa pericia isso importa porque o mesmo
-#              host aparece com nomes diferentes nos logs de sistemas
-#              diferentes, e correlacionar esses registros exige conhecer todos.
+# A host rarely has a single name: there is the short name, the FQDN, the /etc/hosts aliases and the names reverse DNS
+# returns for each interface. In forensics this matters because the same host appears with different names in the logs
+# of
+# different systems, and correlating those records requires knowing all of them.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -20,48 +19,48 @@ from src.exporters.html_report import render_os_block
 
 
 def test_returns_a_primary_and_a_list():
-    """Ha um nome principal e a lista completa."""
+    """There is a main name and the full list."""
     principal, todos = collect_host_names()
     assert isinstance(principal, str)
     assert isinstance(todos, list)
 
 
 def test_short_hostname_is_always_included():
-    """O nome curto do host nunca fica de fora."""
+    """The short host name is never left out."""
     _, todos = collect_host_names()
     assert socket.gethostname() in todos
 
 
 def test_primary_is_among_the_names():
-    """O principal e um dos nomes listados, nao um valor a parte."""
+    """The main name is one of the listed names, not a separate value."""
     principal, todos = collect_host_names()
     assert principal in todos
 
 
 def test_names_are_unique_and_sorted():
-    """A lista nao repete nomes e tem ordem estavel entre execucoes."""
+    """The list does not repeat names and has a stable order between runs."""
     _, todos = collect_host_names()
     assert len(todos) == len(set(todos))
     assert todos == sorted(todos)
 
 
 def test_localhost_is_not_reported_as_a_host_name():
-    """"localhost" identifica qualquer maquina, entao nao identifica nenhuma."""
+    """"localhost" identifies any machine, so it identifies none."""
     _, todos = collect_host_names()
     assert "localhost" not in todos
 
 
 def test_collection_never_raises():
-    """DNS indisponivel ou /etc/hosts ilegivel nao pode derrubar a coleta."""
+    """Unavailable DNS or unreadable /etc/hosts must not bring collection down."""
     for _ in range(2):
         collect_host_names()
 
 
 # ------------------------------------------------------------------------------
-# Exibicao no laudo
+# Display in the report
 # ------------------------------------------------------------------------------
 def test_report_shows_the_fqdn():
-    """O FQDN aparece no bloco SYSTEM."""
+    """The FQDN appears in the SYSTEM block."""
     html = render_os_block({"hostname": "web01", "fqdn": "web01.lab.local",
                             "hostnames": ["web01", "web01.lab.local"]}, {})
     assert "FQDN" in html
@@ -69,7 +68,7 @@ def test_report_shows_the_fqdn():
 
 
 def test_report_lists_the_other_names():
-    """Aliases adicionais tambem sao mostrados."""
+    """Additional aliases are shown too."""
     html = render_os_block({"hostname": "web01", "fqdn": "web01.lab.local",
                             "hostnames": ["web01", "web01.lab.local",
                                           "www.lab.local", "intranet.lab.local"]}, {})
@@ -80,32 +79,32 @@ def test_report_lists_the_other_names():
 
 def test_redundant_names_still_show_their_line():
     """
-    A regra anterior omitia a linha do FQDN quando ele repetia o nome curto,
-    para nao repetir informacao. D-020 inverteu esse criterio: um campo que
-    desaparece obriga o leitor a deduzir se o host nao tinha ou se a ferramenta
-    nao olhou, e repetir um nome custa uma linha, enquanto deduzir errado
-    invalida a conclusao tirada da ausencia.
+    The previous rule omitted the FQDN line when it repeated the short name, so as not to repeat information. D-020
+    inverted
+    that criterion: a field that disappears forces the reader to deduce whether the host did not have it or the tool
+    did not
+    look, and repeating a name costs one line, while deducing wrong invalidates the conclusion drawn from the absence.
 
-    Os nomes ADICIONAIS continuam sem repetir o que ja foi mostrado: ali nao ha
-    ambiguidade, porque a linha "Other names" permanece na tela declarando que
-    nao havia outros.
+    The ADDITIONAL names still do not repeat what was already shown: there is no ambiguity there, because the "Other
+    names"
+    line stays on screen declaring there were no others.
     """
     html = render_os_block({"hostname": "web01", "fqdn": "web01",
                             "hostnames": ["web01"]}, {})
     assert "FQDN" in html
     assert "Other names" in html
-    # Nenhum alias alem do proprio nome: o campo diz que olhou e nao havia.
+    # No alias besides the name itself: the field says it looked and there was none.
     assert "nao havia valor" in html
 
 
 def test_report_survives_missing_name_data():
-    """Captura antiga, sem os campos novos, continua renderizando."""
+    """An old capture, without the new fields, still renders."""
     html = render_os_block({"hostname": "web01"}, {})
     assert "web01" in html
 
 
 def test_names_are_escaped():
-    """Nome vindo do host analisado nao pode injetar marcacao."""
+    """A name coming from the analyzed host must not inject markup."""
     html = render_os_block({"hostname": "a", "fqdn": "<script>x</script>",
                             "hostnames": ["a", "<script>x</script>"]}, {})
     assert "<script>" not in html

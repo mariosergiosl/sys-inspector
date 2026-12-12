@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_host_sem_suporte.py
-# DESCRIPTION: Recusa clara em host sem suporte (F-263, 2026-11-30): o agente
-#              confere o host antes de gravar qualquer coisa e, sem kernel com
-#              eBPF ligado a kprobe (4.1, segundo o INSTALL.md do BCC), sem
-#              python3-bcc, sem os cabecalhos do kernel em uso ou sem root,
-#              recusa subir dizendo cada requisito, sai com 78 e a unit do
-#              systemd nao o reinicia em laco.
+# DESCRIPTION: Clear refusal on an unsupported host (F-263, 2026-11-30): the agent checks the host before writing
+#              anything
+# and, without a kernel with eBPF attached to kprobe (4.1, according to the BCC INSTALL.md), without python3-bcc,
+# without
+# the headers of the running kernel or without root, refuses to start naming each requirement, exits with 78 and the
+# systemd unit does not restart it in a loop.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,7 +28,7 @@ def _conferir(**k):
     base = dict(release="6.4.0-150600.23.103-default", euid=0, python=(3, 6),
                 sistema="Linux", existe=lambda p: True, importar_bcc=lambda: None,
                 existe_arquivo=lambda p: False,
-                # D-051: host bom tem o CO-RE; os casos do BCC o tiram.
+                # D-051: a good host has CO-RE; the BCC cases remove it.
                 core=lambda: (True, ""))
     base.update(k)
     return rq.conferir_host(**base)
@@ -48,7 +48,7 @@ def test_kernel_sem_ebpf_recusa_e_nao_tenta_o_bcc():
     recusas, _a = _conferir(release="3.0.101-63-pae",
                             importar_bcc=lambda: chamado.append(1))
     assert _requisitos(recusas) == ["kernel Linux 4.1 ou mais novo (eBPF ligado a kprobe)"]
-    assert chamado == []          # no kernel 3.0 o bcc nem e a pergunta
+    assert chamado == []  # on kernel 3.0 bcc is not even the question
 
 
 def test_kernel_anterior_ao_validado_so_avisa():
@@ -91,7 +91,7 @@ def test_main_confere_antes_de_gravar_e_unit_nao_reinicia():
                     or shutil.which("runuser") is None,
                     reason="precisa de root e runuser para rodar como nobody")
 def test_agente_sem_root_recusa_de_fato_e_nao_grava_nada():
-    pasta = tempfile.mkdtemp(prefix="si-recusa-", dir="/tmp")   # nobody nao entra na do pytest
+    pasta = tempfile.mkdtemp(prefix="si-recusa-", dir="/tmp")  # nobody cannot enter the pytest one
     try:
         os.chmod(pasta, 0o755)
         cfg = os.path.join(pasta, "c.yaml")
@@ -105,6 +105,6 @@ def test_agente_sem_root_recusa_de_fato_e_nao_grava_nada():
                            universal_newlines=True, timeout=120)
         assert r.returncode == rq.SAIDA_HOST_SEM_SUPORTE, r.stdout[-600:]
         assert "execucao como root: encontrado uid efetivo" in r.stdout
-        assert os.listdir(pasta) == ["c.yaml"]       # nem chave, nem banco
+        assert os.listdir(pasta) == ["c.yaml"]  # neither key nor database
     finally:
         shutil.rmtree(pasta)

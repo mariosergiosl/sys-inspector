@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_suite_nao_suja_o_tmp.py
-# DESCRIPTION: Trava o desvio dos temporarios da suite para uma pasta da sessao.
+# DESCRIPTION: Locks the redirection of the suite temporary files to a session folder.
 #
-# WHY:         Medido em 2026-10-10 na VM de testes: cada rodada da suite deixava
-#              cerca de 430 diretorios tmpXXXX no /tmp, e ja eram 16833 desde
-#              agosto (F-273). O conftest passou a desviar o tempfile para uma
-#              pasta da sessao, apagada ao fim quando a suite passa.
+# WHY: Measured on 2026-10-10 on the test VM: each suite run left about 430 tmpXXXX directories in /tmp, and there were
+# already 16833 since August (F-273). conftest now redirects tempfile to a session folder, deleted at the end when the
+# suite
+# passes.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,7 +19,7 @@ import pytest
 
 
 def test_mkdtemp_cai_na_pasta_da_sessao():
-    """REPROVA A VERSAO ANTERIOR: o mkdtemp caia direto no /tmp do host."""
+    """FAILS ON THE PREVIOUS VERSION: mkdtemp landed directly in the host /tmp."""
     sessao = os.path.realpath(tempfile.gettempdir())
     assert os.path.basename(sessao).startswith("si-pytest-"), sessao
     d = tempfile.mkdtemp()
@@ -27,10 +27,12 @@ def test_mkdtemp_cai_na_pasta_da_sessao():
 
 
 def test_o_desvio_vale_antes_da_coleta():
-    """O teste de chaos cria o diretorio dele no corpo da classe, durante a
-    importacao do modulo: o desvio tem de existir antes disso. Usa o modulo
-    que a coleta ja carregou; importar de novo criaria o diretorio agora, com
-    o desvio ja feito, e o teste passaria mesmo sem ele valer na coleta."""
+    """
+    The chaos test creates its directory in the class body, while the module is imported: the redirection must exist
+    before
+    that. It uses the module the collection already loaded; importing again would create the directory now, with the
+    redirection already done, and the test would pass even without it holding during collection.
+    """
     carregados = [m for n, m in list(sys.modules.items())
                   if n.split(".")[-1] == "test_chaos_failure_reporting"]
     if not carregados:
@@ -42,8 +44,10 @@ def test_o_desvio_vale_antes_da_coleta():
 
 
 def test_tmp_path_do_pytest_fica_fora_da_pasta_da_sessao(tmp_path):
-    """REPROVA A PRIMEIRA VERSAO DA CORRECAO: com a pasta do pytest dentro da
-    pasta da sessao, apagada antes da limpeza dele, toda rodada terminava com
-    FileNotFoundError em pytest-of-root."""
+    """
+    FAILS ON THE FIRST VERSION OF THE FIX: with the pytest folder inside the session folder, deleted before its own
+                                           cleanup,
+    every run ended with FileNotFoundError in pytest-of-root.
+    """
     sessao = os.path.realpath(tempfile.gettempdir())
     assert not os.path.realpath(str(tmp_path)).startswith(sessao + os.sep)

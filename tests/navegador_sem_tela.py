@@ -60,11 +60,12 @@ def rodar_no_navegador(html, cenario_js, espera_ms=4000):
         "try {\n" + cenario_js + "\n} catch (e) {"
         " document.getElementById('si-erros').textContent += 'cenario: ' + e + '\\n'; }\n"
         "}, 50); });\n</script>")
-    # setTimeout curto: deixa os handlers de load da propria pagina rodarem.
-    # A ULTIMA ocorrencia: o JavaScript do laudo tem "</body>" dentro de uma
-    # string (printStorage), e a primeira cairia no meio do script.
+    # Short setTimeout: lets the page's own load handlers run.
+    # The LAST occurrence: the report JavaScript has "</body>" inside a string (printStorage), and the first one would
+    # fall
+    # in the middle of the script.
     corte = html.rfind("</body>")
-    assert corte > 0, "pagina sem </body>"
+    assert corte > 0, 'page without </body>'
     pagina = html[:corte] + gancho + html[corte:]
     pasta = tempfile.mkdtemp(prefix="si-nav-")
     try:
@@ -78,7 +79,7 @@ def rodar_no_navegador(html, cenario_js, espera_ms=4000):
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               universal_newlines=True, timeout=120)
         dom = proc.stdout
-        # AUD-071: Chrome que saiu com erro nao produziu pagina para medir.
+        # AUD-071: a Chrome that exited with an error produced no page to measure.
         if proc.returncode != 0:
             raise AssertionError("Chrome saiu com %d: %s"
                                  % (proc.returncode, proc.stderr[-2000:]))
@@ -88,7 +89,7 @@ def rodar_no_navegador(html, cenario_js, espera_ms=4000):
     if erros and erros.group(1).strip():
         raise AssertionError("erro de script na pagina: " + erros.group(1))
     m = re.search(r"<pre id=\"si-resultado\">(.*?)</pre>", dom, re.S)
-    assert m and m.group(1).strip(), "o cenario nao escreveu resultado"
+    assert m and m.group(1).strip(), 'the scenario wrote no result'
     texto = (m.group(1).replace("&quot;", '"').replace("&lt;", "<")
              .replace("&gt;", ">").replace("&amp;", "&"))
     return json.loads(texto)

@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_capabilities.py
-# DESCRIPTION: O que cada host consegue medir, e o que consegue exercitar.
+# DESCRIPTION: What each host can measure, and what it can exercise.
 #
-#              Sem esta resposta, "o agente X nao acusou o cenario Y" e ambiguo
-#              entre duas coisas OPOSTAS: a deteccao falhou, ou o host nunca
-#              teve como gerar aquele cenario. As duas produzem exatamente o
-#              mesmo resultado visivel, e foi essa ambiguidade que consumiu um
-#              diagnostico inteiro no laboratorio antes de se descobrir que uma
-#              das maquinas simplesmente nao tinha compilador.
+# Without this answer, "agent X did not report scenario Y" is ambiguous between two OPPOSITE things: detection failed,
+# or
+# the host never had a way to generate that scenario. Both produce exactly the same visible result, and that ambiguity
+# consumed a whole diagnosis in the lab before it was found that one of the machines simply had no compiler.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,8 +28,9 @@ FONTE = os.path.join("src", "controllers", "server_controller.py")
 # ------------------------------------------------------------------------------
 def test_the_two_sides_stay_separate():
     """
-    Juntar deteccao e geracao faria perder a distincao entre "nao vi" e "nao
-    havia como ver", que e justamente o que este modulo existe para preservar.
+    Merging detection and generation would lose the distinction between "did not see" and "had no way to see", which
+    is
+    exactly what this module exists to preserve.
     """
     retrato = describe_host()
     assert "detect" in retrato
@@ -40,24 +39,25 @@ def test_the_two_sides_stay_separate():
 
 def test_detection_reports_whether_ebpf_is_available():
     """
-    Sem eBPF a captura se reduz ao que /proc mostra. Isso precisa estar dito e
-    nao suposto por quem le o laudo.
+    Without eBPF the capture shrinks to what /proc shows. That must be stated, not assumed by whoever reads the
+    report.
     """
     assert "ebpf" in detection_capabilities()
 
 
 def test_detection_reports_privilege():
     """
-    Um agente sem root produz laudo incompleto SEM erro aparente, que e o modo
-    de falha que este projeto mais evita.
+    An agent without root produces an incomplete report WITHOUT an apparent error, which is the failure mode this
+    project
+    avoids the most.
     """
     assert "root" in detection_capabilities()
 
 
 def test_generation_covers_every_tool_the_scenario_uses():
     """
-    Uma ferramenta ausente desta lista nunca seria reportada, e a lacuna que ela
-    causa no cenario ficaria sem explicacao.
+    A tool missing from this list would never be reported, and the gap it causes in the scenario would stay
+    unexplained.
     """
     gerar = generation_capabilities()
     for ferramenta in ("gcc", "podman", "tc", "iptables"):
@@ -69,7 +69,7 @@ def test_generation_covers_every_tool_the_scenario_uses():
 # A LEITURA
 # ------------------------------------------------------------------------------
 def test_missing_tools_are_named():
-    """Dizer "limitado" sem dizer o que falta nao ajuda ninguem a agir."""
+    """Saying "limited" without saying what is missing helps nobody act."""
     caps = {"generate": {"gcc": False, "podman": False, "tc": True}}
     assert missing_for_scenarios(caps) == ["gcc", "podman"]
 
@@ -80,10 +80,7 @@ def test_a_complete_host_lists_nothing_missing():
 
 
 def test_the_summary_warns_when_ebpf_is_absent():
-    """
-    E a informacao mais importante da linha: muda quanto vale tudo que aquele
-    agente produz.
-    """
+    """It is the most important information of the row: it changes how much everything that agent produces is worth."""
     resumo = summarize({"detect": {"ebpf": False, "root": True}, "generate": {}})
     assert "SEM eBPF" in resumo
 
@@ -95,14 +92,15 @@ def test_the_summary_warns_when_running_without_privilege():
 
 def test_an_agent_that_never_reported_is_not_treated_as_incapable():
     """
-    Agente anterior a esta versao nao envia capacidades. Exibi-lo como incapaz
-    seria acusar de ausencia o que e apenas silencio de protocolo.
+    An agent older than this version does not send capabilities. Showing it as incapable would charge as absence what
+    is
+    only protocol silence.
     """
     assert "desconhecidas" in summarize({})
 
 
 # ------------------------------------------------------------------------------
-# O CAMINHO ATE A TELA
+# THE PATH TO THE SCREEN
 # ------------------------------------------------------------------------------
 def test_the_agent_sends_capabilities_in_the_check_in():
     fonte = io.open(os.path.join("src", "core", "outbox.py"),
@@ -126,12 +124,13 @@ def test_the_server_exposes_the_screen():
 
 def test_the_screen_explains_why_limited_is_not_failure():
     """
-    Sem essa frase o analista deduz, e deduzir errado aqui leva a tratar host
-    saudavel como comprometido, ou o contrario.
+    Without this sentence the analyst guesses, and guessing wrong here leads to treating a healthy host as
+    compromised, or
+    the opposite.
     """
     codigo = io.open(FONTE, encoding="utf-8").read()
     bloco = codigo.split("def corpo_das_capacidades")[1].split("def coletas_com_instalacao")[0]
-    # Frase longa vem em literais vizinhos; junta antes de procurar.
+    # A long sentence comes in neighboring literals; join before searching.
     bloco = re.sub(r"\"\s*\n\s*\"", "", bloco)
     assert "nao acusa menos por" in bloco
     assert "nao tem como gerar" in bloco

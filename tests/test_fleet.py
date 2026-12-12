@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_fleet.py
-# DESCRIPTION: Testa a triagem da frota: o estado de risco de cada agente
-#              montado apenas com colunas em claro.
+# DESCRIPTION: Tests the triage of the hosts: the risk state of each agent built only from clear-text columns.
 #
-#              Com dezenas ou centenas de hosts, o analista precisa responder
-#              "qual esta pior?" sem descriptografar captura por captura, o que
-#              seria caro e exporia conteudo sem necessidade.
+# With dozens or hundreds of hosts, the analyst must answer "which one is worst?" without decrypting capture by capture,
+# which would be expensive and expose content needlessly.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -33,15 +31,15 @@ def _capture(db, agent, score=0, findings=None):
 
 
 # ------------------------------------------------------------------------------
-# Estado da frota
+# State of the hosts
 # ------------------------------------------------------------------------------
 def test_empty_fleet(db):
-    """Sem agentes, a triagem devolve lista vazia em vez de falhar."""
+    """Without agents, the triage returns an empty list instead of failing."""
     assert db.get_fleet_status() == []
 
 
 def test_agent_appears_after_first_capture(db):
-    """O agente entra na frota assim que envia a primeira captura."""
+    """The agent enters the hosts list as soon as it sends the first capture."""
     _capture(db, "agent-a")
     fleet = db.get_fleet_status()
     assert len(fleet) == 1
@@ -58,8 +56,9 @@ def test_fleet_reports_the_latest_capture(db):
 
 def test_findings_summary_is_available_without_decrypting(db):
     """
-    A contagem por severidade fica em claro, permitindo ordenar a frota por
-    gravidade sem abrir o conteudo cifrado.
+    The count per severity stays in clear text, allowing the hosts to be sorted by severity without opening the
+    encrypted
+    content.
     """
     _capture(db, "agent-a", findings={"Critical": 2, "High": 1, "Low": 5})
     item = db.get_fleet_status()[0]
@@ -68,13 +67,13 @@ def test_findings_summary_is_available_without_decrypting(db):
 
 
 def test_missing_summary_becomes_empty(db):
-    """Captura antiga, sem resumo, nao quebra a triagem."""
+    """An old capture, without a summary, does not break the triage."""
     _capture(db, "agent-a")
     assert db.get_fleet_status()[0]["findings"] == {}
 
 
 def test_several_agents_are_listed(db):
-    """Cada agente aparece uma vez, com seus proprios numeros."""
+    """Each agent appears once, with its own numbers."""
     _capture(db, "a", score=10, findings={"Critical": 1})
     _capture(db, "b", score=20, findings={"High": 3})
     _capture(db, "c")
@@ -95,8 +94,9 @@ def test_fleet_carries_the_fields_the_triage_needs(db):
 
 def test_corrupted_summary_does_not_break_triage(db):
     """
-    Resumo ilegivel no banco vira vazio em vez de derrubar a tela da frota
-    inteira por causa de um unico agente.
+    An unreadable summary in the database becomes empty instead of bringing down the whole Hosts screen because of a
+    single
+    agent.
     """
     _capture(db, "a")
     import sqlite3
@@ -111,10 +111,7 @@ def test_corrupted_summary_does_not_break_triage(db):
 # Custodia preservada
 # ------------------------------------------------------------------------------
 def test_custody_still_recorded_with_findings_summary(db):
-    """
-    O resumo de achados nao pode atrapalhar a cadeia de custodia gravada na
-    mesma insercao.
-    """
+    """The findings summary must not disturb the custody chain stored in the same insertion."""
     db.insert_snapshot({"x": 1}, agent_uuid="a",
                        metrics={"score": 0},
                        custody={"digest": "d1", "previous_digest": "0" * 64},

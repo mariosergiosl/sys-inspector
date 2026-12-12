@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correcoes_rodada_19.py
-# DESCRIPTION: Correcoes da rodada 19 da auditoria (2026-12-01): dono legitimo
-#              de credencial so pelo executavel instalado (AUD-131), tempo
-#              limite do YARA (AUD-132), authorized_keys sem seguir link nem
-#              travar em FIFO (AUD-133) e as tabelas novas na migracao para o
-#              PostgreSQL (AUD-134). Cada caso reprova o codigo de ef86dc5.
+# DESCRIPTION: Fixes of audit round 19 (2026-12-01): legitimate credential owner only through the installed executable
+# (AUD-131), YARA time limit (AUD-132), authorized_keys without following links or blocking on a FIFO (AUD-133) and the
+# new tables in the PostgreSQL migration (AUD-134). Each case fails on the code of ef86dc5.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -98,7 +96,7 @@ def test_aud_134_tabelas_novas_na_migracao():
 
 
 # ------------------------------------------------------------------------------
-# AUD-136 e UX-029: tela de conformidade e leitura do ARF
+# AUD-136 and UX-029: compliance screen and ARF reading
 # ------------------------------------------------------------------------------
 def _rodada(ident, falhas):
     return {"id": ident, "ts": 1796200000.0, "perfil": "stig",
@@ -123,7 +121,7 @@ def test_aud_136_estado_do_ultimo_pedido_aparece():
                {"id": 7, "command": "scap", "status": "FAILED", "result": "oscap ausente"},
                {"id": 5, "command": "scap", "status": "DONE"}]
     corpo = srv.corpo_da_conformidade("u-1", [], "stig", scap, pedidos)
-    # Tela em pt-BR leva acento (AUD-221); a comparacao e sem acento.
+    # The pt-BR screen carries accents (AUD-221); the comparison is accent-free.
     from src.core.i18n import sem_acento
     corpo = sem_acento(corpo)
     assert "Ultimo pedido de avaliacao: <b>FAILED</b>" in corpo and "oscap ausente" in corpo
@@ -148,7 +146,7 @@ def test_aud_136_arf_solta_os_filhos_ja_lidos():
 
 
 # ------------------------------------------------------------------------------
-# F-081: integridade em Debian e Ubuntu pelo dpkg --verify
+# F-081: integrity on Debian and Ubuntu through dpkg --verify
 # ------------------------------------------------------------------------------
 def _dpkg(monkeypatch, saida, caminho, dono="openssh-server"):
     from src.collectors import integrity
@@ -166,7 +164,7 @@ def _dpkg(monkeypatch, saida, caminho, dono="openssh-server"):
 
 
 def test_dpkg_verify_acusa_conteudo_alterado(monkeypatch):
-    """REPROVA ef86dc5: sem rpm dono, o arquivo do Debian ficava sem conferencia (None)."""
+    """FAILS on ef86dc5: without an rpm owner, the Debian file went unchecked (None)."""
     issues, chamados = _dpkg(monkeypatch, "??5??????   /usr/sbin/sshd\n", "/usr/sbin/sshd")
     assert issues == ["content digest differs"]
     assert chamados == [["dpkg", "--verify", "openssh-server"]]
@@ -184,7 +182,7 @@ def test_dpkg_verify_usrmerge_apagado_e_integro(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# AUD-139: IPv6 na URL, endereco invalido e instante do heartbeat
+# AUD-139: IPv6 in the URL, invalid address and heartbeat instant
 # ------------------------------------------------------------------------------
 def test_aud_139_ipv6_entre_colchetes():
     from src.core import provisionamento as prov
@@ -220,7 +218,7 @@ def test_aud_139_recebido_em_so_numero_finito():
 
 
 # ------------------------------------------------------------------------------
-# AUD-138: robustez e falsos positivos dos detectores
+# AUD-138: robustness and false positives of the detectors
 # ------------------------------------------------------------------------------
 def test_aud_138_meta_torto_vira_recusa():
     modulo = types.SimpleNamespace(META=["nao", "dict"], detectar=lambda c: [])
@@ -299,7 +297,7 @@ def test_aud_138_tabela_de_rede_vazia_ainda_filtra(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# AUD-140: bordas do OpenSCAP
+# AUD-140: OpenSCAP edges
 # ------------------------------------------------------------------------------
 def test_aud_140_scap_runs_com_retencao(tmp_path, monkeypatch):
     from src.core import scap
@@ -339,14 +337,14 @@ def test_aud_140_rota_da_correcao_com_aridade_e_digitos_ascii():
 
 
 # ------------------------------------------------------------------------------
-# UX-028: densidade de Hosts e blocos recolhiveis nos resultados
+# UX-028: Hosts density and collapsible blocks in the results
 # ------------------------------------------------------------------------------
 def test_ux_028_hosts_compacto_e_blocos_recolhidos():
     from src.controllers import server_controller as srv
     from src.exporters import html_report
     codigo = open(srv.__file__, encoding="utf-8").read()
     assert 'id="alterna-densidade"' in codigo and "si_hosts_compacto" in codigo
-    # Revisto em 2026-12-03: setinha unica, sem botao nem clique por host.
+    # Revised on 2026-12-03: a single arrow, without a button or a click per host.
     assert "Compacto / Detalhado" not in codigo and "expandido');" not in codigo
     assert '<span id="alterna-densidade" role="button" tabindex="0" aria-expanded="true" aria-label="Recolher os detalhes de todos os hosts" title="Recolher os detalhes de todos os hosts">&#9662;</span> Hostname / UUID' in codigo
     assert "&#9656;" in codigo

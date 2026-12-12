@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Servidor e agente na mesma maquina: um arquivo de configuracao e um banco por papel.
+"""
+Server and agent on the same machine: one configuration file and one database per role.
 
-Em 2026-12-08, com o config.yaml unico do pacote, servidor e agente da mesma
-maquina abriam o mesmo SQLite. O agente marcava como entregues, reenviava e
-liberava pelo id capturas que o servidor tinha recebido de outros hosts: 254
-capturas de outros agentes ficaram sem conteudo no laboratorio.
+On 2026-12-08, with the package's single config.yaml, server and agent on the same machine opened the same SQLite. The
+agent marked as delivered, resent and released by id captures the server had received from other hosts: 254 captures
+of other agents were left without content in the lab.
 """
 
 import io
@@ -22,7 +22,7 @@ def _ler(rel):
 
 
 def _banco(tmp_path):
-    """Banco unico, como na maquina com os dois papeis, com o agente 'local-a'."""
+    """Single database, as on the machine with both roles, with agent 'local-a'."""
     db = DatabaseManager(db_path=str(tmp_path / "unico.db"), max_snapshots=0,
                          estado_dir=str(tmp_path))
     proprio = db.agent_id
@@ -34,7 +34,7 @@ def _banco(tmp_path):
 
 
 def _blob(db, snap_id):
-    """Conteudo guardado de uma captura."""
+    """Stored content of a capture."""
     import sqlite3
     con = sqlite3.connect(db.db_path)
     try:
@@ -44,13 +44,13 @@ def _blob(db, snap_id):
 
 
 def test_pendentes_so_do_proprio_agente(tmp_path):
-    """O agente nao reenvia capturas que o servidor recebeu de outro host."""
+    """The agent does not resend captures the server received from another host."""
     db, proprios, alheios = _banco(tmp_path)
     assert sorted(p["id"] for p in db.get_pending_snapshots()) == sorted(proprios)
 
 
 def test_marcar_entregue_nao_toca_captura_alheia(tmp_path):
-    """mark_as_synced com ids de outro host nao muda nada."""
+    """mark_as_synced with ids of another host changes nothing."""
     db, proprios, alheios = _banco(tmp_path)
     db.mark_as_synced(proprios + alheios)
     assert all(_blob(db, i)[1] == 1 for i in proprios)
@@ -58,7 +58,7 @@ def test_marcar_entregue_nao_toca_captura_alheia(tmp_path):
 
 
 def test_liberar_nao_apaga_captura_alheia(tmp_path):
-    """purge_confirmed com ids de outro host nao apaga o conteudo deles."""
+    """purge_confirmed with ids of another host does not remove their content."""
     db, proprios, alheios = _banco(tmp_path)
     db.mark_as_synced(proprios)
     assert sorted(c["id"] for c in db.get_confirmed_candidates()) == sorted(proprios)
@@ -68,7 +68,7 @@ def test_liberar_nao_apaga_captura_alheia(tmp_path):
 
 
 def test_rpm_gera_um_arquivo_por_papel_com_bancos_distintos():
-    """O spec gera config-agent.yaml (agent.db) e config-server.yaml (server.db) do mesmo modelo."""
+    """The spec generates config-agent.yaml (agent.db) and config-server.yaml (server.db) from the same template."""
     spec = _ler("sys-inspector.spec")
     instala = spec.split("%install")[1].split("%pre")[0]
     assert re.search(r'sqlite_path: "/var/lib/sys-inspector/agent\.db".*config-agent\.yaml', instala, re.S)
@@ -82,14 +82,14 @@ def test_rpm_gera_um_arquivo_por_papel_com_bancos_distintos():
 
 
 def test_modelo_tem_as_linhas_que_o_pacote_troca():
-    """As expressoes do spec dependem de uma linha exata de cada no modelo."""
+    """The spec expressions depend on one exact line of each in the template."""
     modelo = _ler("conf/config.yaml")
     assert len(re.findall(r'^  mode: "daemon"$', modelo, re.M)) == 1
     assert len(re.findall(r'^  sqlite_path: ', modelo, re.M)) == 1
 
 
 def test_debian_traz_o_arquivo_do_agente():
-    """Debian: so o agente, com o banco proprio."""
+    """Debian: the agent only, with its own database."""
     regras = _ler("packaging/obs/debian.rules")
     assert 'sqlite_path: \\"/var/lib/sys-inspector/agent.db\\"' in regras or \
         'sqlite_path: "/var/lib/sys-inspector/agent.db"' in regras
@@ -106,7 +106,7 @@ def test_cada_unit_aponta_o_seu_arquivo():
 
 
 def test_sem_config_explicito_o_main_procura_o_arquivo_do_papel():
-    """Sem --config, o main.py escolhe o arquivo do papel e cai no config.yaml do pip."""
+    """Without --config, main.py picks the role file and falls back to the pip config.yaml."""
     main = _ler("main.py")
     assert 'papel = "config-server.yaml" if args.mode == "server" else "config-agent.yaml"' in main
     assert '("/etc/sys-inspector/" + papel, "/etc/sys-inspector/config.yaml")' in main

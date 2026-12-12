@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_provisionamento.py
-# DESCRIPTION: Provisionamento por papel (secao 6.7 da auditoria, D-049):
-#              init-server, init-agent, pacote de entrada, daemon.ca_cert, rota
-#              da chave publica, teto de consumo da unit (C-095). O caso do
-#              PostgreSQL local roda de verdade so como root num host com psql
-#              (a .161), com banco e usuario de teste apagados no fim.
+# DESCRIPTION: Provisioning by role (audit section 6.7, D-049): init-server, init-agent, entry package, daemon.ca_cert,
+# public key route, unit resource cap (C-095). The local PostgreSQL case only runs for real as root on a host with psql
+# (.161), with the test database and user dropped at the end.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -38,7 +36,7 @@ def _modo(caminho):
 
 
 # ------------------------------------------------------------------------------
-# Edicao do config.yaml no texto
+# Editing config.yaml as text
 # ------------------------------------------------------------------------------
 def test_definir_troca_mantem_comentario_e_insere():
     texto = ("network:\n  bind_port: 8080 # porta\n  auth:\n    enabled: false  # login\n"
@@ -147,7 +145,7 @@ def test_postgresql_local_idempotente(tmp_path):
     estado = {"role": False, "db": False}
 
     def executar(cmd, entrada=None):
-        # [AUD-119] O SQL chega pela entrada padrao, nunca na linha de comando.
+        # [AUD-119] The SQL arrives through standard input, never on the command line.
         assert not any("PASSWORD" in c for c in cmd)
         sql = (entrada or "").rstrip(";" + chr(10)) or cmd[-1]
         chamadas.append(sql)
@@ -213,7 +211,7 @@ def test_postgresql_local_de_verdade(tmp_path):
                     and not (l.startswith("# sys-inspector init-server") and i + 1 < len(linhas)
                              and "si_prov_teste" in linhas[i + 1])]
             io.open(hba, "w", encoding="utf-8").write(chr(10).join(fica))
-            # A copia que liberar_no_pg_hba deixou e deste teste: sai junto.
+            # The copy liberar_no_pg_hba left belongs to this test: it goes too.
             pasta_hba = os.path.dirname(hba)
             for nome in os.listdir(pasta_hba):
                 if nome.startswith("pg_hba.conf.bak-") and nome not in antes_bak:
@@ -267,7 +265,7 @@ def test_init_agent_recusa_chave_diferente_e_pacote_adulterado(servidor_provisio
                        saida=lambda *_a: None,
                        pedir=lambda *a: b"-----BEGIN PUBLIC KEY-----\noutra\n")
     assert rc == pv.SAIDA_RECUSA
-    # Pacote com a chave trocada: o manifesto nao bate.
+    # Package with the key swapped: the manifest does not match.
     adulterado = tmp_path / "adulterado.tar.gz"
     with tarfile.open(str(pacote)) as tar:
         tar.extractall(str(tmp_path / "x"))
@@ -307,12 +305,12 @@ def test_agente_confia_na_ca_do_config(servidor_provisionado):
                                   "ca_cert": str(pasta_srv / "server_cert.pem")}})
     ctx = o._ssl_context()
     assert ctx.verify_mode == ssl.CERT_REQUIRED
-    # So o certificado dado (o autoassinado nao e de CA: conta em x509).
+    # Only the given certificate (the self-signed one is not a CA: it counts in x509).
     assert ctx.cert_store_stats()["x509"] == 1
 
 
 # ------------------------------------------------------------------------------
-# Rota da chave publica, linha de comando, unit
+# Public key route, command line, unit
 # ------------------------------------------------------------------------------
 def test_rota_da_chave_publica(servidor_provisionado):
     _rc, pasta_srv, _p = servidor_provisionado

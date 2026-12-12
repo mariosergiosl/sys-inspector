@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_logs_do_host.py
-# DESCRIPTION: Registros do journald e do auditd na linha do tempo (rodada H,
-#              2026-12-04): leitura do journald (janela, mensagem em bytes,
-#              teto que guarda os mais recentes, comando ausente ou com erro),
-#              leitura do auditd (registros da mesma serie juntos, campos de
-#              quem fez, fora da janela ignorado, arquivo ausente), coleta
-#              desligada e teto de janela, eventos log.journald e log.auditd com
-#              o instante proprio e a severidade, e os pontos de ligacao no
-#              agente e na tela.
+# DESCRIPTION: journald and auditd records in the timeline (round H, 2026-12-04): journald reading (window, message in
+# bytes, cap that keeps the most recent, missing or failing command), auditd reading (records of the same series
+# together,
+# fields of who did it, outside the window ignored, missing file), collection off and window cap, log.journald and
+# log.auditd events with their own instant and severity, and the wiring points in the agent and on the screen.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

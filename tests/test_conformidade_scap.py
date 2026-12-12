@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_conformidade_scap.py
-# DESCRIPTION: Conformidade pelo OpenSCAP (C-060 a C-066): leitura do ARF
-#              medido num SLES 15 SP6, escolha do conteudo e do perfil,
-#              avaliacao de ponta a ponta com um oscap falso que devolve as
-#              saidas medidas, cruzamento com a execucao observada, achados,
-#              rodadas e deriva no servidor, tela e secao do relatorio.
+# DESCRIPTION: Compliance through OpenSCAP (C-060 to C-066): reading the ARF measured on SLES 15 SP6, choice of content
+#              and
+# profile, end-to-end evaluation with a fake oscap returning the measured outputs, crossing with the observed execution,
+# findings, runs and drift on the server, screen and report section.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -21,7 +20,7 @@ from src.core import scap
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RECORTE = os.path.join(RAIZ, "tests", "fixtures", "scap", "arf-sle15-stig-recorte.xml")
 
-# Saida de 'oscap info --profiles' medida na .161 em 2026-12-01 (recorte).
+# Output of 'oscap info --profiles' measured on .161 on 2026-12-01 (excerpt).
 PERFIS_MEDIDOS = (
     "xccdf_org.ssgproject.content_profile_pci-dss-4:PCI-DSS v4 Control Baseline for SUSE "
     "Linux enterprise 15\n"
@@ -88,9 +87,9 @@ def test_cruzamento_com_a_execucao():
     cruz = dict((c["regra"], c) for c in scap.cruzar_com_execucao(bloco, processos))
     assert cruz["sshd_disable_root_login"]["pids"] == [10]
     assert cruz["service_kdump_disabled"]["pids"] == [11]
-    # Carga de outro modulo nao prova nada sobre a regra do usb-storage.
+    # Loading another module proves nothing about the usb-storage rule.
     assert "kernel_module_usb-storage_disabled" not in cruz
-    # Regra que passou nao cruza, mesmo com o servico rodando.
+    # A rule that passed does not cross, even with the service running.
     assert "service_sshd_enabled" not in cruz
     assert scap.cruzar_com_execucao(bloco, {}) == []
 
@@ -104,7 +103,7 @@ def test_achados_da_avaliacao():
     assert "PID 10" in achados["sshd_disable_root_login"].description
     assert achados["no_empty_passwords"].severity == "Medium"
     assert achados["is_fips_mode_enabled"].severity == "Medium"
-    # Medium nao cruzada fica so na secao de conformidade.
+    # An uncrossed Medium stays only in the compliance section.
     assert "service_kdump_disabled" not in achados
     f = achados["no_empty_passwords"]
     assert f.source == "scap" and f.category == "compliance" and f.referral
@@ -173,7 +172,7 @@ def test_avaliacao_de_ponta_a_ponta(oscap_falso):
     with lzma.open(bloco["arf"]["guardado_em"]) as arq:
         assert scap._sha256(RECORTE) == __import__("hashlib").sha256(arq.read()).hexdigest()
     assert bloco["arf"]["sha256"] == scap._sha256(RECORTE)
-    # A pasta temporaria da avaliacao nao fica para tras.
+    # The evaluation temporary folder is not left behind.
     assert [n for n in os.listdir(oscap_falso["dados"]) if n.startswith("si-scap-")] == []
 
 

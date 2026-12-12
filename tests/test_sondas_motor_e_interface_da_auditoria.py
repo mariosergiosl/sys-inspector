@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_sondas_motor_e_interface_da_auditoria.py
-# DESCRIPTION: Sondas eBPF, carregador, motor, subprocessos, correlacao por alvo
-#              e interface do relatorio (bloco seguinte da auditoria externa).
+# DESCRIPTION: eBPF probes, loader, engine, subprocesses, correlation by target and report interface (next block of the
+# external audit).
 #
-# WHY:         Lote de 2026-11-23. As sondas so sao provadas no kernel: os testes
-#              de fonte abaixo seguram a regra (leitura de usuario no bind, chave
-#              por thread, sonda vazia fora) ate a rodada no laboratorio, que mede
-#              o evento. O pivo para orfaos foi provado no navegador interno com
-#              uma arvore minima (a subida antiga devolvia cadeia vazia).
+# WHY: Lot of 2026-11-23. The probes are only proved in the kernel: the source tests below hold the rule (user read in
+#      bind,
+# per-thread key, empty probe out) until the lab run, which measures the event. The pivot for orphans was proved in the
+# built-in browser with a minimal tree (the old walk up returned an empty chain).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -33,13 +32,13 @@ def fonte_c():
 
 
 def _corpo(fonte, assinatura):
-    """Corpo de uma funcao C, da assinatura ate a primeira chave de fecho."""
+    """Body of a C function, from the signature to the first closing brace."""
     ini = fonte.index(assinatura)
     return fonte[ini:fonte.index("\n}\n", ini)]
 
 
 # ------------------------------------------------------------------------------
-# SONDAS eBPF (fonte; o evento e medido no kernel)
+# eBPF PROBES (source; the event is measured in the kernel)
 # ------------------------------------------------------------------------------
 def test_bind_le_o_sockaddr_como_memoria_de_usuario(fonte_c):
     """REPROVA a sonda anterior: SAFE_KREAD_N num ponteiro do processo."""
@@ -80,7 +79,7 @@ def test_kfree_skb_confere_as_leituras(fonte_c):
 
 
 # ------------------------------------------------------------------------------
-# CARREGADOR DAS SONDAS (auditoria AUD-013)
+# PROBE LOADER (audit AUD-013)
 # ------------------------------------------------------------------------------
 def test_carregador_troca_o_pid_e_recusa_marcador_ausente(monkeypatch):
     from src.probes import loader
@@ -95,7 +94,7 @@ def test_carregador_troca_o_pid_e_recusa_marcador_ausente(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# EVENTO DE CONEXAO ACEITA (auditoria AUD-010)
+# ACCEPTED CONNECTION EVENT (audit AUD-010)
 # ------------------------------------------------------------------------------
 def test_conexao_aceita_v4_e_v6():
     from src.core.eventfmt import formata_aceita
@@ -109,7 +108,7 @@ def test_conexao_aceita_v4_e_v6():
 # MOTOR (auditoria AUD-029)
 # ------------------------------------------------------------------------------
 def test_stop_espera_a_thread_fora_do_lock():
-    """REPROVA o stop anterior: o join dentro do lock esgotava os 2 s."""
+    """FAILS on the previous stop: the join inside the lock used up the 2 s."""
     E = pytest.importorskip("src.core.engine", reason="engine importa bcc (so Linux)")
     SysInspectorEngine = E.SysInspectorEngine
     eng = SysInspectorEngine.__new__(SysInspectorEngine)
@@ -128,7 +127,7 @@ def test_stop_espera_a_thread_fora_do_lock():
     def callback_que_precisa_do_lock():
         while eng.running:
             time.sleep(0.01)
-        with eng.lock:          # o callback em andamento quer o lock
+        with eng.lock:  # the running callback wants the lock
             pass
     eng.poll_thread = threading.Thread(target=callback_que_precisa_do_lock)
     eng.poll_thread.start()
@@ -145,7 +144,7 @@ def test_falha_das_sondas_entra_no_desfecho():
     assert '"coletor": "eBPF probes"' in fonte
     motor = io.open(os.path.join(RAIZ, "src", "core", "engine.py"),
                     encoding="utf-8").read()
-    # D-051: a falha vem do motivo da escolha do motor (CO-RE e BCC).
+    # D-051: the failure comes from the reason of the engine choice (CO-RE and BCC).
     assert 'self.falha_bpf = (info.get("motivo") or "")[:300]' in motor
 
 
@@ -182,7 +181,7 @@ def test_presenca_de_ferramenta_sem_shell(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# CORRELACAO PELO ALVO (auditoria AUD-021)
+# CORRELATION BY TARGET (audit AUD-021)
 # ------------------------------------------------------------------------------
 def test_achado_sobre_binario_liga_ao_processo_que_o_executa():
     from src.collectors.manager import correlate_findings_with_processes
@@ -220,11 +219,10 @@ def test_captura_tem_um_instante_so():
 
 
 # ------------------------------------------------------------------------------
-# INTERFACE DO RELATORIO (auditoria AUD-032, AUD-033, AUD-035)
+# REPORT INTERFACE (audit AUD-032, AUD-033, AUD-035)
 # ------------------------------------------------------------------------------
 def test_ajuda_de_findings_e_attack_abre_por_clique():
-    """REPROVA o relatorio anterior: o ? nao tinha onclick e o CSS so abre
-    por clique."""
+    """FAILS on the previous report: the ? had no onclick and the CSS only opens on click."""
     from src.exporters.html_report import _report_help
     h = _report_help("Titulo", "<p>corpo</p>")
     assert "onclick='toggleLegend(this)'" in h
@@ -247,7 +245,7 @@ def test_impressao_libera_altura_e_rolagem():
 
 
 def test_telas_do_servidor_sem_traco_solto_no_lugar_do_estado():
-    """D-020 (AUD-036B): o traco nao diz se e vazio, nao medido ou pendente."""
+    """D-020 (AUD-036B): the dash does not say whether it is empty, not measured or pending."""
     fonte = io.open(os.path.join(RAIZ, "src", "controllers",
                                  "server_controller.py"), encoding="utf-8").read()
     assert re.findall(r'(?:or|=)\s*"-"\s*[),\n]', fonte) == []

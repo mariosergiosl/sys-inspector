@@ -21,10 +21,10 @@ precisa_chrome = pytest.mark.skipif(caminho_do_chrome() is None,
 
 
 # ------------------------------------------------------------------------------
-# Detalhe do processo
+# Process detail
 # ------------------------------------------------------------------------------
 def test_sinais_que_dispararam_ficam_no_topo_e_os_demais_recolhidos():
-    """UX-007, F-204: a lista inteira ocupava tres alturas de tela."""
+    """UX-007, F-204: the whole list took three screen heights."""
     from src.collectors.process_tree import ProcessNode
     from src.exporters.html_report import _render_probe_signals, _PROBE_SIGNAL_ROWS
     n = ProcessNode(10, 1, "x", 0)
@@ -33,7 +33,7 @@ def test_sinais_que_dispararam_ficam_no_topo_e_os_demais_recolhidos():
     topo, recolhido = html.split("<details class='probe-calados'>")
     assert "Listening" in topo and "0.0.0.0:4444" in topo
     assert "Credential Changes" not in topo
-    # D-020: todo campo continua na tela, recolhido com a contagem.
+    # D-020: every field stays on screen, collapsed with the count.
     for _campo, rotulo, _modo, _chave in _PROBE_SIGNAL_ROWS:
         if rotulo != "Listening":
             assert rotulo in recolhido, rotulo
@@ -63,13 +63,13 @@ def test_detalhe_tem_botao_de_fechar():
 
 
 def test_celulas_sem_largura_redundante():
-    """UX-010: o colgroup ja define as larguras."""
+    """UX-010: the colgroup already defines the widths."""
     from src.exporters.html_report import render_process_rows
     assert ' width="' not in render_process_rows(_arvore(), {})
 
 
 # ------------------------------------------------------------------------------
-# Visualizacao reduzida (F-236) e aviso de cenario (F-233)
+# Reduced view (F-236) and scenario notice (F-233)
 # ------------------------------------------------------------------------------
 def test_visualizacao_reduzida_omite_so_o_detalhe_sem_sinal():
     from src.exporters.html_report import render_process_rows, DETALHE_OMITIDO
@@ -87,8 +87,9 @@ def test_relatorio_padrao_e_completo():
 
 def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
     """
-    Revisto em 2026-11-24 (AUD-071): pedido HTTP de verdade nas duas rotas,
-    registrando com que detalhe cada uma montou o relatorio.
+    Revised on 2026-11-24 (AUD-071): an actual HTTP request on both routes, recording with which detail each one built
+    the
+    report.
     """
     import http.client
     import logging
@@ -132,7 +133,7 @@ def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
     finally:
         httpd.shutdown()
         httpd.server_close()
-    # O download nao escolhe: fica no padrao de _laudo_de, que e completo.
+    # The download does not choose: it stays at the _laudo_de default, which is complete.
     assert pedidos == [("download", "PADRAO"), ("agent", False), ("agent", True)]
     import inspect
     assert inspect.signature(srv_laudo_original).parameters[
@@ -140,7 +141,7 @@ def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
 
 
 def test_aviso_de_cenario_pelo_nome_do_processo():
-    """F-233, D-034: so o nome do script e mapeado."""
+    """F-233, D-034: only the script name is mapped."""
     from src.collectors.process_tree import ProcessTree, ProcessNode
     from src.exporters.html_report import aviso_cenario_em_execucao
     t = _arvore()
@@ -148,7 +149,7 @@ def test_aviso_de_cenario_pelo_nome_do_processo():
     t.nodes[300] = ProcessNode(300, 1, "/bin/bash /opt/x/tools/chaos_maker.sh --all", 0)
     aviso = aviso_cenario_em_execucao(t)
     assert "PID 300" in aviso and "chaos_maker" in aviso
-    # AUD-071: so o nome do script conta; outro processo que cita "chaos" nao.
+    # AUD-071: only the script name counts; another process that mentions "chaos" does not.
     t.nodes[301] = ProcessNode(301, 1, "/usr/bin/vim /root/chaos-notas.txt", 0)
     assert "PID 300." in aviso_cenario_em_execucao(t)
     assert isinstance(t, ProcessTree)
@@ -164,7 +165,7 @@ def test_inventario_tem_resumo_e_abre_recolhido():
 
 
 # ------------------------------------------------------------------------------
-# Servidor: historico, comparacao, estado do comando
+# Server: history, comparison, command state
 # ------------------------------------------------------------------------------
 def test_seletor_de_comparacao_entre_quaisquer_capturas():
     """UX-009."""
@@ -193,7 +194,7 @@ def test_frase_diz_o_que_acontece_agora_ou_por_ultimo(status, esperado):
     cmd = {"command": "restart", "status": status, "created_at": 1000.0,
            "delivered_at": 1010.0, "finished_at": 1020.0}
     from src.core.i18n import sem_acento
-    # [AUD-215] Em pt-BR a frase sai acentuada pelo catalogo; a comparacao e sem acento.
+    # [AUD-215] In pt-BR the sentence comes out accented from the catalogue; the comparison is accent-free.
     f = sem_acento(frase_do_comando(cmd, agora=1020.0 + 2400))
     assert esperado in f and "reinicio do agente" in f
     if status in ("DONE", "FAILED", "CANCELLED"):
@@ -201,7 +202,7 @@ def test_frase_diz_o_que_acontece_agora_ou_por_ultimo(status, esperado):
 
 
 def test_manager_sem_recarga_inteira():
-    """UX-011: a atualizacao e parcial, por fetch."""
+    """UX-011: the refresh is partial, through fetch."""
     from src.controllers import server_controller as srv
     codigo = open(srv.__file__, encoding="utf-8").read()
     painel = codigo.split("def _serve_dashboard")[1]
@@ -212,7 +213,7 @@ def test_manager_sem_recarga_inteira():
 
 @precisa_chrome
 def test_manager_fixa_e_reordena_as_linhas():
-    """F-214: fixar no topo e subir/descer, guardado no navegador."""
+    """F-214: pin to the top and move up/down, kept in the browser."""
     from src.controllers import server_controller as srv
     linha = ("<tr class='linha-agente' data-uuid='%s' data-nome='%s'><td>"
              "<span class='ordem-ctl'><a href='#' class='fixar'>f</a>"

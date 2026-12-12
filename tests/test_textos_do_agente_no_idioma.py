@@ -1,10 +1,8 @@
 # ==============================================================================
 # FILE: tests/test_textos_do_agente_no_idioma.py
-# DESCRIPTION: [F-480] Textos que o agente grava prontos (motivo da verificacao
-#              SCAP, achado de arquivo de credencial) aparecem no idioma da
-#              interface, nos dois idiomas, inclusive em captura antiga sem molde;
-#              o texto gravado (CSV, JSON, API) nao muda.
-#              [AUD-219] Arquivos do site e do laboratorio Vagrant rastreados.
+# DESCRIPTION: [F-480] Texts the agent records ready-made (SCAP check reason, credential file finding) appear in the
+# interface language, in both languages, including in an old capture without a template; the recorded text (CSV, JSON,
+# API) does not change. [AUD-219] Site and Vagrant lab files tracked.
 #
 # AUTHOR: Mario Luz
 # ==============================================================================
@@ -35,7 +33,7 @@ from src.core.i18n import sem_acento  # noqa: E402
 
 @pytest.fixture
 def idioma():
-    """Restaura o idioma do pedido depois do teste."""
+    """Restores the request language after the test."""
     anterior = i18n.atual()
     yield i18n.definir
     i18n.definir(anterior)
@@ -50,7 +48,7 @@ def _partes(molde):
 # ------------------------------------------------------------------------------
 
 def test_todo_motivo_scap_tem_ingles_e_mantem_o_texto():
-    """Cada molde do agente tem ingles no catalogo, ASCII, com as mesmas partes."""
+    """Each agent template has English in the catalogue, ASCII, with the same parts."""
     assert len(MOTIVOS) >= 12
     for molde in MOTIVOS:
         ingles = i18n.INGLES.get(molde)
@@ -65,7 +63,7 @@ def test_todo_motivo_scap_tem_ingles_e_mantem_o_texto():
 def test_oscap_ausente_grava_molde_e_mostra_nos_dois_idiomas(monkeypatch):
     monkeypatch.setattr(scap.shutil, "which", lambda n: None)
     bloco = scap.avaliar({}, os_release={"id": "rocky", "id_like": "rhel centos fedora"})
-    # Texto gravado igual ao de antes do F-480.
+    # Recorded text equal to the one before F-480.
     assert bloco["motivo"] == "oscap ausente no host (comando nao encontrado no PATH)"
     assert bloco["motivo_molde"] == scap.MOTIVO_SEM_OSCAP and bloco["motivo_partes"] == []
     assert no_idioma(bloco, "motivo", i18n.EN) == "oscap missing on the host (command not found in PATH)"
@@ -90,12 +88,12 @@ def test_captura_antiga_sem_molde_traduz_pelo_texto():
     assert no_idioma(antigo, "motivo", i18n.EN) == "profile 'stig' does not exist in this content; available: cis"
     assert no_idioma(antigo, "motivo", i18n.PT) == ("perfil 'stig' n\u00e3o existe neste conte\u00fado; "
                                                     "dispon\u00edveis: cis")
-    # Motivo livre (excecao do Python) fica como veio.
+    # A free reason (Python exception) stays as it came.
     assert no_idioma({"motivo": "Errno 13"}, "motivo", i18n.EN) == "Errno 13"
 
 
 def test_parte_e_dado_e_nao_se_traduz():
-    """Nome de perfil igual a uma chave do catalogo continua como veio."""
+    """A profile name equal to a catalogue key stays as it came."""
     bloco = scap._motivo({}, scap.MOTIVO_SEM_PERFIL, "Hosts", "Fila")
     assert no_idioma(bloco, "motivo", i18n.EN) == "profile 'Hosts' does not exist in this content; available: Fila"
 
@@ -132,7 +130,7 @@ def test_sem_conteudo_da_versao_no_idioma_do_pedido(idioma):
 
 
 # ------------------------------------------------------------------------------
-# Achado de arquivo de credencial
+# Credential file finding
 # ------------------------------------------------------------------------------
 
 def _achado_do_coletor():
@@ -145,7 +143,7 @@ def _achado_do_coletor():
 
 def test_achado_de_credencial_grava_ingles_e_molde():
     achado = _achado_do_coletor()
-    # Texto gravado igual ao de antes do F-480 (CSV, JSON, API, impressao digital).
+    # Recorded text equal to the one before F-480 (CSV, JSON, API, fingerprint).
     assert achado["title"] == TITULO_EN
     assert achado["description"] == DESCRICAO_EN
     assert achado["textos"]["title"] == [ACHADOS_COM_MOLDE[0][0], ["4242"]]
@@ -158,7 +156,7 @@ def test_achado_de_credencial_nos_dois_idiomas():
         assert pt["description"].startswith("cat abriu /etc/shadow durante a captura. S\u00f3 ferramentas")
         en = achado_no_idioma(achado, i18n.EN)
         assert en["title"] == TITULO_EN and en["description"] == DESCRICAO_EN
-        assert achado["title"] == TITULO_EN  # a copia muda, o original nao
+        assert achado["title"] == TITULO_EN  # the copy changes, the original does not
 
 
 def test_outros_achados_ficam_como_vieram():
@@ -186,11 +184,11 @@ def test_relatorio_da_captura_mostra_o_achado_no_idioma(idioma):
 
 
 # ------------------------------------------------------------------------------
-# AUD-219: arquivos do site e do laboratorio no repositorio
+# AUD-219: site and lab files in the repository
 # ------------------------------------------------------------------------------
 
 def test_site_e_laboratorio_vagrant_rastreados():
-    """O .gitignore local pegava *.html e .gitignore: o site do Pages ficava sem index."""
+    """The local .gitignore caught *.html and .gitignore: the Pages site was left without an index."""
     try:
         saida = subprocess.check_output(["git", "ls-files", "website", "examples/lab-vagrant"], cwd=RAIZ,
                                         stderr=subprocess.DEVNULL).decode("utf-8").split()

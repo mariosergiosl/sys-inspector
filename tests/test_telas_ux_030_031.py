@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_telas_ux_030_031.py
-# DESCRIPTION: Ajustes de tela da rodada 20 da auditoria: densidade e divisor
-#              de linha nas telas auxiliares, host numa linha so, fila em barra
-#              compacta, faixas de cenario agrupadas e caminho das bases em
-#              /fontes (UX-030); textos de abertura, /conta e /login (UX-031).
+# DESCRIPTION: Screen adjustments of audit round 20: density and row divider on the auxiliary screens, host on a single
+#              line,
+# queue as a compact bar, scenario strips grouped and source path in /fontes (UX-030); opening texts, /conta and /login
+# (UX-031).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -15,15 +15,14 @@ from src.controllers import server_controller as srv
 from tests.test_login_perfis_e_certificados import painel  # noqa: F401  (fixture)
 
 CODIGO = open(srv.__file__, encoding="utf-8").read()
-# Codigo com as strings literais vizinhas unidas, para conferir frases
-# quebradas em varias linhas.
+# Code with the neighboring string literals joined, to check sentences broken across several lines.
 PLANO = re.sub(r'"\s*\n\s*"', "", CODIGO)
 
 
 def test_ux_030_densidade_e_divisor():
     assert "border-spacing:0 3px" in CODIGO and "td{padding:5px 8px}" in CODIGO
     bloco = CODIGO[CODIGO.index("def _serve_cenarios"):CODIGO.index("def _serve_cenarios") + 4000]
-    # [UX-042] Host, IP e ID e as duas datas vem de helpers; Estado e Rodada ficam.
+    # [UX-042] Host, IP and ID and the two dates come from helpers; State and Round stay.
     assert "<tr class='item'>%s%s<td>%s</td><td>%s</td></tr>" in bloco
 
 
@@ -52,7 +51,7 @@ def test_ux_030_fontes_com_caminho():
 def test_ux_031_aviso_de_agente_mudo_antes_de_enfileirar():
     for rota in ("collect", "chaos", "restart"):
         assert "<a href='/cmd/%s/{uuid}'{mudo_attr} " % rota in CODIGO
-    # Desde 2026-12-04 (UX-032) o aviso de mudo vai na mesma confirmacao da acao.
+    # Since 2026-12-04 (UX-032) the mute notice goes in the same confirmation as the action.
     assert "var msg=[],mudo=a.getAttribute('data-mudo');if(mudo)msg.push(mudo);" in CODIGO
     assert "so roda quando ele voltar a falar com o servidor" in PLANO
 
@@ -99,7 +98,7 @@ def test_ux_031_login_centralizado_com_segundo_fator_opcional(painel):  # noqa: 
 
 
 def test_duracao_do_pedido_em_dias_e_horas():
-    # Em 2026-12-03 um pedido de 31 horas aparecia como "1902m27s".
+    # On 2026-12-03 a request of 31 hours appeared as "1902m27s".
     from src.core import cenario
     assert cenario._dur(1902 * 60 + 27) == "1d 7h"
     assert cenario._dur(2 * 3600 + 5 * 60) == "2h 05m"

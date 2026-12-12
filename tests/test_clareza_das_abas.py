@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_clareza_das_abas.py
-# DESCRIPTION: UX-043: clareza das abas do relatorio do host. Motivo do
-#              "nao gerado" na linha do cenario, PID fora da janela como link
-#              ou "encerrado", tooltip do contador de Findings, rotulos e acoes
-#              da aba Vulnerabilidades, estado "atencao" na Coleta e Custodia e
-#              o bloco operacional da aba Controles e Resposta. Os textos novos
-#              passam pelo catalogo (en e pt-BR) e as cores novas tem contraste
-#              minimo de 4,5:1.
+# DESCRIPTION: UX-043: clarity of the host report tabs. Reason for "not generated" on the scenario row, PID outside the
+# window as a link or "ended", Findings counter tooltip, labels and actions of the Vulnerabilities tab, "attention"
+# state
+# in Collection and Custody and the operational block of the Controls and Response tab. The new texts go through the
+# catalogue (en and pt-BR) and the new colors have a minimum contrast of 4.5:1.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -163,7 +161,7 @@ def test_bloco_operacional_agrupado_e_aberto():
         assert re.search(r"<b>%s \(\w+\)</b>: [^<]*%s" % (grupo, nome), op), grupo
     assert "Outras</b>: Decoy Environment (Deceive)" in op
     assert "filterFindingsByTechnique(" in op and "Ver achados" in op
-    # O bloco operacional vem antes das normas, que ficam recolhidas.
+    # The operational block comes before the standards, which stay collapsed.
     assert bloco.index("<div class='ctl-op'>") < bloco.index("<details class='det-recolhido ctl-normas'>")
     assert "<details class='det-recolhido ctl-normas' open" not in bloco
     assert "LGPD" in bloco.split("ctl-normas", 1)[1]
@@ -218,8 +216,8 @@ def test_textos_novos_no_catalogo_dos_dois_idiomas():
 
 
 def test_cores_novas_com_contraste_minimo():
-    # Pilula: texto preto (.pilula, color:#000) sobre o fundo do estado.
+    # Pill: black text (.pilula, color:#000) on the state background.
     assert _contraste("#000000", hr._COR_ESTADO_COLETA["atencao"]) >= 4.5
-    # Cinza do "encerrado" e do "nao gerado" sobre o fundo escuro do relatorio.
+    # Gray of "ended" and "not generated" on the dark background of the report.
     for cor in ("#a0a0a0", "#ababab", "#949494"):
         assert _contraste(cor, "#121212") >= 4.5, cor

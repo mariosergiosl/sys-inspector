@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_manager_columns.py
-# DESCRIPTION: Colunas novas da tela Manager (pedido do Mario 2026-08-12).
+# DESCRIPTION: New columns of the Manager screen (requested on 2026-08-12).
 #
-# WHY:         FQDN em coluna propria, uptime do host e do agente, status como
-#              icone, e a cadencia do agendador visiveis na triagem da frota.
-#              Cada um responde uma pergunta que antes exigia abrir outra tela ou
-#              deduzir.
+# WHY: FQDN in its own column, host and agent uptime, status as an icon, and the scheduler cadence visible in the triage
+#      of
+# the hosts. Each one answers a question that before required opening another screen or deducing.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -43,7 +42,7 @@ def test_duracao_invalida_ou_negativa_nao_quebra():
 
 
 # ------------------------------------------------------------------------------
-# AS COLUNAS EXISTEM NA TELA
+# THE COLUMNS EXIST ON THE SCREEN
 # ------------------------------------------------------------------------------
 def test_o_dashboard_tem_coluna_fqdn(codigo):
     bloco = codigo.split("def _serve_dashboard")[1]
@@ -60,7 +59,7 @@ def test_o_dashboard_mostra_uptime_do_host_e_do_agente(codigo):
 
 def test_o_status_e_um_icone(codigo):
     bloco = codigo.split("def _serve_dashboard")[1]
-    # ponto colorido, nao a palavra ONLINE num badge de texto
+    # colored dot, not the word ONLINE in a text badge
     assert "status_cell" in bloco
     assert "&#9679;" in bloco
 
@@ -71,7 +70,7 @@ def test_a_cadencia_do_agendador_aparece(codigo):
 
 
 # ------------------------------------------------------------------------------
-# O CAMINHO DE DADOS (agente -> servidor -> frota)
+# THE DATA PATH (agent -> server -> hosts)
 # ------------------------------------------------------------------------------
 def test_o_agente_reporta_uptime_e_offset():
     import inspect
@@ -89,8 +88,9 @@ def test_o_servidor_guarda_os_campos_novos(codigo):
 
 def test_update_aceita_zero_como_valor_legitimo():
     """
-    Host recem-ligado tem uptime pequeno mas real, e offset medido pode ser 0.
-    O update usa 'is not None', nao truthy, para nao descartar o zero legitimo.
+    A freshly booted host has a small but legitimate uptime, and a measured offset may be 0. The update uses 'is not
+    None',
+    not truthy, so as not to discard the legitimate zero.
     """
     import inspect
     from src.core.database import DatabaseManager

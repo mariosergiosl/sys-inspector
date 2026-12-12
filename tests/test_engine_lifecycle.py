@@ -1,23 +1,20 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_engine_lifecycle.py
-# DESCRIPTION: O motor e reaproveitado entre ciclos sem acumular recursos.
+# DESCRIPTION: The engine is reused between cycles without accumulating resources.
 #
-#              Observado em campo: um agente rodando ha cerca de duas horas
-#              chegou ao ciclo 285 e esgotou o limite de descritores do
-#              processo. A partir dali nao conseguia mais abrir nem a chave nem
-#              o banco, e as capturas deixaram de ser gravadas SEM que ele
-#              parasse.
+# Observed on a deployed agent: an agent running for about two hours reached cycle 285 and exhausted the process
+# descriptor
+# limit. From then on it could no longer open the key or the database, and captures stopped being stored WITHOUT it
+# stopping.
 #
-#              Esse e o modo de falha mais perigoso que este projeto ja
-#              encontrou: o agente continuava aparentando funcionar enquanto nao
-#              produzia mais evidencia alguma. Um agente que morre e visivel na
-#              frota; um que emudece leva horas para ser notado, e nesse
-#              intervalo o operador acredita estar coletando.
+# That is the most dangerous failure mode this project has found: the agent kept looking like it worked while producing
+# no
+# evidence at all. An agent that dies is visible among the hosts; one that goes silent takes hours to be noticed, and in
+# that interval the operator believes collection is running.
 #
-#              A causa: _poll_loop roda em uma thread NOVA a cada captura, e
-#              chamava open_perf_buffer em cada uma. O BCC abre um descritor por
-#              CPU a cada chamada e nao fecha os anteriores.
+# The cause: _poll_loop runs in a NEW thread at each capture, and called open_perf_buffer in each one. BCC opens one
+# descriptor per CPU at each call and does not close the previous ones.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -36,7 +33,7 @@ def codigo():
 
 
 # ------------------------------------------------------------------------------
-# O VAZAMENTO
+# THE LEAK
 # ------------------------------------------------------------------------------
 class _CanalFalso(object):
     def __init__(self, nome, abertos):
@@ -47,7 +44,7 @@ class _CanalFalso(object):
 
 
 def _backend_com_bpf_falso():
-    """BackendBcc com o objeto BPF trocado por um que conta as aberturas (C-025)."""
+    """BackendBcc with the BPF object replaced by one that counts the openings (C-025)."""
     B = pytest.importorskip("src.probes.backend", reason="backend importa bcc")
     abertos = []
     b = B.BackendBcc(log=lambda *_a: None)
@@ -58,9 +55,10 @@ def _backend_com_bpf_falso():
 
 def test_the_perf_buffer_is_opened_only_once():
     """
-    A guarda e o que impede o acumulo. Sem ela, cada ciclo abre um descritor por
-    CPU que nunca sera fechado, e o agente tem prazo de validade. Desde o C-025 a
-    guarda mora no motor de sondas (BackendBcc.abrir_canais); medido aqui.
+    The guard is what prevents the build-up. Without it, each cycle opens a descriptor per CPU that will never be
+    closed, and
+    the agent has an expiry date. Since C-025 the guard lives in the probe engine (BackendBcc.abrir_canais); measured
+    here.
     """
     b, abertos = _backend_com_bpf_falso()
     tratadores = dict((c, lambda *a: None) for c in
@@ -78,14 +76,15 @@ def test_the_flag_starts_false():
 
 def test_the_bpf_object_is_also_created_only_once(monkeypatch):
     """
-    A guarda do buffer so e valida porque o objeto BPF sobrevive entre ciclos.
-    Se ele fosse recriado, o buffer antigo apontaria para um objeto morto.
+    The buffer guard is only valid because the BPF object survives between cycles. If it were recreated, the old
+    buffer would
+    point to a dead object.
     """
     E = pytest.importorskip("src.core.engine", reason="engine importa bcc")
     motor = E.SysInspectorEngine.__new__(E.SysInspectorEngine)
     vivo = object()
     motor.backend = vivo
-    # D-051: o motor de sondas nasce em criar_motor (CO-RE ou BCC).
+    # D-051: the probe engine is born in criar_motor (CO-RE or BCC).
     monkeypatch.setattr(E, "criar_motor", lambda *a, **k: (_ for _ in ()).throw(
         AssertionError("recriou o motor de sondas")))
     motor._init_bpf()
@@ -94,9 +93,9 @@ def test_the_bpf_object_is_also_created_only_once(monkeypatch):
 
 def test_the_reason_is_written_down(codigo):
     """
-    O comentario anterior ja dizia "only once" e estava errado, porque a funcao
-    roda numa thread nova a cada captura. Sem explicar por que a guarda existe,
-    alguem a removeria de novo pelo mesmo raciocinio.
+    The previous comment already said "only once" and was wrong, because the function runs in a new thread at each
+    capture.
+    Without explaining why the guard exists, someone would remove it again by the same reasoning.
     """
     bloco = codigo.split("def _poll_loop")[1].split("def start")[0]
     assert "thread" in bloco.lower()
@@ -104,12 +103,13 @@ def test_the_reason_is_written_down(codigo):
 
 
 # ------------------------------------------------------------------------------
-# A ARVORE, QUE TAMBEM E REAPROVEITADA
+# THE TREE, WHICH IS ALSO REUSED
 # ------------------------------------------------------------------------------
 def test_the_tree_can_be_emptied_between_captures():
     """
-    Mesmo motor, capturas independentes: sem reset a arvore acumulava processos
-    ja encerrados e o laudo afirmava que existiam.
+    Same engine, independent captures: without a reset the tree accumulated processes already ended and the report
+    claimed
+    they existed.
     """
     from src.collectors.process_tree import ProcessTree
 

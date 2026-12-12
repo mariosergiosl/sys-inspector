@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_rotas_arp_e_modo_promiscuo.py
-# DESCRIPTION: Tabela de rotas, cache ARP e modo promiscuo no inventario de rede.
+# DESCRIPTION: Routing table, ARP cache and promiscuous mode in the network inventory.
 #
-# WHY:         2026-11-23. A conformidade com a RFC 3227 marcava "tabela de
-#              rotas e cache ARP" como Coberto, e so a rota padrao era coletada
-#              (auditoria AUD-037). As amostras abaixo seguem o formato dos
-#              arquivos de /proc descrito na documentacao do kernel; a rodada no
-#              laboratorio grava a amostra lida da .161 ao lado deste teste.
+# WHY: 2026-11-23. RFC 3227 compliance marked "routing table and ARP cache" as Covered, and only the default route was
+# collected (audit AUD-037). The samples below follow the format of the /proc files described in the kernel
+# documentation;
+# the lab run writes the sample read from .161 next to this test.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -57,7 +56,7 @@ def test_arp_marca_entrada_incompleta():
 
 
 def test_fonte_ilegivel_e_nao_capturado_e_vazia_e_lista_vazia():
-    """D-020: None (nao lido) e [] (lido, nada) sao respostas diferentes."""
+    """D-020: None (not read) and [] (read, nothing) are different answers."""
     assert S.ler_rotas_v4(None) is None
     assert S.ler_arp(None) is None
     assert S.ler_arp(ARP.splitlines()[0] + "\n") == []

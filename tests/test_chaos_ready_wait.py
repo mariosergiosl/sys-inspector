@@ -1,15 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_chaos_ready_wait.py
-# DESCRIPTION: O comando de chaos ESPERA o cenario ficar pronto antes de capturar.
+# DESCRIPTION: The chaos command WAITS for the scenario to be ready before capturing.
 #
-# WHY:         O Mario notou em campo: rodar o chaos_maker a mao e pedir a captura
-#              logo depois do "SYSTEM READY FOR COLLECTION" pegava TODOS os
-#              eventos, enquanto a captura automatica logo apos o comando parecia
-#              nao detectar. A causa: o chaos_maker roda em background e leva
-#              segundos para montar os artefatos (compila C, planta arquivos, sobe
-#              processos); capturar no instante em que ele e LANCADO pega a cena
-#              vazia. A captura tem que esperar o marcador de pronto.
+# WHY: Noticed on a deployed agent: running chaos_maker by hand and requesting the capture right after "SYSTEM READY FOR
+# COLLECTION" caught ALL the events, while the automatic capture right after the command seemed not to detect. The
+# cause:
+# chaos_maker runs in the background and takes seconds to set up the artifacts (compiles C, plants files, starts
+# processes); capturing the instant it is LAUNCHED catches the empty scene. The capture must wait for the ready marker.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -20,7 +18,7 @@ from src.controllers.daemon_controller import DaemonController
 
 
 class _Stub(object):
-    """Objeto minimo com o que _esperar_chaos_pronto usa."""
+    """Minimal object with what _esperar_chaos_pronto uses."""
     CHAOS_READY_MARK = DaemonController.CHAOS_READY_MARK
     _esperar_chaos_pronto = DaemonController._esperar_chaos_pronto
     _log_tem_marcador = DaemonController._log_tem_marcador
@@ -30,7 +28,7 @@ class _Stub(object):
 
 
 class _ProcessoFalso(object):
-    """Popen minimo: `codigo` None enquanto vivo, inteiro depois de morrer."""
+    """Minimal Popen: `codigo` is None while alive, an integer after dying."""
 
     def __init__(self, codigo=None):
         self.returncode = codigo
@@ -50,17 +48,17 @@ def test_timeout_quando_o_marcador_nao_aparece(tmp_path):
     log = tmp_path / "chaos.log"
     log.write_text("preparando ambiente...\ninjetando rede...\n")
     stub = _Stub()
-    # Sem o marcador, False no teto de tempo. Quem chama TRANSFORMA isso em
-    # falha do comando: capturar uma cena que nao subiu produz uma captura de
-    # aparencia normal que nega deteccao que funciona.
+    # Without the marker, False at the time cap. The caller TURNS that into a command failure: capturing a scene that
+    # did not
+    # start produces a normal-looking capture that denies detection that works.
     assert stub._esperar_chaos_pronto(str(log), timeout=1) is False
 
 
 def test_desiste_cedo_quando_o_processo_do_chaos_morre(tmp_path):
     """
-    Script que morre nao vai imprimir marcador nenhum, e esperar o teto inteiro
-    so atrasa a ma noticia. Este e o caso REAL de 2026-08-20: o chaos_maker
-    estava com CRLF e morria no primeiro `{`, sem executar uma linha.
+    A script that dies will not print any marker, and waiting the whole cap only delays the bad news. This is the case
+    of
+    2026-08-20: chaos_maker had CRLF and died at the first `{`, without running a line.
     """
     import time
 
@@ -72,14 +70,13 @@ def test_desiste_cedo_quando_o_processo_do_chaos_morre(tmp_path):
                                         processo=_ProcessoFalso(codigo=2))
     assert pronto is False
     assert time.time() - inicio < 5, (
-        "esperou o teto inteiro por um processo que ja tinha morrido")
+        'waited the whole cap for a process that had already died')
 
 
 def test_processo_morto_com_marcador_presente_conta_como_pronto(tmp_path):
     """
-    Um cenario pode montar tudo, imprimir o marcador e SO ENTAO terminar.
-    Tratar "processo morreu" como falha sem reler o log reprovaria uma rodada
-    boa e curta.
+    A scenario may set everything up, print the marker and ONLY THEN end. Treating "process died" as a failure without
+    rereading the log would fail a good, short run.
     """
     log = tmp_path / "chaos.log"
     log.write_text("montado\n>>> SYSTEM READY FOR COLLECTION (start now) <<<\n")
@@ -89,7 +86,7 @@ def test_processo_morto_com_marcador_presente_conta_como_pronto(tmp_path):
 
 
 def test_processo_vivo_sem_marcador_continua_esperando(tmp_path):
-    """Processo de pe e cena por montar: nao desiste, espera o teto."""
+    """Process up and scene still being set up: does not give up, waits for the cap."""
     log = tmp_path / "chaos.log"
     log.write_text("compilando artefatos...\n")
     stub = _Stub()
@@ -98,7 +95,7 @@ def test_processo_vivo_sem_marcador_continua_esperando(tmp_path):
 
 
 def test_sem_processo_o_comportamento_antigo_e_preservado(tmp_path):
-    """Chamada sem o Popen (codigo antigo e testes) continua valendo."""
+    """A call without the Popen (old code and tests) still works."""
     log = tmp_path / "chaos.log"
     log.write_text(">>> SYSTEM READY FOR COLLECTION (start now) <<<\n")
     stub = _Stub()
@@ -116,15 +113,15 @@ def test_shutdown_interrompe_a_espera(tmp_path):
     log.write_text("ainda montando\n")
     stub = _Stub()
     stub.shutdown_event.set()
-    # Com shutdown pedido, nao fica preso ate o timeout.
+    # With shutdown requested, it does not stay stuck until the timeout.
     assert stub._esperar_chaos_pronto(str(log), timeout=30) is False
 
 
 def test_o_comando_de_chaos_captura_apos_esperar():
     """
-    O handler do comando chama _run_chaos (que espera o pronto) e SO ENTAO
-    collect_and_store. A ordem e o que garante que a captura pega o cenario de
-    pe, e nao a cena vazia.
+    The command handler calls _run_chaos (which waits for ready) and ONLY THEN collect_and_store. The order is what
+    makes
+    sure the capture catches the scenario up, and not the empty scene.
     """
     import inspect
     fonte = inspect.getsource(DaemonController._handle_commands)

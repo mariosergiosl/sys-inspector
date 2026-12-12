@@ -1,18 +1,15 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_attack_catalogue.py
-# DESCRIPTION: Toda tecnica que a ferramenta AFIRMA precisa ter verbete.
+# DESCRIPTION: Every technique the tool CLAIMS needs an entry.
 #
-# WHY:         Um coletor atribuia "T1078" a uma conclusao e o catalogo local
-#              nao conhecia esse identificador; a tela mostrava o codigo cru e o
-#              leitor ficava sem saber o que a ferramenta estava afirmando. Sao
-#              duas listas do mesmo fato mantidas em lugares diferentes, a
-#              classe de defeito que ja custou caro neste projeto mais de uma
-#              vez (tag_map, ARTEFATOS, legenda do score).
+# WHY: A collector assigned "T1078" to a conclusion and the local catalogue did not know that identifier; the screen
+# showed the raw code and the reader did not know what the tool was claiming. These are two lists of the same fact kept
+# in different places, the class of defect that has already cost this project dearly more than once (tag_map, ARTEFATOS,
+# score legend).
 #
-#              Este teste varre o codigo-fonte atras de `technique="..."` e
-#              cobra verbete para cada um. Adicionar uma tecnica nova sem
-#              explica-la quebra aqui, e nao no laudo de alguem.
+# This test scans the source code for `technique="..."` and requires an entry for each. Adding a new technique without
+# explaining it breaks here, and not in someone's report.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -41,7 +38,7 @@ def _tecnicas_no_codigo():
 
 
 def test_o_codigo_afirma_alguma_tecnica():
-    """Guarda contra o proprio teste passar por nao encontrar nada."""
+    """Guards against the test itself passing because it found nothing."""
     assert len(_tecnicas_no_codigo()) >= 10
 
 
@@ -55,7 +52,7 @@ def test_toda_tecnica_afirmada_tem_verbete():
 
 
 def test_todo_verbete_esta_completo():
-    """Nome, tatica e uma frase do que a tecnica significa."""
+    """Name, tactic and one sentence on what the technique means."""
     for tecnica, dados in TECHNIQUES.items():
         assert len(dados) == 3, tecnica
         nome, tatica, resumo = dados
@@ -69,7 +66,7 @@ def test_a_url_da_subtecnica_usa_barra():
 
 
 def test_tecnica_desconhecida_nao_levanta_excecao():
-    """Um id novo apenas nao ganha legenda; nunca derruba a renderizacao."""
+    """A new id just gets no legend; it never breaks rendering."""
     assert describe("T9999") is None
     assert describe("") is None
     assert describe(None) is None

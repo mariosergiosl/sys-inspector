@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-AUD-220 (pacotes legiveis), AUD-221 (Capabilities e pedido OpenSCAP em
-ingles), AUD-222 (botao Abrir e rolagem), matriz de controles com contagem e
-nome, e a tela /conformidade consolidada.
+AUD-220 (readable packages), AUD-221 (Capabilities and OpenSCAP request in English), AUD-222 (Open button and scroll),
+controls matrix with count and name, and the consolidated /conformidade screen.
 """
 import copy
 
@@ -82,7 +81,7 @@ CAPS = {"u1": {"detect": {"ebpf": True, "btf": True, "root": True, "cgroup_v2": 
 
 
 def test_tela_capabilities_em_ingles(em_ingles):
-    """AUD-221: cabecalhos, selos, estados e coletas no idioma do pedido."""
+    """AUD-221: headers, badges, states and collections in the language of the request."""
     pagina = sc.corpo_das_capacidades([AGENTE, {"uuid": "u2", "hostname": "velho"}], CAPS)
     assert vazamentos(pagina) == []
     for ingles in ("Detection", "limited: missing podman", "YARA: missing yara",
@@ -105,14 +104,14 @@ FALHA = ("avaliacao falhou: oscap ausente no host (comando nao encontrado no PAT
 
 
 def test_pedido_scap_falhado_em_ingles(em_ingles):
-    """AUD-221: a linha de resumo imprimia o resultado cru, em portugues."""
+    """AUD-221: the summary line printed the raw result, in Portuguese."""
     linha = sc.estado_do_ultimo_pedido_scap([{"id": 3, "command": "scap", "status": "FAILED", "result": FALHA}])
     assert vazamentos(linha) == [], vazamentos(linha)
     assert "Last evaluation request:" in linha and "Exact reason:" in linha
 
 
 def test_teto_dos_moldes_cobre_o_maior_molde():
-    """AUD-221: molde maior que o teto era pulado sem aviso."""
+    """AUD-221: a template longer than the cap was skipped without notice."""
     from src.core import scap
     maior = max(len(k) for k in i18n.INGLES if "%s" in k or "%d" in k)
     assert i18n._MOLDE_TETO >= maior + 400
@@ -120,7 +119,7 @@ def test_teto_dos_moldes_cobre_o_maior_molde():
 
 
 def test_botao_abrir_desligado_sem_host():
-    """AUD-222: sem host escolhido o Abrir dava HTTP 400."""
+    """AUD-222: without a chosen host, Open gave HTTP 400."""
     pagina = tela_relatorios.corpo_da_tela(tr.Fontes(), "admin") \
         if hasattr(tela_relatorios, "corpo_da_tela") else None
     if pagina is None:
@@ -134,17 +133,16 @@ def test_botao_abrir_desligado_sem_host():
 
 def test_rolagem_restaurada_sem_esconder_o_retorno_do_comando():
     """
-    AUD-222: a tela voltava ao topo depois de cada comando. Revisto em
-    2026-12-09: com a rolagem restaurada, o aviso de confirmacao e a faixa do
-    que esta rodando (no topo) saiam da vista; uma copia vai a caixa fixa.
+    AUD-222: the screen went back to the top after each command. Revised on 2026-12-09: with the scroll restored, the
+    confirmation notice and the strip of what is running (at the top) left the view; a copy goes to the fixed box.
     """
     js = sc.JS_ACOES_POST
     assert js.index("sessionStorage.setItem('si-rolagem'") < js.index("f.submit()")
     assert "window.scrollTo(0,rl.y)" in js and "rl.p===location.pathname" in js
     assert "'.aviso-acao','#faixas-topo'" in js and "position:fixed" in js
-    # Revisto de novo em 2026-12-09: a caixa sumia em 15 s e nao acompanhava a
-    # atualizacao da tela; agora fica enquanto o topo esta fora da vista, com
-    # botao para recolher, e e refeita a cada atualizacao.
+    # Revised again on 2026-12-09: the box vanished after 15 s and did not follow the screen refresh; now it stays while
+    # the top
+    # is out of view, with a button to collapse it, and is rebuilt at each refresh.
     assert "setTimeout(fecha" not in js
     assert "addEventListener('scroll',siTopoVer" in js and "si-topo-recolhido" in js
     assert "'Recolher avisos'" in js and "'Mostrar avisos'" in js
@@ -152,7 +150,7 @@ def test_rolagem_restaurada_sem_esconder_o_retorno_do_comando():
 
 
 def test_manager_usa_o_script_de_acoes_traduzido():
-    """Na Manager, a confirmacao do comando saia em portugues no modo ingles."""
+    """On the Manager, the command confirmation came out in Portuguese in English mode."""
     fonte = open(sc.__file__, encoding="utf-8").read()
     assert "{JS_ACOES_POST}" not in fonte and "{js_acoes_post()}" in fonte
 
@@ -178,12 +176,12 @@ def test_rota_conformidade_e_menu():
 
 
 # ------------------------------------------------------------------------------
-# Rodada 44: perfil padrao ausente no conteudo do host (Alma 10.3 e Rocky 9.9)
+# Round 44: default profile missing from the host content (Alma 10.3 and Rocky 9.9)
 # ------------------------------------------------------------------------------
 from tests.test_conformidade_scap import oscap_falso  # noqa: E402,F401
 from src.core import scap  # noqa: E402
 
-# Lista medida em 2026-12-09 no pedido falhado do alma103 (recorte).
+# List measured on 2026-12-09 in the failed request of alma103 (excerpt).
 PERFIS_ALMA = "".join("%s%s: perfil %s\n" % (scap.PREFIXO_PERFIL, p, p) for p in (
     "anssi_bp28_high", "cis", "cis_server_l1", "e8", "pci-dss", "stig"))
 
@@ -232,8 +230,9 @@ def test_tela_mostra_a_troca_de_perfil(em_ingles):
 
 def test_molde_longo_que_quase_casa_e_linear():
     """
-    AUD-223: separadores repetidos no texto e falha so no fim. Medido em
-    2026-12-09 com o regex antigo: 1172 caracteres em 4,9 s; linear, < 1 ms.
+    AUD-223: repeated separators in the text and failure only at the end. Measured on 2026-12-09 with the old regex:
+    1172
+    characters in 4.9 s; linear, < 1 ms.
     """
     import time
     chave = "%sUltimo cenario%s: %s a %s (%s), encerrado"
@@ -257,7 +256,7 @@ def test_molde_linear_casa_e_recusa_como_o_regex():
 
 
 def test_chaves_da_rodada_com_acento_em_pt_br():
-    """AUD-224: tres chaves novas saiam sem acento em pt-BR."""
+    """AUD-224: three new keys came out without accents in pt-BR."""
     for chave in ("Avaliacoes", "Coletas que dependem de instalacao",
                   "Muda como conteiner e limite de recurso sao identificados"):
         assert i18n.PORTUGUES[chave] != chave
@@ -265,9 +264,9 @@ def test_chaves_da_rodada_com_acento_em_pt_br():
 
 def test_perfil_de_reserva_no_conteudo_do_sles16():
     """
-    Lista medida em 2026-12-09 no pedido falhado do sle16tpm e do sles161:
-    sem standard e sem cis; o unico perfil com regras de avaliacao util e o
-    pci-dss-4.
+    List measured on 2026-12-09 in the failed request of sle16tpm and sles161: no standard and no cis; the only
+    profile with
+    useful evaluation rules is pci-dss-4.
     """
     perfis = [(scap.PREFIXO_PERFIL + p, p) for p in (
         "anssi_bp28_enhanced", "anssi_bp28_high", "anssi_bp28_intermediary",

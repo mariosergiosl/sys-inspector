@@ -1,21 +1,15 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_banco_postgresql.py
-# DESCRIPTION: Motor PostgreSQL do servidor (C-092, Rodada D, segunda parte).
+# DESCRIPTION: PostgreSQL engine of the server (C-092, Round D, second part).
 #
-#              O teste central roda a MESMA sequencia de operacoes dos seis
-#              modulos de banco no SQLite e no PostgreSQL, com o relogio fixo,
-#              e exige saidas iguais, metodo a metodo. Os modulos engolem erro
-#              de banco e devolvem lista vazia ou None; por isso o teste
-#              tambem exige zero linha de log de erro: uma consulta que o
-#              PostgreSQL recusasse viraria "nenhum resultado" dos dois lados
-#              so no caso de ela tambem falhar no SQLite, e a comparacao pega o
-#              resto.
+# The central test runs the SAME sequence of operations of the six database modules on SQLite and on PostgreSQL, with
+# the clock fixed, and requires equal outputs, method by method. The modules swallow database errors and return an empty
+# list or None; so the test also requires zero error log lines: a query PostgreSQL refused would become "no result" on
+# both sides only if it also failed on SQLite, and the comparison catches the rest.
 #
-#              Os casos que precisam do PostgreSQL rodam quando a variavel
-#              SI_PG_DSN aponta para um banco de teste descartavel (o esquema
-#              public e recriado a cada caso). Sem ela sao pulados, e a parte
-#              de traducao de SQL roda sempre.
+# The cases that need PostgreSQL run when the SI_PG_DSN variable points to a disposable test database (the public schema
+# is recreated for each case). Without it they are skipped, and the SQL translation part always runs.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -42,7 +36,7 @@ precisa_pg = pytest.mark.skipif(
 
 
 # ------------------------------------------------------------------------------
-# Traducao, sem banco
+# Translation, no database
 # ------------------------------------------------------------------------------
 def test_marcadores_fora_de_literal_e_percentual_dobrado():
     sql = "SELECT * FROM t WHERE a = ? AND b LIKE '%?%' AND c = ?"
@@ -69,7 +63,7 @@ def test_ddl_traduzida_para_o_postgresql():
 
 
 def test_dml_nao_tem_tipo_traduzido():
-    """REAL dentro de um valor literal de INSERT nao e tipo."""
+    """REAL inside a literal INSERT value is not a type."""
     sql = sqldb.traduzir("INSERT INTO t (a) VALUES ('REAL')")
     assert sql == "INSERT INTO t (a) VALUES ('REAL')"
 
@@ -96,9 +90,10 @@ def test_sem_driver_o_destino_postgresql_e_recusado(monkeypatch):
 
 
 def test_estado_do_postgresql_fora_do_endereco(tmp_path, monkeypatch):
-    """O .agent_id nao pode ir para uma pasta chamada 'postgresql:'."""
-    # Driver presente ou nao, o caso nao abre conexao (_init_db substituido);
-    # sem esta troca ele reprovava onde o psycopg2 nao esta instalado (AUD-085).
+    """The .agent_id must not go to a folder named 'postgresql:'."""
+    # Driver present or not, the case opens no connection (_init_db replaced); without this swap it failed where
+    # psycopg2 is
+    # not installed (AUD-085).
     monkeypatch.setattr(sqldb, "psycopg2", object())
 
     class Falso(DatabaseManager):
@@ -137,7 +132,7 @@ class Relogio(object):
 
 
 def _sem_hora_de_parede(valor):
-    """last_seen e os carimbos do CURRENT_TIMESTAMP mudam entre as execucoes."""
+    """last_seen and the CURRENT_TIMESTAMP stamps change between runs."""
     if isinstance(valor, dict):
         return {k: _sem_hora_de_parede(v) for k, v in valor.items()
                 if k not in ("last_seen",)}
@@ -147,7 +142,7 @@ def _sem_hora_de_parede(valor):
 
 
 def _cenario(destino, estado, relogio):
-    """A mesma sequencia de operacoes, devolvendo tudo o que cada metodo disse."""
+    """The same sequence of operations, returning everything each method said."""
     s = {}
     db = DatabaseManager(db_path=destino, max_snapshots=3, estado_dir=estado)
     db.update_agent_status("a1", "ONLINE", hostname="beta", ip="10.0.0.1",
@@ -265,11 +260,11 @@ def test_mesmas_respostas_no_sqlite_e_no_postgresql(pg, tmp_path, monkeypatch,
     erros_pg = [r.getMessage() for r in caplog.records
                 if r.levelno >= logging.WARNING]
     assert erros_pg == erros_sqlite == []
-    # Unica diferenca aceita, e declarada: no PostgreSQL a insercao recusada
-    # por duplicidade consome um numero da sequencia, e o id seguinte pula
-    # (documentacao do PostgreSQL, "Sequence Manipulation Functions": nextval
-    # nunca e desfeito). Nada no codigo depende de id contiguo; a cadeia de
-    # custodia se liga pelo digest.
+    # Only accepted difference, and declared: on PostgreSQL an insert refused for duplication consumes a sequence
+    # number, and
+    # the next id skips (PostgreSQL documentation, "Sequence Manipulation Functions": nextval is never undone). Nothing
+    # in the
+    # code depends on contiguous ids; the custody chain links through the digest.
     assert [l["id"] for l in sqlite["lote"]] == [1, 2]
     assert [l["id"] for l in postgres["lote"]] == [1, 3]
     for lado in (sqlite, postgres):
@@ -278,14 +273,14 @@ def test_mesmas_respostas_no_sqlite_e_no_postgresql(pg, tmp_path, monkeypatch,
     diferentes = [c for c in sqlite if postgres.get(c) != sqlite[c]]
     assert diferentes == [], [(c, sqlite[c], postgres.get(c))
                               for c in diferentes]
-    # O cenario nao pode ser vazio: cada parte respondeu algo.
+    # The scenario must not be empty: each part answered something.
     assert len(sqlite["ids"]) == 6 and sqlite["hosts"] and sqlite["lote"]
     assert sqlite["linha_do_tempo"] and sqlite["eventos"] == [4, 0]
 
 
 @precisa_pg
 def test_tipos_no_postgresql(pg, tmp_path):
-    """REAL viraria precisao simples e cortaria os segundos do carimbo."""
+    """REAL would become single precision and would cut the seconds of the timestamp."""
     DatabaseManager(db_path=pg, max_snapshots=0, estado_dir=str(tmp_path))
     conn = sqldb.conectar(pg)
     try:
@@ -353,7 +348,7 @@ def test_senha_errada_nao_aparece_no_erro(pg):
 
 
 # ------------------------------------------------------------------------------
-# Conteiner: entrypoint com PostgreSQL (docker-compose.yml)
+# Container: entrypoint with PostgreSQL (docker-compose.yml)
 # ------------------------------------------------------------------------------
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRYPOINT = os.path.join(RAIZ, "containers", "server", "entrypoint.sh")
@@ -401,7 +396,7 @@ def test_primeira_subida_sem_postgresql_continua_sqlite(tmp_path):
 
 
 def test_arquivo_de_senha_do_postgresql_0600_e_sem_quebra(tmp_path):
-    """A funcao write_pgpass do entrypoint, executada pelo bash."""
+    """The write_pgpass function of the entrypoint, run by bash."""
     import stat
     import subprocess
     with open(ENTRYPOINT, encoding="utf-8") as arq:
@@ -415,10 +410,10 @@ def test_arquivo_de_senha_do_postgresql_0600_e_sem_quebra(tmp_path):
                "PG_PASSWORD_FILE=%s\nPGPASS_FILE=%s\n%s\nwrite_pgpass\n"
                % (segredo, destino, funcao))
     subprocess.check_call(["bash", "-c", roteiro])
-    # Os campos do endereco, sem curinga (AUD-088).
+    # The address fields, without wildcards (AUD-088).
     assert destino.read_text() == "postgres:5432:sysinspector:sysinspector:abc123\n"
     assert stat.S_IMODE(os.stat(str(destino)).st_mode) == 0o600
-    # Sem arquivo de senha legivel a subida para, em vez de seguir sem banco.
+    # Without a readable password file the startup stops, instead of going on without a database.
     roteiro_ruim = roteiro.replace("PG_PASSWORD_FILE=%s" % segredo,
                                    "PG_PASSWORD_FILE=%s" % (tmp_path / "nao-existe"))
     assert subprocess.call(["bash", "-c", roteiro_ruim]) == 1
@@ -437,8 +432,7 @@ def test_compose_nao_publica_o_postgresql_nem_carrega_a_senha():
         for chave in (servico.get("environment") or {}):
             assert chave in ("POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD_FILE",
                              "SI_POSTGRESQL_DSN", "SI_POSTGRESQL_PASSWORD_FILE")
-    # So o .dockerignore: o .gitignore deste repositorio ignora a si mesmo e nao
-    # existe num clone.
+    # Only .dockerignore: the .gitignore of this repository ignores itself and does not exist in a clone.
     with open(os.path.join(RAIZ, ".dockerignore"), encoding="utf-8") as arq:
         assert "containers/server/segredo/" in arq.read()
 

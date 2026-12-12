@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_custodia_conferida_e_relogio.py
-# DESCRIPTION: A cadeia e conferida, a copia tem hash, e a tela diz o que mede.
+# DESCRIPTION: The chain is checked, the copy has a hash, and the screen says what it measures.
 #
-# WHY:         Itens de 2026-11-18 (D-038, referencia HexisForensics) e 2026-11-20:
-#              - a cadeia de custodia era gerada e nunca conferida (C-171);
-#              - a copia da aquisicao nao tinha hash proprio (C-172), e o
-#                orcamento contava o recorte duas vezes;
-#              - host parado mais de um mes nao ganhava lacuna (F-280);
-#              - o relatorio nao dizia o desvio do relogio do host (F-281);
-#              - src/storage, codigo morto com duas retencoes por DELETE (F-308).
+# WHY: Items from 2026-11-18 (D-038, HexisForensics reference) and 2026-11-20:
+# - the custody chain was generated and never checked (C-171);
+# - the acquisition copy had no hash of its own (C-172), and the budget counted the excerpt twice;
+# - a host stopped for more than a month got no gap (F-280);
+# - the report did not say the host clock offset (F-281);
+# - src/storage, dead code with two retentions by DELETE (F-308).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -34,7 +33,7 @@ def _registro(conteudo, anterior_digest=GENESIS, fp="fp1", evento="existing"):
 
 
 # ------------------------------------------------------------------------------
-# CONFERENCIA NA GRAVACAO
+# CHECK ON WRITE
 # ------------------------------------------------------------------------------
 def test_captura_integra_e_encadeada_passa():
     anterior = _registro({"a": 1})
@@ -99,7 +98,7 @@ def test_serie_acusa_troca_de_chave_sem_declaracao():
 
 
 # ------------------------------------------------------------------------------
-# GUARDA E TELA
+# GUARD AND SCREEN
 # ------------------------------------------------------------------------------
 def test_o_banco_guarda_e_devolve_a_conferencia(tmp_path):
     from src.core.database import DatabaseManager
@@ -129,7 +128,7 @@ def test_o_servidor_confere_na_gravacao_e_tem_a_tela():
 
 
 # ------------------------------------------------------------------------------
-# COPIA DA AQUISICAO
+# ACQUISITION COPY
 # ------------------------------------------------------------------------------
 def _cfg(tmp_path):
     return {"forensics": {"acquisition": {"enabled": True,
@@ -150,7 +149,7 @@ def test_copia_tem_hash_proprio_e_orcamento_sem_dupla_contagem(tmp_path):
 
 
 def test_arquivo_trocado_entre_hash_e_copia_e_declarado(tmp_path, monkeypatch):
-    """REPROVA a copia sem hash: nada dizia que ela nao era o objeto do sha256."""
+    """FAILS on the copy without a hash: nothing said it was not the object of the sha256."""
     from src.core import acquisition
     alvo = str(tmp_path / "amostra.bin")
     outro = str(tmp_path / "trocado.bin")
@@ -172,17 +171,17 @@ def test_arquivo_trocado_entre_hash_e_copia_e_declarado(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# LACUNA NA VIRADA DO MES
+# GAP AT THE TURN OF THE MONTH
 # ------------------------------------------------------------------------------
 def test_host_parado_um_mes_ganha_lacuna_na_primeira_do_mes(tmp_path):
-    """REPROVA a janela so do mes: a primeira captura ficava sem anterior."""
+    """FAILS on the month-only window: the first capture had no previous one."""
     from src.core.database import DatabaseManager
     from src.core import calendario
     db = DatabaseManager(db_path=str(tmp_path / "s.db"), max_snapshots=0)
     inicio = time.mktime((2026, 11, 1, 0, 0, 0, 0, 0, -1))
     antes = inicio - 30 * 86400
     ids = []
-    for k in range(6):                       # cadencia de 300 s em outubro
+    for k in range(6):  # 300 s cadence in October
         ids.append(db.insert_snapshot({"k": k}, agent_uuid="h",
                                       custody={"captured_at": antes + k * 300}))
     novo = db.insert_snapshot({"k": 9}, agent_uuid="h",
@@ -204,7 +203,7 @@ def test_host_parado_um_mes_ganha_lacuna_na_primeira_do_mes(tmp_path):
     so_mes = calendario.preparar(janela, {})
     com_contexto = [i for i in calendario.preparar(contexto + janela, {})
                     if i["id"] == novo]
-    assert so_mes[0]["lacuna_antes"] is False      # o defeito
+    assert so_mes[0]["lacuna_antes"] is False  # the defect
     assert com_contexto[0]["lacuna_antes"] is True
 
 
@@ -217,7 +216,7 @@ def test_a_tela_de_capturas_usa_o_contexto():
 
 
 # ------------------------------------------------------------------------------
-# DESVIO DO RELOGIO NO RELATORIO
+# CLOCK OFFSET IN THE REPORT
 # ------------------------------------------------------------------------------
 def test_relatorio_diz_o_desvio_do_relogio():
     from src.exporters.html_report import linha_desvio_relogio
@@ -227,7 +226,7 @@ def test_relatorio_diz_o_desvio_do_relogio():
         {"clock_measured": True, "clock_offset": -46588884})
     assert "adiantado 12 s" in linha_desvio_relogio(
         {"clock_measured": True, "clock_offset": 12.0})
-    # Revisto em 2026-11-23: medido e pequeno tambem e dito.
+    # Revised on 2026-11-23: measured and small is stated too.
     assert "conferido" in linha_desvio_relogio(
         {"clock_measured": True, "clock_offset": 0.2})
     assert "nao medido" in linha_desvio_relogio({"clock_measured": False})

@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_etiquetas.py
-# DESCRIPTION: Agrupamento dos agentes por etiquetas (rodada H, 2026-12-04):
-#              validacao dos campos, gravacao e leitura no banco, filtro da tela
-#              Hosts por ambiente, criticidade e dono, formulario de edicao e
-#              gravacao pelo painel (so por POST da propria origem, perfil
-#              COMANDAR).
+# DESCRIPTION: Grouping agents by labels (round H, 2026-12-04): field validation, write and read in the database, Hosts
+# screen filter by environment, criticality and owner, edit form and saving through the panel (only by POST from its own
+# origin, COMANDAR profile).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

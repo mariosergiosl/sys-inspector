@@ -1,28 +1,21 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_agent_identity_durability.py
-# DESCRIPTION: A identidade que ASSINA as capturas tem que durar o que dura o
-#              agente (C-158).
+# DESCRIPTION: The identity that SIGNS the captures must last as long as the agent does (C-158).
 #
-# WHY:         Observado na limpeza das VMs em 2026-08-20. A chave privada do
-#              agente era procurada no diretorio da chave do analista, que e
-#              CONFIGURACAO, e configuracao se recria. Numa simples troca de
-#              diretorio de implantacao a chave publica do agente da 161 passou
-#              de 13e2eb55... para dcab6e89..., sem aviso nenhum.
+# WHY: Observed while cleaning the VMs on 2026-08-20. The agent private key was looked up in the analyst key directory,
+# which is CONFIGURATION, and configuration gets recreated. With a simple change of deployment directory the public key
+# of the .161 agent went from 13e2eb55... to dcab6e89..., without any warning.
 #
-#              O UUID sobrevivia, porque mora ao lado do banco. A chave nao.
-#              Quem fosse verificar a cadeia veria o MESMO agente assinando com
-#              DUAS chaves diferentes, sem nada explicando a troca, que e
-#              precisamente o sinal que a parte contraria procura numa peca
-#              pericial. E fomos nos que o produzimos.
+# The UUID survived, because it lives next to the database. The key did not. Whoever checked the chain would see the
+# SAME
+# agent signing with TWO different keys, with nothing explaining the change, which is precisely the sign the opposing
+# party looks for in forensic evidence. And we produced it.
 #
-# O QUE PROVA: os tres eixos da correcao, que sao independentes e podem regredir
-#              separadamente:
-#                1. a chave nasce ao lado do BANCO, e nao do arquivo de config;
-#                2. quando existe chave no lugar antigo, ela e HERDADA, senao a
-#                   propria correcao trocaria a chave de toda a frota;
-#                3. quando ainda assim nasce chave nova, o registro de custodia
-#                   DIZ isso, em vez de trocar em silencio.
+# WHAT IT PROVES: the three axes of the fix, which are independent and can regress separately:
+# 1. the key is born next to the DATABASE, not next to the config file;
+# 2. when a key exists in the old place, it is INHERITED, otherwise the fix itself would change the key of every host;
+# 3. when a new key is still born, the custody record SAYS so, instead of changing silently.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -34,28 +27,28 @@ import pytest
 from src.core.crypto import ensure_agent_identity
 from src.core.custody import build_for_capture
 
-# Os nomes abaixo NASCERAM com a correcao. Importados no topo do modulo, um
-# nome ausente vira ImportError e derruba a coleta do arquivo inteiro: ao
-# conferir estes testes contra a versao com defeito o relatorio diria "1 erro"
-# em vez de dizer quais comportamentos faltam. Como texto, eles nao impedem a
-# coleta, e cada caso falha dizendo o que falta.
+# The names below were BORN with the fix. Imported at the top of the module, a missing name becomes ImportError and
+# breaks
+# collection of the whole file: when checking these tests against the defective version the report would say "1 error"
+# instead of saying which behaviors are missing. As text, they do not prevent collection, and each case fails saying
+# what
+# is missing.
 IDENTITY_EXISTING = "existing"
 IDENTITY_MIGRATED = "migrated"
 IDENTITY_CREATED = "created"
 
 
 def agent_key_fingerprint(public_path):
-    """Chama o auxiliar da correcao, resolvido no momento do uso."""
+    """Calls the helper of the fix, resolved at the time of use."""
     from src.core.crypto import agent_key_fingerprint as impl
     return impl(public_path)
 
 
 class _BancoFalso(object):
     """
-    O minimo que build_for_capture usa do banco: onde ele mora e qual e o UUID.
+    The minimum build_for_capture uses from the database: where it lives and what the UUID is.
 
-    O caminho do banco e o que importa para este arquivo: e ele que define onde
-    a identidade passa a morar.
+    The database path is what matters for this file: it defines where the identity now lives.
     """
 
     def __init__(self, db_path, agent_id="uuid-de-teste"):
@@ -67,7 +60,7 @@ class _BancoFalso(object):
 
 
 def _config(conf_dir):
-    """Configuracao com a chave do ANALISTA em conf_dir, como em campo."""
+    """Configuration with the ANALYST key in conf_dir, as deployed."""
     return {"security": {"private_key_path": os.path.join(conf_dir,
                                                           "private_key.pem")}}
 
@@ -78,12 +71,13 @@ def _config(conf_dir):
 
 def test_a_identidade_nasce_ao_lado_do_banco_e_nao_da_configuracao(tmp_path):
     """
-    REPROVA A VERSAO COM DEFEITO: antes, o par saia em `<conf>/`, derivado do
-    caminho da chave do analista. O teste falha contra aquele codigo porque os
-    arquivos aparecem no diretorio errado.
+    FAILS ON THE DEFECTIVE VERSION: before, the pair went to `<conf>/`, derived from the analyst key path. The test
+                                    fails
+    against that code because the files show up in the wrong directory.
 
-    O criterio nao e estetico: `<conf>` e recriado num redeploy, e `<estado>`
-    nao, que e por isso que o `.agent_id` sempre morou la.
+    The criterion is not aesthetic: `<conf>` is recreated on a redeploy, and `<state>` is not, which is why
+    `.agent_id`
+    always lived there.
     """
     conf = tmp_path / "conf"
     estado = tmp_path / "var"
@@ -94,7 +88,7 @@ def test_a_identidade_nasce_ao_lado_do_banco_e_nao_da_configuracao(tmp_path):
     build_for_capture(db, _config(str(conf)), {"processes": {}})
 
     assert (estado / "agent_private_key.pem").exists(), (
-        "a identidade do agente nao nasceu ao lado do banco (C-158)")
+        'the agent identity was not born next to the database (C-158)')
     assert (estado / "agent_public_key.pem").exists()
     assert not (conf / "agent_private_key.pem").exists(), (
         "a identidade voltou a nascer no diretorio de configuracao (C-158)")
@@ -102,9 +96,9 @@ def test_a_identidade_nasce_ao_lado_do_banco_e_nao_da_configuracao(tmp_path):
 
 def test_caminho_declarado_na_configuracao_continua_mandando(tmp_path):
     """
-    PERDA DE FUNCIONALIDADE que a correcao nao pode causar: quem escolheu onde
-    a chave fica escolheu por algum motivo, e nao cabe a uma atualizacao mudar
-    isso por conta propria.
+    LOSS OF FUNCTIONALITY the fix must not cause: whoever chose where the key lives chose it for a reason, and it is
+    not up
+    to an update to change that on its own.
     """
     escolhido = tmp_path / "escolhido"
     escolhido.mkdir()
@@ -120,28 +114,29 @@ def test_caminho_declarado_na_configuracao_continua_mandando(tmp_path):
 
     assert (escolhido / "priv.pem").exists()
     assert not (estado / "agent_private_key.pem").exists(), (
-        "o caminho declarado na configuracao foi ignorado (C-158)")
+        'the path declared in the configuration was ignored (C-158)')
 
 
 # ==============================================================================
-# 2. HERANCA: A CORRECAO NAO PODE CAUSAR O DEFEITO QUE CORRIGE
+# 2. INHERITANCE: THE FIX MUST NOT CAUSE THE DEFECT IT FIXES
 # ==============================================================================
 
 def test_a_chave_do_lugar_antigo_e_herdada_e_nao_regerada(tmp_path):
     """
-    O caso que decide se a correcao presta.
+    The case that decides whether the fix is any good.
 
-    Um agente que ja roda tem a chave no lugar ANTIGO. Se a atualizacao gerasse
-    uma nova por nao encontrar nada no lugar novo, ela produziria, de uma vez e
-    em toda a frota, exatamente a descontinuidade que este item existe para
-    evitar. A chave depois da migracao tem que ser A MESMA.
+    An agent already running has the key in the OLD place. If the update generated a new one for not finding anything
+    in
+    the new place, it would produce, at once and on every host, exactly the discontinuity this item exists to avoid.
+    The key
+    after the migration must be THE SAME.
     """
     conf = tmp_path / "conf"
     estado = tmp_path / "var"
     conf.mkdir()
     estado.mkdir()
 
-    # Agente que ja rodava: identidade no lugar antigo.
+    # Agent that was already running: identity in the old place.
     velha_priv = str(conf / "agent_private_key.pem")
     velha_pub = str(conf / "agent_public_key.pem")
     assert ensure_agent_identity(velha_priv, velha_pub) == IDENTITY_CREATED
@@ -152,15 +147,15 @@ def test_a_chave_do_lugar_antigo_e_herdada_e_nao_regerada(tmp_path):
 
     impressao_depois = agent_key_fingerprint(str(estado / "agent_public_key.pem"))
     assert impressao_depois == impressao_antes, (
-        "a atualizacao TROCOU a chave do agente em vez de herda-la (C-158)")
+        'the update CHANGED the agent key instead of inheriting it (C-158)')
     assert registro["agent_key_event"] == IDENTITY_MIGRATED
 
 
 def test_a_heranca_nao_apaga_a_chave_do_lugar_antigo(tmp_path):
     """
-    COLISAO com um processo antigo ainda no ar: se a migracao REMOVESSE o
-    original, um agente que ainda aponta para o caminho velho nao acharia nada e
-    geraria outra chave, criando a descontinuidade pelo outro lado.
+    COLLISION with an old process still running: if the migration REMOVED the original, an agent still pointing to the
+    old
+    path would find nothing and would generate another key, creating the discontinuity from the other side.
     """
     conf = tmp_path / "conf"
     estado = tmp_path / "var"
@@ -179,9 +174,8 @@ def test_a_heranca_nao_apaga_a_chave_do_lugar_antigo(tmp_path):
 
 def test_a_segunda_captura_nao_migra_de_novo(tmp_path):
     """
-    Depois de migrar, o evento passa a ser "existing". Continuar dizendo
-    "migrated" a cada captura transformaria um fato pontual em ruido, e ruido
-    esconde a proxima troca de verdade.
+    After migrating, the event becomes "existing". Keeping "migrated" on every capture would turn a one-time fact into
+    noise, and noise hides the next actual change.
     """
     conf = tmp_path / "conf"
     estado = tmp_path / "var"
@@ -202,9 +196,9 @@ def test_a_segunda_captura_nao_migra_de_novo(tmp_path):
 
 def test_heranca_ignorada_quando_o_par_antigo_esta_incompleto(tmp_path):
     """
-    CENARIO ADVERSO: so a metade publica sobrou no lugar antigo. Herdar uma
-    chave publica sem a privada produziria um agente que declara uma identidade
-    com que nao consegue assinar.
+    ADVERSE SCENARIO: only the public half was left in the old place. Inheriting a public key without the private one
+                      would
+    produce an agent that declares an identity it cannot sign with.
     """
     conf = tmp_path / "conf"
     estado = tmp_path / "var"
@@ -217,7 +211,7 @@ def test_heranca_ignorada_quando_o_par_antigo_esta_incompleto(tmp_path):
 
     assert registro["agent_key_event"] == IDENTITY_CREATED
     assert registro["signature"], (
-        "o agente ficou sem conseguir assinar depois de uma heranca parcial")
+        'the agent could no longer sign after a partial inheritance')
 
 
 # ==============================================================================
@@ -226,12 +220,12 @@ def test_heranca_ignorada_quando_o_par_antigo_esta_incompleto(tmp_path):
 
 def test_toda_captura_carrega_a_impressao_da_chave(tmp_path):
     """
-    REPROVA A VERSAO COM DEFEITO: o registro de custodia nao dizia QUAL chave
-    assinou. Sem isso, uma troca so aparece para quem comparar assinaturas de
-    capturas distintas, que e o trabalho que a parte contraria faz e nos nao.
+    FAILS ON THE DEFECTIVE VERSION: the custody record did not say WHICH key signed. Without that, a change only shows
+                                    to
+    whoever compares signatures of different captures, which is the work the opposing party does and we do not.
 
-    A impressao vai em TODA captura, e nao so quando muda: um campo que so
-    aparece no momento ruim e um campo que ninguem sabe ler.
+    The fingerprint goes in EVERY capture, not only when it changes: a field that only shows up at the bad moment is a
+    field nobody knows how to read.
     """
     estado = tmp_path / "var"
     estado.mkdir()
@@ -240,7 +234,7 @@ def test_toda_captura_carrega_a_impressao_da_chave(tmp_path):
     registro = build_for_capture(db, _config(str(tmp_path)), {"processes": {}})
 
     assert registro["agent_key_fingerprint"], (
-        "a captura nao diz com que chave foi assinada (C-158)")
+        'the capture does not say which key signed it (C-158)')
     assert registro["agent_key_fingerprint"].startswith("sha256:")
     esperada = agent_key_fingerprint(str(estado / "agent_public_key.pem"))
     assert registro["agent_key_fingerprint"] == esperada
@@ -248,9 +242,8 @@ def test_toda_captura_carrega_a_impressao_da_chave(tmp_path):
 
 def test_chave_nova_e_declarada_como_nova(tmp_path):
     """
-    Uma identidade nova e fato legitimo na primeira execucao de um agente. O que
-    nao pode e nascer CALADA: e a diferenca entre uma descontinuidade explicada
-    e uma descoberta por quem contesta o laudo.
+    A new identity is a legitimate fact on the first run of an agent. What it must not be is born SILENT: that is the
+    difference between an explained discontinuity and one discovered by whoever contests the report.
     """
     estado = tmp_path / "var"
     estado.mkdir()
@@ -263,16 +256,16 @@ def test_chave_nova_e_declarada_como_nova(tmp_path):
 
 def test_a_impressao_e_do_conteudo_da_chave_e_nao_do_arquivo(tmp_path):
     """
-    A impressao tem que identificar a CHAVE, nao o arquivo. Se fosse o hash do
-    PEM, uma reescrita do arquivo com o mesmo par pareceria troca de chave, e um
-    alarme falso numa peca pericial custa tanto quanto um alarme ausente.
+    The fingerprint must identify the KEY, not the file. If it were the hash of the PEM, rewriting the file with the
+    same
+    pair would look like a key change, and a false alarm in forensic evidence costs as much as a missing alarm.
     """
     priv = str(tmp_path / "a.pem")
     pub = str(tmp_path / "b.pem")
     ensure_agent_identity(priv, pub)
     antes = agent_key_fingerprint(pub)
 
-    # Reescreve o mesmo conteudo, mudando mtime e possivelmente o final de linha.
+    # Rewrites the same content, changing mtime and possibly the line ending.
     conteudo = open(pub, "rb").read()
     with open(pub, "wb") as fh:
         fh.write(conteudo)
@@ -282,9 +275,9 @@ def test_a_impressao_e_do_conteudo_da_chave_e_nao_do_arquivo(tmp_path):
 
 def test_chave_ilegivel_nao_quebra_a_captura(tmp_path):
     """
-    CENARIO ADVERSO: a chave publica pode estar truncada ou corrompida. A
-    impressao vira campo ausente, e a coleta segue: falhar aqui custaria a
-    captura inteira, que e o oposto do que se quer numa ferramenta forense.
+    ADVERSE SCENARIO: the public key may be truncated or corrupted. The fingerprint becomes a missing field, and
+                      collection
+    goes on: failing here would cost the whole capture, the opposite of what a forensic tool needs.
     """
     pub = tmp_path / "quebrada.pem"
     pub.write_text("isto nao e uma chave")
@@ -293,9 +286,9 @@ def test_chave_ilegivel_nao_quebra_a_captura(tmp_path):
 
 def test_a_assinatura_cobre_a_impressao_da_chave(tmp_path):
     """
-    Os campos novos entram ANTES da assinatura, e nao depois. Um carimbo de
-    identidade fora da area assinada poderia ser reescrito sem invalidar nada, e
-    um campo de custodia falsificavel e pior que campo nenhum.
+    The new fields go BEFORE the signature, not after. An identity stamp outside the signed area could be rewritten
+    without
+    invalidating anything, and a forgeable custody field is worse than no field.
     """
     estado = tmp_path / "var"
     estado.mkdir()
@@ -313,44 +306,43 @@ def test_a_assinatura_cobre_a_impressao_da_chave(tmp_path):
 
     pub = load_public_key(str(estado / "agent_public_key.pem"))
     assert verify_bytes(canonical_bytes(sem_assinatura), assinatura, pub), (
-        "a assinatura nao confere sobre o registro com os campos de identidade")
+        'the signature does not verify over the record with the identity fields')
 
-    # E, adulterando a impressao, a assinatura tem que REPROVAR.
+    # And, tampering with the fingerprint, the signature must FAIL.
     adulterado = dict(sem_assinatura)
     adulterado["agent_key_fingerprint"] = "sha256:" + "0" * 64
     assert not verify_bytes(canonical_bytes(adulterado), assinatura, pub), (
-        "a impressao da chave esta fora da area assinada (C-158)")
+        'the key fingerprint is outside the signed area (C-158)')
 
 
 @pytest.mark.parametrize("evento", [IDENTITY_EXISTING, IDENTITY_MIGRATED,
                                     IDENTITY_CREATED])
 def test_os_tres_eventos_tem_nome_estavel(evento):
     """
-    Os nomes viajam dentro da peca e serao lidos por quem verifica a cadeia
-    meses depois. Renomea-los quebraria a leitura de capturas ja emitidas.
+    The names travel inside the evidence and will be read by whoever checks the chain months later. Renaming them
+    would
+    break reading of captures already issued.
     """
     assert evento in ("existing", "migrated", "created")
 
 
 # ==============================================================================
-# 4. O AGENTE ENRIJECIDO, QUE NAO TEM A CHAVE DO ANALISTA
+# 4. THE HARDENED AGENT, WHICH DOES NOT HAVE THE ANALYST KEY
 # ==============================================================================
-# Achado em 2026-09-18 ao preparar o laboratorio, e nao por leitura de codigo.
-# A heranca era derivada de `private_key_path`, que e a chave do ANALISTA. Um
-# agente correto NAO a possui: ele recebe so a publica, porque precisa cifrar e
-# nao pode decifrar. Nesses hosts o caminho virava ".", relativo ao diretorio de
-# trabalho, a heranca nao achava nada e o agente gerava chave nova.
+# Found on 2026-09-18 while preparing the lab, not by reading code. Inheritance was derived from `private_key_path`,
+# which is the ANALYST key. A correct agent does NOT have it: it gets only the public one, because it must encrypt and
+# must not decrypt. On those hosts the path became ".", relative to the working directory, inheritance found nothing and
+# the agent generated a new key.
 #
-# Ou seja: o defeito que o C-158 existe para evitar sobreviveria DENTRO da
-# correcao, e justamente nos agentes mais bem configurados. O laboratorio so nao
-# denunciou de imediato porque a config de la declara a chave do analista sem
-# ter o arquivo.
+# In other words: the defect C-158 exists to avoid would survive INSIDE the fix, and precisely on the best configured
+# agents. The lab did not show it at once only because its config declares the analyst key without having the file.
 # ==============================================================================
 
 def test_agente_sem_chave_do_analista_ainda_herda(tmp_path):
     """
-    REPROVA A VERSAO COM O FURO: com apenas `public_key_path` na configuracao, a
-    chave do lugar antigo tem que ser herdada do mesmo jeito.
+    FAILS ON THE VERSION WITH THE GAP: with only `public_key_path` in the configuration, the key in the old place must
+                                       be
+    inherited all the same.
     """
     conf = tmp_path / "conf"
     estado = tmp_path / "var"
@@ -362,7 +354,7 @@ def test_agente_sem_chave_do_analista_ainda_herda(tmp_path):
     ensure_agent_identity(velha_priv, velha_pub)
     impressao_antes = agent_key_fingerprint(velha_pub)
 
-    # Configuracao de AGENTE de verdade: so a chave publica do analista.
+    # An actual AGENT configuration: only the analyst public key.
     cfg = {"security": {"public_key_path": str(conf / "public_key.pem")}}
     db = _BancoFalso(str(estado / "sys_inspector.db"))
     registro = build_for_capture(db, cfg, {"processes": {}})
@@ -375,8 +367,9 @@ def test_agente_sem_chave_do_analista_ainda_herda(tmp_path):
 
 def test_o_caminho_do_agente_tem_precedencia_sobre_o_do_analista(tmp_path):
     """
-    Quem declarou onde a chave DO AGENTE fica foi explicito sobre este assunto.
-    Essa declaracao vale mais que a do analista, que fala de outra coisa.
+    Whoever declared where the AGENT key lives was explicit on this matter. That declaration weighs more than the
+    analyst's,
+    which is about something else.
     """
     explicito = tmp_path / "explicito"
     outro = tmp_path / "outro"
@@ -396,15 +389,16 @@ def test_o_caminho_do_agente_tem_precedencia_sobre_o_do_analista(tmp_path):
     db = _BancoFalso(str(estado / "sys_inspector.db"))
     registro = build_for_capture(db, cfg, {"processes": {}})
 
-    # O caminho explicito manda, entao a chave continua onde estava.
+    # The explicit path rules, so the key stays where it was.
     assert registro["agent_key_event"] == IDENTITY_EXISTING
     assert registro["agent_key_fingerprint"] == impressao
 
 
 def test_configuracao_sem_caminho_nenhum_nao_quebra(tmp_path):
     """
-    CENARIO ADVERSO: configuracao minima, sem chave declarada. A captura tem que
-    sair assinada do mesmo jeito, com identidade nova e o evento declarando isso.
+    ADVERSE SCENARIO: minimal configuration, no key declared. The capture must come out signed all the same, with a
+                      new
+    identity and the event declaring it.
     """
     estado = tmp_path / "var"
     estado.mkdir()

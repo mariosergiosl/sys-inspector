@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correcoes_rodada_20.py
-# DESCRIPTION: Correcoes da rodada 20 da auditoria (2026-12-02): certificado
-#              recusado sem segunda chance pelo token (AUD-141), hash do login
-#              fora da trava (AUD-142), dpkg/rpm sem resposta nao e integro
-#              (AUD-143) e expressao regular do OVAL validada (AUD-144). Cada
-#              caso reprova o codigo de 648f7fc.
+# DESCRIPTION: Fixes of audit round 20 (2026-12-02): certificate refused without a second chance through the token
+# (AUD-141), login hash outside the lock (AUD-142), dpkg/rpm without an answer is not intact (AUD-143) and validated
+# OVAL
+# regular expression (AUD-144). Each case fails on the code of 648f7fc.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -93,7 +92,7 @@ def test_aud_142_logins_simultaneos_nao_enfileiram(tmp_path, monkeypatch):
         f.start()
     for f in fios:
         f.join()
-    assert time.time() - inicio < 1.6     # em serie seriam 2 s
+    assert time.time() - inicio < 1.6  # in series it would be 2 s
 
 
 def test_aud_142_senha_trocada_entre_as_leituras_nao_vale(tmp_path, monkeypatch):
@@ -192,7 +191,7 @@ def test_aud_145_retorno_exige_o_cookie_do_mesmo_navegador():
 
 
 # ------------------------------------------------------------------------------
-# AUD-146: segundo fator com senha e sessoes; migracao limpa sessoes
+# AUD-146: second factor with password and sessions; migration clears sessions
 # ------------------------------------------------------------------------------
 def test_aud_146_segundo_fator_derruba_as_outras_sessoes(tmp_path):
     destino = str(tmp_path / "s.db")
@@ -288,8 +287,7 @@ def test_aud_148_rpmverifyfile_de_outro_arquivo_fica_nao_avaliado(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# AUD-150: dpkg por pacote, arquitetura e arquivo de configuracao; OVAL sem
-# reter os elementos lidos
+# AUD-150: dpkg by package, architecture and configuration file; OVAL without keeping the elements read
 # ------------------------------------------------------------------------------
 def test_aud_150_dpkg_com_arquitetura_cache_e_configuracao(monkeypatch):
     from src.collectors import integrity

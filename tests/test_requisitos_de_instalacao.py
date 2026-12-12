@@ -34,7 +34,7 @@ def test_instrucao_com_pacote_e_comando_da_distribuicao():
         "conteudo-scap", "Ubuntu 24.04")
     assert "dnf install iproute-tc" in requisitos.instrucao("tc", "AlmaLinux 10.3")
     assert "nao publica o podman" in sem_acento(requisitos.instrucao("podman", "Amazon Linux 2023"))
-    # Distribuicao desconhecida: lista os nomes por familia.
+    # Unknown distribution: lists the names per family.
     assert "openscap-utils em suse" in requisitos.instrucao("oscap", "")
 
 
@@ -221,8 +221,9 @@ def test_rotulo_de_prioridade_acima_dos_selos():
 
 
 # ------------------------------------------------------------------------------
-# Tela Conformidade: tabela de regras, resumo visual, requisitos recolhidos,
-# seletor de perfil, deriva compacta e host no cabecalho.
+# Compliance screen: rules table, visual summary, collapsed requirements, profile selector, compact drift and host in
+# the
+# header.
 # ------------------------------------------------------------------------------
 def _rodada_com_detalhes(ident, regras, detalhes=None, vistas=None, perfil="standard"):
     contagem = {}
@@ -257,7 +258,7 @@ def test_tabela_de_regras_violadas_com_filtros_e_dominio():
     assert "data-dom='audit_rules'" in html and "data-dom='sshd'" in html
     assert "Disable root" in html and "titulo nao guardado" in html
     assert "id='scap-busca'" in html and "id='scap-sev'" in html and "id='scap-dom'" in html
-    # Alta vem antes da sem severidade.
+    # High comes before the one without severity.
     assert html.index("sshd_disable_root_login") < html.index("audit_rules_dac")
     assert srv.dominio_da_regra("audit_rules_time_stime") == "audit_rules"
     assert srv.dominio_da_regra("no_empty_passwords") == "no"
@@ -289,7 +290,7 @@ def test_seletor_de_perfil_e_filtro_que_nao_dispara():
     assert "id='scap-perfil'" in html and "<option value='stig'>" in html
     assert "id='scap-avaliar'" in html
     assert "href='/conformidade/u-1?perfil=stig'" in html
-    # Os perfis avaliados filtram; nao ha link de pedido com perfil stig.
+    # The evaluated profiles filter; there is no request link with the stig profile.
     assert "/cmd/scap/u-1?perfil=stig" not in html
     rodadas = html.split("<h3>Rodadas</h3>")[1]
     assert rodadas.count("<tr class='item'>") == 1
@@ -306,21 +307,22 @@ def test_deriva_compacta_sem_mudanca():
 def test_tela_de_um_host_sem_titulo_repetido_e_com_link():
     import inspect
     fonte = inspect.getsource(srv.ServerHTTPHandler._pagina)
-    # Em 2026-12-07 o titulo repetido saiu de todas as telas, nao so das de um host.
+    # On 2026-12-07 the repeated title left every screen, not only the per-host ones.
     assert 'cabeca = ""' in fonte and "<h2 style='margin-top:16px'>%s</h2>" not in fonte
     faixa = srv.faixa_do_host({"uuid": "u", "hostname": "h"}, "u")
     assert "href='/agent/u'" in faixa
 
 
 # ------------------------------------------------------------------------------
-# Auditoria de 0869455: setas da Manager, datastream apontado, 'ol' como
-# palavra, chaves no hostname, limite do perfil, rodada no nome, estado SENT.
+# Audit of 0869455: Manager arrows, pointed datastream, 'ol' as a word, braces in the hostname, profile limit, run in
+# the
+# name, SENT state.
 # ------------------------------------------------------------------------------
 def test_setas_de_ordenacao_da_manager_sao_escape_css():
     import inspect
     barra = chr(92)
     fonte = inspect.getsource(srv.ServerHTTPHandler)
-    # No fonte, duas barras: o Python entrega uma ao CSS.
+    # In the source, two backslashes: Python hands one to the CSS.
     assert 'content:" ' + barra * 2 + '25B2"' in fonte
     assert 'content:" ' + barra * 2 + '25BC"' in fonte
 

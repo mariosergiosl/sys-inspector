@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_visao_tres_camadas.py
-# DESCRIPTION: Pagina "Visao em 3 camadas" de uma captura (C-183, F-428,
-#              2026-11-30): fato tecnico, resposta e custodia e governanca,
-#              ligados pela tecnica ATT&CK, pelo PID e pela CVE; estados
-#              escritos para o que nao foi avaliado ou nao existe (D-020);
-#              rota /normas/<uuid> e botao na barra do relatorio.
+# DESCRIPTION: "Visao em 3 camadas" page of a capture (C-183, F-428, 2026-11-30): technical fact, response, and custody
+#              and
+# governance, linked by the ATT&CK technique, the PID and the CVE; written states for what was not evaluated or does not
+# exist (D-020); /normas/<uuid> route and button on the report bar.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -60,11 +59,11 @@ def test_tres_camadas_e_as_ligacoes_pela_tecnica_pid_e_cve():
     for titulo in ("1. Fato t\u00e9cnico", "2. Resposta", "3. Cust\u00f3dia e governan\u00e7a"):
         assert titulo in html
     ks = _chaves(html)
-    # O achado liga a tecnica e ao PID; a vulnerabilidade, ao mesmo PID e a CVE.
+    # The finding links to the technique and to the PID; the vulnerability, to the same PID and to the CVE.
     assert "t:T1014 p:42 a:0" in ks
     assert "p:42 c:CVE-2026-0001" in ks
     assert sum(1 for k in ks if "t:T1014" in k.split()) >= 4   # fato, D3FEND, acao, controles
-    # Prioridade "conferir" nao entra como vulnerabilidade com acao.
+    # A "check" priority does not enter as a vulnerability with an action.
     assert "CVE-2026-0002" not in html
     assert "CWE-787" in html and "de 1.0 para 1.1" in html
     assert "Encaminhar: memoria (modulo oculto), objeto kernel" in html
@@ -79,11 +78,11 @@ def test_o_que_nao_foi_avaliado_aparece_como_tal():
     html = gerar_visao_tres_camadas(_inv(), "9.9")
     assert "Nao avaliadas: o servidor nao guarda as fontes de vulnerabilidade" in sem_acento(html)
     assert "Nao avaliada: o servidor nao cruzou esta captura" in sem_acento(html)
-    # F-469: o OpenSCAP passou a ser medido; o texto aponta a tela Conformidade.
+    # F-469: OpenSCAP is now measured; the text points to the Compliance screen.
     assert "Medida pelo OpenSCAP (oscap) no agente" in html
     assert "Sem ligacao: nao ha mapeamento publicado das tecnicas ATT&amp;CK" in sem_acento(html)
-    assert "SSVC nao e calculado nesta versao" not in sem_acento(html)  # so com vulnerabilidades
-    assert "referencia da ferramenta" in sem_acento(html)                 # selo da LGPD
+    assert "SSVC nao e calculado nesta versao" not in sem_acento(html)  # only with vulnerabilities
+    assert "referencia da ferramenta" in sem_acento(html)  # LGPD badge
 
 
 def test_valores_da_captura_saem_escapados():
@@ -149,9 +148,9 @@ def test_sem_controle_do_800_53_nao_e_nao_avaliado():
 
 
 # ------------------------------------------------------------------------------
-# AUD-105 e UX-022 (2026-11-30): acessibilidade, impressao, nome nulo, acao
-# forense agrupada, coluna 3 reordenada, barra fixa, "So ligados", rolagem por
-# coluna e item clicado distinto dos ligados.
+# AUD-105 and UX-022 (2026-11-30): accessibility, printing, null name, grouped forensic action, column 3 reordered,
+# fixed
+# bar, "So ligados", per-column scrolling and clicked item distinct from the linked ones.
 # ------------------------------------------------------------------------------
 def test_item_e_botao_alternavel_e_impressao_legivel():
     html = gerar_visao_tres_camadas(_inv(controls.cruzar(["T1014"], None), _vulns()), "9.9")
@@ -159,7 +158,7 @@ def test_item_e_botao_alternavel_e_impressao_legivel():
     impressao = html.split("@media print{", 1)[1].split("</style>", 1)[0]
     assert ".tc-sub,.tc-estado" in impressao and "color:#333" in impressao
     assert ".tc-selo{color:#000" in impressao and "max-height:none" in impressao
-    # [UX-024] Rolagem unica da pagina: sem altura fixa por coluna.
+    # [UX-024] A single page scroll: no fixed height per column.
     assert "max-height:calc(100vh" not in html and "overflow-y:auto" not in html
 
 
@@ -223,8 +222,8 @@ def test_no_navegador_barra_so_ligados_espaco_e_item_ativo():
 
 
 # ------------------------------------------------------------------------------
-# AUD-107 e UX-024 (2026-11-30): "So ligados" so com selecao, blocos de escopo
-# da captura fora do filtro, secao vazia dita, texto da barra separado.
+# AUD-107 and UX-024 (2026-11-30): "So ligados" only with a selection, capture-scope blocks outside the filter, empty
+# section stated, bar text separated.
 # ------------------------------------------------------------------------------
 def test_no_navegador_so_ligados_so_com_selecao_e_secao_vazia_dita():
     from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador

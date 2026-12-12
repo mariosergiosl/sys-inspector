@@ -76,10 +76,10 @@ def _pede(httpd, metodo, caminho, referer=None):
 
 
 # ------------------------------------------------------------------------------
-# UX-008: acao so por POST, com volta para a tela de origem
+# UX-008: action only by POST, with a way back to the origin screen
 # ------------------------------------------------------------------------------
 def test_acao_por_get_e_recusada_e_nada_entra_na_fila(servidor):
-    """REPROVA a versao anterior: o GET do proprio painel enfileirava."""
+    """FAILS on the previous version: the panel's own GET queued."""
     st, _loc, _c = _pede(servidor, "GET", "/cmd/collect/" + UUID,
                          referer="http://127.0.0.1:{porta}/")
     assert st == 405
@@ -141,15 +141,15 @@ def test_aviso_desconhecido_nao_chega_a_tela():
 
 
 def test_script_das_acoes_pede_confirmacao_do_cenario_antes_do_envio():
-    """F-027: o aviso de host descartavel e EDR vem antes do clique valer."""
+    """F-027: the disposable host and EDR notice comes before the click takes effect."""
     js = srv.JS_ACOES_POST
-    assert "\n" not in js, "quebra de linha real dentro de string JS"
+    assert "\n" not in js, 'literal line break inside a JS string'
     assert "'/cmd/chaos/'" in js and "EDR" in js and "confirm(" in js
     assert "f.method='POST'" in js
 
 
 def test_script_das_acoes_no_navegador():
-    """Clique cancelado nao envia; confirmado envia formulario POST."""
+    """A cancelled click sends nothing; a confirmed one sends a POST form."""
     from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
     if caminho_do_chrome() is None:
         pytest.skip("Chrome ausente")

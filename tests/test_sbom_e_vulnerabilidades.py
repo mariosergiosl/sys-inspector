@@ -1,22 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_sbom_e_vulnerabilidades.py
-# DESCRIPTION: Rodada E: inventario de pacotes, SBOM e cruzamento com
-#              vulnerabilidades (C-067, C-068, C-069; D-039 a D-043).
+# DESCRIPTION: Round E: package inventory, SBOM and cross-check with vulnerabilities (C-067, C-068, C-069; D-039 to
+#              D-043).
 #
-#              - comparacao de versao contra as respostas gravadas do rpm 4.14.3
-#                (tests/dados/rpmvercmp-respostas-rpm-4.14.3.json, medidas em
-#                25/11/2026 com python3-rpm na .161);
-#              - avaliacao do OVAL num arquivo sintetico no formato do da SUSE
-#                (um so tipo de teste, rpminfo_test), com os casos medidos no
-#                laboratorio: verdadeiro, falso, nao avaliado, chave de
-#                assinatura diferente e ausente;
-#              - leitura do EPSS e do KEV, armazenamento das fontes, escolha do
-#                produto, prioridade e cruzamento;
-#              - inventario do agente (saida do rpm e do dpkg, dono dos arquivos
-#                com o marcador) e SBOM CycloneDX 1.5 e SPDX 2.3; a validacao
-#                contra os esquemas oficiais roda quando SI_ESQUEMAS_SBOM aponta
-#                para a pasta deles e o jsonschema existe.
+# - version comparison against the recorded answers of rpm 4.14.3 (tests/dados/rpmvercmp-respostas-rpm-4.14.3.json,
+# measured on 25/11/2026 with python3-rpm on .161);
+# - OVAL evaluation on a synthetic file in the SUSE format (a single test type, rpminfo_test), with the cases measured
+#   in
+# the lab: true, false, not evaluated, different and missing signing key;
+# - reading of EPSS and KEV, storage of the sources, product choice, priority and cross-check;
+# - agent inventory (rpm and dpkg output, owner of the files with the marker) and CycloneDX 1.5 and SPDX 2.3 SBOM; the
+# validation against the official schemas runs when SI_ESQUEMAS_SBOM points to their folder and jsonschema exists.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -46,7 +41,7 @@ def _item(nome, versao, release, arch="x86_64", epoch="", chave="aaaa00001111222
 
 
 # ------------------------------------------------------------------------------
-# Comparacao de versao: igual ao rpm
+# Version comparison: same as rpm
 # ------------------------------------------------------------------------------
 def test_comparacao_igual_as_respostas_gravadas_do_rpm():
     with open(RESPOSTAS_RPM, encoding="utf-8") as arq:
@@ -64,7 +59,7 @@ def test_comparacao_igual_as_respostas_gravadas_do_rpm():
     ("1.10", "1.9", 1), ("1.0a", "1.0", 1), ("1.001", "1.1", 0),
 ])
 def test_til_circunflexo_e_zeros(a, b, r):
-    """O '^' segue o rpm 4.15 em diante (o 4.14 da .161 nao o tem)."""
+    """The '^' follows rpm 4.15 onwards (the 4.14 on .161 does not have it)."""
     assert vulndb.rpmvercmp(a, b) == r
     assert vulndb.rpmvercmp(b, a) == -r
 
@@ -77,7 +72,7 @@ def test_ler_evr_e_texto():
 
 
 # ------------------------------------------------------------------------------
-# OVAL sintetico no formato do da SUSE
+# Synthetic OVAL in the SUSE format
 # ------------------------------------------------------------------------------
 NS = ('xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5" '
       'xmlns:oval="http://oval.mitre.org/XMLSchema/oval-common-5"')
@@ -142,10 +137,10 @@ def _folha(teste):
 @pytest.fixture
 def oval(tmp_path):
     """
-    Produto: teste-release ==1.0. Testes:
-      1 produto; 2 openssl < 3.0.8-2 (x86_64); 3 openssl assinado pela chave
-      'aaaa000011112222'; 4 curl < 8.0-1; 5 tipo desconhecido (textfilecontent);
-      6 kernel 'none satisfy' com evr >= 6.0; 7 bash 'all' < 5.2-1.
+    Product: teste-release ==1.0. Tests:
+      1 product; 2 openssl < 3.0.8-2 (x86_64); 3 openssl signed by key
+      'aaaa000011112222'; 4 curl < 8.0-1; 5 unknown type (textfilecontent);
+      6 kernel 'none satisfy' with evr >= 6.0; 7 bash 'all' < 5.2-1.
     """
     testes = [_teste(1, 1, 1), _teste(2, 2, 2), _teste(3, 2, 3), _teste(4, 3, 4),
               '<textfilecontent54_test id="oval:t:tst:5" version="1" check="all" '
@@ -202,10 +197,10 @@ def test_leitura_do_oval(oval):
 
 def test_avaliacao_a_risca(oval):
     achados, nao = _resultados(oval, _inventario())
-    # 0006: OR com o ramo do openssl verdadeiro.
+    # 0006: OR with the openssl branch true.
     assert sorted(achados) == ["CVE-2026-0001", "CVE-2026-0004", "CVE-2026-0005",
                                "CVE-2026-0006"]
-    assert nao == 1   # a definicao com teste de tipo desconhecido
+    assert nao == 1  # the definition with a test of unknown type
     a = achados["CVE-2026-0001"]
     assert a["categoria"] == "vulneravel"
     assert a["pacotes"] == [{"nome": "openssl", "arch": "x86_64",
@@ -237,7 +232,7 @@ def test_chave_de_assinatura_diferente_vai_para_categoria_propria(oval):
 
 
 def test_inventario_sem_chave_nao_e_dado_como_chave_diferente(oval):
-    itens = [i[:8] for i in _inventario()]   # captura de agente sem o campo
+    itens = [i[:8] for i in _inventario()]  # agent capture without the field
     achados, _ = _resultados(oval, itens)
     assert achados["CVE-2026-0001"]["categoria"] == "assinatura_nao_conferida"
 
@@ -249,7 +244,7 @@ def test_none_satisfy_e_all(oval):
     dois_bash = _inventario()
     dois_bash.append(_item("bash", "5.3", "1", arch="i586"))
     achados, _ = _resultados(oval, dois_bash)
-    assert "CVE-2026-0005" not in achados   # 'all': um dos bash ja esta corrigido
+    assert "CVE-2026-0005" not in achados  # 'all': one of the bash packages is already fixed
 
 
 def test_pacote_ausente_torna_o_teste_falso(oval):
@@ -263,7 +258,7 @@ def test_or_com_um_ramo_verdadeiro(oval):
 
 
 # ------------------------------------------------------------------------------
-# EPSS, KEV e armazenamento
+# EPSS, KEV and storage
 # ------------------------------------------------------------------------------
 def _epss(caminho):
     with gzip.open(caminho, "wt", encoding="utf-8") as arq:
@@ -349,7 +344,7 @@ def test_download_acima_do_teto_e_recusado(tmp_path, monkeypatch):
     ({"id": "sled", "version_id": "15.7"}, "suse.linux.enterprise.15-sp7"),
     ({"id": "sles", "version_id": "15"}, "suse.linux.enterprise.15"),
     ({"id": "sles", "version_id": "16.0"}, "suse.linux.enterprise.16.0"),
-    # [F-442, 2026-12-02] Ubuntu passou a ter OVAL (o da Canonical).
+    # [F-442, 2026-12-02] Ubuntu now has OVAL (the Canonical one).
     ({"id": "ubuntu", "version_id": "24.04"}, "ubuntu-24.04"),
     ({"id": "opensuse-leap", "version_id": "15.6; rm"}, None),
 ])
@@ -386,9 +381,9 @@ def test_cruzamento_completo(tmp_path, oval):
     r = vulndb.cruzar(_bloco(_inventario(), uso), fontes)
     assert r["situacao"] == "avaliado" and r["produto"] == "opensuse.leap.15.6"
     linhas = dict((l["cve"], l) for l in r["linhas"])
-    assert linhas["CVE-2026-0001"]["prioridade"] == "imediata"   # em uso + EPSS 0.45
+    assert linhas["CVE-2026-0001"]["prioridade"] == "imediata"  # in use + EPSS 0.45
     assert linhas["CVE-2026-0005"]["kev"]["ransomware"] == "Known"
-    assert linhas["CVE-2026-0005"]["prioridade"] == "imediata"   # em uso + KEV
+    assert linhas["CVE-2026-0005"]["prioridade"] == "imediata"  # in use + KEV
     assert linhas["CVE-2026-0004"]["prioridade"] == "planejar"
     assert [l["cve"] for l in r["linhas"]][:2] == ["CVE-2026-0001", "CVE-2026-0005"]
     assert r["copias_apagadas"] == [{"pacote": "bash", "pids": [1, 2], "n": 2}]
@@ -409,8 +404,8 @@ def test_assinatura_diferente_nao_recebe_prioridade_de_acao(tmp_path, oval):
 @pytest.mark.parametrize("bloco, trecho", [
     (None, "sem inventario"),
     ({"enabled": False}, "sem inventario"),
-    # [F-442] Revisto em 2026-12-02: o dpkg passou a ser cruzado; o que falta
-    # num bloco do Debian sem fonte e o OVAL dele.
+    # [F-442] Revised on 2026-12-02: dpkg is now cross-checked; what is missing in a Debian block without a source is
+    # its OVAL.
     (_bloco([], gerenciador="dpkg", os_rel={"id": "debian", "version_id": "13"}),
      "OVAL de debian-13 ainda nao obtido"),
     (_bloco([], os_rel={"id": "arch", "version_id": "1"}), "sem fonte OVAL"),
@@ -422,7 +417,7 @@ def test_cruzamento_diz_o_que_faltou(tmp_path, bloco, trecho):
 
 
 # ------------------------------------------------------------------------------
-# Inventario do agente
+# Agent inventory
 # ------------------------------------------------------------------------------
 def test_chave_da_assinatura():
     c = packages.chave_da_assinatura
@@ -453,7 +448,7 @@ def test_saida_do_dpkg():
 
 
 def test_donos_lidos_entre_marcadores():
-    """Formato medido no rpm 4.14.3: dono por linha; sem dono vira mensagem."""
+    """Format measured on rpm 4.14.3: owner per line; no owner becomes a message."""
     m = "/tmp/si-marcador-x"
     msg = "file %s is not owned by any package" % m
     saida = "\n".join(["bash", msg, "file /tmp/a is not owned by any package", msg,
@@ -464,7 +459,7 @@ def test_donos_lidos_entre_marcadores():
 
 def test_resposta_fora_do_formato_nao_atribui_por_palpite():
     m = "/tmp/si-marcador-x"
-    saida = "bash\nglibc\n"   # sem as mensagens do marcador
+    saida = "bash\nglibc\n"  # without the marker messages
     assert packages.ler_donos_rpm(["/a", "/b"], saida, m) == {"/a": None, "/b": None}
 
 
@@ -510,7 +505,7 @@ def _bloco_sbom():
 def test_purl():
     p = sbom.purl(_item("lib+x", "1.0", "2", epoch="1"), CAMPOS, "rpm",
                   {"id": "opensuse-leap", "version_id": "15.6"})
-    # [AUD-098] Qualificadores em ordem pela chave, como pede a especificacao do purl.
+    # [AUD-098] Qualifiers sorted by key, as the purl specification requires.
     assert p == "pkg:rpm/opensuse/lib%2Bx@1.0-2?arch=x86_64&distro=opensuse-leap-15.6&epoch=1"
     d = sbom.purl(["vim", "2", "9.1", "1ubuntu7", "amd64", "", "", None, ""], CAMPOS, "dpkg",
                   {"id": "ubuntu", "version_id": "24.04"})
@@ -521,7 +516,7 @@ def test_cyclonedx():
     doc = sbom.cyclonedx(_bloco_sbom(), {"hostname": "lab", "snap_id": 7}, serial="x")
     assert doc["bomFormat"] == "CycloneDX" and doc["specVersion"] == "1.5"
     assert doc["serialNumber"] == "urn:uuid:x"
-    assert len(doc["components"]) == 2   # o pacote repetido sai uma vez
+    assert len(doc["components"]) == 2  # the repeated package comes out once
     c = doc["components"][0]
     assert c["purl"].startswith("pkg:rpm/opensuse/openssl@3.0.7-1")
     assert {"name": "sys-inspector:in_use_processes", "value": "3"} in c["properties"]
@@ -572,7 +567,7 @@ def test_spdx_valida_no_esquema_oficial():
 
 
 # ------------------------------------------------------------------------------
-# Aba de vulnerabilidades (C-151), servidor e linha de comando
+# Vulnerabilities tab (C-151), server and command line
 # ------------------------------------------------------------------------------
 def _resultado_avaliado(tmp_path, oval):
     fontes = vulndb.Fontes(str(tmp_path / "vuln"))
@@ -628,8 +623,9 @@ def test_aba_entra_no_relatorio_antes_da_attack(tmp_path, oval):
         base, {"vulnerabilidades": _resultado_avaliado(tmp_path, oval)}, _Arvore(set()))
     assert html.index('data-tab="vulns"') < html.index('data-tab="attack"')
     assert "Vulnerabilidades <span class='tab-count-txt'>(4)</span>" in html
-    # Antes da tabela de processos (o primeiro data-panel="processes" do modelo e
-    # a barra de controles, que fica acima das abas).
+    # Before the process table (the first data-panel="processes" of the template is the controls bar, which sits above
+    # the
+    # tabs).
     assert html.index('data-panel="vulns"') < html.index(
         '<div class="table-container panel-hidden" data-panel="processes">')
     sem = hr._com_aba_de_vulnerabilidades(base, {}, None)
@@ -709,7 +705,7 @@ def test_linha_de_comando_importa_e_lista(tmp_path, oval, capsys):
 
 
 # ------------------------------------------------------------------------------
-# Sockets em escuta no momento da captura
+# Sockets listening at capture time
 # ------------------------------------------------------------------------------
 TCP = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1111 1
@@ -740,7 +736,7 @@ def test_socket_ligado_ao_processo_pelo_descritor(tmp_path):
     (proc / "77" / "fd").mkdir(parents=True)
     os.symlink("socket:[1111]", str(proc / "77" / "fd" / "3"))
     os.symlink("socket:[4444]", str(proc / "77" / "fd" / "4"))
-    os.symlink("socket:[3333]", str(proc / "77" / "fd" / "5"))   # conexao, nao escuta
+    os.symlink("socket:[3333]", str(proc / "77" / "fd" / "5"))  # connection, not listening
     os.symlink("/dev/null", str(proc / "77" / "fd" / "0"))
     assert packages.sockets_em_escuta(str(proc)) == {"77": ["tcp 0.0.0.0:22", "tcp [::]:22"]}
 

@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_endurecimento_e_regressoes_da_auditoria.py
-# DESCRIPTION: Defeitos dos tres commits de 2026-11-20 apontados pela auditoria
-#              externa, e o endurecimento do servidor, do agente e do relatorio.
+# DESCRIPTION: Defects of the three commits of 2026-11-20 pointed out by the external audit, and the hardening of the
+# server, the agent and the report.
 #
-# WHY:         Lote de 2026-11-23. Cada teste exercita a funcao ou a rota, nao o
-#              texto do codigo: a auditoria mostrou que os testes que liam o
-#              fonte deixaram passar o .bashrc acusado como High, a alteracao
-#              recente que nunca subia de Info e o GENESIS aceito no meio da
-#              serie. Os casos de cada defeito reprovam o codigo anterior.
+# WHY: Lot of 2026-11-23. Each test exercises the function or the route, not the code text: the audit showed that the
+# tests that read the source let through the .bashrc flagged as High, the recent change that never rose above Info and
+# the
+# GENESIS accepted in the middle of the series. The cases of each defect fail on the previous code.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,7 +29,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 # ------------------------------------------------------------------------------
-# PERSISTENCIA: SEVERIDADE (auditoria AUD-038 e AUD-039)
+# PERSISTENCE: SEVERITY (audit AUD-038 and AUD-039)
 # ------------------------------------------------------------------------------
 def _meta(nome, recente=False):
     agora = time.time()
@@ -40,18 +39,18 @@ def _meta(nome, recente=False):
 
 
 def test_bashrc_da_conta_nao_e_nome_oculto(monkeypatch):
-    """REPROVA o codigo anterior: todo .bashrc saia High por 'hidden name'."""
+    """FAILS on the previous code: every .bashrc came out High for 'hidden name'."""
     monkeypatch.setattr(P, "_is_recent", lambda m: False)
     sev, motivos = P._escalate(_meta(".bashrc"), base=SEV_INFO,
                                nome_oculto_esperado=True)
     assert sev == SEV_INFO and "hidden name" not in motivos
-    # Fora dos arquivos de shell, o ponto continua sendo sinal.
+    # Outside the shell files, the dot is still a signal.
     sev, motivos = P._escalate(_meta(".x"), base=SEV_INFO)
     assert sev == SEV_HIGH and "hidden name" in motivos
 
 
 def test_alteracao_recente_sobe_a_partir_de_info(monkeypatch):
-    """REPROVA o codigo anterior: so a base Low subia para Medium."""
+    """FAILS on the previous code: only the Low base rose to Medium."""
     monkeypatch.setattr(P, "_is_recent", lambda m: True)
     assert P._escalate(_meta("sudoers"), base=SEV_INFO)[0] == SEV_MEDIUM
     assert P._escalate(_meta("sudoers"), base=SEV_LOW)[0] == SEV_MEDIUM
@@ -60,7 +59,7 @@ def test_alteracao_recente_sobe_a_partir_de_info(monkeypatch):
 
 
 def test_bashrc_limpo_nao_gera_achado_alem_do_inventario(monkeypatch, tmp_path):
-    """Confere o conjunto INTEIRO devolvido, nao so os titulos com 'unsafe'."""
+    """Checks the WHOLE returned set, not only the titles with 'unsafe'."""
     home = tmp_path / "home" / "ana"
     home.mkdir(parents=True)
     (home / ".bashrc").write_text("alias ll='ls -l'\n")
@@ -92,7 +91,7 @@ def test_bashrc_alterado_agora_e_dito_como_medium(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# PERSISTENCIA: SUDO, DOAS E UNITS (auditoria AUD-047)
+# PERSISTENCE: SUDO, DOAS AND UNITS (audit AUD-047)
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("regra, esperado", [
     ("permit nopass maria", True),
@@ -129,7 +128,7 @@ def test_sudoers_sem_leitura_nao_conta_como_conferido(monkeypatch, tmp_path):
     ('ExecStart=/bin/sh -c "eval /tmp/a"', "/tmp/a"),
     ("ExecStart=/usr/bin/timeout 5 /tmp/t", "/tmp/t"),
     ("ExecStart=/bin/bash \\\n    /tmp/cont.sh", "/tmp/cont.sh"),
-    # Nao executa nada dos diretorios inseguros:
+    # Runs nothing from the unsafe directories:
     ("ExecStart=/usr/bin/env python3 /usr/lib/x.py", None),
     ('ExecStart=/bin/sh -ec "cat /tmp/x > /var/log/y"', None),
     ("ExecStart=/usr/bin/timeout 5 /usr/bin/true", None),
@@ -139,10 +138,10 @@ def test_formas_de_executar_que_escapavam(unit, esperado):
 
 
 # ------------------------------------------------------------------------------
-# CUSTODIA NA INGESTAO E NA SERIE (auditoria AUD-040, AUD-041, AUD-047)
+# CUSTODY ON INGESTION AND IN THE SERIES (audit AUD-040, AUD-041, AUD-047)
 # ------------------------------------------------------------------------------
 def test_genesis_com_anterior_guardada_e_cadeia_reiniciada():
-    """REPROVA o codigo anterior: elo 'primeira captura' e nenhum problema."""
+    """FAILS on the previous code: 'first capture' link and no problem."""
     r = C.conferir_na_ingestao({"digest": "d9", "previous_digest": C.GENESIS},
                                None, {"digest": "d8"})
     assert r["elo"] == "cadeia reiniciada"
@@ -156,7 +155,7 @@ def test_genesis_sem_anterior_continua_primeira_captura():
 
 
 def test_falha_de_decifragem_nao_vira_sem_chave():
-    """REPROVA o codigo anterior: o pacote corrompido passava calado."""
+    """FAILS on the previous code: the corrupted package passed silently."""
     reg = {"digest": "d1", "previous_digest": C.GENESIS}
     falha = C.conferir_na_ingestao(reg, None, None, falha_decifragem=True)
     assert falha["conteudo"] == "falha ao decifrar"
@@ -166,7 +165,7 @@ def test_falha_de_decifragem_nao_vira_sem_chave():
 
 
 def test_troca_de_chave_escondida_atras_de_registro_sem_impressao():
-    """REPROVA o codigo anterior, que so comparava i com i-1."""
+    """FAILS on the previous code, which only compared i with i-1."""
     regs = [{"digest": "a", "previous_digest": C.GENESIS,
              "agent_key_fingerprint": "K1"},
             {"digest": "b", "previous_digest": "a"},
@@ -179,7 +178,7 @@ def test_troca_de_chave_escondida_atras_de_registro_sem_impressao():
 
 
 # ------------------------------------------------------------------------------
-# SERVIDOR: ENTRADAS (auditoria AUD-042, AUD-031, SEC-005)
+# SERVER: INPUTS (audit AUD-042, AUD-031, SEC-005)
 # ------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def srv():
@@ -188,7 +187,7 @@ def srv():
 
 
 def test_id_com_quebra_de_linha_final_e_recusado(srv):
-    """REPROVA o padrao com $: 'abc' seguido de quebra passava."""
+    """FAILS on the pattern with $: 'abc' followed by a newline passed."""
     assert srv.id_valido("abc-123")
     assert not srv.id_valido("abc\n")
     assert not srv.id_valido("<script>")
@@ -223,7 +222,7 @@ def test_descompressao_com_teto():
 
 
 # ------------------------------------------------------------------------------
-# SERVIDOR: CABECALHOS, TLS E ARQUIVO TEMPORARIO (SEC-007, AUD-004B, AUD-043)
+# SERVER: HEADERS, TLS AND TEMPORARY FILE (SEC-007, AUD-004B, AUD-043)
 # ------------------------------------------------------------------------------
 def test_toda_resposta_leva_os_cabecalhos_de_seguranca(srv):
     h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
@@ -239,7 +238,7 @@ def test_toda_resposta_leva_os_cabecalhos_de_seguranca(srv):
 
 
 def test_avisos_do_zap_corrigidos(srv):
-    """F-461: Server sem versao, cache completo, Permissions-Policy e COEP/COOP/CORP."""
+    """F-461: Server without version, full cache, Permissions-Policy and COEP/COOP/CORP."""
     h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
     h.request_version = "HTTP/1.1"
     h._headers_buffer = []
@@ -269,12 +268,11 @@ def test_certificado_autoassinado_traz_ip(tmp_path):
     cert, chave = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
     assert ensure_self_signed_cert(cert, chave)
     from cryptography.hazmat.backends import default_backend
-    # default_backend: o cryptography do SLE 15 (anterior ao 3.1) exige o
-    # argumento (AUD-062).
+    # default_backend: the SLE 15 cryptography (older than 3.1) requires the argument (AUD-062).
     c = x509.load_pem_x509_certificate(io.open(cert, "rb").read(),
                                        default_backend())
     san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName)
-    # Desde AUD-102 o SAN traz tambem ::1 e os enderecos da maquina.
+    # Since AUD-102 the SAN also carries ::1 and the machine addresses.
     assert "127.0.0.1" in [str(i) for i in san.value.get_values_for_type(x509.IPAddress)]
     if os.name == "posix":
         assert (os.stat(chave).st_mode & 0o777) == 0o600
@@ -314,13 +312,13 @@ class _BancoDoLaudo(object):
         return None
 
     def get_custody_of(self, i):
-        # Custodia da captura no relatorio (C-160), chamada desde 2026-11-23.
+        # Capture custody in the report (C-160), called since 2026-11-23.
         return None, None
 
 
 def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
                                                           monkeypatch):
-    """REPROVA o codigo anterior: o arquivo ficava no temporario."""
+    """FAILS on the previous code: the file stayed in the temporary folder."""
     import tempfile
 
     class _Ctl(object):
@@ -342,7 +340,7 @@ def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
 
 
 # ------------------------------------------------------------------------------
-# SERVIDOR: /diff SO COM CAPTURAS DO AGENTE DA URL (SEC-003B)
+# SERVER: /diff ONLY WITH CAPTURES OF THE AGENT IN THE URL (SEC-003B)
 # ------------------------------------------------------------------------------
 def test_diff_recusa_captura_de_outro_agente(srv):
     respostas = []
@@ -365,7 +363,7 @@ def test_diff_recusa_captura_de_outro_agente(srv):
     h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
     h._set_headers = lambda status=200, content_type="text/html": \
         respostas.append(status)
-    # Revisto em 2026-11-24 (F-063): o erro e pagina na moldura das telas.
+    # Revised on 2026-11-24 (F-063): the error is a page inside the screen frame.
     h._responde_erro = lambda status, texto, cabecalhos=None: respostas.append(status)
     h.wfile = io.BytesIO()
     h.path = "/diff/ag-1?a=1&b=99"
@@ -374,18 +372,18 @@ def test_diff_recusa_captura_de_outro_agente(srv):
 
 
 # ------------------------------------------------------------------------------
-# FILA DE COMANDOS (auditoria AUD-044)
+# COMMAND QUEUE (audit AUD-044)
 # ------------------------------------------------------------------------------
 def test_resultado_so_fecha_comando_entregue(tmp_path):
     from src.core import commands as K
     fila = K.CommandQueue(str(tmp_path / "c.db"))
     cid = fila.enqueue("ag", "collect", requested_by="dashboard")
     cid = cid if isinstance(cid, int) else cid.get("id", cid)
-    # PENDING (nunca entregue) nao aceita resultado.
+    # PENDING (never delivered) does not accept a result.
     assert fila.report(cid, True, "x", agent_uuid="ag") is False
     fila.take_for("ag")
     assert fila.report(cid, True, "ok", agent_uuid="ag") is True
-    # DONE nao e reescrito por um segundo desfecho.
+    # DONE is not rewritten by a second outcome.
     assert fila.report(cid, False, "tarde", agent_uuid="ag") is False
     conn = sqlite3.connect(str(tmp_path / "c.db"))
     status, resultado = conn.execute(
@@ -437,9 +435,9 @@ def test_redirecionamento_do_webhook_e_recusado():
 
 
 # ------------------------------------------------------------------------------
-# AGENTE: CENARIO, PROCESSOS OCULTOS, MEMORIA, AQUISICAO
+# AGENT: SCENARIO, HIDDEN PROCESSES, MEMORY, ACQUISITION
 # ------------------------------------------------------------------------------
-# Padrao 90 s desde 2026-11-23 (decisao de projeto); antes era 300 s.
+# Default 90 s since 2026-11-23 (project decision); before it was 300 s.
 @pytest.mark.parametrize("valor, esperado", [
     (None, 90), ("", 90), ("abc", 90), ("5", 30), ("600", 600),
     ("999999", 3600), (120, 120),
@@ -468,7 +466,7 @@ def test_thread_divergente_uma_vez_so_nao_e_acusada(monkeypatch):
         if pid == 10:
             return (3, 2)                       # diverge sempre
         if pid == 20 and leituras["n"] <= 3:
-            return (5, 4)                       # so na primeira rodada
+            return (5, 4)  # only on the first run
         return None
     monkeypatch.setattr(hidden, "_pids_listados", lambda: {10, 20, 30})
     monkeypatch.setattr(hidden, "_divergencia_de_threads", divergencia)
@@ -476,7 +474,7 @@ def test_thread_divergente_uma_vez_so_nao_e_acusada(monkeypatch):
 
 
 def test_binario_trocado_por_cima_e_dito_substituido(monkeypatch):
-    """REPROVA o codigo anterior: '(deleted)' devolvia replaced=False."""
+    """FAILS on the previous code: '(deleted)' returned replaced=False."""
     from src.collectors import memory_forensics as M
 
     class _St(object):
@@ -536,7 +534,7 @@ def test_yaml_que_nao_e_mapeamento_e_recusado(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# RELATORIO E TELAS (auditoria SEC-002, AUD-046)
+# REPORT AND SCREENS (audit SEC-002, AUD-046)
 # ------------------------------------------------------------------------------
 def test_disco_e_contexto_do_host_saem_escapados():
     from src.exporters import html_report as H
@@ -575,7 +573,7 @@ def test_calendario_anterior_traz_so_as_capturas_pedidas(tmp_path):
 
 
 def test_toda_tecnica_citada_no_codigo_tem_verbete():
-    """Toda Txxxx citada em src/ (achado, texto ou comentario) existe no catalogo."""
+    """Every Txxxx cited in src/ (finding, text or comment) exists in the catalogue."""
     from src.core.attack import TECHNIQUES
     citadas = set()
     for base, _d, nomes in os.walk(os.path.join(RAIZ, "src")):
@@ -589,10 +587,11 @@ def test_toda_tecnica_citada_no_codigo_tem_verbete():
 def test_duas_rodadas_de_cenario_no_mesmo_segundo_tem_logs_distintos(tmp_path,
                                                                      monkeypatch):
     """
-    Defeito do proprio lote, achado pela suite na .161 em 2026-11-23: com nome
-    instante+pid e O_EXCL, a segunda rodada no mesmo segundo era abortada.
-    Revisto (AUD-062): exercita o DaemonController, com o relogio parado no
-    mesmo segundo, e nao o mkstemp da biblioteca padrao.
+    Defect of the lot itself, found by the suite on .161 on 2026-11-23: with an instant+pid name and O_EXCL, the
+    second run
+    in the same second was aborted. Revised (AUD-062): exercises the DaemonController, with the clock stopped in the
+    same
+    second, and not the standard library mkstemp.
     """
     import subprocess
     import threading

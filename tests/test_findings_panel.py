@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_findings_panel.py
-# DESCRIPTION: Testa a aba Findings do relatorio: ordenacao por gravidade,
-#              exibicao da origem (source) e da tecnica ATT&CK, evidencia
-#              anexada, escaping e a escala unica de severidade compartilhada
-#              com a arvore de processos.
+# DESCRIPTION: Tests the Findings tab of the report: ordering by severity, display of the source and of the ATT&CK
+# technique, attached evidence, escaping and the single severity scale shared with the process tree.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -16,46 +14,47 @@ from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
 
 
 def _finding(**kw):
-    """Cria um Finding serializado, como viaja no payload da captura."""
+    """Creates a serialized Finding, as it travels in the capture payload."""
     base = dict(title="t", severity=SEV_HIGH, source=SRC_PERSISTENCE)
     base.update(kw)
     return Finding(**base).to_dict()
 
 
 # ------------------------------------------------------------------------------
-# Escala unica de severidade
+# Single severity scale
 # ------------------------------------------------------------------------------
 def test_severity_uses_the_shared_scale():
     """
-    A arvore usa os mesmos rotulos do Finding, nao uma escala paralela.
+    The tree uses the same labels as the Finding, not a parallel scale.
 
-    Os valores mudaram porque o criterio mudou: nao e mais a faixa em que o
-    numero cai, e sim o sinal que cada bit declara (src/core/risk.py).
+    The values changed because the criterion changed: it is no longer the range where the number falls, but the signal
+    each
+    bit declares (src/core/risk.py).
     """
     assert _severity_label(8 + 2) == SEV_CRITICAL   # apagado + /dev/shm
     assert _severity_label(8) == SEV_HIGH           # binario apagado
-    assert _severity_label(1) == SEV_MEDIUM         # biblioteca nao confiavel
-    assert _severity_label(4) == SEV_LOW            # ferramenta de rede
+    assert _severity_label(1) == SEV_MEDIUM  # untrusted library
+    assert _severity_label(4) == SEV_LOW  # network tool
     assert _severity_label(0) is None
 
 
 def test_every_severity_has_a_color():
-    """Toda severidade da escala tem cor definida (consistencia visual)."""
+    """Every severity of the scale has a defined color (visual consistency)."""
     for sev in (SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL):
         assert sev in SEVERITY_COLORS
 
 
 # ------------------------------------------------------------------------------
-# Painel
+# Panel
 # ------------------------------------------------------------------------------
 def test_empty_findings_render_a_message_not_a_crash():
-    """Captura sem achados nao quebra o relatorio."""
+    """A capture without findings does not break the report."""
     html = render_findings_panel([])
     assert "fnd-empty" in html
 
 
 def test_most_severe_finding_comes_first():
-    """A lista e ranqueada: o analista ve o pior primeiro."""
+    """The list is ranked: the analyst sees the worst first."""
     items = [
         _finding(title="baixo", severity=SEV_LOW),
         _finding(title="critico", severity=SEV_CRITICAL),
@@ -66,22 +65,20 @@ def test_most_severe_finding_comes_first():
 
 
 def test_source_is_visible_in_the_panel():
-    """
-    Requisito do Mario: tem que ficar claro O QUE coletou a informacao.
-    """
+    """Requirement: it must be clear WHAT collected the information."""
     html = render_findings_panel([_finding(source="persistence")])
     assert "fnd-src" in html
     assert "persistence" in html
 
 
 def test_attack_technique_is_shown():
-    """A tecnica MITRE ATT&CK aparece no achado."""
+    """The MITRE ATT&CK technique appears in the finding."""
     html = render_findings_panel([_finding(technique="T1543.002")])
     assert "T1543.002" in html
 
 
 def test_evidence_and_recommendation_are_rendered():
-    """A evidencia bruta e a acao recomendada acompanham o achado."""
+    """The raw evidence and the recommended action go with the finding."""
     html = render_findings_panel([_finding(
         evidence={"reference": "/tmp/implant.sh"},
         recommendation="Inspect the referenced binary.")])
@@ -90,7 +87,7 @@ def test_evidence_and_recommendation_are_rendered():
 
 
 def test_summary_counts_by_severity():
-    """O resumo mostra a contagem por severidade."""
+    """The summary shows the count per severity."""
     items = [_finding(severity=SEV_CRITICAL, target="a"),
              _finding(severity=SEV_CRITICAL, target="b"),
              _finding(severity=SEV_LOW, target="c")]
@@ -100,9 +97,7 @@ def test_summary_counts_by_severity():
 
 
 def test_findings_panel_escapes_host_controlled_data():
-    """
-    Caminhos e evidencias vem do host analisado: nao podem injetar marcacao.
-    """
+    """Paths and evidence come from the analyzed host: they must not inject markup."""
     html = render_findings_panel([_finding(
         title='evil"><img src=x onerror=alert(1)>',
         target="/tmp/<script>",
@@ -113,12 +108,12 @@ def test_findings_panel_escapes_host_controlled_data():
 
 
 def test_long_evidence_is_truncated():
-    """Evidencia gigante e truncada para nao inflar o laudo."""
+    """Huge evidence is truncated so as not to inflate the report."""
     html = render_findings_panel([_finding(evidence={"content": "A" * 5000})])
     assert "[truncated]" in html
 
 
 def test_item_carries_severity_for_filtering():
-    """Cada achado expoe a severidade para o filtro da interface."""
+    """Each finding exposes the severity for the interface filter."""
     html = render_findings_panel([_finding(severity=SEV_HIGH)])
     assert 'data-sev="High"' in html

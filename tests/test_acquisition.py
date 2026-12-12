@@ -1,23 +1,19 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_acquisition.py
-# DESCRIPTION: Guarda a aquisicao dirigida (C-043) e a fronteira da D-032.
+# DESCRIPTION: Guards directed acquisition (C-043) and the D-032 boundary.
 #
-# WHY:         Este modulo e o unico do projeto que ESCREVE no host inspecionado.
-#              Duas coisas precisam ser inviolaveis, e cada uma protege contra um
-#              acidente diferente:
+# WHY: This module is the only one in the project that WRITES on the inspected host. Two things must be inviolable, and
+# each protects against a different accident:
 #
-#              1. Desligada por padrao. Um agente ja implantado nao pode comecar a
-#                 gravar no host medido so porque a ferramenta foi atualizada.
-#              2. Os tetos valem sempre. A D-032 diz que se coleta o suficiente
-#                 para IDENTIFICAR e DIRECIONAR, nunca a massa. Um teto que
-#                 escapa transforma o agente em coletor de massa, que e
-#                 exatamente o que a decisao proibe.
+# 1. Off by default. An agent already deployed must not start writing on the measured host just because the tool was
+# updated.
+# 2. The caps always apply. D-032 says we collect enough to IDENTIFY and DIRECT, never the bulk. A cap that leaks turns
+# the agent into a bulk collector, which is exactly what the decision forbids.
 #
-#              E a terceira, que e de honestidade e nao de recurso: todo teto
-#              atingido tem que aparecer no resultado. Recorte truncado em
-#              silencio e lido como artefato inteiro, e um sha256 do recorte
-#              exibido como se fosse do objeto identifica a coisa errada.
+# And the third, which is about honesty and not resources: every cap reached must show in the result. A silently
+# truncated excerpt is read as the whole artifact, and a sha256 of the excerpt shown as if it were the object's
+# identifies the wrong thing.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,7 +31,7 @@ from src.core.findings import CUSTODY_NONE, CUSTODY_HASH, CUSTODY_FULL
 
 
 def _cfg(**kwargs):
-    """Configuracao com aquisicao LIGADA e os tetos que o teste quiser."""
+    """Configuration with acquisition ON and the caps the test wants."""
     valores = {"enabled": True}
     valores.update(kwargs)
     return {"forensics": {"acquisition": valores}}
@@ -53,9 +49,9 @@ def _arquivo(tmpdir, nome, conteudo):
 # ------------------------------------------------------------------------------
 def test_desligada_por_padrao_sem_nenhuma_configuracao():
     """
-    Sem configuracao nenhuma, nada e adquirido. Este teste existe para que
-    ninguem inverta o padrao "por conveniencia": ligar a aquisicao faz o agente
-    escrever no host que ele mede, e essa e uma decisao de quem opera.
+    Without any configuration, nothing is acquired. This test exists so that nobody flips the default "for
+    convenience":
+    turning acquisition on makes the agent write on the host it measures, and that is the operator's decision.
     """
     assert PADRAO["enabled"] is False
     assert Acquirer(None).enabled is False
@@ -64,9 +60,9 @@ def test_desligada_por_padrao_sem_nenhuma_configuracao():
 
 def test_desligada_devolve_o_motivo_em_vez_de_ficar_calada(tmpdir):
     """
-    D-020: "nao foi coletado" e uma resposta diferente de "nada havia", e o laudo
-    precisa poder dizer qual das duas e. Devolver None faria as duas virarem a
-    mesma coisa na tela.
+    D-020: "not collected" is a different answer from "there was nothing", and the report must be able to say which of
+    the
+    two it is. Returning None would make both look the same on screen.
     """
     alvo = _arquivo(tmpdir, "amostra.bin", b"conteudo")
     resultado = Acquirer({}).acquire_file(alvo)
@@ -76,13 +72,12 @@ def test_desligada_devolve_o_motivo_em_vez_de_ficar_calada(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# O QUE SE PRESERVA: HASH DO INTEIRO, METADADO, RECORTE
+# WHAT IS PRESERVED: HASH OF THE WHOLE, METADATA, EXCERPT
 # ------------------------------------------------------------------------------
 def test_hash_cobre_o_objeto_inteiro_mesmo_com_recorte_pequeno(tmpdir):
     """
-    O ponto central da D-032. O recorte e pequeno de proposito, mas o HASH e do
-    objeto inteiro: e ele que identifica a amostra depois, quando o arquivo ja
-    nao existir no host. Um hash so do recorte identificaria o recorte.
+    The core of D-032. The excerpt is small on purpose, but the HASH is of the whole object: it is what identifies the
+    sample later, when the file no longer exists on the host. A hash of only the excerpt would identify the excerpt.
     """
     conteudo = b"\x7fELF" + os.urandom(50000)
     alvo = _arquivo(tmpdir, "grande.bin", conteudo)
@@ -98,9 +93,10 @@ def test_hash_cobre_o_objeto_inteiro_mesmo_com_recorte_pequeno(tmpdir):
 
 def test_objeto_grande_demais_tem_hash_do_recorte_e_diz_isso(tmpdir):
     """
-    Acima do teto de hash a leitura para, porque varrer um objeto enorme no host
-    medido custa I/O que ninguem pediu. O que NAO pode acontecer e o resultado
-    parecer igual ao caso anterior: o escopo muda, e o laudo mostra a diferenca.
+    Above the hash cap the read stops, because scanning a huge object on the measured host costs I/O nobody asked for.
+    What
+    must NOT happen is the result looking the same as the previous case: the scope changes, and the report shows the
+    difference.
     """
     conteudo = os.urandom(20000)
     alvo = _arquivo(tmpdir, "enorme.bin", conteudo)
@@ -122,12 +118,13 @@ def test_metadados_do_arquivo_acompanham_a_aquisicao(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# COPIA INTEGRAL: SO PARA ARTEFATO PEQUENO
+# FULL COPY: ONLY FOR SMALL ARTIFACTS
 # ------------------------------------------------------------------------------
 def test_artefato_pequeno_vira_copia_integral(tmpdir):
     """
-    O caso CUSTODY_FULL da D-032: cabe inteiro no teto, entao o perito recebe a
-    amostra e nao precisa voltar a um host que pode ja nao existir.
+    The CUSTODY_FULL case of D-032: it fits whole within the cap, so the examiner receives the sample and does not
+    need to
+    go back to a host that may no longer exist.
     """
     alvo = _arquivo(tmpdir, "pequeno.bin", b"amostra pequena")
     destino = os.path.join(str(tmpdir), "acq")
@@ -141,7 +138,7 @@ def test_artefato_pequeno_vira_copia_integral(tmpdir):
 
 
 def test_artefato_grande_nao_e_copiado_e_para_no_hash(tmpdir):
-    """A fronteira em uma linha: acima do teto, identifica-se sem transportar."""
+    """The boundary in one line: above the cap, identify without transporting."""
     alvo = _arquivo(tmpdir, "grande.bin", b"y" * 5000)
     a = Acquirer(_cfg(dir=os.path.join(str(tmpdir), "acq"), copy_max_bytes=100))
 
@@ -152,9 +149,9 @@ def test_artefato_grande_nao_e_copiado_e_para_no_hash(tmpdir):
 
 def test_o_nome_da_copia_carrega_o_hash(tmpdir):
     """
-    Dois arquivos de mesmo nome vindos de hosts ou caminhos diferentes nao podem
-    se sobrescrever no diretorio de aquisicao. O prefixo de hash resolve isso e,
-    de quebra, torna o nome do arquivo verificavel.
+    Two files with the same name from different hosts or paths must not overwrite each other in the acquisition
+    directory.
+    The hash prefix solves that and, as a bonus, makes the file name verifiable.
     """
     alvo = _arquivo(tmpdir, "igual.bin", b"conteudo A")
     a = Acquirer(_cfg(dir=os.path.join(str(tmpdir), "acq")))
@@ -163,12 +160,13 @@ def test_o_nome_da_copia_carrega_o_hash(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# ORCAMENTO DA CAPTURA
+# CAPTURE BUDGET
 # ------------------------------------------------------------------------------
 def test_orcamento_da_captura_e_respeitado(tmpdir):
     """
-    Sem teto por captura, um host com 200 achados adquire 200 vezes o teto
-    individual e o teto individual deixa de significar qualquer coisa.
+    Without a per-capture cap, a host with 200 findings acquires 200 times the individual cap, and the individual cap
+    stops
+    meaning anything.
     """
     a = Acquirer(_cfg(dir=os.path.join(str(tmpdir), "acq"),
                       excerpt_bytes=1024, capture_max_bytes=2048,
@@ -179,16 +177,16 @@ def test_orcamento_da_captura_e_respeitado(tmpdir):
     adquiridos = [r for r in resultados if r.get("acquired")]
     recusados = [r for r in resultados if not r.get("acquired")]
 
-    assert adquiridos, "o orcamento nao pode zerar antes da primeira aquisicao"
-    assert recusados, "o orcamento tem que parar em algum ponto"
+    assert adquiridos, 'the budget must not run out before the first acquisition'
+    assert recusados, 'the budget has to stop somewhere'
     assert all(r["reason"] == SEM_ORCAMENTO for r in recusados)
 
 
 def test_o_orcamento_e_por_captura_e_nao_perpetuo(tmpdir):
     """
-    Um Acquirer por captura. Se o objeto fosse de vida longa, o gasto se
-    acumularia entre capturas e a aquisicao se desligaria sozinha depois de
-    algumas horas, sem avisar -- que e a falha do agente que emudece (D-015).
+    One Acquirer per capture. If the object were long-lived, spending would accumulate across captures and acquisition
+    would turn itself off after a few hours, without warning, which is the failure of the agent that goes silent
+    (D-015).
     """
     cfg = _cfg(dir=os.path.join(str(tmpdir), "acq"), excerpt_bytes=1024,
                capture_max_bytes=1024, copy_max_bytes=0)
@@ -198,18 +196,18 @@ def test_o_orcamento_e_por_captura_e_nao_perpetuo(tmpdir):
     primeiro.acquire_file(alvo)
     assert primeiro.acquire_file(alvo)["acquired"] is False
 
-    # Captura seguinte: instancia nova, orcamento cheio de novo.
+    # Next capture: new instance, full budget again.
     assert Acquirer(cfg).acquire_file(alvo)["acquired"] is True
 
 
 # ------------------------------------------------------------------------------
-# O QUE NAO DA PARA LER
+# WHAT CANNOT BE READ
 # ------------------------------------------------------------------------------
 def test_arquivo_inexistente_diz_que_nao_conseguiu_ler(tmpdir):
     """
-    Um arquivo que sumiu entre a deteccao e a aquisicao e o caso NORMAL numa
-    ferramenta forense: o atacante apaga. Isso nao pode virar excecao subindo
-    para o laco de coleta, nem sumir sem explicacao no laudo.
+    A file that vanished between detection and acquisition is the NORMAL case in a forensic tool: the attacker
+    deletes.
+    That must not become an exception rising to the collection loop, nor vanish unexplained from the report.
     """
     a = Acquirer(_cfg(dir=os.path.join(str(tmpdir), "acq")))
     r = a.acquire_file(os.path.join(str(tmpdir), "nunca-existiu.bin"))
@@ -228,10 +226,9 @@ def test_regiao_de_memoria_invalida_nao_explode(tmpdir):
                     reason="exige /proc (Linux)")
 def test_regiao_de_memoria_do_proprio_processo_e_lida():
     """
-    Prova em memoria de verdade, sem depender de um processo alvo: le uma regiao
-    do proprio processo de teste. O que se afere e a mecanica (seek, leitura,
-    hash, recorte, tetos), que e a mesma usada sobre a regiao W+X de um
-    processo suspeito.
+    Proof on actual memory, without depending on a target process: reads a region of the test process itself. What is
+    measured is the mechanics (seek, read, hash, excerpt, caps), the same used on the W+X region of a suspicious
+    process.
     """
     candidatas = []
     with io.open("/proc/self/maps", "r") as fh:
@@ -241,19 +238,19 @@ def test_regiao_de_memoria_do_proprio_processo_e_lida():
                 candidatas.append(partes[0])
     assert candidatas, "nenhuma regiao legivel encontrada"
 
-    # Teto de hash baixo de proposito: o teste afere a MECANICA, e a regiao
-    # sorteada pode ser grande. Varrer megabytes aqui so deixaria a suite lenta.
+    # Hash cap low on purpose: the test measures the MECHANICS, and the chosen region may be large. Scanning megabytes
+    # here
+    # would only make the suite slow.
     a = Acquirer(_cfg(dir="/tmp/sys-inspector-test-acq", excerpt_bytes=256,
                       hash_max_bytes=65536, capture_max_bytes=1024 * 1024))
 
-    # Percorre ate uma dar certo, em vez de exigir a PRIMEIRA.
+    # Walks until one succeeds, instead of requiring the FIRST.
     #
-    # Achado ao rodar isto na VM: nem toda regiao marcada como legivel em
-    # /proc/PID/maps pode ser lida por /proc/PID/mem. As primeiras entradas (o
-    # mapeamento do proprio executavel) devolvem EIO no kernel 6.4. Isso nao e
-    # defeito do modulo, e uma propriedade da interface -- e e justamente por
-    # isso que o modulo trata falha de leitura como "nao consegui ler", com o
-    # motivo declarado, em vez de deixar a excecao subir.
+    # Found when running this on the VM: not every region marked readable in /proc/PID/maps can be read through
+    # /proc/PID/mem. The first entries (the mapping of the executable itself) return EIO on kernel 6.4. That is not a
+    # module
+    # defect, it is a property of the interface, and that is exactly why the module treats a read failure as "could not
+    # read", with the reason stated, instead of letting the exception rise.
     lido = None
     for regiao in candidatas:
         inicio, fim = regiao.split("-")
@@ -262,7 +259,7 @@ def test_regiao_de_memoria_do_proprio_processo_e_lida():
             lido = (regiao, r)
             break
 
-    assert lido, "nenhuma das regioes legiveis pode ser adquirida"
+    assert lido, 'none of the readable regions could be acquired'
     regiao, r = lido
     assert r["excerpt_bytes"] > 0
     assert r["sha256"]
@@ -273,38 +270,35 @@ def test_regiao_de_memoria_do_proprio_processo_e_lida():
                     reason="exige /proc (Linux)")
 def test_regiao_ilegivel_devolve_o_motivo_em_vez_de_excecao():
     """
-    A outra metade do achado acima. Uma regiao que consta como legivel e nao
-    pode ser lida e caso REAL e frequente; ela nao pode derrubar a captura nem
-    sumir sem explicacao do laudo.
+    The other half of the finding above. A region listed as readable that cannot be read is a frequent case; it must
+    not
+    break the capture nor vanish unexplained from the report.
     """
     a = Acquirer(_cfg(dir="/tmp/sys-inspector-test-acq"))
-    # Endereco alto e certamente nao mapeado.
+    # High address, certainly unmapped.
     r = a.acquire_memory_region(os.getpid(), "7ffffffff000", "7ffffffff100")
     assert r["acquired"] is False
     assert r["reason"] == ILEGIVEL
 
 
 # ------------------------------------------------------------------------------
-# GUARDA DE TIPO: O FIFO QUE DESLIGA O AGENTE
+# TYPE GUARD: THE FIFO THAT TURNS THE AGENT OFF
 # ------------------------------------------------------------------------------
-# Achado em revisao, 2026-08-19. Nao e um caso de borda: o caminho que chega a
-# acquire_file vem, em TODOS os chamadores, de conteudo escrito pelo atacante --
-# /etc/ld.so.preload no coletor de rootkit, e /proc/PID/maps na forense de
-# memoria. Um `mkfifo /tmp/x` mais uma linha no ld.so.preload penduravam o
-# agente para sempre no meio da captura: ele parava de coletar e de entregar,
-# sem morrer. E o agente que emudece da D-015, causado pelo proprio detector.
+# Found in review, 2026-08-19. Not an edge case: the path that reaches acquire_file comes, in ALL callers, from content
+# written by the attacker: /etc/ld.so.preload in the rootkit collector, and /proc/PID/maps in memory forensics. A
+# `mkfifo /tmp/x` plus one line in ld.so.preload hung the agent forever in the middle of the capture: it stopped
+# collecting and delivering, without dying. That is the silent agent of D-015, caused by the detector itself.
 # ------------------------------------------------------------------------------
 LINUX = hasattr(os, "mkfifo")
 
 
 def _com_prazo(segundos, funcao, *args, **kwargs):
     """
-    Roda `funcao` numa thread e cobra que ela TERMINE dentro do prazo.
+    Runs `funcao` in a thread and requires it to FINISH within the deadline.
 
-    Existe porque o defeito que estes testes guardam nao levanta excecao nem
-    devolve valor errado: ele simplesmente NAO VOLTA. Sem prazo, um teste que
-    trava e indistinguivel de um teste lento, e a suite inteira pendura em vez
-    de acusar.
+    Exists because the defect these tests guard neither raises nor returns a wrong value: it simply NEVER RETURNS.
+    Without
+    a deadline, a hanging test is indistinguishable from a slow one, and the whole suite hangs instead of reporting.
     """
     resultado = {}
 
@@ -315,7 +309,7 @@ def _com_prazo(segundos, funcao, *args, **kwargs):
             resultado["erro"] = exc
 
     t = threading.Thread(target=alvo)
-    t.daemon = True                          # nao segura o interpretador
+    t.daemon = True  # does not hold the interpreter
     t.start()
     t.join(segundos)
     assert not t.is_alive(), (
@@ -329,9 +323,8 @@ def _com_prazo(segundos, funcao, *args, **kwargs):
 @pytest.mark.skipif(not LINUX, reason="os.mkfifo nao existe no Windows")
 def test_fifo_no_lugar_do_artefato_nao_pendura_o_agente(tmpdir):
     """
-    O teste central do defeito. Um FIFO SEM ESCRITOR faz open() bloquear
-    indefinidamente; aqui se cobra que a aquisicao volte, e volte dizendo o
-    motivo certo.
+    The central test of the defect. A FIFO WITHOUT A WRITER makes open() block indefinitely; here the acquisition must
+    return, and return with the right reason.
     """
     fifo = os.path.join(str(tmpdir), "armadilha.so")
     os.mkfifo(fifo)
@@ -347,9 +340,9 @@ def test_fifo_no_lugar_do_artefato_nao_pendura_o_agente(tmpdir):
 @pytest.mark.skipif(not LINUX, reason="os.mkfifo nao existe no Windows")
 def test_o_motivo_do_fifo_nao_se_confunde_com_falha_de_leitura(tmpdir):
     """
-    D-020 aplicada ao campo `reason`: "nao e arquivo comum" diz que NAO HAVIA
-    amostra a preservar; "nao consegui ler" diz que havia e a leitura falhou.
-    Reaproveitar ILEGIVEL faria o laudo confundir as duas.
+    D-020 applied to the `reason` field: "not a regular file" says there was NO sample to preserve; "could not read"
+    says
+    there was one and the read failed. Reusing ILEGIVEL would make the report confuse the two.
     """
     fifo = os.path.join(str(tmpdir), "f.so")
     os.mkfifo(fifo)
@@ -363,7 +356,7 @@ def test_o_motivo_do_fifo_nao_se_confunde_com_falha_de_leitura(tmpdir):
 
 
 def test_diretorio_no_lugar_do_artefato_e_recusado(tmpdir):
-    """Diretorio existe e nao e amostra. Vale nas duas plataformas."""
+    """A directory exists and is not a sample. Holds on both platforms."""
     a = Acquirer(_cfg(dir=os.path.join(str(tmpdir), "acq")))
     r = a.acquire_file(str(tmpdir))
     assert r["acquired"] is False
@@ -374,9 +367,8 @@ def test_diretorio_no_lugar_do_artefato_e_recusado(tmpdir):
                     reason="exige /dev/null (Linux)")
 def test_dispositivo_no_lugar_do_artefato_e_recusado():
     """
-    /dev/null e legivel e devolveria hash de conteudo vazio, que entraria no
-    laudo como se fosse a amostra. Recusar e mais honesto do que preservar
-    nada e chamar de custodia.
+    /dev/null is readable and would return the hash of empty content, which would enter the report as if it were the
+    sample. Refusing is more honest than preserving nothing and calling it custody.
     """
     a = Acquirer(_cfg(dir="/tmp/sys-inspector-test-acq"))
     r = a.acquire_file("/dev/null")
@@ -387,9 +379,9 @@ def test_dispositivo_no_lugar_do_artefato_e_recusado():
 @pytest.mark.skipif(not LINUX, reason="os.mkfifo nao existe no Windows")
 def test_fifo_pelo_caminho_do_coletor_de_rootkit(tmpdir):
     """
-    Prova a cadeia INTEIRA, e nao so a funcao isolada: o coletor de rootkit le
-    /etc/ld.so.preload, e o conteudo desse arquivo e escrito pelo atacante. Com
-    a arvore sintetica apontando para um FIFO, collect_rootkit tem que terminar.
+    Proves the WHOLE chain, not just the isolated function: the rootkit collector reads /etc/ld.so.preload, and that
+    file's
+    content is written by the attacker. With the synthetic tree pointing to a FIFO, collect_rootkit must finish.
     """
     from src.collectors.rootkit import collect_rootkit
 
@@ -414,13 +406,10 @@ def test_fifo_pelo_caminho_do_coletor_de_rootkit(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# REGRESSAO: ARQUIVO COMUM NAO PODE TER MUDADO NADA
+# REGRESSION: A REGULAR FILE MUST NOT HAVE CHANGED AT ALL
 # ------------------------------------------------------------------------------
 def test_arquivo_comum_continua_adquirindo_exatamente_igual(tmpdir):
-    """
-    A guarda nao pode ter custado nada ao caso normal: mesmo hash, mesmo
-    escopo, mesmo recorte, mesma copia.
-    """
+    """The guard must have cost the normal case nothing: same hash, same scope, same excerpt, same copy."""
     conteudo = b"\x7fELF" + os.urandom(3000)
     alvo = _arquivo(tmpdir, "amostra.bin", conteudo)
     a = Acquirer(_cfg(dir=os.path.join(str(tmpdir), "acq"), excerpt_bytes=256,

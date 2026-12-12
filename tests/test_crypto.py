@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_crypto.py
-# DESCRIPTION: Testa o roundtrip de criptografia hibrida (RSA + AES-GCM):
-#              provisiona um par de chaves, cifra um payload e confere que a
-#              descriptografia recupera o dado original.
+# DESCRIPTION: Tests the hybrid encryption round trip (RSA + AES-GCM): provisions a key pair, encrypts a payload and
+#              checks
+# that decryption recovers the original data.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -16,7 +16,7 @@ from src.core.crypto import (ensure_crypto_environment, load_public_key,
 
 
 def test_encrypt_decrypt_roundtrip():
-    """encrypt_data seguido de decrypt_data recupera o payload original."""
+    """encrypt_data followed by decrypt_data recovers the original payload."""
     d = tempfile.mkdtemp()
     pub_path = os.path.join(d, "public_key.pem")
     priv_path = os.path.join(d, "private_key.pem")
@@ -30,7 +30,7 @@ def test_encrypt_decrypt_roundtrip():
     }
 
     bundle = encrypt_data(payload, load_public_key(pub_path))
-    # O bundle cifrado nao pode ser igual ao payload em claro.
+    # The encrypted bundle must not equal the clear-text payload.
     assert bundle != payload
 
     recovered = decrypt_data(bundle, load_private_key(priv_path))
@@ -38,7 +38,7 @@ def test_encrypt_decrypt_roundtrip():
 
 
 def test_wrong_key_does_not_recover_payload():
-    """Uma chave privada diferente nao recupera o payload (integridade)."""
+    """A different private key does not recover the payload (integrity)."""
     d1 = tempfile.mkdtemp()
     d2 = tempfile.mkdtemp()
     ensure_crypto_environment(os.path.join(d1, "public_key.pem"),
@@ -49,5 +49,5 @@ def test_wrong_key_does_not_recover_payload():
     bundle = encrypt_data({"secret": "x"},
                           load_public_key(os.path.join(d1, "public_key.pem")))
     wrong = load_private_key(os.path.join(d2, "private_key.pem"))
-    # Chave errada nao deve reproduzir o dado original (retorna None ou difere).
+    # A wrong key must not reproduce the original data (returns None or differs).
     assert decrypt_data(bundle, wrong) != {"secret": "x"}

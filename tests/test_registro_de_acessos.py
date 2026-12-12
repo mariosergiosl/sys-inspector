@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_registro_de_acessos.py
-# DESCRIPTION: Registro de quem acessou a evidencia (C-184, 2026-11-30): cada
-#              decifragem de captura no servidor grava instante, usuario,
-#              origem, rota e acao, em linhas encadeadas por SHA-256; alterar
-#              ou apagar uma linha quebra a conferencia; a aba Coleta e
-#              Custodia passa de "nao medido" a "atendido" ou "com problema".
+# DESCRIPTION: Log of who accessed the evidence (C-184, 2026-11-30): each capture decryption on the server records
+#              instant,
+# user, origin, route and action, in rows chained by SHA-256; changing or deleting a row breaks the check; the
+# Collection
+# and Custody tab goes from "not measured" to "met" or "with a problem".
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -42,8 +42,9 @@ def test_alterar_ou_apagar_uma_linha_quebra_a_cadeia(tmp_path):
     for i in range(3):
         r.registrar("admin", "10.0.0.%d" % i, "/agent/u", "abriu o relatorio", "u", 5)
     with closing(sqldb.conectar(r.destino)) as conn:
-        # [F-450, ponto 12] O banco recusa a alteracao; quem tem acesso ao
-        # arquivo pode tirar o gatilho, e a conferencia continua acusando.
+        # [F-450, point 12] The database refuses the change; whoever has access to the file can remove the trigger, and
+        # the check
+        # still reports it.
         conn.execute("DROP TRIGGER trg_evidence_access_sem_update")
         conn.execute("UPDATE evidence_access SET usuario = 'outro' WHERE id = 2")
         conn.commit()
@@ -101,7 +102,7 @@ def test_rota_do_servidor_registra_quem_abriu(servidor, monkeypatch, tmp_path): 
 
 
 def test_repeticao_proxima_nao_gera_linha_nova(tmp_path):
-    """[AUD-114] A linha do tempo repetia o registro a cada atualizacao da tela."""
+    """[AUD-114] The timeline repeated the record at each screen refresh."""
     r = _reg(tmp_path)
     h1 = r.registrar("admin", "x", "/timeline", "leu para a linha do tempo", "u", 5,
                      instante=1000)

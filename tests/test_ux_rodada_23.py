@@ -35,7 +35,7 @@ def test_menu_unico_usa_a_barra_comum_e_marca_a_rota_atual():
     html = srv.menu_unico("/timeline")
     assert "si-menu" in html
     assert "navlink atual" in html or "atual" in html
-    # A mesma barra em rotas diferentes: so muda o link marcado.
+    # The same bar on different routes: only the marked link changes.
     assert srv.menu_unico("/").count("<a") == html.count("<a")
 
 
@@ -109,7 +109,7 @@ def test_hosts_da_conclusao_aceita_lista_e_texto_e_recusa_lixo():
 
 def test_timeline_pagina_de_50_e_script_so_segue_caminho_local():
     assert srv.POR_PAGINA_TIMELINE == 50
-    # O clique so navega para caminho local ('/...', nunca '//host').
+    # The click only navigates to a local path ('/...', never '//host').
     assert "charAt(0)==='/'" in srv.JS_LINHA_CLICAVEL
     assert "charAt(1)!=='/'" in srv.JS_LINHA_CLICAVEL
 

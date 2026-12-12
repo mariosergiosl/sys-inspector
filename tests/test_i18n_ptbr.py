@@ -20,7 +20,7 @@ from src.core import i18n
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Palavras do texto base que, na tela em pt-BR, sempre levam acento.
+# Words of the base text that, on the pt-BR screen, always carry an accent.
 SEM_ACENTO = {
     "acao", "acoes", "nao", "relatorio", "relatorios", "cenario", "cenarios", "retencao",
     "saude", "usuario", "usuarios", "pagina", "codigo", "descricao", "configuracao",
@@ -61,7 +61,7 @@ def test_t_em_portugues_devolve_o_texto_acentuado():
 
 
 def test_valor_acentuado_volta_exatamente_a_chave():
-    """Acento e o unico ajuste: sem ele, o texto e o mesmo da chave."""
+    """The accent is the only adjustment: without it, the text is the same as the key."""
     for chave, valor in i18n.PORTUGUES.items():
         assert valor != chave, chave
         assert _sem_acento(valor) == chave, chave
@@ -78,7 +78,7 @@ def test_fonte_do_catalogo_em_ascii():
 
 
 def test_todo_texto_marcado_em_src_tem_ingles():
-    """O teste antigo varria tres arquivos; 54 textos de outras telas saiam em portugues em EN."""
+    """The old test scanned three files; 54 texts of other screens came out in Portuguese in EN."""
     assert sorted(x for x in textos_t_de_src() if x not in i18n.INGLES) == []
 
 

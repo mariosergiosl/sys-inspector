@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_rodada_a_auditoria.py
-# DESCRIPTION: Rodada A da auditoria externa v1.4.1: defeitos da Rodada 3
-#              (AUD-050 a AUD-063) e as pendencias de tela F-367, F-368, F-370.
+# DESCRIPTION: Round A of the v1.4.1 external audit: defects of Round 3 (AUD-050 to AUD-063) and the screen items F-367,
+# F-368, F-370.
 #
-# WHY:         2026-11-23. Cada caso reprova o codigo de d6f8e65 no ponto que a
-#              auditoria apontou. As sondas eBPF (AUD-056) sao conferidas no
-#              fonte aqui e compiladas no kernel da .161 na rodada de teste.
+# WHY: 2026-11-23. Each case fails on the code of d6f8e65 at the point the audit pointed out. The eBPF probes (AUD-056)
+#      are
+# checked in the source here and compiled on the .161 kernel in the test run.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -56,17 +56,17 @@ def test_rootkit_de_rodada_anterior_nao_vira_erro():
 
 
 # ------------------------------------------------------------------------------
-# AUD-052: contador zero apagado no painel
+# AUD-052: zero counter greyed out in the panel
 # ------------------------------------------------------------------------------
 def test_contador_zero_nao_e_texto_verdadeiro():
-    """Revisto em 2026-11-24 (AUD-071): mede a celula, nao o texto do codigo."""
+    """Revised on 2026-11-24 (AUD-071): measures the cell, not the code text."""
     from src.controllers.server_controller import celula_de_severidade
     html = celula_de_severidade({"Critical": 0, "High": "0", "Medium": 2,
                                  "Low": "lixo"})
     celulas = html.split("<span class='sev-cel' ")[1:]
     assert len(celulas) == 4
     apagadas = [c for c in celulas if "background:#2a2a2a" in c]
-    assert len(apagadas) == 3                    # 0, "0" e lixo ficam apagados
+    assert len(apagadas) == 3  # 0, "0" and garbage stay greyed out
     assert "background:#ffd166" in celulas[2] and ">2</span>" in celulas[2]
 
 
@@ -81,7 +81,7 @@ def test_base_de_contas_cortada_descarta_a_linha_parcial(tmp_path, monkeypatch):
     texto, cortado = H._le_base_de_contas(str(arq))
     assert cortado is True
     estados = H.estados_do_shadow(texto)
-    assert "empty" not in estados.values()     # nada de "ana:" virando vazia
+    assert "empty" not in estados.values()  # no "ana:" turning empty
     texto, cortado = H._le_base_de_contas(str(tmp_path / "nao-existe"))
     assert texto is None and cortado is False
 
@@ -108,9 +108,9 @@ def test_lsm_vazio_e_lista_vazia(tmp_path):
 # ------------------------------------------------------------------------------
 def test_motor_le_a_sonda_dentro_do_try_e_nao_inicia_thread_sem_bpf(monkeypatch):
     """
-    Revisto em 2026-11-24 (AUD-071): o motor de verdade, com a leitura da sonda
-    falhando. A falha vira falha_bpf, nada de thread de leitura, e a janela
-    conta pelo relogio monotonico.
+    Revised on 2026-11-24 (AUD-071): the actual engine, with the probe read failing. The failure becomes falha_bpf, no
+    read
+    thread, and the window counts by the monotonic clock.
     """
     E = pytest.importorskip("src.core.engine", reason="engine importa bcc")
 
@@ -119,7 +119,7 @@ def test_motor_le_a_sonda_dentro_do_try_e_nao_inicia_thread_sem_bpf(monkeypatch)
 
     import src.probes.backend as B                       # C-025: a carga mora la
     monkeypatch.setattr(B, "load_probe_source", _sem_sonda)
-    # D-051: forcado o BCC, cuja carga falha aqui; o CO-RE nao entra.
+    # D-051: BCC forced, whose load fails here; CO-RE does not come in.
     motor = E.SysInspectorEngine({"general": {}, "daemon": {"probe_engine": "bcc"}})
     monkeypatch.setattr(motor.tree, "scan_proc_fs", lambda *a, **k: None)
     antes = time.monotonic()
@@ -151,7 +151,7 @@ def test_sondas_com_guardas_de_kernel_e_de_pacote():
 
 
 # ------------------------------------------------------------------------------
-# AUD-057: custodia nao conferida nao e verde
+# AUD-057: unchecked custody is not green
 # ------------------------------------------------------------------------------
 def test_custodia_sem_conferencia_nao_sai_verde():
     from src.exporters.html_report import render_custodia_da_captura
@@ -162,7 +162,7 @@ def test_custodia_sem_conferencia_nao_sai_verde():
 
 
 # ------------------------------------------------------------------------------
-# AUD-059: rotas e enderecos
+# AUD-059: routes and addresses
 # ------------------------------------------------------------------------------
 def test_rota_na_ordem_nativa_e_endereco_ponto_a_ponto():
     import socket
@@ -179,8 +179,8 @@ def test_rota_na_ordem_nativa_e_endereco_ponto_a_ponto():
 # AUD-061: caches
 # ------------------------------------------------------------------------------
 def test_indice_de_modulos_refeito_por_captura_e_init_lido_uma_vez(monkeypatch, tmp_path):
-    # Revisto em 2026-11-24 (AUD-071): o indice guardado de uma captura nao
-    # chega a seguinte; medido rodando a coleta, nao lendo o codigo.
+    # Revised on 2026-11-24 (AUD-071): the stored index of one capture does not reach the next; measured by running the
+    # collection, not by reading the code.
     from src.collectors import rootkit as K
     K._INDICE_KO["/lib/modules/antigo"] = {"velho": "/lib/modules/antigo/velho.ko"}
     K.collect_rootkit(raiz=str(tmp_path), agora=1000)
@@ -216,11 +216,10 @@ def test_doas_com_comentario_no_fim_e_loopback_ipv6():
 
 
 # ------------------------------------------------------------------------------
-# F-367: sem captura de cadencia com o cenario de pe
+# F-367: no cadence capture with the scenario running
 # ------------------------------------------------------------------------------
 def test_cadencia_espera_o_fim_do_cenario_e_conta_a_partir_dele():
-    # Revisto em 2026-11-24 (AUD-071): a classe de verdade, sem recortar o
-    # codigo-fonte por indice de texto.
+    # Revised on 2026-11-24 (AUD-071): the actual class, without cutting the source code by text index.
     D = pytest.importorskip("src.controllers.daemon_controller",
                             reason="daemon_controller importa bcc")
     d = object.__new__(D.DaemonController)
@@ -228,16 +227,16 @@ def test_cadencia_espera_o_fim_do_cenario_e_conta_a_partir_dele():
     d._cenario_ate = time.time() + 120
     assert d._motivo_para_capturar() is None
     assert "cenario de teste de pe" in d._porque_nao_capturou()
-    d.idle_mode = False                           # nem no modo sem ociosidade
+    d.idle_mode = False  # not even in the mode without idling
     assert d._motivo_para_capturar() is None
     d.idle_mode = True
-    d._cenario_ate = time.time() - 1              # acabou agora
-    assert d._motivo_para_capturar() is None      # sem convencional em seguida
+    d._cenario_ate = time.time() - 1  # just ended
+    assert d._motivo_para_capturar() is None  # no conventional one right after
     assert d._ultima_captura >= time.time() - 2 and d._cenario_ate == 0
 
 
 # ------------------------------------------------------------------------------
-# F-370: promiscua virtual separada da fisica
+# F-370: virtual promiscuous separate from physical
 # ------------------------------------------------------------------------------
 def test_promiscua_virtual_separada(tmp_path):
     from src.collectors import system_inventory as S

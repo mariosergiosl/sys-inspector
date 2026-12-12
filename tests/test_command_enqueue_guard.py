@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_command_enqueue_guard.py
-# DESCRIPTION: Guarda a ENTRADA da fila de comandos contra duplicata e rajada.
+# DESCRIPTION: Guards the ENTRY of the command queue against duplicates and bursts.
 #
-# WHY:         Durante o troubleshooting de um servidor caido, cerca de 30
-#              pedidos de cenario foram enfileirados para o mesmo agente. Quando
-#              ele voltou, executou os 30 em sequencia, cada um replantando o
-#              cenario sobre o anterior, e o operador nao tinha como interromper
-#              pela interface. A fila aceitava tudo: so validava se o comando
-#              estava na lista prevista.
+# WHY: While troubleshooting a downed server, about 30 scenario requests were queued for the same agent. When it came
+# back, it ran all 30 in sequence, each one replanting the scenario over the previous one, and the operator had no way
+# to
+# interrupt from the interface. The queue accepted everything: it only checked that the command was in the expected
+# list.
 #
-#              Recusar na entrada e melhor do que deduplicar em silencio. O
-#              operador clicou esperando uma acao; precisa saber que ela nao foi
-#              enfileirada, e por que.
+# Refusing at the entry is better than deduplicating silently. The operator clicked expecting an action; they need to
+# know
+# it was not queued, and why.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,7 +36,7 @@ def fila():
 # Duplicata
 # ------------------------------------------------------------------------------
 def test_same_command_twice_is_refused(fila):
-    """O segundo pedido igual, ainda aguardando, e recusado."""
+    """The second equal request, still waiting, is refused."""
     fila.enqueue("a1", CMD_CHAOS_COLLECT)
     with pytest.raises(DuplicateCommand):
         fila.enqueue("a1", CMD_CHAOS_COLLECT)
@@ -45,7 +44,7 @@ def test_same_command_twice_is_refused(fila):
 
 
 def test_refusal_points_to_the_command_already_in_flight(fila):
-    """A recusa carrega o id do pedido existente, para a tela poder apontar."""
+    """The refusal carries the id of the existing request, so the screen can point to it."""
     primeiro = fila.enqueue("a1", CMD_COLLECT)
     with pytest.raises(CommandRefused) as erro:
         fila.enqueue("a1", CMD_COLLECT)
@@ -54,9 +53,8 @@ def test_refusal_points_to_the_command_already_in_flight(fila):
 
 def test_delivered_but_unfinished_command_still_blocks(fila):
     """
-    Entregue nao e concluido. Enquanto o agente nao devolve o desfecho, um
-    segundo pedido igual continua sendo engano: quem libera a vez de um pedido
-    perdido e o expire_stuck, nunca outro pedido empilhado por cima.
+    Delivered is not finished. While the agent does not return the outcome, a second equal request is still a mistake:
+    what frees the turn of a lost request is expire_stuck, never another request piled on top.
     """
     fila.enqueue("a1", CMD_CHAOS_COLLECT)
     fila.take_for("a1")
@@ -65,7 +63,7 @@ def test_delivered_but_unfinished_command_still_blocks(fila):
 
 
 def test_finished_command_frees_the_slot(fila):
-    """Concluido o anterior, o mesmo comando pode ser pedido de novo."""
+    """Once the previous one finished, the same command can be requested again."""
     ident = fila.enqueue("a1", CMD_COLLECT)
     fila.take_for("a1")
     fila.report(ident, True, "captura entregue")
@@ -73,13 +71,13 @@ def test_finished_command_frees_the_slot(fila):
 
 
 def test_other_agents_are_not_affected(fila):
-    """O bloqueio e por agente: a frota inteira nao para por causa de um host."""
+    """The block is per agent: the other hosts do not stop because of one host."""
     fila.enqueue("a1", CMD_CHAOS_COLLECT)
     assert fila.enqueue("a2", CMD_CHAOS_COLLECT)
 
 
 def test_different_commands_coexist(fila):
-    """Tipos diferentes convivem: o dedup e por tipo, nao por agente."""
+    """Different types coexist: dedup is per type, not per agent."""
     fila.enqueue("a1", CMD_COLLECT)
     assert fila.enqueue("a1", CMD_CHAOS_COLLECT)
     assert fila.enqueue("a1", CMD_RESTART)
@@ -91,8 +89,9 @@ def test_different_commands_coexist(fila):
 # ------------------------------------------------------------------------------
 def test_burst_of_mixed_commands_hits_the_ceiling():
     """
-    O teto por agente barra a rajada mesmo com tipos diferentes, caso que o
-    dedup sozinho deixaria passar. E a defesa que faltava no incidente.
+    The per-agent cap stops the burst even with different types, a case dedup alone would let through. It is the
+    defense
+    that was missing in the incident.
     """
     d = tempfile.mkdtemp()
     curta = CommandQueue(os.path.join(d, "c.db"), max_pending=2)
@@ -105,8 +104,8 @@ def test_burst_of_mixed_commands_hits_the_ceiling():
 
 def test_ceiling_counts_only_what_is_waiting():
     """
-    O teto conta o que AGUARDA. Um pedido ja entregue saiu da fila de espera e
-    nao pode consumir a cota, senao um agente lento ficaria bloqueado.
+    The cap counts what is WAITING. A request already delivered left the waiting queue and must not use up the quota,
+    otherwise a slow agent would stay blocked.
     """
     d = tempfile.mkdtemp()
     curta = CommandQueue(os.path.join(d, "c.db"), max_pending=1)

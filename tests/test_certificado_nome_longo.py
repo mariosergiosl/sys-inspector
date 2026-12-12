@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_certificado_nome_longo.py
-# DESCRIPTION: Em 2026-12-04 o servidor nao subiu na esteira do GitHub: o nome
-#              da maquina tinha 65 caracteres e o CN do certificado autoassinado
-#              aceita no maximo 64. O CN passa a ser cortado; o nome inteiro
-#              continua no SAN, que e o que o cliente confere.
+# DESCRIPTION: On 2026-12-04 the server did not start on the GitHub pipeline: the machine name had 65 characters and the
+# CN of the self-signed certificate accepts at most 64. The CN is now cut; the whole name stays in the SAN, which is
+# what
+# the client checks.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

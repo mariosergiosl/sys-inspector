@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""generate_keys.py: pasta de saida na arvore de codigo e no pacote, e permissoes.
+"""
+generate_keys.py: output folder in the source tree and in the package, and permissions.
 
-Em 2026-12-08, instalado como /usr/bin/generate_keys.py, o script gravava as
-chaves em /usr/conf, porque calculava a pasta a partir do proprio caminho.
+On 2026-12-08, installed as /usr/bin/generate_keys.py, the script wrote the keys to /usr/conf, because it computed the
+folder from its own path.
 """
 
 import importlib.util
@@ -25,13 +26,13 @@ def _carregar():
 
 
 def test_arvore_de_codigo_usa_conf():
-    """Com main.py na raiz, o destino continua conf/ do projeto."""
+    """With main.py at the root, the destination is still the project's conf/."""
     mod = _carregar()
     assert mod.default_output_dir(RAIZ) == os.path.join(RAIZ, "conf")
 
 
 def test_instalado_usa_etc(tmp_path):
-    """Sem main.py (caso de /usr/bin/..), o destino e /etc/sys-inspector, nunca /usr/conf."""
+    """Without main.py (the /usr/bin/.. case), the destination is /etc/sys-inspector, never /usr/conf."""
     mod = _carregar()
     destino = mod.default_output_dir(str(tmp_path))
     assert destino == "/etc/sys-inspector"
@@ -40,7 +41,7 @@ def test_instalado_usa_etc(tmp_path):
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="permissoes POSIX")
 def test_cria_pasta_0750_e_chave_privada_0600(tmp_path):
-    """--output-dir cria a pasta em 0750 e grava a chave privada em 0600."""
+    """--output-dir creates the folder as 0750 and writes the private key as 0600."""
     mod = _carregar()
     destino = tmp_path / "novo" / "chaves"
     assert mod.main(["--output-dir", str(destino), "--force"]) == 0
@@ -50,7 +51,7 @@ def test_cria_pasta_0750_e_chave_privada_0600(tmp_path):
 
 
 def test_opcoes_documentadas():
-    """--output-dir, --force e --version existem na linha de comando."""
+    """--output-dir, --force and --version exist on the command line."""
     mod = _carregar()
     args = mod.parse_args(["--output-dir", "/x", "--force"])
     assert args.output_dir == "/x" and args.force

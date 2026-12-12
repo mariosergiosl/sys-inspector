@@ -1,16 +1,15 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_copia_sqlite_postgresql.py
-# DESCRIPTION: Ferramenta tools/copiar_sqlite_para_postgres.py.
+# DESCRIPTION: Tool tools/copiar_sqlite_para_postgres.py.
 #
-#              A copia vale pelo que a conferencia prova: contagem e SHA-256
-#              de cada tabela iguais nos dois lados, ids preservados e o
-#              proximo id automatico depois do maior copiado. A conferencia
-#              tem de acusar quando a carga perde uma linha (cenario adverso
-#              forcado abaixo), e o destino com dados e recusado sem nenhuma
-#              escrita.
+# The copy is worth what the check proves: count and SHA-256 of each table equal on both sides, ids preserved and the
+# next
+# automatic id after the largest copied. The check must report when the load loses a row (adverse scenario forced
+# below),
+# and a destination with data is refused without any write.
 #
-#              Precisa de SI_PG_DSN apontando para um banco descartavel.
+# Needs SI_PG_DSN pointing to a disposable database.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,7 +29,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "tools"))
 import copiar_sqlite_para_postgres as copia  # noqa: E402
 
-# Texto com acento, montado por chr() para o arquivo seguir US-ASCII.
+# Accented text, built with chr() so the file stays US-ASCII.
 ACENTO = "acentua" + chr(231) + chr(227) + "o"
 
 DSN = os.environ.get("SI_PG_DSN", "")
@@ -57,7 +56,7 @@ def pg():
 
 @pytest.fixture
 def origem(tmp_path):
-    """Banco SQLite do servidor com lacunas de id, como um banco usado tem."""
+    """Server SQLite database with id gaps, as a used database has."""
     caminho = str(tmp_path / "servidor.db")
     db = DatabaseManager(db_path=caminho, max_snapshots=0)
     db.update_agent_status("a1", "ONLINE", hostname="beta",
@@ -94,7 +93,7 @@ def test_copia_identica_com_ids_preservados(pg, origem):
     assert not any(m.startswith("[DIF]") for m in mensagens)
     assert _linhas(pg, "SELECT id FROM snapshots ORDER BY id") == [
         (i,) for i in ids if i != ids[2]]
-    # Proximo id depois do maior copiado, nao a partir de 1.
+    # Next id after the largest copied, not from 1.
     db = DatabaseManager(db_path=pg, max_snapshots=0,
                          estado_dir=os.path.dirname(caminho))
     assert db.insert_snapshot({"novo": 1}, agent_uuid="a1") == ids[-1] + 1
@@ -123,7 +122,7 @@ def test_substituir_lista_o_que_remove_e_copia_de_novo(pg, origem):
 
 
 def test_conferencia_acusa_linha_perdida(pg, origem, monkeypatch):
-    """Carga que perde a ultima linha de cada tabela tem de sair com DIF."""
+    """A load that loses the last row of each table must come out with DIF."""
     caminho, _ = origem
     original = sqldb.ConexaoPg.inserir_lote
 
@@ -159,7 +158,7 @@ def test_senha_nao_aparece_na_saida(pg, origem):
 
 
 def test_chave_de_assinatura_do_agente_e_copiada(pg, origem):
-    """agent_signing_keys (2026-12-08) vai para o PostgreSQL identica."""
+    """agent_signing_keys (2026-12-08) goes to PostgreSQL identical."""
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa

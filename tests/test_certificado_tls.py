@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_certificado_tls.py
-# DESCRIPTION: Certificado autoassinado do servidor (AUD-102, 2026-11-27): o
-#              nome e os enderecos da maquina no SAN, nomes extras pela
-#              configuracao, uso da chave e uso estendido de servidor, validade
-#              de 398 dias e a regeneracao que guarda o par anterior. Antes, o
-#              CN era fixo "sys-inspector", a validade era de 825 dias e o
-#              navegador recusava o acesso pelo IP da VM.
+# DESCRIPTION: Self-signed server certificate (AUD-102, 2026-11-27): the machine name and addresses in the SAN, extra
+#              names
+# from the configuration, key usage and server extended usage, 398-day validity and regeneration that keeps the previous
+# pair. Before, the CN was a fixed "sys-inspector", validity was 825 days and the browser refused access through the VM
+# IP.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -43,7 +42,7 @@ def test_nome_enderecos_e_extras_no_san(tmp_path):
     for ip in ("127.0.0.1", "::1", "192.168.56.161", "fd00::5", "10.9.8.7"):
         assert ip in ips, ip
     cn = c.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
-    # O CN e cortado em 64 caracteres (RFC 5280); o nome inteiro fica no SAN.
+    # The CN is cut at 64 characters (RFC 5280); the whole name stays in the SAN.
     assert cn == tls.nome_da_maquina()[:64] and cn != "sys-inspector"
     assert tls.nome_da_maquina() in dns
 
@@ -98,9 +97,8 @@ def test_nomes_extras_da_configuracao_e_comando(tmp_path, capsys):
 
 
 # ------------------------------------------------------------------------------
-# AUD-104 (2026-11-30): bordas da regeneracao. Validade que passava 1 minuto do
-# teto, copia do par sobrescrita por duas regeracoes no mesmo segundo, servidor
-# sem par quando a geracao falhava e mensagem com a chave errada.
+# AUD-104 (2026-11-30): regeneration edges. Validity 1 minute over the cap, copy of the pair overwritten by two
+# regenerations within the same second, server without a pair when generation failed, and a message with the wrong key.
 # ------------------------------------------------------------------------------
 def test_vida_total_nao_passa_de_398_dias(tmp_path):
     cert, chave = str(tmp_path / "c.pem"), str(tmp_path / "k.pem")
@@ -110,8 +108,8 @@ def test_vida_total_nao_passa_de_398_dias(tmp_path):
 
 
 def test_duas_regeracoes_no_mesmo_segundo_guardam_as_duas_copias(tmp_path, monkeypatch):
-    # Fixa so o formato do sufixo: a biblioteca cryptography do Python 3.6 usa
-    # time.strftime com outros formatos ao montar o certificado.
+    # Fixes only the suffix format: the cryptography library on Python 3.6 uses time.strftime with other formats when
+    # building the certificate.
     real = tls.time.strftime
     monkeypatch.setattr(tls.time, "strftime",
                         lambda f, *a: "20261130-120000" if f == "%Y%m%d-%H%M%S" else real(f, *a))
@@ -132,7 +130,7 @@ def test_falha_na_geracao_devolve_o_par_anterior(tmp_path, monkeypatch):
     antes = (io.open(cert, "rb").read(), io.open(chave, "rb").read())
 
     def falha(c, k, **_kw):
-        io.open(k, "wb").write(b"metade")         # escrita pela metade
+        io.open(k, "wb").write(b"metade")  # half written
         raise ValueError("tls_san invalido")
     monkeypatch.setattr(tls, "ensure_self_signed_cert", falha)
     try:

@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_robustez_das_fontes_e_do_cruzamento.py
-# DESCRIPTION: Achados da auditoria sobre as fontes de vulnerabilidade e de
-#              controles, o cruzamento e a aba de vulnerabilidades (AUD-091 a
-#              AUD-100, 2026-11-26). Cada caso diz o defeito que o fez existir
-#              e reprova o codigo de 88e0aa6.
+# DESCRIPTION: Audit findings about the vulnerability and control sources, the cross-check and the vulnerabilities tab
+# (AUD-091 to AUD-100, 2026-11-26). Each case says the defect that made it exist and fails on the code of 88e0aa6.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,10 +26,10 @@ from tests.test_sbom_e_vulnerabilidades import (_crit, _definicao, _estado, _fol
 
 
 # ------------------------------------------------------------------------------
-# AUD-091: construcao que o leitor nao avalia vira "nao avaliado"
+# AUD-091: a construction the reader does not evaluate becomes "not evaluated"
 # ------------------------------------------------------------------------------
 def _oval_um(tmp_path, criterios, classe="vulnerability", testes=None, estados=None):
-    """OVAL com o teste 1 (produto, verdadeiro) e a definicao pedida."""
+    """OVAL with test 1 (product, true) and the requested definition."""
     d = _definicao(1, "CVE-2026-0101", criterios).replace(
         'class="vulnerability"', 'class="%s"' % classe)
     return _oval(str(tmp_path / "um.xml.gz"), [d],
@@ -40,7 +38,7 @@ def _oval_um(tmp_path, criterios, classe="vulnerability", testes=None, estados=N
 
 
 def test_extend_definition_nao_e_ignorado(tmp_path):
-    """Ignorado, deixava o AND so com o teste verdadeiro: falso positivo."""
+    """Ignored, it left the AND with only the true test: a false positive."""
     crit = ('<criteria operator="AND">%s<extend_definition definition_ref="oval:t:def:9" '
             'comment="c"/></criteria>' % _folha(1))
     achados, nao = _resultados(_oval_um(tmp_path, crit), _inventario())
@@ -56,7 +54,7 @@ def test_operador_xor_e_one_nao_avaliados(tmp_path, operador):
 
 
 def test_teste_com_dois_states_nao_avaliado(tmp_path):
-    """O segundo state sobrescrevia o primeiro."""
+    """The second state overwrote the first."""
     teste = ('<rpminfo_test id="oval:t:tst:1" version="1" check="at least one" %s>'
              '<object object_ref="oval:t:obj:1"/><state state_ref="oval:t:ste:1"/>'
              '<state state_ref="oval:t:ste:2"/></rpminfo_test>'
@@ -69,14 +67,14 @@ def test_teste_com_dois_states_nao_avaliado(tmp_path):
 
 
 def test_definicao_de_inventario_nao_e_vulnerabilidade(tmp_path):
-    """class="inventory" verdadeira so diz que o produto esta instalado."""
+    """A true class="inventory" only says the product is installed."""
     achados, nao = _resultados(_oval_um(tmp_path, _crit(_folha(1)), classe="inventory"),
                                _inventario())
     assert achados == {} and nao == 0
 
 
 # ------------------------------------------------------------------------------
-# AUD-096: kernel com "none satisfy" sai com o pacote, logo com uso e escuta
+# AUD-096: a kernel with "none satisfy" comes out with the package, hence with use and listening
 # ------------------------------------------------------------------------------
 def test_none_satisfy_traz_o_pacote_e_a_versao_corrigida(oval):  # noqa: F811
     achados, _ = _resultados(oval, _inventario())
@@ -86,7 +84,7 @@ def test_none_satisfy_traz_o_pacote_e_a_versao_corrigida(oval):  # noqa: F811
 
 
 def test_escuta_vem_de_todos_os_processos_do_pacote(monkeypatch):
-    """Com o corte em MAX_PIDS, o PID que escuta ficava fora e a aba nao via a rede."""
+    """With the cut at MAX_PIDS, the listening PID was left out and the tab did not see the network."""
     uso = {"/usr/lib64/libssl.so.3": {"pids": set(range(100, 130)), "exe": False,
                                       "apagado": False}}
     monkeypatch.setattr(packages, "donos_dos_arquivos",
@@ -109,7 +107,7 @@ def test_cruzamento_usa_a_escuta_do_pacote(oval, tmp_path):  # noqa: F811
 
 
 def test_dpkg_consultado_em_lote(monkeypatch):
-    """Era um subprocesso "dpkg -S" por caminho."""
+    """It was one "dpkg -S" subprocess per path."""
     chamadas = []
 
     def rodar(cmd, prazo=None):
@@ -126,7 +124,7 @@ def test_dpkg_consultado_em_lote(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# AUD-092 e AUD-099: teto descompactado e XML sem DOCTYPE nem ENTITY
+# AUD-092 and AUD-099: uncompressed cap and XML without DOCTYPE or ENTITY
 # ------------------------------------------------------------------------------
 def test_oval_com_doctype_recusado(oval, tmp_path):  # noqa: F811
     with gzip.open(oval, "rt", encoding="utf-8") as arq:
@@ -174,7 +172,7 @@ def test_planilha_acima_do_teto(tmp_path, monkeypatch):
 
 
 def test_aba_quebrada_vira_fonte_invalida_e_o_zip_fecha(tmp_path, monkeypatch):
-    """A aba era lida fora do try (ParseError cru) e o ZipFile nao era fechado."""
+    """The sheet was read outside the try (raw ParseError) and the ZipFile was not closed."""
     caminho = _xlsx(tmp_path / "o.xlsx")
     ruim = str(tmp_path / "ruim.xlsx")
     with zipfile.ZipFile(caminho) as z, zipfile.ZipFile(ruim, "w") as saida:
@@ -195,7 +193,7 @@ def test_aba_quebrada_vira_fonte_invalida_e_o_zip_fecha(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# AUD-094 e AUD-100: download
+# AUD-094 and AUD-100: download
 # ------------------------------------------------------------------------------
 def test_redirecionamento_para_http_recusado():
     import urllib.request
@@ -237,7 +235,7 @@ def test_d3fend_recusa_id_fora_do_formato(tmp_path):
 
 
 def test_d3fend_falha_parcial_guarda_o_resto(tmp_path):
-    """Um 404 derrubava o download inteiro; a tecnica que falhou fica "nao avaliado"."""
+    """A 404 brought the whole download down; the technique that failed stays "not evaluated"."""
     fechadas = []
 
     def abrir(url, timeout=None):
@@ -282,7 +280,7 @@ def test_cache_de_cruzamentos_respeita_o_teto(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# AUD-093: leitura sem UnicodeDecodeError
+# AUD-093: reading without UnicodeDecodeError
 # ------------------------------------------------------------------------------
 def test_os_release_com_byte_invalido(tmp_path):
     p = tmp_path / "os-release"
@@ -302,7 +300,7 @@ def test_maps_com_byte_invalido(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# AUD-097: bordas da aba de vulnerabilidades
+# AUD-097: edges of the vulnerabilities tab
 # ------------------------------------------------------------------------------
 def _linha(**k):
     base = {"cve": "CVE-2026-0001", "pacotes": [], "em_uso": [], "escuta": [],
@@ -339,7 +337,7 @@ def test_pivo_procura_o_primeiro_pid_presente():
 
 
 # ------------------------------------------------------------------------------
-# AUD-098 e AUD-100: ajustes menores
+# AUD-098 and AUD-100: minor adjustments
 # ------------------------------------------------------------------------------
 def test_frase_do_csf_sem_controle_publicado():
     bloco = hr._bloco_da_tecnica({"tecnica": "T1496.002", "nist": [],
@@ -387,7 +385,7 @@ def test_regra_css_do_sinal_sem_disparo():
 
 
 def test_cursor_que_falha_desfaz_a_transacao():
-    """O cursor nascia fora do try: a transacao aberta ficava sem ROLLBACK."""
+    """The cursor was born outside the try: the open transaction was left without ROLLBACK."""
     executados = []
 
     class Cur(object):
@@ -416,17 +414,17 @@ def test_cursor_que_falha_desfaz_a_transacao():
 
 
 # ------------------------------------------------------------------------------
-# AUD-101 e AUD-103 (2026-11-27)
+# AUD-101 and AUD-103 (2026-11-27)
 # ------------------------------------------------------------------------------
 class _AosPoucos(io.BytesIO):
-    """Entrega no maximo 5 bytes por leitura, como um fluxo lento."""
+    """Delivers at most 5 bytes per read, like a slow stream."""
 
     def read(self, n=-1):
         return io.BytesIO.read(self, 5 if n is None or n < 0 else min(n, 5))
 
 
 def test_marca_partida_em_leituras_curtas_e_recusada():
-    """A cauda guardava so o ultimo bloco: com blocos de 5 bytes a marca escapava."""
+    """The tail kept only the last block: with 5-byte blocks the marker escaped."""
     leitor = vulndb._LeitorLimitado(_AosPoucos(b"<?xml?><!DOCTYPE x><r/>"), 10 ** 6, xml=True)
     with pytest.raises(FonteInvalida, match="DOCTYPE"):
         while leitor.read(5):
@@ -452,7 +450,7 @@ def test_desvio_booleano_nao_e_medido():
 
 
 def test_none_do_nist_nao_vira_item(tmp_path):
-    """O NIST escreve "Mandatory Clause: None" quando nao ha clausula (66 vezes em 26/11)."""
+    """NIST writes "Mandatory Clause: None" when there is no clause (66 times on 26/11)."""
     from tests.test_controles_e_resposta import _PLANILHA
     planilha = dict(_PLANILHA)
     linhas = list(planilha["CSF 2.0"])

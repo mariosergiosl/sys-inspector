@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_pendencias_antigas_da_auditoria.py
-# DESCRIPTION: Pendencias restantes da auditoria v1.4.1: varredura lsattr
-#              repetida e stat em montagem remota (AUD-018B), dpkg e lista por
-#              espaco no ld.so.preload (AUD-020), registro de comandos e
-#              encaminhamento (AUD-024B), trava de escrita da fila de comandos
-#              e conversa repetida com o servidor no mesmo ciclo (AUD-030).
+# DESCRIPTION: Remaining items of the v1.4.1 audit: repeated lsattr scan and stat on a remote mount (AUD-018B), dpkg and
+# space-separated list in ld.so.preload (AUD-020), command log and routing (AUD-024B), write lock of the command queue
+# and
+# repeated conversation with the server in the same cycle (AUD-030).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -200,6 +199,6 @@ def test_check_in_aproveita_a_conversa_da_entrega():
     assert caixa.deliver_once() == 1
     assert caixa.check_in() == [{"id": 9, "command": "collect"}]
     assert caminhos.count(O.PATH_SLOT) == 1 and caixa.ultimo_checkin_ok
-    # No ciclo seguinte, sem entrega antes, o check-in conversa de novo.
+    # In the next cycle, without a delivery before, the check-in talks again.
     caixa.check_in()
     assert caminhos.count(O.PATH_SLOT) == 2

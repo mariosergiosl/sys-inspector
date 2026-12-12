@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_motor_core.py
-# DESCRIPTION: Motor CO-RE como padrao e BCC como reserva (D-051, C-024), a
-#              interface do motor sem BCC (F-453: AUD-109, AUD-110, AUD-115),
-#              o modo de comparacao (F-454) e as sete sondas novas nos dois
-#              motores (F-436). Os casos de carga real rodam so como root num
-#              host onde o CO-RE carrega (a .161); fora dele sao pulados.
+# DESCRIPTION: CO-RE engine as default and BCC as fallback (D-051, C-024), the engine interface without BCC (F-453:
+# AUD-109, AUD-110, AUD-115), the comparison mode (F-454) and the seven new probes in both engines (F-436). The live
+# load
+# cases only run as root on a host where CO-RE loads (.161); elsewhere they are skipped.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -27,7 +26,7 @@ def _fonte(rel):
 
 
 # ------------------------------------------------------------------------------
-# Escolha do motor
+# Engine choice
 # ------------------------------------------------------------------------------
 class _Motor(object):
     def __init__(self, nome, falha=None):
@@ -129,16 +128,16 @@ def test_host_sem_bcc_mas_com_core_sobe():
     recusas, _a = rq.conferir_host(core=lambda: (True, ""), motor="bcc", **base)
     assert [r["requisito"] for r in recusas] == ["modulo python3-bcc",
                                                  "cabecalhos do kernel em uso"]
-    # Kernel de versao nao reconhecida passa pela conferencia (AUD-118).
+    # A kernel with an unrecognized version passes the check (AUD-118).
     recusas, _a = rq.conferir_host(core=lambda: (False, "x"), **dict(base, release="xyz"))
     assert "modulo python3-bcc" in [r["requisito"] for r in recusas]
 
 
 # ------------------------------------------------------------------------------
-# Interface do motor (F-453)
+# Engine interface (F-453)
 # ------------------------------------------------------------------------------
 def test_motor_e_interface_nao_importam_o_bcc():
-    """AUD-109: engine.py e a interface importam sem python3-bcc."""
+    """AUD-109: engine.py and the interface import without python3-bcc."""
     for rel in ("src/core/engine.py", "src/probes/backend_core.py", "src/probes/selecao.py"):
         assert not re.search(r"^\s*(from bcc|import bcc)", _fonte(rel), re.M), rel
     backend = _fonte("src/probes/backend.py")
@@ -147,7 +146,7 @@ def test_motor_e_interface_nao_importam_o_bcc():
 
 
 def test_bcc_entrega_o_evento_decodificado():
-    """AUD-110: o tratador recebe o evento, nunca (cpu, dados, tamanho)."""
+    """AUD-110: the handler receives the event, never (cpu, data, size)."""
     from src.probes.backend import BackendBcc
 
     class _Tabela(object):
@@ -235,7 +234,7 @@ def test_leitura_que_para_fica_registrada():
 
 
 # ------------------------------------------------------------------------------
-# Sondas novas (F-436) e paridade entre os motores (D-047)
+# New probes (F-436) and parity between the engines (D-047)
 # ------------------------------------------------------------------------------
 def test_mesmas_sondas_nos_dois_motores():
     bcc = set(re.findall(r"^int syscall__(\w+)\(", _fonte("src/probes/base_trace.c"), re.M))
@@ -313,7 +312,7 @@ def test_cenario_e_pacote():
 
 
 # ------------------------------------------------------------------------------
-# Carga real (so root, com CO-RE disponivel)
+# Live load (root only, with CO-RE available)
 # ------------------------------------------------------------------------------
 def _pode_carregar():
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
@@ -331,8 +330,8 @@ def test_core_carrega_ve_execucao_e_solta():
     b = BackendCore(log=lambda *_a: None)
     b.carregar()
     try:
-        # chmod e mknod nao existem em aarch64 (so fchmodat e mknodat): ausencia
-        # esperada fora do x86_64 (AUD-130).
+        # chmod and mknod do not exist on aarch64 (only fchmodat and mknodat): an expected absence outside x86_64
+        # (AUD-130).
         import platform
         sem = [k for k, v in b.opcionais.items() if not v]
         if platform.machine() != "x86_64":

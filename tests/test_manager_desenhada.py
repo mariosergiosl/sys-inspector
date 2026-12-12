@@ -81,7 +81,7 @@ def _get(httpd, cab=None):
 
 
 def test_manager_desenhada_em_portugues(servidor):
-    """REPROVA a versao com o '%' depois do '+': corpo vazio."""
+    """FAILS on the version with the '%' after the '+': empty body."""
     st, corpo = _get(servidor)
     assert st == 200 and corpo.strip().endswith("</html>")
     assert "2 agente(s)" in corpo

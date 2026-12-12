@@ -32,7 +32,7 @@ def _c():
 
 
 # ------------------------------------------------------------------------------
-# Campos dos eventos novos
+# Fields of the new events
 # ------------------------------------------------------------------------------
 def test_argumentos_juntados_e_corte_marcado():
     args = [b"-la\0lixo", b"/etc/x\0", b"", b"um"]
@@ -64,7 +64,7 @@ def test_truncate_zerado_cortado_e_por_descritor():
 
 
 class _Evento(ctypes.Structure):
-    """Mesmos nomes de campo do event_data_t que o motor le."""
+    """Same field names as the event_data_t the engine reads."""
     _fields_ = [("filename", ctypes.c_char * 256), ("prio", ctypes.c_int),
                 ("valor", ctypes.c_uint64)]
 
@@ -84,7 +84,7 @@ def test_motor_le_o_filename_inteiro_e_monta_o_alvo():
 
 
 # ------------------------------------------------------------------------------
-# Contrato: sinais, badges, linhas do detalhe, marcas
+# Contract: signals, badges, detail rows, markers
 # ------------------------------------------------------------------------------
 def test_sinais_novos_no_contrato():
     from src.core import risk, badges
@@ -140,25 +140,25 @@ def test_tipos_novos_entre_os_de_seguranca():
 
 
 # ------------------------------------------------------------------------------
-# Regras do codigo da sonda
+# Rules of the probe code
 # ------------------------------------------------------------------------------
 def test_nenhuma_funcao_com_prefixo_de_anexacao_automatica():
-    """REPROVA 05ff650: o BCC anexava sozinho e o motor de novo; cada evento dobrava."""
+    """FAILS on 05ff650: BCC attached by itself and the engine again; each event doubled."""
     c = _c()
     assert not re.findall(r"^int (kprobe__|kretprobe__)\w+\(", c, re.M)
 
 
 def test_toda_funcao_de_sonda_do_c_e_anexada_pelo_motor():
-    """Sem anexacao automatica, uma funcao esquecida no motor nunca dispararia."""
+    """Without automatic attachment, a function forgotten in the engine would never fire."""
     c = _c()
-    # C-025: a anexacao mora no motor de sondas (src/probes/backend.py).
+    # C-025: the attachment lives in the probe engine (src/probes/backend.py).
     motor = io.open(os.path.join(RAIZ, "src/probes/backend.py"), encoding="utf-8").read()
     for nome in re.findall(r"^int (si_k[pr]_\w+|syscall__\w+)\(", c, re.M):
         assert '"%s"' % nome in motor, nome
 
 
 def test_estrutura_do_evento_cabe_na_pilha_da_sonda():
-    """O event_data_t vive na pilha (512 bytes); os argumentos vao em canal proprio."""
+    """The event_data_t lives on the stack (512 bytes); the arguments go in their own channel."""
     c = _c()
     corpo = c[c.index("struct event_data_t {"):]
     corpo = corpo[:corpo.index("};")]
@@ -167,7 +167,7 @@ def test_estrutura_do_evento_cabe_na_pilha_da_sonda():
 
 
 def test_campo_valor_no_lugar_do_mem_vsz():
-    """F-211: flags do mount e tamanho do mprotect com campo de nome proprio."""
+    """F-211: mount flags and mprotect length with a field of their own name."""
     c = _c()
     assert "data.mem_vsz = (u64)flags" not in c and "data.mem_vsz = (u64)tamanho" not in c
     assert "data.valor = (u64)flags;" in c and "data.valor = (u64)tamanho;" in c
@@ -197,5 +197,5 @@ def test_dns_valido_continua_lido():
 
 @pytest.mark.parametrize("rotulo", [b"exemplo\xff", b"a\x01b", b"com espaco", b"\x7f"])
 def test_dns_com_byte_invalido_e_recusado(rotulo):
-    """REPROVA 05ff650: virava 'exemplo?', um dominio que nao existe."""
+    """FAILS on 05ff650: it became 'exemplo?', a domain that does not exist."""
     assert F.nome_dns(_consulta(rotulo, b"com")) is None

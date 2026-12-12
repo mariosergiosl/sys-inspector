@@ -1,7 +1,7 @@
 """
-AUD-193/194: TLS do Telegram, filtro de time da tela Relatorios, GDPR no
-catalogo de controles, data-sort em segundos, filtro de data do registro de
-acessos e aria-selected inicial das abas do calendario.
+AUD-193/194: Telegram TLS, team filter on the Reports screen, GDPR in the control catalogue, data-sort in seconds,
+date
+filter of the access log and initial aria-selected of the calendar tabs.
 """
 import os
 import sys

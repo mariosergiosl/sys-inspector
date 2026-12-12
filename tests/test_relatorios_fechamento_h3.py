@@ -1,7 +1,6 @@
 """
-Fechamento da rodada H3: indice de vulnerabilidades no banco real (lapides,
-paginas, copia para o PostgreSQL), limites de leitura, segredos da
-configuracao, pontos da AUD-172 e a tela Relatorios com times e divisoes.
+Closing of round H3: vulnerability index in the actual database (tombstones, pages, copy to PostgreSQL), read limits,
+configuration secrets, AUD-172 points and the Reports screen with teams and divisions.
 """
 import io
 import os
@@ -22,7 +21,7 @@ UUID = "u-fech"
 
 @pytest.fixture
 def banco(tmp_path):
-    """Banco SQLite do servidor com quatro capturas: completa, lapide, ociosa, cenario."""
+    """Server SQLite database with four captures: complete, tombstone, idle, scenario."""
     db = DatabaseManager(db_path=str(tmp_path / "s.db"), max_snapshots=0, estado_dir=str(tmp_path))
     with db._get_conn() as conn:
         conn.execute("INSERT INTO agents (uuid, hostname) VALUES (?, ?)", (UUID, "lab"))
@@ -35,14 +34,14 @@ def banco(tmp_path):
 
 
 def test_lapide_nao_e_pendente_nem_ultima_captura(banco):
-    """AUD-189: capturas purgadas ou arquivadas ficam fora do indice e do atalho /diff."""
+    """AUD-189: purged or archived captures stay out of the index and of the /diff shortcut."""
     assert [r[0] for r in banco.ultimas_capturas_com_conteudo(UUID, 10)] == [4, 1]
     ind = indice.IndiceDeVulnerabilidades(banco.db_path)
     assert ind.pendentes(banco) == 2
 
 
 def test_preencher_percorre_em_paginas_sem_lapide(banco):
-    """AUD-191: o historico vem em paginas do banco, so com conteudo."""
+    """AUD-191: the history comes in pages from the database, only with content."""
     assert [r[0] for r in banco.capturas_com_conteudo_apos(0, 1)] == [1]
     assert [r[0] for r in banco.capturas_com_conteudo_apos(1, 1)] == [4]
     ind = indice.IndiceDeVulnerabilidades(banco.db_path)
@@ -59,7 +58,7 @@ def test_preencher_percorre_em_paginas_sem_lapide(banco):
 
 
 def test_serie_respeita_o_limite(banco):
-    """AUD-191: a serie de evolucao tem LIMIT."""
+    """AUD-191: the evolution series has a LIMIT."""
     ind = indice.IndiceDeVulnerabilidades(banco.db_path)
     for cid in (1, 4):
         ind.gravar(UUID, cid, cid * 100, {"situacao": "avaliado", "linhas": []})
@@ -67,7 +66,7 @@ def test_serie_respeita_o_limite(banco):
 
 
 def test_lapide_tira_o_detalhe_do_indice(banco):
-    """AUD-190: retencao que vira lapide apaga o detalhe cifrado; contagens ficam."""
+    """AUD-190: retention that becomes a tombstone deletes the encrypted detail; the counts stay."""
     from src.core.retention import RetentionPolicy
     ind = indice.IndiceDeVulnerabilidades(banco.db_path)
     ind.gravar(UUID, 1, 100, {"situacao": "avaliado", "linhas": [{"prioridade": "alta"}]}, "cifrado")
@@ -81,7 +80,7 @@ def test_lapide_tira_o_detalhe_do_indice(banco):
 
 
 def test_apagar_detalhe_sem_tabela_nao_falha(tmp_path):
-    """Banco anterior ao indice: nada a apagar, sem erro."""
+    """Database older than the index: nothing to delete, no error."""
     from src.core import sqldb
     from src.core.database import apagar_detalhe_do_indice
     conn = sqldb.conectar(str(tmp_path / "v.db"))
@@ -92,14 +91,14 @@ def test_apagar_detalhe_sem_tabela_nao_falha(tmp_path):
 
 
 def test_custodia_com_periodo_e_limite_no_sql(banco):
-    """AUD-191: get_custody_rows aceita periodo e limite."""
+    """AUD-191: get_custody_rows accepts period and limit."""
     assert [r["id"] for r in banco.get_custody_rows(UUID)] == [1, 2, 3, 4]
     assert [r["id"] for r in banco.get_custody_rows(UUID, desde=150, ate=350)] == [2, 3]
     assert [r["id"] for r in banco.get_custody_rows(UUID, limite=2)] == [1, 2]
 
 
 def test_copia_para_postgres_leva_o_indice(tmp_path):
-    """AUD-188: vuln_index na lista de tabelas, com sequencia e esquema no destino."""
+    """AUD-188: vuln_index in the table list, with sequence and schema at the destination."""
     sys.path.insert(0, os.path.join(RAIZ, "tools"))
     import copiar_sqlite_para_postgres as cp
     assert ("vuln_index", "id") in cp.TABELAS and "vuln_index" in cp.COM_SEQUENCIA
@@ -114,7 +113,7 @@ def test_copia_para_postgres_leva_o_indice(tmp_path):
 
 
 def test_segredos_saem_em_qualquer_nivel_e_caixa():
-    """AUD-192: senha, token e segredo fora da tabela de configuracao."""
+    """AUD-192: password, token and secret outside the configuration table."""
     limpo = catalogo._sem_segredos({"Password": "x", "max_age_days": 30,
                                     "storage": {"API_TOKEN": "y", "dsn": "z", "path": "/v"},
                                     "lista": [{"client_secret": "w", "ok": 1}]})
@@ -129,7 +128,7 @@ def test_csv_bloqueia_formula_depois_de_quebra_de_linha():
 
 
 def test_case_uco_sem_instante_omite_starttime():
-    """AUD-187: acao sem instante conhecido nao recebe 1970."""
+    """AUD-187: an action without a known instant does not get 1970."""
     from tests.test_relatorios import Fontes
     fontes = Fontes()
     original = fontes.db._custodia
@@ -153,7 +152,7 @@ def test_software_ordena_versao_nula():
 
 
 def test_conformidade_avisa_teto_de_rodadas():
-    """AUD-192: limite de rodadas do OpenSCAP declarado."""
+    """AUD-192: OpenSCAP run limit declared."""
     from tests import test_relatorios as tr
     fontes = tr.Fontes()
     fontes.scap.rodadas_de_todos_os_hosts = lambda d=None, a=None: [{"agent_uuid": "zz"}] * \
@@ -163,7 +162,7 @@ def test_conformidade_avisa_teto_de_rodadas():
 
 
 def test_indice_sem_chave_publica_nao_quebra(monkeypatch, capsys):
-    """AUD-192: --report-index sem public_key_path devolve erro legivel."""
+    """AUD-192: --report-index without public_key_path returns a readable error."""
     import main
 
     class Ctl(object):
@@ -178,21 +177,21 @@ def test_indice_sem_chave_publica_nao_quebra(monkeypatch, capsys):
 
 
 def test_aud_172_pontos_no_fonte():
-    """AUD-172: .dockerignore, substituicao unica, quote do tipo, pyyaml no CI."""
+    """AUD-172: .dockerignore, single replacement, type quoting, pyyaml in CI."""
     def ler(rel):
         return io.open(os.path.join(RAIZ, rel), encoding="utf-8").read()
-    # Nome da pasta montado em partes: a guarda de atribuicao (test_no_ai_authorship)
-    # varre os arquivos rastreados pelo nome literal.
+    # Folder name built in parts: the attribution guard (test_no_ai_authorship) scans the tracked files for the literal
+    # name.
     pasta_local = "." + "cla" + "ude"
     assert pasta_local not in ler(".dockerignore").split()
     assert '.replace("{ATUALIZA}", atualiza, 1' in ler("src/controllers/server_controller.py")
-    # [UX-042] Os links de tipo e de paginacao sao montados por urlencode.
+    # [UX-042] The type and pagination links are built with urlencode.
     assert "urlparse.urlencode(sorted(" in ler("src/controllers/painel_acesso.py")
     assert "pyyaml" in ler(".github/workflows/ci.yml")
 
 
 def test_alerta_usa_tls_12_no_minimo():
-    """AUD-172: contexto do alerta com TLS 1.2 minimo, com e sem verificacao."""
+    """AUD-172: alert context with TLS 1.2 minimum, with and without verification."""
     from src.core.notify import Notifier
     for verifica in (True, False):
         n = Notifier.__new__(Notifier)
@@ -206,7 +205,7 @@ def test_alerta_usa_tls_12_no_minimo():
 
 
 def test_tres_camadas_e_gdpr():
-    """F-469 e F-467: texto do OpenSCAP atualizado e GDPR no cruzamento."""
+    """F-469 and F-467: OpenSCAP text updated and GDPR in the cross-check."""
     texto = io.open(os.path.join(RAIZ, "src/exporters/visao_tres_camadas.py"), encoding="utf-8").read()
     assert "ainda nao existe nesta versao" not in texto and "SSVC nao e calculado" not in texto
     from src.core import controls
@@ -215,7 +214,7 @@ def test_tres_camadas_e_gdpr():
 
 
 def test_times_nos_itens_e_no_relatorio():
-    """Times Blue, Red e Gray mais o publico do grupo, em todo item e no cabecalho."""
+    """Blue, Red and Gray teams plus the group audience, in every item and in the header."""
     por = dict((it.chave, it.times) for it in catalogo.CATALOGO)
     assert por["attck"][:2] == ("Blue Team", "Red Team")
     assert "Gray Team" in por["custodia"] and "Pericia" in por["custodia"]
@@ -230,7 +229,7 @@ def test_times_nos_itens_e_no_relatorio():
 
 
 def test_tela_com_filtro_de_time_e_divisoes_retrateis():
-    """Filtro Time, details por grupo com contagem e botao com estado no navegador."""
+    """Team filter, details per group with a count and a button with state in the browser."""
     from src.controllers import tela_relatorios as tela
 
     corpo = tela.corpo_do_catalogo({"perfil": "admin", "usuario": "a"}, True)
@@ -238,5 +237,5 @@ def test_tela_com_filtro_de_time_e_divisoes_retrateis():
     assert corpo.count("<details open class='si-grupo'") == len(catalogo.GRUPOS)
     assert "<span class='n'>(" in corpo and "id='si-alterna'" in corpo
     assert "localStorage" in corpo and "data-times='Blue Team|Red Team" in corpo
-    # O time nao vai para a consulta do relatorio.
+    # The team does not go into the report query.
     assert "name='time'" not in corpo

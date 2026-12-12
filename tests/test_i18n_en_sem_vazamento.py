@@ -32,8 +32,7 @@ from src.core import i18n
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UUID = "7daf4613-bb13-46b2-b208-69b651fc1079"
 
-# Palavras que so existem em portugues: aparecer uma delas em texto de
-# interface com a tela em EN e vazamento.
+# Words that only exist in Portuguese: one of them showing in interface text with the screen in EN is a leak.
 PORTUGUES = {
     "nao", "cenario", "captura", "capturas", "relatorio", "achados", "achado", "custodia",
     "tecnica", "tecnicas", "controles", "inventario", "relogio", "discos", "janela", "conta",
@@ -57,7 +56,7 @@ PORTUGUES = {
 
 
 def _sem_dado(texto):
-    """Tira do texto o que e dado ou sintaxe: flags, caminhos, URLs, UUIDs."""
+    """Removes from the text what is data or syntax: flags, paths, URLs, UUIDs."""
     texto = re.sub(r"--[\w-]+", " ", texto)
     texto = re.sub(r"[A-Za-z]:\\[^\s<>]*", " ", texto)
     texto = re.sub(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b", " ", texto)
@@ -67,7 +66,7 @@ def _sem_dado(texto):
 
 
 def vazamentos(pagina):
-    """(origem, texto) de cada texto de interface com palavra em portugues."""
+    """(origin, text) of each interface text with a Portuguese word."""
     sem = re.sub(r"(?is)<(script|style|code|pre|textarea)\b.*?</\1\s*>", " ", pagina)
     sem = re.sub(r"(?s)<!--.*?-->", " ", sem)
     achados = []
@@ -83,13 +82,13 @@ def vazamentos(pagina):
 
 
 def vazamentos_no_js(pagina):
-    """Literal JS entre aspas simples, com espaco, que tem palavra em portugues."""
+    """JS literal in single quotes, with a space, that has a Portuguese word."""
     achados = []
     for bloco in re.findall(r"(?is)<script\b(?![^>]*application/json)[^>]*>(.*?)</script\s*>", pagina):
         for literal in re.findall(r"'((?:[^'\\\n]|\\.)*)'", bloco):
             if " " not in literal.strip():
                 continue
-            # Seletor CSS ("table.tab-manager tr.linha-agente") e codigo, nao texto.
+            # A CSS selector ("table.tab-manager tr.linha-agente") is code, not text.
             if re.search(r"\w\.\w", literal) and not re.search(r"\.(\s|$)", literal):
                 continue
             limpo = _sem_dado(re.sub(r"<[^>]*>", " ", literal.replace("\\n", " ")))
@@ -110,10 +109,10 @@ def em_ingles():
 
 
 # ------------------------------------------------------------------------------
-# Relatorio e paginas da captura, renderizados com dados sinteticos
+# Report and capture pages, rendered with synthetic data
 # ------------------------------------------------------------------------------
 def _arvore():
-    """systemd > sshd (SSH, sudo, varios sinais) > bash; o 300 roda de /tmp."""
+    """systemd > sshd (SSH, sudo, several signals) > bash; 300 runs from /tmp."""
     from src.collectors.process_tree import ProcessTree, ProcessNode
     from src.core import risk
     arvore = ProcessTree()
@@ -168,14 +167,14 @@ def test_relatorio_da_captura_sem_portugues(em_ingles):
 
 
 def test_detalhe_do_processo_sem_portugues(em_ingles):
-    """A rota /detalhe entrega o pedaco sozinho: antes saia sem passar pelo catalogo."""
+    """The /detalhe route delivers the fragment alone: before, it came out without going through the catalogue."""
     from src.exporters.html_report import detalhe_de_um_processo
     pedaco = detalhe_de_um_processo(_inventario(), _arvore(), 100)
     assert pedaco and vazamentos(pedaco) == []
 
 
 def test_tooltip_do_selo_de_risco_traduz_os_sinais(em_ingles):
-    """O selo montava 'Severidade ... Sinais presentes' com os nomes em portugues."""
+    """The badge built 'Severidade ... Sinais presentes' with the names in Portuguese."""
     from src.exporters.html_report import _render_badges
     from src.core import risk
     no = _arvore().nodes[100]
@@ -202,10 +201,10 @@ def test_paginas_da_captura_sem_portugues(em_ingles):
 
 
 # ------------------------------------------------------------------------------
-# Telas do servidor por HTTP, com banco vazio
+# Server screens over HTTP, with an empty database
 # ------------------------------------------------------------------------------
 class _Ctl(object):
-    """Controlador com banco SQLite vazio, como o do servidor."""
+    """Controller with an empty SQLite database, like the server's."""
 
     def __init__(self, pasta):
         from src.core.database import DatabaseManager
@@ -278,33 +277,33 @@ def test_tela_do_servidor_sem_portugues(servidor, rota):
 # Guardas estaticas
 # ------------------------------------------------------------------------------
 def test_todo_item_do_menu_tem_ingles():
-    """'Conta' ficou fora do catalogo e o menu saia com ele em portugues."""
+    """'Conta' was left out of the catalogue and the menu showed it in Portuguese."""
     from src.controllers import server_controller as srv
     rotulos = [item[2] for item in srv._NAVEGACAO]
     assert rotulos and [r for r in rotulos if r not in i18n.INGLES] == []
 
 
 def test_todo_rotulo_e_significado_de_badge_tem_ingles():
-    """A legenda e o tooltip dos selos saiam com 'Abriu porta de escuta (bind)'."""
+    """The badge legend and tooltip came out with 'Abriu porta de escuta (bind)'."""
     from src.core import badges
     faltando = []
     for tag, (_icone, _classe, rotulo, significado) in badges.TAG_MAP.items():
         for texto in (rotulo, significado):
             if texto not in i18n.INGLES and i18n.sem_acento(texto) not in i18n.INGLES:
                 palavras = set(re.findall(r"[a-z]+", i18n.sem_acento(_sem_dado(texto)).lower()))
-                # Rotulo que ja nasce em ingles no codigo nao precisa de entrada.
+                # A label already born in English in the code needs no entry.
                 if palavras & PORTUGUES and i18n.traduzir_frase(texto, "en") == texto:
                     faltando.append("%s: %s" % (tag, texto[:60]))
     assert faltando == []
 
 
 def test_todo_titulo_de_pagina_tem_ingles():
-    """O titulo passado a _pagina() vai para <title> e <h1>; sem entrada, ficava em portugues."""
+    """The title passed to _pagina() goes to <title> and <h1>; without an entry, it stayed in Portuguese."""
     fonte = io.open(os.path.join(RAIZ, "src", "controllers", "server_controller.py"),
                     encoding="utf-8").read()
     titulos = set()
     for no in ast.walk(ast.parse(fonte)):
-        # Python 3.6 guarda o texto em ast.Str.s; o 3.8 em diante, em ast.Constant.value.
+        # Python 3.6 keeps the text in ast.Str.s; 3.8 onwards, in ast.Constant.value.
         texto = getattr(no.args[0], "value", getattr(no.args[0], "s", None)) if (
             isinstance(no, ast.Call) and no.args) else None
         if getattr(getattr(no, "func", None), "attr", "") == "_pagina" and isinstance(texto, str):
@@ -313,7 +312,7 @@ def test_todo_titulo_de_pagina_tem_ingles():
 
 
 def test_sem_entidade_acentuada_no_html_das_telas():
-    """'Cust&oacute;dia' e 't&eacute;cnica' nao casavam com chave nenhuma do catalogo."""
+    """'Cust&oacute;dia' and 't&eacute;cnica' matched no key of the catalogue."""
     padrao = re.compile(r"&[aeiouc](?:acute|grave|circ|tilde|cedil);")
     achados = []
     for pasta in ("exporters", "controllers"):
@@ -326,14 +325,14 @@ def test_sem_entidade_acentuada_no_html_das_telas():
 
 
 def test_nenhum_molde_do_catalogo_descartado_em_silencio():
-    """O corte antigo (8 letras) descartava '%d aviso(s)' sem aviso."""
+    """The old cut (8 letters) discarded '%d aviso(s)' without notice."""
     descartados = sorted(k for k in i18n.INGLES if i18n._VALOR.search(k)
                          and not i18n.molde_aceito(k) and k not in i18n.SO_POR_T)
     assert descartados == []
 
 
 def test_molde_curto_nao_troca_palavra_de_outra_frase():
-    """'%s em %s' como molde trocava o 'em' de qualquer frase por 'on'."""
+    """'%s em %s' as a template swapped the 'em' of any sentence for 'on'."""
     frase = "Processo em execucao em outro host"
     assert i18n.traduzir_frase(frase, "en") == frase
 
@@ -360,10 +359,10 @@ def test_lang_da_pagina_segue_o_idioma():
 
 
 # ------------------------------------------------------------------------------
-# Texto de interface dentro do JavaScript
+# Interface text inside the JavaScript
 # ------------------------------------------------------------------------------
 def test_javascript_do_relatorio_sem_portugues(em_ingles):
-    """Avisos do filtro e da navegacao entre abas saiam em portugues."""
+    """Notices of the filter and of the tab navigation came out in Portuguese."""
     from src.exporters.html_report import generate_report
     import tempfile
     fd, arq = tempfile.mkstemp(suffix=".html")
@@ -377,7 +376,7 @@ def test_javascript_do_relatorio_sem_portugues(em_ingles):
 
 
 def test_javascript_do_painel_sem_portugues(em_ingles):
-    """Confirmacoes das acoes (cenario, SCAP, reinicio, cancelamento) e avisos da manager."""
+    """Confirmations of the actions (scenario, SCAP, restart, cancellation) and manager notices."""
     from src.controllers import server_controller as srv
     assert vazamentos_no_js("<script>%s</script>" % srv.js_acoes_post()) == []
     assert vazamentos_no_js(i18n.traduzir_html("<script>%s</script>" % srv.JS_MANAGER_VIVO)) == []
@@ -392,20 +391,20 @@ def test_literal_js_com_html_e_pontuacao(em_ingles):
 
 
 def test_seletor_do_javascript_nunca_e_traduzido(em_ingles):
-    """'.ocultar' e 'tr.linha-agente' sao seletores: traduzir quebraria o painel."""
+    """'.ocultar' and 'tr.linha-agente' are selectors: translating would break the panel."""
     pagina = "<script>q('.ocultar');q('table.tab-manager tr.linha-agente');q('Ocultar');</script>"
     saida = i18n.traduzir_html(pagina)
     assert "q('.ocultar')" in saida and "q('table.tab-manager tr.linha-agente')" in saida
 
 
 # ------------------------------------------------------------------------------
-# Textos montados pelo servidor a partir de dados (pedido, custodia)
+# Texts built by the server from data (request, custody)
 # ------------------------------------------------------------------------------
 def test_trilha_do_pedido_em_ingles(em_ingles):
-    """'concluido', 'as 08:47:08' e o resultado do chaos cortado em 70 saiam em portugues."""
+    """'concluido', 'as 08:47:08' and the chaos result cut at 70 came out in Portuguese."""
     from src.controllers import server_controller as srv
     agora = time.time()
-    # A tela passa o HTML inteiro pelo catalogo, como a manager e o log.
+    # The screen passes the whole HTML through the catalogue, like the manager and the log.
     html = i18n.traduzir_html(srv._selo_comando({
         "command": "chaos", "status": "DONE", "created_at": agora - 100, "finished_at": agora,
         "result": "chaos rodando por 90s; pronto para captura (log /tmp/si_chaos_1796816712345678.log)"}))
@@ -423,7 +422,7 @@ def test_linhas_da_custodia_em_ingles(em_ingles):
                  "check": {"conteudo": "ok", "elo": "primeira captura",
                            "assinatura": custody.TEXTO_DA_ASSINATURA[custody.SIG_VERIFICADA],
                            "signature_status": custody.SIG_VERIFICADA, "problemas": []}}}
-    # [AUD-216] Primeira captura valida continua atendida em ingles.
+    # [AUD-216] A first valid capture is still served in English.
     assert standards._medir_integridade(dados)[0] == standards.ATENDIDO
     textos = []
     for medir in (standards._medir_identificacao, standards._medir_relogio, standards._medir_volatilidade,
@@ -434,7 +433,7 @@ def test_linhas_da_custodia_em_ingles(em_ingles):
 
 
 def test_registro_de_acessos_em_ingles(em_ingles):
-    """Usuario e acao ficam gravados em portugues; a linha exibida sai em ingles."""
+    """User and action are stored in Portuguese; the displayed line comes out in English."""
     from src.core import standards
     dados = {"acessos_registrados": {"cadeia": (True, 3), "linhas": [
         {"instante": 1796816712.0, "usuario": "painel sem autenticacao", "origem": "127.0.0.1",
@@ -446,10 +445,10 @@ def test_registro_de_acessos_em_ingles(em_ingles):
 
 
 # ------------------------------------------------------------------------------
-# AUD-217: relatorios do catalogo (/relatorios/<chave>)
+# AUD-217: catalogue reports (/relatorios/<chave>)
 # ------------------------------------------------------------------------------
 def _fontes_dos_relatorios():
-    """As fontes sinteticas do teste dos relatorios, cheia e vazia."""
+    """The synthetic sources of the report test, full and empty."""
     import test_relatorios as tr
     vazias = tr.Fontes(db=None, scap=None, acessos=None, commands=None, events=None)
     vazias.pode_decifrar = lambda: False
@@ -457,7 +456,7 @@ def _fontes_dos_relatorios():
 
 
 def test_todo_relatorio_do_catalogo_em_ingles(em_ingles):
-    """Avisos de transparencia, notas, rotulos do resumo e estados das celulas saiam em portugues."""
+    """Transparency notices, notes, summary labels and cell states came out in Portuguese."""
     from src.reports import catalogo, saidas
     tr, fontes = _fontes_dos_relatorios()
     achados = []
@@ -470,7 +469,7 @@ def test_todo_relatorio_do_catalogo_em_ingles(em_ingles):
 
 
 def test_rota_dos_relatorios_em_ingles(em_ingles):
-    """A rota /relatorios/<chave> devolve a pagina em ingles (o HTML nao passa por traduzir_html)."""
+    """The /relatorios/<chave> route returns the page in English (the HTML does not go through traduzir_html)."""
     tr, _ = _fontes_dos_relatorios()
     for chave in ("panorama", "placar", "saude", "operacao", "persistencia", "linha_do_tempo",
                   "custodia", "endurecimento"):
@@ -480,7 +479,7 @@ def test_rota_dos_relatorios_em_ingles(em_ingles):
 
 
 def test_texto_fixo_do_catalogo_tem_ingles():
-    """Todo texto que o catalogo escreve no relatorio (aviso, titulo, coluna, nota, resumo) tem ingles."""
+    """Every text the catalogue writes in the report (notice, title, column, note, summary) has English."""
     from src.reports import catalogo
     fonte = io.open(catalogo.__file__, encoding="utf-8").read()
 
@@ -511,7 +510,7 @@ def test_texto_fixo_do_catalogo_tem_ingles():
 
 
 def test_relatorio_em_ingles_mantem_csv_json_e_classe_da_pilula(em_ingles):
-    """Dado exportado (CSV, JSON) fica como gravado; a cor da pilula sai do valor original."""
+    """Exported data (CSV, JSON) stays as stored; the pill color comes from the original value."""
     from src.reports import catalogo, saidas
     tr, fontes = _fontes_dos_relatorios()
     rel = catalogo.gerar_relatorio("saude", fontes[0], {}, agora=tr.AGORA)
@@ -538,13 +537,13 @@ def test_aviso_de_molde_traduz_o_texto_e_preserva_o_dado(em_ingles):
     assert rel.transparencia[1] == "Sem captura completa legivel: ultimos 7 dias."
     pagina = saidas.gerar(rel, "html", versao="x")[0].decode("utf-8")
     assert "No period given: last 7 days (from 2027-01-08 08:00:00 UTC until now)." in pagina
-    # Dado do host (nome igual a uma chave do catalogo) nunca se traduz.
+    # Host data (a name equal to a catalogue key) is never translated.
     assert "No readable full capture: ultimos 7 dias." in pagina
     assert "<td>sem contato</td>" in pagina and "<td>3 of 5</td>" in pagina
 
 
 def test_moldura_sem_tempo_quadratico_e_com_os_mesmos_grupos():
-    """AUD-218: com espaco na primeira classe e no espaco opcional seguinte, 8000 espacos levavam 1 s."""
+    """AUD-218: with a space in the first class and in the following optional space, 8000 spaces took 1 s."""
     inicio = time.perf_counter()
     assert i18n._MOLDURA.match(" " * 20000 + "(") is None
     assert time.perf_counter() - inicio < 0.5

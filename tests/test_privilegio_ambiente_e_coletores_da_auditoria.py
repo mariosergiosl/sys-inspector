@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_privilegio_ambiente_e_coletores_da_auditoria.py
-# DESCRIPTION: Privilegio efetivo e ambiente de risco por processo (coleta nova)
-#              e os defeitos restantes de process_tree, inventario, eventos e
-#              comparacao de capturas apontados pela auditoria externa.
+# DESCRIPTION: Effective privilege and risky environment per process (new collection) and the remaining defects of
+# process_tree, inventory, events and capture comparison pointed out by the external audit.
 #
-# WHY:         Lote de 2026-11-23 (quarto bloco). Amostras de /proc/<pid>/status
-#              e environ seguem o formato documentado em proc(5); a rodada no
-#              laboratorio confere contra a .161.
+# WHY: Lot of 2026-11-23 (fourth block). Samples of /proc/<pid>/status and environ follow the format documented in
+# proc(5); the lab run checks against .161.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -27,7 +25,7 @@ STATUS = ("Name:\tsvc\nUid:\t1000\t1000\t1000\t1000\n"
 
 
 # ------------------------------------------------------------------------------
-# AMBIENTE DE RISCO: LISTA FECHADA
+# RISKY ENVIRONMENT: CLOSED LIST
 # ------------------------------------------------------------------------------
 def test_so_a_lista_fechada_entra_e_segredo_nunca():
     env = (b"PATH=/bin\0LD_PRELOAD=/tmp/x.so\0AWS_SECRET_ACCESS_KEY=abc\0"
@@ -72,7 +70,7 @@ def test_achados_de_privilegio_e_de_injecao():
     por_alvo = dict((a.target, a) for a in achados if "capabilit" in a.title)
     assert por_alvo["pid:10"].severity == SEV_HIGH
     assert por_alvo["pid:11"].severity == SEV_LOW
-    assert "pid:12" not in por_alvo            # root: capability e esperada
+    assert "pid:12" not in por_alvo  # root: capability is expected
     injecao = [a for a in achados if "injection" in a.title]
     assert [a.target for a in injecao] == ["pid:12"]
     assert injecao[0].severity == SEV_MEDIUM
@@ -137,7 +135,7 @@ def test_resolucao_de_nome_com_prazo():
 
 
 # ------------------------------------------------------------------------------
-# EVENTOS E COMPARACAO (auditoria AUD-024B)
+# EVENTS AND COMPARISON (audit AUD-024B)
 # ------------------------------------------------------------------------------
 def test_conexao_entra_no_instante_da_captura():
     from src.core.events import events_from_capture, EV_CONNECTION
@@ -156,7 +154,7 @@ def test_instante_corrigido_tolera_campos_vazios():
 
 
 def test_processo_que_troca_a_linha_de_comando_e_mudanca():
-    """REPROVA a identidade anterior, que incluia o cmd: virava sumiu+surgiu."""
+    """FAILS on the previous identity, which included the cmd: it became gone+appeared."""
     from src.core.snapshot_diff import diff_snapshots
     base = {"pid": 77, "ppid": 1, "uid": 0, "start_time": 500,
             "exe_path": "/usr/bin/python3", "anomaly_score": 0}
@@ -195,7 +193,7 @@ def test_ponto_somado_depois_sobe_para_a_subarvore():
 # ROOTKIT (auditoria AUD-020)
 # ------------------------------------------------------------------------------
 def test_modulo_com_sublinhado_acha_arquivo_com_hifen(tmp_path):
-    """REPROVA a busca anterior: comparava o nome sem normalizar."""
+    """FAILS on the previous search: it compared the name without normalizing."""
     from src.collectors import rootkit as R
     pasta = tmp_path / "kernel" / "sound"
     pasta.mkdir(parents=True)

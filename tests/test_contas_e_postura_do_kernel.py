@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_contas_e_postura_do_kernel.py
-# DESCRIPTION: Contas locais (UID 0 duplicado, conta de sistema com shell, senha
-#              vazia) e postura de endurecimento do kernel.
+# DESCRIPTION: Local accounts (duplicate UID 0, system account with a shell, empty password) and kernel hardening
+# posture.
 #
-# WHY:         2026-11-23, Parte 4.1 C e D da auditoria externa e itens C-040 e
-#              C-041. Amostras no formato de passwd(5), shadow(5) e das
-#              entradas de /proc/sys e /sys/kernel/security; a rodada no
-#              laboratorio confere contra a .161 e mede o ruido.
+# WHY: 2026-11-23, Part 4.1 C and D of the external audit and items C-040 and C-041. Samples in the format of passwd(5),
+# shadow(5) and the /proc/sys and /sys/kernel/security entries; the lab run checks against .161 and measures the noise.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -54,7 +52,7 @@ def test_uid_zero_duplicado_senha_vazia_e_conta_de_sistema_com_shell():
     vazia = achados["Accounts with an empty password"]
     assert vazia.evidence["accounts"] == ["ftp"] and vazia.severity == SEV_HIGH
     shell = achados["System accounts with an interactive shell"]
-    # postgres esta bloqueada; daemon e messagebus sem shell; root e excecao.
+    # postgres is locked; daemon and messagebus have no shell; root is the exception.
     assert [c["name"] for c in shell.evidence["accounts"]] == ["ftp"]
     assert shell.severity == SEV_LOW
     inv = achados["Local accounts inventoried"]
@@ -91,7 +89,7 @@ def test_postura_lida_de_arvore_sintetica(tmp_path):
     postura = H.ler_postura(str(proc), str(sysd))
     assert postura["kernel.kptr_restrict"] == "1"
     assert postura["kernel.yama.ptrace_scope"] == "1"
-    assert postura["fs.protected_symlinks"] is None       # nao lido
+    assert postura["fs.protected_symlinks"] is None  # not read
     assert postura["lockdown"] == "integrity"
     assert postura["lsm"] == ["lockdown", "capability", "apparmor"]
     assert "root=/dev/sda2" in postura["cmdline"]

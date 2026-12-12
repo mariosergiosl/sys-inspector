@@ -1,13 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_achados_da_rodada_7.py
-# DESCRIPTION: Achados da rodada 7 da auditoria (AUD-081 a AUD-089, sobre o
-#              motor PostgreSQL da Rodada D) e o horario do ultimo contato
-#              (F-413). Um bloco por achado; cada caso reprova no codigo de
-#              ec2f5b6, onde o defeito estava.
+# DESCRIPTION: Findings of audit round 7 (AUD-081 to AUD-089, on the PostgreSQL engine of Round D) and the last contact
+# time (F-413). One block per finding; each case fails on the code of ec2f5b6, where the defect was.
 #
-#              Os casos que precisam do PostgreSQL rodam com SI_PG_DSN
-#              apontando para um banco descartavel; os demais rodam sempre.
+# The cases that need PostgreSQL run with SI_PG_DSN pointing to a disposable database; the others always run.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -57,7 +54,7 @@ def pg():
 
 
 # ------------------------------------------------------------------------------
-# AUD-081: --decrypt-snapshot le o banco do servidor, inclusive no PostgreSQL
+# AUD-081: --decrypt-snapshot reads the server database, PostgreSQL included
 # ------------------------------------------------------------------------------
 def _par_de_chaves(pasta):
     from cryptography.hazmat.backends import default_backend
@@ -108,7 +105,7 @@ def test_decifrar_captura_no_sqlite(tmp_path):
 
 @precisa_pg
 def test_decifrar_captura_no_postgresql(tmp_path, pg):
-    """REPROVA ec2f5b6: o comando abria o sqlite_path e dizia 'not found'."""
+    """FAILS on ec2f5b6: the command opened sqlite_path and said 'not found'."""
     texto = _decifrar_pela_linha_de_comando(
         tmp_path, {"type": "postgresql", "postgresql_dsn": pg,
                    "sqlite_path": str(tmp_path / "estado.db")})
@@ -116,7 +113,7 @@ def test_decifrar_captura_no_postgresql(tmp_path, pg):
 
 
 # ------------------------------------------------------------------------------
-# AUD-084: senha fora de toda mensagem, inclusive a do ?password=
+# AUD-084: password kept out of every message, including the one from ?password=
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("destino, esperado", [
     ("postgresql://u:segredo@h/b", "postgresql://u@h/b"),
@@ -153,7 +150,7 @@ def test_conexao_recusada_nao_mostra_password_da_consulta():
 
 
 # ------------------------------------------------------------------------------
-# AUD-086: queda de conexao nao mascara o erro original; cursores fechados
+# AUD-086: a dropped connection does not mask the original error; cursors closed
 # ------------------------------------------------------------------------------
 @precisa_pg
 def test_erro_original_sobrevive_a_limpeza_que_falha(pg):
@@ -205,7 +202,7 @@ def test_cursor_de_gravacao_fecha_na_hora(pg):
 
 
 # ------------------------------------------------------------------------------
-# AUD-083: copia e conferencia em lotes
+# AUD-083: copy and check in batches
 # ------------------------------------------------------------------------------
 @pytest.fixture
 def origem(tmp_path):
@@ -234,8 +231,8 @@ def test_copia_le_e_confere_em_lotes(pg, origem, monkeypatch):
     monkeypatch.setattr(copia, "LOTE", 2)
     assert copia.copiar(origem, pg, saida=lambda m: None) == copia.SAIDA_OK
     da_tabela = [(m, n) for m, t, n in lotes if t == "snapshots"]
-    # Origem lida para copiar e para conferir, destino lido para conferir:
-    # 7 linhas em lotes de 2 dao 4 lotes em cada uma das tres leituras.
+    # Source read to copy and to check, destination read to check: 7 rows in batches of 2 make 4 batches in each of the
+    # three reads.
     assert len(da_tabela) == 12 and max(n for _, n in da_tabela) == 2
     assert {m for m, _ in da_tabela} == {sqldb.MOTOR_SQLITE,
                                          sqldb.MOTOR_POSTGRESQL}
@@ -251,7 +248,7 @@ def test_leitura_em_lotes_no_postgresql_usa_cursor_do_servidor(pg):
         tamanhos = [len(l) for l in sqldb.ler_em_lotes(
             conn, "SELECT a FROM t ORDER BY a", (), 2)]
         assert tamanhos == [2, 2, 1]
-        # A conexao volta ao modo de antes: um INSERT seguinte grava.
+        # The connection returns to its previous mode: a following INSERT writes.
         conn.execute("INSERT INTO t (a) VALUES (?)", (9,))
         conn.commit()
         assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 6
@@ -260,12 +257,11 @@ def test_leitura_em_lotes_no_postgresql_usa_cursor_do_servidor(pg):
 
 
 # ------------------------------------------------------------------------------
-# AUD-087: destino com dados recusado antes de qualquer DDL
+# AUD-087: destination with data refused before any DDL
 # ------------------------------------------------------------------------------
 @precisa_pg
 def test_destino_com_dados_so_no_destino_e_recusado_sem_ddl(pg, origem):
-    """REPROVA ec2f5b6: o esquema era criado antes, e a conferencia so olhava
-    as tabelas que a origem tem."""
+    """FAILS on ec2f5b6: the schema was created first, and the check only looked at the tables the source has."""
     conn = sqldb.conectar(pg)
     conn.execute("CREATE TABLE executed_commands (command_id BIGINT PRIMARY KEY, "
                  "command TEXT, finished_at DOUBLE PRECISION, result TEXT)")
@@ -283,7 +279,7 @@ def test_destino_com_dados_so_no_destino_e_recusado_sem_ddl(pg, origem):
 
 
 # ------------------------------------------------------------------------------
-# AUD-088: traducao ignora literal e comentario; pgpass com escape
+# AUD-088: translation ignores literals and comments; pgpass with escaping
 # ------------------------------------------------------------------------------
 def test_marcador_em_comentario_nao_vira_parametro():
     sql = "SELECT a -- quem? ninguem\nFROM t WHERE b = ? /* e aqui? */"
@@ -317,7 +313,7 @@ def _write_pgpass(tmp_path, dsn, senha):
 
 
 def test_pgpass_escapa_dois_pontos_e_barra(tmp_path):
-    """REPROVA ec2f5b6: a senha ia crua, e ':' ou barra quebravam a linha."""
+    """FAILS on ec2f5b6: the password went raw, and ':' or a backslash broke the line."""
     barra = chr(92)
     codigo, texto = _write_pgpass(tmp_path, "postgresql://si@db:6543/base",
                                   ("a:b" + barra + "c\n").encode("ascii"))
@@ -339,7 +335,7 @@ def test_endereco_recusado_pelo_entrypoint(tmp_path, dsn):
 
 
 # ------------------------------------------------------------------------------
-# AUD-089: bordas do compose e do entrypoint
+# AUD-089: compose and entrypoint edges
 # ------------------------------------------------------------------------------
 def test_healthcheck_do_postgresql_por_tcp():
     import yaml
@@ -365,7 +361,7 @@ def test_volume_ja_configurado_com_sqlite_avisa(tmp_path):
 
 
 def test_compose_guarda_o_segredo_em_pasta_propria():
-    """REPROVA ec2f5b6: a senha ficava ao lado do compose, em 0644 (AUD-082)."""
+    """FAILS on ec2f5b6: the password sat next to the compose file, in 0644 (AUD-082)."""
     with open(os.path.join(RAIZ, "containers", "server", "docker-compose.yml"),
               encoding="utf-8") as arq:
         texto = arq.read()
@@ -377,7 +373,7 @@ def test_compose_guarda_o_segredo_em_pasta_propria():
 
 
 # ------------------------------------------------------------------------------
-# F-413: horario do ultimo contato igual ao gravado
+# F-413: last contact time equal to the stored one
 # ------------------------------------------------------------------------------
 from src.controllers import server_controller as srv  # noqa: E402
 
@@ -417,8 +413,11 @@ def test_epoch_do_last_seen_e_exato():
 
 
 def test_ultimo_contato_mostra_o_utc_gravado(monkeypatch):
-    """REPROVA ec2f5b6: o fuso vinha de now() - utcnow(), duas leituras do
-    relogio, e um microssegundo entre elas levava ao segundo anterior."""
+    """
+    FAILS on ec2f5b6: the time zone came from now() - utcnow(), two clock reads, and a microsecond between them led to
+    the
+    previous second.
+    """
     class Relogio(datetime.datetime):
         @classmethod
         def now(cls, tz=None):
@@ -455,11 +454,11 @@ def test_ultimo_contato_mostra_o_utc_gravado(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# Rodada 8 (notas de robustez): limpeza que falha em ler_em_lotes e
-# inserir_lote nao esconde o erro original nem deixa o autocommit desligado
+# Round 8 (robustness notes): a failing cleanup in ler_em_lotes and inserir_lote neither hides the original error nor
+# leaves autocommit off
 # ------------------------------------------------------------------------------
 class _ConexaoQueFalha(object):
-    """Delegacao para a conexao do psycopg2, com falhas escolhidas."""
+    """Delegates to the psycopg2 connection, with chosen failures."""
 
     def __init__(self, bruta, cursor_nomeado_falha=False):
         object.__setattr__(self, "_bruta", bruta)
@@ -479,8 +478,10 @@ class _ConexaoQueFalha(object):
 
 @precisa_pg
 def test_falha_ao_criar_o_cursor_devolve_o_autocommit(pg):
-    """REPROVA fdfcb2c: o cursor era criado fora do try, e a conexao ficava
-    com o autocommit desligado depois da falha."""
+    """
+    FAILS on fdfcb2c: the cursor was created outside the try, and the connection stayed with autocommit off after the
+    failure.
+    """
     conn = sqldb.conectar(pg)
     bruta = conn._c
     try:
@@ -495,8 +496,7 @@ def test_falha_ao_criar_o_cursor_devolve_o_autocommit(pg):
 
 @precisa_pg
 def test_lote_que_falha_mantem_o_erro_original(pg):
-    """REPROVA fdfcb2c: com o ROLLBACK falhando, o erro da limpeza substituia
-    o da gravacao."""
+    """FAILS on fdfcb2c: with ROLLBACK failing, the cleanup error replaced the write error."""
     conn = sqldb.conectar(pg)
     original = conn._cru
     try:

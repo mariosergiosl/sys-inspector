@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_fluxo_do_cenario_de_teste.py
-# DESCRIPTION: Fluxo do cenario de teste na tela: estado da rodada, contagem,
-#              link para a captura dela e afericao do termometro.
+# DESCRIPTION: Test scenario flow on the screen: run state, count, link to its capture and calibration of the measuring
+# instrument.
 #
-# WHY:         Conferencia do Mario em 2026-11-23 (F-357 a F-363): depois de
-#              clicar no cenario nao dava para saber se rodava, quando acabava,
-#              nem achar o relatorio; e a afericao nao aparecia. Decisao dele no
-#              mesmo dia: o cenario roda tudo (rootkit pelo botao; no gateway a
-#              degradacao de rede vai para a interface local).
+# WHY: Screen check on 2026-11-23 (F-357 to F-363): after clicking the scenario there was no way to know whether it was
+# running, when it ended, nor to find the report; and the calibration did not show. Decision on the same day: the
+# scenario
+# runs everything (rootkit by the button; on the gateway the network degradation goes to the local interface).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -91,7 +90,7 @@ def test_afericao_separa_nao_gerado_de_nao_detectado():
                    "duracao": 300}, procs, [])
     estados = dict((l["artifact"], l["state"]) for l in af["linhas"])
     assert estados["artifact_zombie.py"] == C.OK
-    assert estados["kryptominer"] == C.NAO_VISTO        # gerado e nao visto
+    assert estados["kryptominer"] == C.NAO_VISTO  # generated and not seen
     assert estados["artifact_net.py"] == C.NAO_GERADO
     assert [l["artifact"] for l in af["falhas"]] == ["kryptominer"]
     html = C.render_aferimento(af)
@@ -138,7 +137,7 @@ def test_rodada_falha_nao_pega_a_captura_da_seguinte():
     """REPROVA a versao anterior (AUD-060): ligava a falha a captura seguinte."""
     capturas = [{"id": 900, "timestamp": 2000, "capture_type": "chaos"}]
     assert C.captura_da_rodada(_cmd("FAILED", 1005), capturas) is None
-    # Rodada ok, mas a unica captura de cenario e da rodada seguinte (1990).
+    # Run ok, but the only scenario capture belongs to the next run (1990).
     assert C.captura_da_rodada(_cmd("DONE", 1005), capturas, ate=1990) is None
     assert C.captura_da_rodada(_cmd("DONE", 1005), capturas,
                                ate=2100)["id"] == 900
@@ -153,14 +152,14 @@ def test_rodada_entregue_sem_hora_nao_derruba_a_pagina():
 
 
 def test_faixa_ativa_diz_que_a_captura_ja_foi_feita():
-    """F-366: o relatorio existe antes do fim do cenario, e a faixa diz por que."""
+    """F-366: the report exists before the scenario ends, and the banner says why."""
     est = C.estado_da_rodada(_cmd("DONE", 1005), 1100)
     html = C.render_faixa(est, "ag", {"id": 778, "timestamp": 1017})
     assert "captura ja feita as" in html and "unica da rodada" in html
 
 
 def test_animacao_nao_se_repete_por_faixa():
-    """AUD-060: o @keyframes vinha num <style> em cada faixa da pagina."""
+    """AUD-060: the @keyframes came in a <style> in each banner of the page."""
     est = C.estado_da_rodada(_cmd("DONE", 1005), 1100)
     assert "<style>" not in C.render_faixa(est, "ag", None)
     assert "cen-estilo" in C.JS_CONTAGEM

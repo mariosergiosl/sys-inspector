@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_coletores_e_nucleo_corrigidos.py
-# DESCRIPTION: Defeitos pequenos de coletor e nucleo, conferidos em 2026-11-20.
+# DESCRIPTION: Small collector and core defects, checked on 2026-11-20.
 #
-# WHY:         Da revisao externa e da tela do Mario no mesmo dia:
-#              - a duracao do processo zerava os dias a cada 31 (datetime);
-#              - morte por sinal (SIGKILL, SIGSEGV) aparecia como saida 0;
-#              - verify_chain aceitava dois registros seguidos sem digest;
-#              - hidden.py com /proc ilegivel acusava todo PID de oculto, e a
-#                faixa parava em 65536 mesmo com pid_max maior;
-#              - "0 eventos no total" quando a contagem falhava;
-#              - a Linha do tempo escrevia "sem captura" em dia sem evento.
+# WHY: From the external review and the screen review on the same day:
+# - the process duration reset the days every 31 (datetime);
+# - death by signal (SIGKILL, SIGSEGV) showed as exit 0;
+# - verify_chain accepted two consecutive records without a digest;
+# - hidden.py with an unreadable /proc reported every PID as hidden, and the range stopped at 65536 even with a larger
+# pid_max;
+# - "0 events in total" when the count failed;
+# - the Timeline wrote "no capture" on a day without events.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,25 +28,25 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # DURACAO
 # ------------------------------------------------------------------------------
 def test_duracao_acima_de_um_mes_nao_zera_os_dias():
-    """REPROVA o datetime(1,1,1): 40 dias apareciam como 9."""
+    """FAILS on datetime(1,1,1): 40 days showed as 9."""
     from src.collectors.process_tree import _format_duration
     assert _format_duration(40 * 86400 + 3600) == "40D 1h"
     assert _format_duration(400 * 86400) == "400D"
     assert _format_duration(45) == "45s"
-    assert _format_duration(-5) == "0s"       # relogio ajustado para tras
+    assert _format_duration(-5) == "0s"  # clock set backwards
     assert _format_duration(None) == "0s"
 
 
 # ------------------------------------------------------------------------------
-# CODIGO DE SAIDA
+# EXIT CODE
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("bruto, esperado", [
     (0, 0), (3 << 8, 3), (255 << 8, 255),
-    (9, -9), (11, -11), (9 | 0x80, -9),       # sinal, com ou sem core dump
+    (9, -9), (11, -11), (9 | 0x80, -9),  # signal, with or without a core dump
     (None, 0),
 ])
 def test_morte_por_sinal_nao_vira_saida_zero(bruto, esperado):
-    """REPROVA o >> 8: SIGKILL (9) dava 0."""
+    """FAILS on >> 8: SIGKILL (9) gave 0."""
     from src.core.eventfmt import decodifica_saida
     assert decodifica_saida(bruto) == esperado
 
@@ -55,7 +55,7 @@ def test_morte_por_sinal_nao_vira_saida_zero(bruto, esperado):
 # CADEIA
 # ------------------------------------------------------------------------------
 def test_cadeia_sem_digest_nao_passa_como_integra():
-    """REPROVA o None == None."""
+    """FAILS on None == None."""
     from src.core.custody import verify_chain, GENESIS
     ok, problemas = verify_chain([
         {"digest": None, "previous_digest": GENESIS},
@@ -76,7 +76,7 @@ def test_cadeia_integra_continua_integra():
 # PROCESSO OCULTO
 # ------------------------------------------------------------------------------
 def test_proc_ilegivel_nao_acusa_todo_pid(monkeypatch):
-    """REPROVA o conjunto vazio: todo PID vivo virava oculto."""
+    """FAILS on the empty set: every live PID became hidden."""
     from src.collectors import hidden
 
     def falha(caminho):
@@ -89,12 +89,12 @@ def test_proc_ilegivel_nao_acusa_todo_pid(monkeypatch):
 
 @pytest.mark.parametrize("pid_max, ultimo, esperado", [
     (32768, 100, 32768),          # pid_max pequeno manda
-    (4194304, 100, 65536),        # piso de 65536
-    (4194304, 300000, 304096),    # acompanha o ultimo PID alocado
-    (None, None, 65536),          # sem /proc/sys: o padrao antigo
+    (4194304, 100, 65536),  # floor of 65536
+    (4194304, 300000, 304096),  # follows the last allocated PID
+    (None, None, 65536),  # without /proc/sys: the old default
 ])
 def test_faixa_acompanha_o_kernel(monkeypatch, pid_max, ultimo, esperado):
-    """REPROVA o teto fixo: PID acima de 65536 nunca era testado."""
+    """FAILS on the fixed cap: a PID above 65536 was never tested."""
     from src.collectors import hidden
     valores = {"pid_max": pid_max, "ns_last_pid": ultimo}
     monkeypatch.setattr(hidden, "_le_inteiro",
@@ -103,10 +103,10 @@ def test_faixa_acompanha_o_kernel(monkeypatch, pid_max, ultimo, esperado):
 
 
 # ------------------------------------------------------------------------------
-# TOTAL DE EVENTOS E CALENDARIO
+# EVENT TOTAL AND CALENDAR
 # ------------------------------------------------------------------------------
 def test_contagem_que_falha_nao_vira_zero(tmp_path):
-    """REPROVA o total 0: banco ilegivel aparecia como "0 eventos no total"."""
+    """FAILS on total 0: an unreadable database showed as "0 events in total"."""
     from src.core.events import EventStore
     loja = EventStore(str(tmp_path / "e.db"))
     loja.db_path = str(tmp_path)        # um diretorio: a consulta falha
@@ -122,7 +122,7 @@ def test_tela_diz_que_o_total_nao_pode_ser_lido():
 
 
 def test_linha_do_tempo_diz_sem_evento_e_capturas_diz_sem_captura():
-    """REPROVA o texto unico: dia sem evento pode ter tido captura."""
+    """FAILS on the single text: a day without events may have had a capture."""
     from src.core import calendario
     hoje = datetime.date.today()
     achados = calendario.render_mes_achados(

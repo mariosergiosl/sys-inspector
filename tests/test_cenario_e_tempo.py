@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_cenario_e_tempo.py
-# DESCRIPTION: Janela e cadencia do cenario (C-152, C-153), dois tempos por fato
-#              (C-157), prova dos nove com a tecnica esperada (F-069), matriz de
-#              cobertura ATT&CK (F-070) e as tecnicas do catalogo Atomic no
-#              cenario (F-071, F-279).
+# DESCRIPTION: Scenario window and cadence (C-152, C-153), two times per fact (C-157), the closed-loop proof with the
+# expected technique (F-069), ATT&CK coverage matrix (F-070) and the Atomic catalogue techniques in the scenario (F-071,
+# F-279).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -48,8 +47,8 @@ def test_janela_do_cenario_entre_capturas():
 def test_cadencia_depois_do_cenario_e_janela_minima():
     d = _daemon({"chaos_next_capture_after": 120, "chaos_capture_min": 25})
     assert d._duracao_da_captura_do_cenario() == 25
-    d._cenario_ate = time.time() - 1          # cenario acabou agora
-    assert d._motivo_para_capturar() is None  # espera os 120 s
+    d._cenario_ate = time.time() - 1  # scenario just ended
+    assert d._motivo_para_capturar() is None  # waits the 120 s
     assert "proxima captura espera" in d._porque_nao_capturou()
     d._nao_antes = time.time() - 1
     assert d._motivo_para_capturar() == "mode-off"
@@ -99,7 +98,7 @@ def test_prova_dos_nove_exige_o_achado_da_tecnica():
     com = check_detection(ps, arvore, achados=[{"technique": "T1552.004",
                                                 "evidence": {"pid": 123}}])
     assert linha(com)["state"] == OK
-    # Sem a lista de achados (chamada antiga), vale so a marca.
+    # Without the findings list (old call), only the mark counts.
     assert linha(check_detection(ps, arvore))["state"] == OK
 
 
@@ -107,8 +106,8 @@ def test_matriz_de_cobertura():
     from src.core import cobertura
     linhas = dict((l["tecnica"], l) for l in cobertura.matriz())
     assert linhas["T1059.004"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
-    # UX-043 (2026-12-08): T1036.003 e T1548.001 deixaram de ser lacuna com os
-    # modulos utilitario_renomeado e bit_setid.
+    # UX-043 (2026-12-08): T1036.003 and T1548.001 stopped being gaps with the utilitario_renomeado and bit_setid
+    # modules.
     assert linhas["T1036.003"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
     assert linhas["T1548.001"]["situacao"] == cobertura.EXERCITADA_E_DETECTADA
     assert linhas["T1611"]["situacao"] == cobertura.SO_DETECTADA
@@ -124,7 +123,7 @@ def test_cenario_atomic_completo_e_desfeito():
                  "atomic_t1070_003_historico", "atomic_t1070_006_data",
                  "atomic_t1140_decodifica", "atomic_t1552_004_chave"):
         assert chaos.count(nome) >= 2, nome
-    # [AUD-138] Revisto em 2026-12-02: o pkill so casa os scripts do cenario.
+    # [AUD-138] Revised on 2026-12-02: pkill only matches the scenario scripts.
     assert 'pkill -f "${TEMP_DIR}/atomic_t"' in chaos and 'pkill -f "si_chaos_renomeado"' in chaos
     assert "ENABLE_ATOMIC=true" in chaos and "--atomic) ENABLE_ATOMIC=true" in chaos
     assert re.search(r'socket\.socket\(\)\nouvinte\.bind\(\("127\.0\.0\.1", 0\)\)', chaos)

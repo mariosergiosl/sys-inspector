@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_agente_ocioso.py
-# DESCRIPTION: Agente ocioso (secao 13 do backlog): check-in sem fork a cada
-#              volta (C-106), heartbeat de custo fixo (C-107 a C-110), gatilhos
-#              dos vitais (C-111), ajustes da escalada por agente, modo suggest,
-#              receita (C-112 a C-115) e retencao por tipo de captura com a
-#              tela (C-116 a C-118). Medido nas pecas: /proc falso numa pasta,
-#              o banco do servidor, a politica de retencao, o handler HTTP.
+# DESCRIPTION: Idle agent (backlog section 13): check-in without a fork on every loop (C-106), fixed-cost heartbeat
+# (C-107 to C-110), vital sign triggers (C-111), per-agent escalation settings, suggest mode, recipe (C-112 to C-115)
+# and
+# retention by capture type with its screen (C-116 to C-118). Measured on the parts: fake /proc in a folder, the server
+# database, the retention policy, the HTTP handler.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -61,7 +60,7 @@ def test_vitais_lidos_do_proc(tmp_path):
     assert v["cpus"] == 2
     assert v["memoria"]["total_kb"] == 2048000 and v["memoria"]["disponivel_kb"] == 1024000
     assert v["boot"] == 1700000000
-    assert v["sessoes"] == 2                       # so os USER_PROCESS (tipo 7)
+    assert v["sessoes"] == 2  # only USER_PROCESS (type 7)
     assert set(v["discos"]) == {"/", "/var", "/tmp"}
     assert v["discos"]["/var"]["uso_pct"] is not None
 
@@ -89,7 +88,7 @@ def test_sockstat(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# Alarmes de arquivo: so o delta
+# File alarms: only the delta
 # ------------------------------------------------------------------------------
 def test_alarmes_base_depois_so_o_que_mudou(tmp_path):
     etc = tmp_path / "etc"
@@ -120,16 +119,16 @@ def test_lista_de_alarmes_tem_teto_e_so_caminho_absoluto():
 # ------------------------------------------------------------------------------
 def test_reboot_com_e_sem_parada_limpa(tmp_path):
     e = hb.EstadoDoAgente(str(tmp_path))
-    assert e.avaliar_boot(1000) is None                 # sem historico
-    assert hb.EstadoDoAgente(str(tmp_path)).avaliar_boot(1001) is None   # mesmo boot
+    assert e.avaliar_boot(1000) is None  # no history
+    assert hb.EstadoDoAgente(str(tmp_path)).avaliar_boot(1001) is None  # same boot
     hb.EstadoDoAgente(str(tmp_path)).marcar_parada_limpa()
     assert hb.EstadoDoAgente(str(tmp_path)).avaliar_boot(5000) == "reboot"
-    # Esta execucao nao parou limpa: o proximo boot diferente e inesperado.
+    # This run did not stop cleanly: the next different boot is unexpected.
     assert hb.EstadoDoAgente(str(tmp_path)).avaliar_boot(9000) == "reboot_inesperado"
 
 
 # ------------------------------------------------------------------------------
-# Gatilhos dos vitais: na passagem do limiar
+# Vital sign triggers: when crossing the threshold
 # ------------------------------------------------------------------------------
 def _vitais(carga5, var_pct, cpus=2):
     return {"carga": [0, carga5, 0], "cpus": cpus,
@@ -156,7 +155,7 @@ def test_gatilho_do_preload_e_do_reboot():
 
 
 # ------------------------------------------------------------------------------
-# Ajustes por agente, modo suggest e receita
+# Per-agent settings, suggest mode and recipe
 # ------------------------------------------------------------------------------
 def test_validar_ajustes_descarta_fora_da_faixa():
     assert hb.validar_ajustes({"mode": "suggest", "min_interval": "10",
@@ -182,14 +181,14 @@ def test_suggest_nao_captura_e_guarda_a_sugestao():
     assert s == [{"quando": 50.0, "gatilho": {"regra": "carga_alta", "descricao": "x"}}]
     assert e.recolher_sugestoes() == []
     e.aplicar({"mode": "auto", "recipe": "rajada", "min_interval": 5})
-    assert e.intervalo_minimo == 30                       # piso do intervalo
+    assert e.intervalo_minimo == 30  # interval floor
     assert e.pedir({"regra": "carga_alta"}) is True
     info = e.iniciar()
     assert info["receita"] == "rajada" and info["capturas"] == 10 and info["duracao"] == 20
 
 
 # ------------------------------------------------------------------------------
-# C-106: o check-in nao forka a cada volta
+# C-106: the check-in does not fork on every loop
 # ------------------------------------------------------------------------------
 class _DbAgente(object):
     agent_id = UUID
@@ -221,7 +220,7 @@ def test_checkin_usa_cache_do_relogio_e_das_capacidades(monkeypatch):
         ident = o._host_identity()
     assert contagem == {"relogio": 1, "caps": 1}
     assert ident["clock_offset"] == 0.1
-    o._relogio_em = 0                       # venceu o prazo: mede de novo
+    o._relogio_em = 0  # deadline passed: measure again
     o._host_identity()
     assert contagem["relogio"] == 2
 
@@ -241,11 +240,11 @@ def test_heartbeat_vai_no_checkin_e_ajustes_voltam(monkeypatch):
     assert enviados[0]["heartbeat"] == {"vitais": {"carga": [1, 1, 1]}}
     assert o.heartbeat is None and o.ajustes_recebidos == {"mode": "suggest"}
     o.request_slot(0)
-    assert "heartbeat" not in enviados[1]           # uma vez por ciclo
+    assert "heartbeat" not in enviados[1]  # once per cycle
 
 
 # ------------------------------------------------------------------------------
-# Daemon: monta o heartbeat, guarda o delta nao entregue, aplica ajustes
+# Daemon: builds the heartbeat, keeps the undelivered delta, applies settings
 # ------------------------------------------------------------------------------
 class _OutboxFalso(object):
     _failures = 0
@@ -286,11 +285,11 @@ def test_daemon_heartbeat_guarda_delta_ate_entregar(tmp_path):
     assert bloco["alarmes_base"] == [{"caminho": str(alvo), "existe": True}]
     assert bloco["escalada_global"] == {"min_interval": 300, "mode": "auto"}
     assert "vitais" in bloco and "saude" in bloco and "rede" in bloco
-    # Servidor fora: o heartbeat nao saiu; o delta fica para a proxima vez.
+    # Server down: the heartbeat did not go out; the delta stays for next time.
     d._depois_do_checkin()
     alvo.unlink()
     d._preparar_heartbeat()
-    d._depois_do_checkin()                     # de novo nao entregue
+    d._depois_do_checkin()  # undelivered again
     alvo.write_text("b")
     d._preparar_heartbeat()
     mudancas = [m["mudanca"] for m in d.outbox.heartbeat["alarmes"]]
@@ -306,7 +305,7 @@ def test_daemon_aplica_ajustes_do_servidor_e_volta_ao_global(tmp_path):
     d._depois_do_checkin()
     assert d.escalada.modo == "suggest" and d.gatilhos_vitais.carga_por_cpu == 1.5
     assert d.escalada.intervalo_minimo == 300           # global mantido
-    d.outbox.ajustes_recebidos = {}                     # override apagado na tela
+    d.outbox.ajustes_recebidos = {}  # override cleared on the screen
     d._depois_do_checkin()
     assert d.escalada.modo == "auto"
     assert d.gatilhos_vitais.carga_por_cpu == hb.CARGA_POR_CPU_PADRAO
@@ -326,7 +325,7 @@ def test_daemon_gatilho_do_preload_pede_escalada(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# Servidor: banco
+# Server: database
 # ------------------------------------------------------------------------------
 @pytest.fixture
 def banco(tmp_path):
@@ -465,13 +464,13 @@ def test_tela_de_retencao():
         "full": {"capturas": 3, "auto": False, "origem": "config.yaml",
                  "politica": {"max_age_days": 90}},
         "idle": {"capturas": 9, "auto": True, "origem": "tela", "politica": {}}}})
-    assert html.count("action='/cmdretencao'") == 8     # 4 tipos, 2 formularios cada
+    assert html.count("action='/cmdretencao'") == 8  # 4 types, 2 forms each
     assert "ligar o autom\u00e1tico" in html and "desligar o autom\u00e1tico" in html
     assert "l\u00e1pide" in html
 
 
 # ------------------------------------------------------------------------------
-# HTTP: check-in com heartbeat, ajustes na volta, formularios
+# HTTP: check-in with heartbeat, settings on the way back, forms
 # ------------------------------------------------------------------------------
 class _Ctl(object):
     def __init__(self, db, caminho):

@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_modulos_de_deteccao.py
-# DESCRIPTION: Mecanismos de deteccao em modulos (C-120 a C-123) e os detectores
-#              novos: shell reverso (C-039), credenciais e /proc/<pid>/mem
-#              (C-040), contas e chaves (C-041), YARA (C-042), fuga de conteiner
-#              (C-047), linha de base do host (C-059), periodicidade de conexao
-#              (C-038) e o encaminhamento nos coletores antigos (C-135).
+# DESCRIPTION: Detection mechanisms as modules (C-120 to C-123) and the new detectors: reverse shell (C-039),
+#              credentials
+# and /proc/<pid>/mem (C-040), accounts and keys (C-041), YARA (C-042), container escape (C-047), host baseline (C-059),
+# connection periodicity (C-038) and the routing in the old collectors (C-135).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

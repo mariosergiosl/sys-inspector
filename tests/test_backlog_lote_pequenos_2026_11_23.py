@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_backlog_lote_pequenos_2026_11_23.py
-# DESCRIPTION: Itens pequenos do backlog fechados em 2026-11-23: motivo da
-#              falha de entrega, endereco que nao seja loopback, SUDO pelo
-#              argv[0], custodia da captura no relatorio, rota /upload removida
-#              e acesso a arquivo de credencial.
+# DESCRIPTION: Small backlog items closed on 2026-11-23: reason for a delivery failure, an address that is not loopback,
+# SUDO by argv[0], capture custody in the report, /upload route removed and access to a credential file.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -21,7 +19,7 @@ def _fonte(*partes):
 
 
 # ------------------------------------------------------------------------------
-# C-165: A FALHA DE ENTREGA DIZ POR QUE
+# C-165: THE DELIVERY FAILURE SAYS WHY
 # ------------------------------------------------------------------------------
 def test_primeira_falha_registra_classe_e_mensagem(caplog):
     from src.core.outbox import Outbox
@@ -38,7 +36,7 @@ def test_primeira_falha_registra_classe_e_mensagem(caplog):
 
 
 # ------------------------------------------------------------------------------
-# C-147: MESMA MAQUINA NAO APARECE COMO 127.0.0.1
+# C-147: THE SAME MACHINE DOES NOT SHOW AS 127.0.0.1
 # ------------------------------------------------------------------------------
 def test_endereco_para_a_frota():
     from src.core.outbox import endereco_para_a_frota
@@ -52,7 +50,7 @@ def test_endereco_para_a_frota():
 
 
 # ------------------------------------------------------------------------------
-# F-256: SUDO PELO ARGV[0]
+# F-256: SUDO BY ARGV[0]
 # ------------------------------------------------------------------------------
 def test_sudo_pelo_executavel_e_nao_por_substring():
     fonte = _fonte("src", "collectors", "process_tree.py")
@@ -68,7 +66,7 @@ def test_sudo_pelo_executavel_e_nao_por_substring():
 
 
 # ------------------------------------------------------------------------------
-# C-160: CUSTODIA DA CAPTURA NO RELATORIO
+# C-160: CAPTURE CUSTODY IN THE REPORT
 # ------------------------------------------------------------------------------
 def test_custodia_da_captura_no_relatorio():
     from src.exporters.html_report import render_custodia_da_captura
@@ -109,7 +107,7 @@ def test_rota_upload_removida():
 
 
 # ------------------------------------------------------------------------------
-# C-040: ARQUIVO DE CREDENCIAL ABERTO POR PROGRAMA INESPERADO
+# C-040: CREDENTIAL FILE OPENED BY AN UNEXPECTED PROGRAM
 # ------------------------------------------------------------------------------
 def test_shadow_aberto_por_programa_inesperado():
     from src.collectors.process_security import collect_process_security
@@ -117,13 +115,14 @@ def test_shadow_aberto_por_programa_inesperado():
         "1": {"cmd": "python3 /tmp/dump.py", "open_files": ["/etc/shadow"]},
         "2": {"cmd": "sshd: root@pts/0", "open_files": ["/etc/shadow"]},
         "3": {"cmd": "/usr/bin/passwd ana", "open_files": ["/etc/shadow"]},
-        # Revisto em 2026-11-23 (AUD-058): so o PID do proprio agente e
-        # ignorado; "main.py --mode" na linha de outro processo nao basta.
+        # Revised on 2026-11-23 (AUD-058): only the agent's own PID is ignored; "main.py --mode" in another process
+        # command line
+        # is not enough.
         "4": {"cmd": "python3 main.py --mode daemon --config x",
               "open_files": ["/etc/shadow"]},
         str(os.getpid()): {"cmd": "python3 main.py --mode daemon",
                            "open_files": ["/etc/shadow"]},
-        # argv[0] falsificado: o executavel real decide (AUD-058).
+        # Forged argv[0]: the actual executable decides (AUD-058).
         "6": {"cmd": "sshd: root@pts/0", "exe_path": "/tmp/.x/dump",
               "open_files": ["/etc/shadow"]},
         "5": {"cmd": "cat /etc/hosts", "open_files": ["/etc/hosts"]},
@@ -135,7 +134,7 @@ def test_shadow_aberto_por_programa_inesperado():
 
 
 def test_capabilities_de_leitura_e_de_troca_de_uid_sao_altas():
-    """AUD-058: CAP_DAC_READ_SEARCH (bit 2) e CAP_SETUID (bit 7)."""
+    """AUD-058: CAP_DAC_READ_SEARCH (bit 2) and CAP_SETUID (bit 7)."""
     from src.collectors.process_security import ler_status_seguranca
     seg = ler_status_seguranca("CapEff:\t0000000000000084\n")
     assert seg["caps_altas"] == ["CAP_DAC_READ_SEARCH", "CAP_SETUID"]

@@ -60,7 +60,7 @@ def _laudo(findings=None):
         os.unlink(arq)
 
 
-# Funcao auxiliar injetada nos cenarios: quais PIDs estao VISIVEIS e em que ordem.
+# Helper function injected into the scenarios: which PIDs are VISIBLE and in what order.
 VISIVEIS = r"""
 function visiveis(){
   return Array.from(document.querySelectorAll('.proc-row'))
@@ -73,7 +73,7 @@ function botao(tag){ return document.querySelector('.filter-btn[data-badge="' + 
 
 @precisa_chrome
 def test_filtro_de_badge_e_exato_e_nao_casa_texto_do_comando():
-    """UX-002: o icone de SSH isola quem TEM o badge; ssh-agent so tem 'ssh' no texto."""
+    """UX-002: the SSH icon isolates whoever HAS the badge; ssh-agent only has 'ssh' in the text."""
     r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
       setFilter('SSH', botao('SSH'));
       siResultado({v: visiveis(), pilula: document.getElementById('pilula-filtro').textContent});
@@ -84,7 +84,7 @@ def test_filtro_de_badge_e_exato_e_nao_casa_texto_do_comando():
 
 @precisa_chrome
 def test_reset_apaga_o_aviso_de_filtro_vazio():
-    """AUD-034: resetTree nao limpava #filtro-vazio, e o aviso descrevia um filtro que nao existia mais."""
+    """AUD-034: resetTree did not clear #filtro-vazio, and the notice described a filter that no longer existed."""
     r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
       document.getElementById('search').value = 'NAOEXISTE';
       filterTable();
@@ -100,7 +100,7 @@ def test_reset_apaga_o_aviso_de_filtro_vazio():
 
 @precisa_chrome
 def test_ordenar_com_filtro_ligado_mantem_o_filtro():
-    """AUD-034: sortView mostrava todas as linhas de novo, ignorando o filtro ativo."""
+    """AUD-034: sortView showed all the rows again, ignoring the active filter."""
     r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
       document.getElementById('search').value = 'BASH';
       filterTable();
@@ -112,7 +112,7 @@ def test_ordenar_com_filtro_ligado_mantem_o_filtro():
 
 @precisa_chrome
 def test_limpar_filtro_depois_de_ordenar_mantem_a_vista_ordenada():
-    """AUD-034: filtrar depois de ordenar e limpar devolvia uma arvore recolhida na ordem errada."""
+    """AUD-034: filtering after sorting and clearing returned a collapsed tree in the wrong order."""
     r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
       var bt = document.querySelector('.btn-act[title="Top CPU Usage"]');
       sortView('cpu', bt);
@@ -122,7 +122,7 @@ def test_limpar_filtro_depois_de_ordenar_mantem_a_vista_ordenada():
       filterTable();
       siResultado({v: visiveis(), ativo: bt.classList.contains('sort-active')});
     """)
-    # Ordenado por CPU, decrescente, com todas as linhas visiveis.
+    # Sorted by CPU, descending, with all rows visible.
     assert r["v"] == ["101", "200", "100", "1"]
     assert r["ativo"] is True
 
@@ -154,7 +154,7 @@ def test_clicar_de_novo_no_badge_ativo_desliga_o_filtro():
 
 @precisa_chrome
 def test_botoes_de_badge_mostram_a_contagem_e_atenuam_o_zero():
-    """UX-006: a barra de filtros dizia o que existe no produto, nao o que existe na captura."""
+    """UX-006: the filter bar said what exists in the product, not what exists in the capture."""
     r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
       siResultado({ssh: botao('SSH').querySelector('.fb-n').textContent,
                    sshZero: botao('SSH').classList.contains('fb-zero'),
@@ -178,7 +178,7 @@ def test_badge_zerado_responde_que_nao_ha_processo():
 
 
 def test_alerta_mostra_o_nome_do_sinal_e_nao_o_numero_cru():
-    """F-311: 'Info 4194304' virou o nome do sinal; o numero fica na dica."""
+    """F-311: 'Info 4194304' became the signal name; the number stays in the hint."""
     from src.collectors.process_tree import ProcessNode
     from src.exporters.html_report import _render_badges
     n = ProcessNode(10, 1, "curl https://x", 0)
@@ -205,16 +205,16 @@ def test_alerta_com_muitos_sinais_resume_em_mais_n():
 def test_aba_attack_diz_quantas_tecnicas():
     """F-029: rotulo 'ATT&CK (N tecnicas)', inclusive zero."""
     html = _laudo()
-    # [AUD-215] O rotulo passa pelo catalogo: o acento vem do pt-BR, nao de entidade.
+    # [AUD-215] The label goes through the catalogue: the accent comes from pt-BR, not from an entity.
     assert "(0 técnicas)" in html
 
 
 def test_css_sem_declaracao_solta_e_sem_duplicata():
-    """AUD-035: declaracoes sem seletor e .phys-alert declarado duas vezes."""
+    """AUD-035: declarations without a selector and .phys-alert declared twice."""
     from src.exporters.web_assets import CSS_BASE
     assert CSS_BASE.count(".phys-alert {") == 1
     assert "}\n    position: sticky; top: 0; z-index: 6;" not in CSS_BASE
-    # Revisto em 2026-11-24 (AUD-069): so o rotulo do detalhe, sem data-filter.
+    # Revised on 2026-11-24 (AUD-069): only the detail label, without data-filter.
     for classe in (".t-unsafe:not([data-filter]) {", ".exp.disabled {"):
         assert classe in CSS_BASE
 
@@ -227,7 +227,7 @@ def test_impressao_libera_topologia_listas_e_evidencia():
 
 
 # ------------------------------------------------------------------------------
-# Findings e ATT&CK: pivo, aquisicao, impacto da acao, evidencia em tabela
+# Findings and ATT&CK: pivot, acquisition, action impact, evidence in a table
 # ------------------------------------------------------------------------------
 def _achados():
     return [
@@ -245,7 +245,7 @@ def _achados():
 
 
 def test_attack_leva_aos_processos_dos_achados_da_tecnica():
-    """C-146: a tecnica nao carrega PID; a lista vem dos achados que a citam."""
+    """C-146: the technique carries no PID; the list comes from the findings that cite it."""
     from src.exporters.html_report import render_attack_panel
     html = render_attack_panel(_achados())
     t1055 = html.split('id="atk-T1055"')[1].split('class="atk-item"')[0]
@@ -263,7 +263,7 @@ def test_cartao_attack_tem_borda_da_maior_severidade():
 
 
 def test_laudo_declara_que_o_host_pede_aquisicao_de_memoria():
-    """C-046: processo e regiao que motivam."""
+    """C-046: the motivating process and region."""
     from src.exporters.html_report import render_apontamento_aquisicao
     html = render_apontamento_aquisicao(_achados())
     assert "Copiar a memoria antes de conter" in html
@@ -290,7 +290,7 @@ def test_achado_informativo_nao_ganha_aviso_de_acao():
 
 
 def test_evidencia_estruturada_vira_tabela():
-    """UX-014: lista de dicionarios deixava de ser 'chave: valor' emendado."""
+    """UX-014: a list of dictionaries no longer comes out as glued 'key: value'."""
     from src.exporters.html_report import render_findings_panel
     html = render_findings_panel(_achados())
     assert "<table class='fnd-ev-tab'>" in html
@@ -299,7 +299,7 @@ def test_evidencia_estruturada_vira_tabela():
 
 @precisa_chrome
 def test_filtro_de_severidade_zerado_diz_que_nao_ha_achado():
-    """UX-015: chip zerado mostrava tela em branco."""
+    """UX-015: a zeroed chip showed a blank screen."""
     r = rodar_no_navegador(_laudo(_achados()), r"""
       filterFindings('Critical');
       var vazio = document.getElementById('fnd-vazio').textContent;

@@ -1,15 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_cenario_nao_suja_o_tmp.py
-# DESCRIPTION: O teste de pivot_root do cenario nao deixa diretorio no host.
+# DESCRIPTION: The pivot_root test of the scenario leaves no directory on the host.
 #
-# WHY:         Medido em 2026-10-10 na limpeza das VMs: 1742 diretorios vazios
-#              tmp.XXXXXXXXXX no /tmp da .161, criados pelo laco do
-#              probe_pivot_root do chaos_maker.sh, que fazia "mktemp -d" dentro
-#              do unshare a cada 6 s (F-277). O teste roda o script de verdade,
-#              extraido do chaos_maker.sh, com unshare, mount e sleep
-#              substituidos: sem root, sem namespace, sem tocar no host, e conta
-#              o que sobrou.
+# WHY: Measured on 2026-10-10 while cleaning the VMs: 1742 empty tmp.XXXXXXXXXX directories in /tmp of .161, created by
+# the probe_pivot_root loop of chaos_maker.sh, which ran "mktemp -d" inside unshare every 6 s (F-277). The test runs the
+# actual script, extracted from chaos_maker.sh, with unshare, mount and sleep replaced: no root, no namespace, without
+# touching the host, and counts what was left.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -27,8 +24,9 @@ BASH = shutil.which("bash")
 
 pytestmark = pytest.mark.skipif(BASH is None, reason="exige bash")
 
-# Substitutos. O unshare roda o comando depois do "--" sem namespace; o mount
-# falha como falharia sem root; o sleep encerra o laco na terceira volta.
+# Stand-ins. unshare runs the command after "--" without a namespace; mount fails as it would without root; sleep ends
+# the
+# loop on the third pass.
 STUBS = {
     "unshare": "#!/bin/bash\nwhile [ \"$1\" != \"--\" ]; do shift; done\n"
                "shift\nexec \"$@\"\n",
@@ -40,7 +38,7 @@ STUBS = {
 
 
 def _script_do_pivot():
-    """O probe_pivot_root.sh exatamente como o chaos_maker.sh o escreve."""
+    """probe_pivot_root.sh exactly as chaos_maker.sh writes it."""
     with io.open(CHAOS, encoding="utf-8") as fh:
         fonte = fh.read()
     inicio = fonte.index('> "${TEMP_DIR}/probe_pivot_root.sh"')
@@ -49,8 +47,11 @@ def _script_do_pivot():
 
 
 def _grava_lf(caminho, texto):
-    """Grava com LF. O argumento newline do write_text de Path so existe no
-    Python 3.10+, e a suite roda no Python 3.6 do Leap 15.6."""
+    """
+    Writes with LF. The newline argument of Path.write_text only exists on Python 3.10+, and the suite runs on the
+    Python
+    3.6 of Leap 15.6.
+    """
     with io.open(str(caminho), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(texto)
 
@@ -77,16 +78,19 @@ def _rodar(tmp_path):
 
 
 def test_o_laco_do_pivot_nao_deixa_diretorio_no_tmp_do_host(tmp_path):
-    """REPROVA A 1.4.1: cada volta deixava um diretorio vazio no /tmp."""
+    """FAILS ON 1.4.1: each pass left an empty directory in /tmp."""
     cenario, tmp_do_host, conta = _rodar(tmp_path)
-    assert int(conta.read_text().strip()) >= 3, "o laco nao chegou a girar"
+    assert int(conta.read_text().strip()) >= 3, 'the loop never turned'
     assert os.listdir(str(tmp_do_host)) == []
     assert os.listdir(str(cenario)) == ["probe_pivot_root.sh"]
 
 
 def test_o_pivot_continua_no_script():
-    """O que o teste existe para disparar (pivot_root, mount e o namespace)
-    continua no script: a correcao nao pode tirar o sinal."""
+    """
+    What the test exists to trigger (pivot_root, mount and the namespace) stays in the script: the fix must not remove
+    the
+    signal.
+    """
     script = _script_do_pivot()
     for trecho in ("unshare --mount --fork", "mount -t tmpfs",
                    "pivot_root . raiz_antiga"):

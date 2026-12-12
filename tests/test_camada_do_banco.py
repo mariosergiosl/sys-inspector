@@ -1,23 +1,18 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_camada_do_banco.py
-# DESCRIPTION: Camada unica de acesso ao banco (src/core/sqldb.py), primeira
-#              parte da Rodada D (C-092).
+# DESCRIPTION: Single database access layer (src/core/sqldb.py), first part of Round D (C-092).
 #
-#              Antes, seis modulos abriam o SQLite cada um a sua maneira e
-#              usavam construcoes que so o SQLite conhece (INSERT OR IGNORE,
-#              INSERT OR REPLACE, lastrowid, PRAGMA, AUTOINCREMENT, excecoes do
-#              sqlite3). Esta suite prova tres coisas:
+# Before, six modules opened SQLite each in its own way and used constructs only SQLite knows (INSERT OR IGNORE, INSERT
+# OR
+# REPLACE, lastrowid, PRAGMA, AUTOINCREMENT, sqlite3 exceptions). This suite proves three things:
 #
-#              1. Nenhum modulo fora de sqldb importa sqlite3: e o que permite
-#                 o motor PostgreSQL entrar num lugar so.
-#              2. O comportamento ficou igual: deduplicacao de eventos,
-#                 substituicao do registro de execucao, id da linha inserida,
-#                 tamanho do banco, compactacao, duplicidade na fila e o
-#                 esquema criado (tipos e AUTOINCREMENT).
-#              3. O que mudou de proposito: o ALTER so roda quando falta a
-#                 coluna, outro erro nao e mais engolido, e destino
-#                 postgresql:// e recusado antes de criar pasta ou arquivo.
+# 1. No module outside sqldb imports sqlite3: that is what lets the PostgreSQL engine come in at a single place.
+# 2. The behavior stayed the same: event deduplication, replacement of the run record, id of the inserted row, database
+# size, compaction, duplicates in the queue and the schema created (types and AUTOINCREMENT).
+# 3. What changed on purpose: the ALTER only runs when the column is missing, another error is no longer swallowed, and
+#    a
+# postgresql:// destination is refused before creating a folder or file.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -40,10 +35,12 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _modulos_do_src():
-    """src/ inteiro e o main.py, que tambem fala com o banco (AUD-081).
+    """
+    The whole of src/ and main.py, which also talks to the database (AUD-081).
 
-    tools/ fica de fora de proposito: a ferramenta de copia le o arquivo SQLite
-    de origem com sqlite3 (VACUUM INTO e backup), e isso e o trabalho dela.
+    tools/ is left out on purpose: the copy tool reads the source SQLite file with sqlite3 (VACUUM INTO and backup),
+    and
+    that is its job.
     """
     yield os.path.join(RAIZ, "main.py")
     for base, _, arquivos in os.walk(os.path.join(RAIZ, "src")):
@@ -53,10 +50,10 @@ def _modulos_do_src():
 
 
 # ------------------------------------------------------------------------------
-# 1. Um lugar so
+# 1. A single place
 # ------------------------------------------------------------------------------
 def test_nenhum_modulo_fora_da_camada_importa_sqlite3():
-    """Importacao lida pela arvore sintatica, nao por busca de texto."""
+    """Import read through the syntax tree, not through a text search."""
     fora = []
     for caminho in _modulos_do_src():
         if caminho.endswith(os.path.join("core", "sqldb.py")):
@@ -87,8 +84,9 @@ def test_conexao_devolve_linha_por_nome_e_por_posicao(tmp_path):
 
 
 def test_destino_postgresql_recusado_sem_mostrar_a_senha(monkeypatch):
-    # Sem o driver de proposito: com ele instalado, o caso tentava conectar na
-    # rede (AUD-085). O caminho com driver esta em test_banco_postgresql.py.
+    # Without the driver on purpose: with it installed, the case tried to connect over the network (AUD-085). The path
+    # with the
+    # driver is in test_banco_postgresql.py.
     monkeypatch.setattr(sqldb, "psycopg2", None)
     with pytest.raises(sqldb.MotorIndisponivel) as erro:
         sqldb.conectar("postgresql://inspetor:segredo@db.lab/si")
@@ -98,9 +96,10 @@ def test_destino_postgresql_recusado_sem_mostrar_a_senha(monkeypatch):
 
 
 def test_destino_postgresql_nao_cria_pasta_nem_arquivo(tmp_path, monkeypatch):
-    """Sem a conferencia, o DatabaseManager criava 'postgresql:/...' no disco."""
-    # Sem o driver: com ele, o DatabaseManager seguia, criava a pasta de estado
-    # padrao (/var/lib/sys-inspector) e tentava a rede (AUD-085).
+    """Without the check, DatabaseManager created 'postgresql:/...' on disk."""
+    # Without the driver: with it, DatabaseManager went on, created the default state folder (/var/lib/sys-inspector)
+    # and
+    # tried the network (AUD-085).
     monkeypatch.setattr(sqldb, "psycopg2", None)
     monkeypatch.chdir(tmp_path)
     with pytest.raises(sqldb.MotorIndisponivel):
@@ -133,7 +132,7 @@ def test_adicionar_coluna_so_altera_quando_falta(tmp_path):
 
 
 def test_adicionar_coluna_nao_engole_outro_erro(tmp_path):
-    """Banco somente leitura: antes o try/except chamava isso de 'ja existe'."""
+    """Read-only database: before, the try/except called this 'already exists'."""
     caminho = str(tmp_path / "ro.db")
     conn = sqldb.conectar(caminho)
     conn.execute("CREATE TABLE t (a TEXT)")
@@ -159,7 +158,7 @@ def test_nomes_invalidos_recusados(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# 3. Comportamento dos modulos, igual ao de antes
+# 3. Module behavior, the same as before
 # ------------------------------------------------------------------------------
 def test_esquema_sai_com_os_mesmos_tipos(tmp_path):
     caminho = str(tmp_path / "e.db")
@@ -228,7 +227,7 @@ def test_evento_repetido_nao_duplica(tmp_path):
 
 
 def test_evento_invalido_continua_descartado_sem_derrubar_o_lote(tmp_path):
-    """ON CONFLICT DO NOTHING nao cobre NOT NULL; o erro cai no except do laco."""
+    """ON CONFLICT DO NOTHING does not cover NOT NULL; the error falls into the except of the loop."""
     ev = EventStore(str(tmp_path / "ev2.db"))
     bom = {"ts": 1.0, "type": "process", "agent_uuid": "a1"}
     sem_tipo = {"ts": 2.0, "type": None, "agent_uuid": "a1"}

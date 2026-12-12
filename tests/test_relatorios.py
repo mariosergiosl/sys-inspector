@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Modulo de relatorios (F-464 a F-467): modelo, filtros, saidas, catalogo e tela."""
+"""Reports module (F-464 to F-467): model, filters, outputs, catalogue and screen."""
 import io
 import json
 
@@ -14,7 +14,7 @@ AGORA = 1_800_000_000.0
 
 
 class BancoFalso(object):
-    """Frota com dois hosts, etiquetas diferentes, historico e custodia."""
+    """Two hosts with different labels, history and custody."""
 
     def get_fleet_status(self):
         return [
@@ -45,7 +45,7 @@ class BancoFalso(object):
         return "bundle-%s" % snap_id
 
     def get_custody_rows(self, agent_uuid, desde=None, ate=None, limite=None):
-        """Mesmo filtro de periodo e limite do DatabaseManager."""
+        """Same period filter and limit as the DatabaseManager."""
         linhas = [r for r in self._custodia(agent_uuid)
                   if (desde is None or (r["collected_at"] is not None and r["collected_at"] >= desde))
                   and (ate is None or (r["collected_at"] is not None and r["collected_at"] <= ate))]
@@ -165,7 +165,7 @@ CRUZAMENTO = {"situacao": "avaliado",
 
 
 class Fontes(object):
-    """Mesmos atributos e metodos de src/reports/fontes.FontesDoServidor."""
+    """Same attributes and methods as src/reports/fontes.FontesDoServidor."""
 
     def __init__(self, **kw):
         self.db = BancoFalso()
@@ -206,7 +206,7 @@ class Fontes(object):
 
 
 # ------------------------------------------------------------------------------
-# Modelo e saidas
+# Model and outputs
 # ------------------------------------------------------------------------------
 def test_ler_filtros_datas_iso_epoch_e_invalidas():
     f = ler_filtros({"agente": ["u1"], "dono": "", "desde": "abc", "ate": "2027-01-15",
@@ -371,8 +371,9 @@ def test_relatorios_que_decifram_registram_e_declaram():
     fontes = Fontes()
     rel = catalogo.gerar_relatorio("endurecimento", fontes, {}, agora=AGORA)
     assert fontes.abertas == [("u1", "endurecimento")]
-    # Parametros concretos fora do recomendado, com o valor e o recomendado
-    # (UX-040), e nao a linha generica "Kernel hardening posture".
+    # Concrete parameters outside the recommended value, with the value and the recommended one (UX-040), and not the
+    # generic
+    # "Kernel hardening posture" line.
     kernel = dict((l[1], l) for l in rel.secoes[1].linhas)
     assert sorted(kernel) == ["kernel.yama.ptrace_scope", "lockdown"]
     assert kernel["kernel.yama.ptrace_scope"][2:4] == ["0", "1 ou mais"]
@@ -388,7 +389,7 @@ def test_relatorios_que_decifram_registram_e_declaram():
 
 def test_vulnerabilidades_ssvc_reiniciar_e_integridade():
     rel = catalogo.gerar_relatorio("vulnerabilidades", Fontes(), {}, agora=AGORA)
-    # Por CVE (AUD-182): prioridade pior, SSVC e quantos hosts.
+    # Per CVE (AUD-182): worst priority, SSVC and how many hosts.
     por_cve = dict((l[0], l) for l in rel.secoes[1].linhas)
     assert por_cve["CVE-2026-1"][1:3] == ["imediata", "Act"] and por_cve["CVE-2026-1"][6] == 1
     assert [l[1] for l in rel.secoes[2].linhas] == ["CVE-2026-1"]
@@ -446,7 +447,7 @@ def test_recursos_e_ocsf_case_stix():
 
 
 # ------------------------------------------------------------------------------
-# Indice de vulnerabilidades (F-465)
+# Vulnerability index (F-465)
 # ------------------------------------------------------------------------------
 class IndiceFalso(object):
     def __init__(self):
@@ -485,7 +486,7 @@ def test_evolucao_sem_indice_avisa():
 
 
 # ------------------------------------------------------------------------------
-# Tela /relatorios (handler dublado: so a escrita HTTP e falsa)
+# /relatorios screen (stubbed handler: only the HTTP write is fake)
 # ------------------------------------------------------------------------------
 from src.controllers import tela_relatorios  # noqa: E402
 
@@ -565,7 +566,7 @@ def test_tela_chave_formato_e_abrir():
 # Rodada AUD-178 a AUD-185 e UX-040
 # ------------------------------------------------------------------------------
 def test_reiniciar_e_integridade_sem_fontes_de_vulnerabilidade():
-    """AUD-180: sem vulndb o host continua; assinatura e copias vem do inventario."""
+    """AUD-180: without vulndb the host stays; signature and copies come from the inventory."""
     fontes = Fontes()
     fontes.vulnerabilidades = lambda cid, dados: None
     rel = catalogo.gerar_relatorio("reiniciar", fontes, {}, agora=AGORA)
@@ -576,9 +577,9 @@ def test_reiniciar_e_integridade_sem_fontes_de_vulnerabilidade():
 
 
 def test_custodia_com_periodo_confere_a_serie_inteira(monkeypatch):
-    """AUD-179: o periodo que corta o primeiro elo nao rompe a cadeia."""
+    """AUD-179: the period that cuts the first link does not break the chain."""
     from src.core import custody
-    # Conferencia que, como a real, exige o registro inicial na posicao 0.
+    # A check that, like the actual one, requires the initial record at position 0.
     monkeypatch.setattr(custody, "conferir_serie",
                         lambda serie: (serie[0].get("previous_digest") is None, []))
     rel = catalogo.gerar_relatorio("custodia", Fontes(), {"desde": AGORA - 1000}, agora=AGORA)
@@ -587,7 +588,7 @@ def test_custodia_com_periodo_confere_a_serie_inteira(monkeypatch):
 
 
 def test_janela_padrao_na_linha_do_tempo_acessos_e_persistencia():
-    """AUD-182: sem periodo, janela padrao declarada."""
+    """AUD-182: without a period, a declared default window."""
     fontes = Fontes()
     rel = catalogo.gerar_relatorio("linha_do_tempo", fontes, {}, agora=AGORA)
     assert fontes.events.pedidos[-1][0] == AGORA - catalogo.UM_DIA
@@ -599,7 +600,7 @@ def test_janela_padrao_na_linha_do_tempo_acessos_e_persistencia():
 
 
 def test_html_corta_tabela_longa_e_oferece_csv():
-    """AUD-182: teto de linhas no HTML, com aviso e os links."""
+    """AUD-182: row cap in the HTML, with a notice and the links."""
     rel = Relatorio("x", "T", gerado_em=AGORA)
     rel.secao("S", ["n"], [[i] for i in range(saidas.TETO_LINHAS_HTML + 5)])
     pagina = saidas.para_html(rel, versao="1", links=[("CSV", "/relatorios/x?formato=csv")])
@@ -611,7 +612,7 @@ def test_html_corta_tabela_longa_e_oferece_csv():
 
 
 def test_pilulas_de_prioridade_e_ssvc_tem_cor():
-    """AUD-183: prioridades de vulnerabilidade com a classe certa."""
+    """AUD-183: vulnerability priorities with the right class."""
     rel = Relatorio("x", "T", gerado_em=AGORA)
     rel.secao("S", ["P"], [["imediata"], ["alta"], ["Act"]], pilulas=("P",))
     texto = saidas.para_html(rel, versao="1").decode("utf-8")
@@ -620,14 +621,14 @@ def test_pilulas_de_prioridade_e_ssvc_tem_cor():
 
 
 def test_panorama_mostra_nivel_e_nao_a_mascara():
-    """AUD-183: o alert_score e campo de bits; sai o nivel nomeado."""
+    """AUD-183: alert_score is a bit field; the named level comes out."""
     rel = catalogo.gerar_relatorio("panorama", Fontes(), {}, agora=AGORA)
     valor = rel.secoes[0].linhas[0][3]
     assert valor != 90 and isinstance(valor, str)
 
 
 def test_attck_soma_por_tatica_individual_e_d3fend_sem_repeticao():
-    """AUD-183: tatica composta somada em cada tatica; D3FEND sem repeticao."""
+    """AUD-183: a compound tactic added in each tactic; D3FEND without repetition."""
     assert catalogo._sem_repeticao([("D3-PM, D3-PM", ""), "D3-PM", "D3-X"]) == ["D3-PM", "D3-X"]
     rel = catalogo.gerar_relatorio("attck", Fontes(), {}, agora=AGORA)
     taticas = [l[0] for l in rel.secoes[0].linhas]
@@ -635,7 +636,7 @@ def test_attck_soma_por_tatica_individual_e_d3fend_sem_repeticao():
 
 
 def test_correlacao_troca_uuid_do_alvo_pelo_nome(monkeypatch):
-    """AUD-183: alvo com UUID vira o nome do host."""
+    """AUD-183: a target with a UUID becomes the host name."""
     from src.core import correlation
 
     class C(object):
@@ -647,7 +648,7 @@ def test_correlacao_troca_uuid_do_alvo_pelo_nome(monkeypatch):
 
 
 def test_incidente_periodo_coerente_com_as_capturas():
-    """AUD-183: o cartao do periodo inclui as capturas com achado grave."""
+    """AUD-183: the period card includes the captures with a serious finding."""
     rel = catalogo.gerar_relatorio("incidente", Fontes(), {}, agora=AGORA)
     resumo = dict(rel.resumo)
     assert resumo["Primeiro registro grave"] == saidas.data_legivel(AGORA - 199)
@@ -655,7 +656,7 @@ def test_incidente_periodo_coerente_com_as_capturas():
 
 
 def test_software_compara_so_dentro_da_distribuicao_e_tolera_tupla_curta():
-    """AUD-184: tupla curta nao quebra; divergencia so na mesma distribuicao."""
+    """AUD-184: a short tuple does not break; divergence only within the same distribution."""
     assert catalogo._distribuicao({"os": {"id": "sles", "version_id": "16.0"}}) == "sles 16.0"
     fontes = Fontes()
     cap = dict(CAPTURA, packages=dict(CAPTURA["packages"], items=[["bash"], ["tool", "1.0", ""]]))
@@ -667,7 +668,7 @@ def test_software_compara_so_dentro_da_distribuicao_e_tolera_tupla_curta():
 
 
 def test_operacao_valores_legiveis():
-    """UX-040: bytes e segundos com unidade."""
+    """UX-040: bytes and seconds with a unit."""
     assert catalogo.tamanho_legivel(20971520) == "20 MB"
     assert catalogo.duracao_legivel(261000.9) == "3.0 d"
     assert catalogo.duracao_legivel(45) == "45 s"
@@ -675,7 +676,7 @@ def test_operacao_valores_legiveis():
 
 
 def test_evolucao_sem_codigo_interno_e_agente_nulo():
-    """AUD-184 e AUD-185: agent_uuid None nao quebra; sem codigo de decisao no texto."""
+    """AUD-184 and AUD-185: agent_uuid None does not break; no decision code in the text."""
     class Indice(object):
         def serie(self, desde, ate):
             return [{"agent_uuid": None, "capture_id": 1, "ts": AGORA, "imediata": 1, "alta": 0,
@@ -691,14 +692,14 @@ def test_evolucao_sem_codigo_interno_e_agente_nulo():
 
 
 def test_case_uco_tem_tabela_de_resumo():
-    """AUD-184: CASE/UCO com tabela por host na pagina."""
+    """AUD-184: CASE/UCO with a per-host table on the page."""
     rel = catalogo.gerar_relatorio("case_uco", Fontes(), {}, agora=AGORA)
     assert rel.secoes[0].colunas[0] == "Host"
     assert dict((l[0], l[1]) for l in rel.secoes[0].linhas)["web01"] == 2
 
 
 def test_catalogo_tem_normas_para_que_e_sem_vocabulario_proibido():
-    """UX-040 e AUD-185: normas e finalidade em todo item; textos sem 'frota' nem 'laudo'."""
+    """UX-040 and AUD-185: standards and purpose in every item; texts without 'frota' or 'laudo'."""
     for it in catalogo.CATALOGO:
         assert it.para_que, it.chave
         texto = " ".join([it.titulo, it.descricao, it.para_que]).lower()
@@ -709,7 +710,7 @@ def test_catalogo_tem_normas_para_que_e_sem_vocabulario_proibido():
 
 
 def test_ultima_captura_ignora_ocioso_e_aceita_cenario():
-    """AUD-181: a captura de cenario conta; o ocioso nao esconde a completa."""
+    """AUD-181: the scenario capture counts; the idle one does not hide the complete one."""
     from src.reports.fontes import FontesDoServidor
 
     class Banco(object):
@@ -730,7 +731,7 @@ def test_ultima_captura_ignora_ocioso_e_aceita_cenario():
 
 
 def test_comparacao_abre_com_as_duas_ultimas_capturas():
-    """AUD-178: a comparacao leva ao /diff ja com a e b."""
+    """AUD-178: the comparison leads to /diff already with a and b."""
     from src.controllers import tela_relatorios
 
     class Banco(object):
@@ -746,7 +747,7 @@ def test_comparacao_abre_com_as_duas_ultimas_capturas():
 
 
 def test_custodia_conta_registros_so_do_periodo(monkeypatch):
-    """Coluna de registros de custodia recortada pelo mesmo periodo das capturas."""
+    """Custody records column cut by the same period as the captures."""
     from src.core import custody
     monkeypatch.setattr(custody, "conferir_serie", lambda serie: (True, []))
     rel = catalogo.gerar_relatorio("custodia", Fontes(), {"desde": AGORA - 1000}, agora=AGORA)
@@ -755,7 +756,7 @@ def test_custodia_conta_registros_so_do_periodo(monkeypatch):
 
 
 def test_vulnerabilidades_aviso_descreve_o_que_sai_no_csv():
-    """O aviso nao promete lista completa por host que o CSV nao traz."""
+    """The notice does not promise a complete per-host list the CSV does not carry."""
     rel = catalogo.gerar_relatorio("vulnerabilidades", Fontes(), {}, agora=AGORA)
     assert not any("lista completa" in a for a in rel.transparencia)
     assert any("so as prioridades imediata e alta" in a for a in rel.transparencia)
@@ -763,7 +764,7 @@ def test_vulnerabilidades_aviso_descreve_o_que_sai_no_csv():
 
 
 def test_endurecimento_parametro_do_kernel_uma_vez_por_host(monkeypatch):
-    """ASLR desligado vem no achado isolado e na postura: entra uma vez so."""
+    """ASLR off comes in the isolated finding and in the posture: it enters only once."""
     import copy
     cap = copy.deepcopy(CAPTURA)
     cap["findings"][0]["evidence"]["kernel.randomize_va_space"] = "0"
@@ -779,7 +780,7 @@ def test_endurecimento_parametro_do_kernel_uma_vez_por_host(monkeypatch):
 
 
 def test_reiniciar_nao_cruza_vulnerabilidades():
-    """Servicos para reiniciar vem so do inventario, sem rodar o cruzamento."""
+    """Services to restart come only from the inventory, without running the cross-check."""
     fontes = Fontes()
 
     def nao_chamar(cid, dados):
@@ -791,7 +792,7 @@ def test_reiniciar_nao_cruza_vulnerabilidades():
 
 
 def test_case_uco_instante_nulo_nao_vira_1970():
-    """Registro sem collected_at nao entra no intervalo da tabela por host."""
+    """A record without collected_at does not enter the interval of the per-host table."""
     fontes = Fontes()
     original = fontes.db._custodia
     fontes.db._custodia = lambda uuid: (

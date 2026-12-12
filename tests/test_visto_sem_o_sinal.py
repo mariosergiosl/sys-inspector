@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_visto_sem_o_sinal.py
-# DESCRIPTION: UX-043: na captura 1764 do obsworker (2026-12-08) tres
-#              artefatos Atomic sairam "visto sem o sinal esperado" com o texto
-#              "(esperava )". O shell reverso tinha o achado T1059.004 no
-#              /bin/sh filho do script; o bit setuid tinha a marca SETID_BIT sem
-#              achado T1548.001; o utilitario renomeado nao tinha detector
-#              (T1036.003). Os casos abaixo cobrem as quatro correcoes.
+# DESCRIPTION: UX-043: in obsworker capture 1764 (2026-12-08) three Atomic artifacts came out "visto sem o sinal
+#              esperado"
+# with the text "(esperava )". The reverse shell had the T1059.004 finding on the /bin/sh child of the script; the
+# setuid
+# bit had the SETID_BIT marker without a T1548.001 finding; the renamed utility had no detector (T1036.003). The cases
+# below cover the four fixes.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -78,7 +78,7 @@ def test_utilitario_renomeado(tmp_path):
 
 
 def test_toda_sonda_f436_do_script_tem_linha_na_conferencia():
-    """Na captura 1777 o probe_f436_kexec_file rodou e nao tinha linha na tabela."""
+    """In capture 1777 probe_f436_kexec_file ran and had no row in the table."""
     import re
     from src.core.detection_check import ARTEFATOS
     raiz = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")

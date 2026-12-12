@@ -41,7 +41,7 @@ def test_python_identificador_alterado_reprova():
 
 def test_python_string_que_nao_e_docstring_reprova():
     antigo = 'X = 1\n"texto solto"\n'
-    # Uma string solta que nao abre modulo, classe ou funcao nao e docstring.
+    # A loose string that does not open a module, class or function is not a docstring.
     assert conf.comparar(antigo, antigo.replace("texto solto", "loose text"), "a.py")
     antigo = 'X = "valor"\n'
     assert conf.comparar(antigo, 'X = "value"\n', "a.py")
@@ -63,7 +63,7 @@ def test_shell_comentario_inteiro_aceito():
 def test_shell_comentario_no_fim_da_linha_e_codigo_reprovam():
     assert conf.comparar(SH, SH.replace('"nao traduzir"', '"x"'), "a.sh")
     assert conf.comparar(SH, SH.replace("x=1", "x=2"), "a.sh")
-    # O comentario no fim da linha faz parte da linha de codigo: so muda com prova a parte.
+    # The comment at the end of the line is part of the code line: it only changes with separate proof.
     assert conf.comparar(SH, SH.replace("# fim", "# end"), "a.sh")
 
 

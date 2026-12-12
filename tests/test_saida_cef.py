@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_saida_cef.py
-# DESCRIPTION: Saida dos achados por syslog CEF (rodada H, 2026-12-04): escape
-#              do cabecalho e da extensao, escala de severidade, cabecalho do
-#              RFC 5424, janela de repeticao por host e achado, envio por UDP,
-#              TCP e TLS (contagem de octetos do RFC 6587) para receptores
-#              locais, falha de envio sem excecao e configuracao invalida.
+# DESCRIPTION: Findings output through syslog CEF (round H, 2026-12-04): header and extension escaping, severity scale,
+#              RFC
+# 5424 header, repetition window per host and finding, sending over UDP, TCP and TLS (RFC 6587 octet counting) to local
+# receivers, send failure without an exception and invalid configuration.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -77,7 +76,7 @@ def test_envio_por_udp():
     dado = receptor.recv(65535).decode("utf-8")
     receptor.close()
     assert dado.startswith("<163>1 ") and "CEF:0|Sys-Inspector" in dado
-    # Repetido dentro da janela: nada sai.
+    # Repeated within the window: nothing goes out.
     assert s.enviar("lab", "agente-a", 8, [ACHADO], agora=1001.0) == {"sent": 0}
 
 
@@ -107,7 +106,7 @@ def _receptor_tcp(contexto=None):
 
 
 def _quadros(dado):
-    """Separa as mensagens enquadradas por contagem de octetos."""
+    """Splits the messages framed by octet counting."""
     saida = []
     while dado:
         tamanho, _, resto = dado.partition(b" ")

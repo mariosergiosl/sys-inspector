@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_multidistro.py
-# DESCRIPTION: Rodada H2 (F-442, F-443): bases de vulnerabilidade de outras
-#              distribuicoes no servidor (nome e endereco do OVAL, bzip2,
-#              dpkginfo do Debian e do Ubuntu, comparacao de versao do dpkg,
-#              teste de plataforma) e o selo da distribuicao no painel.
+# DESCRIPTION: Round H2 (F-442, F-443): vulnerability bases of other distributions on the server (OVAL name and address,
+# bzip2, Debian and Ubuntu dpkginfo, dpkg version comparison, platform test) and the distribution badge on the panel.
 #
-#              Os OVAL abaixo sao recortes escritos no formato publicado
-#              (OVAL 5.11, dpkginfo do linux-def); a leitura de um arquivo de
-#              cada fornecedor e a conferencia final no laboratorio.
+# The OVAL below are excerpts written in the published format (OVAL 5.11, linux-def dpkginfo); reading a file from each
+# vendor is the final check in the lab.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -27,7 +24,7 @@ from src.core import vulndb
     ("0~20240101", "0", -1), ("6.8.0-31.31", "6.8.0-31.31~22.04.1", 1),
 ])
 def test_debvercmp_como_o_dpkg(a, b, esperado):
-    """Casos da politica do Debian (secao 5.6.12) e de versoes do Ubuntu."""
+    """Cases from the Debian policy (section 5.6.12) and from Ubuntu versions."""
     assert vulndb.debvercmp(a, b) == esperado
     assert vulndb.debvercmp(b, a) == -esperado
 
@@ -127,7 +124,7 @@ def test_oval_do_debian_em_bzip2_com_dpkginfo_e_plataforma(tmp_path):
     assert indice["meta"]["definitions"] == 2
     assert indice["testes"][0][0] == vulndb.PLATAFORMA
     itens = [_item("libssl3t64", "3.5.0-1"),            # vulneravel
-             _item("zlib1g", "1:1.3.1~dfsg-1")]          # ja corrigido (igual)
+             _item("zlib1g", "1:1.3.1~dfsg-1")]  # already fixed (equal)
     achados, nao_avaliadas = vulndb.avaliar_oval(indice, itens)
     assert nao_avaliadas == 0
     assert [a["definicao"]["cve"] for a in achados] == ["CVE-2026-0001"]
@@ -135,7 +132,7 @@ def test_oval_do_debian_em_bzip2_com_dpkginfo_e_plataforma(tmp_path):
 
 
 def test_til_do_debian_nao_vira_vulneravel(tmp_path):
-    """O '~' ordena antes do fim da versao: 1.3.1 instalado ja passa de 1.3.1~dfsg."""
+    """The '~' sorts before the end of the version: installed 1.3.1 is already past 1.3.1~dfsg."""
     caminho = tmp_path / "o.xml"
     caminho.write_text(OVAL_DEBIAN)
     indice = vulndb.ler_oval(str(caminho))
@@ -148,8 +145,8 @@ def test_arquivo_que_nao_e_de_versao_fica_nao_avaliado(tmp_path):
     caminho.write_text(OVAL_DEBIAN.replace("/etc/debian_version", "/etc/qualquer"))
     indice = vulndb.ler_oval(str(caminho))
     achados, nao_avaliadas = vulndb.avaliar_oval(indice, [_item("libssl3t64", "3.5.0-1")])
-    # A do openssl fica nao avaliada (plataforma desconhecida E pacote vulneravel);
-    # a do zlib e falsa sem o pacote, qualquer que seja a plataforma.
+    # The openssl one stays not evaluated (unknown platform AND vulnerable package); the zlib one is false without the
+    # package, whatever the platform.
     assert achados == [] and nao_avaliadas == 1
 
 
@@ -173,7 +170,7 @@ def test_selo_da_distribuicao_sem_logotipo():
 
 
 # ------------------------------------------------------------------------------
-# Formatos medidos nos OVAL publicados em 2026-12-02
+# Formats measured in the OVAL published on 2026-12-02
 # ------------------------------------------------------------------------------
 OVAL_MEDIDO = """<?xml version="1.0"?>
 <oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5"
@@ -218,8 +215,11 @@ OVAL_MEDIDO = """<?xml version="1.0"?>
 
 
 def test_formatos_medidos_ubuntu_rhel_e_oracle(tmp_path):
-    """REPROVA d23e582: var_ref, extend_definition, arch equals, version por padrao e
-    rpmverifyfile deixavam as definicoes sem avaliacao (medido nos arquivos publicados)."""
+    """
+    FAILS on d23e582: var_ref, extend_definition, arch equals, version by pattern and rpmverifyfile left the
+    definitions
+    without evaluation (measured in the published files).
+    """
     caminho = tmp_path / "o.xml"
     caminho.write_text(OVAL_MEDIDO)
     indice = vulndb.ler_oval(str(caminho))

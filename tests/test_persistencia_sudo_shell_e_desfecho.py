@@ -1,18 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_persistencia_sudo_shell_e_desfecho.py
-# DESCRIPTION: sudo/doas e shell de usuario lidos; unit so pelo que executa;
-#              desfecho de cada coletor na captura.
+# DESCRIPTION: sudo/doas and user shell read; unit only by what it runs; outcome of each collector in the capture.
 #
-# WHY:         2026-11-20:
-#              - sudoers, sudoers.d, doas.conf e os arquivos de inicializacao de
-#                shell de cada conta nao eram lidos (C-169; /etc/profile e
-#                profile.d ja eram, pelo coletor de scripts de inicializacao);
-#              - a klog.service do pacote (bootmsg.service) era acusada de
-#                "executes from an unsafe path" porque LE /dev/shm/initrd.msg
-#                (F-310, visto na tela do Mario na gwlocal);
-#              - coletor que falhava e coletor que nao achava nada eram a mesma
-#                ausencia de achado (F-282).
+# WHY: 2026-11-20:
+# - sudoers, sudoers.d, doas.conf and the shell startup files of each account were not read (C-169; /etc/profile and
+# profile.d already were, by the startup scripts collector);
+# - the package klog.service (bootmsg.service) was flagged as "executes from an unsafe path" because it READS
+# /dev/shm/initrd.msg (F-310, seen on the gwlocal screen);
+# - a collector that failed and a collector that found nothing were the same absence of findings (F-282).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -24,7 +20,7 @@ import pytest
 
 from src.collectors import persistence as P
 
-# Conteudo da klog.service do openSUSE Leap 15.6, lido da .161 em 2026-11-20.
+# Content of the openSUSE Leap 15.6 klog.service, read from .161 on 2026-11-20.
 KLOG = """[Service]
 Type=oneshot
 ExecStart=/bin/sh -c "test -s /var/log/boot.msg && /bin/mv -f /var/log/boot.msg /var/log/boot.omsg || :"
@@ -35,11 +31,11 @@ ExecStart=/bin/sh -c "test -c /dev/tty$KLOG_CONSOLE && /usr/bin/setlogcons $KLOG
 
 
 # ------------------------------------------------------------------------------
-# UNIT: SO O QUE EXECUTA
+# UNIT: ONLY WHAT IT RUNS
 # ------------------------------------------------------------------------------
 def test_klog_que_so_le_o_dev_shm_nao_e_execucao_insegura():
     """REPROVA a busca no texto inteiro: a unit so le /dev/shm/initrd.msg."""
-    assert P._has_unsafe_path(KLOG) == "/dev/shm/initrd.msg"   # o defeito
+    assert P._has_unsafe_path(KLOG) == "/dev/shm/initrd.msg"  # the defect
     assert P.unit_executa_de_caminho_inseguro(KLOG) is None
 
 
@@ -61,10 +57,10 @@ def test_unit_executa_de_caminho_inseguro(unit, esperado):
 
 
 # ------------------------------------------------------------------------------
-# SUDO E DOAS
+# SUDO AND DOAS
 # ------------------------------------------------------------------------------
 def _arquivos(monkeypatch, tmp_path, conteudos):
-    """Faz os caminhos absolutos dados apontarem para arquivos em tmp_path."""
+    """Makes the given absolute paths point to files in tmp_path."""
     mapa = {}
     for caminho, texto in conteudos.items():
         local = tmp_path / caminho.strip("/").replace("/", "_")
@@ -112,7 +108,7 @@ def test_doas_permit_nopass_sem_cmd_e_dito(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# INICIALIZACAO DE SHELL POR USUARIO
+# PER-USER SHELL STARTUP
 # ------------------------------------------------------------------------------
 def test_bashrc_de_usuario_que_roda_de_dev_shm_e_acusado(monkeypatch, tmp_path):
     home = tmp_path / "home" / "ana"
@@ -131,7 +127,7 @@ def test_bashrc_de_usuario_que_roda_de_dev_shm_e_acusado(monkeypatch, tmp_path):
 
 
 def test_home_do_proprio_usuario_nao_e_caminho_inseguro(monkeypatch, tmp_path):
-    """/home esta nos prefixos de sistema, mas num .bashrc e a casa da pessoa."""
+    """/home is among the system prefixes, but in a .bashrc it is the person's home."""
     home = tmp_path / "home" / "bia"
     home.mkdir(parents=True)
     (home / ".bashrc").write_text("source /home/bia/.aliases\n")
@@ -149,7 +145,7 @@ def test_os_coletores_novos_estao_na_lista():
 
 
 # ------------------------------------------------------------------------------
-# DESFECHO DOS COLETORES
+# OUTCOME OF THE COLLECTORS
 # ------------------------------------------------------------------------------
 def test_coletor_que_falha_fica_registrado_com_o_motivo(monkeypatch):
     nomes = ("_collect_ld_preload", "_collect_immutable_files",

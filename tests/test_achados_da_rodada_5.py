@@ -38,12 +38,12 @@ def _funcao(c, assinatura):
 
 
 # ------------------------------------------------------------------------------
-# AUD-073: retorno das sondas de disco pelo nivel
+# AUD-073: disk probe feedback by level
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("funcao, letra", [("int si_kr_vfs_read(", "R"),
                                            ("int si_kr_vfs_write(", "W")])
 def test_retorno_de_disco_consulta_o_nivel_antes_de_somar(funcao, letra):
-    """REPROVA 7263ddc: fora da janela o retorno somava tudo no io_soma."""
+    """FAILS on 7263ddc: outside the window the feedback added everything into io_soma."""
     corpo = _funcao(_c(), funcao)
     gate = corpo.index("if (!si_pode_enviar('%s')) return 0;" % letra)
     assert corpo.index("io_start.delete(&id);") < gate
@@ -51,10 +51,10 @@ def test_retorno_de_disco_consulta_o_nivel_antes_de_somar(funcao, letra):
 
 
 # ------------------------------------------------------------------------------
-# AUD-074: trava da escalada e DNS/SNI fora da janela
+# AUD-074: escalation lock and DNS/SNI outside the window
 # ------------------------------------------------------------------------------
 def test_escalada_consistente_com_duas_threads():
-    """REPROVA 7263ddc: pedir (thread das sondas) e iniciar (laco) sem trava."""
+    """FAILS on 7263ddc: request (probe thread) and start (loop) without a lock."""
     e = V.Escalada({"daemon": {"escalation": {"min_interval": 30, "max_chain": 20}}},
                    agora=lambda: 0.0)
     assert hasattr(e, "_trava")
@@ -109,7 +109,7 @@ def _motor(modo):
 
 
 def _backend_falso(ev):
-    """[C-025] Motor de sondas simulado: devolve ev para qualquer canal."""
+    """[C-025] Simulated probe engine: returns ev for any channel."""
     from src.probes.backend import BackendBcc
 
     class _Falso(object):
@@ -121,7 +121,7 @@ def _backend_falso(ev):
 
 
 def test_dns_fora_da_janela_nao_toca_a_arvore():
-    """REPROVA 7263ddc: no modo continuo o DNS mexia na arvore fora da janela."""
+    """FAILS on 7263ddc: in continuous mode DNS changed the tree outside the window."""
     _E, m = _motor("continuo")
     ev = _EvNome(300, _consulta(b"c2.exemplo.test"))
     m.backend = _backend_falso(ev)
@@ -145,27 +145,28 @@ def test_dns_fora_da_janela_no_hibrido_nao_vira_registro():
 
 
 # ------------------------------------------------------------------------------
-# AUD-075: leitura de memoria do usuario com guarda de versao
+# AUD-075: user memory reads with a version guard
 # ------------------------------------------------------------------------------
 def test_nenhuma_leitura_de_usuario_sem_a_macro_com_guarda():
-    """REPROVA 7263ddc: bpf_probe_read_user* direto, e o programa nao carrega < 5.5."""
+    """FAILS on 7263ddc: bpf_probe_read_user* called directly, and the program does not load before 5.5."""
     c = _c()
     corpo = c[c.index("// Placeholder for the Python Agent PID"):]
     for linha in corpo.splitlines():
         if linha.strip().startswith("//"):
             continue
-        # Revisto em 2026-11-24: as quatro formas sem guarda, de usuario e
-        # de kernel (sobravam duas bpf_probe_read_kernel no DNS e no SNI).
+        # Revised on 2026-11-24: the four unguarded forms, user and kernel (two bpf_probe_read_kernel calls were left in
+        # DNS and
+        # SNI).
         assert not re.search(r"\bbpf_probe_read_(user|kernel)(_str)?\(", linha), linha
     assert "#define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)" in c
 
 
 def test_dns_e_sni_vao_direto_ao_vetor_antes_do_6_0():
     """
-    REPROVA d34abc0. Medido no Leap 15.3 (kernel 5.3.18) em 2026-11-24: antes
-    do 5.5 a leitura de usuario le kernel tambem, o vetor iovec era lido como
-    se fosse o pacote, e DNS e SNI nunca saiam. Antes do 6.0 (sem ITER_UBUF) a
-    sonda vai direto ao vetor.
+    FAILS on d34abc0. Measured on Leap 15.3 (kernel 5.3.18) on 2026-11-24: before 5.5 the user read also reads kernel
+    memory, the iovec array was read as if it were the packet, and DNS and SNI never came out. Before 6.0 (no
+    ITER_UBUF)
+    the probe goes straight to the array.
     """
     c = _c()
     assert "#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)\n    #define SI_SO_VETOR 1" in c
@@ -204,14 +205,14 @@ def test_contadores_de_rede_so_dentro_da_janela(assinatura):
                                                ("int si_kp_tcp_sendmsg(", "Y")])
 def test_dns_e_sni_consultam_o_nivel_antes_de_copiar(assinatura, letra):
     corpo = _funcao(_c(), assinatura)
-    depois = corpo[corpo.index("{\n") + 2:]           # depois da assinatura
+    depois = corpo[corpo.index("{\n") + 2:]  # after the signature
     primeira = [l.strip() for l in depois.splitlines()
                 if l.strip() and not l.strip().startswith("//")][0]
     assert primeira.startswith("if (!si_pode_enviar('%s')) return 0;" % letra)
 
 
 def test_perda_contada_nos_quatro_canais():
-    """Os quatro canais abrem com o contador de perda do motor (medido, C-025)."""
+    """The four channels open with the engine loss counter (measured, C-025)."""
     B = pytest.importorskip("src.probes.backend", reason="backend importa bcc")
     abertos = []
 
@@ -284,7 +285,7 @@ def test_janela_fecha_mesmo_com_falha_na_espera(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# AUD-077: heuristicas com os argumentos, argumentos visiveis
+# AUD-077: heuristics with the arguments, visible arguments
 # ------------------------------------------------------------------------------
 class _ArgsEv(ctypes.Structure):
     _fields_ = [("pid", ctypes.c_uint32), ("mais", ctypes.c_uint8),
@@ -292,7 +293,7 @@ class _ArgsEv(ctypes.Structure):
 
 
 def test_argumentos_tardios_passam_pelas_heuristicas_uma_vez():
-    """REPROVA 7263ddc: curl de vida curta perdia o NET_TOOL."""
+    """FAILS on 7263ddc: a short-lived curl lost NET_TOOL."""
     _E, m = _motor("hibrido")
     ev = _ArgsEv(pid=300, mais=0)
     bruto = b"-s".ljust(48, b"\0") + b"http://x.test/a.sh"
@@ -323,7 +324,7 @@ def test_argumentos_de_fora_da_janela_aparecem():
 
 
 # ------------------------------------------------------------------------------
-# AUD-078: cadencia relida mesmo no mesmo segundo; allowed_agents em texto
+# AUD-078: cadence reread even within the same second; allowed_agents as text
 # ------------------------------------------------------------------------------
 def test_cadencia_forca_a_releitura(tmp_path):
     D = pytest.importorskip("src.controllers.daemon_controller",
@@ -334,7 +335,7 @@ def test_cadencia_forca_a_releitura(tmp_path):
     d.logger = logging.getLogger("teste")
     d.config_path = str(arq)
     d.capture_every, d.idle_mode = 3600, True
-    d._config_mtime = os.path.getmtime(str(arq)) + 999   # o que o mtime igual causaria
+    d._config_mtime = os.path.getmtime(str(arq)) + 999  # what an equal mtime would cause
     vistos = []
     d.reload_config_if_changed = lambda: vistos.append(d._config_mtime)
     d._aplicar_cadencia({"capture_every": 600})
@@ -355,7 +356,7 @@ def test_allowed_agents_escrito_como_texto(valor, uuid, esperado):
 
 
 # ------------------------------------------------------------------------------
-# AUD-079: seletor com ?lang=, teclado no fechar e na Manager
+# AUD-079: selector with ?lang=, keyboard on close and on the Manager
 # ------------------------------------------------------------------------------
 def test_seletor_troca_o_lang_da_url():
     from src.core.i18n import seletor_de_idioma
@@ -375,7 +376,7 @@ def test_fechar_da_ajuda_e_manager_pelo_teclado():
 
 
 # ------------------------------------------------------------------------------
-# AUD-080: Manager sem pedidos sobrepostos e parando no 401; rotas exatas
+# AUD-080: Manager without overlapping requests and stopping on 401; exact routes
 # ------------------------------------------------------------------------------
 def test_manager_um_pedido_de_cada_vez_e_para_no_401():
     srv = pytest.importorskip("src.controllers.server_controller",

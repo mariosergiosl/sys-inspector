@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_coleta_e_custodia.py
-# DESCRIPTION: C-183, primeira camada: catalogo de normas de coleta e custodia
-#              (src/core/standards.py) e a aba "Coleta e Custodia" do relatorio.
+# DESCRIPTION: C-183, first layer: catalogue of collection and custody standards (src/core/standards.py) and the
+# "Collection and Custody" tab of the report.
 #
-#              Cada requisito e medido na captura nos tres estados da D-020
-#              (atendido, com problema, nao medido); o catalogo so cita norma
-#              que existe nele, com endereco https, e todo requisito cita ao
-#              menos uma norma.
+# Each requirement is measured on the capture in the three D-020 states (met, with a problem, not measured); the
+# catalogue
+# only cites standards it contains, with an https address, and every requirement cites at least one standard.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -48,7 +47,7 @@ def test_captura_completa():
     e = _estados(_captura())
     assert e["identificacao"] == e["relogio"] == e["integridade"] == st.ATENDIDO
     assert e["volatilidade"] == e["coletores"] == e["metodo"] == st.ATENDIDO
-    # Propriedade de projeto e registro de acesso: nao ha medicao por captura.
+    # Design property and access log: there is no per-capture measurement.
     assert e["alteracao"] == e["acesso"] == st.NAO_MEDIDO
 
 
@@ -72,7 +71,7 @@ def test_captura_completa():
     ({"collector_outcome": [{"coletor": "a", "situacao": "nao executado"},
                             {"coletor": "b", "situacao": "recusado"}]}, "coletores", st.PROBLEMA),
     ({"agent_uuid": None, "os": {}, "custody_capture": {}}, "identificacao", st.NAO_MEDIDO),
-    # AUD-090: conteudo nao conferido por falta da chave do analista nao e "atendido".
+    # AUD-090: content not checked for lack of the analyst key is not "met".
     ({"custody_capture": {"record": {"digest": "x"},
                           "check": {"conteudo": "nao conferido (sem a chave do analista)",
                                     "elo": "ok", "problemas": []}}},
@@ -81,7 +80,7 @@ def test_captura_completa():
                           "check": {"conteudo": "ok", "elo": "primeira captura",
                                     "problemas": []}}},
      "integridade", st.ATENDIDO),
-    # AUD-090: medido sem valor nao e desvio zero; rede ausente nao cumpre a ordem.
+    # AUD-090: measured without a value is not zero offset; a missing network does not satisfy the order.
     ({"clock_offset": None}, "relogio", st.NAO_MEDIDO),
     ({"net": {}}, "volatilidade", st.NAO_MEDIDO),
 ])
@@ -90,7 +89,7 @@ def test_cada_estado_medido(extra, requisito, estado):
 
 
 def test_integridade_nao_afirma_assinatura_conferida():
-    """AUD-090: o servidor so tem a impressao digital; a assinatura nao e conferida."""
+    """AUD-090: the server only has the fingerprint; the signature is not checked."""
     from src.core.custody import ASSINATURA_NAO_CONFERIDA
     cap = _captura()
     cap["custody_capture"]["check"]["assinatura"] = ASSINATURA_NAO_CONFERIDA

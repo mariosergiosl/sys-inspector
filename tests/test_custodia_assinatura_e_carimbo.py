@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_custodia_assinatura_e_carimbo.py
-# DESCRIPTION: Custodia com valor probatorio externo (2026-12-08): o servidor
-#              confere a assinatura rsa-pss-sha256 do registro com a chave
-#              publica cadastrada do agente, recusa chave divergente sem
-#              aprovacao, e pede (opcional) carimbo de tempo RFC 3161 numa
-#              fila propria, conferivel sem rede contra o ca_cert.
+# DESCRIPTION: Custody with external evidential value (2026-12-08): the server checks the rsa-pss-sha256 signature of
+#              the
+# record with the registered public key of the agent, refuses a divergent key without approval, and requests (optional)
+# an RFC 3161 timestamp in its own queue, verifiable offline against ca_cert.
 #
-#              A TSA dos testes e o proprio "openssl ts -reply", com uma AC e
-#              um certificado de TSA criados na pasta temporaria do teste.
+# The test TSA is "openssl ts -reply" itself, with a CA and a TSA certificate created in the test temporary folder.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -62,7 +60,7 @@ def chaves(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# Assinatura do agente
+# Agent signature
 # ------------------------------------------------------------------------------
 def test_assinatura_valida(par, chaves):
     chave, pem = par
@@ -99,7 +97,7 @@ def test_chave_divergente_nunca_substitui(par, chaves):
     assert any("chave diferente da cadastrada" in p for p in check["problemas"])
     with pytest.raises(ErroDeChave):
         chaves.cadastrar("ag-1", pem2, "teste")
-    # So a aprovacao do administrador troca.
+    # Only the administrator approval swaps.
     assert chaves.aprovar_pendente("ag-1", "admin") == impressao_do_pem(pem2)
     assert custody.conferir_assinatura(reg2, chaves.chave("ag-1"))["signature_status"] \
         == custody.SIG_VERIFICADA
@@ -131,7 +129,7 @@ def test_carimbo_do_servidor_nao_invalida_a_assinatura(par, chaves):
 
 
 # ------------------------------------------------------------------------------
-# Carimbo de tempo RFC 3161
+# RFC 3161 timestamp
 # ------------------------------------------------------------------------------
 def test_pedido_der_tem_versao_sha256_e_certreq():
     digest = "ab" * 32
@@ -179,7 +177,7 @@ def test_tsa_fora_do_ar_vira_erro_sem_levantar(par):
 def test_tsa_que_recusa(par):
     chave, pem = par
     reg = _registro(chave, pem)
-    # TimeStampResp com PKIStatus 2 (rejection) e sem token.
+    # TimeStampResp with PKIStatus 2 (rejection) and without a token.
     resposta = bytes((0x30, 0x05, 0x30, 0x03, 0x02, 0x01, 0x02))
     r = ct.obter_carimbo(reg, {"url": "https://tsa/"}, enviar=lambda *a: resposta)
     assert r["status"] == ct.RECUSADO and "PKIStatus 2" in r["erro"]
@@ -191,7 +189,7 @@ def test_sem_carimbo_e_desligado():
 
 @pytest.fixture
 def tsa(tmp_path):
-    """AC, certificado de TSA e configuracao do openssl ts -reply."""
+    """CA, TSA certificate and openssl ts -reply configuration."""
     if not OPENSSL or os.name == "nt":
         pytest.skip("openssl ts do Linux")
     d = str(tmp_path)
@@ -239,11 +237,11 @@ def test_tsa_valida_e_conferencia_offline(par, tsa):
     assert carimbo["gen_time_utc"].endswith("Z") and base64.b64decode(carimbo["token_b64"])
     reg_c = dict(reg, timestamp_authority=carimbo)
     assert ct.conferir_carimbo(reg_c, tsa["ca"])["estado"] == ct.C_VALIDO
-    # AC errada: a assinatura da TSA nao fecha.
+    # Wrong CA: the TSA signature does not close.
     assert ct.conferir_carimbo(reg_c, tsa["outra_ca"])["estado"] == ct.C_INVALIDO
-    # Sem ca_cert: o digest confere, a assinatura fica nao conferida.
+    # Without ca_cert: the digest matches, the signature stays unchecked.
     assert ct.conferir_carimbo(reg_c, "")["estado"] == ct.C_NAO_CONFERIDO
-    # Registro alterado depois do carimbo: o token nao cobre mais.
+    # Record changed after the timestamp: the token no longer covers it.
     adulterado = dict(reg_c, hostname="outro")
     assert ct.conferir_carimbo(adulterado, tsa["ca"])["estado"] == ct.C_INVALIDO
 
@@ -281,7 +279,7 @@ def test_fila_nao_trava_a_ingestao(tmp_path, par):
     assert registro["timestamp_authority"]["status"] == ct.ERRO
     assert check["carimbo"]["estado"] == ct.C_ERRO and check["conteudo"] == "ok"
     assert fila.contadores["falha"] == 1
-    # A captura continua la, com digest e assinatura intactos.
+    # The capture is still there, with digest and signature intact.
     chaves = ChavesDosAgentes(str(tmp_path / "srv.db"))
     chaves.cadastrar("ag-1", pem, "teste")
     assert custody.conferir_assinatura(registro, chaves.chave("ag-1"))["signature_status"] \
@@ -289,7 +287,7 @@ def test_fila_nao_trava_a_ingestao(tmp_path, par):
 
 
 # ------------------------------------------------------------------------------
-# Esquema e copia SQLite -> PostgreSQL
+# Schema and SQLite -> PostgreSQL copy
 # ------------------------------------------------------------------------------
 def test_tabela_entra_na_copia_para_postgresql(tmp_path):
     import importlib.util
@@ -311,7 +309,7 @@ def test_tabela_entra_na_copia_para_postgresql(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# Aba Coleta e Custodia, tela de custodia, certidao e CASE/UCO
+# Collection and Custody tab, custody screen, certificate and CASE/UCO
 # ------------------------------------------------------------------------------
 def _linha(data, ident):
     from src.core.standards import avaliar_coleta
@@ -331,7 +329,7 @@ def test_aba_coleta_assinatura_e_carimbo(par):
         assert _linha(data({"signature_status": ruim}), "assinatura")["estado"] == st.PROBLEMA
     assert _linha(data({"signature_status": custody.SIG_SEM_CHAVE}), "assinatura")["estado"] \
         == st.NAO_MEDIDO
-    # TSA desligada (ambiente isolado) nunca e problema.
+    # TSA off (isolated environment) is never a problem.
     assert _linha(data({}), "carimbo")["estado"] == st.NAO_MEDIDO
     assert _linha(data({"carimbo": {"estado": ct.C_DESLIGADO}}), "carimbo")["estado"] \
         == st.NAO_MEDIDO
@@ -386,7 +384,7 @@ def test_certidao_e_case_uco_com_assinatura(tmp_path, par):
     facetas = [f for n in uco.anexo["@graph"] for f in n.get("uco-core:hasFacet") or []
                if f.get("@type") == "uco-observable:DigitalSignatureInfoFacet"]
     assert facetas and facetas[0]["uco-observable:signatureVerified"] is True
-    # Registro adulterado depois de gravado: a certidao acusa.
+    # Record tampered with after being stored: the certificate reports it.
     adulterado = dict(_registro(chave, pem, {"y": 2}), previous_digest=boa["digest"],
                       hostname="outro")
     db.insert_snapshot({"y": 2}, agent_uuid="ag-1", custody=adulterado)

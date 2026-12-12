@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_pagina_pacotes.py
-# DESCRIPTION: Pagina "Pacotes" da captura (UX-023, 2026-11-30): inventario
-#              completo com processos, escuta, CVEs, chave, fornecedor e
-#              licenca; resumo; links para o processo (#pid=) e para a CVE
-#              (#cve=) no relatorio; filtros e ordenacao; os dois SBOM; rota
-#              /pacotes/<uuid>, botao unico na barra e link na aba
-#              Vulnerabilidades so na tela.
+# DESCRIPTION: "Packages" page of the capture (UX-023, 2026-11-30): full inventory with processes, listening, CVEs, key,
+# vendor and license; summary; links to the process (#pid=) and to the CVE (#cve=) in the report; filters and sorting;
+# the
+# two SBOMs; /pacotes/<uuid> route, a single button on the bar and a link in the Vulnerabilities tab only on screen.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -72,7 +70,7 @@ def test_pagina_resumo_links_sbom_e_escape():
 def test_estados_escritos_dpkg_e_sem_inventario():
     html = gerar_pagina_pacotes(_inv(bloco=_bloco("dpkg")), "9.9", "u", 1)
     from src.core.i18n import sem_acento
-    # [AUD-215] Em pt-BR a nota sai acentuada pelo catalogo.
+    # [AUD-215] In pt-BR the note comes out accented from the catalogue.
     assert "pacotes .deb nao trazem chave por pacote" in sem_acento(html)
     assert "Vulnerabilidades n\u00e3o avaliadas nesta captura" in html
     assert gerar_pagina_pacotes({"findings": []}, "9.9", "u", 1) is None
@@ -93,7 +91,7 @@ def test_rota_botao_e_link_so_na_tela():
     fonte = inspect.getsource(srv)
     assert "elif rota.startswith('/pacotes/'):" in fonte
     assert "MARCA_LINK_PACOTES," in fonte and "Ver todos os pacotes e baixar o SBOM" in fonte
-    # O arquivo baixado (/download/) nao passa pela troca do marcador.
+    # The downloaded file (/download/) does not go through the marker swap.
     bloco_download = fonte.split("elif self.path.startswith('/download/'):", 1)[1][:4000]
     assert "MARCA_LINK_PACOTES" not in bloco_download
 
@@ -160,8 +158,9 @@ def test_tabela_sem_quebrar_palavra_no_meio():
 
 
 # ------------------------------------------------------------------------------
-# UX-024 e AUD-107 (2026-11-30): CVEs alem de 5 recolhidas com a maior nota;
-# link #cve= de CVE "conferir" abre o bloco recolhido da aba.
+# UX-024 and AUD-107 (2026-11-30): CVEs beyond 5 collapsed with the highest score; a #cve= link of a "check" CVE opens
+# the
+# collapsed block of the tab.
 # ------------------------------------------------------------------------------
 def test_mais_de_cinco_cves_recolhidas_com_a_maior_nota():
     linhas = [{"cve": "CVE-2026-%04d" % i, "prioridade": "planejar", "cvss3": float(i),

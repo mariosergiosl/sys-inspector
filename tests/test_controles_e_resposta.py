@@ -1,19 +1,18 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_controles_e_resposta.py
-# DESCRIPTION: C-183, terceira camada: bases de controles (src/core/controls.py)
-#              e a aba "Controles e Resposta" do relatorio.
+# DESCRIPTION: C-183, third layer: control bases (src/core/controls.py) and the "Controls and Response" tab of the
+#              report.
 #
-#              Os dados sinteticos seguem o formato medido em 2026-11-26 nos
-#              arquivos guardados em sys-inspector-feeds/2026-11-26/: JSON do
-#              Mappings Explorer (metadata, mapping_objects), planilha do CSF
-#              2.0 Reference Tool (aba "CSF 2.0", coluna E com "<base>: <item>")
-#              e resposta da API do D3FEND (off_to_def.results.bindings).
+# The synthetic data follows the format measured on 2026-11-26 in the files kept in sys-inspector-feeds/2026-11-26/:
+# Mappings Explorer JSON (metadata, mapping_objects), CSF 2.0 Reference Tool spreadsheet ("CSF 2.0" sheet, column E with
+# "<base>: <item>") and the D3FEND API answer (off_to_def.results.bindings).
 #
-#              Casos que vieram de defeito medido:
-#              - T1014 ausente das duas bases do CTID aparecia como lista vazia,
-#                igual a "a base diz que nao ha controle" (fora da base);
-#              - tecnica fora do arquivo do D3FEND aparecia como vazia.
+# Cases that came from a measured defect:
+# - T1014, missing from both CTID bases, showed as an empty list, the same as "the base says there is no control"
+#   (outside
+# the base);
+# - a technique outside the D3FEND file showed as empty.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -56,7 +55,7 @@ _PLANILHA = {"Introduction": [("A", "Generated Date", "B", "46352.6")],
 
 
 def _xlsx(caminho, abas=_PLANILHA):
-    """Planilha minima no formato do CSF 2.0 Reference Tool (texto em linha)."""
+    """Minimal spreadsheet in the CSF 2.0 Reference Tool format (inline text)."""
     ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     rns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     z = zipfile.ZipFile(str(caminho), "w")
@@ -121,7 +120,7 @@ def test_ctid_so_ligacoes_mitigates(tmp_path):
     ind = controls.ler_ctid(_ctid(tmp_path / "n.json", [
         _obj("T1", "CM-06"), _obj("T2", "AC-02", "non_mappable"), _obj("T3", None, None)]))
     assert list(ind["por_tecnica"]) == ["T1"]
-    assert ind["na_base"] == ["T1", "T2", "T3"]   # citadas, com ou sem controle
+    assert ind["na_base"] == ["T1", "T2", "T3"]  # cited, with or without a control
     assert ind["meta"]["conteudo_de"] == "04/16/2025"
 
 
@@ -179,7 +178,7 @@ def test_cruzamento_com_os_estados(fontes):
     assert b["d3fend_estado"] == "fora da base" and b["d3fend"] is None
     assert por["T1496.002"]["nist_estado"] == "sem controle publicado"
     assert por["T1496.002"]["csf"] == []
-    t = por["T1014"]                         # defeito medido: fora das duas bases
+    t = por["T1014"]  # measured defect: outside both bases
     assert t["nist_estado"] == t["cis_estado"] == "fora da base"
     assert t["nist"] is None and t["csf"] is None and t["pci"] is None
 
@@ -237,23 +236,23 @@ def test_baixar_d3fend_um_pedido_por_tecnica(tmp_path):
 
 def test_download_sai_com_user_agent_proprio(tmp_path, monkeypatch):
     """
-    Defeito medido em 2026-11-26: o csrc.nist.gov respondeu 403 ao User-Agent
-    padrao do urllib, e o --controles-baixar falhou na planilha do NIST.
+    Defect measured on 2026-11-26: csrc.nist.gov answered 403 to the default urllib User-Agent, and --controles-baixar
+    failed on the NIST spreadsheet.
     """
     import urllib.request
     vistos = []
 
     class Abridor(object):
-        """Substitui o abridor do urllib; guarda o cabecalho de cada pedido."""
+        """Replaces the urllib opener; keeps the header of each request."""
 
         def open(self, pedido, timeout=None):
             vistos.append(pedido.get_header("User-agent") if hasattr(pedido, "get_header")
                           else None)
             return _Resposta(b"{}")
 
-    # Desde AUD-094 o pedido sai por build_opener (redirecionamento so https).
+    # Since AUD-094 the request goes through build_opener (https-only redirects).
     monkeypatch.setattr(urllib.request, "build_opener", lambda *tratadores: Abridor())
-    with pytest.raises(FonteInvalida):            # "{}" nao e mapeamento; so o pedido importa
+    with pytest.raises(FonteInvalida):  # "{}" is not a mapping; only the request matters
         controls.FontesDeControles(str(tmp_path / "c")).baixar("ctid_80053")
     with pytest.raises(FonteInvalida):
         vulndb.Fontes(str(tmp_path / "v")).baixar("kev")
@@ -287,7 +286,7 @@ def test_aba_no_relatorio(fontes):
     html = hr._com_aba_de_controles(html, {"controles": r})
     assert (html.index('data-tab="coleta"') < html.index('data-tab="controles"')
             < html.index('data-tab="attack"'))
-    # [AUD-215] Rotulo pelo catalogo: o acento vem do pt-BR, nao de entidade.
+    # [AUD-215] Label from the catalogue: the accent comes from pt-BR, not from an entity.
     assert "Controles e Resposta <span class='tab-count-txt'>(2 t\u00e9cnicas)" in html
     painel = html.split('data-panel="controles">', 1)[1]
     assert "D3-FIM File Integrity Monitoring" in painel and "CM-06" in painel
@@ -297,7 +296,7 @@ def test_aba_no_relatorio(fontes):
 
 
 def test_tecnica_defensiva_uma_vez_com_os_artefatos():
-    """Visto em 2026-11-26 na .161: "D3-DF Decoy File" repetido por artefato."""
+    """Seen on 2026-11-26 on .161: "D3-DF Decoy File" repeated per artifact."""
     linha = {"tecnica": "T1014", "d3fend": [
         ["D3-DF", "Decoy File", "Deceive", "Kernel Module", "File"],
         ["D3-DF", "Decoy File", "Deceive", "Shared Library File", "File"],
@@ -307,7 +306,7 @@ def test_tecnica_defensiva_uma_vez_com_os_artefatos():
     bloco = hr._bloco_da_tecnica(linha, {})
     assert bloco.count("D3-DF Decoy File") == 1
     assert "(pelo artefato Kernel Module, Shared Library File)" in bloco
-    # Visto no mesmo dia: com as bases guardadas, a T1014 dizia "nao avaliado".
+    # Seen on the same day: with the bases kept, T1014 said "not evaluated".
     assert "sem controle do SP 800-53 para esta tecnica" in bloco
     assert "nao avaliado" not in bloco
 
@@ -317,7 +316,7 @@ def test_aba_nao_avaliada():
     assert "Controles e Resposta <span class='tab-count-txt'>(n\u00e3o avaliado)" in html
     html = hr._com_aba_de_controles(_base(), {"controles": controls.cruzar(
         ["T1014"], None)})
-    # [AUD-215] O "(nao avaliado)" sai acentuado pelo catalogo pt-BR.
+    # [AUD-215] "(nao avaliado)" comes out accented from the pt-BR catalogue.
     from src.core.i18n import sem_acento
     assert "(nao avaliado)" in sem_acento(html) and "nao guardada no servidor" in html
 

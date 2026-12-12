@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correcoes_rodada_17.py
-# DESCRIPTION: Correcoes da rodada 17 da auditoria (F-451) e o agente ocioso
-#              visivel na tela Hosts e na Linha do tempo (F-452). Cada caso
-#              reprova o codigo anterior a correcao que ele cobre.
+# DESCRIPTION: Fixes of audit round 17 (F-451) and the idle agent visible on the Hosts screen and in the Timeline
+#              (F-452).
+# Each case fails on the code before the fix it covers.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -40,7 +40,7 @@ def banco(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# AUD-111 a AUD-113: heartbeat saneado, com teto e sem JSON cortado
+# AUD-111 to AUD-113: heartbeat sanitized, capped and without cut JSON
 # ------------------------------------------------------------------------------
 def test_heartbeat_torto_e_saneado():
     bruto = {"vitais": {"carga": [float("nan"), 1, 2], "cpus": "4",
@@ -58,7 +58,7 @@ def test_heartbeat_torto_e_saneado():
     assert s["saude"] == {} and s["rede"] == {"TCP": {"tw": 3}}
     assert s["alarmes"] == [{"caminho": "/etc/b", "mudanca": "sumiu", "quando": None}]
     assert s["boot"] is None and s["sugestoes"] == []
-    json.dumps(s, allow_nan=False)                  # JSON valido, sem NaN
+    json.dumps(s, allow_nan=False)  # valid JSON, without NaN
     assert hb.sanear_heartbeat("texto") is None
 
 
@@ -114,7 +114,7 @@ def test_base_e_reboot_sobrevivem_ao_primeiro_checkin_falho(tmp_path):
     d = _daemon(tmp_path, hb.Tripwires([str(alvo)]))
     d._preparar_heartbeat()
     primeiro = d.outbox.heartbeat
-    d._depois_do_checkin()                                     # nao entregue
+    d._depois_do_checkin()  # not delivered
     d._preparar_heartbeat()
     segundo = d.outbox.heartbeat
     assert segundo["alarmes_base"] == primeiro["alarmes_base"] != []
@@ -126,7 +126,7 @@ def test_base_e_reboot_sobrevivem_ao_primeiro_checkin_falho(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# AUD-117: limpeza com 0 dias e capturas de escalada separadas
+# AUD-117: cleanup with 0 days and separate escalation captures
 # ------------------------------------------------------------------------------
 def test_escalada_tem_tipo_proprio_na_retencao(banco):
     from src.core.retention import RetentionPolicy
@@ -173,7 +173,7 @@ def test_tombstone_em_lotes(banco):
 
 
 # ------------------------------------------------------------------------------
-# F-452: selo na tela Hosts e eventos na Linha do tempo
+# F-452: badge on the Hosts screen and events in the Timeline
 # ------------------------------------------------------------------------------
 def test_selo_do_ocioso():
     from src.exporters.tela_ocioso import selo_do_ocioso, VERMELHO, AMBAR, CINZA
@@ -205,7 +205,7 @@ def test_eventos_do_heartbeat():
 
 
 # ------------------------------------------------------------------------------
-# HTTP: teto do check-in, guardas do painel, limpeza com 0 dias
+# HTTP: check-in cap, panel guards, cleanup with 0 days
 # ------------------------------------------------------------------------------
 class _Eventos(object):
     def __init__(self):
@@ -297,7 +297,7 @@ def test_acoes_novas_exigem_mesma_origem_e_login(banco):
         corpo = b"mode=suggest"
         st, _l, _h = _pede(httpd, "POST", "/cmdescalada/" + UUID, corpo,
                            {"Content-Type": "application/x-www-form-urlencoded"})
-        assert st == 403                                 # sem origem do proprio painel
+        assert st == 403  # without the panel's own origin
         assert banco.get_agent_settings(UUID) == {}
     finally:
         httpd.shutdown()
@@ -312,7 +312,7 @@ def test_acoes_novas_exigem_mesma_origem_e_login(banco):
 
 
 # ------------------------------------------------------------------------------
-# AUD-108: utilitarios nao passam pela conferencia do host do agente
+# AUD-108: utilities do not go through the agent host check
 # ------------------------------------------------------------------------------
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0
                     or shutil.which("runuser") is None,

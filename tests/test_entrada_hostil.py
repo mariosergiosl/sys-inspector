@@ -1,16 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_entrada_hostil.py
-# DESCRIPTION: [F-039] Entrada gerada ao acaso nos leitores que recebem texto
-#              do host inspecionado (que pode estar comprometido) ou de fonte
-#              externa: passwd, rpm, dpkg, /proc/net, /proc/<pid>/status,
-#              environ, ARP, saida do oscap, ARF e OVAL. Nenhum leitor pode
-#              levantar excecao com texto torto: a captura segue sem o dado,
-#              nunca para no meio.
+# DESCRIPTION: [F-039] Randomly generated input in the readers that receive text from the inspected host (which may be
+# compromised) or from an external source: passwd, rpm, dpkg, /proc/net, /proc/<pid>/status, environ, ARP, oscap output,
+# ARF and OVAL. No reader may raise an exception on malformed text: the capture goes on without the data, it never stops
+# halfway.
 #
-#              Gerador com semente fixa (o mesmo conjunto em toda execucao,
-#              para a falha ser reproduzivel); SI_FUZZ_CASOS aumenta a
-#              quantidade numa rodada longa.
+# Generator with a fixed seed (the same set on every run, so the failure is reproducible); SI_FUZZ_CASOS raises the
+# amount
+# on a long run.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,7 +28,7 @@ SEPARADORES = [":", " ", "\t", "\n", ",", "=", "\x00", "-", "/", ".", "\r\n", " 
 
 
 def entradas(semente):
-    """Textos tortos: aleatorio, separadores, linhas enormes, NUL e nao-ASCII."""
+    """Malformed texts: random, separators, huge lines, NUL and non-ASCII."""
     r = random.Random(semente)
     for _ in range(CASOS):
         tipo = r.randrange(6)
@@ -86,7 +84,7 @@ def test_environ_em_bytes_nao_levanta():
 
 
 def test_arf_e_oval_tortos_falham_de_forma_controlada(tmp_path):
-    """XML torto ou truncado: excecao conhecida ou resultado vazio, nunca travar."""
+    """Malformed or truncated XML: a known exception or an empty result, never hanging."""
     r = random.Random(SEMENTE)
     caminho = str(tmp_path / "torto.xml")
     base = ("<?xml version='1.0'?><arf:asset-report-collection xmlns:arf='urn:x'>"
@@ -107,7 +105,7 @@ def test_arf_e_oval_tortos_falham_de_forma_controlada(tmp_path):
 
 
 def test_arf_nao_le_entidade_externa(tmp_path):
-    """XXE: o leitor do ARF nao inclui arquivo do disco no resultado."""
+    """XXE: the ARF reader does not include a disk file in the result."""
     segredo = tmp_path / "segredo.txt"
     segredo.write_text("CONTEUDO-SECRETO")
     arf = tmp_path / "xxe.xml"

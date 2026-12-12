@@ -1,17 +1,15 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_field_states.py
-# DESCRIPTION: D-020 -- todo campo do laudo sempre visivel, e os tres estados
-#              nunca se confundem.
+# DESCRIPTION: D-020: every field of the report always visible, and the three states are never confused.
 #
-# WHY:         Ausencia e conclusao. Um laudo que omite o campo obriga o leitor
-#              a deduzir, e as duas deducoes possiveis levam a lugares opostos:
-#              "o host nao tinha" versus "a ferramenta nao olhou". A segunda
-#              invalida qualquer conclusao tirada da ausencia.
+# WHY: Absence is a conclusion. A report that omits the field forces the reader to deduce, and the two possible
+#      deductions
+# lead to opposite places: "the host did not have it" versus "the tool did not look". The second invalidates any
+# conclusion drawn from the absence.
 #
-#              O caso real: o FQDN sumia do bloco SYSTEM quando o host nao
-#              tinha, e comparar dois laudos deu a leitura de que a coleta havia
-#              regredido, quando o comportamento estava correto.
+# The observed case: the FQDN vanished from the SYSTEM block when the host had none, and comparing two reports gave the
+# reading that collection had regressed, when the behavior was correct.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -26,7 +24,7 @@ HW = {"cpu": "i9", "mem_mb": 7943}
 
 
 # ------------------------------------------------------------------------------
-# OS TRES ESTADOS
+# THE THREE STATES
 # ------------------------------------------------------------------------------
 def test_valor_presente_aparece_normalmente():
     html = render_os_block(COMPLETO, HW, agent_uuid="abc-123")
@@ -36,7 +34,7 @@ def test_valor_presente_aparece_normalmente():
 
 
 def test_campo_coletado_e_vazio_nao_some_da_tela():
-    """O host nao tem FQDN: a linha continua, dizendo que nao havia."""
+    """The host has no FQDN: the line stays, saying there was none."""
     dados = dict(COMPLETO, fqdn="")
     html = render_os_block(dados, HW)
 
@@ -46,8 +44,9 @@ def test_campo_coletado_e_vazio_nao_some_da_tela():
 
 def test_campo_nao_coletado_diz_que_nao_foi_coletado():
     """
-    Laudo de agente antigo: o campo nem existe no dado. Isso e diferente de
-    vazio, e a tela precisa dizer qual dos dois e.
+    Report from an old agent: the field does not even exist in the data. That is different from empty, and the screen
+    must
+    say which of the two it is.
     """
     dados = dict(COMPLETO)
     del dados["fqdn"]
@@ -59,8 +58,9 @@ def test_campo_nao_coletado_diz_que_nao_foi_coletado():
 
 def test_os_dois_estados_de_ausencia_nao_se_confundem():
     """
-    O mesmo campo, nos dois estados de ausencia, precisa produzir textos
-    diferentes. Se produzissem o mesmo, a distincao existiria so no codigo.
+    The same field, in the two absence states, must produce different texts. If they produced the same, the
+    distinction
+    would exist only in the code.
     """
     vazio = render_os_block(dict(COMPLETO, fqdn=""), HW, agent_uuid="u")
     sem_chave = dict(COMPLETO)
@@ -73,7 +73,7 @@ def test_os_dois_estados_de_ausencia_nao_se_confundem():
 
 
 def test_todo_campo_do_bloco_system_aparece_sempre():
-    """Nem um dado sequer: o bloco continua com todas as linhas."""
+    """Not a single piece of data: the block keeps all its lines."""
     html = render_os_block({}, {})
     for rotulo in ("Hostname", "FQDN", "Other names", "Agent UUID", "Kernel",
                    "Uptime", "OS", "CPU", "Memory"):
@@ -87,12 +87,13 @@ def test_uuid_ausente_nao_apaga_a_linha():
 
 
 # ------------------------------------------------------------------------------
-# TOPOLOGIA DE REDE
+# NETWORK TOPOLOGY
 # ------------------------------------------------------------------------------
 def test_host_sem_interfaces_diz_que_procurou():
     """
-    Zero interfaces e observacao, nao falha. Comparando dois hosts, um tinha
-    podman0 e o outro nao, e a leitura foi de topologia perdida.
+    Zero interfaces is an observation, not a failure. Comparing two hosts, one had podman0 and the other did not, and
+    the
+    reading was of a lost topology.
     """
     html = render_net_block({"interfaces": [], "gateway": "10.0.0.1",
                              "dns": ["10.0.0.1"]})
@@ -126,7 +127,7 @@ def test_bloco_de_rede_vazio_nao_quebra():
 # SEGURANCA
 # ------------------------------------------------------------------------------
 def test_os_valores_continuam_escapados():
-    """O hostname vem do host inspecionado, que pode estar comprometido."""
+    """The hostname comes from the inspected host, which may be compromised."""
     html = render_os_block({"hostname": "<script>x</script>"}, {})
     assert "<script>" not in html
     assert "&lt;script&gt;" in html

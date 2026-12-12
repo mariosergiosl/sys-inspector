@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_horas_e_padrao_recente.py
-# DESCRIPTION: Trava a faixa de horas na lista de eventos do dia (pedido do
-#              Mario em 2026-10-10: "pode colocar nessa tela aquela mesma barra
-#              de filtro de hora?") e o padrao RECENTE do host no calendario de
-#              capturas (F-265).
+# DESCRIPTION: Locks the hour strip in the list of events of the day (requested on 2026-10-10: the same hour filter bar
+#              on
+# this screen) and the RECENT pattern of the host in the capture calendar (F-265).
 #
-# WHY:         O padrao era o total mais comum do MES. Medido em 2026-10-10: as
-#              primeiras capturas limpas da .161, logo depois de remover
-#              artefatos plantados, sairam "fora do padrao" porque o mes ainda
-#              era dominado pelo estado anterior.
+# WHY: The pattern was the most common total of the MONTH. Measured on 2026-10-10: the first clean captures of .161,
+#      right
+# after removing planted artifacts, came out "outside the pattern" because the month was still dominated by the previous
+# state.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -32,9 +31,10 @@ def _cap(i, ts, resumo):
 
 
 def test_estado_limpo_novo_deixa_de_ser_fora_do_padrao():
-    """REPROVA A VERSAO ANTERIOR: cem capturas sujas ontem (C2 A2) e, no dia
-    seguinte, depois de mais de 24 h, capturas limpas (A1). Com o padrao do
-    mes, as limpas saiam 'fora do padrao'."""
+    """
+    FAILS on the previous version: a hundred dirty captures yesterday (C2 A2) and, the next day, after more than 24 h,
+    clean captures (A1). With the month pattern, the clean ones came out 'outside the pattern'.
+    """
     sujas = [_cap(i, ONTEM + 36 * i, {"Critical": 2, "High": 2})
              for i in range(100)]
     amanha = ONTEM + 36 * 99 + 25 * 3600
@@ -44,8 +44,9 @@ def test_estado_limpo_novo_deixa_de_ser_fora_do_padrao():
 
 
 def test_mudanca_dentro_das_24h_continua_fora_do_padrao():
-    """Dentro da janela, o estado anterior ainda e o padrao: a primeira
-    captura diferente acende, como deve."""
+    """
+    Inside the window, the previous state is still the pattern: the first different capture lights up, as it should.
+    """
     sujas = [_cap(i, ONTEM + 36 * i, {"Critical": 2, "High": 2})
              for i in range(20)]
     diferente = _cap(99, ONTEM + 36 * 20, {"High": 1})
@@ -66,8 +67,10 @@ def _ev(ts, tipo, sev="", subject="", uuid="a"):
 
 
 def test_faixa_de_horas_da_linha_do_tempo():
-    """Mesmo desenho da faixa do calendario de capturas: 24 colunas, o achado
-    repetido conta uma vez por hora, e cada hora e um link."""
+    """
+    Same design as the capture calendar strip: 24 columns, the repeated finding counts once per hour, and each hour is
+    a link.
+    """
     eventos = ([_ev(ONTEM + i, "finding.raised", "Critical", "evil-cron")
                 for i in range(30)]
                + [_ev(ONTEM + 3600 + i, "process.start", subject="bash")
@@ -77,8 +80,8 @@ def test_faixa_de_horas_da_linha_do_tempo():
     assert "/h/17" in html and "/h/18" in html
     assert "Critico: 1 achado(s) distintos nesta hora" in html
     assert "class='ajuda'" in html
-    # Medido em 2026-10-10: a hora das 18h da .161 tinha 3140 eventos. A ajuda
-    # nao pode prometer que a lista da hora cabe inteira.
+    # Measured on 2026-10-10: the 18h hour of .161 had 3140 events. The help must not promise that the hour list fits
+    # whole.
     assert "cabe inteira" not in html
 
 
@@ -90,5 +93,5 @@ def test_a_lista_do_dia_tem_a_faixa_e_a_hora_restringe():
     assert "calendario.render_horas_achados(" in corpo
     assert "desde = inicio_dia + hora_ev * 3600" in corpo
     assert 'params.append(("hora", hora_ev))' in corpo, (
-        "os filtros de tipo tem que manter a hora escolhida")
+        'the type filters must keep the chosen hour')
     assert "faixa_horas + barras + topo" in corpo

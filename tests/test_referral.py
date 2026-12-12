@@ -1,22 +1,20 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_referral.py
-# DESCRIPTION: Guarda o encaminhamento a bancada (C-044, D-028/D-032).
+# DESCRIPTION: Guards the routing to deeper analysis (C-044, D-028/D-032).
 #
-# WHY:         Este campo e a contrapartida de uma decisao de escopo. A D-032
-#              fixou que a ferramenta coleta o suficiente para IDENTIFICAR e
-#              DIRECIONAR, e nao a massa que PROVA. Isso e defensavel, mas so e
-#              honesto com a outra metade: dizer quem termina o servico.
+# WHY: This field is the counterpart of a scope decision. D-032 fixed that the tool collects enough to IDENTIFY and
+#      DIRECT,
+# and not the mass that PROVES. That is defensible, but it is only honest with the other half: saying who finishes the
+# job.
 #
-#              Sem esse campo, "a ferramenta nao conclui isso" vira omissao. Com
-#              ele, vira direcao. A diferenca aparece para quem le o laudo e
-#              precisa decidir o proximo passo.
+# Without this field, "the tool does not conclude this" becomes an omission. With it, it becomes direction. The
+# difference
+# shows for whoever reads the report and must decide the next step.
 #
-#              Os testes cobram tres coisas, e as tres ja falharam em produtos
-#              parecidos: que o encaminhamento seja completo (analise + motivo +
-#              objeto, os tres ou nenhum), que ele apareca NA TELA e nao so em
-#              tooltip, e que a ausencia dele continue significando "nao precisa
-#              de bancada" em vez de "esqueceram de preencher".
+# The tests check three things, and all three have already failed in similar products: that the routing is complete
+# (analysis + reason + object, all three or none), that it appears ON SCREEN and not only in a tooltip, and that its
+# absence still means "no deeper analysis needed" instead of "someone forgot to fill it in".
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -36,7 +34,7 @@ def _achado(**kwargs):
 
 
 # ------------------------------------------------------------------------------
-# O MODELO: OS TRES CAMPOS, OU NENHUM
+# THE MODEL: THE THREE FIELDS, OR NONE
 # ------------------------------------------------------------------------------
 def test_encaminhamento_completo_e_aceito():
     r = make_referral("desmontagem da regiao", "W+X sem JIT que explique",
@@ -47,9 +45,9 @@ def test_encaminhamento_completo_e_aceito():
 
 def test_encaminhamento_pela_metade_e_recusado():
     """
-    Dizer a analise sem dizer o objeto nao encaminha nada: vira recomendacao
-    generica, que e o que o campo `recommendation` ja fazia. O valor do
-    encaminhamento esta em entregar um OBJETO para a proxima ferramenta.
+    Saying the analysis without saying the object routes nothing: it becomes a generic recommendation, which is what
+    the
+    `recommendation` field already did. The value of the routing is in handing an OBJECT to the next tool.
     """
     assert make_referral("desmontagem", "porque sim", "") == {}
     assert make_referral("", "porque sim", "pid:1") == {}
@@ -60,9 +58,9 @@ def test_encaminhamento_pela_metade_e_recusado():
 
 def test_achado_sem_encaminhamento_tem_campo_vazio_e_nao_none():
     """
-    Campo sempre presente na serializacao, mesmo vazio (D-020). Um campo que
-    aparece so as vezes faz a tela precisar adivinhar se ele nao existe ou se
-    nao foi preenchido.
+    A field always present in the serialization, even empty (D-020). A field that appears only sometimes makes the
+    screen
+    guess whether it does not exist or was not filled.
     """
     d = _achado().to_dict()
     assert "referral" in d
@@ -77,24 +75,24 @@ def test_encaminhamento_viaja_na_serializacao():
 
 
 # ------------------------------------------------------------------------------
-# A TELA: DITO, NAO ESCONDIDO
+# THE SCREEN: STATED, NOT HIDDEN
 # ------------------------------------------------------------------------------
 def test_o_encaminhamento_aparece_como_texto_e_nao_so_em_tooltip():
     """
-    D-028 pede todo encaminhamento DITO. Texto que so aparece com o mouse em
-    cima nao esta dito: numa lista de dezenas de achados ninguem passa o mouse
-    em cada um para descobrir se havia direcionamento ali.
+    D-028 asks for every routing to be STATED. Text that only appears with the mouse over it is not stated: in a list
+    of
+    dozens of findings nobody hovers over each one to find out whether there was a direction there.
 
-    O teste confere que o conteudo esta FORA de qualquer atributo title.
+    The test checks the content is OUTSIDE any title attribute.
     """
     r = make_referral("dump e desmontagem da regiao",
                       "a ferramenta ve a permissao, nao o conteudo",
                       "pid:1234 regiao 7f2a-7f2b")
     html = render_findings_panel([_achado(referral=r).to_dict()])
 
-    # Remove TODO conteudo de atributo title="..." e cobra o texto no que
-    # sobra. E a unica forma de distinguir "esta na tela" de "esta
-    # escondido no hover".
+    # Removes ALL content of title="..." attributes and checks the text in what is left. It is the only way to tell "it
+    # is on
+    # screen" from "it is hidden in the hover".
     sem_tooltips = re.sub(r'title="[^"]*"', "", html)
     for valor in r.values():
         assert valor in html, valor
@@ -105,8 +103,9 @@ def test_o_encaminhamento_aparece_como_texto_e_nao_so_em_tooltip():
 
 def test_as_tres_perguntas_aparecem_rotuladas_na_tela():
     """
-    Nao basta despejar os tres textos: o leitor precisa saber qual e a analise,
-    qual e o motivo e qual e o objeto. Sem rotulo, os tres viram um paragrafo.
+    Dumping the three texts is not enough: the reader must know which is the analysis, which is the reason and which
+    is the
+    object. Without a label, the three become one paragraph.
     """
     r = make_referral("analise X", "motivo Y", "objeto Z")
     html = render_findings_panel([_achado(referral=r).to_dict()])
@@ -118,22 +117,22 @@ def test_as_tres_perguntas_aparecem_rotuladas_na_tela():
 
 def test_achado_que_se_conclui_sozinho_nao_desenha_o_bloco():
     """
-    Ausencia e resposta: quando a frota conclui, nao ha bancada a acionar, e um
-    bloco vazio so faria ruido. O que nao pode e o bloco sumir por defeito
-    quando o encaminhamento EXISTE -- por isso o teste anterior.
+    Absence is an answer: when the tool concludes, there is no deeper analysis to trigger, and an empty block would
+    only add
+    noise. What must not happen is the block vanishing by defect when the routing EXISTS, hence the previous test.
     """
     html = render_findings_panel([_achado().to_dict()])
-    # O titulo era "Encaminhamento a bancada" ate a 1.4.0. Cobrar a
-    # classe do bloco, e nao so o titulo, impede que a proxima troca de
-    # nome torne este teste vazio sem ninguem perceber.
+    # The title was "Encaminhamento a bancada" until 1.4.0. Checking the block class, and not only the title, prevents
+    # the next
+    # rename from making this test empty without anyone noticing.
     assert "fnd-referral" not in html
     assert "Encaminhamento para analise" not in html
 
 
 def test_o_objeto_do_encaminhamento_e_escapado():
     """
-    O objeto carrega caminho de arquivo vindo do host inspecionado, que e dado
-    nao confiavel por definicao numa ferramenta forense.
+    The object carries a file path coming from the inspected host, which is untrusted data by definition in a forensic
+    tool.
     """
     r = make_referral("a", "b", '<script>alert(1)</script>')
     html = render_findings_panel([_achado(referral=r).to_dict()])

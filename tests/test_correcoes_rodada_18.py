@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correcoes_rodada_18.py
-# DESCRIPTION: Correcoes da rodada 18 da auditoria (AUD-119 a AUD-130, UX-026,
-#              UX-027). Os casos de defeito reprovam o codigo de f4b0547.
+# DESCRIPTION: Fixes of audit round 18 (AUD-119 to AUD-130, UX-026, UX-027). The defect cases fail on the code of
+# f4b0547.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -155,7 +155,7 @@ def test_spec_para_sem_btf_e_arquivos_no_lugar():
 # Motor (AUD-125, AUD-126, AUD-130)
 # ------------------------------------------------------------------------------
 class _LibFalsa(object):
-    """libbpf simulada: so o que o BackendCore chama nos casos abaixo."""
+    """Simulated libbpf: only what BackendCore calls in the cases below."""
 
     def __init__(self, rc_poll=0):
         self.rc_poll = rc_poll

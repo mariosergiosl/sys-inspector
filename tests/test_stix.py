@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_stix.py
-# DESCRIPTION: Exportacao STIX 2.1 dos achados (rodada H, 2026-12-04): forma do
-#              bundle, propriedades obrigatorias de note e report, ids
-#              deterministicos, extracao de tecnica ATT&CK e de CVE, captura
-#              sem achados e rota do painel.
+# DESCRIPTION: STIX 2.1 export of the findings (round H, 2026-12-04): bundle shape, required properties of note and
+#              report,
+# deterministic ids, extraction of ATT&CK technique and CVE, capture without findings and the panel route.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

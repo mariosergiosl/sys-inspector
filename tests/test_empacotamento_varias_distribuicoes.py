@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_empacotamento_varias_distribuicoes.py
-# DESCRIPTION: Empacotamento do agente fora da SUSE (F-081, 2026-12-08): o
-#              .spec separa SUSE da familia Red Hat, Fedora e Amazon Linux, o
-#              servidor so existe em SUSE, o bpftool e chamado pelo caminho, e
-#              o empacotamento Debian e Ubuntu (packaging/obs) traz agente e
-#              cenarios, nunca o servidor, com a versao da fonte unica.
+# DESCRIPTION: Agent packaging outside SUSE (F-081, 2026-12-08): the .spec separates SUSE from the Red Hat family,
+#              Fedora
+# and Amazon Linux, the server only exists on SUSE, bpftool is called by path, and the Debian and Ubuntu packaging
+# (packaging/obs) carries the agent and the scenarios, never the server, with the version from the single source.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -29,7 +28,7 @@ def _versao():
 
 
 def _blocos_suse(spec):
-    """Texto dentro de cada %if 0%{?suse_version} ... %else/%endif."""
+    """Text inside each %if 0%{?suse_version} ... %else/%endif."""
     return re.findall(r"^%if 0%\{\?suse_version\}\n(.*?)^%(?:else|endif)", spec, re.M | re.S)
 
 
@@ -101,7 +100,7 @@ def test_arquivos_do_obs_em_ascii():
 
 
 def test_sem_btf_o_agente_exige_o_bcc_e_nao_gera_o_objeto():
-    """Leap 15.3 (kernel 5.3, sem BTF) e 15.4 (libbpf 0.5) ficam no BCC; 15.5 em diante tem CO-RE."""
+    """Leap 15.3 (kernel 5.3, no BTF) and 15.4 (libbpf 0.5) stay on BCC; 15.5 onwards has CO-RE."""
     spec = _ler("sys-inspector.spec")
     assert "%if 0%{?sle_version} && 0%{?sle_version} < 150500\n%global with_core 0" in spec
     agente = spec.split("%package agent")[1].split("%description agent")[0]
@@ -114,7 +113,7 @@ def test_sem_btf_o_agente_exige_o_bcc_e_nao_gera_o_objeto():
 
 
 def test_sle15_escolhe_o_clang_por_versao_e_fora_da_suse_sem_debugsource():
-    """SLE 15: clang 15 no 15.5, 17 do 15.6 em diante (o padrao e o 7); o 15.5 nao tem llvm-strip-15."""
+    """SLE 15: clang 15 on 15.5, 17 from 15.6 onwards (the default is 7); 15.5 has no llvm-strip-15."""
     spec = _ler("sys-inspector.spec")
     assert "%if 0%{?sle_version} == 150500\n%global clang_ver 15" in spec
     assert "%else\n%global clang_ver 17" in spec
@@ -125,7 +124,7 @@ def test_sle15_escolhe_o_clang_por_versao_e_fora_da_suse_sem_debugsource():
 
 
 def test_debian_instala_em_debian_tmp():
-    """O pybuild ignora --destdir; a regra move o resultado para debian/tmp."""
+    """pybuild ignores --destdir; the rule moves the result to debian/tmp."""
     rules = _ler("packaging", "obs", "debian.rules")
     assert "\tdh_auto_install --destdir=debian/tmp\n" in rules
     assert "cp -a debian/python3-sys-inspector/. debian/tmp/" in rules
@@ -138,7 +137,7 @@ def test_ubuntu_usa_o_binario_do_bpftool_e_nao_o_script():
 
 
 def test_libbpf_minimo_1_0_no_agente_fora_da_suse_e_no_debian():
-    """O Oracle Linux 9 sem CodeReady oferece libbpf 0.6; as sondas exigem 1.0."""
+    """Oracle Linux 9 without CodeReady offers libbpf 0.6; the probes require 1.0."""
     spec = _ler("sys-inspector.spec")
     assert "Requires:       libbpf\n" not in spec
     controle = _ler("packaging/obs/debian.control")
@@ -146,7 +145,7 @@ def test_libbpf_minimo_1_0_no_agente_fora_da_suse_e_no_debian():
 
 
 def test_servidor_exige_werkzeug_e_sugere_psycopg2():
-    """O servidor importa so werkzeug.security (e psycopg2 com PostgreSQL), nunca o Flask."""
+    """The server imports only werkzeug.security (and psycopg2 with PostgreSQL), never Flask."""
     spec = _ler("sys-inspector.spec")
     servidor = spec.split("%package server")[1].split("%description server")[0]
     assert "Requires:       python3-Werkzeug" in servidor
@@ -158,7 +157,7 @@ def test_servidor_exige_werkzeug_e_sugere_psycopg2():
 
 
 def test_postinst_debian_fecha_o_config_em_0640():
-    """Equivalente ao %attr(0640) do RPM, no pacote que traz o arquivo (o agente)."""
+    """Equivalent to the RPM %attr(0640), in the package that carries the file (the agent)."""
     post = _ler("packaging/obs/debian.sys-inspector-agent.postinst")
     assert '[ "$1" = configure ] && [ -f /etc/sys-inspector/config-agent.yaml ]' in post
     assert "chmod 0640 /etc/sys-inspector/config-agent.yaml" in post
@@ -166,7 +165,7 @@ def test_postinst_debian_fecha_o_config_em_0640():
 
 
 def test_spec_sem_vocabulario_antigo():
-    """Descricoes e comentarios do spec, fora do changelog."""
+    """Descriptions and comments of the spec, outside the changelog."""
     spec = _ler("sys-inspector.spec").split("%changelog")[0]
     for termo in ("em campo", "custo real", "Fleet", "fleet"):
         assert termo not in spec, termo

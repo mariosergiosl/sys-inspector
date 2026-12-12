@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_attack_and_pivot.py
-# DESCRIPTION: Testa a legenda MITRE ATT&CK e o pivo do achado para o processo
-#              em execucao.
+# DESCRIPTION: Tests the MITRE ATT&CK legend and the pivot from the finding to the running process.
 #
-#              Achados de persistencia apontam para ARQUIVOS, nao para PIDs. O
-#              pivo so faz sentido quando o caminho denunciado esta de fato
-#              sendo executado; nesse caso a persistencia deixa de ser teorica.
+# Persistence findings point to FILES, not to PIDs. The pivot only makes sense when the reported path is in fact being
+# executed; in that case the persistence stops being theoretical.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -19,9 +17,9 @@ from src.core.findings import Finding, SEV_CRITICAL, SRC_PERSISTENCE
 
 def _finding(related_pids=None, **kw):
     """
-    Cria um achado serializado. 'related_pids' nao e campo do Finding: ele e
-    acrescentado ao dict pela correlacao com os processos, ja depois da
-    serializacao, e por isso e tratado aqui da mesma forma.
+    Creates a serialized finding. 'related_pids' is not a Finding field: it is added to the dict by the correlation
+    with
+    the processes, after serialization, and so it is handled the same way here.
     """
     base = dict(title="t", severity=SEV_CRITICAL, source=SRC_PERSISTENCE)
     base.update(kw)
@@ -35,10 +33,7 @@ def _finding(related_pids=None, **kw):
 # Catalogo ATT&CK
 # ------------------------------------------------------------------------------
 def test_catalogue_covers_every_technique_the_tool_emits():
-    """
-    Toda tecnica citada pelos coletores precisa ter legenda, senao o laudo
-    mostra um codigo sem significado.
-    """
+    """Every technique cited by the collectors needs a legend, otherwise the report shows a meaningless code."""
     import re
     import io
     src = io.open("src/collectors/persistence.py", encoding="utf-8").read()
@@ -56,30 +51,30 @@ def test_describe_returns_name_tactic_and_description():
 
 
 def test_describe_is_safe_for_unknown_ids():
-    """Identificador desconhecido nao levanta excecao."""
+    """An unknown identifier does not raise."""
     assert describe("T9999") is None
     assert describe("") is None
     assert describe(None) is None
 
 
 def test_subtechnique_url_uses_slash():
-    """Sub-tecnica vira T1053/003 na URL do MITRE."""
+    """A sub-technique becomes T1053/003 in the MITRE URL."""
     assert technique_url("T1053.003").endswith("/techniques/T1053/003/")
     assert technique_url("T1547").endswith("/techniques/T1547/")
 
 
 def test_used_techniques_are_unique_and_sorted():
-    """A legenda lista cada tecnica uma vez."""
+    """The legend lists each technique once."""
     items = [_finding(technique="T1547"), _finding(technique="T1037"),
              _finding(technique="T1547")]
     assert used_techniques(items) == ["T1037", "T1547"]
 
 
 # ------------------------------------------------------------------------------
-# Painel ATT&CK
+# ATT&CK panel
 # ------------------------------------------------------------------------------
 def test_attack_panel_explains_the_technique():
-    """O painel mostra o codigo, o nome e a descricao."""
+    """The panel shows the code, the name and the description."""
     html = render_attack_panel([_finding(technique="T1574.006")])
     assert "T1574.006" in html
     assert "Dynamic Linker Hijacking" in html
@@ -87,18 +82,15 @@ def test_attack_panel_explains_the_technique():
 
 
 def test_attack_panel_without_techniques():
-    """Captura sem tecnicas nao quebra o painel (texto em PT)."""
+    """A capture without techniques does not break the panel (text in PT)."""
     assert "Nenhuma tecnica ATT&amp;CK" in render_attack_panel([])
 
 
 # ------------------------------------------------------------------------------
-# Correlacao achado -> processo
+# Finding -> process correlation
 # ------------------------------------------------------------------------------
 def test_correlates_finding_to_running_process():
-    """
-    O cron aponta para /dev/shm/miner.sh e existe um processo executando esse
-    caminho: a persistencia esta ativa agora.
-    """
+    """The cron points to /dev/shm/miner.sh and there is a process running that path: the persistence is active now."""
     findings = [_finding(evidence={"reference": "/dev/shm/miner.sh"})]
     processes = {"4242": {"exe_path": "/dev/shm/miner.sh", "cmd": "/dev/shm/miner.sh"}}
     correlate_findings_with_processes(findings, processes)
@@ -106,7 +98,7 @@ def test_correlates_finding_to_running_process():
 
 
 def test_no_correlation_leaves_finding_without_pids():
-    """Sem processo correspondente, nenhum pivo e criado (nada de link morto)."""
+    """Without a matching process, no pivot is created (no dead link)."""
     findings = [_finding(evidence={"reference": "/dev/shm/miner.sh"})]
     processes = {"1": {"exe_path": "/usr/lib/systemd/systemd", "cmd": "systemd"}}
     correlate_findings_with_processes(findings, processes)
@@ -120,7 +112,7 @@ def test_correlation_handles_missing_data():
 
 
 def test_correlation_finds_multiple_processes():
-    """Varios processos do mesmo caminho sao todos reportados."""
+    """Several processes of the same path are all reported."""
     findings = [_finding(evidence={"reference": "/tmp/implant.sh"})]
     processes = {"10": {"exe_path": "/tmp/implant.sh", "cmd": "x"},
                  "11": {"exe_path": "/tmp/implant.sh", "cmd": "x"}}
@@ -129,10 +121,10 @@ def test_correlation_finds_multiple_processes():
 
 
 # ------------------------------------------------------------------------------
-# Botao de pivo na interface
+# Pivot button in the interface
 # ------------------------------------------------------------------------------
 def test_pivot_button_appears_only_when_correlated():
-    """O botao so existe quando ha processo correspondente."""
+    """The button only exists when there is a matching process."""
     com = render_findings_panel([_finding(related_pids=[4242])])
     sem = render_findings_panel([_finding()])
     assert "pivotToProcess" in com
@@ -141,6 +133,6 @@ def test_pivot_button_appears_only_when_correlated():
 
 
 def test_technique_badge_carries_the_legend_in_the_tooltip():
-    """O badge da tecnica explica o que ela significa ao passar o mouse."""
+    """The technique badge explains what it means on mouse hover."""
     html = render_findings_panel([_finding(technique="T1543.002")])
     assert "Systemd Service" in html

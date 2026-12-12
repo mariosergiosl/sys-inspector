@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_correcoes_aud_200_a_205.py
-# DESCRIPTION: Correcoes da auditoria dos commits a5ec3e2..c26c4f3
-#              (2026-12-08): nonce do carimbo RFC 3161 (AUD-200), gerenciador
-#              de pacotes fora do diretorio do sistema no bit setid (AUD-201),
-#              prova de posse da chave no primeiro uso (AUD-202), RSA abaixo de
-#              2048 bits (AUD-203), leitura limitada e sem travar no
-#              utilitario renomeado (AUD-204) e as robustezes do AUD-205.
+# DESCRIPTION: Fixes from the audit of commits a5ec3e2..c26c4f3 (2026-12-08): RFC 3161 timestamp nonce (AUD-200),
+#              package
+# manager outside the system directory in the setid bit (AUD-201), proof of key possession on first use (AUD-202), RSA
+# below 2048 bits (AUD-203), bounded and non-blocking read in the renamed utility (AUD-204) and the robustness items of
+# AUD-205.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -49,7 +48,7 @@ def test_aud200_token_com_outro_nonce_e_recusado(par, tsa):  # noqa: F811
     reg = _registro(chave, pem)
 
     def repete_com_outro_nonce(url, corpo, timeout, verify):
-        # Mesmo digest, outro nonce: a resposta e de outro pedido.
+        # Same digest, another nonce: the answer belongs to another request.
         der, _n = ct.montar_pedido(ct.digest_a_carimbar(reg), nonce=12345)
         return tsa["enviar"](url, der, timeout, verify)
     r = ct.obter_carimbo(reg, {"url": "https://tsa/"}, enviar=repete_com_outro_nonce)
@@ -63,7 +62,7 @@ def test_aud200_token_sem_nonce_e_recusado(par, tsa):  # noqa: F811
 
     def pedido_sem_nonce(url, corpo, timeout, verify):
         der, _n = ct.montar_pedido(ct.digest_a_carimbar(reg), nonce=1)
-        # Tira o INTEGER do nonce (02 01 01) e corrige o tamanho da SEQUENCE.
+        # Removes the nonce INTEGER (02 01 01) and fixes the SEQUENCE length.
         sem = der.replace(b"\x02\x01\x01\x01\x01\xff", b"\x01\x01\xff")
         sem = bytes([sem[0], sem[1] - 3]) + sem[2:]
         return tsa["enviar"](url, sem, timeout, verify)
@@ -102,8 +101,9 @@ def test_aud205_contadores_da_fila_com_trava(tmp_path):
         def get_custody_of(self, snap_id):
             return None, None
     fila = ct.FilaDeCarimbos(Banco(), {"url": "https://tsa/"}, teto=1)
-    # Fila nova e cheia: a thread segue presa no get() da fila anterior e nao
-    # consome desta, entao todo pedido e descartado.
+    # New and full queue: the thread stays stuck on get() of the previous queue and does not consume from this one, so
+    # every
+    # request is discarded.
     import queue
     fila.fila = queue.Queue(maxsize=1)
     fila.fila.put_nowait(0)
@@ -139,7 +139,7 @@ def test_aud205_token_gravado_em_0600(monkeypatch, par):  # noqa: F811
 
 
 # ------------------------------------------------------------------------------
-# AUD-201: gerenciador de pacotes fora do diretorio do sistema
+# AUD-201: package manager outside the system directory
 # ------------------------------------------------------------------------------
 class _Ctx(object):
     def __init__(self, processos):
@@ -159,7 +159,7 @@ def test_aud201_gerenciador_instalado_fica_de_fora():
 
 
 # ------------------------------------------------------------------------------
-# AUD-202 e AUD-203: chave do agente
+# AUD-202 and AUD-203: agent key
 # ------------------------------------------------------------------------------
 @pytest.fixture
 def chaves(tmp_path):
@@ -178,7 +178,7 @@ def test_aud202_sem_impressao_no_registro_e_recusada(par, chaves):  # noqa: F811
 def test_aud202_impressao_certa_sem_posse_da_chave_e_recusada(par, chaves):  # noqa: F811
     chave, pem = par
     outra, _pem_outra = _par()
-    # Registro com a impressao da chave enviada, mas assinado por outra chave.
+    # Record with the fingerprint of the key sent, but signed by another key.
     reg = custody.build_record({"x": 1}, "ag-1", "2.0.0",
                                signer=lambda d: sign_bytes(d, outra),
                                key_fingerprint=impressao_do_pem(pem), key_event="existing")
@@ -187,7 +187,7 @@ def test_aud202_impressao_certa_sem_posse_da_chave_e_recusada(par, chaves):  # n
     sem_assinatura = custody.build_record({"x": 1}, "ag-1", "2.0.0",
                                           key_fingerprint=impressao_do_pem(pem))
     assert chaves.primeiro_uso("ag-1", pem, sem_assinatura) == "recusada"
-    # Pendente tambem exige posse: nao marca troca com registro forjado.
+    # Pending also requires possession: does not mark a change with a forged record.
     chaves.cadastrar("ag-1", _pem_outra, "teste")
     assert chaves.primeiro_uso("ag-1", pem, reg) == "recusada"
     assert not chaves.chave("ag-1")["pendente_impressao"]
@@ -232,7 +232,7 @@ def test_aud205_register_agent_key_recusa_arquivo_maior_que_16k(tmp_path, par): 
 
 
 # ------------------------------------------------------------------------------
-# AUD-204: leitura do binario
+# AUD-204: reading the binary
 # ------------------------------------------------------------------------------
 def test_aud204_fifo_nao_trava(tmp_path):
     if not hasattr(os, "mkfifo"):

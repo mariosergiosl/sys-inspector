@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_integrity.py
-# DESCRIPTION: Testa a proveniencia e a integridade de arquivos: quem e o dono
-#              (pacote) e se o conteudo ainda confere com o que foi instalado.
+# DESCRIPTION: Tests file provenance and integrity: who the owner (package) is and whether the content still matches
+#              what
+# was installed.
 #
-#              Caso real que motivou o modulo: bootmsg.service aparecia como
-#              Critical por referenciar /dev/shm, sendo um symlink para
-#              /usr/lib/systemd/system/klog.service, que pertence ao pacote
-#              syslog-service. Perguntar ao rpm pelo LINK responde "sem dono";
-#              e preciso resolver o caminho antes.
+# The case that motivated the module: bootmsg.service showed as Critical for referencing /dev/shm, being a symlink to
+# /usr/lib/systemd/system/klog.service, which belongs to the syslog-service package. Asking rpm about the LINK answers
+# "no
+# owner"; the path must be resolved first.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -26,7 +26,7 @@ from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_CRITICAL,
 
 @pytest.fixture(autouse=True)
 def _clean_cache():
-    """Cada teste comeca sem memorizacao de consultas anteriores."""
+    """Each test starts without memoization of previous queries."""
     integrity.clear_cache()
 
 
@@ -36,7 +36,7 @@ def _finding(severity=SEV_CRITICAL):
 
 
 # ------------------------------------------------------------------------------
-# Consulta ao gerenciador de pacotes
+# Package manager query
 # ------------------------------------------------------------------------------
 def test_unknown_path_has_no_owner():
     """Caminho inexistente nao pertence a pacote nenhum."""
@@ -51,7 +51,7 @@ def test_empty_path_is_safe():
 
 
 def test_temp_file_is_not_packaged():
-    """Arquivo criado agora nao pode pertencer a pacote."""
+    """A file created now cannot belong to a package."""
     fd, path = tempfile.mkstemp()
     os.close(fd)
     try:
@@ -64,11 +64,13 @@ def test_temp_file_is_not_packaged():
                     reason="requer um gerenciador de pacotes (rpm ou dpkg)")
 def test_system_binary_is_owned_by_a_package():
     """
-    Ao menos um binario de sistema tem dono identificavel.
+    At least one system binary has an identifiable owner.
 
-    Testa varios candidatos em vez de parar no primeiro que existe: /bin/sh e
-    um symlink de alternativa que, sob usrmerge, o dpkg nem sempre resolve, e
-    travar so nele daria falso negativo num host onde outros binarios tem dono.
+    Tests several candidates instead of stopping at the first that exists: /bin/sh is an alternatives symlink that,
+    under
+    usrmerge, dpkg does not always resolve, and locking only on it would give a false negative on a host where other
+    binaries
+    have an owner.
     """
     candidatos = [c for c in ("/usr/bin/env", "/bin/cat", "/bin/sh",
                               "/usr/bin/python3", "/bin/ls")
@@ -84,8 +86,9 @@ def test_system_binary_is_owned_by_a_package():
                     reason="requer um gerenciador de pacotes (rpm ou dpkg)")
 def test_symlink_resolves_to_the_real_owner():
     """
-    O dono e consultado no ALVO do symlink. Sem isso, toda unit habilitada em
-    /etc/systemd/system responderia "sem dono" (era a causa do falso-positivo).
+    The owner is queried on the symlink TARGET. Without that, every unit enabled in /etc/systemd/system would answer
+    "no
+    owner" (that was the cause of the false positive).
     """
     target = None
     for candidate in ("/bin/sh", "/bin/cat", "/usr/bin/env"):
@@ -106,12 +109,12 @@ def test_symlink_resolves_to_the_real_owner():
 
 
 # ------------------------------------------------------------------------------
-# Efeito no achado
+# Effect on the finding
 # ------------------------------------------------------------------------------
 def test_unpackaged_artifact_keeps_its_severity():
     """
-    Artefato que nao pertence a pacote e o sinal real: mantem a gravidade e a
-    descricao registra que foi colocado fora do gerenciamento de pacotes.
+    An artifact that does not belong to a package is the meaningful signal: it keeps the severity and the description
+    records that it was placed outside package management.
     """
     fd, path = tempfile.mkstemp()
     os.close(fd)
@@ -128,8 +131,8 @@ def test_unpackaged_artifact_keeps_its_severity():
                     reason="requer um gerenciador de pacotes (rpm ou dpkg)")
 def test_packaged_intact_artifact_is_downgraded():
     """
-    Arquivo que pertence a um pacote e confere com ele e software esperado:
-    deixa de ser Critical. Corrige o caso bootmsg.service.
+    A file that belongs to a package and matches it is expected software: it is no longer Critical. Fixes the
+    bootmsg.service case.
     """
     target = None
     for candidate in ("/bin/cat", "/bin/sh", "/usr/bin/env"):
@@ -146,9 +149,9 @@ def test_packaged_intact_artifact_is_downgraded():
         assert finding.severity == SEV_LOW
         assert "expected system software" in finding.description
     else:
-        # Host sem verificacao (dpkg, como a CI em Ubuntu). Ate 2026-11-20
-        # este caso tambem era rebaixado e ganhava o texto "corresponde ao
-        # pacote", sem que nada tivesse sido conferido.
+        # Host without verification (dpkg, like CI on Ubuntu). Until 2026-11-20 this case was also downgraded and got
+        # the text
+        # "matches the package", without anything having been checked.
         assert prov["verified"] is None
         assert finding.severity == SEV_CRITICAL
         assert "could not be verified" in finding.description
@@ -156,7 +159,7 @@ def test_packaged_intact_artifact_is_downgraded():
 
 
 def test_info_findings_are_not_annotated():
-    """Achado informativo nao recebe texto de proveniencia desnecessario."""
+    """An informational finding does not get needless provenance text."""
     fd, path = tempfile.mkstemp()
     os.close(fd)
     try:
@@ -167,7 +170,7 @@ def test_info_findings_are_not_annotated():
 
 
 def test_provenance_is_attached_as_evidence():
-    """A proveniencia acompanha o achado como evidencia auditavel."""
+    """Provenance goes with the finding as auditable evidence."""
     fd, path = tempfile.mkstemp()
     os.close(fd)
     try:

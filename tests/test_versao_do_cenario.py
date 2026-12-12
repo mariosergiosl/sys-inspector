@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_versao_do_cenario.py
-# DESCRIPTION: UX-043: em 2026-12-08 o agente do obsworker rodava o
-#              chaos_maker da 1.4.1, sem o modulo ATOMIC, e os 7 artefatos
-#              Atomic sairam como "nao estava em execucao na janela", que nao
-#              era o fato. O chaos_maker passa a imprimir os modulos da rodada
-#              (SI_MODULES), o servidor diz "modulo ausente" e o painel avisa
-#              quando o agente esta em versao diferente da do servidor.
+# DESCRIPTION: UX-043: on 2026-12-08 the obsworker agent ran the 1.4.1 chaos_maker, without the ATOMIC module, and the 7
+# Atomic artifacts came out as "nao estava em execucao na janela", which was not the fact. chaos_maker now prints the
+# modules of the round (SI_MODULES), the server says "modulo ausente" and the panel warns when the agent is on a version
+# different from the server's.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -51,7 +49,7 @@ def test_modulo_ausente_no_script_do_agente():
 
 
 def test_script_antigo_sem_lista_de_modulos():
-    """O caso do obsworker: log lido, sem SI_MODULES, ATOMIC fora."""
+    """The obsworker case: log read, without SI_MODULES, ATOMIC out."""
     af = _afericao("[INFO] Preparing Environment\n[TYPE] [F-436] Sete sondas\n")
     motivo = cenario.motivo_nao_gerado(_linha("atomic_t1548_001_setuid"), af)
     assert motivo == t("chaos_maker deste agente anterior a 2.0.0: o modulo %s pode nao existir nele") % "ATOMIC"
@@ -69,7 +67,7 @@ def test_script_imprime_a_lista_com_os_codigos_do_servidor():
     assert 'log_msg "INFO" "SI_MODULES:${SI_MODULES} (chaos_maker ${SI_SCRIPT_VERSION})"' in texto
     codigos = set(re.findall(r'SI_MODULES="\$\{SI_MODULES\} ([A-Z0-9]+)"', texto))
     assert codigos == set(m for _p, m in cenario._MODULO_DO_ARTEFATO)
-    # A lista sai depois de --all ligar os modulos.
+    # The list comes out after --all turns the modules on.
     assert texto.index('if [ "$ALL_MODE" = "true" ]') < texto.index("SI_MODULES=\"\"")
 
 

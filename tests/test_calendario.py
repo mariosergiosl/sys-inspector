@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_calendario.py
-# DESCRIPTION: Trava o calendario de capturas e coletas (F-259) e a distincao
-#              entre o instante de captura (agente) e o de coleta (servidor).
+# DESCRIPTION: Locks the calendar of captures and collections (F-259) and the distinction between the capture instant
+# (agent) and the collection instant (server).
 #
-# WHY:         Pedido do Mario em 2026-10-09: com uma captura a cada ~40 s, a
-#              navegacao sequencial nao leva ao incidente. O calendario mostra,
-#              por dia, quantas capturas houve, a composicao por severidade e o
-#              que destoa. Os casos abaixo seguem as decisoes dele, inclusive o
-#              exemplo literal: "10 coletas por dia, todas com contagem 1; se
-#              aparecer uma com 3 ou 15, ja e diferente e deve ser analisada".
+# WHY: Requested on 2026-10-09: with one capture every ~40 s, sequential navigation does not lead to the incident. The
+# calendar shows, per day, how many captures there were, the composition by severity and what stands out. The cases
+# below
+# follow that request's decisions, including the literal example: "10 collections per day, all with count 1; if one
+# shows
+# up with 3 or 15, it is already different and must be analyzed".
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -34,7 +34,7 @@ def _linha(i, ts, resumo, uuid="a", tipo="full", atraso=2.0, sem_captura=False):
 
 
 def test_dez_com_um_e_uma_com_quinze():
-    """O exemplo do Mario: so a captura que destoa sai fora do padrao."""
+    """The example from the request: only the capture that stands out leaves the pattern."""
     linhas = [_linha(i, BASE + 40 * i, {"Low": 1}) for i in range(10)]
     linhas.append(_linha(10, BASE + 400, {"Low": 3, "High": 12}))
     itens = calendario.preparar(linhas)
@@ -47,10 +47,10 @@ def test_mudou_e_marcador_por_host():
               _linha(3, BASE + 80, {"Medium": 1}),
               _linha(4, BASE + 10, {"High": 2}, uuid="b")]
     itens = {i["id"]: i for i in calendario.preparar(linhas)}
-    assert not itens[1]["mudou"], "a primeira captura nao tem anterior"
+    assert not itens[1]["mudou"], 'the first capture has no previous one'
     assert not itens[2]["mudou"]
     assert itens[3]["mudou"]
-    assert not itens[4]["mudou"], "outro host nao e a captura anterior"
+    assert not itens[4]["mudou"], 'another host is not the previous capture'
 
 
 def test_info_fica_fora_da_composicao():
@@ -68,7 +68,7 @@ def test_lacuna_e_relativa_ao_intervalo_tipico_do_host():
 
 
 def test_captura_e_coleta_sao_instantes_distintos():
-    """Capturado = agente; coletado = servidor; a diferenca e o atraso."""
+    """Captured = agent; collected = server; the difference is the delay."""
     it = calendario.preparar([_linha(1, BASE, {}, atraso=3600)])[0]
     assert it["captured_at"] == BASE
     assert it["collected_at"] == BASE + 3600
@@ -134,8 +134,11 @@ def _db():
 
 
 def test_consulta_em_banco_novo_sem_a_coluna_da_retencao():
-    """Banco novo nao tem purged_at; filtrar por ela devolvia lista vazia SEM
-    erro, e o calendario sairia em branco calado."""
+    """
+    A new database has no purged_at; filtering by it returned an empty list WITHOUT an error, and the calendar would
+    come
+    out silently blank.
+    """
     db = _db()
     db.insert_snapshot({"x": 1}, agent_uuid="a",
                        custody={"digest": "d1", "captured_at": BASE},
@@ -157,19 +160,21 @@ def test_instante_de_captura_vem_da_custodia():
 
 
 def test_a_barra_mostra_a_captura_do_agente_e_nao_a_coleta():
-    """REPROVA A VERSAO ANTERIOR: a barra dizia 'capturado em' com o instante
-    em que o servidor gravou."""
+    """FAILS ON THE PREVIOUS VERSION: the bar said 'captured at' with the instant the server stored it."""
     with io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"),
                  encoding="utf-8") as fh:
         fonte = fh.read()
     assert "controller.db.get_captured_at(" in fonte
     assert '"coletado em"' in fonte, (
-        "sem a data do agente, a barra tem que dizer coletado, nao capturado")
+        'without the agent date, the bar must say collected, not captured')
 
 
 def test_o_calendario_esta_na_navegacao_e_valida_o_host():
-    """O botao tem o nome que o Mario deu, e o parametro do host e validado
-    antes do uso, nos dois calendarios (mesmo nome de parametro: agent)."""
+    """
+    The button has the name given in the request, and the host parameter is validated before use, in both calendars
+    (same
+    parameter name: agent).
+    """
     with io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"),
                  encoding="utf-8") as fh:
         fonte = fh.read()

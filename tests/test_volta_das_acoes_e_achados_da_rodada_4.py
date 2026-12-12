@@ -36,10 +36,10 @@ precisa_chrome = pytest.mark.skipif(caminho_do_chrome() is None,
 
 
 # ------------------------------------------------------------------------------
-# Servidor de verdade em loopback, com controlador falso
+# Actual server on loopback, with a fake controller
 # ------------------------------------------------------------------------------
 class _Comandos(object):
-    """Fila de comandos falsa: registra o que o painel pediu."""
+    """Fake command queue: records what the panel asked for."""
 
     def __init__(self):
         self.pedidos = []
@@ -58,7 +58,7 @@ class _Comandos(object):
 
 
 class _Fila(object):
-    """Fila de coleta falsa (prioridade)."""
+    """Fake collection queue (priority)."""
 
     def __init__(self, comandos):
         self.comandos = comandos
@@ -80,7 +80,7 @@ class _Controlador(object):
 
 
 def _tela(nome):
-    """Substitui a montagem de uma tela por um marcador com o caminho pedido."""
+    """Replaces the building of a screen with a marker carrying the requested path."""
     def _serve(self, *args, **kwargs):
         corpo = ("TELA:%s %s" % (nome, self.path)).encode("utf-8")
         self.send_response(200)
@@ -121,14 +121,14 @@ def _pede(httpd, metodo, caminho, referer=None):
 
 
 # ------------------------------------------------------------------------------
-# AUD-064: a volta da acao abre a tela, e nao 404
+# AUD-064: returning from the action opens the screen, and not 404
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("acao, origem, tela", [
     ("/cmd/collect/" + UUID, "/", b"TELA:dashboard"),
     ("/priority/%s/5" % UUID, "/queue", b"TELA:queue"),
 ])
 def test_volta_da_acao_abre_a_tela_de_origem(servidor, acao, origem, tela):
-    """REPROVA fce886c: /?aviso=... e /queue?aviso=... caiam em 404."""
+    """FAILS on fce886c: /?aviso=... and /queue?aviso=... fell into 404."""
     st, loc, _c = _pede(servidor, "POST", acao,
                         referer="http://127.0.0.1:{porta}" + origem)
     assert st == 302 and "aviso=" in loc
@@ -144,7 +144,7 @@ def test_capacidades_com_consulta_tambem_abre(servidor, monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# AUD-071: as quatro rotas de acao, nos tres desfechos
+# AUD-071: the four action routes, in the three outcomes
 # ------------------------------------------------------------------------------
 ACOES = [
     ("/cmdcancel/7", "/log?aviso=cancelado", ("cancel", 7)),
@@ -178,7 +178,7 @@ def test_acao_por_post_do_painel_e_302_e_executa(servidor, acao, volta, pedido):
 
 
 # ------------------------------------------------------------------------------
-# AUD-067: nome de comando fora do mapa vai escapado
+# AUD-067: a command name outside the map goes escaped
 # ------------------------------------------------------------------------------
 def test_frase_do_comando_escapa_comando_desconhecido():
     texto = srv.frase_do_comando({"command": "<img src=x onerror=alert(1)>",
@@ -188,7 +188,7 @@ def test_frase_do_comando_escapa_comando_desconhecido():
 
 
 # ------------------------------------------------------------------------------
-# AUD-065: opcao sem argumento no fim do trecho
+# AUD-065: option without an argument at the end of the excerpt
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("unit", [
     'ExecStart=/bin/sh -c "env -u"',
@@ -208,7 +208,7 @@ def test_opcao_com_argumento_continua_pulando_os_dois():
 
 
 # ------------------------------------------------------------------------------
-# AUD-058: o nome do mediador so vale com o binario instalado no sistema
+# AUD-058: the mediator name only counts with the binary installed in the system
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("exe, cmd", [
     ("/tmp/sshd", "sshd: root@pts/0"),
@@ -217,7 +217,7 @@ def test_opcao_com_argumento_continua_pulando_os_dois():
     ("/memfd:x (deleted)", "sshd: root@pts/0"),
 ])
 def test_mediador_falsificado_e_acusado(exe, cmd):
-    """REPROVA fce886c: basename bastava para entrar na lista."""
+    """FAILS on fce886c: the basename was enough to enter the list."""
     from src.collectors.process_security import collect_process_security
     achados = [a for a in collect_process_security(
         {"9": {"cmd": cmd, "exe_path": exe, "open_files": ["/etc/shadow"]}})
@@ -236,7 +236,7 @@ def test_mediador_instalado_nao_e_acusado(exe):
 
 
 # ------------------------------------------------------------------------------
-# AUD-067: o valor da tecnica nao entra no codigo do onclick
+# AUD-067: the technique value does not enter the onclick code
 # ------------------------------------------------------------------------------
 INJECAO = "T1');window.__si_injetado=1;//"
 
@@ -258,7 +258,7 @@ def test_onclick_nao_carrega_valor_do_achado():
 
 @precisa_chrome
 def test_clique_na_tecnica_maliciosa_nao_executa_codigo():
-    """REPROVA fce886c: &#x27; volta a ser aspa antes de o JavaScript rodar."""
+    """FAILS on fce886c: &#x27; becomes a quote again before the JavaScript runs."""
     from tests.test_rodada_b_interface import _laudo
     r = rodar_no_navegador(_laudo(_achado_injetado()), r"""
       document.querySelectorAll('.fnd-tech, .atk-back').forEach(function (e) { e.click(); });
@@ -268,7 +268,7 @@ def test_clique_na_tecnica_maliciosa_nao_executa_codigo():
 
 
 # ------------------------------------------------------------------------------
-# AUD-068 e AUD-069: comportamento no navegador
+# AUD-068 and AUD-069: behavior in the browser
 # ------------------------------------------------------------------------------
 def _arvore_com_unsafe():
     from tests.test_rodada_b_interface import _arvore
@@ -292,7 +292,7 @@ def _laudo_com_unsafe(findings=None):
 
 @precisa_chrome
 def test_expandir_ramo_atualiza_a_contagem():
-    """REPROVA fce886c: a contagem ficava presa no valor da carga."""
+    """FAILS on fce886c: the count was stuck at the load value."""
     r = rodar_no_navegador(_laudo_com_unsafe(), r"""
       var antes = document.getElementById('contagem-processos').textContent;
       toggleBranch(1);
@@ -304,7 +304,7 @@ def test_expandir_ramo_atualiza_a_contagem():
 
 @precisa_chrome
 def test_pilula_remove_so_o_badge_e_mantem_a_busca():
-    """REPROVA fce886c: fechar a pilula apagava o texto da busca."""
+    """FAILS on fce886c: closing the pill erased the search text."""
     r = rodar_no_navegador(_laudo_com_unsafe(), r"""
       document.getElementById('search').value = 'sbin';
       filterTable();
@@ -343,7 +343,7 @@ def test_contagem_dos_badges_numa_passada():
 
 @precisa_chrome
 def test_icone_unsafe_da_coluna_alerts_nao_encolhe():
-    """REPROVA fce886c: .t-unsafe do rotulo do detalhe reduzia o badge a 11px."""
+    """FAILS on fce886c: .t-unsafe of the detail label shrank the badge to 11px."""
     r = rodar_no_navegador(_laudo_com_unsafe(), r"""
       var b = document.querySelector('.proc-row .tag.t-unsafe[data-filter]');
       siResultado({achou: !!b, fonte: b ? getComputedStyle(b).fontSize : ''});
@@ -354,7 +354,7 @@ def test_icone_unsafe_da_coluna_alerts_nao_encolhe():
 
 @precisa_chrome
 def test_impressao_abre_os_blocos_recolhidos_e_devolve_depois():
-    """REPROVA fce886c: o PDF saia sem o conteudo dos <details>."""
+    """FAILS on fce886c: the PDF came out without the content of the <details>."""
     r = rodar_no_navegador(_laudo_com_unsafe(), r"""
       var fechados = document.querySelectorAll('details:not([open])').length;
       window.dispatchEvent(new Event('beforeprint'));
@@ -375,7 +375,7 @@ def test_tabela_de_evidencia_nao_divide_colunas_por_igual():
 
 
 # ------------------------------------------------------------------------------
-# AUD-070: detalhe do pai que mostra o alerta, e bit sem nome no proprio processo
+# AUD-070: detail of the parent that shows the alert, and an unnamed bit on the process itself
 # ------------------------------------------------------------------------------
 def test_pai_com_alerta_agregado_tem_detalhe():
     from src.collectors.process_tree import ProcessNode
@@ -388,10 +388,10 @@ def test_pai_com_alerta_agregado_tem_detalhe():
 
 def test_bit_sem_nome_sozinho_desenha_sinal_nao_reconhecido():
     """
-    AUD-070 e F-397: sem sinal conhecido, risk.level devolve None. Ate
-    2026-11-27 o alerta nem era desenhado (medido em 2026-11-24 e registrado
-    aqui como comportamento); agora o processo ganha o selo de sinal nao
-    reconhecido, com o valor do bit na dica, e nunca "agregado de filho".
+    AUD-070 and F-397: without a known signal, risk.level returns None. Until 2026-11-27 the alert was not even drawn
+    (measured on 2026-11-24 and recorded here as behavior); now the process gets the unrecognized signal badge, with
+    the bit
+    value in the hint, and never "aggregated from a child".
     """
     from src.collectors.process_tree import ProcessNode
     from src.core import risk
@@ -403,16 +403,16 @@ def test_bit_sem_nome_sozinho_desenha_sinal_nao_reconhecido():
     selos = _render_badges(n)
     assert "t-warn" in selos and "sinal nao reconhecido" in selos
     assert "+%d no campo de bits" % bits[0] in selos and "agregado de filho" not in selos
-    # Com um sinal conhecido junto, vale o selo normal, com a linha do bit sem nome.
+    # With a known signal along, the normal badge applies, with the row of the unnamed bit.
     n.anomaly_score = n.tree_max_score = bits[0] | 4
     selos = _render_badges(n)
-    # [AUD-215] Em pt-BR a linha sai acentuada pelo catalogo.
+    # [AUD-215] In pt-BR the row comes out accented from the catalogue.
     from src.core.i18n import sem_acento
     assert "sinal nao reconhecido" not in selos and "ainda nao sabe nomear" in sem_acento(selos)
 
 
 # ------------------------------------------------------------------------------
-# AUD-066: conteiner do servidor
+# AUD-066: server container
 # ------------------------------------------------------------------------------
 def _ler(*partes):
     with open(os.path.join(RAIZ, *partes), encoding="utf-8") as f:
@@ -420,7 +420,7 @@ def _ler(*partes):
 
 
 def test_conteiner_sobe_com_login_do_painel():
-    """REPROVA fce886c: auth.enabled false no modelo."""
+    """FAILS on fce886c: auth.enabled false in the template."""
     import yaml
     modelo = yaml.safe_load(_ler("containers", "server", "config.yaml.template"))
     assert modelo["network"]["auth"]["enabled"] is True
@@ -450,7 +450,7 @@ def test_primeira_subida_grava_senha_e_hash_que_confere(tmp_path):
 
 
 def test_umask_vale_para_toda_subida():
-    """REPROVA fce886c: umask 077 so dentro de write_config."""
+    """FAILS on fce886c: umask 077 only inside write_config."""
     script = _ler("containers", "server", "entrypoint.sh")
     assert script.index("\numask 077\n") < script.index('if [ ! -f "${CONFIG_FILE}" ]')
     assert subprocess.call(["bash", "-n", os.path.join(RAIZ, "containers", "server",

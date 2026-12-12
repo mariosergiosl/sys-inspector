@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_exe_provenance.py
-# DESCRIPTION: Testa a proveniencia do executavel e a cadeia de ancestrais no
-#              painel de detalhe.
+# DESCRIPTION: Tests the executable provenance and the ancestor chain in the detail panel.
 #
-#              Regressao real: a deteccao de binario apagado procurava
-#              "(deleted)" na LINHA DE COMANDO, onde esse sufixo nunca aparece;
-#              ele vem do alvo do link /proc/PID/exe. A tag DELETED existia no
-#              codigo mas nunca era produzida.
+# A regression found in use: the deleted binary detection looked for "(deleted)" in the COMMAND LINE, where that suffix
+# never appears; it comes from the target of the /proc/PID/exe link. The DELETED tag existed in the code but was never
+# produced.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -24,26 +22,27 @@ def _node(pid=100, ppid=1, cmd="proc"):
 
 
 # ------------------------------------------------------------------------------
-# Proveniencia do executavel
+# Executable provenance
 # ------------------------------------------------------------------------------
 def test_block_still_shows_when_exe_is_unknown():
     """
-    [2026-08-20] Premissa INVERTIDA por decisao do Mario: "mesmo nao tendo
-    informacao, tudo tem que ficar visivel sempre". Um processo de kernel nao
-    tem binario em disco, e isso e uma RESPOSTA. Omitir o bloco deixava o
-    analista sem saber se o processo nao tem executavel ou se a ferramenta nao
-    conseguiu ler o caminho, que sao coisas diferentes num laudo (D-020).
+    [2026-08-20] Premise INVERTED by a decision of that date: "even without information, everything must always be
+    visible". A kernel process has no binary on disk, and that is an ANSWER. Omitting the block left the analyst
+    without
+    knowing whether the process has no executable or whether the tool could not read the path, which are different
+    things in
+    a report (D-020).
     """
     node = ProcessNode(1, 0, "kthreadd", 0)
     node.exe_path = ""
     html = _render_exe_provenance(node)
-    assert "Executable Provenance" in html, "o bloco sumiu de novo (D-020)"
+    assert "Executable Provenance" in html, 'the block vanished again (D-020)'
     assert "sem binario em disco" in html, (
-        "o bloco aparece mas nao diz POR QUE esta vazio")
+        'the block appears but does not say WHY it is empty')
 
 
 def test_shows_path_and_mac_times():
-    """Caminho, tamanho e MAC times aparecem para sustentar a analise temporal."""
+    """Path, size and MAC times appear to support the temporal analysis."""
     n = _node()
     n.exe_path = "/usr/bin/sshd"
     n.exe_size = 900000
@@ -56,7 +55,7 @@ def test_shows_path_and_mac_times():
 
 
 def test_deleted_binary_is_flagged():
-    """Binario apagado em execucao recebe destaque explicito (anti-forense)."""
+    """A deleted binary in execution gets explicit highlighting (anti-forensics)."""
     n = _node()
     n.exe_path = "/tmp/implant"
     n.exe_deleted = True
@@ -65,7 +64,7 @@ def test_deleted_binary_is_flagged():
 
 
 def test_fileless_execution_is_flagged():
-    """Execucao apenas em memoria (memfd) e sinalizada."""
+    """Memory-only execution (memfd) is flagged."""
     n = _node()
     n.exe_path = "/memfd:payload"
     n.exe_memfd = True
@@ -74,7 +73,7 @@ def test_fileless_execution_is_flagged():
 
 
 def test_exe_path_is_escaped():
-    """O caminho vem do host analisado e nao pode injetar marcacao."""
+    """The path comes from the analyzed host and must not inject markup."""
     n = _node()
     n.exe_path = "/tmp/<script>alert(1)</script>"
     html = _render_exe_provenance(n)
@@ -83,7 +82,7 @@ def test_exe_path_is_escaped():
 
 
 def test_epoch_formatting_handles_missing_values():
-    """Timestamp ausente ou invalido nao quebra o laudo."""
+    """A missing or invalid timestamp does not break the report."""
     assert _fmt_epoch(0) == "-"
     assert _fmt_epoch(None) == "-"
     assert _fmt_epoch("abc") == "-"
@@ -91,10 +90,10 @@ def test_epoch_formatting_handles_missing_values():
 
 
 # ------------------------------------------------------------------------------
-# Cadeia de ancestrais
+# Ancestor chain
 # ------------------------------------------------------------------------------
 def _tree_with_chain():
-    """systemd -> cron -> bash -> implant, uma cadeia tipica de intrusao."""
+    """systemd -> cron -> bash -> implant, a typical intrusion chain."""
     tree = ProcessTree()
     for pid, ppid, cmd in ((1, 0, "/usr/lib/systemd/systemd"),
                            (50, 1, "/usr/sbin/cron"),
@@ -105,7 +104,7 @@ def _tree_with_chain():
 
 
 def test_ancestry_shows_full_chain_in_order():
-    """A cadeia vai do ancestral mais antigo ate o processo analisado."""
+    """The chain goes from the oldest ancestor to the analyzed process."""
     tree = _tree_with_chain()
     html = _render_ancestry(tree.nodes[99], tree)
     assert html.index("systemd") < html.index("cron") < html.index("bash") < html.index("implant")
@@ -113,26 +112,25 @@ def test_ancestry_shows_full_chain_in_order():
 
 def test_ancestry_still_shows_for_root_process():
     """
-    [2026-08-20] A premissa deste teste foi INVERTIDA por decisao do Mario:
-    "mesmo nao tendo informacao, tudo tem que ficar visivel sempre". Antes o
-    bloco era omitido para um processo sem cadeia, e o analista ficava sem saber
-    se aquele processo nao TEM ancestral ou se a ferramenta nao COLETOU a
-    arvore. Numa peca forense essas duas respostas sao muito diferentes, e e o
-    que a D-020 fixa: todo campo visivel, em um de tres estados.
+    [2026-08-20] The premise of this test was INVERTED by a decision of that date: "even without information,
+    everything
+    must always be visible". Before, the block was omitted for a process without a chain, and the analyst did not know
+    whether that process HAS no ancestor or whether the tool did not COLLECT the tree. In a forensic document these
+    two
+    answers are very different, and that is what D-020 fixes: every field visible, in one of three states.
 
-    O teste passa a exigir o contrario: o bloco aparece, dizendo por que esta
-    vazio.
+    The test now requires the opposite: the block appears, saying why it is empty.
     """
     tree = ProcessTree()
     tree.nodes[1] = ProcessNode(1, 0, "init", 0)
     html = _render_ancestry(tree.nodes[1], tree)
-    assert "Process Ancestry" in html, "o bloco sumiu de novo (D-020)"
+    assert "Process Ancestry" in html, 'the block vanished again (D-020)'
     assert "sem ancestral capturado" in html, (
-        "o bloco aparece mas nao diz POR QUE esta vazio")
+        'the block appears but does not say WHY it is empty')
 
 
 def test_ancestry_survives_a_cycle():
-    """Ciclo de PPID nao pode gerar laco infinito."""
+    """A PPID cycle must not create an infinite loop."""
     tree = ProcessTree()
     tree.nodes[10] = ProcessNode(10, 11, "a", 0)
     tree.nodes[11] = ProcessNode(11, 10, "b", 0)
@@ -141,7 +139,7 @@ def test_ancestry_survives_a_cycle():
 
 
 def test_ancestry_escapes_command_lines():
-    """Comandos na cadeia sao escapados."""
+    """Commands in the chain are escaped."""
     tree = ProcessTree()
     tree.nodes[1] = ProcessNode(1, 0, 'evil"><img src=x>', 0)
     tree.nodes[2] = ProcessNode(2, 1, "child", 0)

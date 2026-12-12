@@ -72,7 +72,7 @@ def _relata(httpd, uuid):
 
 
 def test_agente_fora_da_lista_recebe_403_e_nada_e_gravado(servidor):
-    """REPROVA 2c8a9ee: a lista era ignorada e o pedido gravado."""
+    """FAILS on 2c8a9ee: the list was ignored and the request stored."""
     servidor.controller = _Controlador([PERMITIDO])
     st, corpo = _relata(servidor, OUTRO)
     assert st == 403 and corpo["status"] == "agent_not_allowed"
@@ -96,8 +96,7 @@ def test_lista_vazia_aceita_todos(servidor):
     ({}, OUTRO, True),
     ({"server": {}}, OUTRO, True),
     ({"server": {"allowed_agents": None}}, OUTRO, True),
-    # Revisto em 2026-11-24 (AUD-078): texto e lido como a lista; antes valia
-    # como "aceitar todos" sem aviso.
+    # Revised on 2026-11-24 (AUD-078): text is read as the list; before, it counted as "accept all" without a warning.
     ({"server": {"allowed_agents": "texto"}}, OUTRO, False),
     ({"server": {"allowed_agents": [PERMITIDO]}}, PERMITIDO, True),
     ({"server": {"allowed_agents": [PERMITIDO]}}, " %s " % PERMITIDO.upper(), True),

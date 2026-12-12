@@ -34,7 +34,7 @@ UUID2 = "11111111-2222-3333-4444-555555555555"
 
 
 # ------------------------------------------------------------------------------
-# Validacao, a mesma no servidor e no agente
+# Validation, the same on the server and on the agent
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("params, esperado", [
     ({"capture_every": "600"}, {"capture_every": 600, "idle_mode": None}),
@@ -58,7 +58,7 @@ def test_cadencia_invalida(params):
 
 
 # ------------------------------------------------------------------------------
-# Edicao do config.yaml: so as duas chaves mudam
+# Editing config.yaml: only the two keys change
 # ------------------------------------------------------------------------------
 def _config_do_repositorio():
     with io.open(os.path.join(RAIZ, "conf", "config.yaml"), encoding="utf-8",
@@ -124,7 +124,7 @@ def test_conferencia_que_falha_nao_grava_nada(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# O agente aplica e grava
+# The agent applies and stores
 # ------------------------------------------------------------------------------
 class _Outbox(object):
     def __init__(self):
@@ -193,7 +193,7 @@ def test_agente_sem_arquivo_de_configuracao_falha_e_nao_aplica(tmp_path):
 
 
 # ------------------------------------------------------------------------------
-# Fila, banco e tela do servidor
+# Server queue, database and screen
 # ------------------------------------------------------------------------------
 def test_fila_aceita_o_comando_de_cadencia(tmp_path):
     from src.core.commands import CommandQueue

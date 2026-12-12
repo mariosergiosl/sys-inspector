@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_metricas.py
-# DESCRIPTION: Metricas de saude (rodada H, 2026-12-04): formato de texto do
-#              Prometheus (HELP e TYPE uma vez, escape de rotulo, numeros),
-#              coleta com a regra de ativo da tela Hosts, soma dos achados,
-#              filas, contadores do SIEM, leitura que falha sem derrubar as
-#              outras, rota /metrics so com token (sessao recusada) e tela Saude.
+# DESCRIPTION: Health metrics (round H, 2026-12-04): Prometheus text format (HELP and TYPE once, label escaping,
+#              numbers),
+# collection with the active rule of the Hosts screen, sum of findings, queues, SIEM counters, a read that fails without
+# bringing the others down, /metrics route only with a token (session refused) and the Health screen.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -70,7 +69,7 @@ class _BancoMetricas(object):
 
 
 class _BancoTexto(_BancoMetricas):
-    """last_seen como o banco grava (texto UTC), para as rotas."""
+    """last_seen as the database stores it (UTC text), for the routes."""
 
     def get_fleet_status(self):
         return [{"uuid": "a", "hostname": "web", "last_seen": "2026-12-04 12:00:00",
@@ -99,7 +98,7 @@ def test_coleta():
     ms = coletar(_Ctl(), "2.0.0", agora=1000.0, epoch_do_last_seen=float)
     assert _valor(ms, "build_info", version="2.0.0") == 1
     assert _valor(ms, "start_time_seconds") == 900.0
-    # 'a' falou ha 10 s com ciclo de 60 s; 'b' ha 500 s, sem ciclo (limite 90 s).
+    # 'a' spoke 10 s ago with a 60 s cycle; 'b' 500 s ago, without a cycle (limit 90 s).
     assert _valor(ms, "agents", state="online") == 1
     assert _valor(ms, "agents", state="offline") == 1
     assert _valor(ms, "agent_last_seen_age_seconds", hostname="db") == 500.0
@@ -109,7 +108,7 @@ def test_coleta():
     assert _valor(ms, "commands_pending") == 2
     assert _valor(ms, "siem_events_sent_total") == 11
     assert _valor(ms, "siem_send_errors_total") == 1
-    # A contagem de capturas falhou: some so ela.
+    # The capture count failed: only it vanishes.
     assert _valor(ms, "captures") is None
 
 

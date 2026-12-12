@@ -1,14 +1,13 @@
 # -*- coding: us-ascii -*-
 """
-Comportamento do script da tela Hosts (Manager) medido num navegador sem
-janela, e as faixas do topo por pedido.
+Behavior of the Hosts (Manager) screen script measured in a windowless browser, and the per-request strips at the top.
 
-Em 2026-12-09 a restauracao da rolagem depois de um comando passou nos testes
-(que so conferiam o texto do script) e, na tela, tirou da vista as linhas do
-topo. Aqui o script real (js_acoes_post) roda no Chrome headless numa pagina
-com a mesma estrutura (menu, #faixas-topo, tabela com cabecalho fixo); o
-proprio teste executa as acoes e grava o que mediu na pagina, lida pelo
---dump-dom. Sem Chrome no host, os testes do navegador sao pulados.
+On 2026-12-09 restoring the scroll after a command passed the tests (which only checked the script text) and, on
+screen,
+took the top rows out of view. Here the actual script (js_acoes_post) runs in headless Chrome on a page with the same
+structure (menu, #faixas-topo, table with a fixed header); the test itself runs the actions and writes what it
+measured
+into the page, read through --dump-dom. Without Chrome on the host, the browser tests are skipped.
 """
 
 import html
@@ -28,7 +27,7 @@ _CANDIDATOS = ("google-chrome", "chromium", "chromium-browser",
 
 
 def _chrome():
-    """Caminho do Chrome ou Chromium, ou None."""
+    """Path of Chrome or Chromium, or None."""
     for c in _CANDIDATOS:
         achado = shutil.which(c) or (c if os.path.isfile(c) else None)
         if achado:
@@ -37,14 +36,14 @@ def _chrome():
 
 
 def _pedido(status, comando="scap", fim=None, agora=1000.0):
-    """Linha de agent_commands no formato que o servidor le."""
+    """agent_commands row in the format the server reads."""
     return {"id": 1, "command": comando, "status": status, "created_at": agora - 30,
             "delivered_at": agora - 20 if status != "PENDING" else None,
             "finished_at": fim, "result": "avaliacao concluida: pass 3" if status == "DONE" else ""}
 
 
 # ------------------------------------------------------------------------------
-# Faixa por pedido no topo de Hosts
+# Per-request strip at the top of Hosts
 # ------------------------------------------------------------------------------
 def test_faixa_do_pedido_na_fila_e_no_agente():
     for status, cor in (("PENDING", "#7fb3d5"), ("SENT", "#ffd166")):
@@ -76,7 +75,7 @@ def test_manager_poe_as_faixas_de_pedido_no_topo():
 
 
 # ------------------------------------------------------------------------------
-# Script da tela no navegador
+# Screen script in the browser
 # ------------------------------------------------------------------------------
 _TESTE_JS = """
 <script>
@@ -136,7 +135,7 @@ _TESTE_JS = """
 
 
 def _pagina(faixas):
-    """Pagina com a estrutura da tela Hosts e o script real das acoes."""
+    """Page with the Hosts screen structure and the actual actions script."""
     linhas = "".join("<tr><td style='height:60px'>host %d</td></tr>" % i for i in range(80))
     return ("<!DOCTYPE html><html><head><meta charset='UTF-8'><style>"
             "body{margin:0;background:#000;color:#ddd}"
@@ -151,7 +150,7 @@ def _pagina(faixas):
 
 @pytest.fixture(scope="module")
 def medido(tmp_path_factory):
-    """Roda a pagina no Chrome headless uma vez e devolve o que o script mediu."""
+    """Runs the page in headless Chrome once and returns what the script measured."""
     chrome = _chrome()
     if not chrome:
         pytest.skip("sem Chrome ou Chromium no host")
@@ -174,7 +173,7 @@ def medido(tmp_path_factory):
 
 
 def test_volta_a_rolagem_e_mostra_as_linhas_do_topo(medido):
-    """A tela volta para onde estava e a caixa mostra as linhas de pedido."""
+    """The screen goes back to where it was and the box shows the request rows."""
     assert medido["y_restaurado"] >= 1000
     assert medido["caixa_apos_voltar"] is True and medido["linhas"] == 3
     assert medido["thead"].startswith("calc(")
@@ -187,7 +186,7 @@ def test_caixa_some_com_o_topo_a_vista(medido):
 def test_botao_recolhe_e_reabre(medido):
     assert medido["caixa_rolado"] is True
     assert medido["conteudo_recolhido"] == "none" and medido["guardado"] == "1"
-    # Seta no padrao da tabela de hosts (pedido de 2026-12-09), nao botao.
+    # Arrow in the pattern of the hosts table (requested on 2026-12-09), not a button.
     assert medido["botao_recolhido"] == [chr(0x25B8), "Mostrar avisos", "false"]
     assert medido["conteudo_reaberto"] == ""
     assert medido["botao_reaberto"] == [chr(0x25BE), "Recolher avisos", "true"]
@@ -199,7 +198,7 @@ def test_caixa_acompanha_a_atualizacao_e_some_sem_pedidos(medido):
 
 
 def test_faixa_do_pedido_e_uma_linha_so():
-    """Em 2026-12-09 a faixa saia como caixa de tres linhas; e uma, como a de cenario."""
+    """On 2026-12-09 the strip came out as a three-line box; it is one, like the scenario one."""
     faixa = sc.faixa_do_pedido(_pedido("SENT"), "debian138", agora=1000.0)
     assert "<div class='cmd-step'" not in faixa and "<span class='cmd-step'" in faixa
     assert "font-size:11px" in faixa and faixa.count("<div") == 1
@@ -213,7 +212,7 @@ def test_bloco_de_pedidos_recolhivel():
 
 
 def test_resultado_do_scap_no_idioma_da_tela():
-    """Com a tela em ingles, o resultado do scap saia em portugues na linha do host."""
+    """With the screen in English, the scap result came out in Portuguese on the host row."""
     from src.core import i18n
     pedido = dict(_pedido("FAILED", fim=990.0), result=(
         "avaliacao nao executada: conteudo SCAP ausente: nenhum de ssg-debian13-ds.xml"))
@@ -226,5 +225,5 @@ def test_resultado_do_scap_no_idioma_da_tela():
 
 
 def test_grupo_de_pedidos_recolhido_fica_recolhido_na_atualizacao(medido):
-    """A atualizacao de 30 s refaz o HTML aberto; o script reaplica a escolha."""
+    """The 30 s refresh redoes the open HTML; the script reapplies the choice."""
     assert medido["grupo_guardado"] == "1" and medido["grupo_apos_atualizar"] is False

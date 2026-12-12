@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_packaging.py
-# DESCRIPTION: Cada papel instala apenas o que o papel usa.
+# DESCRIPTION: Each role installs only what the role uses.
 #
-#              Medido em campo: instalar o agente no gateway trouxe doze pacotes
-#              de servidor web (Flask, Jinja2, Werkzeug, Babel e cadeia) para um
-#              host sob inspecao que jamais os usaria, enquanto o servidor era
-#              obrigado a instalar bcc e cabecalhos de kernel que nunca carregou.
+# Measured on a deployed host: installing the agent on the gateway brought twelve web server packages (Flask, Jinja2,
+# Werkzeug, Babel and chain) to a host under inspection that would never use them, while the server was forced to
+# install
+# bcc and kernel headers it never loaded.
 #
-#              O custo real nao e disco: e superficie de ataque acrescentada
-#              onde nao ha funcao que a justifique, justamente pela ferramenta
-#              que existe para reduzi-la.
+# The actual cost is not disk: it is attack surface added where no function justifies it, precisely by the tool that
+# exists
+# to reduce it.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -31,9 +31,10 @@ def spec():
 
 
 def _bloco_do_pacote(spec, nome):
-    """Trecho do .spec entre a declaracao de um subpacote e a seguinte."""
-    # Concatenacao, nao formatacao: "%package" comeca com %p, e o operador %
-    # do Python tentaria interpreta-lo como especificador de formato.
+    """Excerpt of the .spec between the declaration of one subpackage and the next."""
+    # Concatenation, not formatting: "%package" starts with %p, and the Python % operator would try to interpret it as a
+    # format
+    # specifier.
     inicio = spec.index("%package " + nome)
     resto = spec[inicio + 1:]
     fim = resto.find("%package")
@@ -52,8 +53,9 @@ def test_the_three_roles_exist(spec):
 
 def test_the_inspected_host_gets_no_web_server(spec):
     """
-    O agente roda na maquina sob investigacao. Um servidor web ali e superficie
-    de ataque sem funcao, acrescentada pela propria ferramenta de seguranca.
+    The agent runs on the machine under investigation. A web server there is attack surface without a function, added
+    by
+    the security tool itself.
     """
     bloco = _bloco_do_pacote(spec, "agent")
     assert "Flask" not in bloco
@@ -61,8 +63,9 @@ def test_the_inspected_host_gets_no_web_server(spec):
 
 def test_the_server_needs_no_kernel_probes(spec):
     """
-    O modo servidor roda sem bcc, e isso ja foi validado em campo: um dos hosts
-    do laboratorio operou como servidor por dias sem o modulo instalado.
+    Server mode runs without bcc, and that was already validated in the lab: one of the lab hosts ran as a server for
+    days
+    without the module installed.
     """
     bloco = _bloco_do_pacote(spec, "server")
     assert "bcc" not in bloco
@@ -76,10 +79,7 @@ def test_the_agent_gets_what_collection_requires(spec):
 
 
 def test_the_base_carries_only_what_every_role_needs(spec):
-    """
-    Criptografia e leitura de configuracao servem aos tres papeis; web e sondas
-    de kernel, nao.
-    """
+    """Cryptography and configuration reading serve all three roles; web and kernel probes do not."""
     base = spec.split("%package")[0]
     assert "python3-cryptography" in base
     assert "python3-PyYAML" in base
@@ -88,19 +88,19 @@ def test_the_base_carries_only_what_every_role_needs(spec):
 
 
 def test_every_subpackage_depends_on_the_base(spec):
-    """Sem isso as versoes poderiam divergir entre os pacotes instalados."""
+    """Without this the versions could diverge between the installed packages."""
     for papel in ("agent", "server", "scenarios"):
         bloco = _bloco_do_pacote(spec, papel)
         assert "Requires:       %{name} = %{version}-%{release}" in bloco
 
 
 # ------------------------------------------------------------------------------
-# O CENARIO DE TESTE
+# THE TEST SCENARIO
 # ------------------------------------------------------------------------------
 def test_the_scenarios_are_a_separate_package(spec):
     """
-    Gerar comportamento de ataque nao pode vir junto com a coleta: um host em
-    servico nao deve sequer ter o gerador instalado.
+    Generating attack behavior must not come along with collection: a host in service must not even have the generator
+    installed.
     """
     bloco = _bloco_do_pacote(spec, "scenarios")
     assert "chaos_maker.sh" in spec.split("%files scenarios")[1]
@@ -109,10 +109,11 @@ def test_the_scenarios_are_a_separate_package(spec):
 
 def test_the_scenario_package_states_what_it_is_not(spec):
     """
-    A descricao precisa deixar claro que isto e ferramenta de VERIFICACAO, nao
-    de ataque: age so no host local, sem varredura de rede, sem exploracao
-    remota e sem exploit funcional. Quem le a lista de pacotes de um servidor
-    precisa entender isso sem abrir a documentacao.
+    The description must make clear that this is a VERIFICATION tool, not an attack tool: it acts only on the local
+    host,
+    without network scanning, without remote exploitation and without a working exploit. Whoever reads the package
+    list of a
+    server must understand this without opening the documentation.
     """
     bloco = _bloco_do_pacote(spec, "scenarios")
     assert "no network scanning" in bloco
@@ -126,13 +127,14 @@ def test_the_scenario_package_promises_cleanup(spec):
 
 
 # ------------------------------------------------------------------------------
-# UMA UNICA VERSAO
+# A SINGLE VERSION
 # ------------------------------------------------------------------------------
 def test_the_version_has_a_single_source():
     """
-    A versao estava repetida no setup.py, no .spec e em cada cabecalho, e ja
-    tinha divergido em cinco valores ao mesmo tempo. Num laudo forense a versao
-    identifica o codigo que produziu a analise: errada, compromete a reproducao.
+    The version was repeated in setup.py, in the .spec and in each header, and had already diverged into five values
+    at the
+    same time. In a forensic report the version identifies the code that produced the analysis: wrong, it compromises
+    reproduction.
     """
     conteudo = io.open(os.path.join("src", "version.py"), encoding="utf-8").read()
     assert "__version__" in conteudo
@@ -151,8 +153,9 @@ def test_the_spec_matches_the_single_source(spec):
 
 def test_the_version_module_imports_nothing():
     """
-    E lido pelo setup.py durante o empacotamento, quando as dependencias ainda
-    nao existem. Um import aqui quebraria a construcao do pacote.
+    It is read by setup.py during packaging, when the dependencies do not exist yet. An import here would break the
+    package
+    build.
     """
     conteudo = io.open(os.path.join("src", "version.py"), encoding="utf-8").read()
     for linha in conteudo.split("\n"):
