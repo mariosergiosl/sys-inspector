@@ -43,7 +43,7 @@ SI_REPO_DIR=/path/to/sys-inspector vagrant up
    vagrant ssh si-server -c "sudo cat /etc/sys-inspector/dashboard-password"
    ```
 2. Open `https://127.0.0.1:8443` in your browser and sign in as `admin`.
-3. Trigger a detection test scenario from the dashboard or directly inside the agent VM:
+3. Trigger a detection test scenario from the dashboard or directly inside the agent VM (the lab agent is provisioned with `daemon.allow_scenarios: true`; elsewhere scenarios are off by default):
    ```bash
    vagrant ssh si-agent -c "sudo bash /usr/share/sys-inspector/tools/chaos_maker.sh --all --duration 60"
    ```

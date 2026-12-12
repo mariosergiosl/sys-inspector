@@ -351,3 +351,59 @@ def test_linha_de_comando_e_unit():
     unit = io.open(os.path.join(RAIZ, "systemd", "sys-inspector.service")).read()
     for linha in ("CPUQuota=50%", "MemoryHigh=512M", "MemoryMax=768M", "Nice=5"):
         assert linha in unit
+
+
+# ------------------------------------------------------------------------------
+# [2026-12-12] The packages install one file per role (config-agent.yaml,
+# config-server.yaml) and no config.yaml, while init-agent and init-server only
+# looked for config.yaml: on a package install both stopped with "config.yaml
+# ausente: instale o pacote", the package being installed.
+# ------------------------------------------------------------------------------
+def test_init_agent_edits_the_role_file_of_the_packages(servidor_provisionado, tmp_path):
+    """With only config-agent.yaml in the folder, init-agent provisions that file."""
+    _rc, pasta_srv, pacote = servidor_provisionado
+    pasta = _pasta_de_agente(tmp_path)
+    os.rename(str(pasta / "config.yaml"), str(pasta / "config-agent.yaml"))
+    pem = (pasta_srv / "public_key.pem").read_bytes()
+    rc = pv.init_agent(_args("init-agent", "--bundle", str(pacote), "--port", "8443"),
+                       pasta=str(pasta), saida=lambda *_a: None, pedir=lambda *_a: pem)
+    assert rc == pv.SAIDA_OK
+    assert not (pasta / "config.yaml").exists()
+    cfg = yaml.safe_load((pasta / "config-agent.yaml").read_text())
+    assert cfg["daemon"]["server_ip"] == "sys-inspector.lab"
+    assert cfg["general"]["mode"] == "daemon"
+
+
+def test_role_file_wins_and_single_file_is_the_fallback(tmp_path):
+    """The role file wins; config.yaml (containers, source installs) is the fallback."""
+    pasta = str(tmp_path)
+    assert pv.config_do_papel(pasta, "agent").endswith("config-agent.yaml")
+    (tmp_path / "config.yaml").write_text("general: {}\n")
+    assert pv.config_do_papel(pasta, "server").endswith(os.sep + "config.yaml")
+    (tmp_path / "config-server.yaml").write_text("general: {}\n")
+    assert pv.config_do_papel(pasta, "server").endswith("config-server.yaml")
+    assert pv.config_do_papel(pasta, "agent").endswith(os.sep + "config.yaml")
+
+
+def test_missing_role_file_message_names_the_package_file(tmp_path):
+    """Without any file, the refusal names the file the package installs."""
+    saida = []
+    rc = pv.init_agent(_args("init-agent", "--server", "https://192.0.2.1:8080"),
+                       pasta=str(tmp_path), saida=saida.append, pedir=lambda *_a: b"")
+    assert rc == pv.SAIDA_RECUSA
+    assert any("config-agent.yaml ausente" in str(s) for s in saida), saida
+
+
+def test_vagrant_lab_installs_the_role_files_the_units_read():
+    """The Vagrant provisioning installs the file each unit reads, and the lab agent runs scenarios."""
+    for papel, arq in (("agent", "config-agent.yaml"), ("server", "config-server.yaml")):
+        texto = io.open(os.path.join(RAIZ, "examples", "lab-vagrant", "provision-%s.sh" % papel),
+                        encoding="utf-8").read()
+        unit = "sys-inspector.service" if papel == "agent" else "sys-inspector-server.service"
+        assert "/etc/sys-inspector/%s" % arq in io.open(os.path.join(RAIZ, "systemd", unit),
+                                                        encoding="utf-8").read()
+        assert "/etc/sys-inspector/%s" % arq in texto
+        assert "/etc/sys-inspector/config.yaml\n" not in texto
+    agente = io.open(os.path.join(RAIZ, "examples", "lab-vagrant", "provision-agent.sh"),
+                     encoding="utf-8").read()
+    assert "allow_scenarios: true" in agente

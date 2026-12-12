@@ -50,7 +50,7 @@ vagrant up
    vagrant ssh si-server -c "sudo cat /etc/sys-inspector/dashboard-password"
    ```
 2. Abra `https://127.0.0.1:8443` no navegador e entre com o usuário `admin`.
-3. Para validar as detecções no agente, acione um cenário pelo painel ou diretamente na VM:
+3. Para validar as detecções no agente, acione um cenário pelo painel ou diretamente na VM (o agente do laboratório é provisionado com `daemon.allow_scenarios: true`; fora dele, o cenário vem desligado):
    ```bash
    vagrant ssh si-agent -c "sudo bash /usr/share/sys-inspector/tools/chaos_maker.sh --all --duration 60"
    ```

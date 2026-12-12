@@ -45,6 +45,27 @@ import urllib.request
 
 PASTA = "/etc/sys-inspector"
 CONFIG = os.path.join(PASTA, "config.yaml")
+# One file per role since the packages split the configuration: the systemd units
+# read config-server.yaml and config-agent.yaml, and config.yaml is no longer
+# installed. The single config.yaml stays as the fallback of the container
+# images and of source installs.
+ARQ_DO_PAPEL = {"server": "config-server.yaml", "agent": "config-agent.yaml"}
+
+
+def config_do_papel(pasta, papel):
+    """
+    Path of the configuration file of the role in the folder.
+
+    The role file wins when it exists; otherwise config.yaml. When neither exists,
+    returns the role file, so the message names the file the package installs.
+    """
+    do_papel = os.path.join(pasta, ARQ_DO_PAPEL[papel])
+    unico = os.path.join(pasta, "config.yaml")
+    if os.path.exists(do_papel) or not os.path.exists(unico):
+        return do_papel
+    return unico
+
+
 ARQ_TOKEN = "agent_token"            # agents token (0600)
 ARQ_SENHA = "painel-senha"           # panel password in clear, for the operator (0600)
 ARQ_PGPASS = "pgpass"                # .pgpass format (0600)
@@ -373,7 +394,7 @@ def testar_banco(dsn):
 def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testar_banco):
     """Provisions the server role. Returns the exit code."""
     passos = Passos(saida)
-    config = os.path.join(pasta, "config.yaml")
+    config = config_do_papel(pasta, "server")
     if not os.path.exists(config):
         passos.falha("%s ausente: instale o pacote sys-inspector-server" % config)
         return SAIDA_RECUSA
@@ -617,7 +638,7 @@ def _abrir_pacote(caminho, pasta_tmp):
 def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, executar=_executar):
     """Provisions the agent role. Returns the exit code."""
     passos = Passos(saida)
-    config = os.path.join(pasta, "config.yaml")
+    config = config_do_papel(pasta, "agent")
     if not os.path.exists(config):
         passos.falha("%s ausente: instale o pacote sys-inspector-agent" % config)
         return SAIDA_RECUSA

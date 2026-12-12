@@ -67,7 +67,7 @@ To start the HTTPS dashboard and connect the first monitored host using the buil
 sudo sys-inspector init-server
 ```
 
-The assistant generates the analyst key pair (`public_key.pem` and `private_key.pem` with mode `0600`), the self-signed TLS certificate (`398` days, with host name and local addresses in the SAN), and `/etc/sys-inspector/config.yaml`.
+The assistant generates the analyst key pair (`public_key.pem` and `private_key.pem` with mode `0600`), the self-signed TLS certificate (`398` days, with host name and local addresses in the SAN), and fills in `/etc/sys-inspector/config-server.yaml` (`config.yaml` in the container image and in source installs).
 
 2. **Start the server:**
 

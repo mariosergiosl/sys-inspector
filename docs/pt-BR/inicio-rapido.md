@@ -67,7 +67,7 @@ Para subir o painel HTTPS e conectar o primeiro host monitorado usando os assist
 sudo sys-inspector init-server
 ```
 
-O assistente gera o par de chaves do analista (`public_key.pem` e `private_key.pem` em `0600`), o certificado TLS autoassinado (`398` dias, com o nome e endereços do host no SAN) e o arquivo `/etc/sys-inspector/config.yaml`.
+O assistente gera o par de chaves do analista (`public_key.pem` e `private_key.pem` em `0600`), o certificado TLS autoassinado (`398` dias, com o nome e endereços do host no SAN) e preenche o `/etc/sys-inspector/config-server.yaml` (`config.yaml` na imagem de contêiner e na instalação pelo código-fonte).
 
 2. **Suba o servidor:**
 

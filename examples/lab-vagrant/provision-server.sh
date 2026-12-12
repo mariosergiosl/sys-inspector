@@ -42,7 +42,8 @@ rsync --archive --delete \
 
 install --mode=0644 "${APP_DIR}/systemd/sys-inspector-server.service" \
     /usr/lib/systemd/system/sys-inspector-server.service
-install --mode=0640 "${APP_DIR}/conf/config.yaml" /etc/sys-inspector/config.yaml
+# The unit reads the role file (config-server.yaml), as in the packages.
+install --mode=0640 "${APP_DIR}/conf/config.yaml" /etc/sys-inspector/config-server.yaml
 
 if [ ! -f /usr/sbin/sys-inspector ]; then
     cat <<'EOF' > /usr/sbin/sys-inspector
