@@ -52,9 +52,6 @@ install --mode=0644 "${APP_DIR}/systemd/sys-inspector.service" \
     /usr/lib/systemd/system/sys-inspector.service
 # The unit reads the role file (config-agent.yaml), as in the packages.
 install --mode=0640 "${APP_DIR}/conf/config.yaml" /etc/sys-inspector/config-agent.yaml
-# Disposable lab: the agent runs the test scenarios the dashboard asks for
-# (off by default everywhere else, daemon.allow_scenarios).
-sed --in-place "s/^  allow_scenarios: false$/  allow_scenarios: true/" /etc/sys-inspector/config-agent.yaml
 
 if [ ! -f /usr/sbin/sys-inspector ]; then
     cat <<'EOF' > /usr/sbin/sys-inspector

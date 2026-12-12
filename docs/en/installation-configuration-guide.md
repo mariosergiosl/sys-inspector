@@ -53,14 +53,15 @@ The table below connects this operational guide to the specialized references in
 
 ## 1. Role Separation and Installation Channels
 
-Sys-Inspector splits its dependencies into four subpackages (`sys-inspector.spec` and `packaging/obs/`) to keep the attack surface minimal on every machine:
+Sys-Inspector splits its dependencies into three subpackages (`sys-inspector.spec` and `packaging/obs/`) to keep the attack surface minimal on every machine:
 
 | Subpackage | Where to install | Exclusive dependencies |
 | --- | --- | --- |
 | `sys-inspector` (base) | All hosts | `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML`, directories `/etc/sys-inspector`, `/var/lib/sys-inspector`, `/var/log/sys-inspector`. |
-| `sys-inspector-agent` | Monitored Linux hosts | CO-RE eBPF object (`base_trace.bpf.o`), `libbpf1`, `binutils` (and `python3-bcc` on kernels without BTF); no web server installed. |
+| `sys-inspector-agent` | Monitored Linux hosts | CO-RE eBPF object (`base_trace.bpf.o`), `libbpf1`, `binutils` (and `python3-bcc` on kernels without BTF), and the test scenario `chaos_maker.sh`; no web server installed. |
 | `sys-inspector-server` | Central server (SLES / openSUSE) | `python3-Werkzeug` and `sys-inspector-server.service` unit; no eBPF components or kernel headers. |
-| `sys-inspector-scenarios` | **Exclusively** lab VMs | Test scenario scripts (`chaos_maker.sh`); never install on corporate servers. |
+
+After installing an agent, run the test scenario once on it (operator manual, section 5) to measure what the collection sees on that host.
 
 The **server** role is packaged natively on **SLES and openSUSE** and distributed universally as an **OCI container** (`containers/server/Containerfile` + `docker-compose.yml` with PostgreSQL 16). The **agent** role is packaged in RPM and DEB across all 13 v2.0.0 distributions and is also available as a CO-RE container (`containers/agent/Containerfile`).
 
@@ -124,7 +125,7 @@ rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent
 
 ### 2.3 Debian 13 and Ubuntu 24.04 (apt / DEB)
 
-The `.deb` packages built from `packaging/obs/` publish `sys-inspector`, `sys-inspector-agent`, and `sys-inspector-scenarios`. Minimal Debian installations do not ship `curl` or `gpg` by default; install both before importing the GPG key:
+The `.deb` packages built from `packaging/obs/` publish `sys-inspector` and `sys-inspector-agent` (with the test scenario). Minimal Debian installations do not ship `curl` or `gpg` by default; install both before importing the GPG key:
 
 ```bash
 # Prerequisite on minimal Debian:

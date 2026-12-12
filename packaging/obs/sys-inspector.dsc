@@ -1,6 +1,6 @@
 Format: 1.0
 Source: sys-inspector
-Binary: sys-inspector, sys-inspector-agent, sys-inspector-scenarios
+Binary: sys-inspector, sys-inspector-agent
 Architecture: any all
 Version: 2.0.0-1
 Maintainer: Mario Luz <mario.mssl@gmail.com>

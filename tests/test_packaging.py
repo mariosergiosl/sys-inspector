@@ -46,9 +46,11 @@ def _bloco_do_pacote(spec, nome):
 # ------------------------------------------------------------------------------
 # A DIVISAO
 # ------------------------------------------------------------------------------
-def test_the_three_roles_exist(spec):
-    for papel in ("agent", "server", "scenarios"):
+def test_the_two_roles_exist(spec):
+    """[2026-12-12] Agent and server; the test scenario ships with the agent."""
+    for papel in ("agent", "server"):
         assert "%%package %s" % papel in spec
+    assert "%package scenarios" not in spec
 
 
 def test_the_inspected_host_gets_no_web_server(spec):
@@ -89,7 +91,7 @@ def test_the_base_carries_only_what_every_role_needs(spec):
 
 def test_every_subpackage_depends_on_the_base(spec):
     """Without this the versions could diverge between the installed packages."""
-    for papel in ("agent", "server", "scenarios"):
+    for papel in ("agent", "server"):
         bloco = _bloco_do_pacote(spec, papel)
         assert "Requires:       %{name} = %{version}-%{release}" in bloco
 
@@ -97,33 +99,18 @@ def test_every_subpackage_depends_on_the_base(spec):
 # ------------------------------------------------------------------------------
 # THE TEST SCENARIO
 # ------------------------------------------------------------------------------
-def test_the_scenarios_are_a_separate_package(spec):
+def test_the_scenario_ships_with_the_agent(spec):
     """
-    Generating attack behavior must not come along with collection: a host in service must not even have the generator
-    installed.
+    [2026-12-12] The test scenario is installed with every agent: it is run at least once per host to measure what
+    the collection sees. The agent replaces the former scenarios package on upgrade.
     """
-    bloco = _bloco_do_pacote(spec, "scenarios")
-    assert "chaos_maker.sh" in spec.split("%files scenarios")[1]
-    assert "LABORATORY USE ONLY" in bloco
-
-
-def test_the_scenario_package_states_what_it_is_not(spec):
-    """
-    The description must make clear that this is a VERIFICATION tool, not an attack tool: it acts only on the local
-    host,
-    without network scanning, without remote exploitation and without a working exploit. Whoever reads the package
-    list of a
-    server must understand this without opening the documentation.
-    """
-    bloco = _bloco_do_pacote(spec, "scenarios")
-    assert "no network scanning" in bloco
-    assert "no remote exploitation" in bloco
-    assert "no functional exploit code" in bloco
-
-
-def test_the_scenario_package_promises_cleanup(spec):
-    bloco = _bloco_do_pacote(spec, "scenarios")
-    assert "removed afterwards" in bloco
+    agente = spec.split("%files agent")[1].split("%files server")[0]
+    assert "%{_bindir}/chaos_maker.sh" in agente
+    bloco = _bloco_do_pacote(spec, "agent")
+    assert "Provides:       %{name}-scenarios = %{version}-%{release}" in bloco
+    assert "Obsoletes:      %{name}-scenarios < %{version}-%{release}" in bloco
+    base = spec.split("%files\n")[1].split("%files agent")[0]
+    assert "chaos_maker.sh" not in base
 
 
 # ------------------------------------------------------------------------------

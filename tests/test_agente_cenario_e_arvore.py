@@ -38,7 +38,7 @@ def _fonte(*partes):
 # REV-005: scenario off by default, not installed with the agent
 # ------------------------------------------------------------------------------
 @pytest.mark.parametrize("config,esperado", [
-    (None, False), ({}, False), ({"daemon": {}}, False),
+    (None, True), ({}, True), ({"daemon": {}}, True),
     ({"daemon": {"allow_scenarios": False}}, False),
     ({"daemon": {"allow_scenarios": "no"}}, False),
     ({"daemon": {"allow_scenarios": 1}}, False),
@@ -54,7 +54,7 @@ def test_agent_refuses_the_scenario_when_off():
     from src.controllers.daemon_controller import DaemonController
 
     class _Stub(object):
-        config = {"daemon": {}}
+        config = {"daemon": {"allow_scenarios": False}}
         _run_chaos = DaemonController._run_chaos
 
     with pytest.raises(RuntimeError) as exc:
@@ -62,16 +62,19 @@ def test_agent_refuses_the_scenario_when_off():
     assert "allow_scenarios" in str(exc.value)
 
 
-def test_shipped_config_keeps_the_scenario_off():
+def test_shipped_config_allows_the_scenario():
+    """[2026-12-12] The scenario is run at least once per host; false blocks it on a host."""
     import yaml
     config = yaml.safe_load(_fonte("conf", "config.yaml"))
-    assert config["daemon"]["allow_scenarios"] is False
+    assert config["daemon"]["allow_scenarios"] is True
 
 
-def test_agent_package_does_not_pull_the_scenarios():
+def test_scenario_installed_with_the_program_and_the_agent():
+    """[2026-12-12] pip installs chaos_maker.sh with the program; the packages put it in the agent."""
     spec = _fonte("sys-inspector.spec")
     assert not re.search(r"^Recommends:.*-scenarios", spec, re.M)
-    assert "'tools/chaos_maker.sh'" not in _fonte("setup.py")
+    assert "'tools/chaos_maker.sh'" in _fonte("setup.py")
+    assert "%{_bindir}/chaos_maker.sh" in spec.split("%files agent")[1].split("%files server")[0]
 
 
 def test_panel_dims_the_button_only_when_the_agent_says_off():

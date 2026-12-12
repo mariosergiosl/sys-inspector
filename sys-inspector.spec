@@ -46,13 +46,13 @@ Source0:        %{name}-%{version}.tar.gz
 
 # [D-051, F-438] The package is no longer noarch: the CO-RE object of the
 # probes (base_trace.bpf.o) is built per architecture and goes in the agent
-# subpackage. The Python code is the same on all; server and scenarios stay
+# subpackage. The Python code is the same on all; the server stays
 # noarch. The base package is also per architecture, even with only Python:
 # in RPM a subpackage cannot be per architecture when the main package is
 # noarch (AUD-121).
 
-# [F-081] Families: SUSE (agent, server and scenarios) and, for the agent and
-# the scenarios only, Red Hat and derivatives (RHEL, Rocky, AlmaLinux, Oracle
+# [F-081] Families: SUSE (agent and server) and, for the agent
+# only, Red Hat and derivatives (RHEL, Rocky, AlmaLinux, Oracle
 # Linux), Fedora and Amazon Linux 2023. The server is SUSE only (decision of
 # the multi-distribution study, 2026-11-27). Debian and Ubuntu:
 # packaging/obs/debian.*.
@@ -143,8 +143,11 @@ Requires:       python3-bcc
 Requires:       kernel-devel
 %endif
 Requires:       binutils
-# [REV-005] No Recommends on the scenarios package: zypper installs
-# recommendations by default, and the scenario is for lab hosts only.
+# The test scenario (chaos_maker.sh) ships with the agent: running it at least
+# once per host measures what the collection sees. It replaces the former
+# scenarios subpackage.
+Provides:       %{name}-scenarios = %{version}-%{release}
+Obsoletes:      %{name}-scenarios < %{version}-%{release}
 
 %description agent
 Collection side of Sys-Inspector: attaches eBPF probes and captures process,
@@ -177,30 +180,6 @@ Requires no eBPF and no kernel headers. The server never opens a connection to
 an agent; agents ask and write, which is what allows the inspected host to keep
 no listening service.
 %endif
-
-# ------------------------------------------------------------------------------
-# SUBPACKAGE: TEST SCENARIOS
-# ------------------------------------------------------------------------------
-%package scenarios
-Summary:        Sys-Inspector detection test scenarios (laboratory only)
-BuildArch:      noarch
-Requires:       %{name} = %{version}-%{release}
-
-%description scenarios
-Test scenarios used to verify that detection actually works, by generating the
-observable behaviour of known techniques and checking that the capture sees it.
-
-LABORATORY USE ONLY. These scenarios create files, processes and network noise
-on the machine where they run, and are meant for calibration on hosts dedicated
-to that purpose, never on a system under investigation or in service.
-
-They act only on the local host.
-There is no network scanning, no remote exploitation, and
-no functional exploit code: what is reproduced is the observable behaviour of a
-technique, not a weapon. Everything created is removed afterwards.
-
-The purpose is to prove the detection works, which is why the expected signal of
-each scenario is declared alongside it.
 
 %prep
 %setup -q
@@ -246,9 +225,6 @@ test -s src/probes/core/base_trace.bpf.o
 %else
 %{__python3} setup.py install -O1 --skip-build --root %{buildroot}
 %endif
-# [REV-005] chaos_maker.sh is not a setup.py script (it would come with the
-# agent); the scenarios subpackage gets it from here.
-install -D -m 0755 tools/chaos_maker.sh %{buildroot}%{_bindir}/chaos_maker.sh
 
 # Create FHS state and log directories
 mkdir -p %{buildroot}/etc/sys-inspector
@@ -406,6 +382,7 @@ done
 %{_prefix}/lib/sys-inspector/
 %{_unitdir}/sys-inspector.service
 %config(noreplace) %attr(0640,root,root) /etc/sys-inspector/config-agent.yaml
+%{_bindir}/chaos_maker.sh
 %if 0%{?suse_version}
 %{_sbindir}/rcsys-inspector
 
@@ -418,12 +395,9 @@ done
 %config(noreplace) %attr(0640,root,root) /etc/sys-inspector/config-server.yaml
 %endif
 
-%files scenarios
-%defattr(-,root,root,-)
-%{_bindir}/chaos_maker.sh
-
 %changelog
 * Tue Dec 08 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.0-1
+- Changed: chaos_maker.sh ships in the agent package; the scenarios subpackage is replaced by it.
 - Added: interface in Brazilian Portuguese with accents and in English, from one catalog.
 - Added: installation manual by role and architecture map in docs/en and docs/pt-BR.
 - Security: dashboard headers from the ZAP baseline (Server without version, cache, Permissions-Policy, COEP/COOP/CORP).

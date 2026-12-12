@@ -221,7 +221,7 @@ The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and th
 
 ## 5. Quick calibration matrix with `chaos_maker.sh`
 
-In a disposable laboratory environment (never on business servers), operators can verify end-to-end detection for each attack family by running `tools/chaos_maker.sh` (installed by `sys-inspector-scenarios` at `/usr/bin/chaos_maker.sh`). The table below summarizes the main flags and expected dashboard results.
+Run the test scenario at least once on every agent after installation: it measures what the collection sees on that host (kernel, distribution and probes). `chaos_maker.sh` is installed with the agent package at `/usr/bin/chaos_maker.sh` and is started from the dashboard (scenario button of the host) or directly on the host. It creates files, processes and network activity on the local host and removes them at the end; the `--rootkit` module loads a demonstration kernel module, which marks the kernel until the next reboot. On a business server, run it in a maintenance window. `daemon.allow_scenarios: false` blocks the scenario on a host. The table below summarizes the main flags and expected dashboard results.
 
 > `[CAPTURA PENDENTE v2.0.0: op_13_conferencia_cenario_chaos_maker.png]`
 

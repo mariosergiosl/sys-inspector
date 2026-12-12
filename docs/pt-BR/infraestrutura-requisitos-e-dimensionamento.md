@@ -192,7 +192,7 @@ A tabela abaixo lista os pacotes necessários conforme o motor eBPF e os módulo
 | **Auditoria OpenSCAP** | `openscap-utils` (ou `openscap-scanner`) e `scap-security-guide` | Opcional (somente se usar comando `scap`) | Sem esses pacotes no host, o comando `scap` retorna estado explícito informando o pacote ausente. |
 | **Regras YARA locais** | `yara-python` (ou `python3-yara`) | Opcional (somente se `forensics.yara.enabled: true`) | Sem o módulo ou sem arquivos `.yar`/`.yara` em `forensics.yara.rules_dir`, o módulo `yara_arquivos` registra `nao_executado` com o motivo. |
 | **Inventário e integridade** | `rpm` (SUSE/RHEL/Oracle) ou `dpkg` (Debian/Ubuntu), `iproute2`, `procps` | Padrão da distribuição | Usados em modo somente leitura (`rpm -qa`/`-Vf`, `dpkg-query`/`dpkg --verify`). |
-| **Laboratório (somente teste)** | `sys-inspector-scenarios` | **Exclusivamente** em VMs de laboratório | Contém `chaos_maker.sh`; nunca instalar em servidores corporativos sob monitoramento. |
+| **Cenário de teste** | `sys-inspector-agent` (`/usr/bin/chaos_maker.sh`) | Todo agente | Rodar pelo menos uma vez em cada host para medir o que a coleta enxerga; `daemon.allow_scenarios: false` bloqueia num host. |
 
 ### 5.2 Pacotes no Servidor Central
 
@@ -269,7 +269,7 @@ Os três cenários abaixo ilustram a disposição física e lógica dos servidor
 
 ### 7.1 Cenário 1: Laboratório e pequeno porte (até 20 hosts)
 
-Indicada para provas de conceito, laboratórios de validação e parques pequenos, esta topologia concentra o servidor central em **openSUSE Leap 15.6** ou **SLES 15 SP6 / 16.1** utilizando o banco **SQLite** embutido e TLS autoassinado (`398` dias). Uma máquina virtual dedicada pode receber o subpacote opcional `sys-inspector-scenarios` (`chaos_maker.sh`) para testes periódicos de detecção, mantendo os demais servidores limpos. A Figura 3 ilustra os componentes e fluxos desse cenário.
+Indicada para provas de conceito, laboratórios de validação e parques pequenos, esta topologia concentra o servidor central em **openSUSE Leap 15.6** ou **SLES 15 SP6 / 16.1** utilizando o banco **SQLite** embutido e TLS autoassinado (`398` dias). Todo agente traz o cenário de teste (`chaos_maker.sh`); rode-o pelo menos uma vez em cada host para medir o que a coleta enxerga, e uma máquina virtual dedicada pode repeti-lo periodicamente como teste de detecção. A Figura 3 ilustra os componentes e fluxos desse cenário.
 
 ![Topologia Ilustrada: Laboratório e Pequeno Porte](../assets/diagrams/pt-BR/26_vis_topologia_cenario_lab_pequeno.svg)
 

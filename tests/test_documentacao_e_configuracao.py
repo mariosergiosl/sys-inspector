@@ -103,11 +103,11 @@ def test_operator_manual_routes_are_served(manual):
 # REV-012 and REV-005: keys documented in the reference are present in config.yaml.
 # ------------------------------------------------------------------------------
 def test_config_yaml_shows_the_optional_keys_of_the_reference():
-    """The shipped file carries the optional keys, commented, and the scenario switch off."""
+    """The shipped file carries the optional keys, commented, and the scenario switch on (2026-12-12)."""
     config = _ler("conf/config.yaml")
     for trecho in ("rules_dir:", "public_url:", "ca_file:", "postgresql_dsn:"):
         assert trecho in config, trecho
-    assert re.search(r"^\s+allow_scenarios: false\s*$", config, re.M)
+    assert re.search(r"^\s+allow_scenarios: true\s*$", config, re.M)
     for rel in ("docs/en/configuration-and-cli-reference.md", "docs/pt-BR/referencia-configuracao-e-cli.md"):
         texto = _ler(rel)
         assert "`daemon.allow_scenarios`" in texto and "SI_ROOTKIT_KO" in texto, rel

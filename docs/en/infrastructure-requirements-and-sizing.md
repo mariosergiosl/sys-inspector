@@ -192,7 +192,7 @@ The table below lists required packages according to the eBPF engine and optiona
 | **OpenSCAP auditing** | `openscap-utils` (or `openscap-scanner`) and `scap-security-guide` | Optional (only if using `scap` command) | Without these packages on the host, the `scap` command returns an explicit status reporting the missing package. |
 | **Local YARA rules** | `yara-python` (or `python3-yara`) | Optional (only if `forensics.yara.enabled: true`) | Without the module or `.yar`/`.yara` files in `forensics.yara.rules_dir`, `yara_arquivos` logs `nao_executado` with the reason. |
 | **Inventory and integrity** | `rpm` (SUSE/RHEL/Oracle) or `dpkg` (Debian/Ubuntu), `iproute2`, `procps` | Distribution default | Used read-only (`rpm -qa`/`-Vf`, `dpkg-query`/`dpkg --verify`). |
-| **Lab (test only)** | `sys-inspector-scenarios` | **Exclusively** on lab VMs | Contains `chaos_maker.sh`; never install on corporate servers under monitoring. |
+| **Test scenario** | `sys-inspector-agent` (`/usr/bin/chaos_maker.sh`) | Every agent | Run at least once per host to measure what the collection sees; `daemon.allow_scenarios: false` blocks it on a host. |
 
 ### 5.2 Packages on the Central Server
 
@@ -269,7 +269,7 @@ The three scenarios below illustrate the physical and logical layout of servers,
 
 ### 7.1 Scenario 1: Lab and small scale (up to 20 hosts)
 
-Suited for proofs of concept, validation labs, and small estates, this topology runs the central server on **openSUSE Leap 15.6** or **SLES 15 SP6 / 16.1** using the embedded **SQLite** database and self-signed TLS (`398` days). A dedicated VM can carry the optional `sys-inspector-scenarios` subpackage (`chaos_maker.sh`) for periodic detection tests while keeping all other servers clean. Figure 3 illustrates the components and flows of this scenario.
+Suited for proofs of concept, validation labs, and small estates, this topology runs the central server on **openSUSE Leap 15.6** or **SLES 15 SP6 / 16.1** using the embedded **SQLite** database and self-signed TLS (`398` days). Every agent ships the test scenario (`chaos_maker.sh`); run it at least once per host to measure what the collection sees, and a dedicated VM can repeat it periodically as a detection test. Figure 3 illustrates the components and flows of this scenario.
 
 ![Illustrated Topology: Lab and Small Scale](../assets/diagrams/en/26_vis_topologia_cenario_lab_pequeno.svg)
 

@@ -109,7 +109,7 @@ Esta tabela reúne as chaves principais de coleta, batimento (*heartbeat*), sele
 | `daemon.probe_mode` | string | `"hibrido"` | Comportamento das sondas eBPF entre janelas: `captura` (só na janela), `hibrido` (eventos de segurança de baixa frequência fora da janela) ou `continuo` (todas as sondas contínuas). |
 | `daemon.probe_engine` | string | `"auto"` | Seleção de motor eBPF: `auto` (`CO-RE` primeiro com fallback `BCC`), `core`, `bcc` ou `comparar` (validação paralela em SLE/openSUSE). |
 | `daemon.probe_compare_captures` | int | `3` | Quantidade inicial de capturas no modo `comparar`. |
-| `daemon.allow_scenarios` | bool | `false` | Executa o cenário de teste quando o painel pede. Desligado por padrão: o cenário planta persistência, altera o `ld.so.preload` e pode carregar módulo de kernel. Desligado, o agente recusa a ordem com o motivo. Ligar só em hosts de laboratório, que também precisam do pacote `sys-inspector-scenarios`. O módulo de kernel de demonstração é procurado em `SI_ROOTKIT_KO` e em `/usr/share/sys-inspector/rootkit_demo/`. |
+| `daemon.allow_scenarios` | bool | `true` | Executa o cenário de teste (`chaos_maker.sh`, instalado com o agente) quando o painel pede. Rode-o pelo menos uma vez em cada host para medir o que a coleta enxerga. Com `false`, o agente recusa a ordem com o motivo. O módulo de kernel de demonstração é procurado em `SI_ROOTKIT_KO` e em `/usr/share/sys-inspector/rootkit_demo/`. |
 | `daemon.chaos_capture_min` | int | `20` | Duração mínima em segundos de uma captura durante cenário de teste. |
 | `daemon.chaos_next_capture_after` | int | `90` | Intervalo de espera (60 a 600 s) após o fim do cenário antes da próxima captura comum. |
 | `daemon.server_ip` | string | `"10.0.0.1"` | IP ou FQDN do servidor central. |

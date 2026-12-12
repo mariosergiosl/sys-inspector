@@ -141,8 +141,6 @@ def test_spec_para_sem_btf_e_arquivos_no_lugar():
     build = spec.split("%build")[1].split("%install")[0]
     assert "exit 1" in build and "test -s src/probes/core/base_trace.bpf.o" in build
     assert "WARNING" not in build
-    cenarios = spec.split("%files scenarios")[1].split("%changelog")[0]
-    assert "config.yaml" not in cenarios and "sys-inspector.service" not in cenarios
     agente = spec.split("%files agent")[1].split("%files server")[0]
     assert "%{_unitdir}/sys-inspector.service" in agente
     base = spec.split("%files\n")[1].split("%files agent")[0]

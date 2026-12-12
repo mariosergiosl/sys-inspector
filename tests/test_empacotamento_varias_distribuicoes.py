@@ -70,7 +70,9 @@ def test_bpftool_pelo_caminho():
 def test_debian_sem_servidor_e_com_a_versao_da_fonte_unica():
     controle = _ler("packaging", "obs", "debian.control")
     pacotes = re.findall(r"^Package: (\S+)", controle, re.M)
-    assert pacotes == ["sys-inspector", "sys-inspector-agent", "sys-inspector-scenarios"]
+    assert pacotes == ["sys-inspector", "sys-inspector-agent"]
+    for campo in ("Provides", "Replaces", "Breaks"):
+        assert "%s: sys-inspector-scenarios" % campo in controle, campo
     assert "flask" not in controle.lower()
     dsc = _ler("packaging", "obs", "sys-inspector.dsc")
     assert "Version: %s-1" % _versao() in dsc
@@ -89,7 +91,9 @@ def test_debian_rules_com_tabulacao_e_arquivos_do_agente():
     assert "base_trace.bpf.o" in agente and "sys-inspector.service" in agente
     base = _ler("packaging", "obs", "debian.sys-inspector.install")
     assert "sys-inspector-server.service" not in base
-    assert "chaos_maker.sh" in _ler("packaging", "obs", "debian.sys-inspector-scenarios.install")
+    assert "usr/bin/chaos_maker.sh" in agente
+    assert "chaos_maker" not in base
+    assert not os.path.exists(os.path.join(OBS, "debian.sys-inspector-scenarios.install"))
 
 
 def test_arquivos_do_obs_em_ascii():
@@ -173,9 +177,9 @@ def test_spec_sem_vocabulario_antigo():
 
 def test_every_packaged_bindir_file_is_installed_by_someone():
     """
-    [2026-12-12] REV-005 took chaos_maker.sh out of the setup.py scripts, but %files scenarios and the Debian
-    scenarios .install still listed /usr/bin/chaos_maker.sh: nothing installed it and both builds would stop on a
-    missing file. Every /usr/bin file a package lists comes from setup.py (scripts or entry point) or from an explicit
+    [2026-12-12] REV-005 took chaos_maker.sh out of the setup.py scripts, but the .spec and the Debian install
+    lists still listed /usr/bin/chaos_maker.sh: nothing installed it and both builds would stop on a missing
+    file. Every /usr/bin file a package lists comes from setup.py (scripts or entry point) or from an explicit
     install line of the build.
     """
     setup = _ler("setup.py")

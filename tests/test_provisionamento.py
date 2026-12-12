@@ -393,7 +393,7 @@ def test_missing_role_file_message_names_the_package_file(tmp_path):
 
 
 def test_vagrant_lab_installs_the_role_files_the_units_read():
-    """The Vagrant provisioning installs the file each unit reads, and the lab agent runs scenarios."""
+    """The Vagrant provisioning installs the file each unit reads; the scenario is on by default."""
     for papel, arq in (("agent", "config-agent.yaml"), ("server", "config-server.yaml")):
         texto = io.open(os.path.join(RAIZ, "examples", "lab-vagrant", "provision-%s.sh" % papel),
                         encoding="utf-8").read()
@@ -404,4 +404,4 @@ def test_vagrant_lab_installs_the_role_files_the_units_read():
         assert "/etc/sys-inspector/config.yaml\n" not in texto
     agente = io.open(os.path.join(RAIZ, "examples", "lab-vagrant", "provision-agent.sh"),
                      encoding="utf-8").read()
-    assert "allow_scenarios: true" in agente
+    assert "allow_scenarios" not in agente

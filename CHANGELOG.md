@@ -22,9 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabled on new installations only. A server upgraded from a version without
   it runs `sudo systemctl enable --now sys-inspector-feeds.timer`; the Sources
   screen now says whether the timer is on.
-- **Test scenario off by default.** Agents refuse the scenario unless
-  `daemon.allow_scenarios: true`; lab hosts that run it need that key and the
-  `sys-inspector-scenarios` package.
+- **Test scenario in the agent package.** `chaos_maker.sh` ships with
+  `sys-inspector-agent`, which replaces the former `sys-inspector-scenarios`
+  package on upgrade. Run it at least once per agent to measure what the
+  collection sees; `daemon.allow_scenarios: false` blocks it on a host.
 - **`general.mode` is required.** The default pointing to the removed
   `snapshot` mode is gone; a file without the mode stops with a message.
 
@@ -68,8 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   database that cannot be opened says whether the folder is read-only, and
   restarts are spaced. Persistence finding titles follow the screen
   language.
-- **Test scenario.** Off by default (`daemon.allow_scenarios`), out of the
-  agent `Recommends` and of `setup.py`, with the dashboard button disabled.
+- **Test scenario.** Ships with the agent and can be blocked per host
+  (`daemon.allow_scenarios: false`), with the dashboard button disabled there.
   The scenario folder is created by `mktemp -d` (`0700`), the modules find it
   through `SI_CHAOS_DIR`, and the demo kernel module is looked up in
   `SI_ROOTKIT_KO` and `/usr/share/sys-inspector/rootkit_demo/`. The detection
@@ -183,12 +184,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Packaging
 
-- **Agent packages outside SUSE.** `sys-inspector.spec` builds the agent and
-  the test scenarios for the Red Hat family (RHEL, Rocky Linux, AlmaLinux,
+- **Agent packages outside SUSE.** `sys-inspector.spec` builds the agent, with
+  the test scenario, for the Red Hat family (RHEL, Rocky Linux, AlmaLinux,
   Oracle Linux), Fedora and Amazon Linux 2023, with the package names of each
   family; the server subpackage stays SUSE-only. New `packaging/obs/` with the
-  Debian and Ubuntu packaging (`sys-inspector`, `sys-inspector-agent`,
-  `sys-inspector-scenarios`). `bpftool` is called by its path, since the OBS
+  Debian and Ubuntu packaging (`sys-inspector`, `sys-inspector-agent`). `bpftool` is called by its path, since the OBS
   build user has no `/usr/sbin` in `PATH`.
 
 ### Legal

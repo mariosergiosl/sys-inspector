@@ -53,14 +53,15 @@ A tabela abaixo conecta este manual operacional às referências especializadas 
 
 ## 1. Separação de papéis e canais de instalação
 
-O Sys-Inspector divide suas dependências em quatro subpacotes (`sys-inspector.spec` e `packaging/obs/`) para manter a menor superfície de ataque possível em cada máquina:
+O Sys-Inspector divide suas dependências em três subpacotes (`sys-inspector.spec` e `packaging/obs/`) para manter a menor superfície de ataque possível em cada máquina:
 
 | Subpacote | Onde instalar | Dependências exclusivas |
 | --- | --- | --- |
 | `sys-inspector` (base) | Todos os hosts | `python3` (`3.6` a `3.14`), `python3-cryptography`, `python3-PyYAML`, diretórios `/etc/sys-inspector`, `/var/lib/sys-inspector`, `/var/log/sys-inspector`. |
-| `sys-inspector-agent` | Hosts Linux monitorados | Objeto eBPF CO-RE (`base_trace.bpf.o`), `libbpf1`, `binutils` (e `python3-bcc` em kernels sem BTF); nenhum servidor web instalado. |
+| `sys-inspector-agent` | Hosts Linux monitorados | Objeto eBPF CO-RE (`base_trace.bpf.o`), `libbpf1`, `binutils` (e `python3-bcc` em kernels sem BTF), e o cenário de teste `chaos_maker.sh`; nenhum servidor web instalado. |
 | `sys-inspector-server` | Servidor central (SLES / openSUSE) | `python3-Werkzeug` e unit `sys-inspector-server.service`; nenhum componente eBPF nem cabeçalhos de kernel. |
-| `sys-inspector-scenarios` | **Exclusivamente** VMs de laboratório | Scripts de cenário de teste (`chaos_maker.sh`); nunca instalar em servidores corporativos. |
+
+Depois de instalar um agente, rode o cenário de teste uma vez nele (manual do operador, seção 5) para medir o que a coleta enxerga naquele host.
 
 O papel **servidor** é empacotado nativamente em **SLES e openSUSE** e distribuído universalmente via **contêiner OCI** (`containers/server/Containerfile` + `docker-compose.yml` com PostgreSQL 16). O papel **agente** é empacotado em RPM e DEB para todas as 13 distribuições da v2.0.0 e também disponível em contêiner CO-RE (`containers/agent/Containerfile`).
 
@@ -124,7 +125,7 @@ rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent
 
 ### 2.3 Debian 13 e Ubuntu 24.04 (apt / DEB)
 
-Os pacotes `.deb` gerados por `packaging/obs/` publicam `sys-inspector`, `sys-inspector-agent` e `sys-inspector-scenarios`. No Debian mínimo (que não traz `curl` nem `gpg` por padrão), instale ambos antes de importar a chave GPG:
+Os pacotes `.deb` gerados por `packaging/obs/` publicam `sys-inspector` e `sys-inspector-agent` (com o cenário de teste). No Debian mínimo (que não traz `curl` nem `gpg` por padrão), instale ambos antes de importar a chave GPG:
 
 ```bash
 # Pre-requisito em Debian minimo:

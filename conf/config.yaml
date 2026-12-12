@@ -301,10 +301,10 @@ daemon:
   # scenario left behind as if it were the host.
   chaos_capture_min: 20
   chaos_next_capture_after: 90
-  # [REV-005] Runs the test scenario when the panel asks for it. Off by default:
-  # the scenario plants persistence, changes ld.so.preload and may load a kernel
-  # module. Turn it on only on lab hosts, which also need the scenarios package.
-  allow_scenarios: false
+  # Runs the test scenario (chaos_maker.sh, shipped with the agent) when the
+  # panel asks for it. Run it at least once per host to measure what the
+  # collection sees. false blocks it on this host.
+  allow_scenarios: true
   # [C-060] Compliance through OpenSCAP, only when requested from the panel
   # (host Compliance page). Needs oscap and the SCAP content of the
   # distribution on the host (packages per family in README, section 8; the

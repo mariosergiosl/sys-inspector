@@ -221,7 +221,7 @@ Os playbooks abaixo traduzem cada cenário exercitado por `tools/chaos_maker.sh`
 
 ## 5. Matriz rápida de calibração com `chaos_maker.sh`
 
-Em ambiente de laboratório descartável (nunca em servidores de negócio), o operador pode validar que o agente e o servidor estão detectando corretamente cada família de ataque executando `tools/chaos_maker.sh` (instalado pelo pacote `sys-inspector-scenarios` em `/usr/bin/chaos_maker.sh`). A tabela abaixo resume os módulos principais e o que esperar na conferência do painel.
+Rode o cenário de teste pelo menos uma vez em cada agente depois da instalação: ele mede o que a coleta enxerga naquele host (kernel, distribuição e sondas). O `chaos_maker.sh` é instalado com o pacote do agente em `/usr/bin/chaos_maker.sh` e é acionado pelo painel (botão de cenário do host) ou diretamente no host. Ele cria arquivos, processos e tráfego de rede no próprio host e os remove ao terminar; o módulo `--rootkit` carrega um módulo de kernel de demonstração, que deixa o kernel marcado até o próximo reinício. Em servidor de negócio, rode numa janela de manutenção. `daemon.allow_scenarios: false` bloqueia o cenário num host. A tabela abaixo resume os módulos principais e o que esperar na conferência do painel.
 
 > `[CAPTURA PENDENTE v2.0.0: op_13_conferencia_cenario_chaos_maker.png]`
 

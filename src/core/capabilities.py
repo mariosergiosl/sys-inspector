@@ -132,12 +132,11 @@ def em_conteiner(raiz="/"):
 
 def cenario_permitido(config):
     """
-    [REV-005] Whether this agent runs the test scenario: daemon.allow_scenarios,
-    off by default. The scenario plants persistence, touches ld.so.preload and may
-    load a kernel module; it belongs to lab hosts that opted in, never to a host
-    that only has the scenarios package installed.
+    Whether this agent runs the test scenario: daemon.allow_scenarios, on by
+    default. The scenario ships with the agent and is run at least once per host
+    to measure what the collection sees; false blocks it on a host.
     """
-    valor = ((config or {}).get("daemon") or {}).get("allow_scenarios", False)
+    valor = ((config or {}).get("daemon") or {}).get("allow_scenarios", True)
     if isinstance(valor, str):
         return valor.strip().lower() in ("1", "true", "yes", "sim", "on")
     return valor is True

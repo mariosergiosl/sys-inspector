@@ -242,7 +242,7 @@
     "p04.t": "Prioridade por execu\u00e7\u00e3o",
     "p04.d": "Cruza pacotes instalados, CVEs, KEV e EPSS com processos efetivamente em mem\u00f3ria e sockets abertos no kernel.",
     "p05.t": "Superf\u00edcie m\u00ednima",
-    "p05.d": "Pacotes separados por papel (base, agent, server, scenarios) e cont\u00eainer do agente com capacidades m\u00ednimas, sem --privileged.",
+    "p05.d": "Pacotes separados por papel (base, agent, server) e cont\u00eainer do agente com capacidades m\u00ednimas, sem --privileged.",
     "p06.t": "Foco exclusivo em Linux",
     "p06.d": "Desenhado para profundidade no kernel Linux e distribui\u00e7\u00f5es corporativas, com n\u00facleo aberto sob AGPL-3.0-only.",
     "d.h2.a": "13 distribui\u00e7\u00f5es.",

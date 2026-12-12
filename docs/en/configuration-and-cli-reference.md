@@ -109,7 +109,7 @@ This table lists the core collection, heartbeat, eBPF backend selection and HTTP
 | `daemon.probe_mode` | string | `"hibrido"` | Between-window eBPF behavior: `captura` (window only), `hibrido` (low-frequency security events between windows) or `continuo` (all probes always active). |
 | `daemon.probe_engine` | string | `"auto"` | eBPF backend selection: `auto` (`CO-RE` first with `BCC` fallback), `core`, `bcc` or `comparar` (side-by-side lab validation on SLE/openSUSE). |
 | `daemon.probe_compare_captures` | int | `3` | Number of initial captures in `comparar` mode. |
-| `daemon.allow_scenarios` | bool | `false` | Runs the test scenario when the dashboard asks for it. Off by default: the scenario plants persistence, changes `ld.so.preload` and may load a kernel module. With it off, the agent refuses the order with the reason. Turn it on only on lab hosts, which also need the `sys-inspector-scenarios` package. The demo kernel module is looked up in `SI_ROOTKIT_KO` and in `/usr/share/sys-inspector/rootkit_demo/`. |
+| `daemon.allow_scenarios` | bool | `true` | Runs the test scenario (`chaos_maker.sh`, installed with the agent) when the dashboard asks for it. Run it at least once per host to measure what the collection sees. With `false`, the agent refuses the order with the reason. The demo kernel module is looked up in `SI_ROOTKIT_KO` and in `/usr/share/sys-inspector/rootkit_demo/`. |
 | `daemon.chaos_capture_min` | int | `20` | Minimum duration in seconds of a capture during a test scenario. |
 | `daemon.chaos_next_capture_after` | int | `90` | Cooldown in seconds (60 to 600) after a scenario ends before resuming normal captures. |
 | `daemon.server_ip` | string | `"10.0.0.1"` | Central server IP or FQDN. |
