@@ -1,18 +1,18 @@
 # rpmlint configuration for sys-inspector (OBS/openSUSE).
 #
-# O eBPF (BCC) precisa do fonte C em tempo de execucao: base_trace.c e
-# compilado no host alvo pelo LLVM/clang embarcado no BCC, entao ele e
-# instalado junto com o pacote Python. Por isso o .c fica num pacote
-# "nao-devel" de proposito, e o aviso devel-file-in-non-devel-package e um
-# falso-positivo neste caso especifico.
+# eBPF (BCC) needs the C source at runtime: base_trace.c is compiled on
+# the target host by the LLVM/clang embedded in BCC, so it is installed
+# together with the Python package. That is why the .c sits in a
+# "non-devel" package on purpose, and the devel-file-in-non-devel-package
+# warning is a false positive in this specific case.
 addFilter(r"devel-file-in-non-devel-package.*base_trace\.c")
 
-# kernel-devel e dependencia de RUNTIME aqui: o BCC compila os fontes eBPF
-# no host alvo usando os headers do kernel, entao precisa deles instalados.
+# kernel-devel is a RUNTIME dependency here: BCC compiles the eBPF sources
+# on the target host using the kernel headers, so they must be installed.
 addFilter(r"devel-dependency kernel-devel")
 
-# Os diretorios de estado e de relatorios sao 0750 de proposito (privacidade
-# forense: dados e laudos nao devem ser legiveis por outros usuarios locais).
+# The state and report directories are 0750 on purpose (forensic privacy:
+# data and reports must not be readable by other local users).
 addFilter(r"non-standard-dir-perm /var/(lib|log)/sys-inspector.* 750")
 
 # rc-link no padrao SUSE: /usr/sbin/service e provido por outro pacote em

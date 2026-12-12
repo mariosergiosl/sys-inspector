@@ -1,6 +1,6 @@
-# Normaliza finais de linha para LF no repositorio, evitando
-# wrong-script-end-of-line-encoding do rpmlint em scripts com CRLF
-# (gerados/editados no Windows). Codigo e texto sempre em LF.
+# Normalize line endings to LF in the repository, avoiding the rpmlint
+# wrong-script-end-of-line-encoding error on scripts with CRLF
+# (generated/edited on Windows). Code and text always in LF.
 * text=auto eol=lf
 
 *.py   text eol=lf
@@ -15,7 +15,7 @@
 *.cfg  text eol=lf
 *.ini  text eol=lf
 
-# Artefatos binarios: sem conversao de EOL.
+# Binary artifacts: no EOL conversion.
 *.png  binary
 *.jpg  binary
 *.jpeg binary

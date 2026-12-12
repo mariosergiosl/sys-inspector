@@ -163,18 +163,16 @@ LEGEND_HTML = ("""
 # ------------------------------------------------------------------------------
 CSS_BASE = r"""
 :root { --bg:#121212; --fg:#e0e0e0; --acc:#0078d4; --red:#ff6b6b; --grn:#51cf66; --yel:#fcc419; --pur:#b180ff; --gry:#949494;--acc-txt:#4da3ff; --drk:#252526; --border:#333; --cyn:#4ec9b0; }
-/* [F-239] Antes 20px em volta do corpo inteiro. Numa tela cuja informacao e
-   horizontal (a arvore de comando trunca com "..."), essa moldura era largura
-   tirada do que se le. O topo e a base ficam em zero porque a barra grudada ja
-   traz o proprio respiro. */
-/* A pagina ocupa a janela e NAO rola: quem rola e a arvore. Ver .tabela-rolagem. */
-/* `overflow:hidden` no html TAMBEM, e nao so no body: sem isso a janela
-   continua rolavel por script mesmo sem barra de rolagem, e um
-   `window.scrollTo` levava a viewport para 1844px de area vazia. A tela
-   ficava EM BRANCO e parecia que a pagina tinha quebrado. */
+/* [F-239] It used to be 20px around the whole body. On a screen whose information is horizontal
+   (the command tree truncates with "..."), that frame was width taken from what is read. Top and
+   bottom stay at zero because the sticky bar already brings its own spacing. */
+/* The page fills the window and does NOT scroll: what scrolls is the tree. See .tabela-rolagem. */
+/* `overflow:hidden` on html AS WELL, and not only on body: without it the window stays scrollable
+   by script even without a scrollbar, and a `window.scrollTo` moved the viewport to 1844px of empty
+   area. The screen went BLANK and the page looked broken. */
 html { height: 100%; overflow: hidden; }
-/* [UX-033] A barra superior comum ocupa a largura toda, sem o respiro
-   lateral do corpo desta pagina. */
+/* [UX-033] The common top bar takes the whole width, without the side spacing of the body of this
+   page. */
 body > .si-menu { margin: 0 -8px; width: calc(100% + 16px); flex: 0 0 auto; }
 body {
     font-family:'Segoe UI', 'Roboto', monospace; background:var(--bg);
@@ -182,13 +180,13 @@ body {
     height: 100%; box-sizing: border-box;
     display: flex; flex-direction: column; overflow: hidden;
 }
-/* As abas que NAO sao a arvore (Findings, ATT&CK) rolam por dentro tambem, pelo
-   mesmo motivo: duas barras na mesma tela e sempre uma a mais. */
+/* The tabs that are NOT the tree (Findings, ATT&CK) also scroll inside, for the same reason: two
+   scrollbars on the same screen are always one too many. */
 .findings-container { overflow: auto; flex: 1 1 auto; min-height: 0; }
 .table-container { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
 .table-container.panel-hidden, .findings-container.panel-hidden { display: none; }
 
-/* [F-220] Controle de recolher o inventario. */
+/* [F-220] Control to collapse the inventory. */
 .inv-toggle {
     display:inline-flex; align-items:center; gap:6px; cursor:pointer;
     color:var(--gry); font-size:11px; text-transform:uppercase;
@@ -196,13 +194,13 @@ body {
 }
 .inv-toggle:hover { color:var(--cyn); }
 .inv.oculto { display:none; }
-/* [F-233] Captura feita com o cenario de teste rodando. */
+/* [F-233] Capture taken with the test scenario running. */
 .aviso-cenario { margin:0 0 6px; padding:6px 12px; border:1px solid #ff8c42;
     border-left:5px solid #ff8c42; background:rgba(255,140,66,0.10); color:#ffcfa8;
     font-size:12px; border-radius:3px; }
-/* [UX-017] Resumo do inventario recolhido, ao lado do controle. */
+/* [UX-017] Summary of the collapsed inventory, next to the control. */
 .inv-resumo { color:#9a9a9a; text-transform:none; letter-spacing:0; margin-right:10px; }
-/* [UX-016] Detalhe do processo: o que e padrao fica recolhido com contagem. */
+/* [UX-016] Process detail: what is default stays collapsed with a count. */
 .det-recolhido, .probe-calados { margin:4px 0 2px; font-size:11px; color:#aaa; }
 .vuln-cab { margin:6px 0; font-size:13px; }
 .vuln-filtros { margin:6px 0; font-size:12px; color:#aaa; }
@@ -214,57 +212,54 @@ body {
     background:#2a2a2a; margin:2px 4px 4px 8px; z-index:2; }
 .btn-fechar-det:hover { color:#fff; border-color:var(--cyn); }
 
-/* [F-238] A arvore rola dentro da propria caixa, nos DOIS eixos. Sem isto a
-   tabela era cortada e nao havia como alcancar o que passava da largura: o
-   dado existia e ficava inacessivel, que e pior que nao ter o dado. */
-/* UMA barra de rolagem, e ela e da arvore.
-   A primeira versao deixava a pagina rolar TAMBEM, e o resultado eram duas
-   barras concorrendo, sendo que a da pagina ficava enorme sem ter conteudo
-   proporcional. A pagina passa a ocupar exatamente a altura da janela, a barra
-   grudada e as abas tem altura propria, e a arvore recebe o que sobrar. Quem
-   rola e so ela. */
+/* [F-238] The tree scrolls inside its own box, on BOTH axes. Without this the table was cut and
+   there was no way to reach what went beyond the width: the data existed and was unreachable, which
+   is worse than not having the data. */
+/* ONE scrollbar, and it belongs to the tree.
+   The first version let the page scroll AS WELL, and the result was two competing scrollbars, the
+   page one huge without proportional content. The page now takes exactly the window height, the
+   sticky bar and the tabs have their own height, and the tree gets what is left. Only the tree
+   scrolls. */
 .tabela-rolagem {
     overflow: auto; flex: 1 1 auto; min-height: 120px;
     border: 1px solid var(--border); border-radius: 4px;
 }
-/* Cabecalho fixo enquanto se rola: perder o nome da coluna depois de vinte
-   linhas transforma numero em enigma.
-   O cabecalho das colunas vive DENTRO desta caixa, e nao na barra grudada do
-   topo. Fora dela, a rolagem horizontal moveria so o corpo e as colunas
-   deixariam de bater com seus titulos, que e pior que nao rolar. */
-/* UMA fonte de geometria: o cabecalho vive DENTRO da tabela, entao ele nao tem
-   como discordar do corpo. Enquanto foram dois elementos (uma div flex por cima
-   de uma table), cada tentativa de alinhar os dois abria um desencontro novo:
-   colgroup contra as divs, depois `min-width:100%` esticando so o corpo, depois
-   `table-layout:fixed` encolhendo so a tabela. O <thead> resolve por
-   construcao, e nao por ajuste. */
+/* Fixed header while scrolling: losing the column name after twenty rows turns a number into a
+   riddle.
+   The column header lives INSIDE this box, and not in the sticky top bar. Outside it, horizontal
+   scrolling would move only the body and the columns would stop matching their titles, which is
+   worse than not scrolling. */
+/* A SINGLE source of geometry: the header lives INSIDE the table, so it cannot disagree with the
+   body. While they were two elements (a flex div on top of a table), each attempt to align them
+   opened a new mismatch: colgroup against the divs, then `min-width:100%` stretching only the body,
+   then `table-layout:fixed` shrinking only the table. The <thead> solves it by construction, and
+   not by adjustment. */
 .tabela-rolagem thead th {
     position: sticky; top: 0; background: var(--drk); z-index: 5;
     text-align: center; text-transform: uppercase; font-size: 11px;
     color: #aaa; font-weight: bold; padding: 3px 5px; line-height: 14px;
     border-bottom: 2px solid #444;
 }
-/* A tabela nunca encolhe abaixo da soma das colunas: e o que garante que o
-   corpo e o cabecalho rolem juntos, em vez de o corpo se comprimir. */
-/* A largura da tabela e a soma das colunas; a caixa rola quando nao cabe.
-   `max-content` inflava a PAGINA em vez da caixa. */
-/* Cabecalho e corpo tem que ter EXATAMENTE a mesma largura, senao as
-   colunas desencontram. `min-width:100%` esticava a TABELA ate o
-   container enquanto o cabecalho ficava na soma das colunas: cada
-   coluna do corpo ganhava um pouco e o titulo ficava para tras.
-   Os dois passam a ser exatamente a soma das variaveis. */
-/* Preenche o container e cresce alem dele quando as colunas pedem mais; a
-   caixa e quem rola. Com o cabecalho dentro da tabela, esticar ou
-   encolher move os dois juntos, entao isto ja nao pode desalinhar. */
+/* The table never shrinks below the sum of the columns: that is what ensures body and header scroll
+   together, instead of the body being compressed. */
+/* The table width is the sum of the columns; the box scrolls when it does not fit. `max-content`
+   inflated the PAGE instead of the box. */
+/* Header and body must have EXACTLY the same width, otherwise the columns do not match.
+   `min-width:100%` stretched the TABLE to the container while the header stayed at the sum of the
+   columns: each body column gained a bit and the title fell behind. Both are now exactly the sum of
+   the variables. */
+/* Fills the container and grows beyond it when the columns ask for more; the box is what scrolls.
+   With the header inside the table, stretching or shrinking moves both together, so this can no
+   longer misalign. */
 .tabela-rolagem table { width: 100%; min-width: max-content; }
 
-/* [F-219] Alca de arraste na borda direita do cabecalho, mesmo mecanismo da
-   tela Manager (JS_COLUNAS_AJUSTAVEIS). */
+/* [F-219] Drag handle on the right edge of the header, same mechanism as the Manager screen
+   (JS_COLUNAS_AJUSTAVEIS). */
 .col-grip { position:absolute; top:0; right:0; width:6px; bottom:0;
                cursor:col-resize; user-select:none; }
-/* A alca precisa APARECER. Sem nada na tela, so descobre que a coluna e
-   ajustavel quem passa o mouse por acaso no pixel certo. O tracinho marca a
-   divisa entre colunas e o cursor de arraste confirma o que ele faz. */
+/* The handle must SHOW. With nothing on screen, only whoever happens to hover the right pixel finds
+   out the column is resizable. The small mark shows the border between columns and the drag cursor
+   confirms what it does. */
 .col-grip::after {
     content: ''; position: absolute; right: 2px; top: 22%; bottom: 22%;
     width: 1px; background: #4a4a4a;
@@ -273,13 +268,12 @@ body {
 .col-grip:hover { background:var(--cyn); opacity:0.5; }
 
 
-/* [F-219] Largura das colunas da aba Processes numa FONTE SO.
-   Antes o mesmo numero vivia em dois lugares (as divs do cabecalho e o
-   colgroup da tabela): mexer num sem o outro desalinhava a tela, e era a
-   divergencia silenciosa de sempre. Agora o arraste altera a variavel e as
-   duas pontas seguem juntas por construcao. */
+/* [F-219] Width of the Processes tab columns in a SINGLE SOURCE.
+   The same number used to live in two places (the header divs and the table colgroup): changing one
+   without the other misaligned the screen, the usual silent divergence. Now dragging changes the
+   variable and both ends follow together by construction. */
 :root {
-    --w-cmd: 540px;   /* px, e nao %: a tabela usa width:max-content */
+    --w-cmd: 540px;   /* px, not %: the table uses width:max-content */
     --w-pid: 60px;
     --w-dur: 90px;
     --w-user: 90px;
@@ -293,9 +287,9 @@ body {
     --w-alerts: 320px;
 }
 /* --- HEADER & LAYOUT --- */
-/* Ja nao precisa ser "sticky": a pagina inteira nao rola mais, entao o topo
-   fica onde esta por construcao. Sticky aqui, com a pagina sem rolagem,
-   so criava um contexto de empilhamento a toa. */
+/* It no longer needs to be "sticky": the whole page does not scroll anymore, so the top stays where
+   it is by construction. Sticky here, with a page that does not scroll, only created a needless
+   stacking context. */
 .sticky-wrapper {
     flex: 0 0 auto; z-index: 1000;
     background-color: var(--bg);
@@ -390,16 +384,14 @@ body {
 .net-gw-dns { margin-top: 8px; border-top: 1px dashed #444; padding-top: 4px; font-size: 0.9em; color: #888; }
 
 /* --- BADGES & ICONS --- */
-/* [F-237] A faixa entre o campo de filtro e o cabecalho da arvore
-   somava 15px de margem mais 20px de padding do container: quase
-   uma linha de processo desperdicada, na tela em que altura e o
-   recurso escasso. */
+/* [F-237] The strip between the filter field and the tree header added 15px of margin plus 20px of
+   container padding: almost one wasted process row, on the screen where height is the scarce
+   resource. */
 .controls { display:flex; flex-direction: column; gap:8px; margin-bottom:4px; width: 100%; }
 .legend { display:flex; gap:15px; background:#222; padding:8px 12px; border:1px solid #444; border-radius:3px; align-items:center; flex-wrap:wrap; width: 100%; box-sizing: border-box; }
 .leg-grp { display:flex; align-items:center; gap:10px; padding-right:15px; border-right:1px solid #444; }
 .leg-grp:last-child { border:none; }
-/* [UX-020] O grupo dos filtros quebra linha em vez de passar da largura da
-   tela e esconder o CLEAR. */
+/* [UX-020] The filter group wraps instead of going past the screen width and hiding CLEAR. */
 .legend .leg-grp { flex-wrap:wrap; min-width:0; max-width:100%; row-gap:4px; }
 .leg-lbl { font-weight:bold; color:#aaa; font-size:11px; text-transform:uppercase; }
 
@@ -418,21 +410,18 @@ body {
     vertical-align: middle;
 }
 
-/* A coluna ALERTS pode usar DUAS linhas: a altura da linha ja e ditada pela
-   coluna DISK, que ocupa tres. Antes os badges eram forcados numa linha so
-   (regra global `td { white-space:nowrap }`) e o excedente era cortado, com a
-   altura sobrando ao lado, sem uso. Fonte um pouco menor pelo mesmo motivo:
-   cabe mais sinal no mesmo espaco. */
-/* COMMAND TREE tambem quebra, ate tres linhas. A linha inteira ja tem essa
-   altura por causa da coluna DISK, e o comando truncado com "..." escondia
-   justamente o argumento que interessa numa analise (o caminho de onde o
-   binario foi lancado costuma estar no fim). Passando de tres linhas volta a
-   cortar, para uma linha de comando gigante nao empurrar a tabela toda. */
+/* The ALERTS column may use TWO lines: the row height is already set by the DISK column, which
+   takes three. Before, the badges were forced onto a single line (global rule `td {
+   white-space:nowrap }`) and the excess was cut, with the height left unused beside it. A slightly
+   smaller font for the same reason: more signals fit in the same space. */
+/* COMMAND TREE also wraps, up to three lines. The whole row already has that height because of the
+   DISK column, and the command truncated with "..." hid exactly the argument that matters in an
+   analysis (the path the binary was launched from is usually at the end). Beyond three lines it
+   cuts again, so a huge command line does not push the whole table. */
 td:first-child:not(.det-cell) {
-    /* SEM `display:-webkit-box`: isso tira a celula do fluxo de tabela, e foi o
-       que produziu o vao gigante entre o comando e a coluna PID (a celula
-       ocupava a largura declarada, o texto se espremia em ~150px). Quebra
-       normal de linha basta; a largura da coluna e quem limita. */
+    /* NO `display:-webkit-box`: it takes the cell out of the table flow, and that produced the huge
+       gap between the command and the PID column (the cell took the declared width, the text
+       squeezed into ~150px). Normal line wrapping is enough; the column width is what limits it. */
     white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
 }
 td.alert-cell, td:last-child {
@@ -442,18 +431,18 @@ td.alert-cell, td:last-child {
 td:last-child .tag { margin-right: 1px; margin-bottom: 2px; }
 .tag:hover { transform: scale(1.2); transition: 0.1s; background: rgba(255,255,255,0.1); }
 
-/* Detalhe da custodia: os LIMITES da aquisicao, logo abaixo do nivel. Fonte
-   menor mas cor legivel de proposito -- e ressalva, nao rodape decorativo. */
+/* Custody detail: the LIMITS of the acquisition, right below the level. Smaller font but a readable
+   color on purpose: it is a caveat, not a decorative footer. */
 .fnd-cust-det {
     margin-top: 3px; font-size: 10.5px; color: #a0a0a0; line-height: 1.5;
     white-space: normal; word-break: break-word;
 }
 .fnd-cust-det code { color: var(--cyn); font-size: 10px; word-break: break-all; }
 
-/* --- ENCAMINHAMENTO PARA ANALISE (C-044) --- */
-/* Bloco visualmente distinto do resto do detalhe do achado de proposito: ele
-   nao fala com o operador do host, fala com quem vai continuar o trabalho fora
-   dos hosts, e essa mudanca de interlocutor precisa ser vista antes de ser lida. */
+/* --- ROUTING FOR ANALYSIS (C-044) --- */
+/* A block visually distinct from the rest of the finding detail on purpose: it does not speak to
+   the host operator, it speaks to whoever will continue the work outside the hosts, and that change
+   of audience must be seen before it is read. */
 .fnd-referral {
     margin: 8px 0; padding: 8px 10px;
     border-left: 3px solid var(--cyn);
@@ -492,14 +481,13 @@ td:last-child .tag { margin-right: 1px; margin-bottom: 2px; }
 
 /* Special Badges (Backgrounds can be minimal now, relying on Icon) */
 .t-warn { border-color:var(--red); background:rgba(255, 107, 107, 0.1); }
-/* [2026-08-20] Estes dois carregam numero, entao sao os mais largos e os
-   que mais empurravam a altura da linha: o padding interno somado a
-   margem externa fazia duas linhas onde cabia uma. */
+/* [2026-08-20] These two carry a number, so they are the widest and the ones that pushed the row
+   height the most: the inner padding added to the outer margin made two lines where one fit. */
 .t-err  { background:var(--red); color:#000; padding:0 3px; margin-right:1px; }
 .t-warn { padding:0 3px; margin-right:1px; }
 .t-err span, .t-warn span { font-size:0.9em; }
-/* [F-311] Nomes dos sinais no lugar do numero cru: menores que os icones, para
-   o badge de severidade nao ficar maior que os outros. */
+/* [F-311] Signal names instead of the raw number: smaller than the icons, so the severity badge is
+   not bigger than the others. */
 .t-warn { font-size:12px; }
 .t-warn .t-sinais { font-size:10px; font-weight:normal; opacity:.85;
                     margin-left:3px; white-space:normal; text-align:left; }
@@ -513,7 +501,7 @@ td:last-child .tag { margin-right: 1px; margin-bottom: 2px; }
 #search { width:100%; padding:8px; background:#252526; border:1px solid #555; color:white; border-radius:3px; font-family:monospace; box-sizing:border-box; }
 
 /* --- TABLE STYLES --- */
-/* [F-239] Sem moldura lateral: a largura vai toda para a arvore. */
+/* [F-239] No side frame: all the width goes to the tree. */
 .table-container { padding: 0 0 12px 0; }
 table { width:100%; border-collapse:collapse; font-size:12px; table-layout:fixed; }
 th { text-align:left; background:#2d2d30; padding:10px 5px; border-bottom:2px solid #444; color:#aaa; text-transform:uppercase; font-size:11px; }
@@ -523,9 +511,8 @@ td { padding:6px 5px; border-bottom:1px solid #2a2a2a; vertical-align:middle; wh
 .exp { color:var(--acc-txt); font-weight:bold; display:inline-block; width:16px; height:16px; line-height:14px; text-align:center; background:#333; border:1px solid #555; border-radius:3px; cursor:pointer; }
 .hidden { display:none; }
 tr.det-row { display:none; } tr.det-row.show { display:table-row; }
-/* A celula de detalhe usa colspan e atravessa a tabela inteira: ela nao
-   pode herdar as regras da PRIMEIRA COLUNA, senao a largura dela passa a
-   ser a da coluna Command Tree e o painel encolhe. */
+/* The detail cell uses colspan and spans the whole table: it must not inherit the FIRST COLUMN
+   rules, otherwise its width becomes that of the Command Tree column and the panel shrinks. */
 .det-cell { width:auto; background:#151515; border-left:3px solid var(--acc); padding:20px; white-space:normal; }
 .det-blk { margin-bottom:15px; border-bottom:1px solid #333; padding-bottom:10px; }
 .det-title { color:var(--acc-txt); font-weight:bold; margin-bottom:8px; display:block; font-size:1.1em; border-bottom:1px solid #444; padding-bottom:2px; }
@@ -542,15 +529,13 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .lib-list { max-height:150px; overflow-y:auto; background:#1a1a1a; padding:5px; border:1px solid #333; color:#bbb; }
 
 /* Legend Tooltip */
-/* [FIX] Era :hover com o popup ancorado (position:absolute) perto do icone
-   "?". Em monitor pequeno, com o icone la embaixo na barra de filtros, o
-   popup nascia estourando o rodape da janela; rolar ATE ele tirava o mouse
-   da area de hover e ele fechava sozinho antes do analista ler a metade de
-   baixo. Agora e clique (ver toggleLegend no JS) e o popup e FIXED e
-   CENTRALIZADO na tela: sempre cabe inteiro no viewport, em qualquer
-   resolucao, e o scroll interno (quando a lista nao cabe) fica sempre
-   alcancavel porque o popup nao depende mais de onde o botao esta na
-   pagina nem do mouse continuar sobre ele. */
+/* [FIX] It was :hover with the popup anchored (position:absolute) near the "?" icon. On a small
+   monitor, with the icon down in the filter bar, the popup was born overflowing the window bottom;
+   scrolling TO it took the mouse out of the hover area and it closed by itself before the analyst
+   read the lower half. Now it is a click (see toggleLegend in the JS) and the popup is FIXED and
+   CENTERED on the screen: it always fits whole in the viewport, at any resolution, and the inner
+   scroll (when the list does not fit) is always reachable because the popup no longer depends on
+   where the button is on the page nor on the mouse staying over it. */
 .score-legend-wrapper { position: relative; display: inline-flex; align-items: center; justify-content: center; margin-left: 8px; vertical-align: middle; }
 .legend-icon { background: var(--drk); border: 1px solid var(--acc); color: var(--acc-txt); width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 12px; cursor: pointer; }
 .legend-backdrop {
@@ -574,11 +559,10 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .legend-close:hover { color: var(--red); }
 .score-tooltip h4 { margin: 0 0 8px 0; color: var(--acc-txt); border-bottom: 1px solid #333; padding-bottom: 4px; font-size: 12px; text-transform: uppercase; padding-right: 20px; }
 .score-tooltip table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-/* [FIX] O 'td { white-space:nowrap; text-overflow:ellipsis }' global (regra da
-   arvore de processos) vazava para esta tabela e cortava rotulo e severidade
-   no meio da palavra ("carregou kernel via ke...", "Hig..."). Aqui o texto
-   PRECISA quebrar linha: e a unica explicacao de cada sinal que o laudo
-   oferece antes do analista clicar num processo de verdade. */
+/* [FIX] The global 'td { white-space:nowrap; text-overflow:ellipsis }' (process tree rule) leaked
+   into this table and cut label and severity in the middle of the word ("carregou kernel via
+   ke...", "Hig..."). Here the text MUST wrap: it is the only explanation of each signal the report
+   offers before the analyst clicks on an actual process. */
 .score-tooltip td {
     padding: 4px 4px; border-bottom: 1px solid #333; color: #ccc; font-size: 11px;
     white-space: normal; overflow: visible; text-overflow: clip; vertical-align: top;
@@ -586,26 +570,26 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .score-tooltip td:first-child { color: var(--red); font-weight: bold; text-align: right; padding-right: 8px; width: 52px; }
 .score-tooltip td:nth-child(2) { width: auto; }
 .score-tooltip td:last-child { width: 60px; font-weight: bold; text-align: right; white-space: nowrap; }
-/* Legenda de badges: 1a coluna e o icone (nao um numero), 2a e o nome curto
-   em destaque, 3a a explicacao -- layout diferente da legenda de score. */
+/* Badge legend: 1st column is the icon (not a number), 2nd is the highlighted short name, 3rd the
+   explanation; a layout different from the score legend. */
 .score-tooltip table.badge-legend td:first-child { color: inherit; font-weight: normal; text-align: center; padding-right: 4px; width: 26px; font-size: 15px; }
 .score-tooltip table.badge-legend td:nth-child(2) { color: #fff; font-weight: bold; width: 96px; white-space: normal; }
 .score-tooltip table.badge-legend td:last-child { width: auto; font-weight: normal; text-align: left; white-space: normal; color: #ccc; }
-/* Significado forense/seguranca: mais discreto que o rotulo tecnico acima
-   dele, mas legivel -- e a resposta a "o que isso quer dizer de verdade". */
+/* Forensic/security meaning: more discreet than the technical label above it, but readable: it is
+   the answer to "what does this actually mean". */
 .leg-sig { color: #888; font-size: 10px; font-style: italic; display: inline-block; margin-top: 2px; }
-/* Linha de explicacao do popup de score: continuacao visual da linha
-   compacta acima dela, sem borda propria repetida. */
+/* Explanation line of the score popup: visual continuation of the compact line above it, without
+   its own repeated border. */
 .leg-exp-row td { border-bottom: 1px solid #333 !important; padding-top: 0 !important; padding-bottom: 6px !important; }
-/* Significado forense no bloco "Probe Signals" do detalhe do processo
-   (mesmo texto de risk.SINAIS, ver _render_probe_signals). */
+/* Forensic meaning in the "Probe Signals" block of the process detail (same text as risk.SINAIS,
+   see _render_probe_signals). */
 .probe-sig { color: #888; font-size: 10px; font-style: italic; white-space: normal; margin-top: 2px; }
 .probe-sig-calado { border-left: 2px solid #444; padding-left: 4px; }
 
 /* --- TABS (Findings / Processes) --- */
-/* A troca de aba usa esta classe, nunca o estilo inline: o cabecalho da tabela
-   declara display:flex inline, e zerar o inline o faria voltar para block,
-   empilhando as colunas na vertical. */
+/* The tab switch uses this class, never the inline style: the table header declares display:flex
+   inline, and clearing the inline style would turn it back to block, stacking the columns
+   vertically. */
 .panel-hidden { display: none !important; }
 .tabbar { display: flex; gap: 4px; padding: 0 10px; border-bottom: 2px solid #444; }
 .tab {
@@ -620,46 +604,46 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
     display: inline-block; min-width: 16px; padding: 1px 5px; margin-left: 5px;
     background: var(--red); color: #fff; border-radius: 8px; font-size: 10px;
 }
-/* [UX-015] Filtro ativo e filtro sem achado na aba Findings. */
+/* [UX-015] Active filter and filter without findings in the Findings tab. */
 .fnd-filtro-ativo { display:none; cursor:pointer; margin:0 0 8px; font-size:11px;
     font-weight:bold; color:#000; background:var(--yel); border-radius:10px; padding:2px 10px; }
 .fnd-vazio { display:none; margin:0 0 10px; padding:8px 10px; border:1px dashed #666;
     color:#ccc; font-size:12px; border-radius:3px; }
-/* [C-046] O host pede aquisicao de memoria. */
+/* [C-046] The host asks for memory acquisition. */
 .aquisicao-aviso { margin:0 0 12px; padding:8px 12px; border:1px solid var(--red);
     border-left:4px solid var(--red); background:rgba(255,107,107,0.08); color:#f0c0c0;
     font-size:12px; border-radius:3px; }
 .aquisicao-aviso ul { margin:4px 0 0 18px; padding:0; max-height:40vh; overflow:auto; }
 .aquisicao-aviso > summary { cursor:pointer; }
-/* [F-200] O que a acao destroi. */
+/* [F-200] What the action destroys. */
 .fnd-impacto { margin:6px 0; padding:6px 9px; border-left:3px solid var(--yel);
     background:rgba(252,196,25,0.07); color:#e8d9a8; font-size:12px; }
-/* [UX-014] Evidencia estruturada em mini-tabela. */
-/* [AUD-069] table-layout:auto: a regra geral de table e fixed, e aqui as
-   colunas dividiam a largura por igual e quebravam caminhos longos. */
+/* [UX-014] Structured evidence in a mini table. */
+/* [AUD-069] table-layout:auto: the general table rule is fixed, and here the columns split the
+   width evenly and broke long paths. */
 .fnd-ev-tab { border-collapse:collapse; font-size:11px; margin:2px 0 6px;
     table-layout:auto; width:auto; max-width:100%; }
 .fnd-ev-tab th { text-align:left; color:#9a9a9a; border-bottom:1px solid #444;
     padding:2px 8px 2px 0; font-weight:bold; }
 .fnd-ev-tab td { padding:2px 8px 2px 0; color:#ddd; font-family:monospace;
     white-space:normal; word-break:normal; overflow-wrap:break-word; vertical-align:top; }
-/* [UX-020] Data, hora e PID nunca partem no meio. */
+/* [UX-020] Date, time and PID never break in the middle. */
 .fnd-ev-tab td.col-quando, .fnd-ev-tab td.col-pid { white-space:nowrap; }
 .fnd-ev-resto { color:#888; font-size:10px; }
-/* [F-429, UX-019] Tabelas das abas de vulnerabilidades, coleta e controles na
-   largura toda; links claros sobre o fundo escuro; o estado nao quebra. */
+/* [F-429, UX-019] Tables of the vulnerabilities, collection and controls tabs at full width; light
+   links on the dark background; the state does not wrap. */
 .vuln-tab, .coleta-tab, .controles-tab { width:100%; }
 [data-panel="vulns"] a, [data-panel="coleta"] a, [data-panel="controles"] a { color:#6cb6ff; }
 [data-panel="vulns"] a:visited, [data-panel="coleta"] a:visited,
 [data-panel="controles"] a:visited { color:#b99cff; }
 .fnd-ev-tab td.col-estado { white-space:nowrap; word-break:normal; }
-/* [F-430] Aba Controles e Resposta: colunas pela largura do colgroup, sem
-   partir palavra; tatica como titulo do grupo e um item por linha. */
+/* [F-430] Controls and Response tab: columns by the colgroup width, without breaking words; tactic
+   as the group title and one item per line. */
 .ctl-card { background:#252526; border:1px solid #3a3a3a; border-left:4px solid #4ec9b0;
     border-radius:4px; margin:8px 0; padding:8px 12px; font-size:12px; }
 .ctl-cab { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:6px; }
 .ctl-cab .fnd-nav { margin:0 0 0 auto; }
-/* [UX-021] Cartao recolhivel: o resumo e a linha da tecnica, com seta. */
+/* [UX-021] Collapsible card: the summary is the technique line, with an arrow. */
 summary.ctl-cab { cursor:pointer; list-style:none; margin-bottom:0; }
 summary.ctl-cab::-webkit-details-marker { display:none; }
 summary.ctl-cab::before { content:'\25B8'; color:#4ec9b0; }
@@ -676,13 +660,13 @@ details.ctl-card[open] > summary.ctl-cab { margin-bottom:6px; }
 .controles-tab .ctl-tatica { margin-top:6px; color:#ddd; }
 .controles-tab .ctl-tatica:first-child { margin-top:0; }
 .controles-tab .ctl-item { padding-left:10px; line-height:1.5; }
-/* [F-428] Botoes de ida a cada aba no achado, e o destaque na chegada. */
+/* [F-428] Buttons to go to each tab from the finding, and the highlight on arrival. */
 .fnd-nav { margin:2px 0 4px 0; font-size:10px; display:flex; flex-wrap:wrap; gap:6px; }
 .fnd-nav .fnd-ir-off { color:#9a9a9a; border:1px dashed #555; border-radius:3px;
     padding:1px 6px; cursor:help; }
 tr.vuln-destaque td { background:#23344a !important;
     box-shadow: inset 0 2px 0 #4ec9b0, inset 0 -2px 0 #4ec9b0; }
-/* [C-146] Pivo da tecnica para os processos. */
+/* [C-146] Pivot from the technique to the processes. */
 .atk-semproc { color:#a0a0a0; font-size:10px; margin-left:8px; font-style:italic; }
 .tab-count-txt { margin-left: 4px; font-size: 11px; color: #9a9a9a; text-transform: none; }
 
@@ -717,7 +701,7 @@ tr.vuln-destaque td { background:#23344a !important;
     font-size: 10px; color: #888; text-transform: uppercase;
     border: 1px dashed #555; padding: 1px 6px; border-radius: 3px;
 }
-/* [UX-035] Alvo na linha do titulo, como selo, cortado com reticencias. */
+/* [UX-035] Target on the title line, as a badge, cut with an ellipsis. */
 .fnd-target { font-family: monospace; font-size: 11px; color: #bbb; flex: 0 1 auto;
     max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     border: 1px solid #444; border-radius: 3px; padding: 0 6px; background: #1b1b1b; }
@@ -730,7 +714,7 @@ tr.vuln-destaque td { background:#23344a !important;
     border: 1px solid #555; padding: 1px 6px; border-radius: 3px; cursor: help;
 }
 .fnd-custody { color: #999; font-size: 11px; margin-bottom: 6px; cursor: help; }
-/* Faixa guiada "como ler" (1 Achados -> 2 Processes -> 3 ATT&CK). */
+/* Guided "how to read" strip (1 Findings -> 2 Processes -> 3 ATT&CK). */
 .read-guide {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     margin: 10px 0 0; padding: 6px 12px; font-size: 11px; color: #aaa;
@@ -742,9 +726,9 @@ tr.vuln-destaque td { background:#23344a !important;
 .read-guide .rg-step b { color: var(--acc-txt); margin-right: 4px; }
 .read-guide .rg-step em { color: #a0a0a0; font-style: normal; margin-left: 4px; }
 .read-guide .rg-arrow { color: #949494; }
-/* Tecnica citada por um achado, clicada para pivotar de volta aos achados. */
-/* [UX-020] Um estilo so para todo botao de salto entre abas: o mesmo do
-   "Ver processo" dos achados. */
+/* Technique cited by a finding, clicked to pivot back to the findings. */
+/* [UX-020] A single style for every jump button between tabs: the same as "Ver processo" in the
+   findings. */
 .atk-back, .fnd-nav .fnd-ir {
     font-size: 10px; color: var(--grn); border: 1px solid var(--grn);
     padding: 2px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap;
@@ -752,7 +736,7 @@ tr.vuln-destaque td { background:#23344a !important;
 }
 .fnd-nav .fnd-ir { margin-left: 0; }
 .atk-back:hover, .fnd-nav .fnd-ir:hover { background: var(--grn); color: #1e1e1e; }
-/* [F-431] Matriz compacta da aba ATT&CK e a contagem de controles no cartao. */
+/* [F-431] Compact matrix of the ATT&CK tab and the controls count on the card. */
 .atk-legenda { color:#9a9a9a; font-size:11px; margin:6px 0 2px; }
 .atk-link-inline { font-size:11px; margin:0 4px; white-space:nowrap; }
 .atk-matriz { display:flex; gap:8px; overflow-x:auto; margin:8px 0 12px; padding-bottom:4px; }
@@ -768,7 +752,7 @@ tr.vuln-destaque td { background:#23344a !important;
     padding:1px 6px; white-space:nowrap; }
 .pilula { display:inline-block; padding:1px 8px; border-radius:10px; color:#000;
     font-weight:bold; font-size:10px; white-space:nowrap; font-family:inherit; }
-/* Destaque temporario da tecnica alvo, ao pivotar do achado para a aba ATT&CK. */
+/* Temporary highlight of the target technique, when pivoting from the finding to the ATT&CK tab. */
 .atk-flash { box-shadow: 0 0 0 2px var(--yel); transition: box-shadow 0.3s; }
 .fnd-ev-title { color: var(--acc-txt); font-size: 10px; text-transform: uppercase; font-weight: bold; margin: 8px 0 4px 0; }
 .fnd-ev-row { display: flex; gap: 8px; margin-bottom: 3px; align-items: flex-start; }
@@ -778,24 +762,24 @@ tr.vuln-destaque td { background:#23344a !important;
     white-space: pre-wrap; word-break: break-all; flex: 1;
     background: #1e1e1e; padding: 4px 6px; border-radius: 3px; max-height: 220px; overflow: auto;
 }
-/* Pivo para o processo em execucao (so aparece quando ha correspondencia). */
+/* Pivot to the running process (only appears when there is a match). */
 .fnd-pivot {
     font-size: 10px; color: var(--grn); border: 1px solid var(--grn);
     padding: 2px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap;
 }
 .fnd-pivot:hover { background: var(--grn); color: #1e1e1e; }
 
-/* Destaque temporario da linha alvo apos o pivo. */
+/* Temporary highlight of the target row after the pivot. */
 @keyframes pivotPulse {
     0%   { background: rgba(78,201,176,0.55); }
     100% { background: transparent; }
 }
 .pivot-target { animation: pivotPulse 2.5s ease-out; }
-/* [UX-020] O alvo do salto fica marcado depois do pulso, com contorno que se
-   le tambem sobre a linha vermelha de severidade critica. */
+/* [UX-020] The jump target stays marked after the pulse, with an outline that is also readable over
+   the red critical severity row. */
 tr.pivot-target td { box-shadow: inset 0 2px 0 #4ec9b0, inset 0 -2px 0 #4ec9b0; }
 .atk-item.pivot-target, .ctl-card.pivot-target { outline: 2px solid #4ec9b0; outline-offset: 2px; }
-/* [UX-020] O salto para em linha que fica abaixo do cabecalho fixo. */
+/* [UX-020] The jump stops at a row that sits below the fixed header. */
 tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top: 140px; }
 .aviso-pivo {
     display: none; position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
@@ -804,13 +788,12 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
     max-width: 70%; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
 }
 
-/* [F-244] Filtro que nao casa com nada.
-   A arvore ficava simplesmente VAZIA, e da tela "nenhum resultado" e
-   "quebrado" sao indistinguiveis. Foi essa ambiguidade que fez um filtro
-   correto (KEXEC_LOAD) ser reportado como defeito. Mesma familia da D-020:
-   ausencia e resposta, e resposta se escreve.
-   Fica no FLUXO do documento, e nao flutuando: nao e aviso passageiro, e o
-   estado atual da tela, e some so quando o filtro muda. */
+/* [F-244] Filter that matches nothing.
+   The tree was simply EMPTY, and on screen "no result" and "broken" are indistinguishable. That
+   ambiguity made a correct filter (KEXEC_LOAD) be reported as a defect. Same family as D-020:
+   absence is an answer, and an answer is written.
+   It stays in the document FLOW, not floating: it is not a passing notice, it is the current state
+   of the screen, and it goes away only when the filter changes. */
 .filtro-vazio {
     display: none; margin: 10px 0; padding: 12px 16px; border-radius: 4px;
     background: #2a2a1a; border: 1px solid var(--yel); border-left-width: 4px;
@@ -837,10 +820,10 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
 .atk-link { color: var(--acc-txt); font-size: 10px; text-decoration: none; display: inline-block; margin-top: 6px; }
 .atk-link:hover { text-decoration: underline; }
 
-/* Impressao (botao Save PDF). A tela ocupa a janela e so a arvore rola; no
-   papel isso cortava o relatorio na altura da janela, porque html, body e as
-   caixas de rolagem tem altura fixa e overflow:hidden (AUD-035, UX-004). Na
-   impressao tudo volta ao fluxo normal e cresce o quanto precisar. */
+/* Printing (Save PDF button). The screen fills the window and only the tree scrolls; on paper that
+   cut the report at the window height, because html, body and the scroll boxes have fixed height
+   and overflow:hidden (AUD-035, UX-004). When printing everything goes back to the normal flow and
+   grows as much as needed. */
 @media print {
     html, body { height: auto !important; overflow: visible !important;
                  display: block !important; }
@@ -849,8 +832,8 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
         height: auto !important; flex: none !important; }
     thead th { position: static !important; }
     .legend-backdrop, .score-tooltip, .legend-icon { display: none !important; }
-    /* [AUD-035] Topologia de disco, listas de bibliotecas e evidencia dos
-       achados tinham altura fixa ou rolagem propria: o PDF cortava o resto. */
+    /* [AUD-035] Disk topology, library lists and finding evidence had a fixed height or their own
+       scrolling: the PDF cut the rest. */
     .disk-topology-wrapper, .disk-topology-box, .lib-list, .fnd-ev-v {
         height: auto !important; max-height: none !important;
         overflow: visible !important; }
@@ -860,15 +843,14 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
     .btn-print-disk, .btn-fechar-det { display: none !important; }
 }
 
-/* [AUD-035] Classes usadas pelo laudo e sem estilo ate 2026-11-23.
-   [AUD-069] So o rotulo do detalhe: o badge da coluna ALERTS usa a mesma
-   classe (badges.py) e tem data-filter; sem o :not o icone encolhia. */
+/* [AUD-035] Classes used by the report and without a style until 2026-11-23.
+   [AUD-069] Only the detail label: the ALERTS column badge uses the same class (badges.py) and has
+   data-filter; without the :not the icon shrank. */
 .t-unsafe:not([data-filter]) { border-color: var(--red); background: rgba(255,107,107,0.12);
             color: var(--red); font-size: 11px; padding: 0 4px; }
 .exp.disabled { opacity: .35; cursor: not-allowed; }
 
-/* [UX-006] Linha da busca: contagem do que esta na tela e pilula do filtro de
-   badge ativo. */
+/* [UX-006] Search line: count of what is on screen and pill of the active badge filter. */
 .busca-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .busca-linha #search { flex: 1 1 320px; }
 .contagem-processos { color: #9a9a9a; font-size: 11px; white-space: nowrap; }
@@ -878,7 +860,7 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
 .filter-btn .fb-n { font-size: 9px; color: #bbb; margin-left: 1px; }
 .filter-btn.fb-zero { opacity: .25; }
 .filter-btn.fb-zero:hover { opacity: .6; }
-/* [UX-012] Foco visivel para quem navega por teclado. */
+/* [UX-012] Visible focus for whoever navigates by keyboard. */
 [role="button"]:focus-visible { outline: 2px solid var(--cyn); outline-offset: 2px; }
 """
 
@@ -887,9 +869,9 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
 # ------------------------------------------------------------------------------
 JS_BLOCK = r"""
 
-// [F-220] Recolhe o inventario (System, Storage, Network) e devolve a altura
-// para a arvore de processos. O estado fica no navegador: quem trabalha com a
-// arvore nao quer recolher o bloco a cada laudo que abre.
+// [F-220] Collapses the inventory (System, Storage, Network) and gives the height back to the
+// process tree. The state stays in the browser: whoever works with the tree does not want to
+// collapse the block for each report they open.
 function alternarInventario(){
     var bloco = document.getElementById('bloco-inventario');
     var seta = document.getElementById('inv-seta');
@@ -902,8 +884,8 @@ function alternarInventario(){
     try { localStorage.setItem('si_inv_oculto', oculto ? '1' : '0'); } catch (e) {}
 }
 (function(){
-    // [UX-017] Recolhido por padrao: o inventario quase nao muda durante a
-    // analise e tomava ~30% da altura. So abre sozinho quem pediu antes.
+    // [UX-017] Collapsed by default: the inventory hardly changes during the analysis and took ~30%
+    // of the height. It only opens by itself for whoever asked before.
     function restaurar(){
         var guardado = null;
         try { guardado = localStorage.getItem('si_inv_oculto'); } catch (e) {}
@@ -918,12 +900,12 @@ function alternarInventario(){
         expandedPids: new Set(),
         detailsOpenPids: new Set(),
         currentFilter: "",
-        // Filtro exato por badge (data-filter) e ordenacao ativa, separados da
-        // busca textual livre (AUD-034).
+        // Exact filter by badge (data-filter) and active sorting, separate from the free text
+        // search (AUD-034).
         badgeFilter: "",
         sortMetric: null,
-        // Ordem original da arvore, guardada antes da primeira reordenacao para
-        // que o botao de reset devolva a hierarquia pai-filho sem recarregar.
+        // Original order of the tree, kept before the first reordering so the reset button gives
+        // back the parent-child hierarchy without reloading.
         originalOrder: null
     };
 
@@ -952,7 +934,7 @@ function alternarInventario(){
                 if(det) det.classList.remove('show');
             }
         });
-        // [AUD-068] Expandir ou recolher muda o que esta na tela.
+        // [AUD-068] Expanding or collapsing changes what is on screen.
         atualizarContagem();
     }
 
@@ -966,10 +948,9 @@ function alternarInventario(){
         }
     }
 
-    // [F-064] Detalhe sob demanda na tela reduzida: o servidor manda o HTML
-    // do detalhe quando a linha abre, e o relatorio da tela deixa de carregar
-    // megabytes de detalhe de processo de rotina. Falha vira texto na tela,
-    // nunca um painel vazio.
+    // [F-064] Detail on demand on the reduced screen: the server sends the detail HTML when the row
+    // opens, and the screen report no longer loads megabytes of routine process detail. A failure
+    // becomes text on screen, never an empty panel.
     function carregarDetalhe(el, pid) {
         var caixa = el.querySelector('.det-sob-demanda');
         if (!caixa || !window.SI_DETALHE_URL || caixa.dataset.estado) { return; }
@@ -994,7 +975,7 @@ function alternarInventario(){
     }
 
     function restoreTreeState() {
-        // Re-open branches. Copia antes de iterar: toggleBranch mexe no Set.
+        // Re-open branches. Copy before iterating: toggleBranch changes the Set.
         Array.from(state.expandedPids).forEach(pid => {
             var btn = document.getElementById('b-'+pid);
             if(btn && btn.innerText === '+') toggleBranch(pid);
@@ -1002,30 +983,29 @@ function alternarInventario(){
     }
 
     // --- FILTERING ---
-    // [AUD-034 / UX-002] Uma vista so, calculada a partir do estado inteiro:
-    // busca textual livre (state.currentFilter), filtro exato por badge
-    // (state.badgeFilter, pelo data-filter) e ordenacao ativa
-    // (state.sortMetric). Antes cada funcao mexia nas linhas por conta propria:
-    // filtrar depois de ordenar devolvia a arvore escondida na ordem errada, e
-    // ordenar com filtro ligado mostrava tudo de novo.
+    // [AUD-034 / UX-002] A single view, computed from the whole state: free text search
+    // (state.currentFilter), exact filter by badge (state.badgeFilter, through data-filter) and
+    // active sorting (state.sortMetric). Before, each function changed the rows on its own:
+    // filtering after sorting returned the hidden tree in the wrong order, and sorting with a
+    // filter on showed everything again.
     function filterTable() {
         var caixaBusca = document.getElementById("search");
         state.currentFilter = caixaBusca ? caixaBusca.value.toUpperCase() : "";
-        // [F-244] aplicarVista conta o que casou (casaram) e chama
-        // avisaFiltroVazio( ) quando o resultado e zero.
+        // [F-244] aplicarVista counts what matched (casaram) and calls avisaFiltroVazio( ) when the
+        // result is zero.
         var casaram = aplicarVista();
         return casaram;
     }
 
-    // [UX-010] Busca com atraso curto: no laudo de 10 MB cada tecla refazia a
-    // varredura de milhares de linhas.
+    // [UX-010] Search with a short delay: on the 10 MB report each key redid the scan of thousands
+    // of rows.
     function filtrarComAtraso() {
         clearTimeout(window.__siBuscaTimer);
         window.__siBuscaTimer = setTimeout(filterTable, 180);
     }
 
-    // Texto pesquisavel da linha, calculado uma vez (UX-010). Inclui o texto
-    // oculto dos badges e o data-filter de cada um.
+    // Searchable text of the row, computed once (UX-010). It includes the hidden text of the badges
+    // and the data-filter of each one.
     function textoDaLinha(r) {
         if (r._siTxt === undefined) {
             var txt = (r.textContent || '').toUpperCase();
@@ -1057,7 +1037,7 @@ function alternarInventario(){
                 if (ok) { r.style.display = ""; r.classList.remove('hidden'); casaram++; }
                 else { r.style.display = "none"; }
             } else if (state.sortMetric) {
-                // Vista ordenada: lista plana, sem hierarquia.
+                // Sorted view: flat list, without hierarchy.
                 r.style.display = ""; r.classList.remove('hidden');
                 if (btn) { btn.innerText = '•'; btn.classList.add('disabled'); }
             } else {
@@ -1079,7 +1059,7 @@ function alternarInventario(){
         return casaram;
     }
 
-    // "Exibindo X de Y processos" junto da busca (UX-006).
+    // "Exibindo X de Y processos" next to the search (UX-006).
     function atualizarContagem() {
         var caixa = document.getElementById('contagem-processos');
         if (!caixa) { return; }
@@ -1095,7 +1075,7 @@ function alternarInventario(){
         caixa.textContent = 'Exibindo ' + visiveis + ' de ' + linhas.length + ' processos' + modo;
     }
 
-    // Pilula fixa do filtro de badge ativo, com o X para limpar.
+    // Fixed pill of the active badge filter, with the X to clear it.
     function atualizarPilula() {
         var p = document.getElementById('pilula-filtro');
         if (!p) { return; }
@@ -1105,16 +1085,15 @@ function alternarInventario(){
         p.style.display = 'inline-block';
     }
 
-    // [F-244] Filtro sem resultado precisa DIZER que nao ha resultado.
+    // [F-244] A filter without results must SAY there is no result.
     //
-    // Sem isto, a arvore apenas esvazia, e da tela e impossivel distinguir
-    // "nenhum processo tem este sinal nesta captura" de "o filtro quebrou".
-    // Foi exatamente essa ambiguidade que levou o filtro KEXEC_LOAD a ser
-    // reportado como defeito quando ele estava correto: nao havia processo
-    // com o sinal, e a tela nao disse.
+    // Without this, the tree just empties, and from the screen it is impossible to tell "no process
+    // has this signal in this capture" from "the filter broke". That exact ambiguity led the
+    // KEXEC_LOAD filter to be reported as a defect when it was correct: there was no process with
+    // the signal, and the screen did not say so.
     //
-    // O aviso NAO e passageiro. Ele descreve o estado atual da tela, entao
-    // fica ate o filtro mudar.
+    // The notice is NOT passing. It describes the current state of the screen, so it stays until
+    // the filter changes.
     function avisaFiltroVazio(termo, casaram, filtrando) {
         var caixa = document.getElementById('filtro-vazio');
         if (!caixa) { return; }
@@ -1131,16 +1110,15 @@ function alternarInventario(){
             '<span class="fv-dica">Isto e uma resposta, e nao uma falha: o sinal ' +
             'procurado nao esta presente nesta captura. Use CLEAR para voltar a ' +
             'arvore inteira.</span>';
-        // O termo vem da caixa de busca, ou seja, de quem opera. Entra como
-        // TEXTO, nunca concatenado em HTML.
+        // The term comes from the search box, that is, from the operator. It goes in as TEXT, never
+        // concatenated into HTML.
         caixa.querySelector('.fv-termo').textContent = termo;
         caixa.style.display = 'block';
     }
 
-    // Filtro EXATO por badge (data-filter), separado da busca textual: clicar
-    // no icone de SSH nao deve casar um processo cujo comando contem "ssh".
-    // setFilter('') limpa os dois (botao CLEAR e pivo). Clicar de novo no
-    // badge ativo desliga o filtro dele.
+    // EXACT filter by badge (data-filter), separate from the text search: clicking the SSH icon
+    // must not match a process whose command contains "ssh". setFilter('') clears both (CLEAR
+    // button and pivot). Clicking the active badge again turns its filter off.
     function setFilter(val, el) {
         if (!val) {
             state.badgeFilter = "";
@@ -1159,17 +1137,17 @@ function alternarInventario(){
         aplicarVista();
     }
 
-    // [AUD-068] A pilula remove so o filtro de badge; a busca digitada fica.
+    // [AUD-068] The pill removes only the badge filter; the typed search stays.
     function limparBadge() {
         state.badgeFilter = "";
         document.querySelectorAll(".filter-btn").forEach(function(b){ b.classList.remove("active"); });
         aplicarVista();
     }
 
-    // Conta, na carga, quantos processos tem cada badge e escreve no proprio
-    // botao; badge sem processo fica atenuado (UX-006). Clicar num atenuado
-    // continua valendo: a tela responde que nao ha processo com o sinal.
-    // [AUD-068] Uma passada pelas linhas, e nao uma por botao.
+    // Counts, at load, how many processes have each badge and writes it on the button itself; a
+    // badge without processes is dimmed (UX-006). Clicking a dimmed one still works: the screen
+    // answers there is no process with the signal.
+    // [AUD-068] One pass over the rows, and not one per button.
     function contarBadges() {
         var contagem = {};
         document.querySelectorAll('.proc-row').forEach(function (r) {
@@ -1196,8 +1174,8 @@ function alternarInventario(){
         document.addEventListener('DOMContentLoaded', contarBadges);
     } else { contarBadges(); }
 
-    // [AUD-069] O CSS de impressao nao abre <details>: o conteudo de um bloco
-    // recolhido nao e desenhado. Abre na impressao e devolve o estado depois.
+    // [AUD-069] The print CSS does not open <details>: the content of a collapsed block is not
+    // drawn. It opens for printing and restores the state afterwards.
     var detalhesAbertosNaImpressao = [];
     window.addEventListener('beforeprint', function () {
         detalhesAbertosNaImpressao = [];
@@ -1224,11 +1202,11 @@ function alternarInventario(){
     }
 
     function resetTree() {
-        // Devolve a arvore ao estado inicial SEM recarregar a pagina.
+        // Returns the tree to the initial state WITHOUT reloading the page.
         //
-        // Antes isto era um location.reload(): alem de reprocessar um relatorio
-        // que passa de 10MB, o recarregamento voltava para a aba padrao, de modo
-        // que quem pedia "resetar a arvore" era jogado para fora dela.
+        // This used to be a location.reload(): besides reprocessing a report of more than 10MB, the
+        // reload went back to the default tab, so whoever asked to "reset the tree" was thrown out
+        // of it.
         var tbody = document.querySelector(".table-container tbody");
         if (tbody && state.originalOrder) {
             state.originalOrder.forEach(function (n) { tbody.appendChild(n); });
@@ -1260,8 +1238,7 @@ function alternarInventario(){
         document.querySelectorAll(".btn-act").forEach(function (b) {
             b.classList.remove("sort-active");
         });
-        // [AUD-034] O aviso de filtro vazio descrevia um filtro que o reset
-        // acabou de tirar.
+        // [AUD-034] The empty filter notice described a filter the reset had just removed.
         avisaFiltroVazio("", 0, false);
         atualizarPilula();
         atualizarContagem();
@@ -1271,8 +1248,8 @@ function alternarInventario(){
         var tbody = document.querySelector(".table-container tbody");
         if (!tbody) return;
         var rows = Array.from(tbody.querySelectorAll(".proc-row"));
-        // A ordem hierarquica so existe no DOM inicial: se for perdida sem
-        // copia, a unica forma de recupera-la seria recarregar a pagina.
+        // The hierarchical order only exists in the initial DOM: if it is lost without a copy, the
+        // only way to recover it would be reloading the page.
         if (state.originalOrder === null) {
             state.originalOrder = Array.from(tbody.children);
         }
@@ -1286,8 +1263,8 @@ function alternarInventario(){
         // [UI] Highlight the active sort badge (independent from the filter highlight)
         document.querySelectorAll(".btn-act").forEach(function(b){ b.classList.remove("sort-active"); });
         if (el) el.classList.add("sort-active");
-        // [AUD-034] Ordenar com filtro ligado mantem o filtro: a vista e
-        // recalculada a partir do estado inteiro.
+        // [AUD-034] Sorting with a filter on keeps the filter: the view is recomputed from the
+        // whole state.
         aplicarVista();
     }
 
@@ -1295,8 +1272,8 @@ function alternarInventario(){
     function printStorage() {
         var content = document.getElementById('storage-card').innerHTML;
         var win = window.open('', '', 'height=600,width=800');
-        // Bloqueador de janela devolve null: sem esta guarda o clique dava erro
-        // de script e nada acontecia, sem aviso (UX-004).
+        // A popup blocker returns null: without this guard the click raised a script error and
+        // nothing happened, without notice (UX-004).
         if (!win) {
             alert('O navegador bloqueou a janela de impressao. Permita janelas '
                   + 'para esta pagina e tente de novo.');
@@ -1319,14 +1296,14 @@ function alternarInventario(){
     }
 
     // --- TABS ---
-    // Alterna os paineis por data-panel. A arvore de processos e seus controles
-    // sao preservados integralmente: apenas mudam de visibilidade.
+    // Switches the panels by data-panel. The process tree and its controls are kept whole: only
+    // their visibility changes.
     function showTab(name, el) {
         var panels = document.querySelectorAll('[data-panel]');
         for (var i = 0; i < panels.length; i++) {
             var p = panels[i];
-            // Alterna pela classe: mexer em style.display apagaria o display
-            // inline original (o cabecalho da tabela e flex) e quebraria o layout.
+            // Switches by class: touching style.display would erase the original inline display
+            // (the table header is flex) and break the layout.
             if (p.getAttribute('data-panel') === name) {
                 p.classList.remove('panel-hidden');
             } else {
@@ -1340,8 +1317,8 @@ function alternarInventario(){
         if (el) { el.classList.add('tab-active'); }
     }
 
-    // [C-151] Filtros rapidos da aba de vulnerabilidades: cada caixa marcada
-    // esconde as linhas que nao tem a marca (KEV, em uso, escutando na rede).
+    // [C-151] Quick filters of the vulnerabilities tab: each checked box hides the rows without the
+    // mark (KEV, in use, listening on the network).
     function filtraVulnerabilidades() {
         var marcados = [];
         document.querySelectorAll('[data-vuln-filtro]').forEach(function (c) {
@@ -1355,14 +1332,14 @@ function alternarInventario(){
         });
     }
 
-    // Expande/recolhe a evidencia de um achado.
+    // Expands/collapses the evidence of a finding.
     function toggleFinding(idx) {
         var d = document.getElementById('fnd-' + idx);
         if (!d) { return; }
         d.style.display = (d.style.display === 'block') ? 'none' : 'block';
     }
 
-    // Aviso curto no topo da tela, para o pivo nunca falhar em silencio.
+    // Short notice at the top of the screen, so the pivot never fails silently.
     function avisaPivo(texto) {
         var caixa = document.getElementById('aviso-pivo');
         if (!caixa) {
@@ -1379,12 +1356,12 @@ function alternarInventario(){
         }, 9000);
     }
 
-    // Entrada vinda de FORA do laudo: a linha do tempo do servidor aponta um
-    // processo com /agent/<uuid>#pid=1234. Sem isto, cruzar o evento com a
-    // arvore era copiar um PID a mao e procurar na lista.
+    // Entry coming from OUTSIDE the report: the server timeline points to a process with
+    // /agent/<uuid>#pid=1234. Without this, crossing the event with the tree meant copying a PID by
+    // hand and searching the list.
     window.addEventListener('load', function () {
-        // [UX-023] #cve=CVE-AAAA-NNNN, vindo da pagina de pacotes: abre a aba
-        // Vulnerabilidades e destaca a linha.
+        // [UX-023] #cve=CVE-AAAA-NNNN, coming from the packages page: opens the Vulnerabilities tab
+        // and highlights the row.
         var c = /(?:^|[#&])cve=(CVE-\d{4}-\d+)/.exec(window.location.hash || '');
         if (c) {
             setTimeout(function () { pivotToCve(c[1]); }, 80);
@@ -1392,16 +1369,16 @@ function alternarInventario(){
         }
         var m = /(?:^|[#&])pid=(\d+)/.exec(window.location.hash || '');
         if (!m) { return; }
-        // Espera a arvore terminar de montar antes de pivotar.
+        // Waits for the tree to finish building before pivoting.
         setTimeout(function () { pivotToProcess(m[1]); }, 80);
     });
 
-    // Pivo: leva da aba Findings ate o processo que executa o caminho
-    // denunciado pelo achado, revelando toda a cadeia de ancestrais.
-    // Pai EXIBIDO de uma linha: o data-ppid, ou, quando o pai verdadeiro nao
-    // esta na captura (orfao adotado e mostrado sob o PID 1), a classe c-<pai>
-    // que a arvore usa para agrupar. Ate 2026-11-23 a subida parava no orfao e
-    // o ramo do PID 1 nao abria: o pivo rolava ate uma linha escondida.
+    // Pivot: goes from the Findings tab to the process that runs the path reported by the finding,
+    // revealing the whole ancestor chain.
+    // DISPLAYED parent of a row: the data-ppid, or, when the true parent is not in the capture
+    // (orphan adopted and shown under PID 1), the c-<parent> class the tree uses for grouping.
+    // Until 2026-11-23 the walk up stopped at the orphan and the PID 1 branch did not open: the
+    // pivot scrolled to a hidden row.
     function paiExibido(linha) {
         var ppid = linha.getAttribute('data-ppid');
         if (ppid && ppid !== '0'
@@ -1436,8 +1413,8 @@ function alternarInventario(){
 
     function pivotToProcess(pidList) {
         var pids = String(pidList).split(',');
-        // [AUD-097] O alvo e o primeiro PID da lista que esta nesta captura;
-        // antes era sempre o primeiro, e o pivo desistia se ele tivesse saido.
+        // [AUD-097] The target is the first PID of the list that is in this capture; before it was
+        // always the first, and the pivot gave up if it had exited.
         var targetPid = pids[0];
         for (var a = 0; a < pids.length; a++) {
             if (document.querySelector('tr[data-pid="' + pids[a] + '"]')) {
@@ -1446,49 +1423,45 @@ function alternarInventario(){
             }
         }
 
-        // 1. Vai para a aba Processes.
+        // 1. Goes to the Processes tab.
         showTab('processes', document.querySelector('.tab[data-tab="processes"]'));
 
-        // 2. Limpa qualquer filtro ativo ANTES de expandir. Com filtro ligado a
-        //    arvore desabilita os botoes de ramo e esconde o que nao casa, entao
-        //    o alvo poderia ficar invisivel e os controles travados.
+        // 2. Clears any active filter BEFORE expanding. With a filter on, the tree disables the
+        // branch buttons and hides what does not match, so the target could stay invisible and the
+        // controls locked.
         setFilter('');
 
         var row = document.querySelector('tr[data-pid="' + targetPid + '"]');
         if (!row) {
-            // O processo NAO esta nesta captura. Sair em silencio faria a tela
-            // parecer quebrada, e pior: quem veio da linha do tempo concluiria
-            // que o pivo nao funciona, quando a resposta correta e que aquele
-            // processo ja nao existia quando esta captura foi feita, o que e
-            // informacao, e nao falha.
+            // The process is NOT in this capture. Exiting silently would make the screen look
+            // broken, and worse: whoever came from the timeline would conclude the pivot does not
+            // work, when the correct answer is that the process no longer existed when this capture
+            // was taken, which is information, and not a failure.
             avisaPivo('Processo ' + targetPid + ' nao esta nesta captura. Ele '
                       + 'pode ter terminado antes dela: procure-o no historico '
                       + 'de capturas deste agente.');
             return;
         }
 
-        // 3 e 4. Expande os ancestrais do alvo E dos demais PIDs relacionados
-        //    (ate 2026-11-23 so o primeiro), da raiz para baixo, com a funcao da
-        //    PROPRIA arvore, para o estado (+/- e state.expandedPids) continuar
-        //    coerente depois do pivo.
+        // 3 and 4. Expands the ancestors of the target AND of the other related PIDs (until
+        // 2026-11-23 only the first), from the root down, with the OWN function of the tree, so the
+        // state (+/- and state.expandedPids) stays coherent after the pivot.
         for (var q = 0; q < pids.length; q++) {
             var alvoRow = document.querySelector('tr[data-pid="' + pids[q] + '"]');
             if (alvoRow) { expandeAncestrais(alvoRow); }
         }
 
-        // 5. Rola descontando o cabecalho fixo; sem isso a linha para embaixo
-        //    dele e parece que o pivo nao chegou a lugar nenhum.
-        // Quem rola e a CAIXA da arvore, nao a janela: desde que a pagina passou
-        // a ocupar exatamente a altura do viewport, `window.scrollTo` nao move
-        // nada visivel -- e, pior, movia a viewport para dentro de area vazia,
-        // deixando a tela EM BRANCO (medido: scrollY 1844). `scrollIntoView`
-        // acha sozinho o ancestral rolavel, e `block:'center'` ja resolve o
-        // cabecalho grudado.
-        // Rola a CAIXA diretamente, com a conta feita a mao. `scrollIntoView`
-        // resolve o alvo, mas rola tambem os ancestrais -- inclusive a janela,
-        // que `overflow:hidden` esconde mas nao impede de mover por script.
-        // Medido: a janela deslocava 166px e levava o cabecalho para fora da
-        // vista. Mexendo so no scrollTop da caixa, nada mais se move.
+        // 5. Scrolls discounting the fixed header; without it the row stops under it and it looks
+        // like the pivot got nowhere.
+        // What scrolls is the tree BOX, not the window: since the page started taking exactly the
+        // viewport height, `window.scrollTo` moves nothing visible, and, worse, it moved the
+        // viewport into an empty area, leaving the screen BLANK (measured: scrollY 1844).
+        // `scrollIntoView` finds the scrollable ancestor by itself, and `block:'center'` already
+        // handles the sticky header.
+        // Scrolls the BOX directly, with the computation done by hand. `scrollIntoView` resolves
+        // the target, but also scrolls the ancestors, including the window, which `overflow:hidden`
+        // hides but does not prevent from moving by script. Measured: the window shifted 166px and
+        // took the header out of view. Touching only the box scrollTop, nothing else moves.
         var caixa = row.closest('.tabela-rolagem');
         if (caixa) {
             caixa.scrollTop = Math.max(0, row.offsetTop
@@ -1497,7 +1470,7 @@ function alternarInventario(){
             row.scrollIntoView({block: 'center'});
         }
 
-        // 6. Destaca o alvo e os demais processos correlacionados.
+        // 6. Highlights the target and the other correlated processes.
         document.querySelectorAll('.pivot-target').forEach(function (e) {
             e.classList.remove('pivot-target');
         });
@@ -1509,9 +1482,9 @@ function alternarInventario(){
         }
     }
 
-    // [UX-015] Pilula fixa do filtro ativo na aba Findings e aviso quando o
-    // filtro nao deixa nenhum achado. O aviso superior (avisaPivo) some em
-    // segundos; a pilula fica enquanto o filtro valer.
+    // [UX-015] Fixed pill of the active filter in the Findings tab and a notice when the filter
+    // leaves no finding. The top notice (avisaPivo) goes away in seconds; the pill stays while the
+    // filter applies.
     function marcaFiltroFindings(rotulo, visiveis) {
         var p = document.getElementById('fnd-filtro-ativo');
         var v = document.getElementById('fnd-vazio');
@@ -1531,7 +1504,7 @@ function alternarInventario(){
         }
     }
 
-    // Filtra a lista de achados por severidade ('' mostra todos).
+    // Filters the findings list by severity ('' shows all).
     function filterFindings(sev) {
         var items = document.querySelectorAll('.fnd-item');
         var visiveis = 0;
@@ -1547,9 +1520,9 @@ function alternarInventario(){
         marcaFiltroFindings(sev ? ('Severidade: ' + sev) : '', visiveis);
     }
 
-    // Acoplamento entre abas (contrato D-022): do achado para a tecnica na aba
-    // ATT&CK, com a tecnica destacada, e da tecnica de volta para os achados que
-    // a citam. Sem isto o "?" nao bastava e as abas ficavam soltas.
+    // Coupling between tabs (contract D-022): from the finding to the technique in the ATT&CK tab,
+    // with the technique highlighted, and from the technique back to the findings that cite it.
+    // Without this the "?" was not enough and the tabs were loose.
     function pivotToAttack(tid) {
         showTab('attack', document.querySelector('.tab[data-tab="attack"]'));
         var el = document.getElementById('atk-' + tid);
@@ -1573,7 +1546,7 @@ function alternarInventario(){
             items[i].style.display = match ? '' : 'none';
             if (match) { achou = true; visiveis++; }
         }
-        // [AUD-068] O chip de severidade marcado antes deixa de valer.
+        // [AUD-068] The severity chip marked before stops applying.
         var chips = document.querySelectorAll('.fnd-chip');
         for (var k = 0; k < chips.length; k++) { chips[k].style.background = ''; }
         marcaFiltroFindings('Tecnica: ' + tid, visiveis);
@@ -1583,9 +1556,9 @@ function alternarInventario(){
         }
     }
 
-    // [F-428] Do achado ao item ligado em cada aba, e de volta. A ligacao e
-    // pela chave que o item carrega: PID (processos e vulnerabilidades) e
-    // tecnica (controles e ATT&CK). Sem item ligado, a tela diz isso.
+    // [F-428] From the finding to the linked item in each tab, and back. The link is by the key the
+    // item carries: PID (processes and vulnerabilities) and technique (controls and ATT&CK).
+    // Without a linked item, the screen says so.
     function _conjuntoDePids(lista) {
         var conj = {};
         String(lista || '').split(',').forEach(function (p) { if (p) { conj[p] = 1; } });
@@ -1612,8 +1585,8 @@ function alternarInventario(){
                       + 'deste achado (PID ' + pidList + ').');
             return;
         }
-        // [UX-025] Linha dentro de bloco recolhido ("A conferir"): abre os
-        // blocos acima dela, como o pivotToCve ja faz.
+        // [UX-025] A row inside a collapsed block ("A conferir"): opens the blocks above it, as
+        // pivotToCve already does.
         for (var j = 0; j < linhas.length; j++) {
             if (!linhas[j].classList.contains('vuln-destaque')) { continue; }
             var bl = linhas[j].closest('details');
@@ -1636,8 +1609,8 @@ function alternarInventario(){
             avisaPivo('A ' + cve + ' nao tem linha na aba Vulnerabilidades desta captura.');
             return;
         }
-        // [AUD-107] A linha de uma CVE "conferir" fica no bloco recolhido "A
-        // conferir": abre os blocos em volta e diz onde ela esta.
+        // [AUD-107] The row of a "conferir" CVE sits in the collapsed "A conferir" block: opens the
+        // surrounding blocks and says where it is.
         var bloco = achou.closest('details'), dentro = !!bloco;
         while (bloco) {
             bloco.open = true;
@@ -1664,7 +1637,7 @@ function alternarInventario(){
         el.open = true;                  // [UX-021] cartao recolhido abre no salto
         el.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
-    // [UX-021] Abre ou recolhe todos os cartoes da aba Controles e Resposta.
+    // [UX-021] Opens or collapses all the cards of the Controls and Response tab.
     function abreCartoesDeControle(abrir) {
         document.querySelectorAll('details.ctl-card').forEach(function (d) {
             d.open = !!abrir;
@@ -1688,9 +1661,9 @@ function alternarInventario(){
                               + pidList + ').'));
     }
 
-    // [F-426] Explicacao dos sinais sem disparo: o texto vem uma vez em
-    // window.SI_SINAIS e entra na linha quando o bloco abre ou antes de
-    // imprimir (com o bloco fechado, nada precisa estar no documento).
+    // [F-426] Explanation of the signals without a hit: the text comes once in window.SI_SINAIS and
+    // goes into the row when the block opens or before printing (with the block closed, nothing
+    // needs to be in the document).
     function preencheSinais(raiz) {
         var dic = window.SI_SINAIS || {};
         (raiz || document).querySelectorAll('[data-sig]').forEach(function (el) {
@@ -1711,9 +1684,9 @@ function alternarInventario(){
     }, true);
     window.addEventListener('beforeprint', function () { preencheSinais(document); });
 
-    // [UX-012, F-063] Teclado: os controles do laudo sao <span> com onclick.
-    // Ganham foco (tabindex), papel de botao e ativacao por Enter e Espaco,
-    // sem trocar a marcacao que os testes e o CSS usam.
+    // [UX-012, F-063] Keyboard: the report controls are <span> with onclick. They get focus
+    // (tabindex), a button role and activation by Enter and Space, without changing the markup the
+    // tests and the CSS use.
     var SELETOR_CONTROLES = '.tab, .filter-btn, .btn-act, .btn-clear, .fnd-chip, '
         + '.fnd-pivot, .fnd-ir, .fnd-tech, .atk-back, .legend-icon, .legend-close, .rg-step, '
         + '.exp, .btn-fechar-det, .inv-toggle, .pilula-filtro, .fnd-filtro-ativo, '
@@ -1735,15 +1708,13 @@ function alternarInventario(){
         document.addEventListener('DOMContentLoaded', prepararTeclado);
     } else { prepararTeclado(); }
 
-    // --- LEGENDAS DE AJUDA (score / badges) ---
-    // [FIX] Eram :hover puro: em monitor pequeno o popup nasce perto do
-    // icone "?" (que fica la embaixo, na barra de filtros ja rolada) e
-    // estoura o rodape da tela. Rolar ATE o popup tira o mouse da area de
-    // hover, e ele fecha antes de dar para ler o resto -- o analista nunca
-    // via a segunda metade da lista. Clique fixa o popup ABERTO (nao
-    // depende do mouse continuar sobre nada) e centralizado na tela (nao
-    // depende de onde o botao esta na pagina), entao o scroll interno
-    // sempre fica alcancavel em qualquer resolucao.
+    // --- HELP LEGENDS (score / badges) ---
+    // [FIX] They were pure :hover: on a small monitor the popup is born near the "?" icon (which
+    // sits down in the already scrolled filter bar) and overflows the screen bottom. Scrolling TO
+    // the popup takes the mouse out of the hover area, and it closes before the rest can be read:
+    // the analyst never saw the second half of the list. A click pins the popup OPEN (it does not
+    // depend on the mouse staying over anything) and centered on the screen (it does not depend on
+    // where the button is on the page), so the inner scroll is always reachable at any resolution.
     function toggleLegend(el) {
         var wrapper = el.closest('.score-legend-wrapper');
         if (!wrapper) return;
@@ -1961,25 +1932,23 @@ _JS_COLUNAS_CORE = r"""
 (function(){
   function ligar(grip){
     var alvo = grip.parentElement;
-    // Duas telas, dois jeitos de guardar a largura, um mecanismo so:
-    //  - Manager: tabela de verdade, a largura vai no proprio <th>;
-    //  - laudo: cabecalho em divs e corpo em <table>, com as larguras vindas de
-    //    variaveis CSS. Ali o arraste altera a VARIAVEL, e as duas pontas se
-    //    movem juntas. Escrever dois arrastes diferentes recriaria a
-    //    divergencia que as variaveis acabaram de eliminar.
-    // O nome da variavel podia vir na propria alca (Manager) ou no elemento que
-    // a contem (laudo), pelo atributo data-col. Desde 2026-10-09 o arraste o
-    // le do <colgroup> (ver variavelDa): o data-col continua no HTML como
-    // rotulo legivel da ligacao, mas nao e mais ele que decide.
-    // Nota: hoje as duas telas usam <table> com colgroup e variaveis; o texto
-    // acima sobre "cabecalho em divs" e "largura no proprio <th>" descreve o
-    // desenho anterior.
+    // Two screens, two ways of storing the width, a single mechanism:
+    // - Manager: an actual table, the width goes on the <th> itself;
+    // - report: header in divs and body in <table>, with the widths coming from CSS variables.
+    // There dragging changes the VARIABLE, and both ends move together. Writing two different drags
+    // would recreate the divergence the variables had just removed.
+    // The variable name could come on the handle itself (Manager) or on the element containing it
+    // (report), through the data-col attribute. Since 2026-10-09 the drag reads it from the
+    // <colgroup> (see variavelDa): data-col stays in the HTML as a readable label of the link, but
+    // it is no longer what decides.
+    // Note: today both screens use <table> with colgroup and variables; the text above about
+    // "header in divs" and "width on the <th> itself" describes the previous design.
     var iniX = 0, iniW = 0, arrastando = false;
     var ultima = null, ultimaIni = 0, folga = 0;
-    // Variavel de largura de cada coluna, lida do <colgroup>, que e a fonte
-    // unica das larguras nas duas telas. Nao serve ler so o data-col da alca:
-    // a ultima coluna da Manager (Action) nao tem alca, e e justamente ela que
-    // absorve a diferenca no arraste.
+    // Width variable of each column, read from the <colgroup>, which is the single source of the
+    // widths on both screens. Reading only the handle data-col is not enough: the last Manager
+    // column (Action) has no handle, and it is exactly the one that absorbs the difference while
+    // dragging.
     function variavelDa(cel){
       var tabela = cel.closest('table');
       var cols = tabela ? tabela.querySelectorAll('colgroup col') : [];
@@ -1987,8 +1956,8 @@ _JS_COLUNAS_CORE = r"""
       var m = cols[idx] ? /var\((--[\w-]+)\)/.exec(cols[idx].getAttribute('style') || '') : null;
       return m ? m[1] : null;
     }
-    // Grava a largura de UMA coluna: na variavel do colgroup quando existe,
-    // senao no proprio <th>.
+    // Writes the width of ONE column: in the colgroup variable when it exists, otherwise on the
+    // <th> itself.
     function gravar(cel, largura){
       var v = variavelDa(cel);
       if (v){
@@ -1999,27 +1968,25 @@ _JS_COLUNAS_CORE = r"""
     }
     grip.addEventListener('mousedown', function(e){
       arrastando = true; iniX = e.pageX; iniW = alvo.offsetWidth;
-      // Fixa a largura RENDERIZADA de todas as colunas antes do primeiro
-      // arraste, nas DUAS telas. A tabela ocupa a largura da caixa (F-230), e
-      // quando a soma declarada e menor que a caixa o navegador distribui a
-      // sobra entre as colunas. Medido em 2026-10-09 no laudo: variaveis
-      // somando 1670px numa caixa de 1887px, "Command Tree" declarada 540px e
-      // desenhada 610px. O arraste partia dos 610, gravava 611 na variavel, a
-      // tabela se redistribuia de novo e a coluna saltava para 662px, com a
-      // alca 51px a direita do cursor. Congelar o que esta na tela faz a soma
-      // declarada igualar a caixa, e o primeiro pixel deixa de redistribuir.
-      // Mede TODAS antes de gravar QUALQUER uma. Gravar uma coluna redistribui
-      // a tabela na hora, e a proxima leitura ja sai alterada: na primeira
-      // versao desta correcao, medida no Chrome, PID desenhada com 102px foi
-      // gravada como 83px e "Command Tree" saltou de 917px para 1097px no
-      // proprio clique.
+      // Pins the RENDERED width of all columns before the first drag, on BOTH screens. The table
+      // takes the box width (F-230), and when the declared sum is smaller than the box the browser
+      // spreads the leftover among the columns. Measured on 2026-10-09 in the report: variables
+      // adding up to 1670px in a 1887px box, "Command Tree" declared at 540px and drawn at 610px.
+      // The drag started from 610, wrote 611 in the variable, the table redistributed again and the
+      // column jumped to 662px, with the handle 51px to the right of the cursor. Freezing what is
+      // on screen makes the declared sum equal the box, and the first pixel no longer
+      // redistributes.
+      // Measures ALL before writing ANY. Writing one column redistributes the table right away, and
+      // the next read already comes out changed: in the first version of this fix, measured in
+      // Chrome, PID drawn at 102px was written as 83px and "Command Tree" jumped from 917px to
+      // 1097px on the click itself.
       var linha = alvo.parentElement;
       var medidas = [];
       for (var i = 0; i < linha.children.length; i++){
         medidas.push(linha.children[i].offsetWidth);
       }
-      // Quanto a tabela ja passa da caixa. Enquanto houver folga, encolher nao
-      // abre vao e nao precisa de compensacao; so o que passar dela sim.
+      // How much the table already goes past the box. While there is slack, shrinking opens no gap
+      // and needs no compensation; only what goes past it does.
       var tabela = alvo.closest('table'), pai = tabela ? tabela.parentElement : null;
       if (pai){
         var est = getComputedStyle(pai);
@@ -2032,9 +1999,8 @@ _JS_COLUNAS_CORE = r"""
       ultima = linha.children[linha.children.length - 1];
       ultimaIni = medidas[medidas.length - 1];
       document.body.style.userSelect = 'none';
-      // [UX-010] Os ouvintes do documento existem so durante o arraste: eram
-      // dois por alca, fixos, 24 na aba Processes, rodando a cada movimento
-      // do mouse na pagina inteira.
+      // [UX-010] The document listeners exist only during the drag: there used to be two per
+      // handle, fixed, 24 in the Processes tab, running at every mouse move on the whole page.
       document.addEventListener('mousemove', mover);
       document.addEventListener('mouseup', soltar);
       e.preventDefault();
@@ -2044,14 +2010,13 @@ _JS_COLUNAS_CORE = r"""
       var largura = iniW + (e.pageX - iniX);
       if (largura <= 40) return;
       if (alvo === ultima){
-        // Encolher a ultima alem da folga abriria um vao que o navegador
-        // redistribuiria de novo entre as outras.
+        // Shrinking the last one beyond the slack would open a gap the browser would redistribute
+        // again among the others.
         if (largura < ultimaIni - folga) largura = ultimaIni - folga;
       } else {
-        // Ao encolher uma coluna alem da folga, a ultima absorve so o que
-        // faltaria para a tabela ocupar a caixa, sem redistribuir: a coluna
-        // arrastada segue o cursor pixel a pixel. Ao crescer, a tabela cresce
-        // e a caixa rola.
+        // When a column shrinks beyond the slack, the last one absorbs only what the table would
+        // lack to fill the box, without redistributing: the dragged column follows the cursor pixel
+        // by pixel. When growing, the table grows and the box scrolls.
         gravar(ultima, ultimaIni + Math.max(0, iniW - largura - folga));
       }
       gravar(alvo, largura);

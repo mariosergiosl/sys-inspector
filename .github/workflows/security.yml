@@ -123,9 +123,9 @@ jobs:
               || { cat "$RUNNER_TEMP/si/server.log"; exit 1; }
       - name: ZAP baseline
         run: |
-          # O usuario do conteiner do ZAP grava o relatorio numa pasta so dele,
-          # sem abrir a escrita na copia do repositorio.
-          # -I: aviso vai para o relatorio; so FAIL reprova a esteira.
+          # The ZAP container user writes the report to a folder of its own,
+          # without opening write access to the repository copy.
+          # -I: warnings go to the report; only FAIL fails the pipeline.
           mkdir -p "$RUNNER_TEMP/zap" && chmod 777 "$RUNNER_TEMP/zap"
           docker run --rm --network host -v "$RUNNER_TEMP/zap:/zap/wrk:rw" -t \
               ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
