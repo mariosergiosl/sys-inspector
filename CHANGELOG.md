@@ -67,8 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changers. The interpreter check also uses the executable and the full
   command line. A restart queued with other commands runs after them. A local
   database that cannot be opened says whether the folder is read-only, and
-  restarts are spaced. Persistence finding titles follow the screen
-  language.
+  restarts are spaced. Persistence finding titles and descriptions, and the
+  recommendations of collectors, detections and correlations, follow the
+  screen language; the stored text does not change.
 - **Test scenario.** Ships with the agent and can be blocked per host
   (`daemon.allow_scenarios: false`), with the dashboard button disabled there.
   The scenario folder is created by `mktemp -d` (`0700`), the modules find it

@@ -298,6 +298,126 @@ ROTULOS_EM_INGLES = {
 }
 
 
+# [REV-043, REV-045] Finding texts the collectors store in English (persistence
+# descriptions, recommendations). The stored text does not change (CSV, JSON, API and
+# old captures): on the Portuguese screen they show in Portuguese, on the English one as
+# they are. With %s/%d they are templates; the values go in as they came, except the
+# reasons of MOTIVOS_EM_INGLES, which are fixed labels of the agent and not host data.
+FRASES_EM_INGLES = {
+    "Verify each listed library against the owning package; an unpackaged library here indicates compromise.":
+        "Conferir cada biblioteca listada contra o pacote dono; uma biblioteca sem pacote aqui indica "
+        "comprometimento.",
+    "Inspect the file before removing it. To delete, clear the attribute first ('chattr -i <path>'), then "
+    "remove. Investigate what created it and whether it is referenced by a persistence mechanism.":
+        "Inspecionar o arquivo antes de remov\u00ea-lo. Para apagar, retirar o atributo primeiro ('chattr -i "
+        "<caminho>') e depois remover. Investigar o que o criou e se ele \u00e9 referenciado por algum "
+        "mecanismo de persist\u00eancia.",
+    "Inspect the referenced binary and the unit origin.":
+        "Inspecionar o bin\u00e1rio referenciado e a origem da unit.",
+    "Verify the scheduled command and who installed it.":
+        "Conferir o comando agendado e quem o instalou.",
+    "Match each key against your inventory of authorized operators.":
+        "Conferir cada chave contra o invent\u00e1rio de operadores autorizados.",
+    "Check the owner and the content of each file, compare it with the package that should own it, and remove "
+    "the bit if nothing explains it.":
+        "Conferir o dono e o conte\u00fado de cada arquivo, comparar com o pacote que deveria ser dono dele e "
+        "retirar o bit se nada o explicar.",
+    "Treat the credential as exposed: rotate it and check where it was used after this moment.":
+        "Tratar a credencial como exposta: troc\u00e1-la e verificar onde foi usada depois deste momento.",
+    "Identify the remote end in the connections of the process and of its parent, and isolate the host before "
+    "ending the process.":
+        "Identificar a ponta remota nas conex\u00f5es do processo e do processo pai, e isolar o host antes de "
+        "encerrar o processo.",
+    "Find who copied the file (parent process, shell history, file times) and what the renamed copy is used "
+    "for.":
+        "Descobrir quem copiou o arquivo (processo pai, hist\u00f3rico do shell, hor\u00e1rios do arquivo) e "
+        "para que a c\u00f3pia renomeada \u00e9 usada.",
+    "A file in the account folder points to %s. The agent does not follow links in user folders.":
+        "Um arquivo na pasta da conta aponta para %s. O agente n\u00e3o segue links em pastas de "
+        "usu\u00e1rios.",
+    "/etc/ld.so.preload forces a shared library into every dynamically linked process. It is uncommon on clean "
+    "systems and is a classic userland rootkit technique.":
+        "O /etc/ld.so.preload for\u00e7a uma biblioteca compartilhada em todo processo ligado dinamicamente. "
+        "\u00c9 incomum em sistemas limpos e \u00e9 uma t\u00e9cnica cl\u00e1ssica de rootkit em espa\u00e7o "
+        "de usu\u00e1rio.",
+    "Authorized SSH keys for user '%s' flagged by: %s. Adding a key is the most common way to keep persistent "
+    "remote access.":
+        "Chaves SSH autorizadas do usu\u00e1rio '%s' sinalizadas por: %s. Acrescentar uma chave \u00e9 a forma "
+        "mais comum de manter acesso remoto persistente.",
+    "User '%s' accepts %d SSH key(s) for remote login. Confirm every key belongs to an authorized operator.":
+        "O usu\u00e1rio '%s' aceita %d chave(s) SSH para login remoto. Confirmar que cada chave pertence a um "
+        "operador autorizado.",
+    "sudo and doas rule files read in this capture.":
+        "Arquivos de regras do sudo e do doas lidos nesta captura.",
+    "sudo and doas rule files found; %d could not be read and were NOT checked.":
+        "Arquivos de regras do sudo e do doas encontrados; %d n\u00e3o puderam ser lidos e N\u00c3O foram "
+        "conferidos.",
+    "A shell startup file runs content from a world-writable directory at every login.":
+        "Um arquivo de inicializa\u00e7\u00e3o do shell executa, a cada login, conte\u00fado de um "
+        "diret\u00f3rio grav\u00e1vel por qualquer usu\u00e1rio.",
+    "Per-user and extra system shell startup files read.":
+        "Arquivos de inicializa\u00e7\u00e3o do shell por usu\u00e1rio e extras do sistema lidos.",
+    "A file under a world-writable directory carries the immutable or append-only attribute. It cannot be "
+    "removed, even by root, until the attribute is cleared, which is an anti-removal technique: the artifact "
+    "survives ordinary cleanup. Legitimate software does not mark files immutable under /tmp.":
+        "Um arquivo em diret\u00f3rio grav\u00e1vel por qualquer usu\u00e1rio tem o atributo imut\u00e1vel ou "
+        "de s\u00f3 acr\u00e9scimo. Ele n\u00e3o pode ser removido, nem pelo root, at\u00e9 o atributo ser "
+        "retirado, o que \u00e9 uma t\u00e9cnica contra remo\u00e7\u00e3o: o artefato sobrevive \u00e0 limpeza "
+        "comum. Software leg\u00edtimo n\u00e3o marca arquivos como imut\u00e1veis em /tmp.",
+    "Baseline count of systemd units outside package directories.":
+        "Contagem de refer\u00eancia das units do systemd fora dos diret\u00f3rios de pacotes.",
+    "Baseline count of cron/at entries found on the host.":
+        "Contagem de refer\u00eancia das entradas de cron/at encontradas no host.",
+    "A systemd service runs a binary from a world-writable or user-controlled directory, which is how malware "
+    "commonly survives reboot.":
+        "Um servi\u00e7o do systemd executa um bin\u00e1rio de diret\u00f3rio grav\u00e1vel por qualquer "
+        "usu\u00e1rio ou controlado por usu\u00e1rio, que \u00e9 como malware costuma sobreviver ao "
+        "rein\u00edcio.",
+    "A cron/at entry executes a binary from a user-writable directory, a common way to re-establish access on "
+    "a schedule.":
+        "Uma entrada de cron/at executa um bin\u00e1rio de diret\u00f3rio grav\u00e1vel por usu\u00e1rio, "
+        "forma comum de restabelecer acesso por agendamento.",
+    "A boot or login script executes content from a user-writable directory.":
+        "Um script de boot ou de login executa conte\u00fado de diret\u00f3rio grav\u00e1vel por usu\u00e1rio.",
+    "Kernel module autoload config flagged by: %s. A malicious module loaded at boot yields kernel-level "
+    "persistence.":
+        "Configura\u00e7\u00e3o de carga autom\u00e1tica de m\u00f3dulo do kernel sinalizada por: %s. Um "
+        "m\u00f3dulo malicioso carregado no boot d\u00e1 persist\u00eancia no n\u00edvel do kernel.",
+    "A PAM stack loads a module from a user-writable location, which can capture credentials or grant "
+    "unauthorized access.":
+        "Uma pilha do PAM carrega um m\u00f3dulo de local grav\u00e1vel por usu\u00e1rio, o que pode capturar "
+        "credenciais ou conceder acesso n\u00e3o autorizado.",
+    "A privilege rule lets a user run, as root, a program stored in a world-writable directory: whoever writes "
+    "there becomes root.":
+        "Uma regra de privil\u00e9gio deixa um usu\u00e1rio executar como root um programa guardado em "
+        "diret\u00f3rio grav\u00e1vel por qualquer usu\u00e1rio: quem escreve ali vira root.",
+    "These rules grant root without a password for any command. Common for service and lab accounts, and also "
+    "the shortest path to privilege for anyone holding those accounts.":
+        "Estas regras concedem root sem senha para qualquer comando. Comum em contas de servi\u00e7o e de "
+        "laborat\u00f3rio, e tamb\u00e9m o caminho mais curto para o privil\u00e9gio de quem tem essas contas.",
+    "Flagged by: %s.":
+        "Sinalizado por: %s.",
+    "Startup script flagged by: %s.":
+        "Script de inicializa\u00e7\u00e3o sinalizado por: %s.",
+    "A udev rule runs a program on device events, which can be abused as a persistence trigger.":
+        "Uma regra do udev executa um programa em eventos de dispositivo, o que pode ser usado como gatilho de "
+        "persist\u00eancia.",
+    "PAM config flagged by: %s.":
+        "Configura\u00e7\u00e3o do PAM sinalizada por: %s.",
+    "Local systemd unit flagged by: %s.":
+        "Unit local do systemd sinalizada por: %s.",
+    "Cron/at entry flagged by: %s.":
+        "Entrada de cron/at sinalizada por: %s.",
+}
+
+# [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
+MOTIVOS_EM_INGLES = {
+    "world-writable": "grav\u00e1vel por qualquer usu\u00e1rio",
+    "hidden name": "nome oculto",
+    "modified in the last 24h": "modificado nas \u00faltimas 24h",
+}
+
+
 def _no_catalogo(chave, idioma):
     """Translation of the key (direct, without accents or by template), or None."""
     # [AUD-215] Text broken over several lines in the source arrives with breaks and
@@ -315,6 +435,57 @@ def _no_catalogo(chave, idioma):
         novo = _pelo_molde(candidata, idioma)
         if novo is not None and novo != candidata:
             return novo
+    for candidata in candidatas:
+        novo = _frase_em_ingles(candidata, idioma)
+        if novo is not None:
+            return novo
+    return None
+
+
+_MOLDES_EM_INGLES = None
+
+
+def _moldes_em_ingles():
+    """[REV-043] Templates of FRASES_EM_INGLES (keys with %s/%d), most specific first."""
+    global _MOLDES_EM_INGLES
+    if _MOLDES_EM_INGLES is None:
+        lista = [(_molde_de(chave), chave) for chave in FRASES_EM_INGLES if _VALOR.search(chave)]
+        lista.sort(key=lambda m: -sum(len(f) for f in m[0][1]))
+        _MOLDES_EM_INGLES = tuple(lista)
+    return _MOLDES_EM_INGLES
+
+
+def _motivos_no_idioma(valor):
+    """Reasons list ("a, b") in Portuguese when every item is a known reason; else as it came."""
+    itens = valor.split(", ")
+    if valor and all(i in MOTIVOS_EM_INGLES for i in itens):
+        return ", ".join(MOTIVOS_EM_INGLES[i] for i in itens)
+    return valor
+
+
+def _frase_em_ingles(texto, idioma):
+    """
+    [REV-043, REV-045] Text a collector stores in English: in Portuguese on the
+    Portuguese screen, None on the English one (it stays as it came).
+    """
+    if idioma != PT:
+        return None
+    if texto in FRASES_EM_INGLES:
+        return FRASES_EM_INGLES[texto]
+    for (padrao, fixos), chave in _moldes_em_ingles():
+        if not all(f in texto for f in fixos):
+            continue
+        valores = _casar_molde(padrao, texto)
+        if valores is not None:
+            destino = _VALOR.sub("%s", FRASES_EM_INGLES[chave])
+            try:
+                # Only the value right after "flagged by: " is a reasons list; the
+                # others (user, path, count) are host data and stay as they came.
+                return destino % tuple(
+                    _motivos_no_idioma(str(v)) if padrao[0][i].lower().endswith("flagged by: ") else str(v)
+                    for i, v in enumerate(valores))
+            except (TypeError, ValueError):
+                return None
     return None
 
 
@@ -3453,6 +3624,78 @@ INGLES = {
     "avaliacao falhou": "evaluation failed",
     "avaliacao nao executada": "evaluation not run",
     "avaliacao concluida": "evaluation completed",
+    # REV-045: recommendations of the collectors, stored in Portuguese.
+    "Preservar a memoria do host ANTES de qualquer intervencao: matar o processo destroi a evidencia. Comparar "
+    "com uma listagem obtida por outro caminho e verificar a integridade dos binarios de ps, top e do proprio "
+    "modulo de /proc.":
+        "Preserve the host memory BEFORE any intervention: killing the process destroys the evidence. Compare "
+        "with a listing obtained another way and check the integrity of the ps and top binaries and of the "
+        "/proc module itself.",
+    "Repetir a leitura: se a diferenca persistir em capturas sucessivas, deixa de ser explicavel por corrida "
+    "de leitura.":
+        "Repeat the reading: if the difference persists in successive captures, it is no longer explained by a "
+        "read race.",
+    "Capturar a memoria do processo ANTES de qualquer acao: encerra-lo apaga exatamente o conteudo que "
+    "provaria a injecao. Comparar as regioes com as de um processo equivalente sabidamente integro.":
+        "Capture the process memory BEFORE any action: ending it erases exactly the content that would prove "
+        "the injection. Compare the regions with those of an equivalent process known to be intact.",
+    "Preservar o arquivo atual e, se possivel, extrair o original ainda mapeado em memoria. Comparar com a "
+    "versao do pacote e conferir o horario da troca contra o log.":
+        "Preserve the current file and, if possible, extract the original still mapped in memory. Compare it "
+        "with the package version and check the time of the swap against the log.",
+    "Conferir a procedencia do arquivo e quem pode escrever nele. Verificar LD_PRELOAD e /etc/ld.so.preload no "
+    "ambiente do processo.":
+        "Check where the file came from and who can write to it. Check LD_PRELOAD and /etc/ld.so.preload in "
+        "the process environment.",
+    "Confirmar a procedencia de %s: um modulo fora da arvore, sem pacote dono ou sem assinatura so e legitimo "
+    "se o host usa aquele driver (DKMS, adicionais de virtualizacao, driver de terceiro). O que nao tiver "
+    "explicacao e o ponto de partida.":
+        "Confirm where %s came from: an out-of-tree, unpackaged or unsigned module is only legitimate if the "
+        "host uses that driver (DKMS, virtualization additions, third-party driver). Whatever has no "
+        "explanation is the starting point.",
+    "O modulo que marcou o kernel nao esta mais carregado. O kernel registra o nome dele no momento da carga: "
+    "procurar no log do kernel desde o boot (journalctl -k, mensagens 'tainting kernel' e 'module verification "
+    "failed') e cruzar com quem tinha privilegio para carregar modulos nesse instante.":
+        "The module that marked the kernel is no longer loaded. The kernel records its name at load time: "
+        "search the kernel log since boot (journalctl -k, messages 'tainting kernel' and 'module verification "
+        "failed') and cross it with who had the privilege to load modules at that moment.",
+    "Nao descarregar o modulo nem reiniciar o host antes de preservar evidencia: os dois apagam o estado que "
+    "sustenta este achado. Isolar o host na rede e tratar como comprometido no nivel do kernel, o que "
+    "significa que NENHUMA resposta deste host e confiavel, inclusive as desta ferramenta.":
+        "Do not unload the module or reboot the host before preserving evidence: both erase the state that "
+        "supports this finding. Isolate the host on the network and treat it as compromised at kernel level, "
+        "which means that NO answer from this host is reliable, including those of this tool.",
+    "Conferir se o achado se repete na proxima captura. Divergencia persistente entre as duas fontes pede o "
+    "mesmo tratamento de um modulo escondido.":
+        "Check whether the finding repeats in the next capture. A persistent divergence between the two "
+        "sources calls for the same handling as a hidden module.",
+    "Preservar memoria e o binario ANTES de encerrar. Localizar o mecanismo que o traz de volta (unit, cron, "
+    "ld.so.preload) em vez de matar o processo. Bloquear os destinos observados e verificar se outros hosts "
+    "falam com os mesmos.":
+        "Preserve memory and the binary BEFORE ending it. Find the mechanism that brings it back (unit, cron, "
+        "ld.so.preload) instead of killing the process. Block the observed destinations and check whether "
+        "other hosts talk to the same ones.",
+    "Reconstituir a janela completa em torno do intervalo. Conferir se o processo gatilho criou o arquivo, "
+    "comparando horario de modificacao com o inicio dele.":
+        "Rebuild the full window around the interval. Check whether the triggering process created the file, "
+        "comparing the modification time with its start.",
+    "Procurar o que os hosts afetados tem em comum: imagem de origem, credencial compartilhada, rede, janela "
+    "de manutencao. Verificar todos os hosts antes de limpar qualquer um.":
+        "Look for what the affected hosts have in common: source image, shared credential, network, "
+        "maintenance window. Check every host before cleaning any of them.",
+    "Tratar como um incidente unico, e nao como achados avulsos. Reconstituir a ordem dos estagios na linha do "
+    "tempo deste host e conter a etapa mais avancada primeiro (canal de comando ou exfiltracao, se presentes).":
+        "Treat it as a single incident, not as separate findings. Rebuild the order of the stages on the "
+        "timeline of this host and contain the most advanced stage first (command channel or exfiltration, if "
+        "present).",
+    "Conferir o destino em listas de ameaca e o dono do programa; se nao for software conhecido, preservar a "
+    "memoria do processo e bloquear o destino.":
+        "Check the destination against threat lists and the owner of the program; if it is not known software, "
+        "preserve the process memory and block the destination.",
+    "O script de correcao gerado pelo OpenSCAP para esta avaliacao esta na tela de conformidade do host; a "
+    "ferramenta nao o executa.":
+        "The remediation script generated by OpenSCAP for this evaluation is on the compliance screen of the "
+        "host; the tool does not run it.",
     # AUD-221 (Capabilities, OpenSCAP request) and the /conformidade screen.
     "Avaliar agora": "Evaluate now",
     "Requisitos atendidos neste host: oscap e conteudo SCAP": "Requirements met on this host: oscap and SCAP content",
@@ -4438,6 +4681,82 @@ PORTUGUES = {
     "avaliacao falhou": "avalia\u00e7\u00e3o falhou",
     "avaliacao nao executada": "avalia\u00e7\u00e3o n\u00e3o executada",
     "avaliacao concluida": "avalia\u00e7\u00e3o conclu\u00edda",
+    # REV-045: recommendations of the collectors, stored in Portuguese.
+    "Preservar a memoria do host ANTES de qualquer intervencao: matar o processo destroi a evidencia. Comparar "
+    "com uma listagem obtida por outro caminho e verificar a integridade dos binarios de ps, top e do proprio "
+    "modulo de /proc.":
+        "Preservar a mem\u00f3ria do host ANTES de qualquer interven\u00e7\u00e3o: matar o processo "
+        "destr\u00f3i a evid\u00eancia. Comparar com uma listagem obtida por outro caminho e verificar a "
+        "integridade dos bin\u00e1rios de ps, top e do pr\u00f3prio m\u00f3dulo de /proc.",
+    "Repetir a leitura: se a diferenca persistir em capturas sucessivas, deixa de ser explicavel por corrida "
+    "de leitura.":
+        "Repetir a leitura: se a diferen\u00e7a persistir em capturas sucessivas, deixa de ser explic\u00e1vel "
+        "por corrida de leitura.",
+    "Capturar a memoria do processo ANTES de qualquer acao: encerra-lo apaga exatamente o conteudo que "
+    "provaria a injecao. Comparar as regioes com as de um processo equivalente sabidamente integro.":
+        "Capturar a mem\u00f3ria do processo ANTES de qualquer a\u00e7\u00e3o: encerr\u00e1-lo apaga "
+        "exatamente o conte\u00fado que provaria a inje\u00e7\u00e3o. Comparar as regi\u00f5es com as de um "
+        "processo equivalente sabidamente \u00edntegro.",
+    "Preservar o arquivo atual e, se possivel, extrair o original ainda mapeado em memoria. Comparar com a "
+    "versao do pacote e conferir o horario da troca contra o log.":
+        "Preservar o arquivo atual e, se poss\u00edvel, extrair o original ainda mapeado em mem\u00f3ria. "
+        "Comparar com a vers\u00e3o do pacote e conferir o hor\u00e1rio da troca contra o log.",
+    "Conferir a procedencia do arquivo e quem pode escrever nele. Verificar LD_PRELOAD e /etc/ld.so.preload no "
+    "ambiente do processo.":
+        "Conferir a proced\u00eancia do arquivo e quem pode escrever nele. Verificar LD_PRELOAD e "
+        "/etc/ld.so.preload no ambiente do processo.",
+    "Confirmar a procedencia de %s: um modulo fora da arvore, sem pacote dono ou sem assinatura so e legitimo "
+    "se o host usa aquele driver (DKMS, adicionais de virtualizacao, driver de terceiro). O que nao tiver "
+    "explicacao e o ponto de partida.":
+        "Confirmar a proced\u00eancia de %s: um m\u00f3dulo fora da \u00e1rvore, sem pacote dono ou sem "
+        "assinatura s\u00f3 \u00e9 leg\u00edtimo se o host usa aquele driver (DKMS, adicionais de "
+        "virtualiza\u00e7\u00e3o, driver de terceiro). O que n\u00e3o tiver explica\u00e7\u00e3o \u00e9 o "
+        "ponto de partida.",
+    "O modulo que marcou o kernel nao esta mais carregado. O kernel registra o nome dele no momento da carga: "
+    "procurar no log do kernel desde o boot (journalctl -k, mensagens 'tainting kernel' e 'module verification "
+    "failed') e cruzar com quem tinha privilegio para carregar modulos nesse instante.":
+        "O m\u00f3dulo que marcou o kernel n\u00e3o est\u00e1 mais carregado. O kernel registra o nome dele no "
+        "momento da carga: procurar no log do kernel desde o boot (journalctl -k, mensagens 'tainting kernel' "
+        "e 'module verification failed') e cruzar com quem tinha privil\u00e9gio para carregar m\u00f3dulos "
+        "nesse instante.",
+    "Nao descarregar o modulo nem reiniciar o host antes de preservar evidencia: os dois apagam o estado que "
+    "sustenta este achado. Isolar o host na rede e tratar como comprometido no nivel do kernel, o que "
+    "significa que NENHUMA resposta deste host e confiavel, inclusive as desta ferramenta.":
+        "N\u00e3o descarregar o m\u00f3dulo nem reiniciar o host antes de preservar evid\u00eancia: os dois "
+        "apagam o estado que sustenta este achado. Isolar o host na rede e tratar como comprometido no "
+        "n\u00edvel do kernel, o que significa que NENHUMA resposta deste host \u00e9 confi\u00e1vel, "
+        "inclusive as desta ferramenta.",
+    "Conferir se o achado se repete na proxima captura. Divergencia persistente entre as duas fontes pede o "
+    "mesmo tratamento de um modulo escondido.":
+        "Conferir se o achado se repete na pr\u00f3xima captura. Diverg\u00eancia persistente entre as duas "
+        "fontes pede o mesmo tratamento de um m\u00f3dulo escondido.",
+    "Preservar memoria e o binario ANTES de encerrar. Localizar o mecanismo que o traz de volta (unit, cron, "
+    "ld.so.preload) em vez de matar o processo. Bloquear os destinos observados e verificar se outros hosts "
+    "falam com os mesmos.":
+        "Preservar mem\u00f3ria e o bin\u00e1rio ANTES de encerrar. Localizar o mecanismo que o traz de volta "
+        "(unit, cron, ld.so.preload) em vez de matar o processo. Bloquear os destinos observados e verificar "
+        "se outros hosts falam com os mesmos.",
+    "Reconstituir a janela completa em torno do intervalo. Conferir se o processo gatilho criou o arquivo, "
+    "comparando horario de modificacao com o inicio dele.":
+        "Reconstituir a janela completa em torno do intervalo. Conferir se o processo gatilho criou o arquivo, "
+        "comparando hor\u00e1rio de modifica\u00e7\u00e3o com o in\u00edcio dele.",
+    "Procurar o que os hosts afetados tem em comum: imagem de origem, credencial compartilhada, rede, janela "
+    "de manutencao. Verificar todos os hosts antes de limpar qualquer um.":
+        "Procurar o que os hosts afetados t\u00eam em comum: imagem de origem, credencial compartilhada, rede, "
+        "janela de manuten\u00e7\u00e3o. Verificar todos os hosts antes de limpar qualquer um.",
+    "Tratar como um incidente unico, e nao como achados avulsos. Reconstituir a ordem dos estagios na linha do "
+    "tempo deste host e conter a etapa mais avancada primeiro (canal de comando ou exfiltracao, se presentes).":
+        "Tratar como um incidente \u00fanico, e n\u00e3o como achados avulsos. Reconstituir a ordem dos "
+        "est\u00e1gios na linha do tempo deste host e conter a etapa mais avan\u00e7ada primeiro (canal de "
+        "comando ou exfiltra\u00e7\u00e3o, se presentes).",
+    "Conferir o destino em listas de ameaca e o dono do programa; se nao for software conhecido, preservar a "
+    "memoria do processo e bloquear o destino.":
+        "Conferir o destino em listas de amea\u00e7a e o dono do programa; se n\u00e3o for software conhecido, "
+        "preservar a mem\u00f3ria do processo e bloquear o destino.",
+    "O script de correcao gerado pelo OpenSCAP para esta avaliacao esta na tela de conformidade do host; a "
+    "ferramenta nao o executa.":
+        "O script de corre\u00e7\u00e3o gerado pelo OpenSCAP para esta avalia\u00e7\u00e3o est\u00e1 na tela "
+        "de conformidade do host; a ferramenta n\u00e3o o executa.",
     "Cenarios":
         "Cen\u00e1rios",
     "Retencao":
