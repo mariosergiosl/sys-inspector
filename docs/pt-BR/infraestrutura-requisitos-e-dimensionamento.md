@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.0` |
-| Data | 2026-12-08 |
+| Versão do documento | `2.1` |
+| Data | 2026-12-12 |
 | Status | Em revisão (`v2.0.0`) |
 
 ## Controle de versões
@@ -20,6 +20,7 @@
 | 1.0 | 2026-12-04 | Mario Luz | Criação do guia de infraestrutura, rede, endereços web externos, mapeamento de diretórios (incluindo arquivos personalizados via gerenciador de configuração), pacotes por papel e dimensionamento de disco sincronizado ao commit `72f3364`, com 2 diagramas vetoriais em `pt-BR`. |
 | 1.1 | 2026-12-04 | Mario Luz | Inclusão da Seção 7 com 3 diagramas ilustrados de topologia por cenário (Laboratório/Pequeno Porte, Corporativo Multi-Distribuição e Ambiente Isolado Air-Gapped) e matriz das distribuições Linux validadas no laboratório (SLES 15 SP6/16.1, openSUSE Leap 15.6, Oracle Linux 9.5, Rocky Linux 9.9, AlmaLinux 10.3, Fedora 45, Amazon Linux 2023, Ubuntu 24.04.3 e Debian 13.8.0). |
 | 2.0 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): matriz completa das **13 distribuições-alvo** da v2.0.0 (incluindo openSUSE Leap `15.3` com BCC, SLES `15 SP7` e SLES `16.0`), empacotamento `.spec` multi-distro (RPM) e `packaging/obs` (`.deb`) com assinatura GPG no OBS, saída opcional HTTPS/443 para TSA RFC 3161 (`custody.tsa`) com tokens em `0600` e registro de chaves públicas de assinatura (`agent_signing_keys`, PEM até `16 KiB`). |
+| 2.1 | 2026-12-12 | Mario Luz | Seção 6.3 com o consumo medido no laboratório por agente e no servidor, e estimativas por dia; retenção do tipo `escalation`; dependências do servidor (`python3-Werkzeug`). |
 
 ## Documentos relacionados
 
@@ -199,7 +200,7 @@ A tabela abaixo lista os componentes do papel servidor em instalação RPM ou co
 
 | Categoria | Pacotes / Imagens | Quando instalar | Observações técnicas |
 | --- | --- | --- | --- |
-| **Base obrigatória** | `sys-inspector`, `sys-inspector-server`, `python3` (`3.6` a `3.14`), `python3-cryptography`, `python3-PyYAML`, `python3-Flask` | Sempre no servidor | Não instala `libbpf1`, `bcc`, `clang` nem `kernel-devel` no servidor. |
+| **Base obrigatória** | `sys-inspector`, `sys-inspector-server`, `python3` (`3.6` a `3.14`), `python3-cryptography`, `python3-PyYAML`, `python3-Werkzeug` | Sempre no servidor | Não instala `libbpf1`, `bcc`, `clang` nem `kernel-devel` no servidor. |
 | **Banco PostgreSQL (opcional)** | `registry.opensuse.org/opensuse/postgres:16` (ou PostgreSQL 16 local) + driver Python `psycopg` (`psycopg2` ou `psycopg3`) | Quando `storage.type: postgresql` | Recomendado para ambientes acima de ~20 agentes ou retenção extensa. Em SQLite, usa o módulo `sqlite3` da biblioteca padrão Python. |
 
 ---
@@ -220,7 +221,7 @@ A tabela abaixo reúne os tamanhos medidos e os tetos aplicados diretamente pelo
 | **ARFs OpenSCAP locais (`scap/`)** | Agente (`/var/lib/sys-inspector/scap/`) | `7 MB` a `23 MB` por rodada (ARF `.xz`, medido em SLE 15) × `keep_arf: 3` = `~21` a `70 MB` | `daemon.scap.keep_arf: 3` (`0` não retém ARF no host). |
 | **Bases de vulnerabilidades (`vuln/`)** | Servidor (`/var/lib/sys-inspector/vuln/`) | `~50 MB` a `300 MB` compactado em `.idx.json.gz` (depende do número de distribuições); descompressão em streaming com teto `2 GiB` (SLE 15 SP6 ~240 MB bruto) | Atualizado sob demanda com `--vuln-baixar` / `--vuln-importar`. |
 | **Bases de controles (`controles/`)** | Servidor (`/var/lib/sys-inspector/controles/`) | `< 30 MB` (CTID JSON + NIST OLIR `.xlsx` ~1,3 MB XML + D3FEND consolidado) | Atualizado sob demanda com `--controles-baixar` / `--controles-importar`. |
-| **Capturas no banco (retenção padrão)** | Servidor (`sys_inspector.db` ou PostgreSQL) | Política padrão em `config.yaml`: `full` até `10 GiB` (`90` dias, `500`/agente, `auto: false`); `chaos` até `2 GiB` (`30` dias, `100`/agente, `auto: false`); `idle` `7` dias (`auto: true`) | Ajustável na tela `/retencao` (prevalece sobre o arquivo) e complementado por `--archive-cold`. |
+| **Capturas no banco (retenção padrão)** | Servidor (`sys_inspector.db` ou PostgreSQL) | Política padrão em `config.yaml`: `full` até `10 GiB` (`90` dias, `500`/agente, `auto: false`); `escalation` até `4 GiB` (`365` dias, `200`/agente, `auto: false`); `chaos` até `2 GiB` (`30` dias, `100`/agente, `auto: false`); `idle` `7` dias (`auto: true`) | Ajustável na tela `/retencao` (prevalece sobre o arquivo) e complementado por `--archive-cold`. |
 
 ### 6.2 Faixas de dimensionamento recomendadas
 
@@ -233,6 +234,32 @@ Para planejamento inicial de disco e escolha do banco de dados no servidor centr
 | **Grande** | 100 a 500+ hosts | PostgreSQL 16 dedicado (com `pg_dump` e `--archive-cold` semanal) | `150 GiB` a `500 GiB+` | Dimensionar conforme janela legal de retenção (1 a 5 anos em arquivo frio `.tar.gz`) |
 
 **Recomendação para retenção forense longa (`retention.mode: forensic`):** em vez de manter anos de payloads cifrados dentro do banco operacional, agendar `sys-inspector --mode server --archive-cold <PASTA> --archive-older-than 90` para mover o conteúdo cifrado antigo para arquivos `.tar.gz` (`0600`) em armazenamento frio ou WORM. O banco mantém apenas a lápide com o registro de custódia (`digest`, `previous_digest`, assinatura e `archive_sha256`), mantendo o banco rápido sem quebrar a verificabilidade ponta a ponta da cadeia.
+
+### 6.3 Consumo medido no laboratório (agente e servidor)
+
+Medido em 12/12/2026, com a versão `2.0.0`, em 12 máquinas virtuais VirtualBox numa única estação, todas enviando ao mesmo servidor. Condições: agentes em VMs de 2 vCPU, a maioria com cerca de 1 GB de memória; média desde o início do processo (cerca de 9 h 40 min de execução) e amostra de 10 s; cadência de captura do laboratório, de 60 a 80 capturas por agente e por hora, bem acima do padrão (`capture_every: 3600`); o pico de memória inclui um cenário de teste e capturas de escalada. Os números servem de ordem de grandeza, não de garantia: dependem da quantidade de processos, pacotes e eventos de cada host.
+
+| Host | Distribuição | vCPU / memória (MB) | Processos no host | RSS do agente (MB) | Pico de RSS do agente (MB) | CPU média do agente (% de um núcleo) | `/var/lib/sys-inspector` (MB) |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ol95.lab` | Oracle Linux 9.5 | 2 / 951 | 103 | 73 | 103 | 1,5 | 12,7 |
+| `debian138` | Debian 13.8 | 2 / 967 | 108 | 149 | 149 | 1,0 | 11,7 |
+| `ubuntu2404` | Ubuntu 24.04 | 2 / 961 | 115 | 123 | 142 | 1,1 | 11,6 |
+| `sles156efiboot1` | SLES 15 SP6 | 2 / 1.628 | 116 | 133 | 144 | 1,3 | 16,5 |
+| `al2023.lab` | Amazon Linux 2023 | 2 / 964 | 116 | 128 | 131 | 1,2 | 13,4 |
+| `sles161.lab` | SLES 16.1 | 2 / 962 | 116 | 149 | 154 | 1,2 | 9,8 |
+| `rocky99.lab` | Rocky Linux 9.9 | 2 / 764 | 119 | 129 | 134 | 1,5 | 13,5 |
+| `sle16tpm.lab` | SLES 16.0 | 2 / 5.908 | 124 | 186 | 186 | 1,2 | 10,9 |
+| `alma103.lab` | AlmaLinux 10.3 | 2 / 955 | 128 | 123 | 126 | 1,2 | 12,6 |
+| `obsworker` | openSUSE Leap 15.6 | 2 / 2.982 | 131 | 198 | 215 | 1,3 | 14,0 |
+| `fedora45.lab` | Fedora 45 | 2 / 944 | 154 | 132 | 148 | 1,3 | 15,3 |
+
+O agente roda com 2 threads; na amostra de 10 s a CPU ficou entre 0 % e 8 % de um núcleo. A pasta `/var/lib/sys-inspector` do agente ficou entre 9,8 e 16,5 MB com a fila entregue ao servidor.
+
+**Servidor** (banco SQLite, agente local na mesma VM de 6 vCPU e 7.943 MB): RSS de 2.198 MB em repouso depois do uso do painel, pico de 2.346 MB; CPU média de 33,7 % de um núcleo com uso intenso do painel e 13,7 % na amostra de 10 s. Com 4 GB na VM, a linha do tempo sem filtro chegou a 1,8 GB e os relatórios de vulnerabilidades a 2,2 GB; o processo não devolve ao sistema a memória dos picos. Com 4 GB na VM o servidor chegou a ser encerrado por falta de memória (3,4 GB de memória anônima); com 8 GB isso não se repetiu.
+
+**Banco do servidor** (SQLite, 29.673 capturas e 2.955.361 eventos de 13 agentes): 3,18 GB, dos quais capturas 1.695 MB, eventos 891 MB, índices de eventos cerca de 350 MB, fila de ingestão 46 MB, SCAP 20 MB e batimentos 20 MB. Tamanho de cada captura cifrada: completa de 31 a 118 KB por host, escalada de 55 a 174 KB, cenário de teste de 116 a 270 KB. Cada evento ocupa cerca de 420 bytes, contando os índices.
+
+**Estimativas** (calculadas a partir das medidas acima, não medidas por dia inteiro): na cadência do laboratório, cerca de 80 MB de capturas e 50 MB de eventos por agente e por dia. Na cadência padrão (`capture_every: 3600`, 24 capturas completas por dia), de 0,7 a 2,8 MB de capturas por agente e por dia, pela faixa de tamanho medida; o volume de eventos depende da atividade do host, não da cadência. Conferir o consumo de cada ambiente na tela `/retencao` depois dos primeiros 7 dias.
 
 ---
 

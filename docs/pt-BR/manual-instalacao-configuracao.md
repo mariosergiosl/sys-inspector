@@ -59,7 +59,7 @@ O Sys-Inspector divide suas dependências em quatro subpacotes (`sys-inspector.s
 | --- | --- | --- |
 | `sys-inspector` (base) | Todos os hosts | `python3` (`3.6` a `3.14`), `python3-cryptography`, `python3-PyYAML`, diretórios `/etc/sys-inspector`, `/var/lib/sys-inspector`, `/var/log/sys-inspector`. |
 | `sys-inspector-agent` | Hosts Linux monitorados | Objeto eBPF CO-RE (`base_trace.bpf.o`), `libbpf1`, `binutils` (e `python3-bcc` em kernels sem BTF); nenhum servidor web instalado. |
-| `sys-inspector-server` | Servidor central (SLES / openSUSE) | `python3-Flask` e unit `sys-inspector-server.service`; nenhum componente eBPF nem cabeçalhos de kernel. |
+| `sys-inspector-server` | Servidor central (SLES / openSUSE) | `python3-Werkzeug` e unit `sys-inspector-server.service`; nenhum componente eBPF nem cabeçalhos de kernel. |
 | `sys-inspector-scenarios` | **Exclusivamente** VMs de laboratório | Scripts de cenário de teste (`chaos_maker.sh`); nunca instalar em servidores corporativos. |
 
 O papel **servidor** é empacotado nativamente em **SLES e openSUSE** e distribuído universalmente via **contêiner OCI** (`containers/server/Containerfile` + `docker-compose.yml` com PostgreSQL 16). O papel **agente** é empacotado em RPM e DEB para todas as 13 distribuições da v2.0.0 e também disponível em contêiner CO-RE (`containers/agent/Containerfile`).
@@ -209,7 +209,7 @@ sudo sys-inspector init-agent --bundle /caminho/para/agent-onboarding.tar.gz --e
 sudo sys-inspector init-agent --server https://<SERVIDOR>:8080 --fetch-pubkey --pubkey-sha256 <SHA256> --enable
 ```
 
-5. **Bases de dados do servidor (OVAL, EPSS, KEV e controles):** o cruzamento acontece exclusivamente no servidor (os agentes não precisam de nenhuma instalação adicional). O pacote `sys-inspector-server` ativa automaticamente o temporizador diário `sys-inspector-feeds.timer` (`--vuln-baixar hosts --controles-baixar`). Para atualizar imediatamente sob demanda:
+5. **Bases de dados do servidor (OVAL, EPSS, KEV e controles):** o cruzamento acontece exclusivamente no servidor (os agentes não precisam de nenhuma instalação adicional). O pacote `sys-inspector-server` ativa o temporizador diário `sys-inspector-feeds.timer` (`--vuln-baixar hosts --controles-baixar`) só em instalação nova; na atualização o temporizador fica como o administrador o deixou, então um servidor atualizado de versão sem o temporizador precisa de `sudo systemctl enable --now sys-inspector-feeds.timer`. A tela Fontes mostra se o temporizador está ligado. Para atualizar imediatamente sob demanda:
 
 ```bash
 sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
@@ -314,7 +314,7 @@ Para integrar um provedor corporativo (**Keycloak**, **Dex** ou **Microsoft Entr
 Para migrar do token compartilhado para certificados individuais por agente (`90` dias, renovação automática `30` dias antes de vencer):
 
 1. No servidor, defina `server.agent_auth_mode: hibrido` (durante a migração) e `server.agent_port` (porta dedicada distinta de `network.bind_port`, para não pedir certificado de cliente aos navegadores).
-2. Emita um token de registro de uso único na tela `/admin/certificados` e deposite-o no agente no caminho `daemon.enroll_token_file` (`0600`).
+2. Emita um token de registro de uso único na tela `/admin/certificados` e deposite-o no agente no caminho `daemon.enroll_token_file` (`0600`). Recomenda-se amarrar o token ao UUID do agente: o token sem amarração é aceito para qualquer UUID novo enquanto for válido, e um agente que já tem certificado ativo só é registrado de novo com token amarrado ao próprio UUID.
 3. Após todos os agentes registrarem seus certificados (`SAN URI urn:sys-inspector:agent:<uuid>`), altere `server.agent_auth_mode` para `mtls`.
 
 ---
@@ -389,7 +389,7 @@ A política padrão em `config.yaml` (`retention.mode: security`) preserva a cad
 
 ### 8.2 Backup e restauração (`src/core/backup.py`)
 
-O backup cria um arquivo `.tar.gz` (`0600`) consistente contendo banco SQLite (usando `Connection.backup` ou `VACUUM INTO` com o servidor em execução), chaves, certificados, arquivos de segredo, `config.yaml` e `MANIFESTO.json` com `SHA-256` de cada item. Em implantações com PostgreSQL, combine o backup de configuração com `pg_dump`.
+O backup cria um arquivo `.tar.gz` (`0600`) consistente contendo banco SQLite (usando `Connection.backup` ou `VACUUM INTO` com o servidor em execução), chaves, certificados, arquivos de segredo, `config.yaml` e `MANIFESTO.json` com `SHA-256` de cada item. Entram na cópia só os arquivos apontados por chaves de configuração da ferramenta (chaves terminadas em `_file`, `_path`, `_cert`, `_key`, `_dir` e semelhantes); arquivos do host como `/etc/shadow`, `/etc/ssh`, `/root` ou as pastas de cron e do systemd nunca entram, mesmo que uma chave aponte para eles, e a restauração recusa manifesto que grave neles. A cópia guarda segredos em claro: tratá-la como segredo. Com PostgreSQL o comando de cópia se recusa a rodar: copiar o banco com `pg_dump` e a configuração e as chaves com as ferramentas do host.
 
 ```bash
 # Criar backup consistente
@@ -449,11 +449,11 @@ A tabela abaixo consolida os blocos principais de `/etc/sys-inspector/config.yam
 | `security.public_key_path`, `security.private_key_path` | Comum / Servidor | Par RSA-4096 do analista (`public_key.pem` em todos; `private_key.pem` apenas no servidor). |
 | `daemon.server_ip`, `daemon.server_port`, `daemon.verify_tls`, `daemon.ca_cert` | Agente | Destino HTTPS do servidor (porta padrão `8080`), validação TLS obrigatória e certificado CA/servidor. |
 | `daemon.auth_token_file`, `daemon.enroll_token_file` | Agente | Arquivo `0600` com o token de ingestão ou token de registro único para mTLS. |
-| `daemon.capture_interval`, `daemon.capture_duration`, `daemon.idle_mode` | Agente | Cadência de captura, duração da janela eBPF e modo ocioso com auto-escalada. |
-| `network.bind_host`, `network.bind_port`, `network.auth.*` | Servidor | Endereço/porta do painel (`8080` no pacote, `8443` no contêiner/Vagrant), RBAC, TOTP e OIDC. |
+| `daemon.capture_every`, `daemon.capture_duration`, `daemon.idle_mode` | Agente | Cadência de captura, duração da janela eBPF e modo ocioso com auto-escalada. |
+| `network.bind_address`, `network.bind_port`, `network.auth.*` | Servidor | Endereço/porta do painel (`8080` no pacote, `8443` no contêiner/Vagrant), RBAC, TOTP e OIDC. |
 | `server.ssl_cert`, `server.ssl_key`, `server.tls_san` | Servidor | Certificado/chave TLS e lista de SANs para `--regen-tls-cert`. |
 | `server.agent_auth_mode`, `server.agent_port`, `server.auth_token_file` | Servidor | Modo de autenticação dos agentes (`token`, `hibrido` ou `mtls`), porta mTLS dedicada e arquivo de token. |
-| `storage.engine`, `storage.sqlite_path`, `storage.postgresql.*` | Servidor | Motor de persistência (`sqlite` ou `postgresql`), caminho SQLite ou parâmetros PostgreSQL 16. |
+| `storage.type`, `storage.sqlite_path`, `storage.postgresql_dsn` | Servidor | Motor de persistência (`sqlite` ou `postgresql`), caminho SQLite ou a cadeia de conexão do PostgreSQL 16. |
 | `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Servidor | Carimbo de tempo externo RFC 3161 (desligado por padrão), URL da TSA e CA para verificação `openssl ts -verify`. |
 | `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Servidor | Modo `forensic` (sem remoção automática) ou `security` (com lápides `TOMBSTONE`). |
 | `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agente | Pasta local de regras YARA entregues pelo gerenciador de configuração e chave da aquisição dirigida (desligada por padrão). |

@@ -9,8 +9,8 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Document version | `2.0` |
-| Date | 2026-12-08 |
+| Document version | `2.1` |
+| Date | 2026-12-12 |
 | Status | Under review (`v2.0.0`) |
 
 ## Version history
@@ -20,6 +20,7 @@
 | 1.0 | 2026-12-04 | Mario Luz | Creation of the infrastructure, networking, external web addresses, directory mapping (including custom files via configuration manager), per-role packages, and disk sizing guide synced to commit `72f3364`, with 2 vector diagrams. |
 | 1.1 | 2026-12-04 | Mario Luz | Addition of Section 7 with 3 illustrated topology diagrams by scenario (Lab/Small, Corporate Multi-Distribution, and Isolated Air-Gapped) and matrix of lab-validated Linux distributions (SLES 15 SP6/16.1, openSUSE Leap 15.6, Oracle Linux 9.5, Rocky Linux 9.9, AlmaLinux 10.3, Fedora 45, Amazon Linux 2023, Ubuntu 24.04.3, and Debian 13.8.0). |
 | 2.0 | 2026-12-08 | Mario Luz | Sync for `v2.0.0` (`a887d8a`): full matrix of the **13 target distributions** from v2.0.0 (including openSUSE Leap `15.3` with BCC, SLES `15 SP7`, and SLES `16.0`), multi-distro `.spec` (RPM) and `packaging/obs` (`.deb`) packaging with GPG signing on OBS, optional outbound HTTPS/443 for RFC 3161 TSA (`custody.tsa`) with `0600` tokens, and agent signing public key registry (`agent_signing_keys`, PEM up to `16 KiB`). |
+| 2.1 | 2026-12-12 | Mario Luz | Section 6.3 with the consumption measured in the lab per agent and on the server, and per-day estimates; `escalation` retention type; server dependencies (`python3-Werkzeug`). |
 
 ## Related documents
 
@@ -199,7 +200,7 @@ The table below lists server-role components for RPM or container installation.
 
 | Category | Packages / Images | When to install | Technical notes |
 | --- | --- | --- | --- |
-| **Mandatory base** | `sys-inspector`, `sys-inspector-server`, `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML`, `python3-Flask` | Always on server | Does not install `libbpf1`, `bcc`, `clang`, or `kernel-devel` on the server. |
+| **Mandatory base** | `sys-inspector`, `sys-inspector-server`, `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML`, `python3-Werkzeug` | Always on server | Does not install `libbpf1`, `bcc`, `clang`, or `kernel-devel` on the server. |
 | **PostgreSQL database (optional)** | `registry.opensuse.org/opensuse/postgres:16` (or local PostgreSQL 16) + Python driver `psycopg` (`psycopg2` or `psycopg3`) | When `storage.type: postgresql` | Recommended for environments above ~20 agents or long retention. On SQLite, uses the standard library `sqlite3` module. |
 
 ---
@@ -220,7 +221,7 @@ The table below collects measured sizes and hard caps enforced directly in code 
 | **Local OpenSCAP ARFs (`scap/`)** | Agent (`/var/lib/sys-inspector/scap/`) | `7 MB` to `23 MB` per run (ARF `.xz`, measured on SLE 15) x `keep_arf: 3` = `~21` to `70 MB` | `daemon.scap.keep_arf: 3` (`0` disables local ARF retention). |
 | **Vulnerability databases (`vuln/`)** | Server (`/var/lib/sys-inspector/vuln/`) | `~50 MB` to `300 MB` compressed as `.idx.json.gz` (varies by distro count); streaming decompression capped at `2 GiB` (SLE 15 SP6 ~240 MB raw) | Updated on demand with `--vuln-baixar` / `--vuln-importar`. |
 | **Control databases (`controles/`)** | Server (`/var/lib/sys-inspector/controles/`) | `< 30 MB` (CTID JSON + NIST OLIR `.xlsx` ~1.3 MB XML + consolidated D3FEND) | Updated on demand with `--controles-baixar` / `--controles-importar`. |
-| **Captures in database (default retention)** | Server (`sys_inspector.db` or PostgreSQL) | Default policy in `config.yaml`: `full` up to `10 GiB` (`90` days, `500`/agent, `auto: false`); `chaos` up to `2 GiB` (`30` days, `100`/agent, `auto: false`); `idle` `7` days (`auto: true`) | Adjustable on `/retencao` (overrides config file) and complemented by `--archive-cold`. |
+| **Captures in database (default retention)** | Server (`sys_inspector.db` or PostgreSQL) | Default policy in `config.yaml`: `full` up to `10 GiB` (`90` days, `500`/agent, `auto: false`); `escalation` up to `4 GiB` (`365` days, `200`/agent, `auto: false`); `chaos` up to `2 GiB` (`30` days, `100`/agent, `auto: false`); `idle` `7` days (`auto: true`) | Adjustable on `/retencao` (overrides config file) and complemented by `--archive-cold`. |
 
 ### 6.2 Recommended sizing tiers
 
@@ -233,6 +234,32 @@ For initial disk planning and database selection on the central server (assuming
 | **Large** | 100 to 500+ hosts | Dedicated PostgreSQL 16 (with `pg_dump` and weekly `--archive-cold`) | `150 GiB` to `500 GiB+` | Size according to legal retention window (1 to 5 years in `.tar.gz` cold archives) |
 
 **Recommendation for long forensic retention (`retention.mode: forensic`):** rather than keeping years of encrypted payloads inside the operational database, schedule `sys-inspector --mode server --archive-cold <DIR> --archive-older-than 90` to move older encrypted content into `.tar.gz` (`0600`) files on cold or WORM storage. The database retains only the tombstone with the custody record (`digest`, `previous_digest`, signature, and `archive_sha256`), keeping database queries fast without breaking end-to-end chain verifiability.
+
+### 6.3 Measured consumption in the lab (agent and server)
+
+Measured on 2026-12-12 with version `2.0.0`, on 12 VirtualBox virtual machines on a single workstation, all sending to the same server. Conditions: agents on 2-vCPU VMs, most with about 1 GB of memory; average since process start (about 9 h 40 min of run time) and a 10 s sample; lab capture cadence of 60 to 80 captures per agent per hour, far above the default (`capture_every: 3600`); peak memory includes a test scenario and escalation captures. The figures give an order of magnitude, not a guarantee: they depend on the processes, packages and events of each host.
+
+| Host | Distribution | vCPU / memory (MB) | Processes on the host | Agent RSS (MB) | Agent peak RSS (MB) | Agent average CPU (% of one core) | `/var/lib/sys-inspector` (MB) |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ol95.lab` | Oracle Linux 9.5 | 2 / 951 | 103 | 73 | 103 | 1.5 | 12.7 |
+| `debian138` | Debian 13.8 | 2 / 967 | 108 | 149 | 149 | 1.0 | 11.7 |
+| `ubuntu2404` | Ubuntu 24.04 | 2 / 961 | 115 | 123 | 142 | 1.1 | 11.6 |
+| `sles156efiboot1` | SLES 15 SP6 | 2 / 1,628 | 116 | 133 | 144 | 1.3 | 16.5 |
+| `al2023.lab` | Amazon Linux 2023 | 2 / 964 | 116 | 128 | 131 | 1.2 | 13.4 |
+| `sles161.lab` | SLES 16.1 | 2 / 962 | 116 | 149 | 154 | 1.2 | 9.8 |
+| `rocky99.lab` | Rocky Linux 9.9 | 2 / 764 | 119 | 129 | 134 | 1.5 | 13.5 |
+| `sle16tpm.lab` | SLES 16.0 | 2 / 5,908 | 124 | 186 | 186 | 1.2 | 10.9 |
+| `alma103.lab` | AlmaLinux 10.3 | 2 / 955 | 128 | 123 | 126 | 1.2 | 12.6 |
+| `obsworker` | openSUSE Leap 15.6 | 2 / 2,982 | 131 | 198 | 215 | 1.3 | 14.0 |
+| `fedora45.lab` | Fedora 45 | 2 / 944 | 154 | 132 | 148 | 1.3 | 15.3 |
+
+The agent runs 2 threads; in the 10 s sample its CPU stayed between 0 % and 8 % of one core. The agent `/var/lib/sys-inspector` folder stayed between 9.8 and 16.5 MB with the queue delivered to the server.
+
+**Server** (SQLite database, local agent on the same 6-vCPU, 7,943 MB VM): RSS of 2,198 MB at rest after dashboard use, peak of 2,346 MB; average CPU of 33.7 % of one core with heavy dashboard use and 13.7 % in the 10 s sample. With 4 GB in the VM, the unfiltered timeline reached 1.8 GB and the vulnerability reports 2.2 GB; the process does not return peak memory to the system. With 4 GB in the VM the server was once killed for lack of memory (3.4 GB of anonymous memory); with 8 GB this did not happen again.
+
+**Server database** (SQLite, 29,673 captures and 2,955,361 events from 13 agents): 3.18 GB, of which captures 1,695 MB, events 891 MB, event indexes about 350 MB, ingestion queue 46 MB, SCAP 20 MB and heartbeats 20 MB. Size of each encrypted capture: full from 31 to 118 KB per host, escalation from 55 to 174 KB, test scenario from 116 to 270 KB. Each event takes about 420 bytes, counting the indexes.
+
+**Estimates** (computed from the measurements above, not measured over a whole day): at the lab cadence, about 80 MB of captures and 50 MB of events per agent per day. At the default cadence (`capture_every: 3600`, 24 full captures per day), from 0.7 to 2.8 MB of captures per agent per day, from the measured size range; the event volume depends on host activity, not on the cadence. Check the consumption of each environment on the `/retencao` screen after the first 7 days.
 
 ---
 

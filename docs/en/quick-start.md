@@ -37,7 +37,7 @@ The table below guides further reading after the first successful test.
 Sys-Inspector runs exclusively on **Linux**. For the quick test, verify the three requirements below:
 
 - **Linux kernel `>= 5.8` with BTF** (`/sys/kernel/btf/vmlinux`) and `libbpf1` for the default **CO-RE** engine (no compiler or kernel headers required). On older kernels without BTF (such as openSUSE Leap `15.3`), install `python3-bcc` and the kernel headers.
-- **Python `3.6+`** with `cryptography` and `PyYAML` (on the server, also `Flask`).
+- **Python `3.6+`** with `cryptography` and `PyYAML` (on the server, also `Werkzeug`).
 - **`root` privilege (`sudo`)** on the monitored host to attach the `44` eBPF probes and read `/proc`.
 
 ---

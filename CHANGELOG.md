@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts with the new file and an empty database. Copy the server address,
   token and TLS settings to the new file and point `storage.sqlite_path` to
   the old database to keep the history (installation guide, section 8).
+- **Daily database timer on upgrades.** `sys-inspector-feeds.timer` is
+  enabled on new installations only. A server upgraded from a version without
+  it runs `sudo systemctl enable --now sys-inspector-feeds.timer`; the Sources
+  screen now says whether the timer is on.
+- **Test scenario off by default.** Agents refuse the scenario unless
+  `daemon.allow_scenarios: true`; lab hosts that run it need that key and the
+  `sys-inspector-scenarios` package.
+- **`general.mode` is required.** The default pointing to the removed
+  `snapshot` mode is gone; a file without the mode stops with a message.
 
 ### Server databases
 
@@ -33,6 +42,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and import the files offline (installation guide). The sources page shows
   both update commands, in Portuguese and English. RHEL 10 and its rebuilds, Fedora and Amazon Linux 2023 have no OVAL
   source mapped yet (Red Hat publishes OVAL only up to RHEL 9).
+
+### Fixed after the 2026-12-11 code audit
+
+- **Server intake.** The capture PID comes only from the process key, never
+  from the body, and process fields, metrics and finding summaries are checked
+  by type when stored and when read; one hostile capture no longer breaks the
+  dashboard, history or reports. Ingestion is confirmed by digest and
+  deduplicated per agent.
+- **Server routes and forms.** A purged capture answers 410, an undecryptable
+  one 500, a failed report 500 and another host's capture 404, each with its
+  own message. `/log` and `/timeline` match exactly; a typed `GET /logout`
+  shows the sign-out button; an action sent with an expired session returns
+  to its screen with a notice. Label and escalation forms refuse invalid
+  fields and keep the previous values.
+- **Enrollment.** An unbound enrollment token is refused (409) for an agent
+  that already has an active certificate; the refusal is logged and the
+  certificates screen and the agent explain it.
+- **Agent.** Host files are read through `/proc/PID/exe` and `map_files`,
+  without following links and only when they are regular files. Only an
+  exec event changes a process command line and parent, so a thread name no
+  longer replaces the process. `(systemd)` and `(sd-pam)` are known credential
+  changers. The interpreter check also uses the executable and the full
+  command line. A restart queued with other commands runs after them. A local
+  database that cannot be opened says whether the folder is read-only, and
+  restarts are spaced. Persistence finding titles follow the screen
+  language.
+- **Test scenario.** Off by default (`daemon.allow_scenarios`), out of the
+  agent `Recommends` and of `setup.py`, with the dashboard button disabled.
+  The scenario folder is created by `mktemp -d` (`0700`), the modules find it
+  through `SI_CHAOS_DIR`, and the demo kernel module is looked up in
+  `SI_ROOTKIT_KO` and `/usr/share/sys-inspector/rootkit_demo/`. The detection
+  check takes the process list at the start and at the end of the window.
+- **Backup and restore.** Only files named by configuration keys of the tool
+  enter the copy; tripwires and host files such as `/etc/shadow`, `/etc/ssh`
+  or the cron and systemd folders never do, and the restore refuses a
+  manifest that writes to them. Each file is copied before it is hashed, the
+  check and the restore stream the members instead of loading them, and the
+  `.parcial` file is removed on any failure.
+- **Custody.** A series whose first record points to a capture outside the
+  database is reported as starting before it, not as a break.
+- **Dashboard.** The second factor logs refusals and successes and refuses a
+  new setup while it is on. Profile buttons name the action, the change is
+  announced and a change to the same profile does nothing. Account and user
+  administration texts follow the screen language. The daily timeline is
+  aggregated in the database and streamed. The compliance list shows how many
+  rules were evaluated. The OCSF export marks a cut at the event ceiling and
+  filters hosts and types in the query. The translation of large pages no
+  longer walks every template for every text (40 s to 1 s on a synthetic
+  page). The queue shows capture, cadence and priority buttons for profiles
+  allowed to command.
+- **Documentation and configuration.** Key names of the install guides,
+  custody field `agent_key_event`, server dependency `python3-Werkzeug`,
+  agent dependency `libbpf1`, operator manual routes, retention defaults per
+  capture type, backup contents, feeds unit account, enrollment token binding
+  and GDPR coverage in Portuguese now match the code. `conf/config.yaml` lost
+  the sections only the removed modes read and shows the optional keys of the
+  reference. The infrastructure guide has the consumption measured in the
+  lab per agent and on the server. The install helpers check Werkzeug and
+  libbpf instead of Flask, the quality workflow runs with a read-only token
+  and bare `except` clauses are gone.
 
 ### Interface language
 

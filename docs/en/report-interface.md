@@ -134,7 +134,7 @@ The table below summarizes the auxiliary operational and administrative screens,
 | `/retencao` | `admin` | Storage usage by capture type (`full`, `chaos`, `idle`), retention policy adjustment, and on-demand tombstone (`TOMBSTONE`) cleanup. |
 | `/conta` | All | Password change, **TOTP** 2FA activation/deactivation (with SVG QR code), and creation/revocation of personal tokens (`si_...`) for the `/api/pub/v1/` public API. |
 | `/admin/usuarios` | `admin` | User creation, role editing (`admin`, `analista`, `auditor`), account locking, and session revocation. |
-| `/admin/certificados` | `admin` | Issuance of one-time mTLS enrollment tokens, viewing active agent certificates, and tracking renewals. |
+| `/admin/certificados` | `admin` | Issuance of one-time mTLS enrollment tokens (optionally bound to one agent UUID; an agent already registered needs a bound token), viewing active agent certificates, and tracking renewals. |
 
 > **[PENDING SCREENSHOT v2.0.0: 07_saude_conta_admin]** insert screenshots of `/saude`, `/conta` (card layout with TOTP and API tokens), and `/admin/usuarios`.
 

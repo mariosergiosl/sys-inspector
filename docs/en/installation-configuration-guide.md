@@ -59,7 +59,7 @@ Sys-Inspector splits its dependencies into four subpackages (`sys-inspector.spec
 | --- | --- | --- |
 | `sys-inspector` (base) | All hosts | `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML`, directories `/etc/sys-inspector`, `/var/lib/sys-inspector`, `/var/log/sys-inspector`. |
 | `sys-inspector-agent` | Monitored Linux hosts | CO-RE eBPF object (`base_trace.bpf.o`), `libbpf1`, `binutils` (and `python3-bcc` on kernels without BTF); no web server installed. |
-| `sys-inspector-server` | Central server (SLES / openSUSE) | `python3-Flask` and `sys-inspector-server.service` unit; no eBPF components or kernel headers. |
+| `sys-inspector-server` | Central server (SLES / openSUSE) | `python3-Werkzeug` and `sys-inspector-server.service` unit; no eBPF components or kernel headers. |
 | `sys-inspector-scenarios` | **Exclusively** lab VMs | Test scenario scripts (`chaos_maker.sh`); never install on corporate servers. |
 
 The **server** role is packaged natively on **SLES and openSUSE** and distributed universally as an **OCI container** (`containers/server/Containerfile` + `docker-compose.yml` with PostgreSQL 16). The **agent** role is packaged in RPM and DEB across all 13 v2.0.0 distributions and is also available as a CO-RE container (`containers/agent/Containerfile`).
@@ -209,7 +209,7 @@ sudo sys-inspector init-agent --bundle /path/to/agent-onboarding.tar.gz --enable
 sudo sys-inspector init-agent --server https://<SERVER>:8080 --fetch-pubkey --pubkey-sha256 <SHA256> --enable
 ```
 
-5. **Server databases (OVAL, EPSS, KEV, and controls):** correlation runs exclusively on the central server (agents need no extra packages or downloads). The `sys-inspector-server` package automatically enables the daily `sys-inspector-feeds.timer` (`--vuln-baixar hosts --controles-baixar`). To trigger an immediate update on demand:
+5. **Server databases (OVAL, EPSS, KEV, and controls):** correlation runs exclusively on the central server (agents need no extra packages or downloads). The `sys-inspector-server` package enables the daily `sys-inspector-feeds.timer` (`--vuln-baixar hosts --controles-baixar`) on a new installation only; an upgrade keeps the timer as the administrator left it, so a server upgraded from a version without the timer needs `sudo systemctl enable --now sys-inspector-feeds.timer`. The Sources screen shows whether the timer is on. To trigger an immediate update on demand:
 
 ```bash
 sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
@@ -314,7 +314,7 @@ To integrate a corporate identity provider (**Keycloak**, **Dex**, or **Microsof
 To migrate from a shared token to per-agent client certificates (`90` days validity, automatic renewal `30` days before expiration):
 
 1. On the server, set `server.agent_auth_mode: hibrido` (during migration) and `server.agent_port` (a dedicated port distinct from `network.bind_port`, so browsers are not prompted for client certificates).
-2. Issue a one-time enrollment token from `/admin/certificados` and place it on the agent at `daemon.enroll_token_file` (`0600`).
+2. Issue a one-time enrollment token from `/admin/certificados` and place it on the agent at `daemon.enroll_token_file` (`0600`). Binding the token to the agent UUID is recommended: an unbound token is accepted for any new UUID while it is valid, and an agent that already has an active certificate is only re-enrolled with a token bound to its own UUID.
 3. Once all agents have enrolled their certificates (`SAN URI urn:sys-inspector:agent:<uuid>`), switch `server.agent_auth_mode` to `mtls`.
 
 ---
@@ -389,7 +389,7 @@ The default policy in `config.yaml` (`retention.mode: security`) preserves the c
 
 ### 8.2 Backup and Restore (`src/core/backup.py`)
 
-Backup creates a consistent `.tar.gz` archive (`0600`) containing the SQLite database (using `Connection.backup` or `VACUUM INTO` while the server is running), keys, certificates, secret files, `config.yaml`, and `MANIFESTO.json` with a `SHA-256` for each item. On PostgreSQL deployments, pair the configuration backup with `pg_dump`.
+Backup creates a consistent `.tar.gz` archive (`0600`) containing the SQLite database (using `Connection.backup` or `VACUUM INTO` while the server is running), keys, certificates, secret files, `config.yaml`, and `MANIFESTO.json` with a `SHA-256` for each item. Only files that configuration keys of the tool point to enter the copy (keys ending in `_file`, `_path`, `_cert`, `_key`, `_dir` and similar); host files such as `/etc/shadow`, `/etc/ssh`, `/root` or the cron and systemd folders never enter it, even if a key points there, and the restore refuses a manifest that writes to them. The copy holds secrets in clear text: store it as one. With PostgreSQL the backup command refuses to run: copy the database with `pg_dump` and the configuration and keys with the tools of the host.
 
 ```bash
 # Create a consistent backup
@@ -449,11 +449,11 @@ The table below summarizes the primary sections of `/etc/sys-inspector/config.ya
 | `security.public_key_path`, `security.private_key_path` | Common / Server | Analyst RSA-4096 key pair (`public_key.pem` on all hosts; `private_key.pem` on server only). |
 | `daemon.server_ip`, `daemon.server_port`, `daemon.verify_tls`, `daemon.ca_cert` | Agent | Server HTTPS target (default port `8080`), mandatory TLS verification, and CA/server certificate path. |
 | `daemon.auth_token_file`, `daemon.enroll_token_file` | Agent | Mode `0600` file holding the ingestion token or one-time mTLS enrollment token. |
-| `daemon.capture_interval`, `daemon.capture_duration`, `daemon.idle_mode` | Agent | Capture cadence, eBPF window duration, and idle mode with auto-escalation. |
-| `network.bind_host`, `network.bind_port`, `network.auth.*` | Server | Dashboard bind address/port (`8080` in package, `8443` in container/Vagrant), RBAC, TOTP, and OIDC. |
+| `daemon.capture_every`, `daemon.capture_duration`, `daemon.idle_mode` | Agent | Capture cadence, eBPF window duration, and idle mode with auto-escalation. |
+| `network.bind_address`, `network.bind_port`, `network.auth.*` | Server | Dashboard bind address/port (`8080` in package, `8443` in container/Vagrant), RBAC, TOTP, and OIDC. |
 | `server.ssl_cert`, `server.ssl_key`, `server.tls_san` | Server | TLS certificate/key and SAN list used by `--regen-tls-cert`. |
 | `server.agent_auth_mode`, `server.agent_port`, `server.auth_token_file` | Server | Agent authentication mode (`token`, `hibrido`, or `mtls`), dedicated mTLS port, and token file. |
-| `storage.engine`, `storage.sqlite_path`, `storage.postgresql.*` | Server | Storage engine (`sqlite` or `postgresql`), SQLite file path, or PostgreSQL 16 settings. |
+| `storage.type`, `storage.sqlite_path`, `storage.postgresql_dsn` | Server | Storage engine (`sqlite` or `postgresql`), SQLite file path, or the PostgreSQL 16 connection string. |
 | `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Server | External RFC 3161 timestamping (disabled by default), TSA URL, and CA bundle for `openssl ts -verify`. |
 | `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Server | `forensic` mode (no automatic deletion) or `security` mode (with `TOMBSTONE` records). |
 | `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agent | Local YARA rules directory delivered via configuration management and targeted acquisition switch (disabled by default). |

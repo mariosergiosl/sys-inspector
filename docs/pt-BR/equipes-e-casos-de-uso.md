@@ -133,7 +133,7 @@ Equipes de DFIR (*Digital Forensics and Incident Response*) e peritos forenses (
 
 Todo o núcleo de custódia e preservação do Sys-Inspector foi projetado em torno de requisitos forenses formais:
 
-- **Cadeia de custódia criptográfica (`src/core/custody.py`):** gera resumo `SHA-256` canônico da captura, assina no agente com `RSA-3072-PSS`, vincula cada captura à anterior por `previous_digest`, registra `agent_key_fingerprint`, `identity_event` (`existing`/`migrated`/`created`) e desvio de relógio (`clock_offset`/`corrected_ts`).
+- **Cadeia de custódia criptográfica (`src/core/custody.py`):** gera resumo `SHA-256` canônico da captura, assina no agente com `RSA-3072-PSS`, vincula cada captura à anterior por `previous_digest`, registra `agent_key_fingerprint`, `agent_key_event` (`existing`/`migrated`/`created`) e desvio de relógio (`clock_offset`/`corrected_ts`).
 - **Aquisição dirigida com recorte verificável (`src/core/acquisition.py`):** preserva `copy_sha256`, `hash_scope` explícito (`full`, `excerpt`, `prefix`), recorte de `4 KiB` dos artefatos sinalizados e gera o bloco `referral` indicando exatamente quando o perito deve avançar para aquisição de bancada (memória RAM ou imagem de disco).
 - **Trilha nominal de acesso encadeada (`src/core/acessos.py`):** registra usuário, perfil, data/hora e captura consultada ou baixada a cada decifragem no servidor, encadeando os registros por `SHA-256` em atendimento ao registro de manipulação previsto na RFC 3227 e no CPP (`art. 158-E, § 3º`).
 - **Retenção auditável por lápide (`src/core/retention.py`):** quando capturas antigas expiram pela política de retenção, preserva o registro `TOMBSTONE` com o `digest` original para que a cadeia `previous_digest` nunca perca continuidade verificável.

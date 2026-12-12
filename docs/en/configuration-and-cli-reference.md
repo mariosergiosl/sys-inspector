@@ -109,6 +109,7 @@ This table lists the core collection, heartbeat, eBPF backend selection and HTTP
 | `daemon.probe_mode` | string | `"hibrido"` | Between-window eBPF behavior: `captura` (window only), `hibrido` (low-frequency security events between windows) or `continuo` (all probes always active). |
 | `daemon.probe_engine` | string | `"auto"` | eBPF backend selection: `auto` (`CO-RE` first with `BCC` fallback), `core`, `bcc` or `comparar` (side-by-side lab validation on SLE/openSUSE). |
 | `daemon.probe_compare_captures` | int | `3` | Number of initial captures in `comparar` mode. |
+| `daemon.allow_scenarios` | bool | `false` | Runs the test scenario when the dashboard asks for it. Off by default: the scenario plants persistence, changes `ld.so.preload` and may load a kernel module. With it off, the agent refuses the order with the reason. Turn it on only on lab hosts, which also need the `sys-inspector-scenarios` package. The demo kernel module is looked up in `SI_ROOTKIT_KO` and in `/usr/share/sys-inspector/rootkit_demo/`. |
 | `daemon.chaos_capture_min` | int | `20` | Minimum duration in seconds of a capture during a test scenario. |
 | `daemon.chaos_next_capture_after` | int | `90` | Cooldown in seconds (60 to 600) after a scenario ends before resuming normal captures. |
 | `daemon.server_ip` | string | `"10.0.0.1"` | Central server IP or FQDN. |
@@ -217,7 +218,7 @@ Control external timestamping, retention policies, vulnerability priority thresh
 | `custody.tsa.ca_cert` | string | `""` | TSA CA PEM certificate for offline signature verification via `openssl ts -verify`. |
 | `custody.tsa.timeout` / `verify_tls` | int / bool | `5` / `true` | Request timeout in seconds and TSA TLS verification flag. |
 | `retention.mode` | string | `"security"` | `security` (removes payloads while keeping `TOMBSTONE` custody chain intact) or `forensic` (never deletes). |
-| `retention.by_type.full` / `chaos` / `idle` | map | `auto: false` (`full`/`chaos`), `auto: true` (`idle`, 7 days) | Per-type limits (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). Settings saved in `/retencao` override this file. |
+| `retention.by_type.full` / `escalation` / `chaos` / `idle` | map | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 days) | Per-type limits (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). Settings saved in `/retencao` override this file. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | EPSS probability threshold (0 to 1) above which exploitation counts as probable. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Minimum CVSS (v4 or v3) score for an in-use package to rank as `alta` priority. |
 | `siem.enabled` | bool | `false` | Enables async Syslog CEF forwarding (RFC 5424, 1000-event queue, 5 to 300 s backoff). |

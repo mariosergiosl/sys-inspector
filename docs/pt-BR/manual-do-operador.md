@@ -45,7 +45,7 @@ Uma rotina diária enxuta segue cinco passos em ordem:
 
 1. Abrir a tela **Hosts** (`/`) para verificar agentes ativos, desvios de versão, alertas de severidade `Medium` ou superior e status da fila.
 2. Consultar a **Linha do Tempo** (`/timeline`) filtrando a janela das últimas 24 horas para enxergar eventos correlacionados entre máquinas.
-3. Inspecionar cada host com alerta abrindo o **Relatório Técnico** (`/report/<uuid>`) nas abas **Achados**, **Processos**, **Vulnerabilidades** e **Coleta e Custódia**.
+3. Inspecionar cada host com alerta abrindo o **Relatório Técnico** (`/agent/<uuid>`) nas abas **Achados**, **Processos**, **Vulnerabilidades** e **Coleta e Custódia**.
 4. Usar o **Relatório Executivo** (`/executivo/<uuid>`) ou o catálogo **Relatórios** (`/relatorios`) para comunicar prioridades à gestão e aos times de sistema.
 5. Conferir **Custódia** (`/custodia/<uuid>`), **Saúde** (`/saude`) e **Retenção** (`/retencao`) antes de encerrar o turno ou arquivar evidências de um incidente.
 
@@ -69,19 +69,19 @@ A tela inicial consolida todos os agentes cadastrados em uma tabela ordenável p
 
 > `[CAPTURA PENDENTE v2.0.0: op_02_tela_hosts.png]`
 
-### 2.3 Linha do Tempo (`/timeline`) e Capturas / Coletas (`/captures/<uuid>`)
+### 2.3 Linha do Tempo (`/timeline`) e Capturas / Coletas (`/calendario?agent=<uuid>`)
 
 Os dois calendários compartilham escala de cores e faixa horária de 24 horas dentro de cada dia. A **Linha do Tempo** cruza achados e eventos de todos os hosts em ordem cronológica, corrigindo desvios de relógio medidos via `chronyc` (`clock_offset`) e exibindo aviso explícito quando o relógio de um host não pôde ser medido. A tela **Capturas / Coletas** detalha o histórico individual de um host, agrupando capturas ociosas idênticas e distinguindo capturas completas, ociosas e rodadas de cenário de teste.
 
 > `[CAPTURA PENDENTE v2.0.0: op_03_linha_do_tempo_e_calendario.png]`
 
-### 2.4 Fila (`/queue`), Comandos (`/commands`) e Capacidades (`/capabilities/<uuid>`)
+### 2.4 Fila (`/queue`), Comandos (`/log`) e Capacidades (`/capabilities`)
 
 A fila mostra a ingestão priorizada no servidor e eventuais descartes por pressão de carga. A tela **Comandos** registra toda ação enviada aos agentes em fila fechada e auditável (`enqueued`, `on agent`, `done` ou `failed`), com cronômetro ao vivo. A tela **Capacidades** informa o motor eBPF ativo no host (`CO-RE` ou `BCC`), versão do kernel, presença de `/sys/kernel/btf/vmlinux`, versão da `libbpf` e coletores habilitados, permitindo distinguir imediatamente "nada encontrado" de "não medido por falta de recurso no host".
 
 > `[CAPTURA PENDENTE v2.0.0: op_04_fila_comandos_capacidades.png]`
 
-### 2.5 Relatório Técnico (`/report/<uuid>`): aba Achados e acoplamento ATT&CK / D3FEND
+### 2.5 Relatório Técnico (`/agent/<uuid>`): aba Achados e acoplamento ATT&CK / D3FEND
 
 A aba **Achados** reúne todos os desvios detectados na captura, ordenados por severidade (`Critical`, `High`, `Medium`, `Low`, `Info`), exibindo fonte do achado, nível de confiança (`confirmed`, `probable` ou `heuristic`), nível de custódia, bloco **Encaminhamento para análise** e salto direto para o processo correspondente na árvore. Ao clicar em uma técnica **MITRE ATT&CK**, o painel filtra os achados ligados a ela e mostra as contramedidas **MITRE D3FEND** (`Detectar (Detect)`, `Isolar (Isolate)`, `Endurecer (Harden)`, `Remover (Evict)`) junto aos controles de NIST SP 800-53, CIS, ISO 27001, PCI DSS, LGPD e GDPR.
 

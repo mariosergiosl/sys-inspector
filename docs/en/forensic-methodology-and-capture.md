@@ -412,7 +412,7 @@ To validate the complete historical series, `conferir_serie()` combines `verify_
 The retention policy (`src/core/retention.py`) operates in two modes declared in the report:
 
 - **`forensic`:** no payload is removed (`RetentionPolicy.apply()` returns `purged: 0`).
-- **`security` (default):** enforces three combined caps (`max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`), while never executing a raw `DELETE` on the `snapshots` table. The encrypted payload is replaced by the `TOMBSTONE` marker with a `purged_at` timestamp, preserving `digest`, `previous_digest`, `signature`, `agent_key_fingerprint`, and timestamps so the chain remains verifiable end to end.
+- **`security` (default):** applies combined caps per capture type (full: `max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`; escalation: 365, 4096, 200; scenario: 30, 2048, 100; idle heartbeats: 7 days). Automatic removal is on only for idle heartbeats; the other types need `auto: true` or the `/retencao` screen. It never executing a raw `DELETE` on the `snapshots` table. The encrypted payload is replaced by the `TOMBSTONE` marker with a `purged_at` timestamp, preserving `digest`, `previous_digest`, `signature`, `agent_key_fingerprint`, and timestamps so the chain remains verifiable end to end.
 
 ### 6.4 Clock Offset Measurement
 

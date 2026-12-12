@@ -134,7 +134,7 @@ A tabela abaixo resume as telas auxiliares de operação e administração, resp
 | `/retencao` | `admin` | Uso de armazenamento por tipo de captura (`full`, `chaos`, `idle`), ajuste da política de retenção e limpeza sob demanda por lápide (`TOMBSTONE`). |
 | `/conta` | Todos | Troca de senha, ativação/desativação de 2FA **TOTP** (com QR code SVG) e criação/revogação de tokens pessoais (`si_...`) para a API pública `/api/pub/v1/`. |
 | `/admin/usuarios` | `admin` | Criação, edição de perfil (`admin`, `analista`, `auditor`), bloqueio e revogação de sessões de usuários. |
-| `/admin/certificados` | `admin` | Emissão de tokens de registro mTLS de uso único, visualização de certificados ativos e renovações de agentes. |
+| `/admin/certificados` | `admin` | Emissão de tokens de registro mTLS de uso único (opcionalmente amarrados ao UUID de um agente; agente já registrado exige token amarrado), visualização de certificados ativos e renovações de agentes. |
 
 > **[CAPTURA PENDENTE v2.0.0: 07_saude_conta_admin]** inserir aqui capturas das telas `/saude`, `/conta` (em cartões com TOTP e tokens API) e `/admin/usuarios`.
 

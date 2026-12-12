@@ -45,7 +45,7 @@ A lean daily shift routine follows five ordered steps:
 
 1. Open the **Hosts** screen (`/`) to check active agents, version mismatches, `Medium`-or-above alerts and queue status.
 2. Open the **Timeline** (`/timeline`) filtered to the last 24 hours to inspect correlated events across hosts.
-3. Investigate each host with an active alert through the **Technical Report** (`/report/<uuid>`) across the **Findings**, **Processes**, **Vulnerabilities** and **Collection & Custody** tabs.
+3. Investigate each host with an active alert through the **Technical Report** (`/agent/<uuid>`) across the **Findings**, **Processes**, **Vulnerabilities** and **Collection & Custody** tabs.
 4. Use the **Executive Report** (`/executivo/<uuid>`) or the **Reports** portal (`/relatorios`) to communicate priorities to management and system owners.
 5. Verify **Custody** (`/custodia/<uuid>`), **Health** (`/saude`) and **Retention** (`/retencao`) before ending the shift or archiving incident evidence.
 
@@ -69,19 +69,19 @@ The home screen consolidates all registered agents in a table sortable by any co
 
 > `[CAPTURA PENDENTE v2.0.0: op_02_tela_hosts.png]`
 
-### 2.3 Timeline (`/timeline`) and Captures / Collections (`/captures/<uuid>`)
+### 2.3 Timeline (`/timeline`) and Captures / Collections (`/calendario?agent=<uuid>`)
 
 Both calendars share colors and a 24-hour strip inside each day. **Timeline** correlates findings and events across all hosts in chronological order, applying clock-offset corrections measured via `chronyc` (`clock_offset`) and showing an explicit warning whenever a host clock could not be measured. **Captures / Collections** details a single host's history, grouping consecutive identical idle captures and distinguishing full captures, idle heartbeats and test scenario runs.
 
 > `[CAPTURA PENDENTE v2.0.0: op_03_linha_do_tempo_e_calendario.png]`
 
-### 2.4 Queue (`/queue`), Commands (`/commands`) and Capabilities (`/capabilities/<uuid>`)
+### 2.4 Queue (`/queue`), Commands (`/log`) and Capabilities (`/capabilities`)
 
 The queue shows prioritized server ingestion and any load-shedding drops. **Commands** records every action sent to agents in a closed, audited queue (`enqueued`, `on agent`, `done` or `failed`) with a live timer. **Capabilities** reports the active eBPF engine (`CO-RE` or `BCC`), kernel version, `/sys/kernel/btf/vmlinux` presence, `libbpf` version and enabled collectors, separating "nothing found" from "not measured due to missing host capability".
 
 > `[CAPTURA PENDENTE v2.0.0: op_04_fila_comandos_capacidades.png]`
 
-### 2.5 Technical Report (`/report/<uuid>`): Findings tab and ATT&CK / D3FEND coupling
+### 2.5 Technical Report (`/agent/<uuid>`): Findings tab and ATT&CK / D3FEND coupling
 
 The **Findings** tab aggregates all deviations detected in the capture, sorted by severity (`Critical`, `High`, `Medium`, `Low`, `Info`), showing finding source, confidence (`confirmed`, `probable` or `heuristic`), custody level, the **Referral for analysis** block and a direct jump to the corresponding process in the tree. Clicking a **MITRE ATT&CK** technique filters linked findings and surfaces **MITRE D3FEND** countermeasures (`Detect`, `Isolate`, `Harden`, `Evict`) alongside NIST SP 800-53, CIS, ISO 27001, PCI DSS, LGPD and GDPR controls.
 

@@ -20,7 +20,7 @@ Se estiver executando a partir de `examples/lab-vagrant/` dentro do repositório
 vagrant up
 ```
 
-Se estiver executando a partir de outra pasta (como o diretório de auditoria), informe o caminho do repositório via `SI_REPO_DIR`:
+Se estiver executando a partir de outra pasta, informe o caminho do repositório via `SI_REPO_DIR`:
 
 ```bash
 SI_REPO_DIR=/caminho/para/sys-inspector vagrant up
@@ -29,7 +29,7 @@ SI_REPO_DIR=/caminho/para/sys-inspector vagrant up
 No Windows PowerShell:
 
 ```powershell
-$env:SI_REPO_DIR = 'C:\Syncfolder\Trabalho\0-GitHub\mariosergiosl\sys-inspector'
+$env:SI_REPO_DIR = 'C:\caminho\para\sys-inspector'
 vagrant up
 ```
 
