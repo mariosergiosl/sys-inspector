@@ -36,12 +36,12 @@ A tabela abaixo indica onde encontrar os detalhes técnicos subjacentes às info
 
 1. [Acesso, idioma (`pt-BR` / `en-US`), acessibilidade WCAG 2.2 AA e barra superior](#1-acesso-idioma-pt-br--en-us-acessibilidade-wcag-22-aa-e-barra-superior)
 2. [Tela principal de Hosts (Manager)](#2-tela-principal-de-hosts-manager)
-3. [Relatório do host (`/agent/<uuid>`) e contrato de leitura](#3-relatório-do-host-agentuuid-e-contrato-de-leitura)
-4. [Visão Executiva (`/executivo/<uuid>`), Visão em 3 Camadas (`/normas/<uuid>`) e Pacotes/SBOM (`/pacotes/<uuid>`)](#4-visão-executiva-executivouuid-visão-em-3-camadas-normasuuid-e-pacotessbom-pacotesuuid)
-5. [Linha do tempo (`/timeline`), Calendário (`/calendario`), Histórico (`/history/<uuid>`) e Diferencial (`/diff/`)](#5-linha-do-tempo-timeline-calendário-calendario-histórico-historyuuid-e-diferencial-diff)
+3. [Relatório do host (`/agent/{uuid}`) e contrato de leitura](#3-relatório-do-host-agentuuid-e-contrato-de-leitura)
+4. [Visão Executiva (`/executivo/{uuid}`), Visão em 3 Camadas (`/normas/{uuid}`) e Pacotes/SBOM (`/pacotes/{uuid}`)](#4-visão-executiva-executivouuid-visão-em-3-camadas-normasuuid-e-pacotessbom-pacotesuuid)
+5. [Linha do tempo (`/timeline`), Calendário (`/calendario`), Histórico (`/history/{uuid}`) e Diferencial (`/diff/`)](#5-linha-do-tempo-timeline-calendário-calendario-histórico-historyuuid-e-diferencial-diff)
 6. [Conformidade OpenSCAP, Custódia (`/custodia`) e Motor de Relatórios (`/relatorios`)](#6-conformidade-openscap-custódia-custodia-e-motor-de-relatórios-relatorios)
 7. [Telas operacionais e administrativas (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)](#7-telas-operacionais-e-administrativas-saude-fontes-retencao-log-conta-admin)
-8. [Roteiro de capturas de tela da v2.0.0](#8-roteiro-de-capturas-de-tela-da-v200)
+8. [Capturas de tela da v2.0.0](#8-capturas-de-tela-da-v200)
 
 ---
 
@@ -71,7 +71,7 @@ A rota raiz (`/`) apresenta todos os agentes conhecidos com filtros por texto, e
 
 ---
 
-## 3. Relatório do host (`/agent/<uuid>`) e contrato de leitura
+## 3. Relatório do host (`/agent/{uuid}`) e contrato de leitura
 
 Ao abrir um host, a barra de navegação permite alternar entre capturas anteriores, próxima e mais recente (`captura N de M`), exibindo o tipo de captura (`completa`, `cenario de teste` ou `ociosa`) e o botão de download do **relatório HTML autônomo** (gerado sem barra de navegação para arquivamento pericial offline).
 
@@ -91,7 +91,7 @@ O relatório organiza a investigação em abas dedicadas e segue a faixa de leit
 
 ---
 
-## 4. Visão Executiva (`/executivo/<uuid>`), Visão em 3 Camadas (`/normas/<uuid>`) e Pacotes/SBOM (`/pacotes/<uuid>`)
+## 4. Visão Executiva (`/executivo/{uuid}`), Visão em 3 Camadas (`/normas/{uuid}`) e Pacotes/SBOM (`/pacotes/{uuid}`)
 
 Três páginas complementares por host atendem públicos específicos sem exigir navegar pela árvore completa de processos:
 
@@ -105,7 +105,7 @@ Três páginas complementares por host atendem públicos específicos sem exigir
 
 ---
 
-## 5. Linha do tempo (`/timeline`), Calendário (`/calendario`), Histórico (`/history/<uuid>`) e Diferencial (`/diff/`)
+## 5. Linha do tempo (`/timeline`), Calendário (`/calendario`), Histórico (`/history/{uuid}`) e Diferencial (`/diff/`)
 
 Para investigação temporal e caça a ameaças entre múltiplos servidores:
 

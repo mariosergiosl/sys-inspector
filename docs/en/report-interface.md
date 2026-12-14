@@ -36,12 +36,12 @@ The table below points to the technical details underlying the information shown
 
 1. [Access, Language (`pt-BR` / `en-US`), WCAG 2.2 AA Accessibility, and Top Bar](#1-access-language-pt-br--en-us-wcag-22-aa-accessibility-and-top-bar)
 2. [Main Hosts Screen (Manager)](#2-main-hosts-screen-manager)
-3. [Host Report (`/agent/<uuid>`) and Reading Contract](#3-host-report-agentuuid-and-reading-contract)
-4. [Executive View (`/executivo/<uuid>`), 3-Layer View (`/normas/<uuid>`), and Packages/SBOM (`/pacotes/<uuid>`)](#4-executive-view-executivouuid-3-layer-view-normasuuid-and-packagessbom-pacotesuuid)
-5. [Timeline (`/timeline`), Calendar (`/calendario`), History (`/history/<uuid>`), and Diff (`/diff/`)](#5-timeline-timeline-calendar-calendario-history-historyuuid-and-diff-diff)
+3. [Host Report (`/agent/{uuid}`) and Reading Contract](#3-host-report-agentuuid-and-reading-contract)
+4. [Executive View (`/executivo/{uuid}`), 3-Layer View (`/normas/{uuid}`), and Packages/SBOM (`/pacotes/{uuid}`)](#4-executive-view-executivouuid-3-layer-view-normasuuid-and-packagessbom-pacotesuuid)
+5. [Timeline (`/timeline`), Calendar (`/calendario`), History (`/history/{uuid}`), and Diff (`/diff/`)](#5-timeline-timeline-calendar-calendario-history-historyuuid-and-diff-diff)
 6. [OpenSCAP Compliance, Custody (`/custodia`), and Reporting Engine (`/relatorios`)](#6-openscap-compliance-custody-custodia-and-reporting-engine-relatorios)
 7. [Operational and Administrative Screens (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)](#7-operational-and-administrative-screens-saude-fontes-retencao-log-conta-admin)
-8. [v2.0.0 Screenshot Capture Plan](#8-v200-screenshot-capture-plan)
+8. [v2.0.0 Screenshots](#8-v200-screenshots)
 
 ---
 
@@ -71,7 +71,7 @@ The root route (`/`) lists all known agents with text filters, tags (`ambiente`,
 
 ---
 
-## 3. Host Report (`/agent/<uuid>`) and Reading Contract
+## 3. Host Report (`/agent/{uuid}`) and Reading Contract
 
 When opening a host, the navigation bar lets the analyst switch between previous, next, and latest captures (`capture N of M`), displaying the capture type (`completa`, `cenario de teste`, or `ociosa`) and the download button for the **standalone HTML report** (produced without the navigation bar for offline forensic archiving).
 
@@ -91,7 +91,7 @@ The report structures the investigation into dedicated tabs and follows the read
 
 ---
 
-## 4. Executive View (`/executivo/<uuid>`), 3-Layer View (`/normas/<uuid>`), and Packages/SBOM (`/pacotes/<uuid>`)
+## 4. Executive View (`/executivo/{uuid}`), 3-Layer View (`/normas/{uuid}`), and Packages/SBOM (`/pacotes/{uuid}`)
 
 Three complementary per-host pages serve specific audiences without requiring navigation through the full process tree:
 
@@ -105,7 +105,7 @@ Three complementary per-host pages serve specific audiences without requiring na
 
 ---
 
-## 5. Timeline (`/timeline`), Calendar (`/calendario`), History (`/history/<uuid>`), and Diff (`/diff/`)
+## 5. Timeline (`/timeline`), Calendar (`/calendario`), History (`/history/{uuid}`), and Diff (`/diff/`)
 
 For temporal investigation and threat hunting across multiple servers:
 
