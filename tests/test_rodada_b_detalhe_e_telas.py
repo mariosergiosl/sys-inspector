@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_rodada_b_detalhe_e_telas.py
-# DESCRIPTION: Rodada B (visual round), second block: process detail (probe
+# DESCRIPTION: Round B (visual round), second block: process detail (probe
 #              signals, libraries, files, close button), collapsed inventory,
 #              reduced detail view, scenario-running notice, history and
 #              comparison screens, command status sentence, live Manager and

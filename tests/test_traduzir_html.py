@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_traduzir_html.py
-# DESCRIPTION: Rodada I (F-062): traduzir_html translates, on the finished
+# DESCRIPTION: Round I (F-062): traduzir_html translates, on the finished
 #              page, each text node and each title/placeholder/aria-label that
 #              is a whole catalog key, and never touches data: td, code, pre,
 #              script, style, textarea, kbd and samp stay as they came.

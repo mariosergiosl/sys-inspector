@@ -237,7 +237,7 @@ def test_relatorio_diz_o_desvio_do_relogio():
 # CODIGO MORTO
 # ------------------------------------------------------------------------------
 def test_nao_existe_mais_retencao_por_delete_no_codigo():
-    """REPROVA src/storage: duas retencoes que apagavam a linha inteira."""
+    """FAILS on src/storage: two retentions that deleted the whole row."""
     assert not os.path.exists(os.path.join(RAIZ, "src", "storage",
                                            "db_handler.py"))
     for raiz, _d, nomes in os.walk(os.path.join(RAIZ, "src")):

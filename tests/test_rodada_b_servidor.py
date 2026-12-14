@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_rodada_b_servidor.py
-# DESCRIPTION: Rodada B (visual round), server side, measured over HTTP: the
+# DESCRIPTION: Round B (visual round), server side, measured over HTTP: the
 #              real ServerHTTPHandler answers on 127.0.0.1 with a fake
 #              controller, and the cases check the observable answer (status,
 #              Location, what was queued), not the source text.

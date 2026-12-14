@@ -217,7 +217,7 @@ def origem(tmp_path):
 
 @precisa_pg
 def test_copia_le_e_confere_em_lotes(pg, origem, monkeypatch):
-    """REPROVA ec2f5b6: a tabela inteira ia para a memoria com fetchall."""
+    """FAILS on ec2f5b6: the whole table went to memory with fetchall."""
     lotes = []
     original = sqldb.ler_em_lotes
 

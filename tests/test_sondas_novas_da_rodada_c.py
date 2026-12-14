@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_sondas_novas_da_rodada_c.py
-# DESCRIPTION: Rest of Rodada C: execve arguments (C-168), name of the file
+# DESCRIPTION: Rest of round C: execve arguments (C-168), name of the file
 #              removed or renamed (F-202, F-207), file time change, truncate
 #              and special file (C-170), event fields with explicit meaning
 #              (F-211), strict DNS name (C-136), and the double attach of the
 #              kprobe__ functions found while measuring.
 #
 #              The kernel side was measured on the .161 host, kernel 6.4
-#              (backlog, items of the Rodada C block); here the parsing, the
+#              (backlog, items of the round C block); here the parsing, the
 #              contract and the source rules are measured.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)

@@ -33,7 +33,7 @@ def _contraste(a, b):
     return (la + 0.05) / (lb + 0.05)
 
 
-# --- 1. Cenario: motivo do "nao gerado" na propria linha ----------------------
+# --- 1. Scenario: reason of the "nao gerado" on its own row -------------------
 
 def _afericao(linhas, pulados=None, erros=None):
     return {"linhas": linhas, "pulados": pulados or {}, "erros": erros or {},

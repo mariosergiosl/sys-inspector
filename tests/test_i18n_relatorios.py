@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_i18n_relatorios.py
-# DESCRIPTION: Rodada I (F-062): Reports screen and report HTML page through
+# DESCRIPTION: Round I (F-062): Reports screen and report HTML page through
 #              the catalog (pt-BR with accents, English), while CSV and JSON
 #              keep the stable base text. Data cells are never translated.
 #

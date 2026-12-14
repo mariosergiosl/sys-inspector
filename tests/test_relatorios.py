@@ -563,7 +563,7 @@ def test_tela_chave_formato_e_abrir():
 
 
 # ------------------------------------------------------------------------------
-# Rodada AUD-178 a AUD-185 e UX-040
+# Round of AUD-178 to AUD-185 and UX-040
 # ------------------------------------------------------------------------------
 def test_reiniciar_e_integridade_sem_fontes_de_vulnerabilidade():
     """AUD-180: without vulndb the host stays; signature and copies come from the inventory."""

@@ -314,7 +314,7 @@ def test_f234_anterior_aponta_para_a_mais_antiga():
 
 
 def test_f234_proxima_aponta_para_a_mais_nova():
-    """A seta para frente leva a captura mais recente que a atual."""
+    """The forward arrow leads to the capture right after the current one."""
     html = _nav(9, [10, 9, 8])
     assert "capture=10" in html
 

@@ -2,7 +2,7 @@
 # ==============================================================================
 # FILE: tests/test_achados_da_rodada_5.py
 # DESCRIPTION: Findings of round 5 of the external audit (AUD-073 to AUD-080),
-#              over the Rodada C code (7263ddc). Each case names the finding
+#              over the round C code (7263ddc). Each case names the finding
 #              it exists for; the kernel side (io_soma empty outside the
 #              window, network counters per window) was also measured on the
 #              .161 host (recorded in the backlog).

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_telas_ajuda_erros_contraste_e_detalhe.py
-# DESCRIPTION: Rodada B, remaining items of 2026-11-24, measured by behaviour:
+# DESCRIPTION: Round B, remaining items of 2026-11-24, measured by behaviour:
 #              - UX-011: server help bubbles open by click and keyboard;
 #              - F-063: error pages inside the screen frame; text contrast of
 #                at least 4.5:1 (WCAG 2.2 AA) over the screen background;

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_i18n_ptbr.py
-# DESCRIPTION: pt-BR catalog of the interface (Rodada I, F-062). The base text
+# DESCRIPTION: pt-BR catalog of the interface (round I, F-062). The base text
 #              stays US-ASCII and is the key; PORTUGUES gives the accented
 #              form shown on the screen in pt-BR. Every text marked with t()
 #              in src/ that carries a word known to need an accent must have
