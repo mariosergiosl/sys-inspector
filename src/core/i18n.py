@@ -605,6 +605,10 @@ def _texto_do_literal(miolo, idioma):
     text pieces. Both only with a space in the core: a selector and a class
     name ('.ocultar') are never translated.
     """
+    # [AUD-236] Status codes and English labels (DONE, PENDING, Findings) are
+    # data in a script: a comparison with the translated literal would break.
+    if miolo in ROTULOS_EM_INGLES:
+        return None
     novo = _no_catalogo(miolo, idioma)
     if novo is not None or " " not in miolo:
         return novo
@@ -726,8 +730,10 @@ _ACENTOS = {
     "usuarios": "usu\u00e1rios",
     "versao": "vers\u00e3o",
 }
-_ACENTOS_RE = re.compile(r"\b(" + "|".join(sorted(_ACENTOS, key=len, reverse=True)) + r")\b",
-                         re.I)
+# [AUD-236] A word glued to a hyphen, a slash or a dot followed by a letter is part
+# of a name (cenario.yaml, /var/lib/acao, usuario-x), not prose: it stays as it is.
+_ACENTOS_RE = re.compile(r"(?<![\w./-])(" + "|".join(sorted(_ACENTOS, key=len, reverse=True))
+                         + r")(?![\w/-]|\.\w)", re.I)
 
 
 def acentuar(texto, idioma=None):
@@ -3708,6 +3714,9 @@ INGLES = {
     "avaliacao falhou": "evaluation failed",
     "avaliacao nao executada": "evaluation not run",
     "avaliacao concluida": "evaluation completed",
+    # [AUD-234] Agent column of the main screen.
+    "desde ha %s": "for %s",
+    "%s: %s (filtrar)": "%s: %s (filter)",
     # REV-055: descriptions of the collectors and detections, stored in Portuguese.
     "O kernel confirma que este PID existe, mas ele nao aparece na listagem de /proc, que e a fonte usada por "
     "ps e top. Nao ha configuracao legitima que produza essa divergencia; ocultacao deliberada e a explicacao "
@@ -4247,11 +4256,11 @@ PORTUGUES = {
     "A ferramenta olhou e nao havia valor. A ausencia aqui e uma observacao, e nao uma falha de captura.":
         "A ferramenta olhou e n\u00e3o havia valor. A ausencia aqui e uma observacao, e n\u00e3o uma falha de captura.",
     "So variaveis de uma lista fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o resto do ambiente nao e lido.":
-        "So variaveis de uma lista fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o resto do ambiente n\u00e3o e lido.",
+        "S\u00f3 variaveis de uma lista fechada (LD_PRELOAD, LD_AUDIT, PYTHONPATH e semelhantes); o resto do ambiente n\u00e3o e lido.",
     "Namespaces em que o processo difere do PID %d. Servico com PrivateTmp e conteiner divergem por construcao; ler junto do contexto.":
         "Namespaces em que o processo difere do PID %d. Servico com PrivateTmp e cont\u00eainer divergem por construcao; ler junto do contexto.",
     "Detalhe deste processo omitido nesta visualizacao, que mostra so o detalhe dos processos com sinal. Use 'Detalhe de todos os processos' na barra do relatorio. O arquivo baixado traz sempre o detalhe completo.":
-        "Detalhe deste processo omitido nesta visualizacao, que mostra so o detalhe dos processos com sinal. Use 'Detalhe de todos os processos' na barra do relat\u00f3rio. O arquivo baixado traz sempre o detalhe completo.",
+        "Detalhe deste processo omitido nesta visualizacao, que mostra s\u00f3 o detalhe dos processos com sinal. Use 'Detalhe de todos os processos' na barra do relat\u00f3rio. O arquivo baixado traz sempre o detalhe completo.",
     "nao capturado":
         "n\u00e3o capturado",
     "Demais sinais: %d sem disparo (a sonda olhou e nao havia)":
@@ -4261,7 +4270,7 @@ PORTUGUES = {
     "Baixar o relatorio desta captura como arquivo, para anexar. Vem sempre completo.":
         "Baixar o relat\u00f3rio desta captura como arquivo, para anexar. Vem sempre completo.",
     "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado nao roda de la; e o local escolhido justamente por ser gravavel por qualquer um. Cobre tambem biblioteca carregada de diretorio nao confiavel (mesmo badge, dois caminhos de deteccao: linha de comando e mapas de memoria).":
-        "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado n\u00e3o roda de la; e o local escolhido justamente por ser gravavel por qualquer um. Cobre tambem biblioteca carregada de diretorio n\u00e3o confiavel (mesmo badge, dois caminhos de detec\u00e7\u00e3o: linha de comando e mapas de memoria).",
+        "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado n\u00e3o roda de la; e o local escolhido justamente por ser gravavel por qualquer um. Cobre tamb\u00e9m biblioteca carregada de diretorio n\u00e3o confiavel (mesmo badge, dois caminhos de detec\u00e7\u00e3o: linha de comando e mapas de memoria).",
     "Custodia: o que foi preservado do artefato para a pericia. A aquisicao e DIRIGIDA (D-%d): hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA e trabalho de analise aprofundada, fora do host.":
         "Cust\u00f3dia: o que foi preservado do artefato para a pericia. A aquisicao e DIRIGIDA (D-%d): hash, metadado e um recorte pequeno, o suficiente para identificar e direcionar. A massa que PROVA e trabalho de analise aprofundada, fora do host.",
     "Custodia":
@@ -4285,7 +4294,7 @@ PORTUGUES = {
     "nao avaliado: base nao guardada no servidor":
         "n\u00e3o avaliado: base n\u00e3o guardada no servidor",
     "O modulo entrou no kernel %d segundos apos o boot. Carga fora do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha nao acusa nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de modulo: nao existe rootkit de kernel que nao tenha sido carregado em algum momento. Pertence a um pacote instalado, o que e a explicacao legitima mais comum.":
-        "O modulo entrou no kernel %d segundos apos o boot. Carga fora do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha n\u00e3o acusa nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de modulo: n\u00e3o existe rootkit de kernel que n\u00e3o tenha sido carregado em algum momento. Pertence a um pacote instalado, o que e a explicacao legitima mais comum.",
+        "O m\u00f3dulo entrou no kernel %d segundos ap\u00f3s o boot. Carga fora do boot e rotina em muitos casos (automontagem de midia, sistema de arquivos usado pela primeira vez, DKMS), e por isso sozinha n\u00e3o acusa nada. Ela importa por ser o PRIMEIRO passo obrigatorio de todo rootkit de m\u00f3dulo: n\u00e3o existe rootkit de kernel que n\u00e3o tenha sido carregado em algum momento. Pertence a um pacote instalado, o que e a explicacao legitima mais comum.",
     "Critical: %d achado(s) na ultima captura":
         "Critical: %d achado(s) na \u00faltima captura",
     "Ultima vez que este AGENTE falou com o servidor":
@@ -4295,15 +4304,15 @@ PORTUGUES = {
     "Capturas anteriores deste agente e comparacao entre duas: mostra o que mudou de uma para a outra":
         "Capturas anteriores deste agente e compara\u00e7\u00e3o entre duas: mostra o que mudou de uma para a outra",
     "Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (ate ~%d ciclo); a captura leva o tempo configurado (capture_duration)":
-        "Solicitar captura agora. Entra na fila e o agente executa no proximo check-in (at\u00e9 ~%d ciclo); a captura leva o tempo configurado (capture_duration)",
+        "Solicitar captura agora. Entra na fila e o agente executa no pr\u00f3ximo check-in (at\u00e9 ~%d ciclo); a captura leva o tempo configurado (capture_duration)",
     "APENAS LAB: gera cenario de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in":
-        "APENAS LAB: gera cen\u00e1rio de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no proximo check-in",
+        "APENAS LAB: gera cen\u00e1rio de teste, ESPERA ficar pronto e captura em seguida. Entra na fila; o agente executa no pr\u00f3ximo check-in",
     "Avaliar a conformidade com o OpenSCAP (perfil padrao do servidor). Entra na fila; o agente executa no proximo check-in. Exige oscap e o conteudo SCAP no host; o resultado sai na tela Conformidade":
-        "Avaliar a conformidade com o OpenSCAP (perfil padr\u00e3o do servidor). Entra na fila; o agente executa no proximo check-in. Exige oscap e o conte\u00fado SCAP no host; o resultado sai na tela Conformidade",
+        "Avaliar a conformidade com o OpenSCAP (perfil padr\u00e3o do servidor). Entra na fila; o agente executa no pr\u00f3ximo check-in. Exige oscap e o conte\u00fado SCAP no host; o resultado sai na tela Conformidade",
     "Fila de comandos: %d pedido(s) aguardando este agente perguntar. Clique para ver, cancelar ou limpar. Nao confundir com a fila de ingestao (capturas), na tela Fila.":
         "Fila de comandos: %d pedido(s) aguardando este agente perguntar. Clique para ver, cancelar ou limpar. N\u00e3o confundir com a fila de ingest\u00e3o (capturas), na tela Fila.",
     "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, n\u00e3o a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, n\u00e3o este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.",
+        "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, bin\u00e1rio setuid e servico que larga privilegio ao subir; e o caso mais comum do host, n\u00e3o a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, n\u00e3o este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.",
     "APENAS LAB: executa o cenario de teste, que planta artefatos conhecidos para aferir a deteccao.":
         "APENAS LAB: executa o cen\u00e1rio de teste, que planta artefatos conhecidos para aferir a detec\u00e7\u00e3o.",
     "Relatorio mais recente deste agente":
@@ -4343,11 +4352,11 @@ PORTUGUES = {
     "CSF %d.%d: nao avaliado":
         "CSF %d.%d: n\u00e3o avaliado",
     "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e tecnica corrente para impedir analise (ATT&CK T%d.%d).":
-        "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e t\u00e9cnica corrente para impedir analise (ATT&CK T%d.%d).",
+        "O executavel sumiu do disco com o processo vivo. Apagar a amostra ap\u00f3s executar e t\u00e9cnica corrente para impedir analise (ATT&CK T%d.%d).",
     "mount() executado por este processo. Volume normal e alto (systemd, autofs, runtime de conteiner, automontagem de midia). O que muda a leitura e a companhia: montagem com MS_BIND logo depois de uma troca de namespace e a forma corrente de trazer um caminho do host para dentro de um conteiner.":
         "mount() executado por este processo. Volume normal e alto (systemd, autofs, runtime de cont\u00eainer, automontagem de midia). O que muda a leitura e a companhia: montagem com MS_BIND logo depois de uma troca de namespace e a forma corrente de trazer um caminho do host para dentro de um cont\u00eainer.",
     "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de conteiner iniciando um conteiner, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de conteiner: a primeira (setns/unshare) ja tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.":
-        "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de cont\u00eainer iniciando um cont\u00eainer, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de cont\u00eainer: a primeira (setns/unshare) ja tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.",
+        "pivot_root substitui a raiz que o processo enxerga. Fora de um runtime de cont\u00eainer iniciando um cont\u00eainer, e o passo que transforma uma troca de namespace em acesso efetivo a outra arvore de arquivos, e e a segunda metade de uma fuga de cont\u00eainer: a primeira (setns/unshare) j\u00e1 tem sinal proprio, e as duas no mesmo processo descrevem a fuga inteira.",
     "abrir o relatorio do host":
         "abrir o relat\u00f3rio do host",
     "inet_csk_accept: alguem do lado de fora se conectou a este processo. Rotina de servidor; util para saber quem entrou em processo que nao deveria aceitar conexao nenhuma.":
@@ -4379,19 +4388,19 @@ PORTUGUES = {
     "cenario de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.":
         "cen\u00e1rio de teste foi concluido as %d-%d-%d %d:%d:%d (ha %dh %dm). Nada em execucao agora.",
     "Nao remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload tambem NAO desmapeia a biblioteca dos processos que ja estao rodando, que continuam com ela em memoria ate reiniciarem.":
-        "N\u00e3o remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload tambem N\u00c3O desmapeia a biblioteca dos processos que ja estao rodando, que continuam com ela em memoria at\u00e9 reiniciarem.",
+        "N\u00e3o remover o arquivo antes de preservar a biblioteca: ela e a amostra. Remover /etc/ld.so.preload tamb\u00e9m N\u00c3O desmapeia a biblioteca dos processos que j\u00e1 estao rodando, que continuam com ela em memoria at\u00e9 reiniciarem.",
     "O coletor nao declarou a confianca deste achado":
         "O coletor n\u00e3o declarou a confianca deste achado",
     "confianca nao informada":
         "confianca n\u00e3o informada",
     "o intervalo desde a captura anterior foi bem maior que o tipico recente do host (agente parado, host desligado ou entrega interrompida); quando a cadencia muda, como ao passar ao modo ocioso, so as primeiras capturas da cadencia nova sao marcadas. Achados Baixos variam com a atividade normal e nao disparam nenhuma destas marcas.":
-        "o intervalo desde a captura anterior foi bem maior que o tipico recente do host (agente parado, host desligado ou entrega interrompida); quando a cadencia muda, como ao passar ao modo ocioso, so as primeiras capturas da cadencia nova sao marcadas. Achados Baixos variam com a atividade normal e n\u00e3o disparam nenhuma destas marcas.",
+        "o intervalo desde a captura anterior foi bem maior que o tipico recente do host (agente parado, host desligado ou entrega interrompida); quando a cadencia muda, como ao passar ao modo ocioso, s\u00f3 as primeiras capturas da cadencia nova sao marcadas. Achados Baixos variam com a atividade normal e n\u00e3o disparam nenhuma destas marcas.",
     "Achados da ultima captura, por severidade":
         "Achados da \u00faltima captura, por severidade",
     "Momento da ultima captura recebida, hora local e UTC":
         "Momento da \u00faltima captura recebida, hora local e UTC",
     "AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na acao pede uma captura agora, fora do ciclo.":
-        "AGENDADOR: proxima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na a\u00e7\u00e3o pede uma captura agora, fora do ciclo.",
+        "AGENDADOR: pr\u00f3xima captura esperada, a partir do ciclo do agente (capture_duration + interval). O agente captura sozinho nessa cadencia; o icone de captura na a\u00e7\u00e3o pede uma captura agora, fora do ciclo.",
     "Estado do AGENTE, nao do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar":
         "Estado do AGENTE, n\u00e3o do host: verde = falou com o servidor dentro do intervalo esperado; vermelho = passou de dois ciclos sem falar",
     "Abrir relatorio, historico, pedir captura agora, cenario de teste (lab), reiniciar":
@@ -4401,17 +4410,17 @@ PORTUGUES = {
     "Captura anterior, mais antiga que esta (cenario de teste)":
         "Captura anterior, mais antiga que esta (cen\u00e1rio de teste)",
     "Captura feita logo depois de o chaos_maker montar o cenario de teste. Os achados desta captura foram PLANTADOS de proposito no laboratorio.":
-        "Captura feita logo depois de o chaos_maker montar o cen\u00e1rio de teste. Os achados desta captura foram PLANTADOS de proposito no laboratorio.",
+        "Captura feita logo depois de o chaos_maker montar o cen\u00e1rio de teste. Os achados desta captura foram PLANTADOS de proposito no laborat\u00f3rio.",
     "Baixar este relatorio como arquivo, para anexar. Vem sempre completo e identico ao que esta na tela, sem a barra de navegacao.":
         "Baixar este relat\u00f3rio como arquivo, para anexar. Vem sempre completo e identico ao que esta na tela, sem a barra de navegacao.",
     "Capturas anteriores deste agente e comparacao entre duas":
         "Capturas anteriores deste agente e compara\u00e7\u00e3o entre duas",
     "Por padrao a tela traz so o detalhe dos processos com sinal, para o relatorio grande abrir rapido. O arquivo baixado e sempre completo.":
-        "Por padr\u00e3o a tela traz so o detalhe dos processos com sinal, para o relat\u00f3rio grande abrir rapido. O arquivo baixado e sempre completo.",
+        "Por padr\u00e3o a tela traz s\u00f3 o detalhe dos processos com sinal, para o relat\u00f3rio grande abrir rapido. O arquivo baixado e sempre completo.",
     "Fato tecnico, resposta e custodia desta captura, ligados entre si (nova aba)":
         "Fato tecnico, resposta e cust\u00f3dia desta captura, ligados entre si (nova aba)",
     "Solicitar captura agora: entra na fila, o agente executa no proximo check-in (ate ~%d ciclo)":
-        "Solicitar captura agora: entra na fila, o agente executa no proximo check-in (at\u00e9 ~%d ciclo)",
+        "Solicitar captura agora: entra na fila, o agente executa no pr\u00f3ximo check-in (at\u00e9 ~%d ciclo)",
     "APENAS LAB: cenario de teste por %ds, depois captura":
         "APENAS LAB: cen\u00e1rio de teste por %ds, depois captura",
     "Conformidade pelo OpenSCAP: rodadas, deriva entre elas e pedido de avaliacao por perfil":
@@ -4425,17 +4434,17 @@ PORTUGUES = {
     "Esta captura foi feita com o cenario de teste (chaos_maker) em execucao, PID %d, %d, %d. Os achados podem misturar artefatos plantados pelo teste com o que mais acontecia no host; o relatorio nao separa uns dos outros.":
         "Esta captura foi feita com o cen\u00e1rio de teste (chaos_maker) em execucao, PID %d, %d, %d. Os achados podem misturar artefatos plantados pelo teste com o que mais acontecia no host; o relat\u00f3rio n\u00e3o separa uns dos outros.",
     "Pode ser so problema de infraestrutura (link instavel, MTU errado). Tambem e a assinatura de C%d mal configurado ou de exfiltracao para um destino que bloqueia/reseta a conexao repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos visiveis: ele conta a subarvore inteira, inclusive os ramos ainda nao expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.":
-        "Pode ser so problema de infraestrutura (link instavel, MTU errado). Tambem e a assinatura de C%d mal configurado ou de exfiltracao para um destino que bloqueia/reseta a conexao repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos visiveis: ele conta a subarvore inteira, inclusive os ramos ainda n\u00e3o expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.",
+        "Pode ser s\u00f3 problema de infraestrutura (link instavel, MTU errado). Tamb\u00e9m e a assinatura de C%d mal configurado ou de exfiltracao para um destino que bloqueia/reseta a conexao repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos visiveis: ele conta a subarvore inteira, inclusive os ramos ainda n\u00e3o expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.",
     "Sessao SSH ativa: de entrada (o processo sshd da sessao) ou de saida (o cliente ssh). O servico sshd que apenas escuta, o ssh-agent e o ssh-keygen nao acendem. Rotina de administracao remota; o valor forense esta em cruzar QUEM entrou (loginuid) e QUANDO com o log de autenticacao do host, nao no badge isolado.":
         "Sessao SSH ativa: de entrada (o processo sshd da sessao) ou de saida (o cliente ssh). O servico sshd que apenas escuta, o ssh-agent e o ssh-keygen n\u00e3o acendem. Rotina de administracao remota; o valor forense esta em cruzar QUEM entrou (loginuid) e QUANDO com o log de autenticacao do host, n\u00e3o no badge isolado.",
     "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, ainda nao implementada).":
-        "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-%d-L%d, ainda n\u00e3o implementada).",
+        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-%d-L%d, ainda n\u00e3o implementada).",
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, nao no alvo.":
         "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo at\u00e9 o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, n\u00e3o no alvo.",
     "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.":
-        "Processo dentro de um cont\u00eainer (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de cont\u00eainer: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.",
+        "Processo dentro de um cont\u00eainer (identificado pelo cgroup). Isola do host, mas tamb\u00e9m e o ponto de partida de toda fuga de cont\u00eainer: o pr\u00f3ximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.",
     "Clique num icone da barra de Filters para isolar so os processos com aquele sinal. Esta lista e a mesma fonte que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos botoes ao lado.":
-        "Clique num icone da barra de Filters para isolar so os processos com aquele sinal. Esta lista e a mesma fonte que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos bot\u00f5es ao lado.",
+        "Clique num icone da barra de Filters para isolar s\u00f3 os processos com aquele sinal. Esta lista e a mesma fonte que desenha os icones (src/core/badges.py): nunca fica desatualizada em relacao aos bot\u00f5es ao lado.",
     "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado nao roda de la; e o local escolhido justamente por ser gravavel por qualquer um.":
         "A linha de comando aponta para /tmp, /dev/shm ou /var/tmp. Software instalado n\u00e3o roda de la; e o local escolhido justamente por ser gravavel por qualquer um.",
     "Retransmissoes ou descartes TCP no processo. Indica problema de rede ou destino que nao responde; sozinho nao e indicio de seguranca.":
@@ -4459,7 +4468,7 @@ PORTUGUES = {
     "inventario: referencia, sem acao":
         "inventario: refer\u00eancia, sem a\u00e7\u00e3o",
     "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na arvore. Isso acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia esta sendo executado por alguem. Se o processo ja nao estiver nesta captura, a tela diz isso: e resposta, nao falha.":
-        "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na arvore. Isso acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia esta sendo executado por alguem. Se o processo ja n\u00e3o estiver nesta captura, a tela diz isso: e resposta, n\u00e3o falha.",
+        "Quando o achado diz respeito a um processo, aparece 'Ver processo', que leva a ele na arvore. Isso acontece em dois casos: o achado nomeia o PID, ou o caminho que ele denuncia esta sendo executado por alguem. Se o processo j\u00e1 n\u00e3o estiver nesta captura, a tela diz isso: e resposta, n\u00e3o falha.",
     "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que um rootkit de espaco de usuario esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso legitimo existe e e raro (instrumentacao, malloc alternativo). A biblioteca listada nao pertence a pacote nenhum.":
         "O arquivo /etc/ld.so.preload faz esta biblioteca ser carregada em TODO processo iniciado no host, antes de qualquer outra. Quem controla esse arquivo controla o que cada programa do host enxerga: e assim que um rootkit de espaco de usu\u00e1rio esconde arquivo, processo e conexao sem precisar entrar no kernel. Uso legitimo existe e e raro (instrumentacao, malloc alternativo). A biblioteca listada n\u00e3o pertence a pacote nenhum.",
     "nao adquirido: aquisicao desligada na configuracao deste agente":
@@ -4541,13 +4550,13 @@ PORTUGUES = {
     "o cenario terminou":
         "o cen\u00e1rio terminou",
     "Avaliacao pelo OpenSCAP com o conteudo SCAP instalado no host (scap-security-guide). O agente roda a avaliacao so quando pedida aqui; o resultado chega na captura seguinte, cruzado com o que ela observou em execucao. O script de correcao e o que o proprio OpenSCAP gera: a ferramenta nao o executa. Um perfil que o conteudo do host nao traz volta recusado, com a lista dos perfis disponiveis.":
-        "Avalia\u00e7\u00e3o pelo OpenSCAP com o conte\u00fado SCAP instalado no host (scap-security-guide). O agente roda a avalia\u00e7\u00e3o so quando pedida aqui; o resultado chega na captura seguinte, cruzado com o que ela observou em execucao. O script de correcao e o que o proprio OpenSCAP gera: a ferramenta n\u00e3o o executa. Um perfil que o conte\u00fado do host n\u00e3o traz volta recusado, com a lista dos perfis disponiveis.",
+        "Avalia\u00e7\u00e3o pelo OpenSCAP com o conte\u00fado SCAP instalado no host (scap-security-guide). O agente roda a avalia\u00e7\u00e3o s\u00f3 quando pedida aqui; o resultado chega na captura seguinte, cruzado com o que ela observou em execucao. O script de correcao e o que o proprio OpenSCAP gera: a ferramenta n\u00e3o o executa. Um perfil que o conte\u00fado do host n\u00e3o traz volta recusado, com a lista dos perfis disponiveis.",
     "Nenhuma avaliacao recebida deste agente. Se o pedido ja foi feito, o desfecho aparece na fila de comandos: sem o oscap ou sem o conteudo SCAP no host, o agente responde o motivo.":
-        "Nenhuma avalia\u00e7\u00e3o recebida deste agente. Se o pedido ja foi feito, o desfecho aparece na fila de comandos: sem o oscap ou sem o conte\u00fado SCAP no host, o agente responde o motivo.",
+        "Nenhuma avalia\u00e7\u00e3o recebida deste agente. Se o pedido j\u00e1 foi feito, o desfecho aparece na fila de comandos: sem o oscap ou sem o conte\u00fado SCAP no host, o agente responde o motivo.",
     "historico":
         "hist\u00f3rico",
     "integra, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de custodia.":
-        "integra, %d registro(s) de cust\u00f3dia, %d captura(s) so com l\u00e1pide (conte\u00fado removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de cust\u00f3dia.",
+        "integra, %d registro(s) de cust\u00f3dia, %d captura(s) s\u00f3 com l\u00e1pide (conte\u00fado removido, elo preservado; %d delas em arquivo frio: nenhum), %d sem registro de cust\u00f3dia.",
     "%d captura(s) conferida(s), %d com problema. Capturas gravadas antes desta conferencia existir aparecem como nao conferidas.":
         "%d captura(s) conferida(s), %d com problema. Capturas gravadas antes desta confer\u00eancia existir aparecem como n\u00e3o conferidas.",
     "deteccao yara_arquivos v%d.%d: nao executado":
@@ -4561,7 +4570,7 @@ PORTUGUES = {
     "O numero ao lado do rotulo e um campo de bits: cada bit e um sinal observado, e o valor em si nao mede gravidade. O nivel exibido e o maior entre os sinais presentes, elevado um degrau quando dois ou mais sinais de peso coincidem no mesmo processo.":
         "O numero ao lado do rotulo e um campo de bits: cada bit e um sinal observado, e o valor em si n\u00e3o mede gravidade. O nivel exibido e o maior entre os sinais presentes, elevado um degrau quando dois ou mais sinais de peso coincidem no mesmo processo.",
     "As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Reaparecer sempre indica persistencia ativa: o artefato volta depois de morto. Aparecer uma vez so sugere acao pontual. Sao incidentes diferentes.":
-        "As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Reaparecer sempre indica persistencia ativa: o artefato volta depois de morto. Aparecer uma vez so sugere a\u00e7\u00e3o pontual. Sao incidentes diferentes.",
+        "As %d capturas mais recentes, da mais antiga (esquerda) para a mais nova (direita). Cada marca e uma captura em que o comando estava presente. Reaparecer sempre indica persistencia ativa: o artefato volta depois de morto. Aparecer uma vez s\u00f3 sugere a\u00e7\u00e3o pontual. Sao incidentes diferentes.",
     "Exibindo as %d capturas mais recentes de %d guardadas. As mais antigas continuam no banco e entram na comparacao pelo endereco /diff.":
         "Exibindo as %d capturas mais recentes de %d guardadas. As mais antigas continuam no banco e entram na compara\u00e7\u00e3o pelo endereco /diff.",
     "%d capturas. A comparacao roda no servidor: o relatorio completo passa de %dMB e nao caberia no navegador.":
@@ -4571,7 +4580,7 @@ PORTUGUES = {
     "Todos os pedidos enviados do servidor aos agentes (captura, cenario de teste, OpenSCAP, cadencia, reinicio), com quem pediu e o desfecho.":
         "Todos os pedidos enviados do servidor aos agentes (captura, cen\u00e1rio de teste, OpenSCAP, cadencia, rein\u00edcio), com quem pediu e o desfecho.",
     "foi entregue ao agente. Entregue nao e aceito: o desfecho so se conhece quando ele reporta.":
-        "foi entregue ao agente. Entregue n\u00e3o e aceito: o desfecho so se conhece quando ele reporta.",
+        "foi entregue ao agente. Entregue n\u00e3o e aceito: o desfecho s\u00f3 se conhece quando ele reporta.",
     "tempo ate o agente recolher o pedido, limitado pelo ciclo dele.":
         "tempo at\u00e9 o agente recolher o pedido, limitado pelo ciclo dele.",
     "Os atalhos de cada linha levam ao efeito do comando: o relatorio, a lista de capturas e a janela da linha do tempo que cobre aquele momento.":
@@ -4589,13 +4598,13 @@ PORTUGUES = {
     "Duracao de cada captura de escalada (s)":
         "Dura\u00e7\u00e3o de cada captura de escalada (s)",
     "Modo suggest: o agente nao captura sozinho. Cada gatilho vira sugestao nesta tela, e a captura so acontece se alguem pedir. Use apenas com operador acompanhando o console o tempo todo: sem isso, o incidente das tres da manha nao gera coleta.":
-        "Modo suggest: o agente n\u00e3o captura sozinho. Cada gatilho vira sugestao nesta tela, e a captura so acontece se alguem pedir. Use apenas com operador acompanhando o console o tempo todo: sem isso, o incidente das tres da manha n\u00e3o gera coleta.",
+        "Modo suggest: o agente n\u00e3o captura sozinho. Cada gatilho vira sugestao nesta tela, e a captura s\u00f3 acontece se alguem pedir. Use apenas com operador acompanhando o console o tempo todo: sem isso, o incidente das tres da manha n\u00e3o gera coleta.",
     "Ordem em que o servidor grava as capturas quando varios hosts enviam ao mesmo tempo: numero menor e atendido primeiro (padrao %d). Os botoes so mudam algo quando ha capturas aguardando.":
-        "Ordem em que o servidor grava as capturas quando varios hosts enviam ao mesmo tempo: numero menor e atendido primeiro (padr\u00e3o %d). Os bot\u00f5es so mudam algo quando ha capturas aguardando.",
+        "Ordem em que o servidor grava as capturas quando varios hosts enviam ao mesmo tempo: numero menor e atendido primeiro (padr\u00e3o %d). Os bot\u00f5es s\u00f3 mudam algo quando ha capturas aguardando.",
     "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor nao ser derrubado por todos os hosts reportando ao mesmo tempo.":
         "Toda captura passa por aqui antes de virar evidencia guardada, venha da rede ou da coleta local. A fila existe para o servidor n\u00e3o ser derrubado por todos os hosts reportando ao mesmo tempo.",
     "Uma captura so e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e nao quando a recebe.":
-        "Uma captura so e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e n\u00e3o quando a recebe.",
+        "Uma captura s\u00f3 e descartada da fila depois que o servidor CONFIRMA que ela esta guardada, e n\u00e3o quando a recebe.",
     "Capturas recebidas e ainda nao gravadas":
         "Capturas recebidas e ainda n\u00e3o gravadas",
     "Capturas que nao puderam ser gravadas. Diferente de zero aqui merece investigacao: e evidencia que chegou e nao ficou.":
@@ -4623,13 +4632,13 @@ PORTUGUES = {
     "avaliacao de conformidade (OpenSCAP)":
         "avalia\u00e7\u00e3o de conformidade (OpenSCAP)",
     "cenario de teste: compilar os binarios do cenario":
-        "cen\u00e1rio de teste: compilar os binarios do cen\u00e1rio",
+        "cen\u00e1rio de teste: compilar os bin\u00e1rios do cen\u00e1rio",
     "cenario de teste: conteiner":
         "cen\u00e1rio de teste: cont\u00eainer",
     "cenario de teste: conteiner (alternativa ao podman)":
         "cen\u00e1rio de teste: cont\u00eainer (alternativa ao podman)",
     "cenario de teste: controle de trafego":
-        "cen\u00e1rio de teste: controle de trafego",
+        "cen\u00e1rio de teste: controle de tr\u00e1fego",
     "cenario de teste: regra de firewall":
         "cen\u00e1rio de teste: regra de firewall",
     "cenario de teste: atributo imutavel":
@@ -4637,17 +4646,17 @@ PORTUGUES = {
     "cenario de teste: elevacao":
         "cen\u00e1rio de teste: elevacao",
     "deteccao por regras YARA (modulo yara-python)":
-        "detec\u00e7\u00e3o por regras YARA (modulo yara-python)",
+        "detec\u00e7\u00e3o por regras YARA (m\u00f3dulo yara-python)",
     "cenario de teste: scripts do cenario":
         "cen\u00e1rio de teste: scripts do cen\u00e1rio",
     "biblioteca de local nao confiavel":
         "biblioteca de local n\u00e3o confiavel",
     "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e tecnica corrente para impedir analise (ATT&CK T1070.004).":
-        "O executavel sumiu do disco com o processo vivo. Apagar a amostra apos executar e t\u00e9cnica corrente para impedir analise (ATT&CK T1070.004).",
+        "O executavel sumiu do disco com o processo vivo. Apagar a amostra ap\u00f3s executar e t\u00e9cnica corrente para impedir analise (ATT&CK T1070.004).",
     "setns ou unshare. E o movimento central de uma fuga de conteiner: sair do isolamento para o namespace do host ou de outro conteiner.":
         "setns ou unshare. E o movimento central de uma fuga de cont\u00eainer: sair do isolamento para o namespace do host ou de outro cont\u00eainer.",
     "truncate ou ftruncate: o arquivo continua existindo e o conteudo some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tambem (T1070.002).":
-        "truncate ou ftruncate: o arquivo continua existindo e o conte\u00fado some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tambem (T1070.002).",
+        "truncate ou ftruncate: o arquivo continua existindo e o conte\u00fado some. Rotacao de log por copytruncate faz isso; zerar um log de autenticacao para apagar o rastro tamb\u00e9m (T1070.002).",
     "Cadeia de custodia (Decreto-Lei 3.689/1941, redacao da Lei 13.964/2019)":
         "Cadeia de cust\u00f3dia (Decreto-Lei 3.689/1941, redacao da Lei 13.964/2019)",
     "Nao avaliadas: o servidor nao guarda as fontes de vulnerabilidade (--vuln-baixar).":
@@ -4655,7 +4664,7 @@ PORTUGUES = {
     "Nao avaliada: o servidor nao cruzou esta captura com as bases de controles (--controles-baixar).":
         "N\u00e3o avaliada: o servidor n\u00e3o cruzou esta captura com as bases de controles (--controles-baixar).",
     "Esta captura NAO produziu este campo, entao nada se pode concluir a partir da ausencia dele. Costuma acontecer com relatorio gerado por agente anterior a versao que passou a capturar o campo.":
-        "Esta captura N\u00c3O produziu este campo, entao nada se pode concluir a partir da ausencia dele. Costuma acontecer com relat\u00f3rio gerado por agente anterior a vers\u00e3o que passou a capturar o campo.",
+        "Esta captura N\u00c3O produziu este campo, ent\u00e3o nada se pode concluir a partir da ausencia dele. Costuma acontecer com relat\u00f3rio gerado por agente anterior a vers\u00e3o que passou a capturar o campo.",
     "Rotulo tecnico (o que a sonda observou) e, logo abaixo em cinza, o que isso costuma significar para seguranca e pericia.":
         "Rotulo tecnico (o que a sonda observou) e, logo abaixo em cinza, o que isso costuma significar para seguran\u00e7a e pericia.",
     "Fora da janela de captura: nao observado (agente sem a vigilancia entre capturas).":
@@ -4675,7 +4684,7 @@ PORTUGUES = {
     "o agente nao grava relatorio nem arquivo de trabalho no host inspecionado (propriedade do projeto, D-025); nao ha medicao por captura":
         "o agente n\u00e3o grava relat\u00f3rio nem arquivo de trabalho no host inspecionado (propriedade do projeto, D-025); n\u00e3o ha medicao por captura",
     "relatorio gerado fora do servidor: o registro de acessos so existe no servidor":
-        "relat\u00f3rio gerado fora do servidor: o registro de acessos so existe no servidor",
+        "relat\u00f3rio gerado fora do servidor: o registro de acessos s\u00f3 existe no servidor",
     "Controles nao avaliados: o servidor nao cruzou esta captura com as bases de controles.":
         "Controles n\u00e3o avaliados: o servidor n\u00e3o cruzou esta captura com as bases de controles.",
     "Nao avaliadas: o servidor nao guarda as fontes de vulnerabilidade":
@@ -4703,17 +4712,17 @@ PORTUGUES = {
     "Fila de ingestao":
         "Fila de ingest\u00e3o",
     "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, ainda nao implementada).":
-        "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-001-L1, ainda n\u00e3o implementada).",
+        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-001-L1, ainda n\u00e3o implementada).",
     "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, n\u00e3o a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, n\u00e3o este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.",
+        "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, bin\u00e1rio setuid e servico que larga privilegio ao subir; e o caso mais comum do host, n\u00e3o a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, n\u00e3o este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.",
     "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou distribuicoes: %s":
         "conte\u00fado SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou distribuicoes: %s",
     "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; a pasta nao tem nenhum conteudo SCAP":
         "conte\u00fado SCAP ausente: nenhum de nenhum arquivo previsto em %s; a pasta n\u00e3o tem nenhum conte\u00fado SCAP",
     "o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao da distribuicao (procurado: %s; presentes em %s: %s). Reinstalar o pacote nao resolve. Sem conteudo oficial para esta versao, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais proxima, sabendo que as regras sao de outra versao e o resultado e aproximado.":
-        "o pacote de conte\u00fado SCAP esta instalado, mas n\u00e3o traz o arquivo desta vers\u00e3o da distribui\u00e7\u00e3o (procurado: %s; presentes em %s: %s). Reinstalar o pacote n\u00e3o resolve. Sem conte\u00fado oficial para esta vers\u00e3o, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da vers\u00e3o mais proxima, sabendo que as regras sao de outra vers\u00e3o e o resultado e aproximado.",
+        "o pacote de conte\u00fado SCAP esta instalado, mas n\u00e3o traz o arquivo desta vers\u00e3o da distribui\u00e7\u00e3o (procurado: %s; presentes em %s: %s). Reinstalar o pacote n\u00e3o resolve. Sem conte\u00fado oficial para esta vers\u00e3o, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da vers\u00e3o mais pr\u00f3xima, sabendo que as regras sao de outra vers\u00e3o e o resultado e aproximado.",
     "o pacote de conteudo SCAP esta instalado, mas nao traz o arquivo desta versao da distribuicao (procurado: nenhum; presentes em %s: %s). Reinstalar o pacote nao resolve. Sem conteudo oficial para esta versao, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da versao mais proxima, sabendo que as regras sao de outra versao e o resultado e aproximado.":
-        "o pacote de conte\u00fado SCAP esta instalado, mas n\u00e3o traz o arquivo desta vers\u00e3o da distribui\u00e7\u00e3o (procurado: nenhum; presentes em %s: %s). Reinstalar o pacote n\u00e3o resolve. Sem conte\u00fado oficial para esta vers\u00e3o, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da vers\u00e3o mais proxima, sabendo que as regras sao de outra vers\u00e3o e o resultado e aproximado.",
+        "o pacote de conte\u00fado SCAP esta instalado, mas n\u00e3o traz o arquivo desta vers\u00e3o da distribui\u00e7\u00e3o (procurado: nenhum; presentes em %s: %s). Reinstalar o pacote n\u00e3o resolve. Sem conte\u00fado oficial para esta vers\u00e3o, a alternativa e apontar daemon.scap.datastream no config.yaml do agente para o arquivo da vers\u00e3o mais pr\u00f3xima, sabendo que as regras sao de outra vers\u00e3o e o resultado e aproximado.",
     "nenhuma avaliacao":
         "nenhuma avalia\u00e7\u00e3o",
     "Este relatorio mostra o estado atual: o filtro de periodo nao se aplica.":
@@ -4733,7 +4742,7 @@ PORTUGUES = {
     "%s: pacotes .deb nao trazem chave por pacote; a confianca vem do repositorio.":
         "%s: pacotes .deb n\u00e3o trazem chave por pacote; a confianca vem do repositorio.",
     "%s: teto de %d registros lidos; a conferencia cobre so os primeiros.":
-        "%s: teto de %d registros lidos; a confer\u00eancia cobre so os primeiros.",
+        "%s: teto de %d registros lidos; a confer\u00eancia cobre s\u00f3 os primeiros.",
     "%d capturas ainda fora do indice: rode --report-index para incluir.":
         "%d capturas ainda fora do \u00edndice: rode --report-index para incluir.",
     "Teto de %d capturas atingido: estreite o periodo ou filtre os hosts.":
@@ -4755,7 +4764,7 @@ PORTUGUES = {
     "Usuario sem privilegio nao carrega programas eBPF.":
         "Usu\u00e1rio sem privilegio n\u00e3o carrega programas eBPF.",
     "Sem modulo de seguranca ativo, so as permissoes Unix protegem o host.":
-        "Sem modulo de seguran\u00e7a ativo, so as permissoes Unix protegem o host.",
+        "Sem m\u00f3dulo de seguran\u00e7a ativo, s\u00f3 as permissoes Unix protegem o host.",
     "comunicar a autoridade nacional e ao titular a ocorrencia de incidente de seguranca que possa acarretar risco ou dano relevante":
         "comunicar a autoridade nacional e ao titular a ocorrencia de incidente de seguran\u00e7a que possa acarretar risco ou dano relevante",
     "sistemas usados no tratamento de dados pessoais estruturados para atender aos requisitos de seguranca":
@@ -4763,7 +4772,7 @@ PORTUGUES = {
     "seguranca do tratamento: medidas tecnicas e organizativas adequadas ao risco":
         "seguran\u00e7a do tratamento: medidas t\u00e9cnicas e organizativas adequadas ao risco",
     "notificacao de violacao de dados pessoais a autoridade de controle, em ate 72 horas apos o conhecimento":
-        "notificacao de violacao de dados pessoais a autoridade de controle, em at\u00e9 72 horas apos o conhecimento",
+        "notificacao de violacao de dados pessoais a autoridade de controle, em at\u00e9 72 horas ap\u00f3s o conhecimento",
     "seguranca":
         "seguran\u00e7a",
     "baixou o relatorio":
@@ -4773,13 +4782,13 @@ PORTUGUES = {
     "nao conferida":
         "n\u00e3o conferida",
     "invalida: o registro nao corresponde a assinatura":
-        "invalida: o registro n\u00e3o corresponde a assinatura",
+        "inv\u00e1lida: o registro n\u00e3o corresponde a assinatura",
     "nao conferida: agente sem chave publica cadastrada":
         "n\u00e3o conferida: agente sem chave publica cadastrada",
     "CENARIO DE TESTE: so em host de laboratorio descartavel.\n\nO cenario planta artefatos de ataque no host (processos, arquivos, trafego) e carrega um modulo de kernel de demonstracao, que marca o kernel como tainted ate o proximo boot. Em host com EDR/antivirus ativo ele dispara os alertas desse produto.\n\nConfirmar o cenario neste host?":
-        "CEN\u00c1RIO DE TESTE: so em host de laboratorio descartavel.\n\nO cen\u00e1rio planta artefatos de ataque no host (processos, arquivos, trafego) e carrega um modulo de kernel de demonstracao, que marca o kernel como tainted at\u00e9 o proximo boot. Em host com EDR/antivirus ativo ele dispara os alertas desse produto.\n\nConfirmar o cen\u00e1rio neste host?",
+        "CEN\u00c1RIO DE TESTE: s\u00f3 em host de laborat\u00f3rio descartavel.\n\nO cen\u00e1rio planta artefatos de ataque no host (processos, arquivos, tr\u00e1fego) e carrega um m\u00f3dulo de kernel de demonstra\u00e7\u00e3o, que marca o kernel como tainted at\u00e9 o pr\u00f3ximo boot. Em host com EDR/antivirus ativo ele dispara os alertas desse produto.\n\nConfirmar o cen\u00e1rio neste host?",
     "Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido ja entregue ao agente nao e afetado.":
-        "Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido ja entregue ao agente n\u00e3o e afetado.",
+        "Cancelar todos os pedidos que aguardam, em todos os agentes? Um pedido j\u00e1 entregue ao agente n\u00e3o e afetado.",
     "(arvore: ramos recolhidos nao contam)":
         "(arvore: ramos recolhidos n\u00e3o contam)",
     "Isto e uma resposta, e nao uma falha: o sinal":
@@ -4799,7 +4808,7 @@ PORTUGUES = {
     "nao esta listada nesta captura.":
         "n\u00e3o esta listada nesta captura.",
     "Mostrando so os achados da tecnica":
-        "Mostrando so os achados da t\u00e9cnica",
+        "Mostrando s\u00f3 os achados da t\u00e9cnica",
     "nao tem linha na aba Vulnerabilidades desta captura.":
         "n\u00e3o tem linha na aba Vulnerabilidades desta captura.",
     "esta na lista \"A conferir\" (versao menor que a":
@@ -4885,6 +4894,8 @@ PORTUGUES = {
     "avaliacao falhou": "avalia\u00e7\u00e3o falhou",
     "avaliacao nao executada": "avalia\u00e7\u00e3o n\u00e3o executada",
     "avaliacao concluida": "avalia\u00e7\u00e3o conclu\u00edda",
+    # [AUD-234] Agent column of the main screen.
+    "desde ha %s": "desde h\u00e1 %s",
     # REV-055: descriptions of the collectors and detections, stored in Portuguese.
     "O kernel confirma que este PID existe, mas ele nao aparece na listagem de /proc, que e a fonte usada por "
     "ps e top. Nao ha configuracao legitima que produza essa divergencia; ocultacao deliberada e a explicacao "

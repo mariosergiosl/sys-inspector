@@ -201,8 +201,10 @@ def _aviso_no_idioma(relatorio, texto):
         return acentuar(traduzir_frase(texto))
     molde, valores, dado = partes
     try:
-        return t(molde) % tuple(v if i in dado or not isinstance(v, str) else traduzir_frase(v)
-                                for i, v in enumerate(valores))
+        # [AUD-236] The template and the text parts get the accents too; host data does not.
+        return acentuar(t(molde)) % tuple(
+            v if i in dado or not isinstance(v, str) else acentuar(traduzir_frase(v))
+            for i, v in enumerate(valores))
     except (TypeError, ValueError):
         return texto
 

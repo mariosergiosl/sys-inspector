@@ -6934,8 +6934,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     <a href='/cmd/scap/{uuid}'{mudo_attr} class='btn-ico' title='Avaliar a conformidade com o OpenSCAP (perfil padrao do servidor). Entra na fila; o agente executa no proximo check-in. Exige oscap e o conteudo SCAP no host; o resultado sai na tela Conformidade'>&#9989;</a>
                     <a href='/conformidade/{uuid}' class='btn-ico' title='Conformidade (OpenSCAP): rodadas, deriva entre elas e pedido por perfil'>&#128203;</a>
                     <a href='/cmd/restart/{uuid}'{mudo_attr} class='btn-ico btn-warn' title='Reiniciar o agente (entra na fila)'>&#128260;</a>
-                    </span>
                     {cmd_badge}
+                    </span>
                     {cmd_state}
                 </td>
             </tr>""")
@@ -7027,9 +7027,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                the viewport minus the scrollbar and the body margin. */
             @media (max-width: 1400px) {{
                 :root {{
-                    --m-w-host: 180px; --m-w-ip: 120px; --m-w-fqdn: 130px;
-                    --m-w-sev: 120px; --m-w-seen: 130px; --m-w-next: 110px;
-                    --m-w-up: 95px; --m-w-stat: 120px; --m-w-act: 230px;
+                    /* [AUD-235] Measured at 1280x800: the 7 action buttons and the
+                       command queue counter take 261px; 230px pushed the counter to
+                       a second line that the compact mode clips. */
+                    --m-w-host: 180px; --m-w-ip: 110px; --m-w-fqdn: 120px;
+                    --m-w-sev: 120px; --m-w-seen: 120px; --m-w-next: 100px;
+                    --m-w-up: 95px; --m-w-stat: 120px; --m-w-act: 270px;
                 }}
             }}
             table {{ width: 100%; margin: 12px 0 30px 0; border-collapse: separate;
