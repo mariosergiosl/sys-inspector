@@ -419,7 +419,8 @@ def executar_copia_de_seguranca(args, config, config_path):
                   % (len(manifesto["itens"]),
                      time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(manifesto["criado"]))))
             return 0
-        resultado = backup.restaurar(args.restore, raiz=args.restore_root, forcar=args.force)
+        resultado = backup.restaurar(args.restore, raiz=args.restore_root, forcar=args.force,
+                                     config=config, caminho_config=config_path)
         for caminho in resultado["gravados"]:
             print("restaurado: %s" % caminho)
         for caminho in resultado["guardados"]:

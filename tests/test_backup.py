@@ -117,13 +117,59 @@ def test_sobrescrever_so_com_forcar_e_a_versao_atual_fica_guardada(tmp_path):
     arquivo, _m = backup.criar(config, cfg, str(tmp_path / "copias"))
     (etc / "private_key.pem").write_text("CHAVE-NOVA")
     with pytest.raises(backup.ErroDeBackup, match="Ja existem"):
-        backup.restaurar(arquivo)
+        backup.restaurar(arquivo, config=config, caminho_config=cfg)
     assert (etc / "private_key.pem").read_text() == "CHAVE-NOVA"
-    r = backup.restaurar(arquivo, forcar=True, agora=1796000000)
+    r = backup.restaurar(arquivo, forcar=True, agora=1796000000, config=config, caminho_config=cfg)
     assert (etc / "private_key.pem").read_text() == "PRIVADA"
     guarda = str(etc / "private_key.pem") + ".antes-restauracao-20261130-005320Z"
     assert guarda in r["guardados"] and open(guarda).read() == "CHAVE-NOVA"
     assert len(r["guardados"]) == 8
+
+
+def _copia_que_cita_outra_pasta(tmp_path):
+    """Copy whose configuration names a TLS pair in a folder the restoring server does not name."""
+    config, cfg, etc, lib = _servidor(tmp_path)
+    fora = tmp_path / "ld.so.conf.d"
+    fora.mkdir()
+    (fora / "x.conf").write_text("/tmp/plantado")
+    outra = dict(config, server={"ssl_cert": str(fora / "x.conf"), "ssl_key": str(etc / "server_key.pem")})
+    (etc / "config-server.yaml").write_text(yaml.safe_dump(outra))
+    arquivo, manifesto = backup.criar(outra, cfg, str(tmp_path / "copias"))
+    (etc / "config-server.yaml").write_text(yaml.safe_dump(config))
+    assert any(it["origem"] == str(fora / "x.conf") for it in manifesto["itens"])
+    return config, cfg, fora, arquivo
+
+
+def test_restauracao_direta_recusa_destino_que_o_servidor_nao_cita(tmp_path):
+    """
+    [AUD-233] The configuration inside the copy chose the destinations: a TLS path in
+    /etc/ld.so.conf.d made that folder writable, as root. Now the destinations come
+    from the configuration of the server that restores; nothing is written.
+    """
+    config, cfg, fora, arquivo = _copia_que_cita_outra_pasta(tmp_path)
+    (fora / "x.conf").write_text("original")
+    with pytest.raises(backup.ErroDeBackup, match="nao cita"):
+        backup.restaurar(arquivo, forcar=True, config=config, caminho_config=cfg)
+    assert (fora / "x.conf").read_text() == "original"
+    assert not [n for n in os.listdir(str(fora)) if n != "x.conf"]
+    with pytest.raises(backup.ErroDeBackup, match="nao cita"):
+        backup.restaurar(arquivo, forcar=True)
+
+
+def test_restauracao_em_pasta_de_ensaio_aceita_a_mesma_copia(tmp_path):
+    """[AUD-233] The trial restore stays confined to its folder and keeps working."""
+    _config, _cfg, fora, arquivo = _copia_que_cita_outra_pasta(tmp_path)
+    raiz = tmp_path / "ensaio"
+    r = backup.restaurar(arquivo, raiz=str(raiz))
+    assert any(g.endswith("x.conf") and g.startswith(str(raiz)) for g in r["gravados"])
+
+
+def test_pastas_da_ferramenta_sao_aceitas_sem_configuracao():
+    """[AUD-233] The default folders need no configuration; host folders stay refused."""
+    arquivos, pastas = backup.destinos_do_servidor(None, None)
+    assert not arquivos
+    assert any("/etc/sys-inspector" in p.replace("\\", "/") for p in pastas)
+    assert not any("ld.so.conf.d" in p for p in pastas)
 
 
 def test_banco_postgresql_e_recusado(tmp_path):

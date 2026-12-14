@@ -52,6 +52,9 @@ PASTAS_DO_SISTEMA = ("/etc/sudoers.d", "/etc/ssh", "/root", "/etc/cron.d",
                      "/etc/sysconfig", "/bin", "/sbin", "/usr/bin", "/usr/sbin",
                      "/lib", "/lib64", "/usr/lib", "/usr/lib64", "/boot",
                      "/proc", "/sys", "/dev", "/home")
+# [AUD-233] Folders of the tool: a direct restore writes only here or where the
+# configuration of the server that restores names a file.
+PASTAS_DA_FERRAMENTA = ("/etc/sys-inspector", "/var/lib/sys-inspector")
 FORMATO = 1
 PREFIXO = "sys-inspector-backup"
 
@@ -293,6 +296,44 @@ def conferir(arquivo):
     return _ler(arquivo)
 
 
+def destinos_do_servidor(config, caminho_config):
+    """
+    [AUD-233] (files, folders) a direct restore may write: the tool folders and what
+    the configuration of the server that restores names (the file itself, its tool
+    keys, the SQLite database and the folder of the TLS pair). The configuration
+    inside the copy does not count: an altered copy chose its own destinations
+    (a TLS path in /etc/ld.so.conf.d made that folder writable, as root).
+    """
+    arquivos = set()
+    pastas = set(os.path.abspath(p) + os.sep for p in PASTAS_DA_FERRAMENTA)
+    if caminho_config:
+        arquivos.add(os.path.abspath(caminho_config))
+    if config:
+        _caminhos_da_config(config, arquivos, existentes=False)
+        destino = sqldb.destino_da_config((config.get("storage") or {}))
+        if sqldb.motor_do_destino(destino) != sqldb.MOTOR_POSTGRESQL:
+            arquivos.add(os.path.abspath(destino))
+        try:
+            from src.controllers.server_controller import caminhos_tls
+            pastas.add(os.path.dirname(os.path.abspath(caminhos_tls(config)[0])) + os.sep)
+        except Exception:
+            pass
+    return arquivos, pastas
+
+
+def _conferir_no_servidor(manifesto, config, caminho_config):
+    """[AUD-233] Refuses, before writing anything, a destination this server does not name."""
+    arquivos, pastas = destinos_do_servidor(config, caminho_config)
+    for it in manifesto.get("itens") or []:
+        origem = os.path.abspath(it.get("origem") or "")
+        if do_sistema(origem) or not (origem in arquivos
+                                      or any(origem.startswith(p) for p in pastas)):
+            raise ErroDeBackup(
+                "Destino que a configuracao deste servidor nao cita: %s. Restaure com "
+                "--restore-root numa pasta de ensaio e copie o arquivo a mao, ou cite o "
+                "caminho na configuracao deste servidor antes de restaurar." % origem)
+
+
 def _destino(origem, raiz):
     if not raiz:
         return origem
@@ -303,13 +344,17 @@ def _destino(origem, raiz):
     return destino
 
 
-def restaurar(arquivo, raiz=None, forcar=False, agora=None):
+def restaurar(arquivo, raiz=None, forcar=False, agora=None, config=None, caminho_config=None):
     """
     Restores the copy. raiz != None writes everything under it (a trial without touching the
-    server). Returns {"gravados": [...], "guardados": [...], "banco": {...}}.
+    server). Without raiz, every destination must be named by config/caminho_config, the
+    configuration of the server that restores, or be in a tool folder (AUD-233).
+    Returns {"gravados": [...], "guardados": [...], "banco": {...}}.
     """
     agora = time.time() if agora is None else agora
     manifesto = _ler(arquivo)
+    if not raiz:
+        _conferir_no_servidor(manifesto, config, caminho_config)
     destinos = [(it, _destino(it["origem"], raiz)) for it in manifesto["itens"]]
     existentes = [d for _it, d in destinos if os.path.exists(d)]
     if existentes and not forcar:
