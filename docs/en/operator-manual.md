@@ -53,7 +53,7 @@ A lean daily shift routine follows five ordered steps:
 
 ## 2. Visual guide to dashboard screens (v2.0.0)
 
-Each subsection below explains the screen purpose, interactive controls and what to verify first. Markers `[CAPTURA PENDENTE v2.0.0: op_NN_...]` reserve exact slots for the final `v2.0.0` screenshots.
+Each subsection below explains the screen purpose, interactive controls and what to verify first, accompanied by the final `v2.0.0` screenshots (`1280x800`, lab data).
 
 ### 2.1 Login, language switch and top navigation bar
 
@@ -61,73 +61,99 @@ The dashboard requires authentication on every address (including `127.0.0.1`). 
 
 > **HTTPS certificate and HSTS:** because the server sends `Strict-Transport-Security` (HSTS), browsers block access with no bypass option if the server certificate (or internal CA) is not installed in the operating system trust store. Step-by-step instructions to trust the certificate on Windows, Linux, and macOS, issue certificates from a private CA or corporate PKI, and redistribute `daemon.ca_cert` after rotating a self-signed certificate are in the [Installation and Configuration Guide, Section 4.1](installation-configuration-guide.md#41-server-tls-certificate).
 
-> `[CAPTURA PENDENTE v2.0.0: op_01_login_e_barra_superior.png]`
+![Login screen v2.0.0](../Capturas/v2.0.0/pt-BR/00_login_cartao.png)
 
 ### 2.2 Hosts screen (`/`)
 
 The home screen consolidates all registered agents in a table sortable by any column. Operators monitor connectivity status (green/red icon), agent Linux distribution, IP address, FQDN, host and agent uptime, next scheduled capture, latest alert (`Medium` or above) and quick actions (trigger on-demand capture, open history, open technical report, open executive view or run a test scenario on a disposable lab host).
 
-> `[CAPTURA PENDENTE v2.0.0: op_02_tela_hosts.png]`
+![Hosts screen v2.0.0 (13 active agents)](../Capturas/v2.0.0/en/01_hosts_all_active.png)
+
+![Hosts screen v2.0.0 (silent agents and contact state)](../Capturas/v2.0.0/en/01_hosts.png)
 
 ### 2.3 Timeline (`/timeline`) and Captures / Collections (`/calendario?agent=<uuid>`)
 
 Both calendars share colors and a 24-hour strip inside each day. **Timeline** correlates findings and events across all hosts in chronological order, applying clock-offset corrections measured via `chronyc` (`clock_offset`) and showing an explicit warning whenever a host clock could not be measured. **Captures / Collections** details a single host's history, grouping consecutive identical idle captures and distinguishing full captures, idle heartbeats and test scenario runs.
 
-> `[CAPTURA PENDENTE v2.0.0: op_03_linha_do_tempo_e_calendario.png]`
+![Timeline v2.0.0](../Capturas/v2.0.0/en/02_timeline.png)
+
+![Captures and Collections Calendar v2.0.0](../Capturas/v2.0.0/en/03_calendario.png)
 
 ### 2.4 Queue (`/queue`), Commands (`/log`) and Capabilities (`/capabilities`)
 
 The queue shows prioritized server ingestion and any load-shedding drops. **Commands** records every action sent to agents in a closed, audited queue (`enqueued`, `on agent`, `done` or `failed`) with a live timer. **Capabilities** reports the active eBPF engine (`CO-RE` or `BCC`), kernel version, `/sys/kernel/btf/vmlinux` presence, `libbpf` version and enabled collectors, separating "nothing found" from "not measured due to missing host capability".
 
-> `[CAPTURA PENDENTE v2.0.0: op_04_fila_comandos_capacidades.png]`
+![Ingestion Queue v2.0.0](../Capturas/v2.0.0/en/04_fila.png)
+
+![Command Log v2.0.0](../Capturas/v2.0.0/en/05_comandos.png)
+
+![Agent Capabilities v2.0.0](../Capturas/v2.0.0/en/06_capabilities.png)
 
 ### 2.5 Technical Report (`/agent/<uuid>`): Findings tab and ATT&CK / D3FEND coupling
 
 The **Findings** tab aggregates all deviations detected in the capture, sorted by severity (`Critical`, `High`, `Medium`, `Low`, `Info`), showing finding source, confidence (`confirmed`, `probable` or `heuristic`), custody level, the **Referral for analysis** block and a direct jump to the corresponding process in the tree. Clicking a **MITRE ATT&CK** technique filters linked findings and surfaces **MITRE D3FEND** countermeasures (`Detect`, `Isolate`, `Harden`, `Evict`) alongside NIST SP 800-53, CIS, ISO 27001, PCI DSS, LGPD and GDPR controls.
 
-> `[CAPTURA PENDENTE v2.0.0: op_05_relatorio_aba_achados.png]`
+![Technical Report: Findings tab v2.0.0](../Capturas/v2.0.0/en/07_relatorio_achados.png)
+
+![Technical Report: MITRE ATT&CK tab v2.0.0](../Capturas/v2.0.0/en/12_relatorio_attack.png)
 
 ### 2.6 Technical Report: Process Tree tab
 
 The hierarchical process tree displays PID, PPID, effective user, SSH or `sudo` origin, executable path, arguments, memory usage (`RSS` vs `VSZ`), network/disk activity and risk badges propagated from child processes up to the root. Empty cells always state their status explicitly (`nothing found` or `not collected`), never a bare dash.
 
-> `[CAPTURA PENDENTE v2.0.0: op_06_relatorio_arvore_processos.png]`
+![Technical Report: Process Tree tab v2.0.0](../Capturas/v2.0.0/en/08_relatorio_processos.png)
 
 ### 2.7 Technical Report: Vulnerabilities, Packages and SBOM tabs
 
 The **Vulnerabilities** tab cross-references the host package inventory against multi-distro **OVAL** feeds, **CISA KEV**, **EPSS** and approximate **SSVC**, separating packages merely installed on disk from libraries and binaries actively loaded in memory (`em_uso`) or exposed on listening sockets. The **Packages** page (`/pacotes/<uuid>`) lets operators browse the full inventory and download **CycloneDX 1.5** or **SPDX 2.3** SBOMs.
 
-> `[CAPTURA PENDENTE v2.0.0: op_07_relatorio_vulnerabilidades_sbom.png]`
+![Technical Report: Vulnerabilities tab v2.0.0](../Capturas/v2.0.0/en/09_relatorio_vulnerabilidades.png)
+
+![Packages and SBOM v2.0.0](../Capturas/v2.0.0/en/16_pacotes_sbom.png)
 
 ### 2.8 Technical Report: Collection & Custody tab and `/custodia/<uuid>`
 
 Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST SP 800-86**: `boot_id`, `machine_id`, canonical `SHA-256` digest, `previous_digest` hash link, server-verified `rsa-pss-sha256` signature status against `agent_signing_keys`, agent key fingerprint and optional **RFC 3161** external timestamp status (`disabled`, `stamped` or `rejected`). The dedicated `/custodia/<uuid>` screen audits the full series and exports custody certificates or **CASE/UCO** bundles.
 
-> `[CAPTURA PENDENTE v2.0.0: op_08_custodia_assinatura_tsa.png]`
+![Technical Report: Collection and Custody tab v2.0.0](../Capturas/v2.0.0/en/10_relatorio_custodia.png)
+
+![Host Chain of Custody v2.0.0](../Capturas/v2.0.0/en/17_custodia_host.png)
 
 ### 2.9 Executive Report (`/executivo/<uuid>`) and Comparison (`/diff/<uuid>`)
 
 The **Executive Report** summarizes host posture in direct language for leadership, highlighting only actionable findings, what volatile evidence each action may destroy, whether external memory acquisition is advised and capture integrity status, formatted for clean white-background printing. **Comparison** diffs two captures of the same host, highlighting processes that appeared, vanished or changed hash and findings gained or cleared.
 
-> `[CAPTURA PENDENTE v2.0.0: op_09_executivo_e_comparacao.png]`
+![Executive Report v2.0.0](../Capturas/v2.0.0/en/13_executivo.png)
+
+![Capture Comparison v2.0.0](../Capturas/v2.0.0/35_host_diff_opensuse.png)
 
 ### 2.10 Catalog of 28 Reports (`/relatorios`) and Three-Layer View
 
 The `/relatorios` portal centralizes all 28 multi-host and per-host generators (`src/reports/catalogo.py`) with tag, host and time-window filters and **HTML**, **CSV** or **JSON** export (also available via `--report`). The **Three-Layer View** connects the observed host fact, the suggested response (D3FEND) and affected governance controls on one screen.
 
-> `[CAPTURA PENDENTE v2.0.0: op_10_portal_28_relatorios.png]`
+![28 Reports Portal v2.0.0](../Capturas/v2.0.0/en/14_relatorios_portal.png)
+
+![Three-Layer View v2.0.0](../Capturas/v2.0.0/en/15_visao_tres_camadas.png)
 
 ### 2.11 OpenSCAP Compliance (`/conformidade/<uuid>`) and Sources (`/fontes`)
 
 **Compliance** triggers on-demand `oscap` (ARF) evaluations, tracks drift between runs and provides remediation scripts from the distribution SCAP content. **Sources** lists every external database loaded on the server (OVAL per product, EPSS, KEV and control catalogs) with timestamp, origin and `SHA-256` hash.
 
-> `[CAPTURA PENDENTE v2.0.0: op_11_conformidade_openscap_e_fontes.png]`
+![OpenSCAP Compliance Overview v2.0.0](../Capturas/v2.0.0/en/18_conformidade_geral.png)
+
+![Host OpenSCAP Compliance v2.0.0](../Capturas/v2.0.0/en/19_conformidade_host.png)
+
+![External Sources v2.0.0](../Capturas/v2.0.0/en/20_fontes.png)
 
 ### 2.12 Administration: Users (`/admin/usuarios`), Certificates (`/admin/certificados`), Retention (`/retencao`), Log (`/log`) and Health (`/saude`)
 
 These screens handle server governance. **Users** manages accounts, RBAC roles and TOTP; **Certificates** issues one-time mTLS enrollment tokens and revokes agent certificates; **Retention** tracks storage usage per capture type and switches between `forensic` and `security` modes; **Log** exposes the chained evidence access audit trail (`acessos.py`); and **Health** displays server metrics and internal queues (`/metrics`).
 
-> `[CAPTURA PENDENTE v2.0.0: op_12_administracao_retencao_log_saude.png]`
+![Capture Retention v2.0.0](../Capturas/v2.0.0/en/21_retencao.png)
+
+![Server Health v2.0.0](../Capturas/v2.0.0/en/22_saude.png)
+
+![Account and Authentication v2.0.0](../Capturas/v2.0.0/en/23_conta.png)
 
 ---
 
@@ -223,7 +249,7 @@ The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and th
 
 Run the test scenario at least once on every agent after installation: it measures what the collection sees on that host (kernel, distribution and probes). `chaos_maker.sh` is installed with the agent package at `/usr/bin/chaos_maker.sh` and is started from the dashboard (scenario button of the host) or directly on the host. It creates files, processes and network activity on the local host and removes them at the end; the `--rootkit` module loads a demonstration kernel module, which marks the kernel until the next reboot. On a business server, run it in a maintenance window. `daemon.allow_scenarios: false` blocks the scenario on a host. The table below summarizes the main flags and expected dashboard results.
 
-> `[CAPTURA PENDENTE v2.0.0: op_13_conferencia_cenario_chaos_maker.png]`
+![Test Scenarios chaos_maker v2.0.0](../Capturas/v2.0.0/en/24_cenarios.png)
 
 | `chaos_maker.sh` flag | Simulated behavior | What to verify in the dashboard |
 | --- | --- | --- |
@@ -247,7 +273,7 @@ Run the test scenario at least once on every agent after installation: it measur
 3. **Do not modify custody files or delete captures directly in the database:** scheduled removal must run through retention (`retention.py`), which preserves the hash chain via `TOMBSTONE` records, or cold archiving (`--archive-cold`).
 4. **Do not approve an agent signing key change (`--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation.
 
-> `[CAPTURA PENDENTE v2.0.0: op_14_alerta_key_mismatch_e_aquisicao_memoria.png]`
+![Controls and Response and Custody Integrity v2.0.0](../Capturas/v2.0.0/en/11_relatorio_controles.png)
 
 ---
 

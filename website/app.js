@@ -116,7 +116,7 @@
     "hero.cta.install": "Instalar v2.0.0",
     "hero.cta.docs": "Ler Documenta\u00e7\u00e3o",
     "hero.cta.github": "Ver no GitHub",
-    "hero.spec": "LINUX x86_64 \u00b7 AGPL-3.0-ONLY \u00b7 3.105 TESTES APROVADOS",
+    "hero.spec": "LINUX x86_64 \u00b7 AGPL-3.0-ONLY \u00b7 3.216 TESTES APROVADOS",
     "hero.spec.link": "Ver 13 distros \u2193",
     "share.label": "Links",
     "share.copy": "Copiar URL",
