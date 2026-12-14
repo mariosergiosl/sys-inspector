@@ -78,7 +78,7 @@ curl -sS --cacert /etc/sys-inspector/server_cert.pem \
 
 Implementada em `src/core/saida_cef.py` e desligada por padrão (`siem.enabled: false`), encaminha achados em formato **CEF** (*Common Event Format*) sobre Syslog RFC 5424 para SIEMs corporativos (QRadar, ArcSight, Splunk, Wazuh, Graylog, Sentinel via collector).
 
-A configuração reside no bloco `siem:` de `/etc/sys-inspector/config.yaml`:
+A configuração reside no bloco `siem:` de `/etc/sys-inspector/config-server.yaml`:
 
 ```yaml
 siem:

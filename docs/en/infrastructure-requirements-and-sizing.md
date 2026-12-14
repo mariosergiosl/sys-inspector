@@ -136,7 +136,7 @@ The table below maps all paths used by the agent on the Linux host, indicating w
 
 | Host path (Agent) | Origin / Delivered by | Permissions | Purpose and notes |
 | --- | --- | :---: | --- |
-| `/etc/sys-inspector/config.yaml` | Configuration manager / `init-agent` | `0640` (`root:root`) | Agent configuration (`mode: daemon`, `server_ip`, `server_port`, `probe_engine`, `forensics.*`, `scap.*`). |
+| `/etc/sys-inspector/config-agent.yaml` | Configuration manager / `init-agent` | `0640` (`root:root`) | Agent configuration (`mode: daemon`, `server_ip`, `server_port`, `probe_engine`, `forensics.*`, `scap.*`). |
 | `/etc/sys-inspector/public_key.pem` | Configuration manager / `init-agent` | `0644` | Server RSA-4096 public key used to encrypt captures before writing to disk. **Never** place `private_key.pem` on the agent. |
 | `daemon.ca_cert` (e.g., `/etc/sys-inspector/server_ca.pem`) | Configuration manager / `init-agent` | `0644` | Server certificate or trusted CA for `verify_tls: true` without altering the system-wide CA store. |
 | `daemon.auth_token_file` / `daemon.enroll_token_file` | Configuration manager | `0600` | Shared token file or single-use enrollment token for mTLS registration (automatically cleared after enrollment). |
@@ -158,7 +158,7 @@ The table below details configuration files, secrets, state, external databases,
 
 | Server path | Origin / Created by | Permissions | Purpose and notes |
 | --- | --- | :---: | --- |
-| `/etc/sys-inspector/config.yaml` | Configuration manager / `init-server` | `0640` | Server configuration (`mode: server`, `network.*`, `storage.*`, `retention.*`, `server.*`, `siem.*`, `vulnerability.*`). |
+| `/etc/sys-inspector/config-server.yaml` | Configuration manager / `init-server` | `0640` | Server configuration (`mode: server`, `network.*`, `storage.*`, `retention.*`, `server.*`, `siem.*`, `vulnerability.*`). |
 | `/etc/sys-inspector/private_key.pem` | `init-server` / `generate_keys.py` | `0600` | RSA-4096 private key used exclusively on the server to decrypt captures and generate reports. |
 | `/etc/sys-inspector/server_cert.pem` and `server_key.pem` | Configuration manager / self-signed `398` days | `0644` / `0600` | Mandatory TLS pair for dashboard and API (regenerable via `--regen-tls-cert`, keeping the prior pair with a date suffix). |
 | `/etc/sys-inspector/agent_ca_cert.pem` and `agent_ca_key.pem` | Created by server or supplied in `server.agent_ca_*` | `0644` / `0600` | Internal Certificate Authority for issuing/renewing agent mTLS certificates (`hibrido`/`mtls`). |

@@ -78,7 +78,7 @@ curl -sS --cacert /etc/sys-inspector/server_cert.pem \
 
 Implemented in `src/core/saida_cef.py` and disabled by default (`siem.enabled: false`), this output forwards findings in **CEF** (*Common Event Format*) over Syslog RFC 5424 to corporate SIEMs (QRadar, ArcSight, Splunk, Wazuh, Graylog, Sentinel via collector).
 
-Configuration resides in the `siem:` block of `/etc/sys-inspector/config.yaml`:
+Configuration resides in the `siem:` block of `/etc/sys-inspector/config-server.yaml`:
 
 ```yaml
 siem:

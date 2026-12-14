@@ -136,7 +136,7 @@ A tabela abaixo mapeia todos os caminhos utilizados pelo agente no host Linux, i
 
 | Caminho no host (Agente) | Origem / Quem entrega | Permissões | Finalidade e observações |
 | --- | --- | :---: | --- |
-| `/etc/sys-inspector/config.yaml` | Gerenciador de configuração / `init-agent` | `0640` (`root:root`) | Configuração do agente (`mode: daemon`, `server_ip`, `server_port`, `probe_engine`, `forensics.*`, `scap.*`). |
+| `/etc/sys-inspector/config-agent.yaml` | Gerenciador de configuração / `init-agent` | `0640` (`root:root`) | Configuração do agente (`mode: daemon`, `server_ip`, `server_port`, `probe_engine`, `forensics.*`, `scap.*`). |
 | `/etc/sys-inspector/public_key.pem` | Gerenciador de configuração / `init-agent` | `0644` | Chave pública RSA-4096 do servidor usada para cifrar capturas antes de gravar em disco. **Nunca** colocar `private_key.pem` no agente. |
 | `daemon.ca_cert` (ex.: `/etc/sys-inspector/server_ca.pem`) | Gerenciador de configuração / `init-agent` | `0644` | Certificado do servidor ou CA confiável para `verify_tls: true` sem alterar o repositório global de CAs do sistema. |
 | `daemon.auth_token_file` / `daemon.enroll_token_file` | Gerenciador de configuração | `0600` | Arquivo de token compartilhado ou token de uso único para registro mTLS (esvaziado automaticamente após o registro). |
@@ -158,7 +158,7 @@ A tabela abaixo detalha os arquivos de configuração, segredos, estado, bases e
 
 | Caminho no Servidor | Origem / Quem cria | Permissões | Finalidade e observações |
 | --- | --- | :---: | --- |
-| `/etc/sys-inspector/config.yaml` | Gerenciador de configuração / `init-server` | `0640` | Configuração do servidor (`mode: server`, `network.*`, `storage.*`, `retention.*`, `server.*`, `siem.*`, `vulnerability.*`). |
+| `/etc/sys-inspector/config-server.yaml` | Gerenciador de configuração / `init-server` | `0640` | Configuração do servidor (`mode: server`, `network.*`, `storage.*`, `retention.*`, `server.*`, `siem.*`, `vulnerability.*`). |
 | `/etc/sys-inspector/private_key.pem` | `init-server` / `generate_keys.py` | `0600` | Chave privada RSA-4096 usada exclusivamente no servidor para decifrar capturas e gerar relatórios. |
 | `/etc/sys-inspector/server_cert.pem` e `server_key.pem` | Gerenciador de configuração / autoassinado `398` dias | `0644` / `0600` | Par TLS obrigatório do painel e API (regenerável com `--regen-tls-cert`, mantendo o par anterior com sufixo de data). |
 | `/etc/sys-inspector/agent_ca_cert.pem` e `agent_ca_key.pem` | Criado pelo servidor ou fornecido em `server.agent_ca_*` | `0644` / `0600` | Autoridade Certificadora interna para emissão/renovação de certificados mTLS de agentes (`hibrido`/`mtls`). |

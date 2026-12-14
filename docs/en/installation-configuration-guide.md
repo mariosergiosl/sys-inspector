@@ -180,7 +180,7 @@ sudo sys-inspector init-server --bundle-out /etc/sys-inspector/agent-onboarding.
 sudo systemctl enable --now sys-inspector-server
 ```
 
-The `init-server` subcommand is idempotent (existing files are kept; `--force` regenerates them and backs up previous copies with a date suffix). It generates `/etc/sys-inspector/private_key.pem` (`0600`), `/etc/sys-inspector/public_key.pem` (`0644`), the shared agent token at `/etc/sys-inspector/agent_token` (`0600`), the operator initial password at `/etc/sys-inspector/painel-senha` (`0600`), the TLS pair (`server_cert.pem`/`server_key.pem`), and `/etc/sys-inspector/config.yaml` (`mode: server`, default port **`8080`**). When the server starts for the first time without a preconfigured `password_hash`, it creates the `admin` user with a random password written to `/etc/sys-inspector/dashboard-password` (mode `0600`, never logged) and enforces a password change on first login. With `--bundle-out`, it exports `agent-onboarding.tar.gz` (`0600`) containing `public_key.pem`, `server_ca.pem`, and onboarding configuration.
+The `init-server` subcommand is idempotent (existing files are kept; `--force` regenerates them and backs up previous copies with a date suffix). It generates `/etc/sys-inspector/private_key.pem` (`0600`), `/etc/sys-inspector/public_key.pem` (`0644`), the shared agent token at `/etc/sys-inspector/agent_token` (`0600`), the operator initial password at `/etc/sys-inspector/painel-senha` (`0600`), the TLS pair (`server_cert.pem`/`server_key.pem`), and `/etc/sys-inspector/config-server.yaml` (`mode: server`, default port **`8080`**). When the server starts for the first time without a preconfigured `password_hash`, it creates the `admin` user with a random password written to `/etc/sys-inspector/dashboard-password` (mode `0600`, never logged) and enforces a password change on first login. With `--bundle-out`, it exports `agent-onboarding.tar.gz` (`0600`) containing `public_key.pem`, `server_ca.pem`, and onboarding configuration.
 
 2. **Distributing at scale to agents:** copy exclusively `public_key.pem`, the server or CA certificate (`ca_cert`), and the token file (`auth_token_file` or `enroll_token_file` with mode `0600`), or `agent-onboarding.tar.gz`, to monitored hosts via your configuration management tool (**RPM/DEB, Ansible, Salt, Uyuni, or BigFix**). **Never** copy `private_key.pem` to agents.
 3. **On the monitored host (option A: direct configuration in `/etc/sys-inspector/config-agent.yaml`, validated in OBS tests):**
@@ -310,7 +310,7 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 
 The dashboard requires authentication on every interface (including `127.0.0.1`). The three roles (`admin`, `analista`, and `auditor`) are managed at `/admin/usuarios`, and **TOTP** second factor (RFC 6238, with SVG QR code and secret encrypted with AES-GCM using `network.auth.secret_key_path`) is enabled per user at `/conta`.
 
-To integrate a corporate identity provider (**Keycloak**, **Dex**, or **Microsoft Entra ID**), configure `network.auth.oidc` in `/etc/sys-inspector/config.yaml` with `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri` (`https://<server>:<port>/auth/oidc/callback`), `groups_claim`, and `role_map` (`admin`, `analista`, `auditor`). Users without a mapped group are rejected by default (fail closed).
+To integrate a corporate identity provider (**Keycloak**, **Dex**, or **Microsoft Entra ID**), configure `network.auth.oidc` in `/etc/sys-inspector/config-server.yaml` with `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri` (`https://<server>:<port>/auth/oidc/callback`), `groups_claim`, and `role_map` (`admin`, `analista`, `auditor`). Users without a mapped group are rejected by default (fail closed).
 
 ### 4.3 Mutual Agent Authentication (mTLS)
 
@@ -444,7 +444,7 @@ The table below summarizes the most common startup and communication failures al
 
 ## 10. `conf/config.yaml` Key Reference
 
-The table below summarizes the primary sections of `/etc/sys-inspector/config.yaml`, the role where each section applies, and its operational effect.
+The table below summarizes the primary sections of the configuration (`/etc/sys-inspector/config-server.yaml` and `/etc/sys-inspector/config-agent.yaml`, generated from the template `conf/config.yaml`), the role where each section applies, and its operational effect.
 
 | Section / Key | Role | Description and default |
 | --- | --- | --- |

@@ -108,6 +108,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lab per agent and on the server. The install helpers check Werkzeug and
   libbpf instead of Flask, the quality workflow runs with a read-only token
   and bare `except` clauses are gone.
+- **Restore on the server checks the destinations against this server.** A
+  copy whose configuration pointed a key or certificate to a system file
+  (for example under `/etc/ld.so.conf.d`) was written there, because the
+  allowed paths came from the copy itself. A direct restore now accepts only
+  the tool folders and the paths the configuration of this server cites;
+  anything else stops before writing and points to `--restore-root`.
+- **Main screen at 1280 pixels.** The command queue counter went to a second
+  line, clipped in the compact view, and the table was wider than the
+  screen; the action column is wider and the counter stays beside the
+  buttons. The silent-agent age and the tag filter hint follow the screen
+  language.
+- **Accents of the report prose.** File names, paths and hyphenated words
+  are no longer accented, notices built from parts get the accents, script
+  literals that are status codes stay as they are, and more Portuguese
+  texts of the interface are accented.
 
 ### Interface language
 
@@ -451,7 +466,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text was accepted, so a token holder could plant markup in the analyst's
   panel. Ids outside letters, digits and hyphen are refused with 400.
 - Host data in the dashboard and in the report is escaped: hostname and agent
-  id in the fleet table, the timeline pivot link, disk names, mount points,
+  id in the hosts table, the timeline pivot link, disk names, mount points,
   models and HCTL from `lsblk`, security context, cgroup path, network error
   counters, process start time and duration, and the host name in the report
   corner. The disk toggle receives the sanitized name instead of the raw one.
@@ -1867,8 +1882,6 @@ First stable release. The tool now runs as a distributed agent/server fleet with
 - Host-controlled data (command lines, file and library paths, usernames, cgroup paths) was interpolated into the HTML report without escaping, so a quote in a command line could break out of a tooltip attribute and leak text into the report. Evidence text is still shown faithfully, but is now inert.
 - Live and server modes were calling a storage API that did not exist and could not render captures; both work again.
 - Packaging issues reported by rpmlint (script shebangs, line endings, summary, SUSE rc link).
-
-## [Unreleased]
 
 ### Documentation
 
