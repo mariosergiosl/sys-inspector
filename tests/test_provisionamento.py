@@ -126,6 +126,7 @@ def test_init_server_e_idempotente(servidor_provisionado):
     assert (pasta / "agent_token").read_text() == token
     assert (pasta / "private_key.pem").read_bytes() == chave
     assert any("ja definido" in s for s in saida)
+    # [AUD-238] The message names the file in use (here the single config.yaml).
     assert any("config.yaml ja estava" in s for s in saida)
 
 
@@ -197,7 +198,7 @@ def test_postgresql_local_de_verdade(tmp_path):
                                         passos=pv.Passos(lambda *_a: None))
             ok, motivo = pv.testar_banco(dsn)
         assert ok, motivo
-        # Repetir nao duplica a linha.
+        # Running again does not duplicate the line.
         assert not pv.liberar_no_pg_hba("si_prov_teste", "si_prov_teste",
                                         passos=pv.Passos(lambda *_a: None))
     finally:

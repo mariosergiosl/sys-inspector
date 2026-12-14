@@ -519,10 +519,11 @@ def init_server(args, pasta=PASTA, executar=_executar, saida=print, testar=testa
                          "(ou md5) e recarregue o PostgreSQL" % (motivo, args.pg_db, args.pg_user))
 
     if gravar(config, texto, modo=0o640):
-        passos.feito("config.yaml de servidor gravado em %s (a versao anterior ficou com "
+        # [AUD-238] The file is config-server.yaml (or the one given): name it.
+        passos.feito("Configuracao do servidor gravada em %s (a versao anterior ficou com "
                      "o sufixo .bak-<data>)" % config)
     else:
-        passos.mantido("config.yaml ja estava com estes valores")
+        passos.mantido("%s ja estava com estes valores" % os.path.basename(config))
 
     if args.bundle_out:
         exportar_pacote_do_agente(args.bundle_out, publica, cert, token, args,
@@ -732,9 +733,9 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
                            (["storage", "type"], "sqlite")):
         texto = definir(texto, caminho, valor)
     if gravar(config, texto, modo=0o640):
-        passos.feito("config.yaml de agente gravado em %s" % config)
+        passos.feito("Configuracao do agente gravada em %s" % config)
     else:
-        passos.mantido("config.yaml ja estava com estes valores")
+        passos.mantido("%s ja estava com estes valores" % os.path.basename(config))
     if args.enable:
         rc, out = executar(["systemctl", "enable", "--now", "sys-inspector.service"])
         (passos.feito if rc == 0 else passos.falha)(

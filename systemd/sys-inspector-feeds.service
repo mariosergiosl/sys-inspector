@@ -2,8 +2,9 @@
 # FILE: systemd/sys-inspector-feeds.service
 # USAGE: systemctl start sys-inspector-feeds
 # DESCRIPTION: Downloads the server databases (EPSS, KEV, the OVAL of the
-#              registered hosts and the control mappings). Started weekly by
-#              sys-inspector-feeds.timer, which the package ships disabled.
+#              registered hosts and the control mappings). Started daily by
+#              sys-inspector-feeds.timer, which the server package enables on a
+#              new installation (an upgrade keeps it as the administrator left it).
 # OPTIONS: None
 # AUTHOR: Mario Luz
 # ==============================================================================
