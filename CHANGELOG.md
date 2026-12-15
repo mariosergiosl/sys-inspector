@@ -127,7 +127,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `packaging/obs/` with the spec, so the Debian and Ubuntu targets get their
   `.dsc` and `debian.*` files, and sets the version after the extraction.
 - **Distribution matrix.** The infrastructure guide no longer lists the
-  former `scenarios` package; `chaos_maker.sh` ships with the agent.
+  former `scenarios` package; `chaos_maker.sh` ships with the agent. The
+  SLES 16.0 and 16.1 rows record the OBS packages installed and measured on
+  2026-12-14, instead of a pending test.
 - **Client-data guard.** `pre-commit` and `pre-push` hooks refuse commits and
   pushes that carry data of the environments where the tool runs, and
   `tests/test_client_data.py` checks every tracked file. The patterns stay

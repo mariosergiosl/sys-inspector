@@ -21,7 +21,7 @@
 | 1.1 | 2026-12-04 | Mario Luz | Addition of Section 7 with 3 illustrated topology diagrams by scenario (Lab/Small, Corporate Multi-Distribution, and Isolated Air-Gapped) and matrix of lab-validated Linux distributions (SLES 15 SP6/16.1, openSUSE Leap 15.6, Oracle Linux 9.5, Rocky Linux 9.9, AlmaLinux 10.3, Fedora 45, Amazon Linux 2023, Ubuntu 24.04.3, and Debian 13.8.0). |
 | 2.0 | 2026-12-08 | Mario Luz | Sync for `v2.0.0` (`a887d8a`): full matrix of the **13 target distributions** from v2.0.0 (including openSUSE Leap `15.3` with BCC, SLES `15 SP7`, and SLES `16.0`), multi-distro `.spec` (RPM) and `packaging/obs` (`.deb`) packaging with GPG signing on OBS, optional outbound HTTPS/443 for RFC 3161 TSA (`custody.tsa`) with `0600` tokens, and agent signing public key registry (`agent_signing_keys`, PEM up to `16 KiB`). |
 | 2.1 | 2026-12-12 | Mario Luz | Section 6.3 with the consumption measured in the lab per agent and on the server, and per-day estimates; `escalation` retention type; server dependencies (`python3-Werkzeug`). |
-| 2.2 | 2026-12-15 | Mario Luz | Distribution matrix: `chaos_maker.sh` ships in the `agent` package; the former `scenarios` package no longer exists. |
+| 2.2 | 2026-12-15 | Mario Luz | Distribution matrix: `chaos_maker.sh` ships in the `agent` package; the former `scenarios` package no longer exists. SLES `16.0` and `16.1`: OBS packages installed and measured. |
 
 ## Related documents
 
@@ -292,8 +292,8 @@ The table below summarizes the **13 target Linux distributions** from v2.0.0 (mu
 | 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server` (RPM) | BCC (`python3-bcc`, kernel without BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
 | 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server` (RPM) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
 | 4 | **SUSE Linux Enterprise Server** | `15 SP7` | `base`, `agent`, `server` (RPM; uses `SLE_15_SP6` package because public OBS provides `libexpat1 2.6.4` while SP7 Python requires `2.8.5`) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
-| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS package test pending) | CO-RE (`44/44` probes) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
-| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS package test pending) | CO-RE (`44/44` probes, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS agent package installed and measured on 2026-12-14) | CO-RE (`44/44` probes) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS agent and server packages installed and agent measured on 2026-12-14) | CO-RE (`44/44` probes, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
 | 7 | **Debian** | `13.8` (Trixie) | `base`, `agent` (DEB `Debian_13`; install `curl gpg` first on minimal Debian) | CO-RE (`dpkg --verify`) | AppArmor | Debian OVAL (`www.debian.org`) |
 | 8 | **Ubuntu LTS** | `24.04.3` (Noble) | `base`, `agent` (DEB `xUbuntu_24.04`) | CO-RE (`dpkg --verify`) | AppArmor | Ubuntu OVAL (`security-metadata.canonical.com`) |
 | 9 | **Rocky Linux** | `9.9` | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (`rhel-9`) |

@@ -310,3 +310,13 @@ def test_distribution_matrix_lists_only_existing_packages(rel):
     linhas = [ln for ln in _ler(rel).splitlines() if "`base`, `agent`" in ln]
     assert len(linhas) == 13
     assert [ln for ln in linhas if "`scenarios`" in ln] == []
+
+
+@pytest.mark.parametrize("rel", [
+    "docs/en/infrastructure-requirements-and-sizing.md",
+    "docs/pt-BR/infraestrutura-requisitos-e-dimensionamento.md",
+])
+def test_distribution_matrix_has_no_pending_obs_test(rel):
+    """[2026-12-15] SLES 16.0 and 16.1 still said the OBS package test was pending after it was measured."""
+    linhas = [ln for ln in _ler(rel).splitlines() if "`base`, `agent`" in ln]
+    assert [ln for ln in linhas if "pending" in ln or "pendente" in ln] == []
