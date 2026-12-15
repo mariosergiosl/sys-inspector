@@ -130,3 +130,14 @@ Your contribution is licensed to the public under the project's
 copyright and grant the maintainer the right to distribute the contribution
 under the AGPL-3.0-only and under a commercial license. Questions:
 [sys-inspector@nordico.club](mailto:sys-inspector@nordico.club).
+
+## Client-data guard
+
+- `pre-commit` and `pre-push` in `tools/hooks/` run `client_data_guard.py`, which refuses commits and pushes that
+  carry data of the environments where the tools run (addresses, host names, internal identifiers) or package and
+  image files. The patterns are kept outside the repository; the header of the guard explains where they are read
+  from. `git config core.hooksPath tools/hooks` enables them together with `commit-msg`.
+- Fictitious examples accepted by this repository are listed in `tools/hooks/client-data-allow.txt`.
+- Material that must not be published goes to `internal/` or `docs/internal/`, which git ignores.
+- `tests/test_client_data.py` checks every tracked file; in CI the patterns come from the `CLIENT_DATA_PATTERNS`
+  secret, and without it the test is skipped with a warning.

@@ -22,3 +22,8 @@
 *.gz   binary
 *.whl  binary
 *.pem  binary
+
+tools/hooks/* text eol=lf
+tests/test_hook_commit_msg.py text eol=lf
+tests/test_client_data_guard.py text eol=lf
+tests/test_client_data.py text eol=lf

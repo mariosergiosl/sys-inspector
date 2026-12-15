@@ -30,9 +30,19 @@ jobs:
           pip install pylint flake8 pytest cryptography pyyaml
 
       - name: Run Tests (pytest)
+        env:
+          CLIENT_DATA_PATTERNS_TEXT: ${{ secrets.CLIENT_DATA_PATTERNS }}
         run: |
           # Make 'src' importable (conftest.py also takes care of this).
           export PYTHONPATH=$PYTHONPATH:$(pwd):/usr/lib/python3/dist-packages
+          # Client-data patterns come from a repository secret; they are never in the repository.
+          if [ -n "$CLIENT_DATA_PATTERNS_TEXT" ]; then
+            printf '%s\n' "$CLIENT_DATA_PATTERNS_TEXT" > "$RUNNER_TEMP/client-data-patterns.txt"
+            export CLIENT_DATA_PATTERNS="$RUNNER_TEMP/client-data-patterns.txt"
+          else
+            echo "::warning::CLIENT_DATA_PATTERNS secret not set: client-data scan skipped"
+            export CLIENT_DATA_GUARD_SKIP=1
+          fi
           pytest
 
       - name: Run Flake8

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Git pre-commit hook (client-data guard 1.1.0): runs client_data_guard.py with the first working Python 3.
+# On Windows, python3 may be the Microsoft Store alias, which does not run.
+dir=$(dirname "$0")
+for py in python3 python py; do
+    if "$py" -c "import sys; sys.exit(sys.version_info[0] != 3)" >/dev/null 2>&1; then
+        exec "$py" "$dir/client_data_guard.py" pre-commit "$@"
+    fi
+done
+echo "pre-commit: Python 3 not found" >&2
+exit 1
