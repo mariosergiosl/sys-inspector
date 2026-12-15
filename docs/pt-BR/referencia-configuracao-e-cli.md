@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 13: Referência Completa de Configuração (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) e CLI |
-| Versão do documento | 2.0 |
+| Versão do documento | 2.1 |
 | Versão do produto | `2.0.0` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-09 |
+| Data | 2026-12-15 |
 | Público | Administradores Linux, engenheiros de plataforma, analistas DFIR e operadores de automação |
 
 ## Controle de versões
@@ -16,6 +16,7 @@
 | Versão | Data | Autor | Alterações |
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-09 | Mario Luz | Criação da referência exaustiva dos arquivos de configuração por papel (`config.yaml`, `config-agent.yaml`, `config-server.yaml`), limites de units `systemd` e catálogo integral de comandos e flags da CLI (`main.py` e `src/core/provisionamento.py`). |
+| 2.1 | 2026-12-15 | Mario Luz | Opção `-V`, `--version`. |
 
 ## Documentos relacionados
 
@@ -238,6 +239,7 @@ Estes parâmetros controlam o papel executado, o arquivo de configuração e a c
 
 | Comando / Flag | Papel | Função |
 | --- | --- | --- |
+| `-V`, `--version` | Comum | Mostra a versão (`sys-inspector 2.0.0`) e encerra; responde antes até da checagem de dependências. |
 | `--mode {daemon,server}` | Comum | Seleciona agente (`daemon`) ou servidor (`server`), sobrescrevendo `general.mode`. |
 | `--config ARQUIVO` | Comum | Caminho do arquivo YAML (padrão: `conf/config.yaml`; nas units: `config-agent.yaml` e `config-server.yaml`). |
 | `--once` | Agente | Executa um único ciclo de captura local e encerra (não precisa de servidor). |

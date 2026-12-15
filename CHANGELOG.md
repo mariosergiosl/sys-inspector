@@ -134,6 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SP7 Basesystem and Development Tools update repositories, which carry
   `libexpat1` 2.10; SLES 15 SP7 installs from `15.7` instead of the SP6
   package. The `15.4` target and the 32-bit Tumbleweed build are dropped.
+- **Version option.** `sys-inspector --version` (or `-V`) prints the version
+  from `src/version.py` and exits, even on a host where the dependencies are
+  still missing.
 - **Client-data guard.** `pre-commit` and `pre-push` hooks refuse commits and
   pushes that carry data of the environments where the tool runs, and
   `tests/test_client_data.py` checks every tracked file. The patterns stay

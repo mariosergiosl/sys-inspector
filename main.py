@@ -536,6 +536,14 @@ def main():
         from src.core.provisionamento import principal
         sys.exit(principal(sys.argv[1:]))
 
+    # 2026-12-15: --version answers before the dependency check, so it works on
+    # a host where the dependencies are still missing. The flag is also declared
+    # in the parser below, so it shows in --help and works after other options.
+    if len(sys.argv) == 2 and sys.argv[1] in ("--version", "-V"):
+        from src.version import __version__ as versao_cli
+        print("sys-inspector %s" % versao_cli)
+        sys.exit(0)
+
     # 1. Pre-flight Check (Bootstrap)
     ensure_environment()
 
@@ -588,6 +596,10 @@ def main():
     from src.version import __version__ as versao_atual
     parser = argparse.ArgumentParser(
         description="Sys-Inspector %s (agent and server)" % versao_atual)
+
+    parser.add_argument("-V", "--version", action="version",
+                        version="sys-inspector %s" % versao_atual,
+                        help="Show the version and exit")
 
     # NOTE: default=None ensures we don't override config.yaml if flag is missing
     parser.add_argument("--mode", choices=['daemon', 'server'],
