@@ -130,6 +130,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   former `scenarios` package; `chaos_maker.sh` ships with the agent. The
   SLES 16.0 and 16.1 rows record the OBS packages installed and measured on
   2026-12-14, instead of a pending test.
+- **SLES 15 SP7 packages.** The OBS target `15.7` builds against the SLE 15
+  SP7 Basesystem and Development Tools update repositories, which carry
+  `libexpat1` 2.10; SLES 15 SP7 installs from `15.7` instead of the SP6
+  package. The `15.4` target and the 32-bit Tumbleweed build are dropped.
 - **Client-data guard.** `pre-commit` and `pre-push` hooks refuse commits and
   pushes that carry data of the environments where the tool runs, and
   `tests/test_client_data.py` checks every tracked file. The patterns stay

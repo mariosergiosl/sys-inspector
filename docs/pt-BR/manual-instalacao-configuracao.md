@@ -9,8 +9,8 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.0` |
-| Data | 2026-12-08 |
+| Versão do documento | `2.2` |
+| Data | 2026-12-15 |
 | Status | Em revisão (`v2.0.0`) |
 
 ## Controle de versões
@@ -19,6 +19,7 @@
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Criação do Manual de Instalação, Configuração e Operação para a `v2.0.0` (`a887d8a`), cobrindo empacotamento multi-distro nas 13 distribuições da v2.0.0 (RPM/OBS, DEB/`packaging/obs`, PyPI e OCI), `init-server`/`init-agent`, RBAC/TOTP/OIDC, mTLS, `chaves_agentes.py`, `carimbo_tempo.py` (RFC 3161), bases OVAL/controles, `--backup`/`--restore` e `--archive-cold`. |
 | 2.1 | 2026-12-08 | Mario Luz | Incorporação dos comandos exatos validados no teste de instalação OBS (`4e113d7`): repositórios Debian/Ubuntu (`curl`, `gpg`, `Release.key`, `Debian_13`/`xUbuntu_24.04`), repositórios RPM (`RockyLinux_9`, `AlmaLinux_10`, `Fedora_45`, `AmazonLinux_2023`, `--enablerepo=crb`, `--enablerepo=ol9_codeready_builder`), conferência GPG do pacote instalado (`rpm -q --qf`), nota do SLES 15 SP7 (pacote do SP6 devido a `libexpat1`), porta padrão `8080` do pacote, senha inicial em `/etc/sys-inspector/dashboard-password` e configuração direta em `/etc/sys-inspector/config.yaml`. |
+| 2.2 | 2026-12-15 | Mario Luz | O SLES 15 SP7 instala pelo repositório próprio `15.7` do OBS. |
 
 ## Documentos relacionados
 
@@ -73,10 +74,10 @@ Todos os pacotes RPM e DEB publicados no **openSUSE Build Service (OBS)** são a
 
 ### 2.1 SUSE / openSUSE (zypper)
 
-Use o repositório OBS correspondente à sua versão (`15.6`, `15.3`, `SLE_15_SP6`, `SLES_16.0` ou `SLES_16.1`; não reutilize o repositório `15.6` em versões diferentes). No **SLES 15 SP7**, o OBS público não constrói pacote próprio porque entrega `libexpat1 2.6.4` enquanto o Python do SP7 exige `2.8.5`; utilize o pacote construído para **SLES 15 SP6** (`SLE_15_SP6`), validado em teste no SP7.
+Use o repositório OBS correspondente à sua versão (`15.6`, `15.3`, `SLE_15_SP6`, `15.7` para o SLES 15 SP7, `SLES_16.0` ou `SLES_16.1`; não reutilize o repositório `15.6` em versões diferentes).
 
 ```bash
-# Substitua <REPO> por 15.6, 15.3, SLE_15_SP6, SLES_16.0 ou SLES_16.1
+# Substitua <REPO> por 15.6, 15.3, SLE_15_SP6, 15.7, SLES_16.0 ou SLES_16.1
 sudo zypper addrepo https://download.opensuse.org/repositories/home:mariosergiosl:sys-inspector/<REPO>/home:mariosergiosl:sys-inspector.repo
 sudo zypper refresh
 

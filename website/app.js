@@ -13,16 +13,16 @@
 
   var INSTALL_SNIPPETS = {
     suse: {
-      title_en: "openSUSE Leap 15.6 / SLES 15 SP6 (also used on SP7) / SLES 16.0 / SLES 16.1 (OBS GPG-signed RPM)",
-      title_pt: "openSUSE Leap 15.6 / SLES 15 SP6 (tamb\u00e9m usado no SP7) / SLES 16.0 / SLES 16.1 (RPM assinado GPG no OBS)",
-      note_en: "Replace 15.6 with SLES_16.0 or SLES_16.1 on SLES 16 (SLES 15 SP7 installs the SP6 package because public OBS ships libexpat1 2.6.4 while SP7 Python requires 2.8.5). Default server port: 8080 (network.bind_port). On first start, the server creates admin and writes the initial password to /etc/sys-inspector/dashboard-password (mode 0600, change forced at first login).",
-      note_pt: "Troque 15.6 por SLES_16.0 ou SLES_16.1 no SLES 16 (o SLES 15 SP7 instala o pacote do SP6 porque o OBS p\u00fablico entrega libexpat1 2.6.4 e o Python do SP7 exige 2.8.5). Porta padr\u00e3o do painel: 8080 (network.bind_port). No primeiro in\u00edcio, o servidor cria o usu\u00e1rio admin e grava a senha inicial em /etc/sys-inspector/dashboard-password (modo 0600, troca exigida no primeiro login).",
+      title_en: "openSUSE Leap 15.6 / SLES 15 SP6 / SLES 15 SP7 / SLES 16.0 / SLES 16.1 (OBS GPG-signed RPM)",
+      title_pt: "openSUSE Leap 15.6 / SLES 15 SP6 / SLES 15 SP7 / SLES 16.0 / SLES 16.1 (RPM assinado GPG no OBS)",
+      note_en: "Replace 15.6 with SLE_15_SP6 on SLES 15 SP6, 15.7 on SLES 15 SP7, or SLES_16.0 or SLES_16.1 on SLES 16. Default server port: 8080 (network.bind_port). On first start, the server creates admin and writes the initial password to /etc/sys-inspector/dashboard-password (mode 0600, change forced at first login).",
+      note_pt: "Troque 15.6 por SLE_15_SP6 no SLES 15 SP6, 15.7 no SLES 15 SP7, ou SLES_16.0 ou SLES_16.1 no SLES 16. Porta padr\u00e3o do painel: 8080 (network.bind_port). No primeiro in\u00edcio, o servidor cria o usu\u00e1rio admin e grava a senha inicial em /etc/sys-inspector/dashboard-password (modo 0600, troca exigida no primeiro login).",
       code: [
-        "# Repository: 15.6 (Leap 15.6 / SLES 15 SP6-SP7), SLES_16.0 or SLES_16.1",
+        "# Repository: 15.6 (Leap 15.6), SLE_15_SP6, 15.7 (SLES 15 SP7), SLES_16.0 or SLES_16.1",
         "zypper addrepo https://download.opensuse.org/repositories/home:mariosergiosl:sys-inspector/15.6/home:mariosergiosl:sys-inspector.repo",
         "zypper --gpg-auto-import-keys refresh",
         "zypper install sys-inspector-server   # central server (port 8080; password in /etc/sys-inspector/dashboard-password)",
-        "zypper install sys-inspector-agent    # inspected host (eBPF CO-RE; BCC on Leap 15.3/15.4)",
+        "zypper install sys-inspector-agent    # inspected host (eBPF CO-RE; BCC on Leap 15.3)",
         "rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\\n' sys-inspector-agent   # Key ID 9f8d1ac9e2beeabc"
       ].join("\n")
     },

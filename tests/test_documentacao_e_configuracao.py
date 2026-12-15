@@ -320,3 +320,19 @@ def test_distribution_matrix_has_no_pending_obs_test(rel):
     """[2026-12-15] SLES 16.0 and 16.1 still said the OBS package test was pending after it was measured."""
     linhas = [ln for ln in _ler(rel).splitlines() if "`base`, `agent`" in ln]
     assert [ln for ln in linhas if "pending" in ln or "pendente" in ln] == []
+
+
+@pytest.mark.parametrize("rel", [
+    "docs/en/installation-configuration-guide.md",
+    "docs/pt-BR/manual-instalacao-configuracao.md",
+    "docs/en/infrastructure-requirements-and-sizing.md",
+    "docs/pt-BR/infraestrutura-requisitos-e-dimensionamento.md",
+    "website/app.js",
+    "website/index.html",
+])
+def test_sles_15_sp7_uses_its_own_obs_repository(rel):
+    """[2026-12-15] The 15.7 OBS target builds and installs on SLES 15 SP7; the text sent SP7 to the SP6 package."""
+    texto = _ler(rel)
+    assert "15.7" in texto
+    for velho in ("libexpat1 2.6.4", "SP6-SP7", "PKG SP6", "also used on SP7", "usado no SP7", "15.3/15.4"):
+        assert velho not in texto, velho
