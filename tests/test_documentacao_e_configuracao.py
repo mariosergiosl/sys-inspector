@@ -301,3 +301,12 @@ def test_product_header_version_follows_the_single_source(rel):
     assert "src/version.py" in linha
     assert re.search(r"\d+\.\d+", linha.split("src/version.py")[0]) is None or versao in linha
     assert re.search(r"[^\x00-\x7f]|\bversao\b|\bver\b", linha) is None
+
+
+@pytest.mark.parametrize("rel", ["docs/en/infrastructure-requirements-and-sizing.md",
+                                 "docs/pt-BR/infraestrutura-requisitos-e-dimensionamento.md"])
+def test_distribution_matrix_lists_only_existing_packages(rel):
+    """[2026-12-15] The matrix still listed the `scenarios` package, replaced by the agent package in 2.0.0."""
+    linhas = [ln for ln in _ler(rel).splitlines() if "`base`, `agent`" in ln]
+    assert len(linhas) == 13
+    assert [ln for ln in linhas if "`scenarios`" in ln] == []
