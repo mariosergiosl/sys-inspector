@@ -123,6 +123,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are no longer accented, notices built from parts get the accents, script
   literals that are status codes stay as they are, and more Portuguese
   texts of the interface are accented.
+- **OBS release service.** The versioned `_service` extracts
+  `packaging/obs/` with the spec, so the Debian and Ubuntu targets get their
+  `.dsc` and `debian.*` files, and sets the version after the extraction.
+- **Distribution matrix.** The infrastructure guide no longer lists the
+  former `scenarios` package; `chaos_maker.sh` ships with the agent.
+- **Client-data guard.** `pre-commit` and `pre-push` hooks refuse commits and
+  pushes that carry data of the environments where the tool runs, and
+  `tests/test_client_data.py` checks every tracked file. The patterns stay
+  outside the repository; CI reads them from the `CLIENT_DATA_PATTERNS`
+  secret and skips the check with a warning when it is not set.
 
 ### Interface language
 

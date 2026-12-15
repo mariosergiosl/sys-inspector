@@ -69,6 +69,17 @@ def test_obs_service_pins_the_current_release_tag():
         "_service nao aponta para a tag v%s" % __version__
 
 
+def test_obs_service_extracts_the_debian_packaging():
+    """
+    In 2026-12-15 the release _service extracted only the spec: the Debian and Ubuntu targets would get no .dsc and no
+    debian.* files, and set_version ran before the files it rewrites existed. The test project already did both.
+    """
+    s = _src("_service")
+    assert '<param name="files">*/packaging/obs/*</param>' in s
+    assert s.index('name="extract_file"') < s.index('name="set_version"'), \
+        "set_version tem de vir depois do extract_file"
+
+
 def test_shell_scripts_share_the_product_version():
     """The scripts of the scenario/install batch mirror the product version."""
     for path in ("tools/chaos_maker.sh", "tools/agent_chaos.sh",
