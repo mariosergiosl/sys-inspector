@@ -133,7 +133,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SLES 15 SP7 packages.** The OBS target `15.7` builds against the SLE 15
   SP7 Basesystem and Development Tools update repositories, which carry
   `libexpat1` 2.10; SLES 15 SP7 installs from `15.7` instead of the SP6
-  package. The `15.4` target and the 32-bit Tumbleweed build are dropped.
+  package. The `15.4`, `SLE_15_SP1` and `SLE_15_SP2` targets and the 32-bit
+  Tumbleweed build are dropped.
 - **Version option.** `sys-inspector --version` (or `-V`) prints the version
   from `src/version.py` and exits, even on a host where the dependencies are
   still missing.
