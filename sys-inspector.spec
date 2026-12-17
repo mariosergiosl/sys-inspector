@@ -396,7 +396,7 @@ done
 %endif
 
 %changelog
-* Tue Dec 08 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.0-1
+* Thu Dec 17 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.0-1
 - Changed: chaos_maker.sh ships in the agent package; the scenarios subpackage is replaced by it.
 - Added: interface in Brazilian Portuguese with accents and in English, from one catalog.
 - Added: installation manual by role and architecture map in docs/en and docs/pt-BR.
