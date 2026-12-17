@@ -35,7 +35,7 @@
 %endif
 
 Name:           sys-inspector
-Version:        2.0.0
+Version:        2.0.1
 Release:        1%{?dist}
 Summary:        System inspector and forensic tool using eBPF (Multi-Agent/Web)
 
@@ -396,6 +396,9 @@ done
 %endif
 
 %changelog
+* Thu Dec 17 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.1-1
+- Fixed: PyPI license classifier; PyPI refused the 2.0.0 upload.
+
 * Thu Dec 17 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.0-1
 - Changed: chaos_maker.sh ships in the agent package; the scenarios subpackage is replaced by it.
 - Added: interface in Brazilian Portuguese with accents and in English, from one catalog.

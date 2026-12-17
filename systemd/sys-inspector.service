@@ -4,7 +4,7 @@
 # DESCRIPTION: Systemd unit file for Sys-Inspector Daemon.
 # OPTIONS: None
 # AUTHOR: Mario Luz
-# VERSION: 2.0.0 (single source in src/version.py)
+# VERSION: 2.0.1 (single source in src/version.py)
 # ==============================================================================
 
 [Unit]

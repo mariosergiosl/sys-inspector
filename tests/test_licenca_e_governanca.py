@@ -33,7 +33,7 @@ def test_license_md_e_a_agpl_v3_integral():
 def test_metadados_declaram_agpl_3_0_only():
     setup = _ler("setup.py")
     assert "license='AGPL-3.0-only'" in setup
-    assert "GNU Affero General Public License v3 (AGPLv3)" in setup
+    assert '"License :: OSI Approved :: GNU Affero General Public License v3",' in setup
     assert re.search(r"^License:\s+AGPL-3\.0-only$", _ler("sys-inspector.spec"), re.M)
     assert "AGPL-3.0-only" in _ler("NOTICE")
 
@@ -127,3 +127,23 @@ def test_sondas_ebpf_mantem_a_licenca_dupla():
     """O codigo carregado no kernel continua GPL-2.0-only OR AGPL-3.0-only."""
     for rel in ("src/probes/core/base_trace.bpf.c", "src/probes/core/common.h"):
         assert "GPL-2.0-only OR AGPL-3.0-only" in _ler(rel)
+
+
+# Classifiers used by setup.py, copied from https://pypi.org/pypi?%3Aaction=list_classifiers
+# on 2026-12-17. PyPI refuses the upload (HTTP 400) for any classifier outside that list.
+CLASSIFICADORES_VALIDOS_PYPI = {
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: GNU Affero General Public License v3",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: System :: Systems Administration",
+}
+
+
+def test_classificadores_do_setup_existem_no_pypi():
+    """[2026-12-17] The 2.0.0 upload was refused for '... v3 (AGPLv3)', not a PyPI classifier."""
+    setup = _ler("setup.py")
+    bloco = setup[setup.index("classifiers=["):]
+    bloco = bloco[:bloco.index("]")]
+    usados = set(re.findall(r'"([^"]+ :: [^"]+)"', bloco))
+    assert usados, "no classifiers found"
+    assert usados <= CLASSIFICADORES_VALIDOS_PYPI, sorted(usados - CLASSIFICADORES_VALIDOS_PYPI)

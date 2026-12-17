@@ -138,7 +138,7 @@
     "nav.install": "Instala\u00e7\u00e3o",
     "nav.docs": "Manuais",
     "nav.commercial": "Comercial",
-    "doc.manuals": "Manuais Oficiais (v2.0.0)",
+    "doc.manuals": "Manuais Oficiais (v2.0.1)",
     "doc.onpage": "Nesta p\u00e1gina",
     "doc.pdf": "Baixar PDF \u2197",
     "doc.source": "Fonte no GitHub \u2197",

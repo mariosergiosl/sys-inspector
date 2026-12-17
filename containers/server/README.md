@@ -1,4 +1,4 @@
-# Sys-Inspector Server Container (v2.0.0)
+# Sys-Inspector Server Container (v2.0.1)
 
 **Language / Idioma:** English | [Português](README.pt-BR.md)
 
@@ -6,8 +6,8 @@ OCI container deployment for the **Sys-Inspector** central server with **Postgre
 
 ## Official Images
 
-- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-server:2.0.0`
-- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-server:2.0.0`
+- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-server:2.0.1`
+- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-server:2.0.1`
 
 ## Quick Start (Podman or Docker)
 
