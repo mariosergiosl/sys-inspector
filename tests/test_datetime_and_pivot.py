@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_datetime_and_pivot.py
-# DESCRIPTION: Formato unico de data/hora, numero cru do risco de volta na
-#              arvore, e o pivo da linha do tempo apontando a captura de origem.
+# DESCRIPTION: Single date/time format, raw risk number back in the tree, and the timeline pivot pointing to the source
+# capture.
 #
-# WHY:         Tres pedidos diretos do Mario, e cada um trava um jeito da tela
-#              enganar o leitor: hora sem data nao cruza com log de outro
-#              sistema; o rotulo de severidade sem o numero esconde a evidencia
-#              (o campo de bits); e o pivo que abre sempre a captura mais recente
-#              cai em "nao esta nesta captura" para todo processo efemero.
+# WHY: Three direct requests, and each one locks a way the screen could mislead the reader: a time without a date does
+#      not
+# cross with another system's log; the severity label without the number hides the evidence (the bit field); and the
+# pivot
+# that always opens the most recent capture falls into "not in this capture" for every short-lived process.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -29,14 +29,14 @@ def codigo():
 
 
 # ------------------------------------------------------------------------------
-# FORMATO UNICO DE DATA E HORA
+# SINGLE DATE AND TIME FORMAT
 # ------------------------------------------------------------------------------
 def test_data_e_hora_traz_data_local_e_utc():
     from src.controllers.server_controller import _fmt_datahora
 
     html = _fmt_datahora(1_754_000_000)
     assert "UTC" in html
-    # Duas datas completas AAAA-MM-DD HH:MM:SS (local e UTC).
+    # Two full dates YYYY-MM-DD HH:MM:SS (local and UTC).
     assert len(re.findall(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", html)) == 2
 
 
@@ -44,7 +44,7 @@ def test_data_e_hora_invalida_nao_quebra():
     from src.controllers.server_controller import _fmt_datahora
 
     for v in (None, "", "abc"):
-        assert _fmt_datahora(v)  # devolve um traco, nunca excecao
+        assert _fmt_datahora(v)  # returns a dash, never an exception
 
 
 def test_fmt_ts_delega_ao_formato_unico():
@@ -56,7 +56,7 @@ def test_fmt_ts_delega_ao_formato_unico():
 
 
 def test_a_frota_usa_o_formato_completo(codigo):
-    """LAST SEEN deixou de mostrar so a hora curta."""
+    """LAST SEEN no longer shows only the short time."""
     bloco = codigo.split("def _serve_dashboard")[1]
     assert "_fmt_datahora(" in bloco
 
@@ -67,13 +67,12 @@ def test_a_linha_do_tempo_usa_o_formato_completo(codigo):
 
 
 # ------------------------------------------------------------------------------
-# O NUMERO CRU DO RISCO VOLTA A ARVORE
+# THE RAW RISK NUMBER BACK IN THE TREE
 # ------------------------------------------------------------------------------
 def test_badge_da_arvore_mostra_o_numero_e_o_rotulo():
     """
-    O badge exibia so "High"; o numero (campo de bits) sumira. Ele e o dado
-    coletado, e o rotulo e a leitura dele: exibir so o rotulo esconde a
-    evidencia atras da interpretacao.
+    The badge showed only "High"; the number (bit field) had vanished. It is the collected data, and the label is its
+    reading: showing only the label hides the evidence behind the interpretation.
     """
     from src.exporters.html_report import _render_badges
 
@@ -88,8 +87,8 @@ def test_badge_da_arvore_mostra_o_numero_e_o_rotulo():
 
     html = _render_badges(_No())
     assert "Critical" in html
-    assert "10" in html or ">10<" in html  # o score cru aparece
-    # O tooltip decodifica os bits em sinais nomeados.
+    assert "10" in html or ">10<" in html  # the raw score shows
+    # The tooltip decodes the bits into named signals.
     assert "apagado" in html
 
 
@@ -101,7 +100,7 @@ def test_badge_tooltip_lista_os_sinais():
         ppid = 1
         is_new = False
         context_tags = []
-        anomaly_score = 128        # processo defunto -> Info, nao Critical
+        anomaly_score = 128  # defunct process -> Info, not Critical
         tree_max_score = 128
         detection_reasons = []
 
@@ -111,13 +110,13 @@ def test_badge_tooltip_lista_os_sinais():
 
 
 # ------------------------------------------------------------------------------
-# PIVO APONTA A CAPTURA DE ORIGEM
+# THE PIVOT POINTS TO THE SOURCE CAPTURE
 # ------------------------------------------------------------------------------
 def test_o_pivo_leva_a_captura_de_origem(codigo):
     """
-    O evento sai de uma captura especifica (capture_id). Abrir sempre a mais
-    recente fazia o pivo cair em "nao esta nesta captura" para todo processo
-    efemero. O link tem de carregar a captura de origem.
+    The event comes from a specific capture (capture_id). Always opening the most recent made the pivot fall into "not
+    in
+    this capture" for every short-lived process. The link must carry the source capture.
     """
     bloco = codigo.split("def _serve_timeline")[1].split("def _serve_capabilities")[0]
     assert "capture_id" in bloco
@@ -127,65 +126,74 @@ def test_o_pivo_leva_a_captura_de_origem(codigo):
 
 def test_o_laudo_aceita_captura_especifica(codigo):
     """
-    O /agent tem de saber renderizar a captura pedida, nao so a ultima.
+    /agent must know how to render the requested capture, not only the last one.
 
-    ATUALIZADO em 2026-09-18 (C-149): a leitura do banco saiu da rota e foi para
-    `_laudo_de()`, fonte unica compartilhada com a rota de download, para que a
-    peca anexada ao processo seja a mesma peca lida na tela. O comportamento sob
-    teste nao mudou; o que mudou foi ONDE ele mora, entao o teste passou a
-    afirmar as duas metades: a rota LE o parametro e ENTREGA para quem busca, e
-    quem busca usa o parametro para escolher a captura.
+    UPDATED on 2026-09-18 (C-149): reading the database left the route and went to `_laudo_de()`, the single source
+    shared
+    with the download route, so the document attached to the case is the same one read on screen. The behavior under
+    test did
+    not change; what changed is WHERE it lives, so the test now asserts both halves: the route READS the parameter and
+    HANDS
+    it to the fetcher, and the fetcher uses the parameter to choose the capture.
     """
     bloco = codigo.split("elif self.path.startswith('/agent/')")[1][:2500]
-    assert "captura_pedida" in bloco, "a rota parou de ler o parametro ?capture="
-    assert "self._laudo_de(" in bloco, "a rota nao monta mais o laudo"
+    assert "captura_pedida" in bloco, 'the route stopped reading the ?capture= parameter'
+    assert "self._laudo_de(" in bloco, 'the route no longer builds the report'
 
-    montagem = codigo.split("def _laudo_de(")[1].split("def _navegacao_de_capturas(")[0]
+    # Revised on 2026-11-24 (F-061): reading the capture moved from _laudo_de to _dados_da_captura, the single source of
+    # the
+    # technical and executive reports.
+    laudo = codigo.split("def _laudo_de(")[1].split("def _navegacao_de_capturas(")[0]
+    assert "self._dados_da_captura(" in laudo and "captura_pedida" in laudo
+    montagem = codigo.split("def _dados_da_captura(")[1].split("def _laudo_de(")[0]
     assert "get_snapshot_details" in montagem
     assert "captura_pedida" in montagem, (
         "a montagem ignora a captura pedida e sempre abriria a mais recente")
 
 
 # ------------------------------------------------------------------------------
-# CHAOS NAO CONTAMINA O HOST INTEIRO
+# CHAOS DOES NOT CONTAMINATE THE WHOLE HOST
 # ------------------------------------------------------------------------------
 def test_o_preload_global_nao_aponta_para_tmp():
     """
-    O defeito de campo: /etc/ld.so.preload apontava para uma lib em /tmp, e como
-    o preload e global, TODO processo do host era marcado como biblioteca de
-    local nao confiavel. A lib do preload agora vive em caminho de sistema.
+    The defect seen on a deployed agent: /etc/ld.so.preload pointed to a lib in /tmp, and since the preload is global,
+    EVERY
+    process of the host was marked as a library from an untrusted location. The preload lib now lives in a system
+    path.
     """
     texto = io.open(CHAOS, encoding="utf-8").read()
-    # A linha que escreve o preload usa a lib de sistema, nao a de /tmp nem /dev/shm.
+    # The line that writes the preload uses the system lib, not the one in /tmp or /dev/shm.
     m = re.search(r'echo\s+"\$\{SYS_LIB\}"\s*>\s*"\$\{PRELOAD_FILE\}"', texto)
-    assert m, "o preload deve apontar para a lib em caminho de sistema"
+    assert m, 'the preload must point to the lib in a system path'
     assert 'SYS_LIB_DIR="/usr/local/lib"' in texto
 
 
 def test_run_chaos_procura_o_maker_em_varios_caminhos():
     """
-    O chaos_maker nao esta no mesmo lugar em todo host: deploy de fonte poe em
-    /opt/sys-inspector/tools, RPM expoe /usr/bin/chaos_maker.sh, e o lab pode
-    largar em /tmp. Fixar um caminho so fazia o cenario PULAR o chaos de runtime
-    em silencio nos hosts que usam outro (foi o que aconteceu em 168 e 200).
+    chaos_maker is not in the same place on every host: a source deploy puts it in /opt/sys-inspector/tools, the RPM
+    exposes
+    /usr/bin/chaos_maker.sh, and the lab may leave it in /tmp. Fixing a single path made the scenario SKIP the runtime
+    chaos
+    silently on hosts that use another (that is what happened on 168 and 200).
     """
     texto = io.open(CHAOS, encoding="utf-8").read()
     assert "find_chaos_maker" in texto
     for caminho in ("/usr/bin/chaos_maker.sh", "/tmp/chaos_maker.sh"):
         assert caminho in texto
-    # Deixa marca no log para distinguir "rodou e terminou" de "nunca rodou".
+    # Leaves a mark in the log to tell "ran and finished" from "never ran".
     assert "CHAOS_MAKER_START" in texto
     assert "CHAOS_MAKER_NOT_FOUND" in texto
 
 
 def test_gateway_guard_e_opt_in_e_local_only():
     """
-    Por padrao roda --all em todo host (o caos de rede e transitorio: tc e
-    iptables sao desfeitos ao fim e zerados por reboot). A trava de gateway
-    existe opt-in (SAFE_ON_GATEWAY=1) e, quando ligada, no host que possui o IP
-    de gateway do lab roda so modulos locais, sem --net nem --firewall.
+    By default it runs --all on every host (network chaos is transient: tc and iptables are undone at the end and
+    reset by a
+    reboot). The gateway lock exists as opt-in (SAFE_ON_GATEWAY=1) and, when on, the host that owns the lab gateway IP
+    runs
+    only local modules, without --net or --firewall.
 
-    ip_forward NAO e usado: vem ligado por padrao em toda VM VirtualBox.
+    ip_forward is NOT used: it comes on by default in every VirtualBox VM.
     """
     texto = io.open(CHAOS, encoding="utf-8").read()
     assert 'modulos="--all"' in texto
@@ -197,11 +205,12 @@ def test_gateway_guard_e_opt_in_e_local_only():
 
 def test_apenas_um_processo_carrega_lib_de_local_estranho():
     """
-    So o processo plantado carrega a lib de /dev/shm, via seu proprio ambiente.
-    Nada mais no host e tocado pelo sinal de runtime.
+    Only the planted process loads the lib from /dev/shm, through its own environment. Nothing else on the host is
+    touched by
+    the runtime signal.
     """
     texto = io.open(CHAOS, encoding="utf-8").read()
     assert "LD_PRELOAD=" in texto
     assert 'SHM_LIB="/dev/shm/' in texto
-    # A lib de /dev/shm NAO entra no /etc/ld.so.preload global.
+    # The /dev/shm lib does NOT go into the global /etc/ld.so.preload.
     assert re.search(r'"\$\{SHM_LIB\}"\s*>\s*"\$\{PRELOAD_FILE\}"', texto) is None

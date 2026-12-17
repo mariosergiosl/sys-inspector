@@ -1,25 +1,24 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_server_security.py
-# DESCRIPTION: Seguranca do painel do SERVIDOR: allowlist de identificador e
-#              autenticacao. O modulo mais exposto do produto.
+# DESCRIPTION: Security of the SERVER panel: identifier allowlist and authentication. The most exposed module of the
+# product.
 #
-# ORIGEM:      Este arquivo SUCEDE tests/test_web_security.py, removido em
-#              2026-08-19 junto com o web_controller (C-134). Aqueles 14 testes
-#              nao eram descartaveis: descreviam comportamento exigido, e a
-#              remocao do controlador deixou a ferramenta com o painel que NAO
-#              tinha as protecoes. Recuperados de
-#              `git show 16d9d9d^:tests/test_web_security.py` e adaptados, como
-#              o item C-141 pedia.
+# ORIGIN: This file SUCCEEDS tests/test_web_security.py, removed on 2026-08-19 together with web_controller (C-134).
+#         Those
+# 14 tests were not disposable: they described required behavior, and removing the controller left the tool with the
+# panel
+# that did NOT have the protections. Recovered from `git show 16d9d9d^:tests/test_web_security.py` and adapted, as item
+# C-141 asked.
 #
-# O QUE MUDOU: o original exercitava Flask (`app.test_client()`). O servidor usa
-#              BaseHTTPRequestHandler, entao aqui se testa a REGRA (allowlist,
-#              conferencia de credencial) e a presenca das guardas no despacho,
-#              em vez de subir a pilha HTTP inteira a cada caso.
+# WHAT CHANGED: the original exercised Flask (`app.test_client()`). The server uses BaseHTTPRequestHandler, so here the
+#               RULE
+# is tested (allowlist, credential check) and the presence of the guards in the dispatch, instead of bringing up the
+# whole
+# HTTP stack for each case.
 #
-# WHY:         O painel serve evidencia forense e faz bind em 0.0.0.0 por
-#              escolha explicita. Uma falha aqui expoe a coleta inteira da
-#              frota, e nao um host.
+# WHY: The panel serves forensic evidence and binds to 0.0.0.0 by explicit choice. A failure here exposes the whole
+# collection of all hosts, and not one host.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -39,12 +38,13 @@ def codigo():
 
 def _padrao():
     """
-    A allowlist, sem importar o controlador.
+    The allowlist, without importing the controller.
 
-    server_controller importa process_tree, que importa `pwd` (Linux-only).
-    Compilar o padrao a partir da FONTE mantem estes testes rodando em qualquer
-    plataforma, que e o que se quer de uma trava de seguranca: ela nao pode
-    depender de o ambiente ser o certo para ser cobrada.
+    server_controller imports process_tree, which imports `pwd` (Linux-only). Compiling the pattern from the SOURCE
+    keeps these
+    tests running on any platform, which is what is wanted from a security lock: it must not depend on the environment
+    being
+    the right one to be enforced.
     """
     import re
     fonte = io.open(FONTE, encoding="utf-8").read()
@@ -54,7 +54,7 @@ def _padrao():
 
 
 # ------------------------------------------------------------------------------
-# ALLOWLIST DE IDENTIFICADOR (C-140)
+# IDENTIFIER ALLOWLIST (C-140)
 # ------------------------------------------------------------------------------
 def test_allowlist_aceita_identificador_normal():
     padrao = _padrao()
@@ -64,8 +64,9 @@ def test_allowlist_aceita_identificador_normal():
 
 def test_allowlist_recusa_travessia_e_injecao():
     """
-    O identificador vira consulta e vai para a pagina; qualquer coisa fora de
-    letras, numeros e hifen e recusada ANTES de ser usada.
+    The identifier becomes a query and goes to the page; anything outside letters, digits and hyphen is refused BEFORE
+    being
+    used.
     """
     padrao = _padrao()
     for valor in ("../../etc/passwd", "a/b", "a'; DROP TABLE snapshots;--",
@@ -82,83 +83,93 @@ def test_allowlist_recusa_entrada_longa_demais():
 
 def test_toda_rota_que_recebe_identificador_passa_pela_allowlist(codigo):
     """
-    A trava que importa de verdade: nao basta a allowlist existir, ela precisa
-    ser CHAMADA. Antes desta correcao o padrao nem existia no servidor, e as
-    rotas pegavam o uuid com split('/')[-1] e usavam direto.
+    The lock that actually matters: the allowlist existing is not enough, it must be CALLED. Before this fix the
+    pattern did
+    not even exist on the server, and the routes took the uuid with split('/')[-1] and used it directly.
     """
     despacho = codigo[codigo.index("def do_GET(self):"):
                       codigo.index("def do_POST(self):")]
     for rota in ("/cmdclear/", "/priority/", "/history/", "/agent/", "/cmd/"):
         assert rota in despacho, rota
-    # Uma chamada de validacao por rota que extrai identificador.
+    # One validation call per route that extracts an identifier.
     assert despacho.count("id_valido(") >= 5, (
-        "alguma rota que recebe identificador deixou de validar")
+        'some route that receives an identifier stopped validating')
 
 
 def test_a_recusa_nao_ecoa_o_valor_recebido(codigo):
     """
-    Repetir na resposta uma entrada que ja se sabe hostil e como nasce um XSS
-    refletido. A recusa responde texto fixo e registra so o TAMANHO.
+    Repeating in the response an input already known to be hostile is how a reflected XSS is born. The refusal answers
+    fixed
+    text and logs only the LENGTH.
     """
-    bloco = codigo[codigo.index("def _recusa_id"):codigo.index("def _authorized")]
-    assert 'b"Invalid identifier."' in bloco
+    # Revised on 2026-11-24: the refusal is now a page inside the screens frame (F-063), with fixed text; the HTTP
+    # request that
+    # proves the value does not come back is in tests/test_telas_ajuda_erros_contraste_e_detalhe.py
+    # (test_recusa_nao_ecoa_o_valor). Here only the length log stays.
+    bloco = codigo[codigo.index("def _recusa_id"):codigo.index("def _responde_erro")]
+    assert 'self._responde_erro(400, "Identificador invalido.")' in bloco
     assert "len(str(valor" in bloco
 
 
 def test_a_validacao_nao_depende_do_numero_de_segmentos_da_url(codigo):
     """
-    Achado medindo contra o servidor no ar (2026-08-20). Com a guarda DENTRO do
-    teste de aridade, um valor contendo barra
-    (`/priority/<script>x</script>/5`) virava quatro segmentos e escapava da
-    validacao inteira. Nao era exploravel, porque nada e usado quando a aridade
-    nao bate; o problema e que a protecao passava a depender do FORMATO da URL,
-    e o proximo ramo acrescentado ali nasceria sem validacao nenhuma.
+    Found measuring against the running server (2026-08-20). With the guard INSIDE the arity test, a value containing
+    a slash
+    (`/priority/<script>x</script>/5`) became four segments and escaped the whole validation. It was not exploitable,
+    because
+    nothing is used when the arity does not match; the problem is that the protection came to depend on the URL SHAPE,
+    and
+    the next branch added there would be born without any validation.
     """
     inicio = codigo.index("elif self.path.startswith('/priority/'):")
-    # A busca do FIM comeca depois do inicio: o proprio bloco comeca com
-    # "elif self.path.startswith", entao procurar do zero devolveria posicao 0
-    # e o recorte sairia vazio.
+    # The search for the END starts after the start: the block itself starts with "elif self.path.startswith", so
+    # searching
+    # from zero would return position 0 and the cut would come out empty.
     fim = codigo.index("elif self.path.startswith", inicio + 10)
     bloco = codigo[inicio:fim]
     pos_validacao = bloco.index("id_valido(")
     pos_aridade = bloco.index("len(partes) == 3")
     assert pos_validacao < pos_aridade, (
-        "a validacao voltou para dentro do teste de aridade")
+        'the validation went back inside the arity test')
 
 
 def test_travessia_no_caminho_vira_chave_de_consulta_e_nao_arquivo(codigo):
     """
-    Documenta por que `/agent/../../etc/passwd` responde 404 e nao 400, para
-    ninguem "corrigir" isso achando que e furo.
+    Documents why `/agent/../../etc/passwd` answers 404 and not 400, so nobody "fixes" it thinking it is a hole.
 
-    A rota usa apenas o ULTIMO segmento (`split('/')[-1]`), entao aquele
-    caminho vira o identificador "passwd", que e uma chave de consulta ao banco
-    e nunca um caminho de arquivo. A travessia nao alcanca o sistema de
-    arquivos porque nao ha leitura de arquivo nenhuma nesse fluxo.
+    The route uses only the LAST segment (`split('/')[-1]`), so that path becomes the identifier "passwd", which is a
+    database
+    query key and never a file path. The traversal does not reach the file system because there is no file read at all
+    in
+    this flow.
     """
     assert "caminho.split('/')[-1]" in codigo
     assert "id_valido(agent_uuid)" in codigo
 
 
 # ------------------------------------------------------------------------------
-# AUTENTICACAO DO PAINEL (C-139)
+# PANEL AUTHENTICATION (C-139)
 # ------------------------------------------------------------------------------
 def test_a_guarda_de_auth_fica_antes_do_roteamento(codigo):
     """
-    A guarda no inicio do do_GET, e nao em cada rota, faz uma rota NOVA nascer
-    protegida por omissao. Rota nova que nasce aberta ate alguem lembrar de
-    proteger e como esta classe de furo aparece.
+    The guard at the start of do_GET, and not in each route, makes a NEW route be born protected by default. A new
+    route that
+    is born open until someone remembers to protect it is how this class of hole appears.
     """
     despacho = codigo[codigo.index("def do_GET(self):"):]
-    antes_do_roteamento = despacho[:despacho.index("if self.path == '/':")]
-    assert "_painel_autorizado" in antes_do_roteamento
-    assert "_pede_credencial" in antes_do_roteamento
+    # Revised on 2026-11-24 (AUD-064): routing compares the route without the query, and the first route became
+    # "if rota == '/':". Revised on 2026-12-02 (F-037): the guard is the gatekeeper of the per-user login, which checks
+    # session
+    # and profile; the first route became /conta.
+    antes_do_roteamento = despacho[:despacho.index("if rota == '/conta':")]
+    assert "painel_acesso.porteiro(self, controller)" in antes_do_roteamento
+    assert "if self.principal is None:" in antes_do_roteamento
 
 
 def test_auth_ligada_sem_hash_falha_fechada(codigo):
     """
-    O operador PEDIU protecao. Seguir aberto porque falta o hash o deixaria
-    acreditando estar protegido -- pior que recusar.
+    The operator ASKED for protection. Staying open because the hash is missing would leave them believing they are
+    protected, worse than refusing.
     """
     bloco = codigo[codigo.index("def _painel_autorizado"):
                    codigo.index("def _pede_credencial")]
@@ -176,10 +187,11 @@ def test_o_desafio_declara_basic(codigo):
 
 def test_o_nome_de_usuario_e_comparado_em_tempo_constante(codigo):
     """
-    Acrescimo em relacao ao original. A senha ja era conferida por
-    check_password_hash, que e constante no tempo; o NOME ficava num "==",
-    que retorna mais cedo no primeiro caractere diferente e por isso vaza,
-    pelo tempo de resposta, quantos caracteres iniciais batem.
+    Addition relative to the original. The password was already checked by check_password_hash, which is
+    constant-time; the
+    NAME was in a "==", which returns earlier at the first different character and so leaks, through response time,
+    how many
+    leading characters match.
     """
     bloco = codigo[codigo.index("def _painel_autorizado"):
                    codigo.index("def _pede_credencial")]
@@ -189,8 +201,9 @@ def test_o_nome_de_usuario_e_comparado_em_tempo_constante(codigo):
 
 def test_sem_werkzeug_o_painel_recusa_em_vez_de_abrir(codigo):
     """
-    Dependencia ausente nao pode virar porta aberta. Sem a biblioteca nao ha
-    como conferir a senha, e a unica resposta honesta e recusar.
+    A missing dependency must not become an open door. Without the library there is no way to check the password, and
+    the
+    only honest answer is to refuse.
     """
     bloco = codigo[codigo.index("def _painel_autorizado"):
                    codigo.index("def _pede_credencial")]
@@ -201,10 +214,13 @@ def test_sem_werkzeug_o_painel_recusa_em_vez_de_abrir(codigo):
 
 def test_painel_sem_auth_avisa_no_log(codigo):
     """
-    Painel aberto continua sendo possivel (era o comportamento anterior), mas
-    nao pode ser silencioso: quem alcanca a porta le a coleta inteira da frota.
+    Revised on 2026-12-02 (F-449): an open panel no longer exists. Asking for network.auth.enabled=false only produces
+    a
+    warning in the log, and the login stays.
     """
-    assert "[AUTH] Painel SEM autenticacao" in codigo
+    assert "[AUTH] Painel SEM autenticacao" not in codigo
+    assert "network.auth.enabled=false ignorado" in codigo
+    assert "self.auth_enabled = True" in codigo
 
 
 # ------------------------------------------------------------------------------
@@ -212,9 +228,9 @@ def test_painel_sem_auth_avisa_no_log(codigo):
 # ------------------------------------------------------------------------------
 def test_a_ingestao_continua_usando_o_token_do_agente(codigo):
     """
-    Basic Auth protege o acesso HUMANO. O agente nao tem usuario e senha, ele
-    tem o token de ingestao: se a guarda do painel valesse para as rotas de
-    ingestao, todos os agentes parariam de entregar.
+    Basic Auth protects HUMAN access. The agent has no user and password, it has the ingestion token: if the panel
+    guard
+    applied to the ingestion routes, every agent would stop delivering.
     """
     bloco = codigo[codigo.index("def do_POST(self):"):]
     assert "self._authorized(controller)" in bloco
@@ -223,12 +239,14 @@ def test_a_ingestao_continua_usando_o_token_do_agente(codigo):
 
 def test_a_rota_legada_de_upload_tambem_exige_token(codigo):
     """
-    Achado ao migrar as protecoes: `/upload` (legada da v0.60) era a UNICA rota
-    de ingestao sem conferencia de token. Quem alcancasse a porta podia injetar
-    uma captura na base da frota, ou seja, PLANTAR evidencia -- numa ferramenta
-    forense isso e pior do que ler sem autorizacao.
+    Found while migrating the protections: `/upload` (legacy from v0.60) was the ONLY ingestion route without a token
+    check.
+    Whoever reached the port could inject a capture into the hosts database, that is, PLANT evidence; in a forensic
+    tool that
+    is worse than reading without authorization.
     """
-    bloco = codigo[codigo.index("if self.path == '/upload':"):]
-    trecho = bloco[:600]
-    assert "self._authorized(controller)" in trecho
-    assert "unauthorized" in trecho
+    # Revised on 2026-11-23 (C-143): the route was removed. The risk this test watched (writing a capture without a
+    # token) now
+    # goes away with it; what is checked is that no POST /upload exists again.
+    assert "self.path == '/upload'" not in codigo
+    assert "C-143] The legacy /upload route" in codigo

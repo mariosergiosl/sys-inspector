@@ -4,8 +4,6 @@
 
 **Language / Idioma:** English | [Português](../pt-BR/inicio-rapido.md)
 
-> **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
-
 | Field | Value |
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
@@ -39,7 +37,7 @@ The table below guides further reading after the first successful test.
 Sys-Inspector runs exclusively on **Linux**. For the quick test, verify the three requirements below:
 
 - **Linux kernel `>= 5.8` with BTF** (`/sys/kernel/btf/vmlinux`) and `libbpf1` for the default **CO-RE** engine (no compiler or kernel headers required). On older kernels without BTF (such as openSUSE Leap `15.3`), install `python3-bcc` and the kernel headers.
-- **Python `3.6+`** with `cryptography` and `PyYAML` (on the server, also `Flask`).
+- **Python `3.6+`** with `cryptography` and `PyYAML` (on the server, also `Werkzeug`).
 - **`root` privilege (`sudo`)** on the monitored host to attach the `44` eBPF probes and read `/proc`.
 
 ---
@@ -69,7 +67,7 @@ To start the HTTPS dashboard and connect the first monitored host using the buil
 sudo sys-inspector init-server
 ```
 
-The assistant generates the analyst key pair (`public_key.pem` and `private_key.pem` with mode `0600`), the self-signed TLS certificate (`398` days, with host name and local addresses in the SAN), and `/etc/sys-inspector/config.yaml`.
+The assistant generates the analyst key pair (`public_key.pem` and `private_key.pem` with mode `0600`), the self-signed TLS certificate (`398` days, with host name and local addresses in the SAN), and fills in `/etc/sys-inspector/config-server.yaml` (`config.yaml` in the container image and in source installs).
 
 2. **Start the server:**
 

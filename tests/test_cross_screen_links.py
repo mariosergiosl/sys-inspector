@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_cross_screen_links.py
-# DESCRIPTION: O que liga uma tela a outra: ATT&CK, pivo para a arvore, ajuda e
-#              identificacao humana do agente.
+# DESCRIPTION: What links one screen to another: ATT&CK, pivot to the tree, help and human identification of the agent.
 #
-# WHY:         Cada uma destas ligacoes existe para o analista NAO ter de fazer
-#              a correspondencia a mao entre telas. Sao exatamente o tipo de
-#              coisa que se perde numa refatoracao de interface sem ninguem
-#              perceber, porque a tela continua carregando e bonita: o que some
-#              e o caminho. Os testes abaixo travam os caminhos.
+# WHY: Each of these links exists so the analyst does NOT have to match screens by hand. They are exactly the kind of
+# thing lost in an interface refactoring without anyone noticing, because the screen keeps loading and looks fine: what
+# vanishes is the path. The tests below lock the paths.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,13 +32,13 @@ def assets():
 
 
 # ------------------------------------------------------------------------------
-# ATT&CK EM TODA TELA QUE TEM TECNICA PARA MOSTRAR
+# ATT&CK ON EVERY SCREEN THAT HAS A TECHNIQUE TO SHOW
 # ------------------------------------------------------------------------------
 def test_o_selo_attck_traz_nome_tatica_e_link():
     """
-    "T1574.006" sozinho nao informa nada. O selo tem de carregar o nome da
-    tecnica, a tatica e o link do MITRE, e funcionar em rede isolada (o
-    catalogo e local).
+    "T1574.006" alone tells nothing. The badge must carry the technique name, the tactic and the MITRE link, and work
+    on an
+    isolated network (the catalogue is local).
     """
     from src.controllers.server_controller import _selo_attck
 
@@ -54,8 +51,9 @@ def test_o_selo_attck_traz_nome_tatica_e_link():
 
 def test_tecnica_desconhecida_aparece_e_diz_que_falta_verbete():
     """
-    Identificador sem verbete nao pode sumir da tela: some o dado e o leitor
-    conclui que nao havia tecnica associada.
+    An identifier without an entry must not vanish from the screen: the data vanishes and the reader concludes there
+    was no
+    associated technique.
     """
     from src.controllers.server_controller import _selo_attck
 
@@ -73,9 +71,9 @@ def test_sem_tecnica_nao_desenha_selo_vazio():
 
 def test_o_cenario_de_teste_declara_a_tecnica_que_exercita(codigo):
     """
-    O chaos planta ld.so.preload, que e T1574.006. O registro de comandos tem de
-    dizer isso: uma acao registrada sem a tecnica vira "chaos", uma palavra que
-    so significa algo para quem escreveu a ferramenta.
+    chaos plants ld.so.preload, which is T1574.006. The command log must say so: an action logged without the
+    technique
+    becomes "chaos", a word that only means something to whoever wrote the tool.
     """
     bloco = codigo.split("ACOES = {")[1].split("}")[0]
     assert "T1574.006" in bloco
@@ -90,14 +88,14 @@ def test_a_linha_do_tempo_mostra_attck_e_risco(codigo):
 
 
 def test_a_correlacao_mostra_severidade_e_tecnica(codigo):
-    """A conclusao ja carrega as duas; escondê-las obriga a abrir o laudo."""
+    """The conclusion already carries both; hiding them forces opening the report."""
     bloco = codigo.split("if conclusoes:")[1].split("linhas = \"\"")[0]
     assert "c.severity" in bloco
     assert "c.technique" in bloco
 
 
 # ------------------------------------------------------------------------------
-# PIVO ENTRE A LINHA DO TEMPO E A ARVORE
+# PIVOT BETWEEN THE TIMELINE AND THE TREE
 # ------------------------------------------------------------------------------
 def test_o_evento_leva_ao_processo_na_arvore(codigo):
     bloco = codigo.split("def _serve_timeline")[1].split("def _serve_capabilities")[0]
@@ -106,8 +104,9 @@ def test_o_evento_leva_ao_processo_na_arvore(codigo):
 
 def test_o_laudo_atende_o_pivo_vindo_de_fora(assets):
     """
-    O link so serve se o laudo souber recebe-lo: e preciso ler o fragmento da
-    URL no carregamento e chamar o pivo que ja existe.
+    The link only helps if the report knows how to receive it: it must read the URL fragment on load and call the
+    pivot that
+    already exists.
     """
     assert "location.hash" in assets
     assert "pivotToProcess(m[1])" in assets
@@ -115,8 +114,8 @@ def test_o_laudo_atende_o_pivo_vindo_de_fora(assets):
 
 def test_o_pivo_nao_falha_em_silencio(assets):
     """
-    Processo ausente da captura e informacao, nao erro mudo. Sair calado faria
-    a tela parecer quebrada e o analista concluir que o pivo nao funciona.
+    A process missing from the capture is information, not a silent error. Exiting silently would make the screen look
+    broken and the analyst conclude the pivot does not work.
     """
     bloco = assets.split("function pivotToProcess")[1]
     assert "avisaPivo(" in bloco
@@ -125,10 +124,10 @@ def test_o_pivo_nao_falha_em_silencio(assets):
 
 
 # ------------------------------------------------------------------------------
-# AJUDA NO MESMO LUGAR, EM TODA TELA
+# HELP IN THE SAME PLACE, ON EVERY SCREEN
 # ------------------------------------------------------------------------------
 def _metodo(codigo, nome):
-    """Corpo de um metodo: do 'def <nome>' ate o proximo 'def ' no mesmo nivel."""
+    """Body of a method: from 'def <name>' to the next 'def ' at the same level."""
     corpo = codigo.split("def %s" % nome)[1]
     corte = corpo.find("\n    def ")
     return corpo if corte < 0 else corpo[:corte]
@@ -138,13 +137,17 @@ def test_toda_tela_auxiliar_tem_bolha_de_ajuda(codigo):
     for tela in ("_serve_timeline", "_serve_queue", "_serve_capabilities",
                  "_serve_command_log", "_serve_history"):
         bloco = _metodo(codigo, tela)
+        # [AUD-221] The Capabilities body moved to corpo_das_capacidades.
+        if "corpo_das_capacidades(" in bloco:
+            bloco = codigo.split("def corpo_das_capacidades")[1].split("\ndef ")[0]
         assert ("_ajuda_risco()" in bloco or "_bolha_ajuda(" in bloco), tela
 
 
 def test_a_ajuda_de_risco_e_gerada_da_tabela_de_sinais():
     """
-    Legenda escrita a mao ao lado da tabela e a mesma classe de falha do tag_map
-    e da lista ARTEFATOS: as duas fontes divergem no primeiro sinal novo.
+    A legend written by hand next to the table is the same failure class as tag_map and the ARTEFATOS list: the two
+    sources
+    diverge at the first new signal.
     """
     from src.controllers.server_controller import _ajuda_risco
     from src.core import risk
@@ -155,26 +158,27 @@ def test_a_ajuda_de_risco_e_gerada_da_tabela_de_sinais():
 
 
 def test_as_barras_de_controle_usam_a_mesma_classe(codigo):
-    """Mesma forma em toda tela: o controle nao pode mudar de lugar a cada uma."""
+    """Same shape on every screen: the control must not move around on each one."""
     assert codigo.count("class='controles'") >= 5
     assert ".controles{" in codigo
 
 
 # ------------------------------------------------------------------------------
-# O REGISTRO DE COMANDOS COMO LOG DE VERDADE
+# THE COMMAND LOG AS AN ACTUAL LOG
 # ------------------------------------------------------------------------------
 def test_o_pedido_tem_data_e_utc(codigo):
     """
-    "13:24:07" nao serve como rastro: nao diz o dia, e nao cruza com log de
-    outro sistema, que quase sempre esta em UTC.
+    "13:24:07" does not work as a trail: it does not say the day, and does not cross with the log of another system,
+    which is
+    almost always in UTC.
     """
     bloco = codigo.split("def _serve_command_log")[1].split("def _serve_dashboard")[0]
-    # O carimbo usa o helper unico de data/hora, que traz local e UTC completos.
-    assert "_fmt_datahora(r[\"created_at\"])" in bloco
+    # [UX-042] Request (Local) and Request (UTC) in two sortable columns.
+    assert "_celulas_da_data(r[\"created_at\"])" in bloco
 
 
 def test_o_resultado_leva_ao_efeito_do_comando(codigo):
-    """Todo comando aponta o laudo, as capturas e a janela de eventos."""
+    """Every command points to the report, the captures and the event window."""
     bloco = codigo.split("def _serve_command_log")[1].split("def _serve_dashboard")[0]
     assert "/agent/%s" in bloco
     assert "/history/%s" in bloco
@@ -182,17 +186,14 @@ def test_o_resultado_leva_ao_efeito_do_comando(codigo):
 
 
 def test_cada_acao_e_explicada(codigo):
-    """
-    "chaos" e "collect" nao se explicam sozinhos para quem opera a ferramenta
-    sem te-la escrito.
-    """
+    """"chaos" and "collect" do not explain themselves to whoever operates the tool without having written it."""
     bloco = codigo.split("ACOES = {")[1].split("\n        }")[0]
     for acao in ("collect", "chaos", "restart"):
         assert '"%s"' % acao in bloco
 
 
 # ------------------------------------------------------------------------------
-# AGENTE IDENTIFICADO POR NOME
+# AGENT IDENTIFIED BY NAME
 # ------------------------------------------------------------------------------
 def test_agente_aparece_com_nome_fqdn_e_ip():
     from src.controllers.server_controller import _identifica_agente
@@ -207,16 +208,17 @@ def test_agente_aparece_com_nome_fqdn_e_ip():
 
 
 def test_agente_sem_identidade_diz_isso_em_vez_de_ficar_vazio():
-    """Celula vazia nao distingue "nao reportou" de "a tela nao mostra"."""
+    """An empty cell does not tell "did not report" from "the screen does not show"."""
     from src.controllers.server_controller import _identifica_agente
 
-    html = _identifica_agente(None, "abc-123")
+    from src.core.i18n import sem_acento
+    html = sem_acento(_identifica_agente(None, "abc-123"))
     assert "nao identificado" in html
     assert "abc-123" in html
 
 
 def test_identidade_do_agente_e_escapada():
-    """Hostname vem do host inspecionado, que pode estar comprometido."""
+    """The hostname comes from the inspected host, which may be compromised."""
     from src.controllers.server_controller import _identifica_agente
 
     html = _identifica_agente({"uuid": "u", "hostname": "<script>x</script>",

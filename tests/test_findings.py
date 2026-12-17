@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_findings.py
-# DESCRIPTION: Testa a entidade Finding: escala de severidade, fingerprint
-#              estavel, ordenacao por gravidade, deduplicacao e resumo.
+# DESCRIPTION: Tests the Finding entity: severity scale, stable fingerprint, ordering by severity, deduplication and
+# summary.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -18,18 +18,18 @@ def _mk(title="t", severity=SEV_LOW, source=SRC_PERSISTENCE, target="x"):
 
 
 def test_source_is_preserved():
-    """A origem do achado e preservada (precisa ficar visivel na interface)."""
+    """The finding source is preserved (it must be visible in the interface)."""
     assert _mk(source=SRC_EBPF).source == SRC_EBPF
     assert _mk(source=SRC_PERSISTENCE).source == SRC_PERSISTENCE
 
 
 def test_invalid_severity_falls_back_to_info():
-    """Severidade fora da escala vira Info em vez de propagar valor invalido."""
+    """A severity outside the scale becomes Info instead of propagating an invalid value."""
     assert Finding("t", "Bogus", SRC_PERSISTENCE).severity == SEV_INFO
 
 
 def test_fingerprint_is_stable_and_distinct():
-    """Mesma identidade gera o mesmo fingerprint; alvo diferente muda o valor."""
+    """The same identity generates the same fingerprint; a different target changes the value."""
     assert _mk(target="/etc/a").fingerprint == _mk(target="/etc/a").fingerprint
     assert _mk(target="/etc/a").fingerprint != _mk(target="/etc/b").fingerprint
 
@@ -42,7 +42,7 @@ def test_fingerprint_ignores_evidence():
 
 
 def test_sort_puts_most_severe_first():
-    """Ordenacao ranqueia do mais grave para o menos grave."""
+    """Ordering ranks from the most to the least severe."""
     items = [_mk("a", SEV_LOW), _mk("b", SEV_CRITICAL),
              _mk("c", SEV_INFO), _mk("d", SEV_HIGH)]
     order = [f.severity for f in sort_findings(items)]
@@ -50,13 +50,13 @@ def test_sort_puts_most_severe_first():
 
 
 def test_dedupe_removes_repeats_preserving_order():
-    """Achados identicos sao colapsados em um so."""
+    """Identical findings are collapsed into one."""
     items = [_mk(target="/etc/a"), _mk(target="/etc/a"), _mk(target="/etc/b")]
     assert len(dedupe_findings(items)) == 2
 
 
 def test_summary_counts_by_severity():
-    """O resumo conta corretamente por nivel."""
+    """The summary counts correctly per level."""
     counts = summarize_by_severity([_mk(severity=SEV_HIGH),
                                     _mk("z", SEV_HIGH, target="y"),
                                     _mk("w", SEV_MEDIUM, target="k")])
@@ -66,7 +66,7 @@ def test_summary_counts_by_severity():
 
 
 def test_to_dict_exposes_source_and_rank():
-    """A serializacao carrega a origem e o peso, usados pela interface."""
+    """Serialization carries the source and the weight, used by the interface."""
     data = _mk(severity=SEV_CRITICAL).to_dict()
     assert data["source"] == SRC_PERSISTENCE
     assert data["rank"] == 4

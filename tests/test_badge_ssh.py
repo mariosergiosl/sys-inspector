@@ -1,19 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_badge_ssh.py
-# DESCRIPTION: Trava a regra unica do badge de SSH (F-206).
+# DESCRIPTION: Locks the single rule of the SSH badge (F-206).
 #
-# WHY:         Anotado pelo Mario testando a interface em 2026-08-20 ("alerta de
-#              conexao SSH sem os dados") e diagnosticado depois: a mesma regra
-#              vivia em TRES lugares. O badge acendia por `"ssh" in cmd` (duas
-#              copias em process_tree.py) e o detalhe decidia por
-#              `"sshd" in cmd`. Para `/usr/bin/ssh-agent /usr/bin/gpg-agent`
-#              o badge acendia e o detalhe dizia SSH:No; e a legenda promete
-#              "Sessao SSH ativa", que ssh-agent nao e.
+# WHY: Noted on 2026-08-20 while testing the interface ("SSH connection alert without the data") and diagnosed later:
+#      the
+# same rule lived in THREE places. The badge lit on `"ssh" in cmd` (two copies in process_tree.py) and the detail
+# decided
+# on `"sshd" in cmd`. For `/usr/bin/ssh-agent /usr/bin/gpg-agent` the badge lit and the detail said SSH:No; and the
+# legend promises "Active SSH session", which ssh-agent is not.
 #
-#              As linhas de comando abaixo foram MEDIDAS na .161 e na gwlocal
-#              em 2026-10-09, inclusive o curl de alerta de login que cita
-#              "sshd" no texto da mensagem.
+# The command lines below were MEASURED on .161 and on gwlocal on 2026-10-09, including the login alert curl that quotes
+# "sshd" in the message text.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -63,7 +61,7 @@ def test_o_que_nao_e_sessao_nao_acende(cmd):
 
 
 def test_badge_da_arvore_usa_a_regra_unica():
-    """A montagem da arvore (add_or_update) acende o badge pela regra unica."""
+    """Building the tree (add_or_update) lights the badge through the single rule."""
     tree = pt.ProcessTree()
     agente = tree.add_or_update(4242, 1, "/usr/bin/ssh-agent /usr/bin/gpg-agent",
                                 0, 120)
@@ -73,7 +71,7 @@ def test_badge_da_arvore_usa_a_regra_unica():
 
 
 def test_nenhuma_copia_da_regra_antiga_sobrou():
-    """Colisao: as duas montagens da arvore e o detalhe leem a MESMA decisao."""
+    """Collision: both tree builds and the detail read the SAME decision."""
     with io.open(os.path.join(RAIZ, "src/collectors/process_tree.py"),
                  encoding="utf-8") as fh:
         arvore = fh.read()
@@ -82,14 +80,14 @@ def test_nenhuma_copia_da_regra_antiga_sobrou():
         laudo = fh.read()
     assert '"ssh" in cmd_lower' not in arvore
     assert arvore.count("_eh_sessao_ssh(") >= 3, (
-        "a definicao e as duas montagens da arvore tem que usar a regra unica")
+        'the definition and both tree builds must use the single rule')
     assert '"sshd" in node.cmd' not in laudo
     assert '"SSH" in (getattr(node, "context_tags"' in laudo, (
-        "o detalhe deixou de ler a decisao do badge")
+        'the detail no longer reads the badge decision')
 
 
 def test_detalhe_concorda_com_o_badge():
-    """REPROVA A VERSAO ANTERIOR: badge aceso e detalhe dizendo SSH:No."""
+    """FAILS ON THE PREVIOUS VERSION: badge lit and detail saying SSH:No."""
     from src.exporters.html_report import _get_details_html
     tree = pt.ProcessTree()
     sessao = tree.add_or_update(5151, 1, "ssh -q root@host", 0, 120)

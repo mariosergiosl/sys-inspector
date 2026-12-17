@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/ingest.py
 # DESCRIPTION: Server side of the transport: the ingestion queue that every
@@ -13,8 +14,8 @@
 #              are settled, instead of two code paths that drift apart.
 #
 # WHY A QUEUE:
-#              Accepting fast and processing afterwards keeps a burst from a
-#              fleet flushing its backlog from blocking the receiver, and gives
+#              Accepting fast and processing afterwards keeps a burst of
+#              many hosts flushing their backlog from blocking the receiver, and gives
 #              the server, not the agent, control over how much flows in.
 #
 # NOTES:       Compatible with Python 3.6.
@@ -25,41 +26,42 @@
 import json
 import time
 import logging
-import sqlite3
 from contextlib import closing
 
-# Constante compartilhada em vez de literal: o tipo de captura e lido em quatro
-# pontos (agente, transporte, ingestao, limpeza) e um literal solto em qualquer
-# um deles reintroduz a divergencia que a coluna existe para evitar.
-from src.core.database import CAPTURE_FULL
+from src.core import sqldb
+
+# A shared constant instead of a literal: the capture type is read in four
+# places (agent, transport, ingestion, cleanup) and a loose literal in any
+# of them reintroduces the divergence the column exists to avoid.
+from src.core.database import CAPTURE_FULL, CAPTURE_TYPES
 
 LOG = logging.getLogger("Ingest")
 
-# Estados de uma entrada na fila.
+# States of a queue entry.
 ST_PENDING = "PENDING"
 ST_DONE = "DONE"
 ST_FAILED = "FAILED"
 
-# Prioridade: menor numero e atendido primeiro. O padrao fica no meio da faixa
-# para permitir promover e rebaixar um agente sem renumerar os demais.
+# Priority: a lower number is served first. The default stays in the middle of the range
+# to allow promoting and demoting an agent without renumbering the others.
 PRIORITY_DEFAULT = 50
 
-# Substitui o conteudo de uma entrada ja processada. A captura foi salva e
-# assinada no armazenamento definitivo; manter a copia na fila so duplicaria
-# cada evidencia e, como a fila nunca teve retencao, crescia sem limite.
+# Replaces the content of an already processed entry. The capture was saved and
+# signed in the final storage; keeping the copy in the queue would only duplicate
+# each piece of evidence and, since the queue never had retention, it grew without limit.
 PAYLOAD_DESCARTADO = '{"_purged": true}'
 
-# Vagas concedidas por rodada a um agente. Limita o quanto um unico host
-# despeja de uma vez quando volta de uma indisponibilidade longa.
+# Slots granted per round to an agent. Limits how much a single host
+# dumps at once when it comes back from a long unavailability.
 DEFAULT_SLOTS = 10
 
 
 class IngestQueue(object):
     """
-    Fila de ingestao do servidor.
+    Server ingestion queue.
 
-    Guarda a captura recebida como veio, marca de onde veio e em que ordem deve
-    ser tratada, e so entao a entrega ao armazenamento definitivo.
+    Keeps the received capture as it came, marks where it came from and in which order it must
+    be handled, and only then delivers it to the final storage.
     """
 
     def __init__(self, db_path, max_slots=DEFAULT_SLOTS):
@@ -68,15 +70,13 @@ class IngestQueue(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         with closing(self._conn()) as conn:
-            conn.execute("""
+            conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS ingest_queue (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {ID_AUTO},
                     agent_uuid TEXT NOT NULL,
                     digest TEXT,
                     received_at REAL NOT NULL,
@@ -87,17 +87,22 @@ class IngestQueue(object):
                     payload TEXT NOT NULL,
                     error TEXT
                 )
-            """)
+            """))
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS agent_priority (
                     agent_uuid TEXT PRIMARY KEY,
                     priority INTEGER NOT NULL DEFAULT 50
                 )
             """)
-            # O digest identifica a captura: duas entregas da mesma captura nao
-            # podem virar duas evidencias.
-            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_digest "
-                         "ON ingest_queue(digest) WHERE digest IS NOT NULL")
+            # The digest identifies the capture: two deliveries of the same capture cannot
+            # become two pieces of evidence.
+            # [REV-006] Unique per agent. The digest comes from the agent, so with a
+            # global index one agent could send a capture carrying the digest of
+            # another agent's capture still on its way, and the real one was then
+            # taken as a duplicate and lost. The global index goes away on upgrade.
+            conn.execute("DROP INDEX IF EXISTS idx_queue_digest")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_agent_digest "
+                         "ON ingest_queue(agent_uuid, digest) WHERE digest IS NOT NULL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_queue_status "
                          "ON ingest_queue(status, priority, received_at)")
             conn.commit()
@@ -106,7 +111,7 @@ class IngestQueue(object):
     # PRIORIDADE
     # --------------------------------------------------------------------------
     def get_priority(self, agent_uuid):
-        """Prioridade configurada do agente; o padrao quando nao ha registro."""
+        """Configured priority of the agent; the default when there is no record."""
         try:
             with closing(self._conn()) as conn:
                 row = conn.execute(
@@ -118,18 +123,18 @@ class IngestQueue(object):
 
     def set_priority(self, agent_uuid, priority):
         """
-        Muda a posicao de um agente na fila.
+        Changes the position of an agent in the queue.
 
-        Serve ao caso pratico de uma investigacao: o host sob suspeita passa na
-        frente dos demais, sem precisar parar a coleta da frota.
+        Serves the practical case of an investigation: the host under suspicion goes
+        ahead of the others, without stopping the collection of the hosts.
         """
         with closing(self._conn()) as conn:
             conn.execute(
                 "INSERT INTO agent_priority (agent_uuid, priority) VALUES (?, ?) "
                 "ON CONFLICT(agent_uuid) DO UPDATE SET priority = excluded.priority",
                 (agent_uuid, int(priority)))
-            # Reordena o que ja esta esperando, senao a mudanca so valeria para
-            # o que chegasse depois.
+            # Reorders what is already waiting, otherwise the change would only apply to
+            # what arrived later.
             conn.execute("UPDATE ingest_queue SET priority = ? "
                          "WHERE agent_uuid = ? AND status = ?",
                          (int(priority), agent_uuid, ST_PENDING))
@@ -140,11 +145,11 @@ class IngestQueue(object):
     # --------------------------------------------------------------------------
     def grant_slots(self, agent_uuid, pending):
         """
-        Responde quantas capturas o servidor aceita deste agente agora.
+        Answers how many captures the server accepts from this agent now.
 
-        A decisao e do servidor porque so ele enxerga a frota inteira: um agente
-        com muito acumulo nao pode monopolizar a ingestao enquanto os outros
-        esperam.
+        The decision belongs to the server because only it sees every host: an agent
+        with a big backlog cannot monopolize ingestion while the others
+        wait.
         """
         try:
             with closing(self._conn()) as conn:
@@ -157,13 +162,13 @@ class IngestQueue(object):
         except Exception:
             backlog, waiting = 0, 0
 
-        # Fila muito cheia: pede espera em vez de aceitar e acumular sem fim.
+        # Queue too full: asks for a wait instead of accepting and piling up endlessly.
         if backlog >= self.max_slots * 20:
             return {"granted": False, "slots": 0, "retry_after": 60,
                     "reason": "server backlog"}
 
-        # Divide as vagas entre os agentes que estao esperando, garantindo pelo
-        # menos uma para ninguem ficar parado.
+        # Splits the slots among the waiting agents, guaranteeing at
+        # least one so nobody stays stuck.
         share = max(1, self.max_slots // max(1, waiting or 1))
         return {"granted": True, "slots": min(share, int(pending or 1)),
                 "retry_after": 0, "priority": self.get_priority(agent_uuid)}
@@ -173,11 +178,11 @@ class IngestQueue(object):
     # --------------------------------------------------------------------------
     def enqueue(self, agent_uuid, payload, origin="remote"):
         """
-        Coloca uma captura na fila.
+        Puts a capture in the queue.
 
-        Retorna 'received' quando entrou, ou 'duplicate' quando aquela captura
-        ja havia sido recebida: reenviar apos um reconhecimento perdido nao
-        pode gerar duas evidencias iguais.
+        Returns 'received' when it got in, or 'duplicate' when that capture
+        had already been received: resending after a lost acknowledgement cannot
+        produce two identical pieces of evidence.
         """
         digest = ((payload or {}).get("custody") or {}).get("digest")
         try:
@@ -190,7 +195,7 @@ class IngestQueue(object):
                      json.dumps(payload)))
                 conn.commit()
                 return "received"
-        except sqlite3.IntegrityError:
+        except sqldb.ErroDeIntegridade:
             return "duplicate"
         except Exception as exc:
             LOG.error("Enqueue failed: %s", exc)
@@ -201,8 +206,8 @@ class IngestQueue(object):
     # --------------------------------------------------------------------------
     def next_batch(self, limit=None):
         """
-        Proximas capturas a processar, na ordem da fila: prioridade primeiro,
-        chegada como desempate.
+        Next captures to process, in queue order: priority first,
+        arrival as tiebreaker.
         """
         limit = limit or self.max_slots
         try:
@@ -226,22 +231,22 @@ class IngestQueue(object):
 
     def mark_done(self, entry_id):
         """
-        Marca a entrada como processada e DESCARTA o payload.
+        Marks the entry as processed and DISCARDS the payload.
 
-        A fila e um buffer de transporte, nao um segundo arquivo. Guardar o
-        payload depois de a captura estar salva significa manter cada evidencia
-        em duplicidade, e como a fila nunca teve retencao, essa copia crescia
-        sem limite: medido em campo, 785 entradas ocupavam 1.03 GB, 86% do banco
-        inteiro, contra 65 MB das capturas de fato guardadas.
+        The queue is a transport buffer, not a second archive. Keeping the
+        payload after the capture is saved means keeping every piece of evidence
+        twice, and since the queue never had retention, that copy grew
+        without limit: measured in use, 785 entries took 1.03 GB, 86% of the whole
+        database, against 65 MB of the captures actually stored.
 
-        O registro da entrada permanece: quem entregou, quando, com que digest e
-        qual foi o desfecho. E o rastro que importa; o conteudo ja esta no lugar
-        definitivo e assinado.
+        The entry record stays: who delivered, when, with which digest and
+        what the outcome was. That is the trail that matters; the content is already in its
+        final, signed place.
         """
-        # Marcador explicito em vez de NULL: a coluna e NOT NULL desde o
-        # esquema original, e trocar isso exigiria migrar bancos ja em uso. O
-        # marcador tambem e mais honesto que um valor vazio, porque diz o que
-        # aconteceu a quem for ler a linha.
+        # An explicit marker instead of NULL: the column is NOT NULL since the
+        # original schema, and changing that would require migrating databases already in use. The
+        # marker is also more honest than an empty value, because it tells what
+        # happened to whoever reads the row.
         try:
             with closing(self._conn()) as conn:
                 conn.execute("UPDATE ingest_queue SET status = ?, "
@@ -253,7 +258,7 @@ class IngestQueue(object):
             LOG.error("Completing queue entry %s failed: %s", entry_id, exc)
 
     def mark_failed(self, entry_id, error=""):
-        """Marca a entrada como falha, preservando o motivo para analise."""
+        """Marks the entry as failed, keeping the reason for analysis."""
         self._set_status(entry_id, ST_FAILED, error)
 
     def _set_status(self, entry_id, status, error=""):
@@ -270,7 +275,7 @@ class IngestQueue(object):
     # OBSERVACAO
     # --------------------------------------------------------------------------
     def stats(self):
-        """Situacao da fila, para o painel e para diagnostico."""
+        """Queue state, for the panel and for diagnosis."""
         summary = {"pending": 0, "done": 0, "failed": 0, "by_agent": {}}
         try:
             with closing(self._conn()) as conn:
@@ -292,11 +297,11 @@ class IngestQueue(object):
 
 def process_batch(queue, db, limit=None, on_stored=None):
     """
-    Drena a fila para o armazenamento definitivo.
+    Drains the queue into the final storage.
 
-    E o unico ponto onde uma captura vira evidencia guardada, venha ela da rede
-    ou da coleta local, o que mantem um so comportamento para os dois modos.
-    Retorna quantas foram processadas.
+    It is the only point where a capture becomes stored evidence, whether it comes from the network
+    or from local collection, which keeps a single behavior for both modes.
+    Returns how many were processed.
     """
     processed = 0
     for item in queue.next_batch(limit):
@@ -309,25 +314,38 @@ def process_batch(queue, db, limit=None, on_stored=None):
                 metrics=payload.get("metrics") or {},
                 custody=payload.get("custody") or {},
                 findings_summary=payload.get("findings_summary") or {},
-                # O tipo vem do agente. Um agente antigo nao envia o campo, e
-                # nesse caso o padrao do insert vale: captura completa, que e a
-                # suposicao conservadora (guarda a mais, nunca apaga a menos).
-                capture_type=payload.get("capture_type") or CAPTURE_FULL,
+                # The type comes from the agent. An old agent does not send the field, and
+                # in that case the insert default applies: a full capture, which is the
+                # conservative assumption (keeps more, never deletes less).
+                # A value outside the known list also falls into the conservative one.
+                capture_type=(payload.get("capture_type")
+                              if payload.get("capture_type") in CAPTURE_TYPES
+                              else CAPTURE_FULL),
             )
-            # Registra quem e o host, para a frota nao listar tudo como
-            # "unknown": esses campos viajam em claro justamente para isso.
+            # insert_snapshot does NOT raise: it logs the error and returns
+            # None. Until 2026-11-20 that None went straight through, the entry was considered
+            # done and the content replaced by the discard marker, that
+            # is, the capture vanished at both ends. A write failure is a failure:
+            # the entry stays FAILED, with the payload, for reprocessing.
+            if snap_id is None:
+                raise RuntimeError("capture was not stored (insert_snapshot "
+                                   "returned None); payload kept in the queue")
+            # Records who the host is, so the hosts list does not list everything as
+            # "unknown": those fields travel in clear precisely for that.
             host = payload.get("host") or {}
             if host:
                 db.update_agent_status(agent_uuid, "ONLINE",
                                        hostname=host.get("hostname"),
                                        ip=host.get("ip_address"),
                                        os_info=host.get("os_info"),
+                                       os_id=host.get("os_id"),
+                                       os_version_id=host.get("os_version_id"),
                                        fqdn=host.get("fqdn"),
                                        cycle_seconds=host.get("cycle_seconds"))
-            # Gancho para quem quiser derivar algo da captura recem-gravada,
-            # hoje a linha do tempo. Fica APOS a gravacao e ANTES de marcar a
-            # entrada como concluida: se falhar, a entrada nao e dada por
-            # processada e o dado nao se perde em silencio.
+            # Hook for whoever wants to derive something from the freshly stored capture,
+            # today the timeline. It sits AFTER the write and BEFORE marking the
+            # entry as done: if it fails, the entry is not considered
+            # processed and the data is not silently lost.
             if on_stored:
                 try:
                     on_stored(snap_id, agent_uuid, payload)

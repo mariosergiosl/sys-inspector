@@ -2,15 +2,13 @@
 
 **Language / Idioma:** [English](../en/configuration-and-cli-reference.md) | Português
 
-> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
-
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 13: Referência Completa de Configuração (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) e CLI |
-| Versão do documento | 2.0 |
+| Versão do documento | 2.1 |
 | Versão do produto | `2.0.0` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-09 |
+| Data | 2026-12-15 |
 | Público | Administradores Linux, engenheiros de plataforma, analistas DFIR e operadores de automação |
 
 ## Controle de versões
@@ -18,6 +16,7 @@
 | Versão | Data | Autor | Alterações |
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-09 | Mario Luz | Criação da referência exaustiva dos arquivos de configuração por papel (`config.yaml`, `config-agent.yaml`, `config-server.yaml`), limites de units `systemd` e catálogo integral de comandos e flags da CLI (`main.py` e `src/core/provisionamento.py`). |
+| 2.1 | 2026-12-15 | Mario Luz | Opção `-V`, `--version`. |
 
 ## Documentos relacionados
 
@@ -40,13 +39,13 @@
 
 ## 1. Arquitetura dos arquivos de configuração por papel
 
-O **Sys-Inspector** compartilha um único esquema YAML (`conf/config.yaml`, instalado em `/etc/sys-inspector/config.yaml`), mas as duas units `systemd` separam explicitamente os arquivos de configuração do agente e do servidor para evitar conflitos quando os dois papéis convivem na mesma máquina e para impedir que credenciais exclusivas do servidor entrem no arquivo do agente.
+O **Sys-Inspector** compartilha um único esquema YAML (`conf/config.yaml`, a partir do qual o pacote gera `/etc/sys-inspector/config-agent.yaml` e `/etc/sys-inspector/config-server.yaml`), mas as duas units `systemd` separam explicitamente os arquivos de configuração do agente e do servidor para evitar conflitos quando os dois papéis convivem na mesma máquina e para impedir que credenciais exclusivas do servidor entrem no arquivo do agente.
 
 A tabela abaixo resume os arquivos de configuração e as units associadas.
 
 | Arquivo | Serviço / Uso | Papel | Observação operacional |
 | --- | --- | --- | --- |
-| `/etc/sys-inspector/config.yaml` | Modelo completo entregue pelo pacote e padrão de `--config` na CLI | Referência / Comum | Contém todas as 15 seções comentadas (`conf/config.yaml`). Permissões recomendadas: `0640 root:root`. |
+| `conf/config.yaml` | Modelo completo da árvore de fontes e padrão de `--config` quando a CLI roda a partir dela | Referência | Contém todas as 15 seções comentadas. Desde a `v2.0.0` o pacote não instala mais `/etc/sys-inspector/config.yaml`; gera os dois arquivos abaixo a partir deste modelo. |
 | `/etc/sys-inspector/config-agent.yaml` | `sys-inspector.service` (`--mode daemon --config /etc/sys-inspector/config-agent.yaml`) | Agente | Limitado pela unit `systemd` a `CPUQuota=50%`, `MemoryHigh=512M`, `MemoryMax=768M`, `Nice=5`, `LimitMEMLOCK=infinity` e `RestartPreventExitStatus=78`. **Nunca** deve conter `private_key_path`. |
 | `/etc/sys-inspector/config-server.yaml` | `sys-inspector-server.service` (`--mode server --config /etc/sys-inspector/config-server.yaml`) | Servidor | Não carrega eBPF nem `LimitMEMLOCK`. Recusa iniciar se TLS não puder ser ativado. |
 | `containers/server/config.yaml.template` | Contêiner OCI do servidor (`containers/server/docker-compose.yml`) | Servidor (OCI) | Modelo preenchido na subida do contêiner com PostgreSQL 16 e porta `8443`. |
@@ -111,6 +110,7 @@ Esta tabela reúne as chaves principais de coleta, batimento (*heartbeat*), sele
 | `daemon.probe_mode` | string | `"hibrido"` | Comportamento das sondas eBPF entre janelas: `captura` (só na janela), `hibrido` (eventos de segurança de baixa frequência fora da janela) ou `continuo` (todas as sondas contínuas). |
 | `daemon.probe_engine` | string | `"auto"` | Seleção de motor eBPF: `auto` (`CO-RE` primeiro com fallback `BCC`), `core`, `bcc` ou `comparar` (validação paralela em SLE/openSUSE). |
 | `daemon.probe_compare_captures` | int | `3` | Quantidade inicial de capturas no modo `comparar`. |
+| `daemon.allow_scenarios` | bool | `true` | Executa o cenário de teste (`chaos_maker.sh`, instalado com o agente) quando o painel pede. Rode-o pelo menos uma vez em cada host para medir o que a coleta enxerga. Com `false`, o agente recusa a ordem com o motivo. O módulo de kernel de demonstração é procurado em `SI_ROOTKIT_KO` e em `/usr/share/sys-inspector/rootkit_demo/`. |
 | `daemon.chaos_capture_min` | int | `20` | Duração mínima em segundos de uma captura durante cenário de teste. |
 | `daemon.chaos_next_capture_after` | int | `90` | Intervalo de espera (60 a 600 s) após o fim do cenário antes da próxima captura comum. |
 | `daemon.server_ip` | string | `"10.0.0.1"` | IP ou FQDN do servidor central. |
@@ -219,7 +219,7 @@ Controlam carimbo de tempo externo, política de retenção, limiares de prioriz
 | `custody.tsa.ca_cert` | string | `""` | CA PEM da TSA para verificação offline via `openssl ts -verify`. |
 | `custody.tsa.timeout` / `verify_tls` | int / bool | `5` / `true` | Timeout em segundos e verificação TLS da TSA. |
 | `retention.mode` | string | `"security"` | `security` (remove payload mantendo lápide `TOMBSTONE` e cadeia intacta) ou `forensic` (nada é removido). |
-| `retention.by_type.full` / `chaos` / `idle` | mapa | `auto: false` (`full`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A configuração salva em `/retencao` prevalece sobre o arquivo. |
+| `retention.by_type.full` / `escalation` / `chaos` / `idle` | mapa | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A configuração salva em `/retencao` prevalece sobre o arquivo. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | Probabilidade EPSS (0 a 1) a partir da qual a exploração conta como provável. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Nota CVSS (v4 ou v3) mínima para classificar pacote em uso como prioridade `alta`. |
 | `siem.enabled` | bool | `false` | Habilita envio assíncrono de achados em Syslog CEF (RFC 5424, fila de 1000 eventos com backoff de 5 a 300 s). |
@@ -239,6 +239,7 @@ Estes parâmetros controlam o papel executado, o arquivo de configuração e a c
 
 | Comando / Flag | Papel | Função |
 | --- | --- | --- |
+| `-V`, `--version` | Comum | Mostra a versão (`sys-inspector 2.0.0`) e encerra; responde antes até da checagem de dependências. |
 | `--mode {daemon,server}` | Comum | Seleciona agente (`daemon`) ou servidor (`server`), sobrescrevendo `general.mode`. |
 | `--config ARQUIVO` | Comum | Caminho do arquivo YAML (padrão: `conf/config.yaml`; nas units: `config-agent.yaml` e `config-server.yaml`). |
 | `--once` | Agente | Executa um único ciclo de captura local e encerra (não precisa de servidor). |

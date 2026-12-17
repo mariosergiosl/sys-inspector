@@ -1,0 +1,6 @@
+# Fictitious addresses used by the tests and the documentation examples.
+allow test-net-10-0-0 \b10\.0\.0\.\d{1,3}\b
+allow test-ip-10-1-1-1 \b10\.1\.1\.1\b
+allow doc-ip-10-20-30-40 \b10\.20\.30\.40\b
+allow test-ip-10-9-8-7 \b10\.9\.8\.7\b
+allow test-ip-10-9-9-9 \b10\.9\.9\.9\b

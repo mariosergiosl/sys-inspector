@@ -11,7 +11,7 @@ By participating, you agree to follow the project's
 - **Security vulnerabilities** are never reported as a public issue. See
   [SECURITY.md](SECURITY.md).
 - **The "Sys-Inspector" name and logo are trademarked** (see
-  [TRADEMARK.md](TRADEMARK.md)). The code is AGPL-3.0; the name and logo are
+  [TRADEMARK.md](TRADEMARK.md)). The code is AGPL-3.0-only; the name and logo are
   not covered by that license.
 - For a large or invasive change (new detection module, new capture mode,
   storage schema change), open an issue first to discuss the approach before
@@ -86,6 +86,29 @@ VM.
   `main`).
 - Keep commits focused; a commit message should explain the reasoning behind
   a change, not just restate the diff.
+- Commit messages, tags and pull request titles are in English (en-US) and
+  follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+  with the types of the commitlint `config-conventional` preset:
+  `type(scope): description`, where `type` is one of `build`, `chore`, `ci`,
+  `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`
+  (lower case) and the optional `scope` is a module or component (`agent`,
+  `server`, `packaging`, `custody`, `tests`, `docs`, `ci`, `ui`). A release is
+  `chore(release): 2.0.0`; a breaking change adds `!` before the colon and a
+  `BREAKING CHANGE:` footer.
+- The first line has at most 72 US-ASCII characters; the description is in
+  lower case (an acronym may open it), in the imperative mood and without a
+  final period. Details go in the body, after a blank line, wrapped at 72
+  columns.
+- Internal tracking ids never go in the first line. In the body, each one
+  comes with its description on the same line, for example
+  `Refs: F-081 (agent packages outside SUSE)`. Do not list the changed files;
+  `git show --stat` already shows them.
+- The `commit-msg` hook in `tools/hooks/` checks these rules and refuses the
+  commit with the reason and a valid example. Enable it once per clone:
+
+  ```bash
+  git config core.hooksPath tools/hooks
+  ```
 
 ## Pull requests
 
@@ -94,8 +117,27 @@ VM.
    the change.
 3. Keep the PR scoped to one topic; unrelated cleanups belong in their own PR.
 4. A maintainer will review and may ask for changes before merging.
+5. Pull requests from external contributors are merged only after the author
+   accepts the [Contributor License Agreement](CLA.md). The pull request
+   description must contain the line `I have read and accept the CLA in
+   CLA.md.` (individual), or a signed corporate agreement must be on file
+   (see CLA.md).
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the
-project's [AGPL-3.0 license](LICENSE.md).
+Your contribution is licensed to the public under the project's
+[AGPL-3.0-only license](LICENSE.md). Under the [CLA](CLA.md) you keep your
+copyright and grant the maintainer the right to distribute the contribution
+under the AGPL-3.0-only and under a commercial license. Questions:
+[sys-inspector@nordico.club](mailto:sys-inspector@nordico.club).
+
+## Client-data guard
+
+- `pre-commit` and `pre-push` in `tools/hooks/` run `client_data_guard.py`, which refuses commits and pushes that
+  carry data of the environments where the tools run (addresses, host names, internal identifiers) or package and
+  image files. The patterns are kept outside the repository; the header of the guard explains where they are read
+  from. `git config core.hooksPath tools/hooks` enables them together with `commit-msg`.
+- Fictitious examples accepted by this repository are listed in `tools/hooks/client-data-allow.txt`.
+- Material that must not be published goes to `internal/` or `docs/internal/`, which git ignores.
+- `tests/test_client_data.py` checks every tracked file; in CI the patterns come from the `CLIENT_DATA_PATTERNS`
+  secret, and without it the test is skipped with a warning.

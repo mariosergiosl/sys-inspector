@@ -20,9 +20,9 @@ Use GitHub's private vulnerability reporting instead:
 This opens a private conversation with the maintainer only; nothing is
 public until a fix is available and the report is disclosed.
 
-If you cannot use GitHub's private reporting for some reason, open an issue
-that only says a private report is needed, with no technical detail, and
-the maintainer will follow up for a private channel.
+If you cannot use GitHub's private reporting, send the report by e-mail to
+[sys-inspector@nordico.club](mailto:sys-inspector@nordico.club). Do not open a public issue with technical
+detail.
 
 ## What counts as a security issue here
 

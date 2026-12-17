@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/persistence.py
 # DESCRIPTION: Enumerates Linux persistence mechanisms, the first thing a
@@ -28,28 +29,29 @@ import re
 import glob
 import time
 import stat
+import shlex
 import logging
 
 from src.core.findings import (Finding, SEV_INFO, SEV_LOW, SEV_MEDIUM,
                                SEV_HIGH, SEV_CRITICAL, SRC_PERSISTENCE,
                                CONF_CONFIRMED, CONF_PROBABLE, CONF_HEURISTIC,
-                               CUSTODY_NONE, CUSTODY_METADATA)
-from src.collectors.integrity import describe_provenance
+                               CUSTODY_NONE, CUSTODY_METADATA, make_referral)
+from src.collectors.integrity import describe_provenance, clear_cache
 
 LOG = logging.getLogger("Persistence")
 
-# Peso das severidades, para comparar sem depender da ordem de importacao.
+# Severity weights, to compare without depending on the import order.
 SEVERITY_RANK = {SEV_INFO: 0, SEV_LOW: 1, SEV_MEDIUM: 2,
                  SEV_HIGH: 3, SEV_CRITICAL: 4}
 
-# Diretorios de onde um binario legitimo de sistema normalmente NAO e executado.
-# Persistencia apontando para ca e um indicador forte de comprometimento.
+# Folders from which a legitimate system binary is normally NOT executed.
+# Persistence pointing here is a strong indicator of compromise.
 UNSAFE_PREFIXES = ("/tmp", "/dev/shm", "/var/tmp", "/run/shm", "/home")
 
-# Janela para considerar uma alteracao "recente" (24h), sinal de atividade nova.
+# Window to consider a change "recent" (24h), a sign of new activity.
 RECENT_WINDOW_SEC = 24 * 3600
 
-# Limite de leitura de arquivo de configuracao, para nao inflar o payload.
+# Read limit for a configuration file, so the payload does not swell.
 MAX_READ_BYTES = 8192
 
 
@@ -57,7 +59,7 @@ MAX_READ_BYTES = 8192
 # HELPERS
 # ------------------------------------------------------------------------------
 def _read_text(path, limit=MAX_READ_BYTES):
-    """Le um arquivo de texto de forma segura e truncada; '' em caso de erro."""
+    """Reads a text file safely and truncated; '' on error."""
     try:
         with open(path, "r", errors="replace") as handle:
             return handle.read(limit)
@@ -65,16 +67,46 @@ def _read_text(path, limit=MAX_READ_BYTES):
         return ""
 
 
+def _read_user_text(path, limit=MAX_READ_BYTES):
+    """
+    [REV-016] Text of a file inside a user folder, read as root: no symbolic link
+    followed, no FIFO opened, regular files only. None when it cannot be read
+    that way (the same reader as the accounts and keys detection).
+    """
+    from src.detections.contas_e_chaves import ler_arquivo_comum
+    return ler_arquivo_comum(path, limit)
+
+
+def _user_link_finding(user, path, technique):
+    """
+    [REV-016] A startup or key file of an account that is a symbolic link is a
+    signal by itself: it is recorded with its target and never followed, so the
+    agent does not read, as root, a file the user could not read.
+    """
+    try:
+        destino = os.readlink(path)
+    except OSError:
+        destino = "?"
+    return Finding(
+        title="Arquivo de %s e um link simbolico (nao seguido)" % user,
+        severity=SEV_LOW, source=SRC_PERSISTENCE, category="persistence",
+        target=path,
+        description=("A file in the account folder points to %s. The agent "
+                     "does not follow links in user folders." % destino),
+        evidence={"user": user, "link_target": destino},
+        technique=technique)
+
+
 def _stat_info(path):
     """
-    Coleta metadados forenses do caminho: MAC times, dono e permissoes.
-    Retorna dict vazio se o caminho for inacessivel.
+    Collects forensic metadata of the path: MAC times, owner and permissions.
+    Returns an empty dict if the path is inaccessible.
 
-    A permissao e avaliada no ALVO (os.stat), nao no link: em Linux todo
-    symlink tem modo 0777, entao usar o lstat marcaria como "gravavel por
-    todos" cada unit habilitada em /etc/systemd/system (que sao symlinks para
-    /usr/lib), gerando falso-positivo em massa. Os MAC times vem do lstat, que
-    descreve o proprio item enumerado.
+    Permission is evaluated on the TARGET (os.stat), not on the link: on Linux every
+    symlink has mode 0777, so using lstat would mark as "world
+    writable" every unit enabled in /etc/systemd/system (which are symlinks to
+    /usr/lib), producing false positives in bulk. The MAC times come from lstat, which
+    describes the enumerated item itself.
     """
     try:
         lst = os.lstat(path)
@@ -85,9 +117,9 @@ def _stat_info(path):
     perm_st = lst
     if is_link:
         try:
-            perm_st = os.stat(path)  # segue o link para avaliar a permissao real
+            perm_st = os.stat(path)  # follows the link to evaluate the effective permission
         except Exception:
-            perm_st = None  # link pendente: sem alvo para avaliar
+            perm_st = None  # dangling link: no target to evaluate
 
     return {
         "path": path,
@@ -105,26 +137,26 @@ def _stat_info(path):
 
 
 def _is_recent(meta):
-    """Verdadeiro se o arquivo foi modificado dentro da janela recente."""
+    """True if the file was modified within the recent window."""
     mtime = meta.get("mtime")
     if not mtime:
         return False
     return (time.time() - mtime) < RECENT_WINDOW_SEC
 
 
-def _has_unsafe_path(text):
+def _has_unsafe_path(text, prefixes=UNSAFE_PREFIXES):
     """
-    Procura referencia a caminhos de execucao suspeitos dentro de um texto de
-    configuracao. Retorna o caminho encontrado ou None.
+    Looks for a reference to suspicious execution paths inside a configuration
+    text. Returns the path found or None.
 
-    O lookbehind garante que o prefixo esteja numa fronteira de caminho: sem
-    ele, "/tmp" casaria DENTRO de "/var/tmp/backdoor" e o achado reportaria um
-    caminho inexistente ("/tmp/backdoor"). A busca comeca no proprio prefixo
-    para devolver so o caminho, sem o texto que o antecede (ex.: "ExecStart=").
+    The lookbehind ensures the prefix sits at a path boundary: without
+    it, "/tmp" would match INSIDE "/var/tmp/backdoor" and the finding would report a
+    nonexistent path ("/tmp/backdoor"). The search starts at the prefix itself
+    to return only the path, without the text before it (e.g. "ExecStart=").
     """
     if not text:
         return None
-    for prefix in UNSAFE_PREFIXES:
+    for prefix in prefixes:
         pattern = r"(?<![\w/.-])%s/[^\s\"';|)]*" % re.escape(prefix)
         match = re.search(pattern, text)
         if match:
@@ -132,31 +164,340 @@ def _has_unsafe_path(text):
     return None
 
 
+# ------------------------------------------------------------------------------
+# EXECUTION OF AN UNSAFE PATH IN A UNIT (F-310)
+# ------------------------------------------------------------------------------
+# Only what the unit EXECUTES counts: the executable of each Exec*=, and, when it is a
+# shell with -c, the first command of each part of the script; when it is an
+# interpreter, the script it receives. Until 2026-11-20 any mention of the
+# folder in the text counted, and the package klog.service (alias bootmsg.service)
+# became "executes from an unsafe path" because it READS /dev/shm/initrd.msg with
+# `test -s` and `cat`.
+_SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
+_INTERPRETADORES_UNIT = _SHELLS + ("python", "python2", "python3", "perl",
+                                   "ruby", "node", "php", "lua")
+_PALAVRAS_SHELL = ("if", "then", "else", "elif", "fi", "do", "done", "while",
+                   "until", "for", "!", "exec", "nohup", "time", "command")
+_RE_EXEC = re.compile(r"^\s*Exec[A-Za-z]*\s*=\s*(.+)$", re.M)
+# Commands that execute the next argument; ". " and "source" read the file and
+# execute it in the shell itself, and "eval" executes the text.
+_REPASSADORES = ("env", "nice", "nohup", "setsid", "stdbuf", "ionice",
+                 "chrt", "timeout", "exec")
+_EXECUTA_ARQUIVO = (".", "source", "eval")
+# Options of the forwarders that consume the next token.
+_OPCOES_COM_ARGUMENTO = ("-u", "--unset", "-C", "--chdir", "-s", "--signal",
+                         "-k", "--kill-after", "-n", "--adjustment")
+_RE_ATRIBUICAO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _inseguro(token):
+    """Is the token a path in an unsafe folder? Returns the path or None."""
+    return _has_unsafe_path(token) if token and token.startswith("/") else None
+
+
+def _nome(token):
+    """Executable name without folder and without version suffix."""
+    nome = os.path.basename(token or "")
+    return re.sub(r"[\d.]+$", "", nome)
+
+
+def _primeiro_comando_inseguro(script):
+    """First unsafe path EXECUTED by a shell script, or None."""
+    for trecho in re.split(r";|&&|\|\||\||\n", script or ""):
+        palavras = trecho.strip().split()
+        while palavras and (palavras[0] in _PALAVRAS_SHELL
+                            or _RE_ATRIBUICAO.match(palavras[0])
+                            or _nome(palavras[0]) in _REPASSADORES
+                            or palavras[0].startswith("-")
+                            or re.match(r"^\d+[smhd]?$", palavras[0])):
+            # An option that takes an argument (env -u NAME) skips both; the number
+            # of "timeout 5" is not the executed one either (AUD-063).
+            # [AUD-065] An option at the end of the part, without argument: nothing to skip.
+            if palavras[0] in _OPCOES_COM_ARGUMENTO and len(palavras) > 1:
+                palavras.pop(0)
+            palavras.pop(0)
+        if not palavras:
+            continue
+        achado = _inseguro(palavras[0])
+        if achado:
+            return achado
+        if palavras[0] in _EXECUTA_ARQUIVO:
+            for arg in palavras[1:]:
+                achado = _inseguro(arg.strip("'\""))
+                if achado:
+                    return achado
+            continue
+        if _nome(palavras[0]) in _INTERPRETADORES_UNIT:
+            for arg in palavras[1:]:
+                if not arg.startswith("-"):
+                    achado = _inseguro(arg)
+                    if achado:
+                        return achado
+                    break
+    return None
+
+
+def unit_executa_de_caminho_inseguro(conteudo):
+    """
+    Unsafe path that a systemd unit actually executes, or None.
+
+    PARAMETER conteudo: text of the unit.
+    """
+    # A line ending in a backslash continues on the next one (systemd.syntax).
+    texto = re.sub(r"\\\r?\n", " ", conteudo or "")
+    for valor in _RE_EXEC.findall(texto):
+        valor = valor.strip().lstrip("-@:+!")
+        try:
+            tokens = shlex.split(valor)
+        except ValueError:
+            tokens = valor.split()
+        # An invoker that only forwards the command (/usr/bin/env, nice, setsid):
+        # what actually runs is the first argument after the options.
+        while tokens and _nome(tokens[0]) in _REPASSADORES:
+            tokens = tokens[1:]
+            while tokens and (tokens[0].startswith("-")
+                              or _RE_ATRIBUICAO.match(tokens[0])
+                              or re.match(r"^\d+[smhd]?$", tokens[0])):
+                # env -u NAME /tmp/x: the option and its argument (AUD-063).
+                if tokens[0] in _OPCOES_COM_ARGUMENTO:
+                    tokens = tokens[1:]
+                tokens = tokens[1:]
+        if not tokens:
+            continue
+        exe = tokens[0]
+        achado = _inseguro(exe)
+        if achado:
+            return achado
+        nome = _nome(exe)
+        # -c may come grouped with other options (sh -ec "...").
+        pos_c = [i for i, t in enumerate(tokens[1:], 1)
+                 if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", t)]
+        if nome in _SHELLS and pos_c:
+            i = pos_c[0]
+            if i + 1 < len(tokens):
+                achado = _primeiro_comando_inseguro(tokens[i + 1])
+                if achado:
+                    return achado
+        elif nome in _INTERPRETADORES_UNIT:
+            for arg in tokens[1:]:
+                if not arg.startswith("-"):
+                    achado = _inseguro(arg)
+                    if achado:
+                        return achado
+                    break
+    return None
+
+
+# ------------------------------------------------------------------------------
+# SUDOERS, DOAS AND PER-USER SHELL STARTUP (C-169)
+# ------------------------------------------------------------------------------
+# Prefixes for USER files: without /home, which in a .bashrc is the person's
+# own folder (PATH=$HOME/bin) and not a sign of anything.
+UNSAFE_PREFIXES_USUARIO = ("/tmp", "/dev/shm", "/var/tmp", "/run/shm")
+ARQUIVOS_SHELL_USUARIO = (".bashrc", ".bash_profile", ".bash_login",
+                          ".profile", ".zshrc", ".zprofile", ".bash_logout")
+ARQUIVOS_SHELL_SISTEMA = ("/etc/bashrc", "/etc/zshrc", "/etc/zprofile",
+                          "/etc/zsh/zshrc", "/etc/csh.cshrc")
+
+
+def _linhas_efetivas(texto):
+    """Lines that are neither comments nor blank."""
+    return [l.strip() for l in (texto or "").splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+
+
+def _doas_sem_senha_sem_cmd(regra):
+    """
+    A doas rule that allows without password and without restricting the command.
+
+    The options come between permit and the identity in any order
+    (permit keepenv nopass maria); until 2026-11-20 only "permit nopass" at the
+    start was recognized.
+    """
+    # A comment at the end of the line (permit nopass maria # x) is removed first: doas
+    # has no other use for "#" (AUD-063).
+    palavras = regra.split("#", 1)[0].split()
+    if not palavras or palavras[0] != "permit":
+        return False
+    return "nopass" in palavras and "cmd" not in palavras
+
+
+def _collect_sudoers():
+    """
+    sudo and doas rules: who can become root, and what runs when they do.
+
+    Finding: a rule that executes something from an unsafe folder (High), a
+    NOPASSWD rule without command restriction (Low: common in labs and in service
+    accounts, but it is exactly escalation without a password) and a file with
+    suspicious attributes. The inventory counts the files read.
+    """
+    findings = []
+    caminhos = ["/etc/sudoers"] + sorted(glob.glob("/etc/sudoers.d/*"))
+    caminhos += ["/etc/doas.conf", "/usr/local/etc/doas.conf"]
+    lidos = 0
+    ilegiveis = []
+    for path in caminhos:
+        if not os.path.isfile(path):
+            continue
+        lidos += 1
+        # _read_text returns "" without telling an empty file from a file without
+        # read permission; without this check the inventory counted as
+        # read a sudoers nobody read.
+        if not os.access(path, os.R_OK):
+            ilegiveis.append(path)
+        meta = _stat_info(path)
+        content = _read_text(path)
+        regras = _linhas_efetivas(content)
+        unsafe = _has_unsafe_path("\n".join(regras), UNSAFE_PREFIXES_USUARIO)
+        livres = [r for r in regras
+                  if re.search(r"NOPASSWD\s*:\s*ALL\b", r)
+                  or _doas_sem_senha_sem_cmd(r)]
+        severity, reasons = _escalate(meta, base=SEV_INFO)
+        if unsafe:
+            findings.append(_apply_provenance(Finding(
+                title="Regra de sudo/doas executa comando de caminho inseguro",
+                severity=SEV_HIGH, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description=("A privilege rule lets a user run, as root, a "
+                             "program stored in a world-writable directory: "
+                             "whoever writes there becomes root."),
+                evidence={"reference": unsafe, "rules": regras[:20],
+                          "meta": meta},
+                technique="T1548.003"), path))
+        if livres:
+            findings.append(_apply_provenance(Finding(
+                title="Regra de sudo/doas sem senha e sem restricao de comando",
+                severity=SEV_LOW, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description=("These rules grant root without a password for "
+                             "any command. Common for service and lab accounts, "
+                             "and also the shortest path to privilege for "
+                             "anyone holding those accounts."),
+                evidence={"rules": livres[:20], "meta": meta},
+                technique="T1548.003"), path))
+        if severity in (SEV_MEDIUM, SEV_HIGH):
+            findings.append(_apply_provenance(Finding(
+                title="Arquivo de regra de privilegio com atributos suspeitos",
+                severity=severity, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description="Flagged by: %s." % ", ".join(reasons),
+                evidence={"meta": meta}, technique="T1548.003"), path))
+    if lidos:
+        findings.append(Finding(
+            title="Regras de privilegio inventariadas", severity=SEV_INFO,
+            source=SRC_PERSISTENCE, category="persistence",
+            target="/etc/sudoers, /etc/sudoers.d, doas.conf",
+            description=("sudo and doas rule files read in this capture."
+                         if not ilegiveis else
+                         "sudo and doas rule files found; %d could not be read "
+                         "and were NOT checked." % len(ilegiveis)),
+            evidence={"count": lidos - len(ilegiveis),
+                      "unreadable": ilegiveis}))
+    return findings
+
+
+def _collect_user_shell_init():
+    """
+    Shell startup files of each account and the system ones that the
+    startup script collector does not read (/etc/bashrc, zsh).
+
+    They run at each login of that account: a command planted there comes back whenever
+    the person logs in, with no service, no cron and no root.
+    """
+    findings = []
+    candidatos = [(None, p) for p in ARQUIVOS_SHELL_SISTEMA]
+    for usuario, home, _shell in _iter_user_homes():
+        if not home or home == "/" or not os.path.isdir(home):
+            continue
+        for nome in ARQUIVOS_SHELL_USUARIO:
+            candidatos.append((usuario, os.path.join(home, nome)))
+    lidos = 0
+    for usuario, path in candidatos:
+        if usuario and os.path.islink(path):
+            findings.append(_user_link_finding(usuario, path, "T1546.004"))
+            continue
+        if not os.path.isfile(path):
+            continue
+        if usuario:
+            content = _read_user_text(path)
+            if content is None:
+                continue
+        else:
+            content = _read_text(path)
+        lidos += 1
+        meta = _stat_info(path)
+        prefixos = UNSAFE_PREFIXES_USUARIO if usuario else UNSAFE_PREFIXES
+        unsafe = _has_unsafe_path("\n".join(_linhas_efetivas(content)),
+                                  prefixos)
+        severity, reasons = _escalate(meta, base=SEV_INFO,
+                                      nome_oculto_esperado=bool(usuario))
+        if unsafe:
+            finding = Finding(
+                title=(("Arquivo de inicializacao do shell de %s referencia caminho inseguro" % usuario)
+                       if usuario else "Arquivo de inicializacao do shell referencia caminho inseguro"),
+                severity=SEV_HIGH, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description=("A shell startup file runs content from a "
+                             "world-writable directory at every login."),
+                evidence={"reference": unsafe, "content": content,
+                          "meta": meta},
+                technique="T1546.004")
+            findings.append(_apply_provenance(finding, path) if not usuario
+                            else finding)
+        elif severity in (SEV_MEDIUM, SEV_HIGH):
+            findings.append(Finding(
+                title=(("Arquivo de inicializacao do shell de %s modificado recentemente" % usuario)
+                       if usuario else "Arquivo de inicializacao do shell modificado recentemente"),
+                severity=severity, source=SRC_PERSISTENCE,
+                category="persistence", target=path,
+                description="Flagged by: %s." % ", ".join(reasons),
+                evidence={"meta": meta}, technique="T1546.004"))
+    if lidos:
+        findings.append(Finding(
+            title="Arquivos de inicializacao do shell inventariados", severity=SEV_INFO,
+            source=SRC_PERSISTENCE, category="persistence",
+            target="~/.bashrc, ~/.profile, /etc/bashrc, zsh",
+            description="Per-user and extra system shell startup files read.",
+            evidence={"count": lidos}))
+    return findings
+
+
 def _apply_provenance(finding, path):
     """
-    Ajusta o achado conforme a proveniencia do arquivo e anexa a evidencia.
+    Adjusts the finding by the file provenance and attaches the evidence.
 
-    Um mecanismo de persistencia que PERTENCE a um pacote e software de sistema
-    esperado, e nao deve gritar como comprometimento; um que nao pertence a
-    pacote nenhum foi colocado ali por alguem, e esse e o sinal que interessa.
-    Um arquivo empacotado que nao confere mais com o pacote de origem e o pior
-    caso: sistema adulterado.
+    A persistence mechanism that BELONGS to a package is expected system
+    software, and must not shout as a compromise; one that belongs to no
+    package was put there by someone, and that is the signal that matters.
+    A packaged file that no longer matches its source package is the worst
+    case: a tampered system.
 
-    Devolve o proprio achado, ja ajustado.
+    Returns the finding itself, already adjusted.
     """
     prov = describe_provenance(path)
     finding.evidence["provenance"] = prov
 
     if prov.get("packaged"):
         if prov.get("verified") is False:
-            # Adulteracao de arquivo de sistema: eleva ao maximo.
+            # Tampering with a system file: raises to the maximum.
             finding.severity = SEV_CRITICAL
             finding.description += (
                 " This file belongs to package %s but no longer matches what "
                 "the package installed (%s), which indicates tampering."
                 % (prov.get("package"), ", ".join(prov.get("issues") or [])))
+        elif prov.get("verified") is None:
+            # Belongs to a package, but integrity was NOT verified (today:
+            # a host without rpm, like Debian/Ubuntu). Until 2026-11-20 this case fell
+            # into the branch below, together with the verified one: a Critical finding
+            # became Low with the text "matches what the package installed",
+            # a claim nobody checked. The severity stays as is and
+            # the text says what is actually known.
+            finding.description += (
+                " This artifact belongs to the installed package %s, but its "
+                "integrity against the package could not be verified on this "
+                "host." % prov.get("package"))
         else:
-            # Pertence a pacote e integro: comportamento esperado do sistema.
+            # Belongs to a package and is intact: expected system behavior.
             if SEVERITY_RANK.get(finding.severity, 0) > SEVERITY_RANK[SEV_LOW]:
                 finding.severity = SEV_LOW
             finding.description += (
@@ -168,14 +509,25 @@ def _apply_provenance(finding, path):
             " This artifact does not belong to any installed package, so it was "
             "placed on the system outside package management.")
 
+    # [C-135] Referral for analysis: an artifact outside a package, or from a tampered
+    # package, can only be concluded by examining the file; the report must not
+    # suggest that the hosts list closes the analysis on its own.
+    fora = prov.get("package") is None or (prov.get("packaged") and
+                                           prov.get("verified") is False)
+    if fora and SEVERITY_RANK.get(finding.severity, 0) >= SEVERITY_RANK[SEV_MEDIUM] and not finding.referral:
+        finding.referral = make_referral(
+            "Exame do arquivo fora do host: conteudo, quem o criou, quando, e o que ele executa",
+            ("arquivo de pacote que nao confere com o pacote" if prov.get("packaged")
+             else "mecanismo de persistencia colocado fora do gerenciador de pacotes"),
+            path)
     return finding
 
 
-def _escalate(meta, base=SEV_LOW):
+def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
     """
-    Ajusta a severidade de um item de persistencia conforme os indicadores
-    forenses presentes nos metadados (gravacao por qualquer usuario, nome
-    oculto, alteracao recente).
+    Adjusts the severity of a persistence item by the forensic indicators
+    present in the metadata (world-writable, hidden
+    name, recent change).
     """
     severity = base
     reasons = []
@@ -183,41 +535,46 @@ def _escalate(meta, base=SEV_LOW):
         severity = SEV_HIGH
         reasons.append("world-writable")
     name = os.path.basename(meta.get("path", ""))
-    if name.startswith("."):
+    # A name with a dot is only "hidden" when the mechanism does not expect a dot: the
+    # .bashrc and .profile of each account ARE the expected name. Until 2026-11-20
+    # every user shell file came out High for "hidden name".
+    if name.startswith(".") and not nome_oculto_esperado:
         severity = SEV_HIGH
         reasons.append("hidden name")
     if _is_recent(meta):
-        if severity == SEV_LOW:
+        # An Info base is raised too: sudoers and shell files start at Info, and
+        # their recent change stayed invisible (only Low was raised).
+        if severity in (SEV_INFO, SEV_LOW):
             severity = SEV_MEDIUM
         reasons.append("modified in the last 24h")
     return severity, reasons
 
 
 # ------------------------------------------------------------------------------
-# COLLECTORS (um por mecanismo de persistencia)
+# COLLECTORS (one per persistence mechanism)
 # ------------------------------------------------------------------------------
-# Diretorios gravaveis onde um arquivo imutavel e anomalo (persistencia/anti-
-# remocao). Sistema legitimo raramente marca +i em arquivo de /tmp.
+# Writable folders where an immutable file is anomalous (persistence/anti-
+# removal). A legitimate system rarely sets +i on a file in /tmp.
 IMMUTABLE_WATCH_DIRS = ("/tmp", "/dev/shm", "/var/tmp")
 
 
 def _collect_immutable_files():
     """
-    Arquivos imutaveis (chattr +i) ou append-only (+a) em diretorios gravaveis.
+    Immutable (chattr +i) or append-only (+a) files in writable folders.
 
-    Um arquivo que nao pode ser removido nem por root sem antes remover o
-    atributo e tecnica de ANTI-REMOCAO: o artefato resiste a limpeza pelos meios
-    normais. Em /tmp isso e anomalo, porque sistema legitimo nao marca +i ali.
+    A file that cannot be removed even by root without first removing the
+    attribute is an ANTI-REMOVAL technique: the artifact resists cleanup by normal
+    means. In /tmp that is anomalous, because a legitimate system does not set +i there.
 
-    POR QUE E UM FINDING, e nao um rotulo colado no processo init: a deteccao
-    tem que rodar DETERMINISTICA em toda captura, decifrada no servidor pelo
-    mesmo caminho que os demais achados de persistencia. A versao anterior somava
-    um bit ao anomaly_score do PID 1 dentro do motor eBPF, e ali a deteccao saia
-    intermitente. Achado no coletor e a fonte unica e confiavel.
+    WHY IT IS A FINDING, and not a label stuck on the init process: the detection
+    has to run DETERMINISTICALLY in every capture, decrypted on the server through the
+    same path as the other persistence findings. The previous version added
+    a bit to the anomaly_score of PID 1 inside the eBPF engine, and there the detection
+    was intermittent. A finding in the collector is the single, reliable source.
 
-    Usa o mesmo scanner limitado (teto de arquivos, orcamento de tempo, sem
-    seguir socket/FIFO) de process_tree, para nao manter duas varreduras do mesmo
-    fato divergindo.
+    Uses the same bounded scanner (file ceiling, time budget, without
+    following socket/FIFO) as process_tree, so two scans of the same fact
+    do not diverge.
     """
     from src.collectors.process_tree import _immutable_files_in
 
@@ -227,7 +584,7 @@ def _collect_immutable_files():
         atributos = entrada.rsplit(" (", 1)[-1].rstrip(")")
         meta = _stat_info(caminho)
         findings.append(Finding(
-            title="Immutable file in a writable directory",
+            title="Arquivo imutavel em diretorio gravavel",
             severity=SEV_HIGH,
             source=SRC_PERSISTENCE,
             category="persistence",
@@ -252,9 +609,9 @@ def _collect_immutable_files():
 
 def _collect_ld_preload():
     """
-    /etc/ld.so.preload force o carregamento de uma biblioteca em TODO processo
-    dinamicamente ligado. E raro em sistemas legitimos e e a assinatura classica
-    de rootkits de userland, por isso qualquer conteudo aqui e tratado como grave.
+    /etc/ld.so.preload forces a library to load into EVERY dynamically
+    linked process. It is rare on legitimate systems and is the classic signature
+    of userland rootkits, so any content here is treated as serious.
     """
     findings = []
     path = "/etc/ld.so.preload"
@@ -264,7 +621,7 @@ def _collect_ld_preload():
     meta = _stat_info(path)
     content = _read_text(path).strip()
     findings.append(Finding(
-        title="ld.so.preload is present",
+        title="ld.so.preload presente",
         severity=SEV_CRITICAL if content else SEV_HIGH,
         source=SRC_PERSISTENCE,
         category="persistence",
@@ -283,8 +640,8 @@ def _collect_ld_preload():
 
 def _collect_systemd_units():
     """
-    Enumera units systemd fora dos diretorios de pacote e destaca as que
-    apontam para caminhos inseguros ou foram alteradas recentemente.
+    Enumerates systemd units outside the package folders and highlights those that
+    point to unsafe paths or were changed recently.
     """
     findings = []
     unit_dirs = ["/etc/systemd/system", "/run/systemd/system",
@@ -298,27 +655,28 @@ def _collect_systemd_units():
             meta = _stat_info(path)
             target_link = meta.get("link_target") or ""
 
-            # Unit MASCARADA (systemctl mask -> symlink para /dev/null) e um
-            # servico DESATIVADO, o oposto de um risco de persistencia. Como
-            # /dev/null tem modo 0666, sem este desvio ela seria acusada de
-            # "world-writable". Nao entra no inventario nem gera achado.
+            # A MASKED unit (systemctl mask -> symlink to /dev/null) is a
+            # DISABLED service, the opposite of a persistence risk. Since
+            # /dev/null has mode 0666, without this branch it would be flagged as
+            # "world-writable". It enters neither the inventory nor a finding.
             if meta.get("is_symlink") and target_link == "/dev/null":
                 continue
 
             total += 1
             content = _read_text(path)
-            unsafe = _has_unsafe_path(content)
+            # Only what the unit executes (F-310), not any mention in the text.
+            unsafe = unit_executa_de_caminho_inseguro(content)
             severity, reasons = _escalate(meta, base=SEV_INFO)
 
-            # Unit que e symlink para arquivo de pacote (/usr/lib, /lib) apenas
-            # indica servico HABILITADO, nao uma definicao local; nao escala por
-            # atributos. Um caminho inseguro no conteudo ainda importa.
+            # A unit that is a symlink to a package file (/usr/lib, /lib) only
+            # means an ENABLED service, not a local definition; it does not escalate by
+            # attributes. An unsafe path in the content still matters.
             if meta.get("is_symlink") and target_link.startswith(("/usr/lib", "/lib")):
                 severity, reasons = SEV_INFO, []
 
             if unsafe:
                 finding = Finding(
-                    title="systemd unit executes from an unsafe path",
+                    title="Unidade do systemd executa de caminho inseguro",
                     severity=SEV_CRITICAL,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -333,7 +691,7 @@ def _collect_systemd_units():
                 findings.append(_apply_provenance(finding, path))
             elif severity in (SEV_MEDIUM, SEV_HIGH):
                 findings.append(Finding(
-                    title="systemd unit with suspicious attributes",
+                    title="Unidade do systemd com atributos suspeitos",
                     severity=severity,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -345,7 +703,7 @@ def _collect_systemd_units():
 
     if total:
         findings.append(Finding(
-            title="Local systemd units inventoried",
+            title="Unidades locais do systemd inventariadas",
             severity=SEV_INFO,
             source=SRC_PERSISTENCE,
             category="persistence",
@@ -358,8 +716,8 @@ def _collect_systemd_units():
 
 def _collect_cron():
     """
-    Enumera tarefas agendadas (crontabs de sistema, cron.d, diretorios
-    periodicos e crontabs de usuario) procurando execucao de caminhos inseguros.
+    Enumerates scheduled tasks (system crontabs, cron.d, periodic
+    folders and user crontabs) looking for execution of unsafe paths.
     """
     findings = []
     targets = ["/etc/crontab", "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily",
@@ -386,7 +744,7 @@ def _collect_cron():
 
             if unsafe:
                 finding = Finding(
-                    title="Scheduled task runs from an unsafe path",
+                    title="Tarefa agendada executa de caminho inseguro",
                     severity=SEV_CRITICAL,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -401,7 +759,7 @@ def _collect_cron():
                 findings.append(_apply_provenance(finding, path))
             elif severity in (SEV_MEDIUM, SEV_HIGH):
                 findings.append(Finding(
-                    title="Scheduled task with suspicious attributes",
+                    title="Tarefa agendada com atributos suspeitos",
                     severity=severity,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -413,7 +771,7 @@ def _collect_cron():
 
     if total:
         findings.append(Finding(
-            title="Scheduled tasks inventoried",
+            title="Tarefas agendadas inventariadas",
             severity=SEV_INFO,
             source=SRC_PERSISTENCE,
             category="persistence",
@@ -426,8 +784,8 @@ def _collect_cron():
 
 def _collect_startup_scripts():
     """
-    Verifica rc.local e os scripts de inicializacao de shell, que executam a
-    cada boot ou a cada login e sao pontos discretos de persistencia.
+    Checks rc.local and the shell startup scripts, which run at
+    each boot or each login and are discreet persistence points.
     """
     findings = []
     candidates = ["/etc/rc.local", "/etc/rc.d/rc.local", "/etc/bash.bashrc",
@@ -444,7 +802,7 @@ def _collect_startup_scripts():
 
         if unsafe:
             findings.append(Finding(
-                title="Startup script references an unsafe path",
+                title="Script de inicializacao referencia caminho inseguro",
                 severity=SEV_HIGH,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -456,7 +814,7 @@ def _collect_startup_scripts():
             ))
         elif severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
-                title="Startup script recently modified",
+                title="Script de inicializacao modificado recentemente",
                 severity=severity,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -470,8 +828,8 @@ def _collect_startup_scripts():
 
 def _collect_kernel_modules():
     """
-    Verifica o autoload de modulos de kernel. Um modulo malicioso carregado no
-    boot da ao intruso o nivel mais privilegiado de persistencia.
+    Checks kernel module autoload. A malicious module loaded at
+    boot gives the intruder the most privileged level of persistence.
     """
     findings = []
     conf_paths = []
@@ -488,7 +846,7 @@ def _collect_kernel_modules():
         severity, reasons = _escalate(meta, base=SEV_INFO)
         if severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
-                title="Kernel module autoload configuration changed",
+                title="Configuracao de carga automatica de modulo do kernel alterada",
                 severity=severity,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -504,8 +862,8 @@ def _collect_kernel_modules():
 
 def _collect_udev_rules():
     """
-    Regras udev podem executar programas ao conectar dispositivos, servindo de
-    gatilho de persistencia pouco monitorado.
+    udev rules can run programs when devices are connected, serving as a
+    little-monitored persistence trigger.
     """
     findings = []
     for directory in ("/etc/udev/rules.d", "/run/udev/rules.d"):
@@ -518,7 +876,7 @@ def _collect_udev_rules():
             if unsafe or "RUN" in content:
                 severity = SEV_HIGH if unsafe else SEV_LOW
                 findings.append(Finding(
-                    title="udev rule executes a program",
+                    title="Regra do udev executa programa",
                     severity=severity,
                     source=SRC_PERSISTENCE,
                     category="persistence",
@@ -534,8 +892,8 @@ def _collect_udev_rules():
 
 def _collect_pam_modules():
     """
-    Modulos PAM interceptam autenticacao; um modulo adulterado captura
-    credenciais ou instala backdoor de acesso.
+    PAM modules intercept authentication; a tampered module captures
+    credentials or installs an access backdoor.
     """
     findings = []
     directory = "/etc/pam.d"
@@ -552,7 +910,7 @@ def _collect_pam_modules():
 
         if unsafe:
             findings.append(Finding(
-                title="PAM configuration references an unsafe path",
+                title="Configuracao do PAM referencia caminho inseguro",
                 severity=SEV_CRITICAL,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -565,7 +923,7 @@ def _collect_pam_modules():
             ))
         elif severity in (SEV_MEDIUM, SEV_HIGH):
             findings.append(Finding(
-                title="PAM configuration recently modified",
+                title="Configuracao do PAM modificada recentemente",
                 severity=severity,
                 source=SRC_PERSISTENCE,
                 category="persistence",
@@ -579,8 +937,8 @@ def _collect_pam_modules():
 
 def _iter_user_homes():
     """
-    Percorre as contas locais de /etc/passwd, devolvendo (usuario, home, shell).
-    Evita depender do modulo pwd para manter a leitura auditavel.
+    Walks the local accounts of /etc/passwd, returning (user, home, shell).
+    Avoids depending on the pwd module to keep the read auditable.
     """
     entries = []
     content = _read_text("/etc/passwd", limit=65536)
@@ -593,8 +951,8 @@ def _iter_user_homes():
 
 def _collect_authorized_keys():
     """
-    Chaves SSH autorizadas sao a forma mais comum de acesso persistente: basta
-    acrescentar uma linha ao authorized_keys da vitima.
+    Authorized SSH keys are the most common form of persistent access: it is enough
+    to add a line to the victim's authorized_keys.
     """
     findings = []
     for user, home, _shell in _iter_user_homes():
@@ -602,30 +960,35 @@ def _collect_authorized_keys():
             continue
         for name in ("authorized_keys", "authorized_keys2"):
             path = os.path.join(home, ".ssh", name)
+            if os.path.islink(path):
+                findings.append(_user_link_finding(user, path, "T1098.004"))
+                continue
             if not os.path.isfile(path):
                 continue
 
+            content = _read_user_text(path)
+            if content is None:
+                continue
             meta = _stat_info(path)
-            content = _read_text(path)
             keys = [ln for ln in content.splitlines()
                     if ln.strip() and not ln.strip().startswith("#")]
             if not keys:
                 continue
 
             severity, reasons = _escalate(meta, base=SEV_INFO)
-            # Comentario/identidade de cada chave ajuda a reconhecer o dono.
+            # The comment/identity of each key helps to recognize its owner.
             comments = []
             for key in keys:
                 fields = key.split()
                 comments.append(fields[-1] if len(fields) >= 3 else "(no comment)")
 
             if severity in (SEV_MEDIUM, SEV_HIGH):
-                title = "SSH authorized_keys recently modified"
+                title = "authorized_keys do SSH modificado recentemente"
                 description = ("Authorized SSH keys for user '%s' flagged by: %s. "
                                "Adding a key is the most common way to keep "
                                "persistent remote access." % (user, ", ".join(reasons)))
             else:
-                title = "SSH authorized keys present"
+                title = "Chaves autorizadas do SSH presentes"
                 description = ("User '%s' accepts %d SSH key(s) for remote login. "
                                "Confirm every key belongs to an authorized "
                                "operator." % (user, len(keys)))
@@ -647,22 +1010,22 @@ def _collect_authorized_keys():
 
 
 # ------------------------------------------------------------------------------
-# CONFIANCA E CUSTODIA (contrato de resposta do achado, D-022)
+# CONFIDENCE AND CUSTODY (finding answer contract, D-022)
 # ------------------------------------------------------------------------------
 def _assign_confidence_custody(finding):
     """
-    Preenche confianca e custodia a partir de sinais ESTRUTURADOS do achado, nunca
-    do texto do titulo (isso seria mais uma copia do mesmo fato). Nao sobrescreve
-    o que o coletor ja declarou de forma explicita.
+    Fills confidence and custody from STRUCTURED signals of the finding, never
+    from the title text (that would be one more copy of the same fact). It does not
+    overwrite what the collector already declared explicitly.
 
-    Custodia: se ha metadado de arquivo ('meta') na evidencia, houve stat do
-    artefato, entao o nivel e 'so metadado' (hash/copia sao roadmap); senao, nada
-    foi preservado (ex.: inventario por contagem).
+    Custody: if there is file metadata ('meta') in the evidence, the artifact was
+    stat'ed, so the level is 'metadata only' (hash/copy are roadmap); otherwise nothing
+    was preserved (e.g. inventory by count).
 
-    Confianca (so quando o coletor nao declarou): um inventario/contagem (Info) e
-    fato confirmado; um achado que extraiu uma REFERENCIA concreta a um binario em
-    caminho inseguro e forte indicio (provavel); os demais, escalados por atributo
-    ou mtime, ficam como heuristica, que admite falso positivo.
+    Confidence (only when the collector did not declare it): an inventory/count (Info) is a
+    confirmed fact; a finding that extracted a concrete REFERENCE to a binary in an
+    unsafe path is a strong indication (likely); the others, escalated by attribute
+    or mtime, stay heuristic, which admits false positives.
     """
     ev = finding.evidence or {}
     if not finding.custody:
@@ -681,13 +1044,13 @@ def _assign_confidence_custody(finding):
 # ------------------------------------------------------------------------------
 # ENTRY POINT
 # ------------------------------------------------------------------------------
-def collect_persistence():
+def collect_persistence(desfecho=None):
     """
-    Executa todos os coletores de persistencia e devolve a lista de Findings.
+    Runs all persistence collectors and returns the list of Findings.
 
-    Cada coletor e isolado: uma falha (permissao, caminho ausente) e registrada
-    e nao interrompe os demais, para que a captura nunca seja perdida por um
-    mecanismo indisponivel no host.
+    Each collector is isolated: a failure (permission, missing path) is recorded
+    and does not stop the others, so the capture is never lost because of a
+    mechanism unavailable on the host.
     """
     collectors = (
         ("ld.so.preload", _collect_ld_preload),
@@ -699,12 +1062,27 @@ def collect_persistence():
         ("udev", _collect_udev_rules),
         ("pam", _collect_pam_modules),
         ("authorized_keys", _collect_authorized_keys),
+        ("sudoers", _collect_sudoers),
+        ("user shell init", _collect_user_shell_init),
     )
+
+    # The package check is memoized per path. In the agent the process
+    # lives for days, and without clearing at each capture a file verified intact in
+    # the first one stayed "intact" after being tampered (found on 2026-11-20:
+    # clear_cache existed and nobody called it).
+    clear_cache()
 
     findings = []
     for name, func in collectors:
         try:
             findings.extend(func())
+            if desfecho is not None:
+                desfecho.append({"coletor": "persistence: %s" % name,
+                                 "situacao": "concluido"})
         except Exception as exc:
             LOG.error("Persistence collector '%s' failed: %s", name, exc)
+            if desfecho is not None:
+                desfecho.append({"coletor": "persistence: %s" % name,
+                                 "situacao": "falhou",
+                                 "motivo": str(exc)[:200]})
     return [_assign_confidence_custody(f) for f in findings]

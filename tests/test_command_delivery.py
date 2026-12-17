@@ -1,17 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_command_delivery.py
-# DESCRIPTION: O comando recolhido do servidor tem que chegar a quem executa.
+# DESCRIPTION: The command picked up from the server must reach whoever runs it.
 #
-#              Observado em campo: TODO pedido feito pelo painel aparecia como
-#              "entregue" e nunca rodava. O agente conversa duas vezes com o
-#              servidor no mesmo ciclo (entrega de capturas e check-in), e as
-#              duas chamadas usavam o mesmo campo: a segunda apagava o que a
-#              primeira tinha recolhido. Como o servidor entrega cada comando
-#              uma unica vez, o pedido sumia sem deixar rastro.
+# Observed on a deployed agent: EVERY request made from the panel showed as "delivered" and never ran. The agent talks
+# to the server twice in the same cycle (capture delivery and check-in), and both calls used the same field: the second
+# erased what the first had picked up. Since the server delivers each command only once, the request vanished without a
+# trace.
 #
-#              Sao os testes mais importantes deste arquivo: o defeito era
-#              invisivel para o operador, que so via um estado parado.
+# These are the most important tests of this file: the defect was invisible to the operator, who only saw a stuck state.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -39,25 +36,24 @@ def outbox():
 
 
 def _responder(caixa, sequencia):
-    """Substitui o transporte: cada POST devolve a proxima resposta prevista."""
+    """Replaces the transport: each POST returns the next expected answer."""
     def _post(path, payload):
         return sequencia.pop(0) if sequencia else {}
     caixa._post = _post
 
 
 # ------------------------------------------------------------------------------
-# O COMANDO NAO PODE SUMIR
+# THE COMMAND MUST NOT VANISH
 # ------------------------------------------------------------------------------
 def test_command_survives_a_second_call_in_the_same_cycle(outbox):
     """
-    A entrega de capturas e o check-in acontecem no mesmo ciclo. Se a segunda
-    resposta (vazia, porque o servidor ja entregou) sobrescrever a primeira, o
-    pedido e perdido enquanto o painel o mostra como entregue.
+    Capture delivery and check-in happen in the same cycle. If the second answer (empty, because the server already
+    delivered) overwrites the first, the request is lost while the panel shows it as delivered.
     """
     _responder(outbox, [{"slots": 5, "commands": [{"id": 1, "command": "collect"}]},
                         {"slots": 5, "commands": []}])
 
-    outbox.request_slot(0)   # o que a entrega de capturas faz
+    outbox.request_slot(0)  # what capture delivery does
     recolhidos = outbox.check_in()
 
     assert [c["id"] for c in recolhidos] == [1]
@@ -65,8 +61,9 @@ def test_command_survives_a_second_call_in_the_same_cycle(outbox):
 
 def test_success_bookkeeping_does_not_discard_commands(outbox):
     """
-    Registrar que a conexao deu certo cuida do backoff, nao da fila de ordens.
-    Zerar comandos ali descartava exatamente o que o check-in tinha buscado.
+    Recording that the connection succeeded handles backoff, not the order queue. Clearing commands there discarded
+    exactly
+    what the check-in had fetched.
     """
     _responder(outbox, [{"slots": 5, "commands": [{"id": 7, "command": "chaos"}]}])
 
@@ -74,7 +71,7 @@ def test_success_bookkeeping_does_not_discard_commands(outbox):
 
 
 def test_commands_from_both_calls_are_kept(outbox):
-    """Nenhuma das duas conversas do ciclo pode perder a sua parte."""
+    """Neither of the two conversations of the cycle may lose its part."""
     _responder(outbox, [{"commands": [{"id": 1, "command": "collect"}]},
                         {"commands": [{"id": 2, "command": "chaos"}]}])
 
@@ -87,9 +84,9 @@ def test_commands_from_both_calls_are_kept(outbox):
 # ------------------------------------------------------------------------------
 def test_command_is_handed_over_only_once(outbox):
     """
-    O servidor nao repete um comando ja entregue. Se o agente o mantivesse na
-    lista, executaria o mesmo pedido a cada ciclo: um chaos_maker reiniciando
-    sozinho para sempre.
+    The server does not repeat a command already delivered. If the agent kept it in the list, it would run the same
+    request
+    every cycle: a chaos_maker restarting itself forever.
     """
     _responder(outbox, [{"commands": [{"id": 1, "command": "collect"}]}, {}])
 
@@ -98,15 +95,16 @@ def test_command_is_handed_over_only_once(outbox):
 
 
 def test_nothing_pending_returns_empty(outbox):
-    """Ciclo sem pedido nenhum nao pode inventar trabalho."""
+    """A cycle without any request must not invent work."""
     _responder(outbox, [{"slots": 5}])
     assert outbox.check_in() == []
 
 
 def test_failed_checkin_keeps_earlier_commands(outbox):
     """
-    Se o check-in falhar depois de a entrega ja ter recolhido um comando, o
-    pedido precisa sobreviver: ele nao sera reenviado pelo servidor.
+    If the check-in fails after delivery has already picked up a command, the request must survive: the server will
+    not
+    send it again.
     """
     _responder(outbox, [{"commands": [{"id": 9, "command": "collect"}]}])
 
@@ -120,6 +118,6 @@ def test_failed_checkin_keeps_earlier_commands(outbox):
 
 
 def test_disabled_outbox_asks_for_nothing(outbox):
-    """Sem destino configurado nao ha com quem falar."""
+    """Without a configured destination there is nobody to talk to."""
     outbox.token = ""
     assert outbox.check_in() == []

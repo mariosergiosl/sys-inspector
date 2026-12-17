@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/outbox.py
 # DESCRIPTION: Agent side of the store-and-forward transport: takes captures
@@ -11,8 +12,8 @@
 #              the capture.
 #
 # DESIGN:      The server decides how much it accepts: the agent asks for a
-#              slot before sending, and honours the answer. That keeps a fleet
-#              of agents from overwhelming a single server after a long outage,
+#              slot before sending, and honours the answer. That keeps many
+#              agents from overwhelming a single server after a long outage,
 #              when everyone has a backlog to flush at once.
 #
 #              Delivery is idempotent: each capture is identified by its custody
@@ -26,6 +27,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import os
 import ssl
 import json
 import time
@@ -35,29 +37,61 @@ import platform
 import urllib.request
 import urllib.error
 
+from src.core.capabilities import cenario_permitido
+
 LOG = logging.getLogger("Outbox")
 
-# Caminhos do protocolo, versionados para o servidor poder evoluir sem quebrar
-# agentes antigos ainda em campo.
+# Protocol paths, versioned so the server can evolve without breaking
+# old agents still in use.
 PATH_SLOT = "/api/v1/queue/request"
 PATH_INGEST = "/api/v1/ingest"
-# O agente PERGUNTA se ha algo para ele; o servidor nunca inicia conexao.
+# The agent ASKS whether there is anything for it; the server never opens a connection.
 PATH_COMMANDS = "/api/v1/commands"
 PATH_COMMAND_RESULT = "/api/v1/commands/result"
 
-# Backoff exponencial limitado: um servidor fora do ar nao pode virar uma
-# tempestade de tentativas vinda da frota inteira.
+# Bounded exponential backoff: a server that is down cannot become a
+# storm of attempts coming from every host.
 BACKOFF_BASE = 5
 BACKOFF_MAX = 300
 
 
+def endereco_para_a_frota(pela_rota, enderecos):
+    """
+    Address the hosts list should show for this host.
+
+    The address of the route to the server is preferred; when it is loopback
+    (agent and server on the same machine), the first non-loopback IPv4 of an interface
+    applies (C-147): 127.0.0.1 next to the other hosts is true
+    and useless. With no other address, the route one stays.
+    """
+    # ::1 is the IPv6 loopback: same case as 127.0.0.1 (AUD-063).
+    if pela_rota and not pela_rota.startswith("127.") and pela_rota != "::1":
+        return pela_rota
+    for addr in enderecos or []:
+        if addr and ":" not in addr and not addr.startswith("127.") \
+                and addr != "N/A":
+            return addr
+    return pela_rota
+
+
 class Outbox(object):
     """
-    Entrega as capturas pendentes ao servidor central.
+    Delivers the pending captures to the central server.
 
-    Mantem o estado de backoff entre ciclos, para que falhas consecutivas
-    espacem as tentativas em vez de repeti-las na mesma cadencia.
+    Keeps the backoff state between cycles, so consecutive failures
+    space out the attempts instead of repeating them at the same cadence.
     """
+
+    def _chave_publica_do_agente(self):
+        """PEM of the agent public signing key, or "" if unreadable."""
+        try:
+            from src.core.custody import caminhos_da_identidade
+            _priv, publica, _legado = caminhos_da_identidade(self.db, self.config)
+            with open(publica, "r") as arq:
+                return arq.read(16 * 1024)
+        except Exception as exc:
+            LOG.debug("[OUTBOX] Agent public key unavailable: %s", exc)
+            return ""
 
     def __init__(self, db, config):
         self.db = db
@@ -67,17 +101,36 @@ class Outbox(object):
         self.server_ip = daemon_cfg.get("server_ip", "")
         self.server_port = daemon_cfg.get("server_port", 443)
         self.token = daemon_cfg.get("auth_token", "")
+        # [F-043] Token in a file of its own (0600), which beats the one in config.yaml.
+        arquivo_token = (daemon_cfg.get("auth_token_file") or "").strip()
+        if arquivo_token:
+            try:
+                with open(arquivo_token, "r") as arq:
+                    self.token = arq.readline().strip()
+            except OSError as exc:
+                LOG.error("[OUTBOX] daemon.auth_token_file ilegivel: %s", exc)
+        # [F-035, F-036] Agent client certificate: pair on disk (the
+        # key is born here and never leaves the host), registration with a single-use
+        # token and renewal before it expires.
+        self.client_cert = (daemon_cfg.get("client_cert") or "").strip()
+        self.client_key = (daemon_cfg.get("client_key") or "").strip()
+        self.enroll_token_file = (daemon_cfg.get("enroll_token_file") or "").strip()
+        self.renew_days = float(daemon_cfg.get("cert_renew_days", 30) or 30)
+        self._certificado_conferido_em = 0.0
         self.batch_size = int(daemon_cfg.get("batch_size", 10) or 10)
         self.timeout = int(daemon_cfg.get("timeout", 15) or 15)
-        # HTTPS e o UNICO transporte. Nao ha opcao de texto claro: ver D-033.
+        # HTTPS is the ONLY transport. There is no clear-text option: see D-033.
         #
-        # A verificacao do certificado continua sendo uma escolha, porque ela
-        # depende de infraestrutura que nem todo ambiente tem (uma CA que assine
-        # o certificado do servidor). Desligar a verificacao protege contra
-        # escuta passiva e NAO contra um interceptador ativo, e essa diferenca
-        # muda o quanto o laudo daquele agente vale -- por isso ela aparece no
-        # log, sempre, em vez de ficar so no arquivo de configuracao.
+        # Certificate verification is still a choice, because it
+        # depends on infrastructure not every environment has (a CA that signs
+        # the server certificate). Turning verification off protects against
+        # passive eavesdropping and NOT against an active interceptor, and that difference
+        # changes how much the report of that agent is worth: that is why it shows in the
+        # log, always, instead of staying only in the configuration file.
         self.verify_tls = bool(daemon_cfg.get("verify_tls", True))
+        # [6.7 of the audit] Server CA (or certificate) the agent accepts,
+        # without touching the system CA store. Empty: the system one.
+        self.ca_cert = (daemon_cfg.get("ca_cert") or "").strip() or None
         if self.server_ip and not self.verify_tls:
             LOG.warning("[OUTBOX] TLS sem verificacao de certificado: protege "
                         "contra escuta passiva, NAO contra um interceptador "
@@ -86,13 +139,29 @@ class Outbox(object):
 
         self._failures = 0
         self._next_attempt = 0.0
-        # Ordens trazidas pelo ultimo check-in.
+        # Orders brought by the last check-in.
         self.pending_commands = []
-        # Instante em que este agente subiu, para reportar ha quanto ele coleta.
-        # Distinto do uptime do HOST: um agente reiniciado num host antigo, ou um
-        # host recem-ligado com o agente de sempre, sao situacoes diferentes na
-        # triagem, e so os dois numeros juntos as separam.
+        # Instant this agent came up, to report how long it has been collecting.
+        # Distinct from the HOST uptime: an agent restarted on an old host, or a
+        # freshly booted host with the usual agent, are different situations in
+        # triage, and only both numbers together separate them.
         self._agent_started = time.time()
+        # [C-106] Check-in stopped forking on every round: capabilities and
+        # clock offset come from a cache, refreshed from time to time.
+        dcfg = (config.get("daemon", {}) or {}) if isinstance(config, dict) else {}
+        self._cache_capacidades = None
+        self._capacidades_em = 0.0
+        self._renovar_capacidades = int(dcfg.get("capabilities_refresh", 21600) or 21600)
+        self._cache_relogio = None
+        self._relogio_em = 0.0
+        self._renovar_relogio = int(dcfg.get("clock_refresh", 600) or 600)
+        # [C-107 to C-110] Cycle heartbeat, built by the daemon; it goes in the
+        # check-in conversation and is emptied when the server answers.
+        self.heartbeat = None
+        self.ultimo_checkin_ok = False
+        # [C-112] Per-agent adjustments the server sent in the last answer
+        # (None: old server, or nothing received yet).
+        self.ajustes_recebidos = None
 
     # --------------------------------------------------------------------------
     # ESTADO
@@ -100,29 +169,57 @@ class Outbox(object):
     @property
     def enabled(self):
         """
-        O envio so acontece quando o operador configurou um destino e um token.
-        O valor de exemplo do arquivo de configuracao nao conta como configurado.
+        Sending only happens when the operator configured a destination and a token.
+        The sample value of the configuration file does not count as configured.
         """
-        return bool(self.server_ip and self.token and self.token != "CHANGE_ME")
+        tem_token = bool(self.token and self.token != "CHANGE_ME")
+        return bool(self.server_ip and (tem_token or self._tem_certificado()
+                                        or getattr(self, "enroll_token_file", "")))
+
+    def _tem_certificado(self):
+        cert = getattr(self, "client_cert", "")
+        chave = getattr(self, "client_key", "")
+        return bool(cert and chave and os.path.exists(cert) and os.path.exists(chave))
 
     def _base_url(self):
-        # Sem ramo: o esquema nao e uma escolha (D-033).
-        return "https://%s:%s" % (self.server_ip, self.server_port)
+        # No branch: the scheme is not a choice (D-033).
+        from src.core.provisionamento import host_na_url
+        return "https://%s:%s" % (host_na_url(str(self.server_ip)), self.server_port)
 
     def _ssl_context(self):
+        # TLS 1.2 at least on both sides (SEC-007).
+        from src.core.tls import confia_no_fixado, tls_minimo_12
         if self.verify_tls:
-            return ssl.create_default_context()
-        # Certificado autoassinado em laboratorio: a VERIFICACAO e desligada
-        # apenas quando o operador pede explicitamente. A cifra permanece.
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
+            context = tls_minimo_12(ssl.create_default_context(
+                cafile=getattr(self, "ca_cert", None)))
+            if getattr(self, "ca_cert", None):
+                confia_no_fixado(context)
+        else:
+            # Self-signed certificate in a lab: VERIFICATION is turned off
+            # only when the operator explicitly asks. Encryption stays.
+            context = tls_minimo_12(ssl.create_default_context())
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        # [F-035] Client certificate, when the agent already has the pair.
+        if getattr(self, "client_cert", "") and self._tem_certificado():
+            context.load_cert_chain(certfile=self.client_cert, keyfile=self.client_key)
         return context
 
     def _should_wait(self):
         return time.time() < self._next_attempt
 
-    def _register_failure(self):
+    def _register_failure(self, exc=None):
+        """
+        Counts the failure and schedules the next attempt.
+
+        On the FIRST failure of the series it records the error class and message
+        (C-165): refused certificate, closed port, wrong token and server
+        down all gave the same "Delivery failed" line. The following ones keep only
+        the count, so as not to flood the log of an agent without a server.
+        """
+        if exc is not None and self._failures == 0:
+            LOG.warning("[OUTBOX] First delivery failure: %s: %s",
+                        type(exc).__name__, str(exc)[:300])
         self._failures += 1
         delay = min(BACKOFF_BASE * (2 ** (self._failures - 1)), BACKOFF_MAX)
         self._next_attempt = time.time() + delay
@@ -138,14 +235,15 @@ class Outbox(object):
     # --------------------------------------------------------------------------
     def _post(self, path, payload):
         """
-        Envia um documento JSON e devolve a resposta decodificada.
-        Levanta em caso de falha, para o chamador aplicar o backoff.
+        Sends a JSON document and returns the decoded response.
+        Raises on failure, so the caller applies the backoff.
         """
         data = json.dumps(payload).encode("utf-8")
         request = urllib.request.Request(
             self._base_url() + path, data=data, method="POST")
         request.add_header("Content-Type", "application/json")
-        request.add_header("Authorization", "Bearer " + self.token)
+        if self.token and self.token != "CHANGE_ME":
+            request.add_header("Authorization", "Bearer " + self.token)
         request.add_header("X-Agent-Id", str(getattr(self.db, "agent_id", "")))
 
         with urllib.request.urlopen(request, timeout=self.timeout,
@@ -155,15 +253,15 @@ class Outbox(object):
 
     def _host_identity(self):
         """
-        Identidade minima do host, em claro, para o servidor listar a frota.
+        Minimal host identity, in clear, for the server to list the hosts.
 
-        Sao dados de inventario (nome, endereco, sistema), nao conteudo da
-        coleta: o que e sensivel continua cifrado.
+        They are inventory data (name, address, system), not collection
+        content: what is sensitive stays encrypted.
         """
         hostname = platform.node()
         address = ""
         try:
-            # Descobre o endereco pela rota de saida, sem depender de DNS.
+            # Finds the address through the outgoing route, without depending on DNS.
             probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             probe.settimeout(1)
             probe.connect((self.server_ip, int(self.server_port)))
@@ -171,31 +269,39 @@ class Outbox(object):
             probe.close()
         except Exception:
             address = ""
-        # platform.linux_distribution foi removido no Python 3.8; ler
-        # /etc/os-release funciona em qualquer distribuicao atual.
+        # platform.linux_distribution was removed in Python 3.8; reading
+        # /etc/os-release works on any current distribution.
         os_info = platform.system()
+        # ID and VERSION_ID: the server derives from them the OVAL product of each host
+        # (Sources screen), without decrypting any capture.
+        os_id = os_version_id = None
         try:
             with open("/etc/os-release", "r") as handle:
                 for line in handle:
-                    if line.startswith("PRETTY_NAME="):
-                        os_info = line.split("=", 1)[1].strip().strip('"')
-                        break
+                    chave, _, valor = line.strip().partition("=")
+                    valor = valor.strip().strip('"')
+                    if chave == "PRETTY_NAME":
+                        os_info = valor
+                    elif chave == "ID":
+                        os_id = valor
+                    elif chave == "VERSION_ID":
+                        os_version_id = valor
         except Exception:
             pass
-        # O FQDN identifica o host no dominio, e frequentemente e o nome que
-        # aparece em inventarios e chamados; o hostname curto sozinho pode ser
-        # ambiguo entre redes.
+        # The FQDN identifies the host in the domain, and it is often the name that
+        # shows in inventories and tickets; the short hostname alone may be
+        # ambiguous across networks.
         try:
             fqdn = socket.getfqdn()
         except Exception:
             fqdn = ""
 
-        # [F-227] TODOS os nomes e TODOS os enderecos, e nao apenas o principal.
-        # Um host aparece com nomes diferentes em sistemas diferentes (alias de
-        # /etc/hosts, reverso de DNS, nome curto), e numa peca forense e
-        # justamente isso que amarra a maquina ao laudo: mostrar so um nome
-        # esconde metade da identidade. O coletor JA reunia todos
-        # (collect_host_names); o que faltava era transportar.
+        # [F-227] ALL names and ALL addresses, and not only the main one.
+        # A host shows with different names in different systems (alias in
+        # /etc/hosts, reverse DNS, short name), and in a forensic piece it is
+        # precisely that which ties the machine to the report: showing only one name
+        # hides half the identity. The collector ALREADY gathered all of them
+        # (collect_host_names); what was missing was carrying them.
         nomes = []
         enderecos = []
         try:
@@ -208,47 +314,38 @@ class Outbox(object):
                 if addr and addr not in enderecos:
                     enderecos.append(addr)
         except Exception:
-            # Identidade estendida e um PLUS: sem ela a frota continua listando
-            # o host pelo nome e endereco principais, que nunca dependeram disto.
+            # Extended identity is a PLUS: without it the hosts list still lists
+            # the host by the main name and address, which never depended on this.
             pass
-        # O endereco da rota de saida vem PRIMEIRO: e o que o servidor de fato
-        # ve, e o que o operador usa para alcancar o host.
+        # The outgoing route address comes FIRST: it is what the server actually
+        # sees, and what the operator uses to reach the host.
+        address = endereco_para_a_frota(address, enderecos)
         if address and address in enderecos:
             enderecos.remove(address)
         if address:
             enderecos.insert(0, address)
-        # Capacidades: o que ESTE host consegue fazer, nas duas pontas. Sem
-        # isso, "o agente X nao acusou o cenario Y" fica ambiguo entre falha da
-        # deteccao e incapacidade do host, e foi essa ambiguidade que atrasou um
-        # diagnostico inteiro no laboratorio.
-        capacidades = {}
-        try:
-            from src.core.capabilities import describe_host
-            capacidades = describe_host()
-        except Exception:
-            capacidades = {}
+        # Capabilities: what THIS host can do, at both ends. Without
+        # it, "agent X did not flag scenario Y" is ambiguous between a detection
+        # failure and the host being unable, and that ambiguity delayed a whole
+        # diagnosis in the lab.
+        capacidades = self._capacidades()
 
-        # O agente informa seu proprio ciclo para o servidor conseguir prever
-        # o proximo contato. Sem isso a frota so pode usar um timeout fixo, que
-        # marca como offline um agente saudavel de ciclo longo e demora a
-        # perceber a ausencia de um agente de ciclo curto.
+        # The agent reports its own cycle so the server can predict
+        # the next contact. Without it the hosts list can only use a fixed timeout, which
+        # marks as offline a healthy agent with a long cycle and takes long to
+        # notice the absence of an agent with a short cycle.
         daemon_cfg = (self.config.get("daemon", {}) or {})
         ciclo = (int(daemon_cfg.get("capture_duration", 15) or 15)
                  + int(daemon_cfg.get("interval", 15) or 15))
 
-        # Desvio de relogio MEDIDO deste host, para a linha do tempo entre hosts
-        # ser ordenada por instante comparavel (D-019). Grava-se o valor E se ele
-        # foi medido: 0.0 medido afirma sincronia, 0.0 assumido nao afirma nada.
-        clock = {"offset": 0.0, "measured": False, "source": "unavailable"}
-        try:
-            from src.core.clock import measure_offset
-            clock = measure_offset()
-        except Exception:
-            pass
+        # MEASURED clock offset of this host, so the timeline across hosts
+        # is ordered by a comparable instant (D-019). The value is stored AND whether it
+        # was measured: a measured 0.0 states sync, an assumed 0.0 states nothing.
+        clock = self._relogio()
 
-        # Uptime do HOST (segundos desde o boot) e do AGENTE (desde que subiu).
-        # Os dois separam casos que a triagem confunde: host recem-ligado com o
-        # agente de sempre versus agente reiniciado num host antigo.
+        # Uptime of the HOST (seconds since boot) and of the AGENT (since it came up).
+        # Both separate cases that triage confuses: a freshly booted host with the
+        # usual agent versus an agent restarted on an old host.
         host_uptime = None
         try:
             with open("/proc/uptime", "r") as handle:
@@ -259,42 +356,86 @@ class Outbox(object):
 
         return {"hostname": hostname, "ip_address": address,
                 "os_info": os_info, "fqdn": fqdn, "cycle_seconds": ciclo,
+                "os_id": os_id, "os_version_id": os_version_id,
+                # [F-217] Cadence in force, for the Manager screen to show and
+                # edit the value the agent actually uses.
+                "capture_every": daemon_cfg.get("capture_every"),
+                "idle_mode": bool(daemon_cfg.get("idle_mode", False)),
                 "hostnames": nomes, "ip_addresses": enderecos,
-                "capabilities": capacidades,
+                # [REV-005] The scenario switch goes with the capabilities, so the
+                # panel turns its button off for this host.
+                "capabilities": dict(capacidades or {},
+                                     scenarios_allowed=cenario_permitido(self.config)),
                 "host_uptime": host_uptime, "agent_uptime": agent_uptime,
                 "clock_offset": clock.get("offset", 0.0),
                 "clock_measured": clock.get("measured", False),
                 "clock_source": clock.get("source", "unavailable")}
 
+    def _capacidades(self):
+        """[C-106] describe_host() forka varios comandos: cache de horas."""
+        agora = time.time()
+        if (self._cache_capacidades is None
+                or agora - self._capacidades_em >= self._renovar_capacidades):
+            try:
+                from src.core.capabilities import describe_host
+                self._cache_capacidades = describe_host(self.config)
+            except Exception:
+                self._cache_capacidades = self._cache_capacidades or {}
+            self._capacidades_em = agora
+        return self._cache_capacidades
+
+    def _relogio(self):
+        """[C-106] measure_offset() forks chronyc: cache of minutes."""
+        agora = time.time()
+        if (self._cache_relogio is None
+                or agora - self._relogio_em >= self._renovar_relogio):
+            clock = {"offset": 0.0, "measured": False, "source": "unavailable"}
+            try:
+                from src.core.clock import measure_offset
+                clock = measure_offset()
+            except Exception:
+                pass
+            self._cache_relogio = clock
+            self._relogio_em = agora
+        return self._cache_relogio
+
     def request_slot(self, pending):
         """
-        Pergunta ao servidor quantas capturas ele aceita agora.
+        Asks the server how many captures it accepts now.
 
-        E o servidor quem controla a fila: ele conhece a frota inteira e pode
-        priorizar um host sob investigacao. Se a resposta nao trouxer um numero,
-        assume-se o lote configurado, para um servidor antigo continuar
-        funcionando com um agente novo.
+        The server is what controls the queue: it knows every host and can
+        prioritize a host under investigation. If the answer brings no number,
+        the configured batch is assumed, so an old server keeps
+        working with a new agent.
         """
-        # Aproveita a MESMA ida e volta para perguntar o que ja esta guardado
-        # no servidor. Uma rotina separada so para isso criaria um segundo
-        # relogio e mais trafego, quando a conversa ja acontece a cada ciclo.
+        # It uses the SAME round trip to ask what is already stored
+        # on the server. A separate routine just for that would create a second
+        # clock and more traffic, when the conversation already happens every cycle.
         candidatos = []
         try:
             candidatos = self.db.get_confirmed_candidates()
         except Exception:
             pass
 
-        answer = self._post(PATH_SLOT, {
+        pedido = {
             "agent_uuid": getattr(self.db, "agent_id", ""),
             "pending": pending,
             "host": self._host_identity(),
             "confirm_digests": [c["digest"] for c in candidatos],
-        })
+        }
+        if self.heartbeat:
+            pedido["heartbeat"] = self.heartbeat
+        answer = self._post(PATH_SLOT, pedido)
+        # It answered: the heartbeat was delivered and does not go again this cycle.
+        self.heartbeat = None
+        self.ultimo_checkin_ok = True
+        if isinstance(answer.get("settings"), dict):
+            self.ajustes_recebidos = answer.get("settings")
 
-        # Libera localmente SOMENTE o que o servidor afirma ter guardado.
-        # Entregue nao e o mesmo que guardado: a entrega termina na fila de
-        # ingestao, e entre a fila e o disco ha um passo que pode falhar. Apagar
-        # com base no aceite da entrega perderia a captura nas duas pontas.
+        # Frees locally ONLY what the server states it has stored.
+        # Delivered is not the same as stored: delivery ends in the ingestion
+        # queue, and between the queue and the disk there is a step that can fail. Deleting
+        # based on the delivery acknowledgement would lose the capture at both ends.
         guardados = set(answer.get("stored_digests") or [])
         if guardados:
             liberar = [c["id"] for c in candidatos if c["digest"] in guardados]
@@ -303,50 +444,127 @@ class Outbox(object):
                 if n:
                     LOG.info("[OUTBOX] %d capture(s) released locally after the "
                              "server confirmed storage", n)
-        # A MESMA ida e volta ja traz o que o analista pediu. Perguntar por
-        # comandos numa requisicao separada dobraria o trafego e criaria dois
-        # relogios diferentes para a mesma conversa com o servidor.
+        # The SAME round trip already brings what the analyst requested. Asking for
+        # commands in a separate request would double the traffic and create two
+        # different clocks for the same conversation with the server.
         #
-        # ACUMULA, nunca substitui. O servidor entrega cada comando UMA UNICA
-        # vez: qualquer resposta sobrescrita aqui significa um pedido perdido em
-        # silencio, com o painel exibindo "entregue" para algo que nao rodou.
-        # Entrega e check-in fazem esta mesma chamada no mesmo ciclo, entao a
-        # lista so pode ser esvaziada por quem for de fato executa-la.
+        # It ACCUMULATES, never replaces. The server delivers each command ONLY
+        # ONCE: any response overwritten here means a request lost
+        # silently, with the panel showing "delivered" for something that did not run.
+        # Delivery and check-in make this same call in the same cycle, so the
+        # list can only be emptied by whoever will actually run it.
         self.pending_commands.extend(answer.get("commands", []) or [])
         if not answer.get("granted", True):
             return 0, int(answer.get("retry_after", BACKOFF_BASE) or BACKOFF_BASE)
         return int(answer.get("slots", self.batch_size) or self.batch_size), 0
 
+    def garantir_certificado(self, agora=None):
+        """
+        [F-035, F-036] Without a certificate and with daemon.enroll_token_file: registers
+        (CSR with the single-use token, which is deleted from the file after
+        acceptance). With a certificate less than cert_renew_days from expiring: renews,
+        authenticated by the current one. Checks at most once per hour. Never raises.
+        """
+        agora = time.time() if agora is None else agora
+        if (not getattr(self, "client_cert", "") or not getattr(self, "client_key", "")
+                or not self.server_ip):
+            return None
+        if agora - getattr(self, "_certificado_conferido_em", 0.0) < 3600:
+            return None
+        self._certificado_conferido_em = agora
+        from src.core import mtls
+        uuid = str(getattr(self.db, "agent_id", ""))
+        try:
+            if not self._tem_certificado():
+                if not self.enroll_token_file or not os.path.exists(self.enroll_token_file):
+                    return None
+                with open(self.enroll_token_file, "r") as arq:
+                    token = arq.readline().strip()
+                csr, chave = mtls.gerar_pedido(uuid)
+                pedido = urllib.request.Request(
+                    self._base_url() + "/api/v1/enroll",
+                    data=json.dumps({"agent_uuid": uuid, "csr_pem": csr.decode("ascii")}
+                                    ).encode("utf-8"), method="POST")
+                pedido.add_header("Content-Type", "application/json")
+                pedido.add_header("Authorization", "Bearer " + token)
+                with urllib.request.urlopen(pedido, timeout=self.timeout,
+                                            context=self._ssl_context()) as resp:
+                    resposta = json.loads(resp.read().decode("utf-8"))
+                mtls._gravar_privado(self.client_key, chave)
+                mtls._gravar_publico(self.client_cert, resposta["cert_pem"].encode("ascii"))
+                # Single-use token: it does not stay on disk after being used.
+                with open(self.enroll_token_file, "w") as arq:
+                    arq.write("")
+                LOG.info("[MTLS] Agent certificate enrolled (%s)", self.client_cert)
+                return "registrado"
+            with open(self.client_cert, "rb") as arq:
+                atual = arq.read()
+            if mtls.dias_restantes(atual) > self.renew_days:
+                return None
+            csr, chave = mtls.gerar_pedido(uuid)
+            resposta = self._post("/api/v1/cert/renew", {"csr_pem": csr.decode("ascii")})
+            mtls._gravar_privado(self.client_key + ".novo", chave)
+            mtls._gravar_publico(self.client_cert + ".novo", resposta["cert_pem"].encode("ascii"))
+            os.rename(self.client_key + ".novo", self.client_key)
+            os.rename(self.client_cert + ".novo", self.client_cert)
+            LOG.info("[MTLS] Agent certificate renewed")
+            return "trocado"
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409:
+                # [REV-003] The server refuses an unbound token for an agent that
+                # already has a certificate: say so, the generic line said only "Conflict".
+                LOG.error("[MTLS] Enrollment refused: this agent uuid already has an active "
+                          "certificate on the server; reinstalling needs a registration token "
+                          "bound to this uuid")
+            else:
+                LOG.warning("[MTLS] Certificate enrollment or renewal failed: HTTP %s",
+                            exc.code)
+            self._certificado_conferido_em = agora - 3000
+        except Exception as exc:
+            LOG.warning("[MTLS] Certificate enrollment or renewal failed: %s: %s",
+                        type(exc).__name__, str(exc)[:200])
+            self._certificado_conferido_em = agora - 3000
+            return None
+
     def check_in(self):
         """
-        Conversa periodica com o servidor: informa o que ha para entregar e
-        recolhe o que o analista pediu, na MESMA requisicao.
+        Periodic conversation with the server: reports what there is to deliver and
+        collects what the analyst requested, in the SAME request.
 
-        A conversa parte sempre do agente. O host inspecionado nao abre porta
-        nem mantem servico escutando, o que evita acrescentar superficie de
-        ataque justamente na maquina sob investigacao e funciona com agentes
-        atras de NAT ou firewall restritivo.
+        The conversation always starts from the agent. The inspected host opens no port
+        nor keeps a listening service, which avoids adding attack
+        surface precisely on the machine under investigation and works with agents
+        behind NAT or a restrictive firewall.
 
-        Acontece mesmo sem captura pendente: e assim que um agente ocioso
-        continua aparecendo vivo na frota e recebe ordens sem esperar o proximo
-        dado a enviar.
+        It happens even with no pending capture: that is how an idle agent
+        keeps showing alive in the hosts list and receives orders without waiting for the next
+        data to send.
         """
-        if not self.enabled or self._should_wait():
+        self.ultimo_checkin_ok = False
+        self.garantir_certificado()
+        if getattr(self, "_conversou_no_ciclo", False):
+            # The delivery of this cycle already did the round trip (slot, heartbeat,
+            # commands): repeating would read the queue and ask for the slot again,
+            # for nothing (AUD-030).
+            self._conversou_no_ciclo = False
+            self.ultimo_checkin_ok = True
+        elif not self.enabled or self._should_wait():
             return []
-        try:
-            pendentes = len(self.db.get_pending_snapshots(limit=self.batch_size))
-        except Exception:
-            pendentes = 0
-        try:
-            self.request_slot(pendentes)
-            self._register_success()
-        except Exception as exc:
-            LOG.debug("[OUTBOX] Check-in failed: %s", exc)
-            self._register_failure()
+        else:
+            try:
+                pendentes = len(self.db.get_pending_snapshots(limit=self.batch_size))
+            except Exception:
+                pendentes = 0
+            try:
+                self.request_slot(pendentes)
+                self._register_success()
+            except Exception as exc:
+                LOG.debug("[OUTBOX] Check-in failed: %s", exc)
+                self._register_failure(exc)
 
-        # Entrega para quem vai executar e esvazia: como o servidor nao repete um
-        # comando ja entregue, deixa-lo na lista o executaria de novo a cada
-        # ciclo, e nao o remover perderia o pedido.
+        # Delivers to whoever will run it and empties: since the server does not repeat a
+        # command already delivered, leaving it in the list would run it again every
+        # cycle, and not removing it would lose the request.
         recolhidos = self.pending_commands
         self.pending_commands = []
         if recolhidos:
@@ -355,7 +573,7 @@ class Outbox(object):
         return recolhidos
 
     def report_command(self, command_id, ok, result=""):
-        """Devolve ao servidor o desfecho de um comando executado."""
+        """Returns to the server the outcome of a command that ran."""
         if not self.enabled:
             return
         try:
@@ -368,12 +586,15 @@ class Outbox(object):
 
     def deliver_once(self):
         """
-        Executa um ciclo de entrega.
+        Runs one delivery cycle.
 
-        Retorna o numero de capturas confirmadas pelo servidor. Nunca levanta:
-        uma falha de rede nao pode derrubar o laco de coleta do agente, que e a
-        funcao principal.
+        Returns the number of captures confirmed by the server. Never raises:
+        a network failure cannot bring down the agent collection loop, which is the
+        main function.
         """
+        # [F-035] Registration or certificate renewal before the first round trip: with
+        # --once the delivery comes before any check-in.
+        self.garantir_certificado()
         if not self.enabled or self._should_wait():
             return 0
 
@@ -390,11 +611,13 @@ class Outbox(object):
             slots, retry_after = self.request_slot(len(pending))
         except Exception as exc:
             LOG.debug("[OUTBOX] Slot request failed: %s", exc)
-            self._register_failure()
+            self._register_failure(exc)
             return 0
+        # [AUD-030] The next check_in, in the same cycle, reuses this conversation.
+        self._conversou_no_ciclo = True
 
         if slots <= 0:
-            # O servidor pediu para esperar; nao e falha, e controle de fluxo.
+            # The server asked to wait; it is not a failure, it is flow control.
             self._next_attempt = time.time() + retry_after
             LOG.info("[OUTBOX] Server asked to wait %ds before sending", retry_after)
             return 0
@@ -404,28 +627,32 @@ class Outbox(object):
             try:
                 answer = self._post(PATH_INGEST, {
                     "agent_uuid": getattr(self.db, "agent_id", ""),
-                    # Identidade do host EM CLARO: hostname, endereco e sistema
-                    # ficam dentro do payload cifrado, que o servidor so abre
-                    # com a chave do analista. Sem envia-los ao lado, a frota
-                    # lista todo agente como "unknown" e a triagem fica cega.
+                    # Host identity IN CLEAR: hostname, address and system
+                    # are inside the encrypted payload, which the server only opens
+                    # with the analyst key. Without sending them alongside, the hosts list
+                    # lists every agent as "unknown" and triage goes blind.
                     "host": self._host_identity(),
                     "bundle": item.get("data"),
                     "metrics": item.get("metrics") or {},
                     "custody": item.get("custody") or {},
                     "findings_summary": item.get("findings_summary") or {},
-                    # Em claro, ao lado do payload cifrado: o servidor precisa
-                    # saber que TIPO de captura recebeu para aplicar a limpeza
-                    # certa, e nao pode abrir o conteudo para descobrir.
+                    # In clear, next to the encrypted payload: the server needs
+                    # to know which TYPE of capture it received to apply the right
+                    # cleanup, and it cannot open the content to find out.
                     "capture_type": item.get("capture_type") or "full",
+                    # Agent PUBLIC signing key, for the server to
+                    # check the signature of the custody record. The server
+                    # only records it when it does not have a key for this agent yet.
+                    "agent_public_key": self._chave_publica_do_agente(),
                 })
             except Exception as exc:
                 LOG.debug("[OUTBOX] Delivery of snapshot %s failed: %s",
                           item.get("id"), exc)
-                self._register_failure()
+                self._register_failure(exc)
                 break
 
-            # 'duplicate' tambem confirma: o servidor ja tem essa captura, e
-            # reenvia-la para sempre seria pior do que aceitar o reconhecimento.
+            # 'duplicate' also confirms: the server already has that capture, and
+            # resending it forever would be worse than accepting the acknowledgement.
             if answer.get("status") in ("received", "duplicate"):
                 delivered.append(item["id"])
             else:
@@ -434,8 +661,8 @@ class Outbox(object):
                 break
 
         if delivered:
-            # So marca como enviado o que o servidor confirmou: um ack perdido
-            # faz reenviar (o servidor deduplica), o contrario perderia prova.
+            # Only marks as sent what the server confirmed: a lost ack
+            # makes it resend (the server deduplicates), the opposite would lose evidence.
             try:
                 self.db.mark_as_synced(delivered)
                 self._register_success()

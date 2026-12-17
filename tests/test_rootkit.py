@@ -1,26 +1,23 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_rootkit.py
-# DESCRIPTION: Guarda as cinco camadas do coletor de rootkit (C-037).
+# DESCRIPTION: Guards the five layers of the rootkit collector (C-037).
 #
-# WHY:         Este e o coletor cujo caminho POSITIVO nao se prova no host de
-#              quem roda os testes. Provar de verdade que "um modulo escondido e
-#              detectado" exigiria um modulo escondido de verdade rodando no
-#              kernel da maquina de teste -- ou seja, escrever e carregar um
-#              rootkit para rodar `pytest`.
+# WHY: This is the collector whose POSITIVE path cannot be proved on the host running the tests. Proving for real that
+#      "a
+# hidden module is detected" would require an actual hidden module running in the kernel of the test machine, that is,
+# writing and loading a rootkit to run `pytest`.
 #
-#              A saida e a que a D-025 ja previa: caminho SINTETICO. O coletor
-#              foi escrito para ler de um prefixo de caminho, entao aqui se monta
-#              uma arvore /proc + /sys falsa, com a divergencia exata que um
-#              rootkit produz, e se cobra o achado. O que isso prova e a LOGICA
-#              da deteccao; o que ele nao prova e que o /proc real de um host
-#              comprometido tem essa forma -- e para isso existe o modulo
-#              didatico em tools/rootkit_demo/, exercitado pelo chaos_maker.
+# The way out is the one D-025 already foresaw: a SYNTHETIC path. The collector was written to read from a path prefix,
+# so
+# here a fake /proc + /sys tree is built, with the exact divergence a rootkit produces, and the finding is checked. What
+# this proves is the detection LOGIC; what it does not prove is that the /proc of a compromised host has that shape, and
+# for
+# that there is the teaching module in tools/rootkit_demo/, exercised by chaos_maker.
 #
-#              A outra metade do trabalho destes testes e igualmente importante:
-#              um host SAUDAVEL nao pode produzir achado. Detector que grita
-#              sempre deixa de ser lido, e isso e pior do que nao ter detector,
-#              porque cria a impressao de cobertura.
+# The other half of the work of these tests is equally important: a HEALTHY host must not produce a finding. A detector
+# that always shouts stops being read, and that is worse than having no detector, because it creates the impression of
+# coverage.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -47,9 +44,9 @@ def _escreve(caminho, conteudo):
 def _host(tmpdir, proc_modules=None, sysfs=None, kallsyms=None, tainted=0,
           preload=None, btime=BOOT):
     """
-    Monta uma arvore /proc + /sys sintetica.
+    Builds a synthetic /proc + /sys tree.
 
-    PARAMETER sysfs: dict nome -> (initstate, instante_da_carga).
+    PARAMETER sysfs: dict name -> (initstate, load_instant).
     """
     raiz = str(tmpdir)
     _escreve(os.path.join(raiz, "proc", "stat"),
@@ -72,12 +69,13 @@ def _linha_modulo(nome, tamanho=16384):
 
 
 # ------------------------------------------------------------------------------
-# O HOST SAUDAVEL NAO PRODUZ ACHADO
+# THE HEALTHY HOST PRODUCES NO FINDING
 # ------------------------------------------------------------------------------
 def test_host_saudavel_nao_gera_achado_nenhum(tmpdir):
     """
-    A metade mais facil de esquecer. As tres fontes concordam, tudo carregou no
-    boot, sem taint e sem preload: o coletor tem que ficar calado.
+    The half easiest to forget. The three sources agree, everything loaded at boot, without taint and without preload:
+    the
+    collector must stay quiet.
     """
     raiz = _host(
         tmpdir,
@@ -89,16 +87,17 @@ def test_host_saudavel_nao_gera_achado_nenhum(tmpdir):
 
 def test_modulo_embutido_no_kernel_nao_conta_como_divergencia(tmpdir):
     """
-    Regressao contra o detector que grita sempre.
+    Regression against the detector that always shouts.
 
-    /sys/module lista tambem os modulos COMPILADOS DENTRO do kernel, que existem
-    ali so para expor parametros e nunca aparecem em /proc/modules. Sem o filtro
-    por `initstate`, um host saudavel produziria dezenas de "modulos escondidos"
-    e o achado real ficaria enterrado no meio deles.
+    /sys/module also lists the modules BUILT INTO the kernel, which exist there only to expose parameters and never
+    appear in
+    /proc/modules. Without the `initstate` filter, a healthy host would produce dozens of "hidden modules" and the
+    meaningful
+    finding would be buried among them.
     """
     raiz = _host(tmpdir, proc_modules=_linha_modulo("xfs"),
                  sysfs={"xfs": ("live", BOOT + 10)})
-    # kvm sem initstate: embutido, e nao deve virar achado.
+    # kvm without initstate: built in, and must not become a finding.
     _escreve(os.path.join(raiz, "sys", "module", "kvm", "parameters", "nested"),
              "Y\n")
     assert collect_rootkit(raiz, agora=BOOT + 10000) == []
@@ -109,9 +108,9 @@ def test_modulo_embutido_no_kernel_nao_conta_como_divergencia(tmpdir):
 # ------------------------------------------------------------------------------
 def test_modulo_que_sumiu_da_lista_mas_esta_no_sysfs_e_denunciado(tmpdir):
     """
-    O caso classico: o rootkit se remove de /proc/modules (a lista que o
-    administrador ve com lsmod) e esquece, ou nao consegue, remover o objeto
-    correspondente em /sys/module.
+    The classic case: the rootkit removes itself from /proc/modules (the list the administrator sees with lsmod) and
+    forgets,
+    or cannot, remove the matching object in /sys/module.
     """
     raiz = _host(tmpdir, proc_modules=_linha_modulo("xfs"),
                  sysfs={"xfs": ("live", BOOT + 10),
@@ -126,9 +125,9 @@ def test_modulo_que_sumiu_da_lista_mas_esta_no_sysfs_e_denunciado(tmpdir):
 
 def test_simbolo_orfao_no_kallsyms_tambem_denuncia(tmpdir):
     """
-    A segunda via da mesma deteccao, e a que pega o rootkit mais caprichado:
-    ele se remove das DUAS listas de modulos, mas os simbolos dele continuam na
-    tabela do kernel, porque apaga-los quebraria o proprio codigo.
+    The second path of the same detection, and the one that catches the more careful rootkit: it removes itself from
+    BOTH
+    module lists, but its symbols remain in the kernel table, because deleting them would break its own code.
     """
     raiz = _host(
         tmpdir,
@@ -142,9 +141,9 @@ def test_simbolo_orfao_no_kallsyms_tambem_denuncia(tmpdir):
 
 def test_divergencia_traz_encaminhamento_a_bancada(tmpdir):
     """
-    D-028/C-044: no nivel do kernel a ferramenta chega ao limite dela, e e
-    justamente por isso que o encaminhamento tem que estar la. Um achado que
-    conclui "o kernel mente" e nao diz quem resolve deixa o operador parado.
+    D-028/C-044: at the kernel level the tool reaches its limit, and that is exactly why the routing must be there. A
+    finding
+    that concludes "the kernel lies" and does not say who resolves it leaves the operator stuck.
     """
     raiz = _host(tmpdir, proc_modules="",
                  sysfs={"diamorphine": ("live", BOOT + 20)})
@@ -157,10 +156,11 @@ def test_divergencia_traz_encaminhamento_a_bancada(tmpdir):
 
 def test_o_achado_avisa_que_o_proprio_agente_deixa_de_ser_confiavel(tmpdir):
     """
-    Ressalva pericial que nao pode faltar: se o kernel esta comprometido, TODAS
-    as respostas deste host sao suspeitas, inclusive as desta ferramenta, que
-    tambem pergunta ao mesmo kernel. Omitir isso seria a ferramenta se creditar
-    uma confianca que ela nao tem naquele host.
+    A forensic caveat that must not be missing: if the kernel is compromised, ALL the answers of this host are
+    suspect,
+    including the ones of this tool, which also asks the same kernel. Omitting this would have the tool credit itself
+    with a
+    trust it does not have on that host.
     """
     raiz = _host(tmpdir, proc_modules="",
                  sysfs={"rk": ("live", BOOT + 20)})
@@ -170,7 +170,7 @@ def test_o_achado_avisa_que_o_proprio_agente_deixa_de_ser_confiavel(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# S1: CARGA FORA DO BOOT
+# S1: LOAD OUTSIDE BOOT
 # ------------------------------------------------------------------------------
 def test_modulo_carregado_fora_do_boot_aparece(tmpdir):
     raiz = _host(tmpdir,
@@ -186,9 +186,9 @@ def test_modulo_carregado_fora_do_boot_aparece(tmpdir):
 
 def test_carga_dentro_da_folga_de_boot_nao_e_achado(tmpdir):
     """
-    A inicializacao nao termina no segundo zero: udev e systemd seguem
-    carregando modulo depois. Sem a folga, todo host produziria achado a cada
-    boot, que e o mesmo que nao produzir nenhum.
+    Startup does not end at second zero: udev and systemd keep loading modules afterwards. Without the slack, every
+    host would
+    produce a finding at each boot, which is the same as producing none.
     """
     raiz = _host(tmpdir,
                  proc_modules=_linha_modulo("xfs"),
@@ -198,7 +198,7 @@ def test_carga_dentro_da_folga_de_boot_nao_e_achado(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# S3: SEQUESTRO NO ESPACO DE USUARIO
+# S3: HIJACKING IN USER SPACE
 # ------------------------------------------------------------------------------
 def test_ld_so_preload_com_biblioteca_vira_achado(tmpdir):
     raiz = _host(tmpdir, proc_modules=_linha_modulo("xfs"),
@@ -211,7 +211,7 @@ def test_ld_so_preload_com_biblioteca_vira_achado(tmpdir):
 
 
 def test_preload_vazio_ou_so_comentario_nao_acusa_nada(tmpdir):
-    """Arquivo existente e vazio e comum apos limpeza; nao e indicio."""
+    """An existing and empty file is common after cleanup; it is not an indication."""
     raiz = _host(tmpdir, proc_modules="", sysfs={}, preload="# nada aqui\n")
     assert [a for a in collect_rootkit(raiz, agora=BOOT + 10) if a.technique
             == "T1574.006"] == []
@@ -219,9 +219,9 @@ def test_preload_vazio_ou_so_comentario_nao_acusa_nada(tmpdir):
 
 def test_preload_apontando_para_arquivo_inexistente_sobe_a_confianca(tmpdir):
     """
-    Preload apontando para arquivo que nao existe e, na pratica, resto de
-    limpeza malfeita: o fato e verificavel (o arquivo REALMENTE nao esta la),
-    entao o achado vira confirmado em vez de provavel.
+    A preload pointing to a file that does not exist is, in practice, the remains of a sloppy cleanup: the fact is
+    verifiable
+    (the file is IN FACT not there), so the finding becomes confirmed instead of probable.
     """
     raiz = _host(tmpdir, proc_modules="", sysfs={},
                  preload="/tmp/sumiu.so\n")
@@ -232,36 +232,37 @@ def test_preload_apontando_para_arquivo_inexistente_sobe_a_confianca(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# S4: TAINT DO KERNEL
+# S4: KERNEL TAINT
 # ------------------------------------------------------------------------------
 def test_modulo_nao_assinado_tinge_o_kernel_e_vira_achado(tmpdir):
     raiz = _host(tmpdir, proc_modules="", sysfs={}, tainted=(1 << 13))
     achados = [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-               if "tingido" in a.title]
+               if "tainted" in a.title]
     assert len(achados) == 1
     assert achados[0].severity == "High"
 
 
 def test_taint_apenas_proprietario_nao_gera_achado(tmpdir):
     """
-    O bit de driver proprietario sobe em qualquer host com nvidia ou
-    VirtualBox. Trata-lo como indicio faria a ferramenta acusar metade das
-    estacoes de trabalho do mundo.
+    The proprietary driver bit rises on any host with nvidia or VirtualBox. Treating it as an indication would make
+    the tool
+    accuse half the workstations in the world.
     """
     raiz = _host(tmpdir, proc_modules="", sysfs={}, tainted=(1 << 0))
     assert [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-            if "tingido" in a.title] == []
+            if "tainted" in a.title] == []
 
 
 def test_taint_cumulativo_e_declarado_como_tal(tmpdir):
     """
-    O que so esta camada enxerga: um modulo que entrou, fez o que veio fazer e
-    saiu nao aparece em lista de modulos nenhuma, mas o bit de taint fica.
+    What only this layer sees: a module that came in, did what it came to do and left appears in no module list, but
+    the
+    taint bit stays.
     """
     raiz = _host(tmpdir, proc_modules="", sysfs={},
                  tainted=(1 << 12) | (1 << 13))
     achado = [a for a in collect_rootkit(raiz, agora=BOOT + 10)
-              if "tingido" in a.title][0]
+              if "tainted" in a.title][0]
     assert "CUMULATIVO" in achado.description
     assert len(achado.evidence["taint_bits"]) == 2
 
@@ -282,8 +283,9 @@ def test_as_tres_fontes_leem_o_que_deveriam(tmpdir):
 
 def test_fonte_ausente_devolve_vazio_em_vez_de_explodir(tmpdir):
     """
-    Kernel sem /proc/kallsyms legivel (kptr_restrict) e caso real. Tem que
-    reduzir a cobertura, nunca derrubar a captura inteira.
+    A kernel without a readable /proc/kallsyms (kptr_restrict) is a case found in use. It must reduce coverage, never
+    bring
+    the whole capture down.
     """
     raiz = str(tmpdir)
     assert modulos_em_proc(raiz) == {}
@@ -294,22 +296,23 @@ def test_fonte_ausente_devolve_vazio_em_vez_de_explodir(tmpdir):
 
 
 # ------------------------------------------------------------------------------
-# O FALSO POSITIVO QUE APARECEU MEDINDO EM HOST REAL (2026-08-19)
+# THE FALSE POSITIVE THAT APPEARED WHEN MEASURING ON A LAB HOST (2026-08-19)
 # ------------------------------------------------------------------------------
 def test_pseudo_modulos_do_kallsyms_nao_viram_rootkit(tmpdir):
     """
-    O achado mais caro deste coletor, e ele so apareceu rodando no host de
-    verdade: /proc/kallsyms usa a MESMA notacao "[nome]" para anotar simbolos
-    que nao pertencem a modulo nenhum -- trampolins de ftrace e programas eBPF
-    compilados em tempo de execucao.
+    The most expensive finding of this collector, and it only appeared when running on a lab host: /proc/kallsyms uses
+    the
+    SAME "[name]" notation to annotate symbols that belong to no module, ftrace trampolines and eBPF programs compiled
+    at
+    runtime.
 
-    Sem filtro, os dois viravam achado CRITICAL de "modulo escondido" em
-    qualquer host com eBPF ativo. Isso inclui o proprio agente desta ferramenta,
-    que E um programa eBPF: ela acusaria rootkit por causa de si mesma, em toda
-    captura, em todo host.
+    Without a filter, both became a CRITICAL "hidden module" finding on any host with active eBPF. That includes this
+    tool's
+    own agent, which IS an eBPF program: it would accuse a rootkit because of itself, in every capture, on every host.
 
-    Detector que acusa sempre nao e sensivel, e morto: depois do terceiro
-    alarme falso ninguem le o quarto, e o verdadeiro passa junto.
+    A detector that always accuses is not sensitive, it is dead: after the third false alarm nobody reads the fourth,
+    and the
+    true one goes by with it.
     """
     raiz = _host(
         tmpdir,
@@ -324,9 +327,9 @@ def test_pseudo_modulos_do_kallsyms_nao_viram_rootkit(tmpdir):
 
 def test_o_filtro_de_pseudo_modulo_nao_engole_um_modulo_de_verdade(tmpdir):
     """
-    A contrapartida: o filtro nao pode virar desculpa para deixar passar. Um
-    nome que nao esta na lista de pseudo-modulos continua sendo denunciado, e um
-    rootkit que se chamasse "bpf_evil" nao se beneficiaria do prefixo.
+    The counterpart: the filter must not become an excuse to let things through. A name that is not in the
+    pseudo-module list
+    is still reported, and a rootkit called "bpf_evil" would not benefit from the prefix.
     """
     raiz = _host(
         tmpdir,

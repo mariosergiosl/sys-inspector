@@ -1,10 +1,8 @@
 # Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades
 
-> Especificação completa do que o Sys-Inspector cobre, cobre parcialmente, não cobre ou exclui deliberadamente em relação a normas forenses e de resposta a incidentes (RFC 3227, NIST SP 800-86, NIST SP 800-92, NIST SP 800-61 Rev. 3, ISO/IEC 27037/27042/27043, CPP arts. 158-A a 158-F), matrizes de ameaças e controles (MITRE ATT&CK, MITRE D3FEND, NIST SP 800-53 Rev. 5, NIST CSF 2.0, CIS Controls v8.1.2, ISO/IEC 27001:2022, PCI DSS, LGPD) e gestão de vulnerabilidades (CVE, CWE, OVAL, CVSS v3.1/v4.0, EPSS e CISA KEV).
+> Especificação completa do que o Sys-Inspector cobre, cobre parcialmente, não cobre ou exclui deliberadamente em relação a normas forenses e de resposta a incidentes (RFC 3227, NIST SP 800-86, NIST SP 800-92, NIST SP 800-61 Rev. 3, ISO/IEC 27037/27042/27043, CPP arts. 158-A a 158-F), matrizes de ameaças e controles (MITRE ATT&CK, MITRE D3FEND, NIST SP 800-53 Rev. 5, NIST CSF 2.0, CIS Controls v8.1.2, ISO/IEC 27001:2022, PCI DSS, LGPD, GDPR) e gestão de vulnerabilidades (CVE, CWE, OVAL, CVSS v3.1/v4.0, EPSS e CISA KEV).
 
 **Language / Idioma:** [English](../en/standards-compliance.md) | Português
-
-> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
 
 | Campo | Valor |
 | --- | --- |
@@ -126,15 +124,15 @@ A tabela abaixo resume o posicionamento estrutural da versão `2.0.0` em relaç�
 | Norma / Legislação | Requisito ou fase principal | Situação | Referência no código e escopo |
 | --- | --- | --- | --- |
 | **RFC 3227** | Registradores, cache de CPU e dump integral de RAM | **Fora de escopo** | Excluído por [D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar); o agente aponta regiões suspeitas e emite `referral` para análise de bancada. |
-| **RFC 3227** | Tabela de processos, rotas IPv4/IPv6, cache ARP e modo promíscuo | **Coberto** | `src/collectors/process_tree.py`, 37 sondas em `src/probes/base_trace.c` e leitura de `/proc/net/route`, `/proc/net/ipv6_route`, `/proc/net/arp` e `/sys/class/net/*/flags` em `src/collectors/system_inventory.py`. |
+| **RFC 3227** | Tabela de processos, rotas IPv4/IPv6, cache ARP e modo promíscuo | **Coberto** | `src/collectors/process_tree.py`, sondas eBPF em `src/probes/core/base_trace.bpf.c` e leitura de `/proc/net/route`, `/proc/net/ipv6_route`, `/proc/net/arp` e `/sys/class/net/*/flags` em `src/collectors/system_inventory.py`. |
 | **RFC 3227** | Sistemas de arquivos temporários e disco | **Parcial** | Detecta execução em `/tmp`, `/dev/shm`, `/var/tmp` e `/run/shm`; aquisição dirigida coleta hash, metadados, recorte de `4 KiB` e cópia até `256 KiB` (`src/core/acquisition.py`). Imagem de disco é fora de escopo. |
 | **RFC 3227** | Registro remoto, topologia e desvio de relógio | **Coberto** (desvio **Parcial** sem `chronyc`) | Entrega HTTPS (`src/core/outbox.py`, [D-033](decisoes-de-arquitetura.md#11-d-033-https-como-transporte-único-sem-caminho-em-texto-claro)); `get_net_info()`/`get_hw_info()`; `src/core/clock.py` via `chronyc tracking` ([D-019](decisoes-de-arquitetura.md#4-d-019-tempo-comparável-é-requisito-pericial)). |
-| **NIST SP 800-86** | Coleta e Exame (normalização e triagem) | **Coberto** | 37 sondas eBPF + modos `captura`/`hibrido`/`continuo` (`src/core/vigilancia.py`) + coletores estáticos + entidade `Finding` normalizada (`src/core/findings.py`, [D-022](decisoes-de-arquitetura.md#6-d-022-contrato-de-resposta-do-achado-como-eixo-do-produto)). |
+| **NIST SP 800-86** | Coleta e Exame (normalização e triagem) | **Coberto** | Sondas eBPF + modos `captura`/`hibrido`/`continuo` (`src/core/vigilancia.py`) + coletores estáticos + entidade `Finding` normalizada (`src/core/findings.py`, [D-022](decisoes-de-arquitetura.md#6-d-022-contrato-de-resposta-do-achado-como-eixo-do-produto)). |
 | **NIST SP 800-86** | Análise (correlação) e Apresentação | **Parcial** | `src/core/correlation.py` correlaciona achados com runtime, campanhas entre hosts e cadeias ATT&CK; linha do tempo em `src/core/events.py` e relatório HTML autônomo (`src/exporters/html_report.py`). Sem bitemporalidade completa nem exportação PDF/Markdown nativa no painel. |
 | **NIST SP 800-92** | Centralização, proteção contra adulteração e retenção | **Coberto** (log contínuo **Parcial**) | Store-and-forward HTTPS, cifra híbrida `AES-256-GCM` + `RSA-4096-OAEP`, assinatura `RSA-3072-PSS` e retenção por lápide `TOMBSTONE` (`src/core/retention.py`). Unidade primária é a captura periódica, não fluxo contínuo de log. |
 | **NIST SP 800-61 Rev. 3** | Detecção, análise/triagem e preservação de evidências | **Coberto** | O agente e o servidor alimentam detecção contínua (`hibrido`/`continuo`), escalada automática por gatilho (`vigilancia.py`), triagem por severidade e preservação criptográfica de evidências (`custody.py`). |
 | **NIST SP 800-61 Rev. 3** | Contenção, erradicação e recuperação | **Fora de escopo** | Por decisão arquitetural ([D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)), bloqueio, encerramento de processos e recuperação permanecem sob decisão humana, apoiados pelo bloco `referral` e pelas contramedidas D3FEND. |
-| **ISO/IEC 27037 / 27042 / 27043** | Identificação, integridade, continuidade de identidade e reprodutibilidade | **Coberto** | UUID persistente, FQDNs/IPs, `hash_scope` explícito (`full`/`excerpt`/`prefix`), cadeia `previous_digest`, `agent_key_fingerprint`, `identity_event` (`existing`/`migrated`/`created`), dois tempos por fato (bitemporalidade), `collector_version` e `collector_outcome`. |
+| **ISO/IEC 27037 / 27042 / 27043** | Identificação, integridade, continuidade de identidade e reprodutibilidade | **Coberto** | UUID persistente, FQDNs/IPs, `hash_scope` explícito (`full`/`excerpt`/`prefix`), cadeia `previous_digest`, `agent_key_fingerprint`, `agent_key_event` (`existing`/`migrated`/`created`), dois tempos por fato (bitemporalidade), `collector_version` e `collector_outcome`. |
 | **CPP arts. 158-A a 158-F** | História cronológica do vestígio, acondicionamento e registro de acesso | **Coberto** (carimbo externo RFC 3161 **Coberto, opcional**) | História cronológica e integridade sustentadas por `custody.py`, assinatura verificada no servidor (`chaves_agentes.py`), `retention.py` (`TOMBSTONE`), `acquisition.py` (`copy_sha256`), registro nominal de acessos encadeado por `SHA-256` (`src/core/acessos.py`, `art. 158-E, § 3º`) e carimbo de tempo externo RFC 3161 opcional (`src/core/carimbo_tempo.py`, `custody.tsa`, verificável offline com `openssl ts -verify`). |
 
 ### 2.3 Análise prática das lacunas forenses (o que se perde e por que não cobre)
@@ -225,11 +223,11 @@ Como o Sys-Inspector é um sensor de host Linux, toda atividade fora do escopo d
 
 A terceira camada (`src/core/controls.py`) responde à pergunta operacional do analista e da equipe de governança: *dado que a captura observou uma técnica ATT&CK, quais contramedidas técnicas e quais controles normativos correspondem a ela?*
 
-Por decisão de projeto, o Sys-Inspector utiliza **exclusivamente mapeamentos oficiais publicados pelos mantenedores de cada base** (sem tabelas autorais inventadas), baixados sob demanda ou importados offline para `<estado_dir>/controles/`. A Figura 3 apresenta o grafo exato dos caminhos diretos, do caminho indireto via NIST OLIR e do bloco independente da LGPD.
+Por decisão de projeto, o Sys-Inspector utiliza **exclusivamente mapeamentos oficiais publicados pelos mantenedores de cada base** (sem tabelas autorais inventadas), baixados sob demanda ou importados offline para `<estado_dir>/controles/`. A Figura 3 apresenta o grafo exato dos caminhos diretos, do caminho indireto via NIST OLIR e dos blocos independentes da LGPD e do GDPR.
 
 ![Grafo de Cruzamento de Controles](../assets/diagrams/pt-BR/17_vis_grafo_cruzamento_controles.svg)
 
-*Figura 3: Caminhos diretos (MITRE D3FEND, CTID NIST SP 800-53r5 e CTID CIS v8.1.2), caminho indireto via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022 e PCI DSS) e bloco próprio da LGPD em `src/core/controls.py`.*
+*Figura 3: Caminhos diretos (MITRE D3FEND, CTID NIST SP 800-53r5 e CTID CIS v8.1.2), caminho indireto via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022 e PCI DSS) e blocos próprios da LGPD e do GDPR em `src/core/controls.py`.*
 
 ### 4.1 Mapeamentos diretos, fallback para técnica-mãe e os 4 estados explícitos
 
@@ -288,12 +286,13 @@ Para evitar que equipes de GRC superestimem o alcance de uma ferramenta de colet
 | **ISO/IEC 27001:2022** | Indireto (`800-53` -> OLIR) | Controles tecnológicos do Anexo A ligados a monitoramento, malware, vulnerabilidades, configuração e logs (`A.8.*`). | Cláusulas de sistema de gestão (4 a 10) e controles organizacionais, de pessoas e físicos (`A.5`, `A.6`, `A.7`). |
 | **PCI DSS** | Indireto (`800-53` -> OLIR) | Apoio técnico a integridade de arquivos, vulnerabilidades, contas locais e monitoramento em hosts Linux (`Req. 2, 5, 6, 7, 8, 10, 11`). | Segmentação de rede de dados de cartão (`Req. 1`), proteção de dados armazenados do titular (`Req. 3`), segurança física (`Req. 9`) e políticas (`Req. 12`). |
 | **LGPD (Lei 13.709/2018)** | Bloco próprio (sem ATT&CK) | Medidas técnicas de segurança (`art. 46`, `art. 49`) e insumos técnicos de risco e mitigação para comunicação de incidente (`art. 48`). | Bases legais de tratamento, direitos do titular, nomeação de DPO e comunicação formal à ANPD. |
+| **GDPR (Regulamento (UE) 2016/679)** | Bloco próprio (sem ATT&CK) | Medidas técnicas de segurança (`art. 32`) e insumos técnicos de incidente (`art. 33`, `art. 34`). | Bases legais, governança do DPO, DPIAs e comunicação formal à autoridade de controle. |
 
 Além dos domínios fora de escopo, três limitações estruturais do mecanismo de cruzamento devem ser consideradas pelo auditor:
 
 - **O que se perde no mapeamento indireto via NIST OLIR:** a normalização `controle_80053()` colapsa aprimoramentos específicos para o controle-base (`AC-02(01)` e `AC-02(04)` viram ambos `AC-2`), perdendo granularidade de subcontrole. Além disso, controles de ISO/IEC 27001:2022 ou PCI DSS que não possuam ponte via `SP 800-53` na planilha do NIST ficam fora do cruzamento, e controles amplos do `800-53` podem gerar **super-associação** (trazendo subcategorias CSF 2.0 que apenas tangenciam o achado), exigindo curadoria humana antes de constarem em relatórios de auditoria.
 - **O que se perde no fallback para técnica-mãe (`*_pela_mae = True`):** quando uma sub-técnica (`T1053.003` Cron) não existe na base externa e o código consulta a técnica-mãe (`T1053` Scheduled Task/Job), as contramedidas retornadas são válidas para a família, mas mais genéricas que o vetor observado no host. Por isso a interface destaca explicitamente quando a associação veio pela técnica-mãe.
-- **Por que o projeto usa apenas mapeamentos oficiais:** manter tabelas manuais próprias para centenas de controles de 6 frameworks geraria deriva silenciosa a cada revisão normativa e induziria falsa segurança jurídica. O único bloco próprio mantido no código é o da LGPD, claramente marcado como `"propria": True`.
+- **Por que o projeto usa apenas mapeamentos oficiais:** manter tabelas manuais próprias para centenas de controles de 6 frameworks geraria deriva silenciosa a cada revisão normativa e induziria falsa segurança jurídica. Os únicos blocos próprios mantidos no código são os da LGPD e do GDPR, claramente marcados como `"propria": True`.
 
 ### 4.5 Separação entre evidência técnica automática, infraestrutura externa e controle organizacional
 
@@ -307,7 +306,7 @@ Nenhuma ferramenta instalada em servidores comprova conformidade normativa sozin
 | --- | --- | --- | --- |
 | **1. Evidência técnica automática de host** | Sys-Inspector (`agent` + `server`) | Processos em execução, módulos de kernel, persistência (`systemd`/`cron`/`PAM`), postura `sysctl`, auditoria XCCDF/ARF sob demanda (`scap`), inventário RPM/`dpkg` + OVAL/EPSS/KEV, selo de custódia `SHA-256`/`RSA-PSS` e trilha nominal de acesso (`acessos.py`). | Entregue nativamente em cada captura e no servidor, com estado explícito de cada coletor e medição automática dos 8 requisitos de `standards.py`. |
 | **2. Evidência técnica de infraestrutura externa** | Equipes de Rede, SecOps, IAM e Backup | Logs de firewall e WAF, telemetria NDR, carimbo TSA (RFC 3161), logs de PKI externa e testes de restauração de backup. | Fora do Sys-Inspector; complementa as lacunas de rede, carimbo de tempo por terceira parte (RFC 3161) e recuperação (`CSF 2.0 RC`). |
-| **3. Controles organizacionais e governança** | GRC, Jurídico, DPO, Gestores e Peritos | Políticas de segurança, matriz de risco de negócio, gestão formal de mudanças, treinamento de equipes, comunicação oficial à ANPD (`LGPD art. 48`) e elaboração de relatório pericial. | O Sys-Inspector fornece apenas os insumos técnicos (evidências, cadeias ATT&CK e controles relacionados); a decisão e a assinatura são sempre humanas. |
+| **3. Controles organizacionais e governança** | GRC, Jurídico, DPO, Gestores e Peritos | Políticas de segurança, matriz de risco de negócio, gestão formal de mudanças, treinamento de equipes, comunicação oficial à ANPD e às autoridades de controle (`LGPD art. 48`, `GDPR art. 33`) e elaboração de relatório pericial. | O Sys-Inspector fornece apenas os insumos técnicos (evidências, cadeias ATT&CK e controles relacionados); a decisão e a assinatura são sempre humanas. |
 
 ### 4.6 Auditoria de configuração OpenSCAP e ARF (`src/core/scap.py`)
 

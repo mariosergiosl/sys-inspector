@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_snapshot_diff.py
-# DESCRIPTION: Comparacao entre duas capturas do mesmo host.
+# DESCRIPTION: Comparison between two captures of the same host.
 #
-#              Uma captura responde "como o host esta"; a investigacao pergunta
-#              "o que mudou". Num host com centenas de processos essa diferenca
-#              e invisivel a olho nu, e e nela que aparece o processo plantado
-#              entre uma coleta e a seguinte.
+# A capture answers "how the host is"; the investigation asks "what changed". On a host with hundreds of processes that
+# difference is invisible to the naked eye, and it is there that the process planted between one collection and the next
+# appears.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -15,9 +14,9 @@ from src.core.snapshot_diff import diff_snapshots, has_changes
 
 
 def _proc(pid, name="bash", cmdline=None, start=100, **extra):
-    # Os nomes seguem ProcessNode: a linha de comando e `cmd` e o risco e
-    # `anomaly_score`. Usar nomes inventados aqui deixaria o teste passar
-    # enquanto a tela real ficaria vazia, que foi o que aconteceu em campo.
+    # The names follow ProcessNode: the command line is `cmd` and the risk is `anomaly_score`. Using invented names here
+    # would
+    # let the test pass while the actual screen stayed empty, which is what happened on deployed hosts.
     base = {"pid": pid, "ppid": 1, "cmd": cmdline or name,
             "start_time": start, "uid": 0, "exe_path": "/bin/" + name,
             "username": "root", "anomaly_score": 0}
@@ -34,7 +33,7 @@ def _captura(procs, findings=None):
 # PROCESSOS
 # ------------------------------------------------------------------------------
 def test_new_process_is_reported():
-    """O processo que nao existia antes e o que a investigacao procura."""
+    """The process that did not exist before is what the investigation looks for."""
     antes = _captura([_proc(1, "systemd")])
     depois = _captura([_proc(1, "systemd"), _proc(42, "miner")])
 
@@ -45,8 +44,8 @@ def test_new_process_is_reported():
 
 def test_process_that_vanished_is_reported():
     """
-    Um processo que sumiu importa tanto quanto um que surgiu: pode ser o
-    artefato que se apagou depois de agir.
+    A process that vanished matters as much as one that appeared: it may be the artifact that deleted itself after
+    acting.
     """
     antes = _captura([_proc(1, "systemd"), _proc(42, "miner")])
     depois = _captura([_proc(1, "systemd")])
@@ -56,7 +55,7 @@ def test_process_that_vanished_is_reported():
 
 
 def test_unchanged_process_is_not_noise():
-    """Repetir o que nao mudou afogaria o que mudou."""
+    """Repeating what did not change would drown what changed."""
     antes = _captura([_proc(1, "systemd")])
     depois = _captura([_proc(1, "systemd")])
 
@@ -69,8 +68,9 @@ def test_unchanged_process_is_not_noise():
 
 def test_pid_reuse_is_not_read_as_continuity():
     """
-    O kernel reaproveita PID. Tratar o mesmo numero como o mesmo processo
-    esconderia justamente a troca: um programa saiu e outro entrou no lugar.
+    The kernel reuses PIDs. Treating the same number as the same process would hide exactly the swap: one program left
+    and
+    another came in its place.
     """
     antes = _captura([_proc(500, "nginx", start=100)])
     depois = _captura([_proc(500, "nc", start=999)])
@@ -83,8 +83,9 @@ def test_pid_reuse_is_not_read_as_continuity():
 
 def test_changed_binary_of_a_living_process_is_flagged():
     """
-    Mesmo processo, executavel diferente: e um sinal forte e passaria batido se
-    so se comparasse quem entrou e quem saiu.
+    Same process, different executable: it is a strong signal and would go unnoticed if only who came in and who left
+    were
+    compared.
     """
     antes = _captura([_proc(7, "sshd", exe_path="/usr/sbin/sshd")])
     depois = _captura([_proc(7, "sshd", exe_path="/tmp/sshd")])
@@ -97,8 +98,9 @@ def test_changed_binary_of_a_living_process_is_flagged():
 
 def test_volatile_metrics_do_not_count_as_change():
     """
-    CPU e memoria oscilam a cada ciclo. Se contassem como mudanca, todo processo
-    vivo apareceria na lista e o painel perderia a serventia.
+    CPU and memory oscillate every cycle. If they counted as a change, every live process would appear in the list and
+    the
+    panel would lose its use.
     """
     antes = _captura([_proc(7, "sshd", cpu_usage_pct=1.0, rss=100)])
     depois = _captura([_proc(7, "sshd", cpu_usage_pct=90.0, rss=900)])
@@ -107,7 +109,7 @@ def test_volatile_metrics_do_not_count_as_change():
 
 
 def test_riskiest_new_process_comes_first():
-    """Quem abre a tela precisa ver primeiro o que merece atencao."""
+    """Whoever opens the screen must first see what deserves attention."""
     antes = _captura([])
     depois = _captura([_proc(10, "calc", anomaly_score=1),
                        _proc(11, "backdoor", anomaly_score=90)])
@@ -130,8 +132,9 @@ def test_new_finding_is_reported():
 
 def test_finding_that_disappeared_is_reported_as_gone():
     """
-    Um achado que sumiu nao equivale a problema resolvido: o artefato pode ter
-    sido apagado para encobrir rastro. O painel relata o fato, sem concluir.
+    A finding that vanished is not the same as a solved problem: the artifact may have been deleted to cover tracks.
+    The
+    panel reports the fact, without concluding.
     """
     antes = _captura([], findings=[{"fingerprint": "a", "title": "persistencia"}])
     depois = _captura([], findings=[])
@@ -141,10 +144,7 @@ def test_finding_that_disappeared_is_reported_as_gone():
 
 
 def test_finding_identity_survives_a_reworded_description():
-    """
-    A impressao digital e o campo estavel. Comparar pelo texto faria qualquer
-    ajuste de redacao virar um achado novo.
-    """
+    """The fingerprint is the stable field. Comparing by text would make any wording adjustment become a new finding."""
     antes = _captura([], findings=[{"fingerprint": "a", "title": "texto antigo"}])
     depois = _captura([], findings=[{"fingerprint": "a", "title": "texto novo"}])
 
@@ -157,7 +157,7 @@ def test_finding_identity_survives_a_reworded_description():
 # ROBUSTEZ
 # ------------------------------------------------------------------------------
 def test_empty_snapshots_do_not_break():
-    """Captura vazia ou corrompida nao pode derrubar a tela de comparacao."""
+    """An empty or corrupted capture must not bring the comparison screen down."""
     r = diff_snapshots({}, {})
     assert r["summary"]["appeared"] == 0
     assert not has_changes(r)
@@ -191,18 +191,18 @@ def test_server_exposes_history_and_diff(codigo):
 
 def test_comparison_runs_on_the_server(codigo):
     """
-    O laudo completo passa de 10MB. Mandar duas capturas para o navegador
-    comparar inviabilizaria a tela justamente nos hosts mais movimentados, que
-    sao os que mais interessam.
+    The complete report exceeds 10MB. Sending two captures to the browser to compare would make the screen unusable
+    exactly
+    on the busiest hosts, which are the ones that matter most.
     """
     assert "diff_snapshots" in codigo
 
 
 def test_diff_output_is_escaped(codigo):
     """
-    A linha de comando vem do host inspecionado, que pode estar comprometido.
-    Sem escapar, um processo com nome malicioso injetaria HTML na tela de quem
-    esta investigando justamente aquele host.
+    The command line comes from the inspected host, which may be compromised. Without escaping, a process with a
+    malicious
+    name would inject HTML into the screen of whoever is investigating exactly that host.
     """
     bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
     assert "_esc(p.get(\"cmd\")" in bloco
@@ -211,9 +211,9 @@ def test_diff_output_is_escaped(codigo):
 
 def test_diff_reads_the_real_field_names():
     """
-    Ler um campo que nao existe devolve vazio em silencio. Foi o que derrubou a
-    primeira versao da tela: a comparacao funcionava, mas cada linha mostrava so
-    o numero do PID, sem dizer de que processo se tratava.
+    Reading a field that does not exist silently returns empty. That is what brought down the first version of the
+    screen:
+    the comparison worked, but each row showed only the PID number, without saying which process it was.
     """
     from src.collectors.process_tree import ProcessNode
     from src.core.snapshot_diff import _resumo
@@ -228,9 +228,9 @@ def test_diff_reads_the_real_field_names():
 
 def test_every_section_is_shown_even_when_empty(codigo):
     """
-    Omitir a secao vazia deixava o analista sem saber se nada desapareceu ou se
-    a tela nem trata desaparecimento. Numa ferramenta forense, "verifiquei e nao
-    ha" e uma resposta diferente de silencio.
+    Omitting the empty section left the analyst not knowing whether nothing disappeared or the screen does not even
+    handle
+    disappearance. In a forensic tool, "checked and there is none" is a different answer from silence.
     """
     bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
     assert "Nenhum." in bloco
@@ -239,8 +239,7 @@ def test_every_section_is_shown_even_when_empty(codigo):
 
 def test_diff_shows_when_each_capture_was_taken(codigo):
     """
-    "#467 para #469" nao diz nada sobre o intervalo, e o intervalo e o que da
-    sentido a diferenca observada.
+    "#467 to #469" says nothing about the interval, and the interval is what gives meaning to the observed difference.
     """
     bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
     assert "_fmt_ts(ts_a)" in bloco
@@ -251,6 +250,7 @@ def test_history_is_reachable_from_the_fleet(codigo):
 
 
 def test_diff_requires_both_captures(codigo):
-    """Sem os dois lados nao ha comparacao; responder 400 evita tela quebrada."""
+    """Without both sides there is no comparison; answering 400 avoids a broken screen."""
     bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
-    assert "status=400" in bloco
+    # Revised on 2026-11-24 (F-063): the 400 comes out as an error page.
+    assert "self._responde_erro(400" in bloco

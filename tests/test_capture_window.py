@@ -1,19 +1,16 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_capture_window.py
-# DESCRIPTION: Cada captura descreve a janela dela, nao a soma do que ja passou.
+# DESCRIPTION: Each capture describes its own window, not the sum of what already happened.
 #
-#              Observado em campo: um agente rodando havia horas produzia
-#              capturas em que NENHUM processo desaparecia e a contagem so
-#              crescia (614 -> 615 -> ...). O motor e reaproveitado entre ciclos
-#              para nao recompilar os probes, mas a arvore que ele carrega nunca
-#              era esvaziada, e cada ciclo apenas ACRESCENTAVA ao que ja estava
-#              la.
+# Observed on a deployed agent: an agent running for hours produced captures in which NO process disappeared and the
+# count
+# only grew (614 -> 615 -> ...). The engine is reused across cycles so as not to recompile the probes, but the tree it
+# carries was never emptied, and each cycle only ADDED to what was already there.
 #
-#              O prejuizo e antes de tudo forense: o laudo afirmava que um
-#              processo existia quando ele terminara horas antes, e a comparacao
-#              entre capturas jamais acusava desaparecimento, escondendo
-#              exatamente o artefato que se apaga depois de agir.
+# The damage is forensic above all: the report claimed a process existed when it had ended hours before, and the
+# comparison between captures never reported a disappearance, hiding exactly the artifact that deletes itself after
+# acting.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -41,8 +38,9 @@ def test_reset_empties_the_tree():
 
 def test_a_process_that_ended_does_not_survive_into_the_next_capture():
     """
-    O caso que motivou a correcao: sem limpar, o processo morto reaparecia em
-    todas as capturas seguintes como se ainda estivesse vivo.
+    The case that motivated the fix: without clearing, the dead process reappeared in every following capture as if it
+    were
+    still alive.
     """
     arvore = _arvore_com([10, 11])
     arvore.reset()
@@ -53,9 +51,8 @@ def test_a_process_that_ended_does_not_survive_into_the_next_capture():
 
 def test_reset_clears_the_incremental_counters():
     """
-    Contadores que comparam com a leitura anterior nao podem atravessar a
-    fronteira da captura: o delta ficaria calculado contra uma janela que nao
-    existe mais.
+    Counters that compare with the previous reading must not cross the capture boundary: the delta would be computed
+    against a window that no longer exists.
     """
     arvore = _arvore_com([10])
     arvore.prev_udp_out = 500
@@ -68,8 +65,8 @@ def test_reset_clears_the_incremental_counters():
 
 def test_boot_time_survives_the_reset():
     """
-    O momento de boot descreve o HOST, nao a captura. Recalcula-lo a cada ciclo
-    so introduziria imprecisao nos horarios absolutos do laudo.
+    The boot time describes the HOST, not the capture. Recomputing it every cycle would only add imprecision to the
+    absolute times of the report.
     """
     arvore = _arvore_com([10])
     antes = arvore.boot_time
@@ -80,11 +77,11 @@ def test_boot_time_survives_the_reset():
 
 def test_daemon_resets_before_every_capture():
     """
-    Um metodo de limpeza que ninguem chama nao corrige nada. Este teste existe
-    porque o defeito original era exatamente a ausencia da chamada.
+    A cleanup method nobody calls fixes nothing. This test exists because the original defect was exactly the missing
+    call.
     """
     fonte = io.open(os.path.join("src", "controllers", "daemon_controller.py"),
                     encoding="utf-8").read()
-    bloco = fonte.split("def collect_and_store")[1][:1200]
+    bloco = fonte.split("def collect_and_store")[1][:2000]
     assert "engine.tree.reset()" in bloco
     assert bloco.index("engine.tree.reset()") < bloco.index("engine.start()")

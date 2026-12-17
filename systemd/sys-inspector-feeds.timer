@@ -1,0 +1,25 @@
+# ==============================================================================
+# FILE: systemd/sys-inspector-feeds.timer
+# USAGE: systemctl enable --now sys-inspector-feeds.timer
+# DESCRIPTION: Daily update of the server databases. Enabled by the server
+#              package on a fresh install: the server reaches the internet
+#              once a day (the OVAL publishers of the hosts, epss.cyentia.com,
+#              cisa.gov, raw.githubusercontent.com, csrc.nist.gov,
+#              d3fend.mitre.org). Air-gapped servers disable it with
+#              "systemctl disable --now sys-inspector-feeds.timer" and import
+#              the files offline.
+# OPTIONS: None
+# AUTHOR: Mario Luz
+# ==============================================================================
+
+[Unit]
+Description=Daily Sys-Inspector server databases update
+Documentation=https://github.com/mariosergiosl/sys-inspector
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

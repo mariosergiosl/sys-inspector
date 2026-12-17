@@ -2,10 +2,11 @@
 # ==============================================================================
 # FILE: scripts/install_deps.sh
 # USAGE: sudo ./scripts/install_deps.sh
-# DESCRIPTION: Installs system-level dependencies for eBPF (BCC) and Web UI.
+# DESCRIPTION: Installs system-level dependencies for eBPF (CO-RE with libbpf, BCC as
+#              fallback) and for the server (Werkzeug).
 #              Targets openSUSE Leap 15.6 / SLES 15/16.
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: 1.4.1
+# VERSION: 2.0.0
 # ==============================================================================
 
 set -euo pipefail
@@ -23,11 +24,13 @@ install_packages() {
     zypper refresh
 
     log_info "Installing toolchain and core libraries..."
-    # Standard build tools + eBPF/BCC + Flask/Crypto/YAML for the new architecture
+    # Build tools + eBPF (libbpf for CO-RE; BCC and headers for kernels without BTF)
+    # + Werkzeug/Crypto/YAML. Flask left the project: the server uses Werkzeug.
     local PACKAGES=(
         "git" "clang" "llvm" "make" "gcc" "python3" "python3-pip" "python3-devel"
+        "libbpf1" "binutils"
         "python3-bcc" "bcc-tools" "kernel-devel" "kernel-default-devel"
-        "python3-Flask" "python3-cryptography" "python3-PyYAML"
+        "python3-Werkzeug" "python3-cryptography" "python3-PyYAML"
     )
 
     zypper install --no-confirm "${PACKAGES[@]}"

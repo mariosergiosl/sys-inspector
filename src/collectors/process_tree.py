@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/process_tree.py
 # DESCRIPTION: Manages the process tree data structure.
@@ -8,7 +9,7 @@
 #              UPDATED v0.70:
 #              - FEAT: Added 'Duration' (Uptime - Starttime) calculation.
 #              - FEAT: Added 'Started ON' absolute timestamp.
-#              - FEAT: Horizontal EDR Detection (Wchan check) -> Badge 🧊
+#              - FEAT: Horizontal EDR Detection (Wchan check) -> EDR-WAIT badge
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -17,6 +18,7 @@ import os
 import pwd
 import grp
 import hashlib
+import stat
 import glob
 import re
 import time
@@ -38,12 +40,15 @@ SCORE_INSPECTOR = 16
 SCORE_GPU = 32
 SCORE_NET_ISSUE = 64
 SCORE_ZOMBIE = 128
+# fanotify classes that make the kernel wait for the inspector decision
+# (FAN_CLASS_CONTENT | FAN_CLASS_PRE_CONTENT, uapi/linux/fanotify.h).
+FAN_CLASSES_QUE_BLOQUEIAM = 0x4 | 0x8
 SCORE_IMMUTABLE = 256
 
-# [F-201] Sinais das 18 sondas eBPF novas de 2026-08-17. Duas delas (conexao
-# IPv6 e fim de processo) nao entram aqui: sao dado de renderizacao, nao
-# indicio de nada por si so, e cada uma ja tem seu proprio lugar no laudo
-# (lista de conexoes existente, e status de saida do processo).
+# [F-201] Signals of the 18 new eBPF probes of 2026-08-17. Two of them (IPv6
+# connection and process exit) do not go here: they are rendering data, not
+# an indication of anything by themselves, and each one already has its own place in the report
+# (existing connection list, and process exit status).
 SCORE_CRED_CHANGE = 512
 SCORE_KMOD_LOAD = 1024
 SCORE_NEW_LISTENER = 2048
@@ -58,47 +63,54 @@ SCORE_NS_CHANGE = 524288
 SCORE_KEXEC_LOAD = 1048576
 SCORE_DNS_QUERY = 2097152
 
-# [Lote 2] Sinais das sondas de 2026-08-19. SNI completa o "com quem" onde o DNS
-# nao alcanca (cache, IP fixo, DoH); mount e pivot_root completam setns/unshare
-# na fuga de conteiner, que e o passo seguinte a troca de namespace.
+# [Lote 2] Signals of the probes of 2026-08-19. SNI completes the "with whom" where DNS
+# does not reach (cache, fixed IP, DoH); mount and pivot_root complete setns/unshare
+# in a container escape, which is the step after the namespace switch.
 SCORE_TLS_SNI = 4194304
 SCORE_MOUNT_OP = 8388608
 SCORE_PIVOT_ROOT = 16777216
+SCORE_TIME_CHANGE = 33554432
+SCORE_FILE_TRUNCATED = 67108864
+SCORE_SPECIAL_FILE = 134217728
+# [F-436] Probes of 2026-12-01, identical in both engines.
+SCORE_EXECVEAT = 268435456
+SCORE_SETID_BIT = 536870912
+SCORE_KERNEL_PRIMITIVE = 1073741824
 
-# Diretorios de onde um binario legitimo normalmente NAO e executado.
+# Folders from which a legitimate binary is normally NOT executed.
 UNSAFE_EXEC_PREFIXES = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/shm/")
 
-# [FIX] Quais badges "sobem" da subarvore para o processo pai (o ancestral
-# mostra o pior sinal de qualquer descendente, nao so o proprio). Existia
-# aqui uma TERCEIRA lista de tags escrita a mao (a primeira e o tag_map do
-# badge, a segunda era a barra de filtro, ja unificadas em src/core/badges.py
-# nesta mesma sessao) e ela nunca foi atualizada: DELETED e IMMUTABLE ja
-# ficavam de fora antes do F-201, e os 13 sinais novos do F-201 repetiam o
-# mesmo erro. O efeito e visivel na raiz da arvore (PID 1): o score maximo da
-# subarvore aparecia corretamente (nao depende desta lista), mas o BADGE que
-# explica aquele score sumia, porque "sobe o numero, nao sobe o icone que o
-# nomeia" e exatamente o tipo de perda silenciosa que a D-028 probe.
-# NET ERR, NEW, WARN e o icone solto de EDR-WAIT (🧊) nao sao chaves de
-# TAG_MAP (tem renderizacao propria em _render_badges), e por isso entram
-# aqui a parte.
+# Which badges "rise" from the subtree to the parent process (the ancestor
+# shows the worst signal of any descendant, not only its own). There used to be
+# a THIRD hand-written tag list here (the first is the badge tag_map, the
+# second was the filter bar, both unified in src/core/badges.py
+# in the same session) and it was never updated: DELETED and IMMUTABLE were
+# already left out before F-201, and the 13 new F-201 signals repeated the
+# same mistake. The effect is visible at the tree root (PID 1): the maximum score of the
+# subtree showed correctly (it does not depend on this list), but the BADGE that
+# explains that score vanished, because "the number rises, the icon that
+# names it does not" is exactly the kind of silent loss D-028 forbids.
+# NET ERR, NEW, WARN and the loose EDR-WAIT icon are not keys of
+# TAG_MAP (they have their own rendering in _render_badges), and so they come
+# in here separately.
 TAGS_QUE_SOBEM_NA_ARVORE = frozenset(badges_reg.TAG_MAP.keys()) | {
     "NET ERR", "NEW", "WARN", "🧊"}
 
 
 def unsafe_path_in_cmdline(cmdline):
     """
-    Procura um caminho de execucao suspeito em QUALQUER argumento da linha de
-    comando, devolvendo o primeiro encontrado.
+    Looks for a suspicious execution path in ANY argument of the command
+    line, returning the first one found.
 
-    Olhar so para o inicio da linha, ou so para /proc/PID/exe, deixa passar a
-    evasao mais simples que existe: executar o payload por um interpretador.
-    Em "/bin/bash /dev/shm/miner.sh" o executavel e o bash e a linha comeca com
-    /bin/bash, mas o codigo que roda esta em /dev/shm.
+    Looking only at the start of the line, or only at /proc/PID/exe, lets the
+    simplest evasion there is go by: running the payload through an interpreter.
+    In "/bin/bash /dev/shm/miner.sh" the executable is bash and the line starts with
+    /bin/bash, but the code that runs is in /dev/shm.
     """
     if not cmdline:
         return None
     for token in str(cmdline).split():
-        # Remove aspas e redirecionamentos coladas no argumento.
+        # Removes quotes and redirections stuck to the argument.
         arg = token.strip("'\"")
         if arg.startswith(UNSAFE_EXEC_PREFIXES):
             return arg
@@ -108,7 +120,7 @@ def unsafe_path_in_cmdline(cmdline):
 # Get System Clock Ticks (usually 100) for uptime calc
 try:
     CLK_TCK = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
-except:
+except (OSError, ValueError, KeyError, AttributeError):
     CLK_TCK = 100
 
 
@@ -120,41 +132,65 @@ def get_username(uid):
     try:
         if uid == 4294967295 or uid == -1: return "unset"
         return pwd.getpwuid(uid).pw_name
-    except:
+    except (KeyError, TypeError, ValueError, OverflowError):
         return str(uid)
+
+
+def md5_e_stat(filepath):
+    """
+    MD5 and fstat of a regular file, read from ONE descriptor.
+
+    [REV-020] O_NONBLOCK and the type check on the opened descriptor: a FIFO put
+    at the path does not hang the capture, and the size and times describe the
+    same object the hash came from. Returns (md5, stat) or (None, None).
+    """
+    try:
+        fd = os.open(filepath, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None, None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, None
+        # MD5 identifies the file (forensic convention), it protects nothing.
+        hasher = hashlib.md5()  # nosec B324
+        with os.fdopen(fd, "rb") as f:
+            fd = None
+            for chunk in iter(lambda: f.read(65536), b""):
+                hasher.update(chunk)
+        return hasher.hexdigest(), st
+    except OSError:
+        return None, None
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def calculate_md5(filepath):
     """Calculates MD5 hash of a file."""
     if not os.path.exists(filepath): return "N/A"
-    try:
-        hasher = hashlib.md5()
-        with open(filepath, "rb") as f:
-            for chunk in iter(lambda: f.read(4096), b""):
-                hasher.update(chunk)
-        return hasher.hexdigest()
-    except:
-        return "ACCESS_DENIED"
+    md5, _st = md5_e_stat(filepath)
+    return md5 or "ACCESS_DENIED"
 
 
 def _eh_sessao_ssh(cmd):
     """
-    [F-206] Se a linha de comando e de uma SESSAO SSH, de entrada ou de saida.
+    [F-206] Whether the command line is of an SSH SESSION, incoming or outgoing.
 
-    Fonte unica da decisao: o badge (duas montagens da arvore) e o detalhe do
-    processo leem isto. Ate 2026-10-09 eram tres copias, duas acendendo por
-    `"ssh" in cmd` e o detalhe por `"sshd" in cmd`: para
-    `/usr/bin/ssh-agent /usr/bin/gpg-agent ...` o badge acendia e o detalhe
-    dizia SSH:No. E a substring casava qualquer linha que CITASSE ssh, como um
-    curl de alerta de login com "Servico: sshd" no texto, medido na .161.
+    Single source of the decision: the badge (two tree builds) and the process
+    detail read this. Until 2026-10-09 there were three copies, two lighting up on
+    `"ssh" in cmd` and the detail on `"sshd" in cmd`: for
+    `/usr/bin/ssh-agent /usr/bin/gpg-agent ...` the badge lit up and the detail
+    said SSH:No. And the substring matched any line that MENTIONED ssh, like a
+    login alert curl with "Servico: sshd" in its text, measured on .161.
 
-    Formas medidas no laboratorio (OpenSSH do Leap 15.6 e do SLES 15 SP6):
-      - "sshd: root [priv]", "sshd: root@pts/0", "sshd: root@notty": sessao;
-      - "sshd: /usr/sbin/sshd -D [listener] ...": o servico escutando, NAO;
-      - argv[0] "ssh" (cliente): conexao de saida, sim;
-      - ssh-agent, ssh-keygen, sshfs, sftp-server: nao sao sessao.
+    Forms measured in the lab (OpenSSH of Leap 15.6 and SLES 15 SP6):
+      - "sshd: root [priv]", "sshd: root@pts/0", "sshd: root@notty": session;
+      - "sshd: /usr/sbin/sshd -D [listener] ...": the listening service, NOT;
+      - argv[0] "ssh" (client): outgoing connection, yes;
+      - ssh-agent, ssh-keygen, sshfs, sftp-server: not a session.
 
-    PARAMETER cmd: linha de comando do processo, argumentos separados por espaco.
+    PARAMETER cmd: process command line, arguments separated by spaces.
     """
     texto = (cmd or "").strip()
     if not texto:
@@ -164,14 +200,28 @@ def _eh_sessao_ssh(cmd):
     return os.path.basename(texto.split()[0]) == "ssh"
 
 
-# [C-166] Formato do ID de conteiner na linha de cgroup, e nao substring.
-# Medido na .161 em 2026-10-09 (cgroup v2, Docker 28.5.1, Podman 4.9.5):
-#   conteiner Docker : 0::/system.slice/docker-<64 hex>.scope
-#   conteiner Podman : 0::/machine.slice/libpod-<64 hex>.scope
-#   dockerd/containerd do HOST : 0::/system.slice/docker.service
-#   conmon do HOST   : 0::/machine.slice/libpod-conmon-<64 hex>.scope
-# Por substring os dois ultimos viravam conteiner (ids "service" e
-# "conmon2026ed"). "/docker/<64 hex>" cobre o cgroup v1.
+def _eh_sudo(cmd):
+    """
+    [F-256] Whether the process is sudo (or sudoedit, sudo-rs), by argv[0].
+
+    The badge lit up for "sudo" anywhere in the line: it matched sudoers,
+    pseudo and any text that mentioned sudo. Same fix as SSH (F-206):
+    a single rule, read by the badge and by the detail.
+    """
+    texto = (cmd or "").strip()
+    if not texto:
+        return False
+    return os.path.basename(texto.split()[0]) in ("sudo", "sudoedit", "sudo-rs")
+
+
+# [C-166] Format of the container ID in the cgroup line, not a substring.
+# Measured on .161 on 2026-10-09 (cgroup v2, Docker 28.5.1, Podman 4.9.5):
+#   Docker container : 0::/system.slice/docker-<64 hex>.scope
+#   Podman container : 0::/machine.slice/libpod-<64 hex>.scope
+#   HOST dockerd/containerd : 0::/system.slice/docker.service
+#   HOST conmon      : 0::/machine.slice/libpod-conmon-<64 hex>.scope
+# By substring the last two became containers (ids "service" and
+# "conmon2026ed"). "/docker/<64 hex>" covers cgroup v1.
 _CGROUP_DOCKER = re.compile(r"/docker[-/]([0-9a-f]{64})(?:\.scope)?(?:/|$)")
 _CGROUP_LIBPOD = re.compile(r"/libpod-([0-9a-f]{64})\.scope(?:/|$)")
 
@@ -198,7 +248,7 @@ def _get_container_info(pid):
                     c_type = "podman"
                     c_id = _CGROUP_LIBPOD.search(line).group(1)[:12]
                     break
-    except: pass
+    except Exception: pass
     return c_id, c_type
 
 
@@ -209,7 +259,7 @@ def _get_raw_cgroups(pid):
         with open(f"/proc/{pid}/cgroup", "r") as f:
             for line in f:
                 cgroups.append(line.strip())
-    except: pass
+    except Exception: pass
     return cgroups
 
 
@@ -224,7 +274,7 @@ def _read_maps(pid):
                     path = parts[5]
                     if path.startswith("/") and not path.startswith(("/dev", "[", "/sys", "/proc")):
                         libs.add(path)
-    except: pass
+    except Exception: pass
     return list(libs)
 
 
@@ -233,7 +283,7 @@ def _read_security_context(pid):
     try:
         with open(f"/proc/{pid}/attr/current", "r") as f:
             return f.read().strip().replace('\x00', '')
-    except:
+    except (OSError, UnicodeDecodeError):
         return "unconfined"
 
 
@@ -255,13 +305,18 @@ def _check_fanotify(pid):
                         if match:
                             hex_flags = int(match.group(1), 16)
                             inspector_details["flags"] = hex(hex_flags)
-                            if hex_flags == 0:
-                                inspector_details["mode"] = "ASYNC (Log Only)"
-                            else:
+                            # Only the content CLASS blocks (fanotify_init(2):
+                            # FAN_CLASS_CONTENT 0x4, FAN_CLASS_PRE_CONTENT 0x8).
+                            # Until 2026-11-23 any bit set, including
+                            # FAN_CLOEXEC (0x1) and FAN_NONBLOCK (0x2), became
+                            # "SYNC" (AUD-018B).
+                            if hex_flags & FAN_CLASSES_QUE_BLOQUEIAM:
                                 inspector_details["mode"] = "SYNC (Blocking Inspection)"
+                            else:
+                                inspector_details["mode"] = "ASYNC (Log Only)"
                         return inspector_details
-            except: continue
-    except: pass
+            except Exception: continue
+    except Exception: pass
     return False
 
 
@@ -276,7 +331,7 @@ def _check_wchan(pid):
             # Signatures of AV scanning/interception
             if any(x in wchan for x in ["fanotify", "fsnotify", "av_scan", "sophos", "falcon"]):
                 return True, wchan
-    except:
+    except (OSError, UnicodeDecodeError):
         pass
     return False, ""
 
@@ -307,14 +362,15 @@ def _scan_open_fds(pid):
                     continue
 
                 files.add(path)
-            except: pass
-    except: pass
+            except Exception: pass
+    except Exception: pass
     return files
 
 
 def _check_immutable_path(path):
     """Checks if a directory has immutable (i) or append-only (a) attributes."""
     if not shutil.which("lsattr"): return False
+    proc = None
     try:
         cmd = ["lsattr", "-d", path]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
@@ -323,29 +379,100 @@ def _check_immutable_path(path):
             attrs = out.split()[0]
             if 'i' in attrs or 'a' in attrs:
                 return attrs
-    except: pass
+    except Exception:
+        # On timeout lsattr stayed alive, and then a zombie: kill and
+        # reap (AUD-018B).
+        _encerra(proc)
     return False
+
+
+def _encerra(proc):
+    """Kills and reaps a subprocess that timed out (no zombie)."""
+    if proc is None:
+        return
+    try:
+        proc.kill()
+        proc.wait(timeout=1)
+    except Exception:
+        pass
+
+
+_CACHE_IMUTAVEIS = {"chave": None, "quando": 0.0, "lista": []}
+VALIDADE_IMUTAVEIS = 30.0
 
 
 def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
     """
-    Arquivos imutaveis (i) ou append-only (a) DENTRO dos diretorios gravaveis.
+    Result of the scan below, reused for 30 s for the same
+    folders: the process tree and persistence asked for the same scan
+    in the same capture, and lsattr ran twice per file (AUD-018B).
+    """
+    chave = (tuple(dirs), cap, max_scan)
+    agora = time.monotonic()
+    if (_CACHE_IMUTAVEIS["chave"] == chave
+            and agora - _CACHE_IMUTAVEIS["quando"] < VALIDADE_IMUTAVEIS):
+        return list(_CACHE_IMUTAVEIS["lista"])
+    lista = _varrer_imutaveis(dirs, cap, max_scan, budget_s)
+    _CACHE_IMUTAVEIS.update(chave=chave, quando=time.monotonic(), lista=list(lista))
+    return lista
 
-    A checagem anterior olhava so o atributo do PROPRIO diretorio (`lsattr -d`),
-    e por isso nao via o caso mais comum e mais relevante: um ARQUIVO tornado
-    imutavel dentro de um diretorio gravavel. E tecnica corrente de anti-remocao
-    -- o artefato nao pode ser apagado pelos meios normais nem por root sem antes
-    remover o atributo. Foi o que o cenario de teste plantava
-    (`/tmp/chaos_artifacts/immutable.dat`) e que passava despercebido.
 
-    RECENTES PRIMEIRO: um artefato de anti-remocao acabou de ser criado, entao a
-    travessia visita cada diretorio em ordem de modificacao decrescente. Assim o
-    arquivo recem-marcado e checado no comeco, e a deteccao nao depende de quantos
-    arquivos ANTIGOS enchem o /tmp nem da ordem arbitraria do os.walk. Foi a falha
-    que a certificacao do chaos pegou: com ~17 mil arquivos em /tmp o artefato
-    (planto ha segundos) ficava para o fim da varredura e o orcamento de tempo se
-    esgotava antes de alcanca-lo, num host, enquanto noutro com /tmp enxuto era
-    detectado. Ordenando por recencia, o artefato aparece primeiro nos dois.
+_FS_REMOTOS = ("nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "glusterfs",
+               "sshfs", "afs", "lustre", "gpfs", "davfs")
+_CACHE_MONTAGENS = {"quando": 0.0, "pontos": ()}
+
+
+def _montagens_remotas(validade=30.0, caminho="/proc/self/mountinfo"):
+    """
+    Network or FUSE mount points, read from /proc/self/mountinfo and
+    reused for 30 s. An os.stat on one of them, with the server down,
+    can block the whole capture (AUD-018B).
+    """
+    agora = time.monotonic()
+    if agora - _CACHE_MONTAGENS["quando"] < validade:
+        return _CACHE_MONTAGENS["pontos"]
+    pontos = []
+    try:
+        with open(caminho) as arq:
+            for linha in arq:
+                antes, _sep, depois = linha.partition(" - ")
+                campos, tipo = antes.split(), (depois.split() or [""])[0]
+                if len(campos) > 4 and (tipo in _FS_REMOTOS or tipo.startswith("fuse")):
+                    pontos.append(campos[4].replace("\\040", " "))
+    except OSError:
+        pass
+    pontos.sort(key=len, reverse=True)
+    _CACHE_MONTAGENS.update(quando=agora, pontos=tuple(pontos))
+    return _CACHE_MONTAGENS["pontos"]
+
+
+def _em_montagem_remota(caminho, pontos=None):
+    """The path sits under a network or FUSE mount."""
+    for ponto in (_montagens_remotas() if pontos is None else pontos):
+        if ponto != "/" and (caminho == ponto or caminho.startswith(ponto + "/")):
+            return True
+    return False
+
+
+def _varrer_imutaveis(dirs, cap=20, max_scan=50000, budget_s=2.5):
+    """
+    Immutable (i) or append-only (a) files INSIDE the writable folders.
+
+    The earlier check looked only at the attribute of the folder ITSELF (`lsattr -d`),
+    and so it missed the most common and most relevant case: a FILE made
+    immutable inside a writable folder. It is a current anti-removal technique:
+    the artifact cannot be deleted by normal means, not even by root, without first
+    removing the attribute. It was what the test scenario planted
+    (`/tmp/chaos_artifacts/immutable.dat`) and it went unnoticed.
+
+    MOST RECENT FIRST: an anti-removal artifact was just created, so the
+    walk visits each folder in decreasing modification order. That way the
+    freshly marked file is checked at the start, and detection does not depend on how many
+    OLD files fill /tmp nor on the arbitrary os.walk order. It was the failure
+    the chaos certification caught: with ~17 thousand files in /tmp the artifact
+    (planted seconds before) was left for the end of the scan and the time budget ran
+    out before reaching it, on one host, while on another with a lean /tmp it was
+    detected. Sorting by recency, the artifact comes first on both.
     """
     if not shutil.which("lsattr"):
         return []
@@ -356,14 +483,14 @@ def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
 
     def _checar(caminho):
         """
-        lsattr num UNICO arquivo, com timeout proprio.
+        lsattr on a SINGLE file, with its own timeout.
 
-        Por arquivo, e nao em lote, de proposito. Um lsattr sobre um arquivo sob
-        I/O pesado (medido: o io_test.dat de 5MB reescrito com fsync em loop faz
-        o lsattr do lote levar ~50s) BLOQUEIA. Em lote, esse unico arquivo lento
-        estoura o timeout e leva junto o RESULTADO do artefato que estava no
-        mesmo lote. Isolado, o arquivo lento custa so o proprio timeout e nao
-        contamina o achado. Foi a causa raiz que a certificacao do chaos revelou.
+        Per file, not in a batch, on purpose. An lsattr on a file under
+        heavy I/O (measured: the 5MB io_test.dat rewritten with fsync in a loop makes
+        the batch lsattr take ~50s) BLOCKS. In a batch, that single slow file
+        exceeds the timeout and takes with it the RESULT of the artifact that was in the
+        same batch. Isolated, the slow file costs only its own timeout and does not
+        contaminate the finding. It was the root cause the chaos certification revealed.
         """
         proc = None
         try:
@@ -373,9 +500,7 @@ def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
                 universal_newlines=True)
             out, _ = proc.communicate(timeout=1)
         except Exception:
-            if proc:
-                try: proc.kill()
-                except Exception: pass
+            _encerra(proc)
             return
         for line in (out or "").splitlines():
             partes = line.split(None, 1)
@@ -393,12 +518,12 @@ def _immutable_files_in(dirs, cap=20, max_scan=50000, budget_s=2.5):
 
     def _varrer(raiz):
         """
-        Travessia recursiva. Subdiretorios sao visitados por RECENCIA (o artefato
-        recem-plantado primeiro), para a deteccao nao depender de quantos
-        arquivos velhos enchem o /tmp. Arquivos sao checados um a um.
+        Recursive walk. Subfolders are visited by RECENCY (the
+        freshly planted artifact first), so detection does not depend on how many
+        old files fill /tmp. Files are checked one by one.
 
-        So arquivos REGULARES entram: imutabilidade nao se aplica a socket ou
-        FIFO, e o lsattr sobre socket BLOQUEIA ate o timeout.
+        Only REGULAR files count: immutability does not apply to a socket or
+        FIFO, and lsattr on a socket BLOCKS until the timeout.
         """
         if time.time() > deadline or escaneados[0] >= max_scan:
             return True
@@ -449,22 +574,29 @@ def _get_udp_stats():
                     parts = line.split()
                     if parts[1].isdigit():
                         return int(parts[4])
-    except: pass
+    except Exception: pass
     return 0
 
 
 def _format_duration(seconds):
     """Formats seconds into 14D 6h 35m."""
-    d = datetime(1, 1, 1) + timedelta(seconds=seconds)
-    days = d.day - 1
-    hours = d.hour
-    mins = d.minute
+    # Integer division, not datetime(1,1,1) + timedelta: that added to a
+    # date, and the day of month went back to 1 every 31 days (a 40-day process
+    # showed 9), besides overflowing with a negative value (found on
+    # 2026-11-20). A negative value comes from a clock set back: shows 0s.
+    try:
+        total = max(0, int(seconds or 0))
+    except (TypeError, ValueError):
+        total = 0
+    days, resto = divmod(total, 86400)
+    hours, resto = divmod(resto, 3600)
+    mins, secs = divmod(resto, 60)
 
     parts = []
     if days > 0: parts.append(f"{days}D")
     if hours > 0: parts.append(f"{hours}h")
     if mins > 0: parts.append(f"{mins}m")
-    if not parts: return f"{d.second}s"
+    if not parts: return f"{secs}s"
     return " ".join(parts)
 
 
@@ -508,6 +640,15 @@ class ProcessNode:
         self.inspector_data = None
         self.is_inspected = False
         self.security_context = "N/A"
+        # Risky environment and effective privilege (process_security.py); None =
+        # not read, which is not the same as empty (D-020).
+        self.env_risco = None
+        self.seguranca = None
+        self.ns_diff = None
+        # Namespace types compared and, on PID 1, the identifiers. Without the
+        # initialization, the rebuild on the server (hasattr) discarded them.
+        self.ns_lidos = []
+        self.ns_ids = {}
 
         # Metrics (Own)
         self.read_bytes_delta = 0
@@ -539,9 +680,9 @@ class ProcessNode:
         self.context_tags = []
         self.md5 = "Calculating..."
 
-        # Proveniencia do executavel (/proc/PID/exe): caminho real, se foi
-        # apagado do disco ainda em execucao, se roda apenas em memoria
-        # (memfd) e os MAC times do binario, para a analise temporal.
+        # Provenance of the executable (/proc/PID/exe): resolved path, whether it was
+        # deleted from disk while still running, whether it runs only in memory
+        # (memfd) and the MAC times of the binary, for the timeline analysis.
         self.exe_path = ""
         self.exe_deleted = False
         self.exe_memfd = False
@@ -552,51 +693,66 @@ class ProcessNode:
 
         self.libs = []
         self.open_files = set()
-        self.file_metadata = {}  # [NEW] Stores permissions/owner
-        # [FIX] Era set(), mas engine.py grava aqui com .append() (comentario
-        # "v0.70 uses List for JSON compat", src/core/engine.py:248) dentro de
-        # um try/except que engolia o AttributeError em silencio. Toda
-        # conexao de saida capturada pela sonda eBPF (tcp_v4_connect e
-        # tcp_v6_connect) nunca era de fato gravada; a lista ficava sempre
-        # vazia, sem nenhum aviso. snapshot_controller.py converte para set
-        # so ao RELER um snapshot salvo, por conveniencia propria do diff; o
-        # Node vivo do coletor sempre foi lista na pratica, so o valor
-        # inicial estava errado.
+        self.file_metadata = {}  # Stores permissions/owner
+        # It was set(), but engine.py writes here with .append() (comment
+        # "v0.70 uses List for JSON compat", src/core/engine.py:248) inside
+        # a try/except that swallowed the AttributeError silently. Every
+        # outgoing connection captured by the eBPF probe (tcp_v4_connect and
+        # tcp_v6_connect) was never actually stored; the list was always
+        # empty, with no warning. The old snapshot comparison (removed with
+        # the snapshot mode) converted to a set only when REREADING a saved
+        # capture; the live collector Node was always a list in practice, only
+        # the initial value was wrong.
         self.connections = []
         self.is_new = False
 
-        # Sinais das sondas de ciclo de vida, credencial, modulo e escuta.
-        # Declarados AQUI, e nao criados sob demanda no tratador de evento,
-        # porque to_json serializa vars(node): um campo que so passa a existir
-        # quando o evento ocorre sai do JSON nas capturas em que nao ocorreu, e
-        # a tela nao consegue distinguir "nao aconteceu" de "nao foi coletado".
-        # E a regra D-020 aplicada na origem do dado.
+        # Signals of the lifecycle, credential, module and listening probes.
+        # Declared HERE, and not created on demand in the event handler,
+        # because to_json serializes vars(node): a field that only comes to exist
+        # when the event happens leaves the JSON in captures where it did not happen, and
+        # the screen cannot tell "did not happen" from "was not collected".
+        # It is rule D-020 applied at the data source.
         self.exited = False
         self.exit_code = 0
-        self.cred_changes = []          # ex.: "1000->0"
-        self.loginuid_at_change = None  # quem entrou, no momento da troca
+        self.cred_changes = []          # e.g. "1000->0"
+        self.loginuid_at_change = None  # who logged in, at the moment of the change
         self.kernel_module_loads = 0
         self.module_args = []
-        self.listening = []             # portas em que passou a escutar
-        self.accepted = []              # conexoes aceitas (alguem entrou)
-        self.mem_access = []            # ptrace/process_vm_readv em outro pid
-        self.memfd_created = 0          # execucao fileless
+        self.listening = []             # ports it started listening on
+        self.accepted = []              # accepted connections (someone came in)
+        self.mem_access = []            # ptrace/process_vm_readv on another pid
+        self.memfd_created = 0          # fileless execution
         self.memfd_names = []
-        self.exec_mem_grants = 0        # mprotect concedendo execucao
-        self.bpf_calls = 0              # uso de eBPF por terceiros
-        self.files_deleted = 0          # anti-forense
+        self.exec_mem_grants = 0        # mprotect granting execution
+        self.bpf_calls = 0              # eBPF use by third parties
+        self.files_deleted = 0          # anti-forensics
         self.files_renamed = 0
-        self.ns_changes = 0             # setns/unshare (fuga de conteiner)
-        self.kexec_calls = 0            # troca de kernel
-        self.dns_queries = []           # dominios consultados (nome do destino)
+        self.ns_changes = 0             # setns/unshare (container escape)
+        self.kexec_calls = 0            # kernel switch
+        self.dns_queries = []           # domains queried (destination name)
 
-        # [Lote 2, C-022/C-023] Declarados aqui pelo mesmo motivo dos de cima:
-        # to_json serializa vars(node), e um campo que so nasce quando o evento
-        # ocorre desaparece do JSON nas capturas em que nao ocorreu, tornando
-        # "nao aconteceu" indistinguivel de "nao foi coletado" (D-020).
-        self.tls_sni = []               # nomes vistos no ClientHello TLS
-        self.mount_ops = []             # montagens feitas por este processo
-        self.pivot_roots = []           # trocas da raiz do sistema de arquivos
+        # [Lote 2, C-022/C-023] Declared here for the same reason as the ones above:
+        # to_json serializes vars(node), and a field that is only born when the event
+        # happens disappears from the JSON in captures where it did not happen, making
+        # "did not happen" indistinguishable from "was not collected" (D-020).
+        self.tls_sni = []               # names seen in the TLS ClientHello
+        self.mount_ops = []             # mounts made by this process
+        self.pivot_roots = []           # filesystem root switches
+        # [F-202] Names (folder/name) of deleted and renamed files.
+        self.deleted_names = []
+        self.renamed_names = []
+        # [C-170] Date changed, file emptied or cut, special file.
+        self.time_changes = []
+        self.truncations = []
+        self.special_files = []
+        # [F-436] execveat, bit setuid/setgid ligado, io_uring e userfaultfd.
+        self.execveat_calls = []
+        self.setid_changes = []
+        self.kernel_primitives = []
+        # [C-168] execve arguments, when the process was not alive
+        # for /proc/<pid>/cmdline.
+        self.exec_args = ""
+        self._exec_caminho = ""         # path of the last execve (internal use)
 
         self.detection_reasons = []
 
@@ -610,6 +766,28 @@ class ProcessNode:
 
         self.cgroups = _get_raw_cgroups(self.pid)
         self.security_context = _read_security_context(self.pid)
+        # Risky environment (closed list) and effective privilege; see
+        # src/collectors/process_security.py. None = not read.
+        try:
+            from src.collectors.process_security import coletar_do_processo
+            self.env_risco, self.seguranca = coletar_do_processo(self.pid)
+        except Exception:
+            self.env_risco, self.seguranca = None, None
+        # Namespaces that diverge from those of PID 1 (inventory; see
+        # process_security.namespaces_diferentes). None = not read.
+        try:
+            from src.collectors.process_security import (
+                ler_namespaces, namespaces_diferentes)
+            from src.collectors.process_security import namespaces_do_init
+            proprios = ler_namespaces(self.pid)
+            self.ns_diff = namespaces_diferentes(proprios, namespaces_do_init())
+            # [UX-035] Which types were actually compared; PID 1 also keeps
+            # the identifiers (only once in the capture).
+            self.ns_lidos = sorted(proprios) if proprios else None
+            if self.pid == 1 and proprios:
+                self.ns_ids = dict(proprios)
+        except Exception:
+            self.ns_diff = None
 
         # [FIX] Scan FDs correctly now
         static_files = _scan_open_fds(self.pid)
@@ -618,17 +796,21 @@ class ProcessNode:
         # Capture Metadata (Owner/Perms) for open files
         for f in self.open_files:
             if f.startswith("/"):
+                if _em_montagem_remota(f):
+                    # No stat on a network or FUSE mount (AUD-018B).
+                    self.file_metadata[f] = ""
+                    continue
                 try:
                     st = os.stat(f)
                     mode = oct(st.st_mode & 0o777)[2:]
                     u_name = get_username(st.st_uid)
                     try:
                         g_name = grp.getgrgid(st.st_gid).gr_name
-                    except:
+                    except (KeyError, OverflowError):
                         g_name = str(st.st_gid)
 
                     self.file_metadata[f] = f"{u_name}:{g_name} {mode}"
-                except:
+                except (OSError, ValueError, TypeError):
                     self.file_metadata[f] = ""  # Failed to stat (e.g. permission denied)
 
             if "/dev/nvidia" in f or "/dev/kfd" in f or "fake_dev_nvidia" in f:
@@ -671,24 +853,24 @@ class ProcessNode:
 
         if _eh_sessao_ssh(self.cmd):
             if "SSH" not in self.context_tags: self.context_tags.append("SSH")
-        if "sudo" in cmd_lower:
+        if _eh_sudo(self.cmd):
             if "SUDO" not in self.context_tags: self.context_tags.append("SUDO")
 
         self._collect_exe_provenance()
 
     def _collect_exe_provenance(self):
         """
-        Coleta a proveniencia do executavel a partir de /proc/PID/exe.
+        Collects the provenance of the executable from /proc/PID/exe.
 
-        O kernel acrescenta o sufixo " (deleted)" ao alvo do link quando o
-        binario e apagado enquanto ainda executa, e usa "/memfd:" quando o
-        codigo roda apenas em memoria. As duas situacoes sao classicas de
-        anti-forense e de malware fileless: o artefato some do disco, mas o
-        processo continua vivo. Nao basta olhar a linha de comando, que nao
-        carrega essa informacao.
+        The kernel appends the " (deleted)" suffix to the link target when the
+        binary is deleted while it still runs, and uses "/memfd:" when the
+        code runs only in memory. Both situations are classic
+        anti-forensics and fileless malware: the artifact vanishes from disk, but the
+        process stays alive. Looking at the command line is not enough, since it does not
+        carry that information.
 
-        Guarda tambem os MAC times e o tamanho do binario, que sustentam a
-        analise temporal (quando o arquivo foi criado/alterado/acessado).
+        It also keeps the MAC times and the size of the binary, which support the
+        timeline analysis (when the file was created/changed/accessed).
         """
         try:
             link = os.readlink(f"/proc/{self.pid}/exe")
@@ -717,9 +899,9 @@ class ProcessNode:
             if "DELETED" not in self.context_tags:
                 self.context_tags.append("DELETED")
 
-        # O executavel pode ser um interpretador legitimo (/bin/bash) rodando
-        # um payload que esta num diretorio inseguro; por isso a linha de
-        # comando inteira tambem e inspecionada.
+        # The executable may be a legitimate interpreter (/bin/bash) running
+        # a payload that sits in an unsafe folder; that is why the whole command
+        # line is inspected too.
         unsafe = None
         if exe.startswith(("/tmp", "/dev/shm", "/var/tmp")):
             unsafe = exe
@@ -732,18 +914,50 @@ class ProcessNode:
                 self.context_tags.append("UNSAFE")
 
         try:
-            if os.path.exists(exe):
-                self.md5 = calculate_md5(exe)
-                st = os.stat(exe)
+            if self.exe_deleted or self.exe_memfd:
+                # The running binary is only reachable through /proc/PID/exe. Until
+                # 2026-11-23, with the file replaced on top (mv or rpm), the
+                # path existed again and the MD5 and MAC times were those of the
+                # NEW file, attributed to the process running the old one
+                # (AUD-018B). The hash comes from the running image; the metadata of the
+                # path does not describe that object and is left out.
+                hash_vivo = calculate_md5("/proc/%d/exe" % self.pid)
+                self.md5 = (hash_vivo if hash_vivo not in ("N/A", "ACCESS_DENIED")
+                            else "N/A (not on disk)")
+            elif os.path.exists(exe):
+                # [REV-020] Read through /proc/PID/exe, the image the process runs,
+                # and not through the path: between readlink and open the owner of
+                # a file in /tmp could swap it for a FIFO (capture hung) or a link
+                # to a root-only file (its hash attributed to the process).
+                md5, st = md5_e_stat("/proc/%d/exe" % self.pid)
+                if md5 is None:
+                    self.md5 = "ACCESS_DENIED"
+                    return
+                self.md5 = md5
                 self.exe_size = st.st_size
                 self.exe_mtime = st.st_mtime
                 self.exe_ctime = st.st_ctime
                 self.exe_atime = st.st_atime
             else:
-                # Binario ausente do disco (apagado ou apenas em memoria).
+                # Binary missing from disk (deleted or only in memory).
                 self.md5 = "N/A (not on disk)"
         except Exception:
             self.md5 = "N/A"
+
+
+def _atualiza_alerta_da_arvore(node):
+    """
+    Brings to the subtree maximum a point added AFTER the first pass.
+
+    The immutable file (on PID 1) and the zombie child enter the anomaly_score already
+    during accumulation, when the node tree_max_score and tree_has_alert had
+    already been fixed: the point existed and the tree badge did not show it
+    (AUD-018B).
+    """
+    if node.anomaly_score > node.tree_max_score:
+        node.tree_max_score = node.anomaly_score
+    if node.anomaly_score > 0:
+        node.tree_has_alert = True
 
 
 class ProcessTree:
@@ -758,37 +972,45 @@ class ProcessTree:
             with open('/proc/uptime', 'r') as f:
                 uptime_seconds = float(f.readline().split()[0])
                 self.boot_time = datetime.now() - timedelta(seconds=uptime_seconds)
-        except:
+        except (OSError, ValueError, IndexError):
             self.boot_time = datetime.now()
 
     def reset(self):
         """
-        Esvazia a arvore para que a proxima captura represente uma janela.
+        Empties the tree so the next capture represents one window.
 
-        Sem isto, um agente de longa duracao acumula indefinidamente processos
-        que ja morreram: cada ciclo varre /proc de novo e apenas ACRESCENTA ao
-        que ja estava la. As consequencias sao todas ruins e nenhuma e obvia.
+        Without this, a long-running agent accumulates processes that already died
+        indefinitely: each cycle scans /proc again and only ADDS to
+        what was already there. The consequences are all bad and none is obvious.
 
-        A pior delas e forense: o laudo passa a afirmar que um processo existe
-        quando ele terminou horas antes, e a comparacao entre capturas nunca
-        registra desaparecimento, escondendo justamente o artefato que se apagou
-        depois de agir. Junto vem o crescimento sem limite do relatorio e da
-        memoria do agente.
+        The worst one is forensic: the report starts asserting that a process exists
+        when it ended hours before, and the comparison between captures never
+        records a disappearance, hiding exactly the artifact that deleted itself
+        after acting. With it comes the unbounded growth of the report and of the
+        agent memory.
 
-        O tempo de inicializacao e preservado: ele descreve o host, nao a
-        captura, e recalcula-lo a cada ciclo so introduziria imprecisao.
+        The startup time is preserved: it describes the host, not the
+        capture, and recomputing it each cycle would only add imprecision.
         """
         self.nodes = {}
         self.prev_udp_out = 0
         self.first_scan = True
 
-    def add_or_update(self, pid, ppid, cmd, uid, prio, loginuid=None, state="R", duration_str="", start_ts_abs=""):
+    def add_or_update(self, pid, ppid, cmd, uid, prio, loginuid=None, state="R", duration_str="",
+                      start_ts_abs="", troca_identidade=True):
+        """
+        Creates the node of a PID or updates it.
+
+        troca_identidade: False for an event that is not an execve (REV-047): on a
+        node that already exists, the command line and the parent stay as they are,
+        because the comm of such an event is the name of the thread that produced it.
+        """
         if pid == 0: return None
 
         if pid not in self.nodes:
             node = ProcessNode(pid, ppid, cmd, uid, prio, loginuid)
             try: node.start_time = os.path.getctime(f"/proc/{pid}")
-            except: node.start_time = time.time()
+            except Exception: node.start_time = time.time()
             node.state = state
             node.duration_str = duration_str
             node.start_ts_abs = start_ts_abs
@@ -796,11 +1018,27 @@ class ProcessTree:
             self.nodes[pid] = node
         else:
             node = self.nodes[pid]
-            # [FIX] Robust Command Logic
-            if node.cmd == "?" or node.cmd == "":
-                node.cmd = cmd
-            elif len(cmd) > len(node.cmd):
-                node.cmd = cmd
+            # Robust command logic. The longest command wins when
+            # one is the other truncated (15-character comm against cmdline);
+            # a DIFFERENT command, which is not a prefix of the previous one, is a new
+            # execve on the same PID and replaces it (AUD-018B).
+            if cmd and cmd != "?":
+                if node.cmd in ("?", ""):
+                    node.cmd = cmd
+                elif not troca_identidade:
+                    pass
+                elif len(cmd) > len(node.cmd):
+                    node.cmd = cmd
+                elif not node.cmd.startswith(cmd):
+                    node.cmd = cmd
+            # A parent change (adopted orphan) and a user change (setuid) are recorded
+            # too, and not only the first time the PID shows up (AUD-018B).
+            # [REV-047] Never from a thread event, and never to 0 (no parent).
+            if ppid and ppid != node.ppid and (troca_identidade or not node.ppid):
+                node.ppid = ppid
+            if uid is not None and uid != node.uid:
+                node.uid = uid
+                node.username = get_username(uid)
 
             node.state = state
             # Update dynamic metrics
@@ -814,7 +1052,7 @@ class ProcessTree:
             cmd_lower = cmd.lower()
             if _eh_sessao_ssh(cmd) and "SSH" not in node.context_tags:
                 node.context_tags.append("SSH")
-            if "sudo" in cmd_lower and "SUDO" not in node.context_tags:
+            if _eh_sudo(cmd) and "SUDO" not in node.context_tags:
                 node.context_tags.append("SUDO")
 
         return self.nodes[pid]
@@ -833,7 +1071,7 @@ class ProcessTree:
         try:
             with open('/proc/uptime', 'r') as uf:
                 sys_uptime = float(uf.readline().split()[0])
-        except: sys_uptime = 0
+        except Exception: sys_uptime = 0
 
         for path in glob.glob('/proc/[0-9]*'):
             try:
@@ -847,7 +1085,7 @@ class ProcessTree:
                     with open(os.path.join(path, 'status'), 'r') as f:
                         s = f.read()
                     info = {l.split(':')[0]: l.split(':', 1)[1].strip() for l in s.splitlines() if ':' in l}
-                except: continue
+                except Exception: continue
 
                 prio_val = 120  # Default
                 duration_str = ""
@@ -872,7 +1110,7 @@ class ProcessTree:
                                 abs_start = self.boot_time + timedelta(seconds=starttime_sec)
                                 start_ts_abs = abs_start.strftime("%a, %d %b %Y at %H:%M")
 
-                except: pass
+                except Exception: pass
 
                 name = info.get('Name', '?')
                 ppid = int(info.get('PPid', 0))
@@ -888,7 +1126,7 @@ class ProcessTree:
                         with open(luid_path, 'r') as f:
                             val = f.read().strip()
                             if val: luid = int(val)
-                except: luid = None
+                except Exception: luid = None
 
                 try:
                     with open(os.path.join(path, 'cmdline'), 'rb') as f:
@@ -896,7 +1134,7 @@ class ProcessTree:
                         if raw:
                             full_cmd = raw.replace(b'\0', b' ').decode('utf-8', 'ignore').strip()
                             if full_cmd: name = full_cmd
-                except: pass
+                except Exception: pass
 
                 self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
                 count += 1
@@ -905,7 +1143,7 @@ class ProcessTree:
                     node = self.nodes.get(pid)
                     if node:
                         try: node.rss = int(info['VmRSS'].replace('kB', '')) * 1024
-                        except: pass
+                        except Exception: pass
             except Exception: continue
         print(f"[+] Static Scan Complete. Found {count} processes.")
 
@@ -926,8 +1164,8 @@ class ProcessTree:
             if attrs:
                 bad_dirs.append(f"{d} ({attrs})")
 
-        # Alem do atributo do PROPRIO diretorio, os ARQUIVOS imutaveis dentro
-        # dele: e o caso comum de anti-remocao, e era o que passava despercebido.
+        # Besides the attribute of the folder ITSELF, the immutable FILES inside
+        # it: it is the common anti-removal case, and it was what went unnoticed.
         bad_dirs.extend(_immutable_files_in(watch_dirs))
 
         self.immutable_alert = bad_dirs if bad_dirs else []
@@ -935,14 +1173,14 @@ class ProcessTree:
     @staticmethod
     def _apply_probe_signals(n):
         """
-        Traduz os campos das 18 sondas de 2026-08-17 (ja no Node, ver
-        ProcessNode.__init__) em tag + bit de anomaly_score (F-201).
+        Turns the fields of the 18 probes of 2026-08-17 (already in the Node, see
+        ProcessNode.__init__) into tag + anomaly_score bit (F-201).
 
-        Cada campo so vira sinal quando tem dado (D-020: campo vazio nao e
-        sinal, so registro de que a sonda olhou). tcp_v6_connect e
-        sched_process_exit ficam de fora de proposito: ja tem seu proprio
-        lugar no laudo (lista de conexoes e status de saida do processo) e
-        nao sao indicio de nada por si so.
+        Each field only becomes a signal when it has data (D-020: an empty field is not a
+        signal, only a record that the probe looked). tcp_v6_connect and
+        sched_process_exit are left out on purpose: they already have their own
+        place in the report (connection list and process exit status) and
+        are not an indication of anything by themselves.
         """
         if n.cred_changes and "CRED_CHANGE" not in n.context_tags:
             n.context_tags.append("CRED_CHANGE")
@@ -1008,6 +1246,33 @@ class ProcessTree:
             n.context_tags.append("PIVOT_ROOT")
         if "PIVOT_ROOT" in n.context_tags: n.anomaly_score |= SCORE_PIVOT_ROOT
 
+        # [C-170] Marks written out in full, like the others: the contract
+        # test looks for whoever produces each drawable label.
+        if n.time_changes and "TIME_CHANGE" not in n.context_tags:
+            n.context_tags.append("TIME_CHANGE")
+        if "TIME_CHANGE" in n.context_tags: n.anomaly_score |= SCORE_TIME_CHANGE
+
+        if n.truncations and "FILE_TRUNCATED" not in n.context_tags:
+            n.context_tags.append("FILE_TRUNCATED")
+        if "FILE_TRUNCATED" in n.context_tags: n.anomaly_score |= SCORE_FILE_TRUNCATED
+
+        if n.special_files and "SPECIAL_FILE" not in n.context_tags:
+            n.context_tags.append("SPECIAL_FILE")
+        if "SPECIAL_FILE" in n.context_tags: n.anomaly_score |= SCORE_SPECIAL_FILE
+
+        # [F-436] Marcas por extenso, como as demais.
+        if n.execveat_calls and "EXECVEAT" not in n.context_tags:
+            n.context_tags.append("EXECVEAT")
+        if "EXECVEAT" in n.context_tags: n.anomaly_score |= SCORE_EXECVEAT
+
+        if n.setid_changes and "SETID_BIT" not in n.context_tags:
+            n.context_tags.append("SETID_BIT")
+        if "SETID_BIT" in n.context_tags: n.anomaly_score |= SCORE_SETID_BIT
+
+        if n.kernel_primitives and "KERNEL_PRIMITIVE" not in n.context_tags:
+            n.context_tags.append("KERNEL_PRIMITIVE")
+        if "KERNEL_PRIMITIVE" in n.context_tags: n.anomaly_score |= SCORE_KERNEL_PRIMITIVE
+
     def aggregate_stats(self):
         """Bubble up stats AND BADGES using Recursive DFS."""
 
@@ -1058,7 +1323,11 @@ class ProcessTree:
             if n.state == 'Z' or "<defunct>" in n.cmd:
                 n.anomaly_score |= SCORE_ZOMBIE
                 if "ZOMBIE" not in n.tags_accumulated: n.tags_accumulated.add("ZOMBIE")
-                n.detection_reasons.append(f"Process is ZOMBIE/DEFUNCT. Parent: {n.ppid}")
+                # [F-424] Aggregation runs twice per capture (engine and
+                # agent); without the check, the row came out doubled in the report.
+                motivo = f"Process is ZOMBIE/DEFUNCT. Parent: {n.ppid}"
+                if motivo not in n.detection_reasons:
+                    n.detection_reasons.append(motivo)
 
             # [v0.70] EDR Horizontal (Propagate)
             if "EDR-WAIT" in n.context_tags:
@@ -1111,6 +1380,7 @@ class ProcessTree:
                     node.detection_reasons.append(f"Filesystem Anomaly: {alert} [+{SCORE_IMMUTABLE}]")
                     node.anomaly_score |= SCORE_IMMUTABLE
                     node.tags_accumulated.add("UNSAFE")
+                _atualiza_alerta_da_arvore(node)
 
             if pid in children_map:
                 for child_pid in children_map[pid]:
@@ -1131,6 +1401,7 @@ class ProcessTree:
                             node.anomaly_score |= SCORE_ZOMBIE
                             if "ZOMBIE_PARENT" not in node.tags_accumulated:
                                 node.tags_accumulated.add("WARN")
+                            _atualiza_alerta_da_arvore(node)
 
                         if child.tree_max_score > node.tree_max_score:
                             node.tree_max_score = child.tree_max_score
@@ -1155,6 +1426,7 @@ class ProcessTree:
         for pid, node in self.nodes.items():
             d = vars(node).copy()
             if 'tags_accumulated' in d: del d['tags_accumulated']
+            d.pop('_exec_caminho', None)    # internal to the engine, not part of the capture
             if isinstance(d.get('open_files'), set): d['open_files'] = list(d['open_files'])
             if isinstance(d.get('connections'), set): d['connections'] = list(d['connections'])
             if 'network_drops_details' not in d: d['network_drops_details'] = []

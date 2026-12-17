@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/commands.py
 # DESCRIPTION: Command queue the analyst fills and the agent drains.
@@ -12,7 +13,7 @@
 #              host needs no inbound port and no listening service, so the tool
 #              does not add attack surface to the very machine under
 #              investigation, and it keeps working for agents behind NAT or a
-#              restrictive firewall, which is the normal case in the field.
+#              restrictive firewall, which is the normal case.
 #
 # WHY QUEUED:  A command is a request, not an order executed at a distance. It
 #              waits until the agent comes asking, is delivered once, and its
@@ -27,61 +28,73 @@
 import json
 import time
 import logging
-import sqlite3
 from contextlib import closing
+
+from src.core import sqldb
 
 LOG = logging.getLogger("Commands")
 
-# Comandos aceitos. Lista fechada de proposito: o servidor nao manda o agente
-# executar texto arbitrario, apenas acoes previstas e auditaveis.
-CMD_COLLECT = "collect"          # captura sob demanda
-CMD_CHAOS_COLLECT = "chaos"      # cenario de teste e captura (apenas em lab)
-CMD_RESTART = "restart"          # reinicia o proprio agente
+# Accepted commands. A closed list on purpose: the server does not tell the agent to
+# run arbitrary text, only planned and auditable actions.
+CMD_COLLECT = "collect"          # on-demand capture
+CMD_CHAOS_COLLECT = "chaos"      # test scenario and capture (lab only)
+CMD_RESTART = "restart"          # restarts the agent itself
+# [F-217] Change of capture cadence (capture_every, idle_mode). The agent
+# validates again, writes to its own config.yaml and rereads the configuration.
+CMD_CADENCE = "cadence"
+# [C-060] Compliance assessment by OpenSCAP, with the requested profile; the
+# agent checks the profile against the content installed on the host.
+CMD_SCAP = "scap"
 
-ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART)
+ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE, CMD_SCAP)
 
 ST_PENDING = "PENDING"
 ST_SENT = "SENT"
 ST_DONE = "DONE"
 ST_FAILED = "FAILED"
-# Cancelado pelo operador antes de sair para o agente. E um desfecho proprio, e
-# nao um apagamento: a linha fica, com quem cancelou e quando. Remover a linha
-# esconderia que o pedido chegou a existir, e o valor desta fila e justamente o
-# rastro de quem pediu o que.
+# Cancelled by the operator before going out to the agent. It is an outcome of its own, and
+# not a deletion: the row stays, with who cancelled and when. Removing the row
+# would hide that the request ever existed, and the value of this queue is precisely the
+# trail of who asked for what.
 ST_CANCELLED = "CANCELLED"
 
-# Um comando esquecido na fila nao pode ser executado dias depois, quando o
-# contexto que o motivou nao existe mais.
+# Text written by expire_stuck; report() accepts replacing it with the outcome
+# that arrives late.
+RESULTADO_SEM_RETORNO = ("sem retorno do agente (provavel reinicio durante a "
+                         "execucao)")
+
+# A command forgotten in the queue cannot run days later, when the
+# context that motivated it no longer exists.
 DEFAULT_TTL = 3600
 
-# Tempo maximo que um comando pode ficar entregue sem desfecho. Uma captura sob
-# demanda leva poucos minutos; passado este limite a hipotese realista nao e
-# "ainda esta rodando", e sim que o agente morreu, foi reiniciado ou roda uma
-# versao que nem entende o pedido. Melhor dizer isso ao analista do que exibir
-# indefinidamente um estado de execucao que nao existe.
+# Maximum time a command can stay delivered without an outcome. An on-demand
+# capture takes a few minutes; past this limit the realistic hypothesis is not
+# "still running", but that the agent died, was restarted or runs a
+# version that does not even understand the request. Better to tell the analyst than to show
+# indefinitely a running state that does not exist.
 STUCK_LIMIT = 600
 
-# Quanto se espera pelo desfecho antes de reentregar o pedido. Precisa ser maior
-# que a execucao mais demorada prevista (o cenario de teste roda por 300s), senao
-# o servidor reentregaria um comando que esta simplesmente em andamento, e o
-# agente responderia "ja executei" quando ainda nem terminou.
+# How long to wait for the outcome before redelivering the request. It must be larger
+# than the longest planned run (the test scenario runs for 300s), otherwise
+# the server would redeliver a command that is simply in progress, and the
+# agent would answer "already done" when it had not even finished.
 RETRY_AFTER = 420
 
-# Teto de pedidos aguardando por agente. Guarda contra enfileiramento em rajada:
-# em campo, cerca de 30 comandos foram parar na fila de um agente durante um
-# troubleshooting e rodaram todos em sequencia quando ele voltou, sem que o
-# operador tivesse como interromper pela interface.
+# Ceiling of waiting requests per agent. Guards against burst queuing:
+# in use, about 30 commands ended up in the queue of an agent during
+# troubleshooting and all ran in sequence when it came back, with the
+# operator having no way to stop them through the interface.
 MAX_PENDING_PER_AGENT = 10
 
 
 class CommandRefused(Exception):
     """
-    Pedido recusado na ENTRADA da fila.
+    Request refused at the queue ENTRY.
 
-    Recusar e melhor do que deduplicar em silencio: o operador clicou esperando
-    uma acao, e precisa saber que ela nao foi enfileirada e por que. Deduplicar
-    calado seria mais uma fonte de divergencia entre o que a tela mostra e o que
-    o sistema fara.
+    Refusing is better than deduplicating silently: the operator clicked expecting
+    an action, and needs to know it was not queued and why. Deduplicating
+    silently would be one more source of divergence between what the screen shows and what
+    the system will do.
     """
 
     def __init__(self, mensagem, existing_id=None):
@@ -90,15 +103,15 @@ class CommandRefused(Exception):
 
 
 class DuplicateCommand(CommandRefused):
-    """Ja ha um pedido do mesmo tipo aguardando ou em execucao neste agente."""
+    """There is already a request of the same type waiting or running on this agent."""
 
 
 class QueueLimitReached(CommandRefused):
-    """O agente ja acumulou pedidos demais aguardando."""
+    """The agent has already accumulated too many waiting requests."""
 
 
 class CommandQueue(object):
-    """Fila de comandos por agente, preenchida pelo analista."""
+    """Command queue per agent, filled by the analyst."""
 
     def __init__(self, db_path, ttl=DEFAULT_TTL,
                  max_pending=MAX_PENDING_PER_AGENT):
@@ -108,15 +121,13 @@ class CommandQueue(object):
         self._init_schema()
 
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_schema(self):
         with closing(self._conn()) as conn:
-            conn.execute("""
+            conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS agent_commands (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {ID_AUTO},
                     agent_uuid TEXT NOT NULL,
                     command TEXT NOT NULL,
                     params TEXT,
@@ -127,7 +138,7 @@ class CommandQueue(object):
                     result TEXT,
                     requested_by TEXT
                 )
-            """)
+            """))
             conn.execute("CREATE INDEX IF NOT EXISTS idx_cmd_agent "
                          "ON agent_commands(agent_uuid, status)")
             conn.commit()
@@ -137,26 +148,27 @@ class CommandQueue(object):
     # --------------------------------------------------------------------------
     def enqueue(self, agent_uuid, command, params=None, requested_by=""):
         """
-        Registra um pedido para um agente.
+        Records a request for an agent.
 
-        Recusa comandos fora da lista prevista: o servidor nao deve conseguir
-        mandar o agente executar qualquer coisa, mesmo que a interface seja
-        comprometida.
+        Refuses commands outside the planned list: the server must not be able
+        to tell the agent to run anything, even if the interface is
+        compromised.
 
-        Recusa tambem duplicata e rajada, levantando CommandRefused. Repetir um
-        pedido que ja esta em voo nao e inofensivo: um cenario de teste se
-        replanta em cima de si mesmo e perde a cena, e um restart derruba o
-        agente no meio de uma captura.
+        Also refuses duplicates and bursts, raising CommandRefused. Repeating a
+        request that is already in flight is not harmless: a test scenario
+        replants itself on top of itself and loses the scene, and a restart takes the
+        agent down in the middle of a capture.
         """
         if command not in ALLOWED:
             raise ValueError("command not allowed: %s" % command)
 
         with closing(self._conn()) as conn:
-            # Mesmo tipo ja em voo para o mesmo agente e quase sempre engano:
-            # clique repetido, ou nova tentativa durante uma lentidao. O estado
-            # SENT entra na checagem porque entregue nao e concluido; quando o
-            # agente morre com o pedido na mao, quem libera a vez e o
-            # expire_stuck, nao um segundo pedido empilhado.
+            sqldb.travar_para_escrita(conn, "agent_commands")      # [AUD-030]
+            # The same type already in flight for the same agent is almost always a mistake:
+            # a repeated click, or a new attempt during slowness. The
+            # SENT state enters the check because delivered is not finished; when the
+            # agent dies with the request in hand, what frees the turn is
+            # expire_stuck, not a second stacked request.
             ativo = conn.execute(
                 "SELECT id FROM agent_commands WHERE agent_uuid = ? "
                 "AND command = ? AND status IN (?, ?) "
@@ -167,8 +179,8 @@ class CommandQueue(object):
                     "ja existe um '%s' aguardando ou em execucao neste agente"
                     % command, existing_id=ativo["id"])
 
-            # Teto por agente: barra a rajada mesmo quando os pedidos sao de
-            # tipos diferentes, caso que o dedup sozinho deixaria passar.
+            # Ceiling per agent: blocks the burst even when the requests are of
+            # different types, a case dedup alone would let through.
             aguardando = conn.execute(
                 "SELECT COUNT(*) FROM agent_commands "
                 "WHERE agent_uuid = ? AND status = ?",
@@ -179,25 +191,26 @@ class CommandQueue(object):
                     "limpe a fila antes de enfileirar outro"
                     % (aguardando, self.max_pending))
 
-            cur = conn.execute(
+            novo_id = sqldb.inserir(
+                conn,
                 "INSERT INTO agent_commands (agent_uuid, command, params, "
                 "status, created_at, requested_by) VALUES (?, ?, ?, ?, ?, ?)",
                 (agent_uuid, command, json.dumps(params or {}), ST_PENDING,
                  time.time(), requested_by or ""))
             conn.commit()
-            return cur.lastrowid
+            return novo_id
 
     def cancel(self, command_id, requested_by=""):
         """
-        Cancela um pedido que ainda AGUARDA. Devolve True se cancelou.
+        Cancels a request that is still WAITING. Returns True if it cancelled.
 
-        Nunca toca em um pedido ja entregue: quando o agente esta com a ordem na
-        mao, o servidor nao tem como desfaze-la, e fingir que cancelou deixaria a
-        tela mentindo sobre o que vai acontecer no host. Um SENT perdido e
-        encerrado pelo expire_stuck, que e quem sabe distinguir demora de morte.
+        Never touches a request already delivered: when the agent has the order in
+        hand, the server has no way to undo it, and pretending it cancelled would leave the
+        screen lying about what will happen on the host. A lost SENT is
+        closed by expire_stuck, which is what can tell slowness from death.
 
-        Idempotente: cancelar de novo devolve False sem efeito, entao um clique
-        repetido ou um recarregamento de pagina nao produzem dano.
+        Idempotent: cancelling again returns False with no effect, so a repeated
+        click or a page reload causes no harm.
         """
         quem = requested_by or "operador"
         try:
@@ -216,11 +229,11 @@ class CommandQueue(object):
 
     def clear_pending(self, agent_uuid, requested_by=""):
         """
-        Cancela tudo que AGUARDA neste agente e devolve quantos foram.
+        Cancels everything WAITING on this agent and returns how many.
 
-        E o botao de recuperacao: quando a fila entope, o operador precisa
-        conseguir esvaziar pela propria tela, sem mexer no banco por fora, que
-        era a unica saida durante o incidente.
+        It is the recovery button: when the queue clogs, the operator needs
+        to be able to empty it from the screen itself, without touching the database from outside, which
+        was the only way out during the incident.
         """
         quem = requested_by or "operador"
         try:
@@ -236,13 +249,42 @@ class CommandQueue(object):
             LOG.error("Clearing queue of %s failed: %s", agent_uuid, exc)
             return 0
 
-    def list_for(self, agent_uuid=None, limit=50):
-        """Historico de comandos, para o painel mostrar o que foi pedido."""
+    def clear_all_pending(self, requested_by=""):
+        """
+        [UX-032] Cancels everything WAITING on all agents and returns how
+        many. It does not touch what was already delivered (SENT).
+        """
+        quem = requested_by or "operador"
+        try:
+            with closing(self._conn()) as conn:
+                cur = conn.execute(
+                    "UPDATE agent_commands SET status = ?, finished_at = ?, "
+                    "result = ? WHERE status = ?",
+                    (ST_CANCELLED, time.time(), "fila limpa por %s" % quem, ST_PENDING))
+                conn.commit()
+                return cur.rowcount
+        except Exception as exc:
+            LOG.error("Clearing every queue failed: %s", exc)
+            return 0
+
+    def list_for(self, agent_uuid=None, limit=50, status_in=None):
+        """
+        Command history, for the panel to show what was requested.
+
+        status_in: accepted states. [AUD-153] The filter goes in SQL, before
+        LIMIT: filtered afterwards, an old pending request vanished behind 200
+        finished ones.
+        """
         sql = "SELECT * FROM agent_commands"
-        params = []
+        params, condicoes = [], []
         if agent_uuid:
-            sql += " WHERE agent_uuid = ?"
+            condicoes.append("agent_uuid = ?")
             params.append(agent_uuid)
+        if status_in:
+            condicoes.append("status IN (%s)" % ", ".join("?" for _ in status_in))
+            params.extend(status_in)
+        if condicoes:
+            sql += " WHERE " + " AND ".join(condicoes)
         sql += " ORDER BY id DESC LIMIT ?"
         params.append(limit)
         try:
@@ -253,25 +295,28 @@ class CommandQueue(object):
             return []
 
     # --------------------------------------------------------------------------
-    # LADO DO AGENTE (ele pergunta; o servidor nunca chama)
+    # AGENT SIDE (it asks; the server never calls)
     # --------------------------------------------------------------------------
     def take_for(self, agent_uuid):
         """
-        Entrega os comandos pendentes de um agente e os marca como enviados.
+        Delivers the pending commands of an agent and marks them as sent.
 
-        Chamado quando o AGENTE pergunta. Comandos vencidos sao descartados em
-        vez de entregues, para nao executar tarde um pedido cujo motivo ja
-        passou.
+        Called when the AGENT asks. Expired commands are discarded instead of
+        delivered, so as not to run late a request whose reason has already
+        passed.
         """
         agora = time.time()
         entregues = []
         try:
             with closing(self._conn()) as conn:
-                # Entrega o que nunca saiu E o que saiu mas nao teve desfecho ha
-                # mais de RETRY_AFTER. Sem a reentrega, um agente que morresse
-                # logo apos receber levaria o pedido junto, em silencio. A
-                # duplicidade que isso poderia causar e barrada do outro lado:
-                # o agente registra o que ja executou e reconfirma sem repetir.
+                # [AUD-030] Two simultaneous check-ins of the same agent read the
+                # same pending rows and delivered the command twice.
+                sqldb.travar_para_escrita(conn, "agent_commands")
+                # Delivers what never went out AND what went out but had no outcome for
+                # more than RETRY_AFTER. Without redelivery, an agent that died
+                # right after receiving would take the request with it, silently. The
+                # duplication this could cause is blocked on the other side:
+                # the agent records what it already ran and reconfirms without repeating.
                 linhas = conn.execute(
                     "SELECT id, command, params, created_at FROM agent_commands "
                     "WHERE agent_uuid = ? AND (status = ? OR "
@@ -302,32 +347,55 @@ class CommandQueue(object):
             LOG.error("Delivering commands failed: %s", exc)
         return entregues
 
-    def report(self, command_id, ok, result=""):
+    def report(self, command_id, ok, result="", agent_uuid=None):
         """
-        Registra o desfecho informado pelo agente.
+        Records the outcome reported by the agent.
 
-        O resultado fecha o rastro: quem pediu, quando foi entregue e o que
-        aconteceu, que e o minimo para uma acao ser auditavel.
+        With agent_uuid, it only closes the command of that agent. Until 2026-11-20 the
+        update was by id only, and a compromised agent could close or
+        rewrite the result of another host's command.
+
+        The result closes the trail: who asked, when it was delivered and what
+        happened, which is the minimum for an action to be auditable.
+
+        Only closes a DELIVERED (SENT) command or one expire_stuck closed for lack
+        of a reply: the outcome that arrives late replaces "no reply".
+        Until 2026-11-20 any state was overwritten (a DONE became FAILED,
+        a CANCELLED became DONE, a never-delivered PENDING got a result).
+
+        Returns True when the outcome was stored.
         """
         try:
             with closing(self._conn()) as conn:
-                conn.execute(
-                    "UPDATE agent_commands SET status = ?, finished_at = ?, "
-                    "result = ? WHERE id = ?",
-                    (ST_DONE if ok else ST_FAILED, time.time(),
-                     str(result)[:2000], command_id))
+                sql = ("UPDATE agent_commands SET status = ?, finished_at = ?, "
+                       "result = ? WHERE id = ? AND (status = ? OR "
+                       "(status = ? AND result = ?))")
+                params = [ST_DONE if ok else ST_FAILED, time.time(),
+                          str(result)[:2000], command_id, ST_SENT, ST_FAILED,
+                          RESULTADO_SEM_RETORNO]
+                if agent_uuid:
+                    sql += " AND agent_uuid = ?"
+                    params.append(agent_uuid)
+                cur = conn.execute(sql, params)
                 conn.commit()
+                if cur.rowcount == 0:
+                    LOG.warning("Outcome for command %s refused: not delivered, "
+                                "already closed or not of agent %s",
+                                command_id, agent_uuid)
+                    return False
+                return True
         except Exception as exc:
             LOG.error("Recording command %s outcome failed: %s", command_id, exc)
+            return False
 
     def expire_stuck(self, limite=STUCK_LIMIT):
         """
-        Fecha comandos entregues que nunca reportaram desfecho.
+        Closes delivered commands that never reported an outcome.
 
-        Acontece quando o agente e reiniciado ou morre no meio da execucao: o
-        pedido fica eternamente "em execucao" e o analista nunca sabe se rodou.
-        Marcar como falho com o motivo e mais honesto do que deixar um estado
-        que nao corresponde a nada.
+        It happens when the agent is restarted or dies in the middle of the run: the
+        request stays "running" forever and the analyst never knows whether it ran.
+        Marking it failed with the reason is more honest than leaving a state
+        that matches nothing.
         """
         limiar = time.time() - limite
         try:
@@ -335,8 +403,7 @@ class CommandQueue(object):
                 cur = conn.execute(
                     "UPDATE agent_commands SET status = ?, finished_at = ?, "
                     "result = ? WHERE status = ? AND delivered_at < ?",
-                    (ST_FAILED, time.time(),
-                     "sem retorno do agente (provavel reinicio durante a execucao)",
+                    (ST_FAILED, time.time(), RESULTADO_SEM_RETORNO,
                      ST_SENT, limiar))
                 conn.commit()
                 return cur.rowcount
@@ -345,7 +412,7 @@ class CommandQueue(object):
             return 0
 
     def pending_count(self, agent_uuid):
-        """Quantos pedidos ainda aguardam o agente perguntar."""
+        """How many requests are still waiting for the agent to ask."""
         try:
             with closing(self._conn()) as conn:
                 return conn.execute(

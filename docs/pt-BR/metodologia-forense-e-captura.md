@@ -4,8 +4,6 @@
 
 **Language / Idioma:** [English](../en/forensic-methodology-and-capture.md) | Português
 
-> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
-
 | Campo | Valor |
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
@@ -414,7 +412,7 @@ Para validar a série histórica completa, `conferir_serie()` combina `verify_ch
 A política de retenção (`src/core/retention.py`) opera em dois modos declarados no relatório:
 
 - **`forensic`:** nenhum payload é removido (`RetentionPolicy.apply()` retorna `purged: 0`).
-- **`security` (padrão):** aplica três tetos combinados (`max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`), mas nunca executa `DELETE` bruto sobre a tabela `snapshots`. O conteúdo cifrado é substituído pelo marcador `TOMBSTONE` com registro de `purged_at`, preservando `digest`, `previous_digest`, `signature`, `agent_key_fingerprint` e carimbos para que a cadeia continue verificável ponta a ponta.
+- **`security` (padrão):** aplica tetos combinados por tipo de captura (completa: `max_age_days = 90`, `max_total_mb = 10240`, `max_per_agent = 500`; escalada: 365, 4096, 200; cenário: 30, 2048, 100; batimentos ociosos: 7 dias). A remoção automática vem ligada só para os batimentos ociosos; os demais tipos dependem de `auto: true` ou da tela `/retencao`. Nunca executa `DELETE` bruto sobre a tabela `snapshots`. O conteúdo cifrado é substituído pelo marcador `TOMBSTONE` com registro de `purged_at`, preservando `digest`, `previous_digest`, `signature`, `agent_key_fingerprint` e carimbos para que a cadeia continue verificável ponta a ponta.
 
 ### 6.4 Medição de desvio de relógio
 

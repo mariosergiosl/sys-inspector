@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/core/database.py
 # DESCRIPTION: Core Database Manager for Sys-Inspector v0.80
@@ -15,7 +16,6 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import sqlite3
 import time
 import os
 import json
@@ -23,40 +23,77 @@ import logging
 from contextlib import closing
 
 from src.core import risk
+from src.core import sqldb
+from src.core.entrada_do_agente import (sanear_metricas, sanear_resumo_achados,
+                                        inteiro_tolerante, real_tolerante)
 
 # DEFAULT_DB_PATH = "data/sys_inspector.db"
 DEFAULT_DB_PATH = "/var/lib/sys-inspector/sys_inspector.db"
 DEFAULT_RETENTION_COUNT = 100
 
-# Tipos de captura. Guardar o tipo e o que permite a limpeza distinguir o barato
-# do probatorio: um heartbeat de agente ocioso pode ser descartado cedo, uma
-# captura completa e evidencia e nao deve sumir por politica automatica. Sem o
-# tipo gravado, qualquer retencao trata os dois igual, e o operador escolhe entre
-# guardar heartbeat demais ou apagar evidencia junto.
-CAPTURE_IDLE = "idle"      # heartbeat do estado ocioso, custo e tamanho fixos
-CAPTURE_FULL = "full"      # captura completa: eBPF, inventario, achados
-CAPTURE_CHAOS = "chaos"    # captura logo apos plantar o cenario de teste
-CAPTURE_TYPES = (CAPTURE_IDLE, CAPTURE_FULL, CAPTURE_CHAOS)
+# Capture types. Storing the type is what lets cleanup tell the cheap
+# from the probative: an idle agent heartbeat can be discarded early, a
+# full capture is evidence and must not vanish by automatic policy. Without the
+# stored type, any retention treats both the same, and the operator chooses between
+# keeping too many heartbeats or deleting evidence along with them.
+CAPTURE_IDLE = "idle"      # idle state heartbeat, fixed cost and size
+CAPTURE_FULL = "full"      # full capture: eBPF, inventory, findings
+CAPTURE_CHAOS = "chaos"    # capture right after planting the test scenario
+# [AUD-117] Full capture triggered by a trigger: kept apart, so the
+# cleanup of periodic captures does not take it along.
+CAPTURE_ESCALATION = "escalation"
+CAPTURE_TYPES = (CAPTURE_IDLE, CAPTURE_FULL, CAPTURE_CHAOS, CAPTURE_ESCALATION)
+
+# Tombstone: the content of a capture deleted by retention or already confirmed by the
+# server. The ROW stays, with digest, previous digest and custody, so the chain
+# stays verifiable; only the payload leaves. A marker and not NULL because the
+# json_blob column is NOT NULL since the original schema, and rebuilding the table on databases
+# already in use would be a risky migration. Until 2026-11-20 there were two different
+# tombstones (NULL in retention, which failed with IntegrityError, and this marker on the
+# agent) and a raw DELETE in insert_snapshot that broke the chain: a single source now.
+TOMBSTONE = '{"_purged": true}'
+
+# SQL condition of "the capture still has content". Every query that needs
+# to tell content from tombstone uses this one, and not "json_blob IS NOT NULL", which
+# let the agent tombstone pass as content.
+HAS_PAYLOAD = "(json_blob IS NOT NULL AND json_blob != '%s')" % TOMBSTONE
+
+
+def apagar_detalhe_do_indice(conn, ids):
+    """
+    Removes the encrypted detail from the vulnerability index of the captures that
+    became tombstones (purged or archived); the counts stay (AUD-190).
+    Without the table (database older than the index), does nothing.
+    """
+    ids = [int(i) for i in ids or []]
+    if not ids or "vuln_index" not in sqldb.tabelas(conn):
+        return 0
+    feitas = 0
+    for i in range(0, len(ids), 500):
+        lote = ids[i:i + 500]
+        feitas += conn.execute("UPDATE vuln_index SET detalhe = NULL WHERE capture_id IN (%s)"
+                               % ",".join("?" * len(lote)), lote).rowcount or 0
+    return feitas
 
 
 def eh_alerta(score, findings_summary):
     """
-    [F-261] Se uma captura e alerta: achado OU sinal de nivel Medio ou acima.
+    [F-261] Whether a capture is an alert: a finding OR a signal of Medium level or higher.
 
-    Ate 2026-10-09 bastava qualquer bit de sinal (`score > 0`), inclusive os de
-    nivel Info e Low que todo host ativo levanta o tempo todo: resolucao de DNS,
-    troca de credencial do sshd, arquivo renomeado, porta de escuta efemera.
-    Medido nas tres VMs do laboratorio: 45 de 45 capturas marcadas como alerta,
-    e uma marca que sempre acende nao separa nada. Decisao do Mario no mesmo
-    dia: achado comum nao gera alerta, e a separacao e pela NATUREZA (Info e
-    inventario, Low e atividade rotineira), nunca pela frequencia, porque uma
-    persistencia plantada que esta em toda captura nao pode virar "comum".
+    Until 2026-10-09 any signal bit was enough (`score > 0`), including those of
+    Info and Low level that every active host raises all the time: DNS resolution,
+    sshd credential change, renamed file, ephemeral listening port.
+    Measured on the three lab VMs: 45 of 45 captures marked as alert,
+    and a mark that always lights up separates nothing. Decision the same
+    day: a common finding does not raise an alert, and the separation is by NATURE (Info is
+    inventory, Low is routine activity), never by frequency, because a planted
+    persistence that is in every capture cannot become "common".
 
-    Usa o resumo de achados que ja viaja com a captura, entao vale igual no
-    agente, no servidor e para capturas de agentes anteriores a esta regra.
+    Uses the findings summary that already travels with the capture, so it applies equally on the
+    agent, on the server and for captures of agents older than this rule.
 
-    PARAMETER score: anomaly_score usado como alert_score (bits de risk.SINAIS).
-    PARAMETER findings_summary: {"Info": n, "Low": n, "Medium": n, ...} ou None.
+    PARAMETER score: anomaly_score used as alert_score (bits of risk.SINAIS).
+    PARAMETER findings_summary: {"Info": n, "Low": n, "Medium": n, ...} or None.
     """
     resumo = findings_summary or {}
     for nivel in (risk.SEV_MEDIUM, risk.SEV_HIGH, risk.SEV_CRITICAL):
@@ -68,14 +105,81 @@ def eh_alerta(score, findings_summary):
     return risk.rank(score) >= risk.SEVERITY_ORDER[risk.SEV_MEDIUM]
 
 
+# Columns the calendar reads from each capture (get_calendar_rows and
+# get_calendar_rows_before use the same assembly).
+CALENDARIO_SELECT = ("SELECT id, agent_uuid, timestamp, capture_type, "
+                     "findings_summary, custody FROM snapshots")
+
+
+def _numeros_tolerantes(linha, reais, inteiros):
+    """
+    [REV-022] Numeric columns of a row made safe for the screens.
+
+    None stays None (no capture yet, or a column added later): the screens show
+    "not recorded" for it. Any other value that is not a finite number becomes 0.
+    """
+    for coluna in reais:
+        if linha.get(coluna) is not None:
+            linha[coluna] = real_tolerante(linha.get(coluna))
+    for coluna in inteiros:
+        if linha.get(coluna) is not None:
+            linha[coluna] = inteiro_tolerante(linha.get(coluna))
+
+
+def _json_ou(bruto, padrao):
+    """JSON stored in a text column; unreadable or empty returns the default."""
+    if not bruto:
+        return padrao
+    try:
+        valor = json.loads(bruto)
+    except Exception:
+        return padrao
+    return valor if isinstance(valor, type(padrao)) or padrao is None else padrao
+
+
+def causa_de_pasta_sem_escrita(pasta):
+    """
+    [REV-046] Why a folder does not accept writes, or None when it does.
+
+    A real write (create and remove a file) and not os.access: an I/O error
+    only shows when the disk is touched.
+    """
+    import errno
+    import tempfile
+    try:
+        fd, nome = tempfile.mkstemp(prefix=".si-escrita-", dir=pasta or ".")
+        os.close(fd)
+        os.unlink(nome)
+        return None
+    except OSError as exc:
+        motivos = {errno.EROFS: "read-only file system",
+                   errno.EIO: "I/O error on the disk",
+                   errno.ENOSPC: "no space left on the disk",
+                   errno.EACCES: "permission denied",
+                   errno.EPERM: "permission denied"}
+        return motivos.get(exc.errno, str(exc))
+
+
 class DatabaseManager:
-    def __init__(self, db_path=None, max_snapshots=DEFAULT_RETENTION_COUNT):
+    def __init__(self, db_path=None, max_snapshots=DEFAULT_RETENTION_COUNT,
+                 estado_dir=None):
         self.db_path = db_path if db_path else DEFAULT_DB_PATH
         self.max_snapshots = max_snapshots
         self.logger = logging.getLogger("DBManager")
+        # Folder of the local state (.agent_id, generated keys). On SQLite it is that of the
+        # database file, as it always was; with PostgreSQL the destination is an
+        # address, and the folder comes from whoever creates the DatabaseManager.
+        self.motor = sqldb.motor_do_destino(self.db_path)
+        if self.motor == sqldb.MOTOR_SQLITE:
+            self.estado_dir = os.path.dirname(self.db_path) or "."
+        else:
+            self.estado_dir = estado_dir or os.path.dirname(DEFAULT_DB_PATH)
+
+        # Engine of the destination checked before creating a folder or file.
+        sqldb.conferir_destino(self.db_path)
 
         # Ensure data directory exists
-        db_dir = os.path.dirname(self.db_path)
+        db_dir = self.estado_dir
         if db_dir and not os.path.exists(db_dir):
             try:
                 os.makedirs(db_dir, exist_ok=True)
@@ -83,20 +187,20 @@ class DatabaseManager:
                 self.logger.critical(f"Permission denied creating directory: {db_dir}")
                 raise
 
-        # Identidade estavel do agente local, compartilhada por todos os modos
-        # (snapshot/daemon/live/server) que recebem este DatabaseManager.
+        # Stable identity of the local agent, shared by every mode
+        # (snapshot/daemon/live/server) that receives this DatabaseManager.
         self.agent_id = self._load_or_create_agent_id()
 
         self._init_db()
 
     def _load_or_create_agent_id(self):
         """
-        Le (ou cria e persiste) um UUID estavel do agente, gravado ao lado do
-        arquivo de banco. Mantem a identidade entre reinicios e unifica o
-        agent_uuid usado por todos os modos.
+        Reads (or creates and persists) a stable agent UUID, written next to the
+        database file. Keeps the identity across restarts and unifies the
+        agent_uuid used by every mode.
         """
         import uuid
-        id_dir = os.path.dirname(self.db_path) or "."
+        id_dir = self.estado_dir
         id_file = os.path.join(id_dir, ".agent_id")
         try:
             if os.path.exists(id_file):
@@ -109,7 +213,7 @@ class DatabaseManager:
                 f.write(new_id)
             return new_id
         except Exception as e:
-            # Fallback: id efemero se nao for possivel persistir.
+            # Fallback: an ephemeral id if it cannot be persisted.
             self.logger.warning(f"Could not persist .agent_id: {e}")
             return str(uuid.uuid4())
 
@@ -117,34 +221,31 @@ class DatabaseManager:
         """Creates a database connection with Row factory enabled."""
         # [FIX v0.90.02] Removed PRAGMA from here to avoid re-locking WAL mode
         # Timeout helps with concurrency
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return sqldb.conectar(self.db_path)
 
     def _init_db(self):
         """Creates the schema if it does not exist."""
         try:
             with closing(self._get_conn()) as conn:
                 # [FIX v0.90.02] Set WAL mode ONCE during initialization
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("PRAGMA synchronous=NORMAL;")
+                sqldb.preparar(conn)
 
                 # 1. Agents Table
-                conn.execute("""
+                conn.execute(sqldb.ddl("""
                     CREATE TABLE IF NOT EXISTS agents (
                         uuid TEXT PRIMARY KEY,
                         hostname TEXT,
                         ip_address TEXT,
                         os_info TEXT,
                         status TEXT DEFAULT 'OFFLINE',
-                        last_seen DATETIME DEFAULT CURRENT_TIMESTAMP
+                        last_seen {DATA_HORA} DEFAULT CURRENT_TIMESTAMP
                     )
-                """)
+                """))
 
                 # 2. Snapshots Table
-                conn.execute("""
+                conn.execute(sqldb.ddl("""
                     CREATE TABLE IF NOT EXISTS snapshots (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        id {ID_AUTO},
                         agent_uuid TEXT NOT NULL,
                         timestamp REAL NOT NULL,
 
@@ -153,72 +254,146 @@ class DatabaseManager:
                         mem_used_mb INTEGER DEFAULT 0,
                         pids_count INTEGER DEFAULT 0,
                         alert_score INTEGER DEFAULT 0,
-                        is_alert BOOLEAN DEFAULT 0,
+                        is_alert {LOGICO} DEFAULT 0,
 
                         -- Payload
                         json_blob TEXT NOT NULL,
-                        synced BOOLEAN DEFAULT 0,
+                        synced {LOGICO} DEFAULT 0,
 
                         FOREIGN KEY(agent_uuid) REFERENCES agents(uuid)
                     )
-                """)
+                """))
 
-                # 2.1 Cadeia de custodia: digest da captura e do antecessor,
-                # em claro de proposito, para verificar a integridade e a
-                # continuidade da serie sem precisar descriptografar nada.
-                # ALTER guardado por try: bancos criados antes desta versao
-                # ganham as colunas sem perder os dados ja coletados.
+                # 2.1 Chain of custody: digest of the capture and of its predecessor,
+                # in clear on purpose, to verify the integrity and the
+                # continuity of the series without decrypting anything.
+                # ALTER guarded by try: databases created before this version
+                # get the columns without losing the data already collected.
                 for column, ctype in (("digest", "TEXT"),
                                       ("previous_digest", "TEXT"),
                                       ("custody", "TEXT"),
-                                      # Contagem de achados por severidade, em
-                                      # claro: permite triar a frota inteira
-                                      # ("qual host esta pior?") sem
-                                      # descriptografar captura por captura.
-                                      # Guarda numeros, nunca o conteudo.
+                                      # Count of findings by severity, in
+                                      # clear: lets you triage all hosts
+                                      # ("which host is worst?") without
+                                      # decrypting capture by capture.
+                                      # It keeps numbers, never the content.
                                       ("findings_summary", "TEXT"),
-                                      # Que TIPO de captura e esta. Sem isso o
-                                      # banco nao distingue um heartbeat barato
-                                      # de uma captura eBPF completa, e qualquer
-                                      # limpeza trata os dois igual: ou guarda
-                                      # heartbeat demais, ou apaga evidencia
-                                      # junto. E o que torna a retencao granular
-                                      # possivel, e o que deixa a linha do tempo
-                                      # dizer o que cada ponto custou.
-                                      ("capture_type", "TEXT")):
+                                      # Which TYPE of capture this is. Without it the
+                                      # database does not tell a cheap heartbeat
+                                      # from a full eBPF capture, and any
+                                      # cleanup treats both the same: it either keeps
+                                      # too many heartbeats, or deletes evidence
+                                      # along with them. It is what makes granular retention
+                                      # possible, and what lets the timeline
+                                      # say what each point cost.
+                                      ("capture_type", "TEXT"),
+                                      # When the content became a tombstone. Before,
+                                      # only retention created the column, and the
+                                      # agent tombstone had no date.
+                                      ("purged_at", "REAL"),
+                                      # Result of the custody check
+                                      # done by the server at storage time.
+                                      ("custody_check", "TEXT"),
+                                      # Cold archiving: file that keeps the
+                                      # content and its SHA-256.
+                                      ("archive_file", "TEXT"),
+                                      ("archive_sha256", "TEXT")):
+                    # Checks before altering (sqldb.adicionar_coluna): the
+                    # ALTER only runs when the column is missing, and a real
+                    # error is no longer swallowed as "already exists".
                     try:
-                        conn.execute("ALTER TABLE snapshots ADD COLUMN %s %s"
-                                     % (column, ctype))
-                    except Exception:
-                        pass  # ja existe
+                        sqldb.adicionar_coluna(conn, "snapshots", column, ctype)
+                    except Exception as exc:
+                        self.logger.warning("Column snapshots.%s: %s"
+                                            % (column, exc))
 
                 # 3. Indexes
-                # FQDN do agente, em claro como os demais metadados de
-                # inventario. ALTER guardado: bancos antigos ganham a coluna.
+                # Agent FQDN, in clear like the other inventory
+                # metadata. ALTER guarded: old databases get the column.
                 for coluna, tipo in (("fqdn", "TEXT"), ("cycle_seconds", "INTEGER"),
                                      ("host_uptime", "INTEGER"),
                                      ("agent_uptime", "INTEGER"),
                                      ("clock_offset", "REAL"),
                                      ("clock_measured", "INTEGER"),
-                                     # [F-227] Todos os nomes e todos os
-                                     # enderecos do host, em JSON. Um host
-                                     # aparece com nomes diferentes em sistemas
-                                     # diferentes, e numa peca forense e isso
-                                     # que o amarra ao laudo.
+                                     # [F-227] All the names and all the
+                                     # addresses of the host, in JSON. A host
+                                     # shows with different names in different
+                                     # systems, and in a forensic piece that is
+                                     # what ties it to the report.
                                      ("hostnames", "TEXT"),
-                                     ("ip_addresses", "TEXT")):
+                                     ("ip_addresses", "TEXT"),
+                                     # Agent capabilities. The column used to be
+                                     # created by ALTER inside each read
+                                     # and write (AUD-030): DDL in a read
+                                     # path, with a write lock on every
+                                     # opening of the hosts screen.
+                                     ("capabilities", "TEXT"),
+                                     # [F-217] Cadence in force on the agent.
+                                     ("capture_every", "INTEGER"),
+                                     # ID and VERSION_ID of os-release, for
+                                     # the OVAL product of each host.
+                                     ("os_id", "TEXT"),
+                                     ("os_version_id", "TEXT"),
+                                     ("idle_mode", "INTEGER"),
+                                     # [C-107 to C-113] Last heartbeat,
+                                     # accumulated state of the file alarms
+                                     # and capture suggestions (suggest mode).
+                                     ("heartbeat", "TEXT"),
+                                     ("alarmes", "TEXT"),
+                                     ("sugestoes", "TEXT")):
                     try:
-                        conn.execute("ALTER TABLE agents ADD COLUMN %s %s"
-                                     % (coluna, tipo))
-                    except Exception:
-                        pass
+                        sqldb.adicionar_coluna(conn, "agents", coluna, tipo)
+                    except Exception as exc:
+                        self.logger.warning("Column agents.%s: %s"
+                                            % (coluna, exc))
+
+                # [C-110, C-116] Heartbeat series (vitals, health, network) and
+                # escalation adjustments per agent (C-112).
+                conn.execute(sqldb.ddl("""
+                    CREATE TABLE IF NOT EXISTS heartbeats (
+                        id {ID_AUTO},
+                        agent_uuid TEXT NOT NULL,
+                        received_at REAL NOT NULL,
+                        data TEXT NOT NULL
+                    )
+                """))
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_hb_agent_ts "
+                             "ON heartbeats(agent_uuid, received_at)")
+                conn.execute(sqldb.ddl("""
+                    CREATE TABLE IF NOT EXISTS agent_settings (
+                        agent_uuid TEXT PRIMARY KEY,
+                        ajustes TEXT NOT NULL,
+                        updated_at REAL,
+                        updated_by TEXT
+                    )
+                """))
+
+                # Agent labels (environment, criticality, owner) to group
+                # and filter the hosts. A table of its own: 'agents' is rewritten on
+                # every check-in.
+                conn.execute(sqldb.ddl("""
+                    CREATE TABLE IF NOT EXISTS agent_labels (
+                        agent_uuid TEXT PRIMARY KEY,
+                        etiquetas TEXT NOT NULL,
+                        updated_at REAL,
+                        updated_by TEXT
+                    )
+                """))
 
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_synced ON snapshots(synced)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_agent_ts ON snapshots(agent_uuid, timestamp)")
 
                 conn.commit()
         except Exception as e:
-            self.logger.critical(f"Schema Initialization Failed: {e}")
+            # [REV-046] SQLite says "locking protocol" or "disk I/O error" when the
+            # folder is read-only or the disk fails; the cause goes in the log.
+            causa = (causa_de_pasta_sem_escrita(self.estado_dir)
+                     if self.motor == sqldb.MOTOR_SQLITE else None)
+            if causa:
+                self.logger.critical("Schema Initialization Failed: %s (the folder %s does not accept "
+                                     "writes: %s)", e, self.estado_dir, causa)
+            else:
+                self.logger.critical(f"Schema Initialization Failed: {e}")
             raise
 
     # --------------------------------------------------------------------------
@@ -226,8 +401,8 @@ class DatabaseManager:
     # --------------------------------------------------------------------------
     def get_last_digest(self, agent_uuid="local"):
         """
-        Digest da ultima captura deste agente, que sera o elo anterior da
-        proxima. None quando ainda nao ha antecessor.
+        Digest of the last capture of this agent, which will be the previous link of the
+        next one. None when there is no predecessor yet.
         """
         try:
             with closing(self._get_conn()) as conn:
@@ -243,8 +418,8 @@ class DatabaseManager:
 
     def get_custody_chain(self, agent_uuid="local"):
         """
-        Serie de registros de custodia do agente, em ordem cronologica, para
-        verificar se alguma captura foi removida ou reordenada.
+        Series of custody records of the agent, in chronological order, to
+        verify whether any capture was removed or reordered.
         """
         try:
             with closing(self._get_conn()) as conn:
@@ -256,10 +431,126 @@ class DatabaseManager:
             self.logger.error(f"Get Custody Chain Failed: {e}")
             return []
 
+    def get_previous_custody(self, agent_uuid, before_id):
+        """
+        Custody of the capture before `before_id` of the same agent, or None.
+        It is the link the new capture is checked against.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                row = conn.execute(
+                    "SELECT custody FROM snapshots WHERE agent_uuid = ? "
+                    "AND id < ? AND custody IS NOT NULL "
+                    "ORDER BY id DESC LIMIT 1", (agent_uuid, before_id)).fetchone()
+                return json.loads(row[0]) if row and row[0] else None
+        except Exception as e:
+            self.logger.error(f"Get Previous Custody Failed: {e}")
+            return None
+
+    def set_custody_check(self, snap_id, resultado):
+        """Stores the custody check result of a capture."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("UPDATE snapshots SET custody_check = ? WHERE id = ?",
+                             (json.dumps(resultado), snap_id))
+                conn.commit()
+                return True
+        except Exception as e:
+            self.logger.error(f"Set Custody Check Failed: {e}")
+            return False
+
+    def set_custody_timestamp(self, snap_id, carimbo, conferencia):
+        """
+        Stores the RFC 3161 stamp in custody.timestamp_authority and its check
+        result in custody_check.carimbo, in a single transaction. The
+        record signed by the agent had this field as None; the signature check
+        puts it back to None before verifying.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                r = conn.execute("SELECT custody, custody_check FROM snapshots WHERE id = ?",
+                                 (snap_id,)).fetchone()
+                if not r or not r[0]:
+                    return False
+                registro = json.loads(r[0])
+                registro["timestamp_authority"] = carimbo
+                check = json.loads(r[1]) if r[1] else {}
+                check["carimbo"] = conferencia
+                conn.execute("UPDATE snapshots SET custody = ?, custody_check = ? WHERE id = ?",
+                             (json.dumps(registro), json.dumps(check), snap_id))
+                conn.commit()
+                return True
+        except Exception as e:
+            self.logger.error(f"Set Custody Timestamp Failed: {e}")
+            return False
+
+    def get_custody_of(self, snap_id):
+        """(custody, check at storage time) of a capture; Nones if there is none."""
+        try:
+            with closing(self._get_conn()) as conn:
+                r = conn.execute("SELECT custody, custody_check FROM snapshots "
+                                 "WHERE id = ?", (snap_id,)).fetchone()
+            if not r:
+                return None, None
+
+            def _j(bruto):
+                try:
+                    return json.loads(bruto) if bruto else None
+                except Exception:
+                    return None
+            return _j(r[0]), _j(r[1])
+        except Exception as e:
+            self.logger.error(f"Get Custody Of Failed: {e}")
+            return None, None
+
+    def get_custody_rows(self, agent_uuid, desde=None, ate=None, limite=None):
+        """
+        Captures of an agent for the check screen: id, when the server
+        stored it, whether the content still exists, the custody and the check done at
+        storage time. In chronological order. Optional period and limit go to
+        SQL (AUD-191).
+        """
+        condicoes, params = ["agent_uuid = ?"], [agent_uuid]
+        if desde is not None:
+            condicoes.append("timestamp >= ?")
+            params.append(float(desde))
+        if ate is not None:
+            condicoes.append("timestamp <= ?")
+            params.append(float(ate))
+        teto = ""
+        if limite is not None:
+            teto = " LIMIT ?"
+            params.append(int(limite))
+        try:
+            with closing(self._get_conn()) as conn:
+                saida = []
+                for r in conn.execute(
+                        "SELECT id, timestamp, custody, custody_check, "
+                        "CASE WHEN " + HAS_PAYLOAD + " THEN 1 ELSE 0 END, archive_file "
+                        "FROM snapshots WHERE " + " AND ".join(condicoes) + " ORDER BY id ASC" + teto,
+                        tuple(params)):
+                    def _j(bruto):
+                        try:
+                            return json.loads(bruto) if bruto else None
+                        except Exception:
+                            return None
+                    saida.append({"id": r[0], "collected_at": r[1],
+                                  "custody": _j(r[2]), "check": _j(r[3]),
+                                  "has_payload": bool(r[4]),
+                                  "archive_file": r[5]})
+                return saida
+        except Exception as e:
+            self.logger.error(f"Get Custody Rows Failed: {e}")
+            return []
+
     def insert_snapshot(self, encrypted_bundle, agent_uuid="local", metrics=None,
                         custody=None, findings_summary=None,
                         capture_type=CAPTURE_FULL):
-        if metrics is None: metrics = {}
+        # [REV-022] Metrics and the findings summary travel outside the encrypted
+        # envelope and come from the agent: only known keys and finite numbers are
+        # stored. A text value used to blank the panel for every host.
+        metrics = sanear_metricas(metrics)
+        findings_summary = sanear_resumo_achados(findings_summary)
 
         # Prepare JSON before lock
         blob_json = json.dumps(encrypted_bundle)
@@ -276,7 +567,7 @@ class DatabaseManager:
                 """, (agent_uuid, "unknown"))
 
                 # 2. Insert Snapshot
-                cur = conn.execute("""
+                snap_id = sqldb.inserir(conn, """
                     INSERT INTO snapshots (
                         agent_uuid, timestamp,
                         cpu_avg, mem_used_mb, pids_count, alert_score, is_alert,
@@ -298,20 +589,25 @@ class DatabaseManager:
                     json.dumps(findings_summary) if findings_summary else None,
                     capture_type or CAPTURE_FULL
                 ))
-                # Guarda o id da linha recem-inserida para retorno ao chamador
-                # (antes retornava True, o que fazia o log exibir "ID: True").
-                snap_id = cur.lastrowid
+                # Keeps the id of the freshly inserted row to return to the caller
+                # (before it returned True, which made the log show "ID: True").
+                # The id comes from sqldb.inserir, which on SQLite is lastrowid.
 
-                # 3. Enforce Retention
-                conn.execute("""
-                    DELETE FROM snapshots
-                    WHERE id IN (
-                        SELECT id FROM snapshots
-                        WHERE agent_uuid = ?
-                        ORDER BY id DESC
-                        LIMIT -1 OFFSET ?
-                    )
-                """, (agent_uuid, self.max_snapshots))
+                # 3. Count ceiling, by TOMBSTONE. Until 2026-11-20 it was a
+                # DELETE of the whole row: measured in the lab, each agent
+                # kept exactly max_snapshots rows and the old ids
+                # vanished, breaking the chain of custody linked by digest.
+                # Now only the content leaves; the row, the digest and the link stay.
+                # max_snapshots <= 0 turns the ceiling off (the server uses
+                # RetentionPolicy, which has age, size and a per-agent quota).
+                if self.max_snapshots and self.max_snapshots > 0:
+                    conn.execute(
+                        "UPDATE snapshots SET json_blob = ?, purged_at = ? "
+                        "WHERE id IN (SELECT id FROM snapshots "
+                        "WHERE agent_uuid = ? AND " + HAS_PAYLOAD + " "
+                        "ORDER BY id DESC LIMIT " + sqldb.SEM_LIMITE + " OFFSET ?)",
+                        (TOMBSTONE, time.time(), agent_uuid,
+                         self.max_snapshots))
 
                 conn.commit()
                 return snap_id
@@ -324,8 +620,8 @@ class DatabaseManager:
         try:
             with closing(self._get_conn()) as conn:
                 placeholders = ','.join('?' * len(snapshot_ids))
-                sql = f"UPDATE snapshots SET synced=1 WHERE id IN ({placeholders})"
-                conn.execute(sql, snapshot_ids)
+                sql = f"UPDATE snapshots SET synced=1 WHERE agent_uuid = ? AND id IN ({placeholders})"
+                conn.execute(sql, [self.agent_id] + list(snapshot_ids))
                 conn.commit()
         except Exception as e:
             self.logger.error(f"Mark Synced Failed: {e}")
@@ -334,7 +630,9 @@ class DatabaseManager:
                             os_info=None, fqdn=None, cycle_seconds=None,
                             host_uptime=None, agent_uptime=None,
                             clock_offset=None, clock_measured=None,
-                            hostnames=None, ip_addresses=None):
+                            hostnames=None, ip_addresses=None,
+                            capture_every=None, idle_mode=None,
+                            os_id=None, os_version_id=None):
         try:
             with closing(self._get_conn()) as conn:
                 sql = "UPDATE agents SET status=?, last_seen=CURRENT_TIMESTAMP"
@@ -352,12 +650,18 @@ class DatabaseManager:
                 if fqdn:
                     sql += ", fqdn=?"
                     params.append(fqdn)
+                if os_id:
+                    sql += ", os_id=?"
+                    params.append(str(os_id)[:64])
+                if os_version_id:
+                    sql += ", os_version_id=?"
+                    params.append(str(os_version_id)[:64])
                 if cycle_seconds:
                     sql += ", cycle_seconds=?"
                     params.append(int(cycle_seconds))
-                # Uptime e desvio de relogio: aceitam ZERO como valor legitimo
-                # (host recem-ligado; relogio medido e em sincronia), por isso o
-                # teste e 'is not None', nao truthy.
+                # Uptime and clock offset: they accept ZERO as a legitimate value
+                # (freshly booted host; measured and synchronized clock), which is why the
+                # test is 'is not None', not truthy.
                 if host_uptime is not None:
                     sql += ", host_uptime=?"
                     params.append(int(host_uptime))
@@ -370,15 +674,25 @@ class DatabaseManager:
                 if clock_measured is not None:
                     sql += ", clock_measured=?"
                     params.append(1 if clock_measured else 0)
-                # [F-227] Listas guardadas como JSON. Lista VAZIA nao sobrescreve
-                # o que ja existe: um agente antigo, que ainda nao envia estes
-                # campos, apagaria a identidade estendida a cada check-in.
+                # [F-227] Lists stored as JSON. An EMPTY list does not overwrite
+                # what already exists: an old agent, which does not send these
+                # fields yet, would erase the extended identity on every check-in.
                 if hostnames:
                     sql += ", hostnames=?"
                     params.append(json.dumps(list(hostnames)))
                 if ip_addresses:
                     sql += ", ip_addresses=?"
                     params.append(json.dumps(list(ip_addresses)))
+                # [F-217] Zero e valor legitimo (cadencia desligada).
+                if capture_every is not None:
+                    try:
+                        sql += ", capture_every=?"
+                        params.append(int(capture_every))
+                    except (TypeError, ValueError):
+                        sql = sql[:-len(", capture_every=?")]
+                if idle_mode is not None:
+                    sql += ", idle_mode=?"
+                    params.append(1 if idle_mode else 0)
 
                 sql += " WHERE uuid=?"
                 params.append(uuid)
@@ -393,21 +707,22 @@ class DatabaseManager:
     # --------------------------------------------------------------------------
     def get_confirmed_candidates(self, limit=200):
         """
-        Capturas ja entregues cujo digest ainda nao foi confirmado pelo servidor.
+        Captures already delivered whose digest has not been confirmed by the server yet.
 
-        Sao as candidatas a liberar espaco no agente. Entregue nao significa
-        guardado: a entrega termina na fila de ingestao do servidor, e entre a
-        fila e o disco ainda ha um passo que pode falhar. Apagar aqui com base
-        no aceite da entrega perderia a captura nas DUAS pontas.
+        They are the candidates to free space on the agent. Delivered does not mean
+        stored: delivery ends in the server ingestion queue, and between the
+        queue and the disk there is still a step that can fail. Deleting here based
+        on the delivery acknowledgement would lose the capture at BOTH ends.
         """
         try:
             with closing(self._get_conn()) as conn:
-                cursor = conn.execute("""
-                    SELECT id, digest FROM snapshots
-                    WHERE synced = 1 AND digest IS NOT NULL
-                      AND json_blob IS NOT NULL
-                    ORDER BY id ASC LIMIT ?
-                """, (limit,))
+                # HAS_PAYLOAD and not "IS NOT NULL": the tombstone is a marker, and
+                # with IS NOT NULL the first `limit` rows already purged
+                # came back every time and cleanup stopped advancing.
+                cursor = conn.execute(
+                    "SELECT id, digest FROM snapshots "
+                    "WHERE synced = 1 AND digest IS NOT NULL AND agent_uuid = ? AND "
+                    + HAS_PAYLOAD + " ORDER BY id ASC LIMIT ?", (self.agent_id, limit))
                 return [{"id": r[0], "digest": r[1]} for r in cursor]
         except Exception as e:
             self.logger.error(f"Listing confirmed candidates failed: {e}")
@@ -415,26 +730,27 @@ class DatabaseManager:
 
     def purge_confirmed(self, snapshot_ids):
         """
-        Libera o conteudo local das capturas que o servidor confirmou guardar.
+        Frees the local content of the captures the server confirmed it stores.
 
-        A LINHA permanece, com digest e encadeamento: e o mesmo cuidado da
-        retencao no servidor, porque apagar o elo romperia a cadeia de custodia
-        do proprio agente e a verificacao local passaria a falhar.
+        The ROW stays, with digest and chaining: it is the same care as
+        retention on the server, because deleting the link would break the chain of custody
+        of the agent itself and the local verification would start failing.
         """
         if not snapshot_ids:
             return 0
         try:
             with closing(self._get_conn()) as conn:
                 marcas = ",".join("?" * len(snapshot_ids))
-                # Marcador, nao NULL: a coluna e NOT NULL desde o esquema
-                # original. Eu ja tinha cometido este mesmo erro na fila de
-                # ingestao e o repeti aqui, com um agravante: falhava em
-                # silencio a cada ciclo, entao o banco local do agente NUNCA
-                # era liberado e crescia sem limite, exatamente o problema que
-                # esta funcao existe para resolver.
+                # A marker, not NULL: the column is NOT NULL since the original
+                # schema. The same mistake had already been made in the ingestion
+                # queue and was repeated here, with an aggravation: it failed
+                # silently on every cycle, so the agent local database was NEVER
+                # freed and grew without limit, exactly the problem
+                # this function exists to solve.
                 cur = conn.execute(
-                    "UPDATE snapshots SET json_blob = ? WHERE id IN (%s)"
-                    % marcas, ['{"_purged": true}'] + list(snapshot_ids))
+                    "UPDATE snapshots SET json_blob = ?, purged_at = ? "
+                    "WHERE agent_uuid = ? AND id IN (%s)" % marcas,
+                    [TOMBSTONE, time.time(), self.agent_id] + list(snapshot_ids))
                 conn.commit()
                 return cur.rowcount
         except Exception as e:
@@ -443,20 +759,16 @@ class DatabaseManager:
 
     def set_capabilities(self, agent_uuid, capabilities):
         """
-        Guarda o retrato de capacidades enviado pelo agente.
+        Stores the capabilities picture sent by the agent.
 
-        Em coluna propria e em claro: e metadado operacional, nao conteudo de
-        investigacao, e a triagem da frota precisa dele sem descriptografar
-        nada.
+        In a column of its own and in clear: it is operational metadata, not investigation
+        content, and hosts triage needs it without decrypting
+        anything.
         """
         if not capabilities:
             return
         try:
             with closing(self._get_conn()) as conn:
-                try:
-                    conn.execute("ALTER TABLE agents ADD COLUMN capabilities TEXT")
-                except Exception:
-                    pass
                 conn.execute("UPDATE agents SET capabilities = ? WHERE uuid = ?",
                              (json.dumps(capabilities), agent_uuid))
                 conn.commit()
@@ -464,14 +776,9 @@ class DatabaseManager:
             self.logger.error(f"Storing capabilities failed: {e}")
 
     def get_capabilities(self, agent_uuid=None):
-        """Capacidades de um agente, ou de todos, para a tela da frota."""
+        """Capabilities of one agent, or of all, for the hosts screen."""
         try:
             with closing(self._get_conn()) as conn:
-                try:
-                    conn.execute("ALTER TABLE agents ADD COLUMN capabilities TEXT")
-                    conn.commit()
-                except Exception:
-                    pass
                 if agent_uuid:
                     row = conn.execute(
                         "SELECT capabilities FROM agents WHERE uuid = ?",
@@ -485,22 +792,215 @@ class DatabaseManager:
             self.logger.error(f"Reading capabilities failed: {e}")
             return {} if agent_uuid else {}
 
-    def digests_present(self, digests):
+    # --------------------------------------------------------------------------
+    # [C-107 to C-113] HEARTBEAT, FILE ALARMS AND PER-AGENT ADJUSTMENTS
+    # --------------------------------------------------------------------------
+    def record_heartbeat(self, agent_uuid, heartbeat, agora=None):
         """
-        Quais destes digests estao de fato guardados aqui.
+        Stores the heartbeat (series and last), accumulates the state of the file
+        alarms and the capture suggestions. Never raises: the check-in goes on.
+        """
+        # [AUD-111 to AUD-113] Only the known structure, with checked types:
+        # the stored JSON is never cut and the screen never receives a wrong type.
+        from src.core.heartbeat import sanear_heartbeat, MAX_TRIPWIRES
+        heartbeat = sanear_heartbeat(heartbeat)
+        if heartbeat is None:
+            return False
+        agora = time.time() if agora is None else agora
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT alarmes, sugestoes FROM agents WHERE uuid = ?",
+                                     (agent_uuid,)).fetchone()
+                alarmes = _json_ou(linha[0] if linha else None, {})
+                sugestoes = _json_ou(linha[1] if linha else None, [])
+                for item in heartbeat.get("alarmes_base") or []:
+                    caminho = str(item.get("caminho") or "")[:256]
+                    if caminho:
+                        atual = alarmes.get(caminho) or {}
+                        atual["existe"] = bool(item.get("existe"))
+                        atual.setdefault("base", agora)
+                        alarmes[caminho] = atual
+                for item in heartbeat.get("alarmes") or []:
+                    caminho = item["caminho"]
+                    mudanca = item["mudanca"]
+                    atual = alarmes.get(caminho) or {}
+                    atual["mudanca"] = mudanca
+                    atual["quando"] = float(item.get("quando") or agora)
+                    atual["existe"] = mudanca != "sumiu"
+                    atual["vezes"] = int(atual.get("vezes") or 0) + 1
+                    alarmes[caminho] = atual
+                # Key ceiling: what changed last stays (AUD-111).
+                if len(alarmes) > MAX_TRIPWIRES:
+                    ordem = sorted(alarmes, key=lambda c: (alarmes[c] or {}).get(
+                        "quando") or (alarmes[c] or {}).get("base") or 0, reverse=True)
+                    alarmes = dict((c, alarmes[c]) for c in ordem[:MAX_TRIPWIRES])
+                for sug in heartbeat.get("sugestoes") or []:
+                    sugestoes.append({"quando": float(sug.get("quando") or agora),
+                                      "regra": sug["regra"], "descricao": sug["descricao"]})
+                sugestoes = sugestoes[-20:]
+                # What goes to the clear column is what the agent sent,
+                # without the deltas (which already went to the accumulated state).
+                ultimo = dict(heartbeat)
+                ultimo.pop("alarmes_base", None)
+                ultimo.pop("sugestoes", None)
+                ultimo["recebido_em"] = agora
+                texto = json.dumps(ultimo)
+                conn.execute("UPDATE agents SET heartbeat = ?, alarmes = ?, sugestoes = ? "
+                             "WHERE uuid = ?", (texto, json.dumps(alarmes),
+                                                json.dumps(sugestoes), agent_uuid))
+                serie = {"vitais": heartbeat.get("vitais"), "rede": heartbeat.get("rede"),
+                         "saude": heartbeat.get("saude")}
+                conn.execute("INSERT INTO heartbeats (agent_uuid, received_at, data) "
+                             "VALUES (?, ?, ?)", (agent_uuid, agora, json.dumps(serie)))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Storing heartbeat failed: {e}")
+            return False
 
-        Chamada no SERVIDOR para responder ao agente. Conferir o digest, e nao o
-        id, e o que torna a resposta confiavel: o id e local de cada lado, o
-        digest identifica o conteudo.
+    def get_idle_state(self, agent_uuid):
+        """Last heartbeat, accumulated alarms and suggestions of an agent."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT heartbeat, alarmes, sugestoes FROM agents "
+                                     "WHERE uuid = ?", (agent_uuid,)).fetchone()
+        except Exception as e:
+            self.logger.error(f"Reading idle state failed: {e}")
+            linha = None
+        if not linha:
+            return {"heartbeat": None, "alarmes": {}, "sugestoes": []}
+        # Sanitized on read too: a row stored before sanitizing, or
+        # changed in the database, does not bring the screen down (AUD-113).
+        from src.core.heartbeat import sanear_heartbeat, sanear_sugestoes
+        bruto = _json_ou(linha[0], None)
+        hb = sanear_heartbeat(bruto) if isinstance(bruto, dict) else None
+        from src.core.heartbeat import _num
+        if hb is not None:
+            # [AUD-139] bool, NaN and infinity are not an instant.
+            hb["recebido_em"] = _num(bruto.get("recebido_em"))
+        alarmes = {}
+        for c, v in _json_ou(linha[1], {}).items():
+            if isinstance(c, str) and isinstance(v, dict):
+                # [AUD-128] An old or changed row: only a finite number in quando.
+                v = dict(v)
+                for campo in ("quando", "base"):
+                    if campo in v:
+                        v[campo] = _num(v[campo])
+                alarmes[c] = v
+        return {"heartbeat": hb, "alarmes": alarmes,
+                "sugestoes": sanear_sugestoes(_json_ou(linha[2], []))}
+
+    def clear_suggestions(self, agent_uuid):
+        """The operator decided on the suggestions: the list starts over."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("UPDATE agents SET sugestoes = NULL WHERE uuid = ?",
+                             (agent_uuid,))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Clearing suggestions failed: {e}")
+            return False
+
+    def get_heartbeats(self, agent_uuid, desde, limite=500):
+        """Heartbeat series of an agent since an instant (oldest first)."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linhas = conn.execute(
+                    "SELECT received_at, data FROM heartbeats WHERE agent_uuid = ? "
+                    "AND received_at >= ? ORDER BY received_at DESC LIMIT ?",
+                    (agent_uuid, float(desde), int(limite))).fetchall()
+        except Exception as e:
+            self.logger.error(f"Reading heartbeats failed: {e}")
+            return []
+        return [(r[0], _json_ou(r[1], {})) for r in reversed(linhas)]
+
+    def get_agent_settings(self, agent_uuid):
+        """Escalation adjustments stored for the agent (dict, empty if none)."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT ajustes, updated_at, updated_by FROM "
+                                     "agent_settings WHERE agent_uuid = ?",
+                                     (agent_uuid,)).fetchone()
+        except Exception as e:
+            self.logger.error(f"Reading agent settings failed: {e}")
+            return {}
+        return _json_ou(linha[0], {}) if linha else {}
+
+    def count_snapshots(self):
+        """Quantas capturas o banco guarda (lapides incluidas)."""
+        with closing(self._get_conn()) as conn:
+            return conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+
+    def get_agent_labels(self):
+        """Labels of all agents: {uuid: {field: value}}."""
+        try:
+            with closing(self._get_conn()) as conn:
+                linhas = conn.execute("SELECT agent_uuid, etiquetas FROM agent_labels").fetchall()
+        except Exception as e:
+            self.logger.error(f"Reading agent labels failed: {e}")
+            return {}
+        return dict((r[0], _json_ou(r[1], {})) for r in linhas)
+
+    def set_agent_labels(self, agent_uuid, etiquetas, quem="dashboard"):
+        """Stores (replaces) the agent labels. An empty dict deletes the row."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("DELETE FROM agent_labels WHERE agent_uuid = ?", (agent_uuid,))
+                if etiquetas:
+                    conn.execute("INSERT INTO agent_labels (agent_uuid, etiquetas, updated_at, "
+                                 "updated_by) VALUES (?, ?, ?, ?)",
+                                 (agent_uuid, json.dumps(etiquetas, sort_keys=True),
+                                  time.time(), str(quem)[:64]))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Storing agent labels failed: {e}")
+            return False
+
+    def set_agent_settings(self, agent_uuid, ajustes, quem="dashboard"):
+        """Stores (replaces) the agent adjustments. An empty dict deletes the row."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("DELETE FROM agent_settings WHERE agent_uuid = ?",
+                             (agent_uuid,))
+                if ajustes:
+                    conn.execute("INSERT INTO agent_settings (agent_uuid, ajustes, "
+                                 "updated_at, updated_by) VALUES (?, ?, ?, ?)",
+                                 (agent_uuid, json.dumps(ajustes), time.time(),
+                                  str(quem)[:64]))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Storing agent settings failed: {e}")
+            return False
+
+    def digests_present(self, digests, agent_uuid):
         """
-        if not digests:
+        Which of these digests are actually stored here for this agent.
+
+        Called on the SERVER to answer the agent. Checking the digest, and not the
+        id, is what makes the answer reliable: the id is local to each side, the
+        digest identifies the content.
+
+        [REV-006] Only captures of the agent that asks: until 2026-12-12 any
+        agent learned which captures of the other agents were stored.
+        """
+        if not digests or not agent_uuid:
             return []
         try:
             with closing(self._get_conn()) as conn:
                 marcas = ",".join("?" * len(digests))
+                # A tombstone counts as received: the capture arrived and the content was
+                # removed by the server retention policy, which keeps the
+                # link. With the HAS_PAYLOAD filter (until 2026-11-20), a capture
+                # the server cleaned before the agent asked was never
+                # confirmed, and the agent kept it forever.
+                # ORDER BY: without it the order is whatever the engine delivers, and it changes
+                # from SQLite to PostgreSQL.
                 cursor = conn.execute(
-                    "SELECT digest FROM snapshots WHERE digest IN (%s) "
-                    "AND json_blob IS NOT NULL" % marcas, list(digests))
+                    "SELECT digest FROM snapshots WHERE agent_uuid = ? AND digest IN (%s) "
+                    "ORDER BY id" % marcas, [agent_uuid] + list(digests))
                 return [r[0] for r in cursor]
         except Exception as e:
             self.logger.error(f"Checking digests failed: {e}")
@@ -509,17 +1009,18 @@ class DatabaseManager:
     def get_pending_snapshots(self, limit=50):
         try:
             with closing(self._get_conn()) as conn:
-                # Leva junto metricas, custodia e resumo de achados: o servidor
-                # precisa deles para montar a triagem da frota sem
-                # descriptografar, e a custodia carrega o digest que identifica
-                # a captura de forma idempotente no reenvio.
-                cursor = conn.execute("""
-                    SELECT id, json_blob, cpu_avg, mem_used_mb, pids_count,
-                           alert_score, custody, findings_summary, capture_type
-                    FROM snapshots
-                    WHERE synced=0
-                    ORDER BY id ASC LIMIT ?
-                """, (limit,))
+                # It carries metrics, custody and findings summary along: the server
+                # needs them to build the hosts triage without
+                # decrypting, and the custody carries the digest that identifies
+                # the capture idempotently on resend.
+                # A tombstone never goes up: the count ceiling may have removed the
+                # content of a capture not yet delivered, and sending the
+                # marker would make the server store a "capture" without content.
+                cursor = conn.execute(
+                    "SELECT id, json_blob, cpu_avg, mem_used_mb, pids_count, "
+                    "alert_score, custody, findings_summary, capture_type "
+                    "FROM snapshots WHERE synced=0 AND agent_uuid = ? AND " + HAS_PAYLOAD + " "
+                    "ORDER BY id ASC LIMIT ?", (self.agent_id, limit))
                 pending = []
                 for r in cursor:
                     def _load(raw):
@@ -535,13 +1036,13 @@ class DatabaseManager:
                                     'score': r['alert_score']},
                         'custody': _load(r['custody']),
                         'findings_summary': _load(r['findings_summary']),
-                        # Viaja com a captura: quem decide o que a limpeza pode
-                        # descartar e o SERVIDOR, que guarda a frota inteira. Se
-                        # o tipo nao subir, o servidor assume o padrao e um
-                        # heartbeat barato entra no acervo como se fosse captura
-                        # completa, que e a mesma classe de defeito que este
-                        # projeto ja paga caro: duas pontas com o mesmo fato,
-                        # divergindo sem avisar.
+                        # It travels with the capture: what decides what cleanup may
+                        # discard is the SERVER, which keeps all hosts. If
+                        # the type does not go up, the server assumes the default and a
+                        # cheap heartbeat enters the collection as if it were a full
+                        # capture, which is the same class of defect this
+                        # project already pays dearly for: two ends with the same fact,
+                        # diverging without warning.
                         'capture_type': r['capture_type'] or CAPTURE_FULL,
                     })
                 return pending
@@ -549,24 +1050,73 @@ class DatabaseManager:
             self.logger.error(f"Get Pending Failed: {e}")
             return []
 
-    def get_history(self, start_ts, end_ts, agent_filter=None):
+    def ultimas_capturas_com_conteudo(self, agent_uuid, limite=10):
         """
-        Retorna a lista leve de snapshots (apenas colunas quentes) dentro da
-        janela de tempo, ordenada do mais recente para o mais antigo.
-
-        Espelha o contrato de storage/db_handler.DatabaseHandler.get_history:
-        cada item e um dict com id, timestamp, agent_uuid e as metricas quentes.
-        Os controllers live/server dependem do acesso por chave (ex.: item['id']).
-
-        PARAMETER start_ts: limite inferior do timestamp (epoch, inclusivo).
-        PARAMETER end_ts: limite superior do timestamp (epoch, inclusivo).
-        PARAMETER agent_filter: se informado, restringe a um agent_uuid.
+        [(id, timestamp, capture_type)] of the captures that are not idle
+        (full, scenario, escalation), newest to
+        oldest. Used by the reports: the idle heartbeat does not carry the
+        inventory and cannot hide the last full capture (AUD-181).
         """
-        # [F-255] capture_type entra na lista leve: a barra de navegacao precisa
-        # dizer se a captura e completa, de cenario ou ociosa, e sem isto a
-        # coleta do incidente fica igual as dezenas em volta. NULL fica NULL
-        # (captura gravada antes da coluna existir): quem exibe diz "nao
-        # registrado", em vez de presumir "completa".
+        try:
+            with closing(self._get_conn()) as conn:
+                return [tuple(r) for r in conn.execute(
+                    "SELECT id, timestamp, capture_type FROM snapshots WHERE agent_uuid = ? "
+                    "AND (capture_type IS NULL OR capture_type <> ?) AND " + HAS_PAYLOAD + " "
+                    "ORDER BY timestamp DESC, id DESC LIMIT ?",
+                    (agent_uuid, CAPTURE_IDLE, int(limite))).fetchall()]
+        except Exception as e:
+            self.logger.error(f"Ultimas capturas com conteudo: {e}")
+            return []
+
+    def capturas_com_conteudo_apos(self, ultimo_id, lote=500):
+        """
+        [(id, agent_uuid, timestamp, capture_type)] of the captures with content
+        (without idle and without tombstone) with id greater than ultimo_id, in id order,
+        at most 'lote' rows: the index walks the history in pages,
+        without loading everything into memory (AUD-191).
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                return [tuple(r) for r in conn.execute(
+                    "SELECT id, agent_uuid, timestamp, capture_type FROM snapshots WHERE id > ? "
+                    "AND (capture_type IS NULL OR capture_type <> ?) AND " + HAS_PAYLOAD + " "
+                    "ORDER BY id LIMIT ?", (int(ultimo_id), CAPTURE_IDLE, int(lote))).fetchall()]
+        except Exception as e:
+            self.logger.error(f"Capturas com conteudo: {e}")
+            return []
+
+    def versao_do_coletor(self, capture_id):
+        """
+        [UX-043] Version of the agent that took the capture (collector_version of the
+        custody record), or None when the capture does not record it.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                linha = conn.execute("SELECT custody FROM snapshots WHERE id = ?",
+                                     (int(capture_id),)).fetchone()
+            registro = json.loads(linha[0]) if linha and linha[0] else {}
+            return (registro or {}).get("collector_version")
+        except Exception:
+            return None
+
+    def get_history(self, start_ts, end_ts, agent_filter=None, limit=None):
+        """
+        Returns the light list of snapshots (hot columns only) within the
+        time window, sorted newest to oldest.
+
+        Mirrors the contract of storage/db_handler.DatabaseHandler.get_history:
+        each item is a dict with id, timestamp, agent_uuid and the hot metrics.
+        The live/server controllers depend on key access (e.g. item['id']).
+
+        PARAMETER start_ts: lower bound of the timestamp (epoch, inclusive).
+        PARAMETER end_ts: upper bound of the timestamp (epoch, inclusive).
+        PARAMETER agent_filter: if given, restricts to one agent_uuid.
+        """
+        # [F-255] capture_type enters the light list: the navigation bar needs
+        # to say whether the capture is full, scenario or idle, and without this the
+        # incident collection looks like the dozens around it. NULL stays NULL
+        # (capture stored before the column existed): whoever displays it says "not
+        # recorded", instead of assuming "full".
         cols = ['id', 'timestamp', 'agent_uuid', 'cpu_avg',
                 'mem_used_mb', 'alert_score', 'is_alert', 'capture_type']
         sql = """
@@ -582,77 +1132,132 @@ class DatabaseManager:
             params.append(agent_filter)
 
         sql += " ORDER BY timestamp DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
 
         try:
             with closing(self._get_conn()) as conn:
                 cursor = conn.execute(sql, params)
-                return [dict(zip(cols, row)) for row in cursor.fetchall()]
+                linhas = [dict(zip(cols, row)) for row in cursor.fetchall()]
         except Exception as e:
             self.logger.error(f"Get History Failed: {e}")
             return []
+        # [REV-022] Numeric columns stored before the check on entry may hold text.
+        for linha in linhas:
+            _numeros_tolerantes(linha, ("cpu_avg", "mem_used_mb"), ("alert_score", "is_alert"))
+        return linhas
 
     def get_calendar_rows(self, start_ts, end_ts, agent_filter=None):
         """
-        [F-259] Capturas da janela, so com o que o calendario usa, em claro.
+        [F-259] Captures of the window, with only what the calendar uses, in clear.
 
-        Devolve dicts com id, agent_uuid, collected_at (instante em que o
-        SERVIDOR gravou: a coleta), captured_at (instante em que o AGENTE
-        capturou, lido da custodia; None se a captura nao o traz),
-        capture_type e findings_summary. Nao decifra nada.
+        Returns dicts with id, agent_uuid, collected_at (instant the
+        SERVER stored it: the collection), captured_at (instant the AGENT
+        captured, read from custody; None if the capture does not carry it),
+        capture_type and findings_summary. Decrypts nothing.
 
-        Inclui capturas ja limpas pela retencao: a lapide guarda o resumo, e a
-        captura aconteceu. Filtrar por purged_at, alem de errado no merito,
-        falharia em banco novo, onde a coluna ainda nao existe, e o calendario
-        viria vazio sem erro.
+        Includes captures already cleaned by retention: the tombstone keeps the summary, and the
+        capture happened. Filtering by purged_at, besides being wrong on the merits,
+        would fail on a new database, where the column does not exist yet, and the calendar
+        would come empty with no error.
 
-        A janela filtra pela coleta, que e a coluna indexavel; o calendario
-        agrupa pela captura. Uma captura entregue com atraso cai no dia em que
-        foi capturada.
+        The window filters by collection, which is the indexable column; the calendar
+        groups by capture. A capture delivered late lands on the day it
+        was captured.
 
-        PARAMETER start_ts: inicio da janela (epoch, inclusivo).
-        PARAMETER end_ts: fim da janela (epoch, inclusivo).
-        PARAMETER agent_filter: se informado, restringe a um agent_uuid.
+        PARAMETER start_ts: window start (epoch, inclusive).
+        PARAMETER end_ts: window end (epoch, inclusive).
+        PARAMETER agent_filter: if given, restricts to one agent_uuid.
         """
-        sql = """
-            SELECT id, agent_uuid, timestamp, capture_type,
-                   findings_summary, custody
-            FROM snapshots
-            WHERE timestamp BETWEEN ? AND ?
-        """
+        sql = CALENDARIO_SELECT + " WHERE timestamp BETWEEN ? AND ?"
         params = [start_ts, end_ts]
         if agent_filter:
             sql += " AND agent_uuid = ?"
             params.append(agent_filter)
-        linhas = []
+        # Explicit order: without it each engine delivers its own.
+        sql += " ORDER BY timestamp, id"
         try:
-            with closing(self._get_conn()) as conn:
-                for sid, uuid, ts, tipo, resumo, custodia in conn.execute(
-                        sql, params):
-                    def _json(bruto):
-                        try:
-                            return json.loads(bruto) if bruto else {}
-                        except Exception:
-                            return {}
-                    capturado = _json(custodia).get("captured_at")
-                    try:
-                        capturado = float(capturado) if capturado else None
-                    except (TypeError, ValueError):
-                        capturado = None
-                    linhas.append({"id": sid, "agent_uuid": uuid,
-                                   "collected_at": ts,
-                                   "captured_at": capturado,
-                                   "capture_type": tipo,
-                                   "findings_summary": _json(resumo)})
+            return self._linhas_de_calendario(sql, params)
         except Exception as e:
             self.logger.error(f"Get Calendar Rows Failed: {e}")
+            return []
+
+    def _linhas_de_calendario(self, sql, params):
+        """Runs the calendar query and builds the dicts (raises)."""
+        linhas = []
+        with closing(self._get_conn()) as conn:
+            for sid, uuid, ts, tipo, resumo, custodia in conn.execute(
+                    sql, params):
+                def _json(bruto):
+                    try:
+                        return json.loads(bruto) if bruto else {}
+                    except Exception:
+                        return {}
+                capturado = _json(custodia).get("captured_at")
+                try:
+                    capturado = float(capturado) if capturado else None
+                except (TypeError, ValueError):
+                    capturado = None
+                linhas.append({"id": sid, "agent_uuid": uuid,
+                               "collected_at": ts,
+                               "captured_at": capturado,
+                               "capture_type": tipo,
+                               "findings_summary": _json(resumo)})
         return linhas
+
+    def get_calendar_rows_before(self, start_ts, n=6, agent_filter=None):
+        """
+        [F-280] The last `n` captures of each agent BEFORE `start_ts`.
+
+        The captures screen loads the month (with a one-day margin) and computes the
+        gap from the previous capture of each host. The first capture of the month
+        had no previous one, and a host stopped for 30 days showed without the gap
+        mark (measured in the lab on 2026-11-20). These rows serve only as context
+        for the computation; the caller removes them from what it displays.
+
+        PARAMETER start_ts: start of the displayed window (epoch).
+        PARAMETER n: how many previous captures per agent (the typical value uses 5
+                     intervals, that is, 6 captures).
+        PARAMETER agent_filter: if given, only that agent.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                if agent_filter:
+                    agentes = [agent_filter]
+                else:
+                    agentes = [r[0] for r in conn.execute(
+                        "SELECT DISTINCT agent_uuid FROM snapshots "
+                        "WHERE timestamp < ?", (start_ts,))]
+                ids = []
+                for ag in agentes:
+                    ids += [r[0] for r in conn.execute(
+                        "SELECT id FROM snapshots WHERE agent_uuid = ? "
+                        "AND timestamp < ? ORDER BY timestamp DESC LIMIT ?",
+                        (ag, start_ts, int(n)))]
+            if not ids:
+                return []
+            # Only the requested rows, by id, in slices. Until 2026-11-20 the whole
+            # database before the month was read (and each row went through two
+            # json.loads) to filter half a dozen ids in Python.
+            linhas = []
+            for i in range(0, len(ids), 500):
+                fatia = ids[i:i + 500]
+                linhas += self._linhas_de_calendario(
+                    CALENDARIO_SELECT + " WHERE id IN (%s)"
+                    % ",".join("?" * len(fatia)), fatia)
+            linhas.sort(key=lambda l: l["collected_at"] or 0)
+            return linhas
+        except Exception as e:
+            self.logger.error(f"Get Calendar Rows Before Failed: {e}")
+            return []
 
     def get_captured_at(self, snap_id):
         """
-        [F-259] Instante em que o AGENTE fez a captura, lido da custodia.
+        [F-259] Instant the AGENT took the capture, read from custody.
 
-        Devolve None quando a captura nao traz a data, para o chamador dizer
-        "coletado em" em vez de apresentar a coleta como captura.
+        Returns None when the capture does not carry the date, so the caller says
+        "collected at" instead of presenting the collection as the capture.
         """
         try:
             with closing(self._get_conn()) as conn:
@@ -664,7 +1269,7 @@ class DatabaseManager:
             return None
 
     def get_agent_names(self):
-        """{agent_uuid: hostname} de todos os agentes conhecidos."""
+        """{agent_uuid: hostname} of every known agent."""
         try:
             with closing(self._get_conn()) as conn:
                 return {u: (h or u) for u, h in conn.execute(
@@ -673,30 +1278,52 @@ class DatabaseManager:
             self.logger.error(f"Get Agent Names Failed: {e}")
             return {}
 
+    def get_capture_meta(self, snap_id):
+        """Clear columns of a capture (without the content), or None."""
+        cols = ['id', 'timestamp', 'agent_uuid', 'capture_type', 'alert_score', 'is_alert',
+                'digest', 'previous_digest', 'findings_summary', 'purged_at']
+        try:
+            with closing(self._get_conn()) as conn:
+                row = conn.execute("SELECT %s FROM snapshots WHERE id = ?" % ", ".join(cols),
+                                   (int(snap_id),)).fetchone()
+        except Exception as e:
+            self.logger.error(f"Get Capture Meta Failed: {e}")
+            return None
+        if not row:
+            return None
+        item = dict(zip(cols, row))
+        item["findings_summary"] = sanear_resumo_achados(
+            _json_ou(item.get("findings_summary"), {}))
+        return item
+
     def get_snapshot_details(self, snap_id):
         try:
             with closing(self._get_conn()) as conn:
                 cursor = conn.execute("SELECT json_blob FROM snapshots WHERE id = ?", (snap_id,))
                 row = cursor.fetchone()
-                return json.loads(row[0]) if row else None
+                # A tombstone is not content: returning the marker made the server
+                # try to decrypt it and record a false security failure.
+                if not row or row[0] is None or row[0] == TOMBSTONE:
+                    return None
+                return json.loads(row[0])
         except Exception:
             return None
 
     def get_fleet_status(self):
         """
-        Situacao de risco de cada agente, para a triagem da frota.
+        Risk situation of each agent, for hosts triage.
 
-        Junta os metadados do agente com a ULTIMA captura dele, usando apenas
-        colunas em claro. Assim o analista consegue ordenar dezenas ou centenas
-        de hosts por gravidade ("qual esta pior?") sem descriptografar nada, que
-        seria caro e exporia conteudo desnecessariamente.
+        Joins the agent metadata with its LAST capture, using only
+        clear columns. That way the analyst can sort dozens or hundreds
+        of hosts by severity ("which is worst?") without decrypting anything, which
+        would be expensive and expose content needlessly.
 
-        A ordem e ESTAVEL, por nome do host. Antes era por last_seen, que muda a
-        cada check-in: as linhas trocavam de lugar sozinhas entre atualizacoes da
-        tela e o operador perdia a referencia visual do host que estava olhando,
-        exatamente quando a tela se atualiza mais rapido, que e durante um
-        incidente. Painel vivo nao pode significar painel que se reorganiza; o
-        uuid entra como desempate para a ordem nunca depender do acaso.
+        The order is STABLE, by host name. Before it was by last_seen, which changes on
+        every check-in: rows swapped places on their own between screen
+        refreshes and the operator lost the visual reference of the host they were looking at,
+        exactly when the screen refreshes fastest, which is during an
+        incident. A live panel cannot mean a panel that rearranges itself; the
+        uuid enters as a tiebreaker so the order never depends on chance.
         """
         try:
             with closing(self._get_conn()) as conn:
@@ -706,6 +1333,9 @@ class DatabaseManager:
                            a.host_uptime, a.agent_uptime,
                            a.clock_offset, a.clock_measured,
                            a.hostnames, a.ip_addresses,
+                           a.capture_every, a.idle_mode,
+                           a.os_id, a.os_version_id,
+                           a.alarmes, a.sugestoes, a.heartbeat,
                            s.timestamp AS last_capture,
                            s.alert_score, s.is_alert, s.cpu_avg,
                            s.mem_used_mb, s.pids_count, s.findings_summary
@@ -715,25 +1345,34 @@ class DatabaseManager:
                         WHERE agent_uuid = a.uuid
                         ORDER BY id DESC LIMIT 1
                     )
-                    ORDER BY a.hostname COLLATE NOCASE, a.uuid
+                    ORDER BY COALESCE(LOWER(a.hostname), ''), a.uuid
                 """)
                 fleet = []
                 for row in cursor:
                     item = dict(row)
                     raw = item.pop("findings_summary", None)
-                    try:
-                        item["findings"] = json.loads(raw) if raw else {}
-                    except Exception:
-                        item["findings"] = {}
-                    # [F-227] Listas de identidade. Guardadas em JSON; um valor
-                    # ilegivel vira lista vazia, e a tela cai no nome principal,
-                    # em vez de a frota inteira quebrar por um registro torto.
+                    # [REV-022] Rows stored before the check on entry may still
+                    # carry text: the screens get only counts.
+                    item["findings"] = sanear_resumo_achados(_json_ou(raw, {}))
+                    _numeros_tolerantes(item, ("cpu_avg", "mem_used_mb"),
+                                        ("pids_count", "alert_score", "is_alert"))
+                    # [F-227] Identity lists. Stored as JSON; an unreadable
+                    # value becomes an empty list, and the screen falls back to the main name,
+                    # instead of the whole hosts screen breaking over one bad record.
                     for campo in ("hostnames", "ip_addresses"):
                         bruto = item.get(campo)
                         try:
                             item[campo] = json.loads(bruto) if bruto else []
                         except Exception:
                             item[campo] = []
+                    # [F-452] Idle agent summary for the host row: only
+                    # the heartbeat instant comes out of the whole block.
+                    item["alarmes"] = _json_ou(item.get("alarmes"), {})
+                    item["sugestoes"] = _json_ou(item.get("sugestoes"), [])
+                    ultimo = _json_ou(item.pop("heartbeat", None), {})
+                    from src.core.heartbeat import _num
+                    recebido = ultimo.get("recebido_em") if isinstance(ultimo, dict) else None
+                    item["heartbeat_em"] = _num(recebido)
                     fleet.append(item)
                 return fleet
         except Exception as e:

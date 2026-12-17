@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_captura_marcada_pelo_cenario.py
-# DESCRIPTION: Trava a marcacao da captura pelo cenario OBSERVADO (C-154).
+# DESCRIPTION: Locks the marking of the capture by the OBSERVED scenario (C-154).
 #
-# WHY:         Apontado pelo Mario em 2026-10-09 navegando entre capturas: "ao
-#              navegar eu deveria ver uma do caos_maker, tudo esta igual, como
-#              completo". Medido na .161: das 7 capturas feitas com o cenario
-#              vivo (17:36:33 a 17:41:39, 284 a 348 processos) so a dedicada,
-#              disparada pelo comando, saiu marcada; as outras 6 eram
-#              "completa". A marca dependia de o comando ter vindo da tela.
+# WHY: Reported on 2026-10-09 while browsing captures: "while browsing I should see one from chaos_maker, everything is
+# the same, as full". Measured on .161: of the 7 captures taken with the scenario alive (17:36:33 to 17:41:39, 284 to
+# 348
+# processes) only the dedicated one, triggered by the command, came out marked; the other 6 were "full". The mark
+# depended on the command having come from the screen.
 #
-#              Decisao do Mario em 2026-08-20: o cenario se identifica sempre
-#              que estiver rodando, venha de onde vier. So o NOME do script
-#              (D-034).
+# Decision of 2026-08-20: the scenario identifies itself whenever it is running, wherever it comes from. Only the NAME
+# of
+# the script (D-034).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,7 +29,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _arvore(*cmds):
-    """Arvore serializada minima, no formato de ProcessTree.to_json()."""
+    """Minimal serialized tree, in the ProcessTree.to_json() format."""
     return {str(1000 + i): {"pid": 1000 + i, "cmd": c}
             for i, c in enumerate(cmds)}
 
@@ -42,7 +41,7 @@ def _arvore(*cmds):
     "sh /usr/bin/chaos_maker.sh",
 ])
 def test_cenario_vivo_e_observado(cmd):
-    """Linha de comando real medida na .161 e as outras formas de rodar."""
+    """Command line measured on .161 and the other ways of running it."""
     assert dc.cenario_observado(_arvore("sleep 30", cmd))
 
 
@@ -64,7 +63,7 @@ def test_arvore_vazia_ou_ausente():
 
 
 def test_o_tipo_da_captura_considera_a_observacao():
-    """REPROVA A VERSAO ANTERIOR: o tipo vinha so de cycle_id == 'chaos'."""
+    """FAILS ON THE PREVIOUS VERSION: the type came only from cycle_id == 'chaos'."""
     with io.open(os.path.join(RAIZ, "src/controllers/daemon_controller.py"),
                  encoding="utf-8") as fh:
         fonte = fh.read()
@@ -79,9 +78,10 @@ ABERTO = ("/opt/sys-inspector-test/tools/chaos_maker.sh [root:root 664] "
 
 
 def test_shell_nascido_na_janela_com_o_script_aberto():
-    """REPROVA A PRIMEIRA VERSAO DESTA CORRECAO: o processo que nasce durante
-    a captura chega com cmd so '/bin/bash'; o script esta nos arquivos abertos.
-    Forma exata medida na captura 263 da .161 (18:21:50, 394 processos)."""
+    """
+    FAILS ON THE FIRST VERSION OF THIS FIX: the process born during the capture arrives with cmd only '/bin/bash'; the
+    script is in the open files. Exact shape measured in capture 263 of .161 (18:21:50, 394 processes).
+    """
     arvore = {"5952": {"pid": 5952, "cmd": "/bin/bash",
                        "open_files": [ABERTO]}}
     assert dc.cenario_observado(arvore)

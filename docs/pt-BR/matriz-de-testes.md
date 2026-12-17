@@ -2,8 +2,6 @@
 
 Language / Idioma: [English](../en/test-matrix.md) | Português
 
-> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
-
 Cada linha é uma combinação de distribuição, versão, kernel, arquitetura e motor de sondas, com a data e o que foi
 medido. Combinação que não aparece aqui, ou aparece como "não testado", não é dada como suportada.
 
@@ -26,7 +24,7 @@ medido. Combinação que não aparece aqui, ou aparece como "não testado", não
 | AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3 | x86_64 | CO-RE (libbpf 1.7.0) | 2026-12-02 | aprovado | objeto compilado no 6.4, sem recompilar; 3 processos curtos disparados na captura vistos com os argumentos; 0 perdidos; 315 pacotes pelo `rpm`; captura entregue ao servidor |
 | qualquer | | aarch64, s390x, ppc64le | | | não testado | |
 
-Nas 7 distribuições acima o agente rodou como root a partir do shell, não como serviço do systemd (ainda não há pacote para elas); nenhum bloqueio do SELinux foi registrado nas quatro em modo enforcing. A conferência de integridade pelo `dpkg --verify` foi provada no Debian 13 e no Ubuntu 24.04, alterando um arquivo de pacote e restaurando. O certificado por agente (registro, entrega só com o certificado, revogação) foi provado a partir do Debian 13 contra o servidor no openSUSE Leap 15.6.
+Nas 7 distribuições acima o agente rodou como root a partir do shell, não como serviço do systemd (quando essas execuções foram feitas, ainda não havia pacote para elas); nenhum bloqueio do SELinux foi registrado nas quatro em modo enforcing. A conferência de integridade pelo `dpkg --verify` foi provada no Debian 13 e no Ubuntu 24.04, alterando um arquivo de pacote e restaurando. O certificado por agente (registro, entrega só com o certificado, revogação) foi provado a partir do Debian 13 contra o servidor no openSUSE Leap 15.6.
 
 O agente no contêiner (`containers/agent/`) usa só o motor CO-RE. Em 2026-12-02 a imagem foi construída com o Podman 4.9.5 no openSUSE Leap 15.6 (353 MB) e rodou contra o próprio host, com capacidades em vez de `--privileged`: motor CO-RE, 0 perdidos, `systemd` do host como PID 1, 2278 pacotes lidos do banco `rpm` do host e captura entregue ao servidor.
 

@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_inventory_and_metrics.py
-# DESCRIPTION: Testa o inventario estatico e o resumo de metricas quentes.
+# DESCRIPTION: Tests the static inventory and the hot metrics summary.
 #
-#              O inventario descreve o sistema periciado (SO, hardware, rede,
-#              armazenamento) e abre o laudo; se ele falhar, a captura inteira
-#              se perde. As metricas alimentam as colunas usadas para ordenar e
-#              montar a linha do tempo sem descriptografar o conteudo.
+# The inventory describes the examined system (OS, hardware, network, storage) and opens the report; if it fails, the
+# whole
+# capture is lost. The metrics feed the columns used to sort and build the timeline without decrypting the content.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -25,8 +24,8 @@ from src.collectors.manager import summarize_metrics
 @pytest.mark.skipif(not os.path.exists("/proc"), reason="requer Linux")
 def test_inventory_has_the_sections_the_report_needs():
     """
-    O relatorio le estas secoes diretamente; faltar uma quebra a geracao do
-    laudo depois de a coleta ja ter sido feita.
+    The report reads these sections directly; a missing one breaks report generation after collection was already
+    done.
     """
     inv = collect_full_inventory()
     for section in ("os", "hw", "net", "storage", "generated"):
@@ -35,14 +34,14 @@ def test_inventory_has_the_sections_the_report_needs():
 
 @pytest.mark.skipif(not os.path.exists("/proc"), reason="requer Linux")
 def test_inventory_identifies_the_host():
-    """O laudo precisa dizer de qual maquina a evidencia veio."""
+    """The report must say which machine the evidence came from."""
     inv = collect_full_inventory()
     assert inv["os"].get("hostname")
 
 
 @pytest.mark.skipif(not os.path.exists("/proc"), reason="requer Linux")
 def test_storage_reports_mount_points():
-    """Os pontos de montagem sustentam a atribuicao de arquivo a dispositivo."""
+    """The mount points support attributing a file to a device."""
     assert isinstance(collect_full_inventory()["storage"].get("mounts", {}), dict)
 
 
@@ -56,7 +55,7 @@ def test_inventory_is_repeatable():
 # Metricas quentes
 # ------------------------------------------------------------------------------
 def test_metrics_of_an_empty_capture():
-    """Captura sem processos nao gera divisao por zero nem valores invalidos."""
+    """A capture without processes does not cause division by zero nor invalid values."""
     m = summarize_metrics({})
     assert m["pids"] == 0
     assert m["score"] == 0
@@ -65,8 +64,9 @@ def test_metrics_of_an_empty_capture():
 
 def test_score_is_the_worst_process_not_the_sum():
     """
-    O alerta representa o processo MAIS suspeito. Somar diluiria o pior caso
-    numa media e mascararia o achado grave.
+    The alert represents the MOST suspicious process. Adding up would dilute the worst case into an average and mask
+    the
+    serious finding.
     """
     procs = {1: {"anomaly_score": 8}, 2: {"anomaly_score": 128},
              3: {"anomaly_score": 4}}
@@ -80,7 +80,7 @@ def test_pid_count_matches_the_capture():
 
 
 def test_metrics_tolerate_missing_or_invalid_fields():
-    """Processo sem campos, ou com valores estranhos, nao derruba o resumo."""
+    """A process without fields, or with strange values, does not bring the summary down."""
     procs = {1: {}, 2: {"cpu_usage_pct": None, "anomaly_score": None},
              3: {"cpu_usage_pct": "x"}}
     m = summarize_metrics(procs)
@@ -90,6 +90,6 @@ def test_metrics_tolerate_missing_or_invalid_fields():
 
 @pytest.mark.skipif(not os.path.exists("/proc/meminfo"), reason="requer Linux")
 def test_memory_usage_is_plausible():
-    """A memoria usada e um valor positivo e coerente com o host."""
+    """The used memory is a positive value consistent with the host."""
     mem = summarize_metrics({1: {"anomaly_score": 0}})["mem"]
     assert mem > 0

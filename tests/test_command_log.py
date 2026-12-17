@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_command_log.py
-# DESCRIPTION: Rastro auditavel dos pedidos feitos aos agentes.
+# DESCRIPTION: Auditable trail of the requests made to the agents.
 #
-#              Observado em campo: tres pedidos de cenario ficaram parados em
-#              SENT sem qualquer desfecho, porque o agente foi reiniciado depois
-#              de recolhe-los. Da interface nao havia como saber se o comando
-#              chegou a rodar, o que e inaceitavel numa ferramenta que precisa
-#              responder "essa acao foi executada, quando e por quem?".
+# Observed on a deployed agent: three scenario requests were stuck in SENT without any outcome, because the agent was
+# restarted after picking them up. From the interface there was no way to know whether the command had run, which is
+# unacceptable in a tool that must answer "was this action run, when and by whom?".
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,17 +33,17 @@ def codigo_servidor():
 
 
 # ------------------------------------------------------------------------------
-# COMANDO QUE NUNCA VOLTOU
+# A COMMAND THAT NEVER CAME BACK
 # ------------------------------------------------------------------------------
 def test_delivered_command_without_outcome_is_closed_as_failed(fila):
     """
-    Um pedido entregue e nunca reportado nao pode ficar eternamente "em
-    execucao": esse estado nao corresponde a nada e esconde a falha.
+    A request delivered and never reported must not stay "running" forever: that state matches nothing and hides the
+    failure.
     """
     cid = fila.enqueue("agente-a", CMD_CHAOS_COLLECT)
     fila.take_for("agente-a")
 
-    # Simula a entrega ocorrida muito antes do limite tolerado.
+    # Simulates the delivery having happened well before the tolerated limit.
     with fila._conn() as conn:
         conn.execute("UPDATE agent_commands SET delivered_at = ? WHERE id = ?",
                      (time.time() - 4000, cid))
@@ -60,8 +58,8 @@ def test_delivered_command_without_outcome_is_closed_as_failed(fila):
 
 def test_recent_delivery_is_left_alone(fila):
     """
-    Uma captura legitima leva tempo. Fechar um comando recem-entregue marcaria
-    como falho justamente o trabalho que esta em andamento.
+    A legitimate capture takes time. Closing a just-delivered command would mark as failed exactly the work in
+    progress.
     """
     fila.enqueue("agente-a", CMD_COLLECT)
     fila.take_for("agente-a")
@@ -71,7 +69,7 @@ def test_recent_delivery_is_left_alone(fila):
 
 
 def test_reported_command_is_not_touched(fila):
-    """Quem ja reportou desfecho nao pode ser reescrito pela varredura."""
+    """Whoever already reported an outcome must not be rewritten by the sweep."""
     cid = fila.enqueue("agente-a", CMD_COLLECT)
     fila.take_for("agente-a")
     fila.report(cid, True, "captura 42 concluida")
@@ -84,12 +82,13 @@ def test_reported_command_is_not_touched(fila):
 
 
 # ------------------------------------------------------------------------------
-# O HISTORICO PRECISA SER LEGIVEL
+# THE HISTORY MUST BE READABLE
 # ------------------------------------------------------------------------------
 def test_history_spans_every_agent(fila):
     """
-    Sem filtro, o log mostra a frota inteira: o analista quer ver o que foi
-    pedido no ambiente, nao abrir um host de cada vez.
+    Without a filter, the log shows every host: the analyst wants to see what was requested in the environment, not
+    open one
+    host at a time.
     """
     fila.enqueue("agente-a", CMD_COLLECT, requested_by="1.2.3.4")
     fila.enqueue("agente-b", CMD_CHAOS_COLLECT, requested_by="1.2.3.4")
@@ -100,8 +99,9 @@ def test_history_spans_every_agent(fila):
 
 def test_history_keeps_the_four_timestamps(fila):
     """
-    Pedido, entrega e termino sao momentos distintos. Guardar os tres e o que
-    permite separar "o agente demorou a perguntar" de "a execucao demorou".
+    Request, delivery and end are distinct moments. Keeping all three is what allows telling "the agent took long to
+    ask"
+    from "the execution took long".
     """
     cid = fila.enqueue("agente-a", CMD_COLLECT, requested_by="analista")
     fila.take_for("agente-a")
@@ -113,7 +113,7 @@ def test_history_keeps_the_four_timestamps(fila):
 
 
 def test_requester_is_recorded(fila):
-    """Uma acao remota sem autor identificado nao e auditavel."""
+    """A remote action without an identified author is not auditable."""
     fila.enqueue("agente-a", CMD_COLLECT, requested_by="192.168.56.1")
     assert fila.list_for()[0]["requested_by"] == "192.168.56.1"
 
@@ -122,25 +122,27 @@ def test_requester_is_recorded(fila):
 # A TELA
 # ------------------------------------------------------------------------------
 def test_server_exposes_the_log_page(codigo_servidor):
-    """O rastro so serve se puder ser consultado sem abrir o banco na mao."""
+    """The trail only helps if it can be queried without opening the database by hand."""
     assert "'/log'" in codigo_servidor
     assert "_serve_command_log" in codigo_servidor
 
 
 def test_log_page_closes_stuck_commands_before_showing(codigo_servidor):
     """
-    Abrir o log e o momento natural de reconciliar: exibir SENT antigo como se
-    ainda estivesse rodando reproduziria exatamente a confusao original.
+    Opening the log is the natural moment to reconcile: showing an old SENT as if it were still running would
+    reproduce
+    exactly the original confusion.
     """
     assert "expire_stuck()" in codigo_servidor
 
 
 def test_fleet_links_to_the_log(codigo_servidor):
     """
-    Um registro que ninguem encontra nao cumpre a funcao de registro.
+    A record nobody finds does not do the job of a record.
 
-    O link deixou de ser escrito a mao em cada tela e passou a sair da barra de
-    navegacao unica (`_NAVEGACAO`), que agora e o que precisa conter a rota.
+    The link is no longer written by hand on each screen and now comes from the single navigation bar (`_NAVEGACAO`),
+    which
+    is now what must contain the route.
     """
     assert '"/log"' in codigo_servidor
     assert "_barra_navegacao" in codigo_servidor

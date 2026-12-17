@@ -1,23 +1,18 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_agent_chaos_limpeza.py
-# DESCRIPTION: Trava a limpeza do tools/agent_chaos.sh ao terminar a rodada e a
-#              preservacao de um /etc/ld.so.preload que o host ja tinha.
+# DESCRIPTION: Locks the cleanup of tools/agent_chaos.sh at the end of the run and the preservation of an
+# /etc/ld.so.preload the host already had.
 #
-# WHY:         Medido em 2026-10-09: os artefatos plantados em 2026-08-12
-#              (/etc/cron.d/evil-cron, /etc/cron.d/.hidden-cron,
-#              /etc/systemd/system/evil-backdoor.service) continuavam nas tres
-#              VMs do laboratorio, e toda captura desses hosts acusava a
-#              persistencia plantada. O script so limpava no COMECO da proxima
-#              rodada. O Mario: "o agent_chaos.sh deveria limpar tudo o que ele
-#              usa, ao finalizar".
+# WHY: Measured on 2026-10-09: the artifacts planted on 2026-08-12 (/etc/cron.d/evil-cron, /etc/cron.d/.hidden-cron,
+# /etc/systemd/system/evil-backdoor.service) were still on the three lab VMs, and every capture of those hosts reported
+# the planted persistence. The script only cleaned up at the START of the next run. Requested on 2026-10-09:
+# agent_chaos.sh must clean up everything it uses when it finishes.
 #
-#              E a limpeza fazia "rm -f /etc/ld.so.preload": num host com um
-#              preload legitimo, perda de dado.
+# And the cleanup did "rm -f /etc/ld.so.preload": on a host with a legitimate preload, data loss.
 #
-#              O teste roda o script de verdade, em bash, numa copia com todas as
-#              constantes de caminho apontando para um diretorio temporario. Nada
-#              toca o /etc real nem os processos do host.
+# The test runs the actual script, in bash, on a copy with every path constant pointing to a temporary directory.
+# Nothing touches the host's /etc or its processes.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -39,20 +34,22 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None
 
 
 def _caixa(tmp_path):
-    """Copia do script com todo caminho do host dentro de tmp_path."""
+    """Copy of the script with every host path inside tmp_path."""
     with io.open(SCRIPT, encoding="ascii") as fh:
         texto = fh.read()
-    # Sem a opcao --cleanup, o script trata o argumento como DURACAO e planta
-    # de verdade. Medido em 2026-10-09: a primeira versao deste teste, rodada
-    # contra o script antigo na .161, lancou o chaos_maker real --all quatro
-    # vezes (achou uma copia em /tmp), truncou o /tmp/chaos.log real e deixou
-    # quatro miner.sh em laco. Reprovar ANTES de executar.
+    # Without the --cleanup option, the script treats the argument as a DURATION and plants for real. Measured on
+    # 2026-10-09: the first version of this test, run against the old script on .161, launched the actual chaos_maker
+    # --all
+    # four times (it found a copy in /tmp), truncated the host's /tmp/chaos.log and left four miner.sh in a loop. Fail
+    # BEFORE
+    # running.
     if "--cleanup)" not in texto:
         pytest.fail("agent_chaos.sh sem a opcao --cleanup: nao executo, "
                     "porque o argumento viraria duracao e o script plantaria")
     raiz = str(tmp_path)
-    # Onde o script procura o chaos_maker e onde escreve o log da rodada:
-    # tudo para dentro da caixa, para nada real ser encontrado nem truncado.
+    # Where the script looks for chaos_maker and where it writes the run log: everything inside the box, so nothing on
+    # the
+    # host is found or truncated.
     for real in ("/usr/bin/chaos_maker.sh", "/tmp/chaos_maker.sh",
                  "/usr/lib/python3.6/site-packages/tools/chaos_maker.sh",
                  "/tmp/chaos.log"):
@@ -69,7 +66,7 @@ def _caixa(tmp_path):
                            '%s="%s/%s"' % (nome, raiz, caminho), texto,
                            flags=re.M)
         assert n == 1, nome
-    # Nunca matar um chaos_maker real do host que roda a suite.
+    # Never kill a chaos_maker of the host running the suite.
     texto, n = re.subn(r'^\s*ps -eo pid,args \| grep "\[c\]haos_maker".*$',
                        "    :", texto, flags=re.M)
     assert n == 1
@@ -137,16 +134,18 @@ def test_preload_so_nosso_e_removido(tmp_path):
 
 
 def test_a_rodada_agenda_a_limpeza_ao_terminar():
-    """O script volta logo depois de plantar; a limpeza tem que estar
-    agendada depois do cenario E no caminho sem chaos_maker."""
+    """
+    The script returns right after planting; the cleanup must be scheduled after the scenario AND on the path without
+    chaos_maker.
+    """
     with io.open(SCRIPT, encoding="ascii") as fh:
         texto = fh.read()
     corpo = texto.split("run_chaos() {")[1].split("\n}\n")[0]
     assert corpo.count("schedule_cleanup ") == 2, (
-        "a limpeza ao fim deixou de ser agendada num dos dois caminhos")
+        'the cleanup at the end is no longer scheduled on one of the two paths')
     assert "--cleanup\" " in texto or "--cleanup\"" in texto
     assert 'setsid nohup bash "${maker}"' not in texto, (
-        "voltou a lancar o cenario sem a limpeza ao fim")
+        'launches the scenario again without the cleanup at the end')
 
 
 def test_versao_do_script_acompanha_o_cabecalho():
@@ -158,12 +157,12 @@ def test_versao_do_script_acompanha_o_cabecalho():
 
 
 def test_a_caixa_nao_deixa_nada_real_ao_alcance(tmp_path):
-    """Defeito do proprio material de teste: a copia nao pode conter nenhum
-    caminho real que o script escreva, apague ou execute."""
+    """
+    Defect of the test material itself: the copy must not contain any host path the script writes, removes or runs.
+    """
     copia, raiz = _caixa(tmp_path)
     with io.open(copia, encoding="ascii") as fh:
-        # O caminho INTEIRO dentro da caixa vira um marcador: "<caixa>/etc/x"
-        # contem "/etc/" e nao e o /etc real.
+        # The WHOLE path inside the box becomes a marker: "<box>/etc/x" contains "/etc/" and is not the host's /etc.
         texto = re.sub(re.escape(raiz) + r"[^\s\"']*", "<CAIXA>", fh.read())
     for real in ("/etc/", "/dev/shm/", "/usr/local/lib", "/tmp/chaos",
                  "/usr/bin/chaos_maker.sh", "/opt/sys-inspector"):
@@ -174,10 +173,30 @@ def test_a_caixa_nao_deixa_nada_real_ao_alcance(tmp_path):
 
 
 def test_prefere_o_chaos_maker_ao_lado_do_script():
-    """Na .161 havia uma copia velha em /tmp, que vinha antes no laco."""
+    """On .161 there was an old copy in /tmp, which came first in the loop."""
     with io.open(SCRIPT, encoding="ascii") as fh:
         texto = fh.read()
     corpo = texto.split("find_chaos_maker() {")[1].split("\n}\n")[0]
     primeiro = corpo.index('"$(dirname "${SELF}")/chaos_maker.sh"')
     assert primeiro < corpo.index("/tmp/chaos_maker.sh")
     assert primeiro < corpo.index("/usr/bin/chaos_maker.sh")
+
+
+def test_limpeza_mata_o_fallback_de_conteiner():
+    """
+    2026-12-09: without podman/docker, the container module runs
+    'unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999" &'. The inner bash did not die in the cleanup and
+    held up
+    the agent stop (sle16tpm). Each process of the line (unshare and bash) must match a pkill -f.
+    """
+    import re
+    fonte = io.open(os.path.join(os.path.dirname(__file__), "..", "tools", "chaos_maker.sh"),
+                    encoding="ascii").read()
+    m = re.search(r'\n\s*(unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999") &', fonte)
+    assert m, 'container fallback changed: update this test'
+    linha_unshare = m.group(1).replace('"', "")
+    linha_bash = linha_unshare.split("--mount-proc ", 1)[1]
+    limpeza = fonte.split("\ncleanup() {", 1)[1].split("\n}", 1)[0]
+    padroes = re.findall(r'pkill -f "([^"]+)"', limpeza)
+    for linha in (linha_unshare, linha_bash):
+        assert any(re.search(p, linha) for p in padroes if "${" not in p), linha

@@ -2140,15 +2140,3 @@ body.docs-page .topbar {
     padding: 8px 14px;
   }
 }
-
-.preview-note {
-  display: inline-block;
-  margin: 0 0 18px;
-  padding: 8px 14px;
-  border: 1px solid var(--c-detect, #f59e0b);
-  border-radius: 6px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink, inherit);
-  background: rgba(245, 158, 11, 0.10);
-}

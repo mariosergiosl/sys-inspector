@@ -1,0 +1,28 @@
+# ==============================================================================
+# FILE: systemd/sys-inspector-server.service
+# USAGE: systemctl start sys-inspector-server
+# DESCRIPTION: Systemd unit file for the Sys-Inspector server (receives the
+#              captures of the agents and serves the dashboard over HTTPS).
+# OPTIONS: None
+# AUTHOR: Mario Luz
+# ==============================================================================
+
+[Unit]
+Description=Sys-Inspector Server (capture ingestion and HTTPS dashboard)
+Documentation=https://github.com/mariosergiosl/sys-inspector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+# The server role had no unit: only the agent (sys-inspector.service) was
+# installed, and the server was started by hand. It loads no eBPF, so it does
+# not need LimitMEMLOCK. It refuses to start without TLS (D-033): the failure
+# shows in the journal.
+ExecStart=/usr/bin/sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

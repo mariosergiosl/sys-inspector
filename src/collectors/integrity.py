@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
 # FILE: src/collectors/integrity.py
 # DESCRIPTION: Provenance and integrity of files on disk, answering two
@@ -9,7 +10,7 @@
 # WHY IT MATTERS:
 #              A systemd unit or cron entry that belongs to a package is
 #              expected system software. One that belongs to no package was put
-#              there by someone, which is the real signal. And a packaged file
+#              there by someone, which is the actual signal. And a packaged file
 #              that no longer matches what the package shipped is a tampered
 #              system file, one of the strongest indicators of compromise.
 #
@@ -21,22 +22,23 @@
 # ==============================================================================
 
 import os
+import re
 import shutil
 import logging
 import subprocess
 
 LOG = logging.getLogger("Integrity")
 
-# Consultar o gerenciador de pacotes custa um processo por arquivo; a captura
-# repete os mesmos caminhos, entao o resultado e memorizado.
+# Querying the package manager costs one process per file; the capture
+# repeats the same paths, so the result is memoized.
 _owner_cache = {}
 _verify_cache = {}
 
-# Teto de tempo por consulta: um banco RPM danificado nao pode travar a captura.
+# Time ceiling per query: a damaged RPM database must not hang the capture.
 _CMD_TIMEOUT = 10
 
-# Codigos de atributo do rpm -V que indicam adulteracao relevante do conteudo.
-# Ver rpm(8): 5=digest(md5), S=size, M=mode, U=user, G=group, T=mtime.
+# rpm -V attribute codes that indicate relevant tampering with the content.
+# See rpm(8): 5=digest(md5), S=size, M=mode, U=user, G=group, T=mtime.
 _VERIFY_MEANING = {
     "5": "content digest differs",
     "S": "size differs",
@@ -49,35 +51,45 @@ _VERIFY_MEANING = {
 }
 
 
+RC_SEM_RESPOSTA = -1
+
+
 def _run(cmd):
-    """Executa um comando curto e devolve (rc, stdout). Nunca levanta."""
+    """Runs a short command and returns (rc, stdout). Never raises."""
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
         try:
             out, _err = proc.communicate(timeout=_CMD_TIMEOUT)
         except Exception:
+            # kill without wait left the child a zombie until the agent ended.
             proc.kill()
-            return 1, ""
+            try:
+                proc.wait(timeout=_CMD_TIMEOUT)
+            except Exception:
+                pass
+            # [AUD-143] Our own code (not 1): "did not answer" must not be
+            # read as an answer of the command.
+            return RC_SEM_RESPOSTA, ""
         return proc.returncode, out.decode("utf-8", "replace")
     except Exception as exc:
         LOG.debug("command failed %s: %s", cmd, exc)
-        return 1, ""
+        return RC_SEM_RESPOSTA, ""
 
 
 def has_package_manager():
-    """Verdadeiro se ha um gerenciador de pacotes consultavel neste host."""
+    """True if there is a queryable package manager on this host."""
     return bool(shutil.which("rpm") or shutil.which("dpkg"))
 
 
 def package_owner(path):
     """
-    Devolve o pacote dono do arquivo, ou None se nao pertencer a nenhum.
+    Returns the package that owns the file, or None if it belongs to none.
 
-    O caminho e resolvido antes da consulta: units habilitadas em
-    /etc/systemd/system sao symlinks para o arquivo do pacote em
-    /usr/lib/systemd/system, e perguntar pelo link responderia, erradamente,
-    que ninguem e dono.
+    The path is resolved before the query: units enabled in
+    /etc/systemd/system are symlinks to the package file in
+    /usr/lib/systemd/system, and asking about the link would wrongly answer
+    that nobody owns it.
     """
     if not path:
         return None
@@ -91,11 +103,11 @@ def package_owner(path):
         return _owner_cache[real]
 
     owner = None
-    # Pergunta primeiro ao rpm, depois ao dpkg. Nao basta o binario existir para
-    # o sistema ser daquele gerenciador: o runner Ubuntu traz o rpm com um banco
-    # vazio, e consultar so ele responderia "sem dono" para um arquivo que na
-    # verdade pertence a um pacote dpkg. Tentar os dois e ficar com a primeira
-    # resposta positiva mantem a proveniencia correta nas duas bases.
+    # Asks rpm first, then dpkg. The binary existing is not enough for
+    # the system to use that manager: the Ubuntu runner ships rpm with an empty
+    # database, and asking only it would answer "no owner" for a file that
+    # actually belongs to a dpkg package. Trying both and keeping the first
+    # positive answer keeps the provenance right on both bases.
     if shutil.which("rpm"):
         rc, out = _run(["rpm", "-qf", "--queryformat",
                         "%{NAME}-%{VERSION}-%{RELEASE}", real])
@@ -110,10 +122,10 @@ def package_owner(path):
 
 def _rpm_owns(path):
     """
-    Verdadeiro somente se o rpm reconhece o arquivo como pertencente a um
-    pacote. So o rpm sabe verificar o conteudo instalado (rpm -V); num host
-    dpkg, ou num host onde o binario rpm existe mas nao gerencia o sistema,
-    esta verificacao nao se aplica.
+    True only if rpm recognizes the file as belonging to a
+    package. Only rpm can verify the installed content (rpm -V); on a dpkg
+    host, or on a host where the rpm binary exists but does not manage the system,
+    this check does not apply.
     """
     if not shutil.which("rpm"):
         return False
@@ -123,10 +135,10 @@ def _rpm_owns(path):
 
 def _usrmerge_variant(path):
     """
-    Alterna um caminho entre /bin e /usr/bin (e afins) para contornar o
-    usrmerge. Nesses sistemas /bin e um link para /usr/bin, mas o banco do dpkg
-    registra o caminho na forma que o pacote instalou, entao a consulta precisa
-    tentar as duas grafias.
+    Switches a path between /bin and /usr/bin (and the like) to work around
+    usrmerge. On those systems /bin is a link to /usr/bin, but the dpkg database
+    records the path in the form the package installed, so the query needs
+    to try both spellings.
     """
     if path.startswith("/usr/"):
         return path[4:]
@@ -135,23 +147,31 @@ def _usrmerge_variant(path):
     return None
 
 
-def _parse_dpkg_search(out):
-    """Nome do pacote na saida de 'dpkg -S', ignorando linhas de diversion."""
+def _parse_dpkg_search(out, com_arquitetura=False):
+    """
+    Package name in the output of 'dpkg -S', ignoring diversion lines. The
+    line is "package[:arch][, other]: path"; com_arquitetura keeps the ":arch".
+    """
     for line in out.splitlines():
         if not line or "diversion" in line or ":" not in line:
             continue
+        if com_arquitetura and ": " in line:
+            return line.split(": ", 1)[0].split(",")[0].strip()
         return line.split(":", 1)[0].split(",")[0].strip()
     return None
 
 
-def _dpkg_owner(path):
-    """
-    Dono via dpkg, resiliente a usrmerge e a symlinks de alternativa.
+_dpkg_verify_cache = {}
 
-    O caminho consultado pode diferir do que o dpkg registrou: com usrmerge
-    /bin e link para /usr/bin, e /bin/sh e um symlink de alternativa que
-    resolve para o dash. Tenta o caminho original, o resolvido e as variantes
-    com e sem /usr, ficando com a primeira resposta valida.
+
+def _dpkg_owner(path, com_arquitetura=False):
+    """
+    Owner through dpkg, resilient to usrmerge and to alternative symlinks.
+
+    The queried path may differ from the one dpkg recorded: with usrmerge
+    /bin is a link to /usr/bin, and /bin/sh is an alternative symlink that
+    resolves to dash. Tries the original path, the resolved one and the variants
+    with and without /usr, keeping the first valid answer.
     """
     try:
         real = os.path.realpath(path)
@@ -169,7 +189,7 @@ def _dpkg_owner(path):
     for cand in candidates:
         rc, out = _run(["dpkg", "-S", cand])
         if rc == 0:
-            pkg = _parse_dpkg_search(out)
+            pkg = _parse_dpkg_search(out, com_arquitetura)
             if pkg:
                 return pkg
     return None
@@ -177,14 +197,14 @@ def _dpkg_owner(path):
 
 def verify_file(path):
     """
-    Confere o arquivo contra o que o pacote instalou.
+    Checks the file against what the package installed.
 
-    Retorna None quando nao ha como verificar (sem pacote dono ou sem
-    gerenciador), lista vazia quando o arquivo esta integro, ou a lista de
-    diferencas encontradas (conteudo, tamanho, permissoes, dono).
+    Returns None when there is no way to verify (no owning package or no
+    manager), an empty list when the file is intact, or the list of
+    differences found (content, size, permissions, owner).
 
-    Um arquivo de sistema que nao confere mais com o pacote de origem e um
-    forte indicador de adulteracao.
+    A system file that no longer matches its source package is a
+    strong indicator of tampering.
     """
     if not path:
         return None
@@ -198,39 +218,117 @@ def verify_file(path):
         return _verify_cache[real]
 
     result = None
-    # So verifica quando o proprio rpm e dono do arquivo. Rodar rpm -Vf num
-    # arquivo dpkg produz saida vazia, que seria lida como "integro" e mascararia
-    # uma adulteracao num host Debian/Ubuntu. Sem dono no rpm, o resultado fica
-    # None (desconhecido), que e a resposta honesta.
+    # Only verifies when rpm itself owns the file. Running rpm -Vf on a
+    # dpkg file produces empty output, which would be read as "intact" and would hide
+    # tampering on a Debian/Ubuntu host. With no rpm owner, the result stays
+    # None (unknown), which is the honest answer.
     if _rpm_owns(real):
         rc, out = _run(["rpm", "-Vf", real])
-        if rc == 0 and not out.strip():
+        if rc == RC_SEM_RESPOSTA:
+            # [AUD-143] No answer from rpm: unknown, never intact.
+            result = None
+        elif rc == 0 and not out.strip():
             result = []  # integro
         else:
             issues = []
             for line in out.splitlines():
-                parts = line.split(None, 1)
-                if len(parts) != 2:
+                parsed = parse_verify_line(line)
+                if not parsed:
                     continue
-                attrs, fname = parts[0], parts[1].strip()
-                # rpm -Vf verifica o pacote inteiro; interessa a nossa linha.
+                attrs, fname = parsed
+                # rpm -Vf verifies the whole package; our line is what matters.
                 if os.path.realpath(fname) != real:
+                    continue
+                # "missing" has no attribute letter, and without this line the
+                # file deleted from disk came out with no difference, as intact.
+                if attrs == "missing":
+                    issues.append("file is missing from disk")
                     continue
                 for code, meaning in _VERIFY_MEANING.items():
                     if code in attrs:
                         issues.append(meaning)
             result = issues
+    elif shutil.which("dpkg"):
+        result = _verificar_pelo_dpkg(path, real)
 
     _verify_cache[real] = result
     return result
 
 
+def _verificar_pelo_dpkg(path, real):
+    """
+    [F-081] Check on a Debian/Ubuntu host: "dpkg --verify <package>".
+    dpkg only checks the content digest (position 3 of the line, the "5") and the
+    deleted file ("missing"); the line only shows when there is a difference.
+    None with no owning package; an empty list when the package does not flag the file.
+    """
+    pacote = _dpkg_owner(path, com_arquitetura=True)
+    if not pacote:
+        return None
+    # [AUD-150] One run per package in the capture (files of the same package
+    # reuse the output), and the name with the architecture (pkg:amd64): without it
+    # dpkg refuses a package installed for more than one architecture.
+    if pacote not in _dpkg_verify_cache:
+        _dpkg_verify_cache[pacote] = _run(["dpkg", "--verify", pacote])
+    rc, out = _dpkg_verify_cache[pacote]
+    if rc not in (0, 1):
+        return None
+    problemas = []
+    for linha in out.splitlines():
+        lido = parse_verify_line(linha)
+        if not lido:
+            continue
+        configuracao = bool(re.match(r"^\S+\s+c\s+/", linha))
+        attrs, fname = lido
+        candidatos = {fname, _usrmerge_variant(fname) or fname}
+        try:
+            candidatos.add(os.path.realpath(fname))
+        except Exception:
+            pass
+        if real not in candidatos and path not in candidatos:
+            continue
+        if attrs == "missing":
+            problemas.append("file is missing from disk")
+        elif len(attrs) >= 3 and attrs[2] == "5":
+            # An edited configuration file is administration routine; an
+            # altered binary is not. The two sentences separate the cases.
+            problemas.append("configuration file differs from the package" if configuracao
+                             else _VERIFY_MEANING["5"])
+    return problemas
+
+
+def parse_verify_line(line):
+    """
+    Splits an `rpm -V` line into (attributes, path).
+
+    The format is "SM5DLUGTP <type> <path>", where <type> is a letter that only
+    shows for files marked in the package: c (%config), d (%doc), g (%ghost),
+    l (%license) and r (%readme). Until 2026-11-20 the reader split only at the first
+    space, the path became "c /etc/pam.d/sshd", did not match the file and the
+    tampering of a configuration file came out as "intact". "missing"
+    in place of the attributes is the file deleted from disk.
+
+    PARAMETER line: one line of the rpm -V output.
+    Returns (attrs, path) or None when the line is not about a file.
+    """
+    parts = line.split(None, 1)
+    if len(parts) != 2:
+        return None
+    attrs, resto = parts[0], parts[1].strip()
+    tipo = re.match(r"^[cdglr]\s+(/.*)$", resto)
+    if tipo:
+        resto = tipo.group(1)
+    if not resto.startswith("/"):
+        return None
+    return attrs, resto
+
+
 def describe_provenance(path):
     """
-    Resume a proveniencia de um caminho para anexar como evidencia.
+    Summarizes the provenance of a path to attach as evidence.
 
-    Chaves: package (dono ou None), packaged (bool), verified (True/False/None)
-    e issues (lista de diferencas quando adulterado).
+    Keys: package (owner or None), packaged (bool), verified (True/False/None)
+    and issues (list of differences when tampered).
     """
     owner = package_owner(path)
     info = {
@@ -250,6 +348,7 @@ def describe_provenance(path):
 
 
 def clear_cache():
-    """Limpa a memorizacao (usado em teste e entre capturas longas)."""
+    """Clears the memoization (used in tests and between long captures)."""
     _owner_cache.clear()
     _verify_cache.clear()
+    _dpkg_verify_cache.clear()

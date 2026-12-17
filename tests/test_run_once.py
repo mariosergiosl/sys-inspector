@@ -1,24 +1,20 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_run_once.py
-# DESCRIPTION: Guarda a flag --once do agente (C-134).
+# DESCRIPTION: Guards the agent --once flag (C-134).
 #
-# WHY:         A remocao dos modos snapshot, live e local-live tirou junto o
-#              primeiro uso em UMA LINHA:
+# WHY: Removing the snapshot, live and local-live modes also took away the first use in ONE LINE:
 #
-#                  sudo sys-inspector --mode snapshot --interval 20
+# sudo sys-inspector --mode snapshot --interval 20
 #
-#              Sem ele, experimentar a ferramenta passaria a exigir chaves,
-#              token, server_ip e dois processos. O --once devolve a linha unica
-#              sem trazer de volta um segundo caminho de coleta: e o MESMO
-#              agente, parando depois de um ciclo. Essa distincao e o ponto
-#              inteiro da decisao, e e o que estes testes protegem -- se alguem
-#              transformar o --once num caminho proprio, a divergencia que a
-#              C-134 dissolveu volta pela porta dos fundos.
+# Without it, trying the tool would require keys, token, server_ip and two processes. --once gives back the single line
+# without bringing back a second collection path: it is the SAME agent, stopping after one cycle. That distinction is
+# the
+# whole point of the decision, and it is what these tests protect: if someone turns --once into its own path, the
+# divergence C-134 dissolved comes back through the back door.
 #
-#              O defeito que o primeiro teste pega nao levanta excecao: um laco
-#              que nao quebra simplesmente NAO VOLTA. Sem prazo, um teste
-#              travado e indistinguivel de um teste lento.
+# The defect the first test catches raises no exception: a loop that does not break simply DOES NOT RETURN. Without a
+# deadline, a hung test is indistinguishable from a slow test.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,16 +26,17 @@ import threading
 
 import pytest
 
-# daemon_controller importa o motor, que importa BCC. Os tres testes que rodam
-# o laco de verdade dependem disso; os que leem a FONTE valem em qualquer
-# plataforma, e por isso a guarda e por teste e nao no modulo inteiro -- pular o
-# arquivo todo no Windows esconderia as travas que nao precisam de kernel.
+# daemon_controller imports the engine, which imports BCC. The three tests that run the loop for real depend on it; the
+# ones
+# that read the SOURCE hold on any platform, and so the guard is per test and not on the whole module: skipping the
+# whole
+# file on Windows would hide the locks that need no kernel.
 SEM_BCC = importlib.util.find_spec("bcc") is None
 precisa_bcc = pytest.mark.skipif(SEM_BCC, reason="requer BCC (Linux com eBPF)")
 
 
 def _com_prazo(segundos, funcao, *args, **kwargs):
-    """Roda `funcao` numa thread e cobra que ela TERMINE dentro do prazo."""
+    """Runs `funcao` in a thread and requires it to FINISH within the deadline."""
     resultado = {}
 
     def alvo():
@@ -61,16 +58,16 @@ def _com_prazo(segundos, funcao, *args, **kwargs):
 
 
 class _EngineFalso(object):
-    """Motor que nao toca no kernel: aqui se testa o LACO, nao a coleta."""
+    """An engine that does not touch the kernel: here the LOOP is tested, not the collection."""
 
 
 def _controlador(run_once, ciclos_registrados):
     """
-    Monta um DaemonController REAL com as partes caras neutralizadas.
+    Builds an ACTUAL DaemonController with the expensive parts neutralized.
 
-    Nao e um imitacao do controlador inteiro: e a classe de verdade, com a coleta
-    e a criacao do motor trocadas. O que se afere e a unica coisa que o --once
-    muda, que e QUANDO o laco termina.
+    It is not an imitation of the whole controller: it is the actual class, with the collection and the engine
+    creation
+    swapped. What is measured is the only thing --once changes, which is WHEN the loop ends.
     """
     from src.controllers.daemon_controller import DaemonController
 
@@ -83,21 +80,22 @@ def _controlador(run_once, ciclos_registrados):
     ctrl.logger = __import__("logging").getLogger("TesteDaemon")
     ctrl.config = {}
 
-    # [C-105] Estado do modo ocioso, montado a mao como o resto.
+    # [C-105] Idle mode state, built by hand like the rest.
     #
-    # Este controlador nasce por __new__, sem passar pelo __init__, entao todo
-    # campo que o laco usa precisa ser declarado AQUI. Vem desligado de
-    # proposito: o que este arquivo afere e quando o laco TERMINA, e o modo
-    # ocioso mexe em quando ele CAPTURA. Misturar as duas coisas faria um teste
-    # falhar por causa do outro assunto.
+    # This controller is born through __new__, without going through __init__, so every field the loop uses must be
+    # declared
+    # HERE. It comes off on purpose: what this file measures is when the loop ENDS, and the idle mode changes when it
+    # CAPTURES.
+    # Mixing the two would make one test fail because of the other subject.
     ctrl.idle_mode = False
     ctrl.capture_every = 0
     ctrl._ultima_captura = None
 
     def coleta(engine, ciclo):
         ciclos_registrados.append(ciclo)
-        # Sem o --once, o laco so para por fora: o proprio teste sinaliza a
-        # parada depois de alguns ciclos, para nao rodar para sempre.
+        # Without --once, the loop only stops from outside: the test itself signals the stop after a few cycles, so it
+        # does not run
+        # forever.
         if not run_once and len(ciclos_registrados) >= 3:
             ctrl.shutdown_event.set()
 
@@ -119,14 +117,14 @@ def _controlador(run_once, ciclos_registrados):
 
 
 def _roda(ctrl, monkeypatch):
-    """Roda ctrl.run() com o motor eBPF substituido por um objeto inerte."""
+    """Runs ctrl.run() with the eBPF engine replaced by an inert object."""
     import src.controllers.daemon_controller as mod
     monkeypatch.setattr(mod, "SysInspectorEngine", lambda cfg: _EngineFalso())
     return _com_prazo(10, ctrl.run)
 
 
 # ------------------------------------------------------------------------------
-# O QUE O --once MUDA: QUANDO O LACO TERMINA
+# WHAT --once CHANGES: WHEN THE LOOP ENDS
 # ------------------------------------------------------------------------------
 @precisa_bcc
 def test_com_once_o_agente_roda_um_ciclo_e_sai(monkeypatch):
@@ -138,9 +136,9 @@ def test_com_once_o_agente_roda_um_ciclo_e_sai(monkeypatch):
 @precisa_bcc
 def test_sem_once_o_agente_continua_no_laco(monkeypatch):
     """
-    A contrapartida. Se o laco parasse sempre, o agente deixaria de ser agente,
-    e o defeito seria muito pior que o inverso: um host que capturou uma vez e
-    emudeceu parece um host saudavel.
+    The counterpart. If the loop always stopped, the agent would stop being an agent, and the defect would be much
+    worse than
+    the opposite: a host that captured once and went silent looks like a healthy host.
     """
     ciclos = []
     _roda(_controlador(False, ciclos), monkeypatch)
@@ -150,9 +148,9 @@ def test_sem_once_o_agente_continua_no_laco(monkeypatch):
 @precisa_bcc
 def test_o_once_sai_depois_da_entrega_e_nao_antes(monkeypatch):
     """
-    A ordem importa numa execucao pontual COM servidor configurado: sair logo
-    apos a captura deixaria a evidencia presa no banco local, e o operador
-    concluiria que o agente nao entregou.
+    The order matters in a one-off run WITH a configured server: exiting right after the capture would leave the
+    evidence
+    stuck in the local database, and the operator would conclude the agent did not deliver.
     """
     import src.controllers.daemon_controller as mod
 
@@ -185,31 +183,31 @@ def test_o_once_sai_depois_da_entrega_e_nao_antes(monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# O --once NAO PODE VIRAR UM CAMINHO DE COLETA PROPRIO
+# --once MUST NOT BECOME A COLLECTION PATH OF ITS OWN
 # ------------------------------------------------------------------------------
 def test_o_once_usa_o_mesmo_collect_and_store_do_agente():
     """
-    A trava contra o retorno da divergencia. A C-134 removeu tres coletas
-    paralelas; se o --once ganhar rotina propria, o problema volta com outro
-    nome. O codigo do laco so pode ter UMA chamada de coleta.
+    The lock against the return of the divergence. C-134 removed three parallel collections; if --once gets its own
+    routine,
+    the problem comes back under another name. The loop code may only have ONE collection call.
     """
     fonte = io.open(os.path.join("src", "controllers", "daemon_controller.py"),
                     encoding="utf-8").read()
     inicio = fonte.index("def run(self")
-    # Recorta ATE O PROXIMO METODO. Ir ate o fim do arquivo pegaria a propria
-    # definicao de collect_and_store e as chamadas de outros metodos, e o teste
-    # passaria a medir outra coisa.
+    # Cuts UP TO THE NEXT METHOD. Going to the end of the file would catch the very definition of collect_and_store and
+    # the
+    # calls of other methods, and the test would start measuring something else.
     fim = fonte.index("\n    def ", inicio + 1)
     corpo = fonte[inicio:fim]
     assert corpo.count("self.collect_and_store(") == 1, (
-        "o laco do agente passou a ter mais de um caminho de coleta")
+        'the agent loop now has more than one collection path')
 
 
 def test_a_flag_existe_na_linha_de_comando():
     """
-    Cobra o argumento no parser, e nao so o parametro do controlador: uma flag
-    que existe no codigo e nao na linha de comando nao devolve o primeiro uso
-    em uma linha, que e a razao de ela existir.
+    Checks the argument in the parser, and not only the controller parameter: a flag that exists in the code and not
+    on the
+    command line does not give back the one-line first use, which is the reason it exists.
     """
     fonte = io.open("main.py", encoding="utf-8").read()
     assert '"--once"' in fonte
@@ -218,8 +216,9 @@ def test_a_flag_existe_na_linha_de_comando():
 
 def test_os_modos_removidos_nao_voltam_pelo_parser():
     """
-    Guarda da propria C-134: snapshot, live e local-live nao podem reaparecer
-    como opcao aceita, nem por engano de merge.
+    Guard of C-134 itself: snapshot, live and local-live must not reappear as an accepted option, not even through a
+    merge
+    mistake.
     """
     fonte = io.open("main.py", encoding="utf-8").read()
     inicio = fonte.index('parser.add_argument("--mode"')

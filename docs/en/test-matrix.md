@@ -2,8 +2,6 @@
 
 Language / Idioma: English | [Português](../pt-BR/matriz-de-testes.md)
 
-> **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
-
 Each row is a combination of distribution, version, kernel, architecture and probe engine, with the date and what was
 measured. A combination missing here, or listed as "not tested", is not claimed as supported.
 
@@ -26,7 +24,7 @@ measured. A combination missing here, or listed as "not tested", is not claimed 
 | AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3 | x86_64 | CO-RE (libbpf 1.7.0) | 2026-12-02 | passed | object built on 6.4, not rebuilt; 3 short-lived processes run during the capture seen with their arguments; 0 lost; 315 packages through `rpm`; capture delivered to the server |
 | any | | aarch64, s390x, ppc64le | | | not tested | |
 
-On the 7 distributions above the agent ran as root from a shell, not as a systemd service (there is no package for them yet); no SELinux denial was logged on the four in enforcing mode. Integrity checking through `dpkg --verify` was proven on Debian 13 and Ubuntu 24.04 by changing a package file and restoring it. The per-agent certificate (enrollment, delivery with the certificate only, revocation) was proven from Debian 13 against the server on openSUSE Leap 15.6.
+On the 7 distributions above the agent ran as root from a shell, not as a systemd service (when these runs were made, there was no package for them yet); no SELinux denial was logged on the four in enforcing mode. Integrity checking through `dpkg --verify` was proven on Debian 13 and Ubuntu 24.04 by changing a package file and restoring it. The per-agent certificate (enrollment, delivery with the certificate only, revocation) was proven from Debian 13 against the server on openSUSE Leap 15.6.
 
 The agent container (`containers/agent/`) uses only the CO-RE engine. On 2026-12-02 the image was built with Podman 4.9.5 on openSUSE Leap 15.6 (353 MB) and ran against its own host, with capabilities instead of `--privileged`: CO-RE engine, 0 lost, the host `systemd` as PID 1, 2278 packages read from the host `rpm` database and the capture delivered to the server.
 

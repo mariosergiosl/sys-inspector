@@ -1,15 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_calendario_achados_e_grupos.py
-# DESCRIPTION: Trava o que o Mario pediu na segunda volta dos calendarios
-#              (2026-10-09/10):
-#              - a Linha do tempo abre num calendario de ACHADOS (F-258), que
-#                explode para a lista atual ao escolher um dia ou uma captura;
-#              - "Capturas / Coletas" e o outro calendario (F-259);
-#              - os dois botoes existem dentro de cada host, filtrados por ele;
-#              - capturas iguais e seguidas viram uma linha so, porque 144
-#                linhas identicas a cada ~36 s "estao confusas";
-#              - a faixa de 24 horas dentro do dia.
+# DESCRIPTION: Locks what was requested in the second pass over the calendars (2026-10-09/10):
+# - the Timeline opens on a calendar of FINDINGS (F-258), which expands to the current list when a day or a capture is
+# chosen;
+# - "Captures / Collections" is the other calendar (F-259);
+# - both buttons exist inside each host, filtered by it;
+# - equal consecutive captures become a single row, because 144 identical rows every ~36 s "are confusing";
+# - the 24-hour band inside the day.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -39,11 +37,11 @@ def _fonte(caminho):
 
 
 # ------------------------------------------------------------------------------
-# Agrupamento das capturas iguais
+# Grouping of equal captures
 # ------------------------------------------------------------------------------
 
 def test_capturas_iguais_seguidas_viram_um_grupo():
-    """O caso do print do Mario: a mesma leitura C2 A2 B2 a cada ~36 s."""
+    """The case of the screenshot in the request: the same reading C2 A2 B2 every ~36 s."""
     resumo = {"Critical": 2, "High": 2, "Low": 2}
     itens = calendario.preparar([_cap(i, BASE + 36 * i, resumo)
                                  for i in range(144)], {"g": "gwlocal"})
@@ -57,7 +55,7 @@ def test_a_captura_que_muda_abre_grupo_novo():
               + [_cap(11, BASE + 396, {"Low": 1, "High": 1})])
     grupos = calendario.agrupar_iguais(calendario.preparar(linhas))
     assert [len(g) for g in grupos] == [10, 2]
-    assert grupos[1][0]["mudou"], "o que mudou fica na cabeca do grupo novo"
+    assert grupos[1][0]["mudou"], 'what changed stays at the head of the new group'
 
 
 def test_lacuna_quebra_o_grupo():
@@ -76,11 +74,11 @@ def test_a_lista_mostra_o_grupo_e_permite_abrir():
     assert "20 capturas em 1 grupos" in html
     assert "<details>" in html and "ver as 20 capturas" in html
     assert "Atraso da coleta" in html, (
-        "a coluna dizia so 'Atraso', e o 1s foi lido como intervalo")
+        "the column said only 'Delay', and the 1s was read as an interval")
 
 
 # ------------------------------------------------------------------------------
-# Faixa de 24 horas
+# 24-hour band
 # ------------------------------------------------------------------------------
 
 def test_faixa_de_horas_conta_por_hora_e_filtra():
@@ -90,12 +88,12 @@ def test_faixa_de_horas_conta_por_hora_e_filtra():
     html = calendario.render_lista_do_dia(
         DIA, itens, lambda t: t, lambda u, i: "/r/%s" % i, hora=18,
         link_hora=lambda h: "/h/%s" % h)
-    # Exato: "class='cal-horas'" (o conteiner) comeca com o mesmo texto.
+    # Exact: "class='cal-horas'" (the container) starts with the same text.
     assert len(re.findall(r"class='cal-hora(?: sel)?'", html)) == 24
     assert "/h/17" in html and "/h/18" in html
     assert "Capturas de 09/10/2026, 18h" in html
     assert "/r/100" in html
-    assert "/r/0'" not in html, "com a hora escolhida, so aquela hora aparece"
+    assert "/r/0'" not in html, 'with the hour chosen, only that hour shows'
 
 
 def test_cada_captura_leva_aos_eventos_dela():
@@ -107,7 +105,7 @@ def test_cada_captura_leva_aos_eventos_dela():
 
 
 # ------------------------------------------------------------------------------
-# Calendario de achados
+# Findings calendar
 # ------------------------------------------------------------------------------
 
 def _ev(ts, tipo, sev="", subject="", uuid="a"):
@@ -152,7 +150,7 @@ def test_calendario_de_achados_usa_as_mesmas_cores():
 
 
 # ------------------------------------------------------------------------------
-# Eventos: consulta por periodo e por captura
+# Events: query by period and by capture
 # ------------------------------------------------------------------------------
 
 def test_eventos_por_periodo_e_por_captura():
@@ -170,12 +168,14 @@ def test_eventos_por_periodo_e_por_captura():
 
 
 # ------------------------------------------------------------------------------
-# Ligacao nas telas
+# Links on the screens
 # ------------------------------------------------------------------------------
 
 def test_a_linha_do_tempo_abre_no_calendario_sem_recorte():
-    """Sem dia, captura, janela ou tipo, a Linha do tempo e o calendario;
-    com eles, a lista que ja existia, restrita."""
+    """
+    Without day, capture, window or type, the Timeline is the calendar; with them, the list that already existed,
+    restricted.
+    """
     corpo = _fonte("src/controllers/server_controller.py").split(
         "def _serve_timeline(")[1].split("\n    def ")[0]
     assert ("if not (dia_txt or captura_txt or \"min\" in args or tipos):"
@@ -192,11 +192,11 @@ def test_os_dois_botoes_dentro_de_cada_host():
 
 
 # ------------------------------------------------------------------------------
-# Leitura da sequencia sem cartoes repetidos (F-260)
+# Reading the sequence without repeated cards (F-260)
 # ------------------------------------------------------------------------------
 
 def test_a_mesma_conclusao_repetida_vira_um_cartao_com_contagem():
-    """O print do Mario: oito cartoes iguais, mudando so os segundos."""
+    """The screenshot in the request: eight equal cards, only the seconds changing."""
     from collections import namedtuple
     from src.core.correlation import agrupar_conclusoes
     C = namedtuple("C", "title severity technique recommendation description")

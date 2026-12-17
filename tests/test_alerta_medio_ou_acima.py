@@ -1,16 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_alerta_medio_ou_acima.py
-# DESCRIPTION: Trava a regra unica de alerta de uma captura (F-261).
+# DESCRIPTION: Locks the single alert rule of a capture (F-261).
 #
-# WHY:         Ate 2026-10-09 `is_alert` era `score > 0`: qualquer bit de sinal,
-#              inclusive Info e Low, que todo host ativo levanta o tempo todo.
-#              Medido nas tres VMs: 45 de 45 capturas marcadas como alerta. O
-#              calendario de capturas (F-259) usa essa marca para destacar o dia,
-#              e uma marca que sempre acende nao destaca nada.
+# WHY: Until 2026-10-09 `is_alert` was `score > 0`: any signal bit, including Info and Low, which every active host
+# raises all the time. Measured on the three VMs: 45 of 45 captures marked as alert. The capture calendar (F-259) uses
+# that mark to highlight the day, and a mark that always lights up highlights nothing.
 #
-#              Decisao do Mario: achado comum nao gera alerta, separado pela
-#              NATUREZA (Info e Low), nunca pela frequencia.
+# Decision of 2026-10-09: a common finding does not raise an alert, separated by NATURE (Info and Low), never by
+# frequency.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -26,7 +24,7 @@ from src.core.database import DatabaseManager, eh_alerta
 
 
 def _bit(chave):
-    """Bit de um sinal pelo nome, lido do registro (nunca numero solto)."""
+    """Bit of a signal by name, read from the registry (never a loose number)."""
     for bit, nome, _rotulo, _sev, _txt in risk.SINAIS:
         if nome == chave:
             return bit

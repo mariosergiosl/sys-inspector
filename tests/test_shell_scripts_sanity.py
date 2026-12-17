@@ -1,25 +1,25 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_shell_scripts_sanity.py
-# DESCRIPTION: Todo script de shell do repositorio tem que ser EXECUTAVEL no
-#              alvo: sem CR, com shebang, e sintaticamente valido.
+# DESCRIPTION: Every shell script of the repository must be EXECUTABLE on the target: no CR, with a shebang, and
+# syntactically valid.
 #
-# WHY:         Em 2026-08-20 o chaos_maker.sh chegou na VM com finais de linha
-#              CRLF. O bash nao interpreta `\r`: o script morria na linha 81, no
-#              primeiro `{`, sem executar UMA linha. O comando de chaos disparado
-#              pela tela respondia "setup nao confirmado, capturando mesmo
-#              assim", a captura vinha vazia, e a leitura obvia era "a ferramenta
-#              nao detecta" -- quando a verdade e que a cena nunca existiu.
+# WHY: On 2026-08-20 chaos_maker.sh reached the VM with CRLF line endings. bash does not interpret `\r`: the script died
+#      at
+# line 81, at the first `{`, without executing ONE line. The chaos command fired from the screen answered "setup nao
+# confirmado, capturando mesmo assim", the capture came empty, and the obvious reading was "the tool does not detect",
+# when
+# the truth is the scene never existed.
 #
-#              O chaos_maker e a REGUA da deteccao (D-025): e ele que prova que o
-#              que a ferramenta diz detectar, ela detecta. Uma regua que nao roda
-#              nao mede nada, e pior, mede zero e parece resposta.
+# chaos_maker is the RULER of detection (D-025): it is what proves that what the tool says it detects, it detects. A
+# ruler
+# that does not run measures nothing, and worse, it measures zero and looks like an answer.
 #
-#              O git estava certo: `.gitattributes` declara `*.sh text eol=lf` e
-#              o INDICE tinha LF. Quem reintroduziu o CR foi uma ferramenta do
-#              Windows escrevendo na copia de trabalho depois do checkout, e o
-#              deploy copia a copia de trabalho. Por isso o teste olha o arquivo
-#              NO DISCO, e nao o que o git guarda: e o disco que vai para a VM.
+# git was right: `.gitattributes` declares `*.sh text eol=lf` and the INDEX had LF. What reintroduced the CR was a
+# Windows
+# tool writing to the working copy after the checkout, and the deploy copies the working copy. That is why the test
+# looks
+# at the file ON DISK, and not at what git stores: the disk is what goes to the VM.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -36,7 +36,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _scripts():
-    """Todo .sh do repositorio, fora de diretorios que nao sao nossos."""
+    """Every .sh of the repository, outside directories that are not ours."""
     ignorar = {".git", "__pycache__", "venv", ".venv", "build", "dist"}
     achados = []
     for pasta, subdirs, arquivos in os.walk(RAIZ):
@@ -52,9 +52,9 @@ SCRIPTS = _scripts()
 
 def test_existe_pelo_menos_um_script():
     """
-    Guarda contra o teste passar por vacuidade. Se a varredura parar de achar
-    scripts (mudanca de layout, bug no walk), os testes abaixo passariam sem
-    verificar nada, que e o pior desfecho de um teste de contrato.
+    Guard against the test passing vacuously. If the scan stops finding scripts (layout change, bug in the walk), the
+    tests
+    below would pass without checking anything, which is the worst outcome of a contract test.
     """
     assert SCRIPTS, "nenhum .sh encontrado: a varredura quebrou"
     nomes = [os.path.basename(s) for s in SCRIPTS]
@@ -65,9 +65,8 @@ def test_existe_pelo_menos_um_script():
 
 @pytest.mark.parametrize("caminho", SCRIPTS, ids=os.path.basename)
 def test_sem_carriage_return(caminho):
-    """
-    Nenhum CR, em lugar nenhum. Nao basta checar o fim de linha: um `\\r` solto
-    no meio de uma linha quebra igual.
+    r"""
+    No CR, anywhere. Checking the line ending is not enough: a stray `\r` in the middle of a line breaks the same way.
     """
     with open(caminho, "rb") as fh:
         conteudo = fh.read()
@@ -81,7 +80,7 @@ def test_sem_carriage_return(caminho):
 
 @pytest.mark.parametrize("caminho", SCRIPTS, ids=os.path.basename)
 def test_tem_shebang(caminho):
-    """Sem shebang o script depende de quem o invoca, e isso muda por host."""
+    """Without a shebang the script depends on whoever invokes it, and that changes per host."""
     with io.open(caminho, encoding="utf-8", errors="replace") as fh:
         primeira = fh.readline()
     assert primeira.startswith("#!"), (
@@ -92,10 +91,10 @@ def test_tem_shebang(caminho):
                     reason="bash ausente neste host")
 @pytest.mark.parametrize("caminho", SCRIPTS, ids=os.path.basename)
 def test_sintaxe_valida(caminho):
-    """
-    `bash -n` le o script inteiro sem executar nada. E exatamente a verificacao
-    que teria pego o CRLF: o erro que apareceu na VM foi
-    "syntax error near unexpected token `$'{\\r''".
+    r"""
+    `bash -n` reads the whole script without executing anything. It is exactly the check that would have caught the
+    CRLF: the
+    error that appeared on the VM was "syntax error near unexpected token `$'{\r''".
     """
     r = subprocess.run(["bash", "-n", caminho],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -109,10 +108,10 @@ def test_sintaxe_valida(caminho):
                     reason="bash ausente neste host")
 def test_chaos_maker_responde_a_help():
     """
-    A regua tem que RODAR, e nao apenas passar no analisador de sintaxe.
-    `--help` e a prova mais barata disso: exercita o parsing de argumentos, as
-    funcoes declaradas ate ali e a saida, sem plantar artefato nenhum no host
-    que roda o teste.
+    The ruler must RUN, and not only pass the syntax checker. `--help` is the cheapest proof of that: it exercises
+    argument
+    parsing, the functions declared up to there and the output, without planting any artifact on the host running the
+    test.
     """
     script = os.path.join(RAIZ, "tools", "chaos_maker.sh")
     r = subprocess.run(["bash", script, "--help"],
@@ -120,27 +119,29 @@ def test_chaos_maker_responde_a_help():
                        timeout=30)
     saida = r.stdout.decode("utf-8", "replace")
     assert r.returncode == 0, "chaos_maker --help falhou:\n%s" % saida
-    assert saida.strip(), "chaos_maker --help nao imprimiu nada"
+    assert saida.strip(), 'chaos_maker --help printed nothing'
 
 
 @pytest.mark.skipif(shutil.which("bash") is None,
                     reason="bash ausente neste host")
 def test_chaos_maker_declara_o_marcador_de_pronto():
     """
-    O daemon espera uma string EXATA no log para saber que a cena subiu. Se o
-    script deixar de imprimi-la, ou mudar o texto, a espera nunca termina e toda
-    rodada vira falha. Duas fontes do mesmo fato: aqui elas sao amarradas.
+    The daemon waits for an EXACT string in the log to know the scene is up. If the script stops printing it, or
+    changes the
+    text, the wait never ends and every round becomes a failure. Two sources of the same fact: here they are tied
+    together.
     """
-    # A constante e LIDA DA FONTE, e nao importada: daemon_controller puxa o
-    # motor eBPF, que exige bcc, ausente no Windows e em qualquer host sem
-    # kernel Linux. Um contrato entre dois arquivos de texto nao deveria exigir
-    # um modulo de kernel para ser conferido.
+    # The constant is READ FROM THE SOURCE, and not imported: daemon_controller pulls the eBPF engine, which requires
+    # bcc,
+    # missing on Windows and on any host without a Linux kernel. A contract between two text files should not require a
+    # kernel
+    # module to be checked.
     controlador = os.path.join(RAIZ, "src", "controllers",
                                "daemon_controller.py")
     with io.open(controlador, encoding="utf-8", errors="replace") as fh:
         py = fh.read()
     achado = re.search(r'CHAOS_READY_MARK\s*=\s*["\'](.+?)["\']', py)
-    assert achado, "CHAOS_READY_MARK nao encontrado em daemon_controller.py"
+    assert achado, 'CHAOS_READY_MARK not found in daemon_controller.py'
     marcador = achado.group(1)
 
     script = os.path.join(RAIZ, "tools", "chaos_maker.sh")

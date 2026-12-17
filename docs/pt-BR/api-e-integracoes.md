@@ -4,8 +4,6 @@
 
 **Language / Idioma:** [English](../en/api-and-integrations.md) | Português
 
-> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
-
 | Campo | Valor |
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
@@ -80,7 +78,7 @@ curl -sS --cacert /etc/sys-inspector/server_cert.pem \
 
 Implementada em `src/core/saida_cef.py` e desligada por padrão (`siem.enabled: false`), encaminha achados em formato **CEF** (*Common Event Format*) sobre Syslog RFC 5424 para SIEMs corporativos (QRadar, ArcSight, Splunk, Wazuh, Graylog, Sentinel via collector).
 
-A configuração reside no bloco `siem:` de `/etc/sys-inspector/config.yaml`:
+A configuração reside no bloco `siem:` de `/etc/sys-inspector/config-server.yaml`:
 
 ```yaml
 siem:

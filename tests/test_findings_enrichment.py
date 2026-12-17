@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_findings_enrichment.py
-# DESCRIPTION: Testa o enriquecimento da aba Findings (Passo 3 do contrato,
-#              D-022): selo de confianca, linha de custodia, tooltip explicando
-#              cada campo da evidencia, legenda de severidade COM acao, e o
-#              renome de "Mostrar todos" para "Ver todos os niveis".
+# DESCRIPTION: Tests the enrichment of the Findings tab (Step 3 of the contract, D-022): confidence badge, custody line,
+# tooltip explaining each evidence field, severity legend WITH action, and the rename of "Mostrar todos" to "Ver todos
+# os
+# niveis".
 #
-#              Sao respostas do contrato que agora existem e precisam aparecer no
-#              laudo sem inventar o que nao ha (confianca None nao vira selo).
+# They are contract answers that now exist and must appear in the report without inventing what is not there (None
+# confidence does not become a badge).
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,20 +28,20 @@ def _dict(**kw):
 # Confianca
 # ------------------------------------------------------------------------------
 def test_confidence_badge_appears_when_declared():
-    """Confianca declarada vira selo com o rotulo PT."""
+    """Declared confidence becomes a badge with the PT label."""
     html = render_findings_panel([_dict(confidence=CONF_PROBABLE)])
     assert "provavel" in html
     assert "fnd-conf" in html
 
 
 def test_confidence_absent_when_not_declared():
-    """Sem confianca, nenhum selo (nao inventa certeza)."""
+    """Without confidence, no badge (does not invent certainty)."""
     html = render_findings_panel([_dict(confidence=None)])
     assert "fnd-conf" not in html
 
 
 def test_heuristic_confidence_is_labelled():
-    """Heuristica aparece nomeada, para nao ser lida como fato."""
+    """Heuristic appears named, so it is not read as fact."""
     html = render_findings_panel([_dict(confidence=CONF_HEURISTIC)])
     assert "heuristico" in html
 
@@ -50,7 +50,7 @@ def test_heuristic_confidence_is_labelled():
 # Custodia
 # ------------------------------------------------------------------------------
 def test_custody_line_shows_level():
-    """A custodia diz o que foi preservado do artefato."""
+    """Custody says what was preserved of the artifact."""
     html = render_findings_panel(
         [_dict(custody={"level": CUSTODY_METADATA})])
     assert "Custodia" in html
@@ -58,16 +58,16 @@ def test_custody_line_shows_level():
 
 
 def test_custody_none_warns_nothing_preserved():
-    """Custodia vazia avisa que nada do artefato foi retido."""
+    """Empty custody warns that nothing of the artifact was kept."""
     html = render_findings_panel([_dict(custody={"level": CUSTODY_NONE})])
     assert "nada" in html
 
 
 # ------------------------------------------------------------------------------
-# Tooltip da evidencia (para que serve cada campo)
+# Evidence tooltip (what each field is for)
 # ------------------------------------------------------------------------------
 def test_known_evidence_keys_get_a_tooltip():
-    """reference/meta/provenance ganham explicacao no title."""
+    """reference/meta/provenance get an explanation in the title."""
     html = render_findings_panel([_dict(
         evidence={"reference": "/dev/shm/x", "meta": {"uid": 0},
                   "provenance": {"packaged": False}})])
@@ -77,25 +77,25 @@ def test_known_evidence_keys_get_a_tooltip():
 
 
 def test_unknown_evidence_key_has_no_fake_help():
-    """Chave desconhecida nao ganha tooltip inventado."""
+    """An unknown key does not get an invented tooltip."""
     html = render_findings_panel([_dict(evidence={"xyz": "algo"})])
-    # a chave aparece, mas sem cursor de ajuda (nao fingimos significado)
+    # the key shows, but without a help cursor (no pretended meaning)
     assert "xyz" in html
     assert "cursor:help' title=" not in html.split("xyz")[0][-120:]
 
 
 # ------------------------------------------------------------------------------
-# Legenda de severidade com acao e renome do filtro
+# Severity legend with action and filter rename
 # ------------------------------------------------------------------------------
 def test_help_explains_severity_with_action():
-    """A ajuda diz o que cada severidade significa E o que fazer."""
+    """The help says what each severity means AND what to do."""
     html = render_findings_panel([_dict(severity=SEV_CRITICAL)])
     assert "conter agora" in html
     assert "investigar hoje" in html
 
 
 def test_show_all_filter_was_renamed():
-    """'Mostrar todos' virou 'Ver todos os niveis', mais claro."""
+    """'Mostrar todos' became 'Ver todos os niveis', clearer."""
     html = render_findings_panel([_dict()])
     assert "Ver todos os niveis" in html
     assert "Mostrar todos" not in html

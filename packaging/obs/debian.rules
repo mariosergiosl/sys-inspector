@@ -1,0 +1,38 @@
+#!/usr/bin/make -f
+# Debian and Ubuntu: the agent, with the test scenario (the server is packaged for SUSE only).
+export PYBUILD_NAME=sys-inspector
+export PYBUILD_DISABLE=test
+# Ubuntu: /usr/sbin/bpftool (linux-tools-common) is a script that looks for
+# the binary of the running kernel; the binary is in /usr/lib/linux-tools/<version>/.
+BPFTOOL := $(firstword $(wildcard /usr/lib/linux-tools/*/bpftool) $(shell command -v bpftool) /usr/sbin/bpftool)
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+override_dh_auto_build:
+	dh_auto_build
+	test -r /sys/kernel/btf/vmlinux
+	$(MAKE) -C src/probes/core BPFTOOL=$(BPFTOOL)
+	test -s src/probes/core/base_trace.bpf.o
+
+override_dh_auto_install:
+	dh_auto_install --destdir=debian/tmp
+	# pybuild installs into debian/python3-sys-inspector even with --destdir.
+	if [ -d debian/python3-sys-inspector ]; then \
+		cp -a debian/python3-sys-inspector/. debian/tmp/ && rm -rf debian/python3-sys-inspector; \
+	fi
+	install -D -m 0644 src/probes/core/base_trace.bpf.o debian/tmp/usr/lib/sys-inspector/base_trace.bpf.o
+	install -D -m 0644 debian/tmp/etc/systemd/system/sys-inspector.service debian/tmp/usr/lib/systemd/system/sys-inspector.service
+	rm -rf debian/tmp/etc/systemd
+	# One file per role; Debian has only the agent (see sys-inspector.spec).
+	sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
+		debian/tmp/etc/sys-inspector/config.yaml > debian/tmp/etc/sys-inspector/config-agent.yaml
+	rm -f debian/tmp/etc/sys-inspector/config.yaml
+
+# Not enabled on install: the agent needs the server address and token first.
+# No --no-start: with it the postinst has no restart, and the preinst stop of
+# an upgrade left the agent off. deb-systemd-invoke does not start a disabled
+# unit that is not running, so a new install stays off and an upgrade restarts
+# the agent only where it was enabled or running (REV-056).
+override_dh_installsystemd:
+	dh_installsystemd -psys-inspector-agent --name=sys-inspector --no-enable

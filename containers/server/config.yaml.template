@@ -1,0 +1,48 @@
+# ==============================================================================
+# FILE: containers/server/config.yaml.template
+# DESCRIPTION: Server configuration written by the container entrypoint on the
+#              first start, when /etc/sys-inspector/config.yaml does not exist.
+#              __AUTH_TOKEN__ is replaced by a random token; give the same token
+#              to the agents (daemon.auth_token in their config.yaml).
+#              __PASSWORD_HASH__ is replaced by the hash of a random dashboard
+#              password, written to /etc/sys-inspector/dashboard-password:
+#              the panel is never published without authentication (AUD-066).
+# ==============================================================================
+general:
+  mode: "server"
+  log_level: "INFO"
+
+network:
+  bind_address: "0.0.0.0"
+  bind_port: 8443
+  auth:
+    enabled: true
+    username: "admin"
+    password_hash: "__PASSWORD_HASH__"
+
+storage:
+  # sqlite (default) or postgresql. With postgresql, postgresql_dsn holds the
+  # address (postgresql://user@host:port/database), and the password comes
+  # from passfile=, PGPASSWORD or ~/.pgpass, never from this file. The
+  # sqlite_path folder keeps the local state (.agent_id) in both cases.
+  type: "sqlite"
+  sqlite_path: "/var/lib/sys-inspector/server.db"
+
+security:
+  public_key_path: "/etc/sys-inspector/public_key.pem"
+  private_key_path: "/etc/sys-inspector/private_key.pem"
+
+server:
+  # Generated on first start if missing (self-signed). HTTPS is the only
+  # transport: the server refuses to start without TLS.
+  ssl_cert: "/etc/sys-inspector/server_cert.pem"
+  ssl_key: "/etc/sys-inspector/server_key.pem"
+  # UUIDs accepted on the agent API; empty = all (403 for any other).
+  allowed_agents: []
+  auth_token: "__AUTH_TOKEN__"
+
+  # Test scenario (chaos_maker) requested from the panel, in seconds (30 to
+  # 3600). The scenario takes ~20 s to come up, the capture runs right after,
+  # and the rest keeps it in place during the capture. Per-agent values win.
+  chaos_duration: 90
+  chaos_duration_per_agent: {} # {agent-uuid: seconds}

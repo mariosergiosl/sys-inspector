@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_custody.py
-# DESCRIPTION: Testa a cadeia de custodia: digest canonico, assinatura pelo
-#              agente e encadeamento entre capturas.
+# DESCRIPTION: Tests the custody chain: canonical digest, signature by the agent and chaining between captures.
 #
-#              A cifra protege o sigilo, mas nao prova que a evidencia nao foi
-#              alterada, nem de onde veio, nem que nenhuma captura foi retirada
-#              da serie. E isso que estes testes cobrem.
+# Encryption protects secrecy, but does not prove the evidence was not altered, nor where it came from, nor that no
+# capture was removed from the series. That is what these tests cover.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,14 +35,15 @@ def _agent_keys():
 # Digest canonico
 # ------------------------------------------------------------------------------
 def test_digest_is_reproducible():
-    """O mesmo conteudo produz sempre o mesmo digest."""
+    """The same content always produces the same digest."""
     assert compute_digest(_payload()) == compute_digest(_payload())
 
 
 def test_key_order_does_not_change_the_digest():
     """
-    Serializacao canonica: a ordem em que as chaves foram inseridas nao pode
-    alterar o digest, senao a evidencia pareceria adulterada sem ter mudado.
+    Canonical serialization: the order in which the keys were inserted must not change the digest, otherwise the
+    evidence
+    would look tampered with without having changed.
     """
     a = {"x": 1, "y": 2}
     b = {"y": 2, "x": 1}
@@ -52,22 +51,24 @@ def test_key_order_does_not_change_the_digest():
 
 
 def test_any_change_changes_the_digest():
-    """Qualquer alteracao no conteudo muda o digest."""
+    """Any change in the content changes the digest."""
     assert compute_digest(_payload(1)) != compute_digest(_payload(2))
 
 
 def test_canonical_bytes_are_deterministic():
-    """Os bytes canonicos nao variam entre execucoes."""
+    """The canonical bytes do not vary between runs."""
     assert canonical_bytes({"b": 1, "a": 2}) == canonical_bytes({"a": 2, "b": 1})
 
 
 def test_digest_survives_the_json_roundtrip():
     """
-    Regressao real: o digest e calculado sobre o conteudo em memoria, mas o
-    analista so consegue recalcula-lo depois de descriptografar, ou seja, apos
-    o conteudo passar por JSON. Em memoria as chaves de processos sao inteiros
-    e, ordenadas, dao 1, 2, 10; depois do JSON viram texto e dao "1", "10",
-    "2". Sem normalizar, a evidencia intacta pareceria adulterada.
+    Regression found in use: the digest is computed over the content in memory, but the analyst can only recompute it
+    after
+    decrypting, that is, after the content goes through JSON. In memory the process keys are integers and, sorted,
+    give 1,
+    2, 10; after JSON they become text and give "1", "10", "2". Without normalizing, intact evidence would look
+    tampered
+    with.
     """
     import json as _json
     payload = {"processes": {1: {"cmd": "a"}, 2: {"cmd": "b"}, 10: {"cmd": "c"}}}
@@ -76,7 +77,7 @@ def test_digest_survives_the_json_roundtrip():
 
 
 def test_verify_payload_after_roundtrip():
-    """O conteudo recuperado confere com o registro feito na coleta."""
+    """The recovered content matches the record made at collection."""
     import json as _json
     payload = {"processes": {1: {"cmd": "x"}, 20: {"cmd": "y"}}}
     rec = build_record(payload, "a", "v")
@@ -84,10 +85,10 @@ def test_verify_payload_after_roundtrip():
 
 
 # ------------------------------------------------------------------------------
-# Registro e verificacao
+# Record and verification
 # ------------------------------------------------------------------------------
 def test_record_carries_custody_metadata():
-    """O registro identifica agente, versao, momento e host da coleta."""
+    """The record identifies agent, version, moment and host of the collection."""
     rec = build_record(_payload(), "agent-1", "0.91.0")
     for field in ("digest", "previous_digest", "agent_uuid",
                   "collector_version", "captured_at_utc", "boot_id",
@@ -96,12 +97,12 @@ def test_record_carries_custody_metadata():
 
 
 def test_first_record_links_to_genesis():
-    """Sem antecessor, o elo anterior e o marco inicial."""
+    """Without a predecessor, the previous link is the genesis mark."""
     assert build_record(_payload(), "a", "v")["previous_digest"] == GENESIS
 
 
 def test_case_and_operator_are_recorded():
-    """Numero do caso e responsavel pela coleta entram na custodia."""
+    """Case number and collection officer go into the custody."""
     rec = build_record(_payload(), "a", "v", case_id="2026/001",
                        operator="Mario Luz")
     assert rec["case_id"] == "2026/001"
@@ -109,13 +110,13 @@ def test_case_and_operator_are_recorded():
 
 
 def test_untouched_payload_verifies():
-    """Conteudo intacto confere com o digest registrado."""
+    """Intact content matches the recorded digest."""
     payload = _payload()
     assert verify_payload(payload, build_record(payload, "a", "v")) is True
 
 
 def test_tampered_payload_is_detected():
-    """Alterar o conteudo depois da coleta e detectado."""
+    """Changing the content after collection is detected."""
     payload = _payload()
     rec = build_record(payload, "a", "v")
     payload["processes"]["1"]["cmd"] = "evil"
@@ -126,7 +127,7 @@ def test_tampered_payload_is_detected():
 # Assinatura
 # ------------------------------------------------------------------------------
 def test_agent_identity_is_created_once():
-    """O par de chaves do agente e criado na primeira execucao e reutilizado."""
+    """The agent key pair is created on the first run and reused."""
     priv, pub = _agent_keys()
     assert os.path.exists(priv) and os.path.exists(pub)
     before = open(priv, "rb").read()
@@ -135,7 +136,7 @@ def test_agent_identity_is_created_once():
 
 
 def test_signature_roundtrip():
-    """Assinatura feita pelo agente confere com a chave publica dele."""
+    """A signature made by the agent verifies with its public key."""
     priv, pub = _agent_keys()
     key = load_private_key(priv)
     data = b"evidence"
@@ -143,14 +144,14 @@ def test_signature_roundtrip():
 
 
 def test_signature_fails_for_modified_data():
-    """Assinatura nao confere se os dados mudaram."""
+    """The signature does not verify if the data changed."""
     priv, pub = _agent_keys()
     sig = sign_bytes(b"original", load_private_key(priv))
     assert verify_bytes(b"modified", sig, load_public_key(pub)) is False
 
 
 def test_signed_record_verifies():
-    """O registro assinado passa na verificacao com a chave do agente."""
+    """The signed record passes verification with the agent key."""
     priv, pub = _agent_keys()
     key = load_private_key(priv)
     rec = build_record(_payload(), "a", "v", signer=lambda d: sign_bytes(d, key))
@@ -161,8 +162,7 @@ def test_signed_record_verifies():
 
 def test_tampered_metadata_breaks_the_signature():
     """
-    A assinatura cobre os METADADOS tambem: mudar o operador ou o caso depois
-    da coleta invalida o registro.
+    The signature covers the METADATA too: changing the operator or the case after collection invalidates the record.
     """
     priv, pub = _agent_keys()
     key = load_private_key(priv)
@@ -174,7 +174,7 @@ def test_tampered_metadata_breaks_the_signature():
 
 
 def test_unsigned_record_reports_none():
-    """Sem assinatura, a verificacao informa ausencia em vez de falha."""
+    """Without a signature, verification reports absence instead of failure."""
     rec = build_record(_payload(), "a", "v")
     assert verify_signature(rec, lambda d, s: True) is None
 
@@ -193,14 +193,14 @@ def _chain(size=3):
 
 
 def test_intact_chain_verifies():
-    """Serie completa e em ordem passa na verificacao."""
+    """A complete series in order passes verification."""
     ok, problems = verify_chain(_chain())
     assert ok is True
     assert problems == []
 
 
 def test_removed_capture_breaks_the_chain():
-    """Retirar uma captura do meio quebra o elo e o ponto e reportado."""
+    """Removing a capture from the middle breaks the link and the point is reported."""
     chain = _chain(4)
     del chain[1]
     ok, problems = verify_chain(chain)
@@ -209,12 +209,12 @@ def test_removed_capture_breaks_the_chain():
 
 
 def test_reordered_captures_break_the_chain():
-    """Reordenar capturas e detectado."""
+    """Reordering captures is detected."""
     chain = _chain(3)
     chain[1], chain[2] = chain[2], chain[1]
     assert verify_chain(chain)[0] is False
 
 
 def test_empty_chain_is_valid():
-    """Nenhuma captura ainda: nada a contestar."""
+    """No capture yet: nothing to dispute."""
     assert verify_chain([]) == (True, [])

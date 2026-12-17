@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+# Like the %attr(0640) of the RPM: the file names secret files (token, keys).
+if [ "$1" = configure ] && [ -f /etc/sys-inspector/config-agent.yaml ]; then
+    chmod 0640 /etc/sys-inspector/config-agent.yaml
+fi
+# [AUD-211] Upgrade from 1.4.1: the single config.yaml is no longer used.
+# dpkg keeps the obsolete conffile in place; warn instead of migrating.
+if [ "$1" = configure ]; then
+    for antigo in /etc/sys-inspector/config.yaml /etc/sys-inspector/config.yaml.dpkg-old; do
+        if [ -f "$antigo" ]; then
+            echo "sys-inspector: $antigo is no longer read. The agent now reads"
+            echo "  /etc/sys-inspector/config-agent.yaml (agent.db). Copy your settings"
+            echo "  (server address, token, TLS) from $antigo; see the CHANGELOG, 2.0.0 migration."
+            break
+        fi
+    done
+fi
+#DEBHELPER#

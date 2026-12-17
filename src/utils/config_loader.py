@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ===============================================================================
 # FILE: src/utils/config_loader.py
 # DESCRIPTION: Utility module to load and validate YAML configuration files.
 #              Ensures default values are present for critical system flags.
 #
-#              UPDATED: Added defaults for Network (Server/Daemon)
-#              and Collection settings.
+#              Defaults cover Network (Server/Daemon) and Collection
+#              settings.
 #
 # OPTIONS:
 #
@@ -15,39 +16,28 @@
 # CHANGELOG:
 # ==============================================================================
 
+import copy
 import os
 import sys
 import yaml
 
-# Default configuration structure to ensure the app runs even with minimal config
+# Default configuration structure to ensure the app runs even with minimal config.
+# [REV-013] Only keys that some code reads. general.mode has no default: the
+# snapshot mode it pointed to was removed, and a file without the mode now gets
+# a message asking for it instead of "Unknown mode: snapshot".
 DEFAULT_CONFIG = {
     "general": {
-        "mode": "snapshot",
         "log_level": "INFO"
     },
     "network": {
         "bind_address": "0.0.0.0",
         "bind_port": 8080
     },
-    "collection": {
-        "interval": 30
-    },
     "storage": {
         "type": "sqlite",
-        "sqlite_path": "data/sys_inspector.db",
-        "retention_days": 10,
-        "db_size_limit_bytes": 20971520  # 20MB Default
+        "sqlite_path": "data/sys_inspector.db"
     },
-    "features": {
-        "container_awareness": True,
-        "gpu_monitoring": False,
-        "security_inspection": True
-    },
-    "security": {
-        "encrypt_sensitive_data": False,
-        "key_file": "conf/secrets.key",
-        "anonymize_ips": False
-    }
+    "security": {}
 }
 
 
@@ -58,7 +48,11 @@ def _merge_defaults(user_config, defaults):
     """
     for key, value in defaults.items():
         if key not in user_config:
-            user_config[key] = value
+            # Copy: assigning the default dict made the loaded configuration
+            # share an object with DEFAULT_CONFIG, and any runtime change
+            # (main.py writes to config['daemon']) changed the default of the
+            # whole process.
+            user_config[key] = copy.deepcopy(value)
         elif isinstance(value, dict) and isinstance(user_config[key], dict):
             _merge_defaults(user_config[key], value)
     return user_config
@@ -80,17 +74,22 @@ def load_config(config_path):
     """
     if not os.path.exists(config_path):
         print(f"[WARN] Config file not found at {config_path}. Using defaults.")
-        return DEFAULT_CONFIG
+        return copy.deepcopy(DEFAULT_CONFIG)
 
     try:
         with open(config_path, 'r', encoding='utf-8') as f:
             user_config = yaml.safe_load(f) or {}
+        # Valid YAML that is not a mapping (a list, a bare string) broke the
+        # merge with AttributeError, far from the cause.
+        if not isinstance(user_config, dict):
+            raise yaml.YAMLError("the configuration root must be a mapping, "
+                                 "got %s" % type(user_config).__name__)
 
         # Merge with defaults to guarantee structure
         final_config = _merge_defaults(user_config, DEFAULT_CONFIG)
-        # Guarda a origem para que um processo de longa duracao consiga reler o
-        # proprio arquivo. Sem isso, so um restart aplicaria qualquer ajuste, e
-        # reiniciar um agente descarta a janela de captura em andamento.
+        # Keep the source so a long-running process can reread its own file.
+        # Without it, only a restart would apply any change, and restarting an
+        # agent discards the capture window in progress.
         final_config['_source_path'] = os.path.abspath(config_path)
         return final_config
 

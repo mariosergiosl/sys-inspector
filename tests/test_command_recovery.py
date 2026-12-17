@@ -1,18 +1,16 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_command_recovery.py
-# DESCRIPTION: Controles de RECUPERACAO da fila de comandos: cancelar um pedido
-#              e limpar a fila de um agente.
+# DESCRIPTION: RECOVERY controls of the command queue: cancel a request and clear an agent's queue.
 #
-# WHY:         No incidente da fila entupida o operador ficou preso: nao havia
-#              como ver, cancelar ou limpar pela interface, e a unica saida era
-#              mexer no banco por fora. O objetivo destes controles e que o
-#              operador consiga DIAGNOSTICAR e RECUPERAR pela propria tela.
+# WHY: In the clogged queue incident the operator was stuck: there was no way to see, cancel or clear from the
+#      interface,
+# and the only way out was to touch the database from outside. The goal of these controls is for the operator to
+# DIAGNOSE and RECOVER from the screen itself.
 #
-#              A regra que separa o seguro do perigoso: cancelar age apenas
-#              sobre o que AGUARDA. Um pedido ja entregue esta com o agente, e o
-#              servidor nao tem como desfaze-lo; dizer que cancelou seria a tela
-#              mentindo sobre o que vai acontecer no host.
+# The rule that separates safe from dangerous: cancel acts only on what is WAITING. A request already delivered is with
+# the agent, and the server has no way to undo it; saying it was cancelled would be the screen lying about what will
+# happen on the host.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -37,10 +35,10 @@ def _status(fila, ident):
 
 
 # ------------------------------------------------------------------------------
-# Cancelar um pedido
+# Cancel a request
 # ------------------------------------------------------------------------------
 def test_pending_command_can_be_cancelled(fila):
-    """O que ainda aguarda pode ser cancelado, e sai da contagem."""
+    """What is still waiting can be cancelled, and leaves the count."""
     ident = fila.enqueue("a1", CMD_CHAOS_COLLECT)
     assert fila.cancel(ident, requested_by="mario") is True
     assert fila.pending_count("a1") == 0
@@ -48,7 +46,7 @@ def test_pending_command_can_be_cancelled(fila):
 
 
 def test_cancelled_command_is_never_delivered(fila):
-    """Cancelado nao chega ao agente."""
+    """Cancelled does not reach the agent."""
     ident = fila.enqueue("a1", CMD_CHAOS_COLLECT)
     fila.cancel(ident)
     assert fila.take_for("a1") == []
@@ -56,8 +54,7 @@ def test_cancelled_command_is_never_delivered(fila):
 
 def test_delivered_command_is_not_cancelled(fila):
     """
-    Pedido ja entregue nao e cancelavel: o agente esta com a ordem na mao e o
-    servidor nao tem como desfaze-la.
+    A request already delivered cannot be cancelled: the agent holds the order and the server has no way to undo it.
     """
     ident = fila.enqueue("a1", CMD_RESTART)
     fila.take_for("a1")
@@ -66,7 +63,7 @@ def test_delivered_command_is_not_cancelled(fila):
 
 
 def test_cancel_is_idempotent(fila):
-    """Cancelar duas vezes nao produz efeito novo (clique repetido, reload)."""
+    """Cancelling twice has no new effect (repeated click, reload)."""
     ident = fila.enqueue("a1", CMD_COLLECT)
     assert fila.cancel(ident) is True
     assert fila.cancel(ident) is False
@@ -74,8 +71,9 @@ def test_cancel_is_idempotent(fila):
 
 def test_cancel_keeps_the_trail(fila):
     """
-    Cancelar MARCA, nao apaga: a linha continua na lista com quem cancelou.
-    Remover esconderia que o pedido chegou a existir.
+    Cancelling MARKS, it does not delete: the row stays in the list with who cancelled. Removing it would hide that
+    the
+    request existed.
     """
     ident = fila.enqueue("a1", CMD_COLLECT, requested_by="dashboard")
     fila.cancel(ident, requested_by="mario")
@@ -87,12 +85,13 @@ def test_cancel_keeps_the_trail(fila):
 
 
 # ------------------------------------------------------------------------------
-# Limpar a fila do agente
+# Clear the agent queue
 # ------------------------------------------------------------------------------
 def test_clearing_removes_only_what_is_waiting(fila):
     """
-    Limpar cancela os que aguardam e NAO toca no que ja foi entregue, que e a
-    exigencia de idempotencia do controle de recuperacao.
+    Clearing cancels the waiting ones and does NOT touch what was already delivered, which is the idempotency
+    requirement of
+    the recovery control.
     """
     entregue = fila.enqueue("a1", CMD_CHAOS_COLLECT)
     fila.take_for("a1")
@@ -105,7 +104,7 @@ def test_clearing_removes_only_what_is_waiting(fila):
 
 
 def test_clearing_one_agent_does_not_touch_the_fleet(fila):
-    """Limpar a fila de um host nao mexe na dos outros."""
+    """Clearing the queue of one host does not touch the others'."""
     fila.enqueue("a1", CMD_COLLECT)
     fila.enqueue("a2", CMD_COLLECT)
     fila.clear_pending("a1")
@@ -113,14 +112,15 @@ def test_clearing_one_agent_does_not_touch_the_fleet(fila):
 
 
 def test_clearing_an_empty_queue_is_harmless(fila):
-    """Limpar fila vazia devolve zero, sem erro."""
+    """Clearing an empty queue returns zero, without an error."""
     assert fila.clear_pending("a1") == 0
 
 
 def test_slot_is_free_after_clearing(fila):
     """
-    Depois de limpar, o mesmo comando pode ser enfileirado de novo: e assim que
-    o operador se recupera de uma fila entupida sem esperar o TTL.
+    After clearing, the same command can be queued again: that is how the operator recovers from a clogged queue
+    without
+    waiting for the TTL.
     """
     fila.enqueue("a1", CMD_CHAOS_COLLECT)
     fila.clear_pending("a1")

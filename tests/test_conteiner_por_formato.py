@@ -1,21 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_conteiner_por_formato.py
-# DESCRIPTION: Trava a deteccao de conteiner pelo FORMATO do ID no cgroup
-#              (C-166), e nao por substring.
+# DESCRIPTION: Locks container detection by the FORMAT of the ID in the cgroup (C-166), not by substring.
 #
-# WHY:         _get_container_info fazia `"docker" in line`. O dockerd e o
-#              containerd do host tem `0::/system.slice/docker.service`, e
-#              viravam "conteiner docker" com id 'service' em QUALQUER host com
-#              Docker. Medindo na .161 em 2026-10-09 apareceu um segundo caso:
-#              o conmon do Podman, que roda no HOST, tem
-#              `libpod-conmon-<hex>.scope` e virava conteiner podman com id
-#              'conmon2026ed'. Esse badge e a porta de entrada da analise de
-#              fuga de conteiner: marcar processo do host como conteiner apaga
-#              justamente a fronteira que essa analise precisa enxergar.
+# WHY: _get_container_info did `"docker" in line`. The host's dockerd and containerd have
+# `0::/system.slice/docker.service`, and became a "docker container" with id 'service' on ANY host with Docker.
+# Measuring
+# on .161 on 2026-10-09 a second case showed up: Podman's conmon, which runs on the HOST, has
+# `libpod-conmon-<hex>.scope`
+# and became a podman container with id 'conmon2026ed'. That badge is the entry point of the container escape analysis:
+# marking a host process as a container erases exactly the boundary that analysis needs to see.
 #
-#              As linhas abaixo sao as MEDIDAS na .161 (cgroup v2, Docker
-#              28.5.1, Podman 4.9.5), mais a forma do cgroup v1.
+# The lines below are the ones MEASURED on .161 (cgroup v2, Docker 28.5.1, Podman 4.9.5), plus the cgroup v1 form.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -75,6 +71,6 @@ def test_processo_comum_do_host(monkeypatch):
 
 
 def test_nome_parecido_sem_id_nao_e_conteiner(monkeypatch):
-    """Unidade do systemd que so CITA docker no nome nao e conteiner."""
+    """A systemd unit that only MENTIONS docker in its name is not a container."""
     linha = "0::/system.slice/docker-cleanup.service\n"
     assert _info(monkeypatch, linha) == (None, "host")

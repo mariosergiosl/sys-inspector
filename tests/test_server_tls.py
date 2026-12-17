@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_server_tls.py
-# DESCRIPTION: TLS no modo servidor.
+# DESCRIPTION: TLS in server mode.
 #
-#              As capturas ja viajam cifradas com a chave do analista, mas o
-#              TLS protege o que esta ao redor: o token de ingestao, os
-#              metadados que trafegam em claro (hostname, endereco, contagem de
-#              achados) e o painel, que expoe a situacao da frota inteira.
+# The captures already travel encrypted with the analyst key, but TLS protects what is around them: the ingestion token,
+# the metadata that travels in clear (hostname, address, findings count) and the panel, which exposes the situation of
+# all
+# the hosts.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -30,52 +30,54 @@ def codigo():
 
 def test_nao_existe_caminho_de_texto_claro(codigo):
     """
-    [2026-08-20, D-033] INVERSAO DELIBERADA. Este teste dizia o contrario:
-    "TLS fica desligado por padrao, porque instalacoes existentes ja apontam
-    agentes para HTTP e nao podem parar de reportar por uma atualizacao".
+    [2026-08-20, D-033] DELIBERATE INVERSION. This test said the opposite: "TLS stays off by default, because existing
+    installations already point agents to HTTP and must not stop reporting because of an update".
 
-    O argumento era real e o custo dele era maior: o painel servia evidencia
-    forense em texto claro, e o agente entregava a captura junto do cabecalho
-    Authorization com o token de ingestao da frota. Compatibilidade nao paga
-    esse preco numa ferramenta forense.
+    The argument was valid and its cost was higher: the panel served forensic evidence in clear text, and the agent
+    delivered
+    the capture together with the Authorization header carrying the ingestion token of all hosts. Compatibility does
+    not pay
+    that price in a forensic tool.
 
-    A opcao nao foi invertida, foi REMOVIDA: sem ramo de texto claro no codigo,
-    nao ha configuracao errada possivel nem degradacao silenciosa depois.
+    The option was not inverted, it was REMOVED: without a clear-text branch in the code, there is no wrong
+    configuration
+    possible nor silent downgrade later.
     """
     assert "tls_enabled" not in codigo, (
-        "a opcao de desligar o TLS voltou ao servidor")
+        'the option to turn TLS off came back to the server')
     assert 'scheme = "http"' not in codigo
     assert "https" in codigo
 
 
 def test_tls_indisponivel_derruba_o_servidor_em_vez_de_servir_em_claro(codigo):
     """
-    O pior desfecho possivel nao e falhar, e falhar PARECENDO que deu certo.
+    The worst possible outcome is not failing, it is failing WHILE LOOKING like it worked.
 
-    Se o TLS nao pode ser ativado e o servidor cai para texto claro, todo mundo
-    passa a acreditar que a evidencia viaja protegida quando ela nao viaja. Um
-    servidor que nao sobe e um problema visivel em trinta segundos; um que serve
-    em claro acreditando-se cifrado pode durar meses.
+    If TLS cannot be enabled and the server falls back to clear text, everyone comes to believe the evidence travels
+    protected when it does not. A server that does not start is a problem visible in thirty seconds; one that serves
+    in clear
+    believing itself encrypted may last for months.
     """
     assert "raise RuntimeError" in codigo
     assert "nao sobe em claro" in codigo
 
 
 def test_socket_is_wrapped_server_side(codigo):
-    """A porta do servidor e envolvida em TLS, nao apenas anunciada."""
+    """The server port is wrapped in TLS, not only announced."""
     assert "wrap_socket" in codigo
     assert "server_side=True" in codigo
 
 
 def test_certificate_is_created_when_absent(codigo):
-    """Um autoassinado e gerado, para nao exigir PKI antes do primeiro uso."""
+    """A self-signed one is generated, so as not to require a PKI before the first use."""
     assert "ensure_self_signed_cert" in codigo
 
 
 def test_tls_failure_does_not_silence_the_server(codigo):
     """
-    Se o TLS falhar, o servidor volta a HTTP e avisa. Ficar mudo deixaria a
-    frota inteira sem destino sem ninguem perceber.
+    If TLS fails, the server goes back to HTTP and warns. Staying silent would leave all the hosts without a
+    destination
+    without anyone noticing.
     """
     inicio = codigo.index("def _wrap_tls")
     trecho = codigo[inicio:inicio + 1500]
@@ -84,7 +86,7 @@ def test_tls_failure_does_not_silence_the_server(codigo):
 
 
 def test_self_signed_certificate_is_usable():
-    """O certificado gerado carrega num contexto TLS real."""
+    """The generated certificate loads in an actual TLS context."""
     d = tempfile.mkdtemp()
     cert = os.path.join(d, "cert.pem")
     key = os.path.join(d, "key.pem")
@@ -96,7 +98,7 @@ def test_self_signed_certificate_is_usable():
 
 
 def test_generated_key_is_not_world_readable():
-    """A chave privada do servidor nao pode ser legivel por outros usuarios."""
+    """The server private key must not be readable by other users."""
     d = tempfile.mkdtemp()
     cert = os.path.join(d, "c.pem")
     key = os.path.join(d, "k.pem")

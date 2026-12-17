@@ -1,25 +1,24 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_signal_contract.py
-# DESCRIPTION: Nenhum sinal detectado pode desaparecer no caminho ate a tela.
+# DESCRIPTION: No detected signal may disappear on the way to the screen.
 #
-# WHY:         O cenario de teste (chaos_maker) e o termometro da ferramenta: e
-#              com ele que se afere se a deteccao funciona. Se um sinal se perde
-#              entre o coletor e o laudo, o termometro passa a mentir, e toda
-#              medicao feita com ele perde valor.
+# WHY: The test scenario (chaos_maker) is the thermometer of the tool: it is with it that detection is checked. If a
+#      signal
+# is lost between the collector and the report, the thermometer starts lying, and every measurement made with it loses
+# value.
 #
-#              Foi o que aconteceu com o rotulo DELETED. O coletor detectava o
-#              binario apagado do disco, o dado atravessava a cifragem, a rede e
-#              o banco intacto, e a renderizacao o descartava porque nao havia
-#              entrada correspondente no mapa de badges. O laco fazia
-#              "if tag in tag_map", de modo que a perda era TOTALMENTE
-#              silenciosa: nenhum erro, nenhum aviso, apenas ausencia. Para
-#              quem lia o laudo, "sem badge" e indistinguivel de "nada
-#              detectado", que e a pior falha possivel numa ferramenta forense.
+# That is what happened with the DELETED label. The collector detected the binary deleted from disk, the data crossed
+# encryption, the network and the database intact, and rendering discarded it because there was no matching entry in the
+# badge map. The loop did "if tag in tag_map", so the loss was COMPLETELY silent: no error, no warning, only absence.
+# For
+# whoever read the report, "no badge" is indistinguishable from "nothing detected", which is the worst possible failure
+# in
+# a forensic tool.
 #
-#              Os testes abaixo comparam as duas pontas direto do codigo-fonte,
-#              e nao de uma lista mantida a mao, porque uma lista manual
-#              envelhece em silencio pelo mesmo motivo que o defeito original.
+# The tests below compare the two ends directly from the source code, and not from a hand-kept list, because a manual
+# list
+# ages silently for the same reason as the original defect.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -31,19 +30,18 @@ import re
 import pytest
 
 FONTE_COLETOR = os.path.join("src", "collectors", "process_tree.py")
-# [F-201] O mapa de badges saiu de dentro de html_report.py (onde vivia
-# aninhado em _render_badges) para src/core/badges.py: registro unico
-# compartilhado tambem pela barra de filtro do topo (web_assets.py), para as
-# duas paradas de renderizacao nunca mais divergirem entre si.
+# [F-201] The badge map left html_report.py (where it lived nested in _render_badges) for src/core/badges.py: a single
+# registry also shared by the top filter bar (web_assets.py), so the two rendering stops never diverge from each other
+# again.
 FONTE_BADGES = os.path.join("src", "core", "badges.py")
 
-# Rotulos com tratamento proprio em outro trecho do laudo: a contagem de falhas
-# de rede e o selo de severidade tem renderizacao dedicada, e ZOMBIE_PARENT e
-# marcador interno de agregacao, que nunca chega a tela.
+# Labels with their own handling elsewhere in the report: the network failure count and the severity badge have
+# dedicated
+# rendering, and ZOMBIE_PARENT is an internal aggregation marker that never reaches the screen.
 TRATADOS_A_PARTE = {"NET ERR", "WARN", "ZOMBIE_PARENT"}
 
-# Emoji anexado junto de EDR-WAIT. Nao carrega informacao propria: e o mesmo
-# icone que EDR-WAIT ja desenha.
+# Emoji attached together with EDR-WAIT. It carries no information of its own: it is the same icon EDR-WAIT already
+# draws.
 REDUNDANTES = {"\U0001f9ca"}
 
 
@@ -53,7 +51,7 @@ def _ler(caminho):
 
 @pytest.fixture(scope="module")
 def tags_produzidas():
-    """Todo rotulo que o coletor e capaz de atribuir a um processo."""
+    """Every label the collector is able to assign to a process."""
     fonte = _ler(FONTE_COLETOR)
     achados = re.findall(
         r'(?:context_tags\.append|context_tags\.add|tags_accumulated\.add)'
@@ -63,22 +61,22 @@ def tags_produzidas():
 
 @pytest.fixture(scope="module")
 def tags_renderizaveis():
-    """Todo rotulo que o laudo sabe desenhar (badge E filtro, mesma fonte)."""
+    """Every label the report knows how to draw (badge AND filter, same source)."""
     fonte = _ler(FONTE_BADGES)
     bloco = fonte.split("TAG_MAP = {")[1].split("\n}")[0]
     return set(re.findall(r'^\s{4}"([^"]+)"\s*:', bloco, re.MULTILINE))
 
 
 # ------------------------------------------------------------------------------
-# O CONTRATO
+# THE CONTRACT
 # ------------------------------------------------------------------------------
 def test_every_detected_signal_can_be_drawn(tags_produzidas, tags_renderizaveis):
     """
-    O teste central deste arquivo.
+    The central test of this file.
 
-    Um rotulo que o coletor produz e a tela nao desenha e informacao perdida
-    entre a deteccao e o analista. Foi assim que DELETED, que sinaliza binario
-    apagado do disco com o processo ainda em execucao, nunca chegou a ser visto.
+    A label the collector produces and the screen does not draw is information lost between detection and the analyst.
+    That
+    is how DELETED, which signals a binary deleted from disk with the process still running, was never seen.
     """
     perdidos = tags_produzidas - tags_renderizaveis - TRATADOS_A_PARTE - REDUNDANTES
     assert not perdidos, (
@@ -89,17 +87,17 @@ def test_every_detected_signal_can_be_drawn(tags_produzidas, tags_renderizaveis)
 
 def test_deleted_binary_is_drawable(tags_renderizaveis):
     """
-    Guarda especifica para o defeito encontrado.
+    Specific guard for the defect found.
 
-    Apagar o executavel depois de rodar e tecnica corrente para nao deixar
-    amostra para analise. Se este sinal nao chega a tela, a ferramenta deixa de
-    responder justamente a pergunta que motiva a pericia.
+    Deleting the executable after running is a common technique to leave no sample for analysis. If this signal does
+    not
+    reach the screen, the tool fails to answer precisely the question that motivates the forensic examination.
     """
     assert "DELETED" in tags_renderizaveis
 
 
 def test_the_collector_still_detects_a_deleted_binary(tags_produzidas):
-    """A outra metade do contrato: a deteccao nao pode ser removida sem alarde."""
+    """The other half of the contract: detection must not be removed without notice."""
     assert "DELETED" in tags_produzidas
 
 
@@ -108,10 +106,11 @@ def test_the_collector_still_detects_a_deleted_binary(tags_produzidas):
 # ------------------------------------------------------------------------------
 def test_an_unknown_label_is_shown_instead_of_dropped():
     """
-    Mesmo com o contrato acima, um rotulo novo pode surgir por outro caminho.
-    Exibi-lo com aviso e melhor do que faze-lo sumir: numa ferramenta forense,
-    "sem badge" e indistinguivel de "nada detectado", e o analista conclui que
-    nao havia nada.
+    Even with the contract above, a new label may appear by another path. Showing it with a warning is better than
+    making it
+    vanish: in a forensic tool, "no badge" is indistinguishable from "nothing detected", and the analyst concludes
+    there was
+    nothing.
     """
     from src.collectors.process_tree import ProcessNode
     from src.exporters.html_report import _render_badges
@@ -125,8 +124,9 @@ def test_an_unknown_label_is_shown_instead_of_dropped():
 
 def test_labels_handled_elsewhere_do_not_produce_a_duplicate():
     """
-    A contagem de falhas de rede tem badge proprio. Desenha-la tambem como
-    rotulo desconhecido criaria dois selos para o mesmo fato.
+    The network failure count has its own badge. Also drawing it as an unknown label would create two badges for the
+    same
+    fact.
     """
     from src.collectors.process_tree import ProcessNode
     from src.exporters.html_report import _render_badges
@@ -162,18 +162,18 @@ def test_the_deleted_label_reaches_the_report():
 
 
 # ------------------------------------------------------------------------------
-# O SENTIDO INVERSO
+# THE REVERSE DIRECTION
 # ------------------------------------------------------------------------------
 def test_drawable_labels_that_nothing_produces_are_known(tags_produzidas,
                                                          tags_renderizaveis):
     """
-    Um icone que nada aciona e uma deteccao desenhada e nunca ligada. Nao e
-    defeito de exibicao, mas e divida: alguem decidiu que o sinal importava e a
-    coleta ficou pelo caminho.
+    An icon nothing triggers is a detection drawn and never wired. It is not a display defect, but it is debt: someone
+    decided
+    the signal mattered and the collection was left behind.
 
-    IMMUTABLE esta nesta condicao. O cenario de teste chega a criar arquivos com
-    atributo imutavel, mas nenhum coletor verifica isso hoje. Fica declarado
-    aqui para que a divida seja visivel em vez de esquecida.
+    IMMUTABLE is in this condition. The test scenario does create files with the immutable attribute, but no collector
+    checks
+    that today. It is declared here so the debt is visible instead of forgotten.
     """
     orfaos = tags_renderizaveis - tags_produzidas - {"INSPECTOR"}
     assert orfaos == {"IMMUTABLE"}, (
@@ -181,15 +181,14 @@ def test_drawable_labels_that_nothing_produces_are_known(tags_produzidas,
 
 
 # ------------------------------------------------------------------------------
-# A BARRA DE FILTRO NASCE DO MESMO REGISTRO QUE O BADGE (achado do Mario,
-# 2026-08-18): um sinal com badge e sem filtro correspondente esta presente
-# so formalmente numa arvore de centenas de processos (D-028).
+# THE FILTER BAR IS BORN FROM THE SAME REGISTRY AS THE BADGE (found on review, 2026-08-18): a signal with a badge and
+# without a matching filter is only formally present in a tree of hundreds of processes (D-028).
 # ------------------------------------------------------------------------------
 def test_toda_tag_do_registro_tem_botao_de_filtro():
     """
-    Cada chave de badges.TAG_MAP vira um <span class="filter-btn"> na barra do
-    topo. Testa contra o HTML gerado, nao contra uma segunda lista escrita a
-    mao, pelo mesmo motivo do resto deste arquivo.
+    Each key of badges.TAG_MAP becomes a <span class="filter-btn"> on the top bar. It tests against the generated
+    HTML, not
+    against a second hand-written list, for the same reason as the rest of this file.
     """
     from src.core import badges as badges_reg
     from src.exporters.web_assets import FILTER_BAR_HTML
@@ -199,7 +198,7 @@ def test_toda_tag_do_registro_tem_botao_de_filtro():
 
 
 def test_toda_tag_do_registro_tem_linha_na_legenda_de_badges():
-    """A legenda dos badges (popup '?' ao lado de Filters) lista toda tag."""
+    """The badge legend (popup '?' next to Filters) lists every tag."""
     from src.core import badges as badges_reg
     from src.exporters.web_assets import BADGE_LEGEND_HTML
 
@@ -209,12 +208,12 @@ def test_toda_tag_do_registro_tem_linha_na_legenda_de_badges():
 
 def test_legenda_de_score_nao_trunca_o_texto():
     """
-    Regressao: a regra global 'td { white-space:nowrap; text-overflow:ellipsis }'
-    da arvore de processos vazava para dentro do popup de legenda do score e
-    cortava rotulo/severidade no meio da palavra ("carregou kernel via ke...",
-    "Hig..."). '.score-tooltip td' (seletor de classe + elemento) tem
-    especificidade maior que 'td' sozinho e por isso sempre vence, mas so se a
-    regra PROPRIA existir; sem ela o popup herda a truncagem da arvore.
+    Regression: the global rule 'td { white-space:nowrap; text-overflow:ellipsis }' of the process tree leaked into
+    the score
+    legend popup and cut label/severity in the middle of the word ("carregou kernel via ke...", "Hig...").
+    '.score-tooltip
+    td' (class + element selector) has higher specificity than 'td' alone and so always wins, but only if its OWN rule
+    exists; without it the popup inherits the tree truncation.
     """
     from src.exporters.web_assets import CSS_BASE
 
@@ -226,15 +225,14 @@ def test_legenda_de_score_nao_trunca_o_texto():
 
 
 # ------------------------------------------------------------------------------
-# SIGNIFICADO FORENSE VISIVEL, NAO SO EM HOVER (achado do Mario, 2026-08-18:
-# "ainda estou tentando entender a numeracao e valores" no popup de score, e
-# "so tem o numero 3" no bloco Probe Signals do detalhe do processo).
+# FORENSIC MEANING VISIBLE, NOT ONLY ON HOVER (found on review, 2026-08-18: the numbering and values of the score popup
+# were hard to understand, and the Probe Signals block of the process detail showed only the number 3).
 # ------------------------------------------------------------------------------
 def test_popup_de_score_mostra_a_explicacao_sem_precisar_de_hover():
     """
-    A explicacao de cada sinal aparece como texto, nao so no title="".
-    Compara contra a versao ESCAPADA (a mesma funcao que o renderizador usa):
-    varias explicacoes citam "ATT&CK", e o "&" vira "&amp;" no HTML.
+    The explanation of each signal appears as text, not only in title="". It compares against the ESCAPED version (the
+    same
+    function the renderer uses): several explanations cite "ATT&CK", and the "&" becomes "&amp;" in the HTML.
     """
     from src.core import risk
     from src.exporters.web_assets import LEGEND_HTML, _esc_legenda
@@ -244,7 +242,7 @@ def test_popup_de_score_mostra_a_explicacao_sem_precisar_de_hover():
 
 
 def test_popup_de_badges_traz_significado_forense_alem_do_rotulo_tecnico():
-    """Cada linha da legenda de badges tem um segundo texto (o 'leg-sig')."""
+    """Each row of the badge legend has a second text (the 'leg-sig')."""
     from src.core import badges as badges_reg
     from src.exporters.web_assets import BADGE_LEGEND_HTML, _esc_legenda
 
@@ -254,8 +252,9 @@ def test_popup_de_badges_traz_significado_forense_alem_do_rotulo_tecnico():
 
 def test_bloco_probe_signals_explica_cada_numero_que_mostra():
     """
-    O bloco de detalhe do processo (Probe Signals) nao pode voltar a mostrar
-    so o numero cru ("BPF Calls: 3") sem dizer o que aquilo significa.
+    The process detail block (Probe Signals) must not go back to showing only the raw number ("BPF Calls: 3") without
+    saying
+    what it means.
     """
     from src.core import risk
     from src.exporters.html_report import (
@@ -269,12 +268,13 @@ def test_bloco_probe_signals_explica_cada_numero_que_mostra():
 
 def test_titulo_do_bloco_probe_signals_nao_parece_um_carimbo_de_evento():
     """
-    Regressao: o titulo era "Probe Signals (2026-08-17)". A data e de
-    quando as SONDAS foram codificadas, nao do instante do evento; o Mario
-    leu como se fosse timestamp e perguntou onde estava hora/minuto/segundo.
-    Sem hora/minuto/segundo, uma data isolada no titulo e sempre ambigua:
-    trava que o titulo nao volta a conter uma data sozinha (regex de data
-    ISO, "AAAA-MM-DD").
+    Regression: the title was "Probe Signals (2026-08-17)". The date is when the PROBES were coded, not the instant of
+    the
+    event; it was read as a timestamp, with the question of where the hour/minute/second were. Without
+    hour/minute/second, a
+    lone date in the title is always ambiguous: this locks that the title does not contain a lone date again (ISO date
+    regex,
+    "YYYY-MM-DD").
     """
     import re
     from src.collectors.process_tree import ProcessNode
@@ -285,19 +285,17 @@ def test_titulo_do_bloco_probe_signals_nao_parece_um_carimbo_de_evento():
     html = _render_probe_signals(node)
     assert "Probe Signals" in html
     assert not re.search(r"\d{4}-\d{2}-\d{2}", html), (
-        "O titulo do bloco Probe Signals voltou a conter uma data isolada.")
+        'The Probe Signals block title contains a lone date again.')
 
 
 # ------------------------------------------------------------------------------
-# LOTE 2 (2026-08-19): os sinais novos nascem no registro unico, e o icone do
-# badge acompanha o dado em TODO lugar do detalhe do processo, nao so na tabela
-# Probe Signals (pedido do Mario).
+# LOT 2 (2026-08-19): the new signals are born in the single registry, and the badge icon follows the data EVERYWHERE in
+# the process detail, not only in the Probe Signals table (requested on review).
 #
-# Estes testes nao repetem "existe botao de filtro?" e "existe linha na
-# legenda?": aqueles testes ja varrem TAG_MAP inteiro, e por isso passaram a
-# cobrir os sinais novos sozinhos, sem uma linha a mais. Era exatamente esse o
-# objetivo do registro unico, e o fato de nao ter dado trabalho e a prova de que
-# ele funcionou.
+# These tests do not repeat "is there a filter button?" and "is there a legend row?": those tests already scan the whole
+# TAG_MAP, and so they came to cover the new signals by themselves, without one more line. That was exactly the goal of
+# the
+# single registry, and the fact that it took no work is the proof that it worked.
 # ------------------------------------------------------------------------------
 SINAIS_DO_LOTE_2 = ("TLS_SNI", "MOUNT_OP", "PIVOT_ROOT")
 
@@ -308,7 +306,7 @@ def test_os_sinais_do_lote_2_estao_no_registro_unico(tags_renderizaveis):
 
 
 def test_os_sinais_do_lote_2_sao_de_fato_produzidos_pelo_coletor(tags_produzidas):
-    """A outra metade: badge sem coletor e icone que nunca acende."""
+    """The other half: a badge without a collector is an icon that never lights up."""
     for tag in SINAIS_DO_LOTE_2:
         assert tag in tags_produzidas, tag
 
@@ -324,19 +322,19 @@ def test_cada_sinal_do_lote_2_tem_bit_severidade_e_explicacao():
         assert chave in chaves, chave
         severidade, explicacao = chaves[chave]
         assert severidade, chave
-        # A explicacao e o texto que o analista le para decidir. Um rotulo
-        # tecnico curto ("mount") nao ensina nada a quem nao sabe o que
-        # perguntar.
+        # The explanation is the text the analyst reads to decide. A short technical label ("mount") teaches nothing to
+        # whoever
+        # does not know what to ask.
         assert len(explicacao) > 80, chave
-        # E a MESMA explicacao no badge: fonte unica (D-021/D-028).
+        # And the SAME explanation on the badge: single source (D-021/D-028).
         assert badges_reg.TAG_MAP[tag][3] == explicacao
 
 
 def test_o_bloco_probe_signals_mostra_os_campos_do_lote_2_com_o_icone():
     """
-    O pedido do Mario: o icone do badge tem que aparecer em todo lugar do
-    processo expandido que mostre dado ligado a ele, e nao so na arvore. Sem
-    isso o leitor precisa decorar qual emoji corresponde a qual campo.
+    The request: the badge icon must appear everywhere in the expanded process that shows data tied to it, and not
+    only in
+    the tree. Without it the reader must memorize which emoji matches which field.
     """
     from src.collectors.process_tree import ProcessNode
     from src.core import badges as badges_reg
@@ -357,9 +355,9 @@ def test_o_bloco_probe_signals_mostra_os_campos_do_lote_2_com_o_icone():
 
 def test_campo_vazio_do_lote_2_aparece_como_vazio_e_nao_some():
     """
-    D-020 na pratica: silencio no bloco significa "a sonda olhou e nao havia",
-    e nao "nao foi coletado". Uma linha "TLS SNI: 0" diria a mesma coisa que
-    "nao ha sonda de SNI", que sao fatos diferentes.
+    D-020 in practice: silence in the block means "the probe looked and there was nothing", and not "it was not
+    collected". A
+    "TLS SNI: 0" row would say the same as "there is no SNI probe", which are different facts.
     """
     from src.collectors.process_tree import ProcessNode
     from src.exporters.html_report import _render_probe_signals
@@ -367,22 +365,25 @@ def test_campo_vazio_do_lote_2_aparece_como_vazio_e_nao_some():
     node = ProcessNode(4242, 1, "processo-quieto", 0)
     html = _render_probe_signals(node)
 
-    # [2026-08-20] O raciocinio original continua VALENDO para as LINHAS: nao se
-    # desenha "TLS SNI: 0" para cada campo que nao disparou, porque isso
-    # confunde "a sonda olhou e nao havia" com "nao existe sonda de SNI".
-    # O que mudou foi o BLOCO: ele sumia inteiro, e o Mario apontou que assim
-    # nao da para saber se o processo nao acionou sonda nenhuma ou se as sondas
-    # nao rodaram para ele. O bloco fica, dizendo isso; as linhas nao voltam.
-    assert "Probe Signals" in html, "o bloco sumiu de novo (D-020)"
-    # [2026-08-20, correcao do Mario] Eu tinha escrito o oposto aqui, repetindo o
-    # raciocinio antigo de que a linha vazia confunde. O Mario cortou: "temos uma
-    # regra de nunca esconder um campo sem valor". A D-020 vale para o CAMPO, e
-    # nao so para o bloco, e ela ja resolve a confusao com TRES estados: valor,
-    # "olhou e nao havia" (travessao ate a 1.4.0, "nada encontrado" desde a
-    # 1.4.1), e "nao coletado" (captura antiga). Pular a
-    # linha nao era o estado do meio, era a ausencia dos dois.
+    # [2026-08-20] The original reasoning still HOLDS for the ROWS: "TLS SNI: 0" is not drawn for each field that did
+    # not fire,
+    # because that confuses "the probe looked and there was nothing" with "there is no SNI probe". What changed was the
+    # BLOCK:
+    # it vanished entirely, and it was pointed out that this way there is no telling whether the process fired no probe
+    # or the
+    # probes did not run for it. The block stays, saying that; the rows do not come back.
+    assert "Probe Signals" in html, 'the block vanished again (D-020)'
+    # [2026-08-20, correction on review] The opposite had been written here, repeating the old reasoning that the empty
+    # row
+    # confuses. It was corrected by the rule of never hiding a field without a value. D-020 holds for the FIELD, and not
+    # only
+    # for the block, and it already resolves the confusion with THREE states: value, "looked and there was nothing" (a
+    # dash up
+    # to 1.4.0, "nada encontrado" since 1.4.1), and "not collected" (old capture). Skipping the row was not the middle
+    # state, it
+    # was the absence of both.
     assert "nada encontrado" in html, (
-        "campo sem valor voltou a ser OMITIDO em vez de mostrado vazio")
+        'a field without a value went back to being OMITTED instead of shown empty')
     for rotulo in ("TLS SNI", "Mount", "Pivot Root"):
         assert rotulo in html, (
             "o campo %r sumiu da tela quando nao tinha valor (D-020)" % rotulo)
@@ -390,10 +391,11 @@ def test_campo_vazio_do_lote_2_aparece_como_vazio_e_nao_some():
 
 def test_os_sinais_do_lote_2_sobem_na_arvore_como_os_demais():
     """
-    Regressao do F-201: os badges sobem para o ancestral a partir de uma lista
-    DERIVADA de TAG_MAP. Se alguem voltar a escrever essa lista a mao, os sinais
-    novos param de aparecer no PID 1 e o score da subarvore fica sem o icone que
-    o explica -- que foi exatamente o defeito corrigido no lote anterior.
+    F-201 regression: the badges rise to the ancestor from a list DERIVED from TAG_MAP. If someone goes back to
+    writing that
+    list by hand, the new signals stop appearing on PID 1 and the subtree score is left without the icon that explains
+    it,
+    which was exactly the defect fixed in the previous lot.
     """
     from src.collectors.process_tree import TAGS_QUE_SOBEM_NA_ARVORE
 

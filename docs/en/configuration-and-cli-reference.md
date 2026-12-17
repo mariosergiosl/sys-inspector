@@ -2,15 +2,13 @@
 
 **Language / Idioma:** English | [Português](../pt-BR/referencia-configuracao-e-cli.md)
 
-> **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
-
 | Field | Value |
 | --- | --- |
 | Document | Doc 13: Complete Configuration (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) and CLI Reference |
-| Document version | 2.0 |
+| Document version | 2.1 |
 | Product version | `2.0.0` (`src/version.py`) |
 | Author | Mario Luz |
-| Date | 2026-12-09 |
+| Date | 2026-12-15 |
 | Audience | Linux administrators, platform engineers, DFIR analysts and automation operators |
 
 ## Version history
@@ -18,6 +16,7 @@
 | Version | Date | Author | Changes |
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-09 | Mario Luz | Initial exhaustive reference of role-separated configuration files (`config.yaml`, `config-agent.yaml`, `config-server.yaml`), `systemd` unit limits and complete CLI commands and flags (`main.py` and `src/core/provisionamento.py`). |
+| 2.1 | 2026-12-15 | Mario Luz | `-V`, `--version` option. |
 
 ## Related documents
 
@@ -40,13 +39,13 @@
 
 ## 1. Role-separated configuration architecture
 
-**Sys-Inspector** shares one unified YAML schema (`conf/config.yaml`, installed at `/etc/sys-inspector/config.yaml`), while the two `systemd` units explicitly separate agent and server configuration files. This prevents conflicts when both roles run on the same host and ensures server-only secrets never enter the agent configuration file.
+**Sys-Inspector** shares one unified YAML schema (`conf/config.yaml`, from which the package generates `/etc/sys-inspector/config-agent.yaml` and `/etc/sys-inspector/config-server.yaml`), while the two `systemd` units explicitly separate agent and server configuration files. This prevents conflicts when both roles run on the same host and ensures server-only secrets never enter the agent configuration file.
 
 The table below summarizes the configuration files and their associated units.
 
 | File | Service / Usage | Role | Operational note |
 | --- | --- | --- | --- |
-| `/etc/sys-inspector/config.yaml` | Full commented template shipped by the package and default `--config` target | Reference / Common | Contains all 15 commented sections (`conf/config.yaml`). Recommended permissions: `0640 root:root`. |
+| `conf/config.yaml` | Full commented template of the source tree and default `--config` target when run from it | Reference | Contains all 15 commented sections. Since `v2.0.0` the package no longer installs `/etc/sys-inspector/config.yaml`; it generates the two files below from this template. |
 | `/etc/sys-inspector/config-agent.yaml` | `sys-inspector.service` (`--mode daemon --config /etc/sys-inspector/config-agent.yaml`) | Agent | Bounded by `systemd` to `CPUQuota=50%`, `MemoryHigh=512M`, `MemoryMax=768M`, `Nice=5`, `LimitMEMLOCK=infinity` and `RestartPreventExitStatus=78`. **Must never** contain `private_key_path`. |
 | `/etc/sys-inspector/config-server.yaml` | `sys-inspector-server.service` (`--mode server --config /etc/sys-inspector/config-server.yaml`) | Server | Loads no eBPF and needs no `LimitMEMLOCK`. Refuses to start if TLS cannot be enabled. |
 | `containers/server/config.yaml.template` | Server OCI container (`containers/server/docker-compose.yml`) | Server (OCI) | Rendered at container startup with PostgreSQL 16 and port `8443`. |
@@ -111,6 +110,7 @@ This table lists the core collection, heartbeat, eBPF backend selection and HTTP
 | `daemon.probe_mode` | string | `"hibrido"` | Between-window eBPF behavior: `captura` (window only), `hibrido` (low-frequency security events between windows) or `continuo` (all probes always active). |
 | `daemon.probe_engine` | string | `"auto"` | eBPF backend selection: `auto` (`CO-RE` first with `BCC` fallback), `core`, `bcc` or `comparar` (side-by-side lab validation on SLE/openSUSE). |
 | `daemon.probe_compare_captures` | int | `3` | Number of initial captures in `comparar` mode. |
+| `daemon.allow_scenarios` | bool | `true` | Runs the test scenario (`chaos_maker.sh`, installed with the agent) when the dashboard asks for it. Run it at least once per host to measure what the collection sees. With `false`, the agent refuses the order with the reason. The demo kernel module is looked up in `SI_ROOTKIT_KO` and in `/usr/share/sys-inspector/rootkit_demo/`. |
 | `daemon.chaos_capture_min` | int | `20` | Minimum duration in seconds of a capture during a test scenario. |
 | `daemon.chaos_next_capture_after` | int | `90` | Cooldown in seconds (60 to 600) after a scenario ends before resuming normal captures. |
 | `daemon.server_ip` | string | `"10.0.0.1"` | Central server IP or FQDN. |
@@ -219,7 +219,7 @@ Control external timestamping, retention policies, vulnerability priority thresh
 | `custody.tsa.ca_cert` | string | `""` | TSA CA PEM certificate for offline signature verification via `openssl ts -verify`. |
 | `custody.tsa.timeout` / `verify_tls` | int / bool | `5` / `true` | Request timeout in seconds and TSA TLS verification flag. |
 | `retention.mode` | string | `"security"` | `security` (removes payloads while keeping `TOMBSTONE` custody chain intact) or `forensic` (never deletes). |
-| `retention.by_type.full` / `chaos` / `idle` | map | `auto: false` (`full`/`chaos`), `auto: true` (`idle`, 7 days) | Per-type limits (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). Settings saved in `/retencao` override this file. |
+| `retention.by_type.full` / `escalation` / `chaos` / `idle` | map | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 days) | Per-type limits (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). Settings saved in `/retencao` override this file. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | EPSS probability threshold (0 to 1) above which exploitation counts as probable. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Minimum CVSS (v4 or v3) score for an in-use package to rank as `alta` priority. |
 | `siem.enabled` | bool | `false` | Enables async Syslog CEF forwarding (RFC 5424, 1000-event queue, 5 to 300 s backoff). |
@@ -239,6 +239,7 @@ Controls execution role, configuration file selection and one-off local collecti
 
 | Command / Flag | Role | Purpose |
 | --- | --- | --- |
+| `-V`, `--version` | Common | Prints the version (`sys-inspector 2.0.0`) and exits; answers even before the dependency check. |
 | `--mode {daemon,server}` | Common | Selects agent (`daemon`) or server (`server`), overriding `general.mode`. |
 | `--config FILE` | Common | YAML configuration path (default: `conf/config.yaml`; systemd units use `config-agent.yaml` and `config-server.yaml`). |
 | `--once` | Agent | Runs one local capture cycle and exits (no server needed). |

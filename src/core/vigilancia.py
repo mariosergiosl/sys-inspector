@@ -1,0 +1,361 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: src/core/vigilancia.py
+# DESCRIPTION: What the eBPF probes do between captures (F-241, C-155) and the
+#              escalation triggered by what they see.
+#
+#              Decision of 2026-11-24: three modes, chosen in the agent
+#              configuration (daemon.probe_mode):
+#                - "captura": probes report only during the capture window;
+#                  outside it nothing is observed, and the report says so.
+#                - "hibrido": outside the window only the low frequency
+#                  security events are reported (program executed, kernel
+#                  module, credential change, reading another process memory,
+#                  fileless memory, executable memory, bpf, namespace, mount,
+#                  kexec, listening socket, file removed). Each one becomes a
+#                  stored record and goes through the trigger rules; a rule hit
+#                  starts an escalation capture, and each NEW finding of an
+#                  escalation capture triggers the next one, within limits.
+#                - "continuo": every probe reports all the time; outside the
+#                  window, the security events become records as in the hybrid
+#                  mode, connections too, and disk I/O and opened files are
+#                  summed per process instead of stored one by one.
+#              The level is set inside the kernel (map si_nivel of
+#              base_trace.c), so a gated probe costs a map lookup and no event.
+#
+# NOTES:       Compatible with Python 3.6. Pure Python: no bcc import here.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import collections
+import os
+import threading
+import time
+
+MODO_CAPTURA = "captura"
+MODO_HIBRIDO = "hibrido"
+MODO_CONTINUO = "continuo"
+MODOS = (MODO_CAPTURA, MODO_HIBRIDO, MODO_CONTINUO)
+MODO_PADRAO = MODO_HIBRIDO
+
+# Levels of the si_nivel map in the kernel.
+NIVEL_NADA = 0
+NIVEL_SEGURANCA = 1
+NIVEL_TUDO = 2
+NIVEL_FORA_DA_JANELA = {MODO_CAPTURA: NIVEL_NADA, MODO_HIBRIDO: NIVEL_SEGURANCA,
+                        MODO_CONTINUO: NIVEL_TUDO}
+
+# Low frequency event types (the same list as si_pode_enviar in the .c).
+TIPOS_SEGURANCA = "ESMPGZBCTKLUHJVFI"
+# In continuous mode, outside the window, they also become records.
+TIPOS_REGISTRO_CONTINUO = TIPOS_SEGURANCA + "NAQY"
+# Summed per process, never stored one by one.
+TIPOS_SOMADOS = "RWO"
+
+NOME_DO_TIPO = {
+    "E": "programa executado", "S": "troca de credencial",
+    "M": "modulo de kernel carregado", "P": "leitura de memoria de outro processo",
+    "G": "arquivo so em memoria (memfd)", "Z": "memoria tornada executavel",
+    "B": "uso de bpf()", "C": "troca de namespace", "T": "montagem ou troca de raiz",
+    "K": "kexec_load", "L": "socket passando a escutar", "U": "arquivo apagado ou renomeado",
+    "N": "conexao de saida", "A": "conexao aceita",
+    "H": "data de arquivo alterada", "J": "arquivo zerado ou cortado",
+    "V": "arquivo especial criado",
+    "F": "bit setuid ou setgid ligado", "I": "io_uring ou userfaultfd criado",
+    "Q": "consulta DNS", "Y": "nome do destino TLS (SNI)",
+}
+
+# Ceiling of records kept between two captures. Above it, what was discarded
+# is counted: the loss is stated, never silent.
+MAX_REGISTROS = 5000
+MAX_ARQUIVOS_POR_PROCESSO = 50
+# [AUD-076] Ceiling of processes in the continuous mode sum; above it, counted.
+MAX_PROCESSOS_SOMADOS = 2000
+
+# Programs that switch to root by trade (rule "root without sudo").
+TROCADORES_CONHECIDOS = frozenset((
+    "sudo", "su", "pkexec", "sshd", "login", "systemd", "cron", "crond",
+    "atd", "polkitd", "polkit-agent-he", "unix_chkpwd", "unix2_chkpwd", "doas",
+    "run0", "systemd-logind", "gdm-session-wor", "lightdm", "sddm-helper",
+    "newgrp", "sg", "chsh", "chfn", "passwd", "gpasswd", "dbus-daemon",
+    "dbus-daemon-lau",
+    # [REV-030] Children of PID 1 named in parentheses while they set up the user
+    # session (user@.service and its PAM helper). Without them, the first SSH
+    # login of any common user started an escalation chain.
+    "(systemd)", "(sd-pam)"))
+FERRAMENTAS_DE_CONTA = frozenset((
+    "useradd", "usermod", "userdel", "groupadd", "groupmod", "groupdel",
+    "chpasswd", "adduser", "deluser", "newusers", "vipw", "vigr"))
+DIRS_INSEGUROS = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/user/")
+
+REGRAS = {
+    "modulo_de_kernel": "modulo de kernel carregado",
+    "root_sem_trocador": "processo virou root sem sudo, su ou servico conhecido",
+    "memoria_alheia": "leitura de memoria de outro processo",
+    "executavel_inseguro": "programa executado de /tmp, /dev/shm ou /var/tmp",
+    "conta_alterada": "ferramenta de conta executada (useradd, usermod, ...)",
+    "kexec": "kexec_load (troca do kernel em execucao)",
+}
+
+
+def modo_da_config(config):
+    """Probe mode in the agent configuration; the default when missing or invalid."""
+    valor = str(((config or {}).get("daemon") or {}).get("probe_mode") or "").strip().lower()
+    return valor if valor in MODOS else MODO_PADRAO
+
+
+def regra_disparada(registro, ligadas=None):
+    """
+    Name of the trigger rule the record fires, or None.
+
+    PARAMETER registro: dict from registro_do_evento.
+    PARAMETER ligadas: set of active RULE names (None: all).
+    """
+    tipo = registro.get("tipo")
+    comm = str(registro.get("comm") or "")
+    arquivo = str(registro.get("arquivo") or "")
+    candidatos = []
+    if tipo == "M":
+        candidatos.append("modulo_de_kernel")
+    elif tipo == "K":
+        candidatos.append("kexec")
+    elif tipo == "P":
+        candidatos.append("memoria_alheia")
+    elif tipo == "S":
+        if registro.get("uid_novo") == 0 and registro.get("uid") not in (0, None) \
+                and comm not in TROCADORES_CONHECIDOS:
+            candidatos.append("root_sem_trocador")
+    elif tipo == "E":
+        if arquivo.startswith(DIRS_INSEGUROS):
+            candidatos.append("executavel_inseguro")
+        if os.path.basename(arquivo) in FERRAMENTAS_DE_CONTA:
+            candidatos.append("conta_alterada")
+    for nome in candidatos:
+        if ligadas is None or nome in ligadas:
+            return nome
+    return None
+
+
+class Vigilancia(object):
+    """
+    Records kept between two captures, with a ceiling and a count of what went past
+    the ceiling. One instance per agent; recolher() delivers and resets.
+    """
+
+    def __init__(self, maximo=MAX_REGISTROS, regras=None, agora=time.time):
+        self.maximo = int(maximo)
+        self.regras = set(regras) if regras is not None else None
+        self._agora = agora
+        self._registros = collections.deque()
+        self._descartados = 0
+        self._somados = {}
+        self._somados_descartados = 0
+        self._desde = agora()
+
+    def registrar(self, registro):
+        """Keeps the record and returns the rule it fires, or None."""
+        if len(self._registros) >= self.maximo:
+            self._descartados += 1
+        else:
+            self._registros.append(registro)
+        return regra_disparada(registro, self.regras)
+
+    def somar(self, pid, comm, tipo, valor=0, arquivo=""):
+        """Continuous mode: I/O, network and opened files summed per process."""
+        if int(pid) not in self._somados and len(self._somados) >= MAX_PROCESSOS_SOMADOS:
+            self._somados_descartados += 1
+            return
+        item = self._somados.setdefault(int(pid), {"comm": comm, "lidos": 0,
+                                                   "gravados": 0, "arquivos": []})
+        if tipo == "R":
+            item["lidos"] += int(valor or 0)
+        elif tipo == "W":
+            item["gravados"] += int(valor or 0)
+        elif tipo in ("TX", "RX"):
+            chave = "enviados" if tipo == "TX" else "recebidos"
+            item[chave] = item.get(chave, 0) + int(valor or 0)
+        elif tipo == "O" and arquivo and arquivo not in item["arquivos"] \
+                and len(item["arquivos"]) < MAX_ARQUIVOS_POR_PROCESSO:
+            item["arquivos"].append(arquivo)
+
+    def recolher(self, modo):
+        """Block that goes in the next capture; resets the accumulated data."""
+        agora = self._agora()
+        bloco = {"modo": modo, "desde": self._desde, "ate": agora,
+                 "registros": list(self._registros),
+                 "descartados": self._descartados}
+        if self._somados:
+            bloco["somados_por_processo"] = dict(
+                (str(k), v) for k, v in self._somados.items())
+        if self._somados_descartados:
+            bloco["somados_descartados"] = self._somados_descartados
+        self._registros.clear()
+        self._descartados = 0
+        self._somados = {}
+        self._somados_descartados = 0
+        self._desde = agora
+        return bloco
+
+
+def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **extra):
+    """Durable record of a kernel event observed outside the window."""
+    reg = {"ts": float(agora if agora is not None else time.time()), "tipo": tipo,
+           "descricao": NOME_DO_TIPO.get(tipo, tipo), "pid": int(pid), "ppid": int(ppid),
+           "uid": int(uid), "comm": str(comm or "")[:16], "arquivo": str(arquivo or "")[:256]}
+    for chave, valor in extra.items():
+        if valor not in (None, ""):
+            reg[chave] = valor
+    return reg
+
+
+# ------------------------------------------------------------------------------
+# ESCALADA
+# ------------------------------------------------------------------------------
+class Escalada(object):
+    """
+    Escalation limits: each trigger asks for a full capture; each NEW
+    finding of it asks for the next. Locks: minimum interval between escalation
+    captures, maximum number of escalations in the same chain and maximum duration of a
+    chain. Hitting the ceiling ends the chain and is recorded.
+    """
+
+    def __init__(self, config=None, agora=time.time):
+        cfg = (((config or {}).get("daemon") or {}).get("escalation") or {})
+        self.ligada = bool(cfg.get("enabled", True))
+        self.intervalo_minimo = _inteiro(cfg.get("min_interval"), 120, 30, 86400)
+        self.max_cadeia = _inteiro(cfg.get("max_chain"), 3, 1, 20)
+        self.janela_da_cadeia = _inteiro(cfg.get("chain_window"), 3600, 60, 86400)
+        self.duracao = _inteiro(cfg.get("capture_duration"), 30, 5, 600)
+        regras = cfg.get("rules")
+        self.regras = (set(r for r in regras if r in REGRAS)
+                       if isinstance(regras, (list, tuple)) else set(REGRAS))
+        # [C-113] auto: the trigger becomes a capture; suggest: it becomes a suggestion for the
+        # operator to decide on the screen. [C-115] recipe: how many captures.
+        self.modo = cfg.get("mode") if cfg.get("mode") in ("auto", "suggest") else "auto"
+        self.receita = cfg.get("recipe") if cfg.get("recipe") in ("agora", "rajada") else "agora"
+        self.sugestoes = []
+        self._agora = agora
+        # [AUD-074] The trigger arrives through the probe reading thread and the main
+        # loop consumes it: the escalation state only changes under the lock.
+        self._trava = threading.RLock()
+        self.pendente = None
+        self._ultima = 0.0
+        self._cadeia = 0
+        self._inicio_cadeia = 0.0
+        self.teto_atingido = None
+
+    def pedir(self, gatilho):
+        """
+        Asks for an escalation capture. Returns True when the request stays pending.
+        gatilho: dict with rule and description, and the record or finding that caused it.
+        """
+        if not self.ligada:
+            return False
+        with self._trava:
+            agora = self._agora()
+            if self.modo == "suggest":
+                # [C-113] Nothing is captured on its own: the request stays as a
+                # suggestion, sent in the heartbeat, and the operator decides.
+                self.sugestoes.append({"quando": agora, "gatilho": gatilho})
+                del self.sugestoes[:-20]
+                return False
+            if self._inicio_cadeia and agora - self._inicio_cadeia > self.janela_da_cadeia:
+                self._cadeia = 0
+                self._inicio_cadeia = 0.0
+            if self._cadeia >= self.max_cadeia:
+                self.teto_atingido = {"quando": agora, "cadeia": self._cadeia,
+                                      "gatilho_recusado": gatilho}
+                return False
+            if self.pendente is None:
+                self.pendente = gatilho
+            return True
+
+    def aplicar(self, ajustes):
+        """
+        [C-112] Per-agent adjustments coming from the server, already validated (dict
+        key -> value). A missing key keeps the current value.
+        """
+        with self._trava:
+            if "enabled" in ajustes:
+                self.ligada = bool(ajustes["enabled"])
+            if ajustes.get("mode") in ("auto", "suggest"):
+                self.modo = ajustes["mode"]
+            if ajustes.get("recipe") in ("agora", "rajada"):
+                self.receita = ajustes["recipe"]
+            if "min_interval" in ajustes:
+                self.intervalo_minimo = _inteiro(ajustes["min_interval"], 120, 30, 86400)
+            if "max_chain" in ajustes:
+                self.max_cadeia = _inteiro(ajustes["max_chain"], 3, 1, 20)
+            if "capture_duration" in ajustes:
+                self.duracao = _inteiro(ajustes["capture_duration"], 30, 5, 600)
+
+    def recolher_sugestoes(self):
+        """Suggestions accumulated since the last heartbeat (and empties them)."""
+        with self._trava:
+            saida, self.sugestoes = self.sugestoes, []
+        return saida
+
+    def devolver_sugestoes(self, sugestoes):
+        """[AUD-116] Undelivered suggestions go back to the front of the queue, under the lock."""
+        with self._trava:
+            self.sugestoes[:0] = list(sugestoes or [])
+            del self.sugestoes[:-20]
+
+    def tem_pendente(self):
+        """There is an escalation waiting (read under the lock)."""
+        with self._trava:
+            return self.pendente is not None
+
+    def pronta(self):
+        """Trigger to serve now, respecting the minimum interval, or None."""
+        with self._trava:
+            if self.pendente is None:
+                return None
+            if self._ultima and self._agora() - self._ultima < self.intervalo_minimo:
+                return None
+            return self.pendente
+
+    def iniciar(self):
+        """The escalation capture started: consumes the pending one, advances the chain."""
+        with self._trava:
+            gatilho = self.pendente
+            self.pendente = None
+            agora = self._agora()
+            if not self._cadeia:
+                self._inicio_cadeia = agora
+            self._cadeia += 1
+            self._ultima = agora
+            cadeia = self._cadeia
+        from src.core.heartbeat import RECEITAS
+        receita = RECEITAS.get(self.receita) or RECEITAS["agora"]
+        return {"gatilho": gatilho, "cadeia": cadeia, "max_cadeia": self.max_cadeia,
+                "intervalo_minimo": self.intervalo_minimo,
+                "duracao": receita["duracao"] or self.duracao,
+                "receita": self.receita, "capturas": receita["capturas"]}
+
+    def encerrar_cadeia(self):
+        """No new finding: the chain ends and the next escalation starts again from 1."""
+        with self._trava:
+            self._cadeia = 0
+            self._inicio_cadeia = 0.0
+
+
+def chave_do_achado(achado):
+    """Identity of a finding to tell whether it is new."""
+    return (str(achado.get("title") or ""), str(achado.get("target") or ""))
+
+
+def achados_novos(achados, conhecidos, severidades=("Critical", "High", "Medium")):
+    """Findings of severity Medium or above that were not in `conhecidos`."""
+    return [a for a in (achados or []) if a.get("severity") in severidades
+            and chave_do_achado(a) not in conhecidos]
+
+
+def _inteiro(valor, padrao, minimo, maximo):
+    try:
+        numero = int(valor)
+    except (TypeError, ValueError):
+        return padrao
+    return max(minimo, min(maximo, numero))

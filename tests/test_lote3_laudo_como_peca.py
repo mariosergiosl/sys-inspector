@@ -1,19 +1,17 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_lote3_laudo_como_peca.py
-# DESCRIPTION: Trava os itens do Lote 3, que tratam o laudo como PECA e nao
-#              apenas como tela: filtro que responde, pivo que existe em todo
-#              achado com processo, navegacao entre capturas e o laudo como
-#              arquivo anexavel.
+# DESCRIPTION: Locks the Lot 3 items, which treat the report as a DOCUMENT and not only as a screen: a filter that
+#              answers,
+# a pivot that exists on every finding with a process, navigation between captures and the report as an attachable file.
 #
-# WHY:         Cada teste aqui nasceu de um defeito observado na tela, e cada um
-#              foi conferido contra a versao com defeito ANTES de ser escrito.
-#              Teste que so passa nao prova nada: o que prova e o teste que
-#              reprova o codigo antigo.
+# WHY: Each test here was born from a defect observed on screen, and each was checked against the defective version
+#      BEFORE
+# being written. A test that only passes proves nothing: what proves is the test that fails the old code.
 #
-#              O registro de qual defeito fez cada caso existir fica no proprio
-#              teste, para que quem o vir falhar saiba se esta quebrando um
-#              pedido ou corrigindo um engano.
+# The record of which defect made each case exist stays in the test itself, so whoever sees it fail knows whether they
+# are
+# breaking a request or fixing a mistake.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,13 +26,15 @@ from src.exporters.html_report import render_findings_panel
 
 def _pid_nomeado_pelo_achado(finding):
     """
-    Importa o auxiliar SOB DEMANDA, dentro do caso de teste.
+    Imports the helper ON DEMAND, inside the test case.
 
-    No topo do modulo, um auxiliar ausente vira ImportError e derruba a coleta
-    do arquivo inteiro: os casos do F-244, que nao dependem dele, morreriam
-    junto e o relatorio diria "1 erro" em vez de dizer quais comportamentos
-    faltam. Ao conferir estes testes contra a versao com defeito foi exatamente
-    isso que aconteceu, e por isso o import desceu para ca.
+    At the top of the module, a missing helper becomes ImportError and brings down the collection of the whole file:
+    the
+    F-244 cases, which do not depend on it, would die together and the report would say "1 error" instead of saying
+    which
+    behaviors are missing. When checking these tests against the defective version that is exactly what happened, and
+    that
+    is why the import moved down here.
     """
     from src.exporters.html_report import _pid_nomeado_pelo_achado as impl
     return impl(finding)
@@ -44,14 +44,14 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _fonte(caminho):
-    """Le um arquivo do projeto como texto, tolerando byte estranho."""
+    """Reads a project file as text, tolerating stray bytes."""
     with io.open(os.path.join(RAIZ, caminho), encoding="utf-8",
                  errors="replace") as fh:
         return fh.read()
 
 
 def _achado(**extra):
-    """Finding minimo no formato que viaja no payload da captura."""
+    """Minimal Finding in the format that travels in the capture payload."""
     base = {"title": "Achado de teste", "severity": "High", "source": "ebpf",
             "target": "/tmp/x", "description": "d", "rank": 1}
     base.update(extra)
@@ -59,31 +59,32 @@ def _achado(**extra):
 
 
 # ==============================================================================
-# F-244: filtro sem resultado precisa DIZER que nao ha resultado
+# F-244: a filter without results must SAY there are no results
 # ==============================================================================
-# Defeito: ao clicar num filtro que nao casa com processo algum, a arvore
-# simplesmente ficava vazia. Da tela, "nenhum resultado" e "quebrado" sao
-# indistinguiveis, e foi essa ambiguidade que levou o filtro KEXEC_LOAD a ser
-# reportado como defeito quando estava correto.
+# Defect: when clicking a filter that matches no process, the tree simply went empty. From the screen, "no result" and
+# "broken" are indistinguishable, and that ambiguity is what led the KEXEC_LOAD filter to be reported as a defect when
+# it
+# was correct.
 # ==============================================================================
 
 def test_f244_existe_a_caixa_de_filtro_vazio_na_marcacao():
     """
-    REPROVA A VERSAO COM DEFEITO: antes do F-244 nao havia elemento nenhum onde
-    escrever a resposta, e por isso a tela nao tinha como responder.
+    FAILS ON THE DEFECTIVE VERSION: before F-244 there was no element at all where to write the answer, and so the
+                                    screen
+    had no way to answer.
     """
     src = _fonte("src/exporters/web_assets.py")
     assert 'id="filtro-vazio"' in src, (
-        "a caixa de resposta do filtro vazio sumiu da marcacao (F-244)")
+        'the empty filter answer box vanished from the markup (F-244)')
     assert ".filtro-vazio {" in src, (
-        "o estilo da caixa de filtro vazio sumiu (F-244)")
+        'the empty filter box style vanished (F-244)')
 
 
 def test_f244_a_caixa_fica_no_fluxo_e_nao_flutua():
     """
-    O aviso descreve o ESTADO ATUAL da tela, nao um evento. Como position
-    fixed ele viraria recado passageiro sobre o conteudo, que e o mesmo defeito
-    ja corrigido na barra de retorno do painel do gerente.
+    The notice describes the CURRENT STATE of the screen, not an event. As position fixed it would become a passing
+    message
+    over the content, which is the same defect already fixed in the back bar of the manager panel.
     """
     src = _fonte("src/exporters/web_assets.py")
     inicio = src.index(".filtro-vazio {")
@@ -96,79 +97,81 @@ def test_f244_a_caixa_fica_no_fluxo_e_nao_flutua():
 
 def test_f244_o_filtro_conta_o_que_casou():
     """
-    REPROVA A VERSAO COM DEFEITO: filterTable escondia as linhas que nao casavam
-    e nunca contava quantas sobraram, entao nao tinha como saber que o resultado
-    era zero.
+    FAILS ON THE DEFECTIVE VERSION: filterTable hid the rows that did not match and never counted how many were left,
+                                    so it
+    had no way to know the result was zero.
     """
     src = _fonte("src/exporters/web_assets.py")
     inicio = src.index("function filterTable()")
     corpo = src[inicio:src.index("function setFilter(")]
     assert "casaram" in corpo, (
-        "filterTable parou de contar as linhas que casam (F-244)")
+        'filterTable stopped counting the matching rows (F-244)')
     assert "avisaFiltroVazio(" in corpo, (
-        "filterTable nao chama mais o aviso de filtro vazio (F-244)")
+        'filterTable no longer calls the empty filter notice (F-244)')
 
 
 def test_f244_o_aviso_declara_quantos_processos_foram_examinados():
     """
-    "Nao achei" sem dizer onde procurou nao e resposta. O numero de processos
-    examinados e o que separa "nao ha o sinal nesta captura" de "a arvore esta
-    vazia".
+    "Not found" without saying where it searched is not an answer. The number of processes examined is what separates
+    "the
+    signal is not in this capture" from "the tree is empty".
     """
     src = _fonte("src/exporters/web_assets.py")
     inicio = src.index("function avisaFiltroVazio(")
     corpo = src[inicio:inicio + 1600]
     assert "querySelectorAll('.proc-row').length" in corpo, (
-        "o aviso deixou de contar o universo examinado (F-244)")
+        'the notice stopped counting the examined universe (F-244)')
 
 
 def test_f244_o_termo_filtrado_nao_e_concatenado_em_html():
     """
-    O termo vem da caixa de busca, ou seja, de quem opera. Concatenado em
-    innerHTML ele injeta marcacao no proprio laudo.
+    The term comes from the search box, that is, from the operator. Concatenated into innerHTML it injects markup into
+    the
+    report itself.
     """
     src = _fonte("src/exporters/web_assets.py")
     inicio = src.index("function avisaFiltroVazio(")
     corpo = src[inicio:inicio + 1600]
     assert ".textContent = termo" in corpo, (
-        "o termo do filtro voltou a entrar como HTML em vez de texto (F-244)")
+        'the filter term went back to entering as HTML instead of text (F-244)')
     assert "+ termo +" not in corpo, (
-        "o termo do filtro esta sendo concatenado em HTML (F-244)")
+        'the filter term is being concatenated into HTML (F-244)')
 
 
 def test_f244_o_aviso_some_quando_ha_resultado():
-    """Filtro que casa alguma coisa nao pode deixar o aviso de vazio na tela."""
+    """A filter that matches something must not leave the empty notice on screen."""
     src = _fonte("src/exporters/web_assets.py")
     inicio = src.index("function avisaFiltroVazio(")
     corpo = src[inicio:inicio + 1600]
     assert "casaram > 0" in corpo, (
-        "o aviso nao some mais quando o filtro tem resultado (F-244)")
+        'the notice no longer goes away when the filter has results (F-244)')
 
 
 # ==============================================================================
-# F-242: o pivo para o processo aparecia em 5 de 33 achados
+# F-242: the pivot to the process appeared on 5 of 33 findings
 # ==============================================================================
-# Defeito: o pivo so nascia de related_pids, preenchido pela correlacao quando o
-# CAMINHO denunciado esta sendo executado. Achados que nomeiam um PID
-# diretamente (memoria gravavel-e-executavel, processo oculto, divergencia de
-# threads) nao passam por ali e ficavam sem botao, justamente os mais precisos.
+# Defect: the pivot was only born from related_pids, filled by the correlation when the flagged PATH is being run.
+# Findings
+# that name a PID directly (writable-and-executable memory, hidden process, thread divergence) do not go through there
+# and
+# had no button, exactly the most precise ones.
 # ==============================================================================
 
 def test_f242_le_o_pid_do_alvo():
-    """O formato pid:NNNN e como os coletores de runtime nomeiam o objeto."""
+    """The pid:NNNN format is how the runtime collectors name the object."""
     assert _pid_nomeado_pelo_achado({"target": "pid:4242"}) == 4242
 
 
 def test_f242_le_o_pid_da_evidencia():
-    """Segunda fonte, na mesma ordem usada pela correlacao."""
+    """Second source, in the same order used by the correlation."""
     assert _pid_nomeado_pelo_achado({"evidence": {"pid": 77}}) == 77
 
 
 def test_f242_achado_que_nao_e_sobre_processo_nao_inventa_pid():
     """
-    Achado de kernel, de arquivo ou de frota NAO tem PID, e isso nao e ausencia
-    de dado: e a resposta certa para aquele achado. Inventar um aqui criaria
-    atalho para processo que o achado nunca citou.
+    A kernel, file or cross-host finding does NOT have a PID, and that is not missing data: it is the right answer for
+    that
+    finding. Inventing one here would create a shortcut to a process the finding never cited.
     """
     assert _pid_nomeado_pelo_achado({"target": "/etc/cron.d/backdoor"}) is None
     assert _pid_nomeado_pelo_achado({"target": "kmod:evil"}) is None
@@ -176,89 +179,89 @@ def test_f242_achado_que_nao_e_sobre_processo_nao_inventa_pid():
 
 
 def test_f242_pid_invalido_nao_quebra_o_laudo():
-    """Evidencia vem do host analisado e pode trazer qualquer coisa."""
+    """Evidence comes from the analyzed host and may carry anything."""
     assert _pid_nomeado_pelo_achado({"evidence": {"pid": "abc"}}) is None
     assert _pid_nomeado_pelo_achado({"evidence": {"pid": None}}) is None
 
 
 def test_f242_achado_que_nomeia_pid_ganha_pivo_sem_correlacao():
     """
-    REPROVA A VERSAO COM DEFEITO: este e o caso exato que media 5 de 33. O
-    achado nomeia o PID no proprio alvo e NAO tem related_pids, porque a
-    correlacao nao rodou ou o processo ja saiu da arvore. Antes do F-242 o card
-    saia sem atalho nenhum.
+    FAILS ON THE DEFECTIVE VERSION: this is the exact case that measured 5 of 33. The finding names the PID in its own
+                                    target
+    and has NO related_pids, because the correlation did not run or the process already left the tree. Before F-242
+    the card
+    came out without any shortcut.
     """
     html = render_findings_panel([
         _achado(title="Memoria gravavel-e-executavel", target="pid:4242",
                 evidence={"pid": 4242})])
     assert "fnd-pivot" in html, (
-        "achado que nomeia o PID voltou a sair sem pivo (F-242)")
-    assert "pivotToProcess('4242')" in html
+        'a finding that names the PID went back to coming out without a pivot (F-242)')
+    assert "data-pids='4242'" in html
 
 
 def test_f242_a_correlacao_continua_tendo_precedencia():
     """
-    Quando related_pids existe, ele manda: pode citar VARIOS processos
-    executando o mesmo caminho, e essa resposta e mais rica que o PID unico.
+    When related_pids exists, it rules: it may cite SEVERAL processes running the same path, and that answer is richer
+    than
+    the single PID.
     """
     html = render_findings_panel([
         _achado(target="pid:1", related_pids=[10, 20])])
-    assert "pivotToProcess('10,20')" in html
+    assert "data-pids='10,20'" in html
     assert "Ver 2 processos" in html
 
 
 def test_f242_achado_sem_processo_continua_sem_pivo():
     """
-    PERDA DE FUNCIONALIDADE que o F-242 nao pode causar: a ausencia do atalho
-    continua significando alguma coisa. Um achado de persistencia cujo artefato
-    nao esta em execucao nao ganha botao, e e isso que informa o perito.
+    LOSS OF FUNCTIONALITY F-242 must not cause: the absence of the shortcut still means something. A persistence
+    finding
+    whose artifact is not running gets no button, and that is what informs the examiner.
     """
     html = render_findings_panel([
         _achado(target="/etc/systemd/system/x.service")])
     assert "fnd-pivot" not in html, (
-        "achado sem processo ganhou pivo para lugar nenhum (F-242)")
+        'a finding without a process got a pivot to nowhere (F-242)')
 
 
 def test_f242_o_pivo_nao_promete_o_que_nao_pode_cumprir():
     """
-    O texto antigo afirmava que o caminho estava sendo executado agora, o que
-    deixou de ser verdade para o pivo vindo do PID nomeado: o processo pode ter
-    terminado. O laudo nao pode afirmar o que nao verificou.
+    The old text claimed the path was being run now, which stopped being true for the pivot coming from the named PID:
+    the
+    process may have ended. The report must not claim what it did not check.
     """
     html = render_findings_panel([_achado(target="pid:4242")])
     assert "sendo executado agora" not in html, (
-        "o pivo voltou a afirmar execucao que nao verificou (F-242)")
+        'the pivot went back to claiming execution it did not check (F-242)')
 
 
 def test_f242_pivo_para_pid_ausente_avisa_em_vez_de_falhar_calado():
     """
-    COLISAO com o pivo vindo da linha do tempo: os dois entram pela mesma
-    funcao. Se o PID nao estiver na captura, a tela tem que dizer isso, senao o
-    F-242 transforma um card util num botao que parece quebrado.
+    COLLISION with the pivot coming from the timeline: both enter through the same function. If the PID is not in the
+    capture, the screen must say so, otherwise F-242 turns a useful card into a button that looks broken.
     """
     src = _fonte("src/exporters/web_assets.py")
     inicio = src.index("function pivotToProcess(")
     corpo = src[inicio:inicio + 1400]
     assert "avisaPivo(" in corpo, (
-        "pivotToProcess voltou a sair em silencio quando o PID nao existe")
+        'pivotToProcess went back to exiting silently when the PID does not exist')
     assert "nao esta nesta captura" in corpo
 
 
 # ==============================================================================
-# F-234: navegacao entre capturas na barra do laudo
+# F-234: navigation between captures in the report bar
 # ==============================================================================
-# Decidido em 2026-08-14 e nunca implementado. Sem isso, ler a captura de ontem
-# exigia sair do laudo, entrar no historico, escolher na lista, e comparar duas
-# exigia refazer o caminho inteiro a cada troca.
+# Decided on 2026-08-14 and never implemented. Without it, reading yesterday's capture required leaving the report,
+# entering the history, choosing from the list, and comparing two required redoing the whole path at each switch.
 # ==============================================================================
 
 def _nav(escolhido_id, ids):
     """
-    Chama _navegacao_de_capturas sem subir a pilha HTTP.
+    Calls _navegacao_de_capturas without starting the HTTP stack.
 
-    O metodo so usa `self` para alcancar a si mesmo, entao um objeto qualquer
-    serve de portador. Subir um BaseHTTPRequestHandler de verdade exigiria
-    socket, e o que esta sob teste e a aritmetica da posicao, nao o transporte.
+    The method only uses `self` to reach itself, so any object serves as a holder. Starting an actual
+    BaseHTTPRequestHandler
+    would require a socket, and what is under test is the position arithmetic, not the transport.
     """
     mod = pytest.importorskip(
         "src.controllers.server_controller",
@@ -274,27 +277,29 @@ def _nav(escolhido_id, ids):
 
 def test_f234_a_rota_de_navegacao_existe():
     """
-    REPROVA A VERSAO COM DEFEITO: antes do F-234 nao havia funcao nenhuma de
-    navegacao, e a barra do laudo so oferecia voltar para a Manager.
+    FAILS ON THE DEFECTIVE VERSION: before F-234 there was no navigation function at all, and the report bar only
+                                    offered
+    going back to the Manager.
     """
     src = _fonte("src/controllers/server_controller.py")
     assert "_navegacao_de_capturas" in src, (
-        "a navegacao entre capturas sumiu da barra do laudo (F-234)")
+        'the navigation between captures vanished from the report bar (F-234)')
 
 
 def test_f234_a_barra_do_laudo_chama_a_navegacao():
-    """Existir a funcao nao basta: a barra tem que usa-la."""
+    """The function existing is not enough: the bar must use it."""
     src = _fonte("src/controllers/server_controller.py")
     inicio = src.index("back = (")
     bloco = src[inicio:inicio + 2500]
     assert "self._navegacao_de_capturas(" in bloco, (
-        "a barra do laudo parou de montar a navegacao entre capturas (F-234)")
+        'the report bar stopped building the navigation between captures (F-234)')
 
 
 def test_f234_conta_capturas_do_mais_antigo_para_o_mais_recente():
     """
-    O banco devolve a mais recente primeiro; a linha do tempo se le ao
-    contrario. A captura mais nova de cinco e a 5 de 5, nao a 1 de 5.
+    The database returns the most recent first; the timeline reads the other way. The newest capture of five is 5 of
+    5, not 1
+    of 5.
     """
     html = _nav(10, [10, 9, 8, 7, 6])
     assert "captura 5 de 5" in html
@@ -303,73 +308,66 @@ def test_f234_conta_capturas_do_mais_antigo_para_o_mais_recente():
 
 
 def test_f234_anterior_aponta_para_a_mais_antiga():
-    """A seta para tras e cronologica, nao posicional na lista."""
+    """The back arrow is chronological, not positional in the list."""
     html = _nav(9, [10, 9, 8])
     assert "capture=8" in html
 
 
 def test_f234_proxima_aponta_para_a_mais_nova():
-    """A seta para frente leva a captura mais recente que a atual."""
+    """The forward arrow leads to the capture right after the current one."""
     html = _nav(9, [10, 9, 8])
     assert "capture=10" in html
 
 
 def test_f234_seta_sem_destino_fica_visivel_e_apagada():
     """
-    Uma seta que SOME muda a largura da barra e deixa o leitor sem saber se
-    chegou ao fim da colecao ou se a tela quebrou. O limite da colecao e
-    informacao, e informacao se mostra.
+    An arrow that VANISHES changes the bar width and leaves the reader not knowing whether they reached the end of the
+    collection or the screen broke. The collection limit is information, and information is shown.
     """
-    html = _nav(10, [10, 9, 8])  # ja e a mais recente: nao ha proxima
-    assert "#9654;" in html, "a seta de proxima sumiu em vez de ficar apagada"
+    html = _nav(10, [10, 9, 8])  # already the most recent: there is no next
+    assert "#9654;" in html, 'the next arrow vanished instead of being greyed out'
     assert "color:#444" in html, (
-        "a seta sem destino nao esta marcada como inativa")
+        'the arrow without a destination is not marked as inactive')
 
 
 def test_f234_captura_unica_ainda_declara_a_contagem():
-    """
-    D-020 aplicada a navegacao: sem setas, mas com resposta. "1 de 1" explica
-    por que nao ha para onde ir.
-    """
+    """D-020 applied to navigation: no arrows, but with an answer. "1 of 1" explains why there is nowhere to go."""
     html = _nav(1, [1])
     assert "captura 1 de 1" in html
     assert "capture=" not in html, (
-        "um agente com uma captura nao tem para onde navegar")
+        'an agent with one capture has nowhere to navigate')
 
 
 def test_f234_captura_fora_do_historico_nao_quebra_o_laudo():
     """
-    CENARIO ADVERSO: a captura pedida pode ter sido apagada pela retencao entre
-    a montagem do link e o clique. O laudo abre a mais recente, e a barra nao
-    pode estourar por causa disso.
+    ADVERSE SCENARIO: the requested capture may have been deleted by retention between building the link and the
+                      click. The
+    report opens the most recent, and the bar must not blow up because of it.
     """
     html = _nav(999, [10, 9, 8])
     assert "captura 3 de 3" in html
 
 
 # ==============================================================================
-# C-149: o laudo como ARQUIVO
+# C-149: the report as a FILE
 # ==============================================================================
-# Antes da remocao dos modos, a captura gravava
-# report/sys-inspector_<host>_<ts>.html. Depois dela nao havia rota de download
-# nem Content-Disposition, e obter a peca dependia do salvar-como do navegador,
-# que produz artefato sem carimbo de origem.
+# Before the removal of the modes, the capture wrote report/sys-inspector_<host>_<ts>.html. After it there was no
+# download
+# route nor Content-Disposition, and getting the document depended on the browser save-as, which produces an artifact
+# without an origin stamp.
 # ==============================================================================
 
 def test_c149_existe_a_rota_de_download():
-    """
-    REPROVA A VERSAO COM DEFEITO: a string /download/ nao existia em ponto
-    nenhum do codigo.
-    """
+    """FAILS ON THE DEFECTIVE VERSION: the /download/ string did not exist anywhere in the code."""
     src = _fonte("src/controllers/server_controller.py")
     assert "elif self.path.startswith('/download/'):" in src, (
-        "a rota de download do laudo sumiu (C-149)")
+        'the report download route vanished (C-149)')
 
 
 def test_c149_o_download_declara_anexo_e_nome_de_arquivo():
     """
-    Sem Content-Disposition o navegador ABRE o laudo em vez de salvar, e a peca
-    continua dependendo do salvar-como.
+    Without Content-Disposition the browser OPENS the report instead of saving it, and the document keeps depending on
+    save-as.
     """
     src = _fonte("src/controllers/server_controller.py")
     inicio = src.index("elif self.path.startswith('/download/'):")
@@ -377,26 +375,24 @@ def test_c149_o_download_declara_anexo_e_nome_de_arquivo():
     assert "Content-Disposition" in bloco
     assert "attachment; filename=" in bloco
     assert "sys-inspector_%s_%s.html" in bloco, (
-        "o nome do arquivo deixou de carregar host e instante da coleta (C-149)")
+        'the file name stopped carrying host and collection instant (C-149)')
 
 
 def test_c149_o_nome_do_arquivo_filtra_o_que_vem_do_host():
     """
-    O hostname vem do host analisado. Sem filtro ele injeta travessia de
-    caminho e quebra o cabecalho Content-Disposition com aspas.
+    The hostname comes from the analyzed host. Without a filter it injects path traversal and breaks the
+    Content-Disposition
+    header with quotes.
     """
     src = _fonte("src/controllers/server_controller.py")
     inicio = src.index("elif self.path.startswith('/download/'):")
     bloco = src[inicio:inicio + 3200]
     assert '[^A-Za-z0-9._-]' in bloco, (
-        "o hostname voltou a entrar cru no nome do arquivo (C-149)")
+        'the hostname went back to entering raw in the file name (C-149)')
 
 
 def test_c149_o_download_valida_o_identificador_como_as_demais_rotas():
-    """
-    COLISAO com a allowlist do painel: uma rota nova nao pode nascer sem a
-    guarda que todas as outras tem.
-    """
+    """COLLISION with the panel allowlist: a new route must not be born without the guard all the others have."""
     src = _fonte("src/controllers/server_controller.py")
     inicio = src.index("elif self.path.startswith('/download/'):")
     bloco = src[inicio:inicio + 3200]
@@ -406,44 +402,45 @@ def test_c149_o_download_valida_o_identificador_como_as_demais_rotas():
 
 def test_c149_tela_e_arquivo_saem_da_mesma_montagem():
     """
-    A peca que se anexa ao processo tem que ser a peca que o perito leu na
-    tela. Duas montagens seriam a classe de defeito da copia silenciosa: duas
-    representacoes do mesmo fato que se afastam sem nada denunciar.
+    The document attached to the case must be the document the examiner read on screen. Two builders would be the
+    silent
+    copy defect class: two representations of the same fact that drift apart without anything reporting it.
     """
     src = _fonte("src/controllers/server_controller.py")
     assert src.count("self._laudo_de(") == 2, (
         "a tela e o download deixaram de compartilhar a montagem do laudo "
         "(C-149)")
     assert src.count("generate_report(") == 1, (
-        "voltou a existir mais de um ponto que monta o laudo (C-149)")
+        'there is again more than one point that builds the report (C-149)')
 
 
 def test_c149_o_historico_oferece_download_por_captura():
     """
-    A tela do laudo baixa a captura aberta; a lista do historico precisa baixar
-    QUALQUER uma sem obrigar a abrir antes.
+    The report screen downloads the open capture; the history list must download ANY of them without having to open it
+    first.
     """
     src = _fonte("src/controllers/server_controller.py")
     inicio = src.index("def _serve_history(")
     bloco = src[inicio:src.index("def _serve_diff(")]
     assert "/download/%s?capture=%s" in bloco, (
-        "a coluna de download por captura sumiu do historico (C-149)")
+        'the per-capture download column vanished from the history (C-149)')
     assert "<th>Baixar</th>" in bloco, (
-        "a coluna de download perdeu o cabecalho (C-149)")
+        'the download column lost its header (C-149)')
 
 
 def test_c149_o_arquivo_nao_leva_a_barra_de_navegacao():
     """
-    PERDA DE FUNCIONALIDADE ao contrario: o arquivo NAO pode herdar a barra.
-    Ela aponta para um servidor que quem le o processo nao alcanca, e uma peca
-    pericial com botoes mortos e pior que uma sem botao nenhum.
+    LOSS OF FUNCTIONALITY the other way around: the file must NOT inherit the bar. It points to a server the reader of
+    the
+    case cannot reach, and a forensic document with dead buttons is worse than one with no buttons at all.
 
-    A barra e injetada depois de _laudo_de, e so na rota da tela: o download
-    escreve o corpo sem passar pela ancora.
+    The bar is injected after _laudo_de, and only in the screen route: the download writes the body without going
+    through
+    the anchor.
     """
     src = _fonte("src/controllers/server_controller.py")
     inicio = src.index("elif self.path.startswith('/download/'):")
     bloco = src[inicio:src.index("elif self.path.startswith('/agent/'):")]
     assert "sticky-wrapper" not in bloco, (
-        "o download voltou a injetar a barra de navegacao no arquivo (C-149)")
+        'the download went back to injecting the navigation bar into the file (C-149)')
     assert "back = (" not in bloco

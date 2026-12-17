@@ -24,6 +24,16 @@
 #   --lote2      Enable the Lote 2 signals (2026-08-19): tls_sni (C-022),
 #                mount_op and pivot_root (C-023), plus the rootkit collector
 #                layers that are safe to trigger (C-037 S1/S2/S3)
+#   --sondas-novas  Enable the 7 low-frequency probes of 2026-12-01 (F-436):
+#                execveat from a memfd, process_vm_writev on itself,
+#                kexec_file_load with invalid descriptors, setuid bit on a
+#                scenario file, io_uring_setup and userfaultfd
+#   --atomic     Techniques from the Atomic Red Team catalogue, written here and
+#                undone by the cleanup (F-279, D-036): reverse shell to a local
+#                listener (T1059.004), setuid on an own copy (T1548.001),
+#                renamed utility (T1036.003), shell history truncated
+#                (T1070.003), file date changed (T1070.006), base64 decoded to
+#                the shell (T1140), fake private key read (T1552.004)
 #   --rootkit    Load the DEMO kernel rootkit (C-037 layer S5). NOT included in
 #                --all: it taints the kernel until reboot and needs the module
 #                built by hand first (tools/rootkit_demo/, make). Read the
@@ -35,18 +45,23 @@
 # PARAMETERS: None
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: 1.4.1
+# VERSION: 2.0.0
 # ======================================================================================
 
 # --------------------------------------------------------------------------------------
 # CONFIGURATION & CONSTANTS
 # --------------------------------------------------------------------------------------
-TEMP_DIR="/tmp/chaos_artifacts"
-FAKE_LIB="${TEMP_DIR}/libnvidia-ml.so"
-FAKE_DEV="${TEMP_DIR}/fake_dev_nvidia0"
-# [FIXED] Use /dev/shm for realistic shared memory/driver simulation
+# [REV-023] The work folder is created by mktemp right before the modules run:
+# unpredictable name, mode 0700, owned by the user running the scenario (root).
+# Until 2026-12-12 it was the fixed /tmp/chaos_artifacts with mode 777, and any local
+# user could swap a script that the scenario then ran as root, or plant a link that
+# the scenario followed when writing. The modules find the folder in SI_CHAOS_DIR.
+TEMP_DIR=""
+FAKE_LIB=""
+FAKE_DEV=""
+# Use /dev/shm for realistic shared memory/driver simulation
 FAKE_GPU_HANDLE="/dev/shm/fake_dev_nvidia" 
-LOG_FILE="${TEMP_DIR}/chaos.log"
+LOG_FILE=""
 TARGET_URL="http://google.com"
 
 # Colors for Output (ANSI - US-ASCII)
@@ -69,6 +84,8 @@ ENABLE_LOTE2=false
 ENABLE_ROOTKIT=false
 ENABLE_GPU=false
 ENABLE_PROBES=false
+ENABLE_SONDAS_NOVAS=false
+ENABLE_ATOMIC=false
 ALL_MODE=false
 
 # --------------------------------------------------------------------------------------
@@ -122,10 +139,10 @@ check_root() {
 }
 
 # NAME:         escreve_probe_lib
-# DESCRIPTION:  Cria a biblioteca compartilhada dos artefatos de sonda.
-#               Vive numa funcao, e nao dentro do bloco --probes, porque o
-#               MODULE 7.6 (--lote2) tambem a importa: presa ao outro bloco,
-#               rodar --lote2 sozinho quebrava com ImportError.
+# DESCRIPTION:  Creates the shared library of the probe artifacts. It lives
+#               in a function, not inside the --probes block, because
+#               MODULE 7.6 (--lote2) also imports it: tied to the other
+#               block, running --lote2 alone broke with ImportError.
 escreve_probe_lib() {
     [ -f "${TEMP_DIR}/probe_lib.py" ] && return 0
     cat << 'EOF' > "${TEMP_DIR}/probe_lib.py"
@@ -134,8 +151,8 @@ import time
 
 libc = ctypes.CDLL(None, use_errno=True)
 
-# Numeros de syscall x86_64. Sem dependencia de versao de libc porque nem
-# toda glibc antiga expoe wrapper para as mais novas (memfd_create, bpf).
+# x86_64 syscall numbers. No dependency on the libc version, because not
+# every old glibc exposes a wrapper for the newer ones (memfd_create, bpf).
 SYS_INIT_MODULE = 175
 SYS_BPF = 321
 SYS_KEXEC_LOAD = 246
@@ -194,36 +211,46 @@ cleanup() {
     pkill -f "probe_bpf_use.py"
     pkill -f "probe_file_ops.py"
     pkill -f "probe_kexec_load.py"
-    # probe_ns_change nao e python: e o "unshare --fork --pid -- sleep 2"
-    # em loop; pkill -P $$ (item 1) ja mata o subshell que o gera, e cada
-    # "sleep 2" some sozinho pelo --fork --pid ao perder o pai unshare.
+    pkill -f "probe_f436_"
+    pkill -f "${TEMP_DIR}/atomic_t"
+    pkill -f "si_chaos_renomeado"
+    # probe_ns_change is not python: it is the "unshare --fork --pid -- sleep 2"
+    # loop; pkill -P $$ (item 1) already kills the subshell that runs it, and
+    # each "sleep 2" goes away on its own through --fork --pid when it loses
+    # its unshare parent.
+    # [2026-12-09] Container fallback (module 7, host without podman/docker):
+    # the inner bash is PID 1 of the namespace and did not die with pkill -P $$;
+    # it stayed 2h45 in the agent cgroup and delayed the service stop by 90 s.
+    # Killing the bash ends the namespace (and the sleep with it).
+    pkill -f "^/bin/bash -c sleep 9999$"
+    pkill -f "^unshare --fork --pid --mount-proc /bin/bash -c sleep 9999$"
 
-    # [Lote 2] Artefatos de 2026-08-19.
+    # [Lote 2] Artifacts of 2026-08-19.
     pkill -f "probe_tls_sni.py"
     pkill -f "probe_tls_sink.py"
     pkill -f "probe_mount.sh"
     pkill -f "probe_pivot_root.sh"
 
-    # 2.3 [Lote 2] Desfazer o que MODIFICA o host, e nao apenas matar processo.
+    # 2.3 [Lote 2] Undo what CHANGES the host, not just kill processes.
     #
-    # Esta e a diferenca entre os artefatos do Lote 2 e os anteriores: montagem,
-    # modulo de kernel e ld.so.preload sobrevivem a morte do processo que os
-    # criou. Deixar qualquer um dos tres para tras contamina a proxima rodada e,
-    # no caso do preload, o host inteiro.
+    # This is the difference between the Lote 2 artifacts and the earlier ones:
+    # a mount, a kernel module and ld.so.preload survive the death of the
+    # process that created them. Leaving any of the three behind contaminates
+    # the next run and, for the preload, the whole host.
 
-    # Montagem: o laco desmonta sozinho, mas se o script morreu entre o mount e
-    # o umount sobra uma montagem pendurada. Repetido porque pode haver mais de
-    # uma empilhada no mesmo ponto.
+    # Mount: the loop unmounts on its own, but if the script died between
+    # mount and umount a dangling mount is left. Repeated because there may be
+    # more than one stacked on the same point.
     for _tentativa in 1 2 3; do
         mountpoint -q "${TEMP_DIR}/mnt_destino" 2>/dev/null || break
         umount "${TEMP_DIR}/mnt_destino" 2>/dev/null || break
     done
 
-    # ld.so.preload: restaura o arquivo anterior, ou remove o que plantamos.
-    # ARMADILHA ja documentada (2026-08-07): remover o arquivo NAO desmapeia a
-    # biblioteca dos processos que ja estao rodando. Ao validar uma rodada
-    # seguinte, reiniciar os servicos (ou o host) antes de concluir que a
-    # limpeza falhou.
+    # ld.so.preload: restore the previous file, or remove the one we planted.
+    # Known pitfall (2026-08-07): removing the file does NOT unmap the library
+    # from processes already running. When validating a following run,
+    # restart the services (or the host) before concluding that the cleanup
+    # failed.
     if [ -f "${TEMP_DIR}/preload_plantado" ]; then
         if [ -f "${TEMP_DIR}/ld.so.preload.bak" ]; then
             cp -f "${TEMP_DIR}/ld.so.preload.bak" /etc/ld.so.preload
@@ -233,17 +260,27 @@ cleanup() {
         rm -f /usr/local/lib/libchaosprobe.so
     fi
 
-    # Modulo in-tree carregado para provar a camada S1.
+    # In-tree module loaded to prove layer S1.
     if [ -f "${TEMP_DIR}/kmod_carregado" ]; then
         rmmod "$(cat "${TEMP_DIR}/kmod_carregado")" 2>/dev/null
     fi
 
-    # Rootkit didatico: so pode sair DEPOIS de reaparecer sozinho na lista,
-    # porque rmmod o procura justamente na lista da qual ele saiu. O aviso
-    # importa: se a limpeza rodar antes de hide_seconds expirar, o modulo fica
-    # carregado ate o operador remove-lo a mao (ou ate o reboot).
+    # Teaching rootkit: it can only be removed AFTER it reappears in the list on
+    # its own, because rmmod looks for it in the very list it left. The warning
+    # matters: if the cleanup runs before hide_seconds expires, the module stays
+    # loaded until the operator removes it by hand (or until reboot).
     if [ -f "${TEMP_DIR}/rootkit_carregado" ]; then
-        if rmmod sysinspector_demo_hide 2>/dev/null; then
+        # A few attempts: the hide_seconds timer and the cleanup can fall in
+        # the same second, and an rmmod before the module reappeared left it
+        # loaded for the next run (F-368).
+        RK_REMOVIDO=false
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if rmmod sysinspector_demo_hide 2>/dev/null; then
+                RK_REMOVIDO=true; break
+            fi
+            sleep 2
+        done
+        if [ "$RK_REMOVIDO" = "true" ]; then
             log_msg "INFO" "[ROOTKIT] modulo didatico removido."
         else
             log_msg "WARN" "[ROOTKIT] sysinspector_demo_hide ainda escondido: aguarde o fim de hide_seconds e rode 'rmmod sysinspector_demo_hide'. O kernel segue tingido ate o reboot."
@@ -254,6 +291,10 @@ cleanup() {
     if [ "$ENABLE_NET" = "true" ]; then
         IFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
         [ -z "$IFACE" ] && IFACE="lo"
+        # Same interface where the module applied netem: on the gateway it is
+        # lo. Without this the delay and loss stayed on lo until reboot
+        # (AUD-051).
+        [ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"
         if command -v tc >/dev/null 2>&1; then
             tc qdisc del dev "$IFACE" root 2>/dev/null
         fi
@@ -300,10 +341,10 @@ trap cleanup SIGINT SIGTERM
 
 # Argument Parsing
 #
-# check_root vem DEPOIS deste laco, e nao antes. Estando antes, --help e
-# --version exigiam sudo e saiam com codigo 1, o que quebra a regra de que todo
-# script responde a essas duas sem privilegio, e impedia a verificacao mais
-# barata de que a regua roda: chamar --help num host qualquer.
+# check_root comes AFTER this loop, not before. Before it, --help and
+# --version required sudo and exited with code 1, which breaks the rule that
+# every script answers those two without privilege, and prevented the
+# cheapest check that the script runs: calling --help on any host.
 if [[ $# -eq 0 ]]; then
     ALL_MODE=true
 fi
@@ -319,6 +360,8 @@ while [[ "$#" -gt 0 ]]; do
         --gpu) ENABLE_GPU=true ;;
         --probes) ENABLE_PROBES=true ;;
         --lote2) ENABLE_LOTE2=true ;;
+        --sondas-novas) ENABLE_SONDAS_NOVAS=true ;;
+        --atomic) ENABLE_ATOMIC=true ;;
         --rootkit) ENABLE_ROOTKIT=true ;;
         --all) ALL_MODE=true ;;
         --duration) shift; DURATION="$1" ;;
@@ -329,37 +372,59 @@ while [[ "$#" -gt 0 ]]; do
     shift
 done
 
-# So aqui: as opcoes informativas acima ja sairam, e o que resta plantar
-# artefato no host, o que de fato exige privilegio.
+# Only here: the informational options above have already exited, and what
+# remains plants artifacts on the host, which does need privilege.
 check_root
 
 if [ "$ALL_MODE" = "true" ]; then
     ENABLE_NET=true; ENABLE_FW=true; ENABLE_DISK=true; ENABLE_PROC=true
     ENABLE_FANO=true; ENABLE_CONT=true; ENABLE_GPU=true; ENABLE_PROBES=true
-    ENABLE_LOTE2=true
-    # ENABLE_ROOTKIT fica DE FORA de --all deliberadamente: ele carrega codigo
-    # no kernel, tinge o host ate o proximo boot e tem risco de corrida na
-    # lista de modulos. Quem quiser tem que escrever --rootkit.
+    ENABLE_LOTE2=true; ENABLE_SONDAS_NOVAS=true; ENABLE_ATOMIC=true
+    # ENABLE_ROOTKIT stays OUT of --all on purpose: it loads code into the
+    # kernel, taints the host until the next boot and risks a race on the
+    # module list. Whoever wants it has to write --rootkit.
 fi
 
-#--- Trava de gateway --------------------------------------------------
-# O caos de rede e de firewall e transitorio, mas no host que roteia o lab
-# ele derruba TODOS os outros agentes ao mesmo tempo, e o operador perde
-# justamente a frota que iria observar. Quem dispara pelo botao da tela nao
-# tem como saber em qual host esta clicando.
+#--- Modules of this run ------------------------------------------------
+# Lists the modules this script has and this run enables, in the codes the
+# server uses to link each artifact to its module (src/core/cenario.py).
+# Without this line, the server cannot tell "module missing in this version
+# of the script" from "artifact outside the capture window".
+SI_MODULES=""
+[ "$ENABLE_NET" = "true" ] && SI_MODULES="${SI_MODULES} NET"
+[ "$ENABLE_FW" = "true" ] && SI_MODULES="${SI_MODULES} FW"
+[ "$ENABLE_DISK" = "true" ] && SI_MODULES="${SI_MODULES} DISK"
+[ "$ENABLE_PROC" = "true" ] && SI_MODULES="${SI_MODULES} PROC"
+[ "$ENABLE_FANO" = "true" ] && SI_MODULES="${SI_MODULES} EDR"
+[ "$ENABLE_GPU" = "true" ] && SI_MODULES="${SI_MODULES} GPU"
+[ "$ENABLE_SONDAS_NOVAS" = "true" ] && SI_MODULES="${SI_MODULES} PROBES"
+[ "$ENABLE_ATOMIC" = "true" ] && SI_MODULES="${SI_MODULES} ATOMIC"
+[ "$ENABLE_ROOTKIT" = "true" ] && SI_MODULES="${SI_MODULES} ROOTKIT"
+SI_SCRIPT_VERSION=$(grep -m1 '^# VERSION:' "$0" | sed 's/^# VERSION:[[:space:]]*//')
+log_msg "INFO" "SI_MODULES:${SI_MODULES} (chaos_maker ${SI_SCRIPT_VERSION})"
+
+#--- Gateway lock --------------------------------------------------------
+# The network and firewall chaos is transient, but on the host that routes
+# the lab it takes down ALL other agents at once, and the operator loses
+# exactly the hosts they meant to observe. Whoever starts it from the screen
+# button cannot know which host they are clicking.
 #
-# A trava vive AQUI, no script canonico, e nao apenas no wrapper: os dois
-# chamadores (wrapper e daemon) herdam a mesma regra, em vez de cada um
-# reimplementar a sua e divergirem em silencio.
+# The lock lives HERE, in the canonical script, not only in the wrapper:
+# both callers (wrapper and daemon) inherit the same rule, instead of each
+# reimplementing its own and diverging silently.
 #
-# Ela so age quando o host de fato POSSUI o IP de gateway do lab; nos demais
-# hosts a chamada segue igual.
+# It only acts when the host really OWNS the lab gateway IP; on other hosts
+# the call goes on unchanged.
 LAB_GATEWAY_IP="${LAB_GATEWAY_IP:-192.168.56.200}"
 if [ "${SAFE_ON_GATEWAY:-0}" = "1" ] \
    && ip -o addr 2>/dev/null | grep -q "${LAB_GATEWAY_IP}"; then
-    ENABLE_NET=false
-    ENABLE_FW=false
-    echo "--- SAFE_ON_GATEWAY: este host possui ${LAB_GATEWAY_IP}; rede e firewall DESLIGADOS ---"
+    # Revised on 2026-11-23 (decision: the scenario runs everything). The
+    # only step that affects other hosts is the packet delay and loss (tc
+    # netem) on the outgoing interface; on the gateway it goes to the local
+    # interface. The traffic generators target 127.0.0.1 and the firewall
+    # rule only drops outgoing port 8888, so network and firewall keep running.
+    NETEM_IFACE="lo"
+    echo "--- SAFE_ON_GATEWAY: este host possui ${LAB_GATEWAY_IP}; degradacao de rede so na interface local ---"
 fi
 
 # Visual Header
@@ -374,10 +439,17 @@ echo -e "${CYAN}
               v1.0.1
 ${NC}"
 
+TEMP_DIR="$(mktemp -d /tmp/chaos_artifacts.XXXXXXXX)" || {
+    log_msg "ERR" "Could not create the scenario work folder under /tmp"
+    exit 1
+}
+chmod 0700 "$TEMP_DIR"
+FAKE_LIB="${TEMP_DIR}/libnvidia-ml.so"
+FAKE_DEV="${TEMP_DIR}/fake_dev_nvidia0"
+LOG_FILE="${TEMP_DIR}/chaos.log"
+export SI_CHAOS_DIR="$TEMP_DIR"
 log_msg "INFO" "Preparing Environment in ${TEMP_DIR}..."
 log_msg "INFO" "Test Duration: ${DURATION}s"
-mkdir -p "$TEMP_DIR"
-chmod 777 "$TEMP_DIR"
 
 # --------------------------------------------------------------------------------------
 # MODULE 1: NETWORK DEGRADATION (TCP/UDP + DNS Noise)
@@ -385,6 +457,7 @@ chmod 777 "$TEMP_DIR"
 if [ "$ENABLE_NET" = "true" ]; then
     IFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
     [ -z "$IFACE" ] && IFACE="lo"
+    [ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"
     
     log_msg "TYPE" "[NET] Network Fault Injection ($IFACE)"
     if command -v tc >/dev/null 2>&1; then
@@ -483,7 +556,7 @@ if [ "$ENABLE_DISK" = "true" ]; then
 import time, os
 while True:
     try:
-        with open("/tmp/chaos_artifacts/io_test.dat", "wb") as f:
+        with open(os.path.join(os.environ["SI_CHAOS_DIR"], "io_test.dat"), "wb") as f:
             f.write(os.urandom(1024*1024*5)) # 5MB
             f.flush()
             os.fsync(f.fileno())
@@ -572,7 +645,7 @@ fi
 # --------------------------------------------------------------------------------------
 if [ "$ENABLE_FANO" = "true" ]; then
     log_msg "TYPE" "[EDR] Fanotify Inspection Simulation"
-    # [NEW] Use ctypes to call libc.fanotify_init to create a REAL handle
+    # Use ctypes to call libc.fanotify_init to create a REAL handle
     cat << 'EOF' > "${TEMP_DIR}/artifact_fano.py"
 import time, ctypes, os
 try:
@@ -722,47 +795,47 @@ fi
 # --------------------------------------------------------------------------------------
 # MODULE 7.5: PROBE SIGNALS (F-201, 2026-08-17/18)
 # --------------------------------------------------------------------------------------
-# Aciona os 13 sinais novos de risk.py que ainda nao tinham artefato dedicado
-# (F-201, Lote 1). dns_query ja e exercitado pelo MODULE 1 (dns_noise dentro
-# de artifact_net.py); nao repetido aqui.
+# Triggers the 13 new risk.py signals that had no dedicated artifact yet
+# (F-201, Lote 1). dns_query is already exercised by MODULE 1 (dns_noise in
+# artifact_net.py); not repeated here.
 #
-# SEGURANCA: init_module, kexec_load e bpf() usam kprobe na ENTRADA da
-# funcao do kernel -- disparam ANTES de qualquer validacao/efeito. Chamar a
-# syscall com argumentos deliberadamente vazios/invalidos aciona a sonda e
-# falha de forma inofensiva antes de fazer qualquer coisa real:
-#   - init_module(NULL, 0, "")  -> EFAULT imediato, nenhum modulo carrega.
-#   - kexec_load(0, 0, NULL, 0) -> nr_segments=0 e o proprio teste de
-#     capacidade que kexec-tools usa para saber se a syscall existe; sem
-#     segmento nenhum, nao ha kernel novo para trocar.
-#   - bpf(9999, NULL, 0)        -> cmd invalido, -EINVAL imediato.
-# As demais (memfd_create, mprotect+EXEC, ptrace attach/detach, bind/accept,
-# setns/unshare, unlink/rename, sudo -u) sao operacoes REAIS e seguras: so
-# nao tem efeito nocivo porque nao fazem nada alem de exercitar a sonda
-# (memoria alocada e liberada, arquivo de teste, socket local, etc.).
+# SAFETY: init_module, kexec_load and bpf() use a kprobe at the ENTRY of the
+# kernel function; they fire BEFORE any validation or effect. Calling the
+# syscall with deliberately empty or invalid arguments triggers the probe and
+# fails harmlessly before doing anything:
+#   - init_module(NULL, 0, "")  -> immediate EFAULT, no module loads.
+#   - kexec_load(0, 0, NULL, 0) -> nr_segments=0 is the very capability test
+#     kexec-tools uses to know whether the syscall exists; with no segment
+#     at all there is no new kernel to switch to.
+#   - bpf(9999, NULL, 0)        -> invalid cmd, immediate -EINVAL.
+# The others (memfd_create, mprotect+EXEC, ptrace attach/detach, bind/accept,
+# setns/unshare, unlink/rename, sudo -u) are actual, safe operations: they
+# do no harm because they do nothing beyond exercising the probe (memory
+# allocated and freed, a test file, a local socket, etc.).
 if [ "$ENABLE_PROBES" = "true" ]; then
     log_msg "TYPE" "[PROBES] F-201: 13 sinais novos do anomaly score"
 
     escreve_probe_lib
 
-    # [2026-08-18, achado do Mario] Ate aqui os 12 sinais rodavam em UM
-    # processo so (threads dentro do mesmo artifact_probes.py). Funciona,
-    # mas concentra tudo numa unica linha da arvore: um bug de atribuicao
-    # por processo (ex.: tag vazando para o PID errado) fica mascarado,
-    # porque o mesmo PID "deveria mesmo" ter todos os badges. Cada sonda
-    # agora e um SCRIPT E UM PROCESSO proprios, para cada sinal aparecer
-    # isolado na arvore -- do jeito que um analista precisa ver para
-    # confiar que o badge esta preso ao processo certo.
+    # [2026-08-18] Until then the 12 signals ran in ONE process (threads
+    # inside the same artifact_probes.py). It works, but concentrates
+    # everything in a single tree row: a per-process attribution bug (e.g. a
+    # tag leaking to the wrong PID) stays hidden, because the same PID
+    # "should" have all the badges. Each probe is now its own SCRIPT AND
+    # PROCESS, so each signal shows isolated in the tree, the way an analyst
+    # needs to see it to trust that the badge is tied to the right process.
     #
-    # probe_lib.py e importado por cada um (evita repetir 8x o mesmo
-    # boilerplate de ctypes/numeros de syscall); ainda assim cada
-    # probe_*.py roda como PROCESSO TOP-LEVEL proprio (python3 "$f" &), nao
-    # como thread dentro de um processo maior.
+    # probe_lib.py is imported by each one (avoids repeating the same
+    # ctypes/syscall number boilerplate 8 times); still, each probe_*.py runs
+    # as its own TOP-LEVEL PROCESS (python3 "$f" &), not as a thread inside a
+    # larger process.
 
-    # 1. cred_change: commit_creds, root trocando de uid via sudo.
+    # 1. cred_change: commit_creds, root changing uid through sudo.
     cat << 'EOF' > "${TEMP_DIR}/probe_cred_change.py"
+import os
 import subprocess
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
 
@@ -774,12 +847,13 @@ def toca():
 loop(3, toca)
 EOF
 
-    # 2. kmod_load: init_module(NULL, 0, "") -> EFAULT imediato, nenhum
-    #    modulo real carrega (kprobe na entrada da funcao ja disparou).
+    # 2. kmod_load: init_module(NULL, 0, "") -> immediate EFAULT, no module
+    #    actually loads (the kprobe at the function entry already fired).
     cat << 'EOF' > "${TEMP_DIR}/probe_kmod_load.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_INIT_MODULE
 
 
@@ -790,14 +864,15 @@ def toca():
 loop(4, toca)
 EOF
 
-    # 3. new_listener + accepted_conn: bind/listen e um cliente LOCAL se
-    #    conectando (mesmo fluxo, faz sentido no mesmo processo -- e uma
-    #    coisa so: "este host abriu e aceitou uma conexao").
+    # 3. new_listener + accepted_conn: bind/listen and a LOCAL client
+    #    connecting (same flow, it belongs in the same process: it is one
+    #    thing, "this host opened and accepted a connection").
     cat << 'EOF' > "${TEMP_DIR}/probe_listener.py"
+import os
 import socket
 import sys
 import threading
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
 
@@ -828,13 +903,14 @@ def toca():
 loop(3, toca)
 EOF
 
-    # 4. mem_access: ptrace attach/detach num filho PROPRIO deste script
-    #    (nunca em outro processo do host).
+    # 4. mem_access: ptrace attach/detach on a child OF THIS script (never
+    #    on another process of the host).
     cat << 'EOF' > "${TEMP_DIR}/probe_mem_access.py"
+import os
 import subprocess
 import sys
 import time
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, PTRACE_ATTACH, PTRACE_DETACH
 
 
@@ -853,11 +929,11 @@ def toca():
 loop(4, toca)
 EOF
 
-    # 5. memfd_create: aloca e libera, sem execucao a partir dai.
+    # 5. memfd_create: allocates and frees, with no execution from it.
     cat << 'EOF' > "${TEMP_DIR}/probe_memfd_create.py"
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_MEMFD_CREATE
 
 
@@ -870,12 +946,14 @@ def toca():
 loop(2, toca)
 EOF
 
-    # 6. exec_mem_grant: mprotect concedendo PROT_EXEC a uma pagina anonima
-    #    recem-alocada. So a PERMISSAO muda; nada e escrito nem executado.
+    # 6. exec_mem_grant: mprotect granting PROT_EXEC to a freshly allocated
+    #    anonymous page. Only the PERMISSION changes; nothing is written or
+    #    executed.
     cat << 'EOF' > "${TEMP_DIR}/probe_exec_mem_grant.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop
 
 
@@ -895,12 +973,13 @@ def toca():
 loop(2, toca)
 EOF
 
-    # 7. bpf_use: bpf() com comando invalido -> -EINVAL imediato, nenhum
-    #    programa eBPF de fato carrega.
+    # 7. bpf_use: bpf() with an invalid command -> immediate -EINVAL, no eBPF
+    #    program actually loads.
     cat << 'EOF' > "${TEMP_DIR}/probe_bpf_use.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_BPF
 
 
@@ -911,17 +990,17 @@ def toca():
 loop(3, toca)
 EOF
 
-    # 8. file_deleted + file_renamed: mesmo arquivo, os dois lados de UMA
-    #    operacao de anti-forense tipica (renomeia, depois apaga).
+    # 8. file_deleted + file_renamed: same file, both sides of ONE typical
+    #    anti-forensic operation (rename, then delete).
     cat << 'EOF' > "${TEMP_DIR}/probe_file_ops.py"
 import os
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
 
 def toca():
-    base = "/tmp/chaos_artifacts/probe_file_%d" % os.getpid()
+    base = os.path.join(os.environ["SI_CHAOS_DIR"], "probe_file_%d") % os.getpid()
     with open(base, "w") as f:
         f.write("chaos")
     os.rename(base, base + "_renamed")   # vfs_rename
@@ -931,13 +1010,14 @@ def toca():
 loop(2, toca)
 EOF
 
-    # 9. kexec_load: kexec_load(0, 0, NULL, 0), o proprio teste de
-    #    capacidade que kexec-tools usa. Sem segmento nenhum, nao ha
-    #    kernel novo para trocar.
+    # 9. kexec_load: kexec_load(0, 0, NULL, 0), the very capability test
+    #    kexec-tools uses. With no segment at all, there is no new kernel to
+    #    switch to.
     cat << 'EOF' > "${TEMP_DIR}/probe_kexec_load.py"
+import os
 import ctypes
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import libc, loop, SYS_KEXEC_LOAD
 
 
@@ -956,10 +1036,10 @@ EOF
         echo "      * ${f} PID: $!"
     done
 
-    # 10. ns_change: setns/unshare. Comando de linha proprio (nao precisa
-    #     de python), mesma tecnica do fallback de container (MODULE 7),
-    #     aqui como PROCESSO PROPRIO para nao depender de podman/docker
-    #     ausentes nem se misturar com o cenario de container.
+    # 10. ns_change: setns/unshare. A command line of its own (no python
+    #     needed), the same technique as the container fallback (MODULE 7),
+    #     here as ITS OWN PROCESS so it neither depends on a missing
+    #     podman/docker nor mixes with the container scenario.
     (while true; do
         unshare --fork --pid -- sleep 2 2>/dev/null
         sleep 3
@@ -972,45 +1052,47 @@ else
 fi
 
 # --------------------------------------------------------------------------------------
-# MODULE 7.6: SINAIS DO LOTE 2 (C-022 SNI, C-023 mount/pivot_root, C-037 rootkit)
+# MODULE 7.6: LOTE 2 SIGNALS (C-022 SNI, C-023 mount/pivot_root, C-037 rootkit)
 # --------------------------------------------------------------------------------------
-# Mesma regra do MODULE 7.5, pelo mesmo motivo (achado do Mario em 2026-08-18):
-# cada sinal roda em PROCESSO PROPRIO, com nome autoexplicativo. Sinal
-# concentrado num processo so mascara erro de atribuicao, porque aquele PID
-# "deveria mesmo" ter todos os badges.
+# Same rule as MODULE 7.5, for the same reason (found on 2026-08-18): each
+# signal runs in ITS OWN PROCESS, with a self-explanatory name. Signals
+# concentrated in one process hide attribution errors, because that PID
+# "should" have all the badges.
 #
-# Uma excecao inevitavel, e declarada: pivot_root NAO existe sozinho. Ele exige
-# um namespace de montagem proprio (senao trocaria a raiz do host inteiro) e uma
-# montagem para virar raiz. Entao o processo daquele artefato carrega tres
-# badges de proposito: NS_CHANGE, MOUNT_OP e PIVOT_ROOT. Isso nao e concentracao
-# preguicosa, e a forma real do evento: uma fuga de conteiner e exatamente essa
-# sequencia, e ve-la junta e o que se quer provar.
+# One unavoidable, declared exception: pivot_root does NOT exist alone. It
+# needs its own mount namespace (otherwise it would switch the root of the
+# whole host) and a mount to become the root. So the process of that
+# artifact carries three badges on purpose: NS_CHANGE, MOUNT_OP and
+# PIVOT_ROOT. That is not lazy concentration, it is the actual shape of the
+# event: a container escape is exactly that sequence, and seeing it together
+# is what has to be proved.
 if [ "$ENABLE_LOTE2" = "true" ]; then
     log_msg "TYPE" "[LOTE2] C-022 SNI, C-023 mount/pivot_root, C-037 rootkit"
 
     escreve_probe_lib
 
     # ----------------------------------------------------------------------
-    # 1. tls_sni (C-022): ClientHello com SNI numa conexao para a porta 443.
+    # 1. tls_sni (C-022): ClientHello with SNI on a connection to port 443.
     # ----------------------------------------------------------------------
-    # O destino e um sorvedouro LOCAL, e nao um site na internet, por tres
-    # razoes: a prova nao pode depender de o lab ter saida para a internet, o
-    # nome consultado precisa ser previsivel para a conferencia, e nenhum
-    # trafego de teste deve sair do lab.
+    # The destination is a LOCAL sink, not an internet site, for three
+    # reasons: the proof cannot depend on the lab having internet access, the
+    # queried name must be predictable for the check, and no test traffic
+    # should leave the lab.
     #
-    # O sorvedouro roda em processo SEPARADO de proposito. Se ele fosse uma
-    # thread do mesmo processo, o bind e o accept dele colariam os badges
-    # NEW_LISTENER e ACCEPTED_CONN no processo que deveria exibir apenas
-    # TLS_SNI, e a atribuicao do sinal ficaria impossivel de conferir.
+    # The sink runs in a SEPARATE process on purpose. If it were a thread of
+    # the same process, its bind and accept would stick the NEW_LISTENER and
+    # ACCEPTED_CONN badges on the process that should show only TLS_SNI, and
+    # the signal attribution could not be checked.
     #
-    # O handshake FALHA de proposito (o sorvedouro nao responde TLS). Nao
-    # importa: a sonda captura o ClientHello no tcp_sendmsg, que ja saiu.
+    # The handshake FAILS on purpose (the sink does not speak TLS). It does
+    # not matter: the probe captures the ClientHello in tcp_sendmsg, which
+    # has already gone out.
     cat << 'EOF' > "${TEMP_DIR}/probe_tls_sink.py"
 import socket
 import sys
 
-# Sorvedouro TLS: aceita a conexao na 443 e fecha. Existe so para o
-# ClientHello ter para onde ir. Nao fala TLS, e nao precisa.
+# TLS sink: accepts the connection on 443 and closes it. It exists only so
+# the ClientHello has somewhere to go. It does not speak TLS, and need not.
 srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try:
@@ -1022,21 +1104,22 @@ srv.listen(8)
 while True:
     try:
         conn, _ = srv.accept()
-        conn.recv(4096)      # consome o ClientHello e descarta
+        conn.recv(4096)      # reads the ClientHello and discards it
         conn.close()
     except Exception:
         pass
 EOF
 
     cat << 'EOF' > "${TEMP_DIR}/probe_tls_sni.py"
+import os
 import socket
 import ssl
 import sys
-sys.path.insert(0, "/tmp/chaos_artifacts")
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
 from probe_lib import loop
 
-# Nome ARBITRARIO e reconhecivel: e por ele que se confere, no laudo, que o
-# SNI capturado veio deste artefato e nao de trafego real do host.
+# ARBITRARY, recognizable name: it is how the report shows that the captured
+# SNI came from this artifact and not from the host's own traffic.
 NOME = "chaos-sni-probe.sys-inspector.test"
 
 
@@ -1046,9 +1129,9 @@ def toca():
     ctx.verify_mode = ssl.CERT_NONE
     bruto = socket.create_connection(("127.0.0.1", 443), timeout=2)
     try:
-        # O ClientHello (com o SNI) sai AQUI. O handshake nao completa,
-        # porque o sorvedouro nao responde TLS, e isso e irrelevante para a
-        # sonda: ela le o que foi enviado, nao o que foi respondido.
+        # The ClientHello (with the SNI) goes out HERE. The handshake does not
+        # complete, because the sink does not speak TLS, and that is
+        # irrelevant to the probe: it reads what was sent, not what came back.
         ctx.wrap_socket(bruto, server_hostname=NOME)
     except Exception:
         pass
@@ -1069,19 +1152,20 @@ EOF
     echo "      * probe_tls_sni PID: $! (SNI: chaos-sni-probe.sys-inspector.test)"
 
     # ----------------------------------------------------------------------
-    # 2. mount_op (C-023): montagem real, confinada ao diretorio do cenario.
+    # 2. mount_op (C-023): an actual mount, confined to the scenario folder.
     # ----------------------------------------------------------------------
-    # Bind mount de um diretorio do proprio cenario sobre outro diretorio do
-    # proprio cenario, desfeito logo em seguida. E uma montagem de verdade (a
-    # sonda esta na syscall, entao nao ha como simular), e ao mesmo tempo nao
-    # altera nada que o host use: origem e destino pertencem ao cenario.
+    # Bind mount of a scenario folder over another scenario folder, undone
+    # right after. It is an actual mount (the probe is on the syscall, so it
+    # cannot be simulated), and at the same time it changes nothing the host
+    # uses: source and target belong to the scenario.
     mkdir -p "${TEMP_DIR}/mnt_origem" "${TEMP_DIR}/mnt_destino"
     echo "conteudo de teste" > "${TEMP_DIR}/mnt_origem/marcador.txt"
     cat << 'EOF' > "${TEMP_DIR}/probe_mount.sh"
 #!/bin/bash
-# Monta e desmonta em laco. O umount vem logo apos o mount de proposito: um
-# cenario interrompido no meio nao pode deixar montagem pendurada no host.
-BASE="/tmp/chaos_artifacts"
+# Mounts and unmounts in a loop. The umount comes right after the mount on
+# purpose: a scenario interrupted midway must not leave a dangling mount on
+# the host.
+BASE="${SI_CHAOS_DIR:?}"
 while true; do
     mount --bind "${BASE}/mnt_origem" "${BASE}/mnt_destino" 2>/dev/null
     sleep 1
@@ -1094,23 +1178,24 @@ EOF
     echo "      * probe_mount PID: $!"
 
     # ----------------------------------------------------------------------
-    # 3. pivot_root (C-023): a segunda metade da fuga de conteiner.
+    # 3. pivot_root (C-023): the second half of a container escape.
     # ----------------------------------------------------------------------
-    # Roda dentro de um namespace de montagem PROPRIO. Sem isso a troca de raiz
-    # valeria para o host inteiro, que e a diferenca entre um teste e um
-    # incidente. Dentro do namespace, a nova raiz e um tmpfs em memoria, e tudo
-    # desaparece quando o processo termina.
+    # Runs inside ITS OWN mount namespace. Without it the root switch would
+    # apply to the whole host, which is the difference between a test and an
+    # incident. Inside the namespace, the new root is an in-memory tmpfs, and
+    # everything vanishes when the process ends.
     cat << 'EOF' > "${TEMP_DIR}/probe_pivot_root.sh"
 #!/bin/bash
-# Este artefato dispara TRES sinais no mesmo processo, e isso e proposital:
-# pivot_root nao acontece sem unshare (NS_CHANGE) e sem mount (MOUNT_OP). A
-# sequencia inteira e o padrao de fuga de conteiner que se quer ver junto.
+# This artifact fires THREE signals in the same process, on purpose:
+# pivot_root does not happen without unshare (NS_CHANGE) and mount
+# (MOUNT_OP). The whole sequence is the container escape pattern meant to be
+# seen together.
 #
-# [F-277] O ponto de montagem nasce na pasta do proprio cenario e e removido a
-# cada volta. Ate a 1.4.1 ele vinha de "mktemp -d" DENTRO do namespace: o
-# diretorio era criado no /tmp real do host e so o tmpfs montado sobre ele
-# sumia com o namespace. Medido em 2026-10-10: 1742 diretorios vazios no /tmp
-# da .161, uns 50 por cenario de 300 s.
+# [F-277] The mount point is created in the scenario folder and removed at
+# every iteration. Up to 1.4.1 it came from "mktemp -d" INSIDE the namespace:
+# the folder was created in the host's own /tmp and only the tmpfs mounted on
+# it went away with the namespace. Measured on 2026-10-10: 1742 empty folders
+# in /tmp of .161, about 50 per 300 s scenario.
 BASE=$(cd "$(dirname "$0")" && pwd)
 while true; do
     NOVA=$(mktemp -d "${BASE}/pivot.XXXXXX") || exit 0
@@ -1130,15 +1215,15 @@ EOF
     echo "      * probe_pivot_root PID: $! (dispara tambem NS_CHANGE e MOUNT_OP)"
 
     # ----------------------------------------------------------------------
-    # 4. C-037 camada S1/S2: modulo de kernel carregado FORA do boot.
+    # 4. C-037 layer S1/S2: kernel module loaded OUTSIDE boot.
     # ----------------------------------------------------------------------
-    # Modulo REAL, in-tree e assinado pela distribuicao: o evento e verdadeiro
-    # (o kernel de fato carrega um modulo agora, muito depois do boot) e o
-    # kernel NAO fica tingido, porque taint so sobe com modulo fora da arvore
-    # ou sem assinatura. Removido na limpeza.
+    # An ACTUAL module, in-tree and signed by the distribution: the event is
+    # true (the kernel does load a module now, long after boot) and the
+    # kernel is NOT tainted, because taint only rises with an out-of-tree or
+    # unsigned module. Removed by the cleanup.
     #
-    # numdummies=0 evita que o modulo crie interface de rede nenhuma: o
-    # objetivo e o EVENTO da carga, nao um dispositivo novo no host medido.
+    # numdummies=0 keeps the module from creating any network interface: the
+    # goal is the load EVENT, not a new device on the measured host.
     LOTE2_KMOD=""
     for candidato in dummy nls_iso8859_1 crc32_generic; do
         if modinfo "$candidato" >/dev/null 2>&1; then
@@ -1158,17 +1243,17 @@ EOF
     fi
 
     # ----------------------------------------------------------------------
-    # 5. C-037 camada S3: rootkit de espaco de usuario (ld.so.preload).
+    # 5. C-037 layer S3: user space rootkit (ld.so.preload).
     # ----------------------------------------------------------------------
-    # Segue a correcao de 2026-08-07, que continua valendo: a biblioteca fica
-    # num caminho de SISTEMA (/usr/local/lib), nunca em /tmp. Assim o detector
-    # de persistencia e a camada S3 disparam sobre o ARQUIVO e sobre a
-    # PROCEDENCIA da biblioteca, sem que o detector de runtime passe a marcar
-    # todo processo do host como "biblioteca de local nao confiavel".
+    # Follows the fix of 2026-08-07, which still holds: the library sits in a
+    # SYSTEM path (/usr/local/lib), never in /tmp. So the persistence detector
+    # and layer S3 fire on the FILE and on the ORIGIN of the library, without
+    # the runtime detector marking every process of the host as "untrusted
+    # library location".
     #
-    # Sem gcc o artefato e PULADO e reportado, jamais substituido por um
-    # caminho inexistente: preload apontando para arquivo que nao existe faz o
-    # carregador reclamar em TODO processo do host, que e contaminar o alvo.
+    # Without gcc the artifact is SKIPPED and reported, never replaced by a
+    # nonexistent path: a preload pointing at a missing file makes the loader
+    # complain in EVERY process of the host, which contaminates the target.
     if command -v gcc >/dev/null 2>&1; then
         echo 'void __attribute__((constructor)) chaos_stub(void) { }' \
             > "${TEMP_DIR}/preload_stub.c"
@@ -1191,40 +1276,332 @@ else
 fi
 
 # --------------------------------------------------------------------------------------
-# MODULE 7.7: ROOTKIT DE KERNEL DE VERDADE (C-037, camada S5) -- OPCAO PROPRIA
+# MODULE 7.7: ACTUAL KERNEL ROOTKIT (C-037, layer S5), SEPARATE OPTION
 # --------------------------------------------------------------------------------------
-# NAO entra em --all, e exige --rootkit escrito a mao. Duas razoes, as duas
-# serias:
+# NOT part of --all, and requires --rootkit written by hand. Two reasons,
+# both serious:
 #
-#   1. O modulo TINGE o kernel (bits O e E) ate o proximo boot. Isso e
-#      irreversivel sem reiniciar, e passa a fazer a camada S4 do proprio
-#      coletor acusar o host pelo resto da sessao.
-#   2. Ele mexe na lista de modulos do kernel sem tomar module_mutex (que o
-#      kernel nao exporta). Numa VM ociosa o risco e remoto; num host com carga
-#      concorrente, uma corrida ali derruba o kernel.
+#   1. The module TAINTS the kernel (bits O and E) until the next boot. That
+#      cannot be undone without a reboot, and it makes layer S4 of the
+#      collector itself flag the host for the rest of the session.
+#   2. It changes the kernel module list without taking module_mutex (which
+#      the kernel does not export). On an idle VM the risk is remote; on a
+#      host with concurrent load, a race there crashes the kernel.
 #
-# O .ko precisa ter sido compilado A MAO antes (tools/rootkit_demo/, make). O
-# cenario nao compila nada aqui de proposito: carregar codigo no kernel de um
-# host tem que ser um ato deliberado de quem opera, nunca efeito colateral de
-# rodar um script de teste.
+# The .ko must have been built BY HAND first (tools/rootkit_demo/, make). The
+# scenario builds nothing here on purpose: loading code into the kernel of a
+# host must be a deliberate act of the operator, never a side effect of
+# running a test script.
 if [ "$ENABLE_ROOTKIT" = "true" ]; then
     log_msg "TYPE" "[ROOTKIT] C-037 camada S5: modulo que se esconde da lista"
-    RK_KO="$(dirname "$0")/rootkit_demo/sysinspector_demo_hide.ko"
-    if [ -f "$RK_KO" ]; then
+    # [REV-049] Where the module is looked for, in order: SI_ROOTKIT_KO (any
+    # path), the install folder /usr/share/sys-inspector/rootkit_demo/ and the
+    # source tree next to this script. The installed script lives in /usr/bin, and
+    # the folder next to it never exists there.
+    RK_NOME="sysinspector_demo_hide.ko"
+    RK_PASTA_INSTALADA="/usr/share/sys-inspector/rootkit_demo"
+    RK_KO=""
+    for RK_CANDIDATO in "${SI_ROOTKIT_KO:-}" "${RK_PASTA_INSTALADA}/${RK_NOME}" \
+                        "$(dirname "$0")/rootkit_demo/${RK_NOME}"; do
+        if [ -n "$RK_CANDIDATO" ] && [ -f "$RK_CANDIDATO" ]; then
+            RK_KO="$RK_CANDIDATO"
+            break
+        fi
+    done
+    if [ -n "$RK_KO" ]; then
         log_msg "WARN" "[ROOTKIT] o kernel ficara TINGIDO (O+E) ate o proximo boot"
-        if insmod "$RK_KO" hide_seconds=${DURATION} 2>/dev/null; then
+        # Module from an earlier run still present (F-368): try to remove it;
+        # if it is still hidden, the run uses the one already loaded, and says
+        # so, instead of logging an insmod error.
+        if [ -d /sys/module/sysinspector_demo_hide ]; then
+            rmmod sysinspector_demo_hide 2>/dev/null
+        fi
+        # Reappears 10 s before the end so the cleanup can remove it.
+        RK_HIDE=${DURATION}
+        [ "${DURATION}" -gt 20 ] 2>/dev/null && RK_HIDE=$((DURATION - 10))
+        if [ -d /sys/module/sysinspector_demo_hide ]; then
             touch "${TEMP_DIR}/rootkit_carregado"
-            echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${DURATION}s"
+            log_msg "TYPE" "[ROOTKIT] modulo da rodada anterior ainda carregado; reaproveitado"
+            echo "      * sysinspector_demo_hide carregado (rodada anterior) e ESCONDIDO"
+        elif insmod "$RK_KO" hide_seconds=${RK_HIDE} 2>/dev/null; then
+            touch "${TEMP_DIR}/rootkit_carregado"
+            echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${RK_HIDE}s"
             echo "      * confira: lsmod | grep sysinspector_demo_hide  (vazio)"
             echo "      *          ls -d /sys/module/sysinspector_demo_hide  (existe)"
         else
             log_msg "ERR" "[ROOTKIT] insmod falhou (Secure Boot? modulo ja carregado?)"
         fi
     else
-        log_msg "ERR" "[ROOTKIT] ${RK_KO} nao existe. Compile antes: cd tools/rootkit_demo && make"
+        log_msg "ERR" "[ROOTKIT] ${RK_NOME} nao encontrado. Compile-o a partir de tools/rootkit_demo do codigo-fonte (make) para o kernel deste host e copie para ${RK_PASTA_INSTALADA}/, ou informe o caminho em SI_ROOTKIT_KO"
     fi
 else
     log_msg "TYPE" "[ROOTKIT] SKIPPED (exige --rootkit explicito; nunca entra em --all)"
+fi
+
+# --------------------------------------------------------------------------------------
+# MODULE 7.8: SEVEN LOW-FREQUENCY PROBES (F-436, 2026-12-01)
+# --------------------------------------------------------------------------------------
+# One process per probe, as in MODULE 7.5. Each call is harmless:
+#   - execveat: copy of /bin/true in a memfd, executed by descriptor in a
+#     child (fileless execution, but of /bin/true itself);
+#   - process_vm_writev: writes into a buffer of ITS OWN process;
+#   - kexec_file_load(-1, -1, 0, NULL, 0): invalid descriptors, fails with
+#     EBADF before reading any kernel (the probe is at the call entry);
+#   - chmod 4755 on a text file of the scenario, deleted at the end;
+#   - io_uring_setup(4, params) and userfaultfd(O_CLOEXEC): the descriptor is
+#     closed.
+# Syscall numbers per architecture (x86_64 and aarch64); on another, the
+# module says it skipped.
+if [ "$ENABLE_SONDAS_NOVAS" = "true" ]; then
+    log_msg "TYPE" "[F-436] Sete sondas de baixa frequencia"
+    cat << 'EOF' > "${TEMP_DIR}/f436_lib.py"
+import ctypes
+import os
+import platform
+import time
+
+libc = ctypes.CDLL(None, use_errno=True)
+NUMEROS = {
+    "x86_64": {"memfd_create": 319, "execveat": 322, "process_vm_writev": 311,
+               "kexec_file_load": 320, "io_uring_setup": 425, "userfaultfd": 323},
+    "aarch64": {"memfd_create": 279, "execveat": 281, "process_vm_writev": 271,
+                "kexec_file_load": 294, "io_uring_setup": 425, "userfaultfd": 282},
+}.get(platform.machine())
+
+
+def loop(segundos, funcao):
+    while True:
+        try:
+            funcao()
+        except Exception:
+            pass
+        time.sleep(segundos)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_execveat.py"
+import ctypes
+import os
+import sys
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
+from f436_lib import libc, loop, NUMEROS
+
+
+def toca():
+    fd = libc.syscall(NUMEROS["memfd_create"], b"si_chaos_execveat", 0)
+    with open("/bin/true", "rb") as origem:
+        os.write(fd, origem.read())
+    pid = os.fork()
+    if pid == 0:
+        argv = (ctypes.c_char_p * 2)(b"si_chaos_execveat", None)
+        envp = (ctypes.c_char_p * 1)(None)
+        libc.syscall(NUMEROS["execveat"], fd, b"", argv, envp, 0x1000)
+        os._exit(0)
+    os.waitpid(pid, 0)
+    os.close(fd)
+
+
+loop(5, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_vm_writev.py"
+import ctypes
+import os
+import sys
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
+from f436_lib import libc, loop
+
+
+class Iovec(ctypes.Structure):
+    _fields_ = [("base", ctypes.c_void_p), ("len", ctypes.c_size_t)]
+
+
+origem = ctypes.create_string_buffer(b"si_chaos", 16)
+destino = ctypes.create_string_buffer(16)
+
+
+def toca():
+    local = Iovec(ctypes.cast(origem, ctypes.c_void_p), 8)
+    remoto = Iovec(ctypes.cast(destino, ctypes.c_void_p), 8)
+    libc.process_vm_writev(os.getpid(), ctypes.byref(local), 1,
+                           ctypes.byref(remoto), 1, 0)
+
+
+loop(5, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_kexec_file.py"
+import os
+import ctypes
+import sys
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
+from f436_lib import libc, loop, NUMEROS
+
+
+def toca():
+    libc.syscall(NUMEROS["kexec_file_load"], -1, -1, ctypes.c_ulong(0), None,
+                 ctypes.c_ulong(0))
+
+
+loop(6, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_setuid.py"
+import os
+import sys
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
+from f436_lib import loop
+
+ALVO = os.path.join(os.environ["SI_CHAOS_DIR"], "si_chaos_setuid.txt")
+
+
+def toca():
+    with open(ALVO, "w") as arq:
+        arq.write("arquivo de texto do cenario; nao e executavel\n")
+    os.chmod(ALVO, 0o4644)
+    os.chmod(ALVO, 0o644)
+
+
+loop(5, toca)
+EOF
+    cat << 'EOF' > "${TEMP_DIR}/probe_f436_uring_uffd.py"
+import ctypes
+import os
+import sys
+sys.path.insert(0, os.environ["SI_CHAOS_DIR"])
+from f436_lib import libc, loop, NUMEROS
+
+def toca():
+    # A new buffer at every call: the kernel fills the previous one, and a
+    # second call with it would fail with EINVAL (AUD-127).
+    params = ctypes.create_string_buffer(120)
+    for fd in (libc.syscall(NUMEROS["io_uring_setup"], 4, params),
+               libc.syscall(NUMEROS["userfaultfd"], os.O_CLOEXEC)):
+        if fd >= 0:
+            os.close(fd)
+
+
+loop(5, toca)
+EOF
+    if python3 -c "import sys; sys.path.insert(0, '${TEMP_DIR}'); import f436_lib; sys.exit(0 if f436_lib.NUMEROS else 1)"; then
+        for f in probe_f436_execveat probe_f436_vm_writev probe_f436_kexec_file \
+                 probe_f436_setuid probe_f436_uring_uffd; do
+            python3 "${TEMP_DIR}/${f}.py" &
+            echo "      * ${f} PID: $!"
+        done
+    else
+        log_msg "WARN" "[F-436] Arquitetura sem tabela de chamadas; modulo pulado"
+    fi
+else
+    log_msg "TYPE" "[F-436] SKIPPED"
+fi
+
+# --------------------------------------------------------------------------------------
+# MODULE 7.9: ATOMIC RED TEAM CATALOG TECHNIQUES (F-279, F-071, D-036)
+# --------------------------------------------------------------------------------------
+# Our own code; no Atomic YAML is executed. Criterion for each test: local
+# host only, undone by the cleanup, reaching no third party and touching no
+# host defense. One process per technique, with the technique name in the
+# command, so the check (detection_check.py) finds the artifact and verifies
+# the expected signal and finding. A technique without a detector in the tool
+# shows as a measured gap, which is the goal (F-070).
+if [ "$ENABLE_ATOMIC" = "true" ]; then
+    log_msg "TYPE" "[ATOMIC] Tecnicas do catalogo Atomic Red Team (codigo proprio)"
+    mkdir -p "${TEMP_DIR}/home/.ssh"
+
+    # T1059.004: reverse shell to a listener of this script, on 127.0.0.1.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1059_004_shell_reverso.py"
+import socket
+import subprocess
+import time
+
+ouvinte = socket.socket()
+ouvinte.bind(("127.0.0.1", 0))
+ouvinte.listen(1)
+cliente = socket.create_connection(ouvinte.getsockname())
+lado, _ = ouvinte.accept()
+shell = subprocess.Popen(["/bin/sh", "-s"], stdin=cliente.fileno(), stdout=cliente.fileno(),
+                         stderr=subprocess.DEVNULL)
+while shell.poll() is None:
+    lado.sendall(b"sleep 5\n")
+    time.sleep(5)
+EOF
+
+    # T1548.001: setuid bit on a copy of /bin/true inside the scenario folder.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1548_001_setuid.py"
+import os
+import shutil
+import time
+
+ALVO = os.path.join(os.environ["SI_CHAOS_DIR"], "atomic_true_copia")
+while True:
+    shutil.copy("/bin/true", ALVO)
+    os.chmod(ALVO, 0o4644)
+    time.sleep(1)
+    os.unlink(ALVO)
+    time.sleep(4)
+EOF
+
+    # T1070.003: fake shell history, truncated.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1070_003_historico.py"
+import os
+import time
+
+HIST = os.path.join(os.environ["SI_CHAOS_DIR"], "home/.bash_history")
+while True:
+    with open(HIST, "w") as arq:
+        arq.write("ls\nid\n")
+    os.truncate(HIST, 0)
+    time.sleep(5)
+EOF
+
+    # T1070.006: date of a scenario file changed to 2020.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1070_006_data.py"
+import os
+import time
+
+ALVO = os.path.join(os.environ["SI_CHAOS_DIR"], "home/plantado.txt")
+while True:
+    with open(ALVO, "w") as arq:
+        arq.write("arquivo do cenario\n")
+    os.utime(ALVO, (1577836800, 1577836800))
+    time.sleep(5)
+EOF
+
+    # T1140: base64 text decoded and handed to the shell (the command is an echo).
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1140_decodifica.py"
+import subprocess
+import time
+
+while True:
+    subprocess.call("echo ZWNobyBzaV9jaGFvc19kZWNvZGlmaWNhZG8gPiAvZGV2L251bGwK | base64 -d | sh",
+                    shell=True)
+    time.sleep(5)
+EOF
+
+    # T1552.004: FAKE private key, created by the scenario, read by another program.
+    cat << 'EOF' > "${TEMP_DIR}/atomic_t1552_004_chave.py"
+import os
+import time
+
+CHAVE = os.path.join(os.environ["SI_CHAOS_DIR"], "home/.ssh/id_rsa")
+with open(CHAVE, "w") as arq:
+    arq.write("-----BEGIN OPENSSH PRIVATE KEY-----\nchave falsa do cenario\n"
+              "-----END OPENSSH PRIVATE KEY-----\n")
+while True:
+    with open(CHAVE) as arq:
+        arq.read()
+    time.sleep(5)
+EOF
+
+    for f in atomic_t1059_004_shell_reverso atomic_t1548_001_setuid \
+             atomic_t1070_003_historico atomic_t1070_006_data atomic_t1140_decodifica \
+             atomic_t1552_004_chave; do
+        python3 "${TEMP_DIR}/${f}.py" &
+        echo "      * ${f} PID: $!"
+    done
+
+    # T1036.003: system utility copied under another name and executed.
+    cp /bin/sleep "${TEMP_DIR}/si_chaos_renomeado"
+    "${TEMP_DIR}/si_chaos_renomeado" 3600 &
+    echo "      * si_chaos_renomeado PID: $!"
+else
+    log_msg "TYPE" "[ATOMIC] SKIPPED"
 fi
 
 # --------------------------------------------------------------------------------------

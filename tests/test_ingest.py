@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_ingest.py
-# DESCRIPTION: Testa a fila de ingestao do servidor.
+# DESCRIPTION: Tests the server ingestion queue.
 #
-#              MECANISMO UNICO: uma captura vinda da rede e uma produzida na
-#              propria maquina seguem o mesmo caminho, entram na fila e sao
-#              drenadas pelo mesmo processador. Server e live compartilham a
-#              regra de enfileiramento, de prioridade e de deduplicacao.
+# SINGLE MECHANISM: a capture coming from the network and one produced on the machine itself follow the same path, enter
+# the queue and are drained by the same processor. Server and live share the queueing, priority and deduplication rule.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -38,7 +36,7 @@ def _payload(digest="d1", critical=0):
 # Entrada
 # ------------------------------------------------------------------------------
 def test_capture_is_accepted(env):
-    """Uma captura entregue entra na fila."""
+    """A delivered capture enters the queue."""
     queue, _ = env
     assert queue.enqueue("agent-a", _payload()) == "received"
     assert queue.stats()["pending"] == 1
@@ -46,8 +44,7 @@ def test_capture_is_accepted(env):
 
 def test_resent_capture_is_not_duplicated(env):
     """
-    Reenvio apos um reconhecimento perdido nao pode virar duas evidencias. A
-    identidade e o digest da custodia.
+    A resend after a lost acknowledgment must not become two pieces of evidence. The identity is the custody digest.
     """
     queue, _ = env
     assert queue.enqueue("agent-a", _payload("mesmo")) == "received"
@@ -56,15 +53,14 @@ def test_resent_capture_is_not_duplicated(env):
 
 
 def test_captures_without_digest_still_enter(env):
-    """Captura sem custodia (agente antigo) e aceita em vez de recusada."""
+    """A capture without custody (old agent) is accepted instead of refused."""
     queue, _ = env
     assert queue.enqueue("a", {"bundle": {}}) == "received"
 
 
 def test_local_and_remote_share_the_queue(env):
     """
-    O mecanismo e o mesmo para a coleta local e para o agente remoto: as duas
-    origens convivem na mesma fila.
+    The mechanism is the same for local collection and for the remote agent: both origins coexist in the same queue.
     """
     queue, _ = env
     queue.enqueue("local", _payload("d-local"), origin="local")
@@ -77,15 +73,15 @@ def test_local_and_remote_share_the_queue(env):
 # Prioridade
 # ------------------------------------------------------------------------------
 def test_default_priority(env):
-    """Sem configuracao, todo agente entra na prioridade padrao."""
+    """Without configuration, every agent enters with the default priority."""
     queue, _ = env
     assert queue.get_priority("novo") == PRIORITY_DEFAULT
 
 
 def test_priority_changes_the_order(env):
     """
-    Caso pratico: o host sob investigacao passa na frente sem que a coleta da
-    frota precise parar.
+    Practical case: the host under investigation jumps the queue without collection from the other hosts having to
+    stop.
     """
     queue, _ = env
     queue.enqueue("comum", _payload("d1"))
@@ -96,8 +92,9 @@ def test_priority_changes_the_order(env):
 
 def test_priority_change_reorders_what_is_already_waiting(env):
     """
-    Mudar a prioridade precisa valer para o que JA esta na fila; do contrario
-    promover um agente so afetaria as proximas capturas.
+    Changing the priority must apply to what is ALREADY in the queue; otherwise promoting an agent would only affect
+    the next
+    captures.
     """
     queue, _ = env
     queue.enqueue("comum", _payload("d1"))
@@ -107,10 +104,10 @@ def test_priority_change_reorders_what_is_already_waiting(env):
 
 
 # ------------------------------------------------------------------------------
-# Concessao de vaga
+# Slot grant
 # ------------------------------------------------------------------------------
 def test_server_grants_slots(env):
-    """O servidor responde quantas capturas aceita."""
+    """The server answers how many captures it accepts."""
     queue, _ = env
     answer = queue.grant_slots("a", pending=5)
     assert answer["granted"] is True
@@ -118,15 +115,14 @@ def test_server_grants_slots(env):
 
 
 def test_slots_never_exceed_what_the_agent_has(env):
-    """Nao adianta conceder mais vagas do que o agente tem para enviar."""
+    """There is no point granting more slots than the agent has to send."""
     queue, _ = env
     assert queue.grant_slots("a", pending=2)["slots"] <= 2
 
 
 def test_server_asks_to_wait_when_overloaded(env):
     """
-    Com a fila muito cheia o servidor pede espera, em vez de aceitar sem limite
-    e acumular ate cair.
+    With the queue very full the server asks to wait, instead of accepting without limit and piling up until it falls.
     """
     queue, _ = env
     for i in range(queue.max_slots * 20 + 1):
@@ -140,7 +136,7 @@ def test_server_asks_to_wait_when_overloaded(env):
 # Processamento
 # ------------------------------------------------------------------------------
 def test_queue_is_drained_into_storage(env):
-    """A captura sai da fila e vira evidencia guardada."""
+    """The capture leaves the queue and becomes stored evidence."""
     queue, db = env
     queue.enqueue("agent-a", _payload(critical=2))
     assert process_batch(queue, db) == 1
@@ -149,10 +145,7 @@ def test_queue_is_drained_into_storage(env):
 
 
 def test_processed_capture_feeds_the_fleet_view(env):
-    """
-    Depois de processada, a captura alimenta a triagem da frota com as
-    contagens que vieram do agente.
-    """
+    """After processing, the capture feeds the triage of the hosts with the counts that came from the agent."""
     queue, db = env
     queue.enqueue("agent-a", _payload(critical=3))
     process_batch(queue, db)
@@ -162,7 +155,7 @@ def test_processed_capture_feeds_the_fleet_view(env):
 
 
 def test_custody_survives_the_transport(env):
-    """O digest chega ao servidor, permitindo verificar a cadeia do agente."""
+    """The digest reaches the server, allowing the agent chain to be verified."""
     queue, db = env
     queue.enqueue("agent-a", _payload("digest-do-agente"))
     process_batch(queue, db)
@@ -170,13 +163,13 @@ def test_custody_survives_the_transport(env):
 
 
 def test_empty_queue_processes_nothing(env):
-    """Fila vazia nao gera trabalho nem erro."""
+    """An empty queue generates neither work nor error."""
     queue, db = env
     assert process_batch(queue, db) == 0
 
 
 def test_stats_report_pending_per_agent(env):
-    """O painel de fila precisa saber quem esta esperando e quanto."""
+    """The queue panel needs to know who is waiting and how much."""
     queue, _ = env
     queue.enqueue("a", _payload("d1"))
     queue.enqueue("a", _payload("d2"))

@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_memory_forensics.py
-# DESCRIPTION: O que a memoria do processo denuncia.
+# DESCRIPTION: What the process memory reveals.
 #
-#              A arvore responde "o que esta rodando". A pericia precisa de
-#              outra resposta: "esse processo ainda e o que dizia ser?". Um
-#              atacante que ja executou nao precisa de processo novo: injeta em
-#              um legitimo, troca o binario no disco, ou executa de memoria sem
-#              tocar em arquivo. Nos tres casos a lista de processos continua
-#              parecendo normal.
+# The tree answers "what is running". Forensics needs another answer: "is this process still what it claimed to be?". An
+# attacker who has already run code does not need a new process: they inject into a legitimate one, swap the binary on
+# disk, or run from memory without touching a file. In all three cases the process list keeps looking normal.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -20,7 +17,7 @@ from src.core.findings import SEV_HIGH, SEV_LOW
 
 
 def _mapa(entradas):
-    """entradas: lista de (perms, inode, caminho)."""
+    """entries: list of (perms, inode, path)."""
     linhas = []
     base = 0x400000
     for i, (perms, inode, caminho) in enumerate(entradas):
@@ -39,12 +36,13 @@ def proc_falso(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# 1. MEMORIA GRAVAVEL E EXECUTAVEL
+# 1. WRITABLE AND EXECUTABLE MEMORY
 # ------------------------------------------------------------------------------
 def test_writable_and_executable_region_is_found(proc_falso):
     """
-    Um binario compilado nao precisa disso: codigo fica em regiao so de leitura.
-    W+X e a assinatura de codigo escrito e executado em tempo de execucao.
+    A compiled binary does not need this: code stays in a read-only region. W+X is the signature of code written and
+    run at
+    runtime.
     """
     (proc_falso / "42" / "maps").write_text(
         _mapa([("r-xp", 100, "/usr/bin/app"), ("rwxp", 0, "")]))
@@ -61,8 +59,9 @@ def test_normal_regions_raise_nothing(proc_falso):
 
 def test_an_interpreter_is_explained_not_accused(proc_falso):
     """
-    JIT de Java, Python e navegadores usa W+X legitimamente. Acusar todos
-    encheria o laudo de ruido e treinaria o analista a ignorar o sinal.
+    Java, Python and browser JIT uses W+X legitimately. Flagging them all would fill the report with noise and train
+    the
+    analyst to ignore the signal.
     """
     (proc_falso / "42" / "maps").write_text(_mapa([("rwxp", 0, "")]))
     achados = mf.collect_memory_forensics({42: {"cmd": "/usr/bin/java -jar x"}})
@@ -81,8 +80,9 @@ def test_an_unexplained_wx_region_is_serious(proc_falso):
 
 def test_it_says_to_capture_memory_before_acting(proc_falso):
     """
-    Encerrar o processo apaga exatamente o conteudo que provaria a injecao. A
-    recomendacao existe para a primeira reacao nao destruir a evidencia.
+    Ending the process erases exactly the content that would prove the injection. The recommendation exists so the
+    first
+    reaction does not destroy the evidence.
     """
     (proc_falso / "42" / "maps").write_text(_mapa([("rwxp", 0, "")]))
     achados = mf.collect_memory_forensics({42: {"cmd": "/usr/sbin/sshd"}})
@@ -95,9 +95,9 @@ def test_it_says_to_capture_memory_before_acting(proc_falso):
 # ------------------------------------------------------------------------------
 def test_a_replaced_binary_is_detected(proc_falso, tmp_path, monkeypatch):
     """
-    O caminho aponta hoje para OUTRO arquivo: o binario foi trocado com o
-    processo ainda rodando. Uma verificacao feita so no disco nao perceberia,
-    porque o disco ja mostra o arquivo novo, coerente consigo mesmo.
+    The path now points to ANOTHER file: the binary was swapped with the process still running. A check done only on
+    disk
+    would not notice, because the disk already shows the new file, consistent with itself.
     """
     binario = tmp_path / "app"
     binario.write_text("novo")
@@ -124,7 +124,7 @@ def test_an_untouched_binary_is_not_flagged(proc_falso, tmp_path, monkeypatch):
 
 
 def test_a_deleted_executable_is_reported_as_such(proc_falso, monkeypatch):
-    """Apagado e trocado sao coisas diferentes e nao podem se confundir."""
+    """Deleted and swapped are different things and must not be confused."""
     (proc_falso / "42" / "maps").write_text(_mapa([("r-xp", 1, "/tmp/x")]))
     monkeypatch.setattr(mf.os, "readlink", lambda p: "/tmp/x (deleted)")
 
@@ -134,13 +134,10 @@ def test_a_deleted_executable_is_reported_as_such(proc_falso, monkeypatch):
 
 
 # ------------------------------------------------------------------------------
-# 3. BIBLIOTECA DE FORA DO SISTEMA
+# 3. LIBRARY FROM OUTSIDE THE SYSTEM
 # ------------------------------------------------------------------------------
 def test_a_world_writable_library_is_flagged(proc_falso, tmp_path):
-    """
-    Quem pode escrever nesse arquivo executa codigo dentro do processo, com os
-    privilegios dele.
-    """
+    """Whoever can write to that file runs code inside the process, with its privileges."""
     import os as _os
     lib = tmp_path / "mal.so"
     lib.write_text("x")
@@ -153,7 +150,7 @@ def test_a_world_writable_library_is_flagged(proc_falso, tmp_path):
 
 
 def test_system_libraries_are_not_noise(proc_falso):
-    """Listar toda libc do sistema tornaria o achado inutil."""
+    """Listing every system libc would make the finding useless."""
     (proc_falso / "42" / "maps").write_text(
         _mapa([("r-xp", 5, "/usr/lib64/libc.so.6"),
                ("r-xp", 6, "/lib64/ld-linux-x86-64.so.2")]))
@@ -163,8 +160,8 @@ def test_system_libraries_are_not_noise(proc_falso):
 
 def test_a_safe_foreign_library_does_not_become_a_finding(proc_falso, tmp_path):
     """
-    Software instalado em diretorio proprio e comum. So vira achado o que
-    qualquer um pode escrever, ou o que ja nao existe.
+    Software installed in its own directory is common. Only what anyone can write, or what no longer exists, becomes a
+    finding.
     """
     import os as _os
     lib = tmp_path / "ok.so"
@@ -181,7 +178,7 @@ def test_a_safe_foreign_library_does_not_become_a_finding(proc_falso, tmp_path):
 # ROBUSTEZ
 # ------------------------------------------------------------------------------
 def test_a_process_that_ended_does_not_break_the_capture(proc_falso):
-    """Ler um processo que acabou de morrer e comum e nao prova nada."""
+    """Reading a process that just died is common and proves nothing."""
     assert mf.find_wx_regions(999) == []
     assert mf.check_executable_backing(999) is None
     assert mf.collect_memory_forensics({999: {"cmd": "x"}}) == []
@@ -194,13 +191,13 @@ def test_a_malformed_maps_file_is_ignored(proc_falso):
 
 def test_nothing_is_presented_as_proof(proc_falso):
     """
-    Isto produz indicio, nao prova. Prova exige captura de memoria com
-    ferramenta dedicada, e o modulo diz isso em vez de sugerir garantia que o
-    metodo nao da.
+    This produces an indication, not proof. Proof requires a memory capture with a dedicated tool, and the module says
+    so
+    instead of suggesting a guarantee the method does not give.
     """
     import io
     import os
     fonte = io.open(os.path.join("src", "collectors", "memory_forensics.py"),
                     encoding="utf-8").read()
     assert "LIMITS:" in fonte
-    assert "nao e prova" in fonte or "nao ha prova" in fonte or "INDICIO" in fonte
+    assert "is proof of compromise" in fonte and "INDICATION" in fonte

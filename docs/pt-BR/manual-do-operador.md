@@ -2,8 +2,6 @@
 
 **Language / Idioma:** [English](../en/operator-manual.md) | Português
 
-> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
-
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 12: Manual do Operador e Playbooks de Cenários de Ataque |
@@ -47,7 +45,7 @@ Uma rotina diária enxuta segue cinco passos em ordem:
 
 1. Abrir a tela **Hosts** (`/`) para verificar agentes ativos, desvios de versão, alertas de severidade `Medium` ou superior e status da fila.
 2. Consultar a **Linha do Tempo** (`/timeline`) filtrando a janela das últimas 24 horas para enxergar eventos correlacionados entre máquinas.
-3. Inspecionar cada host com alerta abrindo o **Relatório Técnico** (`/report/<uuid>`) nas abas **Achados**, **Processos**, **Vulnerabilidades** e **Coleta e Custódia**.
+3. Inspecionar cada host com alerta abrindo o **Relatório Técnico** (`/agent/<uuid>`) nas abas **Achados**, **Processos**, **Vulnerabilidades** e **Coleta e Custódia**.
 4. Usar o **Relatório Executivo** (`/executivo/<uuid>`) ou o catálogo **Relatórios** (`/relatorios`) para comunicar prioridades à gestão e aos times de sistema.
 5. Conferir **Custódia** (`/custodia/<uuid>`), **Saúde** (`/saude`) e **Retenção** (`/retencao`) antes de encerrar o turno ou arquivar evidências de um incidente.
 
@@ -55,7 +53,7 @@ Uma rotina diária enxuta segue cinco passos em ordem:
 
 ## 2. Guia visual das telas do painel (v2.0.0)
 
-Cada subseção abaixo descreve a finalidade da tela, os elementos clicáveis e o que conferir primeiro. Os marcadores `[CAPTURA PENDENTE v2.0.0: op_NN_...]` reservam o ponto exato para inserção dos recortes definitivos da `v2.0.0`.
+Cada subseção abaixo descreve a finalidade da tela, os elementos clicáveis e o que conferir primeiro, acompanhada das capturas definitivas da `v2.0.0` (`1280x800`, dados de laboratório).
 
 ### 2.1 Acesso, troca de idioma e barra superior
 
@@ -63,73 +61,99 @@ O painel exige autenticação em todos os endereços (inclusive `127.0.0.1`). Na
 
 > **Certificado HTTPS e HSTS:** como o servidor envia `Strict-Transport-Security` (HSTS), o navegador bloqueia o acesso sem opção de contorno se o certificado (ou a CA interna) não estiver na loja de confiança do sistema operacional. O passo a passo para importar o certificado no Windows, Linux e macOS, emitir certificados por CA própria ou PKI corporativa e redistribuir `daemon.ca_cert` após uma rotação no modo autoassinado está em [Manual de Instalação e Configuração, Seção 4.1](manual-instalacao-configuracao.md#41-certificado-tls-do-servidor).
 
-> `[CAPTURA PENDENTE v2.0.0: op_01_login_e_barra_superior.png]`
+![Tela de login v2.0.0](../Capturas/v2.0.0/pt-BR/00_login_cartao.png)
 
 ### 2.2 Tela Hosts (`/`)
 
 A tela inicial consolida todos os agentes cadastrados em uma tabela ordenável por qualquer coluna. O operador acompanha status de conectividade (ícone verde/vermelho), distribuição Linux do agente, endereço IP, FQDN, tempo ligado do host e do agente, próxima captura agendada, último alerta (`Medium` ou superior) e coluna de ações rápidas (disparar captura sob demanda, abrir histórico, abrir relatório técnico, abrir executivo ou executar cenário de teste em ambiente descartável).
 
-> `[CAPTURA PENDENTE v2.0.0: op_02_tela_hosts.png]`
+![Tela Hosts v2.0.0 (13 agentes ativos)](../Capturas/v2.0.0/pt-BR/01_hosts_todos_ativos.png)
 
-### 2.3 Linha do Tempo (`/timeline`) e Capturas / Coletas (`/captures/<uuid>`)
+![Tela Hosts v2.0.0 (agentes parados e alerta de contato)](../Capturas/v2.0.0/pt-BR/01_hosts.png)
+
+### 2.3 Linha do Tempo (`/timeline`) e Capturas / Coletas (`/calendario?agent=<uuid>`)
 
 Os dois calendários compartilham escala de cores e faixa horária de 24 horas dentro de cada dia. A **Linha do Tempo** cruza achados e eventos de todos os hosts em ordem cronológica, corrigindo desvios de relógio medidos via `chronyc` (`clock_offset`) e exibindo aviso explícito quando o relógio de um host não pôde ser medido. A tela **Capturas / Coletas** detalha o histórico individual de um host, agrupando capturas ociosas idênticas e distinguindo capturas completas, ociosas e rodadas de cenário de teste.
 
-> `[CAPTURA PENDENTE v2.0.0: op_03_linha_do_tempo_e_calendario.png]`
+![Linha do Tempo v2.0.0](../Capturas/v2.0.0/pt-BR/02_timeline.png)
 
-### 2.4 Fila (`/queue`), Comandos (`/commands`) e Capacidades (`/capabilities/<uuid>`)
+![Calendário de Capturas e Coletas v2.0.0](../Capturas/v2.0.0/pt-BR/03_calendario.png)
+
+### 2.4 Fila (`/queue`), Comandos (`/log`) e Capacidades (`/capabilities`)
 
 A fila mostra a ingestão priorizada no servidor e eventuais descartes por pressão de carga. A tela **Comandos** registra toda ação enviada aos agentes em fila fechada e auditável (`enqueued`, `on agent`, `done` ou `failed`), com cronômetro ao vivo. A tela **Capacidades** informa o motor eBPF ativo no host (`CO-RE` ou `BCC`), versão do kernel, presença de `/sys/kernel/btf/vmlinux`, versão da `libbpf` e coletores habilitados, permitindo distinguir imediatamente "nada encontrado" de "não medido por falta de recurso no host".
 
-> `[CAPTURA PENDENTE v2.0.0: op_04_fila_comandos_capacidades.png]`
+![Fila de ingestão v2.0.0](../Capturas/v2.0.0/pt-BR/04_fila.png)
 
-### 2.5 Relatório Técnico (`/report/<uuid>`): aba Achados e acoplamento ATT&CK / D3FEND
+![Registro de comandos v2.0.0](../Capturas/v2.0.0/pt-BR/05_comandos.png)
+
+![Capacidades dos agentes v2.0.0](../Capturas/v2.0.0/pt-BR/06_capabilities.png)
+
+### 2.5 Relatório Técnico (`/agent/<uuid>`): aba Achados e acoplamento ATT&CK / D3FEND
 
 A aba **Achados** reúne todos os desvios detectados na captura, ordenados por severidade (`Critical`, `High`, `Medium`, `Low`, `Info`), exibindo fonte do achado, nível de confiança (`confirmed`, `probable` ou `heuristic`), nível de custódia, bloco **Encaminhamento para análise** e salto direto para o processo correspondente na árvore. Ao clicar em uma técnica **MITRE ATT&CK**, o painel filtra os achados ligados a ela e mostra as contramedidas **MITRE D3FEND** (`Detectar (Detect)`, `Isolar (Isolate)`, `Endurecer (Harden)`, `Remover (Evict)`) junto aos controles de NIST SP 800-53, CIS, ISO 27001, PCI DSS, LGPD e GDPR.
 
-> `[CAPTURA PENDENTE v2.0.0: op_05_relatorio_aba_achados.png]`
+![Relatório técnico: aba Achados v2.0.0](../Capturas/v2.0.0/pt-BR/07_relatorio_achados.png)
+
+![Relatório técnico: aba MITRE ATT&CK v2.0.0](../Capturas/v2.0.0/pt-BR/12_relatorio_attack.png)
 
 ### 2.6 Relatório Técnico: aba Árvore de Processos
 
 A árvore hierárquica de processos exibe PID, PPID, usuário efetivo, origem SSH ou `sudo`, executável, argumentos, uso de memória (`RSS` vs `VSZ`), atividade de rede/disco e selos de risco propagados dos processos filhos até a raiz. Campos sem valor mostram explicitamente o estado (`nada encontrado` ou `não coletado`), nunca um traço solto.
 
-> `[CAPTURA PENDENTE v2.0.0: op_06_relatorio_arvore_processos.png]`
+![Relatório técnico: aba Árvore de Processos v2.0.0](../Capturas/v2.0.0/pt-BR/08_relatorio_processos.png)
 
 ### 2.7 Relatório Técnico: abas Vulnerabilidades, Pacotes e SBOM
 
 A aba **Vulnerabilidades** cruza o inventário de pacotes do host com bases **OVAL** multi-distribuição, **CISA KEV**, **EPSS** e **SSVC aproximado**, separando pacotes apenas instalados em disco de bibliotecas e binários efetivamente carregados em memória (`em_uso`) ou expostos em portas de escuta. A página **Pacotes** (`/pacotes/<uuid>`) permite navegar por todo o inventário e baixar o SBOM em **CycloneDX 1.5** ou **SPDX 2.3**.
 
-> `[CAPTURA PENDENTE v2.0.0: op_07_relatorio_vulnerabilidades_sbom.png]`
+![Relatório técnico: aba Vulnerabilidades v2.0.0](../Capturas/v2.0.0/pt-BR/09_relatorio_vulnerabilidades.png)
+
+![Pacotes e SBOM v2.0.0](../Capturas/v2.0.0/pt-BR/16_pacotes_sbom.png)
 
 ### 2.8 Relatório Técnico: aba Coleta e Custódia e tela `/custodia/<uuid>`
 
 Exibe o resumo da captura frente a **RFC 3227**, **ISO/IEC 27037** e **NIST SP 800-86**: `boot_id`, `machine_id`, digest canônico `SHA-256`, encadeamento `previous_digest`, estado da assinatura `rsa-pss-sha256` verificada no servidor contra `agent_signing_keys`, impressão digital da chave do agente e status do carimbo de tempo externo **RFC 3161** (`desligado`, `carimbado` ou `recusado`). A tela dedicada `/custodia/<uuid>` permite auditar a série inteira e emitir a certidão de custódia ou exportação **CASE/UCO**.
 
-> `[CAPTURA PENDENTE v2.0.0: op_08_custodia_assinatura_tsa.png]`
+![Relatório técnico: aba Coleta e Custódia v2.0.0](../Capturas/v2.0.0/pt-BR/10_relatorio_custodia.png)
+
+![Cadeia de Custódia do host v2.0.0](../Capturas/v2.0.0/pt-BR/17_custodia_host.png)
 
 ### 2.9 Relatório Executivo (`/executivo/<uuid>`) e Comparação (`/diff/<uuid>`)
 
 O **Relatório Executivo** resume a situação do host em linguagem direta para gestão, destacando apenas os achados que exigem ação, o que cada ação pode destruir de evidência volátil, se o host pede aquisição externa de memória e o estado da integridade da captura, com layout pronto para impressão em fundo branco. A tela **Comparação** confronta duas capturas do mesmo host, destacando processos que apareceram, sumiram ou mudaram de hash e achados ganhos ou encerrados.
 
-> `[CAPTURA PENDENTE v2.0.0: op_09_executivo_e_comparacao.png]`
+![Relatório Executivo v2.0.0](../Capturas/v2.0.0/pt-BR/13_executivo.png)
+
+![Comparação de capturas v2.0.0](../Capturas/v2.0.0/35_host_diff_opensuse.png)
 
 ### 2.10 Catálogo de 28 Relatórios (`/relatorios`) e Visão em 3 Camadas
 
 O portal `/relatorios` centraliza os 28 geradores multi-host e por host (`src/reports/catalogo.py`) com filtros por etiqueta, host e janela temporal, e saída em **HTML**, **CSV** ou **JSON** (também acessível via CLI `--report`). A **Visão em 3 Camadas** liga na mesma página o fato técnico observado no host, a resposta sugerida (D3FEND) e os controles de governança impactados.
 
-> `[CAPTURA PENDENTE v2.0.0: op_10_portal_28_relatorios.png]`
+![Portal de 28 Relatórios v2.0.0](../Capturas/v2.0.0/pt-BR/14_relatorios_portal.png)
+
+![Visão em 3 Camadas v2.0.0](../Capturas/v2.0.0/pt-BR/15_visao_tres_camadas.png)
 
 ### 2.11 Conformidade OpenSCAP (`/conformidade/<uuid>`) e Fontes (`/fontes`)
 
 A tela **Conformidade** dispara avaliações `oscap` (ARF) sob demanda, registra a deriva entre rodadas e oferece scripts de remediação gerados pelo conteúdo SCAP da distribuição. A tela **Fontes** lista todas as bases externas carregadas no servidor (OVAL por produto, EPSS, KEV e catálogos de controles) com data, origem e hash `SHA-256`.
 
-> `[CAPTURA PENDENTE v2.0.0: op_11_conformidade_openscap_e_fontes.png]`
+![Conformidade OpenSCAP v2.0.0](../Capturas/v2.0.0/pt-BR/18_conformidade_geral.png)
+
+![Conformidade OpenSCAP do host v2.0.0](../Capturas/v2.0.0/pt-BR/19_conformidade_host.png)
+
+![Bases externas e Fontes v2.0.0](../Capturas/v2.0.0/pt-BR/20_fontes.png)
 
 ### 2.12 Administração: Usuários (`/admin/usuarios`), Certificados (`/admin/certificados`), Retenção (`/retencao`), Log (`/log`) e Saúde (`/saude`)
 
 Estas telas concentram a governança operacional do servidor. Em **Usuários** gerenciam-se contas, papéis RBAC e TOTP; em **Certificados** controla-se a emissão de tokens de registro mTLS e a revogação de agentes; em **Retenção** acompanha-se o consumo por tipo de captura e a alternância entre modo `forensic` e `security`; em **Log** consulta-se a trilha encadeada de acessos às evidências (`acessos.py`); e em **Saúde** acompanham-se métricas do servidor e filas internas (`/metrics`).
 
-> `[CAPTURA PENDENTE v2.0.0: op_12_administracao_retencao_log_saude.png]`
+![Retenção de capturas v2.0.0](../Capturas/v2.0.0/pt-BR/21_retencao.png)
+
+![Saúde do servidor v2.0.0](../Capturas/v2.0.0/pt-BR/22_saude.png)
+
+![Conta e autenticação v2.0.0](../Capturas/v2.0.0/pt-BR/23_conta.png)
 
 ---
 
@@ -223,9 +247,9 @@ Os playbooks abaixo traduzem cada cenário exercitado por `tools/chaos_maker.sh`
 
 ## 5. Matriz rápida de calibração com `chaos_maker.sh`
 
-Em ambiente de laboratório descartável (nunca em servidores de negócio), o operador pode validar que o agente e o servidor estão detectando corretamente cada família de ataque executando `tools/chaos_maker.sh` (instalado pelo pacote `sys-inspector-scenarios` em `/usr/bin/chaos_maker.sh`). A tabela abaixo resume os módulos principais e o que esperar na conferência do painel.
+Rode o cenário de teste pelo menos uma vez em cada agente depois da instalação: ele mede o que a coleta enxerga naquele host (kernel, distribuição e sondas). O `chaos_maker.sh` é instalado com o pacote do agente em `/usr/bin/chaos_maker.sh` e é acionado pelo painel (botão de cenário do host) ou diretamente no host. Ele cria arquivos, processos e tráfego de rede no próprio host e os remove ao terminar; o módulo `--rootkit` carrega um módulo de kernel de demonstração, que deixa o kernel marcado até o próximo reinício. Em servidor de negócio, rode numa janela de manutenção. `daemon.allow_scenarios: false` bloqueia o cenário num host. A tabela abaixo resume os módulos principais e o que esperar na conferência do painel.
 
-> `[CAPTURA PENDENTE v2.0.0: op_13_conferencia_cenario_chaos_maker.png]`
+![Cenários de teste chaos_maker v2.0.0](../Capturas/v2.0.0/pt-BR/24_cenarios.png)
 
 | Flag de `chaos_maker.sh` | Comportamento simulado | O que conferir no painel |
 | --- | --- | --- |
@@ -249,7 +273,7 @@ O **Sys-Inspector** é estritamente passivo: ele observa e preserva fatos sem al
 3. **Não alterar arquivos de custódia nem apagar capturas manualmente no banco:** toda remoção planejada deve ocorrer pela política de retenção (`retention.py`), que preserva a cadeia criptográfica via lápide (`TOMBSTONE`), ou por arquivamento frio (`--archive-cold`).
 4. **Não aprovar troca de chave de assinatura (`--approve-agent-key`) sem confirmar reinstalação legítima:** um alerta `key_mismatch` pode indicar clonagem indevida ou tentativa de substituição de um agente.
 
-> `[CAPTURA PENDENTE v2.0.0: op_14_alerta_key_mismatch_e_aquisicao_memoria.png]`
+![Controles e Resposta e integridade de custódia v2.0.0](../Capturas/v2.0.0/pt-BR/11_relatorio_controles.png)
 
 ---
 

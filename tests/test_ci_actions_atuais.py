@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_ci_actions_atuais.py
-# DESCRIPTION: A CI usa versoes das actions que rodam em Node.js 24.
+# DESCRIPTION: CI uses action versions that run on Node.js 24.
 #
-# WHY:         A CI da 1.4.0 avisou que actions/checkout@v3 e
-#              actions/setup-python@v3 rodam em Node.js 20, em descontinuacao no
-#              GitHub (F-270). Conferido em 2026-10-11 no action.yml de cada
-#              uma: checkout roda em node24 a partir da v5, setup-python a partir
-#              da v6. A CI passou a usar a v7 das duas.
+# WHY: The 1.4.0 CI warned that actions/checkout@v3 and actions/setup-python@v3 run on Node.js 20, being deprecated on
+# GitHub (F-270). Checked on 2026-10-11 in the action.yml of each: checkout runs on node24 from v5, setup-python from
+# v6.
+# CI now uses v7 of both.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================

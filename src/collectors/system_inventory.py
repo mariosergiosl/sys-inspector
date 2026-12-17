@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ===============================================================================
 # FILE: src/collectors/system_inventory.py
 # DESCRIPTION: Collects static system information (OS, Hardware, Network, Disk).
@@ -19,6 +20,11 @@ import subprocess
 import datetime
 import time
 import re
+import struct
+import threading
+
+# Deadline of each name lookup (getfqdn, getaddrinfo, reverse DNS).
+PRAZO_RESOLUCAO_S = 3.0
 # import glob
 
 
@@ -28,15 +34,15 @@ import re
 
 def collect_host_names():
     """
-    Reune TODOS os nomes pelos quais este host e conhecido.
+    Gathers ALL the names this host is known by.
 
-    Um host raramente tem um nome so: ha o nome curto, o FQDN resolvido, os
-    aliases de /etc/hosts e os nomes que o DNS reverso devolve para cada
-    endereco das interfaces. Numa pericia isso importa porque um mesmo host
-    aparece com nomes diferentes nos logs de sistemas diferentes, e correlacionar
-    esses registros exige saber todos eles.
+    A host rarely has a single name: there is the short name, the resolved FQDN,
+    the /etc/hosts aliases and the names reverse DNS returns for each
+    interface address. In an investigation this matters because the same host
+    shows up with different names in the logs of different systems, and correlating
+    those records requires knowing all of them.
 
-    Retorna (principal, lista_completa_ordenada).
+    Returns (principal, lista_completa_ordenada).
     """
     nomes = set()
     curto = socket.gethostname()
@@ -45,13 +51,16 @@ def collect_host_names():
 
     principal = ""
     try:
-        principal = socket.getfqdn()
+        # Resolution with a deadline (AUD-021): getfqdn and gethostbyaddr have no
+        # timeout of their own, and a DNS that was down held the capture for tens
+        # of seconds, one resolver deadline per address.
+        principal = _com_prazo(socket.getfqdn) or ""
         if principal:
             nomes.add(principal)
     except Exception:
         principal = curto
 
-    # Aliases declarados localmente para o proprio host.
+    # Aliases declared locally for the host itself.
     try:
         with open("/etc/hosts", "r") as handle:
             for linha in handle:
@@ -64,16 +73,17 @@ def collect_host_names():
     except Exception:
         pass
 
-    # DNS reverso dos enderecos das interfaces.
+    # Reverse DNS of the interface addresses.
     try:
-        for info in socket.getaddrinfo(curto, None):
+        enderecos = _com_prazo(lambda: socket.getaddrinfo(curto, None)) or []
+        for info in enderecos[:16]:
             endereco = info[4][0]
-            try:
-                nome, aliases, _ = socket.gethostbyaddr(endereco)
-                nomes.add(nome)
-                nomes.update(aliases or [])
-            except Exception:
+            reverso = _com_prazo(lambda e=endereco: socket.gethostbyaddr(e))
+            if not reverso:
                 continue
+            nome, aliases, _ = reverso
+            nomes.add(nome)
+            nomes.update(aliases or [])
     except Exception:
         pass
 
@@ -82,6 +92,27 @@ def collect_host_names():
     if not principal:
         principal = curto
     return principal, sorted(nomes)
+
+
+def _com_prazo(funcao, prazo=PRAZO_RESOLUCAO_S):
+    """
+    Runs a function in a thread and waits at most prazo seconds.
+
+    Returns the result, or None on error or timeout. A thread that stays
+    stuck in the resolver is a daemon and does not hold up the agent exit.
+    """
+    resultado = {}
+
+    def alvo():
+        try:
+            resultado["v"] = funcao()
+        except Exception:
+            pass
+    t = threading.Thread(target=alvo)
+    t.daemon = True
+    t.start()
+    t.join(prazo)
+    return resultado.get("v")
 
 
 def _run_cmd(cmd):
@@ -95,10 +126,12 @@ def _run_cmd(cmd):
         str: Stdout content or "N/A" on failure.
     """
     try:
+        # timeout: without it a hung lsblk or ip held up the capture (AUD-021).
         return subprocess.check_output(
             cmd,
             stderr=subprocess.DEVNULL,
-            universal_newlines=True
+            universal_newlines=True,
+            timeout=10
         ).strip()
     except Exception:
         return "N/A"
@@ -132,6 +165,13 @@ def _get_physical_net_errors():
                     rx_frame = int(stats[5])
 
                     hw_errors = rx_errs + rx_fifo + rx_frame
+                    # TX: [8]bytes [9]packets [10]errs [11]drop [12]fifo
+                    # [13]colls [14]carrier. Only reception was added up
+                    # (AUD-021); errors, fifo and carrier on transmission are
+                    # also link or driver failures.
+                    if len(stats) >= 15:
+                        hw_errors += (int(stats[10]) + int(stats[12])
+                                      + int(stats[14]))
 
                     if hw_errors > 0:
                         phy_issues[iface] = hw_errors
@@ -187,6 +227,29 @@ def get_os_info():
     return d
 
 
+# /proc/cpuinfo keys that name the processor, per architecture. Only
+# "model name" was read (x86), and ARM, POWER and s390x came out "Unknown CPU"
+# (AUD-021).
+CHAVES_MODELO_CPU = ("model name", "Hardware", "Model", "cpu model", "cpu",
+                     "machine", "Processor")
+
+
+def modelo_da_cpu(texto):
+    """Processor name read from /proc/cpuinfo, or "" if there is none."""
+    campos = {}
+    for linha in (texto or "").splitlines():
+        if ":" not in linha:
+            continue
+        chave, valor = linha.split(":", 1)
+        chave = chave.strip()
+        if chave not in campos and valor.strip():
+            campos[chave] = valor.strip()
+    for chave in CHAVES_MODELO_CPU:
+        if chave in campos:
+            return campos[chave]
+    return ""
+
+
 def get_hw_info():
     """Retrieves basic Hardware details (CPU/RAM)."""
     d = {"cpu": "Unknown CPU", "mem_mb": 0}
@@ -194,10 +257,7 @@ def get_hw_info():
     # CPU Model
     try:
         with open("/proc/cpuinfo", "r") as f:
-            for line in f:
-                if "model name" in line:
-                    d["cpu"] = line.split(":", 1)[1].strip()
-                    break
+            d["cpu"] = modelo_da_cpu(f.read()) or d["cpu"]
     except Exception: pass
 
     # Memory
@@ -240,13 +300,16 @@ def get_net_info():
                     iface = line.split(":")[0].strip()
                     if iface == "lo": continue
 
-                    ip_out = _run_cmd(["ip", "-4", "addr", "show", iface])
-                    ip = "N/A"
-                    match = re.search(r"inet\s+([0-9\.]+)", ip_out)
-                    if match:
-                        ip = match.group(1)
+                    # All addresses, v4 and v6 (AUD-021): it was only the
+                    # first IPv4, and the secondary one or the IPv6 of the interface
+                    # did not show. "ip" is still the first IPv4,
+                    # for the reports that already read it.
+                    ip_out = _run_cmd(["ip", "-o", "addr", "show", iface])
+                    enderecos = enderecos_da_interface(ip_out)
+                    ip = next((e for e in enderecos if ":" not in e), "N/A")
 
-                    net_data["interfaces"].append({"name": iface, "ip": ip})
+                    net_data["interfaces"].append({"name": iface, "ip": ip,
+                                                   "addresses": enderecos})
     except Exception: pass
 
     # Gateway
@@ -256,6 +319,25 @@ def get_net_info():
         if match:
             net_data["gateway"] = match.group(1)
     except Exception: pass
+
+    # [AUD-037, RFC 3227] Full routing table, ARP cache and interfaces in
+    # promiscuous mode, read from /proc and /sys with no subprocess. Until 2026-11-23
+    # only the default route was collected, and compliance said "Covered". None when
+    # the source cannot be read (not captured), an empty list when it was read and
+    # there was nothing (D-020).
+    net_data["routes"] = ler_rotas_v4(_le_proc("/proc/net/route"))
+    net_data["routes6"] = ler_rotas_v6(_le_proc("/proc/net/ipv6_route"))
+    net_data["arp"] = ler_arp(_le_proc("/proc/net/arp"))
+    # [F-370] Physical and virtual ones separated: a container bridge end
+    # (veth, docker0, podman0) is promiscuous by construction, and flagging it together
+    # with a physical card in promiscuous mode was noise.
+    promisc = interfaces_promiscuas([i["name"] for i in net_data["interfaces"]])
+    if promisc is None:
+        net_data["promiscuous"] = None
+        net_data["promiscuous_virtual"] = None
+    else:
+        net_data["promiscuous"] = [n for n in promisc if not _e_virtual(n)]
+        net_data["promiscuous_virtual"] = [n for n in promisc if _e_virtual(n)]
 
     # DNS
     try:
@@ -269,6 +351,135 @@ def get_net_info():
     except Exception: pass
 
     return net_data
+
+
+# ------------------------------------------------------------------------------
+# ROUTES, ARP AND PROMISCUOUS MODE (read from /proc and /sys)
+# ------------------------------------------------------------------------------
+IFF_PROMISC = 0x100
+_MAX_LINHAS_REDE = 4096
+
+
+def _le_proc(caminho):
+    """Text of a /proc file, or None when it cannot be read."""
+    try:
+        with open(caminho, "r") as fh:
+            return fh.read()
+    except (IOError, OSError):
+        return None
+
+
+def _ipv4_hex(valor):
+    """
+    IPv4 address from /proc/net/route.
+
+    The kernel writes the 32-bit value in the host NATIVE order; packing with
+    "=I" returns the bytes as they are in memory, which is the network order of the
+    address. The fixed little-endian computation reversed the IPs on s390x
+    (AUD-059).
+    """
+    try:
+        n = int(valor, 16)
+        return socket.inet_ntoa(struct.pack("=I", n))
+    except (ValueError, struct.error, OSError):
+        return None
+
+
+def _ipv6_hex(valor):
+    """Endereco IPv6 de /proc/net/ipv6_route (32 digitos hex)."""
+    if len(valor) != 32:
+        return None
+    try:
+        return socket.inet_ntop(socket.AF_INET6, bytes.fromhex(valor))
+    except (ValueError, OSError):
+        return None
+
+
+def enderecos_da_interface(saida_ip):
+    """Addresses (v4 and v6, no prefix) from the output of "ip -o addr show"."""
+    # Optional prefix: on a point-to-point interface (tun, ppp) the local address
+    # comes without "/n" ("inet 10.0.0.2 peer 10.0.0.1/32") and was lost (AUD-059).
+    return re.findall(r"\binet6?\s+([0-9A-Fa-f:.]+)(?:/|\s)", saida_ip or "")
+
+
+def ler_rotas_v4(texto):
+    """
+    IPv4 routes from /proc/net/route: interface, destination, mask, gateway.
+
+    PARAMETER texto: file content, or None (returns None).
+    """
+    if texto is None:
+        return None
+    rotas = []
+    for linha in texto.splitlines()[1:_MAX_LINHAS_REDE]:
+        c = linha.split()
+        if len(c) < 8:
+            continue
+        rotas.append({"iface": c[0], "destination": _ipv4_hex(c[1]),
+                      "gateway": _ipv4_hex(c[2]), "mask": _ipv4_hex(c[7]),
+                      "metric": int(c[6]) if c[6].isdigit() else None})
+    return rotas
+
+
+def ler_rotas_v6(texto):
+    """Rotas IPv6 de /proc/net/ipv6_route: destino/prefixo, proximo salto."""
+    if texto is None:
+        return None
+    rotas = []
+    for linha in texto.splitlines()[:_MAX_LINHAS_REDE]:
+        c = linha.split()
+        if len(c) < 10:
+            continue
+        try:
+            prefixo = int(c[1], 16)
+        except ValueError:
+            continue
+        rotas.append({"iface": c[9], "destination": "%s/%d"
+                      % (_ipv6_hex(c[0]), prefixo),
+                      "next_hop": _ipv6_hex(c[4])})
+    return rotas
+
+
+def ler_arp(texto):
+    """ARP cache from /proc/net/arp: address, MAC and interface."""
+    if texto is None:
+        return None
+    vizinhos = []
+    for linha in texto.splitlines()[1:_MAX_LINHAS_REDE]:
+        c = linha.split()
+        if len(c) < 6:
+            continue
+        vizinhos.append({"ip": c[0], "mac": c[3], "iface": c[5],
+                         "complete": c[2] != "0x0"})
+    return vizinhos
+
+
+def _e_virtual(nome, raiz="/sys/class/net"):
+    """
+    Interface with no physical device (veth, bridge, tun): it has no
+    "device" entry in /sys/class/net/<name>.
+    """
+    return not os.path.exists(os.path.join(raiz, nome, "device"))
+
+
+def interfaces_promiscuas(nomes, raiz="/sys/class/net"):
+    """
+    Interfaces with IFF_PROMISC set (capture of other traffic, ATT&CK T1040).
+
+    Returns None when no interface can be read.
+    """
+    lidas = 0
+    promiscuas = []
+    for nome in nomes or []:
+        try:
+            with open(os.path.join(raiz, nome, "flags"), "r") as fh:
+                flags = int(fh.read().strip(), 16)
+        except (IOError, OSError, ValueError):
+            continue
+        lidas += 1
+        if flags & IFF_PROMISC:
+            promiscuas.append(nome)
+    return promiscuas if lidas else None
 
 
 # ------------------------------------------------------------------------------
@@ -322,7 +533,7 @@ def get_storage_info():
                         real_base = os.path.basename(real_path)
                         if real_base in all_devices:
                             matched_dev = all_devices[real_base]
-                    except: pass
+                    except Exception: pass
 
                 if matched_dev:
                     if not matched_dev.get('mountpoint'):

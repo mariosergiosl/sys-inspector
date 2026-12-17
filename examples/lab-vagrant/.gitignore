@@ -1,0 +1,3 @@
+.vagrant/
+.lab-state/
+*.tar.gz

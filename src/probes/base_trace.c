@@ -19,7 +19,7 @@
  *
  * AUTHOR: Mario Luz (Refactoring Sys-Inspector Project)
  * CHANGELOG:
- * VERSION: v0.90.14
+ * VERSION: see src/version.py (single product version)
 # ==============================================================================
  */
 
@@ -36,41 +36,67 @@
 #include <linux/udp.h>
 // [PATCH] Include Version to handle Kernel 6.x logic
 #include <linux/version.h>
-// Credenciais: necessario para ler o novo conjunto em commit_creds.
+// Credentials: needed to read the new set in commit_creds.
 #include <linux/cred.h>
 
 // [PATCH] Compatibility Macro for Memory Reads (SLES 12/15 vs SLES 16)
 // Kernel 5.8+ enforces strict separation between user/kernel memory reads.
-// [CORRIGIDO] O tamanho vem do DESTINO APONTADO, nao do ponteiro.
+// [FIXED] The size comes from the POINTED-TO DESTINATION, not from the pointer.
 //
-// A versao anterior era `sizeof(dst)`, e como todo chamador passa `&campo`, o
-// que se media era o tamanho do PONTEIRO: oito bytes, sempre, qualquer que fosse
-// o destino. As consequencias nao eram cosmeticas:
+// The previous version was `sizeof(dst)`, and since every caller passes `&campo`,
+// what it measured was the size of the POINTER: eight bytes, always, whatever
+// the destination. The consequences were not cosmetic:
 //
-//   - `struct iphdr` (20 bytes) recebia 8. Os campos protocol, saddr e daddr
-//     ficam nos bytes 9 a 19, entao NUNCA eram lidos do pacote: o evento de
-//     descarte reportava endereco de origem e destino vindos de lixo da pilha,
-//     e o filtro `iph.protocol == 6 || == 17` decidia sobre lixo.
-//   - campos de 2 bytes recebiam 8, escrevendo 6 alem do destino.
-//   - campos de 4 bytes vinham passando por acidente, porque o campo seguinte
-//     era reescrito logo depois. Acidente nao e contrato.
+//   - `struct iphdr` (20 bytes) got 8. The protocol, saddr and daddr fields
+//     sit in bytes 9 to 19, so they were NEVER read from the packet: the drop
+//     event reported source and destination addresses taken from stack garbage,
+//     and the filter `iph.protocol == 6 || == 17` decided on garbage.
+//   - 2-byte fields got 8, writing 6 past the destination.
+//   - 4-byte fields happened to work by accident, because the next field
+//     was rewritten right after. An accident is not a contract.
 //
-// `sizeof(*(dst))` resolve os dois casos sem tocar em nenhum chamador: para
-// `&escalar` da o tamanho do escalar, e para `&vetor` da o tamanho do vetor.
+// `sizeof(*(dst))` solves both cases without touching any caller: for
+// `&escalar` it gives the size of the scalar, and for `&vetor` the size of the array.
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,8,0)
     #define SAFE_KREAD(dst, src) bpf_probe_read_kernel(dst, sizeof(*(dst)), src)
 #else
     #define SAFE_KREAD(dst, src) bpf_probe_read(dst, sizeof(*(dst)), src)
 #endif
 
-// Variante com tamanho EXPLICITO, para quando o destino nao carrega o proprio
-// tamanho no tipo, ou quando se quer ler deliberadamente menos do que o campo
-// comporta. Continua disponivel; com a macro acima corrigida deixou de ser
-// obrigatoria para o caso comum.
+// Variant with an EXPLICIT size, for when the destination does not carry its own
+// size in its type, or when reading deliberately less than the field holds is
+// wanted. Still available; with the macro above fixed it is no longer
+// required for the common case.
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,8,0)
     #define SAFE_KREAD_N(dst, n, src) bpf_probe_read_kernel(dst, n, src)
 #else
     #define SAFE_KREAD_N(dst, n, src) bpf_probe_read(dst, n, src)
+#endif
+
+// Read of USER memory (a syscall argument that is a pointer of the
+// process). With bpf_probe_read_kernel on a user pointer the read fails on
+// kernels that separate the spaces (x86 with SMAP, and every kernel >= 5.8 here):
+// bind always arrived with family 0, with no port or address.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0)
+    #define SAFE_KREAD_STR(dst, n, src) bpf_probe_read_kernel_str(dst, n, src)
+#else
+    #define SAFE_KREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0)
+    #define SAFE_UREAD_N(dst, n, src) bpf_probe_read_user(dst, n, src)
+#else
+    #define SAFE_UREAD_N(dst, n, src) bpf_probe_read(dst, n, src)
+#endif
+
+// [AUD-075] Strings from user memory. bpf_probe_read_user_str only exists
+// from 5.5 on; before that, bpf_probe_read_str. Until 2026-11-24 the probes
+// called the new version directly and the whole program did not load on kernels
+// older than 5.5 (SLE 15 SP1 to SP3).
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,5,0)
+    #define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_user_str(dst, n, src)
+#else
+    #define SAFE_UREAD_STR(dst, n, src) bpf_probe_read_str(dst, n, src)
 #endif
 
 // Placeholder for the Python Agent PID (replaced at runtime by loader.py)
@@ -95,15 +121,15 @@ struct event_data_t {
     u32 daddr;
     u16 sport;
     u16 dport;
-    // Familia do endereco: 4 ou 6. Zero significa "evento que nao e de rede".
-    // Sem este campo nao ha como distinguir um destino IPv4 de um IPv6 truncado
-    // nos 4 primeiros bytes, e a conexao IPv6 apareceria como um IPv4 inventado.
+    // Address family: 4 or 6. Zero means "event that is not a network event".
+    // Without this field an IPv4 destination cannot be told apart from an IPv6 one
+    // cut to its first 4 bytes, and the IPv6 connection would show as a made-up IPv4.
     u8  ip_ver;
-    u8  daddr6[16];    // destino IPv6, em ordem de rede
+    u8  daddr6[16];    // IPv6 destination, in network order
 
-    // Credenciais resultantes (type_id 'S'). Guardadas ao lado do loginuid que
-    // populate_basic_info ja coleta: o par (quem entrou, o que virou) e o que
-    // permite dizer se houve escalada, e nao apenas que o processo e root.
+    // Resulting credentials (type_id 'S'). Kept next to the loginuid that
+    // populate_basic_info already collects: the pair (who came in, what it became) is
+    // what tells whether there was an escalation, and not just that the process is root.
     u32 new_uid;
     u32 new_euid;
     u32 exit_code;     // type_id 'X'
@@ -120,7 +146,31 @@ struct event_data_t {
     // Security / Inspection Details
     u32 inspector_pid; // Who is inspecting this process?
     int prio;
+
+    // [F-211] Numeric value of the event, with a meaning per type, instead
+    // of reusing mem_vsz: 'T' mount = mount flags; 'Z' mprotect =
+    // region size; 'J' truncate = final size; 'V' mknod = mode.
+    u64 valor;
 };
+
+// [F-202] Event 'U' (deleted or renamed): filename carries the folder in
+// the first SI_PASTA bytes and the file name from there on. The field was
+// empty in that event; splitting it avoids growing the structure, which lives
+// on the probe stack (512-byte verifier limit).
+#define SI_PASTA 64
+
+// [C-168] execve arguments, in a channel of their own: argv[1] to argv[4], 48
+// bytes each, at fixed positions of a single array (BCC does not convert
+// char[4][48] to Python). Built in a per-CPU scratch area, off the stack,
+// like the SNI. mais = 1 when there were arguments beyond the four copied.
+#define SI_ARG 48
+struct args_event_t {
+    u32 pid;
+    u8 mais;
+    char args[4 * SI_ARG];
+};
+BPF_PERCPU_ARRAY(args_rascunho, struct args_event_t, 1);
+BPF_PERF_OUTPUT(args_events);
 
 // ============================================================================
 // BPF MAPS (Storage)
@@ -129,49 +179,49 @@ struct event_data_t {
 // Event Buffer (High bandwidth events)
 BPF_PERF_OUTPUT(events);
 
-// Evento de consulta DNS, em canal PROPRIO.
+// DNS query event, in a channel OF ITS OWN.
 //
-// Nao cabe no evento comum: a pilha de um programa BPF tem 512 bytes no total, o
-// evento comum ja ocupa quase tudo, e acrescentar um buffer de payload nele fez a
-// sonda de descarte de pacote parar de carregar. Um evento pequeno e dedicado
-// resolve sem espremer o que ja existe, e deixa claro que este canal carrega bytes
-// crus a serem interpretados no espaco de usuario (D-030).
+// It does not fit in the common event: a BPF program stack has 512 bytes in total,
+// the common event already takes almost all of it, and adding a payload buffer to it
+// made the packet drop probe stop loading. A small dedicated event solves it
+// without squeezing what exists, and makes it clear that this channel carries raw
+// bytes to be interpreted in user space (D-030).
 struct dns_event_t {
     u32 pid;
     char comm[TASK_COMM_LEN];
-    // [2026-08-19] Era 96. Virou 128 por uma razao que NAO e capacidade: a
-    // mascara "n & (tamanho - 1)", que o verificador exige para aceitar leitura
-    // de tamanho variavel, so funciona quando o tamanho e POTENCIA DE DOIS.
-    // Com 96, a mascara vira "n & 95", que nao e contigua em bits: um envio de
-    // 40 bytes lia 40 & 95 = 8 bytes, e o parser montava nome a partir de
-    // zeros. Medido: nomes saiam como "te" seguido de bytes nulos.
+    // [2026-08-19] It was 96. It became 128 for a reason that is NOT capacity: the
+    // mask "n & (tamanho - 1)", which the verifier requires to accept a
+    // variable-size read, only works when the size is a POWER OF TWO.
+    // With 96, the mask becomes "n & 95", which is not contiguous in bits: a send of
+    // 40 bytes read 40 & 95 = 8 bytes, and the parser built a name from
+    // zeros. Measured: names came out as "te" followed by null bytes.
     //
-    // Isso e a MESMA familia do defeito original desta sonda e do SAFE_KREAD:
-    // uma conta de tamanho errada que nao levanta erro nenhum, so entrega dado
-    // fabricado. Com 128 a mascara e "n & 127", contigua, e a leitura passa a
-    // valer o que foi pedido.
+    // This is the SAME family as the original defect of this probe and of SAFE_KREAD:
+    // a wrong size computation that raises no error at all, it just delivers
+    // made-up data. With 128 the mask is "n & 127", contiguous, and the read
+    // is worth what was asked.
     u8  payload[128];
     u16 payload_len;
 };
 BPF_PERF_OUTPUT(dns_events);
 
-// Evento de ClientHello TLS, para extrair o SNI (C-022).
+// TLS ClientHello event, to extract the SNI (C-022).
 //
-// Mesmo molde do DNS, e pelo mesmo motivo: bytes crus num canal proprio, parse
-// no Python (D-030). Duas diferencas, as duas deliberadas.
+// Same mold as DNS, and for the same reason: raw bytes in a channel of its own,
+// parsed in Python (D-030). Two differences, both deliberate.
 //
-// 1. O BUFFER NAO FICA NA PILHA. Um programa BPF tem 512 bytes de pilha no
-//    TOTAL, e o SNI pode estar depois do byte 200 do ClientHello (a extensao
-//    server_name vem depois de random, session_id e da lista de cifras). Um
-//    buffer util aqui ja estoura a pilha sozinho. A saida e um mapa PERCPU de
-//    um elemento so, usado como area de rascunho: mora no mapa, nao na pilha, e
-//    por ser por-CPU nao precisa de trava.
-// 2. A leitura e CLAMPADA pelo tamanho do envio, nunca fixa. Ler um tamanho
-//    fixo maior que o buffer do processo e a mesma familia de defeito do
-//    SAFE_KREAD que media o ponteiro: a leitura falha inteira (nao ha leitura
-//    parcial) e a sonda passa a nao entregar nada, indistinguivel de "nao houve
-//    ClientHello". A mascara "& (tamanho - 1)" existe porque o verificador do
-//    kernel so aceita tamanho variavel quando consegue provar o limite.
+// 1. THE BUFFER IS NOT ON THE STACK. A BPF program has 512 bytes of stack in
+//    TOTAL, and the SNI may be past byte 200 of the ClientHello (the server_name
+//    extension comes after random, session_id and the cipher list). A useful
+//    buffer here overflows the stack on its own. The way out is a one-element
+//    PERCPU map used as a scratch area: it lives in the map, not on the stack,
+//    and being per-CPU it needs no lock.
+// 2. The read is CLAMPED by the send size, never fixed. Reading a fixed
+//    size larger than the process buffer is the same defect family as the
+//    SAFE_KREAD that measured the pointer: the whole read fails (there is no
+//    partial read) and the probe delivers nothing, indistinguishable from "there
+//    was no ClientHello". The mask "& (tamanho - 1)" exists because the kernel
+//    verifier only accepts a variable size when it can prove the bound.
 struct tls_event_t {
     u32 pid;
     char comm[TASK_COMM_LEN];
@@ -182,8 +232,10 @@ BPF_PERCPU_ARRAY(tls_rascunho, struct tls_event_t, 1);
 BPF_PERF_OUTPUT(tls_events);
 
 // 1. Latency Tracking Maps (Temporary storage for start times)
-// Key: PID, Value: Timestamp (ns)
-BPF_HASH(io_start, u32, u64);
+// Key: pid_tgid (thread), Value: Timestamp (ns). It was the PROCESS key: two
+// threads reading at the same time overwrote each other's start and the measured
+// latency came out wrong (C-175).
+BPF_HASH(io_start, u64, u64);
 
 // 2. Traffic Aggregation Maps (To avoid spamming perf buffer for every byte)
 // Key: PID, Value: Bytes
@@ -195,6 +247,53 @@ BPF_HASH(net_bytes_recv, u32, u64);
 BPF_HASH(tcp_retrans_map, u32, u64);
 BPF_HASH(tcp_drop_map, u32, u64);
 
+// 4. [C-174] Disk reads and writes SUMMED per process, inside the
+// kernel. Until 2026-11-24 each vfs_read and vfs_write sent its own event,
+// thousands per second on a busy host, competing for the channel with the
+// security events and causing "Possibly lost N samples". The agent reads the
+// map when the window closes, as it already does with the network counters.
+struct io_soma_t {
+    u64 lidos;
+    u64 gravados;
+    u64 latencia_ns;
+    u64 operacoes;
+};
+BPF_HASH(io_soma, u32, struct io_soma_t, 10240);
+
+// 5. [F-241] Observation level, set by the agent (src/core/vigilancia.py):
+//    0 = nothing goes out; 1 = only the low-frequency security events;
+//    2 = everything. Inside the capture window the agent sets 2; outside it, the
+//    level of the chosen mode (capture 0, hybrid 1, continuous 2).
+//    Index 1: 1 with the capture window open, 0 outside it.
+BPF_ARRAY(si_nivel, u32, 2);
+
+// Decides whether an event of type `tipo` goes out to user space. The security
+// types are the same as TIPOS_SEGURANCA in vigilancia.py. Without the map
+// (it should never happen), everything goes out: the earlier behavior.
+static __always_inline int si_pode_enviar(char tipo) {
+    int zero = 0;
+    u32 *nivel = si_nivel.lookup(&zero);
+    if (!nivel) return 1;
+    if (*nivel >= 2) return 1;
+    if (*nivel == 0) return 0;
+    switch (tipo) {
+    case 'E': case 'S': case 'M': case 'P': case 'G': case 'Z':
+    case 'B': case 'C': case 'T': case 'K': case 'L': case 'U':
+    case 'H': case 'J': case 'V': case 'F': case 'I':
+        return 1;
+    }
+    return 0;
+}
+
+// [2026-11-24] No function uses the kprobe__ and kretprobe__ prefixes: BCC
+// attaches every function with those names on its own when loading the program,
+// and the engine (engine.py) attaches them again, explicitly. Both attachments
+// stayed active in the kernel and every event came out DOUBLED. Measured on .161
+// (kernel 6.4): one rm counted two deleted files and a 4 MB cat added up to
+// 8.4 MB read; a minimal probe outside the project counted 1 and 4.2 MB. With
+// our own prefix (si_kp_, si_kr_) only the explicit attachment counts, and the
+// optional probe guard actually works: before, one missing symbol took down
+// the whole automatic load.
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
@@ -210,6 +309,16 @@ static int populate_basic_info(struct event_data_t *data) {
     
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     data->ppid = task->real_parent->tgid;
+    // [F-241] Outside the window, the agent's own children are silenced too.
+    // Measured on .161 on 2026-11-24: the agent collectors run one lsattr per
+    // file right after the window closes, and those execve and commit_creds
+    // filled the 5000-record ceiling and made the kernel lose ~9 thousand
+    // events in 73 s.
+    if (data->ppid == FILTER_PID) {
+        int um = 1;
+        u32 *janela = si_nivel.lookup(&um);
+        if (!janela || *janela == 0) return 1;
+    }
     data->prio = task->prio;
     
     // [NEW] Capture LoginUID (Audit ID) - Tracks original user across sudo/screen
@@ -226,24 +335,36 @@ static int populate_basic_info(struct event_data_t *data) {
     return 0;
 }
 
-// Onde o msghdr guarda os bytes que o processo mandou enviar.
+// Where the msghdr keeps the bytes the process asked to send.
 //
-// Extraido da sonda de DNS, que foi onde o problema apareceu e foi resolvido, e
-// agora compartilhado com a sonda de TLS/SNI. O motivo de existir como funcao e
-// que este conhecimento tem VERSAO: o campo `iov` virou `__iov` no kernel 6.4, e
-// manter a guarda de versao copiada em duas sondas e a receita da divergencia
-// silenciosa -- uma delas seria corrigida um dia e a outra nao.
+// Extracted from the DNS probe, where the problem showed up and was solved, and
+// now shared with the TLS/SNI probe. It exists as a function because this
+// knowledge has a VERSION: the `iov` field became `__iov` in kernel 6.4, and
+// keeping the version guard copied in two probes is the recipe for silent
+// divergence: one of them would be fixed one day and the other would not.
 //
-// ATENCAO ao usar: o ponteiro devolvido NAO e necessariamente o buffer. O membro
-// e uma UNIAO cujo conteudo depende do tipo do iterador:
+// CAUTION when using it: the returned pointer is NOT necessarily the buffer. The
+// member is a UNION whose content depends on the iterator type:
 //
-//   ITER_UBUF  -> o ponteiro JA E o buffer do usuario (envio de segmento unico)
-//   ITER_IOVEC -> o ponteiro e um VETOR; o buffer esta no primeiro elemento
+//   ITER_UBUF  -> the pointer ALREADY IS the user buffer (single-segment send)
+//   ITER_IOVEC -> the pointer is an ARRAY; the buffer is in the first element
 //
-// Quem chama resolve isso TENTANDO ler como buffer direto e caindo para o vetor
-// se falhar, e nao lendo `iter_type`: o valor do enum muda entre versoes de
-// kernel, e usar o resultado da propria leitura como discriminante vale em
-// qualquer versao, sem tabela para manter.
+// The caller resolves this by TRYING to read it as a direct buffer and falling
+// back to the array if that fails, not by reading `iter_type`: the enum value
+// changes between kernel versions.
+//
+// [2026-11-24] Fix: the discriminant does NOT hold in every version. Before
+// 5.5 the user read is bpf_probe_read, which reads kernel memory too: the
+// attempt on the array (kernel memory) "succeeded", the array was read as if it
+// were the packet, and DNS and SNI never came out. Measured on Leap 15.3 (kernel
+// 5.3.18): the SNI handler received no event. ITER_UBUF only exists from
+// 6.0 on; before it the user send is always an array, and SI_SO_VETOR
+// says to go straight to the first element.
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6,0,0)
+    #define SI_SO_VETOR 1
+#else
+    #define SI_SO_VETOR 0
+#endif
 static void *ponteiro_do_msg_iter(struct msghdr *msg) {
     void *ponteiro = NULL;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,0)
@@ -259,14 +380,49 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 // ============================================================================
 
 // 1. EXECVE: New Process Creation
-int syscall__execve(struct pt_regs *ctx, const char __user *filename) {
+int syscall__execve(struct pt_regs *ctx, const char __user *filename,
+                    const char __user *const __user *argv) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
     data.type_id = 'E';
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), (void *)filename);
-    
-    events.perf_submit(ctx, &data, sizeof(data));
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)filename);
+
+    if (!si_pode_enviar(data.type_id)) return 0;
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+
+    // [C-168] argv[1..4]: a short-lived command (base64 -d | sh, useradd)
+    // arrived with only the binary name. Fixed, unrolled loop, for the
+    // verifier; the join happens in user space (D-030).
+    int zero = 0;
+    struct args_event_t *ae = args_rascunho.lookup(&zero);
+    if (!ae) return 0;
+    // [AUD-075] No 200-byte memset (the large __builtin_memset needs
+    // kernel 5.2 or newer): clearing the first byte of each slot is enough, because
+    // Python reads each one up to the first zero.
+    ae->pid = data.pid;
+    ae->mais = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+        ae->args[i * SI_ARG] = 0;
+    const char *arg = NULL;
+    int lidos = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        arg = NULL;
+        if (SAFE_UREAD_N(&arg, sizeof(arg), &argv[i + 1]) || !arg)
+            break;
+        SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg);
+        lidos++;
+    }
+    if (arg) {
+        const char *seguinte = NULL;
+        SAFE_UREAD_N(&seguinte, sizeof(seguinte), &argv[5]);
+        ae->mais = seguinte ? 1 : 0;
+    }
+    // [AUD-077] By the number of arguments read, not by the first byte:
+    // an empty argv[1] ("") discarded argv[2..4].
+    if (lidos > 0) args_events.perf_submit(ctx, ae, sizeof(*ae));
     return 0;
 }
 
@@ -276,9 +432,9 @@ int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
     if (populate_basic_info(&data)) return 0;
 
     data.type_id = 'O';
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), (void *)filename);
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)filename);
     
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -287,70 +443,87 @@ int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
 // ============================================================================
 
 // Entry Probe: Record start timestamp
-int kprobe__vfs_read(struct pt_regs *ctx) {
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
+int si_kp_vfs_read(struct pt_regs *ctx) {
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
-    
+    if (!si_pode_enviar('R')) return 0;
+
     u64 ts = bpf_ktime_get_ns();
-    io_start.update(&pid, &ts);
+    io_start.update(&id, &ts);
     return 0;
 }
 
 // Return Probe: Calculate Delta (Latency) and Bytes
-int kretprobe__vfs_read(struct pt_regs *ctx) {
-    struct event_data_t data = {};
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
+int si_kr_vfs_read(struct pt_regs *ctx) {
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
 
     // Calculate Latency
-    u64 *tsp = io_start.lookup(&pid);
+    u64 latencia = 0;
+    u64 *tsp = io_start.lookup(&id);
     if (tsp) {
-        u64 delta = bpf_ktime_get_ns() - *tsp;
-        // Optimization: Only report if latency > 1ms (1,000,000ns) or large read
-        // to reduce noise, unless it's critical.
-        data.io_latency_ns = delta;
-        io_start.delete(&pid);
+        latencia = bpf_ktime_get_ns() - *tsp;
+        io_start.delete(&id);
     }
+    // [AUD-073] Outside the window nothing is added. The io_start entry is deleted
+    // first, so no entry is left from a read that started in the window.
+    if (!si_pode_enviar('R')) return 0;
 
     ssize_t ret = PT_REGS_RC(ctx);
-    if (ret > 0) {
-        if (populate_basic_info(&data)) return 0;
-        data.type_id = 'R';
-        data.io_bytes = ret;
-        
-        // Submit if we have significant data
-        if (data.io_bytes > 0) events.perf_submit(ctx, &data, sizeof(data));
+    if (ret <= 0) return 0;
+    // [C-174] Sum in the map, no event per operation.
+    struct io_soma_t zero = {};
+    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
+    if (!soma) return 0;
+    __sync_fetch_and_add(&soma->lidos, (u64)ret);
+    if (latencia > 0) {
+        __sync_fetch_and_add(&soma->latencia_ns, latencia);
+        __sync_fetch_and_add(&soma->operacoes, 1);
     }
     return 0;
 }
 
 // Entry Probe: Record start timestamp for Write
-int kprobe__vfs_write(struct pt_regs *ctx) {
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
+int si_kp_vfs_write(struct pt_regs *ctx) {
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
     if (pid == FILTER_PID) return 0;
-    
+    if (!si_pode_enviar('W')) return 0;
+
     u64 ts = bpf_ktime_get_ns();
-    io_start.update(&pid, &ts);
+    io_start.update(&id, &ts);
     return 0;
 }
 
 // Return Probe: Write Latency
-int kretprobe__vfs_write(struct pt_regs *ctx) {
-    struct event_data_t data = {};
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
-    
-    u64 *tsp = io_start.lookup(&pid);
+int si_kr_vfs_write(struct pt_regs *ctx) {
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
+    // The write return did not filter the agent itself (the entry did):
+    // every write of the agent to its database became an event of its own.
+    if (pid == FILTER_PID) return 0;
+
+    u64 latencia = 0;
+    u64 *tsp = io_start.lookup(&id);
     if (tsp) {
-        data.io_latency_ns = bpf_ktime_get_ns() - *tsp;
-        io_start.delete(&pid);
+        latencia = bpf_ktime_get_ns() - *tsp;
+        io_start.delete(&id);
     }
+    // [AUD-073] Outside the window nothing is added. The io_start entry is deleted
+    // first, so no entry is left from a read that started in the window.
+    if (!si_pode_enviar('W')) return 0;
 
     ssize_t ret = PT_REGS_RC(ctx);
-    if (ret > 0) {
-        if (populate_basic_info(&data)) return 0;
-        data.type_id = 'W';
-        data.io_bytes = ret;
-        if (data.io_bytes > 0) events.perf_submit(ctx, &data, sizeof(data));
+    if (ret <= 0) return 0;
+    struct io_soma_t zero = {};
+    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
+    if (!soma) return 0;
+    __sync_fetch_and_add(&soma->gravados, (u64)ret);
+    if (latencia > 0) {
+        __sync_fetch_and_add(&soma->latencia_ns, latencia);
+        __sync_fetch_and_add(&soma->operacoes, 1);
     }
     return 0;
 }
@@ -360,7 +533,7 @@ int kretprobe__vfs_write(struct pt_regs *ctx) {
 // ============================================================================
 
 // 1. TCP Connect (New Connections)
-int kprobe__tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
+int si_kp_tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
@@ -376,20 +549,20 @@ int kprobe__tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
     data.saddr = sk->__sk_common.skc_rcv_saddr;
     data.sport = sk->__sk_common.skc_num;
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// 1b. TCP Connect sobre IPv6.
+// 1b. TCP Connect over IPv6.
 //
-// Sem esta sonda, TODA conexao IPv6 e invisivel para a ferramenta: o host podia
-// falar com qualquer destino v6 e a arvore de processos nao registrava conexao
-// nenhuma. Nao e um detalhe de cobertura, e um ponto cego inteiro, e em rede
-// moderna o v6 costuma ser o caminho preferido quando existe.
+// Without this probe, EVERY IPv6 connection is invisible to the tool: the host could
+// talk to any v6 destination and the process tree recorded no connection
+// at all. It is not a coverage detail, it is a whole blind spot, and on a modern
+// network v6 is usually the preferred path when it exists.
 //
-// O simetrico do v4: o destino vem do sockaddr passado na chamada, e a porta de
-// origem do proprio socket.
-int kprobe__tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
+// The mirror of v4: the destination comes from the sockaddr passed to the call, and
+// the source port from the socket itself.
+int si_kp_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
@@ -398,27 +571,27 @@ int kprobe__tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
 
     struct sockaddr_in6 *daddr = (struct sockaddr_in6 *)PT_REGS_PARM2(ctx);
 
-    // 16 bytes com tamanho explicito: aqui a macro que infere sizeof do ponteiro
-    // leria 8 e o endereco chegaria pela metade, silenciosamente.
+    // 16 bytes with an explicit size: here the macro that infers sizeof from the pointer
+    // would read 8 and the address would arrive halved, silently.
     SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
                  &daddr->sin6_addr.in6_u.u6_addr8);
     SAFE_KREAD_N(&data.dport, sizeof(data.dport), &daddr->sin6_port);
 
     data.sport = sk->__sk_common.skc_num;
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
 // ============================================================================
-// PROBES: CICLO DE VIDA, CREDENCIAIS, MODULO DE KERNEL E ESCUTA
+// PROBES: LIFECYCLE, CREDENTIALS, KERNEL MODULE AND LISTENING
 // ============================================================================
 
-// Fim de processo.
+// Process exit.
 //
-// Sem isto o agente so descobre que um processo sumiu comparando duas capturas,
-// e nunca sabe QUANDO ele terminou. E o que faltava para existir o evento
-// process.end e, com ele, a linha do tempo deixar de ter apenas nascimentos.
+// Without this the agent only finds out a process vanished by comparing two captures,
+// and never knows WHEN it ended. It is what was missing for the process.end
+// event to exist and, with it, for the timeline to have more than births.
 TRACEPOINT_PROBE(sched, sched_process_exit) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
@@ -428,23 +601,23 @@ TRACEPOINT_PROBE(sched, sched_process_exit) {
     struct task_struct *tarefa = (struct task_struct *)bpf_get_current_task();
     SAFE_KREAD_N(&data.exit_code, sizeof(data.exit_code), &tarefa->exit_code);
 
-    events.perf_submit(args, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(args, &data, sizeof(data));
     return 0;
 }
 
-// Mudanca de credencial.
+// Credential change.
 //
-// UMA sonda em commit_creds cobre a CLASSE inteira, porque toda troca de
-// credencial do kernel passa por aqui: setuid, setresuid, capset, e tambem a
-// credencial forjada por um exploit de kernel. Tres sondas de syscall cobririam
-// apenas as trocas pedidas pelas vias normais, que sao justamente as que um
-// exploit NAO usa; a ficha AM-001 descreve um caminho cujo passo final e
-// exatamente uma chamada a commit_creds com credencial fabricada.
+// ONE probe on commit_creds covers the whole CLASS, because every credential
+// change in the kernel goes through here: setuid, setresuid, capset, and also the
+// credential forged by a kernel exploit. Three syscall probes would cover
+// only the changes requested through the normal paths, which are exactly the ones an
+// exploit does NOT use; record AM-001 describes a path whose final step is
+// exactly a call to commit_creds with a fabricated credential.
 //
-// Aqui so se COLETA o par (credencial que entrou, credencial que saiu). Julgar
-// se houve escalada e trabalho da regra, que precisa do loginuid e da arvore
-// para nao acusar todo sudo legitimo.
-int kprobe__commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
+// Here only the pair is COLLECTED (credential that came in, credential that came out).
+// Judging whether there was an escalation is the rule's job, which needs the loginuid
+// and the tree so it does not flag every legitimate sudo.
+int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
@@ -452,21 +625,21 @@ int kprobe__commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
     SAFE_KREAD_N(&data.new_uid, sizeof(data.new_uid), &new_cred->uid.val);
     SAFE_KREAD_N(&data.new_euid, sizeof(data.new_euid), &new_cred->euid.val);
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// Carga de modulo de kernel: o caminho classico de rootkit.
+// Kernel module load: the classic rootkit path.
 //
-// Hoje a ferramenta nao ve nenhuma. O coletor de persistencia le a configuracao
-// de autoload em disco, que mostra o que foi CONFIGURADO para carregar, nunca o
-// que esta sendo carregado agora. Um modulo inserido a mao nao deixa rastro
-// naquele caminho.
+// Before this probe the tool saw none. The persistence collector reads the autoload
+// configuration on disk, which shows what was CONFIGURED to load, never what
+// is being loaded now. A module inserted by hand leaves no trace
+// on that path.
 int syscall__init_module(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'M';
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -474,73 +647,88 @@ int syscall__finit_module(struct pt_regs *ctx, int fd, const char __user *args_u
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'M';
-    // O nome do modulo nao vem no argumento; o que existe e o descritor do
-    // arquivo. Guarda-se os parametros, que costumam identificar a carga.
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), args_u);
-    events.perf_submit(ctx, &data, sizeof(data));
+    // The module name is not in the argument; what exists is the file
+    // descriptor. The parameters are kept, since they usually identify the load.
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), args_u);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// bind(): o momento em que um socket passa a escutar.
+// bind(): the moment a socket starts listening.
 //
-// Um backdoor que abre porta era completamente invisivel: existe sonda de
-// conexao de SAIDA (tcp_connect) e nenhuma de ENTRADA. Guarda-se a familia e a
-// porta; o julgamento de "esta porta deveria existir?" e da regra, nao daqui.
+// A backdoor that opens a port was completely invisible: there is an OUTGOING
+// connection probe (tcp_connect) and no INCOMING one. The family and the port
+// are kept; judging "should this port exist?" belongs to the rule, not here.
 int syscall__bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
 
     data.type_id = 'L';
 
+    // The sockaddr belongs to the process (user pointer): SAFE_UREAD_N (C-173).
     u16 familia = 0;
-    SAFE_KREAD_N(&familia, sizeof(familia), &endereco->sa_family);
+    SAFE_UREAD_N(&familia, sizeof(familia), &endereco->sa_family);
 
     if (familia == AF_INET) {
         struct sockaddr_in *v4 = (struct sockaddr_in *)endereco;
         data.ip_ver = 4;
-        SAFE_KREAD_N(&data.dport, sizeof(data.dport), &v4->sin_port);
-        SAFE_KREAD_N(&data.daddr, sizeof(data.daddr), &v4->sin_addr.s_addr);
+        SAFE_UREAD_N(&data.dport, sizeof(data.dport), &v4->sin_port);
+        SAFE_UREAD_N(&data.daddr, sizeof(data.daddr), &v4->sin_addr.s_addr);
     } else if (familia == AF_INET6) {
         struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)endereco;
         data.ip_ver = 6;
-        SAFE_KREAD_N(&data.dport, sizeof(data.dport), &v6->sin6_port);
-        SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
+        SAFE_UREAD_N(&data.dport, sizeof(data.dport), &v6->sin6_port);
+        SAFE_UREAD_N(&data.daddr6, sizeof(data.daddr6),
                      &v6->sin6_addr.in6_u.u6_addr8);
     } else {
-        // AF_UNIX e demais familias: registra o bind sem endereco de rede.
+        // AF_UNIX and other families: records the bind with no network address.
         data.ip_ver = 0;
     }
 
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// Conexao ACEITA. O par do bind: bind diz que abriu porta, accept diz que alguem
-// entrou. Sem isto uma escuta maliciosa parece inofensiva ate ser usada.
-int kretprobe__inet_csk_accept(struct pt_regs *ctx) {
+// ACCEPTED connection. The pair of bind: bind says a port was opened, accept says
+// someone came in. Without this a malicious listener looks harmless until used.
+int si_kr_inet_csk_accept(struct pt_regs *ctx) {
     struct sock *sk = (struct sock *)PT_REGS_RC(ctx);
     if (!sk) return 0;
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'A';
-    data.ip_ver = 4;
-    data.daddr = sk->__sk_common.skc_daddr;
-    data.saddr = sk->__sk_common.skc_rcv_saddr;
+    // The family decides the address: until 2026-11-23 every accept came out as IPv4,
+    // and an accepted v6 connection arrived with address 0.0.0.0 (C-176).
+    u16 familia = sk->__sk_common.skc_family;
+#if IS_ENABLED(CONFIG_IPV6)
+    // skc_v6_daddr only exists with IPv6 in the kernel; without the guard the probe
+    // did not compile on a kernel without IPv6 (AUD-056).
+    if (familia == AF_INET6) {
+        data.ip_ver = 6;
+        SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
+                     &sk->__sk_common.skc_v6_daddr.in6_u.u6_addr8);
+    } else
+#endif
+    {
+        data.ip_ver = 4;
+        data.daddr = sk->__sk_common.skc_daddr;
+        data.saddr = sk->__sk_common.skc_rcv_saddr;
+    }
     data.sport = sk->__sk_common.skc_num;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// ptrace: injecao e leitura de memoria alheia. Um processo lendo a memoria de
-// outro e legitimo em depurador e quase nada mais; num host de producao e um dos
-// sinais mais diretos de roubo de credencial e de injecao de codigo.
+// ptrace: injection into and reading of another process's memory. A process reading
+// another one's memory is legitimate in a debugger and hardly anything else; on a
+// server it is one of the most direct signs of credential theft and code injection.
 int syscall__ptrace(struct pt_regs *ctx, long request, long pid_alvo) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'P';
-    data.inspector_pid = (u32)pid_alvo;   // quem esta sendo lido
+    data.inspector_pid = (u32)pid_alvo;   // whoever is being read
     data.prio = (int)request;             // operacao pedida
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -549,24 +737,24 @@ int syscall__process_vm_readv(struct pt_regs *ctx, long pid_alvo) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'P';
     data.inspector_pid = (u32)pid_alvo;
-    data.prio = -1;                       // marca a via alternativa do ptrace
-    events.perf_submit(ctx, &data, sizeof(data));
+    data.prio = -1;                       // marks the alternative ptrace path
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// memfd_create: arquivo que existe so em memoria, nunca toca o disco. E a base da
-// execucao fileless, e o coletor de disco por definicao nao alcanca.
+// memfd_create: a file that exists only in memory, never touching disk. It is the
+// basis of fileless execution, and the disk collector by definition cannot reach it.
 int syscall__memfd_create(struct pt_regs *ctx, const char __user *nome) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'G';
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nome);
-    events.perf_submit(ctx, &data, sizeof(data));
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// mprotect concedendo execucao a memoria gravavel. E o momento exato em que um
-// shellcode se torna executavel; o coletor de /proc so ve o RESULTADO, e depois.
+// mprotect granting execution to writable memory. It is the exact moment a
+// shellcode becomes executable; the /proc collector only sees the RESULT, and later.
 #ifndef PROT_EXEC
 #define PROT_EXEC 0x4
 #endif
@@ -575,56 +763,95 @@ int syscall__memfd_create(struct pt_regs *ctx, const char __user *nome) {
 #endif
 int syscall__mprotect(struct pt_regs *ctx, unsigned long inicio,
                       size_t tamanho, unsigned long prot) {
-    if (!(prot & PROT_EXEC)) return 0;     // so interessa quando vira executavel
+    if (!(prot & PROT_EXEC)) return 0;     // only matters when it becomes executable
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'Z';
-    data.mem_vsz = (u64)tamanho;
+    data.valor = (u64)tamanho;             // [F-211] tamanho da regiao
     data.prio = (int)prot;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// bpf(): rootkit baseado em eBPF. A ferramenta usa eBPF; um atacante tambem pode.
-// Nao registrar isto seria deixar cego justamente o mecanismo que nos sustenta.
+// bpf(): eBPF-based rootkit. The tool uses eBPF; an attacker can too.
+// Not recording this would blind exactly the mechanism the tool stands on.
 int syscall__bpf(struct pt_regs *ctx, int cmd) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'B';
     data.prio = cmd;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// Apagar e renomear: anti-forense. Log removido no meio de um incidente e o
-// proprio incidente. O diff entre capturas ve o arquivo sumir, mas nao ve QUEM.
-int kprobe__vfs_unlink(struct pt_regs *ctx) {
+// Delete and rename: anti-forensics. A log removed in the middle of an incident is
+// the incident itself. The diff between captures sees the file vanish, but not WHO.
+// [F-202] Folder (last level) and name from the dentry. Building the whole
+// path would require walking d_parent in a loop, expensive in a high-volume
+// probe; folder and name are enough to say what vanished.
+static __always_inline void si_nome_do_dentry(struct dentry *de,
+                                              struct event_data_t *data) {
+    if (!de) return;
+    struct qstr nome = {};
+    SAFE_KREAD(&nome, &de->d_name);
+    if (nome.name)
+        SAFE_KREAD_STR(&data->filename[SI_PASTA], sizeof(data->filename) - SI_PASTA,
+                       nome.name);
+    struct dentry *pai = NULL;
+    SAFE_KREAD(&pai, &de->d_parent);
+    if (pai && pai != de) {
+        struct qstr nome_pai = {};
+        SAFE_KREAD(&nome_pai, &pai->d_name);
+        if (nome_pai.name)
+            SAFE_KREAD_STR(&data->filename[0], SI_PASTA, nome_pai.name);
+    }
+}
+
+int si_kp_vfs_unlink(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'U';
-    data.prio = 0;                         // 0 = apagou
-    events.perf_submit(ctx, &data, sizeof(data));
+    data.prio = 0;                         // 0 = deleted
+    // [F-207] Position of the dentry: before 5.12 vfs_unlink(dir, dentry, ...);
+    // from 5.12 on the mount namespace/idmap became the 1st argument.
+    // Measured on 6.4 of .161; the layout before 5.12 was not measured.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,12,0)
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM3(ctx), &data);
+#else
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), &data);
+#endif
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-int kprobe__vfs_rename(struct pt_regs *ctx) {
+int si_kp_vfs_rename(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'U';
-    data.prio = 1;                         // 1 = renomeou
-    events.perf_submit(ctx, &data, sizeof(data));
+    data.prio = 1;                         // 1 = renamed
+    // From 5.12 on vfs_rename(struct renamedata *); before, the source dentry
+    // was the 2nd argument (F-207, old layout not measured).
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,12,0)
+    struct renamedata *rd = (struct renamedata *)PT_REGS_PARM1(ctx);
+    struct dentry *origem = NULL;
+    SAFE_KREAD(&origem, &rd->old_dentry);
+    si_nome_do_dentry(origem, &data);
+#else
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), &data);
+#endif
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// Troca de namespace: fuga de conteiner. setns entra num namespace alheio,
-// unshare cria um novo. Os dois aparecem em escape e em exploit de userns, como
-// o da ficha AM-001.
+// Namespace switch: container escape. setns joins another namespace, unshare
+// creates a new one. Both show up in escapes and in userns exploits, like the
+// one in record AM-001.
 int syscall__setns(struct pt_regs *ctx, int fd, int tipo_ns) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'C';
     data.prio = tipo_ns;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -633,40 +860,43 @@ int syscall__unshare(struct pt_regs *ctx, unsigned long flags) {
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'C';
     data.prio = (int)flags;
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// kexec_load: troca o kernel que sera carregado. E persistencia abaixo de tudo
-// que a ferramenta observa, e sobrevive ao reboot que o operador daria como cura.
+// kexec_load: replaces the kernel that will be loaded. It is persistence below
+// everything the tool observes, and it survives the reboot the operator would use as a cure.
 int syscall__kexec_load(struct pt_regs *ctx) {
     struct event_data_t data = {};
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'K';
-    events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
-// Consulta DNS: o NOME do destino, que hoje falta.
+// DNS query: the NAME of the destination, which is missing today.
 //
-// A ferramenta ve o IP de toda conexao, e nao ve o dominio. Inteligencia de
-// ameaca trabalha por NOME: as listas de C2 casam dominio, nao endereco. Sem
-// isto, "conectou em 185.x.x.x" nao cruza com nada.
+// The tool sees the IP of every connection, and not the domain. Threat
+// intelligence works by NAME: C2 lists match domains, not addresses. Without
+// this, "connected to 185.x.x.x" matches nothing.
 //
-// Nome de dominio e METADADO, o "com quem", nao o "o que" foi dito: por isso
-// permanece no escopo mesmo depois da D-029, que tirou captura de conteudo.
+// A domain name is METADATA, the "with whom", not "what" was said: that is why
+// it stays in scope even after D-029, which removed content capture.
 //
-// O programa NAO decodifica DNS. Copia um pedaco de tamanho fixo do datagrama e
-// entrega; o Python decodifica o nome. E a regra da D-030: o eBPF entrega bytes
-// delimitados, o espaco de usuario interpreta. Decodificar aqui exigiria laco
-// sobre rotulos com compressao dentro do verificador, que e o que fazia este item
-// parecer o mais dificil da lista.
-int kprobe__udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
+// The program does NOT decode DNS. It copies a fixed-size piece of the datagram
+// and hands it over; Python decodes the name. That is the D-030 rule: eBPF delivers
+// bounded bytes, user space interprets them. Decoding here would require a loop
+// over labels with compression inside the verifier, which is what made this item
+// look like the hardest one on the list.
+int si_kp_udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
                         struct msghdr *msg, size_t tamanho) {
-    // Interessa apenas o trafego de resolucao. A porta de destino vive no socket
-    // quando ele esta conectado, e no endereco do msghdr quando nao.
+    // [AUD-076] The level first: before, the packet was copied and only at the end
+    // did it turn out nothing would go out. DNS only at level 2.
+    if (!si_pode_enviar('Q')) return 0;
+    // Only name resolution traffic matters. The destination port lives in the socket
+    // when it is connected, and in the msghdr address when it is not.
     u16 dport = sk->__sk_common.skc_dport;
-    dport = ((dport >> 8) | (dport << 8));   // ordem de rede -> ordem do host
+    dport = ((dport >> 8) | (dport << 8));   // network order -> host order
 
     if (dport != 53) {
         struct sockaddr_in *destino = NULL;
@@ -683,49 +913,53 @@ int kprobe__udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     if (dns.pid == FILTER_PID) return 0;
     bpf_get_current_comm(&dns.comm, sizeof(dns.comm));
 
-    // Onde estao os bytes do datagrama.
+    // Where the datagram bytes are.
     //
-    // O campo foi renomeado no kernel (`iov` virou `__iov` no 6.4), e o que ali
-    // existe depende do TIPO do iterador, que e uma UNIAO:
+    // The field was renamed in the kernel (`iov` became `__iov` in 6.4), and what
+    // is there depends on the TYPE of the iterator, which is a UNION:
     //
-    //   ITER_UBUF  -> o ponteiro JA E o buffer do usuario (envio de segmento unico,
-    //                 que e o caso de toda consulta DNS por sendto)
-    //   ITER_IOVEC -> o ponteiro e um VETOR, e o buffer esta no primeiro elemento
+    //   ITER_UBUF  -> the pointer ALREADY IS the user buffer (single-segment send,
+    //                 which is the case of every DNS query through sendto)
+    //   ITER_IOVEC -> the pointer is an ARRAY, and the buffer is in the first element
     //
-    // Foi exatamente aqui que a primeira versao falhou em silencio: ela supunha
-    // sempre o vetor e desreferenciava mais uma vez, lendo lixo. A sonda anexava,
-    // disparava, e nunca entregava nome nenhum, que e indistinguivel de "nenhuma
-    // consulta aconteceu".
+    // This is exactly where the first version failed silently: it always assumed
+    // the array and dereferenced once more, reading garbage. The probe attached,
+    // fired, and never delivered any name, which is indistinguishable from "no
+    // query happened".
     //
-    // O tipo poderia ser lido de `iter_type`, mas o valor do enum MUDA entre
-    // versoes de kernel (neste, ITER_UBUF e 5). Em vez de fixar um numero que
-    // envelhece, usa-se o resultado da propria leitura como discriminante: se ler
-    // do ponteiro como buffer de usuario funciona, era ITER_UBUF. Isso vale em
-    // qualquer versao, sem tabela para manter.
+    // The type could be read from `iter_type`, but the enum value CHANGES between
+    // kernel versions (in this one, ITER_UBUF is 5). Instead of pinning a number that
+    // ages, the result of the read itself is used as the discriminant: if reading
+    // from the pointer as a user buffer works, it was ITER_UBUF. That holds in
+    // any version, with no table to maintain.
     void *ponteiro = ponteiro_do_msg_iter(msg);
     if (!ponteiro) return 0;
 
-    // [2026-08-19] O tamanho da leitura passou a vir do ENVIO, e nao mais fixo
-    // em sizeof(payload). A versao anterior lia sempre 96 bytes; uma consulta
-    // curta ("a.com" da uns 28 bytes) so era lida por sorte, porque o resto dos
-    // 96 caia na mesma pagina ja mapeada. Quando nao cai, bpf_probe_read_user
-    // falha a leitura INTEIRA (nao existe leitura parcial) e a sonda deixa de
-    // entregar, que e indistinguivel de "nenhuma consulta aconteceu" -- o mesmo
-    // desfecho do defeito original desta sonda. A mascara existe porque o
-    // verificador so aceita tamanho variavel com limite provado.
+    // [2026-08-19] The read size now comes from the SEND, no longer fixed
+    // at sizeof(payload). The previous version always read 96 bytes; a short
+    // query ("a.com" is about 28 bytes) was only read by luck, because the rest of
+    // the 96 fell in the same already-mapped page. When it does not, bpf_probe_read_user
+    // fails the WHOLE read (there is no partial read) and the probe stops
+    // delivering, which is indistinguishable from "no query happened", the same
+    // outcome as the original defect of this probe. The mask exists because the
+    // verifier only accepts a variable size with a proven bound.
     u32 n = (u32)tamanho;
     if (n > sizeof(dns.payload) - 1) n = sizeof(dns.payload) - 1;
     dns.payload_len = (u16)n;
 
-    // Leitura de USUARIO: o buffer pertence ao processo, nao ao kernel.
-    if (bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), ponteiro)) {
-        // Nao era buffer direto: tratar como vetor e buscar o primeiro segmento.
+    // USER read: the buffer belongs to the process, not to the kernel. Before
+    // 6.0 there is only the array (SI_SO_VETOR).
+    if (SI_SO_VETOR || SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1),
+                                    ponteiro)) {
+        // It was not a direct buffer: treat it as an array and fetch the first segment.
         void *base = NULL;
-        if (bpf_probe_read_kernel(&base, sizeof(base),
-                                  &((const struct iovec *)ponteiro)->iov_base))
+        // [AUD-075] Through the macro: bpf_probe_read_kernel only exists from 5.5
+        // on. The iovec array was already copied by the kernel, the read is a kernel read.
+        if (SAFE_KREAD_N(&base, sizeof(base),
+                         &((const struct iovec *)ponteiro)->iov_base))
             return 0;
         if (!base) return 0;
-        if (bpf_probe_read_user(&dns.payload, n & (sizeof(dns.payload) - 1), base))
+        if (SAFE_UREAD_N(&dns.payload, n & (sizeof(dns.payload) - 1), base))
             return 0;
     }
 
@@ -733,56 +967,59 @@ int kprobe__udp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     return 0;
 }
 
-// SNI: o NOME do destino quando a conexao e TLS (C-022).
+// SNI: the NAME of the destination when the connection is TLS (C-022).
 //
-// O DNS entrega o nome quando o processo resolve. Isso deixa dois buracos que a
-// pericia sente: quem resolve por cache (ou por IP fixo, ou por DoH) nunca gera
-// consulta DNS, e num host com varios servicos nao ha como amarrar a resolucao
-// que aconteceu antes ao fluxo que aconteceu depois. O SNI fecha os dois: ele
-// viaja EM CLARO dentro do proprio ClientHello, no mesmo socket da conexao, e
-// portanto e o nome dito PELA conexao, nao ao lado dela.
+// DNS delivers the name when the process resolves it. That leaves two holes the
+// investigation feels: whoever resolves through a cache (or a fixed IP, or DoH) never
+// generates a DNS query, and on a host with several services there is no way to tie
+// the resolution that happened before to the flow that happened after. SNI closes
+// both: it travels IN CLEAR inside the ClientHello itself, on the same socket as the
+// connection, and so it is the name stated BY the connection, not next to it.
 //
-// Continua sendo METADADO, o "com quem", nao o "o que": a D-029 tirou conteudo
-// do escopo e a nota dela ja registra que DNS e SNI nao caem nessa regra.
+// It is still METADATA, the "with whom", not the "what": D-029 removed content
+// from scope and its note already records that DNS and SNI do not fall under that rule.
 //
-// Nao decodifica nada aqui, so entrega bytes (D-030). O parse do ClientHello,
-// que e um encadeamento de campos de tamanho variavel, fica no Python.
+// Nothing is decoded here, it only delivers bytes (D-030). Parsing the ClientHello,
+// which is a chain of variable-size fields, stays in Python.
 //
-// tcp_sendmsg e uma das funcoes mais quentes do kernel, entao a filtragem e em
-// tres degraus, do mais barato para o mais caro:
-//   1. porta de destino 443, lida direto do socket (sem tocar em memoria de
-//      usuario);
-//   2. tres bytes do inicio do buffer, o suficiente para reconhecer um registro
-//      de handshake TLS (0x16) da versao 3.x -- isso descarta TODO o trafego de
-//      dados ja cifrado, que e a esmagadora maioria dos envios numa conexao;
-//   3. so entao a copia do bloco maior, e ainda assim para o mapa de rascunho.
-int kprobe__tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
+// tcp_sendmsg is one of the hottest functions in the kernel, so filtering happens
+// in three steps, from the cheapest to the most expensive:
+//   1. destination port 443, read straight from the socket (without touching user
+//      memory);
+//   2. three bytes from the start of the buffer, enough to recognize a TLS
+//      handshake record (0x16) of version 3.x: this discards ALL already encrypted
+//      data traffic, which is the vast majority of sends on a connection;
+//   3. only then the copy of the larger block, and even so into the scratch map.
+int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
                         struct msghdr *msg, size_t tamanho) {
+    if (!si_pode_enviar('Y')) return 0;   // SNI: only at level 2 (AUD-076)
     u16 dport = sk->__sk_common.skc_dport;
-    dport = ((dport >> 8) | (dport << 8));   // ordem de rede -> ordem do host
+    dport = ((dport >> 8) | (dport << 8));   // network order -> host order
     if (dport != 443) return 0;
 
-    // Um ClientHello nao cabe em menos que isto (5 de registro + 4 de handshake
-    // + 2 de versao + 32 de random). Menor que isso nao ha o que parsear.
+    // A ClientHello does not fit in less than this (5 record + 4 handshake
+    // + 2 version + 32 random). Below that there is nothing to parse.
     if (tamanho < 44) return 0;
 
     void *ponteiro = ponteiro_do_msg_iter(msg);
     if (!ponteiro) return 0;
 
-    // Resolve o buffer real. Mesma licao da sonda de DNS: o membro da uniao pode
-    // ja SER o buffer (segmento unico) ou ser um vetor. Aqui a tentativa custa
-    // tres bytes, entao o degrau 2 do filtro e o proprio discriminante.
+    // Resolves the actual buffer. Same lesson as the DNS probe: the union member may
+    // already BE the buffer (single segment) or be an array. Here the attempt costs
+    // three bytes, so filter step 2 is the discriminant itself.
     void *base = ponteiro;
     u8 cabeca[3] = {};
-    if (bpf_probe_read_user(&cabeca, sizeof(cabeca), base)) {
-        if (bpf_probe_read_kernel(&base, sizeof(base),
-                                  &((const struct iovec *)ponteiro)->iov_base))
+    if (SI_SO_VETOR || SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) {
+        // [AUD-075] Through the macro: bpf_probe_read_kernel only exists from 5.5
+        // on. The iovec array was already copied by the kernel, the read is a kernel read.
+        if (SAFE_KREAD_N(&base, sizeof(base),
+                         &((const struct iovec *)ponteiro)->iov_base))
             return 0;
         if (!base) return 0;
-        if (bpf_probe_read_user(&cabeca, sizeof(cabeca), base)) return 0;
+        if (SAFE_UREAD_N(&cabeca, sizeof(cabeca), base)) return 0;
     }
-    // 0x16 = registro de handshake; 0x03 = familia TLS 1.x na camada de
-    // registro (todas as versoes, inclusive a 1.3, se apresentam como 3.x aqui).
+    // 0x16 = handshake record; 0x03 = TLS 1.x family at the record
+    // layer (every version, 1.3 included, presents itself as 3.x here).
     if (cabeca[0] != 0x16 || cabeca[1] != 0x03) return 0;
 
     int zero = 0;
@@ -792,29 +1029,39 @@ int kprobe__tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
     ev->pid = bpf_get_current_pid_tgid() >> 32;
     if (ev->pid == FILTER_PID) return 0;
     bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
+    // The scratch area is reused between sends: without clearing it, what is left past
+    // the size of this ClientHello is the end of the previous one, from another connection (C-178).
+    // Only from 5.2 on (1 million instruction limit in the verifier):
+    // on old kernels and LLVM the 512 bytes could turn into a memset call or
+    // exceed the limit and take down the load of ALL probes (AUD-056). Without
+    // the clearing, the rest of the buffer does not reach the report: the Python
+    // side cuts at payload_len.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,2,0)
+    __builtin_memset(ev->payload, 0, sizeof(ev->payload));
+#endif
 
-    // Tamanho vindo do ENVIO, nunca fixo: ver o comentario da struct.
+    // Size taken from the SEND, never fixed: see the comment of the struct.
     u32 n = (u32)tamanho;
     if (n > sizeof(ev->payload) - 1) n = sizeof(ev->payload) - 1;
     ev->payload_len = (u16)n;
-    if (bpf_probe_read_user(&ev->payload, n & (sizeof(ev->payload) - 1), base))
+    if (SAFE_UREAD_N(&ev->payload, n & (sizeof(ev->payload) - 1), base))
         return 0;
 
     tls_events.perf_submit(ctx, ev, sizeof(*ev));
     return 0;
 }
 
-// mount e pivot_root: o que faltava da fuga de conteiner (C-023).
+// mount and pivot_root: what was missing from the container escape (C-023).
 //
-// setns e unshare, que ja existem, contam metade da historia: eles mostram o
-// processo TROCANDO de namespace. A outra metade e o que ele faz depois de
-// trocar, e e ai que mora a fuga: montar o sistema de arquivos do host dentro do
-// conteiner (mount), ou trocar a propria raiz (pivot_root). Sem estas duas, a
-// arvore registra "mudou de namespace" e para exatamente antes do passo que
-// transforma isolamento quebrado em acesso ao host.
+// setns and unshare, which already exist, tell half the story: they show the
+// process SWITCHING namespace. The other half is what it does after switching,
+// and that is where the escape lives: mounting the host filesystem inside the
+// container (mount), or switching its own root (pivot_root). Without these two, the
+// tree records "changed namespace" and stops right before the step that
+// turns broken isolation into access to the host.
 //
-// Os dois eventos compartilham o type_id porque respondem a mesma pergunta ("o
-// que este processo fez com a arvore de montagem"); prio separa qual foi.
+// The two events share the type_id because they answer the same question ("what
+// did this process do to the mount tree"); prio tells which one it was.
 int syscall__mount(struct pt_regs *ctx, const char __user *origem,
                    const char __user *destino, const char __user *tipo,
                    unsigned long flags) {
@@ -822,11 +1069,66 @@ int syscall__mount(struct pt_regs *ctx, const char __user *origem,
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'T';
     data.prio = 0;                          // 0 = mount
-    data.mem_vsz = (u64)flags;              // MS_BIND, MS_RDONLY, etc.
-    // O DESTINO e o que importa para a pericia: e onde o conteudo passou a
-    // aparecer. A origem sem o destino nao diz onde o dado ficou acessivel.
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), destino);
-    events.perf_submit(ctx, &data, sizeof(data));
+    data.valor = (u64)flags;                // [F-211] MS_BIND, MS_RDONLY, etc.
+    // The DESTINATION is what matters to the investigation: it is where the content
+    // started to show. The source without the destination does not say where the data became accessible.
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), destino);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+// [C-170] File anti-forensics: changing the date (utimensat: touch -d, cp -p),
+// emptying a file (truncate, ftruncate: wiping a log without deleting the file) and
+// creating a special file (mknod, mknodat: device or fifo out of place). Collection
+// only; judging stays in the rule, with the process context.
+int syscall__utimensat(struct pt_regs *ctx, int dfd, const char __user *nome) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'H';
+    data.prio = dfd;                        // no name (futimens): the descriptor
+    if (nome) SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__truncate(struct pt_regs *ctx, const char __user *caminho, long tamanho) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'J';
+    data.valor = (u64)tamanho;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), caminho);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__ftruncate(struct pt_regs *ctx, unsigned int fd, long tamanho) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'J';
+    data.valor = (u64)tamanho;
+    data.prio = (int)fd;                    // no path: the descriptor
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__mknodat(struct pt_regs *ctx, int dfd, const char __user *nome,
+                     unsigned int modo) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'V';
+    data.valor = (u64)modo;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__mknod(struct pt_regs *ctx, const char __user *nome, unsigned int modo) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'V';
+    data.valor = (u64)modo;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -836,8 +1138,124 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
     if (populate_basic_info(&data)) return 0;
     data.type_id = 'T';
     data.prio = 1;                          // 1 = pivot_root
-    bpf_probe_read_user_str(&data.filename, sizeof(data.filename), nova_raiz);
-    events.perf_submit(ctx, &data, sizeof(data));
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nova_raiz);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+// ============================================================================
+// [F-436] SEVEN LOW-FREQUENCY PROBES (2026-12-01), IDENTICAL IN BOTH ENGINES
+// (base_trace.bpf.c in CO-RE, D-047). Same types and same prio meaning:
+//   execveat          'E' proto 1, valor = folder descriptor (fileless
+//                     execution: memfd_create followed by execveat with AT_EMPTY_PATH)
+//   process_vm_writev 'P' prio -2 (write into another process's memory)
+//   kexec_file_load   'K' prio 1, valor = command line length
+//   chmod, fchmodat   'F' only when the mode sets setuid or setgid (mode & 06000)
+//   io_uring_setup    'I' prio 0, valor = entries (a path that does not go
+//                     through the syscalls the other probes see)
+//   userfaultfd       'I' prio 1, valor = flags (race primitive in the kernel)
+// ============================================================================
+int syscall__execveat(struct pt_regs *ctx, int dirfd, const char __user *nome,
+                      const char __user *const __user *argv) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'E';
+    // proto 1 marks execveat: prio, in 'E', is the process priority.
+    data.proto = 1;
+    data.valor = (u64)dirfd;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    else return 0;
+    int zero = 0;
+    struct args_event_t *ae = args_rascunho.lookup(&zero);
+    if (!ae) return 0;
+    ae->pid = data.pid;
+    ae->mais = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+        ae->args[i * SI_ARG] = 0;
+    const char *arg = NULL;
+    int lidos = 0;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        arg = NULL;
+        if (SAFE_UREAD_N(&arg, sizeof(arg), &argv[i + 1]) || !arg)
+            break;
+        SAFE_UREAD_STR(&ae->args[i * SI_ARG], SI_ARG, arg);
+        lidos++;
+    }
+    if (arg) {
+        const char *seguinte = NULL;
+        SAFE_UREAD_N(&seguinte, sizeof(seguinte), &argv[5]);
+        ae->mais = seguinte ? 1 : 0;
+    }
+    if (lidos > 0) args_events.perf_submit(ctx, ae, sizeof(*ae));
+    return 0;
+}
+
+int syscall__process_vm_writev(struct pt_regs *ctx, long pid_alvo) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'P';
+    data.inspector_pid = (u32)pid_alvo;
+    data.prio = -2;                         // -2 = escrita (writev)
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__kexec_file_load(struct pt_regs *ctx, int kernel_fd, int initrd_fd,
+                             unsigned long tamanho, const char __user *linha) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'K';
+    data.prio = 1;                          // 1 = kexec_file_load
+    data.valor = (u64)tamanho;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), linha);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__chmod(struct pt_regs *ctx, const char __user *nome, unsigned int modo) {
+    if (!(modo & 06000)) return 0;          // only setuid or setgid
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'F';
+    data.valor = (u64)modo;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__fchmodat(struct pt_regs *ctx, int dfd, const char __user *nome,
+                      unsigned int modo) {
+    if (!(modo & 06000)) return 0;
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'F';
+    data.prio = 1;                          // 1 = fchmodat
+    data.valor = (u64)modo;
+    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__io_uring_setup(struct pt_regs *ctx, u32 entradas) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'I';
+    data.prio = 0;                          // 0 = io_uring_setup
+    data.valor = (u64)entradas;
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    return 0;
+}
+
+int syscall__userfaultfd(struct pt_regs *ctx, int flags) {
+    struct event_data_t data = {};
+    if (populate_basic_info(&data)) return 0;
+    data.type_id = 'I';
+    data.prio = 1;                          // 1 = userfaultfd
+    data.valor = (u64)flags;
+    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
     return 0;
 }
 
@@ -845,10 +1263,13 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
 TRACEPOINT_PROBE(net, net_dev_xmit) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
     if (pid == FILTER_PID) return 0;
+    // [AUD-076] Window counter: outside it nothing is added, and the
+    // agent clears the map when the next window opens.
+    if (!si_pode_enviar('R')) return 0;
 
     u64 len = args->len;
     u64 zero = 0, *val;
-    
+
     // Aggregate Total Bytes Sent
     val = net_bytes_sent.lookup_or_try_init(&pid, &zero);
     if (val) { (*val) += len; }
@@ -860,6 +1281,9 @@ TRACEPOINT_PROBE(net, net_dev_xmit) {
 TRACEPOINT_PROBE(net, netif_receive_skb) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
     if (pid == FILTER_PID) return 0;
+    // [AUD-076] Window counter: outside it nothing is added, and the
+    // agent clears the map when the next window opens.
+    if (!si_pode_enviar('R')) return 0;
 
     u64 len = args->len;
     u64 zero = 0, *val;
@@ -875,11 +1299,14 @@ TRACEPOINT_PROBE(net, netif_receive_skb) {
 TRACEPOINT_PROBE(tcp, tcp_retransmit_skb) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
     if (pid == FILTER_PID) return 0;
+    // [AUD-076] Window counter: outside it nothing is added, and the
+    // agent clears the map when the next window opens.
+    if (!si_pode_enviar('R')) return 0;
 
     u64 zero = 0, *val;
     val = tcp_retrans_map.lookup_or_try_init(&pid, &zero);
     if (val) (*val)++;
-    
+
     return 0;
 }
 
@@ -887,11 +1314,13 @@ TRACEPOINT_PROBE(tcp, tcp_retransmit_skb) {
 // We now parse the SKB to see WHAT is being dropped (Source/Dest IP)
 TRACEPOINT_PROBE(skb, kfree_skb) {
     u32 pid = bpf_get_current_pid_tgid() >> 32;
-    
-    // Always count drops in the aggregated map for stats
+
+    // Window drop counter (AUD-076: outside it nothing is added).
     u64 zero = 0, *val;
-    val = tcp_drop_map.lookup_or_try_init(&pid, &zero);
-    if (val) (*val)++;
+    if (si_pode_enviar('R')) {
+        val = tcp_drop_map.lookup_or_try_init(&pid, &zero);
+        if (val) (*val)++;
+    }
 
     // If it's the agent itself, don't analyze headers
     if (pid == FILTER_PID) return 0;
@@ -902,18 +1331,24 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
     struct sk_buff *skb = (struct sk_buff *)args->skbaddr;
     
     // Only proceed if we can read the network header
-    unsigned char *head;
-    u16 network_header;
-    
-    // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility (Reading sk_buff struct)
-    SAFE_KREAD(&head, &skb->head);
-    SAFE_KREAD(&network_header, &skb->network_header);
+    unsigned char *head = 0;
+    u16 network_header = 0;
 
-    // Assume IPv4 for now (version check usually needed but kept simple for perf)
-    struct iphdr iph;
-    
-    // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility (Reading packet data via ptr)
-    SAFE_KREAD(&iph, head + network_header);
+    // Checked reads (AUD-009): until 2026-11-23 the return was ignored and a
+    // failed read left stack garbage in the structures, which became addresses
+    // and ports of a made-up drop event.
+    if (SAFE_KREAD(&head, &skb->head) || !head) return 0;
+    if (SAFE_KREAD(&network_header, &skb->network_header)) return 0;
+    // Undefined network header (~0, the "unset" of sk_buff): reading from it
+    // would give a made-up iphdr (AUD-056).
+    if (network_header == (u16)~0U) return 0;
+
+    struct iphdr iph = {};
+    if (SAFE_KREAD(&iph, head + network_header)) return 0;
+    // Only IPv4 is parsed; another header read as iphdr gave false fields.
+    if (iph.version != 4) return 0;
+    // IHL below 5 words is an invalid IP header (AUD-056).
+    if (iph.ihl < 5) return 0;
 
     // If protocol is TCP (6) or UDP (17), capture it
     if (iph.protocol == 6 || iph.protocol == 17) {
@@ -936,16 +1371,18 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
         u8 ihl = iph.ihl * 4;
         
         // Read Transport Header (TCP/UDP ports are at the start)
-        struct tcphdr tcph;
-        // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility
-        SAFE_KREAD(&tcph, head + network_header + ihl);
-        
-        data.sport = tcph.source;
-        data.dport = tcph.dest;
+        // Only the 4 bytes of the ports, which TCP and UDP keep in the same place:
+        // reading a whole tcphdr (20 bytes) in a UDP packet (8 bytes) went past
+        // the packet (AUD-056).
+        u16 portas[2] = {};
+        if (SAFE_KREAD(&portas, head + network_header + ihl)) return 0;
+
+        data.sport = portas[0];
+        data.dport = portas[1];
         
         // Submit individual Drop events to Perf Buffer.
         // The Python engine will filter or aggregate these to show "Process X had Y drops"
-        events.perf_submit(args, &data, sizeof(data));
+        if (si_pode_enviar(data.type_id)) events.perf_submit(args, &data, sizeof(data));
     }
 
     return 0;
@@ -962,9 +1399,7 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
  * * However, we can track 'fsnotify' calls to see volume of inspection.
  */
 
-int kprobe__fsnotify(struct pt_regs *ctx) {
-    // This function is called whenever a file event happens that is watched.
-    // It's too high volume to log everything, but we can verify if the current 
-    // process is triggering inspection.
-    return 0;
-}
+// kprobe__fsnotify was removed on 2026-11-23 (C-177): it was an empty probe,
+// just "return 0", attached to a very high-frequency path. It cost one
+// interrupt per observed file event and delivered nothing. Horizontal
+// inspection detection still goes through wchan (process_tree.py).

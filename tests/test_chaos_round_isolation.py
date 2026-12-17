@@ -1,17 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_chaos_round_isolation.py
-# DESCRIPTION: Cada rodada de cenario tem o SEU log, e o marcador de pronto de
-#              uma rodada nunca vale para outra.
+# DESCRIPTION: Each scenario run has ITS OWN log, and the ready marker of one run never counts for another.
 #
-# WHY:         O log era um arquivo unico reaproveitado. A espera pelo
-#              "SYSTEM READY FOR COLLECTION" encontrava o marcador de uma rodada
-#              ANTERIOR e declarava pronto antes de o cenario novo subir, entao a
-#              captura pegava a cena vazia e o laudo dizia que a ferramenta
-#              detectou pouco, quando na verdade nao havia o que detectar ainda.
+# WHY: The log was a single reused file. The wait for "SYSTEM READY FOR COLLECTION" found the marker of a PREVIOUS run
+#      and
+# declared ready before the new scenario started, so the capture caught the empty scene and the report said the tool
+# detected little, when in fact there was nothing to detect yet.
 #
-#              Truncar o arquivo nao resolveria: uma rodada ainda viva continua
-#              escrevendo no mesmo caminho depois do truncamento.
+# Truncating the file would not solve it: a run still alive keeps writing to the same path after the truncation.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -28,10 +25,10 @@ MARCA = "SYSTEM READY FOR COLLECTION"
 
 class _EsperaSozinha(object):
     """
-    Isola o metodo de espera do resto do controlador.
+    Isolates the wait method from the rest of the controller.
 
-    O daemon inteiro exige eBPF e /proc de Linux; o comportamento sob teste aqui
-    e apenas "este arquivo ja anunciou pronto?", que nao depende de nada disso.
+    The whole daemon requires eBPF and the Linux /proc; the behavior under test here is only "has this file already
+    announced ready?", which depends on none of that.
     """
 
     CHAOS_READY_MARK = MARCA
@@ -39,7 +36,7 @@ class _EsperaSozinha(object):
     def __init__(self):
         self.shutdown_event = threading.Event()
 
-    # Copia fiel do laco de espera do DaemonController.
+    # Faithful copy of the DaemonController wait loop.
     def esperar(self, log_path, timeout):
         import time
         fim = time.time() + timeout
@@ -63,16 +60,16 @@ def espera():
 
 def test_marker_of_a_previous_round_does_not_make_the_new_one_ready(espera):
     """
-    O nucleo do defeito: um log de rodada ANTERIOR, ja com o marcador, nao pode
-    fazer a rodada NOVA parecer pronta. Com um arquivo por rodada, o log novo
-    comeca vazio e a espera corretamente nao confirma.
+    The core of the defect: a log from a PREVIOUS run, already with the marker, must not make the NEW run look ready.
+    With
+    one file per run, the new log starts empty and the wait correctly does not confirm.
     """
     d = tempfile.mkdtemp()
     anterior = os.path.join(d, "si_chaos_111-1.log")
     with open(anterior, "w") as fh:
         fh.write("plantando artefatos\n%s\n" % MARCA)
 
-    # Rodada nova: outro arquivo, ainda sem o marcador.
+    # New run: another file, still without the marker.
     atual = os.path.join(d, "si_chaos_222-2.log")
     with open(atual, "w") as fh:
         fh.write("plantando artefatos\n")
@@ -92,9 +89,8 @@ def test_ready_is_confirmed_when_this_round_announces_it(espera):
 
 def test_timeout_reports_not_ready_instead_of_capturing_blind(espera):
     """
-    Sem confirmacao, a espera devolve False. Quem chama decide, e o desfecho do
-    comando diz que o setup nao foi confirmado, em vez de afirmar uma cena que
-    talvez nao exista.
+    Without confirmation, the wait returns False. The caller decides, and the command outcome says the setup was not
+    confirmed, instead of claiming a scene that may not exist.
     """
     d = tempfile.mkdtemp()
     vazio = os.path.join(d, "si_chaos_444-4.log")
@@ -104,8 +100,9 @@ def test_timeout_reports_not_ready_instead_of_capturing_blind(espera):
 
 def test_round_log_names_are_unique_per_round():
     """
-    O nome do log carrega instante e pid, entao duas rodadas nunca compartilham
-    arquivo. E o que impede o marcador de uma vazar para a outra.
+    The log name carries the instant and the pid, so two runs never share a file. That is what keeps the marker of one
+    from
+    leaking into the other.
     """
     import time
     vistos = set()

@@ -1,0 +1,145 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: src/detections/yara_arquivos.py
+# DESCRIPTION: YARA rules over the executables of processes with signals (C-042).
+#              Off by default: the rules belong to the operator (folder in
+#              forensics.yara.rules_dir) and the yara-python module is optional. Only
+#              executables of processes with signals or from writable folders are
+#              read, with a ceiling on files and size per capture (D-032: enough
+#              to identify and direct). Without the module or without
+#              rules, the outcome says which of the two was missing.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import hashlib
+import logging
+import os
+import stat
+
+from src.core.findings import Finding, SEV_HIGH, SRC_HEURISTIC, CONF_PROBABLE, make_referral
+from src.detections._comum import NaoExecutado, caminho, descricao_do_processo
+
+LOG = logging.getLogger("Deteccao")
+
+
+def ler_executavel(contexto, pid, exe, teto):
+    """
+    Bytes of the process executable: through /proc/<pid>/exe (what runs, even
+    deleted from disk). [AUD-138] Without it, the path on disk only when it
+    is neither a symbolic link nor anything other than a regular file, and never for
+    an executable marked "(deleted)" (the name on disk may already be another file).
+    None when there is nothing to read or it exceeds the ceiling.
+    """
+    arquivo = caminho(contexto, "/proc", str(pid), "exe")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    if not os.path.exists(arquivo):
+        if not exe or exe.endswith(" (deleted)") or exe.startswith("/memfd:"):
+            return None
+        arquivo = caminho(contexto, exe)
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(arquivo, flags)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > teto:
+            return None
+        with os.fdopen(fd, "rb") as arq:
+            fd = None
+            return arq.read(teto)
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+META = {
+    "nome": "yara_arquivos",
+    "versao": "1.0",
+    "descricao": "Regras YARA do operador sobre os executaveis dos processos com sinal",
+    "custo": "captura",
+    "precisa": ["processos"],
+    "motor_minimo": "1.4.1",
+    "emite": [],
+}
+
+PASTAS_GRAVAVEIS = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/shm/")
+
+
+def _config(contexto):
+    return (((contexto.config or {}).get("forensics") or {}).get("yara") or {})
+
+
+def carregar_regras(pasta, yara_mod):
+    arquivos = dict((nome, os.path.join(pasta, nome)) for nome in sorted(os.listdir(pasta))
+                    if nome.endswith((".yar", ".yara")))
+    if not arquivos:
+        raise NaoExecutado("nenhuma regra .yar ou .yara em %s" % pasta)
+    return yara_mod.compile(filepaths=arquivos), sorted(arquivos)
+
+
+def alvos(contexto, max_arquivos):
+    """Executables to scan: of processes with signals or from writable folders, no repeats."""
+    vistos, saida = set(), []
+    for pid, no in sorted((contexto.processos or {}).items(), key=lambda kv: str(kv[0])):
+        if not isinstance(no, dict):
+            continue
+        exe = (no.get("exe_path") or "").replace(" (deleted)", "")
+        if not exe or exe in vistos:
+            continue
+        if (no.get("anomaly_score") or 0) > 0 or exe.startswith(PASTAS_GRAVAVEIS):
+            vistos.add(exe)
+            saida.append((pid, no, exe))
+        if len(saida) >= max_arquivos:
+            break
+    return saida
+
+
+def detectar(contexto, yara_mod=None):
+    cfg = _config(contexto)
+    if not cfg.get("enabled"):
+        raise NaoExecutado("desligado (forensics.yara.enabled: false)")
+    pasta = cfg.get("rules_dir") or ""
+    if not os.path.isdir(pasta):
+        raise NaoExecutado("pasta de regras ausente: %s" % (pasta or "forensics.yara.rules_dir"))
+    if yara_mod is None:
+        try:
+            import yara as yara_mod
+        except ImportError:
+            from src.core import pacotes_requisitos, scap
+            rel = scap.ler_os_release()
+            raise NaoExecutado("modulo yara-python nao instalado. Como resolver: %s" % (
+                pacotes_requisitos.instrucao("yara", "%s %s" % (
+                    rel.get("id") or "", rel.get("id_like") or ""))))
+    regras, nomes = carregar_regras(pasta, yara_mod)
+    teto = int(cfg.get("max_mb", 20)) * 1048576
+    tempo = max(1, int(cfg.get("timeout_s", 10)))
+    achados = []
+    for pid, no, exe in alvos(contexto, int(cfg.get("max_files", 50))):
+        dados = ler_executavel(contexto, pid, exe, teto)
+        if dados is None:
+            continue
+        try:
+            # [AUD-132] A rule with expensive backtracking does not hold up the capture.
+            casados = regras.match(data=dados, timeout=tempo)
+        except Exception as exc:
+            LOG.warning("[YARA] pid %s (%s): %s: %s", pid, exe, type(exc).__name__, exc)
+            continue
+        for casou in casados:
+            achados.append(Finding(
+                title="YARA rule %s matched %s" % (casou.rule, exe),
+                severity=SEV_HIGH, source=SRC_HEURISTIC, category="ioc", target=exe,
+                description=("An operator YARA rule matched the executable of a running "
+                             "process."),
+                evidence={"regra": casou.rule, "tags": list(getattr(casou, "tags", []) or []),
+                          "arquivo_de_regras": nomes, "sha256": hashlib.sha256(dados).hexdigest(),
+                          "processo": descricao_do_processo(pid, no)},
+                confidence=CONF_PROBABLE,
+                referral=make_referral("Analise do binario fora do host (engenharia reversa)",
+                                       "a regra diz que o padrao existe, nao o que ele faz",
+                                       exe)))
+    return achados

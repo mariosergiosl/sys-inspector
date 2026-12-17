@@ -1,0 +1,78 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: examples/lab-vagrant/Vagrantfile
+# DESCRIPTION: Disposable two-VM lab for Sys-Inspector (si-server + si-agent)
+#              using openSUSE Leap 15.6, libbpf/CO-RE by default, and
+#              role-based provisioning (init-server / init-agent) with no
+#              hardcoded tokens or passwords.
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+Vagrant.configure("2") do |config|
+  box_name = ENV.fetch("SI_VAGRANT_BOX", "opensuse/Leap-15.6.x86_64")
+  server_ip = ENV.fetch("SI_SERVER_IP", "192.168.56.10")
+  agent_ip = ENV.fetch("SI_AGENT_IP", "192.168.56.11")
+  db_engine = ENV.fetch("SI_DB", "sqlite")
+  repo_dir = ENV.fetch("SI_REPO_DIR", File.expand_path("../..", __dir__))
+  state_dir = File.join(__dir__, ".lab-state")
+
+  Dir.mkdir(state_dir, 0o700) unless Dir.exist?(state_dir)
+
+  config.vm.box = box_name
+  config.vm.box_check_update = false
+
+  # Mount repository source read-only so VMs never mutate the working tree.
+  config.vm.synced_folder repo_dir, "/opt/sys-inspector-src",
+    mount_options: ["ro"]
+  config.vm.synced_folder state_dir, "/vagrant-state"
+
+  config.vm.define "si-server" do |srv|
+    srv.vm.hostname = "si-server.lab"
+    srv.vm.network "private_network", ip: server_ip
+    srv.vm.network "forwarded_port", guest: 8443, host: 8443, host_ip: "127.0.0.1"
+
+    srv.vm.provider "virtualbox" do |vb|
+      vb.name = "sys-inspector-server"
+      vb.cpus = 2
+      vb.memory = 2048
+    end
+
+    srv.vm.provider "libvirt" do |lv|
+      lv.cpus = 2
+      lv.memory = 2048
+    end
+
+    srv.vm.provision "shell",
+      path: "provision-server.sh",
+      env: {
+        "SI_SERVER_IP" => server_ip,
+        "SI_DB" => db_engine,
+        "SI_BUNDLE_OUT" => "/vagrant-state/agent-onboarding.tar.gz"
+      }
+  end
+
+  config.vm.define "si-agent" do |ag|
+    ag.vm.hostname = "si-agent.lab"
+    ag.vm.network "private_network", ip: agent_ip
+
+    ag.vm.provider "virtualbox" do |vb|
+      vb.name = "sys-inspector-agent"
+      vb.cpus = 2
+      vb.memory = 1536
+    end
+
+    ag.vm.provider "libvirt" do |lv|
+      lv.cpus = 2
+      lv.memory = 1536
+    end
+
+    ag.vm.provision "shell",
+      path: "provision-agent.sh",
+      env: {
+        "SI_SERVER_IP" => server_ip,
+        "SI_BUNDLE_IN" => "/vagrant-state/agent-onboarding.tar.gz"
+      }
+  end
+end

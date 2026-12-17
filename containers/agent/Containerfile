@@ -1,0 +1,73 @@
+# ==============================================================================
+# FILE: containers/agent/Containerfile
+# DESCRIPTION: Container image of the sys-inspector AGENT role (F-082, part 2).
+#              Two stages: the first compiles the CO-RE probe object
+#              (src/probes/core, D-051) with clang and bpftool; the second
+#              carries only Python, libbpf and the object. The image runs the
+#              CO-RE engine only: the BCC engine compiles against the headers
+#              of the running kernel, which a portable image cannot carry.
+#
+#              The agent inspects the HOST, not the container: it runs
+#              privileged, with the host PID and network namespaces, and sees
+#              the host files read-only on the same paths (see README.md and
+#              run-agent.sh). Its own state lives in two volumes: /config
+#              (configuration, keys, token) and /var/lib/sys-inspector (local
+#              database and outbox).
+# USAGE:       podman build -f containers/agent/Containerfile -t sys-inspector-agent .
+#              (run from the repository root; see containers/agent/README.md)
+#              Without /sys/kernel/btf/vmlinux on the build host, copy a
+#              vmlinux.h into src/probes/core before the build.
+# AUTHOR:      Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+FROM registry.opensuse.org/opensuse/leap:15.6 AS build
+
+RUN zypper -n --gpg-auto-import-keys in --no-recommends \
+        clang llvm make bpftool libbpf-devel \
+    && zypper -n clean -a
+
+WORKDIR /build
+COPY src/probes/core /build/core
+# vmlinux.h: the one copied with the sources wins; otherwise the BTF of the
+# build host kernel (CO-RE adjusts the offsets on the inspected host at load).
+RUN if [ ! -s core/vmlinux.h ]; then \
+        test -r /sys/kernel/btf/vmlinux \
+            || { echo "ERROR: no /sys/kernel/btf/vmlinux on the build host and no core/vmlinux.h"; exit 1; }; \
+    fi \
+    && make -C core base_trace.bpf.o \
+    && test -s core/base_trace.bpf.o
+
+FROM registry.opensuse.org/opensuse/leap:15.6
+
+# Same Python modules the agent uses in the lab (Python 3.6 of Leap 15.6), the
+# libbpf the CO-RE engine loads by ctypes, and the tools the collectors call
+# (binutils: the agent package requires it). rpm and procps come with the
+# base image (rpm as rpm-ndb, which conflicts with the rpm package: measured
+# on 2026-12-02 with leap:15.6). The test scenario (chaos_maker)
+# is not in the image: it plants files on the host, and the host paths are
+# mounted read-only.
+# openscap-utils is optional (compliance, C-060); the content (scap-security-
+# guide) is read from the host when present.
+RUN zypper -n --gpg-auto-import-keys in --no-recommends \
+        python3 python3-cryptography python3-PyYAML \
+        libbpf1 binutils iproute2 openscap-utils \
+    && zypper -n clean -a
+
+# The application stays out of /opt and /etc: those paths may be host mounts.
+COPY main.py /usr/share/sys-inspector/main.py
+COPY src /usr/share/sys-inspector/src
+COPY conf /usr/share/sys-inspector/conf
+COPY --from=build /build/core/base_trace.bpf.o /usr/lib/sys-inspector/base_trace.bpf.o
+COPY containers/agent/entrypoint.sh /usr/local/bin/sys-inspector-agent-entrypoint
+RUN chmod 0755 /usr/local/bin/sys-inspector-agent-entrypoint \
+    && mkdir -p /config /var/lib/sys-inspector \
+    && chmod 0700 /config /var/lib/sys-inspector
+
+WORKDIR /usr/share/sys-inspector
+VOLUME ["/config", "/var/lib/sys-inspector"]
+
+# Declares to the agent that it runs inside a container (UX-032), shown as a
+# badge on the server's Hosts screen.
+ENV SI_EM_CONTEINER=1
+
+ENTRYPOINT ["/usr/local/bin/sys-inspector-agent-entrypoint"]

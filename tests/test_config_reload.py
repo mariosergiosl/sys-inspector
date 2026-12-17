@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_config_reload.py
-# DESCRIPTION: O agente rele a propria configuracao sem reiniciar.
+# DESCRIPTION: The agent rereads its own configuration without restarting.
 #
-#              Observado em campo: trocar o transporte do agente exigia reiniciar
-#              o processo, e quem esquecia ficava com um agente tentando o
-#              endereco antigo em backoff, sem erro visivel, enquanto o arquivo
-#              ja dizia outra coisa. Reiniciar tambem descarta a janela de
-#              captura em andamento, que numa investigacao pode ser justamente a
-#              que interessa.
+# Observed on a deployed agent: changing the agent transport required restarting the process, and whoever forgot was
+# left
+# with an agent trying the old address in backoff, without a visible error, while the file already said something else.
+# Restarting also discards the capture window in progress, which in an investigation may be precisely the one that
+# matters.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -32,11 +31,11 @@ class BancoFalso(object):
 
 def _tocar(caminho):
     """
-    Avanca a marca de tempo do arquivo de forma explicita.
+    Advances the file timestamp explicitly.
 
-    Reescrever o arquivo nao garante mtime diferente: as duas escritas podem
-    cair na mesma resolucao de relogio do sistema de arquivos, e o teste
-    passaria a depender de quao rapido a maquina e.
+    Rewriting the file does not guarantee a different mtime: the two writes may fall within the same clock resolution
+    of the
+    file system, and the test would depend on how fast the machine is.
     """
     futuro = time.time() + 10
     os.utime(caminho, (futuro, futuro))
@@ -58,8 +57,8 @@ def controller(tmp_path, monkeypatch):
     caminho = str(tmp_path / "config.yaml")
     _escrever(caminho)
 
-    # A chave publica nao participa deste comportamento; carregar de verdade so
-    # traria um arquivo a mais para o teste manter.
+    # The public key takes no part in this behavior; loading it for real would only bring one more file for the test to
+    # keep.
     monkeypatch.setattr("src.controllers.daemon_controller.load_public_key",
                         lambda p: "chave")
 
@@ -73,8 +72,9 @@ def controller(tmp_path, monkeypatch):
 # ------------------------------------------------------------------------------
 def test_untouched_file_is_not_reread(controller):
     """
-    Reler a cada ciclo sem necessidade gastaria E/S no host inspecionado, que e
-    justamente onde a ferramenta deve pesar o minimo.
+    Rereading every cycle without need would spend I/O on the inspected host, which is exactly where the tool must
+    weigh as
+    little as possible.
     """
     ctrl, _ = controller
     assert ctrl.reload_config_if_changed() is False
@@ -92,8 +92,9 @@ def test_new_interval_takes_effect_without_restart(controller):
 
 def test_new_destination_takes_effect_without_restart(controller):
     """
-    Era a falha silenciosa mais cara: o agente seguia falando com o servidor
-    antigo enquanto o operador achava que ja tinha migrado.
+    It was the most expensive silent failure: the agent kept talking to the old server while the operator thought it
+    had
+    already migrated.
     """
     ctrl, caminho = controller
     assert "10.0.0.1" in ctrl.outbox._base_url()
@@ -107,9 +108,9 @@ def test_new_destination_takes_effect_without_restart(controller):
 
 def test_reload_clears_backoff_from_the_old_destination(controller):
     """
-    O backoff pertence ao destino que falhou. Herda-lo faria o agente esperar
-    minutos antes da primeira tentativa contra o endereco novo, que pode estar
-    perfeitamente saudavel.
+    The backoff belongs to the destination that failed. Inheriting it would make the agent wait minutes before the
+    first try
+    against the new address, which may be perfectly healthy.
     """
     ctrl, caminho = controller
     ctrl.outbox._failures = 5
@@ -127,10 +128,7 @@ def test_reload_clears_backoff_from_the_old_destination(controller):
 # ROBUSTEZ
 # ------------------------------------------------------------------------------
 def test_broken_file_does_not_stop_collection(controller):
-    """
-    Um erro de digitacao no arquivo nao pode derrubar a coleta: o agente segue
-    com o que ja estava valendo e avisa.
-    """
+    """A typo in the file must not bring collection down: the agent goes on with what was already in force and warns."""
     ctrl, caminho = controller
     intervalo_anterior = ctrl.interval
 
@@ -143,7 +141,7 @@ def test_broken_file_does_not_stop_collection(controller):
 
 
 def test_broken_file_is_not_retried_every_cycle(controller):
-    """Reprocessar o mesmo arquivo quebrado a cada ciclo so encheria o log."""
+    """Reprocessing the same broken file every cycle would only fill the log."""
     ctrl, caminho = controller
     with io.open(caminho, "w", encoding="utf-8") as fh:
         fh.write("[[[")
@@ -154,10 +152,7 @@ def test_broken_file_is_not_retried_every_cycle(controller):
 
 
 def test_config_records_its_own_origin(tmp_path):
-    """
-    Sem saber de qual arquivo veio, um processo de longa duracao nao teria como
-    reler nada.
-    """
+    """Without knowing which file it came from, a long-running process would have no way to reread anything."""
     from src.utils.config_loader import load_config
     caminho = str(tmp_path / "config.yaml")
     _escrever(caminho)
@@ -166,13 +161,13 @@ def test_config_records_its_own_origin(tmp_path):
 
 def test_a_typo_in_the_file_never_kills_a_running_agent(controller):
     """
-    load_config encerra o processo quando o YAML nao parseia. Na partida isso e
-    correto; num agente em operacao seria um erro de digitacao do operador
-    derrubando a coleta de um host sob investigacao.
+    load_config exits the process when the YAML does not parse. At startup that is correct; on a running agent it
+    would be
+    an operator typo bringing down the collection of a host under investigation.
     """
     ctrl, caminho = controller
     with io.open(caminho, "w", encoding="utf-8") as fh:
         fh.write("chave: [sem fechar\n")
     _tocar(caminho)
 
-    ctrl.reload_config_if_changed()   # nao pode levantar SystemExit
+    ctrl.reload_config_if_changed()  # must not raise SystemExit

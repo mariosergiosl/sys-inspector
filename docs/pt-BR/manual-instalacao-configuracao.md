@@ -4,15 +4,13 @@
 
 **Language / Idioma:** [English](../en/installation-configuration-guide.md) | Português
 
-> **Status:** A v2.0.0 está em fase final de testes e estará disponível em breve. A versão publicada atual é a 1.4.1.
-
 | Campo | Valor |
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.0` |
-| Data | 2026-12-08 |
+| Versão do documento | `2.2` |
+| Data | 2026-12-15 |
 | Status | Em revisão (`v2.0.0`) |
 
 ## Controle de versões
@@ -21,6 +19,7 @@
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Criação do Manual de Instalação, Configuração e Operação para a `v2.0.0` (`a887d8a`), cobrindo empacotamento multi-distro nas 13 distribuições da v2.0.0 (RPM/OBS, DEB/`packaging/obs`, PyPI e OCI), `init-server`/`init-agent`, RBAC/TOTP/OIDC, mTLS, `chaves_agentes.py`, `carimbo_tempo.py` (RFC 3161), bases OVAL/controles, `--backup`/`--restore` e `--archive-cold`. |
 | 2.1 | 2026-12-08 | Mario Luz | Incorporação dos comandos exatos validados no teste de instalação OBS (`4e113d7`): repositórios Debian/Ubuntu (`curl`, `gpg`, `Release.key`, `Debian_13`/`xUbuntu_24.04`), repositórios RPM (`RockyLinux_9`, `AlmaLinux_10`, `Fedora_45`, `AmazonLinux_2023`, `--enablerepo=crb`, `--enablerepo=ol9_codeready_builder`), conferência GPG do pacote instalado (`rpm -q --qf`), nota do SLES 15 SP7 (pacote do SP6 devido a `libexpat1`), porta padrão `8080` do pacote, senha inicial em `/etc/sys-inspector/dashboard-password` e configuração direta em `/etc/sys-inspector/config.yaml`. |
+| 2.2 | 2026-12-15 | Mario Luz | O SLES 15 SP7 instala pelo repositório próprio `15.7` do OBS. |
 
 ## Documentos relacionados
 
@@ -55,14 +54,15 @@ A tabela abaixo conecta este manual operacional às referências especializadas 
 
 ## 1. Separação de papéis e canais de instalação
 
-O Sys-Inspector divide suas dependências em quatro subpacotes (`sys-inspector.spec` e `packaging/obs/`) para manter a menor superfície de ataque possível em cada máquina:
+O Sys-Inspector divide suas dependências em três subpacotes (`sys-inspector.spec` e `packaging/obs/`) para manter a menor superfície de ataque possível em cada máquina:
 
 | Subpacote | Onde instalar | Dependências exclusivas |
 | --- | --- | --- |
 | `sys-inspector` (base) | Todos os hosts | `python3` (`3.6` a `3.14`), `python3-cryptography`, `python3-PyYAML`, diretórios `/etc/sys-inspector`, `/var/lib/sys-inspector`, `/var/log/sys-inspector`. |
-| `sys-inspector-agent` | Hosts Linux monitorados | Objeto eBPF CO-RE (`base_trace.bpf.o`), `libbpf1`, `binutils` (e `python3-bcc` em kernels sem BTF); nenhum servidor web instalado. |
-| `sys-inspector-server` | Servidor central (SLES / openSUSE) | `python3-Flask` e unit `sys-inspector-server.service`; nenhum componente eBPF nem cabeçalhos de kernel. |
-| `sys-inspector-scenarios` | **Exclusivamente** VMs de laboratório | Scripts de cenário de teste (`chaos_maker.sh`); nunca instalar em servidores corporativos. |
+| `sys-inspector-agent` | Hosts Linux monitorados | Objeto eBPF CO-RE (`base_trace.bpf.o`), `libbpf1`, `binutils` (e `python3-bcc` em kernels sem BTF), e o cenário de teste `chaos_maker.sh`; nenhum servidor web instalado. |
+| `sys-inspector-server` | Servidor central (SLES / openSUSE) | `python3-Werkzeug` e unit `sys-inspector-server.service`; nenhum componente eBPF nem cabeçalhos de kernel. |
+
+Depois de instalar um agente, rode o cenário de teste uma vez nele (manual do operador, seção 5) para medir o que a coleta enxerga naquele host.
 
 O papel **servidor** é empacotado nativamente em **SLES e openSUSE** e distribuído universalmente via **contêiner OCI** (`containers/server/Containerfile` + `docker-compose.yml` com PostgreSQL 16). O papel **agente** é empacotado em RPM e DEB para todas as 13 distribuições da v2.0.0 e também disponível em contêiner CO-RE (`containers/agent/Containerfile`).
 
@@ -74,10 +74,10 @@ Todos os pacotes RPM e DEB publicados no **openSUSE Build Service (OBS)** são a
 
 ### 2.1 SUSE / openSUSE (zypper)
 
-Use o repositório OBS correspondente à sua versão (`15.6`, `15.3`, `SLE_15_SP6`, `SLES_16.0` ou `SLES_16.1`; não reutilize o repositório `15.6` em versões diferentes). No **SLES 15 SP7**, o OBS público não constrói pacote próprio porque entrega `libexpat1 2.6.4` enquanto o Python do SP7 exige `2.8.5`; utilize o pacote construído para **SLES 15 SP6** (`SLE_15_SP6`), validado em teste no SP7.
+Use o repositório OBS correspondente à sua versão (`15.6`, `15.3`, `SLE_15_SP6`, `15.7` para o SLES 15 SP7, `SLES_16.0` ou `SLES_16.1`; não reutilize o repositório `15.6` em versões diferentes).
 
 ```bash
-# Substitua <REPO> por 15.6, 15.3, SLE_15_SP6, SLES_16.0 ou SLES_16.1
+# Substitua <REPO> por 15.6, 15.3, SLE_15_SP6, 15.7, SLES_16.0 ou SLES_16.1
 sudo zypper addrepo https://download.opensuse.org/repositories/home:mariosergiosl:sys-inspector/<REPO>/home:mariosergiosl:sys-inspector.repo
 sudo zypper refresh
 
@@ -126,7 +126,7 @@ rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent
 
 ### 2.3 Debian 13 e Ubuntu 24.04 (apt / DEB)
 
-Os pacotes `.deb` gerados por `packaging/obs/` publicam `sys-inspector`, `sys-inspector-agent` e `sys-inspector-scenarios`. No Debian mínimo (que não traz `curl` nem `gpg` por padrão), instale ambos antes de importar a chave GPG:
+Os pacotes `.deb` gerados por `packaging/obs/` publicam `sys-inspector` e `sys-inspector-agent` (com o cenário de teste). No Debian mínimo (que não traz `curl` nem `gpg` por padrão), instale ambos antes de importar a chave GPG:
 
 ```bash
 # Pre-requisito em Debian minimo:
@@ -142,6 +142,8 @@ echo "deb [signed-by=/etc/apt/keyrings/sys-inspector.gpg] https://download.opens
 
 sudo apt-get update && sudo apt-get install -y sys-inspector-agent
 ```
+
+A instalação nova deixa o agente desligado: preencha o `/etc/sys-inspector/config-agent.yaml` (endereço do servidor e token) e rode `sudo systemctl enable --now sys-inspector`. A atualização religa o agente onde o serviço estava habilitado ou rodando. Quando o `config-agent.yaml` foi alterado localmente e o pacote novo traz outra versão dele, o `dpkg` pergunta qual manter; numa atualização sem terminal (automação), acrescente `-o Dpkg::Options::=--force-confold` ao `apt-get` para manter o arquivo local, e a versão do pacote fica ao lado, como `config-agent.yaml.dpkg-dist`.
 
 ### 2.4 Contêiner OCI (Servidor com PostgreSQL 16 e Agente CO-RE)
 
@@ -179,7 +181,7 @@ sudo sys-inspector init-server --bundle-out /etc/sys-inspector/agent-onboarding.
 sudo systemctl enable --now sys-inspector-server
 ```
 
-O subcomando `init-server` é idempotente (mantém arquivos existentes; `--force` regenera guardando cópia com sufixo de data). Gera `/etc/sys-inspector/private_key.pem` (`0600`), `/etc/sys-inspector/public_key.pem` (`0644`), o token compartilhado dos agentes em `/etc/sys-inspector/agent_token` (`0600`), a senha inicial do operador em `/etc/sys-inspector/painel-senha` (`0600`), o par TLS (`server_cert.pem`/`server_key.pem`) e `/etc/sys-inspector/config.yaml` (`mode: server`, porta padrão **`8080`**). Quando o servidor sobe pela primeira vez sem `password_hash` pré-configurado pelo `init-server`, cria o usuário `admin` gravando a senha em `/etc/sys-inspector/dashboard-password` (`0600`, nunca escrita em log) e exige troca no primeiro login. Com `--bundle-out`, exporta `agent-onboarding.tar.gz` (`0600`) contendo `public_key.pem`, `server_ca.pem` e configuração de entrada.
+O subcomando `init-server` é idempotente (mantém arquivos existentes; `--force` regenera guardando cópia com sufixo de data). Gera `/etc/sys-inspector/private_key.pem` (`0600`), `/etc/sys-inspector/public_key.pem` (`0644`), o token compartilhado dos agentes em `/etc/sys-inspector/agent_token` (`0600`), a senha inicial do operador em `/etc/sys-inspector/painel-senha` (`0600`), o par TLS (`server_cert.pem`/`server_key.pem`) e `/etc/sys-inspector/config-server.yaml` (`mode: server`, porta padrão **`8080`**). Quando o servidor sobe pela primeira vez sem `password_hash` pré-configurado pelo `init-server`, cria o usuário `admin` gravando a senha em `/etc/sys-inspector/dashboard-password` (`0600`, nunca escrita em log) e exige troca no primeiro login. Com `--bundle-out`, exporta `agent-onboarding.tar.gz` (`0600`) contendo `public_key.pem`, `server_ca.pem` e configuração de entrada.
 
 2. **Distribuição em escala aos agentes:** copie exclusivamente `public_key.pem`, o certificado do servidor ou da CA (`ca_cert`) e o arquivo de token (`auth_token_file` ou `enroll_token_file` em `0600`) ou o `agent-onboarding.tar.gz` para os hosts monitorados via gerenciador de configuração (**RPM/DEB, Ansible, Salt, Uyuni ou BigFix**). **Nunca** copie `private_key.pem` para agentes.
 3. **No host monitorado (opção A: configuração direta em `/etc/sys-inspector/config-agent.yaml`, validada nos testes OBS):**
@@ -211,7 +213,7 @@ sudo sys-inspector init-agent --bundle /caminho/para/agent-onboarding.tar.gz --e
 sudo sys-inspector init-agent --server https://<SERVIDOR>:8080 --fetch-pubkey --pubkey-sha256 <SHA256> --enable
 ```
 
-5. **Bases de dados do servidor (OVAL, EPSS, KEV e controles):** o cruzamento acontece exclusivamente no servidor (os agentes não precisam de nenhuma instalação adicional). O pacote `sys-inspector-server` ativa automaticamente o temporizador diário `sys-inspector-feeds.timer` (`--vuln-baixar hosts --controles-baixar`). Para atualizar imediatamente sob demanda:
+5. **Bases de dados do servidor (OVAL, EPSS, KEV e controles):** o cruzamento acontece exclusivamente no servidor (os agentes não precisam de nenhuma instalação adicional). O pacote `sys-inspector-server` ativa o temporizador diário `sys-inspector-feeds.timer` (`--vuln-baixar hosts --controles-baixar`) só em instalação nova; na atualização o temporizador fica como o administrador o deixou, então um servidor atualizado de versão sem o temporizador precisa de `sudo systemctl enable --now sys-inspector-feeds.timer`. A tela Fontes mostra se o temporizador está ligado. Para atualizar imediatamente sob demanda:
 
 ```bash
 sudo sys-inspector --mode server --config /etc/sys-inspector/config-server.yaml --vuln-baixar hosts --controles-baixar
@@ -309,14 +311,14 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 
 O painel exige autenticação em todos os endereços (inclusive `127.0.0.1`). Os três perfis (`admin`, `analista` e `auditor`) são gerenciados em `/admin/usuarios`, e o segundo fator **TOTP** (RFC 6238, com QR code SVG e segredo cifrado por AES-GCM usando `network.auth.secret_key_path`) é ativado por cada usuário em `/conta`.
 
-Para integrar um provedor corporativo (**Keycloak**, **Dex** ou **Microsoft Entra ID**), configure `network.auth.oidc` em `/etc/sys-inspector/config.yaml` definindo `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri` (`https://<servidor>:<porta>/auth/oidc/callback`), `groups_claim` e `role_map` (`admin`, `analista`, `auditor`). Usuários sem grupo mapeado são recusados por padrão (falha fechada).
+Para integrar um provedor corporativo (**Keycloak**, **Dex** ou **Microsoft Entra ID**), configure `network.auth.oidc` em `/etc/sys-inspector/config-server.yaml` definindo `issuer`, `client_id`, `client_secret_file` (`0600`), `redirect_uri` (`https://<servidor>:<porta>/auth/oidc/callback`), `groups_claim` e `role_map` (`admin`, `analista`, `auditor`). Usuários sem grupo mapeado são recusados por padrão (falha fechada).
 
 ### 4.3 Autenticação mútua de agentes (mTLS)
 
 Para migrar do token compartilhado para certificados individuais por agente (`90` dias, renovação automática `30` dias antes de vencer):
 
 1. No servidor, defina `server.agent_auth_mode: hibrido` (durante a migração) e `server.agent_port` (porta dedicada distinta de `network.bind_port`, para não pedir certificado de cliente aos navegadores).
-2. Emita um token de registro de uso único na tela `/admin/certificados` e deposite-o no agente no caminho `daemon.enroll_token_file` (`0600`).
+2. Emita um token de registro de uso único na tela `/admin/certificados` e deposite-o no agente no caminho `daemon.enroll_token_file` (`0600`). Recomenda-se amarrar o token ao UUID do agente: o token sem amarração é aceito para qualquer UUID novo enquanto for válido, e um agente que já tem certificado ativo só é registrado de novo com token amarrado ao próprio UUID.
 3. Após todos os agentes registrarem seus certificados (`SAN URI urn:sys-inspector:agent:<uuid>`), altere `server.agent_auth_mode` para `mtls`.
 
 ---
@@ -391,7 +393,7 @@ A política padrão em `config.yaml` (`retention.mode: security`) preserva a cad
 
 ### 8.2 Backup e restauração (`src/core/backup.py`)
 
-O backup cria um arquivo `.tar.gz` (`0600`) consistente contendo banco SQLite (usando `Connection.backup` ou `VACUUM INTO` com o servidor em execução), chaves, certificados, arquivos de segredo, `config.yaml` e `MANIFESTO.json` com `SHA-256` de cada item. Em implantações com PostgreSQL, combine o backup de configuração com `pg_dump`.
+O backup cria um arquivo `.tar.gz` (`0600`) consistente contendo banco SQLite (usando `Connection.backup` ou `VACUUM INTO` com o servidor em execução), chaves, certificados, arquivos de segredo, `config.yaml` e `MANIFESTO.json` com `SHA-256` de cada item. Entram na cópia só os arquivos apontados por chaves de configuração da ferramenta (chaves terminadas em `_file`, `_path`, `_cert`, `_key`, `_dir` e semelhantes); arquivos do host como `/etc/shadow`, `/etc/ssh`, `/root` ou as pastas de cron e do systemd nunca entram, mesmo que uma chave aponte para eles, e a restauração recusa manifesto que grave neles. A cópia guarda segredos em claro: tratá-la como segredo. Com PostgreSQL o comando de cópia se recusa a rodar: copiar o banco com `pg_dump` e a configuração e as chaves com as ferramentas do host.
 
 ```bash
 # Criar backup consistente
@@ -443,7 +445,7 @@ A tabela abaixo resume as causas mais frequentes na partida e na comunicação e
 
 ## 10. Referência de chaves de `conf/config.yaml`
 
-A tabela abaixo consolida os blocos principais de `/etc/sys-inspector/config.yaml`, o papel em que cada bloco atua e o efeito operacional.
+A tabela abaixo consolida os blocos principais da configuração (`/etc/sys-inspector/config-server.yaml` e `/etc/sys-inspector/config-agent.yaml`, gerados a partir do modelo `conf/config.yaml`), o papel em que cada bloco atua e o efeito operacional.
 
 | Bloco / Chave | Papel | Descrição e valor padrão |
 | --- | --- | --- |
@@ -451,11 +453,11 @@ A tabela abaixo consolida os blocos principais de `/etc/sys-inspector/config.yam
 | `security.public_key_path`, `security.private_key_path` | Comum / Servidor | Par RSA-4096 do analista (`public_key.pem` em todos; `private_key.pem` apenas no servidor). |
 | `daemon.server_ip`, `daemon.server_port`, `daemon.verify_tls`, `daemon.ca_cert` | Agente | Destino HTTPS do servidor (porta padrão `8080`), validação TLS obrigatória e certificado CA/servidor. |
 | `daemon.auth_token_file`, `daemon.enroll_token_file` | Agente | Arquivo `0600` com o token de ingestão ou token de registro único para mTLS. |
-| `daemon.capture_interval`, `daemon.capture_duration`, `daemon.idle_mode` | Agente | Cadência de captura, duração da janela eBPF e modo ocioso com auto-escalada. |
-| `network.bind_host`, `network.bind_port`, `network.auth.*` | Servidor | Endereço/porta do painel (`8080` no pacote, `8443` no contêiner/Vagrant), RBAC, TOTP e OIDC. |
+| `daemon.capture_every`, `daemon.capture_duration`, `daemon.idle_mode` | Agente | Cadência de captura, duração da janela eBPF e modo ocioso com auto-escalada. |
+| `network.bind_address`, `network.bind_port`, `network.auth.*` | Servidor | Endereço/porta do painel (`8080` no pacote, `8443` no contêiner/Vagrant), RBAC, TOTP e OIDC. |
 | `server.ssl_cert`, `server.ssl_key`, `server.tls_san` | Servidor | Certificado/chave TLS e lista de SANs para `--regen-tls-cert`. |
 | `server.agent_auth_mode`, `server.agent_port`, `server.auth_token_file` | Servidor | Modo de autenticação dos agentes (`token`, `hibrido` ou `mtls`), porta mTLS dedicada e arquivo de token. |
-| `storage.engine`, `storage.sqlite_path`, `storage.postgresql.*` | Servidor | Motor de persistência (`sqlite` ou `postgresql`), caminho SQLite ou parâmetros PostgreSQL 16. |
+| `storage.type`, `storage.sqlite_path`, `storage.postgresql_dsn` | Servidor | Motor de persistência (`sqlite` ou `postgresql`), caminho SQLite ou a cadeia de conexão do PostgreSQL 16. |
 | `custody.tsa.enabled`, `custody.tsa.url`, `custody.tsa.ca_cert` | Servidor | Carimbo de tempo externo RFC 3161 (desligado por padrão), URL da TSA e CA para verificação `openssl ts -verify`. |
 | `retention.mode`, `retention.max_age_days`, `retention.max_total_mb` | Servidor | Modo `forensic` (sem remoção automática) ou `security` (com lápides `TOMBSTONE`). |
 | `forensics.yara.rules_dir`, `forensics.acquisition.enabled` | Agente | Pasta local de regras YARA entregues pelo gerenciador de configuração e chave da aquisição dirigida (desligada por padrão). |

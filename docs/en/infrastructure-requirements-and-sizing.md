@@ -4,15 +4,13 @@
 
 **Language / Idioma:** English | [Português](../pt-BR/infraestrutura-requisitos-e-dimensionamento.md)
 
-> **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
-
 | Field | Value |
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Document version | `2.0` |
-| Date | 2026-12-08 |
+| Document version | `2.2` |
+| Date | 2026-12-15 |
 | Status | Under review (`v2.0.0`) |
 
 ## Version history
@@ -22,6 +20,8 @@
 | 1.0 | 2026-12-04 | Mario Luz | Creation of the infrastructure, networking, external web addresses, directory mapping (including custom files via configuration manager), per-role packages, and disk sizing guide synced to commit `72f3364`, with 2 vector diagrams. |
 | 1.1 | 2026-12-04 | Mario Luz | Addition of Section 7 with 3 illustrated topology diagrams by scenario (Lab/Small, Corporate Multi-Distribution, and Isolated Air-Gapped) and matrix of lab-validated Linux distributions (SLES 15 SP6/16.1, openSUSE Leap 15.6, Oracle Linux 9.5, Rocky Linux 9.9, AlmaLinux 10.3, Fedora 45, Amazon Linux 2023, Ubuntu 24.04.3, and Debian 13.8.0). |
 | 2.0 | 2026-12-08 | Mario Luz | Sync for `v2.0.0` (`a887d8a`): full matrix of the **13 target distributions** from v2.0.0 (including openSUSE Leap `15.3` with BCC, SLES `15 SP7`, and SLES `16.0`), multi-distro `.spec` (RPM) and `packaging/obs` (`.deb`) packaging with GPG signing on OBS, optional outbound HTTPS/443 for RFC 3161 TSA (`custody.tsa`) with `0600` tokens, and agent signing public key registry (`agent_signing_keys`, PEM up to `16 KiB`). |
+| 2.1 | 2026-12-12 | Mario Luz | Section 6.3 with the consumption measured in the lab per agent and on the server, and per-day estimates; `escalation` retention type; server dependencies (`python3-Werkzeug`). |
+| 2.2 | 2026-12-15 | Mario Luz | Distribution matrix: `chaos_maker.sh` ships in the `agent` package; the former `scenarios` package no longer exists. SLES `16.0` and `16.1`: OBS packages installed and measured. SLES `15 SP7`: own `15.7` repository. |
 
 ## Related documents
 
@@ -137,7 +137,7 @@ The table below maps all paths used by the agent on the Linux host, indicating w
 
 | Host path (Agent) | Origin / Delivered by | Permissions | Purpose and notes |
 | --- | --- | :---: | --- |
-| `/etc/sys-inspector/config.yaml` | Configuration manager / `init-agent` | `0640` (`root:root`) | Agent configuration (`mode: daemon`, `server_ip`, `server_port`, `probe_engine`, `forensics.*`, `scap.*`). |
+| `/etc/sys-inspector/config-agent.yaml` | Configuration manager / `init-agent` | `0640` (`root:root`) | Agent configuration (`mode: daemon`, `server_ip`, `server_port`, `probe_engine`, `forensics.*`, `scap.*`). |
 | `/etc/sys-inspector/public_key.pem` | Configuration manager / `init-agent` | `0644` | Server RSA-4096 public key used to encrypt captures before writing to disk. **Never** place `private_key.pem` on the agent. |
 | `daemon.ca_cert` (e.g., `/etc/sys-inspector/server_ca.pem`) | Configuration manager / `init-agent` | `0644` | Server certificate or trusted CA for `verify_tls: true` without altering the system-wide CA store. |
 | `daemon.auth_token_file` / `daemon.enroll_token_file` | Configuration manager | `0600` | Shared token file or single-use enrollment token for mTLS registration (automatically cleared after enrollment). |
@@ -159,7 +159,7 @@ The table below details configuration files, secrets, state, external databases,
 
 | Server path | Origin / Created by | Permissions | Purpose and notes |
 | --- | --- | :---: | --- |
-| `/etc/sys-inspector/config.yaml` | Configuration manager / `init-server` | `0640` | Server configuration (`mode: server`, `network.*`, `storage.*`, `retention.*`, `server.*`, `siem.*`, `vulnerability.*`). |
+| `/etc/sys-inspector/config-server.yaml` | Configuration manager / `init-server` | `0640` | Server configuration (`mode: server`, `network.*`, `storage.*`, `retention.*`, `server.*`, `siem.*`, `vulnerability.*`). |
 | `/etc/sys-inspector/private_key.pem` | `init-server` / `generate_keys.py` | `0600` | RSA-4096 private key used exclusively on the server to decrypt captures and generate reports. |
 | `/etc/sys-inspector/server_cert.pem` and `server_key.pem` | Configuration manager / self-signed `398` days | `0644` / `0600` | Mandatory TLS pair for dashboard and API (regenerable via `--regen-tls-cert`, keeping the prior pair with a date suffix). |
 | `/etc/sys-inspector/agent_ca_cert.pem` and `agent_ca_key.pem` | Created by server or supplied in `server.agent_ca_*` | `0644` / `0600` | Internal Certificate Authority for issuing/renewing agent mTLS certificates (`hibrido`/`mtls`). |
@@ -193,7 +193,7 @@ The table below lists required packages according to the eBPF engine and optiona
 | **OpenSCAP auditing** | `openscap-utils` (or `openscap-scanner`) and `scap-security-guide` | Optional (only if using `scap` command) | Without these packages on the host, the `scap` command returns an explicit status reporting the missing package. |
 | **Local YARA rules** | `yara-python` (or `python3-yara`) | Optional (only if `forensics.yara.enabled: true`) | Without the module or `.yar`/`.yara` files in `forensics.yara.rules_dir`, `yara_arquivos` logs `nao_executado` with the reason. |
 | **Inventory and integrity** | `rpm` (SUSE/RHEL/Oracle) or `dpkg` (Debian/Ubuntu), `iproute2`, `procps` | Distribution default | Used read-only (`rpm -qa`/`-Vf`, `dpkg-query`/`dpkg --verify`). |
-| **Lab (test only)** | `sys-inspector-scenarios` | **Exclusively** on lab VMs | Contains `chaos_maker.sh`; never install on corporate servers under monitoring. |
+| **Test scenario** | `sys-inspector-agent` (`/usr/bin/chaos_maker.sh`) | Every agent | Run at least once per host to measure what the collection sees; `daemon.allow_scenarios: false` blocks it on a host. |
 
 ### 5.2 Packages on the Central Server
 
@@ -201,7 +201,7 @@ The table below lists server-role components for RPM or container installation.
 
 | Category | Packages / Images | When to install | Technical notes |
 | --- | --- | --- | --- |
-| **Mandatory base** | `sys-inspector`, `sys-inspector-server`, `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML`, `python3-Flask` | Always on server | Does not install `libbpf1`, `bcc`, `clang`, or `kernel-devel` on the server. |
+| **Mandatory base** | `sys-inspector`, `sys-inspector-server`, `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML`, `python3-Werkzeug` | Always on server | Does not install `libbpf1`, `bcc`, `clang`, or `kernel-devel` on the server. |
 | **PostgreSQL database (optional)** | `registry.opensuse.org/opensuse/postgres:16` (or local PostgreSQL 16) + Python driver `psycopg` (`psycopg2` or `psycopg3`) | When `storage.type: postgresql` | Recommended for environments above ~20 agents or long retention. On SQLite, uses the standard library `sqlite3` module. |
 
 ---
@@ -222,7 +222,7 @@ The table below collects measured sizes and hard caps enforced directly in code 
 | **Local OpenSCAP ARFs (`scap/`)** | Agent (`/var/lib/sys-inspector/scap/`) | `7 MB` to `23 MB` per run (ARF `.xz`, measured on SLE 15) x `keep_arf: 3` = `~21` to `70 MB` | `daemon.scap.keep_arf: 3` (`0` disables local ARF retention). |
 | **Vulnerability databases (`vuln/`)** | Server (`/var/lib/sys-inspector/vuln/`) | `~50 MB` to `300 MB` compressed as `.idx.json.gz` (varies by distro count); streaming decompression capped at `2 GiB` (SLE 15 SP6 ~240 MB raw) | Updated on demand with `--vuln-baixar` / `--vuln-importar`. |
 | **Control databases (`controles/`)** | Server (`/var/lib/sys-inspector/controles/`) | `< 30 MB` (CTID JSON + NIST OLIR `.xlsx` ~1.3 MB XML + consolidated D3FEND) | Updated on demand with `--controles-baixar` / `--controles-importar`. |
-| **Captures in database (default retention)** | Server (`sys_inspector.db` or PostgreSQL) | Default policy in `config.yaml`: `full` up to `10 GiB` (`90` days, `500`/agent, `auto: false`); `chaos` up to `2 GiB` (`30` days, `100`/agent, `auto: false`); `idle` `7` days (`auto: true`) | Adjustable on `/retencao` (overrides config file) and complemented by `--archive-cold`. |
+| **Captures in database (default retention)** | Server (`sys_inspector.db` or PostgreSQL) | Default policy in `config.yaml`: `full` up to `10 GiB` (`90` days, `500`/agent, `auto: false`); `escalation` up to `4 GiB` (`365` days, `200`/agent, `auto: false`); `chaos` up to `2 GiB` (`30` days, `100`/agent, `auto: false`); `idle` `7` days (`auto: true`) | Adjustable on `/retencao` (overrides config file) and complemented by `--archive-cold`. |
 
 ### 6.2 Recommended sizing tiers
 
@@ -236,6 +236,32 @@ For initial disk planning and database selection on the central server (assuming
 
 **Recommendation for long forensic retention (`retention.mode: forensic`):** rather than keeping years of encrypted payloads inside the operational database, schedule `sys-inspector --mode server --archive-cold <DIR> --archive-older-than 90` to move older encrypted content into `.tar.gz` (`0600`) files on cold or WORM storage. The database retains only the tombstone with the custody record (`digest`, `previous_digest`, signature, and `archive_sha256`), keeping database queries fast without breaking end-to-end chain verifiability.
 
+### 6.3 Measured consumption in the lab (agent and server)
+
+Measured on 2026-12-12 with version `2.0.0`, on 12 VirtualBox virtual machines on a single workstation, all sending to the same server. Conditions: agents on 2-vCPU VMs, most with about 1 GB of memory; average since process start (about 9 h 40 min of run time) and a 10 s sample; lab capture cadence of 60 to 80 captures per agent per hour, far above the default (`capture_every: 3600`); peak memory includes a test scenario and escalation captures. The figures give an order of magnitude, not a guarantee: they depend on the processes, packages and events of each host.
+
+| Host | Distribution | vCPU / memory (MB) | Processes on the host | Agent RSS (MB) | Agent peak RSS (MB) | Agent average CPU (% of one core) | `/var/lib/sys-inspector` (MB) |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ol95.lab` | Oracle Linux 9.5 | 2 / 951 | 103 | 73 | 103 | 1.5 | 12.7 |
+| `debian138` | Debian 13.8 | 2 / 967 | 108 | 149 | 149 | 1.0 | 11.7 |
+| `ubuntu2404` | Ubuntu 24.04 | 2 / 961 | 115 | 123 | 142 | 1.1 | 11.6 |
+| `sles156efiboot1` | SLES 15 SP6 | 2 / 1,628 | 116 | 133 | 144 | 1.3 | 16.5 |
+| `al2023.lab` | Amazon Linux 2023 | 2 / 964 | 116 | 128 | 131 | 1.2 | 13.4 |
+| `sles161.lab` | SLES 16.1 | 2 / 962 | 116 | 149 | 154 | 1.2 | 9.8 |
+| `rocky99.lab` | Rocky Linux 9.9 | 2 / 764 | 119 | 129 | 134 | 1.5 | 13.5 |
+| `sle16tpm.lab` | SLES 16.0 | 2 / 5,908 | 124 | 186 | 186 | 1.2 | 10.9 |
+| `alma103.lab` | AlmaLinux 10.3 | 2 / 955 | 128 | 123 | 126 | 1.2 | 12.6 |
+| `obsworker` | openSUSE Leap 15.6 | 2 / 2,982 | 131 | 198 | 215 | 1.3 | 14.0 |
+| `fedora45.lab` | Fedora 45 | 2 / 944 | 154 | 132 | 148 | 1.3 | 15.3 |
+
+The agent runs 2 threads; in the 10 s sample its CPU stayed between 0 % and 8 % of one core. The agent `/var/lib/sys-inspector` folder stayed between 9.8 and 16.5 MB with the queue delivered to the server.
+
+**Server** (SQLite database, local agent on the same 6-vCPU, 7,943 MB VM): RSS of 2,198 MB at rest after dashboard use, peak of 2,346 MB; average CPU of 33.7 % of one core with heavy dashboard use and 13.7 % in the 10 s sample. With 4 GB in the VM, the unfiltered timeline reached 1.8 GB and the vulnerability reports 2.2 GB; the process does not return peak memory to the system. With 4 GB in the VM the server was once killed for lack of memory (3.4 GB of anonymous memory); with 8 GB this did not happen again.
+
+**Server database** (SQLite, 29,673 captures and 2,955,361 events from 13 agents): 3.18 GB, of which captures 1,695 MB, events 891 MB, event indexes about 350 MB, ingestion queue 46 MB, SCAP 20 MB and heartbeats 20 MB. Size of each encrypted capture: full from 31 to 118 KB per host, escalation from 55 to 174 KB, test scenario from 116 to 270 KB. Each event takes about 420 bytes, counting the indexes.
+
+**Estimates** (computed from the measurements above, not measured over a whole day): at the lab cadence, about 80 MB of captures and 50 MB of events per agent per day. At the default cadence (`capture_every: 3600`, 24 full captures per day), from 0.7 to 2.8 MB of captures per agent per day, from the measured size range; the event volume depends on host activity, not on the cadence. Check the consumption of each environment on the `/retencao` screen after the first 7 days.
+
 ---
 
 ## 7. Illustrated topologies by deployment scenario
@@ -244,7 +270,7 @@ The three scenarios below illustrate the physical and logical layout of servers,
 
 ### 7.1 Scenario 1: Lab and small scale (up to 20 hosts)
 
-Suited for proofs of concept, validation labs, and small estates, this topology runs the central server on **openSUSE Leap 15.6** or **SLES 15 SP6 / 16.1** using the embedded **SQLite** database and self-signed TLS (`398` days). A dedicated VM can carry the optional `sys-inspector-scenarios` subpackage (`chaos_maker.sh`) for periodic detection tests while keeping all other servers clean. Figure 3 illustrates the components and flows of this scenario.
+Suited for proofs of concept, validation labs, and small estates, this topology runs the central server on **openSUSE Leap 15.6** or **SLES 15 SP6 / 16.1** using the embedded **SQLite** database and self-signed TLS (`398` days). Every agent ships the test scenario (`chaos_maker.sh`); run it at least once per host to measure what the collection sees, and a dedicated VM can repeat it periodically as a detection test. Figure 3 illustrates the components and flows of this scenario.
 
 ![Illustrated Topology: Lab and Small Scale](../assets/diagrams/en/26_vis_topologia_cenario_lab_pequeno.svg)
 
@@ -262,19 +288,19 @@ The table below summarizes the **13 target Linux distributions** from v2.0.0 (mu
 
 | # | Linux distribution | Version | Packages published on OBS | Default eBPF engine | Default LSM | Server OVAL feed (`vulndb.py`) |
 | :---: | --- | --- | --- | :---: | :---: | --- |
-| 1 | **openSUSE Leap** | `15.6` | `base`, `agent`, `server`, `scenarios` (RPM) + OCI Container | CO-RE (BCC fallback) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
-| 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server`, `scenarios` (RPM) | BCC (`python3-bcc`, kernel without BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
-| 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server`, `scenarios` (RPM) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
-| 4 | **SUSE Linux Enterprise Server** | `15 SP7` | `base`, `agent`, `server`, `scenarios` (RPM; uses `SLE_15_SP6` package because public OBS provides `libexpat1 2.6.4` while SP7 Python requires `2.8.5`) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
-| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server`, `scenarios` (RPM, `SLES_16.0` repo; OBS package test pending) | CO-RE (`44/44` probes) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
-| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server`, `scenarios` (RPM, `SLES_16.1` repo; OBS package test pending) | CO-RE (`44/44` probes, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
-| 7 | **Debian** | `13.8` (Trixie) | `base`, `agent`, `scenarios` (DEB `Debian_13`; install `curl gpg` first on minimal Debian) | CO-RE (`dpkg --verify`) | AppArmor | Debian OVAL (`www.debian.org`) |
-| 8 | **Ubuntu LTS** | `24.04.3` (Noble) | `base`, `agent`, `scenarios` (DEB `xUbuntu_24.04`) | CO-RE (`dpkg --verify`) | AppArmor | Ubuntu OVAL (`security-metadata.canonical.com`) |
-| 9 | **Rocky Linux** | `9.9` | `base`, `agent`, `scenarios` (RPM `RockyLinux_9`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (`rhel-9`) |
-| 10 | **Oracle Linux** | `9.5` (UEK7) | `base`, `agent`, `scenarios` (RPM; requires `--enablerepo=ol9_codeready_builder`) | CO-RE (no `kernel-uek-devel` needed) | SELinux | Oracle Linux OVAL (`linux.oracle.com`) |
-| 11 | **AlmaLinux** | `10.3` | `base`, `agent`, `scenarios` (RPM `AlmaLinux_10`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (RHEL family) |
-| 12 | **Fedora** | `45` | `base`, `agent`, `scenarios` (RPM) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
-| 13 | **Amazon Linux** | `2023` | `base`, `agent`, `scenarios` (RPM) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
+| 1 | **openSUSE Leap** | `15.6` | `base`, `agent`, `server` (RPM) + OCI Container | CO-RE (BCC fallback) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
+| 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server` (RPM) | BCC (`python3-bcc`, kernel without BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
+| 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server` (RPM) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
+| 4 | **SUSE Linux Enterprise Server** | `15 SP7` | `base`, `agent`, `server` (RPM, `15.7` repo) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
+| 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS agent package installed and measured on 2026-12-14) | CO-RE (`44/44` probes) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS agent and server packages installed and agent measured on 2026-12-14) | CO-RE (`44/44` probes, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
+| 7 | **Debian** | `13.8` (Trixie) | `base`, `agent` (DEB `Debian_13`; install `curl gpg` first on minimal Debian) | CO-RE (`dpkg --verify`) | AppArmor | Debian OVAL (`www.debian.org`) |
+| 8 | **Ubuntu LTS** | `24.04.3` (Noble) | `base`, `agent` (DEB `xUbuntu_24.04`) | CO-RE (`dpkg --verify`) | AppArmor | Ubuntu OVAL (`security-metadata.canonical.com`) |
+| 9 | **Rocky Linux** | `9.9` | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (`rhel-9`) |
+| 10 | **Oracle Linux** | `9.5` (UEK7) | `base`, `agent` (RPM; requires `--enablerepo=ol9_codeready_builder`) | CO-RE (no `kernel-uek-devel` needed) | SELinux | Oracle Linux OVAL (`linux.oracle.com`) |
+| 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (RHEL family) |
+| 12 | **Fedora** | `45` | `base`, `agent` (RPM) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
+| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
 
 ### 7.3 Scenario 3: Isolated environment without internet access (Air-Gapped)
 

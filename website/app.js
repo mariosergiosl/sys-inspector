@@ -13,24 +13,24 @@
 
   var INSTALL_SNIPPETS = {
     suse: {
-      title_en: "openSUSE Leap 15.6 / SLES 15 SP6 (also used on SP7) / SLES 16.0 / SLES 16.1 (OBS GPG-signed RPM)",
-      title_pt: "openSUSE Leap 15.6 / SLES 15 SP6 (tamb\u00e9m usado no SP7) / SLES 16.0 / SLES 16.1 (RPM assinado GPG no OBS)",
-      note_en: "Replace 15.6 with SLES_16.0 or SLES_16.1 on SLES 16 (SLES 15 SP7 installs the SP6 package because public OBS ships libexpat1 2.6.4 while SP7 Python requires 2.8.5). Default server port: 8080 (network.bind_port). On first start, the server creates admin and writes the initial password to /etc/sys-inspector/dashboard-password (mode 0600, change forced at first login).",
-      note_pt: "Troque 15.6 por SLES_16.0 ou SLES_16.1 no SLES 16 (o SLES 15 SP7 instala o pacote do SP6 porque o OBS p\u00fablico entrega libexpat1 2.6.4 e o Python do SP7 exige 2.8.5). Porta padr\u00e3o do painel: 8080 (network.bind_port). No primeiro in\u00edcio, o servidor cria o usu\u00e1rio admin e grava a senha inicial em /etc/sys-inspector/dashboard-password (modo 0600, troca exigida no primeiro login).",
+      title_en: "openSUSE Leap 15.6 / SLES 15 SP6 / SLES 15 SP7 / SLES 16.0 / SLES 16.1 (OBS GPG-signed RPM)",
+      title_pt: "openSUSE Leap 15.6 / SLES 15 SP6 / SLES 15 SP7 / SLES 16.0 / SLES 16.1 (RPM assinado GPG no OBS)",
+      note_en: "Replace 15.6 with SLE_15_SP6 on SLES 15 SP6, 15.7 on SLES 15 SP7, or SLES_16.0 or SLES_16.1 on SLES 16. Default server port: 8080 (network.bind_port). On first start, the server creates admin and writes the initial password to /etc/sys-inspector/dashboard-password (mode 0600, change forced at first login).",
+      note_pt: "Troque 15.6 por SLE_15_SP6 no SLES 15 SP6, 15.7 no SLES 15 SP7, ou SLES_16.0 ou SLES_16.1 no SLES 16. Porta padr\u00e3o do painel: 8080 (network.bind_port). No primeiro in\u00edcio, o servidor cria o usu\u00e1rio admin e grava a senha inicial em /etc/sys-inspector/dashboard-password (modo 0600, troca exigida no primeiro login).",
       code: [
-        "# Repository: 15.6 (Leap 15.6 / SLES 15 SP6-SP7), SLES_16.0 or SLES_16.1",
+        "# Repository: 15.6 (Leap 15.6), SLE_15_SP6, 15.7 (SLES 15 SP7), SLES_16.0 or SLES_16.1",
         "zypper addrepo https://download.opensuse.org/repositories/home:mariosergiosl:sys-inspector/15.6/home:mariosergiosl:sys-inspector.repo",
         "zypper --gpg-auto-import-keys refresh",
         "zypper install sys-inspector-server   # central server (port 8080; password in /etc/sys-inspector/dashboard-password)",
-        "zypper install sys-inspector-agent    # inspected host (eBPF CO-RE; BCC on Leap 15.3/15.4)",
+        "zypper install sys-inspector-agent    # inspected host (eBPF CO-RE; BCC on Leap 15.3)",
         "rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\\n' sys-inspector-agent   # Key ID 9f8d1ac9e2beeabc"
       ].join("\n")
     },
     debian: {
       title_en: "Debian 13.8 (trixie) / Ubuntu 24.04.3 LTS (Agent CO-RE .deb)",
       title_pt: "Debian 13.8 (trixie) / Ubuntu 24.04.3 LTS (Agente CO-RE .deb)",
-      note_en: "Replace Debian_13 with xUbuntu_24.04 on Ubuntu 24.04. Configure /etc/sys-inspector/config.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) or run init-agent with the bundle exported by sys-inspector init-server --bundle-out. Package integrity is checked via dpkg --verify.",
-      note_pt: "Troque Debian_13 por xUbuntu_24.04 no Ubuntu 24.04. Configure /etc/sys-inspector/config.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) ou use init-agent com o pacote gerado por sys-inspector init-server --bundle-out. Integridade conferida via dpkg --verify.",
+      note_en: "Replace Debian_13 with xUbuntu_24.04 on Ubuntu 24.04. Configure /etc/sys-inspector/config-agent.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) or run init-agent with the bundle exported by sys-inspector init-server --bundle-out. Package integrity is checked via dpkg --verify.",
+      note_pt: "Troque Debian_13 por xUbuntu_24.04 no Ubuntu 24.04. Configure /etc/sys-inspector/config-agent.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) ou use init-agent com o pacote gerado por sys-inspector init-server --bundle-out. Integridade conferida via dpkg --verify.",
       code: [
         "sudo apt-get update && sudo apt-get install -y curl gpg",
         "sudo install -d -m 0755 /etc/apt/keyrings",
@@ -44,8 +44,8 @@
     rhel: {
       title_en: "Rocky Linux 9.9 / Oracle Linux 9.5 / AlmaLinux 10.3 / Fedora 45 / Amazon Linux 2023",
       title_pt: "Rocky Linux 9.9 / Oracle Linux 9.5 / AlmaLinux 10.3 / Fedora 45 / Amazon Linux 2023",
-      note_en: "Replace RockyLinux_9 with AlmaLinux_10, Fedora_45 or AmazonLinux_2023. Rocky and Alma need --enablerepo=crb; Oracle Linux 9 needs --enablerepo=ol9_codeready_builder. After installing, configure /etc/sys-inspector/config.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) and enable sys-inspector.service.",
-      note_pt: "Troque RockyLinux_9 por AlmaLinux_10, Fedora_45 ou AmazonLinux_2023. Rocky e Alma exigem --enablerepo=crb; Oracle Linux 9 exige --enablerepo=ol9_codeready_builder. Ap\u00f3s instalar, configure /etc/sys-inspector/config.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) e ative sys-inspector.service.",
+      note_en: "Replace RockyLinux_9 with AlmaLinux_10, Fedora_45 or AmazonLinux_2023. Rocky and Alma need --enablerepo=crb; Oracle Linux 9 needs --enablerepo=ol9_codeready_builder. After installing, configure /etc/sys-inspector/config-agent.yaml (daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) and enable sys-inspector.service.",
+      note_pt: "Troque RockyLinux_9 por AlmaLinux_10, Fedora_45 ou AmazonLinux_2023. Rocky e Alma exigem --enablerepo=crb; Oracle Linux 9 exige --enablerepo=ol9_codeready_builder. Ap\u00f3s instalar, configure /etc/sys-inspector/config-agent.yaml (se\u00e7\u00e3o daemon: server_ip, server_port: 8080, auth_token_file, verify_tls: true, ca_cert) e ative sys-inspector.service.",
       code: [
         "# Repository: RockyLinux_9, AlmaLinux_10, Fedora_45 or AmazonLinux_2023",
         "sudo tee /etc/yum.repos.d/sys-inspector.repo <<'EOF'",
@@ -113,11 +113,10 @@
     "hero.title.a": "Vis\u00e3o do kernel.",
     "hero.title.b": "Cust\u00f3dia verific\u00e1vel.",
     "hero.desc": "Plataforma Linux de inspe\u00e7\u00e3o de sistemas, seguran\u00e7a e forense digital com 44 sondas eBPF (CO-RE e BCC), cadeia de cust\u00f3dia assinada com carimbo de tempo RFC 3161, prioriza\u00e7\u00e3o de vulnerabilidades por execu\u00e7\u00e3o efetiva e 28 relat\u00f3rios t\u00e9cnicos e executivos.",
-    "hero.cta.install": "Em breve",
-    "preview.note": "A v2.0.0 est\u00e1 em fase final de testes e estar\u00e1 dispon\u00edvel em breve. A vers\u00e3o publicada atual \u00e9 a 1.4.1.",
+    "hero.cta.install": "Instalar v2.0.0",
     "hero.cta.docs": "Ler Documenta\u00e7\u00e3o",
     "hero.cta.github": "Ver no GitHub",
-    "hero.spec": "LINUX x86_64 \u00b7 AGPL-3.0-ONLY \u00b7 2.934 TESTES APROVADOS",
+    "hero.spec": "LINUX x86_64 \u00b7 AGPL-3.0-ONLY \u00b7 3.253 TESTES APROVADOS",
     "hero.spec.link": "Ver 13 distros \u2193",
     "share.label": "Links",
     "share.copy": "Copiar URL",
@@ -243,7 +242,7 @@
     "p04.t": "Prioridade por execu\u00e7\u00e3o",
     "p04.d": "Cruza pacotes instalados, CVEs, KEV e EPSS com processos efetivamente em mem\u00f3ria e sockets abertos no kernel.",
     "p05.t": "Superf\u00edcie m\u00ednima",
-    "p05.d": "Pacotes separados por papel (base, agent, server, scenarios) e cont\u00eainer do agente com capacidades m\u00ednimas, sem --privileged.",
+    "p05.d": "Pacotes separados por papel (base, agent, server) e cont\u00eainer do agente com capacidades m\u00ednimas, sem --privileged.",
     "p06.t": "Foco exclusivo em Linux",
     "p06.d": "Desenhado para profundidade no kernel Linux e distribui\u00e7\u00f5es corporativas, com n\u00facleo aberto sob AGPL-3.0-only.",
     "d.h2.a": "13 distribui\u00e7\u00f5es.",

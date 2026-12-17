@@ -4,8 +4,6 @@
 
 **Language / Idioma:** English | [Português](../pt-BR/decisoes-de-arquitetura.md)
 
-> **Status:** v2.0.0 is in final testing and will be available soon. The current release is 1.4.1.
-
 | Field | Value |
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |

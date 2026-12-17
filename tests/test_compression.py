@@ -1,17 +1,14 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_compression.py
-# DESCRIPTION: Compressao da captura antes da cifragem.
+# DESCRIPTION: Compression of the capture before encryption.
 #
-#              A ordem nao e escolha de estilo. Dado cifrado e indistinguivel de
-#              aleatorio e nao comprime nada, entao comprimir depois seria
-#              trabalho jogado fora. Medido em captura real: 180 KB -> 14 KB,
-#              porque 93% do payload e arvore de processos, texto com enorme
-#              repeticao de caminhos e nomes.
+# The order is not a matter of style. Encrypted data is indistinguishable from random and compresses nothing, so
+# compressing afterwards would be wasted work. Measured on a capture: 180 KB -> 14 KB, because 93% of the payload is the
+# process tree, text with huge repetition of paths and names.
 #
-#              A garantia que mais importa aqui e a de leitura: material forense
-#              coletado antes desta mudanca PRECISA continuar abrindo. Um laudo
-#              que nao pode mais ser lido nao vale nada.
+# The guarantee that matters most here is reading: forensic material collected before this change MUST keep opening. A
+# report that can no longer be read is worth nothing.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -33,12 +30,13 @@ def par():
 
 def _payload_realista(n=300):
     """
-    Imita a captura real: muitos processos com caminhos repetidos.
+    Imitates a capture: many processes with repeated paths.
 
-    As chaves sao texto de proposito. O PID e int na arvore, mas o JSON so
-    admite chave textual, entao toda captura ja atravessa essa conversao antes
-    de ser cifrada; e o mesmo motivo pelo qual a cadeia de custodia normaliza o
-    payload antes de calcular o digest.
+    The keys are text on purpose. The PID is an int in the tree, but JSON only allows text keys, so every capture
+    already
+    goes through that conversion before being encrypted; it is the same reason the custody chain normalizes the
+    payload
+    before computing the digest.
     """
     return {"processes": dict(
         (str(i), {"pid": i, "ppid": 1, "cmd": "/usr/lib/systemd/systemd --user",
@@ -48,10 +46,10 @@ def _payload_realista(n=300):
 
 
 # ------------------------------------------------------------------------------
-# O CICLO COMPLETO
+# THE FULL CYCLE
 # ------------------------------------------------------------------------------
 def test_a_compressed_capture_reads_back_identical(par):
-    """O conteudo tem que voltar byte a byte: e evidencia, nao cache."""
+    """The content must come back byte by byte: it is evidence, not cache."""
     privada, publica = par
     dados = _payload_realista()
 
@@ -59,21 +57,21 @@ def test_a_compressed_capture_reads_back_identical(par):
 
 
 def test_compression_actually_shrinks_a_real_capture(par):
-    """Sem ganho real nao haveria motivo para assumir a ressalva do CRIME."""
+    """Without an actual gain there would be no reason to accept the CRIME caveat."""
     privada, publica = par
     dados = _payload_realista()
 
     com = len(encrypt_data(dados, publica, compress=True)["ciphertext"])
     sem = len(encrypt_data(dados, publica, compress=False)["ciphertext"])
 
-    assert com < sem / 5      # medido em campo: ~13x
+    assert com < sem / 5  # measured on a deployed agent: ~13x
 
 
 def test_compression_can_be_switched_off(par):
     """
-    Comprimir antes de cifrar expoe em tese a classe CRIME/BREACH. Nao se
-    aplica ao nosso modelo de ameaca, mas a premissa pode mudar, e desligar tem
-    que ser possivel sem tocar em mais nada.
+    Compressing before encrypting in theory exposes the CRIME/BREACH class. It does not apply to our threat model, but
+    the
+    premise may change, and turning it off must be possible without touching anything else.
     """
     privada, publica = par
     dados = _payload_realista(10)
@@ -83,13 +81,13 @@ def test_compression_can_be_switched_off(par):
 
 
 # ------------------------------------------------------------------------------
-# COMPATIBILIDADE COM O QUE JA FOI COLETADO
+# COMPATIBILITY WITH WHAT WAS ALREADY COLLECTED
 # ------------------------------------------------------------------------------
 def test_an_old_uncompressed_capture_still_opens(par):
     """
-    Capturas anteriores a esta versao nao tem o marcador. Se deixassem de abrir,
-    todo o material ja coletado viraria lixo, que e o pior desfecho possivel
-    para uma ferramenta forense.
+    Captures older than this version do not have the marker. If they stopped opening, all material already collected
+    would
+    become garbage, which is the worst possible outcome for a forensic tool.
     """
     privada, publica = par
     dados = {"processes": {}, "findings": []}
@@ -100,8 +98,9 @@ def test_an_old_uncompressed_capture_still_opens(par):
 
 def test_the_marker_does_not_look_like_json():
     """
-    A deteccao e pelo prefixo. Um marcador que pudesse iniciar um JSON valido
-    tornaria ambigua a distincao entre formato novo e antigo.
+    Detection is by prefix. A marker that could start a valid JSON would make the distinction between new and old
+    format
+    ambiguous.
     """
     assert not MAGIC_COMPRESSED.startswith(b"{")
     assert not MAGIC_COMPRESSED.startswith(b"[")
@@ -109,8 +108,9 @@ def test_the_marker_does_not_look_like_json():
 
 def test_a_tiny_payload_is_not_made_bigger(par):
     """
-    O cabecalho do zlib pode superar o ganho num payload minusculo. Guardar
-    mais bytes do que o original seria o oposto do objetivo.
+    The zlib header may exceed the gain on a tiny payload. Storing more bytes than the original would be the opposite
+    of the
+    goal.
     """
     privada, publica = par
     minusculo = {"a": 1}
@@ -122,14 +122,15 @@ def test_a_tiny_payload_is_not_made_bigger(par):
 
 def test_compression_level_favours_the_inspected_host():
     """
-    O nivel maximo custa muita CPU para ganhar pouco tamanho, e essa CPU e
-    gasta no host sob investigacao, onde a ferramenta deve pesar o minimo.
+    The maximum level costs a lot of CPU to gain little size, and that CPU is spent on the host under investigation,
+    where
+    the tool must weigh as little as possible.
     """
     assert 1 <= COMPRESSION_LEVEL <= 6
 
 
 def test_corrupted_payload_fails_loudly(par):
-    """Dado corrompido nao pode virar dicionario vazio silenciosamente."""
+    """Corrupted data must not silently become an empty dictionary."""
     privada, publica = par
     pacote = encrypt_data(_payload_realista(5), publica)
     pacote["ciphertext"] = pacote["ciphertext"][:-8] + "AAAAAAAA"

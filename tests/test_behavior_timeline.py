@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_behavior_timeline.py
-# DESCRIPTION: Comportamento ao longo do tempo, nao o retrato de um instante.
+# DESCRIPTION: Behavior over time, not the picture of one instant.
 #
-#              Uma captura responde "isto estava rodando". A pergunta que decide
-#              a resposta a um incidente e outra: "isto rodou uma vez ou roda
-#              sempre?". Um artefato que reaparece a cada poucos minutos tem
-#              persistencia ativa e vai voltar depois de morto; um que apareceu
-#              uma unica vez pode ter sido acao manual. Sao incidentes
-#              diferentes, e a diferenca so aparece olhando varias capturas.
+# A capture answers "this was running". The question that decides the response to an incident is another: "did this run
+# once or does it always run?". An artifact that reappears every few minutes has active persistence and will come back
+# after being killed; one that appeared a single time may have been a manual action. These are different incidents, and
+# the difference only shows when looking at several captures.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -36,8 +34,9 @@ def _captura(cmds):
 # ------------------------------------------------------------------------------
 def test_a_command_seen_in_every_capture_is_counted():
     """
-    O caso que motivou a tela: saber que o mesmo artefato rodou varias vezes ao
-    longo do tempo, e nao apenas que existia num instante.
+    The case that motivated the screen: knowing the same artifact ran several times over time, not just that it
+    existed at
+    one instant.
     """
     capturas = [_captura(["miner"]), _captura(["miner"]), _captura(["miner"])]
     linha = build_timeline(capturas)[0]
@@ -48,8 +47,9 @@ def test_a_command_seen_in_every_capture_is_counted():
 
 def test_a_one_off_command_is_not_listed():
     """
-    Aparecer uma unica vez nao caracteriza comportamento. Lista-lo encheria a
-    tela com o sistema inteiro e esconderia o que de fato se repete.
+    Appearing a single time does not make a behavior. Listing it would fill the screen with the whole system and hide
+    what
+    actually repeats.
     """
     capturas = [_captura(["bash", "efemero"]), _captura(["bash"])]
     assert [r["cmd"] for r in build_timeline(capturas)] == ["bash"]
@@ -57,8 +57,9 @@ def test_a_one_off_command_is_not_listed():
 
 def test_which_captures_contained_it_are_recorded():
     """
-    Saber QUANTAS vezes nao basta: a distribuicao no tempo distingue algo
-    constante de algo que voltou depois de sumir.
+    Knowing HOW MANY times is not enough: the distribution over time tells something constant from something that came
+    back
+    after vanishing.
     """
     capturas = [_captura(["miner"]), _captura([]), _captura(["miner"])]
     assert build_timeline(capturas)[0]["captures"] == [0, 2]
@@ -66,8 +67,9 @@ def test_which_captures_contained_it_are_recorded():
 
 def test_the_same_command_twice_in_one_capture_counts_once():
     """
-    Um comando com varias instancias simultaneas nao rodou varias VEZES: a
-    coluna mede presenca ao longo do tempo, nao quantidade.
+    A command with several simultaneous instances did not run several TIMES: the column measures presence over time,
+    not
+    quantity.
     """
     payload = {"processes": {1: {"pid": 1, "cmd": "miner"},
                              2: {"pid": 2, "cmd": "miner"}}}
@@ -75,7 +77,7 @@ def test_the_same_command_twice_in_one_capture_counts_once():
 
 
 def test_the_riskiest_recurring_command_comes_first():
-    """Persistencia ativa e a combinacao de repetir muito com risco alto."""
+    """Active persistence is the combination of repeating a lot with high risk."""
     def _cap(score):
         return {"processes": {1: {"pid": 1, "cmd": "banal", "anomaly_score": 0},
                               2: {"pid": 2, "cmd": "miner",
@@ -86,9 +88,9 @@ def test_the_riskiest_recurring_command_comes_first():
 
 def test_the_highest_score_ever_seen_is_kept():
     """
-    Um artefato pode passar despercebido numa captura e ser pego na seguinte.
-    Guardar o maior risco ja observado evita que a leitura mais recente, e
-    possivelmente incompleta, apague o que ja se sabia.
+    An artifact may go unnoticed in one capture and be caught in the next. Keeping the highest risk ever observed
+    keeps the
+    latest, and possibly incomplete, reading from erasing what was already known.
     """
     baixo = {"processes": {1: {"pid": 1, "cmd": "x", "anomaly_score": 5}}}
     alto = {"processes": {1: {"pid": 1, "cmd": "x", "anomaly_score": 95}}}
@@ -101,14 +103,14 @@ def test_empty_history_does_not_break():
 
 
 # ------------------------------------------------------------------------------
-# LEITURA DE CADA PROCESSO
+# READING OF EACH PROCESS
 # ------------------------------------------------------------------------------
 def test_high_risk_is_labelled():
     """
-    O criterio e o SINAL presente, nao o tamanho do numero: 8+2 e binario
-    apagado executando de diretorio gravavel. O limiar numerico que existia aqui
-    (>= 70) media a soma de um campo de bits e por isso deixava justamente este
-    caso de fora, enquanto promovia um processo defunto (128).
+    The criterion is the SIGNAL present, not the size of the number: 8+2 is a deleted binary running from a writable
+    directory. The numeric threshold that existed here (>= 70) measured the sum of a bit field and so left exactly
+    this
+    case out, while promoting a defunct process (128).
     """
     assert ROTULO_CRITICO in classify({"alert_score": 8 + 2})
 
@@ -124,8 +126,9 @@ def test_a_quiet_process_gets_no_labels():
 
 def test_network_activity_is_labelled():
     """
-    "Nasceu de forma estranha" quase sempre passa por rede: um processo novo com
-    conexao ativa e outra coisa que um utilitario local.
+    "Born in an odd way" almost always goes through the network: a new process with an active connection is something
+    other
+    than a local utility.
     """
     assert ROTULO_REDE in classify({"connections": ["10.0.0.1:4444"]})
 
@@ -136,8 +139,9 @@ def test_running_as_root_is_labelled():
 
 def test_a_reparented_process_is_labelled():
     """
-    Pai igual a init significa que quem o criou ja morreu: a cadeia que
-    explicaria a origem se perdeu, e isso e informacao.
+    A parent equal to init means whoever created it already died: the chain that would explain the origin was lost,
+    and
+    that is information.
     """
     assert ROTULO_ORFAO in classify({"pid": 900, "ppid": 1})
 
@@ -148,13 +152,12 @@ def test_init_itself_is_not_called_reparented():
 
 def test_risk_summary_counts_what_needs_attention():
     """
-    Conta pelos SINAIS presentes. Os valores usados antes (90, 10, 75) eram
-    numeros escolhidos em torno de um limiar que nao existe mais, porque o campo
-    e um conjunto de bits e nao uma magnitude.
+    Counts by the SIGNALS present. The values used before (90, 10, 75) were numbers chosen around a threshold that no
+    longer exists, because the field is a set of bits and not a magnitude.
     """
-    itens = [{"alert_score": 8 + 2},    # binario apagado em /dev/shm: sim
-             {"alert_score": 128},      # processo defunto: nao
-             {"alert_score": 4},        # ferramenta de rede: nao
+    itens = [{"alert_score": 8 + 2},  # deleted binary in /dev/shm: yes
+             {"alert_score": 128},  # defunct process: no
+             {"alert_score": 4},  # network tool: no
              {"alert_score": 32 + 256}]  # mineracao + imutavel juntos: sim
     assert summarize_risk(itens) == 2
 
@@ -174,28 +177,30 @@ def test_history_shows_the_timeline(codigo):
 
 def test_timeline_window_is_bounded(codigo):
     """
-    Cada captura da linha do tempo exige decifrar um laudo inteiro. Sem limite,
-    abrir a pagina viraria trabalho pesado no servidor.
+    Each capture of the timeline requires decrypting a whole report. Without a limit, opening the page would become
+    heavy
+    work on the server.
     """
     assert "JANELA_TIMELINE" in codigo
 
 
 def test_diff_labels_each_process(codigo):
-    """A tela precisa responder "algum destes e critico?" sem abrir o laudo."""
+    """The screen must answer "is any of these critical?" without opening the report."""
     bloco = codigo.split("def _linha_proc")[1].split("def _secao")[0]
     assert "classify(p)" in bloco
 
 
 def test_diff_shows_where_a_new_process_came_from(codigo):
     """
-    Um processo novo importa menos por si do que por quem o criou: um shell
-    nascido de um servidor web nao e o mesmo que um shell nascido de um login.
+    A new process matters less by itself than by who created it: a shell born from a web server is not the same as a
+    shell
+    born from a login.
     """
     bloco = codigo.split("def _linha_proc")[1].split("def _secao")[0]
     assert "criado por" in bloco
 
 
 def test_diff_says_when_the_parent_is_missing(codigo):
-    """Nao encontrar o pai e um fato relevante, nao um campo em branco."""
+    """Not finding the parent is a relevant fact, not a blank field."""
     bloco = codigo.split("def _linha_proc")[1].split("def _secao")[0]
     assert "origem se" in bloco

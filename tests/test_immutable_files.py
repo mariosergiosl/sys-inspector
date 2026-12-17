@@ -1,22 +1,19 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 # FILE: tests/test_immutable_files.py
-# DESCRIPTION: Deteccao de ARQUIVOS imutaveis em diretorios gravaveis.
+# DESCRIPTION: Detection of immutable FILES in writable directories.
 #
-# WHY:         O detector so olhava o atributo do PROPRIO diretorio (lsattr -d),
-#              e por isso nao via o caso comum: um arquivo tornado imutavel
-#              dentro de um diretorio gravavel, tecnica de anti-remocao.
+# WHY: The detector only looked at the attribute of the directory ITSELF (lsattr -d), and so did not see the common
+#      case:
+# a file made immutable inside a writable directory, an anti-removal technique.
 #
-#              A certificacao do chaos revelou uma cadeia de buracos, cada um
-#              corrigido: (1) `lsattr -R` estourava o timeout num /tmp cheio;
-#              (2) um socket no lote travava o lsattr; (3) varrer tudo antes do
-#              lsattr consumia o orcamento; (4) o artefato recem-criado ficava
-#              para o fim da varredura. A versao atual visita RECENTES PRIMEIRO
-#              (os.scandir ordenado por mtime) e fecha o lote ao fim de cada
-#              diretorio, para o artefato ir num lote pequeno e limpo.
+# The chaos certification revealed a chain of holes, each one fixed: (1) `lsattr -R` hit the timeout on a full /tmp; (2)
+# a
+# socket in the batch hung lsattr; (3) scanning everything before lsattr used up the budget; (4) the freshly created
+# artifact was left for the end of the scan. The current version visits RECENT FIRST (os.scandir sorted by mtime) and
+# closes the batch at the end of each directory, so the artifact goes in a small, clean batch.
 #
-# NOTES:       Nao depende de root nem de chattr real: injeta a arvore (scandir)
-#              e a saida do lsattr.
+# NOTES: Does not depend on root nor on an actual chattr: injects the tree (scandir) and the lsattr output.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -35,7 +32,7 @@ class _FakeStat(object):
 
 
 class _FakeEntry(object):
-    """Imita os.DirEntry: path, is_dir/is_file/is_symlink e stat."""
+    """Imitates os.DirEntry: path, is_dir/is_file/is_symlink and stat."""
 
     def __init__(self, path, kind="file", mtime=0.0):
         self.path = path
@@ -69,11 +66,18 @@ class _FakeProc(object):
         pass
 
 
+@pytest.fixture(autouse=True)
+def _sem_cache_da_varredura(monkeypatch):
+    """Each test builds its own tree: the scan does not come from the cache (AUD-018B)."""
+    monkeypatch.setattr(pt, "_CACHE_IMUTAVEIS", {"chave": None, "quando": 0.0, "lista": []})
+
+
 @pytest.fixture
 def lab(monkeypatch):
     """
-    lsattr existe; a arvore e um mapa dir -> lista de _FakeEntry; o Popen falso
-    devolve uma linha de lsattr por caminho consultado, de um mapa attrs.
+    lsattr exists; the tree is a map dir -> list of _FakeEntry; the fake Popen returns one lsattr line per queried
+    path, from
+    an attrs map.
     """
     monkeypatch.setattr(pt.shutil, "which", lambda _n: "/usr/bin/lsattr")
     monkeypatch.setattr(pt.os.path, "isdir", lambda _d: True)
@@ -84,7 +88,7 @@ def lab(monkeypatch):
         return list(estado["arvore"].get(d, []))
 
     def _popen(cmd, **kwargs):
-        # Agora e "lsattr -d <arquivo>", um por vez.
+        # Now it is "lsattr -d <file>", one at a time.
         caminhos = [c for c in cmd[1:] if c != "-d"]
         linhas = []
         for c in caminhos:
@@ -98,7 +102,7 @@ def lab(monkeypatch):
 
 
 def test_arquivo_imutavel_em_subdiretorio_e_detectado(lab):
-    """O caso que o cenario plantava e que passava despercebido."""
+    """The case the scenario planted and that went unnoticed."""
     lab["arvore"]["/tmp"] = [_FakeEntry("/tmp/chaos_artifacts", "dir")]
     lab["arvore"]["/tmp/chaos_artifacts"] = [
         _FakeEntry("/tmp/chaos_artifacts/immutable.dat", "file"),
@@ -113,8 +117,9 @@ def test_arquivo_imutavel_em_subdiretorio_e_detectado(lab):
 
 def test_recentes_sao_visitados_primeiro(lab):
     """
-    O artefato recem-criado (mtime alto) e checado antes dos diretorios antigos,
-    para a deteccao nao depender de quantos arquivos velhos enchem o /tmp.
+    The freshly created artifact (high mtime) is checked before the old directories, so detection does not depend on
+    how many
+    old files fill /tmp.
     """
     lab["arvore"]["/tmp"] = [
         _FakeEntry("/tmp/antigo", "dir", mtime=1),
@@ -137,7 +142,7 @@ def test_append_only_tambem_conta(lab):
 
 
 def test_arquivo_normal_nao_dispara(lab):
-    """O flag 'e' (extents) esta em quase todo arquivo ext4 e nao e alarme."""
+    """The 'e' flag (extents) is on almost every ext4 file and is not an alarm."""
     lab["arvore"]["/tmp"] = [_FakeEntry("/tmp/qualquer.txt", "file")]
     lab["attrs"]["/tmp/qualquer.txt"] = "--------------e----"
     assert pt._immutable_files_in(["/tmp"]) == []
@@ -145,8 +150,9 @@ def test_arquivo_normal_nao_dispara(lab):
 
 def test_socket_e_ignorado_e_nao_trava(lab):
     """
-    Um socket (dbus) em /tmp fazia o lsattr do lote travar ate o timeout.
-    Imutabilidade nao se aplica a socket; ele nao pode nem chegar ao lsattr.
+    A socket (dbus) in /tmp made the batch lsattr hang until the timeout. Immutability does not apply to a socket; it
+    must not
+    even reach lsattr.
     """
     lab["arvore"]["/tmp"] = [
         _FakeEntry("/tmp/dbus-ABC", "socket"),
@@ -163,7 +169,7 @@ def test_symlink_e_ignorado(lab):
 
 
 def test_o_teto_de_resultados_limita(lab):
-    """Um atacante nao pode afogar a deteccao com milhares de imutaveis."""
+    """An attacker must not drown detection with thousands of immutable files."""
     entradas = []
     for i in range(100):
         p = "/tmp/f%d" % i
@@ -180,7 +186,7 @@ def test_sem_lsattr_nao_quebra(monkeypatch):
 
 
 def test_timeout_do_lsattr_nao_derruba_a_coleta(lab, monkeypatch):
-    """lsattr pode travar; timeout nao pode propagar."""
+    """lsattr may hang; the timeout must not propagate."""
     lab["arvore"]["/tmp"] = [_FakeEntry("/tmp/x", "file")]
     lab["attrs"]["/tmp/x"] = "----i---------e----"
 
@@ -198,7 +204,7 @@ def test_timeout_do_lsattr_nao_derruba_a_coleta(lab, monkeypatch):
 
 
 def test_diretorio_inacessivel_nao_quebra(lab, monkeypatch):
-    """scandir num diretorio sem permissao nao pode derrubar a coleta."""
+    """scandir on a directory without permission must not bring collection down."""
     def _scandir_erro(_d):
         raise OSError("permission denied")
     monkeypatch.setattr(pt.os, "scandir", _scandir_erro)

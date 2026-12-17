@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
 # ===============================================================================
 # FILE: src/probes/loader.py
 # DESCRIPTION: Utility to load and prepare eBPF C source code.
@@ -13,7 +14,6 @@
 # ==============================================================================
 
 import os
-import sys
 
 
 def load_probe_source(probe_name="base_trace.c"):
@@ -39,20 +39,20 @@ def load_probe_source(probe_name="base_trace.c"):
     if not os.path.exists(source_path):
         raise FileNotFoundError(f"eBPF source file not found: {source_path}")
 
-    try:
-        with open(source_path, 'r', encoding='utf-8') as f:
-            source_code = f.read()
+    with open(source_path, 'r', encoding='utf-8') as f:
+        source_code = f.read()
 
-        # Runtime Injection: Ignore Own PID
-        # We replace the C macro definition directly in the source string.
-        current_pid = os.getpid()
-        source_code = source_code.replace(
-            "#define FILTER_PID 00000",
-            f"#define FILTER_PID {current_pid}"
-        )
-
-        return source_code
-
-    except Exception as e:
-        print(f"[ERROR] Failed to load probe {probe_name}: {e}")
-        sys.exit(1)
+    # Runtime Injection: Ignore Own PID
+    # We replace the C macro definition directly in the source string.
+    # The replacement is checked: if the marker changes shape in the .c, the
+    # replace changed nothing and the agent started tracing itself without warning
+    # (every write to its own database became an event). A read error is raised to
+    # the caller, instead of sys.exit(1) ending the agent from inside a
+    # library (AUD-013).
+    marcador = "#define FILTER_PID 00000"
+    if source_code.count(marcador) != 1:
+        raise ValueError("FILTER_PID marker not found exactly once in %s"
+                         % source_path)
+    current_pid = os.getpid()
+    return source_code.replace(marcador,
+                               "#define FILTER_PID %d" % current_pid)
