@@ -5,6 +5,18 @@ All notable changes to the **Sys-Inspector** project will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-17
+
+### Fixed
+
+- **PyPI license classifier.** PyPI refused the 2.0.0 upload because
+  `License :: OSI Approved :: GNU Affero General Public License v3 (AGPLv3)`
+  is not in its classifier list; `setup.py` now uses
+  `License :: OSI Approved :: GNU Affero General Public License v3`, and a
+  test checks every classifier against the PyPI list. The code, the
+  packages and the documentation are the same as in 2.0.0, which was
+  published on GitHub and OBS but not on PyPI.
+
 ## [2.0.0] - 2026-12-17
 
 ### Migrating from 1.4.1

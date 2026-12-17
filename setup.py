@@ -7,7 +7,7 @@
 # DESCRIPTION: Installation and packaging script for sys-inspector.
 #              Configures the package for PyPi and local deployments.
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: 2.0.0 (single source in src/version.py; this header only mirrors it)
+# VERSION: 2.0.1 (single source in src/version.py; this header only mirrors it)
 # ==============================================================================
 
 """
@@ -97,7 +97,9 @@ setup(
 
     classifiers=[
         "Programming Language :: Python :: 3",
-        "License :: OSI Approved :: GNU Affero General Public License v3 (AGPLv3)",
+        # PyPI accepts only classifiers from its official list; this is the
+        # AGPL v3 entry (the "(AGPLv3)" suffix exists only for "or later").
+        "License :: OSI Approved :: GNU Affero General Public License v3",
         "Operating System :: POSIX :: Linux",
         "Topic :: System :: Systems Administration",
     ],

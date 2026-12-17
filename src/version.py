@@ -24,7 +24,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 # Installation roles. The same source code serves all three; what changes is what
 # each machine needs installed alongside.

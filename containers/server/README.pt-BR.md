@@ -1,4 +1,4 @@
-# Contêiner do Servidor Sys-Inspector (v2.0.0)
+# Contêiner do Servidor Sys-Inspector (v2.0.1)
 
 **Language / Idioma:** [English](README.md) | Português
 
@@ -6,8 +6,8 @@ Implantação em contêiner OCI para o servidor central do **Sys-Inspector** com
 
 ## Imagens oficiais
 
-- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-server:2.0.0`
-- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-server:2.0.0`
+- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-server:2.0.1`
+- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-server:2.0.1`
 
 ## Início rápido (Podman ou Docker)
 
