@@ -20,7 +20,7 @@
 #               start, so a database or key created on a later start is not
 #               readable by other users either.
 # AUTHOR:       Mario Luz
-# VERSION:      1.4
+# VERSION:      1.5
 # CREATED:      2026-11-23
 # REVISION:     2026-11-24 1.1: panel auth on by default (random password in
 #               dashboard-password), umask 077 on every start (AUD-066)
@@ -36,11 +36,14 @@
 #               config.yaml as root 0640, which the server can no longer
 #               read); SI_TLS_SAN puts the names and addresses of the host
 #               in the certificate on the first start
+#               2026-12-18 1.5: an option of --bundle-out without its
+#               value stops with 2 and the usage instead of a shift
+#               error; --server-port only from 1 to 65535 (AUD-248)
 #=======================================================================
 
 set -e
 
-SCRIPT_VERSION="1.4"
+SCRIPT_VERSION="1.5"
 CONFIG_DIR="/etc/sys-inspector"
 CONFIG_FILE="${CONFIG_DIR}/config.yaml"
 PASSWORD_FILE="${CONFIG_DIR}/dashboard-password"
@@ -198,13 +201,35 @@ write_bundle() {
     local out="" name="" port="8443" ca=""
     while [ $# -gt 0 ]; do
         case "$1" in
-            --bundle-out) out="${2:-}"; shift 2 ;;
-            --server-name) name="${2:-}"; shift 2 ;;
-            --server-port) port="${2:-}"; shift 2 ;;
-            --ca) ca="${2:-}"; shift 2 ;;
+            --bundle-out|--server-name|--server-port|--ca)
+                # [AUD-248] Without the value, shift 2 fails and set -e ended
+                # the script with an error of the shell, not the usage.
+                if [ $# -lt 2 ] || [ -z "$2" ]; then
+                    echo "--- Option $1 needs a value ---"
+                    usage
+                    exit 2
+                fi
+                case "$1" in
+                    --bundle-out) out="$2" ;;
+                    --server-name) name="$2" ;;
+                    --server-port) port="$2" ;;
+                    --ca) ca="$2" ;;
+                esac
+                shift 2 ;;
             *) echo "--- Unknown option: $1 ---"; usage; exit 2 ;;
         esac
     done
+    case "${port}" in
+        ''|*[!0-9]*)
+            echo "--- --server-port must be a number from 1 to 65535: ${port} ---"
+            usage
+            exit 2 ;;
+    esac
+    if [ "${#port}" -gt 5 ] || [ "${port}" -lt 1 ] || [ "${port}" -gt 65535 ]; then
+        echo "--- --server-port must be a number from 1 to 65535: ${port} ---"
+        usage
+        exit 2
+    fi
     if [ -z "${out}" ] || [ -z "${name}" ]; then
         echo "--- --bundle-out and --server-name are required ---"
         usage

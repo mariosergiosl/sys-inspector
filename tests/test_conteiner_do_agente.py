@@ -188,7 +188,7 @@ class TestScriptDeEntrada(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(config, ".provisioned")))
 
     def test_ajuda_e_versao(self):
-        for opcao, trecho in (("--help", "--pid=host"), ("--version", "1.2")):
+        for opcao, trecho in (("--help", "--pid=host"), ("--version", "1.3")):
             saida = subprocess.run(["bash", os.path.join(PASTA, "entrypoint.sh"), opcao],
                                    stdout=subprocess.PIPE, universal_newlines=True, timeout=30)
             self.assertEqual(saida.returncode, 0)

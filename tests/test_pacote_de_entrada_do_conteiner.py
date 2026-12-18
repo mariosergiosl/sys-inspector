@@ -160,7 +160,7 @@ def test_versao_e_ajuda_citam_a_opcao(tmp_path):
     ajuda = subprocess.run(["bash", ENTRYPOINT, "--help"], stdout=subprocess.PIPE, timeout=30)
     assert b"--bundle-out" in ajuda.stdout and b"SI_TLS_SAN" in ajuda.stdout
     versao = subprocess.run(["bash", ENTRYPOINT, "--version"], stdout=subprocess.PIPE, timeout=30)
-    assert versao.stdout.strip() == b"1.4"
+    assert versao.stdout.strip() == b"1.5"
 
 
 def test_compose_repassa_os_nomes_do_host():

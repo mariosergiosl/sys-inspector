@@ -567,19 +567,30 @@ def exportar_pacote_do_agente(destino, publica, cert, token, args, ca=None):
             json.dump(trecho, arq, indent=2)
         with io.open(os.path.join(tmp, "manifesto.json"), "w", encoding="utf-8") as arq:
             json.dump(manifesto, arq, indent=2)
-        fd, tmp_tar = tempfile.mkstemp(prefix=".si-bundle-",
-                                       dir=os.path.dirname(os.path.abspath(destino)) or ".")
+        # [AUD-248] The folder of the bundle may not exist yet (mkstemp failed
+        # with FileNotFoundError), and an error before os.replace left the
+        # partial .si-bundle-* file beside the destination.
+        pasta = os.path.dirname(os.path.abspath(destino)) or "."
+        os.makedirs(pasta, mode=0o700, exist_ok=True)
+        fd, tmp_tar = tempfile.mkstemp(prefix=".si-bundle-", dir=pasta)
         os.close(fd)
-        with tarfile.open(tmp_tar, "w:gz") as tar:
-            for nome in ("public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json"):
-                info = tar.gettarinfo(os.path.join(tmp, nome), arcname=nome)
-                info.mode = 0o600
-                info.uid = info.gid = 0
-                info.uname = info.gname = "root"
-                with open(os.path.join(tmp, nome), "rb") as dado:
-                    tar.addfile(info, dado)
-        os.chmod(tmp_tar, 0o600)
-        os.replace(tmp_tar, destino)
+        try:
+            with tarfile.open(tmp_tar, "w:gz") as tar:
+                for nome in ("public_key.pem", ARQ_CA_DO_AGENTE, "agent.json", "manifesto.json"):
+                    info = tar.gettarinfo(os.path.join(tmp, nome), arcname=nome)
+                    info.mode = 0o600
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = "root"
+                    with open(os.path.join(tmp, nome), "rb") as dado:
+                        tar.addfile(info, dado)
+            os.chmod(tmp_tar, 0o600)
+            os.replace(tmp_tar, destino)
+        except BaseException:
+            try:
+                os.unlink(tmp_tar)
+            except OSError:
+                pass
+            raise
 
 
 def _nome_do_host():
