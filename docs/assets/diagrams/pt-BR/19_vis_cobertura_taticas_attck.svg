@@ -63,5 +63,5 @@
   <text x="822" y="390" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">movimento lateral em hosts sem agente</text>
   <text x="822" y="406" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">exigem correlação com NDR e SIEM.</text>
   <rect x="24" y="452" width="1132" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
-  <text x="36" y="473" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Fonte: contagem exata das 34 entradas de TECHNIQUES em src/core/attack.py (v2.0.2).</text>
+  <text x="36" y="473" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Fonte: contagem exata das 34 entradas de TECHNIQUES em src/core/attack.py (v2.0.3).</text>
 </svg>

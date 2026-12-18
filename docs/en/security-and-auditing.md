@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.2` |
-| Date | 2026-12-17 |
-| Status | Under review (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.3` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Revision History
 
@@ -23,6 +23,7 @@
 | 2.0 | 2026-12-03 | Mario Luz | Full update to commit `648f7fc`: multi-user RBAC (`admin`/`analista`/`auditor`) with TOTP (RFC 6238) and OIDC with PKCE (`autenticacao.py`, `oidc.py`), per-agent mTLS (`mtls.py`), SHA-256 chained access log (`acessos.py`), `398`-day self-signed certificate with host SAN and `--regen-tls-cert`, CO-RE agent container (`containers/agent/`), openSUSE PostgreSQL, `scap` command in the closed queue, SBOM download (`/sbom/<uuid>`), provisioning (`init-server`/`init-agent`), and `.github/workflows/security.yml` pipeline (Bandit, `pip-audit`, CycloneDX + Sigstore, OWASP ZAP). |
 | 2.1 | 2026-12-08 | Mario Luz | Synchronized to `v2.0.0` (`a887d8a`): server-side `rsa-pss-sha256` agent signature verification (`chaves_agentes.py`, `agent_signing_keys`, TOFU with proof of possession), optional RFC 3161 timestamping (`carimbo_tempo.py`, `custody.tsa`), public API `/api/pub/v1/`, Syslog CEF (`siem.*`), Prometheus `/metrics`, `--backup`/`--archive-cold`, license governance (`AGPL-3.0-only`, eBPF `GPL-2.0-only OR AGPL-3.0-only`, `CLA.md`, `TRADEMARK.md`, `SECURITY.md`, contact `sys-inspector@nordico.club`, Open Core in upcoming releases (Open Core)), and GPG signing on OBS. |
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ## Related Documents
 
@@ -63,7 +64,7 @@ The table below places this dossier within the Sys-Inspector documentation suite
 
 Sys-Inspector is a distributed forensic collection, triage, and preservation tool for Linux servers. This dossier provides the technical basis for architectural review and approval by Information Security (InfoSec), Application Security (AppSec), Governance, Risk, and Compliance (GRC), and infrastructure engineering teams.
 
-The security posture of version `2.0.2` rests on five structural premises:
+The security posture of version `2.0.3` rests on five structural premises:
 
 1. **Passive observation, no active response (architectural decision):** following the principle of passive forensic scope and modular detection ([D-024](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)), the agent does not terminate processes, isolate network interfaces, or modify system files. Limiting the agent's write capabilities simultaneously lowers operational risk on critical servers and narrows the abuse surface if the control plane is compromised.
 2. **Single-direction traffic (*pull-only*, segmentation best practice):** the central server never initiates a TCP or UDP connection toward an inspected host. The agent opens no listening port, eliminates inbound corporate firewall rules, and operates seamlessly behind NAT (*Network Address Translation*).
@@ -92,7 +93,7 @@ Every crossing between boundaries requires explicit validation on entry to the r
 
 ### 2.2 Pull-Only Communication Flow
 
-The `src/core/outbox.py` module declares four versioned route constants under `/api/v1/`: `PATH_SLOT` (`/api/v1/queue/request`), `PATH_INGEST` (`/api/v1/ingest`), `PATH_COMMANDS` (`/api/v1/commands`), and `PATH_COMMAND_RESULT` (`/api/v1/commands/result`). In normal version `2.0.2` operation, **three routes are active**: command retrieval piggybacks on the `/api/v1/queue/request` response (avoiding a second polling timer on the agent), while `PATH_COMMANDS` remains reserved in the module without separate server use.
+The `src/core/outbox.py` module declares four versioned route constants under `/api/v1/`: `PATH_SLOT` (`/api/v1/queue/request`), `PATH_INGEST` (`/api/v1/ingest`), `PATH_COMMANDS` (`/api/v1/commands`), and `PATH_COMMAND_RESULT` (`/api/v1/commands/result`). In normal version `2.0.3` operation, **three routes are active**: command retrieval piggybacks on the `/api/v1/queue/request` response (avoiding a second polling timer on the agent), while `PATH_COMMANDS` remains reserved in the module without separate server use.
 
 Figure 2 details the full sequence of messages initiated exclusively by the agent and the analyst, including local cleanup gated on confirmed permanent persistence on the server.
 
@@ -157,9 +158,9 @@ Privilege separation in Sys-Inspector follows the principle of least privilege (
 
 ### 3.1 Role-Based Dependency Separation (`sys-inspector.spec` and `Containerfile`)
 
-RPM packaging (`sys-inspector.spec`, version `2.0.2`, compatible with Python `3.6` through `3.14`) splits installation into a minimal base package and three functional subpackages, while `main.py` loads each controller on demand (`load_controller`), ensuring the server never imports eBPF code and the agent never loads a web server. The table below compares the exact dependencies installed and excluded in each artifact. The `sys-inspector-server` RPM subpackage and the container image both require `python3-Werkzeug` directly; Flask is not used.
+RPM packaging (`sys-inspector.spec`, version `2.0.3`, compatible with Python `3.6` through `3.14`) splits installation into a minimal base package and three functional subpackages, while `main.py` loads each controller on demand (`load_controller`), ensuring the server never imports eBPF code and the agent never loads a web server. The table below compares the exact dependencies installed and excluded in each artifact. The `sys-inspector-server` RPM subpackage and the container image both require `python3-Werkzeug` directly; Flask is not used.
 
-| Package / Image (`v2.0.2`) | Installed dependencies | Explicitly excluded | Security rationale |
+| Package / Image (`v2.0.3`) | Installed dependencies | Explicitly excluded | Security rationale |
 | --- | --- | --- | --- |
 | `sys-inspector` (base RPM) | `python3` (`3.6` to `3.14`), `python3-cryptography`, `python3-PyYAML` | `bcc`, `kernel-devel`, `Flask`, `Werkzeug` | Common core with neither kernel nor web interface dependencies. |
 | `sys-inspector-agent` (RPM) | Base + `libbpf1`, `binutils`, `/usr/bin/chaos_maker.sh` (recommends `python3-bcc` and `kernel-devel` for kernels without BTF) | `Flask`, `Jinja2`, `Werkzeug`, `psycopg2` | Avoids installing a web stack on the inspected host, where no listening port exists. |
@@ -170,13 +171,13 @@ RPM packaging (`sys-inspector.spec`, version `2.0.2`, compatible with Python `3.
 
 ### 3.2 Execution Accounts and Privilege Rationale
 
-Each component runs under the lowest privilege compatible with its technical role, strictly separating the agent's kernel-access requirement from the unprivileged server container. The table below details the execution account, system limits, and technical rationale for each role in version `2.0.2`.
+Each component runs under the lowest privilege compatible with its technical role, strictly separating the agent's kernel-access requirement from the unprivileged server container. The table below details the execution account, system limits, and technical rationale for each role in version `2.0.3`.
 
 | Component | Execution account | Privileges / Limits | Technical rationale and residual limit |
 | --- | --- | --- | --- |
 | Agent (`sys-inspector.service`) | `root` (UID `0`) | `LimitMEMLOCK=infinity` | Linux kernel requirement: necessary to attach eBPF probes (`CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_ADMIN` on kernels prior to 5.8), inspect `/proc/<pid>/mem`, `/proc/<pid>/environ`, and read `/etc/shadow` metadata. |
 | Containerized server (`Containerfile`) | `siserver` (UID `990`) | `/sbin/nologin`, `umask 077`, unprivileged port `8443` | Full least privilege: does not run as `root`, has no interactive shell, and writes all future files (database, keys, `pgpass`) without group or world read access. |
-| RPM server (`sys-inspector-server.service`) | `root` (current `v2.0.2` state) | No `LimitMEMLOCK` | The RPM systemd unit still declares `User=root`. For deployments requiring an unprivileged host server, prefer the `siserver` container (UID `990`) or override `User=` via a systemd drop-in with port `>= 1024`. |
+| RPM server (`sys-inspector-server.service`) | `root` (current `v2.0.3` state) | No `LimitMEMLOCK` | The RPM systemd unit still declares `User=root`. For deployments requiring an unprivileged host server, prefer the `siserver` container (UID `990`) or override `User=` via a systemd drop-in with port `>= 1024`. |
 | Data feed update (`sys-inspector-feeds.service`, daily timer) | `root` (RPM) | Runs `--vuln-baixar hosts --controles-baixar` | The only server part that downloads data from the internet (OVAL, EPSS, KEV, controls) and parses external XML and JSON. The XML parsers refuse `DOCTYPE` and entities; the residual limit is the `root` account, since the update only writes to the server databases. Turn the timer off on servers that import the data from a file. |
 | PostgreSQL database (`docker-compose.yml`) | `postgres` (UID `999`) | Port `5432` only on internal Compose network | No port exposed on the host interface; marked healthy only after `pg_isready -h 127.0.0.1` confirms TCP acceptance. |
 
@@ -300,9 +301,9 @@ The table below states the classification (best practice, derived formula, or en
 
 The threat model follows the **STRIDE** methodology (*Spoofing*, *Tampering*, *Repudiation*, *Information Disclosure*, *Denial of Service*, and *Elevation of Privilege*), developed by Microsoft and systematized by Adam Shostack (*Threat Modeling: Designing for Security*, 2014). STRIDE enables systematic review of each security property (authenticity, integrity, non-repudiation, confidentiality, availability, and authorization) across all four trust boundaries (`TB-1` to `TB-4`).
 
-The table below consolidates the mapping between STRIDE categories, affected boundaries, concrete attack vectors, version `2.0.2` controls, and residual risks with operational mitigations.
+The table below consolidates the mapping between STRIDE categories, affected boundaries, concrete attack vectors, version `2.0.3` controls, and residual risks with operational mitigations.
 
-| STRIDE Category | Affected boundaries | Concrete threat vector | Implemented control (`v2.0.2`) | Residual risk and mitigation |
+| STRIDE Category | Affected boundaries | Concrete threat vector | Implemented control (`v2.0.3`) | Residual risk and mitigation |
 | --- | --- | --- | --- | --- |
 | **S: Spoofing** | `TB-2`, `TB-3`, `TB-4` | Unauthorized agent submits captures; compromised agent tries to close another host's command; brute force on dashboard login. | Bearer token + `hmac.compare_digest`; `server.allowed_agents` allowlist (`HTTP 403`); command closure restricted to owning `agent_uuid` (`HTTP 409`); Basic Auth `PBKDF2-SHA256`. | Shared token across agents (mTLS available); Basic Auth optional on RPM (enabled by default in container). |
 | **T: Tampering** | `TB-1`, `TB-2`, `TB-3` | Modifying a capture on disk or in transit; silent deletion of history; CSRF on action routes; XSS or SQL injection in the dashboard. | `RSA-PSS-SHA256` signature + `previous_digest` chain; `conferir_na_ingestao()`; `TOMBSTONE` retention; CSRF (`Sec-Fetch-Site`/`Origin`) + `POST`; `_esc()` + `SAFE_ID_PATTERN`; parameterized SQL. | Signing key resides on the inspected host: `root` compromise allows signing *future* captures, not altering captures already delivered to the server. |
@@ -357,13 +358,13 @@ To assist the Data Protection Officer (DPO) and legal reviewers, the table below
 
 ## 8. Supply Chain, Dependencies, and Packaging
 
-Software supply chain security (structured by **NIST SP 800-218 SSDF**, *Secure Software Development Framework*, and **SLSA**, *Supply-chain Levels for Software Artifacts*) evaluates how a project reduces compromise risk from source code through execution on hosts. Figure 8 maps the six links of the Sys-Inspector supply chain, separating controls active in `2.0.2` from planned evolutions.
+Software supply chain security (structured by **NIST SP 800-218 SSDF**, *Secure Software Development Framework*, and **SLSA**, *Supply-chain Levels for Software Artifacts*) evaluates how a project reduces compromise risk from source code through execution on hosts. Figure 8 maps the six links of the Sys-Inspector supply chain, separating controls active in `2.0.3` from planned evolutions.
 
 ![Supply Chain and Controls per Link](../assets/diagrams/en/14_vis_cadeia_suprimentos.svg)
 
-*Figure 8: Mapping of the six Sys-Inspector supply chain links, distinguishing controls active in version `2.0.2` from planned evolutions.*
+*Figure 8: Mapping of the six Sys-Inspector supply chain links, distinguishing controls active in version `2.0.3` from planned evolutions.*
 
-### 8.1 Controls per Link in Version `2.0.2`
+### 8.1 Controls per Link in Version `2.0.3`
 
 1. **Link 1 (Source code and governance):** code maintained in a single Git repository with a private vulnerability reporting policy (`SECURITY.md`, via *GitHub Private Vulnerability Reporting*), mandatory `yaml.safe_load`, and fixed absolute paths in bootstrap (`main.py`), eliminating `$PATH` execution under `root`.
 2. **Link 2 (Minimization of direct and transitive dependencies):** agent and server rely exclusively on the Python standard library for HTTP/HTTPS transport (`urllib.request`, `http.server`), notifications (`notify.py`), and chain of custody (`custody.py`). Third-party libraries are limited to 3 to 4 native Linux distribution packages (`python3-cryptography`, `python3-PyYAML`, `python3-Werkzeug`, and optional `python3-psycopg2` on the server), sharply reducing exposure to transitive dependency and *typosquatting* attacks.
@@ -374,15 +375,15 @@ Software supply chain security (structured by **NIST SP 800-218 SSDF**, *Secure 
 
 ### 8.2 Planned Supply Chain Evolution
 
-Core NIST SSDF (SP 800-218) and SLSA controls are active in `.github/workflows/security.yml` (SAST with Bandit, SCA with `pip-audit`, DAST with OWASP ZAP baseline, CycloneDX SBOM, `SHA256SUMS`, and Sigstore `attest-build-provenance`), complemented in v2.0.2 by **GPG** signing of RPM and DEB packages on the openSUSE Build Service (OBS) and GPG signing of `SHA256SUMS` on GitHub Releases.
+Core NIST SSDF (SP 800-218) and SLSA controls are active in `.github/workflows/security.yml` (SAST with Bandit, SCA with `pip-audit`, DAST with OWASP ZAP baseline, CycloneDX SBOM, `SHA256SUMS`, and Sigstore `attest-build-provenance`), complemented in v2.0.3 by **GPG** signing of RPM and DEB packages on the openSUSE Build Service (OBS) and GPG signing of `SHA256SUMS` on GitHub Releases.
 
-For legal and licensing governance, the project adopts **AGPL-3.0-only** for the `v2.0.2` core (with kernel eBPF probes dual-licensed under **`GPL-2.0-only OR AGPL-3.0-only`** for Linux kernel verifier compatibility), `CLA.md` (individual and corporate), `TRADEMARK.md`, `SECURITY.md`, `.github/FUNDING.yml`, and official contact **`sys-inspector@nordico.club`**. Starting in **upcoming releases (Open Core)**, optional large-scale modules (multi-node high availability, multi-tenancy, and bidirectional connectors) follow an **Open Core** / commercial license model, keeping the `v2.0.2` core fully open under `AGPL-3.0-only` and focused exclusively on **Linux**.
+For legal and licensing governance, the project adopts **AGPL-3.0-only** for the `v2.0.3` core (with kernel eBPF probes dual-licensed under **`GPL-2.0-only OR AGPL-3.0-only`** for Linux kernel verifier compatibility), `CLA.md` (individual and corporate), `TRADEMARK.md`, `SECURITY.md`, `.github/FUNDING.yml`, and official contact **`sys-inspector@nordico.club`**. Starting in **upcoming releases (Open Core)**, optional large-scale modules (multi-node high availability, multi-tenancy, and bidirectional connectors) follow an **Open Core** / commercial license model, keeping the `v2.0.3` core fully open under `AGPL-3.0-only` and focused exclusively on **Linux**.
 
 ---
 
 ## 9. Known Limitations and Planned Evolution
 
-To support informed decisions in corporate environments, the table below summarizes the remaining architectural limitations in version `2.0.2` (version `2.0.2`), followed by individual technical breakdowns covering scenario, compensating layers, immediate mitigation, and planned evolution.
+To support informed decisions in corporate environments, the table below summarizes the remaining architectural limitations in version `2.0.3` (version `2.0.3`), followed by individual technical breakdowns covering scenario, compensating layers, immediate mitigation, and planned evolution.
 
 | Current limitation (`648f7fc`) | Main impact | Immediate recommended mitigation | Planned evolution |
 | --- | --- | --- | --- |
@@ -408,7 +409,7 @@ Each item below describes the concrete manifestation scenario, what remains prot
 
 This section serves as a practical guide providing direct answers to the 16 recurring questions in infrastructure, information security, and governance technical reviews (not tied to a single regulatory form), pointing each item to its corresponding source-code reference.
 
-| # | Recurring technical review question | Technical answer (`v2.0.2`) | Code reference |
+| # | Recurring technical review question | Technical answer (`v2.0.3`) | Code reference |
 | :---: | --- | --- | --- |
 | 1 | **Does the agent open any listening port on the monitored server?** | No. Zero TCP or UDP ports opened. All communication is initiated from the agent to the server (`pull-only`). | `src/core/outbox.py`, `src/core/commands.py` |
 | 2 | **Can the agent kill processes, block networking, or modify business files?** | No. The scope is strictly passive ([D-024](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)). The only 5 commands accepted from the queue are `collect`, `chaos` (lab only, requires `admin`), `restart` (daemon itself, requires `admin`), `cadence`, and `scap` (read-only OpenSCAP audit run). | `src/core/commands.py`, `src/utils/cadencia.py`, `src/core/scap.py` |

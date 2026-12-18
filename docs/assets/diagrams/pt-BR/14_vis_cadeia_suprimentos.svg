@@ -4,7 +4,7 @@
   <rect x="0" y="0" width="1160" height="6" fill="#0f4c81" />
   <rect x="28" y="20" width="167" height="22" rx="4" fill="#e0f2fe" stroke="#0369a1" stroke-width="1" />
   <text x="111.5" y="35" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#0f4c81">CADEIA DE SUPRIMENTOS</text>
-  <text x="207" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Cadeia de Suprimentos: Controles por Elo (v2.0.2 e Evolução)</text>
+  <text x="207" y="36" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#0f172a">Cadeia de Suprimentos: Controles por Elo (v2.0.3 e Evolução)</text>
   <text x="28" y="58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Mitigação ponta a ponta de ataques de dependências, build, empacotamento, distribuição e verificação no host</text>
   <line x1="28" y1="68" x2="1132" y2="68" stroke="#94a3b8" stroke-width="1" />
   <rect x="24" y="100" width="168" height="168" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.5" />
@@ -60,7 +60,7 @@
   <text x="974" y="200" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- e SPDX 2.3 (purl)</text>
   <text x="974" y="224" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" fill="#1e293b">- Rota/CLI planejados</text>
   <rect x="24" y="290" width="1112" height="34" rx="5" fill="#e8f5e9" stroke="#43a047" stroke-width="1.2" />
-  <text x="36" y="310" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Ativo em v2.0.2: biblioteca padrão, pacotes assinados da distro, .dockerignore, CI (pytest/flake8/pylint), módulo sbom.py.</text>
+  <text x="36" y="310" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Ativo em v2.0.3: biblioteca padrão, pacotes assinados da distro, .dockerignore, CI (pytest/flake8/pylint), módulo sbom.py.</text>
   <rect x="24" y="336" width="1112" height="34" rx="5" fill="#eef3f8" stroke="#64748b" stroke-width="1.2" />
   <text x="36" y="356" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">Evolução planejada (NIST SSDF / SLSA): SAST (bandit), SCA (pip-audit), gitleaks, assinatura de releases e exposição HTTP/CLI do SBOM.</text>
 </svg>

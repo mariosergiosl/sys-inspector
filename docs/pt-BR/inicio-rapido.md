@@ -1,6 +1,6 @@
 # Guia de Início Rápido
 
-> Passo a passo condensado para testar o Sys-Inspector `v2.0.2` em poucos minutos em Linux, escolhendo entre execução pontual sem servidor (`--once`), instalação direta servidor + agente (`init-server`/`init-agent`) ou pilha em contêiner com PostgreSQL 16.
+> Passo a passo condensado para testar o Sys-Inspector `v2.0.3` em poucos minutos em Linux, escolhendo entre execução pontual sem servidor (`--once`), instalação direta servidor + agente (`init-server`/`init-agent`) ou pilha em contêiner com PostgreSQL 16.
 
 **Language / Idioma:** [English](../en/quick-start.md) | Português
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Versão do documento | `2.1` |
-| Data | 2026-12-17 |
-| Status | Em revisão (`v2.0.2`) |
+| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do documento | `2.2` |
+| Data | 2026-12-18 |
+| Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
 
@@ -19,6 +19,7 @@
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Criação do Guia de Início Rápido para a `v2.0.0` (`a887d8a`), cobrindo execução pontual (`--once`), provisionamento `init-server`/`init-agent`, contêiner com PostgreSQL 16 e conferência inicial do painel. |
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
+| 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 
@@ -60,7 +61,7 @@ sudo sys-inspector --mode daemon --once
 
 ## 3. Caminho B: Servidor e agente com `init-server` e `init-agent` (5 minutos)
 
-Para subir o painel HTTPS e conectar o primeiro host monitorado usando os assistentes embutidos da `v2.0.2`:
+Para subir o painel HTTPS e conectar o primeiro host monitorado usando os assistentes embutidos da `v2.0.3`:
 
 1. **Inicialize o servidor central** (em openSUSE Leap `15.6` ou SLES `15`/`16`):
 

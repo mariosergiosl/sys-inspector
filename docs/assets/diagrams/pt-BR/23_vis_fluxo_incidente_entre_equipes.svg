@@ -28,7 +28,7 @@
   <text x="761.0" y="121" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.3" font-weight="bold" fill="#0f172a">3. DFIR e Peritos</text>
   <text x="638" y="149" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Valida cadeia SHA-256 / RSA-PSS</text>
   <text x="638" y="166" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Exporta recorte 4 KiB e relatório</text>
-  <text x="638" y="183" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Usa referral para coleta de bancada</text>
+  <text x="638" y="183" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.6" fill="#1e293b">- Usa referral para coleta de laboratório</text>
   <line x1="894" y1="160.0" x2="930" y2="160.0" stroke="#0f4c81" stroke-width="1.4" />
   <polygon points="930.0,160.0 923.0,163.9 923.0,156.1" fill="#0f4c81" />
   <rect x="930" y="104" width="266" height="112" rx="6" fill="#ffffff" stroke="#455a64" stroke-width="1.4" />

@@ -19,7 +19,7 @@
   <circle cx="48.3" cy="125.02" r="1.62" fill="#2e7d32" />
   <line x1="52.8" y1="125.02" x2="65.39999999999999" y2="125.02" stroke="#94a3b8" stroke-width="1.1" />
   <text x="92" y="112" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#1b5e20">Configuration Manager (Ansible / Salt / Uyuni / RPM-DEB)</text>
-  <text x="92" y="131" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.4" fill="#1e293b">Exclusive delivery of packages, config.yaml, local YARA rules (forensics.yara.rules_dir) and SCAP datastreams (/usr/share/xml/scap/ssg/content/)</text>
+  <text x="92" y="131" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.4" fill="#1e293b">Exclusive delivery of packages, config-agent.yaml, local YARA rules (forensics.yara.rules_dir) and SCAP datastreams (/usr/share/xml/scap/ssg/content/)</text>
   <rect x="24" y="180" width="560" height="464" rx="8" fill="#f8fbff" stroke="#1565c0" stroke-width="1.5" />
   <rect x="24" y="180" width="560" height="26" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
   <text x="304" y="197" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f4c81">Monitored Linux Servers (CO-RE Agents, 0 open ports)</text>
@@ -50,7 +50,7 @@
   <text x="364" y="238" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">openSUSE Leap 15.6</text>
   <rect x="501.6" y="225" width="62.4" height="16" rx="8" fill="#30ba78" stroke="#30ba78" stroke-width="0.5" />
   <text x="532.8" y="236" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">OCI / RPM</text>
-  <text x="364" y="254" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">Nativo ou Contêiner CO-RE</text>
+  <text x="364" y="254" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">Native or CO-RE Container</text>
   <text x="364" y="268" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">OVAL SUSE + OpenSCAP</text>
   <rect x="38" y="322" width="262" height="92" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
   <rect x="38" y="322" width="5" height="92" rx="2" fill="#c74634" stroke="#c74634" stroke-width="0.5" />
@@ -67,7 +67,7 @@
   <text x="92" y="342" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">Oracle Linux 9.5</text>
   <rect x="236" y="329" width="56" height="16" rx="8" fill="#c74634" stroke="#c74634" stroke-width="0.5" />
   <text x="264.0" y="340" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">ORACLE</text>
-  <text x="92" y="358" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">CO-RE sem kernel-uek-devel</text>
+  <text x="92" y="358" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">CO-RE without kernel-uek-devel</text>
   <text x="92" y="372" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">OVAL Oracle + SELinux</text>
   <rect x="310" y="322" width="262" height="92" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
   <rect x="310" y="322" width="5" height="92" rx="2" fill="#10b981" stroke="#10b981" stroke-width="0.5" />
@@ -102,7 +102,7 @@
   <rect x="236" y="433" width="56" height="16" rx="8" fill="#0284c7" stroke="#0284c7" stroke-width="0.5" />
   <text x="264.0" y="444" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">RHEL 10</text>
   <text x="92" y="462" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">CO-RE (RPM) + SELinux</text>
-  <text x="92" y="476" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">OVAL compatível RHEL</text>
+  <text x="92" y="476" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">RHEL-compatible OVAL</text>
   <rect x="310" y="426" width="262" height="92" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
   <rect x="310" y="426" width="5" height="92" rx="2" fill="#294172" stroke="#294172" stroke-width="0.5" />
   <rect x="324" y="438" width="29.44" height="33.120000000000005" rx="3.68" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
@@ -118,7 +118,7 @@
   <text x="364" y="446" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.1" font-weight="bold" fill="#0f172a">Fedora 45</text>
   <rect x="508" y="433" width="56" height="16" rx="8" fill="#294172" stroke="#294172" stroke-width="0.5" />
   <text x="536.0" y="444" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">FEDORA</text>
-  <text x="364" y="462" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">CO-RE (kernel recente)</text>
+  <text x="364" y="462" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">CO-RE (recent kernel)</text>
   <text x="364" y="476" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">SELinux Enforcing + RPM</text>
   <rect x="38" y="530" width="262" height="92" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
   <rect x="38" y="530" width="5" height="92" rx="2" fill="#d97706" stroke="#d97706" stroke-width="0.5" />
@@ -136,7 +136,7 @@
   <rect x="236" y="537" width="56" height="16" rx="8" fill="#d97706" stroke="#d97706" stroke-width="0.5" />
   <text x="264.0" y="548" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">AWS</text>
   <text x="92" y="566" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">CO-RE (RPM) + SELinux</text>
-  <text x="92" y="580" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">Nuvem / EC2 / VirtualBox</text>
+  <text x="92" y="580" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.7" fill="#64748b">Cloud / EC2 / VirtualBox</text>
   <rect x="310" y="530" width="262" height="92" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" />
   <rect x="310" y="530" width="5" height="92" rx="2" fill="#a81d33" stroke="#a81d33" stroke-width="0.5" />
   <rect x="324" y="542" width="29.44" height="33.120000000000005" rx="3.68" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
@@ -160,9 +160,9 @@
   <rect x="640" y="218" width="244" height="54" rx="6" fill="#fff8f8" stroke="#b71c1c" stroke-width="1.2" />
   <polygon points="650,235.0 664.0,229 678.0,235.0 675.0,251.0 664.0,261.0 653.0,251.0" fill="#ffebee" stroke="#b71c1c" stroke-width="1.4" />
   <text x="664.0" y="249.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="7.5" font-weight="bold" fill="#b71c1c">TLS</text>
-  <text x="688" y="238" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#b71c1c">Porta Dedicada mTLS</text>
+  <text x="688" y="238" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#b71c1c">Dedicated mTLS Port</text>
   <text x="688" y="254" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#334155">server.agent_port (cert 90d)</text>
-  <text x="688" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.5" fill="#64748b">SAN URI + CA interna 1825d</text>
+  <text x="688" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.5" fill="#64748b">SAN URI + internal CA 1825d</text>
   <rect x="640" y="288" width="244" height="180" rx="6" fill="#f8fafc" stroke="#0f4c81" stroke-width="1.4" />
   <rect x="654" y="302" width="36.8" height="41.4" rx="4.6" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
   <rect x="657.45" y="306.6" width="29.9" height="8.625" rx="1.7249999999999999" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
@@ -174,13 +174,13 @@
   <rect x="657.45" y="329.6" width="29.9" height="8.625" rx="1.7249999999999999" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
   <circle cx="662.05" cy="333.97" r="2.07" fill="#30ba78" />
   <line x1="667.8" y1="333.97" x2="683.9" y2="333.97" stroke="#94a3b8" stroke-width="1.1" />
-  <text x="702" y="316" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">Servidor Central</text>
+  <text x="702" y="316" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f172a">Central Server</text>
   <rect x="702" y="324" width="134" height="16" rx="8" fill="#30ba78" stroke="#30ba78" stroke-width="0.5" />
   <text x="769" y="335" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.3" font-weight="bold" fill="#ffffff">openSUSE / SLE (OCI)</text>
-  <text x="652" y="360" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- Painel + API + /metrics (8443)</text>
-  <text x="652" y="377" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- RBAC (admin/analista/auditor)</text>
+  <text x="652" y="360" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- Dashboard + API + /metrics (8443)</text>
+  <text x="652" y="377" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- RBAC (admin/analyst/auditor)</text>
   <text x="652" y="394" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- TOTP RFC 6238 + OIDC PKCE</text>
-  <text x="652" y="411" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- Trilha nominal (acessos.py)</text>
+  <text x="652" y="411" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- Named access trail (acessos.py)</text>
   <text x="652" y="428" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- OVAL Multi-distro + SCAP</text>
   <text x="652" y="445" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#1e293b">- SBOM CycloneDX / SPDX + STIX</text>
   <rect x="640" y="504" width="244" height="124" rx="6" fill="#f1f5f9" stroke="#334155" stroke-width="1.4" />
@@ -190,9 +190,9 @@
   <ellipse cx="674.4" cy="542.325" rx="18.4" ry="6.324999999999999" fill="#ffffff" stroke="#0f4c81" stroke-width="1.3" />
   <text x="706" y="528" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.4" font-weight="bold" fill="#0f4c81">PostgreSQL 16</text>
   <text x="706" y="546" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- opensuse/postgres:16</text>
-  <text x="706" y="562" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- TCP/5432 (rede privada)</text>
-  <text x="706" y="578" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Credencial via pgpass (0600)</text>
-  <text x="706" y="594" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" font-weight="bold" fill="#1e293b">- 40 a 500 GiB+ (conforme porte)</text>
+  <text x="706" y="562" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- TCP/5432 (private network)</text>
+  <text x="706" y="578" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Credential through pgpass (0600)</text>
+  <text x="706" y="594" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" font-weight="bold" fill="#1e293b">- 40 to 500 GiB+ (by size)</text>
   <line x1="762" y1="468" x2="762" y2="504" stroke="#334155" stroke-width="1.4" />
   <polygon points="762.0,504.0 758.1,497.0 765.9,497.0" fill="#334155" />
   <text x="784.0" y="490.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#334155">5432</text>
@@ -208,20 +208,20 @@
   <rect x="993.65" y="253.7" width="4.75" height="11.399999999999999" rx="0.5" fill="#6a1b9a" stroke="#6a1b9a" stroke-width="0.4" />
   <rect x="983.2" y="270.8" width="5.699999999999999" height="4.75" rx="0.5" fill="#64748b" stroke="#334155" stroke-width="0.8" />
   <rect x="977.5" y="275.55" width="17.099999999999998" height="2.8499999999999996" rx="0.95" fill="#475569" stroke="#334155" stroke-width="0.8" />
-  <text x="1014" y="238" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#0f172a">Estações das Equipes</text>
+  <text x="1014" y="238" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#0f172a">Team Workstations</text>
   <text x="1014" y="255" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- SOC, Blue Team, DFIR</text>
   <text x="1014" y="271" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Purple, Green, Gray Team</text>
-  <text x="1014" y="287" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Auditores / GRC (perfil auditor)</text>
-  <text x="1014" y="303" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.6" fill="#64748b">- Acesso HTTPS/8443 + TOTP/OIDC</text>
+  <text x="1014" y="287" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Auditors / GRC (auditor profile)</text>
+  <text x="1014" y="303" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.6" fill="#64748b">- HTTPS/8443 access + TOTP/OIDC</text>
   <rect x="956" y="330" width="266" height="92" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="1.3" />
   <rect x="969.68" y="369.2" width="29.44" height="12.88" rx="6.44" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.3" />
   <circle cx="978.88" cy="369.2" r="6.44" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
   <circle cx="989.0" cy="368.28" r="7.36" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.2" />
   <rect x="971.52" y="370.12" width="25.76" height="10.120000000000001" rx="4.6000000000000005" fill="#e8f5e9" stroke="#e8f5e9" stroke-width="0.5" />
-  <text x="1014" y="350" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#1b5e20">OIDC IdP e Prometheus</text>
+  <text x="1014" y="350" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#1b5e20">OIDC IdP and Prometheus</text>
   <text x="1014" y="368" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Keycloak / Dex / Entra ID (443)</text>
   <text x="1014" y="384" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Prometheus -&gt; GET /metrics</text>
-  <text x="1014" y="400" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- API Pública (somente leitura)</text>
+  <text x="1014" y="400" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Public API (read only)</text>
   <rect x="956" y="436" width="266" height="92" rx="6" fill="#ffffff" stroke="#ef6c00" stroke-width="1.3" />
   <rect x="970" y="462" width="30.4" height="34.199999999999996" rx="3.8" fill="#e2e8f0" stroke="#334155" stroke-width="1.3" />
   <rect x="972.85" y="465.8" width="24.7" height="7.125" rx="1.4249999999999998" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
@@ -233,25 +233,25 @@
   <rect x="972.85" y="484.8" width="24.7" height="7.125" rx="1.4249999999999998" fill="#ffffff" stroke="#64748b" stroke-width="0.9" />
   <circle cx="976.65" cy="488.41" r="1.71" fill="#ef6c00" />
   <line x1="981.4" y1="488.41" x2="994.6999999999999" y2="488.41" stroke="#94a3b8" stroke-width="1.1" />
-  <text x="1014" y="456" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#b45309">SIEM CEF e Alertas</text>
+  <text x="1014" y="456" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" font-weight="bold" fill="#b45309">SIEM CEF and Alerts</text>
   <text x="1014" y="474" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Syslog CEF (514 UDP/TCP/TLS)</text>
   <text x="1014" y="490" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Telegram / Webhook (443)</text>
-  <text x="1014" y="506" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- Exportação STIX 2.1</text>
+  <text x="1014" y="506" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- STIX 2.1 export</text>
   <rect x="956" y="542" width="266" height="90" rx="6" fill="#ffffff" stroke="#455a64" stroke-width="1.3" />
   <rect x="970" y="571.225" width="30.4" height="21.849999999999998" rx="0" fill="#eceff1" stroke="#455a64" stroke-width="1.3" />
   <ellipse cx="985.2" cy="593.0749999999999" rx="15.2" ry="5.225" fill="#eceff1" stroke="#455a64" stroke-width="1.3" />
   <line x1="970" y1="583.1" x2="1000.4" y2="583.1" stroke="#455a64" stroke-width="1.0" />
   <ellipse cx="985.2" cy="571.225" rx="15.2" ry="5.225" fill="#ffffff" stroke="#455a64" stroke-width="1.3" />
-  <text x="1014" y="562" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#334155">Backup e Arquivo Frio (WORM)</text>
-  <text x="1014" y="580" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- --archive-cold (.tar.gz + lápide)</text>
+  <text x="1014" y="562" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.8" font-weight="bold" fill="#334155">Backup and Cold Archive (WORM)</text>
+  <text x="1014" y="580" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- --archive-cold (.tar.gz + tombstone)</text>
   <text x="1014" y="596" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#334155">- --backup + pg_dump + SHA-256</text>
-  <text x="1014" y="612" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#64748b">- Retenção forense de longo prazo</text>
+  <text x="1014" y="612" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.8" fill="#64748b">- Long-term forensic retention</text>
   <line x1="304" y1="144" x2="304" y2="180" stroke="#2e7d32" stroke-width="1.4" />
   <polygon points="304.0,180.0 300.1,173.0 307.9,173.0" fill="#2e7d32" />
   <text x="382.0" y="166.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">RPM/DEB, YARA, SCAP</text>
   <line x1="762" y1="144" x2="762" y2="180" stroke="#2e7d32" stroke-width="1.4" />
   <polygon points="762.0,180.0 758.1,173.0 765.9,173.0" fill="#2e7d32" />
-  <text x="828.0" y="166.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Config e segredos</text>
+  <text x="828.0" y="166.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Config and secrets</text>
   <line x1="584" y1="380" x2="624" y2="380" stroke="#1565c0" stroke-width="1.4" />
   <polygon points="624.0,380.0 617.0,383.9 617.0,376.1" fill="#1565c0" />
   <text x="604.0" y="372.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1565c0">mTLS</text>

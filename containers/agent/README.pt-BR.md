@@ -15,14 +15,14 @@ ao 5.8, instale o pacote do agente no host.
 
 ## Imagem publicada
 
-- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2` (também `latest`)
-- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-agent:2.0.2` (também `latest`)
+- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3` (também `latest`)
+- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-agent:2.0.3` (também `latest`)
 
 Construída a partir deste `Containerfile`, para `linux/amd64`. O `run-agent.sh -i <imagem>`
 a executa no lugar de uma construção local:
 
 ```bash
-containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2 -b /root/agent-bundle.tar.gz
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3 -b /root/agent-bundle.tar.gz
 ```
 
 ## Construir

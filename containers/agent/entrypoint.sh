@@ -18,7 +18,7 @@
 #               umask 077 holds for every start: token, keys and database are
 #               readable only by root.
 # AUTHOR:       Mario Luz
-# VERSION:      1.2
+# VERSION:      1.3
 # CREATED:      2026-12-01
 # REVISION:     2026-12-02 1.1: provisioning retried until it succeeds
 #               (marker file), config 0600, bundle removed after use
@@ -27,11 +27,13 @@
 #               template points it to /etc/sys-inspector, which is the host
 #               /etc mounted read-only, and provisioning failed with
 #               "Read-only file system" on every start
+#               2026-12-18 1.3: usage lists the capabilities of
+#               run-agent.sh instead of --privileged (AUD-248)
 #=======================================================================
 
 set -e
 
-SCRIPT_VERSION="1.2"
+SCRIPT_VERSION="1.3"
 CONFIG_DIR="${SI_CONFIG_DIR:-/config}"
 CONFIG_FILE="${CONFIG_DIR}/config.yaml"
 BUNDLE="${SI_AGENT_BUNDLE:-${CONFIG_DIR}/agent-bundle.tar.gz}"
@@ -49,8 +51,10 @@ umask 077
 #=======================================================================
 usage() {
     echo "Usage: $(basename "$0") [--help] [--version]"
-    echo "Starts the sys-inspector agent against the HOST. Run privileged, with"
-    echo "--pid=host and --network=host and the host paths mounted read-only"
+    echo "Starts the sys-inspector agent against the HOST. Run with --pid=host,"
+    echo "--network=host, the capabilities BPF, PERFMON, SYS_ADMIN, SYS_PTRACE,"
+    echo "SYS_RESOURCE and DAC_READ_SEARCH, seccomp, SELinux label and AppArmor"
+    echo "turned off for this container, and the host paths mounted read-only"
     echo "(containers/agent/run-agent.sh). On the first start, without"
     echo "${CONFIG_FILE}, provisions the agent from ${BUNDLE}, the entry"
     echo "bundle written by 'sys-inspector init-server --bundle-out'."

@@ -16,7 +16,7 @@
 #              one-off run still fits in one line, with --once.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: 2.0.2 (single source in src/version.py; this header only mirrors it)
+# VERSION: 2.0.3 (single source in src/version.py; this header only mirrors it)
 # ==============================================================================
 
 import sys

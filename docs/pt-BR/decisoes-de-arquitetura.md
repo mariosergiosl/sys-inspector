@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Versão do documento | `2.1` |
-| Data | 2026-12-17 |
-| Status | Em revisão (`v2.0.2`) |
+| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do documento | `2.2` |
+| Data | 2026-12-18 |
+| Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
 
@@ -21,6 +21,7 @@
 | 1.1 | 2026-11-30 | Mario Luz | Explicação da convenção de numeração dos IDs `D-NNN`, inclusão de metadados MADR (data verificada, módulos/testes de implementação, benefícios e restrições aceitas) e links bidirecionais para os documentos da suíte. |
 | 2.0 | 2026-12-08 | Mario Luz | Atualização para `v2.0.0` (`a887d8a`): inclusão das decisões públicas de foco exclusivo em Linux, entrega exclusiva de arquivos personalizados via gerenciador de configuração, motor eBPF CO-RE padrão (`D-051`), verificação de assinatura do agente + carimbo RFC 3161 opcional e licenciamento `AGPL-3.0-only` / eBPF duplo / Open Core em próximas versões (Open Core). |
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
+| 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 
 ---
 
@@ -34,7 +35,7 @@
 6. [D-022: Contrato de resposta do achado como eixo do produto](#6-d-022-contrato-de-resposta-do-achado-como-eixo-do-produto)
 7. [D-024: Escopo forense passivo e detecção modular](#7-d-024-escopo-forense-passivo-e-detecção-modular)
 8. [D-025: Gerador de cenário como instrumento de calibração](#8-d-025-gerador-de-cenário-como-instrumento-de-calibração)
-9. [D-027: Forense distribuída de hosts, não análise de bancada](#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada)
+9. [D-027: Forense distribuída de hosts, não análise de laboratório](#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório)
 10. [D-032: Aquisição dirigida limitada a identificar e direcionar](#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)
 11. [D-033: HTTPS como transporte único, sem caminho em texto claro](#11-d-033-https-como-transporte-único-sem-caminho-em-texto-claro)
 12. [D-034: Acoplamento mínimo com o cenário de teste](#12-d-034-acoplamento-mínimo-com-o-cenário-de-teste)
@@ -55,7 +56,7 @@ Os identificadores `D-NNN` preservam a numeração original do registro de engen
 | `D-022` | 2026-08-13 | Contrato de resposta do achado como eixo do produto | Ativa | `Finding` exige `confidence`, `custody`, `evidence` e `referral` estruturados. |
 | `D-024` | Não registrada no histórico original | Escopo forense passivo e detecção modular | Ativa | A ferramenta observa e preserva evidências; não executa bloqueio ou resposta ativa (EDR). |
 | `D-025` | Não registrada no histórico original | Gerador de cenário como instrumento de calibração | Ativa | `chaos_maker.sh` valida sensores em laboratório descartável; não é framework de ataque. |
-| `D-027` | Não registrada no histórico original | Forense distribuída de hosts, não análise de bancada | Ativa | Exclui captura integral de RAM (LiME) e análise de dump (Volatility) do agente. |
+| `D-027` | Não registrada no histórico original | Forense distribuída de hosts, não análise de laboratório | Ativa | Exclui captura integral de RAM (LiME) e análise de dump (Volatility) do agente. |
 | `D-032` | 2026-08-19 | Aquisição dirigida limitada a identificar e direcionar | Ativa | `Acquirer` coleta hash, metadados, recorte (`4 KiB`) e cópia pequena (`<= 256 KiB`) sob orçamento. |
 | `D-033` | 2026-08-19 | HTTPS como transporte único, sem caminho em texto claro | Ativa | Remove HTTP puro do código; o servidor recusa iniciar se o TLS falhar. |
 | `D-034` | 2026-08-20 | Acoplamento mínimo com o cenário de teste | Ativa | Apenas o nome do script `chaos_maker.sh` é reconhecido; os achados precisam surgir por detecção legítima. |
@@ -138,14 +139,14 @@ Os identificadores `D-NNN` preservam a numeração original do registro de engen
 - **Implementação:** `tools/chaos_maker.sh`, `src/core/detection_check.py`, `src/collectors/rootkit.py`.
 - **Onde é detalhada:** [Metodologia Forense, Seção 3.4 (Indicadores de rootkit)](metodologia-forense-e-captura.md#34-indicadores-de-rootkit-em-cinco-camadas-srccollectorsrootkitpy) e Manual do Analista (Documento 3).
 
-## 9. D-027: Forense distribuída de hosts, não análise de bancada
+## 9. D-027: Forense distribuída de hosts, não análise de laboratório
 
 - **Data:** não registrada no histórico original.
-- **Contexto:** captura integral de memória RAM (LiME) exige módulo de kernel compilado no alvo e gera imagens de gigabytes incompatíveis com transporte store-and-forward distribuído; análise de dump (Volatility) pertence à bancada do perito.
+- **Contexto:** captura integral de memória RAM (LiME) exige módulo de kernel compilado no alvo e gera imagens de gigabytes incompatíveis com transporte store-and-forward distribuído; análise de dump (Volatility) pertence à laboratório do perito.
 - **Decisão:** manter o foco do Sys-Inspector em triagem distribuída de múltiplos hosts, excluindo aquisição integral de RAM e análise de imagem de memória do escopo do agente.
 - **Alternativas descartadas:** embutir captura integral de RAM no agente.
 - **Benefícios:** mantém o agente leve e aplicável a parques maiores sem exigir compilação de módulos de aquisição no host.
-- **Restrições aceitas:** exige aquisição dirigida complementar (`D-032`) e encaminhamento estruturado (`referral`) para análise de bancada quando necessário.
+- **Restrições aceitas:** exige aquisição dirigida complementar (`D-032`) e encaminhamento estruturado (`referral`) para análise de laboratório quando necessário.
 - **Implementação:** `src/core/acquisition.py`, `src/core/findings.py`.
 - **Onde é detalhada:** [Metodologia Forense, Seção 1](metodologia-forense-e-captura.md#1-escopo-forense-e-princípios-de-arquitetura) e [Seção 8.1 (Posicionamento frente à RFC 3227)](metodologia-forense-e-captura.md#81-posicionamento-frente-às-camadas-da-rfc-3227).
 
@@ -203,4 +204,4 @@ A partir da `v2.0.0`, cinco decisões estruturais adicionais regem o produto, o 
 - **Motor eBPF CO-RE como padrão com BCC de reserva (`D-051`):** em kernels Linux `>= 5.8` com BTF (`/sys/kernel/btf/vmlinux`), o agente carrega o objeto pré-compilado `base_trace.bpf.o` via `libbpf1`, dispensando `clang`, `llvm` e cabeçalhos de kernel no host monitorado; em kernels mais antigos sem BTF (como openSUSE Leap `15.3`), utiliza `python3-bcc`.
 - **Entrega exclusiva de arquivos personalizados via gerenciador de configuração:** o servidor central nunca envia arquivos arbitrários para os agentes; regras YARA locais (`forensics.yara.rules_dir`), datastreams SCAP personalizados (`/usr/share/xml/scap/ssg/content/`), `config.yaml`, chaves públicas e certificados são entregues exclusivamente via RPM/DEB, Ansible, Salt ou Uyuni ([Guia de Infraestrutura](infraestrutura-requisitos-e-dimensionamento.md#1-regra-de-entrega-de-arquivos-personalizados-sem-envio-pelo-servidor)).
 - **Verificação de assinatura do agente no servidor e carimbo RFC 3161 opcional:** o servidor mantém `agent_signing_keys` (`src/core/chaves_agentes.py`, TOFU com prova de posse e bloqueio de `key_mismatch`) para validar `rsa-pss-sha256`, e oferece carimbo de tempo externo RFC 3161 assíncrono (`src/core/carimbo_tempo.py`, desligado por padrão para preservar ambientes isolados).
-- **Licenciamento `AGPL-3.0-only`, sondas eBPF duplas e Open Core em próximas versões (Open Core):** o núcleo da `v2.0.2` permanece integralmente aberto sob `AGPL-3.0-only` (com sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`), acompanhado de `CLA.md`, `TRADEMARK.md` e `SECURITY.md` (`sys-inspector@nordico.club`); módulos corporativos opcionais de grande escala (alta disponibilidade multi-nó, multi-tenancy e conectores bidirecionais) em próximas versões (Open Core) seguem modelo Open Core / licença comercial.
+- **Licenciamento `AGPL-3.0-only`, sondas eBPF duplas e Open Core em próximas versões (Open Core):** o núcleo da `v2.0.3` permanece integralmente aberto sob `AGPL-3.0-only` (com sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`), acompanhado de `CLA.md`, `TRADEMARK.md` e `SECURITY.md` (`sys-inspector@nordico.club`); módulos corporativos opcionais de grande escala (alta disponibilidade multi-nó, multi-tenancy e conectores bidirecionais) em próximas versões (Open Core) seguem modelo Open Core / licença comercial.

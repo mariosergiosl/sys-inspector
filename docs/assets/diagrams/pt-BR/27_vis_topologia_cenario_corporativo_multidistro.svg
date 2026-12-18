@@ -19,7 +19,7 @@
   <circle cx="48.3" cy="125.02" r="1.62" fill="#2e7d32" />
   <line x1="52.8" y1="125.02" x2="65.39999999999999" y2="125.02" stroke="#94a3b8" stroke-width="1.1" />
   <text x="92" y="112" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#1b5e20">Gerenciador de Configuração (Ansible / Salt / Uyuni / RPM-DEB)</text>
-  <text x="92" y="131" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.4" fill="#1e293b">Entrega exclusiva de pacotes, config.yaml, regras YARA locais (forensics.yara.rules_dir) e datastreams SCAP (/usr/share/xml/scap/ssg/content/)</text>
+  <text x="92" y="131" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.4" fill="#1e293b">Entrega exclusiva de pacotes, config-agent.yaml, regras YARA locais (forensics.yara.rules_dir) e datastreams SCAP (/usr/share/xml/scap/ssg/content/)</text>
   <rect x="24" y="180" width="560" height="464" rx="8" fill="#f8fbff" stroke="#1565c0" stroke-width="1.5" />
   <rect x="24" y="180" width="560" height="26" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.2" />
   <text x="304" y="197" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.2" font-weight="bold" fill="#0f4c81">Servidores Linux Monitorados (Agentes CO-RE, 0 portas abertas)</text>

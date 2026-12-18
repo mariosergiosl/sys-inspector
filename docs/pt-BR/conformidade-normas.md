@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Versão do documento | `2.2` |
-| Data | 2026-12-17 |
-| Status | Em revisão (`v2.0.2`) |
+| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do documento | `2.3` |
+| Data | 2026-12-18 |
+| Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
 
@@ -23,6 +23,7 @@
 | 2.0 | 2026-12-03 | Mario Luz | Sincronização ao commit `648f7fc`: registro nominal de acessos encadeado por SHA-256 (`acessos.py` / `_medir_acesso` agora `atendido`), dois tempos por fato (bitemporalidade), expansão do catálogo MITRE ATT&CK de 26 para **34 técnicas** + matriz automática `cobertura.py` e catálogo Atomic, integração **OpenSCAP/ARF** (`src/core/scap.py`), **OVAL multi-distribuição** (SUSE/openSUSE, Red Hat, AlmaLinux, Rocky, Oracle Linux, Ubuntu e Debian `dpkg`, com `extend_definition` e `rpmverifyfile`) e download de SBOM na interface (`/sbom/<uuid>`). |
 | 2.1 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): assinatura `rsa-pss-sha256` verificada no servidor (`chaves_agentes.py`, `agent_signing_keys`) e carimbo de tempo externo **RFC 3161** opcional (`carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`, `DigitalSignatureInfoFacet` em CASE/UCO); inclusão do bloco próprio **GDPR** (`referencia_gdpr()` em `controls.py`); **8 módulos de detecção** (`2026.12.2`); D3FEND com nomes oficiais; OpenSCAP integrado a `visao_tres_camadas.py` e catálogo de **28 relatórios** (`src/reports/`). |
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
+| 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 
 ## Documentos relacionados
 
@@ -65,9 +66,9 @@ A legenda abaixo define o significado exato das quatro marcas de cobertura utili
 
 | Marca | Significado |
 | --- | --- |
-| **Coberto** | Implementado na versão `2.0.2`, com módulo, função ou mecanismo citado na mesma linha. |
+| **Coberto** | Implementado na versão `2.0.3`, com módulo, função ou mecanismo citado na mesma linha. |
 | **Parcial** | Implementado em parte; o limite exato, o que se perde e o que permanece em aberto estão declarados na seção. |
-| **Não coberto** | Não implementado na versão `2.0.2`; quando previsto em evolução futura, isso é explicitado. |
+| **Não coberto** | Não implementado na versão `2.0.3`; quando previsto em evolução futura, isso é explicitado. |
 | **Fora de escopo** | Excluído deliberadamente por decisão de arquitetura do projeto (`D-024`, `D-027`, `D-032` ou `D-034`). |
 
 ---
@@ -120,11 +121,11 @@ A função `avaliar_coleta(data)` executa oito funções de medição independen
 
 ### 2.2 Matriz de cobertura frente às normas forenses e de resposta a incidentes
 
-A tabela abaixo resume o posicionamento estrutural da versão `2.0.2` em relação às normas forenses, de gestão de logs e de resposta a incidentes (incluindo o NIST SP 800-61 Rev. 3).
+A tabela abaixo resume o posicionamento estrutural da versão `2.0.3` em relação às normas forenses, de gestão de logs e de resposta a incidentes (incluindo o NIST SP 800-61 Rev. 3).
 
 | Norma / Legislação | Requisito ou fase principal | Situação | Referência no código e escopo |
 | --- | --- | --- | --- |
-| **RFC 3227** | Registradores, cache de CPU e dump integral de RAM | **Fora de escopo** | Excluído por [D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar); o agente aponta regiões suspeitas e emite `referral` para análise de bancada. |
+| **RFC 3227** | Registradores, cache de CPU e dump integral de RAM | **Fora de escopo** | Excluído por [D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar); o agente aponta regiões suspeitas e emite `referral` para análise de laboratório. |
 | **RFC 3227** | Tabela de processos, rotas IPv4/IPv6, cache ARP e modo promíscuo | **Coberto** | `src/collectors/process_tree.py`, sondas eBPF em `src/probes/core/base_trace.bpf.c` e leitura de `/proc/net/route`, `/proc/net/ipv6_route`, `/proc/net/arp` e `/sys/class/net/*/flags` em `src/collectors/system_inventory.py`. |
 | **RFC 3227** | Sistemas de arquivos temporários e disco | **Parcial** | Detecta execução em `/tmp`, `/dev/shm`, `/var/tmp` e `/run/shm`; aquisição dirigida coleta hash, metadados, recorte de `4 KiB` e cópia até `256 KiB` (`src/core/acquisition.py`). Imagem de disco é fora de escopo. |
 | **RFC 3227** | Registro remoto, topologia e desvio de relógio | **Coberto** (desvio **Parcial** sem `chronyc`) | Entrega HTTPS (`src/core/outbox.py`, [D-033](decisoes-de-arquitetura.md#11-d-033-https-como-transporte-único-sem-caminho-em-texto-claro)); `get_net_info()`/`get_hw_info()`; `src/core/clock.py` via `chronyc tracking` ([D-019](decisoes-de-arquitetura.md#4-d-019-tempo-comparável-é-requisito-pericial)). |
@@ -140,7 +141,7 @@ A tabela abaixo resume o posicionamento estrutural da versão `2.0.2` em relaç�
 
 Para cada item marcado como **Parcial** ou **Fora de escopo** acima, o impacto concreto para o perito ou equipe de resposta a incidentes e a justificativa técnica estão detalhados abaixo:
 
-- **Dump integral de memória RAM e imagem de disco (RFC 3227):** *o que se perde* é o acesso a artefatos que existem exclusivamente no heap de processos (chaves criptográficas em memória, payloads decifrados apenas em RAM, histórico de comandos não gravados em disco) e a arquivos apagados recuperáveis apenas em setores não alocados de disco. *Por que não cobre:* decisão arquitetural ([D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)), pois adquirir gigabytes de RAM/disco inviabilizaria um agente leve em dezenas ou centenas de servidores. *Compensação:* a aquisição dirigida preserva recortes de `4 KiB` e hashes, enquanto o campo `referral` direciona o perito para coleta de bancada (LiME/Volatility ou imagem forense) apenas nos hosts sinalizados.
+- **Dump integral de memória RAM e imagem de disco (RFC 3227):** *o que se perde* é o acesso a artefatos que existem exclusivamente no heap de processos (chaves criptográficas em memória, payloads decifrados apenas em RAM, histórico de comandos não gravados em disco) e a arquivos apagados recuperáveis apenas em setores não alocados de disco. *Por que não cobre:* decisão arquitetural ([D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)), pois adquirir gigabytes de RAM/disco inviabilizaria um agente leve em dezenas ou centenas de servidores. *Compensação:* a aquisição dirigida preserva recortes de `4 KiB` e hashes, enquanto o campo `referral` direciona o perito para coleta de laboratório (LiME/Volatility ou imagem forense) apenas nos hosts sinalizados.
 - **Armazenamento por captura periódica versus fluxo contínuo de log (NIST SP 800-92):** *o que se perde* é o registro granular de eventos de altíssima frequência (como milhares de leituras de arquivo por segundo) fora da janela de captura no modo `hibrido`, ou eventos excedentes caso o teto de `5.000` registros de `vigilancia.py` sature antes do próximo ciclo. *Por que não cobre:* o Sys-Inspector foi desenhado como observador forense periódico com vigilância seletiva, não como coletor de logs de alto volume concorrente de `rsyslog`/`auditd`. *Compensação:* usar `probe_mode: hibrido` (padrão) com escalada automática para incidentes, monitorar o campo raiz `eventos_perdidos` e manter o encaminhamento nativo de `journald`/`auditd` para o SIEM corporativo.
 - **Exportação nativa em PDF/Markdown pelo painel (NIST SP 800-86):** *o que se perde* é a conveniência de gerar PDF ou Markdown diretamente por botão no servidor. *Por que não cobre:* o servidor prioriza o relatório HTML autônomo (assinável, autocontido e operável offline), além de exportação JSON e SBOM (`CycloneDX`/`SPDX`). *Compensação:* o relatório HTML autônomo pode ser arquivado integralmente com verificação de integridade ou impresso em PDF pelo navegador do analista quando exigido pelo fluxo documental.
 - **Carimbo de tempo externo RFC 3161 opcional (`custody.tsa`):** implementado em `src/core/carimbo_tempo.py` e desligado por padrão (`custody.tsa.enabled: false`) para não criar dependência de rede externa em ambientes isolados. Quando desligado, a prova temporal apoia-se na cadeia local `SHA-256`/`rsa-pss-sha256` (verificada no servidor via `chaves_agentes.py`) e em `clock_offset`; quando habilitado, o servidor carimba o registro assinado em fila assíncrona sobre TLS `1.2+` com validação de `nonce` e verificação offline via `openssl ts -verify`, exportado também em CASE/UCO (`DigitalSignatureInfoFacet`).
@@ -169,7 +170,7 @@ A tabela abaixo detalha a distribuição das 34 técnicas locais pelas 14 tátic
 | **Initial Access** | 2 | Indireta: abuso de contas locais válidas (`T1078` e `T1078.003`). |
 | **Command and Control** | 1 | Seletiva: protocolos de camada de aplicação (`T1071`, correlação de conexões e DNS/TLS SNI). |
 | **Discovery** | 1 | Seletiva: captura passiva de rede em modo promíscuo (`T1040`). |
-| **Reconnaissance, Resource Development, Lateral Movement, Collection, Exfiltration, Impact** | 0 | Fora do catálogo local na versão `2.0.2` (ver análise na Seção 3.1). |
+| **Reconnaissance, Resource Development, Lateral Movement, Collection, Exfiltration, Impact** | 0 | Fora do catálogo local na versão `2.0.3` (ver análise na Seção 3.1). |
 
 Nomes e táticas na tabela completa abaixo permanecem nos termos oficiais em inglês da taxonomia MITRE para preservar compatibilidade com ferramentas SIEM (*Security Information and Event Management*) e com as bases externas de controles; a descrição operacional curta é mantida em português no catálogo.
 
@@ -380,7 +381,7 @@ Além da prioridade, `cruzar()` enriquece cada linha com `escuta` (endereços e 
 - **CVE A (`openssl`, `em_uso: true`, `escuta: ["0.0.0.0:443"]`, `cvss3: 7.5`, `epss: 0.42`, `kev: null`):** como `em_uso` é verdadeiro e `epss >= 0.1`, recebe prioridade **`imediata`**.
 - **CVE B (`libfoo`, `em_uso: false`, `escuta: []`, `cvss3: 8.8`, `epss: 0.02`, `kev: null`):** apesar do CVSS `8.8` ser maior que o do CVE A, o pacote não está carregado em nenhum processo vivo e não figura no KEV; recebe prioridade **`planejar`**.
 
-**O que se perde frente ao SSVC formal:** a metodologia **SSVC** (*Stakeholder-Specific Vulnerability Categorization*, publicada por CERT/CC e CISA) exige atributos de negócio que não residem no sistema operacional do host, como criticidade da missão (*Mission Impact*) e contexto de exposição de perímetro (*Exposure* além das portas locais `escuta`). Sem esses atributos, a regra própria da `v2.0.2` trata dois hosts com o mesmo pacote em uso de forma idêntica, mesmo que um seja servidor de teste e o outro sustente serviço crítico; a adoção de política SSVC configurável por grupo de hosts integra a evolução planejada.
+**O que se perde frente ao SSVC formal:** a metodologia **SSVC** (*Stakeholder-Specific Vulnerability Categorization*, publicada por CERT/CC e CISA) exige atributos de negócio que não residem no sistema operacional do host, como criticidade da missão (*Mission Impact*) e contexto de exposição de perímetro (*Exposure* além das portas locais `escuta`). Sem esses atributos, a regra própria da `v2.0.3` trata dois hosts com o mesmo pacote em uso de forma idêntica, mesmo que um seja servidor de teste e o outro sustente serviço crítico; a adoção de política SSVC configurável por grupo de hosts integra a evolução planejada.
 
 ---
 
@@ -411,7 +412,7 @@ Além das normas formais, o Sys-Inspector posiciona-se de forma explícita frent
 
 A tabela abaixo esclarece diferenças de desenho que frequentemente surgem em comparações técnicas durante avaliações de arquitetura.
 
-| Prática de referência | Comportamento típico da referência | Posicionamento do Sys-Inspector (`v2.0.2`) |
+| Prática de referência | Comportamento típico da referência | Posicionamento do Sys-Inspector (`v2.0.3`) |
 | --- | --- | --- |
 | **osquery** (modo diferencial) | Consultas agendadas emitem apenas linhas adicionadas e removidas entre execuções. | Guarda a captura íntegra assinada (requisito de custódia) e calcula diferenças depois no servidor (`src/core/snapshot_diff.py`), complementada por eventos de segurança fora da janela no modo `hibrido`. |
 | **Sysmon** (Linux / Windows) | Emite eventos discretos contínuos no log do sistema operacional com carimbo individual. | As 44 sondas eBPF em `src/probes/core/base_trace.bpf.c` (CO-RE) e `src/probes/base_trace.c` (BCC) capturam eventos equivalentes, mas o armazenamento principal agrega o estado na árvore de processos da captura e nos registros de vigilância (`MAX_REGISTROS = 5.000`). |
@@ -424,7 +425,7 @@ As capacidades abaixo não são lacunas acidentais, mas exclusões mantidas por 
 
 | Capacidade excluída | Decisão de arquitetura e razão técnica |
 | --- | --- |
-| Aquisição integral de memória RAM (`LiME`) e análise de dump (`Volatility`) | [D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar): incompatíveis com agente leve distribuído; o agente identifica, coleta recorte (`4 KiB`) e emite `referral`. |
+| Aquisição integral de memória RAM (`LiME`) e análise de dump (`Volatility`) | [D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar): incompatíveis com agente leve distribuído; o agente identifica, coleta recorte (`4 KiB`) e emite `referral`. |
 | Captura integral de tráfego de rede (`PCAP`) | [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar): o agente registra conexões, volumes, DNS e TLS SNI para direcionar análise externa. |
 | Bloqueio, contenção ou resposta ativa (EDR) | [D-024](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular): escopo estritamente passivo para preservar evidências voláteis e reduzir risco operacional. |
 | Filtragem automática dos achados do cenário de teste | [D-034](decisoes-de-arquitetura.md#12-d-034-acoplamento-mínimo-com-o-cenário-de-teste): apenas o nome do processo `chaos_maker.sh` é reconhecido; qualquer filtragem adicional tornaria a validação de detecção circular. |
@@ -433,7 +434,7 @@ As capacidades abaixo não são lacunas acidentais, mas exclusões mantidas por 
 
 ## 8. Limitações atuais e evolução planejada
 
-A tabela abaixo resume as limitações técnicas remanescentes da cobertura normativa e de vulnerabilidades após a sincronização ao versão `2.0.2`, seguidas do detalhamento individual de causa, comportamento compensatório e evolução planejada.
+A tabela abaixo resume as limitações técnicas remanescentes da cobertura normativa e de vulnerabilidades após a sincronização ao versão `2.0.3`, seguidas do detalhamento individual de causa, comportamento compensatório e evolução planejada.
 
 | Limitação remanescente | Impacto prático | Comportamento atual (compensação) | Evolução planejada |
 | --- | --- | --- | --- |

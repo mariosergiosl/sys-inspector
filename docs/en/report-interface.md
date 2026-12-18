@@ -1,6 +1,6 @@
 # Analyst and Web Interface Manual
 
-> Complete operational guide to the Sys-Inspector `v2.0.2` web dashboard screens, covering unified navigation, internationalization (`pt-BR` and `en-US`), WCAG 2.2 AA accessibility, host triage, tabbed forensic report reading, timeline, capture comparison, OpenSCAP compliance, cryptographic custody, reporting engine, and administration.
+> Complete operational guide to the Sys-Inspector `v2.0.3` web dashboard screens, covering unified navigation, internationalization (`pt-BR` and `en-US`), WCAG 2.2 AA accessibility, host triage, tabbed forensic report reading, timeline, capture comparison, OpenSCAP compliance, cryptographic custody, reporting engine, and administration.
 
 **Language / Idioma:** English | [Português](../pt-BR/interface-do-relatorio.md)
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.1` |
-| Date | 2026-12-17 |
-| Status | Under review (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.2` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Revision History
 
@@ -19,6 +19,7 @@
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Initial Analyst and Web Interface Manual synchronized with `v2.0.0` (`a887d8a`), including unified top bar (`estilo_comum.py`), WCAG 2.2 AA, full i18n (`pt-BR`/`en-US`), `/custodia`, `/relatorios`, `/saude`, `/fontes`, `/retencao`, the OpenSCAP Compliance view, and explicit placeholders for `v2.0.0` screenshots. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ## Related Documents
 
@@ -42,7 +43,7 @@ The table below points to the technical details underlying the information shown
 5. [Timeline (`/timeline`), Calendar (`/calendario`), History (`/history/{uuid}`), and Diff (`/diff/`)](#5-timeline-timeline-calendar-calendario-history-historyuuid-and-diff-diff)
 6. [OpenSCAP Compliance, Custody (`/custodia`), and Reporting Engine (`/relatorios`)](#6-openscap-compliance-custody-custodia-and-reporting-engine-relatorios)
 7. [Operational and Administrative Screens (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)](#7-operational-and-administrative-screens-saude-fontes-retencao-log-conta-admin)
-8. [v2.0.2 Screenshots](#8-v202-screenshots)
+8. [v2.0.3 Screenshots](#8-v203-screenshots)
 
 ---
 
@@ -54,7 +55,7 @@ Dashboard access always happens over HTTPS with mandatory login at `/login` (loc
 - **WCAG 2.2 AA accessibility:** minimum `4.5:1` contrast checked by automated tests across all literal colors and CSS variables (`var(--...)`) in `src/`, keyboard navigation, and closing help tooltips with the `Escape` key.
 - **Three explicit states per data item ([D-020](architecture-decisions.md#5-d-020-every-field-always-visible-in-three-explicit-states)):** no table cell displays an empty dash; every field states the observed value, `"nada encontrado"` (nothing found), or the reason for absence (`"nao capturado"`, `"sem captura"`, `"sem base"`).
 
-![Login screen v2.0.2](../Capturas/v2.0.0/pt-BR/00_login_cartao.png)
+![Login screen v2.0.3](../Capturas/v2.0.3/en/00_login_cartao.png)
 
 ---
 
@@ -66,9 +67,7 @@ The root route (`/`) lists all known agents with text filters, tags (`ambiente`,
 - **Context badges:** show the active eBPF engine (`CO-RE` or `BCC`), container execution (`SI_EM_CONTEINER=1`), last contact status, and maximum observed severity (only `Medium` or higher findings trigger an alert).
 - **Command queue and actions:** allows queuing the five closed commands (`collect`, `scap`, `cadence`, `restart`, and `chaos` according to RBAC role), with a warning before queuing for a silent agent, step-by-step progress (*stepper*), and individual or batch cancellation.
 
-![Hosts screen v2.0.2 (13 active agents)](../Capturas/v2.0.0/en/01_hosts_all_active.png)
-
-![Hosts screen v2.0.2 (silent agents and contact state)](../Capturas/v2.0.0/en/01_hosts.png)
+![Hosts screen v2.0.3 (silent agents and contact state)](../Capturas/v2.0.3/en/01_hosts.png)
 
 ---
 
@@ -84,11 +83,11 @@ The report structures the investigation into dedicated tabs and follows the read
 4. **Collection and Custody:** displays the 8 measured requirements (`standards.py`), `rsa-pss-sha256` signature status verified against `agent_signing_keys`, RFC 3161 timestamp status (`custody.tsa`), clock offset (`clock_offset`), and individual outcomes for each collector and detection module.
 5. **Controls and Standards:** lists MITRE D3FEND countermeasures (with official names), direct controls (NIST SP 800-53r5, CIS v8.1.2), indirect mappings via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022, PCI DSS), and dedicated **LGPD** and **GDPR** sections.
 
-![Host Report: Findings tab v2.0.2](../Capturas/v2.0.0/en/07_relatorio_achados.png)
+![Host Report: Findings tab v2.0.3](../Capturas/v2.0.3/en/07_relatorio_achados.png)
 
-![Host Report: Process Tree tab v2.0.2](../Capturas/v2.0.0/en/08_relatorio_processos.png)
+![Host Report: Process Tree tab v2.0.3](../Capturas/v2.0.3/en/08_relatorio_processos.png)
 
-![Host Report: Collection and Custody tab v2.0.2](../Capturas/v2.0.0/en/10_relatorio_custodia.png)
+![Host Report: Collection and Custody tab v2.0.3](../Capturas/v2.0.3/en/10_relatorio_custodia.png)
 
 ---
 
@@ -100,9 +99,9 @@ Three complementary per-host pages serve specific audiences without requiring na
 - **3-Layer View (`/normas/<uuid>`, `src/exporters/visao_tres_camadas.py`):** combines observed behavior (MITRE ATT&CK/D3FEND), execution-prioritized vulnerabilities (OVAL/EPSS/KEV), and host **OpenSCAP** compliance results on a single page.
 - **Packages and SBOM (`/pacotes/<uuid>` and `/sbom/<uuid>`):** displays the complete package inventory (RPM or `dpkg`), versions, signatures, and associated processes, offering direct SBOM download in **CycloneDX 1.5** and **SPDX 2.3** JSON.
 
-![Three-Layer View v2.0.2](../Capturas/v2.0.0/en/15_visao_tres_camadas.png)
+![Three-Layer View v2.0.3](../Capturas/v2.0.3/en/15_visao_tres_camadas.png)
 
-![Packages and SBOM v2.0.2](../Capturas/v2.0.0/en/16_pacotes_sbom.png)
+![Packages and SBOM v2.0.3](../Capturas/v2.0.3/en/16_pacotes_sbom.png)
 
 ---
 
@@ -114,11 +113,11 @@ For temporal investigation and threat hunting across multiple servers:
 - **Calendar (`/calendario`):** global and per-host monthly view with a 24-hour strip per day, grouping consecutive identical captures, with a clear legend of colors and markers.
 - **History (`/history/<uuid>`) and Diff (`/diff/`):** compares two complete captures from the same host, highlighting new or terminated processes, new persistence mechanisms, kernel module changes, and added or resolved findings.
 
-![Timeline v2.0.2](../Capturas/v2.0.0/en/02_timeline.png)
+![Timeline v2.0.3](../Capturas/v2.0.3/en/02_timeline.png)
 
-![Per-Host Calendar v2.0.2](../Capturas/v2.0.0/en/03_calendario.png)
+![Per-Host Calendar v2.0.3](../Capturas/v2.0.3/en/03_calendario.png)
 
-![Capture Comparison v2.0.2](../Capturas/v2.0.0/35_host_diff_opensuse.png)
+![Capture Comparison v2.0.3](../Capturas/v2.0.3/en/25_host_diff.png)
 
 ---
 
@@ -130,11 +129,11 @@ Three central screens consolidated in `v2.0.0` serve auditing, digital forensics
 - **Custody (`/custodia`):** presents the consolidated chain-of-custody status per host (`GENESIS`, `previous_digest` links, `rsa-pss-sha256` signature integrity against `agent_signing_keys`, pending keys or `key_mismatch` flags, and RFC 3161 timestamp status).
 - **Reporting Engine (`/relatorios`):** interactive catalog of the **28 reports** grouped by purpose (Management, GRC, SOC, Vulnerabilities, Operations, Forensics, and Exchange), with filters by agent, tags (`ambiente`, `criticidade`, `dono`), time range (`desde`/`ate`), and SCAP profile, generating output in **HTML**, **CSV**, **JSON**, or exchange attachments (**STIX 2.1**, **OCSF 1.1**, **CASE/UCO**).
 
-![OpenSCAP Compliance v2.0.2](../Capturas/v2.0.0/en/18_conformidade_geral.png)
+![OpenSCAP Compliance v2.0.3](../Capturas/v2.0.3/en/18_conformidade_geral.png)
 
-![Chain of Custody v2.0.2](../Capturas/v2.0.0/en/17_custodia_host.png)
+![Chain of Custody v2.0.3](../Capturas/v2.0.3/en/17_custodia_host.png)
 
-![Reports Portal v2.0.2](../Capturas/v2.0.0/en/14_relatorios_portal.png)
+![Reports Portal v2.0.3](../Capturas/v2.0.3/en/14_relatorios_portal.png)
 
 ---
 
@@ -153,12 +152,12 @@ The table below summarizes the auxiliary operational and administrative screens,
 | `/admin/usuarios` | `admin` | User creation, role editing (`admin`, `analista`, `auditor`), account locking, and session revocation. |
 | `/admin/certificados` | `admin` | Issuance of one-time mTLS enrollment tokens (optionally bound to one agent UUID; an agent already registered needs a bound token), viewing active agent certificates, and tracking renewals. |
 
-![Server Health v2.0.2](../Capturas/v2.0.0/en/22_saude.png)
+![Server Health v2.0.3](../Capturas/v2.0.3/en/22_saude.png)
 
-![User Account v2.0.2](../Capturas/v2.0.0/en/23_conta.png)
+![User Account v2.0.3](../Capturas/v2.0.3/en/23_conta.png)
 
 ---
 
-## 8. v2.0.2 Screenshots
+## 8. v2.0.3 Screenshots
 
-The screenshots linked above are stored in `docs/Capturas/v2.0.0/en/` (with `pt-BR` parity in `docs/Capturas/v2.0.0/pt-BR/`) at `1280x800` resolution, using exclusively lab data and the `v2.0.2` WCAG 2.2 AA theme.
+The screenshots linked above are stored in `docs/Capturas/v2.0.3/en/` (with `pt-BR` parity in `docs/Capturas/v2.0.3/pt-BR/`) at `1280x800` resolution, using exclusively lab data and the `v2.0.3` WCAG 2.2 AA theme.

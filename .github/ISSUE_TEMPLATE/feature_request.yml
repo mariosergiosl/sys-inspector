@@ -35,7 +35,7 @@ body:
         - Report / UI (HTML report, Manager dashboard)
         - Collection / eBPF
         - Storage / custody / crypto
-        - Fleet / server-agent
+        - Hosts / server-agent
         - Packaging / distribution
         - Documentation
         - Other / not sure

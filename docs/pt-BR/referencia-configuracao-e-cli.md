@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 13: Referência Completa de Configuração (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) e CLI |
-| Versão do documento | 2.2 |
-| Versão do produto | `2.0.2` (`src/version.py`) |
+| Versão do documento | `2.3` |
+| Versão do produto | `2.0.3` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-17 |
+| Data | 2026-12-18 |
 | Público | Administradores Linux, engenheiros de plataforma, analistas DFIR e operadores de automação |
 
 ## Controle de versões
@@ -18,6 +18,7 @@
 | 2.0 | 2026-12-09 | Mario Luz | Criação da referência exaustiva dos arquivos de configuração por papel (`config.yaml`, `config-agent.yaml`, `config-server.yaml`), limites de units `systemd` e catálogo integral de comandos e flags da CLI (`main.py` e `src/core/provisionamento.py`). |
 | 2.1 | 2026-12-15 | Mario Luz | Opção `-V`, `--version`. |
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
+| 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 
@@ -240,7 +241,7 @@ Estes parâmetros controlam o papel executado, o arquivo de configuração e a c
 
 | Comando / Flag | Papel | Função |
 | --- | --- | --- |
-| `-V`, `--version` | Comum | Mostra a versão (`sys-inspector 2.0.2`) e encerra; responde antes até da checagem de dependências. |
+| `-V`, `--version` | Comum | Mostra a versão (`sys-inspector 2.0.3`) e encerra; responde antes até da checagem de dependências. |
 | `--mode {daemon,server}` | Comum | Seleciona agente (`daemon`) ou servidor (`server`), sobrescrevendo `general.mode`. |
 | `--config ARQUIVO` | Comum | Caminho do arquivo YAML (padrão: `conf/config.yaml`; nas units: `config-agent.yaml` e `config-server.yaml`). |
 | `--once` | Agente | Executa um único ciclo de captura local e encerra (não precisa de servidor). |
