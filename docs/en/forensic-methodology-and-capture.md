@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.2` |
-| Date | 2026-12-17 |
-| Status | Published (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.3` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Revision History
 
@@ -26,6 +26,7 @@
 | 2.0 | 2026-12-03 | Mario Luz | Synchronized to commit `648f7fc`: CO-RE eBPF engine as default (`backend_core.py`, `base_trace.bpf.c`) with BCC fallback (`backend.py`) and expansion from 37 to **44 probes** (`execveat`, `process_vm_writev`, `kexec_file_load`, `chmod`, `fchmodat`, `io_uring_setup`, `userfaultfd`); expansion from 28 to **31 risk bits** (`2^28` to `2^30`); inclusion of the **6 detection modules** in `src/detections/` (including YARA); host pre-validation (`requisitos.py`, exit code `78`); named access log (`acessos.py`) and two timestamps per fact (bitemporality). |
 | 2.1 | 2026-12-08 | Mario Luz | Synchronized to `v2.0.0` (`a887d8a`): expansion of `src/detections/` to **8 modules** (`VERSAO_DOS_MECANISMOS = "2026.12.2"`, adding `bit_setid.py` and `utilitario_renomeado.py`); server-side cryptographic verification of the agent's `rsa-pss-sha256` signature (`src/core/chaves_agentes.py`, `agent_signing_keys`, TOFU with proof of possession, and CLI `--register-agent-key`/`--approve-agent-key`/`--list-agent-keys`); optional external RFC 3161 timestamping (`src/core/carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`), `/custodia` screen, custody certificate, and CASE/UCO (`DigitalSignatureInfoFacet`). |
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ---
 
@@ -363,7 +364,7 @@ Before encryption, `build_for_capture()` normalizes the payload into canonical J
   "previous_digest": "0000000000000000000000000000000000000000000000000000000000000000",
   "algorithm": "sha256",
   "agent_uuid": "8c5d0b41-4c72-4a91-9f3a-1b8f2b1c9d01",
-  "collector_version": "2.0.2",
+  "collector_version": "2.0.3",
   "captured_at": 1764496800.123,
   "captured_at_utc": "2026-11-30T10:00:00Z",
   "boot_id": "2c8a9ee1-71ba-4fe1-9df0-828b2c08c6b0",
@@ -488,7 +489,7 @@ for i, rec in enumerate(records):
 
 ## 7. Finding Answer Contract and Domain Model
 
-All Sys-Inspector collectors emit normalized occurrences following the `Finding` class (`src/core/findings.py`), preventing heuristics from being presented on the same footing as verified facts. The seven `Finding`-emitting modules in version `2.0.2` are:
+All Sys-Inspector collectors emit normalized occurrences following the `Finding` class (`src/core/findings.py`), preventing heuristics from being presented on the same footing as verified facts. The seven `Finding`-emitting modules in version `2.0.3` are:
 
 | Emitting module | Origin (`source`) | Concrete examples of emitted findings |
 | --- | --- | --- |
@@ -579,7 +580,7 @@ RFC 3227 establishes that digital evidence should be collected from the most vol
 
 Sys-Inspector's coverage balances two competing goals: capturing maximum volatile process and network context at runtime (via 44 eBPF probes and `/proc` collectors) without requiring invasive full-memory dump modules or generating massive traffic. The table below details what is covered and what limitation remains in each layer:
 
-| RFC 3227 Layer | Current coverage (`v2.0.2`) | Known technical limitation |
+| RFC 3227 Layer | Current coverage (`v2.0.3`) | Known technical limitation |
 | --- | --- | --- |
 | Registers, cache, and RAM | Flags `rwxp` regions and hidden processes; optional directed acquisition of a specific region (`/proc/<pid>/mem`) and structured referral (`referral`). | Full RAM capture (LiME) and memory image analysis (Volatility) are deliberately out of scope ([decision D-027](architecture-decisions.md#9-d-027-distributed-host-forensics-not-bench-analysis) and [decision D-032](architecture-decisions.md#10-d-032-targeted-acquisition-limited-to-identifying-and-directing)). |
 | Process table, volatile network, routes, and ARP | 44 eBPF probes, process tree, IPv4/IPv6 routes, ARP cache, promiscuous interfaces, and listening sockets linked to packages. | In `captura` mode, events outside the window are not observed; in network tracepoints (`SoftIRQ`), the attributed PID may not match the originating process. |
@@ -599,9 +600,9 @@ ISO/IEC 27042 requires examination and analysis methods to declare their known s
 | `risk.py` (`cred_change`, `memfd_create`, `mount_op`, `file_deleted`, `time_change`, `file_truncated`) | Routine `sudo`, `systemd`, `logrotate` (`copytruncate`), `tar`, `cp -p`, and package managers. | Classified as `Info` or `Low`, outside the coincidence escalation rule (`NIVEL_MINIMO_PARA_ESCALAR = Medium`). |
 | `hidden.py` (`find_hidden_threads`) | Concurrent thread creation or termination while reading `/proc/<pid>/status` and `/proc/<pid>/task/`. | Two-round confirmation (`CONFIRMACOES = 2`) and `heuristic` confidence. |
 
-### 8.3 Known Evasion Vectors (`v2.0.2`)
+### 8.3 Known Evasion Vectors (`v2.0.3`)
 
-Documenting known evasion vectors accurately bounds the meaning of a clean capture: absence of alerts in Sys-Inspector proves that the monitored mechanisms did not fire, but does not rule out techniques outside the surface instrumented in this version. The vectors below delimit the scope not covered by version `2.0.2`:
+Documenting known evasion vectors accurately bounds the meaning of a clean capture: absence of alerts in Sys-Inspector proves that the monitored mechanisms did not fire, but does not rule out techniques outside the surface instrumented in this version. The vectors below delimit the scope not covered by version `2.0.3`:
 
 | Surface | Known evasion vector | Impact on analysis |
 | --- | --- | --- |

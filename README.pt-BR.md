@@ -2,7 +2,7 @@
   <img src="docs/assets/branding/sys-inspector-mascot.png" alt="Sys-Inspector" width="148">
 </p>
 
-# Sys-Inspector (v2.0.2)
+# Sys-Inspector (v2.0.3)
 
 **Language / Idioma:** [English](README.md) | Português
 
@@ -56,7 +56,7 @@ O Sys-Inspector combina três camadas complementares em vez de depender apenas d
 - **Nenhum envio de arquivos do servidor aos agentes:** arquivos personalizados (regras YARA locais em `forensics.yara.rules_dir`, datastreams SCAP em `/usr/share/xml/scap/ssg/content/`, `config-agent.yaml`, chaves e certificados) são entregues exclusivamente pelo gerenciador de configuração da organização (RPM/DEB, Ansible, Salt ou Uyuni).
 - **Foco exclusivo em Linux:** construído em Linux e para Linux, preservando profundidade técnica em eBPF CO-RE, `/proc`, `auditd`/`journald`, integridade RPM/`dpkg`, OVAL e OpenSCAP.
 
-## Matriz de distribuições (v2.0.2)
+## Matriz de distribuições (v2.0.3)
 
 O papel **servidor** é empacotado nativamente para SUSE / openSUSE e distribuído universalmente via contêiner OCI (`containers/server/docker-compose.yml` com PostgreSQL 16). O papel **agente** é empacotado em RPM e DEB assinados por GPG no openSUSE Build Service (OBS) para **15 alvos**, um repositório cada:
 
@@ -66,14 +66,14 @@ O papel **servidor** é empacotado nativamente para SUSE / openSUSE e distribuí
 
 O agente roda em máquinas do laboratório com 13 dessas distribuições (openSUSE Leap `15.3` e `15.6`, SLES `15 SP6`, `15 SP7`, `16.0` e `16.1`, Debian `13`, Ubuntu `24.04`, Rocky Linux `9`, Oracle Linux `9`, AlmaLinux `10`, Fedora `45`, Amazon Linux `2023`), e os pacotes de todos os alvos foram instalados a partir dos repositórios de publicação; a [Matriz de Testes](docs/pt-BR/matriz-de-testes.md) registra cada teste.
 
-## Canais de instalação (v2.0.2)
+## Canais de instalação (v2.0.3)
 
 O Sys-Inspector é distribuído em cinco canais gratuitos:
 
 | Canal | Papel | Comando e conferência de integridade |
 | --- | --- | --- |
 | **OBS (RPM / DEB, assinado GPG)** | Servidor (SUSE/openSUSE) e Agente (15 alvos do OBS) | `zypper` / `dnf` / `apt-get`; conferir assinatura do RPM instalado com `rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent` (Key ID `9f8d1ac9e2beeabc`) |
-| **Contêineres OCI (`ghcr.io` e `docker.io`)** | Servidor + PostgreSQL 16 e Agente (CO-RE) | `podman` ou `docker` com `ghcr.io/mariosergiosl/sys-inspector-{server,agent}:2.0.2` ou `docker.io/mariosergiosl/sys-inspector-{server,agent}:2.0.2`, ou construção local a partir de `containers/` |
+| **Contêineres OCI (`ghcr.io` e `docker.io`)** | Servidor + PostgreSQL 16 e Agente (CO-RE) | `podman` ou `docker` com `ghcr.io/mariosergiosl/sys-inspector-{server,agent}:2.0.3` ou `docker.io/mariosergiosl/sys-inspector-{server,agent}:2.0.3`, ou construção local a partir de `containers/` |
 | **GitHub Releases** | Código-fonte, wheel, SBOM CycloneDX, manuais em PDF, chave de assinatura, `SHA256SUMS` e `SHA256SUMS.asc` | `gpg --verify SHA256SUMS.asc SHA256SUMS` (impressão digital da chave `2CB9 39E5 E354 EDE2 CF37 705D 8E6C 7A7E 7A51 75B8`) e `sha256sum -c SHA256SUMS` |
 | **PyPI** | CLI / Python 3.6 a 3.14 | `pip install sys-inspector` |
 | **Laboratório descartável (Vagrant)** | 2 VMs (`si-server` + `si-agent`) | `cd examples/lab-vagrant && vagrant up` |
@@ -93,7 +93,7 @@ sudo sys-inspector init-agent --server https://<IP_DO_SERVIDOR>:8080
 sudo sys-inspector --mode daemon
 ```
 
-## Suíte oficial de documentação (v2.0.2)
+## Suíte oficial de documentação (v2.0.3)
 
 | Documento | Português | English |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ sudo sys-inspector --mode daemon
 
 ## Licença, governança e suporte comercial
 
-- **Licença de código aberto:** `AGPL-3.0-only` para o núcleo da `v2.0.2` (`GPL-2.0-only OR AGPL-3.0-only` para as sondas eBPF de kernel).
+- **Licença de código aberto:** `AGPL-3.0-only` para o núcleo da `v2.0.3` (`GPL-2.0-only OR AGPL-3.0-only` para as sondas eBPF de kernel).
 - **Governança:** contribuições exigem aceite de `CLA.md`; diretrizes de marca constam em `TRADEMARK.md`; relatos privados de vulnerabilidade seguem `SECURITY.md`.
-- **Open Core (próximas versões):** módulos corporativos opcionais de grande escala (alta disponibilidade multi-nó, multi-tenancy e conectores bidirecionais) seguem modelo Open Core / licença comercial, mantendo o núcleo da `v2.0.2` aberto sob `AGPL-3.0-only`.
+- **Open Core (próximas versões):** módulos corporativos opcionais de grande escala (alta disponibilidade multi-nó, multi-tenancy e conectores bidirecionais) seguem modelo Open Core / licença comercial, mantendo o núcleo da `v2.0.3` aberto sob `AGPL-3.0-only`.
 - **Contato oficial:** `sys-inspector@nordico.club` (suporte, licenciamento comercial e relatos de segurança).

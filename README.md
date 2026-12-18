@@ -2,7 +2,7 @@
   <img src="docs/assets/branding/sys-inspector-mascot.png" alt="Sys-Inspector" width="148">
 </p>
 
-# Sys-Inspector (v2.0.2)
+# Sys-Inspector (v2.0.3)
 
 **Language / Idioma:** English | [Português](README.pt-BR.md)
 
@@ -56,7 +56,7 @@ Sys-Inspector combines three complementary detection layers rather than relying 
 - **No file push from server to agents:** Custom files (local YARA rules in `forensics.yara.rules_dir`, custom SCAP datastreams in `/usr/share/xml/scap/ssg/content/`, `config-agent.yaml`, keys and certificates) are delivered exclusively by the organization's configuration manager (RPM/DEB, Ansible, Salt or Uyuni).
 - **Linux-only focus:** Built exclusively for Linux to preserve depth across eBPF CO-RE, `/proc`, `auditd`/`journald`, RPM/`dpkg` integrity, OVAL and OpenSCAP.
 
-## Target Distribution Matrix (v2.0.2)
+## Target Distribution Matrix (v2.0.3)
 
 The **server** role is packaged natively for SUSE / openSUSE and distributed universally via OCI container (`containers/server/docker-compose.yml` with PostgreSQL 16). The **agent** role is packaged as GPG-signed RPM and DEB packages on the openSUSE Build Service (OBS) for **15 targets**, one repository each:
 
@@ -66,14 +66,14 @@ The **server** role is packaged natively for SUSE / openSUSE and distributed uni
 
 The agent runs on lab machines with 13 of these distributions (openSUSE Leap `15.3` and `15.6`, SLES `15 SP6`, `15 SP7`, `16.0` and `16.1`, Debian `13`, Ubuntu `24.04`, Rocky Linux `9`, Oracle Linux `9`, AlmaLinux `10`, Fedora `45`, Amazon Linux `2023`), and the packages of every target were installed from the release repositories; the [Test Matrix](docs/en/test-matrix.md) records each test.
 
-## Installation Channels (v2.0.2)
+## Installation Channels (v2.0.3)
 
 Sys-Inspector is distributed across five free channels:
 
 | Channel | Role | Command / Verification |
 | --- | --- | --- |
 | **OBS (RPM / DEB, GPG-signed)** | Server (SUSE/openSUSE) and Agent (15 OBS targets) | `zypper` / `dnf` / `apt-get`; verify installed RPM signature with `rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent` (Key ID `9f8d1ac9e2beeabc`) |
-| **OCI Containers (`ghcr.io` and `docker.io`)** | Server + PostgreSQL 16 and Agent (CO-RE) | `podman` or `docker` with `ghcr.io/mariosergiosl/sys-inspector-{server,agent}:2.0.2` or `docker.io/mariosergiosl/sys-inspector-{server,agent}:2.0.2`, or a local build from `containers/` |
+| **OCI Containers (`ghcr.io` and `docker.io`)** | Server + PostgreSQL 16 and Agent (CO-RE) | `podman` or `docker` with `ghcr.io/mariosergiosl/sys-inspector-{server,agent}:2.0.3` or `docker.io/mariosergiosl/sys-inspector-{server,agent}:2.0.3`, or a local build from `containers/` |
 | **GitHub Releases** | Source distribution, wheel, CycloneDX SBOM, PDF manuals, release signing key, `SHA256SUMS`, `SHA256SUMS.asc` | `gpg --verify SHA256SUMS.asc SHA256SUMS` (key fingerprint `2CB9 39E5 E354 EDE2 CF37 705D 8E6C 7A7E 7A51 75B8`) and `sha256sum -c SHA256SUMS` |
 | **PyPI** | CLI / Python 3.6 to 3.14 | `pip install sys-inspector` |
 | **Disposable Lab (Vagrant)** | 2 VMs (`si-server` + `si-agent`) | `cd examples/lab-vagrant && vagrant up` |
@@ -93,7 +93,7 @@ sudo sys-inspector init-agent --server https://<SERVER_IP>:8080
 sudo sys-inspector --mode daemon
 ```
 
-## Official Documentation Suite (v2.0.2)
+## Official Documentation Suite (v2.0.3)
 
 | Document | English | Português |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ sudo sys-inspector --mode daemon
 
 ## Licensing, Governance and Commercial Support
 
-- **Open-source license:** `AGPL-3.0-only` for the `v2.0.2` core (`GPL-2.0-only OR AGPL-3.0-only` for kernel eBPF probe files).
+- **Open-source license:** `AGPL-3.0-only` for the `v2.0.3` core (`GPL-2.0-only OR AGPL-3.0-only` for kernel eBPF probe files).
 - **Governance:** Contributions require accepting `CLA.md`; trademark guidelines are in `TRADEMARK.md`; private vulnerability reports follow `SECURITY.md`.
-- **Open Core (upcoming releases):** Optional enterprise scale modules (multi-node HA, multi-tenancy, bidirectional connectors) follow an Open Core / commercial licensing model while keeping the `v2.0.2` core open under `AGPL-3.0-only`.
+- **Open Core (upcoming releases):** Optional enterprise scale modules (multi-node HA, multi-tenancy, bidirectional connectors) follow an Open Core / commercial licensing model while keeping the `v2.0.3` core open under `AGPL-3.0-only`.
 - **Official contact:** `sys-inspector@nordico.club` (support, commercial licensing and security disclosures).

@@ -1,6 +1,6 @@
 # Public API and SIEM/SOAR Integrations Reference
 
-> Complete specification of Sys-Inspector `v2.0.2` integration interfaces: read-only public REST API (`/api/pub/v1/`), asynchronous Syslog CEF output (RFC 5424), STIX 2.1 threat intelligence export, OCSF 1.1 events (JSON Lines), CASE/UCO forensic provenance (JSON-LD with `DigitalSignatureInfoFacet`), SBOM (CycloneDX 1.5 and SPDX 2.3), Prometheus metrics (`/metrics`), and sanitized alerts.
+> Complete specification of Sys-Inspector `v2.0.3` integration interfaces: read-only public REST API (`/api/pub/v1/`), asynchronous Syslog CEF output (RFC 5424), STIX 2.1 threat intelligence export, OCSF 1.1 events (JSON Lines), CASE/UCO forensic provenance (JSON-LD with `DigitalSignatureInfoFacet`), SBOM (CycloneDX 1.5 and SPDX 2.3), Prometheus metrics (`/metrics`), and sanitized alerts.
 
 **Language / Idioma:** English | [Português](../pt-BR/api-e-integracoes.md)
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.1` |
-| Date | 2026-12-17 |
-| Status | Published (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.2` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Version history
 
@@ -19,6 +19,7 @@
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Creation of the Public API and Integrations Reference for `v2.0.0` (`a887d8a`), covering `/api/pub/v1/`, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO (`DigitalSignatureInfoFacet`), SBOM, Prometheus `/metrics`, and external alerts. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ## Related documents
 
@@ -100,7 +101,7 @@ Delivery runs on a dedicated asynchronous queue (`1,000` events in memory) so it
 
 ## 3. Exchange exporters: STIX 2.1, OCSF 1.1, CASE/UCO, and SBOM
 
-In addition to the REST API and Syslog CEF, Sys-Inspector `v2.0.2` exports standardized artifacts via the dashboard, reporting engine (`src/reports/`), and CLI (`--report`):
+In addition to the REST API and Syslog CEF, Sys-Inspector `v2.0.3` exports standardized artifacts via the dashboard, reporting engine (`src/reports/`), and CLI (`--report`):
 
 | Standard | File format | Module / Route or CLI | Primary purpose |
 | --- | --- | --- | --- |
@@ -135,7 +136,7 @@ The `src/core/notify.py` module sends immediate notifications to Telegram or HTT
 
 ## 6. Limits and planned evolution (upcoming releases (Open Core))
 
-In `v2.0.2`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). Bidirectional and proprietary connectors (active MISP API integration, automated ticket creation in ticketing systems, and bidirectional SOAR orchestration) are planned as optional modules starting in **upcoming releases (Open Core)**.
+In `v2.0.3`, all external integrations follow open standards in **unidirectional or read-only** mode (read-only REST API, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO, SBOM, and Prometheus). Bidirectional and proprietary connectors (active MISP API integration, automated ticket creation in ticketing systems, and bidirectional SOAR orchestration) are planned as optional modules starting in **upcoming releases (Open Core)**.
 
 ---
 

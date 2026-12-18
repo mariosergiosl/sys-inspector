@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.1` |
-| Date | 2026-12-17 |
-| Status | Published (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.2` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Version history
 
@@ -19,6 +19,7 @@
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Creation of the official Reporting Engine documentation (`src/reports/`) for `v2.0.0` (`a887d8a`), cataloging all 28 `CATALOGO` items, output formats, security/custody guarantees, and `--report` / `--report-index` CLI usage. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ## Related documents
 

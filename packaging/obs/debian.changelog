@@ -1,3 +1,12 @@
+sys-inspector (2.0.3-1) unstable; urgency=medium
+
+  * Fixed: option checks of the server container entrypoint, usage of the
+    agent container entrypoint, folder and partial file of the agents
+    entry bundle.
+  * Documentation and diagrams aligned.
+
+ -- Mario Luz <mario.mssl@gmail.com>  Fri, 18 Dec 2026 12:00:00 -0300
+
 sys-inspector (2.0.2-1) unstable; urgency=medium
 
   * Fixed: agent enrollment with the server and agent containers; dated

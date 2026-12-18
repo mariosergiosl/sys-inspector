@@ -1,4 +1,4 @@
-# Sys-Inspector Server Container (v2.0.2)
+# Sys-Inspector Server Container (v2.0.3)
 
 **Language / Idioma:** English | [Português](README.pt-BR.md)
 
@@ -6,8 +6,8 @@ OCI container deployment for the **Sys-Inspector** central server with **Postgre
 
 ## Official Images
 
-- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-server:2.0.2` (also `latest`)
-- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-server:2.0.2` (also `latest`)
+- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-server:2.0.3` (also `latest`)
+- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-server:2.0.3` (also `latest`)
 
 Both are built from `containers/server/Containerfile`, for `linux/amd64`. The compose file names the server image
 `sys-inspector-server` and builds it from the repository only when no image with that name exists.
@@ -25,8 +25,8 @@ chmod 0644 segredo/pg_password.txt
 2. Start the server and PostgreSQL 16 stack, with the published image:
 
 ```bash
-podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.0.2
-podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.0.2 sys-inspector-server
+podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.0.3
+podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.0.3 sys-inspector-server
 podman compose up -d
 ```
 
@@ -90,7 +90,7 @@ and the agent container with `containers/agent/run-agent.sh -b` (see
 
 | Volume | Mount point | Purpose |
 | --- | --- | --- |
-| `si-config` | `/etc/sys-inspector` | `config.yaml`, TLS certificate/key, analyst key pair, tokens and `dashboard-password` |
+| `si-config` | `/etc/sys-inspector` | `config.yaml` (server role; the package install names it `config-server.yaml`), TLS certificate/key, analyst key pair, tokens and `dashboard-password` |
 | `si-data` | `/var/lib/sys-inspector` | Local state, caches, OVAL/EPSS/KEV databases and cold archive exports |
 | `si-pg` | `/var/lib/pgsql/data` | PostgreSQL 16 database storage |
 

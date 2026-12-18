@@ -7,7 +7,7 @@
 # DESCRIPTION: Installation and packaging script for sys-inspector.
 #              Configures the package for PyPi and local deployments.
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: 2.0.2 (single source in src/version.py; this header only mirrors it)
+# VERSION: 2.0.3 (single source in src/version.py; this header only mirrors it)
 # ==============================================================================
 
 """

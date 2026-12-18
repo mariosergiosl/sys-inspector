@@ -16,14 +16,14 @@ package on the host.
 
 ## Published image
 
-- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2` (also `latest`)
-- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-agent:2.0.2` (also `latest`)
+- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3` (also `latest`)
+- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-agent:2.0.3` (also `latest`)
 
 Built from this `Containerfile`, for `linux/amd64`. `run-agent.sh -i <image>` runs it
 instead of a local build:
 
 ```bash
-containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2 -b /root/agent-bundle.tar.gz
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3 -b /root/agent-bundle.tar.gz
 ```
 
 ## Build

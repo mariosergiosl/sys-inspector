@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Versão do documento | `2.2` |
-| Data | 2026-12-17 |
-| Status | Publicado (`v2.0.2`) |
+| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do documento | `2.3` |
+| Data | 2026-12-18 |
+| Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
 
@@ -26,6 +26,7 @@
 | 2.0 | 2026-12-03 | Mario Luz | Sincronização ao commit `648f7fc`: motor eBPF CO-RE como padrão (`backend_core.py`, `base_trace.bpf.c`) com BCC de reserva (`backend.py`) e expansão de 37 para **44 sondas** (`execveat`, `process_vm_writev`, `kexec_file_load`, `chmod`, `fchmodat`, `io_uring_setup`, `userfaultfd`); expansão de 28 para **31 bits de risco** (`2^28` a `2^30`); inclusão dos **6 módulos de detecção** em `src/detections/` (incluindo YARA); pré-validação de host (`requisitos.py`, código `78`); registro nominal de acessos (`acessos.py`) e dois tempos por fato (bitemporalidade). |
 | 2.1 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): expansão de `src/detections/` para **8 módulos** (`VERSAO_DOS_MECANISMOS = "2026.12.2"`, novos `bit_setid.py` e `utilitario_renomeado.py`); verificação criptográfica da assinatura `rsa-pss-sha256` do agente no servidor (`src/core/chaves_agentes.py`, `agent_signing_keys`, TOFU com prova de posse e CLI `--register-agent-key`/`--approve-agent-key`/`--list-agent-keys`); carimbo de tempo externo RFC 3161 opcional (`src/core/carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`), tela `/custodia`, certidão e CASE/UCO (`DigitalSignatureInfoFacet`). |
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
+| 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 
 ---
 
@@ -50,7 +51,7 @@ O Sys-Inspector executa coleta e triagem forense distribuída em hosts Linux. A 
 Quatro princípios de arquitetura governam o método de captura e impedem que a triagem produza conclusões não sustentadas. Cada princípio possui registro completo de contexto, alternativas descartadas e consequências no [Catálogo Público de Decisões de Arquitetura](decisoes-de-arquitetura.md):
 
 - **Triagem distribuída e passiva, sem resposta ativa** ([decisão D-024, escopo forense passivo e detecção modular](decisoes-de-arquitetura.md#7-d-024-escopo-forense-passivo-e-detecção-modular)): o agente observa, coleta e preserva evidências sem encerrar processos, descarregar módulos de kernel ou alterar regras de firewall, preservando o estado volátil do alvo até a atuação do analista.
-- **Identificar e direcionar, sem coleta massiva** ([decisão D-027, forense distribuída de hosts](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada) e [decisão D-032, aquisição dirigida](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)): a ferramenta não executa aquisição integral de memória RAM (LiME) nem captura integral de tráfego de rede. Coleta o necessário para reconhecer o indicador, preservar amostra limitada sob orçamento declarado e encaminhar o objeto para análise aprofundada fora do host.
+- **Identificar e direcionar, sem coleta massiva** ([decisão D-027, forense distribuída de hosts](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [decisão D-032, aquisição dirigida](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)): a ferramenta não executa aquisição integral de memória RAM (LiME) nem captura integral de tráfego de rede. Coleta o necessário para reconhecer o indicador, preservar amostra limitada sob orçamento declarado e encaminhar o objeto para análise aprofundada fora do host.
 - **Ausência declarada como dado** ([decisão D-020, três estados explícitos por campo](decisoes-de-arquitetura.md#5-d-020-todo-campo-sempre-visível-em-três-estados-explícitos)): cada campo, coletor e verificação distingue explicitamente três estados: valor observado, verificado sem ocorrência ("nada encontrado") e não medido (com o motivo registrado). Nenhum erro de coleta ou recurso desligado aparece como ausência de comprometimento.
 - **Separação entre fato observado e heurística** ([decisão D-022, contrato de resposta do achado](decisoes-de-arquitetura.md#6-d-022-contrato-de-resposta-do-achado-como-eixo-do-produto)): todo achado declara seu nível de confiança (`confirmed`, `probable` ou `heuristic`), seu nível de custódia (`none`, `metadata`, `hash` ou `full`) e, quando aplicável, o encaminhamento estruturado para análise complementar (`referral`).
 
@@ -363,7 +364,7 @@ Antes da cifragem, `build_for_capture()` normaliza o payload em JSON canônico (
   "previous_digest": "0000000000000000000000000000000000000000000000000000000000000000",
   "algorithm": "sha256",
   "agent_uuid": "8c5d0b41-4c72-4a91-9f3a-1b8f2b1c9d01",
-  "collector_version": "2.0.2",
+  "collector_version": "2.0.3",
   "captured_at": 1764496800.123,
   "captured_at_utc": "2026-11-30T10:00:00Z",
   "boot_id": "2c8a9ee1-71ba-4fe1-9df0-828b2c08c6b0",
@@ -488,7 +489,7 @@ for i, rec in enumerate(records):
 
 ## 7. Contrato de resposta do achado e modelo de domínio
 
-Todos os coletores do Sys-Inspector emitem ocorrências normalizadas segundo a classe `Finding` (`src/core/findings.py`), impedindo que heurísticas sejam apresentadas no mesmo plano que fatos verificados. Os sete módulos emissores de `Finding` na versão `2.0.2` são:
+Todos os coletores do Sys-Inspector emitem ocorrências normalizadas segundo a classe `Finding` (`src/core/findings.py`), impedindo que heurísticas sejam apresentadas no mesmo plano que fatos verificados. Os sete módulos emissores de `Finding` na versão `2.0.3` são:
 
 | Módulo emissor | Origem (`source`) | Exemplos concretos de achados emitidos |
 | --- | --- | --- |
@@ -579,9 +580,9 @@ A RFC 3227 estabelece que evidências digitais devem ser coletadas da camada mai
 
 A cobertura do Sys-Inspector equilibra dois objetivos concorrentes: capturar o máximo de contexto volátil de processos e rede em tempo de execução (via 44 sondas eBPF e coletores em `/proc`) sem exigir módulos invasivos de dump integral de memória nem gerar tráfego massivo. A tabela abaixo detalha o que é coberto e qual limitação permanece em cada camada:
 
-| Camada da RFC 3227 | Cobertura atual (`v2.0.2`) | Limitação técnica conhecida |
+| Camada da RFC 3227 | Cobertura atual (`v2.0.3`) | Limitação técnica conhecida |
 | --- | --- | --- |
-| Registradores, cache e memória RAM | Aponta regiões `rwxp` e processos ocultos; aquisição dirigida opcional de região específica (`/proc/<pid>/mem`) e encaminhamento estruturado (`referral`). | Captura integral de RAM (LiME) e análise de imagem de memória (Volatility) estão deliberadamente fora de escopo ([decisão D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada) e [decisão D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)). |
+| Registradores, cache e memória RAM | Aponta regiões `rwxp` e processos ocultos; aquisição dirigida opcional de região específica (`/proc/<pid>/mem`) e encaminhamento estruturado (`referral`). | Captura integral de RAM (LiME) e análise de imagem de memória (Volatility) estão deliberadamente fora de escopo ([decisão D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [decisão D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)). |
 | Tabela de processos, rede volátil, rotas e ARP | 44 sondas eBPF, árvore de processos, rotas IPv4/IPv6, cache ARP, interfaces promíscuas e sockets em escuta associados a pacotes. | Em modo `captura`, eventos fora da janela não são observados; em tracepoints de rede (`SoftIRQ`), o PID atribuído pode não corresponder ao processo originador. |
 | Sistemas de arquivos temporários | Detecta execução em `/tmp`, `/dev/shm`, `/var/tmp` e `/run/user` e preserva recorte ou cópia pequena via `Acquirer`. | Não gera imagem nem cópia integral desses sistemas de arquivos. |
 | Disco e integridade de pacotes | Verificação `rpm -qf`/`rpm -Vf`, inventário RPM/DPKG e aquisição dirigida sob orçamento. | Verificação completa de integridade por arquivo em `dpkg` e captura de imagem de disco não estão implementadas nesta versão. |
@@ -599,9 +600,9 @@ A ISO/IEC 27042 exige que métodos de exame e análise declarem explicitamente s
 | `risk.py` (`cred_change`, `memfd_create`, `mount_op`, `file_deleted`, `time_change`, `file_truncated`) | Rotina normal de `sudo`, `systemd`, `logrotate` (`copytruncate`), `tar`, `cp -p` e gerenciadores de pacotes. | Classificados em `Info` ou `Low`, fora da regra de elevação por coincidência (`NIVEL_MINIMO_PARA_ESCALAR = Medium`). |
 | `hidden.py` (`find_hidden_threads`) | Criação ou término concorrente de threads durante leitura de `/proc/<pid>/status` e `/proc/<pid>/task/`. | Confirmação em duas rodadas (`CONFIRMACOES = 2`) e confiança `heuristic`. |
 
-### 8.3 Vetores de evasão conhecidos (`v2.0.2`)
+### 8.3 Vetores de evasão conhecidos (`v2.0.3`)
 
-Documentar vetores de evasão conhecidos delimita com precisão o alcance de uma captura sem achados: ausência de alerta no Sys-Inspector comprova que os mecanismos monitorados não dispararam, mas não exclui técnicas fora da superfície instrumentada nesta versão. Os vetores abaixo delimitam o escopo não coberto pela versão `2.0.2`:
+Documentar vetores de evasão conhecidos delimita com precisão o alcance de uma captura sem achados: ausência de alerta no Sys-Inspector comprova que os mecanismos monitorados não dispararam, mas não exclui técnicas fora da superfície instrumentada nesta versão. Os vetores abaixo delimitam o escopo não coberto pela versão `2.0.3`:
 
 | Superfície | Vetor de evasão conhecido | Impacto na análise |
 | --- | --- | --- |

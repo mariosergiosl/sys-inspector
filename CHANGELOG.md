@@ -5,6 +5,38 @@ All notable changes to the **Sys-Inspector** project will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+This version fixes the option checks of the container entrypoints and the
+writing of the agents entry bundle, and corrects the diagrams and the
+manuals found by the audit of 2.0.2.
+
+### Changed
+
+- **Diagrams.** The English topology diagrams of the three deployment
+  scenarios (lab and small scale, corporate multi-distro and air-gapped)
+  and one label of the probe activity diagram carried Portuguese text;
+  they are now in English. The lab diagram no
+  longer shows the removed scenarios package: `chaos_maker.sh` ships in
+  the agent package.
+- **Manuals.** Version references moved to 2.0.3. The Portuguese manuals
+  call the place of tests "laboratório". The server container README
+  says that the configuration file of the container is `config.yaml`,
+  named `config-server.yaml` in the package install.
+
+### Fixed
+
+- **Server container entrypoint.** `--bundle-out`, `--server-name`,
+  `--server-port` and `--ca` given without a value ended the script with a
+  shell error; they now stop with exit code 2 and the usage.
+  `--server-port` accepts only a number from 1 to 65535.
+- **Agent container entrypoint.** The usage said that the container runs
+  privileged; it now lists the capabilities that `run-agent.sh` applies.
+- **Agents entry bundle.** Writing the bundle into a folder that does not
+  exist failed; the folder is created (mode 0700). An error while writing
+  the bundle no longer leaves a partial `.si-bundle-*` file beside the
+  destination, and the previous bundle stays.
+
 ## [2.0.2] - 2026-12-17
 
 This version fixes the enrollment of agents with the server and agent

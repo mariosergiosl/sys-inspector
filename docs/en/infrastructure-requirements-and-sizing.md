@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.3` |
-| Date | 2026-12-17 |
-| Status | Published (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.4` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Version history
 
@@ -23,6 +23,7 @@
 | 2.1 | 2026-12-12 | Mario Luz | Section 6.3 with the consumption measured in the lab per agent and on the server, and per-day estimates; `escalation` retention type; server dependencies (`python3-Werkzeug`). |
 | 2.2 | 2026-12-15 | Mario Luz | Distribution matrix: `chaos_maker.sh` ships in the `agent` package; the former `scenarios` package no longer exists. SLES `16.0` and `16.1`: OBS packages installed and measured. SLES `15 SP7`: own `15.7` repository. |
 | 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ## Related documents
 
@@ -111,7 +112,7 @@ The table below lists all official domains and URLs defined in `src/core/vulndb.
 | **NIST OLIR (CSF 2.0 Reference Tool)** | `--controles-baixar` | `csrc.nist.gov` | `https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all` |
 | **MITRE D3FEND API** | `--controles-baixar` | `d3fend.mitre.org` | `https://d3fend.mitre.org/api/offensive-technique/attack/{tecnica}.json` |
 
-> **Note on OVAL coverage in v2.0.2:** Red Hat OVAL v2 covers RHEL 5 to 9 (and rebuilds such as Rocky 9). **AlmaLinux 10** (RHEL 10 has no Red Hat OVAL v2 feed), **Fedora 45**, and **Amazon Linux 2023** display *"no OVAL source mapped"* on the vulnerabilities tab (captures, eBPF, detections, custody, and SBOM work normally).
+> **Note on OVAL coverage in v2.0.3:** Red Hat OVAL v2 covers RHEL 5 to 9 (and rebuilds such as Rocky 9). **AlmaLinux 10** (RHEL 10 has no Red Hat OVAL v2 feed), **Fedora 45**, and **Amazon Linux 2023** display *"no OVAL source mapped"* on the vulnerabilities tab (captures, eBPF, detections, custody, and SBOM work normally).
 
 ### 100% offline operation (air-gapped)
 
@@ -285,7 +286,7 @@ In heterogeneous environments above 20 hosts, the central server (**openSUSE / S
 
 *Figure 4: Corporate multi-distribution topology with native or containerized CO-RE agents, dedicated mTLS port, PostgreSQL 16, OIDC, Prometheus `/metrics`, SIEM Syslog CEF, and cold storage (`--archive-cold`).*
 
-The table below summarizes **13 target Linux distributions of the agent** (what was tested on each is in the [Test Matrix](test-matrix.md); multi-distro `sys-inspector.spec` for RPM and `packaging/obs/` for `.deb`, GPG-signed on openSUSE Build Service), highlighting supported roles, default eBPF engine, default LSM, and server OVAL feed. The release project publishes 15 repositories: besides these distributions, openSUSE Leap `15.5` and `16.0` and openSUSE Tumbleweed have their own repository, with packages installed in containers; the repository of each target is in the [Installation, Configuration, and Operations Guide](installation-configuration-guide.md), section 2.
+The table below summarizes the **13 Linux distributions on which the agent ran in the lab** (the 15 OBS repositories also publish openSUSE Leap `15.5` and `16.0` and openSUSE Tumbleweed; what was tested on each is in the [Test Matrix](test-matrix.md); multi-distro `sys-inspector.spec` for RPM and `packaging/obs/` for `.deb`, GPG-signed on openSUSE Build Service), highlighting supported roles, default eBPF engine, default LSM, and server OVAL feed. The release project publishes 15 repositories: besides these distributions, openSUSE Leap `15.5` and `16.0` and openSUSE Tumbleweed have their own repository, with packages installed in containers; the repository of each target is in the [Installation, Configuration, and Operations Guide](installation-configuration-guide.md), section 2.
 
 | # | Linux distribution | Version | Packages published on OBS | Default eBPF engine | Default LSM | Server OVAL feed (`vulndb.py`) |
 | :---: | --- | --- | --- | :---: | :---: | --- |

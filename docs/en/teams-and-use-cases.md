@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.1` |
-| Date | 2026-12-17 |
-| Status | Published (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.2` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Version history
 
@@ -20,6 +20,7 @@
 | 1.0 | 2026-12-03 | Mario Luz | Creation of the guide by security, operations, and governance teams synced to commit `648f7fc`, with role comparison matrix, eight dedicated sections, cross-team workflow, RBAC segregation, and 2 vector diagrams. |
 | 2.0 | 2026-12-08 | Mario Luz | Sync for `v2.0.0` (`a887d8a`): incorporation of the **8 detection modules** (`2026.12.2`, new `bit_setid.py` and `utilitario_renomeado.py`), **28-report** catalog (`src/reports/`, `--report` and `--report-index`), server-verified signature (`chaves_agentes.py`) + optional RFC 3161 timestamping (`carimbo_tempo.py`), GDPR in `controls.py`, public API `/api/pub/v1/`, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO (`DigitalSignatureInfoFacet`), and Prometheus `/metrics`. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ## Related documents
 

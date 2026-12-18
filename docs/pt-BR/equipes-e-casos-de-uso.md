@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Versão do documento | `2.1` |
-| Data | 2026-12-17 |
-| Status | Publicado (`v2.0.2`) |
+| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do documento | `2.2` |
+| Data | 2026-12-18 |
+| Status | Publicado (`v2.0.3`) |
 
 ## Controle de versões
 
@@ -20,6 +20,7 @@
 | 1.0 | 2026-12-03 | Mario Luz | Criação do guia por equipes de segurança, operações e governança sincronizado ao commit `648f7fc`, com matriz comparativa por papel, oito seções dedicadas, fluxo interequipes, segregação RBAC e 2 diagramas vetoriais em `pt-BR`. |
 | 2.0 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): incorporação dos **8 módulos de detecção** (`2026.12.2`, novos `bit_setid.py` e `utilitario_renomeado.py`), catálogo de **28 relatórios** (`src/reports/`, `--report` e `--report-index`), assinatura verificada no servidor (`chaves_agentes.py`) + carimbo RFC 3161 opcional (`carimbo_tempo.py`), GDPR em `controls.py`, API pública `/api/pub/v1/`, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO (`DigitalSignatureInfoFacet`) e Prometheus `/metrics`. |
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
+| 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 
 ## Documentos relacionados
 
@@ -59,7 +60,7 @@ O Sys-Inspector foi construído a partir dessa lacuna: combina telemetria de ker
 
 ![Ecossistema de Equipes de Segurança Atendidas pelo Sys-Inspector](../assets/diagrams/pt-BR/22_vis_ecossistema_equipes_seguranca.svg)
 
-*Figura 1: Conexão entre os quatro núcleos técnicos do Sys-Inspector (`v2.0.2`, versão `2.0.2`) e as oito equipes de segurança, operações e governança atendidas.*
+*Figura 1: Conexão entre os quatro núcleos técnicos do Sys-Inspector (`v2.0.3`, versão `2.0.3`) e as oito equipes de segurança, operações e governança atendidas.*
 
 A tabela abaixo consolida a relação entre cada equipe, o perfil RBAC recomendado no servidor (`src/core/autenticacao.py`), os módulos e comandos mais utilizados, as normas de referência e o limite principal de cobertura.
 
@@ -135,7 +136,7 @@ Equipes de DFIR (*Digital Forensics and Incident Response*) e peritos forenses (
 Todo o núcleo de custódia e preservação do Sys-Inspector foi projetado em torno de requisitos forenses formais:
 
 - **Cadeia de custódia criptográfica (`src/core/custody.py`):** gera resumo `SHA-256` canônico da captura, assina no agente com `RSA-3072-PSS`, vincula cada captura à anterior por `previous_digest`, registra `agent_key_fingerprint`, `agent_key_event` (`existing`/`migrated`/`created`) e desvio de relógio (`clock_offset`/`corrected_ts`).
-- **Aquisição dirigida com recorte verificável (`src/core/acquisition.py`):** preserva `copy_sha256`, `hash_scope` explícito (`full`, `excerpt`, `prefix`), recorte de `4 KiB` dos artefatos sinalizados e gera o bloco `referral` indicando exatamente quando o perito deve avançar para aquisição de bancada (memória RAM ou imagem de disco).
+- **Aquisição dirigida com recorte verificável (`src/core/acquisition.py`):** preserva `copy_sha256`, `hash_scope` explícito (`full`, `excerpt`, `prefix`), recorte de `4 KiB` dos artefatos sinalizados e gera o bloco `referral` indicando exatamente quando o perito deve avançar para aquisição de laboratório (memória RAM ou imagem de disco).
 - **Trilha nominal de acesso encadeada (`src/core/acessos.py`):** registra usuário, perfil, data/hora e captura consultada ou baixada a cada decifragem no servidor, encadeando os registros por `SHA-256` em atendimento ao registro de manipulação previsto na RFC 3227 e no CPP (`art. 158-E, § 3º`).
 - **Retenção auditável por lápide (`src/core/retention.py`):** quando capturas antigas expiram pela política de retenção, preserva o registro `TOMBSTONE` com o `digest` original para que a cadeia `previous_digest` nunca perca continuidade verificável.
 - **Dois tempos por fato e relatório HTML autônomo (`src/exporters/html_report.py`):** separa o instante de ocorrência do instante de coleta e entrega relatório autocontido operável offline (inclusive com o catálogo local de 34 técnicas ATT&CK).
@@ -148,7 +149,7 @@ A camada forense cobre **IETF RFC 3227**, **NIST SP 800-86**, **ISO/IEC 27037:20
 
 ### Fronteira honesta para DFIR e Peritos
 
-O Sys-Inspector **não substitui** ferramentas de aquisição integral de bancada (`LiME`, `Volatility`, `dd`/`dc3dd`, `Autopsy`, `Plaso`) conforme [D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-bancada) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar). Também **não emite carimbo de tempo externo RFC 3161 (TSA)**: em casos litigiosos que exijam prova de anterioridade perante terceiros independentes, o perito deve ancorar o `digest` da ponta da cadeia em uma autoridade TSA ou repositório WORM externo.
+O Sys-Inspector **não substitui** ferramentas de aquisição integral de laboratório (`LiME`, `Volatility`, `dd`/`dc3dd`, `Autopsy`, `Plaso`) conforme [D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar). Também **não emite carimbo de tempo externo RFC 3161 (TSA)**: em casos litigiosos que exijam prova de anterioridade perante terceiros independentes, o perito deve ancorar o `digest` da ponta da cadeia em uma autoridade TSA ou repositório WORM externo.
 
 ---
 

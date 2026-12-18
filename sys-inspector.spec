@@ -35,7 +35,7 @@
 %endif
 
 Name:           sys-inspector
-Version:        2.0.2
+Version:        2.0.3
 Release:        1%{?dist}
 Summary:        System inspector and forensic tool using eBPF (Multi-Agent/Web)
 
@@ -396,6 +396,12 @@ done
 %endif
 
 %changelog
+* Fri Dec 18 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.3-1
+- Fixed: option checks of the server container entrypoint (value and port
+  range), usage of the agent container entrypoint, folder and partial file
+  of the agents entry bundle.
+- Changed: documentation and diagrams aligned with the release.
+
 * Thu Dec 17 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.2-1
 - Fixed: agent enrollment with the server and agent containers; dated
   copies of configuration files written in the same second.

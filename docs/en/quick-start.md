@@ -1,6 +1,6 @@
 # Quick Start Guide
 
-> Condensed step-by-step guide to test Sys-Inspector `v2.0.2` in minutes on Linux, choosing between a standalone single-cycle capture without a server (`--once`), a direct server + agent setup (`init-server`/`init-agent`), or a containerized stack with PostgreSQL 16.
+> Condensed step-by-step guide to test Sys-Inspector `v2.0.3` in minutes on Linux, choosing between a standalone single-cycle capture without a server (`--once`), a direct server + agent setup (`init-server`/`init-agent`), or a containerized stack with PostgreSQL 16.
 
 **Language / Idioma:** English | [Português](../pt-BR/inicio-rapido.md)
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
-| Document version | `2.1` |
-| Date | 2026-12-17 |
-| Status | Published (`v2.0.2`) |
+| Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Document version | `2.2` |
+| Date | 2026-12-18 |
+| Status | Published (`v2.0.3`) |
 
 ## Revision History
 
@@ -19,6 +19,7 @@
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Initial Quick Start Guide for `v2.0.0` (`a887d8a`), covering single-cycle execution (`--once`), `init-server`/`init-agent` provisioning, container deployment with PostgreSQL 16, and initial dashboard verification. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
+| 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 
 ## Related Documents
 
@@ -60,7 +61,7 @@ sudo sys-inspector --mode daemon --once
 
 ## 3. Path B: Server and Agent with `init-server` and `init-agent` (5 Minutes)
 
-To start the HTTPS dashboard and connect the first monitored host using the built-in `v2.0.2` assistants:
+To start the HTTPS dashboard and connect the first monitored host using the built-in `v2.0.3` assistants:
 
 1. **Initialize the central server** (on openSUSE Leap `15.6` or SLES `15`/`16`):
 
