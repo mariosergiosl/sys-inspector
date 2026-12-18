@@ -28,7 +28,7 @@ measured. A combination missing here, or listed as "not tested", is not claimed 
 
 On the 7 distributions measured on 2026-12-02 the agent ran as root from a shell, not as a systemd service (when these runs were made, there was no package for them yet); no SELinux denial was logged on the four in enforcing mode. Integrity checking through `dpkg --verify` was proven on Debian 13 and Ubuntu 24.04 by changing a package file and restoring it. The per-agent certificate (enrollment, delivery with the certificate only, revocation) was proven from Debian 13 against the server on openSUSE Leap 15.6.
 
-The agent container (`containers/agent/`) uses only the CO-RE engine. On 2026-12-02 the image was built with Podman 4.9.5 on openSUSE Leap 15.6 (353 MB) and ran against its own host, with capabilities instead of `--privileged`: CO-RE engine, 0 lost, the host `systemd` as PID 1, 2278 packages read from the host `rpm` database and the capture delivered to the server. On 2026-12-17 the 2.0.2 image was enrolled with the entry bundle of the server container (see section 2): provisioning on the first start, no restart, captures delivered.
+The agent container (`containers/agent/`) uses only the CO-RE engine. On 2026-12-02 the image was built with Podman 4.9.5 on openSUSE Leap 15.6 (353 MB) and ran against its own host, with capabilities instead of `--privileged`: CO-RE engine, 0 lost, the host `systemd` as PID 1, 2278 packages read from the host `rpm` database and the capture delivered to the server. On 2026-12-18 the 2.0.2 image was enrolled with the entry bundle of the server container (see section 2): provisioning on the first start, no restart, captures delivered.
 
 ## 2. Server
 
@@ -36,7 +36,7 @@ The agent container (`containers/agent/`) uses only the CO-RE engine. On 2026-12
 | --- | --- | --- | --- | --- |
 | openSUSE Leap 15.6 | SQLite | 2026-12-01 | passed | full test suite and lab with two agents |
 | openSUSE Leap 15.6 (container) | PostgreSQL 16.16 (openSUSE image) | 2026-11-30 | passed | six tables created in PostgreSQL, dashboard 401 without login, API 401 without token and 200 with it |
-| openSUSE Leap 15.6 (container) | PostgreSQL 16 (openSUSE image) | 2026-12-17 | passed | 2.0.2 image: certificate with the names of `SI_TLS_SAN`, entry bundle written with `--bundle-out`, agent container enrolled with it, captures delivered before and after a server restart |
+| openSUSE Leap 15.6 (container) | PostgreSQL 16 (openSUSE image) | 2026-12-18 | passed | 2.0.2 image: certificate with the names of `SI_TLS_SAN`, entry bundle written with `--bundle-out`, agent container enrolled with it, captures delivered before and after a server restart |
 
 The server runs on SLE and openSUSE (decision of 2026-11-30); other server distributions are not a target.
 
@@ -49,23 +49,23 @@ The server runs on SLE and openSUSE (decision of 2026-11-30); other server distr
 
 ## 4. Packages of the OBS release project
 
-Each repository was installed in a container of the distribution with the commands of the installation guide (agent and server on the zypper repositories, agent on the others), followed by `sys-inspector --version`. The RPM signature was checked against the project key (`Key ID 9f8d1ac9e2beeabc`); on Debian and Ubuntu apt checked the repository signature. Packages 2.0.1; the aarch64 cases ran under emulation on an x86_64 host. This measures the installation only: containers do not load eBPF.
+Each repository was installed in a container of the distribution with the commands of the installation guide (agent and server on the zypper repositories, agent on the others), followed by `sys-inspector --version`. The RPM signature was checked against the project key (`Key ID 9f8d1ac9e2beeabc`); on Debian and Ubuntu apt checked the repository signature. Packages 2.0.2; the aarch64 cases ran under emulation on an x86_64 host. This measures the installation only: containers do not load eBPF.
 
 | Repository | Distribution | Architecture | Date | Result |
 | --- | --- | --- | --- | --- |
-| `15.3` | openSUSE Leap 15.3 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `15.5` | openSUSE Leap 15.5 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `15.6` | openSUSE Leap 15.6 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `15.7` | SLES 15 SP7 (BCI 15.7) | x86_64, aarch64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `16.0` | openSUSE Leap 16.0 | x86_64, aarch64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `openSUSE_Tumbleweed` | openSUSE Tumbleweed | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `SLE_15_SP6` | SLES 15 SP6 (BCI 15.6) | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `SLES_16.0` | SLES 16.0 (BCI 16.0) | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `SLES_16.1` | SLES 16.1 (BCI 16.1) | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `Debian_13` | Debian 13 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `xUbuntu_24.04` | Ubuntu 24.04 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `RockyLinux_9` | Rocky Linux 9 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `RockyLinux_9` | Oracle Linux 9 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `AlmaLinux_10` | AlmaLinux 10 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `Fedora_45` | Fedora 45 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
-| `AmazonLinux_2023` | Amazon Linux 2023 | x86_64 | 2026-12-17 | installed, `sys-inspector 2.0.1` |
+| `15.3` | openSUSE Leap 15.3 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `15.5` | openSUSE Leap 15.5 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `15.6` | openSUSE Leap 15.6 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `15.7` | SLES 15 SP7 (BCI 15.7) | x86_64, aarch64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `16.0` | openSUSE Leap 16.0 | x86_64, aarch64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `openSUSE_Tumbleweed` | openSUSE Tumbleweed | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `SLE_15_SP6` | SLES 15 SP6 (BCI 15.6) | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `SLES_16.0` | SLES 16.0 (BCI 16.0) | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `SLES_16.1` | SLES 16.1 (BCI 16.1) | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `Debian_13` | Debian 13 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `xUbuntu_24.04` | Ubuntu 24.04 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `RockyLinux_9` | Rocky Linux 9 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `RockyLinux_9` | Oracle Linux 9 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `AlmaLinux_10` | AlmaLinux 10 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `Fedora_45` | Fedora 45 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |
+| `AmazonLinux_2023` | Amazon Linux 2023 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.2` |

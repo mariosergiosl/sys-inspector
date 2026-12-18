@@ -134,6 +134,7 @@
     "tile.custody": "Assinatura (RSA-PSS + TSA)",
     "tile.reports": "Relat\u00f3rios",
     "tile.distros": "Alvos do OBS",
+    "tile.tests.val": "3.270",
     "tile.tests": "Testes Passando",
     "tile.crypto": "Envelope (RSA + AES-GCM)",
     "tile.standards": "Feeds (KEV + EPSS + SBOM)",

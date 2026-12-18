@@ -18,7 +18,7 @@
   <rect x="92" y="218" width="996" height="158" rx="6" fill="#ffffff" stroke="#0f4c81" stroke-width="1.4" />
   <rect x="92" y="218" width="996" height="28" rx="5" fill="#e0f2fe" stroke="#0f4c81" stroke-width="1.2" />
   <text x="590.0" y="236" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.6" font-weight="bold" fill="#0f172a">PLANO 1: Evidência Técnica Automática de Host (Sys-Inspector v2.0.2)</text>
-  <text x="104" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- Sondas eBPF (37) + coletores estáticos (persistência, rootkit, postura sysctl)</text>
+  <text x="104" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- Sondas eBPF (44) + coletores estáticos (persistência, rootkit, postura sysctl)</text>
   <text x="104" y="284" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- 8 requisitos automáticos de coleta e custódia (standards.py: RFC 3227, ISO 27037, CPP)</text>
   <text x="104" y="302" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- Inventário RPM + OVAL/CVSS/EPSS/KEV + uso em memória e portas em escuta (vulndb.py)</text>
   <text x="104" y="320" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">- Cruzamento ATT&amp;CK -&gt; D3FEND, NIST 800-53r5, CIS v8.1.2 e indireto CSF 2.0 DE/RS, ISO A.8</text>

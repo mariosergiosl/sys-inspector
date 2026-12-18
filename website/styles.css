@@ -1688,6 +1688,21 @@ button:focus-visible {
   .topbar {
     margin-right: 0;
   }
+  .brand-cell,
+  .topbar-btn,
+  .topbar-cta {
+    white-space: nowrap;
+    padding: 0 9px;
+    font-size: 11px;
+    gap: 6px;
+  }
+  .brand-logo {
+    width: 20px;
+    height: 20px;
+  }
+  .share-bar {
+    flex-wrap: wrap;
+  }
   .lineup-grid,
   .tile-matrix,
   .footer-grid,

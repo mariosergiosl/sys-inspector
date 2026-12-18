@@ -11,7 +11,7 @@
 | Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
 | Versão do documento | `2.1` |
 | Data | 2026-12-17 |
-| Status | Em revisão (`v2.0.2`) |
+| Status | Publicado (`v2.0.2`) |
 
 ## Controle de versões
 

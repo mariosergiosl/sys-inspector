@@ -53,7 +53,7 @@ O Sys-Inspector combina três camadas complementares em vez de depender apenas d
 
 - **Observador estritamente passivo (`D-024`):** nenhum bloqueio, encerramento de processo ou remediação automática nos hosts monitorados.
 - **Comunicação *pull-only*:** agentes não abrem nenhuma porta de escuta e nunca acessam a internet.
-- **Nenhum envio de arquivos do servidor aos agentes:** arquivos personalizados (regras YARA locais em `forensics.yara.rules_dir`, datastreams SCAP em `/usr/share/xml/scap/ssg/content/`, `config.yaml`, chaves e certificados) são entregues exclusivamente pelo gerenciador de configuração da organização (RPM/DEB, Ansible, Salt ou Uyuni).
+- **Nenhum envio de arquivos do servidor aos agentes:** arquivos personalizados (regras YARA locais em `forensics.yara.rules_dir`, datastreams SCAP em `/usr/share/xml/scap/ssg/content/`, `config-agent.yaml`, chaves e certificados) são entregues exclusivamente pelo gerenciador de configuração da organização (RPM/DEB, Ansible, Salt ou Uyuni).
 - **Foco exclusivo em Linux:** construído em Linux e para Linux, preservando profundidade técnica em eBPF CO-RE, `/proc`, `auditd`/`journald`, integridade RPM/`dpkg`, OVAL e OpenSCAP.
 
 ## Matriz de distribuições (v2.0.2)

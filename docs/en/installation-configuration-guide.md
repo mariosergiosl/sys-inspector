@@ -11,7 +11,7 @@
 | Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
 | Document version | `2.3` |
 | Date | 2026-12-17 |
-| Status | Under review (`v2.0.2`) |
+| Status | Published (`v2.0.2`) |
 
 ## Revision History
 
@@ -91,7 +91,7 @@ All RPM and DEB packages published on the **openSUSE Build Service (OBS)** are s
 | `Fedora_45` | Fedora 45 | dnf | x86_64 | package install; agent on VM |
 | `AmazonLinux_2023` | Amazon Linux 2023 | dnf | x86_64 | package install; agent on VM |
 
-"Package install" means the packages of the repository installed in a container of the distribution with the commands below (agent and server on the zypper repositories, agent on the others), with `sys-inspector --version` run after it; the RPM signature was checked against the project key, and on Debian and Ubuntu apt checked the repository signature (2026-12-17, packages 2.0.1). "On VM" rows are the runs of the [Test Matrix](test-matrix.md).
+"Package install" means the packages of the repository installed in a container of the distribution with the commands below (agent and server on the zypper repositories, agent on the others), with `sys-inspector --version` run after it; the RPM signature was checked against the project key, and on Debian and Ubuntu apt checked the repository signature (2026-12-18, packages 2.0.2). "On VM" rows are the runs of the [Test Matrix](test-matrix.md).
 
 ### 2.1 SUSE / openSUSE (zypper)
 

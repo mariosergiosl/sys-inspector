@@ -11,7 +11,7 @@
 | Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
 | Versão do documento | `2.3` |
 | Data | 2026-12-17 |
-| Status | Em revisão (`v2.0.2`) |
+| Status | Publicado (`v2.0.2`) |
 
 ## Controle de versões
 
@@ -91,7 +91,7 @@ Todos os pacotes RPM e DEB publicados no **openSUSE Build Service (OBS)** são a
 | `Fedora_45` | Fedora 45 | dnf | x86_64 | instalação do pacote; agente em VM |
 | `AmazonLinux_2023` | Amazon Linux 2023 | dnf | x86_64 | instalação do pacote; agente em VM |
 
-"Instalação do pacote" são os pacotes do repositório instalados num contêiner da distribuição com os comandos abaixo (agente e servidor nos repositórios do zypper, agente nos demais), com `sys-inspector --version` executado depois; a assinatura dos RPM foi conferida contra a chave do projeto, e no Debian e no Ubuntu o apt conferiu a assinatura do repositório (17/12/2026, pacotes 2.0.1). As linhas "em VM" são as execuções da [Matriz de Testes](matriz-de-testes.md).
+"Instalação do pacote" são os pacotes do repositório instalados num contêiner da distribuição com os comandos abaixo (agente e servidor nos repositórios do zypper, agente nos demais), com `sys-inspector --version` executado depois; a assinatura dos RPM foi conferida contra a chave do projeto, e no Debian e no Ubuntu o apt conferiu a assinatura do repositório (18/12/2026, pacotes 2.0.2). As linhas "em VM" são as execuções da [Matriz de Testes](matriz-de-testes.md).
 
 ### 2.1 SUSE / openSUSE (zypper)
 

@@ -11,7 +11,7 @@
 | Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
 | Document version | `2.1` |
 | Date | 2026-12-17 |
-| Status | Under review (`v2.0.2`) |
+| Status | Published (`v2.0.2`) |
 
 ## Revision History
 

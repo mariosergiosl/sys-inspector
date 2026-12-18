@@ -43,7 +43,7 @@
   <rect x="476" y="286" width="379" height="162" rx="6" fill="#ffffff" stroke="#0277bd" stroke-width="1.4" />
   <rect x="476" y="286" width="379" height="28" rx="5" fill="#e1f5fe" stroke="#0277bd" stroke-width="1.2" />
   <text x="665.5" y="304" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="10.8" font-weight="bold" fill="#0f172a">Server Permissions and Keys</text>
-  <text x="487" y="332" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- /etc/sys-inspector/config.yaml (0600)</text>
+  <text x="487" y="332" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- /etc/sys-inspector/config-server.yaml (0600)</text>
   <text x="487" y="349" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- /etc/sys-inspector/dashboard-password (0600)</text>
   <text x="487" y="366" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- server_key.pem (0600) + server_cert.pem (0644)</text>
   <text x="487" y="383" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.9" fill="#1e293b">- private_key.pem (0600) optional (Zero-Knowledge)</text>

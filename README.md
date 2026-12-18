@@ -53,7 +53,7 @@ Sys-Inspector combines three complementary detection layers rather than relying 
 
 - **Strictly passive observer (`D-024`):** Zero blocking, zero process termination and zero automatic remediation on monitored hosts.
 - **Pull-only communication:** Agents open zero listening ports and never access the internet.
-- **No file push from server to agents:** Custom files (local YARA rules in `forensics.yara.rules_dir`, custom SCAP datastreams in `/usr/share/xml/scap/ssg/content/`, `config.yaml`, keys and certificates) are delivered exclusively by the organization's configuration manager (RPM/DEB, Ansible, Salt or Uyuni).
+- **No file push from server to agents:** Custom files (local YARA rules in `forensics.yara.rules_dir`, custom SCAP datastreams in `/usr/share/xml/scap/ssg/content/`, `config-agent.yaml`, keys and certificates) are delivered exclusively by the organization's configuration manager (RPM/DEB, Ansible, Salt or Uyuni).
 - **Linux-only focus:** Built exclusively for Linux to preserve depth across eBPF CO-RE, `/proc`, `auditd`/`journald`, RPM/`dpkg` integrity, OVAL and OpenSCAP.
 
 ## Target Distribution Matrix (v2.0.2)
