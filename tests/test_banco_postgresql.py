@@ -430,8 +430,9 @@ def test_compose_nao_publica_o_postgresql_nem_carrega_a_senha():
     assert dados["secrets"]["pg_password"]["file"] == "./segredo/pg_password.txt"
     for servico in dados["services"].values():
         for chave in (servico.get("environment") or {}):
+            # SI_TLS_SAN (2026-12-17): host names for the certificate, no secret.
             assert chave in ("POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD_FILE",
-                             "SI_POSTGRESQL_DSN", "SI_POSTGRESQL_PASSWORD_FILE")
+                             "SI_POSTGRESQL_DSN", "SI_POSTGRESQL_PASSWORD_FILE", "SI_TLS_SAN")
     # Only .dockerignore: the .gitignore of this repository ignores itself and does not exist in a clone.
     with open(os.path.join(RAIZ, ".dockerignore"), encoding="utf-8") as arq:
         assert "containers/server/segredo/" in arq.read()

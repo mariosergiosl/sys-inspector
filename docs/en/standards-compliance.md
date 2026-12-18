@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Document version | `2.1` |
-| Date | 2026-12-08 |
-| Status | Under review (`v2.0.0`) |
+| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Document version | `2.2` |
+| Date | 2026-12-17 |
+| Status | Under review (`v2.0.2`) |
 
 ## Version history
 
@@ -22,6 +22,7 @@
 | 1.2 | 2026-11-30 | Mario Luz | Addition of 3 new visual elements (ATT&CK chart, three compliance planes diagram, and CVSS/EPSS/KEV scales infographic) and details on CVSS display in `src/exporters/html_report.py`. |
 | 2.0 | 2026-12-03 | Mario Luz | Sync to commit `648f7fc`: SHA-256-chained nominal access log (`acessos.py` / `_medir_acesso` now `atendido`), two timestamps per fact (bitemporality), expansion of the MITRE ATT&CK catalog from 26 to **34 techniques** + automated `cobertura.py` matrix and Atomic catalog, **OpenSCAP/ARF** integration (`src/core/scap.py`), **multi-distribution OVAL** (SUSE/openSUSE, Red Hat, AlmaLinux, Rocky, Oracle Linux, Ubuntu, and Debian `dpkg`, with `extend_definition` and `rpmverifyfile`), and SBOM download in the interface (`/sbom/<uuid>`). |
 | 2.1 | 2026-12-08 | Mario Luz | Sync for `v2.0.0` (`a887d8a`): server-verified `rsa-pss-sha256` signature (`chaves_agentes.py`, `agent_signing_keys`) and optional external **RFC 3161** timestamping (`carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`, `DigitalSignatureInfoFacet` in CASE/UCO); inclusion of dedicated **GDPR** block (`referencia_gdpr()` in `controls.py`); **8 detection modules** (`2026.12.2`); D3FEND with official names; OpenSCAP integrated into `visao_tres_camadas.py` and **28-report** catalog (`src/reports/`). |
+| 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 
 ## Related documents
 

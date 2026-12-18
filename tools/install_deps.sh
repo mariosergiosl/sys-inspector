@@ -6,7 +6,7 @@
 #              fallback) and for the server (Werkzeug).
 #              Targets openSUSE Leap 15.6 / SLES 15/16.
 # AUTHOR: Mario Luz (Sys-Inspector Project)
-# VERSION: 2.0.1
+# VERSION: 2.0.2
 # ==============================================================================
 
 set -euo pipefail

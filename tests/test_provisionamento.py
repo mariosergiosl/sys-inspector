@@ -406,3 +406,21 @@ def test_vagrant_lab_installs_the_role_files_the_units_read():
     agente = io.open(os.path.join(RAIZ, "examples", "lab-vagrant", "provision-agent.sh"),
                      encoding="utf-8").read()
     assert "allow_scenarios" not in agente
+
+
+def test_duas_gravacoes_no_mesmo_segundo_guardam_as_duas_copias(tmp_path, monkeypatch):
+    """FAILS on 1534313: the second dated copy of the same second raised FileExistsError.
+
+    Measured on 2026-12-17 in the agent container: init-agent and force_core_engine
+    wrote config.yaml in the same second and the container restarted twice.
+    """
+    monkeypatch.setattr(pv.time, "strftime", lambda formato: "20261217-192707")
+    arquivo = str(tmp_path / "config.yaml")
+    pv.gravar(arquivo, "a: 1\n", modo=0o600)
+    pv.gravar(arquivo, "a: 2\n", modo=0o600)
+    pv.gravar(arquivo, "a: 3\n", modo=0o600)
+    assert pv.ler(arquivo) == "a: 3\n"
+    assert pv.ler(arquivo + ".bak-20261217-192707") == "a: 1\n"
+    assert pv.ler(arquivo + ".bak-20261217-192707-1") == "a: 2\n"
+    if os.name != "nt":
+        assert stat.S_IMODE(os.stat(arquivo + ".bak-20261217-192707-1").st_mode) == 0o600

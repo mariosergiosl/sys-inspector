@@ -8,16 +8,17 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.0` |
-| Data | 2026-12-08 |
-| Status | Em revisão (`v2.0.0`) |
+| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Versão do documento | `2.1` |
+| Data | 2026-12-17 |
+| Status | Em revisão (`v2.0.2`) |
 
 ## Controle de versões
 
 | Versão | Data | Autor | Alterações |
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Criação da documentação oficial do Motor de Relatórios (`src/reports/`) para a `v2.0.0` (`a887d8a`), catalogando os 28 itens de `CATALOGO`, formatos de saída, garantias de segurança/custódia e linha de comando `--report` / `--report-index`. |
+| 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 

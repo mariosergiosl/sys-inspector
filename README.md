@@ -2,7 +2,7 @@
   <img src="docs/assets/branding/sys-inspector-mascot.png" alt="Sys-Inspector" width="148">
 </p>
 
-# Sys-Inspector (v2.0.1)
+# Sys-Inspector (v2.0.2)
 
 **Language / Idioma:** English | [Português](README.pt-BR.md)
 
@@ -17,7 +17,7 @@
 [![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![eBPF C (CO-RE + BCC)](https://img.shields.io/badge/eBPF-C%20(CO--RE%20%2B%20BCC)-22c55e.svg?logo=c&logoColor=white)](docs/en/forensic-methodology-and-capture.md)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-green.svg?logo=linux&logoColor=white)](https://www.kernel.org/)
-[![13 Linux Distros](https://img.shields.io/badge/distros-13%20Linux-a855f7.svg?logo=linux&logoColor=white)](docs/en/test-matrix.md)
+[![15 OBS targets](https://img.shields.io/badge/OBS%20targets-15%20Linux-a855f7.svg?logo=linux&logoColor=white)](docs/en/test-matrix.md)
 [![MITRE ATT&CK + D3FEND](https://img.shields.io/badge/MITRE-ATT%26CK%20%2B%20D3FEND-0891b2.svg)](docs/en/standards-compliance.md)
 [![OpenSCAP + OVAL](https://img.shields.io/badge/OpenSCAP-OVAL%20%2B%20ARF-0891b2.svg)](docs/en/standards-compliance.md)
 [![GitHub Stars](https://img.shields.io/github/stars/mariosergiosl/sys-inspector)](https://github.com/mariosergiosl/sys-inspector/stargazers)
@@ -56,23 +56,25 @@ Sys-Inspector combines three complementary detection layers rather than relying 
 - **No file push from server to agents:** Custom files (local YARA rules in `forensics.yara.rules_dir`, custom SCAP datastreams in `/usr/share/xml/scap/ssg/content/`, `config.yaml`, keys and certificates) are delivered exclusively by the organization's configuration manager (RPM/DEB, Ansible, Salt or Uyuni).
 - **Linux-only focus:** Built exclusively for Linux to preserve depth across eBPF CO-RE, `/proc`, `auditd`/`journald`, RPM/`dpkg` integrity, OVAL and OpenSCAP.
 
-## Target Distribution Matrix (v2.0.1)
+## Target Distribution Matrix (v2.0.2)
 
-The **server** role is packaged natively for SUSE / openSUSE and distributed universally via OCI container (`containers/server/docker-compose.yml` with PostgreSQL 16). The **agent** role is packaged as GPG-signed RPM and DEB packages on the openSUSE Build Service (OBS) across **13 Linux distributions**:
+The **server** role is packaged natively for SUSE / openSUSE and distributed universally via OCI container (`containers/server/docker-compose.yml` with PostgreSQL 16). The **agent** role is packaged as GPG-signed RPM and DEB packages on the openSUSE Build Service (OBS) for **15 targets**, one repository each:
 
-- **SUSE / openSUSE:** openSUSE Leap `15.6` (CO-RE), openSUSE Leap `15.3` (BCC), SLES `15 SP6`, SLES `15 SP7`, SLES `16.0`, SLES `16.1`.
-- **Red Hat family and derivatives:** Rocky Linux `9.9`, Oracle Linux `9.5` (UEK7), AlmaLinux `10.3`, Fedora `45`, Amazon Linux `2023`.
-- **Debian / Ubuntu (`packaging/obs/`):** Debian `13.8`, Ubuntu `24.04.3 LTS`.
+- **SUSE / openSUSE:** openSUSE Leap `15.3` (BCC), `15.5`, `15.6` (CO-RE) and `16.0`, openSUSE Tumbleweed, SLES `15 SP6`, `15 SP7`, `16.0` and `16.1`.
+- **Red Hat family and derivatives:** Rocky Linux `9` (also Oracle Linux `9`, UEK7), AlmaLinux `10`, Fedora `45`, Amazon Linux `2023`.
+- **Debian / Ubuntu (`packaging/obs/`):** Debian `13`, Ubuntu `24.04 LTS`.
 
-## Installation Channels (v2.0.1)
+The agent runs on lab machines with 13 of these distributions (openSUSE Leap `15.3` and `15.6`, SLES `15 SP6`, `15 SP7`, `16.0` and `16.1`, Debian `13`, Ubuntu `24.04`, Rocky Linux `9`, Oracle Linux `9`, AlmaLinux `10`, Fedora `45`, Amazon Linux `2023`), and the packages of every target were installed from the release repositories; the [Test Matrix](docs/en/test-matrix.md) records each test.
+
+## Installation Channels (v2.0.2)
 
 Sys-Inspector is distributed across five free channels:
 
 | Channel | Role | Command / Verification |
 | --- | --- | --- |
-| **OBS (RPM / DEB, GPG-signed)** | Server (SUSE/openSUSE) and Agent (13 Linux distros) | `zypper` / `dnf` / `apt-get`; verify installed RPM signature with `rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent` (Key ID `9f8d1ac9e2beeabc`) |
-| **OCI Containers (`ghcr.io` and `docker.io`)** | Server + PostgreSQL 16 and Agent (CO-RE) | `podman` (including *rootless* and `:Z` volume labels under SELinux) or `docker` with `ghcr.io/mariosergiosl/sys-inspector-server:2.0.1` / `docker.io/mariosergiosl/sys-inspector-server:2.0.1` |
-| **GitHub Releases** | Source tarball, `SHA256SUMS`, `SHA256SUMS.asc`, SBOM, PDFs | Verify integrity with `sha256sum -c SHA256SUMS` and `gpg --verify SHA256SUMS.asc SHA256SUMS` |
+| **OBS (RPM / DEB, GPG-signed)** | Server (SUSE/openSUSE) and Agent (15 OBS targets) | `zypper` / `dnf` / `apt-get`; verify installed RPM signature with `rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' sys-inspector-agent` (Key ID `9f8d1ac9e2beeabc`) |
+| **OCI Containers (`ghcr.io` and `docker.io`)** | Server + PostgreSQL 16 and Agent (CO-RE) | `podman` or `docker` with `ghcr.io/mariosergiosl/sys-inspector-{server,agent}:2.0.2` or `docker.io/mariosergiosl/sys-inspector-{server,agent}:2.0.2`, or a local build from `containers/` |
+| **GitHub Releases** | Source distribution, wheel, CycloneDX SBOM, PDF manuals, release signing key, `SHA256SUMS`, `SHA256SUMS.asc` | `gpg --verify SHA256SUMS.asc SHA256SUMS` (key fingerprint `2CB9 39E5 E354 EDE2 CF37 705D 8E6C 7A7E 7A51 75B8`) and `sha256sum -c SHA256SUMS` |
 | **PyPI** | CLI / Python 3.6 to 3.14 | `pip install sys-inspector` |
 | **Disposable Lab (Vagrant)** | 2 VMs (`si-server` + `si-agent`) | `cd examples/lab-vagrant && vagrant up` |
 
@@ -91,7 +93,7 @@ sudo sys-inspector init-agent --server https://<SERVER_IP>:8080
 sudo sys-inspector --mode daemon
 ```
 
-## Official Documentation Suite (v2.0.1)
+## Official Documentation Suite (v2.0.2)
 
 | Document | English | Português |
 | --- | --- | --- |
@@ -111,7 +113,7 @@ sudo sys-inspector --mode daemon
 
 ## Licensing, Governance and Commercial Support
 
-- **Open-source license:** `AGPL-3.0-only` for the `v2.0.1` core (`GPL-2.0-only OR AGPL-3.0-only` for kernel eBPF probe files).
+- **Open-source license:** `AGPL-3.0-only` for the `v2.0.2` core (`GPL-2.0-only OR AGPL-3.0-only` for kernel eBPF probe files).
 - **Governance:** Contributions require accepting `CLA.md`; trademark guidelines are in `TRADEMARK.md`; private vulnerability reports follow `SECURITY.md`.
-- **Open Core (upcoming releases):** Optional enterprise scale modules (multi-node HA, multi-tenancy, bidirectional connectors) follow an Open Core / commercial licensing model while keeping the `v2.0.1` core open under `AGPL-3.0-only`.
+- **Open Core (upcoming releases):** Optional enterprise scale modules (multi-node HA, multi-tenancy, bidirectional connectors) follow an Open Core / commercial licensing model while keeping the `v2.0.2` core open under `AGPL-3.0-only`.
 - **Official contact:** `sys-inspector@nordico.club` (support, commercial licensing and security disclosures).

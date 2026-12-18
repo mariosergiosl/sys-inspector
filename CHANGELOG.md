@@ -5,6 +5,66 @@ All notable changes to the **Sys-Inspector** project will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-17
+
+This version fixes the enrollment of agents with the server and agent
+containers, publishes the container images and the release files that the
+documentation of 2.0.0 and 2.0.1 announced, and aligns the documentation
+with what is published.
+
+### Added
+
+- **Container images.** The server and agent images are published on
+  GHCR (`ghcr.io/mariosergiosl/sys-inspector-server`,
+  `ghcr.io/mariosergiosl/sys-inspector-agent`) and Docker Hub
+  (`docker.io/mariosergiosl/sys-inspector-server`,
+  `docker.io/mariosergiosl/sys-inspector-agent`), tagged with the version
+  and `latest`, for `linux/amd64`. The guides show how to run the
+  published image and how to build it from the repository. Both
+  Containerfiles set their own OCI labels (title, description, vendor,
+  source, license); before, the images carried the labels of the
+  openSUSE base image.
+- **Release files.** The GitHub release carries the source distribution,
+  the wheel, the CycloneDX SBOM of the release tag, the manuals, the
+  public key that signs the release and `SHA256SUMS` with its detached GPG
+  signature `SHA256SUMS.asc` (key fingerprint
+  `2CB9 39E5 E354 EDE2 CF37 705D 8E6C 7A7E 7A51 75B8`).
+
+### Changed
+
+- **Installation targets.** The installation guide, the READMEs and the
+  site list the 15 OBS repositories of the release project: openSUSE Leap
+  15.5, 16.0 and Tumbleweed join the list, SLES 15 SP7 uses `15.7` and
+  Oracle Linux 9 uses `RockyLinux_9`. The test matrix records the
+  installation of the packages from the release repositories.
+- **Agent container.** The guides describe the capabilities that
+  `run-agent.sh` applies (`BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`,
+  `SYS_RESOURCE`, `DAC_READ_SEARCH`), instead of a shorter list, and the
+  agent container README no longer says that the container runs
+  privileged by default.
+- **Manuals.** Version references moved to 2.0.2.
+
+### Fixed
+
+- **Agent enrollment with the server container.** The server container
+  had no way to write the entry bundle of the agents: `init-server`
+  refused to run as the container user and, run as root, left
+  `config.yaml` unreadable by the server after a restart. The container
+  entrypoint now writes the bundle (`--bundle-out`, `--server-name`,
+  `--server-port`, `--ca`), and refuses a server name that is not in the
+  certificate. `SI_TLS_SAN`, set on the first start, adds host names and
+  IPs to the certificate; before, it carried only the container names
+  and addresses.
+- **Agent container provisioning.** The agent container wrote the analyst
+  public key to `/etc/sys-inspector`, which in the container is the host
+  `/etc` mounted read-only, and provisioning failed on every start; the
+  key now goes to `/config`.
+- **Dated copies of configuration files.** Two writes of the same file in
+  the same second gave the second dated copy the same name, and the write
+  failed (`FileExistsError`); the agent container restarted twice on its
+  first start. The second copy now gets a `-1` suffix. On Windows the copy
+  was also written with CRLF line endings.
+
 ## [2.0.1] - 2026-12-17
 
 ### Fixed

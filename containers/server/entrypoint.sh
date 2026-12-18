@@ -2,11 +2,15 @@
 #=======================================================================
 # FILE:         entrypoint.sh
 # USAGE:        entrypoint.sh [--help] [--version]
+#               entrypoint.sh --bundle-out FILE --server-name NAME
+#                             [--server-port PORT] [--ca FILE]
 # DESCRIPTION:  Container entrypoint of the sys-inspector server role. On the
 #               first start writes /etc/sys-inspector/config.yaml from the
 #               template, with a random ingestion token and a random
 #               dashboard password (panel auth on), then starts the server
-#               in the foreground.
+#               in the foreground. With --bundle-out (run through podman exec
+#               in the running container) it writes the entry bundle of the
+#               agents from the existing configuration and exits.
 # OPTIONS:      see function 'usage' below
 # REQUIREMENTS: python3 with cryptography, PyYAML, Werkzeug and psycopg2
 #               (installed in the image)
@@ -16,7 +20,7 @@
 #               start, so a database or key created on a later start is not
 #               readable by other users either.
 # AUTHOR:       Mario Luz
-# VERSION:      1.3
+# VERSION:      1.4
 # CREATED:      2026-11-23
 # REVISION:     2026-11-24 1.1: panel auth on by default (random password in
 #               dashboard-password), umask 077 on every start (AUD-066)
@@ -26,11 +30,17 @@
 #               2026-11-25 1.3: pgpass with the fields of the address and the
 #               format escapes, address checked before use, warning when the
 #               volume keeps an earlier storage (AUD-088, AUD-089)
+#               2026-12-17 1.4: --bundle-out writes the entry bundle of the
+#               agents as the server user, without rewriting the
+#               configuration (init-server needs root and rewrote
+#               config.yaml as root 0640, which the server can no longer
+#               read); SI_TLS_SAN puts the names and addresses of the host
+#               in the certificate on the first start
 #=======================================================================
 
 set -e
 
-SCRIPT_VERSION="1.3"
+SCRIPT_VERSION="1.4"
 CONFIG_DIR="/etc/sys-inspector"
 CONFIG_FILE="${CONFIG_DIR}/config.yaml"
 PASSWORD_FILE="${CONFIG_DIR}/dashboard-password"
@@ -39,6 +49,9 @@ PASSWORD_FILE="${CONFIG_DIR}/dashboard-password"
 PG_DSN="${SI_POSTGRESQL_DSN:-}"
 PG_PASSWORD_FILE="${SI_POSTGRESQL_PASSWORD_FILE:-}"
 PGPASS_FILE="/var/lib/sys-inspector/pgpass"
+# Names and addresses (comma separated) the agents use to reach this server,
+# added to the self-signed certificate on the first start (server.tls_san).
+TLS_SAN="${SI_TLS_SAN:-}"
 TEMPLATE="/opt/sys-inspector/containers/server/config.yaml.template"
 APP_DIR="/opt/sys-inspector"
 
@@ -50,11 +63,18 @@ umask 077
 #=======================================================================
 usage() {
     echo "Usage: $(basename "$0") [--help] [--version]"
+    echo "       $(basename "$0") --bundle-out FILE --server-name NAME [--server-port PORT] [--ca FILE]"
     echo "Starts the sys-inspector server. Without ${CONFIG_FILE}, writes it"
     echo "from the template with a random ingestion token (server.auth_token)"
     echo "and a random dashboard password (user admin, in ${PASSWORD_FILE})."
     echo "With SI_POSTGRESQL_DSN set, the first start writes storage.type"
     echo "postgresql; the password is read from SI_POSTGRESQL_PASSWORD_FILE."
+    echo "SI_TLS_SAN (comma separated) adds names and addresses of the host to"
+    echo "the self-signed certificate written on the first start."
+    echo "--bundle-out writes the entry bundle of the agents (server certificate"
+    echo "or --ca, analyst public key, token, NAME and PORT, default 8443) and"
+    echo "exits; NAME must be in the certificate. Run it with podman exec in the"
+    echo "running container and copy the file out with podman cp."
 }
 
 #=== FUNCTION ==========================================================
@@ -126,13 +146,20 @@ PGPASSEOF
 #               password, readable only by the server user.
 #=======================================================================
 write_config() {
-    python3 - "${TEMPLATE}" "${CONFIG_FILE}" "${PASSWORD_FILE}" "${PG_DSN}" "${PGPASS_FILE}" <<'PYEOF'
+    python3 - "${TEMPLATE}" "${CONFIG_FILE}" "${PASSWORD_FILE}" "${PG_DSN}" "${PGPASS_FILE}" "${TLS_SAN}" <<'PYEOF'
+import json
 import secrets
 import sys
 from werkzeug.security import generate_password_hash
 
-# The two PostgreSQL arguments are optional: empty keeps SQLite.
-template, config_file, password_file, pg_dsn, pgpass = (sys.argv[1:] + ["", ""])[:5]
+# The PostgreSQL arguments and the certificate names are optional: empty keeps
+# SQLite and the certificate with the container names only.
+template, config_file, password_file, pg_dsn, pgpass, tls_san = (sys.argv[1:] + ["", "", ""])[:6]
+names = [n.strip() for n in tls_san.split(",") if n.strip()]
+for name in names:
+    if any(c in name for c in ('"', "\\", "\n", "\r", " ")):
+        print("--- SI_TLS_SAN refused: quote, backslash, space or line break in %r ---" % name)
+        sys.exit(1)
 token = secrets.token_hex(32)
 password = secrets.token_urlsafe(18)
 digest = generate_password_hash(password, method="pbkdf2:sha256")
@@ -147,6 +174,8 @@ if pg_dsn:
                         '  type: "postgresql"\n'
                         '  postgresql_dsn: "%s%spassfile=%s"\n'
                         % (pg_dsn, sep, pgpass), 1)
+if names:
+    text = text.replace("  tls_san: []\n", "  tls_san: %s\n" % json.dumps(names), 1)
 with open(config_file, "w") as dst:
     dst.write(text)
 with open(password_file, "w") as dst:
@@ -156,9 +185,98 @@ PYEOF
     echo "--- Dashboard user admin; password in ${PASSWORD_FILE} ---"
 }
 
+#=== FUNCTION ==========================================================
+# NAME:         write_bundle
+# DESCRIPTION:  Writes the entry bundle of the agents from the existing
+#               configuration, as the user running this script, and exits.
+#               Nothing in the configuration is written. Refuses a server
+#               name that the certificate does not carry, because the agents
+#               check it and would refuse the connection.
+# PARAMETER 1:  the options after --bundle-out (see usage)
+#=======================================================================
+write_bundle() {
+    local out="" name="" port="8443" ca=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --bundle-out) out="${2:-}"; shift 2 ;;
+            --server-name) name="${2:-}"; shift 2 ;;
+            --server-port) port="${2:-}"; shift 2 ;;
+            --ca) ca="${2:-}"; shift 2 ;;
+            *) echo "--- Unknown option: $1 ---"; usage; exit 2 ;;
+        esac
+    done
+    if [ -z "${out}" ] || [ -z "${name}" ]; then
+        echo "--- --bundle-out and --server-name are required ---"
+        usage
+        exit 2
+    fi
+    if [ ! -r "${CONFIG_FILE}" ]; then
+        echo "--- ${CONFIG_FILE} not found: start the server once before writing the bundle ---"
+        exit 1
+    fi
+    python3 - "${APP_DIR}" "${CONFIG_FILE}" "${out}" "${name}" "${port}" "${ca}" <<'BUNDLEEOF'
+import argparse
+import ipaddress
+import os
+import sys
+
+app_dir, config_file, out, name, port, ca = sys.argv[1:7]
+sys.path.insert(0, app_dir)
+import yaml  # noqa: E402
+from cryptography import x509  # noqa: E402
+from cryptography.hazmat.backends import default_backend  # noqa: E402
+from src.core import provisionamento as prov  # noqa: E402
+
+
+def fail(reason, code=1):
+    print("--- Bundle not written: %s ---" % reason)
+    sys.exit(code)
+
+
+try:
+    port = int(port)
+except ValueError:
+    fail("--server-port must be a number", 2)
+with open(config_file) as src:
+    config = yaml.safe_load(src) or {}
+server = config.get("server") or {}
+security = config.get("security") or {}
+token = str(server.get("auth_token") or "").strip()
+cert = server.get("ssl_cert") or "/etc/sys-inspector/server_cert.pem"
+public = security.get("public_key_path") or "/etc/sys-inspector/public_key.pem"
+if not token or token in ("CHANGE_ME", "__AUTH_TOKEN__"):
+    fail("server.auth_token is not set in %s" % config_file)
+for path in (cert, public) + ((ca,) if ca else ()):
+    if not os.path.isfile(path):
+        fail("%s not found (start the server once to create it)" % path)
+with open(cert, "rb") as src:
+    certificate = x509.load_pem_x509_certificate(src.read(), default_backend())
+try:
+    san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    dns = [n.lower() for n in san.get_values_for_type(x509.DNSName)]
+    ips = [str(i) for i in san.get_values_for_type(x509.IPAddress)]
+except x509.ExtensionNotFound:
+    dns, ips = [], []
+try:
+    covered = str(ipaddress.ip_address(name)) in ips
+except ValueError:
+    covered = name.lower() in dns
+if not ca and not covered:
+    fail("%s is not in the server certificate (%s); set SI_TLS_SAN before the first start, "
+         "or remove server_cert.pem and server_key.pem from the configuration volume, add the "
+         "name to server.tls_san in %s and restart the container"
+         % (name, ", ".join(dns + ips), config_file))
+args = argparse.Namespace(server_name=name, server_port=port)
+prov.exportar_pacote_do_agente(out, public, cert, token, args, ca=ca or None)
+print("--- Entry bundle of the agents in %s (0600; carries the token) ---" % out)
+print("--- Server for the agents: %s:%d ---" % (name, port))
+BUNDLEEOF
+}
+
 case "${1:-}" in
     --help) usage; exit 0 ;;
     --version) echo "${SCRIPT_VERSION}"; exit 0 ;;
+    --bundle-out|--server-name|--server-port|--ca) write_bundle "$@"; exit 0 ;;
 esac
 
 echo "--- Checking configuration ---"

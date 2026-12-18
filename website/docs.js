@@ -109,8 +109,8 @@
       id: "test-matrix",
       en: "en/test-matrix.md",
       pt: "pt-BR/matriz-de-testes.md",
-      title_en: "12. Test Matrix (13 Distros)",
-      title_pt: "12. Matriz de Testes (13 Distros)",
+      title_en: "12. Test Matrix",
+      title_pt: "12. Matriz de Testes",
       pdf: false
     },
     {
@@ -138,7 +138,7 @@
     "nav.install": "Instala\u00e7\u00e3o",
     "nav.docs": "Manuais",
     "nav.commercial": "Comercial",
-    "doc.manuals": "Manuais Oficiais (v2.0.1)",
+    "doc.manuals": "Manuais Oficiais (v2.0.2)",
     "doc.onpage": "Nesta p\u00e1gina",
     "doc.pdf": "Baixar PDF \u2197",
     "doc.source": "Fonte no GitHub \u2197",

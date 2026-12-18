@@ -14,6 +14,8 @@ medido. Combinação que não aparece aqui, ou aparece como "não testado", não
 | openSUSE Leap 15.3 | 5.3.18 | x86_64 | BCC | 2026-12-01 | aprovado | sem BTF: o agente cai no BCC e registra o motivo; as 7 sondas novas anexadas |
 | openSUSE Leap 15.3 | 5.3.18 | x86_64 | CO-RE | 2026-11-30 | não suportado | kernel sem `/sys/kernel/btf/vmlinux` e sem libbpf |
 | SLES 16.0 | 6.12.0-160000.36 | x86_64 | CO-RE (libbpf 1.6.1) | 2026-11-30 | aprovado | objeto compilado no 6.4, sem recompilar: 44 de 44 sondas, 0 falhas, 0 perdidos, carga em 1,1 a 1,5 s |
+| SLES 16.1 | não registrado | x86_64 | CO-RE | 2026-12-14 | aprovado | pacote do agente do projeto de teste do OBS (alvo `SLES_16.1`) instalado; capturas entregues ao servidor |
+| SLES 15 SP7 | não registrado | x86_64 | CO-RE | 2026-12-15 | aprovado | pacote do agente do projeto de teste do OBS (alvo `15.7`) instalado; capturas entregues ao servidor |
 | SLES 15.6 | não registrado | x86_64 | conformidade (OpenSCAP) | 2026-12-01 | aprovado | `oscap` com o perfil STIG: 167 regras violadas em 28 s; formato do ARF |
 | Debian 13 (trixie) | 6.12.118+deb13-amd64 | x86_64 | CO-RE (libbpf 1.5.0) | 2026-12-02 | aprovado | objeto compilado no 6.4, sem recompilar; 3 processos curtos disparados na captura vistos com os argumentos; 0 perdidos; 333 pacotes pelo `dpkg`; captura entregue ao servidor |
 | Ubuntu 24.04.3 | 6.8.0-151-generic | x86_64 | CO-RE (libbpf 1.3.0) | 2026-12-02 | aprovado | objeto compilado no 6.4, sem recompilar; 3 processos curtos disparados na captura vistos com os argumentos; 0 perdidos; 695 pacotes pelo `dpkg`; captura entregue ao servidor |
@@ -24,9 +26,9 @@ medido. Combinação que não aparece aqui, ou aparece como "não testado", não
 | AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3 | x86_64 | CO-RE (libbpf 1.7.0) | 2026-12-02 | aprovado | objeto compilado no 6.4, sem recompilar; 3 processos curtos disparados na captura vistos com os argumentos; 0 perdidos; 315 pacotes pelo `rpm`; captura entregue ao servidor |
 | qualquer | | aarch64, s390x, ppc64le | | | não testado | |
 
-Nas 7 distribuições acima o agente rodou como root a partir do shell, não como serviço do systemd (quando essas execuções foram feitas, ainda não havia pacote para elas); nenhum bloqueio do SELinux foi registrado nas quatro em modo enforcing. A conferência de integridade pelo `dpkg --verify` foi provada no Debian 13 e no Ubuntu 24.04, alterando um arquivo de pacote e restaurando. O certificado por agente (registro, entrega só com o certificado, revogação) foi provado a partir do Debian 13 contra o servidor no openSUSE Leap 15.6.
+Nas 7 distribuições medidas em 2026-12-02 o agente rodou como root a partir do shell, não como serviço do systemd (quando essas execuções foram feitas, ainda não havia pacote para elas); nenhum bloqueio do SELinux foi registrado nas quatro em modo enforcing. A conferência de integridade pelo `dpkg --verify` foi provada no Debian 13 e no Ubuntu 24.04, alterando um arquivo de pacote e restaurando. O certificado por agente (registro, entrega só com o certificado, revogação) foi provado a partir do Debian 13 contra o servidor no openSUSE Leap 15.6.
 
-O agente no contêiner (`containers/agent/`) usa só o motor CO-RE. Em 2026-12-02 a imagem foi construída com o Podman 4.9.5 no openSUSE Leap 15.6 (353 MB) e rodou contra o próprio host, com capacidades em vez de `--privileged`: motor CO-RE, 0 perdidos, `systemd` do host como PID 1, 2278 pacotes lidos do banco `rpm` do host e captura entregue ao servidor.
+O agente no contêiner (`containers/agent/`) usa só o motor CO-RE. Em 2026-12-02 a imagem foi construída com o Podman 4.9.5 no openSUSE Leap 15.6 (353 MB) e rodou contra o próprio host, com capacidades em vez de `--privileged`: motor CO-RE, 0 perdidos, `systemd` do host como PID 1, 2278 pacotes lidos do banco `rpm` do host e captura entregue ao servidor. Em 2026-12-17 a imagem 2.0.2 foi cadastrada com o pacote de entrada do contêiner do servidor (ver seção 2): provisionamento na primeira subida, sem reinício, capturas entregues.
 
 ## 2. Servidor
 
@@ -34,6 +36,7 @@ O agente no contêiner (`containers/agent/`) usa só o motor CO-RE. Em 2026-12-0
 | --- | --- | --- | --- | --- |
 | openSUSE Leap 15.6 | SQLite | 2026-12-01 | aprovado | suíte completa e laboratório com dois agentes |
 | openSUSE Leap 15.6 (contêiner) | PostgreSQL 16.16 (imagem do openSUSE) | 2026-11-30 | aprovado | seis tabelas criadas no PostgreSQL, painel 401 sem login, API 401 sem token e 200 com token |
+| openSUSE Leap 15.6 (contêiner) | PostgreSQL 16 (imagem do openSUSE) | 2026-12-17 | aprovado | imagem 2.0.2: certificado com os nomes do `SI_TLS_SAN`, pacote de entrada gerado com `--bundle-out`, contêiner do agente cadastrado com ele, capturas entregues antes e depois de reiniciar o servidor |
 
 O servidor roda em SLE e openSUSE (decisão de 2026-11-30); outras distribuições do servidor não são alvo.
 
@@ -43,3 +46,26 @@ O servidor roda em SLE e openSUSE (decisão de 2026-11-30); outras distribuiçõ
 | --- | --- | --- | --- |
 | OVAL da SUSE (Leap 15.3, Leap 15.6, SLE 15 SP6) | gzip, `rpminfo` | 2026-11-26 | aprovado |
 | OVAL da Red Hat, da Oracle, do Debian e do Ubuntu | bzip2, `rpminfo` e `dpkginfo` | | não testado com o arquivo publicado; leitura coberta por testes com recortes no mesmo formato |
+
+## 4. Pacotes do projeto de publicação do OBS
+
+Cada repositório foi instalado num contêiner da distribuição com os comandos do manual de instalação (agente e servidor nos repositórios do zypper, agente nos demais), seguidos de `sys-inspector --version`. A assinatura dos RPM foi conferida contra a chave do projeto (`Key ID 9f8d1ac9e2beeabc`); no Debian e no Ubuntu o apt conferiu a assinatura do repositório. Pacotes 2.0.1; os casos aarch64 rodaram por emulação num host x86_64. Isto mede só a instalação: contêiner não carrega eBPF.
+
+| Repositório | Distribuição | Arquitetura | Data | Resultado |
+| --- | --- | --- | --- | --- |
+| `15.3` | openSUSE Leap 15.3 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `15.5` | openSUSE Leap 15.5 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `15.6` | openSUSE Leap 15.6 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `15.7` | SLES 15 SP7 (BCI 15.7) | x86_64, aarch64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `16.0` | openSUSE Leap 16.0 | x86_64, aarch64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `openSUSE_Tumbleweed` | openSUSE Tumbleweed | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `SLE_15_SP6` | SLES 15 SP6 (BCI 15.6) | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `SLES_16.0` | SLES 16.0 (BCI 16.0) | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `SLES_16.1` | SLES 16.1 (BCI 16.1) | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `Debian_13` | Debian 13 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `xUbuntu_24.04` | Ubuntu 24.04 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `RockyLinux_9` | Rocky Linux 9 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `RockyLinux_9` | Oracle Linux 9 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `AlmaLinux_10` | AlmaLinux 10 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `Fedora_45` | Fedora 45 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |
+| `AmazonLinux_2023` | Amazon Linux 2023 | x86_64 | 2026-12-17 | instalado, `sys-inspector 2.0.1` |

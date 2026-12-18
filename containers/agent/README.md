@@ -3,14 +3,28 @@
 Language / Idioma: English | [Português](README.pt-BR.md)
 
 Container image of the agent role. The agent inspects the **host**, not the
-container: it runs privileged, in the host PID and network namespaces, and reads
-the host files mounted read-only on the same paths.
+container: it runs in the host PID and network namespaces, with the capabilities
+`BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `SYS_RESOURCE` and `DAC_READ_SEARCH`
+(or `--privileged` with `run-agent.sh -P`), and reads the host files mounted
+read-only on the same paths.
 
 The image carries only the CO-RE probe engine (libbpf and the compiled object).
 The BCC engine compiles against the headers of the running kernel, which a
 portable image does not have; on a host without BTF (no
 `/sys/kernel/btf/vmlinux`) or with a kernel older than 5.8, install the agent
 package on the host.
+
+## Published image
+
+- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2` (also `latest`)
+- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-agent:2.0.2` (also `latest`)
+
+Built from this `Containerfile`, for `linux/amd64`. `run-agent.sh -i <image>` runs it
+instead of a local build:
+
+```bash
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2 -b /root/agent-bundle.tar.gz
+```
 
 ## Build
 
@@ -31,6 +45,9 @@ On the server, write the entry bundle of the agents:
 ```bash
 sys-inspector init-server --bundle-out /root/agent-bundle.tar.gz --server-name <server-name>
 ```
+
+With the server container, the bundle is written inside it and copied out with
+`podman cp`: see "Enrolling Agents" in [containers/server/README.md](../server/README.md).
 
 On the host to inspect, with the bundle copied:
 

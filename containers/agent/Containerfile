@@ -7,8 +7,9 @@
 #              CO-RE engine only: the BCC engine compiles against the headers
 #              of the running kernel, which a portable image cannot carry.
 #
-#              The agent inspects the HOST, not the container: it runs
-#              privileged, with the host PID and network namespaces, and sees
+#              The agent inspects the HOST, not the container: it runs with
+#              the capabilities that run-agent.sh adds (or privileged, with
+#              run-agent.sh -P), with the host PID and network namespaces, and sees
 #              the host files read-only on the same paths (see README.md and
 #              run-agent.sh). Its own state lives in two volumes: /config
 #              (configuration, keys, token) and /var/lib/sys-inspector (local
@@ -69,5 +70,17 @@ VOLUME ["/config", "/var/lib/sys-inspector"]
 # Declares to the agent that it runs inside a container (UX-032), shown as a
 # badge on the server's Hosts screen.
 ENV SI_EM_CONTEINER=1
+
+# Labels of this image. Without them the image keeps the title, description,
+# vendor and URL of the openSUSE base image. Version, revision and creation
+# date go in at build time (--label), as in the publication procedure.
+LABEL org.opencontainers.image.title="Sys-Inspector agent" \
+      org.opencontainers.image.description="Sys-Inspector agent role with the CO-RE eBPF engine; inspects the host it runs on." \
+      org.opencontainers.image.vendor="Sys-Inspector Project" \
+      org.opencontainers.image.authors="Mario Luz" \
+      org.opencontainers.image.url="https://mariosergiosl.github.io/sys-inspector/" \
+      org.opencontainers.image.source="https://github.com/mariosergiosl/sys-inspector" \
+      org.opencontainers.image.documentation="https://github.com/mariosergiosl/sys-inspector/tree/main/containers/agent" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 
 ENTRYPOINT ["/usr/local/bin/sys-inspector-agent-entrypoint"]

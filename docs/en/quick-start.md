@@ -1,6 +1,6 @@
 # Quick Start Guide
 
-> Condensed step-by-step guide to test Sys-Inspector `v2.0.0` in minutes on Linux, choosing between a standalone single-cycle capture without a server (`--once`), a direct server + agent setup (`init-server`/`init-agent`), or a containerized stack with PostgreSQL 16.
+> Condensed step-by-step guide to test Sys-Inspector `v2.0.2` in minutes on Linux, choosing between a standalone single-cycle capture without a server (`--once`), a direct server + agent setup (`init-server`/`init-agent`), or a containerized stack with PostgreSQL 16.
 
 **Language / Idioma:** English | [Português](../pt-BR/inicio-rapido.md)
 
@@ -8,16 +8,17 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Document version | `2.0` |
-| Date | 2026-12-08 |
-| Status | Under review (`v2.0.0`) |
+| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Document version | `2.1` |
+| Date | 2026-12-17 |
+| Status | Under review (`v2.0.2`) |
 
 ## Revision History
 
 | Version | Date | Author | Changes |
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Initial Quick Start Guide for `v2.0.0` (`a887d8a`), covering single-cycle execution (`--once`), `init-server`/`init-agent` provisioning, container deployment with PostgreSQL 16, and initial dashboard verification. |
+| 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 
 ## Related Documents
 
@@ -25,7 +26,7 @@ The table below guides further reading after the first successful test.
 
 | Document | When to consult |
 | --- | --- |
-| [Installation, Configuration, and Operations Guide](installation-configuration-guide.md) | Full deployment across the 13 v2.0.0 distributions, mTLS, OIDC, RFC 3161 TSA, backup, and cold archiving. |
+| [Installation, Configuration, and Operations Guide](installation-configuration-guide.md) | Full deployment on the 15 OBS targets, mTLS, OIDC, RFC 3161 TSA, backup, and cold archiving. |
 | [Infrastructure, Requirements, Networking, Directories, and Sizing Guide](infrastructure-requirements-and-sizing.md) | Firewall ports, official external URLs, packages per role, custom file delivery rule, and disk sizing. |
 | [Analyst and Web Interface Manual](report-interface.md) | Reading the dashboard, process tree, timeline, custody views, and reports. |
 | [Reporting Engine Catalog and Architecture](reporting-engine.md) | Using all 28 reports in `/relatorios` and via `--report`. |
@@ -59,7 +60,7 @@ sudo sys-inspector --mode daemon --once
 
 ## 3. Path B: Server and Agent with `init-server` and `init-agent` (5 Minutes)
 
-To start the HTTPS dashboard and connect the first monitored host using the built-in `v2.0.0` assistants:
+To start the HTTPS dashboard and connect the first monitored host using the built-in `v2.0.2` assistants:
 
 1. **Initialize the central server** (on openSUSE Leap `15.6` or SLES `15`/`16`):
 

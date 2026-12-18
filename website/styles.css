@@ -1065,7 +1065,7 @@ button:focus-visible {
 }
 
 /* ----------------------------------------------------------------------------
- * Section 04: Distributions (13 Linux distros, 3-column grid)
+ * Section 04: Distributions (15 OBS targets, 3-column grid)
  * ---------------------------------------------------------------------------- */
 .distro-grid {
   display: grid;

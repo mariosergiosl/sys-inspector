@@ -28,6 +28,8 @@
 #              head -c 24 /dev/urandom | base64 | tr -d '/+=' > segredo/pg_password.txt
 #              chmod 0644 segredo/pg_password.txt
 #              docker compose up -d --build   (or: podman-compose up -d --build)
+#              SI_TLS_SAN (names and addresses of the host for the agents)
+#              goes in the environment of that command on the first start.
 #
 #              Without this file the server image keeps SQLite, as before.
 #
@@ -67,6 +69,10 @@ services:
       # (0600) from the secret and appends passfile= to the address.
       SI_POSTGRESQL_DSN: postgresql://sysinspector@postgres:5432/sysinspector
       SI_POSTGRESQL_PASSWORD_FILE: /run/secrets/pg_password
+      # Names and addresses of this host that the agents use (comma
+      # separated), added to the certificate on the first start:
+      # SI_TLS_SAN=si.example.org,192.0.2.10 podman compose up -d
+      SI_TLS_SAN: "${SI_TLS_SAN:-}"
     secrets:
       - pg_password
     ports:

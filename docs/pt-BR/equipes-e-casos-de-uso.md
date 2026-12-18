@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.0` |
-| Data | 2026-12-08 |
-| Status | Em revisão (`v2.0.0`) |
+| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Versão do documento | `2.1` |
+| Data | 2026-12-17 |
+| Status | Em revisão (`v2.0.2`) |
 
 ## Controle de versões
 
@@ -19,6 +19,7 @@
 | --- | --- | --- | --- |
 | 1.0 | 2026-12-03 | Mario Luz | Criação do guia por equipes de segurança, operações e governança sincronizado ao commit `648f7fc`, com matriz comparativa por papel, oito seções dedicadas, fluxo interequipes, segregação RBAC e 2 diagramas vetoriais em `pt-BR`. |
 | 2.0 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): incorporação dos **8 módulos de detecção** (`2026.12.2`, novos `bit_setid.py` e `utilitario_renomeado.py`), catálogo de **28 relatórios** (`src/reports/`, `--report` e `--report-index`), assinatura verificada no servidor (`chaves_agentes.py`) + carimbo RFC 3161 opcional (`carimbo_tempo.py`), GDPR em `controls.py`, API pública `/api/pub/v1/`, Syslog CEF, STIX 2.1, OCSF 1.1, CASE/UCO (`DigitalSignatureInfoFacet`) e Prometheus `/metrics`. |
+| 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 
@@ -58,7 +59,7 @@ O Sys-Inspector foi construído a partir dessa lacuna: combina telemetria de ker
 
 ![Ecossistema de Equipes de Segurança Atendidas pelo Sys-Inspector](../assets/diagrams/pt-BR/22_vis_ecossistema_equipes_seguranca.svg)
 
-*Figura 1: Conexão entre os quatro núcleos técnicos do Sys-Inspector (`v2.0.0`, versão `2.0.0`) e as oito equipes de segurança, operações e governança atendidas.*
+*Figura 1: Conexão entre os quatro núcleos técnicos do Sys-Inspector (`v2.0.2`, versão `2.0.2`) e as oito equipes de segurança, operações e governança atendidas.*
 
 A tabela abaixo consolida a relação entre cada equipe, o perfil RBAC recomendado no servidor (`src/core/autenticacao.py`), os módulos e comandos mais utilizados, as normas de referência e o limite principal de cobertura.
 

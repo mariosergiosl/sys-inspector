@@ -3,13 +3,27 @@
 Language / Idioma: [English](README.md) | Português
 
 Imagem de contêiner do papel de agente. O agente inspeciona o **host**, não o
-contêiner: roda privilegiado, nos espaços de PID e de rede do host, e lê os
-arquivos do host montados só para leitura nos mesmos caminhos.
+contêiner: roda nos espaços de PID e de rede do host, com as capacidades `BPF`,
+`PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `SYS_RESOURCE` e `DAC_READ_SEARCH` (ou com
+`--privileged`, pelo `run-agent.sh -P`), e lê os arquivos do host montados só
+para leitura nos mesmos caminhos.
 
 A imagem traz só o motor CO-RE das sondas (libbpf e o objeto compilado). O motor
 BCC compila contra os cabeçalhos do kernel em uso, que uma imagem portável não
 tem; em host sem BTF (kernel sem `/sys/kernel/btf/vmlinux`) ou com kernel anterior
 ao 5.8, instale o pacote do agente no host.
+
+## Imagem publicada
+
+- **GHCR:** `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2` (também `latest`)
+- **Docker Hub:** `docker.io/mariosergiosl/sys-inspector-agent:2.0.2` (também `latest`)
+
+Construída a partir deste `Containerfile`, para `linux/amd64`. O `run-agent.sh -i <imagem>`
+a executa no lugar de uma construção local:
+
+```bash
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2 -b /root/agent-bundle.tar.gz
+```
 
 ## Construir
 
@@ -30,6 +44,9 @@ No servidor, gere o pacote de entrada dos agentes:
 ```bash
 sys-inspector init-server --bundle-out /root/agent-bundle.tar.gz --server-name <nome-do-servidor>
 ```
+
+Com o contêiner do servidor, o pacote é gerado dentro dele e copiado com
+`podman cp`: ver "Cadastro de agentes" em [containers/server/README.pt-BR.md](../server/README.pt-BR.md).
 
 No host a inspecionar, com o pacote copiado:
 

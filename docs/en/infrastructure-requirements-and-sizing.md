@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Document version | `2.2` |
-| Date | 2026-12-15 |
-| Status | Under review (`v2.0.0`) |
+| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Document version | `2.3` |
+| Date | 2026-12-17 |
+| Status | Under review (`v2.0.2`) |
 
 ## Version history
 
@@ -22,6 +22,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Sync for `v2.0.0` (`a887d8a`): full matrix of the **13 target distributions** from v2.0.0 (including openSUSE Leap `15.3` with BCC, SLES `15 SP7`, and SLES `16.0`), multi-distro `.spec` (RPM) and `packaging/obs` (`.deb`) packaging with GPG signing on OBS, optional outbound HTTPS/443 for RFC 3161 TSA (`custody.tsa`) with `0600` tokens, and agent signing public key registry (`agent_signing_keys`, PEM up to `16 KiB`). |
 | 2.1 | 2026-12-12 | Mario Luz | Section 6.3 with the consumption measured in the lab per agent and on the server, and per-day estimates; `escalation` retention type; server dependencies (`python3-Werkzeug`). |
 | 2.2 | 2026-12-15 | Mario Luz | Distribution matrix: `chaos_maker.sh` ships in the `agent` package; the former `scenarios` package no longer exists. SLES `16.0` and `16.1`: OBS packages installed and measured. SLES `15 SP7`: own `15.7` repository. |
+| 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 
 ## Related documents
 
@@ -110,7 +111,7 @@ The table below lists all official domains and URLs defined in `src/core/vulndb.
 | **NIST OLIR (CSF 2.0 Reference Tool)** | `--controles-baixar` | `csrc.nist.gov` | `https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all` |
 | **MITRE D3FEND API** | `--controles-baixar` | `d3fend.mitre.org` | `https://d3fend.mitre.org/api/offensive-technique/attack/{tecnica}.json` |
 
-> **Note on OVAL coverage in v2.0.0:** Red Hat OVAL v2 covers RHEL 5 to 9 (and rebuilds such as Rocky 9). **AlmaLinux 10** (RHEL 10 has no Red Hat OVAL v2 feed), **Fedora 45**, and **Amazon Linux 2023** display *"no OVAL source mapped"* on the vulnerabilities tab (captures, eBPF, detections, custody, and SBOM work normally).
+> **Note on OVAL coverage in v2.0.2:** Red Hat OVAL v2 covers RHEL 5 to 9 (and rebuilds such as Rocky 9). **AlmaLinux 10** (RHEL 10 has no Red Hat OVAL v2 feed), **Fedora 45**, and **Amazon Linux 2023** display *"no OVAL source mapped"* on the vulnerabilities tab (captures, eBPF, detections, custody, and SBOM work normally).
 
 ### 100% offline operation (air-gapped)
 
@@ -284,23 +285,23 @@ In heterogeneous environments above 20 hosts, the central server (**openSUSE / S
 
 *Figure 4: Corporate multi-distribution topology with native or containerized CO-RE agents, dedicated mTLS port, PostgreSQL 16, OIDC, Prometheus `/metrics`, SIEM Syslog CEF, and cold storage (`--archive-cold`).*
 
-The table below summarizes the **13 target Linux distributions** from v2.0.0 (multi-distro `sys-inspector.spec` for RPM and `packaging/obs/` for `.deb`, GPG-signed on openSUSE Build Service), highlighting supported roles, default eBPF engine, default LSM, and server OVAL feed.
+The table below summarizes **13 target Linux distributions of the agent** (what was tested on each is in the [Test Matrix](test-matrix.md); multi-distro `sys-inspector.spec` for RPM and `packaging/obs/` for `.deb`, GPG-signed on openSUSE Build Service), highlighting supported roles, default eBPF engine, default LSM, and server OVAL feed. The release project publishes 15 repositories: besides these distributions, openSUSE Leap `15.5` and `16.0` and openSUSE Tumbleweed have their own repository, with packages installed in containers; the repository of each target is in the [Installation, Configuration, and Operations Guide](installation-configuration-guide.md), section 2.
 
 | # | Linux distribution | Version | Packages published on OBS | Default eBPF engine | Default LSM | Server OVAL feed (`vulndb.py`) |
 | :---: | --- | --- | --- | :---: | :---: | --- |
-| 1 | **openSUSE Leap** | `15.6` | `base`, `agent`, `server` (RPM) + OCI Container | CO-RE (BCC fallback) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
-| 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server` (RPM) | BCC (`python3-bcc`, kernel without BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
-| 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server` (RPM) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
+| 1 | **openSUSE Leap** | `15.6` | `base`, `agent`, `server` (RPM, `15.6` repo) + OCI Container | CO-RE (BCC fallback) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
+| 2 | **openSUSE Leap** | `15.3` | `base`, `agent`, `server` (RPM, `15.3` repo) | BCC (`python3-bcc`, kernel without BTF) | AppArmor | openSUSE OVAL (`ftp.suse.com`) |
+| 3 | **SUSE Linux Enterprise Server** | `15 SP6` | `base`, `agent`, `server` (RPM, `SLE_15_SP6` repo) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
 | 4 | **SUSE Linux Enterprise Server** | `15 SP7` | `base`, `agent`, `server` (RPM, `15.7` repo) | CO-RE (BCC fallback) | AppArmor | SUSE OVAL (`ftp.suse.com`) |
 | 5 | **SUSE Linux Enterprise Server** | `16.0` | `base`, `agent`, `server` (RPM, `SLES_16.0` repo; OBS agent package installed and measured on 2026-12-14) | CO-RE (`44/44` probes) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
 | 6 | **SUSE Linux Enterprise Server** | `16.1` | `base`, `agent`, `server` (RPM, `SLES_16.1` repo; OBS agent and server packages installed and agent measured on 2026-12-14) | CO-RE (`44/44` probes, kernel `6.12`) | SELinux Enforcing | SUSE OVAL (`ftp.suse.com`) |
 | 7 | **Debian** | `13.8` (Trixie) | `base`, `agent` (DEB `Debian_13`; install `curl gpg` first on minimal Debian) | CO-RE (`dpkg --verify`) | AppArmor | Debian OVAL (`www.debian.org`) |
 | 8 | **Ubuntu LTS** | `24.04.3` (Noble) | `base`, `agent` (DEB `xUbuntu_24.04`) | CO-RE (`dpkg --verify`) | AppArmor | Ubuntu OVAL (`security-metadata.canonical.com`) |
 | 9 | **Rocky Linux** | `9.9` | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (`rhel-9`) |
-| 10 | **Oracle Linux** | `9.5` (UEK7) | `base`, `agent` (RPM; requires `--enablerepo=ol9_codeready_builder`) | CO-RE (no `kernel-uek-devel` needed) | SELinux | Oracle Linux OVAL (`linux.oracle.com`) |
+| 10 | **Oracle Linux** | `9.5` (UEK7) | `base`, `agent` (RPM `RockyLinux_9`; requires `--enablerepo=ol9_codeready_builder`) | CO-RE (no `kernel-uek-devel` needed) | SELinux | Oracle Linux OVAL (`linux.oracle.com`) |
 | 11 | **AlmaLinux** | `10.3` | `base`, `agent` (RPM `AlmaLinux_10`; requires `--enablerepo=crb`) | CO-RE | SELinux | Red Hat OVAL v2 (RHEL family) |
-| 12 | **Fedora** | `45` | `base`, `agent` (RPM) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
-| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
+| 12 | **Fedora** | `45` | `base`, `agent` (RPM `Fedora_45`) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
+| 13 | **Amazon Linux** | `2023` | `base`, `agent` (RPM `AmazonLinux_2023`) | CO-RE | SELinux | No classic OVAL (inventory and SBOM active) |
 
 ### 7.3 Scenario 3: Isolated environment without internet access (Air-Gapped)
 
