@@ -35,7 +35,7 @@
 %endif
 
 Name:           sys-inspector
-Version:        2.0.1
+Version:        2.0.2
 Release:        1%{?dist}
 Summary:        System inspector and forensic tool using eBPF (Multi-Agent/Web)
 
@@ -396,6 +396,11 @@ done
 %endif
 
 %changelog
+* Thu Dec 17 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.2-1
+- Fixed: agent enrollment with the server and agent containers; dated
+  copies of configuration files written in the same second.
+- Changed: documentation, OBS targets, container images and release files aligned with the release.
+
 * Thu Dec 17 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.1-1
 - Fixed: PyPI license classifier; PyPI refused the 2.0.0 upload.
 

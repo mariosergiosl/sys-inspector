@@ -37,6 +37,10 @@ server:
   # transport: the server refuses to start without TLS.
   ssl_cert: "/etc/sys-inspector/server_cert.pem"
   ssl_key: "/etc/sys-inspector/server_key.pem"
+  # Names and addresses of the host that the agents use, added to the
+  # self-signed certificate (SI_TLS_SAN on the first start). The container
+  # names, localhost and 127.0.0.1 are always there.
+  tls_san: []
   # UUIDs accepted on the agent API; empty = all (403 for any other).
   allowed_agents: []
   auth_token: "__AUTH_TOKEN__"

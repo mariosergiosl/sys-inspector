@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.1` |
-| Data | 2026-12-08 |
-| Status | Em revisão (`v2.0.0`) |
+| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Versão do documento | `2.2` |
+| Data | 2026-12-17 |
+| Status | Em revisão (`v2.0.2`) |
 
 ## Controle de versões
 
@@ -22,6 +22,7 @@
 | 1.2 | 2026-11-30 | Mario Luz | Inclusão de 3 novos elementos visuais em `pt-BR` (gráfico ATT&CK, diagrama dos três planos de conformidade e infográfico de escalas CVSS/EPSS/KEV) e detalhamento da exibição de CVSS em `src/exporters/html_report.py`. |
 | 2.0 | 2026-12-03 | Mario Luz | Sincronização ao commit `648f7fc`: registro nominal de acessos encadeado por SHA-256 (`acessos.py` / `_medir_acesso` agora `atendido`), dois tempos por fato (bitemporalidade), expansão do catálogo MITRE ATT&CK de 26 para **34 técnicas** + matriz automática `cobertura.py` e catálogo Atomic, integração **OpenSCAP/ARF** (`src/core/scap.py`), **OVAL multi-distribuição** (SUSE/openSUSE, Red Hat, AlmaLinux, Rocky, Oracle Linux, Ubuntu e Debian `dpkg`, com `extend_definition` e `rpmverifyfile`) e download de SBOM na interface (`/sbom/<uuid>`). |
 | 2.1 | 2026-12-08 | Mario Luz | Sincronização para `v2.0.0` (`a887d8a`): assinatura `rsa-pss-sha256` verificada no servidor (`chaves_agentes.py`, `agent_signing_keys`) e carimbo de tempo externo **RFC 3161** opcional (`carimbo_tempo.py`, `custody.tsa`, `nonce`, `openssl ts -verify`, `DigitalSignatureInfoFacet` em CASE/UCO); inclusão do bloco próprio **GDPR** (`referencia_gdpr()` em `controls.py`); **8 módulos de detecção** (`2026.12.2`); D3FEND com nomes oficiais; OpenSCAP integrado a `visao_tres_camadas.py` e catálogo de **28 relatórios** (`src/reports/`). |
+| 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 
@@ -64,9 +65,9 @@ A legenda abaixo define o significado exato das quatro marcas de cobertura utili
 
 | Marca | Significado |
 | --- | --- |
-| **Coberto** | Implementado na versão `2.0.0`, com módulo, função ou mecanismo citado na mesma linha. |
+| **Coberto** | Implementado na versão `2.0.2`, com módulo, função ou mecanismo citado na mesma linha. |
 | **Parcial** | Implementado em parte; o limite exato, o que se perde e o que permanece em aberto estão declarados na seção. |
-| **Não coberto** | Não implementado na versão `2.0.0`; quando previsto em evolução futura, isso é explicitado. |
+| **Não coberto** | Não implementado na versão `2.0.2`; quando previsto em evolução futura, isso é explicitado. |
 | **Fora de escopo** | Excluído deliberadamente por decisão de arquitetura do projeto (`D-024`, `D-027`, `D-032` ou `D-034`). |
 
 ---
@@ -119,7 +120,7 @@ A função `avaliar_coleta(data)` executa oito funções de medição independen
 
 ### 2.2 Matriz de cobertura frente às normas forenses e de resposta a incidentes
 
-A tabela abaixo resume o posicionamento estrutural da versão `2.0.0` em relação às normas forenses, de gestão de logs e de resposta a incidentes (incluindo o NIST SP 800-61 Rev. 3).
+A tabela abaixo resume o posicionamento estrutural da versão `2.0.2` em relação às normas forenses, de gestão de logs e de resposta a incidentes (incluindo o NIST SP 800-61 Rev. 3).
 
 | Norma / Legislação | Requisito ou fase principal | Situação | Referência no código e escopo |
 | --- | --- | --- | --- |
@@ -168,7 +169,7 @@ A tabela abaixo detalha a distribuição das 34 técnicas locais pelas 14 tátic
 | **Initial Access** | 2 | Indireta: abuso de contas locais válidas (`T1078` e `T1078.003`). |
 | **Command and Control** | 1 | Seletiva: protocolos de camada de aplicação (`T1071`, correlação de conexões e DNS/TLS SNI). |
 | **Discovery** | 1 | Seletiva: captura passiva de rede em modo promíscuo (`T1040`). |
-| **Reconnaissance, Resource Development, Lateral Movement, Collection, Exfiltration, Impact** | 0 | Fora do catálogo local na versão `2.0.0` (ver análise na Seção 3.1). |
+| **Reconnaissance, Resource Development, Lateral Movement, Collection, Exfiltration, Impact** | 0 | Fora do catálogo local na versão `2.0.2` (ver análise na Seção 3.1). |
 
 Nomes e táticas na tabela completa abaixo permanecem nos termos oficiais em inglês da taxonomia MITRE para preservar compatibilidade com ferramentas SIEM (*Security Information and Event Management*) e com as bases externas de controles; a descrição operacional curta é mantida em português no catálogo.
 
@@ -379,7 +380,7 @@ Além da prioridade, `cruzar()` enriquece cada linha com `escuta` (endereços e 
 - **CVE A (`openssl`, `em_uso: true`, `escuta: ["0.0.0.0:443"]`, `cvss3: 7.5`, `epss: 0.42`, `kev: null`):** como `em_uso` é verdadeiro e `epss >= 0.1`, recebe prioridade **`imediata`**.
 - **CVE B (`libfoo`, `em_uso: false`, `escuta: []`, `cvss3: 8.8`, `epss: 0.02`, `kev: null`):** apesar do CVSS `8.8` ser maior que o do CVE A, o pacote não está carregado em nenhum processo vivo e não figura no KEV; recebe prioridade **`planejar`**.
 
-**O que se perde frente ao SSVC formal:** a metodologia **SSVC** (*Stakeholder-Specific Vulnerability Categorization*, publicada por CERT/CC e CISA) exige atributos de negócio que não residem no sistema operacional do host, como criticidade da missão (*Mission Impact*) e contexto de exposição de perímetro (*Exposure* além das portas locais `escuta`). Sem esses atributos, a regra própria da `v2.0.0` trata dois hosts com o mesmo pacote em uso de forma idêntica, mesmo que um seja servidor de teste e o outro sustente serviço crítico; a adoção de política SSVC configurável por grupo de hosts integra a evolução planejada.
+**O que se perde frente ao SSVC formal:** a metodologia **SSVC** (*Stakeholder-Specific Vulnerability Categorization*, publicada por CERT/CC e CISA) exige atributos de negócio que não residem no sistema operacional do host, como criticidade da missão (*Mission Impact*) e contexto de exposição de perímetro (*Exposure* além das portas locais `escuta`). Sem esses atributos, a regra própria da `v2.0.2` trata dois hosts com o mesmo pacote em uso de forma idêntica, mesmo que um seja servidor de teste e o outro sustente serviço crítico; a adoção de política SSVC configurável por grupo de hosts integra a evolução planejada.
 
 ---
 
@@ -410,7 +411,7 @@ Além das normas formais, o Sys-Inspector posiciona-se de forma explícita frent
 
 A tabela abaixo esclarece diferenças de desenho que frequentemente surgem em comparações técnicas durante avaliações de arquitetura.
 
-| Prática de referência | Comportamento típico da referência | Posicionamento do Sys-Inspector (`v2.0.0`) |
+| Prática de referência | Comportamento típico da referência | Posicionamento do Sys-Inspector (`v2.0.2`) |
 | --- | --- | --- |
 | **osquery** (modo diferencial) | Consultas agendadas emitem apenas linhas adicionadas e removidas entre execuções. | Guarda a captura íntegra assinada (requisito de custódia) e calcula diferenças depois no servidor (`src/core/snapshot_diff.py`), complementada por eventos de segurança fora da janela no modo `hibrido`. |
 | **Sysmon** (Linux / Windows) | Emite eventos discretos contínuos no log do sistema operacional com carimbo individual. | As 44 sondas eBPF em `src/probes/core/base_trace.bpf.c` (CO-RE) e `src/probes/base_trace.c` (BCC) capturam eventos equivalentes, mas o armazenamento principal agrega o estado na árvore de processos da captura e nos registros de vigilância (`MAX_REGISTROS = 5.000`). |
@@ -432,7 +433,7 @@ As capacidades abaixo não são lacunas acidentais, mas exclusões mantidas por 
 
 ## 8. Limitações atuais e evolução planejada
 
-A tabela abaixo resume as limitações técnicas remanescentes da cobertura normativa e de vulnerabilidades após a sincronização ao versão `2.0.0`, seguidas do detalhamento individual de causa, comportamento compensatório e evolução planejada.
+A tabela abaixo resume as limitações técnicas remanescentes da cobertura normativa e de vulnerabilidades após a sincronização ao versão `2.0.2`, seguidas do detalhamento individual de causa, comportamento compensatório e evolução planejada.
 
 | Limitação remanescente | Impacto prático | Comportamento atual (compensação) | Evolução planejada |
 | --- | --- | --- | --- |

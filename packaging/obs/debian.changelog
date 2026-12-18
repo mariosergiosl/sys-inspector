@@ -1,3 +1,11 @@
+sys-inspector (2.0.2-1) unstable; urgency=medium
+
+  * Fixed: agent enrollment with the server and agent containers; dated
+    copies of configuration files written in the same second.
+  * Documentation and release files aligned.
+
+ -- Mario Luz <mario.mssl@gmail.com>  Thu, 17 Dec 2026 12:00:00 -0300
+
 sys-inspector (2.0.1-1) unstable; urgency=medium
 
   * Fix the PyPI license classifier; no change to the package contents.

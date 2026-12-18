@@ -18,16 +18,20 @@
 #               umask 077 holds for every start: token, keys and database are
 #               readable only by root.
 # AUTHOR:       Mario Luz
-# VERSION:      1.1
+# VERSION:      1.2
 # CREATED:      2026-12-01
 # REVISION:     2026-12-02 1.1: provisioning retried until it succeeds
 #               (marker file), config 0600, bundle removed after use
 #               (AUD-135, AUD-140)
+#               2026-12-17 1.2: the analyst public key goes to /config; the
+#               template points it to /etc/sys-inspector, which is the host
+#               /etc mounted read-only, and provisioning failed with
+#               "Read-only file system" on every start
 #=======================================================================
 
 set -e
 
-SCRIPT_VERSION="1.1"
+SCRIPT_VERSION="1.2"
 CONFIG_DIR="${SI_CONFIG_DIR:-/config}"
 CONFIG_FILE="${CONFIG_DIR}/config.yaml"
 BUNDLE="${SI_AGENT_BUNDLE:-${CONFIG_DIR}/agent-bundle.tar.gz}"
@@ -88,11 +92,18 @@ provision() {
     # start, instead of keeping a config.yaml with CHANGE_ME (AUD-135).
     install -m 0600 "${TEMPLATE}" "${CONFIG_FILE}"
     if ! python3 - "${CONFIG_DIR}" "${BUNDLE}" "${APP_DIR}" <<'PYEOF'
+import os
 import sys
 sys.path.insert(0, sys.argv[3])
 from src.core import provisionamento as prov
 
 pasta, bundle = sys.argv[1:3]
+# The template keeps the key in /etc/sys-inspector, which here is the host
+# /etc, read-only: init-agent writes the key where public_key_path points.
+config = os.path.join(pasta, "config.yaml")
+texto = prov.definir(prov.ler(config), ["security", "public_key_path"],
+                     os.path.join(pasta, "public_key.pem"))
+prov.gravar(config, texto, modo=0o600, guardar_anterior=False)
 args = prov.parser().parse_args(["init-agent", "--bundle", bundle, "--force"])
 sys.exit(prov.init_agent(args, pasta=pasta))
 PYEOF

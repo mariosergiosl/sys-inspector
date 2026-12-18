@@ -3,7 +3,7 @@
 # FILE:         run-agent.sh
 # USAGE:        run-agent.sh [-h] [-v] [-n] [-P] [-e podman|docker] [-i image] [-b bundle]
 # DESCRIPTION:  Starts the sys-inspector agent container against this host
-#               (F-082, part 2): privileged, host PID and network namespaces,
+#               (F-082, part 2): eBPF capabilities, host PID and network namespaces,
 #               kernel interfaces of the host, and the host paths the
 #               collectors read mounted read-only on the same paths.
 # OPTIONS:      see function 'usage' below

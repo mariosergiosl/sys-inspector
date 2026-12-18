@@ -1,6 +1,6 @@
 # Manual de Instalação, Configuração e Operação
 
-> Guia completo de implantação, configuração por papel, provisionamento de chaves e certificados (TLS, mTLS e assinatura de agentes), carimbo de tempo RFC 3161, atualização de bases externas, backup, arquivamento frio e manutenção do Sys-Inspector `v2.0.0`.
+> Guia completo de implantação, configuração por papel, provisionamento de chaves e certificados (TLS, mTLS e assinatura de agentes), carimbo de tempo RFC 3161, atualização de bases externas, backup, arquivamento frio e manutenção do Sys-Inspector `v2.0.2`.
 
 **Language / Idioma:** [English](../en/installation-configuration-guide.md) | Português
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.2` |
-| Data | 2026-12-15 |
-| Status | Em revisão (`v2.0.0`) |
+| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Versão do documento | `2.3` |
+| Data | 2026-12-17 |
+| Status | Em revisão (`v2.0.2`) |
 
 ## Controle de versões
 
@@ -20,6 +20,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Criação do Manual de Instalação, Configuração e Operação para a `v2.0.0` (`a887d8a`), cobrindo empacotamento multi-distro nas 13 distribuições da v2.0.0 (RPM/OBS, DEB/`packaging/obs`, PyPI e OCI), `init-server`/`init-agent`, RBAC/TOTP/OIDC, mTLS, `chaves_agentes.py`, `carimbo_tempo.py` (RFC 3161), bases OVAL/controles, `--backup`/`--restore` e `--archive-cold`. |
 | 2.1 | 2026-12-08 | Mario Luz | Incorporação dos comandos exatos validados no teste de instalação OBS (`4e113d7`): repositórios Debian/Ubuntu (`curl`, `gpg`, `Release.key`, `Debian_13`/`xUbuntu_24.04`), repositórios RPM (`RockyLinux_9`, `AlmaLinux_10`, `Fedora_45`, `AmazonLinux_2023`, `--enablerepo=crb`, `--enablerepo=ol9_codeready_builder`), conferência GPG do pacote instalado (`rpm -q --qf`), nota do SLES 15 SP7 (pacote do SP6 devido a `libexpat1`), porta padrão `8080` do pacote, senha inicial em `/etc/sys-inspector/dashboard-password` e configuração direta em `/etc/sys-inspector/config.yaml`. |
 | 2.2 | 2026-12-15 | Mario Luz | O SLES 15 SP7 instala pelo repositório próprio `15.7` do OBS. |
+| 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS com o teste de cada um, as imagens de contêiner e os arquivos da release; cadastro de agentes com o contêiner do servidor (`SI_TLS_SAN`, `--bundle-out`) na seção 2.4. |
 
 ## Documentos relacionados
 
@@ -39,7 +40,7 @@ A tabela abaixo conecta este manual operacional às referências especializadas 
 ## Índice
 
 1. [Separação de papéis e canais de instalação](#1-separação-de-papéis-e-canais-de-instalação)
-2. [Instalação nas 13 distribuições da v2.0.0 (RPM, DEB, OCI e PyPI)](#2-instalação-nas-13-distribuições-suportadas-na-v200-rpm-deb-oci-e-pypi)
+2. [Instalação nos 15 alvos do OBS (RPM, DEB, OCI e PyPI)](#2-instalação-nos-15-alvos-do-obs-rpm-deb-oci-e-pypi)
 3. [Provisionamento inicial (`init-server` e `init-agent`)](#3-provisionamento-inicial-init-server-init-agent-e-configuração-direta)
 4. [Configuração de segurança: TLS, RBAC, TOTP, OIDC e mTLS](#4-configuração-de-segurança-tls-rbac-totp-oidc-e-mtls)
 5. [Gestão de chaves de assinatura de agentes e carimbo RFC 3161](#5-gestão-de-chaves-de-assinatura-de-agentes-e-carimbo-rfc-3161)
@@ -64,20 +65,40 @@ O Sys-Inspector divide suas dependências em três subpacotes (`sys-inspector.sp
 
 Depois de instalar um agente, rode o cenário de teste uma vez nele (manual do operador, seção 5) para medir o que a coleta enxerga naquele host.
 
-O papel **servidor** é empacotado nativamente em **SLES e openSUSE** e distribuído universalmente via **contêiner OCI** (`containers/server/Containerfile` + `docker-compose.yml` com PostgreSQL 16). O papel **agente** é empacotado em RPM e DEB para todas as 13 distribuições da v2.0.0 e também disponível em contêiner CO-RE (`containers/agent/Containerfile`).
+O papel **servidor** é empacotado nativamente em **SLES e openSUSE** e distribuído universalmente via **contêiner OCI** (`containers/server/Containerfile` + `docker-compose.yml` com PostgreSQL 16). O papel **agente** é empacotado em RPM e DEB para os 15 alvos do OBS da seção 2 e também disponível em contêiner CO-RE (`containers/agent/Containerfile`).
 
 ---
 
-## 2. Instalação nas 13 distribuições suportadas na v2.0.0 (RPM, DEB, OCI e PyPI)
+## 2. Instalação nos 15 alvos do OBS (RPM, DEB, OCI e PyPI)
 
-Todos os pacotes RPM e DEB publicados no **openSUSE Build Service (OBS)** são assinados com chave GPG do projeto (`7CF0 5795 053C F397 8E00 948E 9F8D 1AC9 E2BE EABC`, `Key ID 9f8d1ac9e2beeabc`). O pacote RPM do servidor sobe o painel HTTPS na **porta padrão `8080`** (`network.bind_port`), enquanto o `docker-compose.yml` publica na porta **`8443`**. A matriz completa das 13 distribuições (incluindo o estado medido em `08/12/2026`) consta no [Guia de Infraestrutura](infraestrutura-requisitos-e-dimensionamento.md#72-cenário-2-ambiente-corporativo-multi-distribuição-médio-e-grande-porte).
+Todos os pacotes RPM e DEB publicados no **openSUSE Build Service (OBS)** são assinados com chave GPG do projeto (`7CF0 5795 053C F397 8E00 948E 9F8D 1AC9 E2BE EABC`, `Key ID 9f8d1ac9e2beeabc`). O pacote RPM do servidor sobe o painel HTTPS na **porta padrão `8080`** (`network.bind_port`), enquanto o `docker-compose.yml` publica na porta **`8443`**. O projeto de publicação tem 15 repositórios, um por alvo; o Oracle Linux 9 usa o repositório `RockyLinux_9`, e o SLES 15 SP7 usa o `15.7`. Papéis, motor eBPF e fonte OVAL de cada distribuição estão no [Guia de Infraestrutura](infraestrutura-requisitos-e-dimensionamento.md#72-cenário-2-ambiente-corporativo-multi-distribuição-médio-e-grande-porte), e as medições na [Matriz de Testes](matriz-de-testes.md).
+
+| Repositório | Distribuição | Gerenciador | Arquiteturas | Testado |
+| --- | --- | --- | --- | --- |
+| `15.3` | openSUSE Leap 15.3 | zypper | x86_64 | instalação do pacote; agente em VM (motor BCC) |
+| `15.5` | openSUSE Leap 15.5 | zypper | x86_64 | instalação do pacote |
+| `15.6` | openSUSE Leap 15.6 | zypper | x86_64 | instalação do pacote; agente (CO-RE e BCC) e servidor em VM |
+| `15.7` | SLES 15 SP7 | zypper | x86_64, aarch64 | instalação do pacote; agente em VM |
+| `16.0` | openSUSE Leap 16.0 | zypper | x86_64, aarch64 | instalação do pacote |
+| `openSUSE_Tumbleweed` | openSUSE Tumbleweed | zypper | x86_64 | instalação do pacote |
+| `SLE_15_SP6` | SLES 15 SP6 | zypper | x86_64 | instalação do pacote |
+| `SLES_16.0` | SLES 16.0 | zypper | x86_64 | instalação do pacote; agente em VM |
+| `SLES_16.1` | SLES 16.1 | zypper | x86_64 | instalação do pacote; agente em VM |
+| `Debian_13` | Debian 13 (trixie) | apt | x86_64 | instalação do pacote; agente em VM |
+| `xUbuntu_24.04` | Ubuntu 24.04 LTS | apt | x86_64 | instalação do pacote; agente em VM |
+| `RockyLinux_9` | Rocky Linux 9, Oracle Linux 9 | dnf | x86_64 | instalação do pacote; agente em VM (as duas) |
+| `AlmaLinux_10` | AlmaLinux 10 | dnf | x86_64 | instalação do pacote; agente em VM |
+| `Fedora_45` | Fedora 45 | dnf | x86_64 | instalação do pacote; agente em VM |
+| `AmazonLinux_2023` | Amazon Linux 2023 | dnf | x86_64 | instalação do pacote; agente em VM |
+
+"Instalação do pacote" são os pacotes do repositório instalados num contêiner da distribuição com os comandos abaixo (agente e servidor nos repositórios do zypper, agente nos demais), com `sys-inspector --version` executado depois; a assinatura dos RPM foi conferida contra a chave do projeto, e no Debian e no Ubuntu o apt conferiu a assinatura do repositório (17/12/2026, pacotes 2.0.1). As linhas "em VM" são as execuções da [Matriz de Testes](matriz-de-testes.md).
 
 ### 2.1 SUSE / openSUSE (zypper)
 
-Use o repositório OBS correspondente à sua versão (`15.6`, `15.3`, `SLE_15_SP6`, `15.7` para o SLES 15 SP7, `SLES_16.0` ou `SLES_16.1`; não reutilize o repositório `15.6` em versões diferentes).
+Use o repositório OBS correspondente à sua versão (`15.3`, `15.5`, `15.6`, `15.7` para o SLES 15 SP7, `16.0` para o openSUSE Leap 16.0, `openSUSE_Tumbleweed`, `SLE_15_SP6`, `SLES_16.0` ou `SLES_16.1`; não reutilize o repositório `15.6` em versões diferentes).
 
 ```bash
-# Substitua <REPO> por 15.6, 15.3, SLE_15_SP6, 15.7, SLES_16.0 ou SLES_16.1
+# Substitua <REPO> por 15.3, 15.5, 15.6, 15.7, 16.0, openSUSE_Tumbleweed, SLE_15_SP6, SLES_16.0 ou SLES_16.1
 sudo zypper addrepo https://download.opensuse.org/repositories/home:mariosergiosl:sys-inspector/<REPO>/home:mariosergiosl:sys-inspector.repo
 sudo zypper refresh
 
@@ -92,7 +113,7 @@ Em sistemas com kernel sem BTF (como openSUSE Leap `15.3`), o pacote `sys-inspec
 
 ### 2.2 Família Red Hat, Oracle Linux, Fedora e Amazon Linux 2023 (dnf)
 
-Nos sistemas RPM fora da SUSE, crie `/etc/yum.repos.d/sys-inspector.repo` com `baseurl`, `gpgcheck=1` e `gpgkey` apontando para o repositório da distribuição (`RockyLinux_9`, `AlmaLinux_10`, `Fedora_45` ou `AmazonLinux_2023`):
+Nos sistemas RPM fora da SUSE, crie `/etc/yum.repos.d/sys-inspector.repo` com `baseurl`, `gpgcheck=1` e `gpgkey` apontando para o repositório da distribuição (`RockyLinux_9` para o Rocky Linux 9 e o Oracle Linux 9, `AlmaLinux_10`, `Fedora_45` ou `AmazonLinux_2023`):
 
 ```ini
 [sys-inspector]
@@ -109,7 +130,7 @@ Instale o agente habilitando o repositório de dependências adicionais quando e
 # Rocky Linux 9 e AlmaLinux 10 (exigem CRB para dependencias):
 sudo dnf --enablerepo=crb install -y sys-inspector-agent
 
-# Oracle Linux 9 (exige ol9_codeready_builder):
+# Oracle Linux 9 (repositorio RockyLinux_9; exige ol9_codeready_builder):
 sudo dnf --enablerepo=ol9_codeready_builder install -y sys-inspector-agent
 
 # Fedora 45 e Amazon Linux 2023:
@@ -147,10 +168,54 @@ A instalação nova deixa o agente desligado: preencha o `/etc/sys-inspector/con
 
 ### 2.4 Contêiner OCI (Servidor com PostgreSQL 16 e Agente CO-RE)
 
-As imagens OCI oficiais são publicadas no **GHCR** (`ghcr.io/mariosergiosl/sys-inspector-server:2.0.0`, `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.0`) e no **Docker Hub** (`docker.io/mariosergiosl/sys-inspector-server:2.0.0`, `docker.io/mariosergiosl/sys-inspector-agent:2.0.0`), compatíveis com **`podman`** (incluindo modo *rootless* e rótulo `:Z` em hosts com SELinux) e **`docker`**:
+Cada release publica as imagens do servidor e do agente no **GHCR** e no **Docker Hub**, para `linux/amd64`, com a etiqueta da versão e a `latest`:
 
-- **Servidor + PostgreSQL 16:** utilize `containers/server/docker-compose.yml` com o segredo em `segredo/pg_password.txt` (pasta `0700`, arquivo `0644` para leitura pelos UIDs `499` do PostgreSQL openSUSE e `990` do `siserver`). O servidor sobe em `https://127.0.0.1:8443` com volumes `si-config` (`/etc/sys-inspector`), `si-data` (`/var/lib/sys-inspector`) e `si-pg` (`/var/lib/pgsql/data`), via `podman compose up -d` ou `docker compose up -d`. Em hosts com SELinux *enforcing*, monte volumes de bind com sufixo `:Z`.
-- **Agente CO-RE em contêiner:** construa ou baixe a imagem definida em `containers/agent/Containerfile` (build em 2 estágios sobre `opensuse/leap:15.6`) e execute com capacidades mínimas (`--cap-add=BPF --cap-add=PERFMON --cap-add=SYS_PTRACE --cap-add=DAC_READ_SEARCH`, **sem `--privileged`**), `--pid=host`, `--net=host`, montagens do host em modo somente leitura e dois volumes de escrita dedicados (`/config` e `/var/lib/sys-inspector`).
+| Imagem | GHCR | Docker Hub |
+| --- | --- | --- |
+| Servidor | `ghcr.io/mariosergiosl/sys-inspector-server:2.0.2` | `docker.io/mariosergiosl/sys-inspector-server:2.0.2` |
+| Agente | `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2` | `docker.io/mariosergiosl/sys-inspector-agent:2.0.2` |
+
+As duas imagens são construídas a partir de `containers/server/Containerfile` e `containers/agent/Containerfile` (base `opensuse/leap:15.6`) e podem ser construídas localmente a partir do repositório, em vez de baixadas. Rodam com **`podman`** ou **`docker`**.
+
+- **Servidor + PostgreSQL 16:** o `containers/server/docker-compose.yml` sobe o servidor e o `registry.opensuse.org/opensuse/postgres:16`, com a senha do banco como segredo do compose em `segredo/pg_password.txt` (pasta `0700`, arquivo `0644` para leitura pelos UIDs `499` do PostgreSQL openSUSE e `990` do `siserver`). O servidor sobe em `https://127.0.0.1:8443` com volumes `si-config` (`/etc/sys-inspector`), `si-data` (`/var/lib/sys-inspector`) e `si-pg` (`/var/lib/pgsql/data`). O compose dá à imagem do servidor o nome `sys-inspector-server` e só a constrói quando não existe imagem com esse nome:
+
+```bash
+cd containers/server
+install -d -m 0700 segredo
+python3 -c "import secrets; print(secrets.token_urlsafe(24))" > segredo/pg_password.txt
+chmod 0644 segredo/pg_password.txt
+
+# Imagem publicada:
+podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.0.2
+podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.0.2 sys-inspector-server
+podman compose up -d
+
+# Ou construção local a partir do repositório:
+podman compose up -d --build
+```
+
+- **Cadastro de agentes com o contêiner do servidor:** defina `SI_TLS_SAN` (nomes e IPs que os agentes usam, separados por vírgula) na primeira inicialização, para o certificado do servidor trazê-los; para aceitar agentes de outros hosts, publique a porta `8443` numa interface que eles alcancem, depois do primeiro login no painel. O pacote de entrada dos agentes é gerado dentro do contêiner e copiado para fora:
+
+```bash
+SI_TLS_SAN=192.0.2.10,inspector.example.org podman compose up -d
+C=$(podman ps --filter label=com.docker.compose.service=server --format '{{.Names}}')
+podman exec "$C" sys-inspector-server-entrypoint \
+    --bundle-out /var/lib/sys-inspector/agent-bundle.tar.gz --server-name 192.0.2.10
+podman cp "$C":/var/lib/sys-inspector/agent-bundle.tar.gz /root/agent-bundle.tar.gz
+```
+
+  `--server-port` informa outra porta publicada e `--ca` outro arquivo de CA; o pacote (`0600`) leva o token dos agentes. Detalhes em `containers/server/README.pt-BR.md`, seção "Cadastro de agentes".
+
+- **Agente CO-RE em contêiner:** o `containers/agent/run-agent.sh` roda a imagem do agente com `--pid=host`, `--network=host`, os caminhos do host montados somente leitura e dois volumes de escrita (`/config` e `/var/lib/sys-inspector`). Por padrão ele acrescenta as capacidades `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `SYS_RESOURCE` e `DAC_READ_SEARCH`, com `seccomp=unconfined`, `label=disable` e `apparmor=unconfined`; `-P` usa `--privileged` no lugar delas. A imagem traz só o motor CO-RE: host sem BTF ou com kernel anterior ao 5.8 precisa do pacote do agente.
+
+```bash
+# Imagem publicada:
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.2 -b /root/agent-bundle.tar.gz
+
+# Ou construção local, na raiz do repositório, e execução com o nome padrão da imagem:
+podman build -f containers/agent/Containerfile -t sys-inspector-agent .
+containers/agent/run-agent.sh -b /root/agent-bundle.tar.gz
+```
 
 ### 2.5 Instalação via PyPI e GitHub Releases (`SHA256SUMS`)
 
@@ -160,11 +225,24 @@ Para testes ou ambientes com Python `3.6+`:
 pip install sys-inspector
 ```
 
-Os tarballs de código-fonte, SBOM e PDFs oficiais ficam publicados no **GitHub Releases** acompanhados de `SHA256SUMS` e assinatura GPG `SHA256SUMS.asc`:
+Cada **GitHub Release** traz estes arquivos:
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `sys_inspector-2.0.2.tar.gz` | Distribuição de código-fonte, o mesmo arquivo publicado no PyPI |
+| `sys_inspector-2.0.2-py3-none-any.whl` | Pacote wheel do Python, o mesmo arquivo publicado no PyPI |
+| `sys-inspector-2.0.2-sbom.cdx.json` | SBOM CycloneDX gerado pelo fluxo de segurança da tag da release |
+| `sys-inspector-2.0.2-manuals-en.zip`, `sys-inspector-2.0.2-manuals-pt-BR.zip` | Os manuais em PDF |
+| `sys-inspector-release-signing-key.asc` | Chave pública que assina o `SHA256SUMS` |
+| `SHA256SUMS`, `SHA256SUMS.asc` | SHA-256 de cada arquivo acima e a assinatura GPG separada |
+
+A chave de assinatura das releases é `Sys-Inspector Release Signing <sys-inspector@nordico.club>`, impressão digital `2CB9 39E5 E354 EDE2 CF37 705D 8E6C 7A7E 7A51 75B8`, válida até `2028-12-16`. É uma chave diferente da chave dos pacotes do OBS. Confira a impressão digital antes de confiar na assinatura:
 
 ```bash
-sha256sum -c SHA256SUMS
+gpg --import sys-inspector-release-signing-key.asc
+gpg --fingerprint sys-inspector@nordico.club
 gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
 ```
 
 ---

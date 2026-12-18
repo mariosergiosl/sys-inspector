@@ -1,7 +1,7 @@
 # ==============================================================================
 # FILE: containers/server/Containerfile
 # DESCRIPTION: Container image of the sys-inspector SERVER role (ingestion and
-#              HTTPS dashboard). The agent has its own image, privileged against
+#              HTTPS dashboard). The agent has its own image, with access to
 #              the host: containers/agent/Containerfile.
 # USAGE:       podman build -f containers/server/Containerfile -t sys-inspector-server .
 #              (run from the repository root; see containers/server/README.md)
@@ -37,5 +37,17 @@ USER siserver
 WORKDIR /opt/sys-inspector
 VOLUME ["/etc/sys-inspector", "/var/lib/sys-inspector"]
 EXPOSE 8443
+
+# Labels of this image. Without them the image keeps the title, description,
+# vendor and URL of the openSUSE base image. Version, revision and creation
+# date go in at build time (--label), as in the publication procedure.
+LABEL org.opencontainers.image.title="Sys-Inspector server" \
+      org.opencontainers.image.description="Sys-Inspector server role: ingestion of agent captures and HTTPS dashboard." \
+      org.opencontainers.image.vendor="Sys-Inspector Project" \
+      org.opencontainers.image.authors="Mario Luz" \
+      org.opencontainers.image.url="https://mariosergiosl.github.io/sys-inspector/" \
+      org.opencontainers.image.source="https://github.com/mariosergiosl/sys-inspector" \
+      org.opencontainers.image.documentation="https://github.com/mariosergiosl/sys-inspector/tree/main/containers/server" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 
 ENTRYPOINT ["/usr/local/bin/sys-inspector-server-entrypoint"]

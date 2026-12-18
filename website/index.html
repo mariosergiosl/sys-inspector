@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sys-Inspector v2.0.1 | Linux eBPF Forensics &amp; Security Platform</title>
+  <title>Sys-Inspector v2.0.2 | Linux eBPF Forensics &amp; Security Platform</title>
   <meta name="description" content="Linux eBPF system inspection, security and digital forensics platform with 44 CO-RE and BCC probes, verifiable RSA-PSS and RFC 3161 chain of custody, execution-aware vulnerability prioritization and 28 technical and executive reports.">
-  <meta property="og:title" content="Sys-Inspector v2.0.1 | Linux eBPF Forensics &amp; Security">
+  <meta property="og:title" content="Sys-Inspector v2.0.2 | Linux eBPF Forensics &amp; Security">
   <meta property="og:description" content="44 eBPF probes (CO-RE + BCC), RSA-PSS + RFC 3161 chain of custody, OVAL + KEV/EPSS execution-aware vulnerabilities, OpenSCAP compliance and 28 reports. AGPL-3.0-only.">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -68,7 +68,7 @@
     <section id="overview" class="section-band" data-spy>
       <div class="section-strip">
         <span><strong>01 /</strong><span data-i18n="strip.01">System Inspector</span></span>
-        <span class="section-meta">v2.0.1 &middot; AGPL-3.0-ONLY</span>
+        <span class="section-meta">v2.0.2 &middot; AGPL-3.0-ONLY</span>
       </div>
 
       <div class="hero-grid">
@@ -76,7 +76,7 @@
           <div>
             <div class="hero-kicker">
               <span class="dot-live" aria-hidden="true"></span>
-              <span data-i18n="hero.kicker">LINUX eBPF FORENSICS &middot; VERSION 2.0.1</span>
+              <span data-i18n="hero.kicker">LINUX eBPF FORENSICS &middot; VERSION 2.0.2</span>
             </div>
             <div class="hero-head">
               <img class="hero-mark" src="sys-inspector-mark.png" alt="Sys-Inspector" width="124" height="124">
@@ -89,13 +89,13 @@
               Linux system inspection, security and digital forensics platform with 44 eBPF probes (CO-RE and BCC), verifiable RSA-PSS and RFC 3161 chain of custody, execution-aware vulnerability prioritization and 28 technical and executive reports.
             </p>
             <div class="cta-row">
-              <a href="#install" class="btn btn-primary" data-i18n="hero.cta.install">Install v2.0.1</a>
+              <a href="#install" class="btn btn-primary" data-i18n="hero.cta.install">Install v2.0.2</a>
               <a href="docs.html?doc=en/quick-start.md" data-href-en="docs.html?doc=en/quick-start.md" data-href-pt="docs.html?doc=pt-BR/inicio-rapido.md" class="btn" data-i18n="hero.cta.docs">Read Documentation</a>
               <a href="https://github.com/mariosergiosl/sys-inspector" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="hero.cta.github">Browse on GitHub</a>
             </div>
             <p class="hero-spec-note">
-              <span data-i18n="hero.spec">LINUX x86_64 &middot; AGPL-3.0-ONLY &middot; 3,253 PASSING TESTS</span>
-              <a href="#distros" data-i18n="hero.spec.link">See 13 distros &#8595;</a>
+              <span data-i18n="hero.spec">LINUX x86_64 &middot; AGPL-3.0-ONLY &middot; 3,270 PASSING TESTS</span>
+              <a href="#distros" data-i18n="hero.spec.link">See the 15 OBS targets &#8595;</a>
             </p>
             <div class="badge-strip" aria-label="Project status badges">
               <a href="https://build.opensuse.org/package/show/home:mariosergiosl:sys-inspector/sys-inspector" target="_blank" rel="noopener noreferrer"><img src="https://build.opensuse.org/projects/home:mariosergiosl:sys-inspector/packages/sys-inspector/badge.svg" alt="OBS Build Status" loading="lazy"></a>
@@ -107,7 +107,7 @@
               <a href="https://www.python.org/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/python-3.6+-2563eb?style=flat-square&logo=python&logoColor=white" alt="Python 3.6+" loading="lazy"></a>
               <a href="#modules"><img src="https://img.shields.io/badge/eBPF-C%20(CO--RE%20%2B%20BCC)-22c55e?style=flat-square&logo=c&logoColor=white" alt="eBPF C CO-RE and BCC" loading="lazy"></a>
               <a href="https://www.kernel.org/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/platform-linux-16a34a?style=flat-square&logo=linux&logoColor=white" alt="Platform Linux" loading="lazy"></a>
-              <a href="#distros"><img src="https://img.shields.io/badge/distros-13%20Linux-a855f7?style=flat-square&logo=linux&logoColor=white" alt="13 Linux Distributions" loading="lazy"></a>
+              <a href="#distros"><img src="https://img.shields.io/badge/OBS%20targets-15%20Linux-a855f7?style=flat-square&logo=linux&logoColor=white" alt="15 OBS targets" loading="lazy"></a>
             </div>
           </div>
 
@@ -182,8 +182,8 @@
                 <span class="tile-code">OS</span>
               </div>
               <div>
-                <div class="tile-value">13</div>
-                <div class="tile-label" data-i18n="tile.distros">Linux Distros</div>
+                <div class="tile-value">15</div>
+                <div class="tile-label" data-i18n="tile.distros">OBS Targets</div>
               </div>
             </div>
 
@@ -195,7 +195,7 @@
                 <span class="tile-code">QA</span>
               </div>
               <div>
-                <div class="tile-value">3,253</div>
+                <div class="tile-value">3,270</div>
                 <div class="tile-label" data-i18n="tile.tests">Passing Tests</div>
               </div>
             </div>
@@ -270,7 +270,7 @@
           <thead>
             <tr>
               <th data-i18n="pos.col.cap">Capability</th>
-              <th class="col-si">Sys-Inspector v2.0.1</th>
+              <th class="col-si">Sys-Inspector v2.0.2</th>
               <th>Wazuh</th>
               <th>Falco / Tetragon</th>
               <th>osquery</th>
@@ -360,7 +360,7 @@
             </tr>
             <tr>
               <td data-i18n="pos.r8.c">Target operating systems</td>
-              <td class="col-si"><span class="cmp-scope" data-i18n="pos.r8.si">Linux + containers (13 distros)</span></td>
+              <td class="col-si"><span class="cmp-scope" data-i18n="pos.r8.si">Linux + containers (15 OBS targets)</span></td>
               <td data-i18n="pos.r8.all">Linux, Win, macOS</td>
               <td data-i18n="pos.r8.f">Linux / K8s</td>
               <td data-i18n="pos.r8.all">Linux, Win, macOS</td>
@@ -372,7 +372,7 @@
           </tbody>
         </table>
       </div>
-      <p class="compare-footnote" data-i18n="pos.footnote">Trademarks belong to their respective owners. Matrix reflects each project's default scope; Sys-Inspector v2.0.1 observes Docker and Podman containers on Linux hosts (native Kubernetes pod enrichment is planned post-v2.0.1).</p>
+      <p class="compare-footnote" data-i18n="pos.footnote">Trademarks belong to their respective owners. Matrix reflects each project's default scope; Sys-Inspector v2.0.2 observes Docker and Podman containers on Linux hosts (native Kubernetes pod enrichment is planned post-v2.0.2).</p>
     </section>
 
     <!-- 03 / THE MODULES (3-LAYER DETECTION SHOWCASE + 8-CARD LINEUP) -->
@@ -734,19 +734,19 @@
       </div>
     </section>
 
-    <!-- 05 / SUPPORTED DISTRIBUTIONS (13 DISTROS WITH CLEAR ROLE BANNERS) -->
+    <!-- 05 / SUPPORTED DISTRIBUTIONS (15 OBS TARGETS WITH CLEAR ROLE BANNERS) -->
     <section id="distros" class="section-band" data-spy>
       <div class="section-strip">
         <span><strong>05 /</strong><span data-i18n="strip.04">Supported Distributions</span></span>
-        <span class="section-meta">13 LINUX TARGETS &middot; x86_64</span>
+        <span class="section-meta">15 OBS TARGETS &middot; x86_64</span>
       </div>
 
       <div class="section-intro">
         <h2 class="section-h2">
-          <span data-i18n="d.h2.a">13 distributions.</span>
+          <span data-i18n="d.h2.a">15 OBS targets.</span>
           <span class="accent" data-i18n="d.h2.b">Supported and tested.</span>
         </h2>
-        <p class="section-lead" data-i18n="d.lead">The central server runs on SLE and openSUSE; the multi-distro CO-RE agent is supported and tested across all 13 distributions below.</p>
+        <p class="section-lead" data-i18n="d.lead">The central server runs on SLE and openSUSE. Each target below has its own OBS repository; the agent runs on lab machines with 13 of them, and the packages of every target were installed from the release repositories.</p>
       </div>
 
       <div class="distro-grid">
@@ -756,9 +756,12 @@
             <span class="role-banner role-full" data-i18n="d.role1">Server + Agent</span>
           </div>
           <ul class="distro-list">
-            <li><span>openSUSE Leap 15.6</span><span class="distro-tag">CO-RE / BCC</span></li>
-            <li><span>openSUSE Leap 15.3</span><span class="distro-tag">BCC</span></li>
-            <li><span>SLES 15 SP6</span><span class="distro-tag">CO-RE</span></li>
+            <li><span>openSUSE Leap 15.6</span><span class="distro-tag">CO-RE / BCC (15.6)</span></li>
+            <li><span>openSUSE Leap 15.3</span><span class="distro-tag">BCC (15.3)</span></li>
+            <li><span>openSUSE Leap 15.5</span><span class="distro-tag">15.5</span></li>
+            <li><span>openSUSE Leap 16.0</span><span class="distro-tag">16.0</span></li>
+            <li><span>openSUSE Tumbleweed</span><span class="distro-tag">openSUSE_Tumbleweed</span></li>
+            <li><span>SLES 15 SP6</span><span class="distro-tag">CO-RE (SLE_15_SP6)</span></li>
             <li><span>SLES 15 SP7</span><span class="distro-tag">CO-RE (15.7)</span></li>
             <li><span>SLES 16.0</span><span class="distro-tag">CO-RE (SLES_16.0)</span></li>
             <li><span>SLES 16.1</span><span class="distro-tag">CO-RE (SLES_16.1)</span></li>
@@ -771,8 +774,8 @@
             <span class="role-banner role-agent" data-i18n="d.role2">Agent Only &middot; .DEB</span>
           </div>
           <ul class="distro-list">
-            <li><span>Debian 13.8 (trixie)</span><span class="distro-tag">CO-RE + dpkg</span></li>
-            <li><span>Ubuntu 24.04.3 LTS</span><span class="distro-tag">CO-RE + dpkg</span></li>
+            <li><span>Debian 13 (trixie)</span><span class="distro-tag">CO-RE (Debian_13)</span></li>
+            <li><span>Ubuntu 24.04 LTS</span><span class="distro-tag">CO-RE (xUbuntu_24.04)</span></li>
           </ul>
         </div>
 
@@ -782,11 +785,11 @@
             <span class="role-banner role-agent" data-i18n="d.role3">Agent Only &middot; .RPM</span>
           </div>
           <ul class="distro-list">
-            <li><span>Rocky Linux 9.9</span><span class="distro-tag">CO-RE + SELinux</span></li>
-            <li><span>Oracle Linux 9.5 (UEK7)</span><span class="distro-tag">CO-RE + SELinux</span></li>
-            <li><span>AlmaLinux 10.3</span><span class="distro-tag">CO-RE + SELinux</span></li>
-            <li><span>Fedora 45</span><span class="distro-tag">CO-RE + SELinux</span></li>
-            <li><span>Amazon Linux 2023</span><span class="distro-tag">CO-RE</span></li>
+            <li><span>Rocky Linux 9</span><span class="distro-tag">CO-RE (RockyLinux_9)</span></li>
+            <li><span>Oracle Linux 9 (UEK7)</span><span class="distro-tag">CO-RE (RockyLinux_9)</span></li>
+            <li><span>AlmaLinux 10</span><span class="distro-tag">CO-RE (AlmaLinux_10)</span></li>
+            <li><span>Fedora 45</span><span class="distro-tag">CO-RE (Fedora_45)</span></li>
+            <li><span>Amazon Linux 2023</span><span class="distro-tag">CO-RE (AmazonLinux_2023)</span></li>
           </ul>
         </div>
       </div>
@@ -840,7 +843,7 @@
 
         <div class="install-panel" role="tabpanel">
           <div class="install-panel-head">
-            <span class="install-panel-title" id="install-title">openSUSE Leap 15.6 / SLES 15 SP6 / SLES 15 SP7 / SLES 16 (OBS GPG-signed RPM)</span>
+            <span class="install-panel-title" id="install-title">openSUSE Leap / Tumbleweed / SLES 15 SP6, SP7 / SLES 16.0, 16.1 (OBS GPG-signed RPM)</span>
             <button type="button" id="copy-install-btn" class="btn" style="padding:7px 14px;font-size:10.5px;">COPY</button>
           </div>
           <pre class="install-pre"><code id="install-code"></code></pre>
@@ -864,7 +867,7 @@
             <span class="accent" data-i18n="c.h2.b">Ready for enterprises.</span>
           </h2>
           <p class="section-lead" data-i18n="c.desc">
-            The entire v2.0.1 core stays free and open source under AGPL-3.0-only. For commercial licensing outside AGPL, assisted deployment, consulting or upcoming enterprise modules, reach out directly through the official channel.
+            The entire v2.0.2 core stays free and open source under AGPL-3.0-only. For commercial licensing outside AGPL, assisted deployment, consulting or upcoming enterprise modules, reach out directly through the official channel.
           </p>
         </div>
 
@@ -876,7 +879,7 @@
                 <span class="tier-badge" data-i18n="c.t1.badge">AGPL-3.0-ONLY &middot; FREE</span>
               </div>
               <ul class="tier-list" style="margin-top:18px;">
-                <li data-i18n="c.t1.1">Full v2.0.1 core: 44 eBPF probes (CO-RE + BCC) and modular detectors</li>
+                <li data-i18n="c.t1.1">Full v2.0.2 core: 44 eBPF probes (CO-RE + BCC) and modular detectors</li>
                 <li data-i18n="c.t1.2">Verifiable chain of custody with RSA-PSS signatures and RFC 3161 TSA</li>
                 <li data-i18n="c.t1.3">28 technical and executive reports, OpenSCAP ARF, OVAL + KEV/EPSS and SBOM</li>
                 <li data-i18n="c.t1.4">GPG-signed OBS packages, OCI containers, PyPI and Vagrant lab</li>
@@ -912,7 +915,7 @@
 
   </main>
 
-  <!-- 5-Column Architectural Footer (including all 14 official v2.0.1 manuals) -->
+  <!-- 5-Column Architectural Footer (including all 14 official v2.0.2 manuals) -->
   <footer class="site-footer" id="footer-docs">
     <div class="footer-grid">
       <div class="footer-col">
@@ -937,7 +940,7 @@
       </div>
 
       <div class="footer-col">
-        <h4 data-i18n="f.docs">Official Documentation (v2.0.1)</h4>
+        <h4 data-i18n="f.docs">Official Documentation (v2.0.2)</h4>
         <ul class="footer-docs-list">
           <li><a href="docs.html?doc=en/quick-start.md" data-href-en="docs.html?doc=en/quick-start.md" data-href-pt="docs.html?doc=pt-BR/inicio-rapido.md" data-i18n="f.doc.01">Quick Start</a></li>
           <li><a href="docs.html?doc=en/installation-configuration-guide.md" data-href-en="docs.html?doc=en/installation-configuration-guide.md" data-href-pt="docs.html?doc=pt-BR/manual-instalacao-configuracao.md" data-i18n="f.doc.02">Installation &amp; Configuration</a></li>
@@ -950,7 +953,7 @@
           <li><a href="docs.html?doc=en/architecture-decisions.md" data-href-en="docs.html?doc=en/architecture-decisions.md" data-href-pt="docs.html?doc=pt-BR/decisoes-de-arquitetura.md" data-i18n="f.doc.09">Architecture Decisions (ADR)</a></li>
           <li><a href="docs.html?doc=en/teams-and-use-cases.md" data-href-en="docs.html?doc=en/teams-and-use-cases.md" data-href-pt="docs.html?doc=pt-BR/equipes-e-casos-de-uso.md" data-i18n="f.doc.10">Security Teams &amp; Use Cases</a></li>
           <li><a href="docs.html?doc=en/infrastructure-requirements-and-sizing.md" data-href-en="docs.html?doc=en/infrastructure-requirements-and-sizing.md" data-href-pt="docs.html?doc=pt-BR/infraestrutura-requisitos-e-dimensionamento.md" data-i18n="f.doc.11">Infrastructure &amp; Sizing</a></li>
-          <li><a href="docs.html?doc=en/test-matrix.md" data-href-en="docs.html?doc=en/test-matrix.md" data-href-pt="docs.html?doc=pt-BR/matriz-de-testes.md" data-i18n="f.doc.12">Test Matrix (13 Distros)</a></li>
+          <li><a href="docs.html?doc=en/test-matrix.md" data-href-en="docs.html?doc=en/test-matrix.md" data-href-pt="docs.html?doc=pt-BR/matriz-de-testes.md" data-i18n="f.doc.12">Test Matrix</a></li>
           <li><a href="docs.html?doc=en/operator-manual.md" data-href-en="docs.html?doc=en/operator-manual.md" data-href-pt="docs.html?doc=pt-BR/manual-do-operador.md" data-i18n="f.doc.13">Operator Manual &amp; Playbooks</a></li>
           <li><a href="docs.html?doc=en/configuration-and-cli-reference.md" data-href-en="docs.html?doc=en/configuration-and-cli-reference.md" data-href-pt="docs.html?doc=pt-BR/referencia-configuracao-e-cli.md" data-i18n="f.doc.14">Config &amp; CLI Reference</a></li>
         </ul>

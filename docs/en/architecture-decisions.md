@@ -8,10 +8,10 @@
 | --- | --- |
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
-| Codebase version | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Document version | `2.0` |
-| Date | 2026-12-08 |
-| Status | Under review (`v2.0.0`) |
+| Codebase version | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Document version | `2.1` |
+| Date | 2026-12-17 |
+| Status | Under review (`v2.0.2`) |
 
 ## Version history
 
@@ -20,6 +20,7 @@
 | 1.0 | 2026-11-30 | Mario Luz | Publication of the Architecture Decision Catalog (ADR) for direct reference by the other official documents. |
 | 1.1 | 2026-11-30 | Mario Luz | Explanation of `D-NNN` numbering convention, addition of MADR metadata (recorded date, implementation modules/tests, benefits, and accepted constraints), and bidirectional links to the documentation suite. |
 | 2.0 | 2026-12-08 | Mario Luz | Update for `v2.0.0` (`a887d8a`): addition of public decisions covering Linux-only focus, exclusive delivery of custom files via configuration manager, CO-RE as the default eBPF engine (`D-051`), server-side agent signature verification + optional RFC 3161 timestamping, and `AGPL-3.0-only` / dual eBPF / upcoming releases (Open Core) Open Core licensing. |
+| 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 
 ---
 
@@ -203,4 +204,4 @@ Starting with `v2.0.0`, five additional structural decisions govern the product,
 - **eBPF CO-RE as default engine with BCC fallback (`D-051`):** on Linux kernels `>= 5.8` with BTF (`/sys/kernel/btf/vmlinux`), the agent loads the precompiled `base_trace.bpf.o` object via `libbpf1`, dispensing with `clang`, `llvm`, and kernel headers on the monitored host; on older kernels without BTF (such as openSUSE Leap `15.3`), it uses `python3-bcc`.
 - **Exclusive delivery of custom files via configuration manager:** the central server never pushes arbitrary files to agents; local YARA rules (`forensics.yara.rules_dir`), custom SCAP datastreams (`/usr/share/xml/scap/ssg/content/`), `config.yaml`, public keys, and certificates are delivered exclusively via RPM/DEB, Ansible, Salt, or Uyuni ([Infrastructure Guide](infrastructure-requirements-and-sizing.md#1-custom-file-delivery-rule-no-server-push)).
 - **Server-side agent signature verification and optional RFC 3161 timestamping:** the server maintains `agent_signing_keys` (`src/core/chaves_agentes.py`, TOFU with proof of possession and `key_mismatch` blocking) to validate `rsa-pss-sha256`, and offers asynchronous external RFC 3161 timestamping (`src/core/carimbo_tempo.py`, disabled by default to preserve isolated environments).
-- **`AGPL-3.0-only` licensing, dual-licensed eBPF probes, and Open Core in upcoming releases (Open Core):** the `v2.0.0` core remains fully open under `AGPL-3.0-only` (with eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`), accompanied by `CLA.md`, `TRADEMARK.md`, and `SECURITY.md` (`sys-inspector@nordico.club`); optional large-scale enterprise modules (multi-node high availability, multi-tenancy, and bidirectional connectors) in upcoming releases (Open Core) follow an Open Core / commercial license model.
+- **`AGPL-3.0-only` licensing, dual-licensed eBPF probes, and Open Core in upcoming releases (Open Core):** the `v2.0.2` core remains fully open under `AGPL-3.0-only` (with eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`), accompanied by `CLA.md`, `TRADEMARK.md`, and `SECURITY.md` (`sys-inspector@nordico.club`); optional large-scale enterprise modules (multi-node high availability, multi-tenancy, and bidirectional connectors) in upcoming releases (Open Core) follow an Open Core / commercial license model.

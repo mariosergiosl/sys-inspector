@@ -1,6 +1,6 @@
 # Guia de Início Rápido
 
-> Passo a passo condensado para testar o Sys-Inspector `v2.0.0` em poucos minutos em Linux, escolhendo entre execução pontual sem servidor (`--once`), instalação direta servidor + agente (`init-server`/`init-agent`) ou pilha em contêiner com PostgreSQL 16.
+> Passo a passo condensado para testar o Sys-Inspector `v2.0.2` em poucos minutos em Linux, escolhendo entre execução pontual sem servidor (`--once`), instalação direta servidor + agente (`init-server`/`init-agent`) ou pilha em contêiner com PostgreSQL 16.
 
 **Language / Idioma:** [English](../en/quick-start.md) | Português
 
@@ -8,16 +8,17 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.0` (`src/version.py`, commit `a887d8a`) |
-| Versão do documento | `2.0` |
-| Data | 2026-12-08 |
-| Status | Em revisão (`v2.0.0`) |
+| Versão do código-base | `2.0.2` (`src/version.py`, tag `v2.0.2`) |
+| Versão do documento | `2.1` |
+| Data | 2026-12-17 |
+| Status | Em revisão (`v2.0.2`) |
 
 ## Controle de versões
 
 | Versão | Data | Autor | Alterações |
 | --- | --- | --- | --- |
 | 2.0 | 2026-12-08 | Mario Luz | Criação do Guia de Início Rápido para a `v2.0.0` (`a887d8a`), cobrindo execução pontual (`--once`), provisionamento `init-server`/`init-agent`, contêiner com PostgreSQL 16 e conferência inicial do painel. |
+| 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 
@@ -25,7 +26,7 @@ A tabela abaixo orienta o aprofundamento após o primeiro teste bem-sucedido.
 
 | Documento | Quando consultar |
 | --- | --- |
-| [Manual de Instalação, Configuração e Operação](manual-instalacao-configuracao.md) | Implantação completa nas 13 distribuições da v2.0.0, mTLS, OIDC, TSA RFC 3161, backup e arquivamento frio. |
+| [Manual de Instalação, Configuração e Operação](manual-instalacao-configuracao.md) | Implantação completa nos 15 alvos do OBS, mTLS, OIDC, TSA RFC 3161, backup e arquivamento frio. |
 | [Guia de Infraestrutura, Requisitos, Rede, Diretórios e Dimensionamento](infraestrutura-requisitos-e-dimensionamento.md) | Portas de firewall, URLs externas oficiais, pacotes por papel, regra de entrega de arquivos personalizados e cálculo de disco. |
 | [Manual do Analista e da Interface Web](interface-do-relatorio.md) | Leitura do painel, árvore de processos, linha do tempo, custódia e relatórios. |
 | [Catálogo e Arquitetura do Motor de Relatórios](motor-de-relatorios.md) | Uso dos 28 relatórios em `/relatorios` e via `--report`. |
@@ -59,7 +60,7 @@ sudo sys-inspector --mode daemon --once
 
 ## 3. Caminho B: Servidor e agente com `init-server` e `init-agent` (5 minutos)
 
-Para subir o painel HTTPS e conectar o primeiro host monitorado usando os assistentes embutidos da `v2.0.0`:
+Para subir o painel HTTPS e conectar o primeiro host monitorado usando os assistentes embutidos da `v2.0.2`:
 
 1. **Inicialize o servidor central** (em openSUSE Leap `15.6` ou SLES `15`/`16`):
 

@@ -139,7 +139,7 @@ def gravar(caminho, conteudo, modo=0o640, guardar_anterior=True):
         if ler_bytes(caminho) == (conteudo.encode("utf-8") if isinstance(conteudo, str)
                                   else conteudo):
             return False
-        copiar_protegido(caminho, "%s.bak-%s" % (caminho, time.strftime("%Y%m%d-%H%M%S")))
+        copiar_protegido(caminho, nome_da_copia(caminho))
     fd, tmp = tempfile.mkstemp(prefix=".si-", dir=pasta)
     try:
         with os.fdopen(fd, "wb") as arq:
@@ -153,13 +153,30 @@ def gravar(caminho, conteudo, modo=0o640, guardar_anterior=True):
     return True
 
 
+def nome_da_copia(caminho):
+    """
+    Free name for the dated copy of a file: <file>.bak-<date-time>, with -1, -2...
+    when a copy of the same second exists. Measured on 2026-12-17 in the agent
+    container: init-agent and the start that follows wrote config.yaml in the
+    same second, and the second copy failed with FileExistsError (O_EXCL).
+    """
+    base = "%s.bak-%s" % (caminho, time.strftime("%Y%m%d-%H%M%S"))
+    nome, n = base, 0
+    while os.path.lexists(nome):
+        n += 1
+        nome = "%s-%d" % (base, n)
+    return nome
+
+
 def copiar_protegido(origem, destino):
     """
     [AUD-122] A copy born in 0600 (O_EXCL), with the source owner: the copy of
     a file with a token or password never exists readable by another account.
     """
     dados = ler_bytes(origem)
-    fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    # O_BINARY (Windows only): without it the copy gets CRLF line endings.
+    fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+                 0o600)
     try:
         os.write(fd, dados)
     finally:
@@ -340,7 +357,7 @@ def liberar_no_pg_hba(banco, usuario, executar=_executar, passos=None):
     if linha in texto:
         passos.mantido("pg_hba.conf ja libera %s para %s" % (banco, usuario))
         return False
-    copia = copiar_protegido(hba, "%s.bak-%s" % (hba, time.strftime("%Y%m%d-%H%M%S")))
+    copia = copiar_protegido(hba, nome_da_copia(hba))
     novo = "\n".join(["# sys-inspector init-server (%s): senha para o banco do servidor"
                       % time.strftime("%Y-%m-%d"), linha, texto])
     # Atomic write, with the owner and mode of the original (AUD-130).

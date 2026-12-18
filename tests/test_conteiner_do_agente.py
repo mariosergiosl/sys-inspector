@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -143,8 +144,51 @@ class TestScriptDeEntrada(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(config, ".provisioned")))
             self.assertTrue(os.path.exists(os.path.join(config, "agent-bundle.tar.gz")))
 
+    def test_chave_publica_fica_na_pasta_de_configuracao(self):
+        """FAILS on 1534313: the key went to /etc/sys-inspector, the host /etc read-only.
+
+        Measured on 2026-12-17 with the image of the agent on the .161:
+        "OSError: [Errno 30] Read-only file system:
+        '/etc/sys-inspector/public_key.pem.bak-...'" on every start.
+        """
+        sys.path.insert(0, RAIZ)
+        from src.core import provisionamento as prov
+        from src.core.crypto import generate_key_pair
+        from src.core.tls import ensure_self_signed_cert
+        import argparse
+        import yaml
+        servidor = os.path.join(self.tmp, "servidor")
+        os.makedirs(servidor)
+        cert = os.path.join(servidor, "server_cert.pem")
+        ensure_self_signed_cert(cert, os.path.join(servidor, "server_key.pem"), ips=[])
+        publica = os.path.join(servidor, "public_key.pem")
+        generate_key_pair(os.path.join(servidor, "private_key.pem"), publica)
+        config = os.path.join(self.tmp, "config")
+        os.makedirs(config)
+        # Port 9 (discard) on 127.0.0.1: nothing answers, init-agent only warns.
+        prov.exportar_pacote_do_agente(os.path.join(config, "agent-bundle.tar.gz"), publica, cert,
+                                       "token-de-teste-456",
+                                       argparse.Namespace(server_name="127.0.0.1", server_port=9))
+        with open(PASTA + "/entrypoint.sh", encoding="utf-8") as arq:
+            script = arq.read()
+        inicio = script.index("provision() {")
+        funcao = script[inicio:script.index("\n}\n", inicio) + 3]
+        roteiro = ("set -e\numask 077\nCONFIG_DIR=%s\nCONFIG_FILE=%s/config.yaml\n"
+                   "BUNDLE=%s/agent-bundle.tar.gz\nAPP_DIR=%s\nTEMPLATE=%s/conf/config.yaml\n"
+                   "MARKER=%s/.provisioned\n%s\nprovision\n"
+                   % (config, config, config, RAIZ, RAIZ, config, funcao))
+        saida = subprocess.run(["bash", "-c", roteiro], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, universal_newlines=True, timeout=60)
+        self.assertEqual(saida.returncode, 0, saida.stdout)
+        with open(os.path.join(config, "config.yaml"), encoding="utf-8") as arq:
+            dados = yaml.safe_load(arq)
+        self.assertEqual(dados["security"]["public_key_path"], os.path.join(config, "public_key.pem"))
+        with open(publica, "rb") as a1, open(os.path.join(config, "public_key.pem"), "rb") as a2:
+            self.assertEqual(a1.read(), a2.read())
+        self.assertTrue(os.path.exists(os.path.join(config, ".provisioned")))
+
     def test_ajuda_e_versao(self):
-        for opcao, trecho in (("--help", "--pid=host"), ("--version", "1.1")):
+        for opcao, trecho in (("--help", "--pid=host"), ("--version", "1.2")):
             saida = subprocess.run(["bash", os.path.join(PASTA, "entrypoint.sh"), opcao],
                                    stdout=subprocess.PIPE, universal_newlines=True, timeout=30)
             self.assertEqual(saida.returncode, 0)
