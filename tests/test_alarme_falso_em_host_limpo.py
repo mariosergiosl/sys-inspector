@@ -54,6 +54,55 @@ def test_arquivo_oculto_com_conteudo_continua_alto(monkeypatch, tmp_path, texto)
     assert [f.severity for f in achados] == ["High"]
 
 
+# As at(1) writes it on Fedora 45, measured on 2026-12-22.
+TAREFA = ("#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ana 0\numask 22\n"
+          "SENHA_X=a\\ b\\$c\\;d; export SENHA_X\nNL=/tmp/l1\"\n\"/tmp/l2; export NL\n"
+          "PATH=/home/ana/bin:/usr/bin; export PATH\ncd /tmp/obra\\ 1 || {\n"
+          "\t echo 'Execution directory inaccessible' >&2\n\t exit 1\n}\n"
+          "${SHELL:-/bin/sh} << 'marcinDELIMITER1'\n%s\nmarcinDELIMITER1\n")
+
+
+def _at(monkeypatch, tmp_path, texto, nome="a0000101c93ff0", dias=10, modo=0o600):
+    arquivo = tmp_path / nome
+    arquivo.write_text(texto)
+    arquivo.chmod(modo)
+    quando = time.time() - dias * 86400
+    os.utime(str(arquivo), (quando, quando))
+    monkeypatch.setattr(P, "PASTAS_DO_AT", (str(tmp_path),))
+    return [f for f in P._collect_cron() if f.target == str(arquivo)]
+
+
+@pytest.mark.parametrize("texto, modo, gravidade", [
+    ("", 0o600, None), ("0000a\n", 0o600, None),
+    ("0000a\n", 0o666, "High"), ("/usr/bin/id\n", 0o600, "High")])
+def test_contador_do_at_nao_e_tarefa(monkeypatch, tmp_path, texto, modo, gravidade):
+    """[F-502] FAILS on 2.0.3: the .SEQ of openSUSE and SLES, a counter, showed as High."""
+    achados = _at(monkeypatch, tmp_path, texto, ".SEQ", modo=modo)
+    assert [f.severity for f in achados] == ([gravidade] if gravidade else [])
+
+
+def test_as_filas_do_at_de_cada_distribuicao_sao_lidas():
+    assert set(P.PASTAS_DO_AT) == {"/var/spool/atjobs", "/var/spool/at", "/var/spool/cron/atjobs"}
+
+
+def test_ambiente_e_pasta_de_quem_agendou_nao_sao_execucao(monkeypatch, tmp_path):
+    assert _at(monkeypatch, tmp_path, TAREFA % "/usr/bin/true") == []
+    recente, = _at(monkeypatch, tmp_path, TAREFA % "/usr/bin/true", dias=0)
+    assert recente.severity == "Medium" and "/usr/bin/true" in recente.evidence["content"]
+    assert "SENHA_X" not in recente.evidence["content"]
+
+
+@pytest.mark.parametrize("texto", [
+    TAREFA % "/tmp/mal.sh",
+    "LD_PRELOAD=/tmp/mal.so; export LD_PRELOAD\n" + TAREFA % "/usr/bin/true",
+    (TAREFA % "/usr/bin/true").replace("PATH=", "PATH=/tmp:"),
+    "X=$(/tmp/mal.sh); export X\n" + TAREFA % "/usr/bin/true",
+    "X=1; /tmp/mal.sh; export X\n" + TAREFA % "/usr/bin/true",
+    TAREFA.replace("cd /tmp/obra\\ 1", "cd /tmp/a; /tmp/mal.sh") % "/usr/bin/true"])
+def test_tarefa_do_at_que_executa_de_pasta_temporaria_e_critica(monkeypatch, tmp_path, texto):
+    assert [f.severity for f in _at(monkeypatch, tmp_path, texto)] == ["Critical"]
+
+
 NETPLAN = "/run/systemd/system/netplan-ovs-cleanup.service"
 UNIDADE = "[Service]\nType=oneshot\nExecStart=/usr/sbin/netplan apply --only-ovs-cleanup\n"
 

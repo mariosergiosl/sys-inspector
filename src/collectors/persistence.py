@@ -755,6 +755,34 @@ def _collect_systemd_units():
     return findings
 
 
+# Queue of at(1): openSUSE and SLES; Fedora, Oracle and Amazon Linux; Debian and Ubuntu.
+PASTAS_DO_AT = ("/var/spool/atjobs", "/var/spool/at", "/var/spool/cron/atjobs")
+_MAX_TAREFA_DO_AT = 65536
+_VALOR_DO_AT = r"""(?:\\.|"\n"|[^\\"$`;|&<>()\s])*"""
+_RE_AMBIENTE_DO_AT = re.compile(r"^([A-Za-z_]\w*)=(%s); export \1\n" % _VALOR_DO_AT, re.M)
+_RE_PASTA_DO_AT = re.compile(r"^cd %s \|\| \{\n\s*echo 'Execution directory inaccessible' >&2\n"
+                             r"\s*exit 1\n\}\n" % _VALOR_DO_AT, re.M)
+# Variables that make a program load or run a file.
+_AMBIENTE_QUE_EXECUTA = ("LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH", "BASH_ENV", "ENV")
+
+
+def _comandos_do_at(texto):
+    """
+    [F-502] What an at job runs. The file also carries the whole environment and
+    the folder of who scheduled it: that is no execution, and may hold secrets.
+    The variables that load code stay, and of PATH only its temporary folders.
+    Only the exact form at(1) writes, with everything escaped, is taken out.
+    """
+    def _fica(m):
+        nome, valor = m.groups()
+        if nome == "PATH":
+            pastas = [p.rstrip("/") + "/" for p in valor.split(":")]
+            pastas = [p for p in pastas if _has_unsafe_path(p, UNSAFE_PREFIXES_USUARIO)]
+            return "PATH=%s; export PATH\n" % ":".join(pastas) if pastas else ""
+        return m.group(0) if nome in _AMBIENTE_QUE_EXECUTA else ""
+    return _RE_PASTA_DO_AT.sub("", _RE_AMBIENTE_DO_AT.sub(_fica, texto))
+
+
 def _collect_cron():
     """
     Enumerates scheduled tasks (system crontabs, cron.d, periodic
@@ -763,7 +791,7 @@ def _collect_cron():
     findings = []
     targets = ["/etc/crontab", "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily",
                "/etc/cron.weekly", "/etc/cron.monthly", "/var/spool/cron",
-               "/var/spool/cron/crontabs", "/etc/at.allow", "/var/spool/atjobs"]
+               "/var/spool/cron/crontabs", "/etc/at.allow"] + list(PASTAS_DO_AT)
     total = 0
 
     for target in targets:
@@ -777,9 +805,16 @@ def _collect_cron():
         for path in paths:
             if not os.path.isfile(path):
                 continue
-            total += 1
             meta = _stat_info(path)
-            content = _read_text(path)
+            if target in PASTAS_DO_AT:
+                content = _read_text(path, _MAX_TAREFA_DO_AT)
+                if (os.path.basename(path) == ".SEQ" and not meta.get("world_writable")
+                        and re.match(r"[0-9a-f]{0,8}\n?\Z", content)):
+                    continue        # the job counter of at(1), not a job
+                content = _comandos_do_at(content)
+            else:
+                content = _read_text(path)
+            total += 1
             unsafe = _has_unsafe_path(content)
             severity, reasons = _escalate(meta, base=SEV_INFO,
                                           nome_oculto_esperado=_so_comentarios(content))
