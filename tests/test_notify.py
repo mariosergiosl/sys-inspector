@@ -14,6 +14,10 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import socket
+import threading
+import time
+
 import pytest
 
 from src.core.notify import Notifier
@@ -141,6 +145,73 @@ def test_a_failed_delivery_never_breaks_the_capture(avisador, monkeypatch):
 
     monkeypatch.setattr(avisador, "_telegram", lambda t: False)
     assert avisador.notify("h", [_achado("x")])["sent"] == 0
+
+
+@pytest.fixture
+def destino_mudo():
+    """A webhook that accepts the connection and never answers."""
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(5)
+    abertas = []
+    fim = threading.Event()
+
+    def aceitar():
+        s.settimeout(0.2)
+        while not fim.is_set():
+            try:
+                abertas.append(s.accept()[0])
+            except socket.timeout:
+                pass
+    t = threading.Thread(target=aceitar)
+    t.daemon = True
+    t.start()
+    yield "http://127.0.0.1:%d/" % s.getsockname()[1]
+    fim.set()
+    t.join(1)
+    for c in abertas:
+        c.close()
+    s.close()
+
+
+def test_destino_que_nao_responde_nao_prende_a_ingestao(destino_mudo, monkeypatch):
+    """[F-026] FAILS on 2.0.3: the notice ran inside ingestion and held it for the whole timeout."""
+    import src.core.notify as N
+    monkeypatch.setattr(N, "TIMEOUT", 2)
+    n = Notifier({"notify": {"enabled": True, "webhook_url": destino_mudo}})
+    inicio = time.time()
+    assert n.enfileirar("h", [_achado("x")]) is True
+    assert time.time() - inicio < 0.5
+    n._fila.join()                                  # the delivery happens, and fails, in the thread
+    assert n._fila.unfinished_tasks == 0 and not n._avisados
+
+
+def test_fila_cheia_descarta_e_conta(monkeypatch, caplog):
+    import src.core.notify as N
+    monkeypatch.setattr(N, "FILA_MAXIMA", 1)
+    n = Notifier({"notify": {"enabled": True}})
+    trava = threading.Event()
+    monkeypatch.setattr(n, "notify", lambda *a, **k: trava.wait(5) and {})
+    assert n.enfileirar("h", [_achado("a")])       # taken by the thread, which waits
+    deadline = time.time() + 2
+    while not n._fila.empty() and time.time() < deadline:
+        time.sleep(0.01)
+    assert n.enfileirar("h", [_achado("b")])       # waits in the queue
+    assert not n.enfileirar("h", [_achado("c")]) and n.descartados_total == 1
+    assert "fila de avisos cheia" in caplog.text
+    trava.set()
+
+
+def test_desligado_ou_sem_achado_nao_enfileira():
+    assert not Notifier({}).enfileirar("h", [_achado("x")])
+    assert not Notifier({"notify": {"enabled": True}}).enfileirar("h", [])
+
+
+def test_o_servidor_so_enfileira():
+    import io
+    import os
+    fonte = io.open(os.path.join("src", "controllers", "server_controller.py"), encoding="utf-8").read()
+    assert "self.notifier.enfileirar(" in fonte and "self.notifier.notify(" not in fonte
 
 
 def test_nothing_to_report_is_not_an_error(avisador):

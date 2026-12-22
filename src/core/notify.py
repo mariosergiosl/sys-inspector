@@ -31,6 +31,8 @@
 
 import os
 import ssl
+import queue
+import threading
 import json
 import time
 import logging
@@ -79,6 +81,11 @@ JANELA_REPETICAO = 3600
 MAXIMO_POR_RODADA = 3
 
 TIMEOUT = 10
+
+# Notices waiting for delivery. Past it, the newest is discarded and counted: the
+# captures are already stored, and a destination that stopped answering cannot
+# make the server hold notices without limit.
+FILA_MAXIMA = 200
 
 
 def _ler_segredo(caminho, padrao):
@@ -138,6 +145,11 @@ class Notifier(object):
 
         # Last notice per fingerprint, so as not to repeat.
         self._avisados = {}
+        # [F-026] Delivery in a thread of its own, like the SIEM output.
+        self.descartados_total = 0
+        self._fila = queue.Queue(FILA_MAXIMA)
+        self._trabalhador = None
+        self._trava = threading.Lock()
 
     # --------------------------------------------------------------------------
     # DECISAO
@@ -285,6 +297,41 @@ class Notifier(object):
             return False
 
     # --------------------------------------------------------------------------
+    def enfileirar(self, host, findings, url="", origem=""):
+        """
+        [F-026] Background notice: ingestion only enqueues. Measured on 2026-12-22
+        in the lab: a webhook that accepted the connection and never answered held
+        every capture behind the one with the finding for the 10 seconds of the
+        timeout, 20 with Telegram down too. Returns True if it got into the queue.
+        """
+        if not self.enabled or not findings:
+            return False
+        with self._trava:
+            if self._trabalhador is None or not self._trabalhador.is_alive():
+                self._trabalhador = threading.Thread(target=self._esvaziar,
+                                                     name="aviso", daemon=True)
+                self._trabalhador.start()
+        try:
+            self._fila.put_nowait((host, list(findings), url, origem))
+            return True
+        except queue.Full:
+            self.descartados_total += 1
+            LOG.error("[NOTIFY] fila de avisos cheia (%d): aviso de %s descartado",
+                      FILA_MAXIMA, host)
+            return False
+
+    def _esvaziar(self):
+        while True:
+            host, findings, url, origem = self._fila.get()
+            try:
+                r = self.notify(host, findings, url=url, origem=origem)
+                if r.get("sent"):
+                    LOG.info("[NOTIFY] %s", r)
+            except Exception as exc:
+                LOG.error("[NOTIFY] aviso em segundo plano falhou: %s", exc)
+            finally:
+                self._fila.task_done()
+
     def notify(self, host, findings, url="", agora=None, origem=""):
         """
         Evaluates the findings and notifies, if there is anything to notify.

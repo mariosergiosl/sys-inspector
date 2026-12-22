@@ -7622,12 +7622,12 @@ class ServerController:
             try:
                 itens = itens_para_alerta(dados)
                 if itens:
-                    r = self.notifier.notify(
+                    # [F-026] Own queue: a destination that does not answer does not
+                    # hold up ingestion.
+                    self.notifier.enfileirar(
                         host.get("hostname") or agent_uuid, itens,
                         url="%s/agent/%s" % (self.public_url, agent_uuid),
                         origem=origem_da_escalada(dados))
-                    if r.get("sent"):
-                        self.logger.info("[NOTIFY] %s", r)
             except Exception as e:
                 self.logger.error("[NOTIFY] Failed: %s", e)
             if self.siem.enabled:

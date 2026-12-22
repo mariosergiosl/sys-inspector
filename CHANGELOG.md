@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OpenSSH 10 produced two High findings, and `sudo` and `runuser` produced one
   while running. An installed program that belongs to a package is no longer accused; a copy with
   the same name in another folder still is.
+- **Alert destination that does not answer.** A webhook or Telegram that
+  accepted the connection and never answered held the storage of every
+  capture for 10 seconds per alert. The alerts leave from a queue of their own,
+  like the SIEM output; past 200 waiting, the newest is discarded and logged.
 - **Slow server delaying the captures.** Delivery and capture shared one loop,
   so a server that accepted the connection and did not answer doubled the
   capture cycle. The conversation with the server now runs in a thread of its
