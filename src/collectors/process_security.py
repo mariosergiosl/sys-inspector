@@ -19,12 +19,14 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import glob
 import logging
 import os
+import re
 
 from src.core.textos_do_agente import MOLDE_ARQUIVO_DE_CREDENCIAL
 
-from src.core.findings import (Finding, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
+from src.core.findings import (Finding, SEV_INFO, SEV_HIGH, SEV_MEDIUM, SEV_LOW,
                                SRC_HEURISTIC, CONF_CONFIRMED, CONF_HEURISTIC)
 
 LOG = logging.getLogger("ProcSecurity")
@@ -240,6 +242,53 @@ def _mediador_de_privilegio(proc):
     return bool(package_owner(exe))
 
 
+DIRS_DE_UNIT_DE_PACOTE = ("/usr/lib/systemd/system", "/lib/systemd/system")
+DIRS_DE_UNIT_LOCAL = ("/etc/systemd/system", "/run/systemd/system")
+_SERVICO = re.compile(r"/system\.slice/(?:[^/]+\.slice/)*([A-Za-z0-9:_.@\\-]+\.service)$")
+
+
+def _servico_de_pacote(proc):
+    """
+    Unit of a packaged system service whose own program holds the capabilities,
+    or "" (F-499: rtkit-daemon showed as High in every capture).
+
+    Everything must agree: installed program that belongs to a package, process
+    inside the service cgroup, ExecStart naming that same program, unit file
+    from a package, and no local unit or drop-in in its place. A copy started
+    outside systemd, a script run by an interpreter or a changed unit stays High.
+    """
+    exe = (proc.get("exe_path") or "").strip()
+    if not exe or not _programa(proc):
+        return ""
+    achados = [_SERVICO.search(str(c)) for c in proc.get("cgroups") or []]
+    unit = next((m.group(1) for m in achados if m), "")
+    if not unit:
+        return ""
+    nomes = [unit]
+    if "@" in unit:
+        nomes.append(unit.split("@", 1)[0] + "@.service")
+    for nome in nomes:
+        for pasta in DIRS_DE_UNIT_LOCAL:
+            local = os.path.join(pasta, nome)
+            # An enabled instance is a link in /etc to the package file.
+            if (os.path.lexists(local) and not os.path.realpath(local).startswith(
+                    DIRS_DE_UNIT_DE_PACOTE)) or glob.glob(glob.escape(local) + ".d/*.conf"):
+                return ""
+    arquivo = next((os.path.join(d, n) for n in nomes for d in DIRS_DE_UNIT_DE_PACOTE
+                    if os.path.isfile(os.path.join(d, n))), "")
+    if not arquivo:
+        return ""
+    try:
+        with open(arquivo, "r", encoding="utf-8", errors="replace") as f:
+            comandos = re.findall(r"^ExecStart=[-@:+!|]*(\S+)", f.read(), re.M)
+    except OSError:
+        return ""
+    if os.path.realpath(exe) not in [os.path.realpath(c) for c in comandos]:
+        return ""
+    from src.collectors.integrity import package_owner
+    return unit if package_owner(exe) and package_owner(arquivo) else ""
+
+
 def _programa(proc):
     """
     Name of the executable the process actually runs.
@@ -299,10 +348,11 @@ def collect_process_security(processos):
         except (TypeError, ValueError):
             uid = None
         if uid not in (None, 0) and seg.get("caps_altas") and not _mediador_de_privilegio(proc):
+            servico = _servico_de_pacote(proc)
             achados.append(Finding(
                 title="Non-root process holds high-impact capabilities (PID %s)"
                       % pid,
-                severity=severidade_das_caps(seg["caps_altas"]),
+                severity=SEV_INFO if servico else severidade_das_caps(seg["caps_altas"]),
                 source=SRC_HEURISTIC, category="privilege",
                 target="pid:%s" % pid,
                 description=("Process of uid %d runs with %s. These capabilities "
@@ -313,7 +363,8 @@ def collect_process_security(processos):
                 evidence={"pid": pid, "uid": uid, "uid_efetivo": seg.get("uid_efetivo"),
                           "cmd": cmd, "cap_eff": seg.get("cap_eff"),
                           "no_new_privs": seg.get("no_new_privs"),
-                          "seccomp": seg.get("seccomp")},
+                          "seccomp": seg.get("seccomp"),
+                          "packaged_service": servico},
                 technique="T1548", confidence=CONF_CONFIRMED))
         abertos = [f for f in (proc.get("open_files") or [])
                    if str(f) in ARQUIVOS_DE_CREDENCIAL]
