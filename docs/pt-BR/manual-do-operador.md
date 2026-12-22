@@ -5,10 +5,10 @@
 | Campo | Valor |
 | --- | --- |
 | Documento | Doc 12: Manual do Operador e Playbooks de Cenários de Ataque |
-| Versão do documento | `2.2` |
+| Versão do documento | `2.3` |
 | Versão do produto | `2.0.3` (`src/version.py`) |
 | Autor | Mario Luz |
-| Data | 2026-12-18 |
+| Data | 2026-12-22 |
 | Público | Operadores de SOC, analistas de resposta a incidentes (DFIR), administradores Linux e equipes de segurança |
 
 ## Controle de versões
@@ -18,6 +18,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Criação do guia visual tela a tela da `v2.0.0` (14 telas com espaços numerados para capturas definitivas) e catálogo de 10 playbooks operacionais correlacionando `tools/chaos_maker.sh` e `src/detections/` a cenários de invasão, MITRE ATT&CK, MITRE D3FEND e preservação de evidências. |
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.3 | 2026-12-22 | Mario Luz | Seção 5.1: por que cada módulo do cenário aciona um EDR ou um antivírus e o aviso de combinar a execução com a equipe de segurança. |
 
 ## Documentos relacionados
 
@@ -259,8 +260,26 @@ Rode o cenário de teste pelo menos uma vez em cada agente depois da instalaçã
 | `--sondas-novas` | `execveat`, `process_vm_writev`, `chmod` SUID/SGID, `io_uring_setup`, `userfaultfd`, `kexec_file_load` | Selos `EXECVEAT`, `SETID_BIT`, `KERNEL_PRIMITIVE` e achado `bit_setid` |
 | `--atomic` | Técnicas inspiradas no Atomic Red Team (credenciais, persistência, camuflagem) | Achados em `credenciais.py`, `utilitario_renomeado.py`, `contas_e_chaves.py` |
 | `--container` | Atividade em namespace/contêiner | Achados em `fuga_de_conteiner.py` |
-| `--rootkit` | Artefatos de ocultação e `/etc/ld.so.preload` em VM descartável | Achados `Critical` de `rootkit.py` |
+| `--rootkit` | Módulo de kernel de demonstração que se esconde da lista, em VM descartável (o `/etc/ld.so.preload` vem do `--lote2`) | Achados `Critical` de `rootkit.py` |
 | `--all` | Conjunto completo de calibração | Quadro de conferência do cenário com todos os módulos previstos como detectados |
+
+### 5.1 Antes de rodar num host com EDR ou antivírus
+
+O cenário reproduz de propósito os comportamentos que as regras de um EDR ou de um antivírus procuram. Num host protegido por um desses produtos, o resultado esperado é alerta, bloqueio ou quarentena dos arquivos do cenário, e às vezes isolamento do host pela console da equipe de segurança. Combine a execução com essa equipe antes, com o nome do host, o horário e os módulos que vão rodar, e prefira as VMs do laboratório.
+
+| Módulo | O que ele faz no host | Por que a defesa reage |
+| --- | --- | --- |
+| `--proc` | Programas executados fora das pastas do sistema, `LD_PRELOAD`, memória gravável e executável ao mesmo tempo, binário substituído | São sinais de injeção de código e de execução de carga baixada |
+| `--atomic` | Shell reverso para uma porta local, cópia com bit `setuid`, histórico do shell zerado, data de arquivo alterada, texto em base64 entregue ao shell, leitura de uma chave SSH falsa e utilitário do sistema copiado com outro nome | Cada um é uma técnica do MITRE ATT&CK que esses produtos têm regra para detectar (`T1059.004`, `T1548.001`, `T1070.003`, `T1070.006`, `T1140`, `T1552.004` e `T1036.003`) |
+| `--sondas-novas` | `execveat` a partir de memória, `process_vm_writev` no próprio processo, `kexec_file_load` com descritores inválidos, bit `setuid` num arquivo do cenário, `io_uring_setup` e `userfaultfd` | São as chamadas usadas em injeção de código e em exploração do kernel, mesmo quando não têm efeito |
+| `--lote2` | Conexão TLS para a porta 443 local, montagem e `pivot_root` em namespace próprio e `/etc/ld.so.preload` com uma biblioteca do cenário | Pré-carga global de biblioteca e troca de raiz são sinais de rootkit e de fuga de contêiner |
+| `--rootkit` | Carrega um módulo de kernel de demonstração, sem assinatura, que se esconde da lista de módulos | Módulo sem assinatura que se esconde é sinal de rootkit; o kernel fica marcado até o próximo reinício |
+| `--container` | Contêiner com troca de namespace e montagem | Parecem tentativa de fuga de contêiner |
+| `--gpu` | Processo de nome `kryptominer` com uso contínuo de CPU | O nome e o padrão de uso imitam um minerador |
+| `--fanotify` | Programa que segura eventos de permissão do `fanotify` e congela outro processo à espera da resposta | Disputa os mesmos eventos com o antivírus que já usa `fanotify` no host e pode atrasar a abertura de arquivos enquanto roda |
+| `--net` e `--firewall` | Atraso e perda de pacotes na interface de rede e regra de bloqueio de porta | Mudam o tráfego do host inteiro enquanto rodam, não só o do cenário |
+
+Se a defesa bloquear ou apagar um arquivo, o quadro de conferência do cenário mostra o módulo como não detectado: a falha é da execução do cenário, não da coleta. O resultado a ler, nesse caso, é o registro da própria defesa.
 
 ---
 

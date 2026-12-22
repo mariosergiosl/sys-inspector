@@ -5,10 +5,10 @@
 | Field | Value |
 | --- | --- |
 | Document | Doc 12: Operator Manual and Attack Scenario Playbooks |
-| Document version | `2.2` |
+| Document version | `2.3` |
 | Product version | `2.0.3` (`src/version.py`) |
 | Author | Mario Luz |
-| Date | 2026-12-18 |
+| Date | 2026-12-22 |
 | Audience | SOC operators, incident response (DFIR) analysts, Linux administrators and security teams |
 
 ## Version history
@@ -18,6 +18,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Initial screen-by-screen visual guide for `v2.0.0` (14 screens with numbered slots for final captures) and catalog of 10 operational playbooks correlating `tools/chaos_maker.sh` and `src/detections/` to attack scenarios, MITRE ATT&CK, MITRE D3FEND and evidence preservation. |
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
+| 2.3 | 2026-12-22 | Mario Luz | Section 5.1: why each scenario module triggers an EDR or antivirus and the advice to agree on the run with the security team. |
 
 ## Related documents
 
@@ -259,8 +260,26 @@ Run the test scenario at least once on every agent after installation: it measur
 | `--sondas-novas` | `execveat`, `process_vm_writev`, `chmod` SUID/SGID, `io_uring_setup`, `userfaultfd`, `kexec_file_load` | `EXECVEAT`, `SETID_BIT`, `KERNEL_PRIMITIVE` badges and `bit_setid` finding |
 | `--atomic` | Atomic Red Team inspired techniques (credentials, persistence, masquerading) | Findings in `credenciais.py`, `utilitario_renomeado.py`, `contas_e_chaves.py` |
 | `--container` | Namespace/container activity | Findings in `fuga_de_conteiner.py` |
-| `--rootkit` | Hiding artifacts and `/etc/ld.so.preload` on a disposable VM | `Critical` findings from `rootkit.py` |
+| `--rootkit` | Demonstration kernel module that hides from the list, on a disposable VM (`/etc/ld.so.preload` comes from `--lote2`) | `Critical` findings from `rootkit.py` |
 | `--all` | Full calibration suite | Scenario verification panel listing all expected modules as detected |
+
+### 5.1 Before running on a host with EDR or antivirus
+
+The scenario reproduces, on purpose, the behaviors that EDR and antivirus rules look for. On a host protected by one of these products, the expected result is an alert, a block or quarantine of the scenario files, and sometimes host isolation from the security team console. Agree on the run with that team first, with the host name, the time and the modules that will run, and prefer the lab VMs.
+
+| Module | What it does on the host | Why the defense reacts |
+| --- | --- | --- |
+| `--proc` | Programs executed outside the system folders, `LD_PRELOAD`, memory that is writable and executable at the same time, replaced binary | These are signs of code injection and of running a downloaded payload |
+| `--atomic` | Reverse shell to a local port, copy with the `setuid` bit, shell history wiped, file date changed, base64 text handed to the shell, read of a fake SSH key and system utility copied under another name | Each one is a MITRE ATT&CK technique these products have rules for (`T1059.004`, `T1548.001`, `T1070.003`, `T1070.006`, `T1140`, `T1552.004` and `T1036.003`) |
+| `--sondas-novas` | `execveat` from memory, `process_vm_writev` on its own process, `kexec_file_load` with invalid descriptors, `setuid` bit on a scenario file, `io_uring_setup` and `userfaultfd` | These are the calls used in code injection and kernel exploitation, even when they have no effect |
+| `--lote2` | TLS connection to local port 443, mount and `pivot_root` in its own namespace and `/etc/ld.so.preload` with a scenario library | A global library preload and a root switch are rootkit and container escape signs |
+| `--rootkit` | Loads an unsigned demonstration kernel module that hides from the module list | An unsigned module that hides is a rootkit sign; the kernel stays marked until the next reboot |
+| `--container` | Container with namespace change and mount | They look like a container escape attempt |
+| `--gpu` | Process named `kryptominer` with continuous CPU use | The name and the usage pattern imitate a miner |
+| `--fanotify` | Program that holds `fanotify` permission events and freezes another process waiting for the answer | It competes for the same events with an antivirus that already uses `fanotify` on the host and can delay file opening while it runs |
+| `--net` and `--firewall` | Delay and packet loss on the network interface and a port blocking rule | They change the traffic of the whole host while they run, not only the scenario traffic |
+
+If the defense blocks or deletes a file, the scenario verification panel shows the module as not detected: the failure is in running the scenario, not in the collection. The record to read, in that case, is the defense own log.
 
 ---
 

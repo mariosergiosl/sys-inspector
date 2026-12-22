@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Compliance tab and remote components.** The note about the remote
+  components of the SCAP content did not say that the server crosses the
+  package fixes they check on the Vulnerabilities tab; it says so now.
+- **Site top bar at 320 pixels.** The GitHub button reached the right
+  edge and went past it when the browser kept a scrollbar.
+- **Operator manual and the scenario.** Section 5.1 says why each
+  scenario module triggers an EDR or antivirus and asks to agree on the
+  run with the security team. The quick table credited
+  `/etc/ld.so.preload` to `--rootkit`; it comes from `--lote2`.
 - **Captures lost before delivery.** The count ceiling of the agent
   (`storage.max_snapshots`) erased captures that the server had not received
   yet, with no log line, and the server showed a broken chain of custody. Only

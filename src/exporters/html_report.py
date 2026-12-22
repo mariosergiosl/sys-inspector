@@ -1789,7 +1789,7 @@ def _evidence_key_html(key):
 # _ALVO_PID of src/collectors/manager.py on purpose: there it serves the
 # correlation, here it serves drawing the report, and the report needs to draw the
 # shortcut even when the correlation did not run.
-_ALVO_PID_LAUDO = re.compile(r'^pid:(\d+)$')
+_ALVO_PID_RELATORIO = re.compile(r'^pid:(\d+)$')
 
 
 def _pid_nomeado_pelo_achado(finding):
@@ -1807,7 +1807,7 @@ def _pid_nomeado_pelo_achado(finding):
     PARAMETER finding: dict from Finding.to_dict.
     """
     alvo = str(finding.get("target") or "")
-    encontrado = _ALVO_PID_LAUDO.match(alvo)
+    encontrado = _ALVO_PID_RELATORIO.match(alvo)
     if encontrado:
         return int(encontrado.group(1))
     pid = (finding.get("evidence") or {}).get("pid")
@@ -1901,7 +1901,7 @@ def _impacto_da_acao(finding):
         return ""
     alvo = str(finding.get("target") or "")
     categoria = str(finding.get("category") or "")
-    if _ALVO_PID_LAUDO.match(alvo) or categoria in ("memory", "hidden", "process"):
+    if _ALVO_PID_RELATORIO.match(alvo) or categoria in ("memory", "hidden", "process"):
         tipo = "processo"
     elif alvo.startswith("kmod:") or categoria == "rootkit":
         tipo = "kmod"
@@ -2957,9 +2957,12 @@ def render_conformidade(bloco):
                       "OpenSCAP marcou todas como notapplicable).</span>")
     remotos = bloco.get("componentes_remotos_pulados") or []
     if remotos:
-        partes.append("<br><span style='color:#ffd166'>Componentes remotos do conteudo "
-                      "nao avaliados (o agente nao busca na rede): %s</span>"
-                      % _esc(", ".join(remotos)))
+        # [F-469] The package fixes those components check are crossed by the server,
+        # on the Vulnerabilities tab; the sentence says so instead of leaving a gap.
+        partes.append("<br><span style='color:#ffd166'>%s</span>" % _esc(t(
+            "Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. "
+            "As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba "
+            "Vulnerabilidades.") % ", ".join(remotos)))
     arf = bloco.get("arf") or {}
     if arf:
         partes.append("<br><span style='color:#a0a0a0'>ARF: SHA-256 <code>%s</code>, %s "

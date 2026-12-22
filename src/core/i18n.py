@@ -5092,6 +5092,8 @@ INGLES = {
         'API token revoked',
     'tokens da API revogados':
         'API tokens revoked',
+    'Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba Vulnerabilidades.':
+        'Remote components of the content not evaluated (the agent does not fetch from the network): %s. The package fixes they check are crossed by the server on the Vulnerabilities tab.',
 }
 
 
@@ -7162,4 +7164,6 @@ PORTUGUES = {
         'Atribui\xe7\xe3o',
     'Conteudo de':
         'Conte\xfado de',
+    'Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba Vulnerabilidades.':
+        'Componentes remotos do conte\xfado n\xe3o avaliados (o agente n\xe3o busca na rede): %s. As corre\xe7\xf5es de pacote que eles conferem s\xe3o cruzadas pelo servidor na aba Vulnerabilidades.',
 }
