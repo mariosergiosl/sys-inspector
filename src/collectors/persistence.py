@@ -50,6 +50,8 @@ UNSAFE_PREFIXES = ("/tmp", "/dev/shm", "/var/tmp", "/run/shm", "/home")
 
 # Window to consider a change "recent" (24h), a sign of new activity.
 RECENT_WINDOW_SEC = 24 * 3600
+# Seconds after the boot in which generators write their units under /run.
+JANELA_DA_PARTIDA = 120
 
 # Read limit for a configuration file, so the payload does not swell.
 MAX_READ_BYTES = 8192
@@ -523,6 +525,30 @@ def _apply_provenance(finding, path):
     return finding
 
 
+def _so_comentarios(texto, meta):
+    """
+    [F-501] Whether the whole file is made of comments and blank lines, so it
+    schedules nothing: the .placeholder that Debian ships in /etc/cron.*. A file
+    longer than what was read is never declared empty.
+    """
+    if not texto or (meta.get("size") or 0) > len(texto.encode("utf-8", "replace")):
+        return False
+    return all(not l.strip() or l.strip().startswith("#") for l in texto.splitlines())
+
+
+def _criada_na_partida(meta):
+    """
+    [F-501] Whether a file under /run was written while the host was starting.
+    /run is born empty at each boot, so its units are always recent; the ones
+    written later by someone keep the notice.
+    """
+    if not (meta.get("path") or "").startswith("/run/") or not meta.get("mtime"):
+        return False
+    from src.collectors.rootkit import _boot_time
+    partida = _boot_time()
+    return bool(partida) and meta["mtime"] - partida < JANELA_DA_PARTIDA
+
+
 def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
     """
     Adjusts the severity of a persistence item by the forensic indicators
@@ -541,7 +567,7 @@ def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
     if name.startswith(".") and not nome_oculto_esperado:
         severity = SEV_HIGH
         reasons.append("hidden name")
-    if _is_recent(meta):
+    if _is_recent(meta) and not _criada_na_partida(meta):
         # An Info base is raised too: sudoers and shell files start at Info, and
         # their recent change stayed invisible (only Low was raised).
         if severity in (SEV_INFO, SEV_LOW):
@@ -740,7 +766,8 @@ def _collect_cron():
             meta = _stat_info(path)
             content = _read_text(path)
             unsafe = _has_unsafe_path(content)
-            severity, reasons = _escalate(meta, base=SEV_INFO)
+            severity, reasons = _escalate(meta, base=SEV_INFO,
+                                          nome_oculto_esperado=_so_comentarios(content, meta))
 
             if unsafe:
                 finding = Finding(

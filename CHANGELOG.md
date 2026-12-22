@@ -41,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proof of possession, and shows the fingerprint to compare with
   `--list-agent-keys`. A key already enrolled is never replaced: the new one
   stays pending of approval.
+- **False alarms on clean hosts.** Seen on Debian, Ubuntu, Fedora and AlmaLinux:
+  the empty `.placeholder` files of `/etc/cron.*`, the library cache replaced
+  by an update, `systemd-userwork` reading the shadow file and the units that
+  the network tools write at boot are no longer findings.
+- **Renamed system utility missed.** Only the first eight programs of the same
+  size were compared; Debian has twenty of them.
 - **Same capture stored twice.** A server stopped right after writing a capture
   stored it again at the next start, and the copy broke the chain. The capture
   already stored is recognized and only the pending work is completed.

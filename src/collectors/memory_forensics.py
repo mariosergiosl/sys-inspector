@@ -205,10 +205,16 @@ def find_foreign_libraries(pid):
     """
     vistos = set()
     achadas = []
-    for r in _ler_mapas(pid):
+    regioes = _ler_mapas(pid)
+    # [F-501] A library always has an executable part. A file mapped only for
+    # reading is data: /etc/ld.so.cache, replaced by ldconfig, marked every
+    # process of the host.
+    com_codigo = set(r["path"] for r in regioes if "x" in r["perms"])
+    for r in regioes:
         caminho = r["path"]
         if (not caminho or not caminho.startswith("/")
-                or ".so" not in caminho or caminho in vistos):
+                or ".so" not in caminho or caminho in vistos
+                or caminho not in com_codigo):
             continue
         if caminho.startswith(DIRETORIOS_DO_SISTEMA):
             continue

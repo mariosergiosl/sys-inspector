@@ -22,7 +22,7 @@ from src.detections._comum import (caminho, descricao_do_processo, DIRS_DE_PROGR
 
 META = {
     "nome": "utilitario_renomeado",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Binario do sistema copiado com outro nome e executado fora dos diretorios "
                  "de programa",
     "custo": "captura",
@@ -33,8 +33,10 @@ META = {
 
 # Where the utilities compared with the process executable live.
 DIRS_DO_SISTEMA = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-# Ceilings: a binary larger than this is not read, and per size at most this many
-# candidates are compared by hash (the cost stays bounded on any host).
+# Ceilings: a binary larger than this is not read. Per size, the first candidates
+# are always compared by hash and the others while the total read stays under
+# MAX_BYTES (the cost stays bounded on any host). [F-501] Eight alone missed a
+# renamed copy: Debian has 20 utilities with the same size.
 MAX_BYTES = 64 * 1024 * 1024
 MAX_CANDIDATOS = 8
 
@@ -108,7 +110,7 @@ def _executavel(contexto, pid, no):
 
 def detectar(contexto):
     achados = []
-    indice, hashes = None, {}
+    indice, hashes, comparados = None, {}, 0
     for pid, no in (contexto.processos or {}).items():
         if not isinstance(no, dict) or no.get("exited"):
             continue
@@ -135,8 +137,11 @@ def detectar(contexto):
         except OSError:
             continue
         nome = os.path.basename(exe)
-        for mostrado, arquivo in candidatos[:MAX_CANDIDATOS]:
+        for n, (mostrado, arquivo) in enumerate(candidatos):
             if arquivo not in hashes:
+                if n >= MAX_CANDIDATOS and comparados + tamanho > MAX_BYTES:
+                    continue
+                comparados += tamanho
                 try:
                     hashes[arquivo] = _sha256(arquivo)
                 except OSError:

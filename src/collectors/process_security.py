@@ -208,6 +208,7 @@ MEDIADORES_DE_CREDENCIAL = (
     "groupdel", "gpasswd", "newgrp", "vipw", "vigr", "pwck", "grpck",
     "pwconv", "pwunconv", "grpconv", "unix_chkpwd", "unix2_chkpwd", "sssd",
     "sssd_be", "nscd", "systemd", "systemd-logind", "systemd-userdbd",
+    "systemd-userwork",      # worker of systemd-userdbd, same package (F-501)
     "gdm", "gdm-session-worker", "lightdm", "sddm", "polkitd", "cron",
     "crond", "atd", "dovecot", "saslauthd", "shadow", "pam_tally2",
     "faillock", "rpm", "zypper", "dnf", "yum", "apt", "dpkg")
