@@ -1657,7 +1657,7 @@ button:focus-visible {
     border-bottom: 1px solid var(--line);
   }
   .install-wrap {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .install-sidebar {
     border-right: 0;
@@ -1919,6 +1919,11 @@ body.docs-page .topbar {
 }
 
 /* Rendered Markdown typography */
+/* Long URLs and image names wrap; break-word keeps table columns from splitting short words. */
+.md-body {
+  overflow-wrap: break-word;
+}
+
 .md-body h1 {
   margin: 0 0 20px;
   font-family: var(--font-display);
@@ -2135,7 +2140,7 @@ body.docs-page .topbar {
     display: inline-flex;
   }
   .docs-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .docs-sidebar {
     display: none;
