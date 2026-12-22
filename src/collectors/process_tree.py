@@ -28,6 +28,8 @@ import shutil
 from datetime import datetime, timedelta
 
 from src.core import badges as badges_reg
+from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_script_de_instalacao,
+                                programa_em_pasta_temporaria)
 
 # ------------------------------------------------------------------------------
 # CONSTANTS: BITMASK SCORING
@@ -78,7 +80,7 @@ SCORE_SETID_BIT = 536870912
 SCORE_KERNEL_PRIMITIVE = 1073741824
 
 # Folders from which a legitimate binary is normally NOT executed.
-UNSAFE_EXEC_PREFIXES = ("/tmp/", "/dev/shm/", "/var/tmp/", "/run/shm/")
+UNSAFE_EXEC_PREFIXES = PASTAS_TEMPORARIAS
 
 # Which badges "rise" from the subtree to the parent process (the ancestor
 # shows the worst signal of any descendant, not only its own). There used to be
@@ -99,22 +101,50 @@ TAGS_QUE_SOBEM_NA_ARVORE = frozenset(badges_reg.TAG_MAP.keys()) | {
 
 def unsafe_path_in_cmdline(cmdline):
     """
-    Looks for a suspicious execution path in ANY argument of the command
-    line, returning the first one found.
+    Path of a temporary folder that the command line EXECUTES, or None.
 
     Looking only at the start of the line, or only at /proc/PID/exe, lets the
     simplest evasion there is go by: running the payload through an interpreter.
     In "/bin/bash /dev/shm/miner.sh" the executable is bash and the line starts with
     /bin/bash, but the code that runs is in /dev/shm.
+
+    [F-485] A path that is only an argument ("rm -rf /tmp/x") does not count.
     """
-    if not cmdline:
-        return None
-    for token in str(cmdline).split():
-        # Removes quotes and redirections stuck to the argument.
-        arg = token.strip("'\"")
-        if arg.startswith(UNSAFE_EXEC_PREFIXES):
-            return arg
-    return None
+    return programa_em_pasta_temporaria(cmdline)
+
+
+def _execucao_insegura(node):
+    """The temporary folder path a process runs from: its executable or its script."""
+    exe = getattr(node, "exe_path", None) or ""
+    if exe.startswith(UNSAFE_EXEC_PREFIXES):
+        return exe
+    return unsafe_path_in_cmdline(node.cmd)
+
+
+def _pontua_pasta_temporaria(node, pai):
+    """
+    Signals of temporary folder of a process: (execution, library).
+
+    [F-485] One fact, one signal: running from /tmp no longer adds the library
+    signal, which made every case Critical. An installation script started by the
+    package manager (/var/tmp/rpm-tmp.*) loses the mark.
+    """
+    caminho = _execucao_insegura(node)
+    if caminho and e_script_de_instalacao(caminho, getattr(pai, "exe_path", None)):
+        node.detection_reasons = [r for r in node.detection_reasons
+                                  if not r.startswith("Executed from unsafe path")]
+        if not _tem_biblioteca_insegura(node) and "UNSAFE" in node.context_tags:
+            node.context_tags.remove("UNSAFE")
+        caminho = None
+    elif caminho and "UNSAFE" not in node.context_tags:
+        node.context_tags.append("UNSAFE")
+    biblioteca = "UNSAFE" in node.context_tags and (
+        not caminho or _tem_biblioteca_insegura(node))
+    return bool(caminho), biblioteca
+
+
+def _tem_biblioteca_insegura(node):
+    return any(r.startswith("Unsafe Library Path") for r in node.detection_reasons)
 
 
 # Get System Clock Ticks (usually 100) for uptime calc
@@ -819,8 +849,13 @@ class ProcessNode:
                 if "GPU" not in self.context_tags: self.context_tags.append("GPU")
 
         self.libs = _read_maps(self.pid)
+        # The executable is in the map too, and it is not a library.
+        try:
+            proprio = os.readlink(f"/proc/{self.pid}/exe")
+        except OSError:
+            proprio = None
         for lib in self.libs:
-            if lib.startswith(("/tmp", "/dev/shm", "/var/tmp")):
+            if lib != proprio and lib.startswith(("/tmp", "/dev/shm", "/var/tmp")):
                 self.detection_reasons.append(f"Unsafe Library Path: {lib} [+{SCORE_UNSAFE_LIB}]")
                 if "UNSAFE" not in self.context_tags: self.context_tags.append("UNSAFE")
 
@@ -903,7 +938,7 @@ class ProcessNode:
         # a payload that sits in an unsafe folder; that is why the whole command
         # line is inspected too.
         unsafe = None
-        if exe.startswith(("/tmp", "/dev/shm", "/var/tmp")):
+        if exe.startswith(UNSAFE_EXEC_PREFIXES):
             unsafe = exe
         else:
             unsafe = unsafe_path_in_cmdline(self.cmd)
@@ -1298,13 +1333,14 @@ class ProcessTree:
         for n in self.nodes.values():
             n.anomaly_score = 0
 
-            if "UNSAFE" in n.context_tags: n.anomaly_score += SCORE_UNSAFE_LIB
+            executa, biblioteca = _pontua_pasta_temporaria(n, self.nodes.get(n.ppid))
+            if executa: n.anomaly_score += SCORE_MALWARE
+            if biblioteca: n.anomaly_score += SCORE_UNSAFE_LIB
             if "MINER" in n.context_tags or "GPU" in n.context_tags:
                 n.anomaly_score |= SCORE_GPU
             if "EDR/AV" in n.context_tags: n.anomaly_score += SCORE_INSPECTOR
             if "NET_TOOL" in n.context_tags: n.anomaly_score += SCORE_NET_TOOL
             if "DELETED" in n.context_tags: n.anomaly_score += SCORE_DELETED
-            if unsafe_path_in_cmdline(n.cmd): n.anomaly_score += SCORE_MALWARE
 
             self._apply_probe_signals(n)
 

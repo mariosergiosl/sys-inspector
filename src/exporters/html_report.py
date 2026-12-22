@@ -210,7 +210,10 @@ def _get_anomaly_reasons(node):
                 reasons.append("IMPACT: Sync mode causes direct I/O latency on target processes.")
 
     from src.collectors.process_tree import unsafe_path_in_cmdline
-    unsafe = unsafe_path_in_cmdline(node.cmd)
+    # Without the mark there is no text: the collection already took it out of the
+    # installation scripts of the package manager (F-485).
+    unsafe = ("UNSAFE" in (getattr(node, "context_tags", None) or [])
+              and unsafe_path_in_cmdline(node.cmd))
     if unsafe and not any("unsafe path" in r for r in reasons):
         reasons.append(f"LOCATION: Executed from temporary directory: {unsafe}")
 
