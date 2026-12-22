@@ -5094,6 +5094,36 @@ INGLES = {
         'API tokens revoked',
     'Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba Vulnerabilidades.':
         'Remote components of the content not evaluated (the agent does not fetch from the network): %s. The package fixes they check are crossed by the server on the Vulnerabilities tab.',
+    'Aquisicao de memoria do host e analise do que oculta o processo':
+        'Acquisition of the host memory and analysis of what hides the process',
+    'a ocultacao acontece no kernel ou na biblioteca, fora do alcance da captura':
+        'the hiding happens in the kernel or in the library, out of the reach of the capture',
+    'Exame do arquivo fora do host: conteudo, quem o criou, quando, e o que ele executa':
+        'Examination of the file off the host: content, who created it, when, and what it runs',
+    'arquivo de pacote que nao confere com o pacote':
+        'package file that does not match the package',
+    'mecanismo de persistencia colocado fora do gerenciador de pacotes':
+        'persistence mechanism placed outside the package manager',
+    'revisao da configuracao do host contra o perfil %s':
+        'review of the host configuration against profile %s',
+    'o OpenSCAP mediu a regra como %s':
+        'OpenSCAP measured the rule as %s',
+    'Exame do conteiner e do host a partir da imagem e das montagens':
+        'Examination of the container and of the host from the image and the mounts',
+    'a captura mostra o movimento, nao o que foi alcancado no host':
+        'the capture shows the movement, not what was reached on the host',
+    'Copia do programa da pasta temporaria e da linha do tempo da pasta':
+        'Copy of the program in the temporary folder and of the folder timeline',
+    'o conteudo do programa e quem o gravou dizem se e carga baixada ou instalador':
+        'the program content and who wrote it say whether it is a downloaded payload or an installer',
+    'Copia do executavel renomeado e da linha do tempo do diretorio':
+        'Copy of the renamed executable and of the directory timeline',
+    'o nome e o diretorio da copia dizem a intencao de quem a criou':
+        'the name and the directory of the copy say the intent of whoever created it',
+    'Analise do binario fora do host (engenharia reversa)':
+        'Analysis of the binary off the host (reverse engineering)',
+    'a regra diz que o padrao existe, nao o que ele faz':
+        'the rule says the pattern exists, not what it does',
 }
 
 
@@ -7166,4 +7196,32 @@ PORTUGUES = {
         'Conte\xfado de',
     'Componentes remotos do conteudo nao avaliados (o agente nao busca na rede): %s. As correcoes de pacote que eles conferem sao cruzadas pelo servidor na aba Vulnerabilidades.':
         'Componentes remotos do conte\xfado n\xe3o avaliados (o agente n\xe3o busca na rede): %s. As corre\xe7\xf5es de pacote que eles conferem s\xe3o cruzadas pelo servidor na aba Vulnerabilidades.',
+    'Aquisicao de memoria do host e analise do que oculta o processo':
+        'Aquisi\xe7\xe3o de mem\xf3ria do host e an\xe1lise do que oculta o processo',
+    'a ocultacao acontece no kernel ou na biblioteca, fora do alcance da captura':
+        'a oculta\xe7\xe3o acontece no kernel ou na biblioteca, fora do alcance da captura',
+    'Exame do arquivo fora do host: conteudo, quem o criou, quando, e o que ele executa':
+        'Exame do arquivo fora do host: conte\xfado, quem o criou, quando, e o que ele executa',
+    'arquivo de pacote que nao confere com o pacote':
+        'arquivo de pacote que n\xe3o confere com o pacote',
+    'mecanismo de persistencia colocado fora do gerenciador de pacotes':
+        'mecanismo de persist\xeancia colocado fora do gerenciador de pacotes',
+    'revisao da configuracao do host contra o perfil %s':
+        'revis\xe3o da configura\xe7\xe3o do host contra o perfil %s',
+    'Exame do conteiner e do host a partir da imagem e das montagens':
+        'Exame do cont\xeainer e do host a partir da imagem e das montagens',
+    'a captura mostra o movimento, nao o que foi alcancado no host':
+        'a captura mostra o movimento, n\xe3o o que foi alcan\xe7ado no host',
+    'Copia do programa da pasta temporaria e da linha do tempo da pasta':
+        'C\xf3pia do programa da pasta tempor\xe1ria e da linha do tempo da pasta',
+    'o conteudo do programa e quem o gravou dizem se e carga baixada ou instalador':
+        'o conte\xfado do programa e quem o gravou dizem se \xe9 carga baixada ou instalador',
+    'Copia do executavel renomeado e da linha do tempo do diretorio':
+        'C\xf3pia do execut\xe1vel renomeado e da linha do tempo do diret\xf3rio',
+    'o nome e o diretorio da copia dizem a intencao de quem a criou':
+        'o nome e o diret\xf3rio da c\xf3pia dizem a inten\xe7\xe3o de quem a criou',
+    'Analise do binario fora do host (engenharia reversa)':
+        'An\xe1lise do bin\xe1rio fora do host (engenharia reversa)',
+    'a regra diz que o padrao existe, nao o que ele faz':
+        'a regra diz que o padr\xe3o existe, n\xe3o o que ele faz',
 }
