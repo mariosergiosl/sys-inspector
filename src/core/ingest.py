@@ -332,7 +332,13 @@ def process_batch(queue, db, limit=None, on_stored=None):
                 # nothing, and a loss without a digest cannot be tied to the chain.
                 queue.mark_done(item["id"])
                 continue
-            snap_id = db.insert_snapshot(
+            # [F-500] The server stopped between the write and mark_done: the entry
+            # comes back, and a second row of the same capture broke the chain.
+            guardada = db.captura_guardada(agent_uuid, digest)
+            if guardada and guardada[1]:
+                queue.mark_done(item["id"])
+                continue
+            snap_id = guardada[0] if guardada else db.insert_snapshot(
                 payload.get("bundle"),
                 agent_uuid=agent_uuid,
                 metrics=payload.get("metrics") or {},

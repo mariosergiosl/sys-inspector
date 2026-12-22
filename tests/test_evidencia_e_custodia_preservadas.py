@@ -187,6 +187,38 @@ def test_gravacao_que_falha_deixa_a_entrada_como_falha_com_o_payload(tmp_path):
     assert '"bundle"' in payload
 
 
+def test_servidor_parado_entre_gravar_e_concluir_nao_repete_a_captura(tmp_path):
+    """FAILS on 2.0.3: the entry came back and the same capture was stored twice, a break in the chain."""
+    from src.core.ingest import IngestQueue, process_batch
+    db = _banco(tmp_path)
+    fila = IngestQueue(str(tmp_path / "q.db"))
+    concluir = fila.mark_done
+    ganchos = []
+
+    def rodada(gancho=None):
+        fila.enqueue("agente", {"bundle": {"x": 1}, "custody": {"digest": "dz", "previous_digest": "0"}})
+        fila.mark_done = lambda _id: None      # the process ends before this point
+        process_batch(fila, db, on_stored=gancho)
+        fila.mark_done = concluir
+        sqlite3.connect(str(tmp_path / "q.db")).close()
+        process_batch(fila, db, on_stored=lambda i, a, p: ganchos.append(i))
+
+    def linhas():
+        return [r for r in db.get_custody_rows("agente") if r["custody"]["digest"] == "dz"]
+
+    rodada()
+    assert len(linhas()) == 1
+    assert ganchos == [linhas()[0]["id"]]      # the work after the write is completed
+    assert fila.stats()["pending"] == 0
+    # Already checked: nothing runs again. Another agent with the same digest is another capture.
+    db.set_custody_check(linhas()[0]["id"], {"elo": "ok"})
+    rodada()
+    assert len(linhas()) == 1 and len(ganchos) == 1
+    fila.enqueue("outro", {"bundle": {"x": 1}, "custody": {"digest": "dz"}})
+    assert process_batch(fila, db) == 1
+    assert len(db.get_custody_rows("outro")) == 1
+
+
 def test_gravacao_que_funciona_continua_concluindo(tmp_path):
     from src.core.ingest import IngestQueue, process_batch
     db = _banco(tmp_path)

@@ -1171,6 +1171,21 @@ class DatabaseManager:
             self.logger.error(f"Storing agent settings failed: {e}")
             return False
 
+    def captura_guardada(self, agent_uuid, digest):
+        """
+        (id, checked) of the delivered capture of this agent with this digest, or
+        None. checked says whether the work done after the write was started. A
+        declared loss does not count: it has no content.
+        """
+        if not digest:
+            return None
+        with closing(self._get_conn()) as conn:
+            row = conn.execute(
+                "SELECT id, custody_check FROM snapshots WHERE agent_uuid = ? "
+                "AND digest = ? AND loss IS NULL ORDER BY id LIMIT 1",
+                (agent_uuid, digest)).fetchone()
+        return (row[0], bool(row[1])) if row else None
+
     def digests_present(self, digests, agent_uuid):
         """
         Which of these digests are actually stored here for this agent.

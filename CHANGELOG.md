@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proof of possession, and shows the fingerprint to compare with
   `--list-agent-keys`. A key already enrolled is never replaced: the new one
   stays pending of approval.
+- **Same capture stored twice.** A server stopped right after writing a capture
+  stored it again at the next start, and the copy broke the chain. The capture
+  already stored is recognized and only the pending work is completed.
 - **System services with capabilities.** `rtkit-daemon` and similar services
   showed as High in every capture. A packaged program started by its own
   packaged unit, without local changes, is now informational and names the unit.
