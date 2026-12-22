@@ -414,14 +414,14 @@ To migrate from a shared token to per-agent client certificates (`90` days valid
 
 ### 5.1 `rsa-pss-sha256` Signature Verification (`src/core/chaves_agentes.py`)
 
-The server maintains agent signing public keys in the `agent_signing_keys` table (rejecting RSA keys smaller than `2048` bits or PEM files larger than `16 KiB`). On the first capture without prior registration, the server accepts the key via trust on first use (`tofu`), requiring proof of possession (a valid signature produced by the submitted key and matching fingerprint in the record). If an agent presents a divergent key, it **never replaces the existing key**: the capture is flagged as `key_mismatch` pending administrative review.
+The server maintains agent signing public keys in the `agent_signing_keys` table (rejecting RSA keys smaller than `2048` bits or PEM files larger than `16 KiB`). `init-agent` creates the agent key and enrolls the public one on the server before the first capture (`provisionamento`), with proof of possession, and shows the UUID and the fingerprint to compare with `--list-agent-keys`. If the server does not answer at that moment, or is older than `2.1.0`, the key goes with the first capture: without prior registration, the server accepts the key via trust on first use (`tofu`), requiring proof of possession (a valid signature produced by the submitted key and matching fingerprint in the record). If an agent presents a divergent key, it **never replaces the existing key**: the capture is flagged as `key_mismatch` pending administrative review.
 
 The table below lists the CLI commands for managing agent signing keys on the server.
 
 | CLI command | Purpose |
 | --- | --- |
 | `sudo sys-inspector --mode server --register-agent-key <UUID> <path.pem>` | Pre-registers the agent's RSA public key (avoids TOFU). |
-| `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `tofu`, `troca aprovada`), and pending key changes. |
+| `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`), and pending key changes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Formally approves a pending key after confirming a legitimate change on the host. |
 
 ### 5.2 External RFC 3161 Timestamping (`src/core/carimbo_tempo.py`)

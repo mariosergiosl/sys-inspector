@@ -168,6 +168,10 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
     return record
 
 
+# Suffix of the file init-agent leaves next to a key it has just created.
+MARCA_DE_CHAVE_NOVA = ".nova"
+
+
 def caminhos_da_identidade(db, config):
     """
     (private, public, legacy) of the agent signing identity.
@@ -279,6 +283,12 @@ def build_for_capture(db, config, payload, collector_version=None):
         key_event = ensure_agent_identity(agent_priv, agent_pub,
                                           legacy_paths=legado)
         key_fp = agent_key_fingerprint(agent_pub)
+        # [F-488] Key created by init-agent: the first capture states it, or a
+        # reinstallation would show as a key change with no explanation.
+        marca = agent_priv + MARCA_DE_CHAVE_NOVA
+        if os.path.exists(marca):
+            key_event = IDENTITY_CREATED
+            os.remove(marca)
         if key_event == IDENTITY_CREATED:
             # High by choice: a new identity breaks the continuity of the
             # signatures of this agent. Legitimate on the first run, and a sign

@@ -257,7 +257,7 @@ Idempotent subcommands in `src/core/provisionamento.py` creating all secrets wit
 | Subcommand and flags | Purpose |
 | --- | --- |
 | `sys-inspector init-server [--db {postgresql,sqlite}] [--pg-host HOST] [--pg-port 5432] [--pg-db sysinspector] [--pg-user sysinspector] [--pg-password-file FILE] [--server-name NAME] [--server-port 8443] [--ca FILE] [--bundle-out FILE.tar.gz] [--force]` | Configures the server (local PostgreSQL by default), generates the analyst RSA pair, `agent_token` (`0600`), `painel-senha` (`0600`), TLS pair and optional `agent-onboarding.tar.gz` (`0600`). |
-| `sys-inspector init-agent --bundle FILE.tar.gz [--enable] [--force]` | Configures an agent from the exported server onboarding bundle, tests HTTPS connectivity and optionally enables `sys-inspector.service`. |
+| `sys-inspector init-agent --bundle FILE.tar.gz [--enable] [--force]` | Configures an agent from the exported server onboarding bundle, tests HTTPS connectivity, creates the agent signing key and enrolls the public one on the server, and optionally enables `sys-inspector.service`. |
 | `sys-inspector init-agent --server URL [--port PORT] [--token-file FILE] [--ca FILE] [--public-key FILE \| --fetch-pubkey --pubkey-sha256 HASH] [--enable] [--force]` | Configures an agent directly against the server using a local public key or `/api/v1/pubkey` verified against `--pubkey-sha256`. |
 
 ### 5.3 Agent signing keys and TLS management (server)

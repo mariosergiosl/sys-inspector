@@ -161,7 +161,7 @@ from src.core.commands import CommandQueue, ALLOWED, STUCK_LIMIT
 from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
 from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
-from src.core.provisionamento import PATH_PUBKEY
+from src.core.provisionamento import PATH_PUBKEY, PATH_AGENT_KEY
 from src.core.snapshot_diff import (diff_snapshots, classify,
                                     summarize_risk, build_timeline)
 from src.exporters.html_report import _esc
@@ -4234,7 +4234,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                          "sha256": hashlib.sha256(pem.encode("utf-8")).hexdigest()})
             return
 
-        if self.path in (PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT):
+        if self.path in (PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT, PATH_AGENT_KEY):
             if not self._authorized(controller):
                 self._reply({"status": "unauthorized"}, status=401)
                 return
@@ -4242,7 +4242,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # [AUD-111] The check-in carries identity and heartbeat: its own ceiling,
             # much smaller than that of the capture delivery.
             data = self._read_json(limite=MAX_CORPO_DO_CHECKIN
-                                   if self.path == PATH_SLOT else None)
+                                   if self.path in (PATH_SLOT, PATH_AGENT_KEY) else None)
             if data is None:
                 self._reply({"status": "bad_request"}, status=400)
                 return
@@ -4267,6 +4267,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     "[SECURITY] Agent not in server.allowed_agents: %s",
                     agent_uuid)
                 self._reply({"status": "agent_not_allowed"}, status=403)
+                return
+
+            if self.path == PATH_AGENT_KEY:
+                # [F-488] Signing key enrolled by init-agent, before the first capture.
+                estado = controller.chaves.do_provisionamento(
+                    agent_uuid, data.get("public_key_pem"), data.get("signature"))
+                controller.logger.info("[CUSTODY] Signing key of %s sent by init-agent: %s",
+                                       agent_uuid, estado)
+                self._reply({"status": estado}, status=400 if estado == "recusada" else 200)
                 return
 
             if self.path == PATH_SLOT:

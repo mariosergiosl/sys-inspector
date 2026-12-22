@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vim /tmp/notes.txt` showed as Critical, "Executed from unsafe path". Only
   the program that runs counts now, alone or handed to an interpreter, and one
   fact adds one signal: running from a temporary folder is High.
+- **Agent signing key trusted on the first capture.** `init-agent` now creates
+  the key and enrolls the public one on the server before any capture, with
+  proof of possession, and shows the fingerprint to compare with
+  `--list-agent-keys`. A key already enrolled is never replaced: the new one
+  stays pending of approval.
+- **Report size.** The disk data of each open file and the long hints of the
+  process detail are stored once per report and written when the detail opens
+  or before printing. A report of 175 processes went from 3.3 MB to 2.5 MB.
 - **Noise of the tool itself between captures.** The agent ignored only the
   programs it started directly; now also the ones these start, such as the
   verify script run by `rpm -V`. With server and agent on the same machine, the

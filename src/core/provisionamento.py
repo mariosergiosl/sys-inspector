@@ -71,6 +71,7 @@ ARQ_SENHA = "painel-senha"           # panel password in clear, for the operator
 ARQ_PGPASS = "pgpass"                # .pgpass format (0600)
 ARQ_CA_DO_AGENTE = "server_ca.pem"
 PATH_PUBKEY = "/api/v1/pubkey"
+PATH_AGENT_KEY = "/api/v1/agent-key"
 MAX_MEMBRO = 1048576                 # ceiling of each package file and of the response
 SAIDA_OK, SAIDA_FALHA, SAIDA_RECUSA = 0, 1, 2
 
@@ -630,6 +631,75 @@ def pedir_chave_publica(servidor, porta, token, ca, abrir=None):
     return pem.encode("utf-8")
 
 
+def identidade_do_agente(config):
+    """
+    [F-488] (uuid, public PEM, fingerprint, signature) of this agent, creating the
+    UUID and the key pair in the state folder when they do not exist yet.
+    """
+    import base64
+    from src.core import crypto
+    from src.core.chaves_agentes import impressao_do_pem, pedido_de_cadastro
+    from src.core.custody import MARCA_DE_CHAVE_NOVA, caminhos_da_identidade
+    from src.core.database import DEFAULT_DB_PATH, agent_id_da_pasta
+
+    class _Estado(object):
+        db_path = (config.get("storage") or {}).get("sqlite_path") or DEFAULT_DB_PATH
+        estado_dir = os.path.dirname(db_path) or "."
+    if not os.path.isdir(_Estado.estado_dir):
+        os.makedirs(_Estado.estado_dir)
+    uuid = agent_id_da_pasta(_Estado.estado_dir)
+    privada, publica, legado = caminhos_da_identidade(_Estado, config)
+    if crypto.ensure_agent_identity(privada, publica,
+                                    legacy_paths=legado) == crypto.IDENTITY_CREATED:
+        io.open(privada + MARCA_DE_CHAVE_NOVA, "w").close()
+    pem = ler(publica)
+    impressao = impressao_do_pem(pem)
+    assinatura = crypto.sign_bytes(pedido_de_cadastro(uuid, impressao),
+                                   crypto.load_private_key(privada))
+    return uuid, pem, impressao, base64.b64encode(assinatura).decode("ascii")
+
+
+def enviar_chave_do_agente(servidor, porta, token, ca, uuid, pem, assinatura, abrir=None):
+    """Sends the public signing key to the server. Returns the state of the enrollment."""
+    abrir = abrir or (lambda req, ctx: urllib.request.urlopen(req, context=ctx, timeout=15))
+    corpo = json.dumps({"agent_uuid": uuid, "public_key_pem": pem, "signature": assinatura})
+    req = urllib.request.Request(
+        "https://%s:%d%s" % (host_na_url(servidor), int(porta), PATH_AGENT_KEY),
+        data=corpo.encode("utf-8"), method="POST",
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with abrir(req, contexto_tls(ca)) as resp:
+        return json.loads(resp.read(MAX_MEMBRO).decode("utf-8")).get("status")
+
+
+def _cadastrar_chave(passos, config, servidor, porta, token, ca, alcancado, enviar):
+    """
+    [F-488] Creates the signing key and enrolls it before the first capture. A failure
+    here does not stop the provisioning: the key still goes with the first capture.
+    """
+    try:
+        uuid, pem, impressao, assinatura = identidade_do_agente(config)
+    except Exception as exc:
+        passos.aviso("chave de assinatura do agente nao criada agora: %s" % exc)
+        return
+    passos.feito("agente %s, chave de assinatura %s" % (uuid, impressao))
+    depois = "ela segue com a primeira captura"
+    if not alcancado:
+        passos.aviso("chave de assinatura nao enviada, servidor sem resposta; " + depois)
+        return
+    try:
+        estado = enviar(servidor, porta, token, ca, uuid, pem, assinatura)
+    except Exception as exc:
+        passos.aviso("chave de assinatura nao cadastrada (%s); %s" % (exc, depois))
+        return
+    if estado in ("registrada", "igual"):
+        passos.feito("chave de assinatura cadastrada no servidor")
+    elif estado == "pendente":
+        passos.aviso("o servidor ja tem outra chave deste agente; confira a impressao e "
+                     "aprove a troca no servidor: --mode server --approve-agent-key %s" % uuid)
+    else:
+        passos.aviso("o servidor recusou a chave de assinatura (%s); %s" % (estado, depois))
+
+
 def _abrir_pacote(caminho, pasta_tmp):
     """
     Reads the enrollment package without tar.extract: only the four expected names, each
@@ -664,7 +734,8 @@ def _abrir_pacote(caminho, pasta_tmp):
     return trecho
 
 
-def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, executar=_executar):
+def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, executar=_executar,
+               enviar=enviar_chave_do_agente):
     """Provisions the agent role. Returns the exit code."""
     passos = Passos(saida)
     config = config_do_papel(pasta, "agent")
@@ -764,6 +835,8 @@ def init_agent(args, pasta=PASTA, saida=print, pedir=pedir_chave_publica, execut
         passos.feito("Configuracao do agente gravada em %s" % config)
     else:
         passos.mantido("%s ja estava com estes valores" % os.path.basename(config))
+    _cadastrar_chave(passos, carregar_yaml(texto), servidor, porta, token, ca_destino,
+                     recebida is not None, enviar)
     if args.enable:
         rc, out = executar(["systemctl", "enable", "--now", "sys-inspector.service"])
         (passos.feito if rc == 0 else passos.falha)(

@@ -171,6 +171,24 @@ def causa_de_pasta_sem_escrita(pasta):
         return motivos.get(exc.errno, str(exc))
 
 
+def agent_id_da_pasta(pasta):
+    """
+    Agent UUID kept in .agent_id, created on the first call. Raises when it
+    cannot be written: init-agent does not enroll an identity that would not last.
+    """
+    import uuid
+    id_file = os.path.join(pasta, ".agent_id")
+    if os.path.exists(id_file):
+        with open(id_file, "r") as f:
+            existing = f.read().strip()
+            if existing:
+                return existing
+    new_id = str(uuid.uuid4())
+    with open(id_file, "w") as f:
+        f.write(new_id)
+    return new_id
+
+
 class DatabaseManager:
     def __init__(self, db_path=None, max_snapshots=DEFAULT_RETENTION_COUNT,
                  estado_dir=None):
@@ -215,18 +233,8 @@ class DatabaseManager:
         agent_uuid used by every mode.
         """
         import uuid
-        id_dir = self.estado_dir
-        id_file = os.path.join(id_dir, ".agent_id")
         try:
-            if os.path.exists(id_file):
-                with open(id_file, "r") as f:
-                    existing = f.read().strip()
-                    if existing:
-                        return existing
-            new_id = str(uuid.uuid4())
-            with open(id_file, "w") as f:
-                f.write(new_id)
-            return new_id
+            return agent_id_da_pasta(self.estado_dir)
         except Exception as e:
             # Fallback: an ephemeral id if it cannot be persisted.
             self.logger.warning(f"Could not persist .agent_id: {e}")

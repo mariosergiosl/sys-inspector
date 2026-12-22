@@ -852,6 +852,8 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "provisionamento":
+        "provisioning",
     "na fila: %s; a mais antiga ha %s":
         "queued: %s; the oldest one for %s",
     "em dia":

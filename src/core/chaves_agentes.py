@@ -6,8 +6,9 @@
 #              to check the rsa-pss-sha256 signature of the custody
 #              record of each capture.
 #
-#              Enrollment: explicit (main.py --register-agent-key) or, on the
-#              first capture of an agent with no enrolled key, the key it
+#              Enrollment: explicit (main.py --register-agent-key), by
+#              init-agent, before the first capture ("provisionamento"), or, on
+#              the first capture of an agent with no enrolled key, the key it
 #              sends (trust on first use, recorded as "tofu").
 #              A key different from the enrolled one NEVER replaces the previous one: it stays
 #              pending, the capture comes out as "key_mismatch", and only the
@@ -24,6 +25,7 @@ from src.core import sqldb
 
 ORIGEM_TOFU = "tofu"
 ORIGEM_CADASTRO = "cadastro"
+ORIGEM_PROVISIONAMENTO = "provisionamento"
 ORIGEM_APROVADA = "troca aprovada"
 TETO_PEM = 16 * 1024
 TAMANHO_MINIMO = 2048
@@ -58,6 +60,11 @@ def impressao_do_pem(pem):
     der = chave.public_bytes(encoding=serialization.Encoding.DER,
                              format=serialization.PublicFormat.SubjectPublicKeyInfo)
     return "sha256:" + hashlib.sha256(der).hexdigest()
+
+
+def pedido_de_cadastro(agent_uuid, impressao):
+    """Bytes the agent signs when enrolling its key: proof that it has the private one."""
+    return ("sys-inspector agent key\n%s\n%s" % (agent_uuid, impressao)).encode("utf-8")
 
 
 class ChavesDosAgentes(object):
@@ -146,10 +153,36 @@ class ChavesDosAgentes(object):
         posse = conferir_assinatura(registro, {"pem": texto, "impressao": impressao})
         if posse.get("signature_status") != SIG_VERIFICADA:
             return "recusada"
+        return self._receber(agent_uuid, pem, impressao, ORIGEM_TOFU)
+
+    def do_provisionamento(self, agent_uuid, pem, assinatura):
+        """
+        [F-488] Key sent by init-agent, before any capture. Same rules as the
+        first use: never replaces an enrolled key, and only with proof of
+        possession of the private one. Same return values.
+        """
+        import base64
+        from src.core.crypto import verify_bytes
+        from cryptography.hazmat.backends import default_backend
+        from cryptography.hazmat.primitives import serialization
+        try:
+            impressao = impressao_do_pem(pem)
+            publica = serialization.load_pem_public_key(pem.encode("ascii"),
+                                                        backend=default_backend())
+            provada = verify_bytes(pedido_de_cadastro(agent_uuid, impressao),
+                                   base64.b64decode(assinatura or ""), publica)
+        except (ErroDeChave, ValueError, TypeError, AttributeError):
+            return "recusada"
+        if not provada:
+            return "recusada"
+        return self._receber(agent_uuid, pem, impressao, ORIGEM_PROVISIONAMENTO)
+
+    def _receber(self, agent_uuid, pem, impressao, origem):
+        """Enrolls, keeps or sets as pending a key whose possession is proven."""
         atual = self.chave(agent_uuid)
         if not atual:
             try:
-                self._gravar(agent_uuid, pem, impressao, ORIGEM_TOFU, "", existe=False)
+                self._gravar(agent_uuid, pem, impressao, origem, "", existe=False)
                 return "registrada"
             except sqldb.ErroDeIntegridade:
                 atual = self.chave(agent_uuid)

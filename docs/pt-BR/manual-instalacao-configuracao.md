@@ -414,14 +414,14 @@ Para migrar do token compartilhado para certificados individuais por agente (`90
 
 ### 5.1 Verificação de assinatura `rsa-pss-sha256` (`src/core/chaves_agentes.py`)
 
-O servidor mantém as chaves públicas de assinatura dos agentes na tabela `agent_signing_keys` (rejeitando chaves RSA menores que `2048` bits ou arquivos PEM maiores que `16 KiB`). Na primeira captura sem cadastro prévio, o servidor aceita a chave por confiança no primeiro uso (`tofu`) exigindo prova de posse (assinatura válida com a chave enviada e impressão digital correspondente no registro). Se um agente apresentar chave divergente, ela **nunca substitui a anterior**: a captura é marcada como `key_mismatch` até revisão administrativa.
+O servidor mantém as chaves públicas de assinatura dos agentes na tabela `agent_signing_keys` (rejeitando chaves RSA menores que `2048` bits ou arquivos PEM maiores que `16 KiB`). O `init-agent` cria a chave do agente e cadastra a pública no servidor antes da primeira captura (`provisionamento`), com prova de posse, e mostra o UUID e a impressão digital para conferência com `--list-agent-keys`. Se o servidor não responder nesse momento, ou for anterior à `2.1.0`, a chave segue com a primeira captura: sem cadastro prévio, o servidor aceita a chave por confiança no primeiro uso (`tofu`) exigindo prova de posse (assinatura válida com a chave enviada e impressão digital correspondente no registro). Se um agente apresentar chave divergente, ela **nunca substitui a anterior**: a captura é marcada como `key_mismatch` até revisão administrativa.
 
 A tabela abaixo lista os comandos de linha de comando para administrar chaves de assinatura de agentes no servidor.
 
 | Comando CLI | Finalidade |
 | --- | --- |
 | `sudo sys-inspector --mode server --register-agent-key <UUID> <caminho.pem>` | Cadastra previamente a chave pública RSA do agente (evita TOFU). |
-| `sudo sys-inspector --mode server --list-agent-keys` | Lista agentes cadastrados, impressões digitais `sha256:...`, origem (`cadastro`, `tofu`, `troca aprovada`) e trocas pendentes. |
+| `sudo sys-inspector --mode server --list-agent-keys` | Lista agentes cadastrados, impressões digitais `sha256:...`, origem (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`) e trocas pendentes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Aprova formalmente uma chave pendente após confirmar troca legítima no host. |
 
 ### 5.2 Carimbo de tempo externo RFC 3161 (`src/core/carimbo_tempo.py`)

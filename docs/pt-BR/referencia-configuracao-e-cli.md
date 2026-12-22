@@ -257,7 +257,7 @@ Subcomandos idempotentes definidos em `src/core/provisionamento.py` para inicial
 | Subcomando e flags | Função |
 | --- | --- |
 | `sys-inspector init-server [--db {postgresql,sqlite}] [--pg-host HOST] [--pg-port 5432] [--pg-db sysinspector] [--pg-user sysinspector] [--pg-password-file ARQ] [--server-name NOME] [--server-port 8443] [--ca ARQ] [--bundle-out ARQ.tar.gz] [--force]` | Configura o servidor (PostgreSQL local por padrão), gera par RSA do analista, `agent_token` (`0600`), `painel-senha` (`0600`), par TLS e opcionalmente o pacote `agent-onboarding.tar.gz` (`0600`). |
-| `sys-inspector init-agent --bundle ARQ.tar.gz [--enable] [--force]` | Configura o agente a partir do pacote exportado pelo servidor, testa a conexão HTTPS e opcionalmente ativa `sys-inspector.service`. |
+| `sys-inspector init-agent --bundle ARQ.tar.gz [--enable] [--force]` | Configura o agente a partir do pacote exportado pelo servidor, testa a conexão HTTPS, cria a chave de assinatura do agente e cadastra a pública no servidor, e opcionalmente ativa `sys-inspector.service`. |
 | `sys-inspector init-agent --server URL [--port PORTA] [--token-file ARQ] [--ca ARQ] [--public-key ARQ \| --fetch-pubkey --pubkey-sha256 HASH] [--enable] [--force]` | Configura o agente apontando diretamente para o servidor, aceitando chave pública local ou obtida via `/api/v1/pubkey` validada por `SHA-256`. |
 
 ### 5.3 Gestão de chaves de assinatura de agentes e TLS (servidor)
