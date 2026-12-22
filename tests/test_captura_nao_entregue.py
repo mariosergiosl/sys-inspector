@@ -228,6 +228,29 @@ def test_perda_de_versao_anterior_e_declarada_depois_da_atualizacao(tmp_path, mo
     historico = servidor.db.get_history(0, time.time() + 1, agent_filter=db.agent_id)
     assert historico[0]["id"] not in [p["id"] for p in perdas]
     assert db.resumo_da_fila()["pendentes"] == 0
+    # The next capture is checked against the last delivered one, not against the late loss
+    # stored before it (seen on 2026-12-22 with the installed package). The one after the
+    # gap keeps the break found when it arrived, before the declaration.
+    elos = [custody.conferir_na_ingestao(
+        l["custody"], None, servidor.db.get_previous_custody(db.agent_id, l["id"]))["elo"]
+        for l in linhas if not l["loss"]]
+    assert elos == ["primeira captura", "ok", "quebrado", "ok", "ok"]
+
+
+def test_anterior_segue_a_perda_que_continua_a_cadeia_e_pula_a_tardia(tmp_path):
+    """End of the chain: a, loss b (after a), late loss z, loss c (after b)."""
+    db = DatabaseManager(db_path=str(tmp_path / "s.db"), max_snapshots=0)
+    ids = []
+    for digest, antes, perda in (("a", "0", None), ("b", "a", 1), ("z", "y", 1), ("c", "b", 1), ("d", "x", None)):
+        ids.append(db.insert_snapshot({"i": digest}, agent_uuid="g",
+                                      custody={"digest": digest, "previous_digest": antes}))
+        if perda:
+            _sql(db, "UPDATE snapshots SET loss = '{}' WHERE id = ?", (ids[-1],))
+    fins = [(db.get_previous_custody("g", i) or {}).get("digest") for i in ids]
+    assert fins == [None, "a", "b", "b", "c"]
+    # d points to x, which nobody declared: still a break.
+    ultimo = db.get_previous_custody("g", ids[-1])
+    assert custody.conferir_na_ingestao({"digest": "d", "previous_digest": "x"}, None, ultimo)["elo"] == "quebrado"
 
 
 # ------------------------------------------------------------------------------

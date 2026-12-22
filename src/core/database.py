@@ -465,14 +465,26 @@ class DatabaseManager:
         """
         Custody of the capture before `before_id` of the same agent, or None.
         It is the link the new capture is checked against.
+
+        [F-484] A loss declared late (a capture erased by an older version) is
+        stored after newer captures and is not the end of the chain: from the
+        last delivered capture on, only a loss that continues the chain counts.
         """
         try:
             with closing(self._get_conn()) as conn:
-                row = conn.execute(
-                    "SELECT custody FROM snapshots WHERE agent_uuid = ? "
-                    "AND id < ? AND custody IS NOT NULL "
-                    "ORDER BY id DESC LIMIT 1", (agent_uuid, before_id)).fetchone()
-                return json.loads(row[0]) if row and row[0] else None
+                base = conn.execute(
+                    "SELECT MAX(id) FROM snapshots WHERE agent_uuid = ? AND id < ? "
+                    "AND custody IS NOT NULL AND loss IS NULL",
+                    (agent_uuid, before_id)).fetchone()[0]
+                fim = None
+                for (texto,) in conn.execute(
+                        "SELECT custody FROM snapshots WHERE agent_uuid = ? AND id >= ? "
+                        "AND id < ? AND custody IS NOT NULL ORDER BY id",
+                        (agent_uuid, base or 0, before_id)).fetchall():
+                    registro = json.loads(texto)
+                    if fim is None or registro.get("previous_digest") == fim.get("digest"):
+                        fim = registro
+                return fim
         except Exception as e:
             self.logger.error(f"Get Previous Custody Failed: {e}")
             return None
