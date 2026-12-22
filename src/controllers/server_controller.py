@@ -2778,9 +2778,71 @@ def instante_iso(valor):
     raise RuntimeError("data invalida: %s" % valor)
 
 
+# [F-492] Seconds a connection has to finish the TLS handshake, and then to send
+# the request line and the headers. The body and the answer have no limit here: a
+# capture or a report may be slow on a narrow link.
+LIMITE_DO_HANDSHAKE = 10
+LIMITE_DO_CABECALHO = 60
+
+
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
-    """Multi-threaded HTTP Server."""
+    """
+    Multi-threaded HTTPS server, with the TLS handshake inside the thread of each
+    connection.
+
+    [F-492] Until 2026-12-22 the listening socket itself was wrapped, so accept()
+    did the handshake in the only thread that takes new connections, with no
+    time limit: a single connection that sent nothing stopped the panel and the
+    delivery of every agent, with no password and no token.
+    """
     daemon_threads = True
+    # Connections waiting for accept(). The standard library default is 5.
+    request_queue_size = 128
+    # Set before serve_forever; without it nothing is served (D-033).
+    contexto_tls = None
+
+    def process_request_thread(self, request, client_address):
+        """Handshake with a time limit, then the request, all in this thread."""
+        if self.contexto_tls is None:
+            self.shutdown_request(request)
+            return
+        try:
+            # The limit covers the whole handshake, not each read.
+            request.settimeout(LIMITE_DO_HANDSHAKE)
+            request = self.contexto_tls.wrap_socket(request, server_side=True)
+            request.settimeout(None)
+        except Exception as exc:
+            logging.getLogger("ServerCtrl").debug("[HTTPS] Handshake with %s failed: %s",
+                                                  client_address[0], exc)
+            self.shutdown_request(request)
+            return
+        ThreadingMixIn.process_request_thread(self, request, client_address)
+
+
+# [F-491] Delay from which the delivery of an agent is shown as a warning.
+ATRASO_DE_ENTREGA_AVISO = 900
+
+
+def entrega_do_agente(heartbeat):
+    """
+    Delivery state for the Health screen: (text, sort value, CSS class).
+
+    The numbers come from the last heartbeat. An agent of an earlier version, or
+    without heartbeat, does not report them: "not reported", never "up to date".
+    """
+    saude = (heartbeat or {}).get("saude") or {}
+    pendentes = saude.get("fila_pendente")
+    atraso, perdidas = saude.get("atraso_da_entrega"), saude.get("capturas_perdidas")
+    if pendentes is None or atraso is None:
+        return t("nao informado"), -1, "saude-fraco"
+    atrasada = atraso >= ATRASO_DE_ENTREGA_AVISO
+    if atrasada:
+        texto = t("na fila: %s; a mais antiga ha %s") % (int(pendentes), _human_age(atraso))
+    else:
+        texto = t("em dia")
+    if perdidas:
+        texto += "; " + t("perdidas antes da entrega: %s") % int(perdidas)
+    return (texto, int(atraso), "saude-estado mudo" if atrasada or perdidas else "saude-estado ok")
 
 
 def nomes_extras_tls(config):
@@ -2837,6 +2899,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     """
     Handles API and Dashboard requests for the Server Mode.
     """
+
+    # Applied by the standard library to the connection; removed after the headers.
+    timeout = LIMITE_DO_CABECALHO
+
+    def parse_request(self):
+        """[F-492] The time limit covers only the request line and the headers."""
+        certo = BaseHTTPRequestHandler.parse_request(self)
+        self.connection.settimeout(None)
+        return certo
 
     def version_string(self):
         """[F-461] Server header without the product or Python version."""
@@ -7362,7 +7433,7 @@ class ServerController:
             ensure_self_signed_cert(cert, key, extras=nomes_extras_tls(self.config))
             context = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
             context.load_cert_chain(certfile=cert, keyfile=key)
-            server.socket = context.wrap_socket(server.socket, server_side=True)
+            server.contexto_tls = context
             self.logger.info("[HTTPS] TLS enabled using %s", cert)
             return True
         except Exception as exc:
@@ -7426,8 +7497,7 @@ class ServerController:
                 else:
                     contexto = tls_minimo_12(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
                     contexto.load_cert_chain(certfile=cert, keyfile=key)
-                servidor_agentes.socket = contexto.wrap_socket(servidor_agentes.socket,
-                                                               server_side=True)
+                servidor_agentes.contexto_tls = contexto
             except Exception as exc:
                 servidor_agentes.server_close()
                 server.shutdown()
