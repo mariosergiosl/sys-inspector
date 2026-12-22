@@ -297,7 +297,8 @@ def _read_maps(pid):
     """
     Scans /proc/PID/maps to find loaded libraries.
 
-    [F-498] Under /dev only /dev/shm counts, and only when mapped as executable:
+    [F-498] Under /dev only /dev/shm counts (/run/shm on older systems), and only
+    when mapped as executable:
     that is code. Shared memory of databases and browsers lives there as data.
     """
     libs = set()
@@ -307,8 +308,9 @@ def _read_maps(pid):
                 parts = line.split()
                 if len(parts) > 5:
                     path = parts[5]
-                    if path.startswith("/dev/shm/") and "x" in parts[1]:
-                        libs.add(path)
+                    if path.startswith(("/dev/shm/", "/run/shm/")):
+                        if "x" in parts[1]:
+                            libs.add(path)
                     elif path.startswith("/") and not path.startswith(("/dev", "[", "/sys", "/proc")):
                         libs.add(path)
     except Exception: pass
@@ -862,7 +864,7 @@ class ProcessNode:
         except OSError:
             proprio = None
         for lib in self.libs:
-            if lib != proprio and lib.startswith(("/tmp", "/dev/shm", "/var/tmp")):
+            if lib != proprio and lib.startswith(UNSAFE_EXEC_PREFIXES):
                 self.detection_reasons.append(f"Unsafe Library Path: {lib} [+{SCORE_UNSAFE_LIB}]")
                 if "UNSAFE" not in self.context_tags: self.context_tags.append("UNSAFE")
 

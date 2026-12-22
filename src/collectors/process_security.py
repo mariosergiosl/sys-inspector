@@ -243,7 +243,8 @@ def _mediador_de_privilegio(proc):
     return bool(package_owner(exe))
 
 
-DIRS_DE_UNIT_DE_PACOTE = ("/usr/lib/systemd/system", "/lib/systemd/system")
+# With the final slash: startswith would accept /usr/lib/systemd/system-extra.
+DIRS_DE_UNIT_DE_PACOTE = ("/usr/lib/systemd/system/", "/lib/systemd/system/")
 DIRS_DE_UNIT_LOCAL = ("/etc/systemd/system", "/run/systemd/system")
 _SERVICO = re.compile(r"/system\.slice/(?:[^/]+\.slice/)*([A-Za-z0-9:_.@\\-]+\.service)$")
 

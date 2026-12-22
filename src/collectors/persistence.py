@@ -523,29 +523,41 @@ def _apply_provenance(finding, path):
     return finding
 
 
+def _lido_inteiro(texto):
+    """
+    [AUD-250] Whether _read_text reached the end of the file. It stops at
+    MAX_READ_BYTES characters, so a shorter text is the whole file. The size in
+    bytes does not prove it: each invalid byte grows to three when encoded back.
+    """
+    return bool(texto) and len(texto) < MAX_READ_BYTES
+
+
 def _unidade_do_netplan(path, conteudo):
     """
     [F-501] Whether this unit is the one netplan writes again under /run at each
     boot and at each systemctl daemon-reload, so its date is always recent. Every
-    command of the unit must be netplan itself, and netplan must be packaged.
+    command of the unit must be netplan itself, and netplan must be packaged. A
+    unit longer than what was read is never accepted.
     """
+    if not _lido_inteiro(conteudo) or re.search(r"\\\r?\n", conteudo):
+        return False
     pasta, nome = os.path.split(path)
     comandos = [c.strip() for c in _RE_EXEC.findall(conteudo or "")]
     if pasta != "/run/systemd/system" or not nome.startswith("netplan-") or not comandos:
         return False
-    if not all(c.split()[0] == "/usr/sbin/netplan" for c in comandos) or "\\\n" in conteudo:
+    if not all(c.split()[0] == "/usr/sbin/netplan" for c in comandos):
         return False
     from src.collectors.integrity import package_owner
     return bool(package_owner("/usr/sbin/netplan"))
 
 
-def _so_comentarios(texto, meta):
+def _so_comentarios(texto):
     """
     [F-501] Whether the whole file is made of comments and blank lines, so it
     schedules nothing: the .placeholder that Debian ships in /etc/cron.*. A file
     longer than what was read is never declared empty.
     """
-    if not texto or (meta.get("size") or 0) > len(texto.encode("utf-8", "replace")):
+    if not _lido_inteiro(texto):
         return False
     return all(not l.strip() or l.strip().startswith("#") for l in texto.splitlines())
 
@@ -770,7 +782,7 @@ def _collect_cron():
             content = _read_text(path)
             unsafe = _has_unsafe_path(content)
             severity, reasons = _escalate(meta, base=SEV_INFO,
-                                          nome_oculto_esperado=_so_comentarios(content, meta))
+                                          nome_oculto_esperado=_so_comentarios(content))
 
             if unsafe:
                 finding = Finding(

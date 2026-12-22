@@ -32,6 +32,12 @@ def _achado(exe=EXE, grupo=GRUPO):
     return a.severity, a.evidence["packaged_service"]
 
 
+def test_pasta_de_nome_parecido_nao_vale_como_pacote():
+    """[AUD-253] /usr/lib/systemd/system-extra is not the folder of the packages."""
+    assert not "/usr/lib/systemd/system-extra/x.service".startswith(P.DIRS_DE_UNIT_DE_PACOTE)
+    assert "/usr/lib/systemd/system/x.service".startswith(P.DIRS_DE_UNIT_DE_PACOTE)
+
+
 @pytest.mark.parametrize("grupo,unit", [
     (GRUPO, "rtkit-daemon.service"),
     ("0::/system.slice/system-x.slice/x@1.service", "x@1.service")])
