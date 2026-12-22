@@ -200,7 +200,8 @@ ARQUIVOS_DE_CREDENCIAL = ("/etc/shadow", "/etc/gshadow", "/etc/security/opasswd"
 MEDIADORES_DE_CREDENCIAL = (
     # sshd-session and sshd-auth: OpenSSH 9.8 and later split sshd in programs of
     # their own; every SSH login on SLES 16 showed as an attack (F-496).
-    "sshd", "sshd-session", "sshd-auth", "login", "su", "sudo", "sudo-rs", "sudoedit", "passwd", "chpasswd",
+    # runuser: su for root, from the same package; it opens a PAM session.
+    "sshd", "sshd-session", "sshd-auth", "login", "su", "runuser", "sudo", "sudo-rs", "sudoedit", "passwd", "chpasswd",
     "chage", "useradd", "usermod", "userdel", "groupadd", "groupmod",
     "groupdel", "gpasswd", "newgrp", "vipw", "vigr", "pwck", "grpck",
     "pwconv", "pwunconv", "grpconv", "unix_chkpwd", "unix2_chkpwd", "sssd",

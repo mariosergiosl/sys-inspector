@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signed custody record goes to the server as a declared loss, shown apart from
   a break. Captures erased by an earlier version are declared after the upgrade.
 - **SSH logins and `sudo` as findings.** Each SSH login on a host with
-  OpenSSH 10 produced two High findings, and a running `sudo` produced one. An
-  installed program that belongs to a package is no longer accused; a copy with
+  OpenSSH 10 produced two High findings, and `sudo` and `runuser` produced one
+  while running. An installed program that belongs to a package is no longer accused; a copy with
   the same name in another folder still is.
 - **Slow server delaying the captures.** Delivery and capture shared one loop,
   so a server that accepted the connection and did not answer doubled the

@@ -47,6 +47,7 @@ def test_impostor_continua_achado(exe):
 
 
 @pytest.mark.parametrize("exe,achados", [("/usr/libexec/ssh/sshd-session", 0), ("/usr/sbin/sshd", 0),
+                                         ("/usr/sbin/runuser", 0), ("/tmp/runuser", 1),
                                          ("/tmp/sshd-session", 1), ("/usr/bin/cat", 1)])
 def test_login_le_o_shadow_sem_achado(exe, achados):
     """FAILS on 2.0.3 in the first case."""
