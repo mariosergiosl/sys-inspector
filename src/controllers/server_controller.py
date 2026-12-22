@@ -3149,8 +3149,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         data["controles"] = controles_da_captura(controller, data.get("findings"))
         return data, tree, escolhido, historico
 
-    def _laudo_de(self, controller, agent_uuid, captura_pedida=None,
-                  detalhe_completo=True):
+    def _relatorio_de(self, controller, agent_uuid, captura_pedida=None,
+                      detalhe_completo=True):
         """
         Builds the report of an agent and returns (html, capture, history).
 
@@ -3216,7 +3216,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     def _responde_sem_captura(self):
         """
         [REV-029] Error page of the capture routes, with the reason recorded by
-        _dados_da_captura or _laudo_de; without one, the agent has no capture.
+        _dados_da_captura or _relatorio_de; without one, the agent has no capture.
         """
         status, texto = (getattr(self, "_falha_da_captura", None)
                          or (404, "Agente nao encontrado, ou nenhuma captura recebida dele ainda."))
@@ -3761,7 +3761,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
             args = urlparse.parse_qs(consulta or "")
             captura_pedida = (args.get("capture") or [None])[0]
-            html_content, escolhido, _hist = self._laudo_de(
+            html_content, escolhido, _hist = self._relatorio_de(
                 controller, agent_uuid, captura_pedida)
 
             if not html_content or not escolhido:
@@ -3818,7 +3818,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # signal; ?detalhe=todos brings that of all. The download does not go through
             # here: it is always complete.
             detalhe_todos = (args.get("detalhe") or [""])[0] == "todos"
-            html_content, escolhido, historico = self._laudo_de(
+            html_content, escolhido, historico = self._relatorio_de(
                 controller, agent_uuid, captura_pedida,
                 detalhe_completo=detalhe_todos)
 
@@ -7122,7 +7122,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                faixas largas dos dois lados numa tela cuja informacao e horizontal.
                [F-223] table-layout:fixed e o que permite a largura de coluna ser
                respeitada; sem isso o navegador recalcula tudo e o arraste nao gruda. */
-            /* [F-223] Largura de cada coluna numa fonte so, como no laudo.
+            /* [F-223] Largura de cada coluna numa fonte so, como no relatorio.
                Com `table-layout:fixed` quem manda e o colgroup (ou a PRIMEIRA
                linha). A linha de agrupamento que este cabecalho ganhou usa
                colspan, entao sem colgroup o navegador derivava tudo dela e as
@@ -7197,7 +7197,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             /* Icones de acao no MESMO padrao da barra de filtros da aba
                Processes (.filter-btn): emoji "pelado", sem caixa, opacidade
                baixa que sobe e escala no hover. Antes tinham borda/caixa e
-               destoavam da linguagem visual do laudo. */
+               destoavam da linguagem visual do relatorio. */
             /* [F-005] Mesma geometria dos filtros da aba Processes (.filter-btn,
                .btn-act): 16px, margem 0 4px, opacidade 0.7, escala 1.2. */
             .btn-ico {{ display:inline-block; text-decoration:none; font-size:16px; margin:0 4px; opacity:0.7; transition:0.2s; line-height:1; vertical-align:middle; }}

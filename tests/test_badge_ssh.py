@@ -77,12 +77,12 @@ def test_nenhuma_copia_da_regra_antiga_sobrou():
         arvore = fh.read()
     with io.open(os.path.join(RAIZ, "src/exporters/html_report.py"),
                  encoding="utf-8") as fh:
-        laudo = fh.read()
+        relatorio = fh.read()
     assert '"ssh" in cmd_lower' not in arvore
     assert arvore.count("_eh_sessao_ssh(") >= 3, (
         'the definition and both tree builds must use the single rule')
-    assert '"sshd" in node.cmd' not in laudo
-    assert '"SSH" in (getattr(node, "context_tags"' in laudo, (
+    assert '"sshd" in node.cmd' not in relatorio
+    assert '"SSH" in (getattr(node, "context_tags"' in relatorio, (
         'the detail no longer reads the badge decision')
 
 

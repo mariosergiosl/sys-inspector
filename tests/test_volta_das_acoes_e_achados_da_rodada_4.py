@@ -259,8 +259,8 @@ def test_onclick_nao_carrega_valor_do_achado():
 @precisa_chrome
 def test_clique_na_tecnica_maliciosa_nao_executa_codigo():
     """FAILS on fce886c: &#x27; becomes a quote again before the JavaScript runs."""
-    from tests.test_rodada_b_interface import _laudo
-    r = rodar_no_navegador(_laudo(_achado_injetado()), r"""
+    from tests.test_rodada_b_interface import _relatorio
+    r = rodar_no_navegador(_relatorio(_achado_injetado()), r"""
       document.querySelectorAll('.fnd-tech, .atk-back').forEach(function (e) { e.click(); });
       siResultado({injetado: window.__si_injetado === 1});
     """)
@@ -277,10 +277,10 @@ def _arvore_com_unsafe():
     return t
 
 
-def _laudo_com_unsafe(findings=None):
+def _relatorio_com_unsafe(findings=None):
     from src.exporters.html_report import generate_report
     from tests.test_rodada_b_interface import _inventario
-    fd, arq = tempfile.mkstemp(suffix=".html", prefix="si-laudo-")
+    fd, arq = tempfile.mkstemp(suffix=".html", prefix="si-teste-relatorio-")
     os.close(fd)
     try:
         assert generate_report(_inventario(findings), _arvore_com_unsafe(), arq, "teste")
@@ -293,7 +293,7 @@ def _laudo_com_unsafe(findings=None):
 @precisa_chrome
 def test_expandir_ramo_atualiza_a_contagem():
     """FAILS on fce886c: the count was stuck at the load value."""
-    r = rodar_no_navegador(_laudo_com_unsafe(), r"""
+    r = rodar_no_navegador(_relatorio_com_unsafe(), r"""
       var antes = document.getElementById('contagem-processos').textContent;
       toggleBranch(1);
       siResultado({antes: antes, depois: document.getElementById('contagem-processos').textContent});
@@ -305,7 +305,7 @@ def test_expandir_ramo_atualiza_a_contagem():
 @precisa_chrome
 def test_pilula_remove_so_o_badge_e_mantem_a_busca():
     """FAILS on fce886c: closing the pill erased the search text."""
-    r = rodar_no_navegador(_laudo_com_unsafe(), r"""
+    r = rodar_no_navegador(_relatorio_com_unsafe(), r"""
       document.getElementById('search').value = 'sbin';
       filterTable();
       setFilter('SSH', document.querySelector('.filter-btn[data-badge="SSH"]'));
@@ -321,7 +321,7 @@ def test_pilula_remove_so_o_badge_e_mantem_a_busca():
 @precisa_chrome
 def test_filtro_por_tecnica_desmarca_o_chip_de_severidade():
     from tests.test_rodada_b_interface import _achados
-    r = rodar_no_navegador(_laudo_com_unsafe(_achados()), r"""
+    r = rodar_no_navegador(_relatorio_com_unsafe(_achados()), r"""
       filterFindings('High');
       filterFindingsByTechnique('T1053.003');
       var marcados = Array.from(document.querySelectorAll('.fnd-chip'))
@@ -333,7 +333,7 @@ def test_filtro_por_tecnica_desmarca_o_chip_de_severidade():
 
 @precisa_chrome
 def test_contagem_dos_badges_numa_passada():
-    r = rodar_no_navegador(_laudo_com_unsafe(), r"""
+    r = rodar_no_navegador(_relatorio_com_unsafe(), r"""
       function n(t){ var b = document.querySelector('.filter-btn[data-badge="' + t + '"] .fb-n');
                      return b ? b.textContent : null; }
       siResultado({ssh: n('SSH'), unsafe: n('UNSAFE')});
@@ -344,7 +344,7 @@ def test_contagem_dos_badges_numa_passada():
 @precisa_chrome
 def test_icone_unsafe_da_coluna_alerts_nao_encolhe():
     """FAILS on fce886c: .t-unsafe of the detail label shrank the badge to 11px."""
-    r = rodar_no_navegador(_laudo_com_unsafe(), r"""
+    r = rodar_no_navegador(_relatorio_com_unsafe(), r"""
       var b = document.querySelector('.proc-row .tag.t-unsafe[data-filter]');
       siResultado({achou: !!b, fonte: b ? getComputedStyle(b).fontSize : ''});
     """)
@@ -355,7 +355,7 @@ def test_icone_unsafe_da_coluna_alerts_nao_encolhe():
 @precisa_chrome
 def test_impressao_abre_os_blocos_recolhidos_e_devolve_depois():
     """FAILS on fce886c: the PDF came out without the content of the <details>."""
-    r = rodar_no_navegador(_laudo_com_unsafe(), r"""
+    r = rodar_no_navegador(_relatorio_com_unsafe(), r"""
       var fechados = document.querySelectorAll('details:not([open])').length;
       window.dispatchEvent(new Event('beforeprint'));
       var na_impressao = document.querySelectorAll('details:not([open])').length;

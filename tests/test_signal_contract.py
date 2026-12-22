@@ -80,7 +80,7 @@ def test_every_detected_signal_can_be_drawn(tags_produzidas, tags_renderizaveis)
     """
     perdidos = tags_produzidas - tags_renderizaveis - TRATADOS_A_PARTE - REDUNDANTES
     assert not perdidos, (
-        "O coletor produz rotulos que o laudo nao desenha: %s. "
+        "O coletor produz rotulos que o relatorio nao desenha: %s. "
         "Ou acrescente a entrada em tag_map, ou declare o tratamento "
         "alternativo de forma explicita." % sorted(perdidos))
 

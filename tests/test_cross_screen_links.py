@@ -102,7 +102,7 @@ def test_o_evento_leva_ao_processo_na_arvore(codigo):
     assert "#pid=" in bloco
 
 
-def test_o_laudo_atende_o_pivo_vindo_de_fora(assets):
+def test_o_relatorio_atende_o_pivo_vindo_de_fora(assets):
     """
     The link only helps if the report knows how to receive it: it must read the URL fragment on load and call the
     pivot that

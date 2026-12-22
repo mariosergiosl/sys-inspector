@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
-# FILE: tests/test_lote3_laudo_como_peca.py
+# FILE: tests/test_lote3_relatorio_como_peca.py
 # DESCRIPTION: Locks the Lot 3 items, which treat the report as a DOCUMENT and not only as a screen: a filter that
 #              answers,
 # a pivot that exists on every finding with a process, navigation between captures and the report as an attachable file.
@@ -178,7 +178,7 @@ def test_f242_achado_que_nao_e_sobre_processo_nao_inventa_pid():
     assert _pid_nomeado_pelo_achado({}) is None
 
 
-def test_f242_pid_invalido_nao_quebra_o_laudo():
+def test_f242_pid_invalido_nao_quebra_o_relatorio():
     """Evidence comes from the analyzed host and may carry anything."""
     assert _pid_nomeado_pelo_achado({"evidence": {"pid": "abc"}}) is None
     assert _pid_nomeado_pelo_achado({"evidence": {"pid": None}}) is None
@@ -286,7 +286,7 @@ def test_f234_a_rota_de_navegacao_existe():
         'the navigation between captures vanished from the report bar (F-234)')
 
 
-def test_f234_a_barra_do_laudo_chama_a_navegacao():
+def test_f234_a_barra_do_relatorio_chama_a_navegacao():
     """The function existing is not enough: the bar must use it."""
     src = _fonte("src/controllers/server_controller.py")
     inicio = src.index("back = (")
@@ -338,7 +338,7 @@ def test_f234_captura_unica_ainda_declara_a_contagem():
         'an agent with one capture has nowhere to navigate')
 
 
-def test_f234_captura_fora_do_historico_nao_quebra_o_laudo():
+def test_f234_captura_fora_do_historico_nao_quebra_o_relatorio():
     """
     ADVERSE SCENARIO: the requested capture may have been deleted by retention between building the link and the
                       click. The
@@ -407,8 +407,8 @@ def test_c149_tela_e_arquivo_saem_da_mesma_montagem():
     copy defect class: two representations of the same fact that drift apart without anything reporting it.
     """
     src = _fonte("src/controllers/server_controller.py")
-    assert src.count("self._laudo_de(") == 2, (
-        "a tela e o download deixaram de compartilhar a montagem do laudo "
+    assert src.count("self._relatorio_de(") == 2, (
+        "a tela e o download deixaram de compartilhar a montagem do relatorio "
         "(C-149)")
     assert src.count("generate_report(") == 1, (
         'there is again more than one point that builds the report (C-149)')
@@ -434,7 +434,7 @@ def test_c149_o_arquivo_nao_leva_a_barra_de_navegacao():
     the
     case cannot reach, and a forensic document with dead buttons is worse than one with no buttons at all.
 
-    The bar is injected after _laudo_de, and only in the screen route: the download writes the body without going
+    The bar is injected after _relatorio_de, and only in the screen route: the download writes the body without going
     through
     the anchor.
     """

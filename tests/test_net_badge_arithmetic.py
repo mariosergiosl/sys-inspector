@@ -45,7 +45,7 @@ def _relatorio():
     """
     return pytest.importorskip(
         "src.exporters.html_report",
-        reason="o laudo importa process_tree, que exige pwd (Linux)")
+        reason="o relatorio importa process_tree, que exige pwd (Linux)")
 
 
 class _No(object):

@@ -124,11 +124,11 @@ def test_o_pivo_leva_a_captura_de_origem(codigo):
     assert "#pid=" in bloco
 
 
-def test_o_laudo_aceita_captura_especifica(codigo):
+def test_o_relatorio_aceita_captura_especifica(codigo):
     """
     /agent must know how to render the requested capture, not only the last one.
 
-    UPDATED on 2026-09-18 (C-149): reading the database left the route and went to `_laudo_de()`, the single source
+    UPDATED on 2026-09-18 (C-149): reading the database left the route and went to `_relatorio_de()`, the single source
     shared
     with the download route, so the document attached to the case is the same one read on screen. The behavior under
     test did
@@ -138,14 +138,14 @@ def test_o_laudo_aceita_captura_especifica(codigo):
     """
     bloco = codigo.split("elif self.path.startswith('/agent/')")[1][:2500]
     assert "captura_pedida" in bloco, 'the route stopped reading the ?capture= parameter'
-    assert "self._laudo_de(" in bloco, 'the route no longer builds the report'
+    assert "self._relatorio_de(" in bloco, 'the route no longer builds the report'
 
-    # Revised on 2026-11-24 (F-061): reading the capture moved from _laudo_de to _dados_da_captura, the single source of
+    # Revised on 2026-11-24 (F-061): reading the capture moved from _relatorio_de to _dados_da_captura, the single source of
     # the
     # technical and executive reports.
-    laudo = codigo.split("def _laudo_de(")[1].split("def _navegacao_de_capturas(")[0]
-    assert "self._dados_da_captura(" in laudo and "captura_pedida" in laudo
-    montagem = codigo.split("def _dados_da_captura(")[1].split("def _laudo_de(")[0]
+    relatorio = codigo.split("def _relatorio_de(")[1].split("def _navegacao_de_capturas(")[0]
+    assert "self._dados_da_captura(" in relatorio and "captura_pedida" in relatorio
+    montagem = codigo.split("def _dados_da_captura(")[1].split("def _relatorio_de(")[0]
     assert "get_snapshot_details" in montagem
     assert "captura_pedida" in montagem, (
         "a montagem ignora a captura pedida e sempre abriria a mais recente")

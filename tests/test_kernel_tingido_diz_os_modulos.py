@@ -195,7 +195,7 @@ def test_canto_do_relatorio_usa_o_horario_da_captura():
     with io.open(os.path.join(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))), "src/controllers/server_controller.py"),
             encoding="utf-8") as fh:
-        # Revised on 2026-11-24 (F-061): data preparation lives in _dados_da_captura, which _laudo_de calls before
+        # Revised on 2026-11-24 (F-061): data preparation lives in _dados_da_captura, which _relatorio_de calls before
         # generate_report.
         antes = fh.read().split("def _dados_da_captura(")[1].split("\n    def ")[0]
     assert "controller.db.get_captured_at(escolhido[\"id\"])" in antes

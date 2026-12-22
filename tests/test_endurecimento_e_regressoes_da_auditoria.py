@@ -298,7 +298,7 @@ def test_chave_privada_nasce_com_0600(tmp_path):
     assert alvo.read_bytes() == b"segredo"
 
 
-class _BancoDoLaudo(object):
+class _BancoDoRelatorio(object):
     def get_history(self, *a, **k):
         return [{"id": 7, "timestamp": time.time(), "agent_uuid": "ag"}]
 
@@ -322,7 +322,7 @@ def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
     import tempfile
 
     class _Ctl(object):
-        db = _BancoDoLaudo()
+        db = _BancoDoRelatorio()
 
         def decrypt(self, b):
             return {"processes": {}, "os": {"hostname": "h"}}
@@ -334,7 +334,7 @@ def test_relatorio_temporario_some_quando_a_geracao_falha(srv, tmp_path,
     monkeypatch.setattr(srv, "generate_report", quebra)
     h = srv.ServerHTTPHandler.__new__(srv.ServerHTTPHandler)
     with pytest.raises(RuntimeError):
-        h._laudo_de(_Ctl(), "ag")
+        h._relatorio_de(_Ctl(), "ag")
     assert [n for n in os.listdir(str(tmp_path))
             if n.startswith("si-relatorio-")] == []
 

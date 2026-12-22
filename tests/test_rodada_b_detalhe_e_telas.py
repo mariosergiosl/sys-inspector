@@ -14,7 +14,7 @@
 import pytest
 
 from tests.navegador_sem_tela import caminho_do_chrome, rodar_no_navegador
-from tests.test_rodada_b_interface import _arvore, _laudo, VISIVEIS
+from tests.test_rodada_b_interface import _arvore, _relatorio, VISIVEIS
 
 precisa_chrome = pytest.mark.skipif(caminho_do_chrome() is None,
                                     reason="Chrome ausente nesta maquina")
@@ -58,7 +58,7 @@ def test_bibliotecas_do_sistema_recolhidas_e_suspeitas_no_topo():
 
 
 def test_detalhe_tem_botao_de_fechar():
-    html = _laudo()
+    html = _relatorio()
     assert "class='btn-fechar-det'" in html and "toggleDet(100)" in html
 
 
@@ -82,7 +82,7 @@ def test_visualizacao_reduzida_omite_so_o_detalhe_sem_sinal():
 
 def test_relatorio_padrao_e_completo():
     from src.exporters.html_report import DETALHE_OMITIDO
-    assert DETALHE_OMITIDO not in _laudo()
+    assert DETALHE_OMITIDO not in _relatorio()
 
 
 def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
@@ -99,8 +99,8 @@ def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
 
     pedidos = []
 
-    def _laudo_de(self, controller, agent_uuid, captura_pedida=None,
-                  detalhe_completo="PADRAO"):
+    def _relatorio_de(self, controller, agent_uuid, captura_pedida=None,
+                      detalhe_completo="PADRAO"):
         pedidos.append((self.path.split("?")[0].split("/")[1], detalhe_completo))
         return None, None, []
 
@@ -115,8 +115,8 @@ def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
         db = _Db()
         config = {"server": {}}
 
-    srv_laudo_original = srv.ServerHTTPHandler._laudo_de
-    monkeypatch.setattr(srv.ServerHTTPHandler, "_laudo_de", _laudo_de)
+    srv_relatorio_original = srv.ServerHTTPHandler._relatorio_de
+    monkeypatch.setattr(srv.ServerHTTPHandler, "_relatorio_de", _relatorio_de)
     httpd = HTTPServer(("127.0.0.1", 0), srv.ServerHTTPHandler)
     httpd.controller = _Ctl()
     t = threading.Thread(target=httpd.serve_forever)
@@ -133,10 +133,10 @@ def test_download_nao_usa_a_visualizacao_reduzida(monkeypatch):
     finally:
         httpd.shutdown()
         httpd.server_close()
-    # The download does not choose: it stays at the _laudo_de default, which is complete.
+    # The download does not choose: it stays at the _relatorio_de default, which is complete.
     assert pedidos == [("download", "PADRAO"), ("agent", False), ("agent", True)]
     import inspect
-    assert inspect.signature(srv_laudo_original).parameters[
+    assert inspect.signature(srv_relatorio_original).parameters[
         "detalhe_completo"].default is True
 
 
@@ -159,7 +159,7 @@ def test_inventario_tem_resumo_e_abre_recolhido():
     """UX-017."""
     from src.exporters.web_assets import JS_BLOCK
     from src.core.i18n import sem_acento
-    html = _laudo()
+    html = _relatorio()
     assert "class='inv-resumo'" in html and "nao informado" in sem_acento(html)
     assert "if (guardado !== '0') { alternarInventario(); }" in JS_BLOCK
 
@@ -241,7 +241,7 @@ def test_manager_fixa_e_reordena_as_linhas():
 # ------------------------------------------------------------------------------
 @precisa_chrome
 def test_controles_do_relatorio_respondem_ao_teclado():
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       var aba = document.querySelector('.tab[data-tab="processes"]');
       var foco = aba.getAttribute('tabindex');
       aba.focus();

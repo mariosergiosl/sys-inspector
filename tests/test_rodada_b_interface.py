@@ -48,9 +48,9 @@ def _inventario(findings=None):
             "findings": findings or []}
 
 
-def _laudo(findings=None):
+def _relatorio(findings=None):
     from src.exporters.html_report import generate_report
-    fd, arq = tempfile.mkstemp(suffix=".html", prefix="si-laudo-")
+    fd, arq = tempfile.mkstemp(suffix=".html", prefix="si-teste-relatorio-")
     os.close(fd)
     try:
         assert generate_report(_inventario(findings), _arvore(), arq, "teste")
@@ -74,7 +74,7 @@ function botao(tag){ return document.querySelector('.filter-btn[data-badge="' + 
 @precisa_chrome
 def test_filtro_de_badge_e_exato_e_nao_casa_texto_do_comando():
     """UX-002: the SSH icon isolates whoever HAS the badge; ssh-agent only has 'ssh' in the text."""
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       setFilter('SSH', botao('SSH'));
       siResultado({v: visiveis(), pilula: document.getElementById('pilula-filtro').textContent});
     """)
@@ -85,7 +85,7 @@ def test_filtro_de_badge_e_exato_e_nao_casa_texto_do_comando():
 @precisa_chrome
 def test_reset_apaga_o_aviso_de_filtro_vazio():
     """AUD-034: resetTree did not clear #filtro-vazio, and the notice described a filter that no longer existed."""
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       document.getElementById('search').value = 'NAOEXISTE';
       filterTable();
       var antes = document.getElementById('filtro-vazio').style.display;
@@ -101,7 +101,7 @@ def test_reset_apaga_o_aviso_de_filtro_vazio():
 @precisa_chrome
 def test_ordenar_com_filtro_ligado_mantem_o_filtro():
     """AUD-034: sortView showed all the rows again, ignoring the active filter."""
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       document.getElementById('search').value = 'BASH';
       filterTable();
       sortView('cpu', document.querySelector('.btn-act[title="Top CPU Usage"]'));
@@ -113,7 +113,7 @@ def test_ordenar_com_filtro_ligado_mantem_o_filtro():
 @precisa_chrome
 def test_limpar_filtro_depois_de_ordenar_mantem_a_vista_ordenada():
     """AUD-034: filtering after sorting and clearing returned a collapsed tree in the wrong order."""
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       var bt = document.querySelector('.btn-act[title="Top CPU Usage"]');
       sortView('cpu', bt);
       document.getElementById('search').value = 'BASH';
@@ -129,7 +129,7 @@ def test_limpar_filtro_depois_de_ordenar_mantem_a_vista_ordenada():
 
 @precisa_chrome
 def test_reset_volta_a_ordem_hierarquica_e_tira_os_destaques():
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       sortView('cpu', document.querySelector('.btn-act[title="Top CPU Usage"]'));
       setFilter('SSH', botao('SSH'));
       resetTree();
@@ -144,7 +144,7 @@ def test_reset_volta_a_ordem_hierarquica_e_tira_os_destaques():
 
 @precisa_chrome
 def test_clicar_de_novo_no_badge_ativo_desliga_o_filtro():
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       setFilter('SSH', botao('SSH'));
       setFilter('SSH', botao('SSH'));
       siResultado({v: visiveis()});
@@ -155,7 +155,7 @@ def test_clicar_de_novo_no_badge_ativo_desliga_o_filtro():
 @precisa_chrome
 def test_botoes_de_badge_mostram_a_contagem_e_atenuam_o_zero():
     """UX-006: the filter bar said what exists in the product, not what exists in the capture."""
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       siResultado({ssh: botao('SSH').querySelector('.fb-n').textContent,
                    sshZero: botao('SSH').classList.contains('fb-zero'),
                    minerZero: botao('MINER').classList.contains('fb-zero'),
@@ -169,7 +169,7 @@ def test_botoes_de_badge_mostram_a_contagem_e_atenuam_o_zero():
 
 @precisa_chrome
 def test_badge_zerado_responde_que_nao_ha_processo():
-    r = rodar_no_navegador(_laudo(), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(), VISIVEIS + r"""
       setFilter('MINER', botao('MINER'));
       siResultado({aviso: document.getElementById('filtro-vazio').textContent});
     """)
@@ -204,7 +204,7 @@ def test_alerta_com_muitos_sinais_resume_em_mais_n():
 
 def test_aba_attack_diz_quantas_tecnicas():
     """F-029: rotulo 'ATT&CK (N tecnicas)', inclusive zero."""
-    html = _laudo()
+    html = _relatorio()
     # [AUD-215] The label goes through the catalogue: the accent comes from pt-BR, not from an entity.
     assert "(0 técnicas)" in html
 
@@ -262,7 +262,7 @@ def test_cartao_attack_tem_borda_da_maior_severidade():
     assert ('id="atk-T1055" style="border-left:4px solid %s"' % SEVERITY_COLORS["High"]) in html
 
 
-def test_laudo_declara_que_o_host_pede_aquisicao_de_memoria():
+def test_relatorio_declara_que_o_host_pede_aquisicao_de_memoria():
     """C-046: the motivating process and region."""
     from src.exporters.html_report import render_apontamento_aquisicao
     html = render_apontamento_aquisicao(_achados())
@@ -300,7 +300,7 @@ def test_evidencia_estruturada_vira_tabela():
 @precisa_chrome
 def test_filtro_de_severidade_zerado_diz_que_nao_ha_achado():
     """UX-015: a zeroed chip showed a blank screen."""
-    r = rodar_no_navegador(_laudo(_achados()), r"""
+    r = rodar_no_navegador(_relatorio(_achados()), r"""
       filterFindings('Critical');
       var vazio = document.getElementById('fnd-vazio').textContent;
       var pilula = document.getElementById('fnd-filtro-ativo').textContent;
@@ -315,7 +315,7 @@ def test_filtro_de_severidade_zerado_diz_que_nao_ha_achado():
 
 @precisa_chrome
 def test_pilula_da_tecnica_fica_visivel_depois_do_pivo():
-    r = rodar_no_navegador(_laudo(_achados()), r"""
+    r = rodar_no_navegador(_relatorio(_achados()), r"""
       filterFindingsByTechnique('T1055');
       var vis = Array.from(document.querySelectorAll('.fnd-item'))
         .filter(function(i){ return i.style.display !== 'none'; }).length;
@@ -327,7 +327,7 @@ def test_pilula_da_tecnica_fica_visivel_depois_do_pivo():
 
 @precisa_chrome
 def test_pivo_da_tecnica_abre_a_arvore_no_processo():
-    r = rodar_no_navegador(_laudo(_achados()), VISIVEIS + r"""
+    r = rodar_no_navegador(_relatorio(_achados()), VISIVEIS + r"""
       document.querySelector('#atk-T1055 .atk-proc').click();
       siResultado({v: visiveis(),
                    alvo: document.querySelector('tr.pivot-target') ? document.querySelector('tr.pivot-target').dataset.pid : null});

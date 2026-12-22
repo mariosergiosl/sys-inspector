@@ -1805,7 +1805,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
              metade da altura util e quase nunca muda durante uma analise. O
              controle abaixo o recolhe e devolve a tela para a arvore de
              processos, que e onde o analista trabalha. Reversivel, e o estado
-             fica gravado no navegador para nao ter que recolher a cada laudo. -->
+             fica gravado no navegador para nao ter que recolher a cada relatorio. -->
         <div class="inv-toggle" onclick="alternarInventario()"
              title="Mostrar ou ocultar System, Storage e Network, para dar espaco a arvore">
             <span id="inv-seta">&#9660;</span>

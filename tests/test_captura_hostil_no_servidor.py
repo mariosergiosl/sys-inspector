@@ -279,7 +279,7 @@ def test_failed_report_is_not_called_missing_capture(monkeypatch):
             pass
     controller = _Controller(_Db())
     controller.logger = _Log()
-    html, _e, _h = h._laudo_de(controller, "a1")
+    html, _e, _h = h._relatorio_de(controller, "a1")
     assert html is None
     assert h._falha_da_captura[0] == 500
 
