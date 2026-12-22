@@ -287,6 +287,22 @@ def test_site_probe_numbers_say_they_are_about_the_probes():
     assert "13 MB probe RAM" in index
 
 
+@pytest.mark.parametrize("selector", [".install-wrap", ".docs-shell"])
+def test_site_columns_shrink_to_the_phone_width(selector):
+    """[2026-12-22] A plain 1fr column grew to its longest line and the page cut the text at 390 px."""
+    css = _ler("website/styles.css")
+    colunas = re.findall(r"^\s*" + re.escape(selector) + r" \{[^}]*?grid-template-columns:([^;]+);", css, re.M)
+    assert len(colunas) >= 2, colunas
+    for valor in colunas:
+        assert "1fr" not in valor.replace("minmax(0, 1fr)", ""), valor
+
+
+def test_site_manuals_wrap_long_addresses():
+    """[2026-12-22] Long URLs and image names in the manuals did not wrap and were cut on a phone."""
+    css = _ler("website/styles.css")
+    assert re.search(r"^\.md-body \{[^}]*overflow-wrap: break-word;", css, re.M)
+
+
 _PRODUCT_HEADERS = ("main.py", "conf/config.yaml", "src/probes/base_trace.c", "systemd/sys-inspector.service",
                     "tools/install_service.bash")
 
