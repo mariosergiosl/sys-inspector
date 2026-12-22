@@ -202,7 +202,7 @@ def _camada_resposta(findings, vulns, controles):
                   % (len(g["achados"]), (", PID " + _esc(", ".join(str(p) for p in g["pids"])))
                      if g["pids"] else "")) if len(g["achados"]) > 1 else ""
         partes.append(_item(_chaves(g["tid"], g["pids"], achado=g["achados"]),
-                            "%s%s%s%s" % (_esc("; ".join(g["titulos"])), varios,
+                            "%s%s%s%s" % (_esc("; ".join(traduzir_frase(x) for x in g["titulos"])), varios,
                                           ("<div class='tc-sub'>%s</div>" % _esc(g["rec"]))
                                           if g["rec"] else "", enc)))
     if not com_acao:

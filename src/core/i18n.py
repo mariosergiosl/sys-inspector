@@ -243,7 +243,37 @@ def _moldes():
 _LETRA_ASCII = re.compile(r"[A-Za-z]")
 
 
-def _pelo_molde(texto, idioma):
+def _valor_no_idioma(valor, idioma, fundo):
+    """
+    [F-486] Template value that is itself a whole product sentence (it matches a
+    template, such as a kernel taint flag with its explanation), in the language.
+    A value equal to a single catalogue key is host data (a user called "Senha")
+    and stays as it came. A list joined by "; " changes only when every item is a
+    whole catalogue sentence or matches a template.
+    """
+    if not isinstance(valor, str) or fundo > 2 or not valor.strip():
+        return valor
+    novo = _pelo_molde(valor, idioma, fundo + 1)
+    if novo is not None:
+        return novo
+    if "; " in valor:
+        # An item may itself hold "; " (a taint flag explanation does): pieces are
+        # joined until the run matches a template, and any leftover keeps it all.
+        trocadas, juntando = [], []
+        for parte in valor.split("; "):
+            juntando.append(parte)
+            item = "; ".join(juntando)
+            # Inside a list a whole catalogue sentence is product text, not host data.
+            novo = t(item, idioma) if item in INGLES else _pelo_molde(item, idioma, fundo + 1)
+            if novo is not None:
+                trocadas.append(novo)
+                juntando = []
+        if trocadas and not juntando:
+            return "; ".join(trocadas)
+    return valor
+
+
+def _pelo_molde(texto, idioma, fundo=0):
     """Text translated by the template that matches, or None."""
     # [REV-040] A template matches the whole node, fixed text included, and every
     # accepted template has at least _MOLDE_LETRAS fixed letters: a node with fewer
@@ -263,7 +293,7 @@ def _pelo_molde(texto, idioma):
         if valores is not None:
             destino = _VALOR.sub("%s", t(chave, idioma))
             try:
-                return destino % valores
+                return destino % tuple(_valor_no_idioma(v, idioma, fundo) for v in valores)
             except (TypeError, ValueError):
                 return None
     return None
@@ -4709,6 +4739,306 @@ INGLES = {
         'since the last checked point',
     '%d registro(s) conferidos':
         '%d record(s) checked',
+    'Controles e resposta: nao avaliados nesta captura.':
+        'Controls and response: not evaluated in this capture.',
+    '%d com controle ou resposta publicada':
+        '%d with a published control or response',
+    'defesa(s) D3FEND':
+        'D3FEND defense(s)',
+    'controle(s) do NIST SP 800-53':
+        'NIST SP 800-53 control(s)',
+    'salvaguarda(s) CIS':
+        'CIS safeguard(s)',
+    'Processo ativo ausente da listagem de /proc (PID %d)':
+        'Running process missing from the /proc listing (PID %d)',
+    'Contagem de threads divergente no PID %d':
+        'Thread count mismatch on PID %d',
+    'Memoria gravavel e executavel em %s (PID %d)':
+        'Writable and executable memory in %s (PID %d)',
+    'Binario em execucao foi substituido no disco (PID %d)':
+        'Running binary was replaced on disk (PID %d)',
+    'Biblioteca carregada de local nao confiavel (PID %d)':
+        'Library loaded from an untrusted place (PID %d)',
+    'Desmontagem e analise do conteudo da regiao de memoria (engenharia reversa, ou comparacao contra amostra conhecida). Se o processo ainda estiver vivo, dump completo do processo antes de encerra-lo.':
+        'Disassembly and analysis of the content of the memory region (reverse engineering, or comparison against a known sample). If the process is still alive, a full dump of the process before ending it.',
+    'A ferramenta observa a PERMISSAO da regiao (escrita e execucao ao mesmo tempo) e preserva hash e recorte dela, o que identifica o objeto e sustenta a leitura do padrao. O que ela nao faz, por escopo declarado (D-032), e concluir O QUE aquele codigo executa: isso exige analise aprofundada do conteudo integral, fora do host.':
+        'The tool observes the PERMISSION of the region (writing and execution at the same time) and preserves its hash and an excerpt, which identifies the object and supports the reading of the pattern. What it does not do, by declared scope (D-032), is conclude WHAT that code runs: that requires an in-depth analysis of the whole content, off the host.',
+    'pid:%d regiao %s-%s (%d KB) em %s':
+        'pid:%d region %s-%s (%d KB) in %s',
+    'Analise da amostra substituta (desmontagem, execucao em ambiente controlado, comparacao com a versao legitima do pacote) e extracao do binario ORIGINAL, que so existe hoje mapeado na memoria do processo.':
+        'Analysis of the replacement sample (disassembly, execution in a controlled environment, comparison with the legitimate package version) and extraction of the ORIGINAL binary, which today only exists mapped in the process memory.',
+    'A ferramenta prova a TROCA (o inode mapeado difere do inode em disco) e preserva a identidade do arquivo atual. Ela nao recupera o binario original nem determina o que a versao nova faz: o primeiro exige reconstrucao a partir da memoria, o segundo exige analise do conteudo integral.':
+        'The tool proves the REPLACEMENT (the mapped inode differs from the inode on disk) and preserves the identity of the current file. It does not recover the original binary nor determine what the new version does: the first requires a rebuild from memory, the second an analysis of the whole content.',
+    'pid:%d arquivo %s (inode mapeado %s, em disco %s)':
+        'pid:%d file %s (mapped inode %s, on disk %s)',
+    'Analise da biblioteca carregada: quais simbolos ela substitui, e se ela intercepta chamadas do processo hospedeiro (rootkit de espaco de usuario).':
+        'Analysis of the loaded library: which symbols it replaces, and whether it intercepts calls of the host process (user space rootkit).',
+    'A ferramenta ve DE ONDE a biblioteca veio e quem pode escrever nela, e preserva hash e recorte. Dizer se ela sequestra o processo depende do conteudo dela, que e analise aprofundada, fora do host.':
+        'The tool sees WHERE the library came from and who can write to it, and preserves the hash and an excerpt. Saying whether it hijacks the process depends on its content, which is an in-depth analysis, off the host.',
+    'pid:%d biblioteca %s':
+        'pid:%d library %s',
+    'Aquisicao de memoria do kernel e analise do modulo carregado (extracao do codigo a partir da imagem, comparacao com o .ko em disco se ele existir). Analise feita em outro host, nunca no proprio host suspeito.':
+        'Acquisition of kernel memory and analysis of the loaded module (extraction of the code from the image, comparison with the .ko on disk if it exists). Analysis done on another host, never on the suspect host itself.',
+    'A ferramenta prova a DIVERGENCIA entre fontes, que e o indicio. Ela nao consegue ler o codigo do modulo escondido: no nivel do kernel, quem esconde o modulo tambem controla as respostas que este agente recebe.':
+        'The tool proves the DIVERGENCE between sources, which is the indication. It cannot read the code of the hidden module: at kernel level, whoever hides the module also controls the answers this agent receives.',
+    "modulo de kernel '%s' no host inspecionado":
+        "kernel module '%s' on the inspected host",
+    'Analise da biblioteca: quais simbolos da libc ela substitui (readdir, open, stat, e as funcoes de listagem de rede sao as classicas), e o que ela filtra.':
+        'Analysis of the library: which libc symbols it replaces (readdir, open, stat, and the network listing functions are the classic ones), and what it filters.',
+    'arquivo %s, listado em %s':
+        'file %s, listed in %s',
+    '%s (com initstate=%s)':
+        '%s (with initstate=%s)',
+    'Encaminhamento para analise':
+        'Referral for analysis',
+    'modulos_com_a_marca':
+        'modules with the mark',
+    'nenhum modulo carregado agora leva a marca':
+        'no module loaded now carries the mark',
+    'Persistencia com canal de saida ativo':
+        'Persistence with an active outbound channel',
+    'Tres sinais que isolados nao justificariam acao aparecem no MESMO processo: ele executa de diretorio gravavel por qualquer usuario, mantem conexao de saida, e reapareceu em %d execucoes. Juntos deixam de ser tres observacoes e passam a ser uma: um artefato que se mantem vivo e fala com fora. Encerrar o processo nao encerra o problema, porque ele retorna.':
+        'Three signals that alone would not justify action show in the SAME process: it runs from a folder writable by any user, keeps an outbound connection, and came back in %d runs. Together they stop being three observations and become one: an artifact that keeps itself alive and talks to the outside. Ending the process does not end the problem, because it comes back.',
+    'Persistencia criada logo apos atividade suspeita':
+        'Persistence created right after suspicious activity',
+    'O mecanismo de persistencia foi criado %d segundo(s) depois de um processo suspeito iniciar. A proximidade nao prova causa, mas a ordem inverte o onus: nesse intervalo, coincidencia e explicacao menos economica que a sequencia. Nenhuma captura isolada mostraria isso, porque ordem nao e propriedade de um retrato.':
+        'The persistence mechanism was created %d second(s) after a suspicious process started. Proximity does not prove cause, but the order shifts the burden: in that interval, coincidence is a less economical explanation than the sequence. No single capture would show this, because order is not a property of a snapshot.',
+    'Mesmo artefato observado em %d hosts':
+        'Same artifact seen on %d hosts',
+    'O mesmo artefato aparece em maquinas diferentes. Um host comprometido e um incidente; varios com o mesmo artefato sao uma campanha, e a resposta e outra: limpar as maquinas nao encerra nada enquanto o vetor comum continuar de pe.':
+        'The same artifact shows on different machines. One compromised host is an incident; several with the same artifact are a campaign, and the response is different: cleaning the machines ends nothing while the common vector stays in place.',
+    'Cadeia ATT&CK: %d taticas no mesmo host':
+        'ATT&CK chain: %d tactics on the same host',
+    'Sinais de %d taticas distintas do ATT&CK aparecem no mesmo host, na ordem do kill chain: %s. Cada achado, isolado, e uma observacao; atravessando varios estagios, eles descrevem uma progressao. Quanto mais estagios cobertos, menos economica fica a hipotese de que sao achados independentes.':
+        'Signals of %d distinct ATT&CK tactics show on the same host, in kill chain order: %s. Each finding, alone, is an observation; across several stages, they describe a progression. The more stages covered, the less economical the hypothesis that they are independent findings.',
+    'Conexao de saida periodica (possivel beacon)':
+        'Periodic outbound connection (possible beacon)',
+    'A mesma conexao se repetiu %d vezes, a cada %s s em media, com variacao de %s entre os intervalos. Programa legitimo que consulta um servidor faz isso (atualizador, monitor); um canal de comando tambem, e e o padrao classico do beacon.':
+        'The same connection repeated %d times, every %s s on average, with a variation of %s between the intervals. A legitimate program that polls a server does this (updater, monitor); a command channel does too, and it is the classic beacon pattern.',
+    "O OpenSCAP avaliou a regra '%s' do perfil '%s' com resultado '%s'.%s":
+        "OpenSCAP evaluated rule '%s' of profile '%s' with result '%s'.%s",
+    'Controles e resposta: %s.':
+        'Controls and response: %s.',
+    'nao avaliados nesta captura':
+        'not evaluated in this capture',
+    'em %d tatica(s): %d ligada(s) a processo, %s.':
+        'in %d tactic(s): %d tied to a process, %s.',
+    'controles nao avaliados nesta captura':
+        'controls not evaluated in this capture',
+    'Este agente tem uma unica captura armazenada, entao nao ha o que navegar.':
+        'This agent has a single stored capture, so there is nothing to navigate.',
+    'captura 1 de 1':
+        'capture 1 of 1',
+    'Interface em modo promiscuo recebe trafego destinado a outras maquinas: captura de rede (ATT&CK T1040), ou ponte e conteiner que precisam disso.':
+        'An interface in promiscuous mode receives traffic meant for other machines: network capture (ATT&CK T1040), or a bridge or container that needs it.',
+    'Interfaces virtuais (ponta de bridge de conteiner, veth, tun) ficam em modo promiscuo por construcao.':
+        'Virtual interfaces (container bridge end, veth, tun) are in promiscuous mode by design.',
+    'Promiscuas virtuais (bridge/conteiner): %s':
+        'Virtual promiscuous (bridge/container): %s',
+    'Interface(s) FISICA(S) em modo promiscuo: %s':
+        'PHYSICAL interface(s) in promiscuous mode: %s',
+    'Rotas':
+        'Routes',
+    'Confianca (%s): %s':
+        'Confidence (%s): %s',
+    'confirmado':
+        'confirmed',
+    'provavel':
+        'probable',
+    'heuristico':
+        'heuristic',
+    'fato verificado: o objeto foi lido ou existe':
+        'verified fact: the object was read or exists',
+    'forte indicio, coerente, mas nao confirmado':
+        'strong indication, coherent, but not confirmed',
+    'regra local; admite falso positivo conhecido':
+        'local rule; admits a known false positive',
+    'Clique para ver na aba ATT&CK.':
+        'Click to see it in the ATT&CK tab.',
+    'tecnica MITRE ATT&CK':
+        'MITRE ATT&CK technique',
+    'Resposta (D3FEND) e controles que mitigam a tecnica %s':
+        'Response (D3FEND) and controls that mitigate technique %s',
+    'Descricao da tecnica %s':
+        'Description of technique %s',
+    'Resposta (D3FEND) e controles que mitigam esta tecnica':
+        'Response (D3FEND) and controls that mitigate this technique',
+    'Resposta (D3FEND)':
+        'Response (D3FEND)',
+    'O alvo efetivo que o mecanismo dispara: o que de fato roda.':
+        'The effective target the mechanism fires: what actually runs.',
+    'A linha literal encontrada no arquivo: a prova crua.':
+        'The literal line found in the file: the raw proof.',
+    'Metadados do arquivo (dono, permissao, datas mtime/ctime/atime): permite datar o artefato e ver quem podia escrever.':
+        'File metadata (owner, permission, mtime/ctime/atime dates): dates the artifact and shows who could write it.',
+    'Veio de pacote? verificado? Separa o que pertence ao sistema do que foi plantado (packaged:false = fora do gerenciador).':
+        'Did it come from a package? verified? Separates what belongs to the system from what was planted (packaged:false = outside the package manager).',
+    'Atributos do arquivo lidos por lsattr (ex.: imutavel).':
+        'File attributes read by lsattr (e.g. immutable).',
+    'Bibliotecas carregadas de local nao confiavel pelo processo.':
+        'Libraries loaded from an untrusted place by the process.',
+    'Regioes de memoria gravaveis e executaveis ao mesmo tempo.':
+        'Memory regions writable and executable at the same time.',
+    'Tamanho total das regioes suspeitas, em KB.':
+        'Total size of the suspicious regions, in KB.',
+    'Se o processo gera codigo por natureza (JIT), o que explica o W+X sem inocenta-lo.':
+        'Whether the process generates code by nature (JIT), which explains the W+X without clearing it.',
+    'Linha de comando do processo envolvido.':
+        'Command line of the process involved.',
+    'Inode do binario que o processo esta executando em memoria.':
+        'Inode of the binary the process is running in memory.',
+    'Inode do binario no disco agora: se difere, foi trocado.':
+        'Inode of the binary on disk now: if it differs, it was replaced.',
+    'Referencia no MITRE':
+        'Reference at MITRE',
+    'Referencia no MITRE: %s':
+        'Reference at MITRE: %s',
+    'Fechar o detalhe do PID %d':
+        'Close the detail of PID %d',
+    'Fechar detalhe':
+        'Close detail',
+    'arquivo zerado ou cortado':
+        'file emptied or truncated',
+    'descritor %s':
+        'descriptor %s',
+    '%s (zerado)':
+        '%s (emptied)',
+    '%s (cortado para %d bytes)':
+        '%s (truncated to %d bytes)',
+    '%s depois de: %s':
+        '%s after: %s',
+    'kernel sem BTF (%s ausente)':
+        'kernel without BTF (%s missing)',
+    '%s (kernel sem BTF (%s ausente))':
+        '%s (kernel without BTF (%s missing))',
+    'nenhum motor de sondas carregou: %s':
+        'no probe engine loaded: %s',
+    'CO-RE disponivel neste host':
+        'CO-RE available on this host',
+    'BCC pedido na configuracao':
+        'BCC requested in the configuration',
+    'Mecanismos de deteccao':
+        'Detection mechanisms',
+    'nao executado':
+        'not run',
+    'Kernel tainted por modulo de procedencia irregular':
+        'Kernel tainted by a module of irregular origin',
+    'Modulo de kernel carregado fora do boot: %s':
+        'Kernel module loaded outside boot: %s',
+    'Modulo de kernel ausente da lista de modulos: %s':
+        'Kernel module missing from the module list: %s',
+    'Modulo em /proc/modules sem objeto em /sys/module: %s':
+        'Module in /proc/modules without an object in /sys/module: %s',
+    'modulo proprietario carregado':
+        'proprietary module loaded',
+    'modulo carregado a forca':
+        'module force-loaded',
+    'modulo descarregado a forca':
+        'module force-unloaded',
+    'modulo fora da arvore do kernel':
+        'module outside the kernel tree',
+    'modulo NAO ASSINADO':
+        'UNSIGNED module',
+    'P (modulo proprietario carregado): Sobe com qualquer driver de codigo fechado (nvidia, VirtualBox). Sozinho nao e indicio de nada.':
+        'P (proprietary module loaded): Comes up with any closed-source driver (nvidia, VirtualBox). Alone it is no indication of anything.',
+    'F (modulo carregado a forca): Alguem usou insmod --force para carregar um modulo que o kernel recusaria. E o contorno explicito de uma verificacao de seguranca.':
+        'F (module force-loaded): Someone used insmod --force to load a module the kernel would refuse. It is the explicit bypass of a security check.',
+    'R (modulo descarregado a forca): Descarga forcada de modulo. Fora de desenvolvimento de driver, e manobra de quem esta mexendo no kernel em execucao.':
+        'R (module force-unloaded): Forced module unload. Outside driver development, it is the move of someone tampering with the running kernel.',
+    'O (modulo fora da arvore do kernel): Modulo que nao veio com o kernel da distribuicao. Legitimo em host com DKMS ou driver de terceiro; e tambem o estado que TODO rootkit de modulo deixa para tras.':
+        'O (module outside the kernel tree): A module that did not come with the distribution kernel. Legitimate on a host with DKMS or a third-party driver; it is also the state EVERY module rootkit leaves behind.',
+    'E (modulo NAO ASSINADO): Modulo sem assinatura valida entrou no kernel. Num host com Secure Boot isso nao deveria ser possivel; nos demais, e o rastro mais direto de codigo de kernel de procedencia desconhecida.':
+        'E (UNSIGNED module): A module without a valid signature entered the kernel. On a host with Secure Boot this should not be possible; on the others, it is the most direct trace of kernel code of unknown origin.',
+    'so metadado':
+        'metadata only',
+    'metadado + hash':
+        'metadata + hash',
+    'metadado + hash + copia':
+        'metadata + hash + copy',
+    'O que e a matriz ATT&CK':
+        'What the ATT&CK matrix is',
+    'MITRE ATT&CK e um catalogo publico de':
+        'MITRE ATT&CK is a public catalogue of',
+    'documentadas a partir de ataques observados, organizadas por':
+        'documented from observed attacks, organized by',
+    'tatica':
+        'tactic',
+    '(o objetivo do atacante naquele passo: executar, persistir, evadir, exfiltrar...).':
+        "(the attacker's goal at that step: execute, persist, evade, exfiltrate...).",
+    'ordem do kill chain':
+        'kill chain order',
+    'Fonte do catalogo':
+        'Catalogue source',
+    '. Clique para ir ao cartao.':
+        '. Click to go to the card.',
+    'Tatica(s)':
+        'Tactic(s)',
+    'os mesmos do PID 1':
+        'the same as PID 1',
+    'TLS SNI (nome do destino)':
+        'TLS SNI (destination name)',
+    'Nenhuma biblioteca fora dos diretorios do sistema.':
+        'No library outside the system directories.',
+    'Sockets, pipes e descritores anonimos (%d)':
+        'Sockets, pipes and anonymous descriptors (%d)',
+    'Ler o /etc/shadow da os hashes de senha das contas, que podem ser quebrados fora do host para reaproveitar as credenciais.':
+        'Reading /etc/shadow gives the password hashes of the accounts, which can be cracked off the host to reuse the credentials.',
+    'Codigo que esconde processos, arquivos ou conexoes das ferramentas que um administrador usaria, de modo que o sistema relata errado o proprio estado.':
+        'Code that hides processes, files or connections from the tools an administrator would use, so the system reports its own state wrongly.',
+    'O artefato assume o nome ou o local de um software legitimo para sobreviver a um olhar apressado na lista de processos.':
+        'The artifact takes the name or the place of legitimate software to survive a hurried look at the process list.',
+    'Um utilitario do sistema e copiado com outro nome e executado assim, para escapar de regras que procuram o nome original do programa.':
+        'A system utility is copied under another name and run that way, to escape rules that look for the original program name.',
+    'Um mecanismo de agendamento relanca o payload sozinho, o que transforma uma execucao pontual em algo que volta.':
+        'A scheduling mechanism relaunches the payload by itself, which turns a one-off execution into something that comes back.',
+    'Uma conta local criada pelo atacante, como uma segunda conta com UID 0, garante acesso que sobrevive a troca de senha das contas conhecidas.':
+        'A local account created by the attacker, such as a second account with UID 0, keeps access that survives a password change of the known accounts.',
+    'Uma conta local utilizavel (sem senha, ou de servico com shell) e uma porta de entrada que nao depende de malware.':
+        'A usable local account (without a password, or a service account with a shell) is a way in that does not depend on malware.',
+    'Desligar uma protecao do sistema, como a aleatorizacao de enderecos, torna a exploracao confiavel e e passo comum antes de um exploit.':
+        'Turning off a system protection, such as address randomization, makes exploitation reliable and is a common step before an exploit.',
+    'Codigo do atacante roda DENTRO de um processo legitimo, herdando a identidade e os privilegios dele e sem deixar um processo separado para notar.':
+        'Attacker code runs INSIDE a legitimate process, inheriting its identity and privileges and leaving no separate process to notice.',
+    'Uma interface em modo promiscuo recebe trafego destinado a outras maquinas, o que permite capturar credenciais e mapear a rede.':
+        'An interface in promiscuous mode receives traffic meant for other machines, which allows capturing credentials and mapping the network.',
+    'Leitura de chaves privadas (SSH, GnuPG) guardadas em arquivo, para entrar em outros hosts com a identidade do dono da chave.':
+        'Reading private keys (SSH, GnuPG) kept in files, to enter other hosts with the identity of the key owner.',
+    'Leitura de chaveiros do sistema ou do ambiente grafico, onde ficam senhas e tokens salvos pelo usuario.':
+        'Reading keyrings of the system or of the desktop, where passwords and tokens saved by the user are kept.',
+    'Leitura do banco de senhas salvas pelo navegador, que guarda o login de sites e sistemas internos do usuario.':
+        "Reading the browser's saved password store, which keeps the user's logins to sites and internal systems.",
+    'Processo de dentro de um conteiner que alcanca o host: troca de namespace, montagem do sistema de arquivos do host, nova raiz ou carga de modulo de kernel.':
+        'A process inside a container that reaches the host: namespace change, mount of the host file system, new root or kernel module load.',
+    'Carregar e executar codigo direto da memoria (memfd_create seguido de execveat) evita gravar o binario em disco, onde o antivirus e a pericia o encontrariam.':
+        'Loading and running code straight from memory (memfd_create followed by execveat) avoids writing the binary to disk, where the antivirus and the forensic examination would find it.',
+    'Trocar a data de acesso ou de modificacao de um arquivo esconde quando ele foi plantado ou alterado, e quebra a linha do tempo montada pelas datas do sistema de arquivos.':
+        'Changing the access or modification date of a file hides when it was planted or changed, and breaks the timeline built from the file system dates.',
+    'Zerar ou cortar um log (truncate) apaga o rastro sem apagar o arquivo, e por isso nao aparece como arquivo removido.':
+        'Emptying or cutting a log (truncate) erases the trace without deleting the file, so it does not show as a removed file.',
+    'Apagar o proprio binario ou os artefatos depois de executar impede a analise do arquivo e e tecnica corrente de anti-forense.':
+        'Deleting its own binary or the artifacts after running prevents the analysis of the file and is a common anti-forensic technique.',
+    'O trafego de comando e controle se esconde dentro de um protocolo comum, entao a conexao parece uso normal de aplicacao.':
+        'Command and control traffic hides inside a common protocol, so the connection looks like normal application use.',
+    'Usa credenciais legitimas em vez de malware, e por isso a atividade passa por toda checagem que pergunta se o usuario tem permissao.':
+        'It uses legitimate credentials instead of malware, so the activity passes every check that asks whether the user has permission.',
+    'Scripts executados no boot ou no logon rodam o codigo do atacante automaticamente toda vez que o sistema sobe ou um usuario entra.':
+        'Scripts run at boot or logon run the attacker code automatically every time the system starts or a user logs in.',
+    'Uma entrada de cron relanca o payload do atacante em horario marcado, restaurando o acesso mesmo depois de o processo ser morto.':
+        'A cron entry relaunches the attacker payload at a set time, restoring access even after the process is killed.',
+    'Privilegio obtido por mecanismo do sistema em vez de credencial de root, como uma capability de alto impacto numa conta comum.':
+        'Privilege obtained through a system mechanism instead of a root credential, such as a high-impact capability on a common account.',
+    'Uma regra de sudo ou doas permissiva (sem senha, sem restricao de comando, ou executando algo de diretorio gravavel) da root a quem controla a conta ou o arquivo.':
+        'A permissive sudo or doas rule (no password, no command restriction, or running something from a writable folder) gives root to whoever controls the account or the file.',
+    'Um comando plantado no .bashrc, .profile ou equivalente roda a cada login daquela conta, sem servico, sem cron e sem root.':
+        'A command planted in .bashrc, .profile or equivalent runs at every login of that account, with no service, no cron and no root.',
+    'Uma unit do systemd sobe o payload no boot, em geral como root, e pode reinicia-lo sozinho quando ele morre.':
+        'A systemd unit starts the payload at boot, usually as root, and can restart it by itself when it dies.',
+    'Mecanismo generico de autostart que roda o codigo do atacante como parte da inicializacao do sistema ou do usuario.':
+        'A generic autostart mechanism that runs the attacker code as part of the system or user startup.',
+    'Um modulo de kernel malicioso carregado no boot da a forma mais privilegiada de persistencia e pode esconder outros artefatos.':
+        'A malicious kernel module loaded at boot gives the most privileged form of persistence and can hide other artifacts.',
+    'Uma pilha PAM adulterada pode capturar credenciais no login ou aceitar uma senha de backdoor.':
+        'A tampered PAM stack can capture credentials at login or accept a backdoor password.',
     'Ligar o segundo fator':
         'Turn on the second factor',
     'Criar token':
@@ -6799,4 +7129,10 @@ PORTUGUES = {
         'mar\xe7o',
     'sab':
         's\xe1b',
+    'tecnica MITRE ATT&CK':
+        't\xe9cnica MITRE ATT&CK',
+    'Controles e resposta: nao avaliados nesta captura.':
+        'Controles e resposta: n\xe3o avaliados nesta captura.',
+    'controles nao avaliados nesta captura':
+        'controles n\xe3o avaliados nesta captura',
 }

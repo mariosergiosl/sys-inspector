@@ -1498,7 +1498,7 @@ def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
         # [UX-016] Close the detail without scrolling back to the process row.
         fechar = (f"<span class='btn-fechar-det' role='button' tabindex='0' "
                   f"onclick='toggleDet({node.pid})' "
-                  f"title='Fechar o detalhe do PID {node.pid}'>Fechar detalhe &#10005;</span>")
+                  f"title='{t('Fechar o detalhe do PID %d') % node.pid}'>{t('Fechar detalhe')} &#10005;</span>")
         rows_html += f"""<tr id="d-{node.pid}" class="det-row"><td colspan="12" class="det-cell">{fechar}{det_content}</td></tr>"""
 
         for child in children:
@@ -1650,8 +1650,8 @@ def _confidence_badge(confidence):
                 "deste achado'>confianca nao informada</span>")
     cor, tip = _CONFIDENCE_STYLE[confidence]
     return ("<span class='fnd-conf' style='border-color:%s;color:%s' "
-            "title='Confianca (%s): %s'>%s</span>"
-            % (cor, cor, _esc(confidence_label(confidence)), _esc(tip),
+            "title='%s'>%s</span>"
+            % (cor, cor, _esc(t("Confianca (%s): %s") % (t(confidence_label(confidence)), t(tip))),
                _esc(confidence_label(confidence))))
 
 
@@ -2073,9 +2073,11 @@ def render_findings_panel(findings):
             info = describe(technique)
             if info:
                 name, tactic, _desc = info
-                tip = f"{technique} - {name}\nTatica: {tactic}\nClique para ver na aba ATT&CK."
+                tip = "%s - %s\n%s: %s\n%s" % (technique, name, t("Tatica"), tactic,
+                                               t("Clique para ver na aba ATT&CK."))
             else:
-                tip = f"{technique} (tecnica MITRE ATT&CK). Clique para ver na aba ATT&CK."
+                tip = "%s (%s). %s" % (technique, t("tecnica MITRE ATT&CK"),
+                                       t("Clique para ver na aba ATT&CK."))
             # Clickable: pivots to the ATT&CK tab on the technique, without opening/closing the
             # finding (stopPropagation). It is the requested strong coupling.
             tech_html = (f"<span class='fnd-tech' title='{_esc(tip)}' "
@@ -2437,17 +2439,17 @@ def _contagem_de_controles(tid, controles):
     linhas = (controles or {}).get("tecnicas") if isinstance(controles, dict) else None
     linha = next((l for l in (linhas or []) if l.get("tecnica") == tid), None)
     if linha is None:
-        return ("<div class='atk-ctl'>Controles e resposta: nao avaliados nesta captura."
-                "</div>")
+        return ("<div class='atk-ctl'>%s</div>"
+                % t("Controles e resposta: nao avaliados nesta captura."))
     partes = []
     for chave, rotulo in (("d3fend", "defesa(s) D3FEND"), ("nist", "controle(s) do NIST SP 800-53"),
                           ("cis", "salvaguarda(s) CIS")):
         itens = linha.get(chave)
         if itens is None:
             partes.append("%s: %s" % (rotulo.split("(s) ", 1)[1] if "(s) " in rotulo else rotulo,
-                                      linha.get(chave + "_estado") or "nao avaliado"))
+                                      t(linha.get(chave + "_estado") or "nao avaliado")))
         else:
-            partes.append("%d %s" % (len(set(i[0] for i in itens)), rotulo))
+            partes.append("%d %s" % (len(set(i[0] for i in itens)), t(rotulo)))
     return "<div class='atk-ctl'>Controles e resposta: %s.</div>" % _esc("; ".join(partes))
 
 
@@ -2617,8 +2619,8 @@ def render_attack_panel(findings, controles=None):
     resumo = ("<div class='vuln-cab'><b>%d tecnica(s)</b> em %d tatica(s): %d ligada(s) a "
               "processo, %s.</div>"
               % (len(ids), len(colunas), com_proc,
-                 ("%d com controle ou resposta publicada" % com_ctl) if linhas_ctl
-                 else "controles nao avaliados nesta captura"))
+                 (t("%d com controle ou resposta publicada") % com_ctl) if linhas_ctl
+                 else t("controles nao avaliados nesta captura")))
     fonte = ("<details class='det-recolhido'><summary>Fonte do catalogo</summary>"
              "<div class='list-box'>Nome e tatica nos termos oficiais do MITRE ATT&amp;CK for "
              "Enterprise; descricao curta em portugues, escrita para este relatorio a partir "
@@ -2919,7 +2921,7 @@ def render_mecanismos(deteccao):
                 "Mecanismos de deteccao nao registrados nesta captura.</div>")
     modulos = ", ".join("%s %s%s" % (m.get("nome"), m.get("versao"),
                                      "" if m.get("situacao") == "concluido"
-                                     else " (%s)" % m.get("situacao"))
+                                     else " (%s)" % traduzir_frase(m.get("situacao") or ""))
                         for m in deteccao.get("modulos") or [])
     return ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Mecanismos de "
             "deteccao: <b style='color:#ddd'>%s</b>%s</div>"
@@ -3018,7 +3020,7 @@ def render_motor_das_sondas(motor, comparacao=None):
     nome = NOME_DO_MOTOR.get(motor.get("motor"), motor.get("motor") or "nenhum")
     linha = ("<div style='color:#a0a0a0;font-size:11px;margin:4px 0'>Motor das sondas: "
              "<b style='color:#ddd'>%s</b> (%s)</div>"
-             % (_esc(nome), _esc(motor.get("motivo") or "")))
+             % (_esc(nome), _esc(traduzir_frase(motor.get("motivo") or ""))))
     if not isinstance(comparacao, dict) or not comparacao.get("por_tipo"):
         return linha
     linhas = "".join(

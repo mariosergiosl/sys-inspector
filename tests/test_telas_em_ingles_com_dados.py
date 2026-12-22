@@ -15,6 +15,7 @@
 # ==============================================================================
 
 import html as _html
+import io
 import json
 import re
 import threading
@@ -180,3 +181,66 @@ def test_faixa_do_cenario_em_ingles_em_todo_estado(status, entregue, agora):
     finally:
         i18n.definir(i18n.PT)
     assert vazamentos(pagina) == [], status
+
+
+def _achados_do_coletor_de_rootkit(tmpdir):
+    """
+    Findings written by the rootkit collector itself, on a synthetic tree with the marks
+    measured on .161 (vboxguest and vboxsf, "OE") and a module loaded after the boot: the
+    Portuguese text comes from the source, not from a copy in the test.
+    """
+    import os
+    from src.collectors.rootkit import collect_rootkit
+    boot = 1700000000
+
+    def escreve(caminho, conteudo):
+        pasta = os.path.dirname(caminho)
+        if not os.path.isdir(pasta):
+            os.makedirs(pasta)
+        with io.open(caminho, "w", encoding="utf-8") as fh:
+            fh.write(conteudo)
+
+    raiz = str(tmpdir)
+    escreve(os.path.join(raiz, "proc", "stat"), "btime %d\n" % boot)
+    escreve(os.path.join(raiz, "proc", "modules"), "vboxsf 45056 0 - Live 0x0 (OE)\n")
+    escreve(os.path.join(raiz, "proc", "kallsyms"), "")
+    escreve(os.path.join(raiz, "proc", "sys", "kernel", "tainted"), "%d\n" % ((1 << 12) | (1 << 13)))
+    for nome in ("vboxguest", "vboxsf"):
+        escreve(os.path.join(raiz, "sys", "module", nome, "taint"), "OE\n")
+        escreve(os.path.join(raiz, "sys", "module", nome, "initstate"), "live\n")
+    return [a.to_dict() for a in collect_rootkit(raiz, agora=boot + 4000)]
+
+
+def test_relatorio_com_achados_do_rootkit_em_ingles(tmpdir):
+    """
+    FAILS on 2.0.3: the agent writes these findings in Portuguese (title, the kernel taint
+    explanation with one sentence per mark, confidence), and the English report showed
+    them as they came. The probe engine reason and a mechanism not run came the same way.
+    """
+    import os
+    import tempfile
+    from tests.test_i18n_en_sem_vazamento import _arvore
+    from src.exporters.html_report import generate_report
+    achados = _achados_do_coletor_de_rootkit(tmpdir)
+    titulos = " ".join(a["title"] for a in achados)
+    assert "Kernel tainted por modulo" in titulos and "carregado fora do boot" in titulos
+    dados = _inventario()
+    dados["findings"] = achados
+    dados["probe_engine"] = {"modo": "auto", "motor": "bcc",
+                             "motivo": "bcc depois de: core (kernel sem BTF (/sys/kernel/btf/vmlinux ausente))"}
+    dados["detections"] = {"versao": "2026.12.2", "modulos": [
+        {"nome": "bit_setid", "versao": "1.0", "situacao": "concluido"},
+        {"nome": "yara_arquivos", "versao": "1.0", "situacao": "nao executado"}]}
+    fd, arq = tempfile.mkstemp(suffix=".html")
+    os.close(fd)
+    i18n.definir(i18n.EN)
+    try:
+        assert generate_report(dados, _arvore(), arq, "teste")
+        pagina = io.open(arq, encoding="utf-8").read()
+    finally:
+        i18n.definir(i18n.PT)
+        os.remove(arq)
+    assert "Kernel tainted by a module of irregular origin" in pagina
+    assert "O (module outside the kernel tree)" in pagina and "E (UNSIGNED module)" in pagina
+    assert "kernel without BTF" in pagina and "(not run)" in pagina
+    assert vazamentos(pagina) == []

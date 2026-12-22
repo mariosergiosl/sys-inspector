@@ -13,6 +13,7 @@
 import re
 
 from src.core import controls
+from src.core.i18n import sem_acento
 from src.exporters import html_report as hr
 from src.exporters.web_assets import CSS_BASE, HTML_TEMPLATE, JS_BLOCK
 
@@ -174,7 +175,8 @@ def test_attack_com_resumo_matriz_controles_e_fonte():
     assert "<b>1 tecnica(s)</b> em 1 tatica(s): 1 ligada(s) a processo" in atk
     assert "class='atk-matriz'" in atk and "class='atk-cel' data-tid='T1014'" in atk
     assert "Controles e resposta:" in atk and "Fonte do catalogo" in atk
-    sem = hr.render_attack_panel([_achado(technique="T1014")])
+    # Since 2026-12-22 the sentence goes through t(): in pt-BR it carries the accents.
+    sem = sem_acento(hr.render_attack_panel([_achado(technique="T1014")]))
     assert "controles nao avaliados nesta captura" in sem
 
 

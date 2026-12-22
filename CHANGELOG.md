@@ -32,8 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the custody, the packages, the compliance requirements, the account and
   user screens, the access log, the scenario banner and parts of the agent
   report showed Portuguese text in English. The sentences built from pieces
-  are translated whole at the source. Literal quotes of Brazilian law stay
-  in Portuguese.
+  are translated whole at the source. In the agent report, the findings
+  the agent writes in Portuguese (rootkit, memory, hidden processes,
+  correlation), the local ATT&CK descriptions, the confidence badge, the
+  evidence help and the probe engine reason now show in English. Literal
+  quotes of Brazilian law stay in Portuguese.
 - **Test scenario screen.** `chaos_maker.sh` shows only the module lines,
   warnings, errors and a final summary of what ran and what the cleanup
   undid; `--verbose` shows every step, as before. The help listed only part
