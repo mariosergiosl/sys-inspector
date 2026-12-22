@@ -494,6 +494,18 @@ ORIGEM_DA_ACAO = (('/cmd/', '/agent/{id}'), ('/cmdcadencia/', '/agent/{id}'),
                   ('/cmdretencao', '/retencao'), ('/cmdetiquetas/', '/'))
 
 
+def custodia_anterior(db, agent_uuid, snap_id, payload, perda=None):
+    """
+    Custody the link of a capture is checked against: the previous one of the
+    agent, or, for a loss and for content that arrived after its loss, the one it
+    points to, because later captures may already be stored.
+    """
+    if perda or payload.get("perda_anterior"):
+        return db.get_custody_by_digest(
+            agent_uuid, (payload.get("custody") or {}).get("previous_digest"))
+    return db.get_previous_custody(agent_uuid, snap_id)
+
+
 def cenario_liberado(db, agent_uuid):
     """
     [REV-005] Whether the panel offers the test scenario for this agent. Only an
@@ -7587,12 +7599,12 @@ class ServerController:
                 perda = sanear_perda(payload.get("loss"))
                 # [F-484] A loss may be declared after later captures arrived: the
                 # link is checked against the capture it points to.
-                anterior = (self.db.get_custody_by_digest(agent_uuid,
-                                                          registro.get("previous_digest"))
-                            if perda else self.db.get_previous_custody(agent_uuid, snap_id))
+                anterior = custodia_anterior(self.db, agent_uuid, snap_id, payload, perda)
                 resultado = conferir_na_ingestao(
                     payload.get("custody"), dados, anterior,
                     falha_decifragem=falhou, assinatura=assinatura, perda=perda)
+                if payload.get("perda_anterior"):
+                    resultado["perda_anterior"] = payload["perda_anterior"]
                 resultado["carimbo"] = {"estado": C_PENDENTE if self.carimbos else C_DESLIGADO}
                 self.db.set_custody_check(snap_id, resultado)
                 if self.carimbos and registro.get("digest"):

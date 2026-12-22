@@ -312,6 +312,46 @@ class IngestQueue(object):
         return summary
 
 
+def _mesmo_registro(a, b):
+    """Whether two custody records are the same, apart from the stamp the server adds."""
+    fora = ("timestamp_authority",)
+    return (dict((k, v) for k, v in (a or {}).items() if k not in fora)
+            == dict((k, v) for k, v in (b or {}).items() if k not in fora))
+
+
+def _retomar(db, guardada, payload, perda):
+    """
+    [F-500] Payload for the work that is still pending on a row already stored,
+    or None when nothing is pending.
+
+    [AUD-251] What was stored is what gets checked: package and custody come from
+    the database, never from the entry that arrived again.
+    [AUD-252] A capture declared lost that arrives later fills the same row. With
+    another custody record under the same digest it is refused, and the entry
+    stays in the queue as failed, with its content.
+    """
+    igual = _mesmo_registro(payload.get("custody"), guardada["custody"])
+    if guardada["perda"] and not perda:
+        if not payload.get("bundle"):
+            raise RuntimeError("capture %s was declared lost and arrived again without "
+                               "content" % guardada["id"])
+        if not igual:
+            raise RuntimeError("capture %s was declared lost with another custody record; "
+                               "payload kept in the queue" % guardada["id"])
+        if not db.completar_perda(guardada["id"], payload.get("bundle")):
+            raise RuntimeError("late content of capture %s was not stored; payload kept "
+                               "in the queue" % guardada["id"])
+        LOG.warning("Capture %s, declared lost, arrived later and was stored", guardada["id"])
+        return dict(payload, custody=guardada["custody"], perda_anterior=guardada["perda"])
+    if guardada["conferida"] or (perda and not guardada["perda"]):
+        return None
+    if not igual:
+        LOG.warning("Capture %s arrived again with another custody record: the stored one "
+                    "is the one checked", guardada["id"])
+    return dict(payload, bundle=db.pacote_guardado(guardada["id"]), custody=guardada["custody"],
+                loss=guardada["perda"], perda_anterior=guardada["perda_anterior"])
+
+
 def process_batch(queue, db, limit=None, on_stored=None):
     """
     Drains the queue into the final storage.
@@ -323,22 +363,24 @@ def process_batch(queue, db, limit=None, on_stored=None):
     processed = 0
     for item in queue.next_batch(limit):
         payload = item.get("payload") or {}
+        payload.pop("perda_anterior", None)      # written here, never by the agent
         try:
             agent_uuid = item.get("agent_uuid") or "unknown"
             perda = sanear_perda(payload.get("loss"))
             digest = (payload.get("custody") or {}).get("digest")
-            if perda and (not digest or db.digests_present([digest], agent_uuid)):
-                # The capture is already stored: declaring it lost afterwards adds
-                # nothing, and a loss without a digest cannot be tied to the chain.
+            if perda and not digest:
+                # A loss without a digest cannot be tied to the chain.
                 queue.mark_done(item["id"])
                 continue
             # [F-500] The server stopped between the write and mark_done: the entry
             # comes back, and a second row of the same capture broke the chain.
             guardada = db.captura_guardada(agent_uuid, digest)
-            if guardada and guardada[1]:
-                queue.mark_done(item["id"])
-                continue
-            snap_id = guardada[0] if guardada else db.insert_snapshot(
+            if guardada:
+                payload = _retomar(db, guardada, payload, perda)
+                if payload is None:
+                    queue.mark_done(item["id"])
+                    continue
+            snap_id = guardada["id"] if guardada else db.insert_snapshot(
                 payload.get("bundle"),
                 agent_uuid=agent_uuid,
                 metrics=payload.get("metrics") or {},

@@ -22,7 +22,8 @@ import pytest
 from src.core import custody
 from src.core.database import (DatabaseManager, TOMBSTONE, PERDA_POR_CONTAGEM, PERDA_POR_DISCO,
                                PERDA_POR_TAMANHO)
-from src.core.ingest import IngestQueue, process_batch, sanear_perda
+from src.controllers.server_controller import custodia_anterior
+from src.core.ingest import IngestQueue, process_batch, sanear_perda, ST_FAILED
 from src.core.outbox import Outbox, PATH_INGEST
 
 MEGA = 1048576
@@ -289,6 +290,87 @@ def test_perda_forjada_nao_passa_por_serie_integra(linhas):
     ordem = custody.registros_na_ordem(linhas)
     assert len(ordem) == len(linhas)
     assert custody.conferir_serie(ordem)[0] is False
+
+
+def _corpo(digest="d1", anterior=custody.GENESIS, **mais):
+    return dict({"agent_uuid": "h1", "bundle": {"a": 1},
+                 "custody": {"digest": digest, "previous_digest": anterior, "signature": "s1"}}, **mais)
+
+
+def _processar(servidor, corpo):
+    """One entry through the queue, as the server does; returns what the work after the write received."""
+    vistos = []
+    _sql(servidor.db, "DELETE FROM ingest_queue")
+    servidor.fila.enqueue("h1", corpo)
+    process_batch(servidor.fila, servidor.db, on_stored=lambda i, a, p: vistos.append((i, p)))
+    return vistos
+
+
+def test_retomada_confere_o_que_foi_gravado_e_nao_o_que_chegou(tmp_path, caplog):
+    """[AUD-251] FAILS before the fix: the package that arrived again was checked in place of the stored one."""
+    servidor = _Servidor(tmp_path)
+    servidor.post(PATH_INGEST, _corpo())                          # stored, custody check still pending
+    outro = _corpo(bundle={"a": "outro"}, perda_anterior={"reason": "x"})
+    outro["custody"]["signature"] = "s2"
+    with caplog.at_level(logging.WARNING):
+        (ident, payload), = _processar(servidor, outro)
+    assert payload["bundle"] == {"a": 1} and payload["custody"]["signature"] == "s1"
+    assert payload["perda_anterior"] is None and "another custody record" in caplog.text
+    # Same entry again after the check: nothing is pending.
+    servidor.db.set_custody_check(ident, {"conteudo": "ok"})
+    assert _processar(servidor, _corpo()) == []
+    # A stamp added by the server is not a difference; content already purged is not taken from the entry.
+    _sql(servidor.db, "UPDATE snapshots SET custody_check = NULL, json_blob = ?", (TOMBSTONE,))
+    (_, payload), = _processar(servidor, _corpo())
+    assert payload["bundle"] is None
+
+
+def test_conteudo_que_chega_depois_da_perda_ocupa_a_mesma_linha(tmp_path):
+    """[AUD-252] FAILS before the fix: a second row with the same digest, a break in the chain."""
+    servidor = _Servidor(tmp_path)
+    perda = {"reason": PERDA_POR_TAMANHO, "lost_at": 5.0}
+    servidor.post(PATH_INGEST, _corpo())
+    servidor.post(PATH_INGEST, _corpo("d2", "d1", bundle=None, loss=perda))
+    servidor.post(PATH_INGEST, _corpo("d3", "d2"))
+    (ident, payload), = _processar(servidor, _corpo("d2", "d1"))
+    linhas, (ok, problemas) = _serie(servidor, "h1")
+    assert [l["custody"]["digest"] for l in linhas] == ["d1", "d2", "d3"] and ok, problemas
+    assert linhas[1]["has_payload"] and not linhas[1]["loss"] and linhas[1]["id"] == ident
+    assert payload["bundle"] == {"a": 1} and payload["perda_anterior"]["reason"] == PERDA_POR_TAMANHO
+    # The link is checked against the capture it points to, not against d3 nor any later one.
+    assert custodia_anterior(servidor.db, "h1", ident, payload)["digest"] == "d1"
+    # Stopped before the check: the former loss is still known at the next start.
+    (_, payload), = _processar(servidor, _corpo("d2", "d1"))
+    assert payload["perda_anterior"]["reason"] == PERDA_POR_TAMANHO
+
+
+def test_conteudo_tardio_com_outro_registro_e_recusado_e_fica_na_fila(tmp_path):
+    servidor = _Servidor(tmp_path)
+    servidor.post(PATH_INGEST, _corpo(bundle=None, loss={"reason": PERDA_POR_TAMANHO, "lost_at": 5.0}))
+    outro = _corpo()
+    outro["custody"]["signature"] = "s2"
+    assert _processar(servidor, outro) == []
+    linhas = servidor.db.get_custody_rows("h1")
+    assert len(linhas) == 1 and linhas[0]["loss"] and not linhas[0]["has_payload"]
+    (estado, guardado), = _sql(servidor.db, "SELECT status, payload FROM ingest_queue")
+    assert estado == ST_FAILED and '"s2"' in guardado
+
+
+def test_entrega_sem_conteudo_nao_apaga_a_perda(tmp_path):
+    """A reason the server does not know is not a loss, and it is not the content either."""
+    servidor = _Servidor(tmp_path)
+    servidor.post(PATH_INGEST, _corpo(bundle=None, loss={"reason": PERDA_POR_TAMANHO, "lost_at": 5.0}))
+    assert _processar(servidor, _corpo(bundle=None, loss={"reason": "x"})) == []
+    linha, = servidor.db.get_custody_rows("h1")
+    assert linha["loss"] and not linha["has_payload"]
+
+
+def test_perda_sem_conferencia_e_retomada(tmp_path):
+    servidor = _Servidor(tmp_path)
+    corpo = _corpo(bundle=None, loss={"reason": PERDA_POR_TAMANHO, "lost_at": 5.0})
+    servidor.post(PATH_INGEST, corpo)
+    (_, payload), = _processar(servidor, corpo)
+    assert payload["loss"]["reason"] == PERDA_POR_TAMANHO and payload["bundle"] is None
 
 
 def test_perda_de_captura_ja_guardada_nao_entra(tmp_path):

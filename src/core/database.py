@@ -1173,18 +1173,50 @@ class DatabaseManager:
 
     def captura_guardada(self, agent_uuid, digest):
         """
-        (id, checked) of the delivered capture of this agent with this digest, or
-        None. checked says whether the work done after the write was started. A
-        declared loss does not count: it has no content.
+        Row of this agent with this digest, or None: id, custody (as stored),
+        perda (the declared loss, or None), conferida (whether the custody check
+        after the write was done) and perda_anterior (the loss that a late
+        delivery replaced).
         """
         if not digest:
             return None
         with closing(self._get_conn()) as conn:
             row = conn.execute(
-                "SELECT id, custody_check FROM snapshots WHERE agent_uuid = ? "
-                "AND digest = ? AND loss IS NULL ORDER BY id LIMIT 1",
+                "SELECT id, custody_check, custody, loss FROM snapshots WHERE agent_uuid = ? "
+                "AND digest = ? ORDER BY CASE WHEN loss IS NULL THEN 0 ELSE 1 END, id LIMIT 1",
                 (agent_uuid, digest)).fetchone()
-        return (row[0], bool(row[1])) if row else None
+        if not row:
+            return None
+        check = json.loads(row[1]) if row[1] else {}
+        return {"id": row[0], "custody": json.loads(row[2]) if row[2] else {},
+                "perda": json.loads(row[3]) if row[3] else None,
+                "conferida": "conteudo" in check,
+                "perda_anterior": check.get("perda_anterior")}
+
+    def pacote_guardado(self, snap_id):
+        """Encrypted package as stored, or None when only the tombstone is left."""
+        with closing(self._get_conn()) as conn:
+            row = conn.execute("SELECT json_blob FROM snapshots WHERE id = ?",
+                               (snap_id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] and row[0] != TOMBSTONE else None
+
+    def completar_perda(self, snap_id, encrypted_bundle):
+        """
+        [AUD-252] Content of a capture that had been declared lost and arrived
+        later: it goes into the same row, which keeps its custody and its instant.
+        The former loss stays in custody_check. Returns whether a row changed.
+        """
+        blob = json.dumps(encrypted_bundle)
+        with closing(self._get_conn()) as conn:
+            row = conn.execute("SELECT loss FROM snapshots WHERE id = ?", (snap_id,)).fetchone()
+            if not row or not row[0]:
+                return False
+            r = conn.execute(
+                "UPDATE snapshots SET json_blob = ?, payload_bytes = ?, loss = NULL, "
+                "purged_at = NULL, custody_check = ? WHERE id = ? AND loss IS NOT NULL",
+                (blob, len(blob), json.dumps({"perda_anterior": json.loads(row[0])}), snap_id))
+            conn.commit()
+            return r.rowcount == 1
 
     def digests_present(self, digests, agent_uuid):
         """

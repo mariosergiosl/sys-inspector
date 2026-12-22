@@ -165,6 +165,9 @@ def test_purga_do_agente_registra_quando(tmp_path):
 class _BancoQueFalha(object):
     """insert_snapshot the way it actually fails: logs and returns None."""
 
+    def captura_guardada(self, *a):
+        return None
+
     def insert_snapshot(self, *a, **k):
         return None
 
@@ -211,7 +214,7 @@ def test_servidor_parado_entre_gravar_e_concluir_nao_repete_a_captura(tmp_path):
     assert ganchos == [linhas()[0]["id"]]      # the work after the write is completed
     assert fila.stats()["pending"] == 0
     # Already checked: nothing runs again. Another agent with the same digest is another capture.
-    db.set_custody_check(linhas()[0]["id"], {"elo": "ok"})
+    db.set_custody_check(linhas()[0]["id"], {"conteudo": "ok", "elo": "ok"})
     rodada()
     assert len(linhas()) == 1 and len(ganchos) == 1
     fila.enqueue("outro", {"bundle": {"x": 1}, "custody": {"digest": "dz"}})
