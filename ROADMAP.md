@@ -13,10 +13,17 @@ Major milestones of **Sys-Inspector**, the Linux-only forensic observability, ru
 
 ## Planned (Post-v2.0.3)
 
-- [ ] **Native Kubernetes support**
-- [ ] **Measured server capacity and high availability**
-- [ ] **Local LLM-assisted triage**, kept apart from the signed chain of custody
+### Open core (2.x)
+
+- [ ] **Measured server capacity**
 - [ ] **Hardware protection (TPM 2.0) of the agent signing keys**
 - [ ] **GPU monitoring** against unauthorized crypto-mining
+
+### Commercial modules (3.0)
+
+- [ ] **High availability and multi-tenancy**
+- [ ] **Native Kubernetes support**
+- [ ] **Local LLM-assisted triage and turnkey appliance**
+- [ ] **Bidirectional SIEM/SOAR and ticketing connectors**
 
 The core remains open under `AGPL-3.0-only` and focused on Linux. Enterprise modules may be offered under a commercial license.
