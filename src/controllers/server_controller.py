@@ -1043,7 +1043,7 @@ def _selo_attck(tecnica, texto=None):
     dados = describe(tecnica)
     if dados:
         nome, tatica, resumo = dados
-        titulo = "%s\nTatica: %s\n\n%s" % (nome, tatica, resumo)
+        titulo = "%s\n%s: %s\n\n%s" % (nome, t("Tatica"), tatica, t(resumo))
     else:
         # A technique without an entry: it shows anyway, and the tooltip says why.
         titulo = ("Tecnica ainda sem verbete no catalogo local desta versao. O "
@@ -1870,7 +1870,7 @@ def requisitos_scap_html(distro, coletas=None, caps_scap=None):
             "margin:6px 0;border-radius:4px;font-size:12px'><b>Requisitos neste host "
             "(%s)</b>: o agente so avalia se os dois estiverem instalados nele; sem "
             "eles o pedido volta com o motivo.<ul>%s</ul></div>"
-            % (_esc(distro or "distribuicao nao informada"), itens))
+            % (_esc(distro or t("distribuicao nao informada")), itens))
 
 
 def scap_em_andamento(pedidos):
@@ -3288,11 +3288,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             """Type of the neighbor, for the arrow title: decide before clicking."""
             if not 0 <= indice < total:
                 return ""
-            return " (%s)" % _rotulo_tipo_captura(_tipo_de(indice))[0]
+            return " (%s)" % t(_rotulo_tipo_captura(_tipo_de(indice))[0])
 
         partes = [
             _seta(mais_velha, "&#9664;",
-                  "Captura anterior, mais antiga que esta" + _sufixo(mais_velha),
+                  t("Captura anterior, mais antiga que esta") + _sufixo(mais_velha),
                   mais_velha < total),
             ("<span style=\"font-size:11px; font-family:sans-serif; "
              "color:#949494\" title=\"Posicao desta captura na linha do tempo "
@@ -3300,7 +3300,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
              "captura %d de %d</span>" % (humana, total)),
             _selo_tipo_captura(_tipo_de(pos)),
             _seta(mais_nova, "&#9654;",
-                  "Proxima captura, mais recente que esta" + _sufixo(mais_nova),
+                  t("Proxima captura, mais recente que esta") + _sufixo(mais_nova),
                   mais_nova >= 0),
             _seta(0, "&#9193;",
                   "Ir para a captura mais recente deste agente",
@@ -4862,8 +4862,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             "problema. Capturas gravadas antes desta conferencia existir "
             "aparecem como nao conferidas.<br>"
             "%s</div>"
-            % (cor, estado, len(registros),
-               lapides, arquivadas, _esc(", ".join(arquivos_frios) or "nenhum"),
+            % (cor, t(estado), len(registros),
+               lapides, arquivadas, _esc(", ".join(arquivos_frios) or t("nenhum")),
                sem_custodia, len(conferidas), len(com_problema),
                _resumo_valor_probatorio(chave, vivas, controller.tsa)))
         if perdas:
@@ -5710,17 +5710,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         lista_cap = controller.db.get_history(0, time.time(),
                                               agent_filter=agent_uuid)[:100]
         cabecalho = seletor_de_comparacao(agent_uuid, lista_cap, id_a, id_b) + (
-            "<p style='color:#a0a0a0;font-size:12px'>Captura #%s (%s) &rarr; #%s (%s)"
-            "<br>%d processos antes, %d depois</p>"
+            "<p style='color:#a0a0a0;font-size:12px'>%s</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 26px'>"
             "%s%s%s%s%s</div>"
-            % (id_a, _fmt_ts(ts_a), id_b, _fmt_ts(ts_b),
-               resumo["total_before"], resumo["total_after"],
-               _bloco("achados novos", resumo["findings_new"], "#ff4d4d"),
-               _bloco("apareceram", resumo["appeared"], "#ffd166"),
-               _bloco("alterados", resumo["changed"], "#7fb3d5"),
-               _bloco("sumiram", resumo["disappeared"], "#888"),
-               _bloco("achados que sumiram", resumo["findings_gone"], "#666")))
+            % (t("Captura #%s (%s) &rarr; #%s (%s)<br>%d processos antes, %d depois")
+               % (id_a, _fmt_ts(ts_a), id_b, _fmt_ts(ts_b),
+                  resumo["total_before"], resumo["total_after"]),
+               _bloco(t("achados novos"), resumo["findings_new"], "#ff4d4d"),
+               _bloco(t("apareceram"), resumo["appeared"], "#ffd166"),
+               _bloco(t("alterados"), resumo["changed"], "#7fb3d5"),
+               _bloco(t("sumiram"), resumo["disappeared"], "#888"),
+               _bloco(t("achados que sumiram"), resumo["findings_gone"], "#666")))
 
         corpo = (cabecalho
                  + _secao("Achados novos",
@@ -5824,7 +5824,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return
         fim_janela = None
         captura_id = None
-        recorte = "na janela de %d minuto(s)" % minutos
+        recorte = t("na janela de %d minuto(s)") % minutos
         voltar_cal = ""
         faixa_horas = ""
         hora_txt = (args.get("hora") or [""])[0]
@@ -5838,7 +5838,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 inicio_dia = datetime.datetime.combine(
                     dia_ev, datetime.time.min).timestamp()
                 desde, fim_janela = inicio_dia, inicio_dia + 86400 - 0.001
-                recorte = "no dia %s" % dia_ev.strftime("%d/%m/%Y")
+                recorte = t("no dia %s") % dia_ev.strftime("%d/%m/%Y")
                 # [F-258] 24-hour band, the same as the captures calendar,
                 # requested on 2026-10-10. It uses the WHOLE day, even
                 # with an hour chosen, so the band does not change on click.
@@ -5860,14 +5860,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 if hora_ev is not None:
                     desde = inicio_dia + hora_ev * 3600
                     fim_janela = desde + 3600 - 0.001
-                    recorte = "no dia %s, das %02dh" % (
+                    recorte = t("no dia %s, das %02dh") % (
                         dia_ev.strftime("%d/%m/%Y"), hora_ev)
             except ValueError:
                 pass
         if captura_txt.isdigit():
             captura_id = int(captura_txt)
             desde = None
-            recorte = "na captura #%d" % captura_id
+            recorte = t("na captura #%d") % captura_id
         if dia_txt or captura_txt:
             base_cal = {"agent": agente} if agente else {}
             voltar_cal = ("<p><a class='btn' href='/timeline%s'>&larr; "
@@ -6250,9 +6250,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                       "font-size:11px;text-decoration:none;border:1px solid %s;"
                       "color:%s;background:%s'>%s %s <span style='color:#a0a0a0'>"
                       "%d</span></a>"
-                      % (destino, _esc(nome),
-                         "clique para remover este filtro" if ligado
-                         else "clique para ver so este tipo",
+                      % (destino, _esc(t(nome)),
+                         t("clique para remover este filtro") if ligado
+                         else t("clique para ver so este tipo"),
                          cor, "#000" if ligado else cor,
                          cor if ligado else "transparent",
                          icone, _esc(nome), quantos))
@@ -6261,10 +6261,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if tipos or agente:
             ativos = []
             if agente:
-                ativos.append("agente <b>%s</b>"
+                ativos.append(t("agente <b>%s</b>")
                               % _esc(nomes.get(agente, agente[:8])))
             if tipos:
-                ativos.append("%d tipo(s) de evento" % len(tipos))
+                ativos.append(t("%d tipo(s) de evento") % len(tipos))
             # [F-258] "ver tudo" removed the host AND the slice at once, and whoever
             # was on the day of a host ended up in the general list of the last hour.
             # Each filter gets its own way out, and the slice (day or capture)
@@ -6280,10 +6280,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                            % _url(types=tipos))
             limpar = ("<div style='background:#2a2a1a;border-left:3px solid "
                       "#ffd166;padding:8px 14px;margin:10px 0;font-size:11px;"
-                      "color:#ffd166'>Filtrado por %s: exibindo %d de %d "
-                      "evento(s) %s. %s</div>"
-                      % (" e ".join(ativos), len(eventos), total_janela,
-                         recorte, saidas))
+                      "color:#ffd166'>%s</div>"
+                      % (t("Filtrado por %s: exibindo %d de %d evento(s) %s. %s")
+                         % (t(" e ").join(ativos), len(eventos), total_janela,
+                            recorte, saidas)))
 
         cabecalho_tabela = (
             "<thead><tr>"
@@ -6314,18 +6314,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         corpo = (voltar_cal + "<style>%s%s</style>" % (calendario.CSS, CSS_TIMELINE)
                  + barra_fixa + faixa_horas + barras + topo + paginacao
-                 + "<p style='color:#a0a0a0;font-size:12px'>%s; "
-                   "%d %s, em %d linha(s): o evento repetido aparece uma "
-                   "vez, com a contagem. Ordem cronologica corrigida "
-                   "pelo desvio de relogio de cada host. A correlacao acima "
-                   "analisa exatamente esta janela. O simbolo &#8631; leva do "
-                   "evento ao processo na arvore do relatorio.</p>"
+                 + "<p style='color:#a0a0a0;font-size:12px'>%s</p>"
                    "<table>%s<tbody>%s</tbody></table>"
-                   % (("%d eventos no total" % stats["total"])
-                      if stats.get("total") is not None
-                      else "total de eventos nao pode ser lido (ver o log do "
-                           "servidor)", total_janela, recorte,
-                      total_linhas, cabecalho_tabela, linhas)
+                   % (t("%s; %d %s, em %d linha(s): o evento repetido aparece uma "
+                        "vez, com a contagem. Ordem cronologica corrigida "
+                        "pelo desvio de relogio de cada host. A correlacao acima "
+                        "analisa exatamente esta janela. O simbolo &#8631; leva do "
+                        "evento ao processo na arvore do relatorio.")
+                      % ((t("%d eventos no total") % stats["total"])
+                         if stats.get("total") is not None
+                         else t("total de eventos nao pode ser lido (ver o log do "
+                                "servidor)"), total_janela, recorte, total_linhas),
+                      cabecalho_tabela, linhas)
                  + paginacao + JS_LINHA_CLICAVEL)
 
         # [F-258] When the slice has more events than the shown limit,
@@ -6334,15 +6334,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if total_janela >= limite:
             corpo = ("<div style='background:#2a1a1a;border-left:3px solid "
                      "#ff6b6b;padding:8px 14px;margin:10px 0;font-size:11px;"
-                     "color:#ff9b9b'>Exibindo so os %d eventos mais recentes "
-                     "%s; ha mais. Escolha uma hora na faixa acima, restrinja "
-                     "por tipo de evento, ou abra o dia pelo calendario de "
-                     "Capturas / Coletas e escolha uma captura.</div>"
-                     % (limite, recorte)) + corpo
+                     "color:#ff9b9b'>%s</div>"
+                     % (t("Exibindo so os %d eventos mais recentes "
+                          "%s; ha mais. Escolha uma hora na faixa acima, restrinja "
+                          "por tipo de evento, ou abra o dia pelo calendario de "
+                          "Capturas / Coletas e escolha uma captura.") % (limite, recorte))) + corpo
 
         # The title says WHERE one is: host and slice. "Linha do tempo" alone
         # made the list of a host look like the general list.
-        titulo = "Linha do tempo"
+        titulo = t("Linha do tempo")
         if agente:
             titulo += ": " + str(nomes.get(agente, agente[:8]))
         if dia_txt or captura_txt:

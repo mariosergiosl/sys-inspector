@@ -25,7 +25,7 @@ import time
 import urllib.parse as urlparse
 
 from src.core import autenticacao as aut
-from src.core.i18n import traduzir_texto
+from src.core.i18n import t, traduzir_texto
 from src.exporters.estilo_comum import pill
 from src.exporters.html_report import _esc
 
@@ -424,10 +424,11 @@ def tela_conta(h, controller, principal, aviso="", segredo=None, novo_token=None
     """GET /conta: identity, password change, second factor, links by profile."""
     consulta = urlparse.parse_qs(urlparse.urlparse(h.path).query)
     aviso = aviso or _AVISOS_DA_CONTA.get((consulta.get("aviso_conta") or [""])[0], "")
-    partes = ["<p>Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.</p>"
-              % (_esc(principal["nome"]), _esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
-                 _esc(principal["origem"]),
-                 ", conta de emergencia" if principal.get("emergencia") else "")]
+    partes = ["<p>%s</p>"
+              % (t("Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.")
+                 % (_esc(principal["nome"]), _esc(ROTULO_DO_PERFIL.get(principal["perfil"], "")),
+                    _esc(principal["origem"]),
+                    t(", conta de emergencia") if principal.get("emergencia") else ""))]
     if aviso:
         partes.append("<p style='color:#ffd166'>%s</p>" % _esc(aviso))
     links = []
@@ -504,18 +505,18 @@ def _cartao_tokens(controller, principal, campo, novo_token):
     def quando(t):
         return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "nunca"
     linhas = []
-    for t in controller.autenticacao.tokens_api(principal["id"]):
-        situacao = ("revogado" if t["revogado"] else "valido" if t["valido"] else "vencido")
+    for tok in controller.autenticacao.tokens_api(principal["id"]):
+        situacao = ("revogado" if tok["revogado"] else "valido" if tok["valido"] else "vencido")
         acao = ""
-        if t["valido"]:
+        if tok["valido"]:
             acao = ("<form method='post' action='/conta' style='display:inline'>"
                     "<input type='hidden' name='acao' value='api_revogar'>"
                     "<input type='hidden' name='id' value='%d'>%s</form>"
-                    % (t["id"], _botao("revogar", "#ff8c42")))
+                    % (tok["id"], _botao("revogar", "#ff8c42")))
         linhas.append("<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                       "<td>%s</td><td>%s</td></tr>"
-                      % (_esc(t["nome"]), quando(t["criado"]), quando(t["expira"]),
-                         quando(t["ultimo_uso"]), situacao, acao))
+                      % (_esc(tok["nome"]), quando(tok["criado"]), quando(tok["expira"]),
+                         quando(tok["ultimo_uso"]), situacao, acao))
     tabela = ("<table><tr><th>Nome</th><th>Criado</th><th>Vence</th><th>Ultimo uso</th>"
               "<th>Situacao</th><th></th></tr>%s</table>" % "".join(linhas)) if linhas else ""
     novo = ""
@@ -726,11 +727,13 @@ def tela_acessos(h, controller, principal):
     # [F-464] Same visual pattern as the new screens: chain state in a
     # pill, selected filter highlighted, action separate from the filters and the
     # cited capture as a link to its report.
-    cadeia = ("<p>%s Cadeia %s: %s.</p>"
+    # [F-486] The sentence goes through t() whole: the chain state and the count split it.
+    cadeia = ("<p>%s %s</p>"
               % (pill("confere" if ok else "rompida", "ok" if ok else "erro"),
-                 "completa" if completa else "desde o ultimo ponto conferido",
-                 ("%d registro(s) conferidos" % valor) if ok
-                 else "rompida na linha %s" % _esc(valor)))
+                 t("Cadeia %s: %s.") % (
+                     t("completa") if completa else t("desde o ultimo ponto conferido"),
+                     (t("%d registro(s) conferidos") % valor) if ok
+                     else t("rompida na linha %s") % _esc(valor))))
     linhas = registro.recentes(200, tipo=tipo or None, usuario=usuario or None,
                                antes_de=int(antes) if antes.isdigit() else None,
                                resultado=resultado or None, desde=desde, ate=ate,

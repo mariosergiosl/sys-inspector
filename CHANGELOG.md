@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OpenSSH 10 produced two High findings, and `sudo` and `runuser` produced one
   while running. An installed program that belongs to a package is no longer accused; a copy with
   the same name in another folder still is.
+- **Portuguese on the English screens.** With data in the database, the
+  timeline list, the calendar, the queue, the command log, the comparison,
+  the custody, the packages, the compliance requirements, the account and
+  user screens, the access log, the scenario banner and parts of the agent
+  report showed Portuguese text in English. The sentences built from pieces
+  are translated whole at the source. Literal quotes of Brazilian law stay
+  in Portuguese.
 - **Test scenario screen.** `chaos_maker.sh` shows only the module lines,
   warnings, errors and a final summary of what ran and what the cleanup
   undid; `--verbose` shows every step, as before. The help listed only part

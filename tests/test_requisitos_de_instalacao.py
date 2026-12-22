@@ -63,7 +63,7 @@ def test_conformidade_mostra_requisitos_e_falha_destacada():
     assert "dnf install scap-security-guide" in corpo
     assert "class='scap-falha'" in corpo and "Motivo exato: avaliacao nao executada" in corpo
     assert "Como resolver: <code>" in corpo
-    sem_falha = srv.corpo_da_conformidade("u-1", [], "stig", scap, [], "")
+    sem_falha = sem_acento(srv.corpo_da_conformidade("u-1", [], "stig", scap, [], ""))
     assert "scap-falha" not in sem_falha and "distribuicao nao informada" in sem_falha
 
 

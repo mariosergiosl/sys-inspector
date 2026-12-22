@@ -17,6 +17,8 @@ import time
 
 import pytest
 
+from src.core import i18n
+
 from src.core.database import (DatabaseManager, CAPTURE_IDLE, CAPTURE_FULL,
                                CAPTURE_CHAOS)
 
@@ -105,8 +107,10 @@ def test_a_seta_avisa_o_tipo_da_vizinha():
                  {"id": 2, "capture_type": "full"},
                  {"id": 1, "capture_type": "chaos"}]
     html = _nav(2, historico)
-    assert "mais antiga que esta (cenario de teste)" in html
-    assert "mais recente que esta (completa)" in html
+    # On 2026-12-22 the label started going through t(), so the arrow is in the screen
+    # language (in pt-BR, with the accents of the catalogue).
+    assert "mais antiga que esta (%s)" % i18n.t("cenario de teste") in html
+    assert "mais recente que esta (%s)" % i18n.t("completa") in html
 
 
 def test_todo_tipo_gravado_tem_rotulo_na_barra():

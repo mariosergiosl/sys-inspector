@@ -420,9 +420,9 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
     anterior = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
     proximo = (ano + 1, 1) if mes == 12 else (ano, mes + 1)
     saida = ("<div class='cal-nav'><a href='%s'>&#9664;</a>"
-             "<b style='font-size:15px'>%s de %d</b>"
+             "<b style='font-size:15px'>%s</b>"
              "<a href='%s'>&#9654;</a></div>"
-             % (link_mes(*anterior), NOMES_MES[mes - 1], ano,
+             % (link_mes(*anterior), t("%s de %d") % (t(NOMES_MES[mes - 1]), ano),
                 link_mes(*proximo)))
     # [UX-037] Legend and help above the grid: in the footer the help balloon
     # was cut by the bottom edge of the window.
@@ -430,7 +430,7 @@ def _grade(ano, mes, dias, link_mes, celula, legenda, dia_sel=None,
                   AJUDA_FAIXA + "<br><br>" + AJUDA_MARCAS)
     saida += ("<div class='cal-legenda cal-titulo'>%s %s</div>" % (ajuda, legenda))
     saida += "<div class='cal-grade'>"
-    saida += "".join("<div class='cal-sem'>%s</div>" % d for d in DIAS_SEMANA)
+    saida += "".join("<div class='cal-sem'>%s</div>" % t(d) for d in DIAS_SEMANA)
     for semana in calendar.Calendar(firstweekday=0).monthdatescalendar(ano, mes):
         for d in semana:
             r = dias.get(d)

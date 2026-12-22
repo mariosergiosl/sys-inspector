@@ -182,6 +182,12 @@ def _casar_molde(molde, texto):
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
 # sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
+    "Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.",
+    "%s de %d",
+    " e ",
+    "no dia %s, das %02dh",
+    "Cadeia %s: %s.",
+    " em <b>%s</b>",
     "em %s",
     "ha %s",
     "%s em %s",
@@ -4279,6 +4285,460 @@ INGLES = {
         "No item linked to this selection.",
     "Nenhum item selecionado.":
         "No item selected.",
+    # [F-486] Screens that showed Portuguese with the interface in English, found on 2026-12-22
+    # with a database that has hosts, captures, events and commands.
+    'Cancela este pedido antes de ele sair para o agente. O registro permanece, marcado como cancelado.':
+        'Cancels this request before it goes out to the agent. The record stays, marked as cancelled.',
+    'Captura anterior, mais antiga que esta':
+        'Previous capture, older than this one',
+    'Proxima captura, mais recente que esta':
+        'Next capture, more recent than this one',
+    'completa':
+        'complete',
+    'escalada':
+        'escalation',
+    'ociosa':
+        'idle',
+    'tipo nao registrado':
+        'type not recorded',
+    'Captura completa do ciclo do agente: eBPF, inventario e achados.':
+        'Full capture of the agent cycle: eBPF, inventory and findings.',
+    'Captura completa disparada por um gatilho (regra das sondas, vital do host ou alarme de arquivo); fica separada das periodicas na retencao.':
+        'Full capture fired by a trigger (probe rule, host vital or file alarm); kept apart from the periodic ones in retention.',
+    'Heartbeat do modo ocioso: custo e tamanho fixos, sem a captura pesada.':
+        'Idle mode heartbeat: fixed cost and size, without the heavy capture.',
+    'Captura gravada antes de o tipo passar a ser registrado.':
+        'Capture stored before the type started being recorded.',
+    'Tipo de captura desconhecido por esta versao do servidor.':
+        'Capture type unknown to this server version.',
+    'Captura sob demanda: o agente captura agora, em vez de esperar o proximo ciclo.':
+        'On-demand capture: the agent captures now instead of waiting for the next cycle.',
+    'Reinicia o processo do agente no host inspecionado.':
+        'Restarts the agent process on the inspected host.',
+    'azul':
+        'blue',
+    'amarelo':
+        'yellow',
+    'laranja':
+        'orange',
+    'verde':
+        'green',
+    'vermelho':
+        'red',
+    'cinza':
+        'grey',
+    ' em <b>%s</b>':
+        ' on <b>%s</b>',
+    '&#9760; Cenario%s: entregue ao agente, hora de entrega nao registrada':
+        '&#9760; Scenario%s: delivered to the agent, delivery time not recorded',
+    "&#9760; Cenario pedido%s: aguardando o agente buscar o pedido (pedido ha <span data-cen-desde='%d'>%s</span>)":
+        "&#9760; Scenario requested%s: waiting for the agent to fetch the request (requested <span data-cen-desde='%d'>%s</span> ago)",
+    "&#9760; Cenario%s MONTANDO e capturando: ha <span data-cen-desde='%d'>%s</span>":
+        "&#9760; Scenario%s SETTING UP and capturing: for <span data-cen-desde='%d'>%s</span>",
+    "&#9760; CENARIO ATIVO%s: rodando ha <span data-cen-desde='%d'>%s</span> de %s, faltam <b><span data-cen-ate='%d'>%s</span></b> (termina as %s)":
+        "&#9760; SCENARIO ACTIVE%s: running for <span data-cen-desde='%d'>%s</span> of %s, <b><span data-cen-ate='%d'>%s</span></b> left (ends at %s)",
+    ' &middot; captura ja feita as %s (unica da rodada)':
+        ' &middot; capture already taken at %s (the only one of the run)',
+    '&#9760; Ultimo cenario%s: %s a %s (%s), encerrado':
+        '&#9760; Last scenario%s: %s to %s (%s), ended',
+    '&#9760; Cenario%s FALHOU: ver o registro de comandos':
+        '&#9760; Scenario%s FAILED: see the command log',
+    '&#9760; Cenario%s cancelado':
+        '&#9760; Scenario%s cancelled',
+    ' &middot; relatorio assim que a captura chegar':
+        ' &middot; report as soon as the capture arrives',
+    'encerrando':
+        'ending',
+    'Distribuicao nao informada pelo agente':
+        'Distribution not reported by the agent',
+    'distribuicao nao informada':
+        'distribution not reported',
+    'Distribuicao do host (/etc/os-release)':
+        'Host distribution (/etc/os-release)',
+    'Requisitos neste host (%s)':
+        'Requirements on this host (%s)',
+    'Endereco usado na rota ate o servidor':
+        'Address used on the route to the server',
+    'Tecnica ainda sem verbete no catalogo local desta versao. O identificador e valido; o que falta e a legenda.':
+        'Technique without an entry in the local catalogue of this version yet. The identifier is valid; what is missing is the caption.',
+    'Momento em que o servidor recebeu estes dados. Esta captura nao traz o instante em que o agente a fez.':
+        'Moment the server received this data. This capture does not carry the instant the agent took it.',
+    'coletado em %s':
+        'collected at %s',
+    'O AGENTE falou com o servidor dentro do intervalo esperado':
+        'The AGENT talked to the server within the expected interval',
+    'Padrao':
+        'Default',
+    'host sem FQDN resolvivel (sem dominio configurado)':
+        'host without a resolvable FQDN (no domain configured)',
+    'sem FQDN':
+        'no FQDN',
+    'sem FQDN e sem IP':
+        'no FQDN and no IP',
+    '(resumo)':
+        '(summary)',
+    '%s, %d registro(s) de custodia, %d captura(s) so com lapide (conteudo removido, elo preservado; %d delas em arquivo frio: %s), %d sem registro de custodia.':
+        '%s, %d custody record(s), %d capture(s) with only a tombstone (content removed, link kept; %d of them in cold storage: %s), %d without a custody record.',
+    'com ruptura':
+        'broken',
+    'nada a conferir (nenhum registro de custodia)':
+        'nothing to check (no custody record)',
+    'elos integros, com problema na gravacao':
+        'links intact, with a problem at write time',
+    'integra nos registros existentes, com captura(s) sem registro de custodia':
+        'intact in the existing records, with capture(s) without a custody record',
+    'integra, com perda declarada pelo agente':
+        'intact, with a loss declared by the agent',
+    'integra':
+        'intact',
+    'Gravada em':
+        'Stored at',
+    'Guarda':
+        'Kept as',
+    'Conteudo x digest':
+        'Content x digest',
+    'Elo':
+        'Link',
+    'Chave':
+        'Key',
+    'Assinatura':
+        'Signature',
+    'Carimbo RFC 3161':
+        'RFC 3161 timestamp',
+    'Problemas':
+        'Problems',
+    'conteudo':
+        'content',
+    'lapide':
+        'tombstone',
+    'Captura #%s (%s) &rarr; #%s (%s)<br>%d processos antes, %d depois':
+        'Capture #%s (%s) &rarr; #%s (%s)<br>%d processes before, %d after',
+    'achados novos':
+        'new findings',
+    'apareceram':
+        'appeared',
+    'alterados':
+        'changed',
+    'sumiram':
+        'gone',
+    'achados que sumiram':
+        'findings gone',
+    'Achados novos':
+        'New findings',
+    'Apareceram na captura mais recente e nao existiam antes.':
+        'They appeared in the most recent capture and did not exist before.',
+    'Processos que apareceram':
+        'Processes that appeared',
+    'Nao existiam na captura anterior. Um processo novo com risco alto e o ponto de partida usual da investigacao.':
+        'They did not exist in the previous capture. A new high-risk process is the usual starting point of the investigation.',
+    'Processos alterados':
+        'Changed processes',
+    'Continuaram vivos, mas algo mudo neles: executavel, dono, processo pai ou linha de comando. Uso de CPU e memoria sao ignorados de proposito, porque oscilam a cada ciclo e afogariam o que importa.':
+        'Still alive, but something changed in them: executable, owner, parent process or command line. CPU and memory use are ignored on purpose, because they vary every cycle and would drown what matters.',
+    'Processos que sumiram':
+        'Processes that disappeared',
+    'Existiam antes e nao existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir.':
+        'They existed before and no longer do. It matters as much as what appeared: it may be the artifact that deleted itself after acting.',
+    'Achados que deixaram de aparecer':
+        'Findings that stopped appearing',
+    'Sumir nao significa resolvido: o artefato pode ter sido removido para encobrir rastro. O fato e relatado; a conclusao cabe ao analista.':
+        "Disappearing does not mean resolved: the artifact may have been removed to cover its tracks. The fact is reported; the conclusion is the analyst's.",
+    'Nenhum.':
+        'None.',
+    'Custodia desta captura: nao conferida na gravacao':
+        'Custody of this capture: not checked at write time',
+    'Custodia desta captura: com problema':
+        'Custody of this capture: with a problem',
+    'Custodia desta captura: atencao':
+        'Custody of this capture: attention',
+    'Custodia desta captura: sem registro (captura gravada sem custodia).':
+        'Custody of this capture: no record (capture stored without custody).',
+    'elo com a anterior':
+        'link to the previous one',
+    'evento de identidade':
+        'identity event',
+    'nao registrado':
+        'not recorded',
+    'conferido na gravacao: conteudo':
+        'checked at write time: content',
+    'conferido na gravacao: elo':
+        'checked at write time: link',
+    'conferido na gravacao: chave':
+        'checked at write time: key',
+    'assinatura':
+        'signature',
+    'conferencia na gravacao':
+        'check at write time',
+    'nao conferida (captura anterior a conferencia)':
+        'not checked (capture older than the check)',
+    'Chave do agente CRIADA nesta captura: inicio de identidade nova.':
+        'Agent key CREATED in this capture: start of a new identity.',
+    'Fontes e atribuicao (%d)':
+        'Sources and attribution (%d)',
+    'Nenhuma tecnica ATT&CK nesta captura.':
+        'No ATT&CK technique in this capture.',
+    'distribuicao sem fonte OVAL mapeada (%s %s)':
+        'distribution without a mapped OVAL source (%s %s)',
+    'captura sem inventario de pacotes':
+        'capture without a package inventory',
+    'sem fonte de vulnerabilidade para o gerenciador %s':
+        'no vulnerability source for the %s package manager',
+    'captura sem tecnica ATT&CK':
+        'capture without an ATT&CK technique',
+    'nenhuma base de controles guardada no servidor (--controles-baixar)':
+        'no control base stored on the server (--controles-baixar)',
+    'desvio do relogio do host nao medido':
+        'host clock offset not measured',
+    'aguardando o agente':
+        'waiting for the agent',
+    'nao entregue':
+        'not delivered',
+    'Para cada tecnica ATT&CK desta captura: a resposta (MITRE D%dFEND), os controles que a mitigam (NIST SP %d-%d e CIS Controls, pelos mapeamentos do Center for Threat-Informed Defense) e, pelos controles do %d-%d, as subcategorias do NIST CSF %d.%d e os itens da ISO/IEC %d:%d e do PCI DSS que o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz que o host o atende. Situacao: %s.':
+        'For each ATT&CK technique of this capture: the response (MITRE D%dFEND), the controls that mitigate it (NIST SP %d-%d and CIS Controls, through the Center for Threat-Informed Defense mappings) and, through the %d-%d controls, the NIST CSF %d.%d subcategories and the ISO/IEC %d:%d and PCI DSS items that NIST ties to them. Indirect link: the control mitigates the technique, which does not say the host meets it. Status: %s.',
+    'processo iniciou':
+        'process started',
+    'processo terminou':
+        'process ended',
+    'conexao de rede':
+        'network connection',
+    'arquivo gravado':
+        'file written',
+    'arquivo apagado':
+        'file deleted',
+    'captura':
+        'capture',
+    'sessao/autenticacao':
+        'session/authentication',
+    'comando executado':
+        'command executed',
+    'visto pelas sondas fora da janela':
+        'seen by the probes outside the window',
+    'sinal do agente ocioso':
+        'idle agent signal',
+    'registro do journald':
+        'journald record',
+    'registro do auditd':
+        'auditd record',
+    'clique para ver so este tipo':
+        'click to see only this type',
+    'clique para remover este filtro':
+        'click to remove this filter',
+    'Instante corrigido pelo desvio de relogio do host, para ser comparavel entre maquinas':
+        'Instant corrected by the host clock offset, so it is comparable across machines',
+    'Hora':
+        'Time',
+    'Natureza do evento; o icone repete o do filtro acima':
+        'Nature of the event; the icon repeats the one of the filter above',
+    'O que aconteceu':
+        'What happened',
+    'Tecnica MITRE ATT&CK associada, quando ha. Passe o mouse para o nome e a tatica.':
+        'Associated MITRE ATT&CK technique, when there is one. Hover for the name and the tactic.',
+    'Nivel de risco e, ao lado, o numero cru do anomaly score. O numero e um campo de bits: cada bit e um sinal observado, nao uma magnitude. Veja o ? acima.':
+        'Risk level and, next to it, the raw anomaly score number. The number is a bit field: each bit is an observed signal, not a magnitude. See the ? above.',
+    'Risco':
+        'Risk',
+    'A seta em espiral abre este processo na arvore da captura de onde o evento saiu; o relogio indica que a hora ja foi corrigida pelo desvio do host':
+        'The spiral arrow opens this process in the tree of the capture the event came from; the clock means the time was already corrected by the host offset',
+    'Arvore / relogio':
+        'Tree / clock',
+    'Janela':
+        'Window',
+    'Tipo de evento':
+        'Event type',
+    'Abrir a captura de onde este evento saiu':
+        'Open the capture this event came from',
+    'Abrir este processo na arvore da captura de onde este evento saiu. Se ainda assim ele nao aparecer, a propria tela avisa.':
+        'Open this process in the tree of the capture this event came from. If it still does not show, the screen itself says so.',
+    'na janela de %d minuto(s)':
+        'in the window of %d minute(s)',
+    'no dia %s':
+        'on %s',
+    'no dia %s, das %02dh':
+        'on %s, from %02dh',
+    'na captura #%d':
+        'in capture #%d',
+    'agente <b>%s</b>':
+        'agent <b>%s</b>',
+    '%d tipo(s) de evento':
+        '%d event type(s)',
+    'todos os tipos':
+        'all types',
+    'Filtrado por %s: exibindo %d de %d evento(s) %s. %s':
+        'Filtered by %s: showing %d of %d event(s) %s. %s',
+    'Exibindo so os %d eventos mais recentes %s; ha mais. Escolha uma hora na faixa acima, restrinja por tipo de evento, ou abra o dia pelo calendario de Capturas / Coletas e escolha uma captura.':
+        'Showing only the %d most recent events %s; there are more. Pick an hour on the bar above, narrow by event type, or open the day from the Captures / Collections calendar and pick a capture.',
+    '%d eventos no total':
+        '%d events in total',
+    'total de eventos nao pode ser lido (ver o log do servidor)':
+        'total of events cannot be read (see the server log)',
+    '%s; %d %s, em %d linha(s): o evento repetido aparece uma vez, com a contagem. Ordem cronologica corrigida pelo desvio de relogio de cada host. A correlacao acima analisa exatamente esta janela. O simbolo &#8631; leva do evento ao processo na arvore do relatorio.':
+        '%s; %d %s, in %d row(s): a repeated event shows once, with the count. Chronological order corrected by the clock offset of each host. The correlation above analyses exactly this window. The &#8631; symbol leads from the event to the process in the report tree.',
+    'janeiro':
+        'January',
+    'fevereiro':
+        'February',
+    'marco':
+        'March',
+    'abril':
+        'April',
+    'maio':
+        'May',
+    'junho':
+        'June',
+    'julho':
+        'July',
+    'agosto':
+        'August',
+    'setembro':
+        'September',
+    'outubro':
+        'October',
+    'novembro':
+        'November',
+    'dezembro':
+        'December',
+    '%s de %d':
+        '%s %d',
+    'seg':
+        'Mon',
+    'ter':
+        'Tue',
+    'qua':
+        'Wed',
+    'qui':
+        'Thu',
+    'sex':
+        'Fri',
+    'sab':
+        'Sat',
+    'dom':
+        'Sun',
+    'Hoje':
+        'Today',
+    'Mes atual':
+        'Current month',
+    '%d mudaram':
+        '%d changed',
+    '%d host(s) a olhar':
+        '%d host(s) to look at',
+    '%d eventos':
+        '%d events',
+    '%d lacuna(s)':
+        '%d gap(s)',
+    'Como ler o calendario':
+        'How to read the calendar',
+    'aguardando':
+        'waiting',
+    'processadas':
+        'processed',
+    'Na fila':
+        'In the queue',
+    'numero MENOR e atendido primeiro':
+        'LOWER number is served first',
+    'Falhas':
+        'Failures',
+    'Espera':
+        'Wait',
+    'Duracao':
+        'Duration',
+    'Solicitante':
+        'Requester',
+    'cancelar':
+        'cancel',
+    'comparar':
+        'compare',
+    'Comparar':
+        'Compare',
+    'Fonte':
+        'Source',
+    'conferir a cadeia':
+        'check the chain',
+    'Serie conferida agora:':
+        'Series checked now:',
+    'Conferencia na gravacao:':
+        'Check at write time:',
+    'Rupturas na serie:':
+        'Breaks in the series:',
+    '%d pacote(s)':
+        '%d package(s)',
+    'Vulnerabilidades (OVAL, EPSS, KEV)':
+        'Vulnerabilities (OVAL, EPSS, KEV)',
+    'conteudo SCAP da distribuicao (perfis e regras)':
+        'SCAP content of the distribution (profiles and rules)',
+    'conforme docs/en/standards-compliance.md':
+        'per docs/en/standards-compliance.md',
+    'Nome curto que o proprio host responde.':
+        'Short name the host itself answers to.',
+    'Remove o filtro':
+        'Removes the filter',
+    'confianca':
+        'confidence',
+    'artefato ativo de alto risco: conter agora (confirmar, preservar, isolar)':
+        'active high-risk artifact: contain now (confirm, preserve, isolate)',
+    'forte indicio: investigar hoje':
+        'strong indication: investigate today',
+    'sinal relevante: revisar no turno':
+        'relevant signal: review within the shift',
+    'contexto de risco: registrar, baseline':
+        'risk context: record, baseline',
+    'Os selos coloridos no topo sao':
+        'The colored badges at the top are',
+    'legenda E filtros':
+        'legend AND filters',
+    'Requisito':
+        'Requirement',
+    'Normas que pedem':
+        'Standards that require',
+    'sincronia de tempo':
+        'time synchronization',
+    'protecao contra adulteracao':
+        'protection against tampering',
+    'Carimbo de tempo externo (RFC 3161)':
+        'External timestamp (RFC 3161)',
+    'carimbo de tempo externo desligado (custody.tsa)':
+        'external timestamp turned off (custody.tsa)',
+    'Ordem de volatilidade e perdas registradas':
+        'Order of volatility and recorded losses',
+    'Minima alteracao do host inspecionado':
+        'Minimal change to the inspected host',
+    'NIST CSF 2.0, referencias informativas (NIST OLIR)':
+        'NIST CSF 2.0, informative references (NIST OLIR)',
+    'Cadeia %s: %s.':
+        'Chain %s: %s.',
+    'desde o ultimo ponto conferido':
+        'since the last checked point',
+    '%d registro(s) conferidos':
+        '%d record(s) checked',
+    'Ligar o segundo fator':
+        'Turn on the second factor',
+    'Criar token':
+        'Create token',
+    'Criar':
+        'Create',
+    'Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.':
+        'User <b>%s</b>, profile <b>%s</b>, %s sign-in%s.',
+    ', conta de emergencia':
+        ', emergency account',
+    'ativa':
+        'active',
+    'travada':
+        'locked',
+    'sem resultado':
+        'no result',
+    'usuario criado':
+        'user created',
+    'usuario perfil alterado':
+        'user profile changed',
+    'usuario senha redefinida':
+        'user password reset',
+    'usuario sessoes encerradas':
+        'user sessions ended',
+    'segundo fator desligado':
+        'second factor turned off',
+    'token da API revogado':
+        'API token revoked',
+    'tokens da API revogados':
+        'API tokens revoked',
 }
 
 
@@ -6299,4 +6759,44 @@ PORTUGUES = {
         "Severidade %s. O n\u00famero \u00e9 um campo de bits, n\u00e3o uma magnitude: cada bit \u00e9 um sinal observado.\nSinais presentes (score %d):\n%s",
     "Severidade %s (score %d), o pior da subarvore.\nEste processo soma %d.\nSinais no maximo da subarvore:\n%s":
         "Severidade %s (score %d), o pior da sub\u00e1rvore.\nEste processo soma %d.\nSinais no m\u00e1ximo da sub\u00e1rvore:\n%s",
+    ' &middot; relatorio assim que a captura chegar':
+        ' &middot; relat\xf3rio assim que a captura chegar',
+    '%s; %d %s, em %d linha(s): o evento repetido aparece uma vez, com a contagem. Ordem cronologica corrigida pelo desvio de relogio de cada host. A correlacao acima analisa exatamente esta janela. O simbolo &#8631; leva do evento ao processo na arvore do relatorio.':
+        '%s; %d %s, em %d linha(s): o evento repetido aparece uma vez, com a contagem. Ordem cronol\xf3gica corrigida pelo desvio de rel\xf3gio de cada host. A correla\xe7\xe3o acima analisa exatamente esta janela. O s\xedmbolo &#8631; leva do evento ao processo na \xe1rvore do relat\xf3rio.',
+    "&#9760; CENARIO ATIVO%s: rodando ha <span data-cen-desde='%d'>%s</span> de %s, faltam <b><span data-cen-ate='%d'>%s</span></b> (termina as %s)":
+        "&#9760; CEN\xc1RIO ATIVO%s: rodando h\xe1 <span data-cen-desde='%d'>%s</span> de %s, faltam <b><span data-cen-ate='%d'>%s</span></b> (termina \xe0s %s)",
+    "&#9760; Cenario pedido%s: aguardando o agente buscar o pedido (pedido ha <span data-cen-desde='%d'>%s</span>)":
+        "&#9760; Cen\xe1rio pedido%s: aguardando o agente buscar o pedido (pedido h\xe1 <span data-cen-desde='%d'>%s</span>)",
+    '&#9760; Cenario%s FALHOU: ver o registro de comandos':
+        '&#9760; Cen\xe1rio%s FALHOU: ver o registro de comandos',
+    "&#9760; Cenario%s MONTANDO e capturando: ha <span data-cen-desde='%d'>%s</span>":
+        "&#9760; Cen\xe1rio%s MONTANDO e capturando: h\xe1 <span data-cen-desde='%d'>%s</span>",
+    '&#9760; Cenario%s cancelado':
+        '&#9760; Cen\xe1rio%s cancelado',
+    '&#9760; Cenario%s: entregue ao agente, hora de entrega nao registrada':
+        '&#9760; Cen\xe1rio%s: entregue ao agente, hora de entrega n\xe3o registrada',
+    '&#9760; Ultimo cenario%s: %s a %s (%s), encerrado':
+        '&#9760; \xdaltimo cen\xe1rio%s: %s a %s (%s), encerrado',
+    ' &middot; captura ja feita as %s (unica da rodada)':
+        ' &middot; captura j\xe1 feita \xe0s %s (\xfanica da rodada)',
+    'Exibindo so os %d eventos mais recentes %s; ha mais. Escolha uma hora na faixa acima, restrinja por tipo de evento, ou abra o dia pelo calendario de Capturas / Coletas e escolha uma captura.':
+        'Exibindo s\xf3 os %d eventos mais recentes %s; h\xe1 mais. Escolha uma hora na faixa acima, restrinja por tipo de evento, ou abra o dia pelo calend\xe1rio de Capturas / Coletas e escolha uma captura.',
+    'Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.':
+        'Usu\xe1rio <b>%s</b>, perfil <b>%s</b>, entrada %s%s.',
+    ', conta de emergencia':
+        ', conta de emerg\xeancia',
+    'desde o ultimo ponto conferido':
+        'desde o \xfaltimo ponto conferido',
+    'distribuicao nao informada':
+        'distribui\xe7\xe3o n\xe3o informada',
+    'total de eventos nao pode ser lido (ver o log do servidor)':
+        'total de eventos n\xe3o pode ser lido (ver o log do servidor)',
+    'Proxima captura, mais recente que esta':
+        'Pr\xf3xima captura, mais recente que esta',
+    'clique para ver so este tipo':
+        'clique para ver s\xf3 este tipo',
+    'marco':
+        'mar\xe7o',
+    'sab':
+        's\xe1b',
 }

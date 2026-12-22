@@ -3534,7 +3534,7 @@ def render_controles(resultado, agent_uuid=None):
            "mapeamentos do Center for Threat-Informed Defense) e, pelos controles do 800-53, "
            "as subcategorias do NIST CSF 2.0 e os itens da ISO/IEC 27001:2022 e do PCI DSS que "
            "o NIST liga a elas. Ligacao indireta: o controle mitiga a tecnica, o que nao diz "
-           "que o host o atende. Situacao: %s.</div>" % _esc(situacao))
+           "que o host o atende. Situacao: %s.</div>" % _esc(traduzir_frase(situacao)))
     if tecnicas:
         # [UX-021] Open or collapse all cards at once.
         botoes = ("<div class='fnd-nav ctl-todos'><span class='fnd-pivot' "

@@ -27,6 +27,7 @@ import time
 
 from src.core.detection_check import (check_detection, OK, NAO_GERADO,
                                       NAO_VISTO, SEM_ROTULO)
+from src.core.i18n import t
 
 # Request WITHOUT a recorded duration: it is a run from before 2026-11-23, when the
 # server did not send the duration and the agent used 300 s. A new request always
@@ -58,8 +59,10 @@ SIGNIFICADO_DA_COR = (
 
 def dica_das_cores():
     """Hint text (title) of the bar, one line per color."""
-    return "Cores da faixa:\n" + "\n".join(
-        "%s: %s" % (nome, texto) for _e, nome, texto in SIGNIFICADO_DA_COR)
+    # [F-486] Translated here: the title is one attribute with line breaks, which
+    # no catalogue key matches whole.
+    return t("Cores da faixa:") + "\n" + "\n".join(
+        "%s: %s" % (t(nome), t(texto)) for _e, nome, texto in SIGNIFICADO_DA_COR)
 
 
 def legenda_das_cores():
@@ -224,31 +227,33 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
     """
     e = est["estado"]
     cor = _COR.get(e, "#888")
-    quem = (" em <b>%s</b>" % _esc(host)) if host else ""
+    # [F-486] Each sentence goes through t() whole: the host and the times split it
+    # into pieces that no catalogue key matches.
+    quem = (t(" em <b>%s</b>") % _esc(host)) if host else ""
     # Accepts the capture as a dict (id, timestamp) or just the id.
     captura_id = captura.get("id") if isinstance(captura, dict) else captura
     captura_ts = captura.get("timestamp") if isinstance(captura, dict) else None
     # A run delivered with no recorded delivery time: say so instead of
     # breaking the page (AUD-053).
     if e in (MONTANDO, ATIVO, ENCERRADO) and not est.get("inicio"):
-        texto = ("&#9760; Cenario%s: entregue ao agente, hora de entrega nao "
-                 "registrada" % quem)
+        texto = t("&#9760; Cenario%s: entregue ao agente, hora de entrega nao "
+                  "registrada") % quem
         e = "sem_hora"
     if e == AGUARDANDO:
-        texto = ("&#9760; Cenario pedido%s: aguardando o agente buscar o "
-                 "pedido (pedido ha <span data-cen-desde='%d'>%s</span>)"
+        texto = (t("&#9760; Cenario pedido%s: aguardando o agente buscar o "
+                   "pedido (pedido ha <span data-cen-desde='%d'>%s</span>)")
                  % (quem, int(est["pedido_em"] or 0),
                     _dur(time.time() - float(est["pedido_em"] or 0))))
     elif e == "sem_hora":
         pass
     elif e == MONTANDO:
-        texto = ("&#9760; Cenario%s MONTANDO e capturando: ha "
-                 "<span data-cen-desde='%d'>%s</span>"
+        texto = (t("&#9760; Cenario%s MONTANDO e capturando: ha "
+                   "<span data-cen-desde='%d'>%s</span>")
                  % (quem, int(est["inicio"]), _dur(est["decorrido"])))
     elif e == ATIVO:
-        texto = ("&#9760; CENARIO ATIVO%s: rodando ha "
-                 "<span data-cen-desde='%d'>%s</span> de %s, faltam "
-                 "<b><span data-cen-ate='%d'>%s</span></b> (termina as %s)"
+        texto = (t("&#9760; CENARIO ATIVO%s: rodando ha "
+                   "<span data-cen-desde='%d'>%s</span> de %s, faltam "
+                   "<b><span data-cen-ate='%d'>%s</span></b> (termina as %s)")
                  % (quem, int(est["inicio"]), _dur(est["decorrido"]),
                     _dur(est["duracao"]), int(est["fim_previsto"]),
                     _dur(est["restante"]), _hora(est["fim_previsto"])))
@@ -256,24 +261,24 @@ def render_faixa(est, agent_uuid, captura=None, host="", compacta=False):
         # comes up; the scenario stays up until the end, with no other capture. Without this
         # sentence, "faltam 1m48s" next to a finished report was confusing.
         if captura_ts:
-            texto += (" &middot; captura ja feita as %s (unica da rodada)"
+            texto += (t(" &middot; captura ja feita as %s (unica da rodada)")
                       % _hora(captura_ts))
     elif e == ENCERRADO:
-        texto = ("&#9760; Ultimo cenario%s: %s a %s (%s), encerrado"
+        texto = (t("&#9760; Ultimo cenario%s: %s a %s (%s), encerrado")
                  % (quem, _hora(est["inicio"]), _hora(est["fim_previsto"]),
                     _dur(est["duracao"])))
     elif e == FALHOU:
-        texto = "&#9760; Cenario%s FALHOU: ver o registro de comandos" % quem
+        texto = t("&#9760; Cenario%s FALHOU: ver o registro de comandos") % quem
     else:
-        texto = "&#9760; Cenario%s cancelado" % quem
+        texto = t("&#9760; Cenario%s cancelado") % quem
     if captura_id and e != "sem_hora":
         texto += (" &middot; <a href='/agent/%s?capture=%s' style='color:%s;"
-                  "font-weight:bold'>abrir o relatorio do cenario</a>"
-                  % (_esc(agent_uuid), _esc(captura_id), cor))
+                  "font-weight:bold'>%s</a>"
+                  % (_esc(agent_uuid), _esc(captura_id), cor, t("abrir o relatorio do cenario")))
     elif e in (MONTANDO, ATIVO):
-        texto += " &middot; relatorio assim que a captura chegar"
-    texto += (" &middot; <a href='/log?agent=%s' style='color:#888'>registro "
-              "de comandos</a>" % _esc(agent_uuid))
+        texto += t(" &middot; relatorio assim que a captura chegar")
+    texto += (" &middot; <a href='/log?agent=%s' style='color:#888'>%s</a>"
+              % (_esc(agent_uuid), t("registro de comandos")))
     cor = _COR.get(e, cor)
     destaque = e in (AGUARDANDO, MONTANDO, ATIVO)
     # [UX-026] Frame only with the scenario running; a finished one becomes a
