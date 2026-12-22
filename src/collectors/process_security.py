@@ -94,8 +94,9 @@ def ler_status_seguranca(texto):
     """
     Effective capabilities, NoNewPrivs and Seccomp from /proc/<pid>/status.
 
-    Returns a dict with cap_eff (hex), caps_altas (names), no_new_privs and seccomp
-    (integers, or None when the kernel does not provide the line); None without text.
+    Returns a dict with cap_eff (hex), caps_altas (names), uid_efetivo, no_new_privs
+    and seccomp (integers, or None when the kernel does not provide the line); None
+    without text.
     """
     if texto is None:
         return None
@@ -116,7 +117,10 @@ def ler_status_seguranca(texto):
             return int(campos[nome])
         except (KeyError, ValueError):
             return None
+    # "Uid:" brings four numbers: who started it, effective, saved and file system.
+    uids = campos.get("Uid", "").split()
     return {"cap_eff": cap_eff,
+            "uid_efetivo": int(uids[1]) if len(uids) > 1 and uids[1].isdigit() else None,
             "caps_altas": [n for b, n in sorted(CAPS_ALTAS.items())
                            if bits & (1 << b)],
             "no_new_privs": _inteiro("NoNewPrivs"),
@@ -194,7 +198,9 @@ def coletar_do_processo(pid, raiz=PROC):
 # outside the list that opens /etc/shadow in the window is a password hash read.
 ARQUIVOS_DE_CREDENCIAL = ("/etc/shadow", "/etc/gshadow", "/etc/security/opasswd")
 MEDIADORES_DE_CREDENCIAL = (
-    "sshd", "login", "su", "sudo", "sudo-rs", "sudoedit", "passwd", "chpasswd",
+    # sshd-session and sshd-auth: OpenSSH 9.8 and later split sshd in programs of
+    # their own; every SSH login on SLES 16 showed as an attack (F-496).
+    "sshd", "sshd-session", "sshd-auth", "login", "su", "sudo", "sudo-rs", "sudoedit", "passwd", "chpasswd",
     "chage", "useradd", "usermod", "userdel", "groupadd", "groupmod",
     "groupdel", "gpasswd", "newgrp", "vipw", "vigr", "pwck", "grpck",
     "pwconv", "pwunconv", "grpconv", "unix_chkpwd", "unix2_chkpwd", "sssd",
@@ -208,6 +214,29 @@ MEDIADORES_DE_CREDENCIAL = (
 # mediator. An "sshd" copied to /tmp or /dev/shm has the same name.
 DIRS_DE_MEDIADOR = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/",
                     "/usr/lib64/", "/usr/libexec/", "/lib/", "/lib64/")
+
+
+# [F-493, F-496] Programs that hold capabilities on behalf of a common user while
+# they do their job: sudo waiting for the command, su with an open session, sshd
+# checking a login. Narrower than the credential list on purpose.
+MEDIADORES_DE_PRIVILEGIO = (
+    "sshd", "sshd-session", "sshd-auth", "login", "su", "sudo", "sudo-rs", "sudoedit",
+    "passwd", "chage", "gpasswd", "newgrp", "unix_chkpwd", "unix2_chkpwd")
+
+
+def _mediador_de_privilegio(proc):
+    """
+    True when the capabilities belong to an installed privilege mediator.
+
+    Name, folder and package owner must agree: a setuid copy of bash called
+    "sudo", even inside a system folder, belongs to no package. Without the
+    executable path (old capture, process already gone) nothing is proven.
+    """
+    exe = (proc.get("exe_path") or "").strip()
+    if not exe or _programa(proc) not in MEDIADORES_DE_PRIVILEGIO:
+        return False
+    from src.collectors.integrity import package_owner
+    return bool(package_owner(exe))
 
 
 def _programa(proc):
@@ -268,7 +297,7 @@ def collect_process_security(processos):
             uid = int(proc.get("uid"))
         except (TypeError, ValueError):
             uid = None
-        if uid not in (None, 0) and seg.get("caps_altas"):
+        if uid not in (None, 0) and seg.get("caps_altas") and not _mediador_de_privilegio(proc):
             achados.append(Finding(
                 title="Non-root process holds high-impact capabilities (PID %s)"
                       % pid,
@@ -280,8 +309,8 @@ def collect_process_security(processos):
                              "loading, reading other processes, raw network, "
                              "bypassing file permissions)."
                              % (uid, ", ".join(seg["caps_altas"]))),
-                evidence={"pid": pid, "uid": uid, "cmd": cmd,
-                          "cap_eff": seg.get("cap_eff"),
+                evidence={"pid": pid, "uid": uid, "uid_efetivo": seg.get("uid_efetivo"),
+                          "cmd": cmd, "cap_eff": seg.get("cap_eff"),
                           "no_new_privs": seg.get("no_new_privs"),
                           "seccomp": seg.get("seccomp")},
                 technique="T1548", confidence=CONF_CONFIRMED))
