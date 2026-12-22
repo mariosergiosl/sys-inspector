@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OpenSSH 10 produced two High findings, and `sudo` and `runuser` produced one
   while running. An installed program that belongs to a package is no longer accused; a copy with
   the same name in another folder still is.
+- **Test scenario screen.** `chaos_maker.sh` shows only the module lines,
+  warnings, errors and a final summary of what ran and what the cleanup
+  undid; `--verbose` shows every step, as before. The help listed only part
+  of the options. The agent keeps running it with `--verbose`.
 - **Alert destination that does not answer.** A webhook or Telegram that
   accepted the connection and never answered held the storage of every
   capture for 10 seconds per alert. The alerts leave from a queue of their own,

@@ -123,7 +123,7 @@ def test_cenario_completo_e_dito_completo():
 def test_botao_roda_tudo_e_gateway_nao_desliga_rede():
     fonte = io.open(os.path.join(RAIZ, "src", "controllers",
                                  "daemon_controller.py"), encoding="utf-8").read()
-    assert '"--all", "--rootkit", "--duration"' in fonte
+    assert '"--all", "--rootkit", "--verbose", "--duration"' in fonte
     script = io.open(os.path.join(RAIZ, "tools", "chaos_maker.sh"),
                      encoding="utf-8").read()
     trava = script[script.index('if [ "${SAFE_ON_GATEWAY:-0}" = "1" ]'):]

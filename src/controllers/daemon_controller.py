@@ -1150,8 +1150,9 @@ class DaemonController:
             # --rootkit together with --all: decision of 2026-11-23, the test scenario
             # runs everything, to attest each detection works. The module taints the kernel until reboot (lab
             # only); without the compiled .ko, the script logs the error and the
-            # assessment shows "not generated".
-            ["/bin/bash", script, "--all", "--rootkit", "--duration", duracao],
+            # assessment shows "not generated". [F-020] --verbose keeps the full
+            # log: the server reads detail lines (rootkit loaded) from it.
+            ["/bin/bash", script, "--all", "--rootkit", "--verbose", "--duration", duracao],
             stdout=log_fh, stderr=subprocess.STDOUT,
             start_new_session=True, env=ambiente)
         try:

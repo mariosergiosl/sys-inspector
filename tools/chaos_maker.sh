@@ -39,8 +39,11 @@
 #                built by hand first (tools/rootkit_demo/, make). Read the
 #                README there before using it
 #   --all        Enable ALL tests EXCEPT --rootkit (Default if no option given)
-#   --duration   Duration in seconds before auto-stop (Default: 40)
+#   --duration   Duration in seconds before auto-stop (Default: 120)
+#   --verbose    Show every step and process of each module, and the banner. The
+#                agent always runs with it, because the server reads the log
 #   --help       Show this message
+#   --version    Show the script version
 #
 # PARAMETERS: None
 #
@@ -87,6 +90,12 @@ ENABLE_PROBES=false
 ENABLE_SONDAS_NOVAS=false
 ENABLE_ATOMIC=false
 ALL_MODE=false
+# [F-020] Short screen by default: module lines, warnings, errors and the final
+# summary. --verbose shows the detail lines too.
+VERBOSE=false
+WARNINGS=0
+CLEANED=""
+OTHER_MODULES=""
 
 # --------------------------------------------------------------------------------------
 # HELPER FUNCTIONS
@@ -100,7 +109,14 @@ log_msg() {
     local msg="$2"
     local timestamp=$(date +'%H:%M:%S')
     local color="$NC"
-    
+
+    # [F-020] Sub-steps of a module are detail.
+    if [ "$level" = "INFO" ] && [ "$VERBOSE" != "true" ] && [ "${msg#   ->}" != "$msg" ]; then
+        return 0
+    fi
+    case "$level" in
+        WARN|ERR) WARNINGS=$((WARNINGS + 1)) ;;
+    esac
     case "$level" in
         INFO) color="$GREEN" ;;
         WARN) color="$YELLOW" ;;
@@ -111,11 +127,30 @@ log_msg() {
     echo -e "${GREY}[$timestamp]${NC} ${color}[$level]${NC} $msg"
 }
 
+# NAME: detail
+# DESCRIPTION: [F-020] Prints a detail line (process, file) only with --verbose.
+# PARAMETER: $1 = Message
+detail() {
+    if [ "$VERBOSE" = "true" ]; then
+        echo "$1"
+    fi
+    return 0
+}
+
+# NAME: cleaned
+# DESCRIPTION: [F-020] Records one thing the cleanup undid, for the summary.
+# PARAMETER: $1 = What was undone
+cleaned() {
+    CLEANED="${CLEANED}${CLEANED:+; }$1"
+}
+
 # NAME: usage
-# DESCRIPTION: Prints the help message extracted from the file header.
+# DESCRIPTION: Prints the help message extracted from the file header, from
+#              OPTIONS up to PARAMETERS. A fixed line count cut the list short
+#              when options were added.
 # PARAMETER: None
 usage() {
-    grep "^# OPTIONS:" "$0" -A 19 | sed 's/^#//'
+    sed -n '/^# OPTIONS:/,/^# PARAMETERS:/p' "$0" | sed '$d' | sed 's/^#//'
     exit 0
 }
 
@@ -178,10 +213,12 @@ EOF
 # PARAMETER: None
 cleanup() {
     echo ""
-    log_msg "WARN" "Stopping Chaos & Cleaning up artifacts..."
+    log_msg "INFO" "Stopping Chaos & Cleaning up artifacts..."
 
     # 1. Kill direct child processes first
-    pkill -P $$ 2>/dev/null
+    local filhos
+    filhos=$(pgrep -c -P $$ 2>/dev/null)
+    pkill -P $$ 2>/dev/null && cleaned "${filhos:-0} scenario process(es) stopped"
 
     # 2. Kill the Fake EDR and Victim FIRST (Release Kernel Hooks)
     #    If we don't kill the EDR first, the victim might stay frozen forever.
@@ -258,11 +295,13 @@ cleanup() {
             rm -f /etc/ld.so.preload
         fi
         rm -f /usr/local/lib/libchaosprobe.so
+        cleaned "/etc/ld.so.preload restored"
     fi
 
     # In-tree module loaded to prove layer S1.
     if [ -f "${TEMP_DIR}/kmod_carregado" ]; then
-        rmmod "$(cat "${TEMP_DIR}/kmod_carregado")" 2>/dev/null
+        rmmod "$(cat "${TEMP_DIR}/kmod_carregado")" 2>/dev/null \
+            && cleaned "kernel module $(cat "${TEMP_DIR}/kmod_carregado") unloaded"
     fi
 
     # Teaching rootkit: it can only be removed AFTER it reappears in the list on
@@ -282,6 +321,7 @@ cleanup() {
         done
         if [ "$RK_REMOVIDO" = "true" ]; then
             log_msg "INFO" "[ROOTKIT] modulo didatico removido."
+            cleaned "demo rootkit unloaded"
         else
             log_msg "WARN" "[ROOTKIT] sysinspector_demo_hide ainda escondido: aguarde o fim de hide_seconds e rode 'rmmod sysinspector_demo_hide'. O kernel segue tingido ate o reboot."
         fi
@@ -296,20 +336,23 @@ cleanup() {
         # (AUD-051).
         [ -n "${NETEM_IFACE:-}" ] && IFACE="${NETEM_IFACE}"
         if command -v tc >/dev/null 2>&1; then
-            tc qdisc del dev "$IFACE" root 2>/dev/null
+            tc qdisc del dev "$IFACE" root 2>/dev/null && cleaned "delay and loss removed from $IFACE"
         fi
     fi
     
     # 4. Remove Firewall Rules
     if command -v iptables >/dev/null 2>&1; then
-        iptables -D OUTPUT -p tcp --dport 8888 -j DROP 2>/dev/null
+        iptables -D OUTPUT -p tcp --dport 8888 -j DROP 2>/dev/null && cleaned "firewall rule removed"
     fi
     
     # 5. Stop Containers
     if command -v podman &> /dev/null; then
-        podman rm -f sys-inspector-test-chaos 2>/dev/null
+        # "rm -f" answers 0 for a container that does not exist.
+        podman container exists sys-inspector-test-chaos 2>/dev/null \
+            && podman rm -f sys-inspector-test-chaos >/dev/null 2>&1 && cleaned "container removed"
     elif command -v docker &> /dev/null; then
-        docker rm -f sys-inspector-test-chaos 2>/dev/null
+        docker inspect sys-inspector-test-chaos >/dev/null 2>&1 \
+            && docker rm -f sys-inspector-test-chaos >/dev/null 2>&1 && cleaned "container removed"
     fi
     
     # 6. Remove Artifacts (Handle chattr removal if exists)
@@ -326,9 +369,14 @@ cleanup() {
     fi
 
     if [ -d "$TEMP_DIR" ]; then
-        rm -rf "$TEMP_DIR"
+        rm -rf "$TEMP_DIR" && cleaned "work folder removed"
     fi
 
+    # [F-020] Final summary: what this run planted and what the cleanup undid.
+    echo "--- Summary ---"
+    echo "    Modules run:${SI_MODULES}${OTHER_MODULES}"
+    echo "    Warnings and errors: ${WARNINGS}"
+    echo "    Undone: ${CLEANED:-nothing}"
     log_msg "INFO" "System Restored. Exiting."
     exit 0
 }
@@ -365,6 +413,7 @@ while [[ "$#" -gt 0 ]]; do
         --rootkit) ENABLE_ROOTKIT=true ;;
         --all) ALL_MODE=true ;;
         --duration) shift; DURATION="$1" ;;
+        --verbose|-v) VERBOSE=true ;;
         --help) usage ;;
         --version) version ;;
         *) log_msg "ERR" "Unknown parameter passed: $1"; exit 1 ;;
@@ -427,8 +476,8 @@ if [ "${SAFE_ON_GATEWAY:-0}" = "1" ] \
     echo "--- SAFE_ON_GATEWAY: este host possui ${LAB_GATEWAY_IP}; degradacao de rede so na interface local ---"
 fi
 
-# Visual Header
-echo -e "${CYAN}
+# Visual Header, only with --verbose.
+[ "$VERBOSE" = "true" ] && echo -e "${CYAN}
    _____ _    _  ___   ____  _____ 
   / ____| |  | |/ _ \ / __ \| ____|
  | |    | |__| | |_| | |  | | |__  
@@ -436,7 +485,7 @@ echo -e "${CYAN}
  | |____| |  | | | | | |__| |___) |
   \_____|_|  |_|_| |_|\____/|____/ 
    Sys-Inspector Chaos Generator
-              v1.0.1
+              v${SI_SCRIPT_VERSION}
 ${NC}"
 
 TEMP_DIR="$(mktemp -d /tmp/chaos_artifacts.XXXXXXXX)" || {
@@ -450,6 +499,11 @@ LOG_FILE="${TEMP_DIR}/chaos.log"
 export SI_CHAOS_DIR="$TEMP_DIR"
 log_msg "INFO" "Preparing Environment in ${TEMP_DIR}..."
 log_msg "INFO" "Test Duration: ${DURATION}s"
+# [F-020] The summary names every module that ran, not only the ones the
+# server tracks (those stay out of SI_MODULES, whose codes are the server's).
+[ "$ENABLE_CONT" = "true" ] && OTHER_MODULES="${OTHER_MODULES} CONT"
+[ "$ENABLE_PROBES" = "true" ] && OTHER_MODULES="${OTHER_MODULES} F201"
+[ "$ENABLE_LOTE2" = "true" ] && OTHER_MODULES="${OTHER_MODULES} LOTE2"
 
 # --------------------------------------------------------------------------------------
 # MODULE 1: NETWORK DEGRADATION (TCP/UDP + DNS Noise)
@@ -476,7 +530,7 @@ if [ "$ENABLE_NET" = "true" ]; then
         sleep 0.8
     done) &
     PID_TCP=$!
-    echo "      * TCP Gen PID: $PID_TCP (Target: $TARGET_URL)"
+    detail "      * TCP Gen PID: $PID_TCP (Target: $TARGET_URL)"
 
     # UDP + DNS Flood Script
     cat << 'EOF' > "${TEMP_DIR}/artifact_net.py"
@@ -504,7 +558,7 @@ while True: time.sleep(1)
 EOF
     python3 "${TEMP_DIR}/artifact_net.py" &
     PID_NET=$!
-    echo "      * UDP/DNS Gen PID: $PID_NET"
+    detail "      * UDP/DNS Gen PID: $PID_NET"
 else
     log_msg "TYPE" "[NET] SKIPPED"
 fi
@@ -530,7 +584,7 @@ while True:
 EOF
         python3 "${TEMP_DIR}/artifact_fw.py" &
         PID_FW=$!
-        echo "      * Connector PID: $PID_FW (Tries 8.8.8.8:8888)"
+        detail "      * Connector PID: $PID_FW (Tries 8.8.8.8:8888)"
     else
         log_msg "WARN" "   -> 'iptables' not found. Drop simulation skipped."
     fi
@@ -548,7 +602,7 @@ if [ "$ENABLE_DISK" = "true" ]; then
     touch "${TEMP_DIR}/immutable.dat"
     if command -v chattr &>/dev/null; then
         chattr +i "${TEMP_DIR}/immutable.dat" 2>/dev/null
-        echo "      * Created Immutable File: ${TEMP_DIR}/immutable.dat"
+        detail "      * Created Immutable File: ${TEMP_DIR}/immutable.dat"
     fi
 
     # 2. IO Writer
@@ -565,7 +619,7 @@ while True:
 EOF
     python3 "${TEMP_DIR}/artifact_io.py" &
     PID_IO=$!
-    echo "      * I/O Stress PID: $PID_IO"
+    detail "      * I/O Stress PID: $PID_IO"
 else
     log_msg "TYPE" "[DISK] SKIPPED"
 fi
@@ -588,7 +642,7 @@ except: pass
 while True: time.sleep(1)
 EOF
         python3 "${TEMP_DIR}/artifact_unsafe.py" &
-        echo "      * Unsafe Lib Loader PID: $!"
+        detail "      * Unsafe Lib Loader PID: $!"
     else
         log_msg "WARN" "   -> GCC not found. Skipping Unsafe Lib compilation."
     fi
@@ -596,7 +650,7 @@ EOF
     # 2. Nice Priority
     cp "$(which python3)" "${TEMP_DIR}/nice_test_low"
     nice -n -5 "${TEMP_DIR}/nice_test_low" -c "import time; time.sleep(100)" &
-    echo "      * Nice (-5) PID: $! (Exec: nice_test_low)"
+    detail "      * Nice (-5) PID: $! (Exec: nice_test_low)"
     
     # 3. Deleted Binary
     cp "$(which sleep)" "${TEMP_DIR}/deleted_sleep"
@@ -604,7 +658,7 @@ EOF
     PID_DEL=$!
     sleep 0.2
     rm -f "${TEMP_DIR}/deleted_sleep"
-    echo "      * Deleted Binary PID: $PID_DEL (deleted_sleep)"
+    detail "      * Deleted Binary PID: $PID_DEL (deleted_sleep)"
 
     # 4. Zombie Process (Persistent)
     cat << 'EOF' > "${TEMP_DIR}/artifact_zombie.py"
@@ -624,13 +678,13 @@ except OSError:
     pass
 EOF
     python3 "${TEMP_DIR}/artifact_zombie.py" &
-    echo "      * Zombie Maker PID: $!"
+    detail "      * Zombie Maker PID: $!"
 
     # 5. SUDO Simulator
     # Runs a dummy process to test SUDO badge detection
     if command -v sudo >/dev/null 2>&1; then
         sudo -n sleep 1000 2>/dev/null &
-        echo "      * SUDO Simulator spawned (if allowed)"
+        detail "      * SUDO Simulator spawned (if allowed)"
     else
         # Fallback if sudo fails (for non-root dev envs)
         (exec -a "sudo_sim" sleep 1000) &
@@ -658,7 +712,7 @@ except:
 while True: time.sleep(1)
 EOF
     python3 "${TEMP_DIR}/artifact_fano.py" &
-    echo "      * Mock Inspector PID: $! (Holds REAL fanotify handle)"
+    detail "      * Mock Inspector PID: $! (Holds REAL fanotify handle)"
 else
     log_msg "TYPE" "[EDR] SKIPPED"
 fi
@@ -747,8 +801,8 @@ EOF
         "${TEMP_DIR}/victim_loader" "${TEMP_DIR}/malware.sample" >/dev/null &
         VICTIM_PID=$!
 
-        echo "      * Fake EDR Agent PID: $EDR_PID (Status: Blocking ${TEMP_DIR}/malware.sample)"
-        echo "      * Victim PID: $VICTIM_PID (Status: Frozen by Fanotify)"
+        detail "      * Fake EDR Agent PID: $EDR_PID (Status: Blocking ${TEMP_DIR}/malware.sample)"
+        detail "      * Victim PID: $VICTIM_PID (Status: Frozen by Fanotify)"
     else
         log_msg "WARN" "GCC not found. Skipping Real Fanotify compilation."
     fi
@@ -787,7 +841,7 @@ EOF
     # 3. Execution
     chmod +x "${TEMP_DIR}/kryptominer"
     python3 "${TEMP_DIR}/kryptominer" &
-    echo "      * Miner PID: $! (Name: kryptominer)"
+    detail "      * Miner PID: $! (Name: kryptominer)"
 else
     log_msg "TYPE" "[GPU] SKIPPED"
 fi
@@ -1033,7 +1087,7 @@ EOF
              probe_mem_access probe_memfd_create probe_exec_mem_grant \
              probe_bpf_use probe_file_ops probe_kexec_load; do
         python3 "${TEMP_DIR}/${f}.py" &
-        echo "      * ${f} PID: $!"
+        detail "      * ${f} PID: $!"
     done
 
     # 10. ns_change: setns/unshare. A command line of its own (no python
@@ -1044,9 +1098,9 @@ EOF
         unshare --fork --pid -- sleep 2 2>/dev/null
         sleep 3
     done) &
-    echo "      * probe_ns_change PID: $!"
+    detail "      * probe_ns_change PID: $!"
 
-    echo "      * (dns_query ja coberto pelo MODULE 1 / dns_noise)"
+    detail "      * (dns_query ja coberto pelo MODULE 1 / dns_noise)"
 else
     log_msg "TYPE" "[PROBES] SKIPPED"
 fi
@@ -1146,10 +1200,10 @@ loop(3, toca)
 EOF
 
     python3 "${TEMP_DIR}/probe_tls_sink.py" >/dev/null 2>&1 &
-    echo "      * probe_tls_sink (sorvedouro na 443) PID: $!"
+    detail "      * probe_tls_sink (sorvedouro na 443) PID: $!"
     sleep 1
     python3 "${TEMP_DIR}/probe_tls_sni.py" &
-    echo "      * probe_tls_sni PID: $! (SNI: chaos-sni-probe.sys-inspector.test)"
+    detail "      * probe_tls_sni PID: $! (SNI: chaos-sni-probe.sys-inspector.test)"
 
     # ----------------------------------------------------------------------
     # 2. mount_op (C-023): an actual mount, confined to the scenario folder.
@@ -1175,7 +1229,7 @@ done
 EOF
     chmod +x "${TEMP_DIR}/probe_mount.sh"
     "${TEMP_DIR}/probe_mount.sh" &
-    echo "      * probe_mount PID: $!"
+    detail "      * probe_mount PID: $!"
 
     # ----------------------------------------------------------------------
     # 3. pivot_root (C-023): the second half of a container escape.
@@ -1212,7 +1266,7 @@ done
 EOF
     chmod +x "${TEMP_DIR}/probe_pivot_root.sh"
     "${TEMP_DIR}/probe_pivot_root.sh" &
-    echo "      * probe_pivot_root PID: $! (dispara tambem NS_CHANGE e MOUNT_OP)"
+    detail "      * probe_pivot_root PID: $! (dispara tambem NS_CHANGE e MOUNT_OP)"
 
     # ----------------------------------------------------------------------
     # 4. C-037 layer S1/S2: kernel module loaded OUTSIDE boot.
@@ -1237,7 +1291,7 @@ EOF
     done
     if [ -n "$LOTE2_KMOD" ]; then
         echo "$LOTE2_KMOD" > "${TEMP_DIR}/kmod_carregado"
-        echo "      * probe_kmod_runtime: modulo '${LOTE2_KMOD}' carregado agora (S1)"
+        detail "      * probe_kmod_runtime: modulo '${LOTE2_KMOD}' carregado agora (S1)"
     else
         log_msg "WARN" "[LOTE2] nenhum modulo candidato disponivel: camada S1 do rootkit NAO provada nesta rodada"
     fi
@@ -1262,7 +1316,7 @@ EOF
             cp -f /etc/ld.so.preload "${TEMP_DIR}/ld.so.preload.bak" 2>/dev/null
             echo "/usr/local/lib/libchaosprobe.so" > /etc/ld.so.preload
             touch "${TEMP_DIR}/preload_plantado"
-            echo "      * probe_preload_rootkit: /etc/ld.so.preload plantado (S3)"
+            detail "      * probe_preload_rootkit: /etc/ld.so.preload plantado (S3)"
         else
             log_msg "WARN" "[LOTE2] gcc falhou ao construir o stub: camada S3 NAO provada nesta rodada"
         fi
@@ -1270,7 +1324,7 @@ EOF
         log_msg "WARN" "[LOTE2] gcc ausente: camada S3 do rootkit NAO provada nesta rodada"
     fi
 
-    echo "      * (camada S4/taint: so e provada junto com --rootkit)"
+    detail "      * (camada S4/taint: so e provada junto com --rootkit)"
 else
     log_msg "TYPE" "[LOTE2] SKIPPED"
 fi
@@ -1322,12 +1376,12 @@ if [ "$ENABLE_ROOTKIT" = "true" ]; then
         if [ -d /sys/module/sysinspector_demo_hide ]; then
             touch "${TEMP_DIR}/rootkit_carregado"
             log_msg "TYPE" "[ROOTKIT] modulo da rodada anterior ainda carregado; reaproveitado"
-            echo "      * sysinspector_demo_hide carregado (rodada anterior) e ESCONDIDO"
+            detail "      * sysinspector_demo_hide carregado (rodada anterior) e ESCONDIDO"
         elif insmod "$RK_KO" hide_seconds=${RK_HIDE} 2>/dev/null; then
             touch "${TEMP_DIR}/rootkit_carregado"
-            echo "      * sysinspector_demo_hide carregado e ESCONDIDO por ${RK_HIDE}s"
-            echo "      * confira: lsmod | grep sysinspector_demo_hide  (vazio)"
-            echo "      *          ls -d /sys/module/sysinspector_demo_hide  (existe)"
+            detail "      * sysinspector_demo_hide carregado e ESCONDIDO por ${RK_HIDE}s"
+            detail "      * confira: lsmod | grep sysinspector_demo_hide  (vazio)"
+            detail "      *          ls -d /sys/module/sysinspector_demo_hide  (existe)"
         else
             log_msg "ERR" "[ROOTKIT] insmod falhou (Secure Boot? modulo ja carregado?)"
         fi
@@ -1482,7 +1536,7 @@ EOF
         for f in probe_f436_execveat probe_f436_vm_writev probe_f436_kexec_file \
                  probe_f436_setuid probe_f436_uring_uffd; do
             python3 "${TEMP_DIR}/${f}.py" &
-            echo "      * ${f} PID: $!"
+            detail "      * ${f} PID: $!"
         done
     else
         log_msg "WARN" "[F-436] Arquitetura sem tabela de chamadas; modulo pulado"
@@ -1593,13 +1647,13 @@ EOF
              atomic_t1070_003_historico atomic_t1070_006_data atomic_t1140_decodifica \
              atomic_t1552_004_chave; do
         python3 "${TEMP_DIR}/${f}.py" &
-        echo "      * ${f} PID: $!"
+        detail "      * ${f} PID: $!"
     done
 
     # T1036.003: system utility copied under another name and executed.
     cp /bin/sleep "${TEMP_DIR}/si_chaos_renomeado"
     "${TEMP_DIR}/si_chaos_renomeado" 3600 &
-    echo "      * si_chaos_renomeado PID: $!"
+    detail "      * si_chaos_renomeado PID: $!"
 else
     log_msg "TYPE" "[ATOMIC] SKIPPED"
 fi
@@ -1611,11 +1665,11 @@ if [ "$ENABLE_CONT" = "true" ]; then
     if command -v podman &> /dev/null; then
         log_msg "TYPE" "[CONT] Launching Podman Container (Alpine)"
         podman run -d --rm --name sys-inspector-test-chaos alpine top >/dev/null 2>&1
-        echo "      * Container Name: sys-inspector-test-chaos"
+        detail "      * Container Name: sys-inspector-test-chaos"
     elif command -v docker &> /dev/null; then
         log_msg "TYPE" "[CONT] Launching Docker Container (Alpine)"
         docker run -d --rm --name sys-inspector-test-chaos alpine top >/dev/null 2>&1
-        echo "      * Container Name: sys-inspector-test-chaos"
+        detail "      * Container Name: sys-inspector-test-chaos"
     else
         log_msg "WARN" "[CONT] No container engine. Using unshare fallback."
         unshare --fork --pid --mount-proc /bin/bash -c "sleep 9999" &

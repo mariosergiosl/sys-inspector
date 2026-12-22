@@ -295,7 +295,7 @@ run_chaos() {
         echo "CHAOS_MAKER_START $(date -u +%Y-%m-%dT%H:%M:%SZ) using ${maker}" \
              "modules=${modulos} dur=${dur} gateway_guard=${motivo:-none}"
     } > /tmp/chaos.log
-    schedule_cleanup "bash '${maker}' ${modulos} --duration '${dur}'"
+    schedule_cleanup "bash '${maker}' ${modulos} --verbose --duration '${dur}'"
 }
 
 # --------------------------------------------------------------------------------------
