@@ -22,12 +22,11 @@ override_dh_auto_install:
 		cp -a debian/python3-sys-inspector/. debian/tmp/ && rm -rf debian/python3-sys-inspector; \
 	fi
 	install -D -m 0644 src/probes/core/base_trace.bpf.o debian/tmp/usr/lib/sys-inspector/base_trace.bpf.o
-	install -D -m 0644 debian/tmp/etc/systemd/system/sys-inspector.service debian/tmp/usr/lib/systemd/system/sys-inspector.service
-	rm -rf debian/tmp/etc/systemd
+	install -D -m 0644 systemd/sys-inspector.service debian/tmp/usr/lib/systemd/system/sys-inspector.service
 	# One file per role; Debian has only the agent (see sys-inspector.spec).
+	mkdir -p debian/tmp/etc/sys-inspector
 	sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
-		debian/tmp/etc/sys-inspector/config.yaml > debian/tmp/etc/sys-inspector/config-agent.yaml
-	rm -f debian/tmp/etc/sys-inspector/config.yaml
+		conf/config.yaml > debian/tmp/etc/sys-inspector/config-agent.yaml
 
 # Not enabled on install: the agent needs the server address and token first.
 # No --no-start: with it the postinst has no restart, and the preinst stop of

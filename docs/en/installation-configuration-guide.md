@@ -226,6 +226,14 @@ For testing or environments running Python `3.6+`:
 pip install sys-inspector
 ```
 
+`pip` installs only the program: no configuration file and no systemd unit reach `/etc`. Download `conf/config.yaml`
+from the tag of the installed version and give it with `--config`. For a permanent agent or server, use the packages
+of sections 2.1 to 2.4.
+
+```bash
+sys-inspector --config /root/sys-inspector/config.yaml --mode daemon --once
+```
+
 Each **GitHub Release** carries these files:
 
 | File | Content |

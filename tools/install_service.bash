@@ -20,12 +20,12 @@ if [ "$EUID" -ne 0 ]; then
     exit 1
 fi
 
-SERVICE_FILE="/etc/systemd/system/sys-inspector.service"
+SERVICE_FILE="sys-inspector.service"
 
 echo "[*] Validating service file deployment..."
-if [ ! -f "$SERVICE_FILE" ]; then
-    echo "[ERROR] Service file not found at $SERVICE_FILE."
-    echo "Ensure 'pip install sys-inspector' was executed globally first."
+if ! systemctl cat "$SERVICE_FILE" > /dev/null 2>&1; then
+    echo "[ERROR] systemd does not know $SERVICE_FILE."
+    echo "The agent package installs it; pip installs only the program."
     exit 1
 fi
 

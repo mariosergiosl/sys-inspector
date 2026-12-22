@@ -732,7 +732,8 @@ def main():
 
     if not os.path.exists(config_path):
         logging.critical("Config file not found. Tried local 'conf/config.yaml' and global "
-                         "'/etc/sys-inspector/config-agent.yaml', 'config-server.yaml' and 'config.yaml'")
+                         "'/etc/sys-inspector/config-agent.yaml', 'config-server.yaml' and 'config.yaml'. "
+                         "An installation by pip brings no configuration: give the file with --config")
         sys.exit(1)
 
     config = load_config(config_path)

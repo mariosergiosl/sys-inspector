@@ -36,6 +36,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vim /tmp/notes.txt` showed as Critical, "Executed from unsafe path". Only
   the program that runs counts now, alone or handed to an interpreter, and one
   fact adds one signal: running from a temporary folder is High.
+- **Noise of the tool itself between captures.** The agent ignored only the
+  programs it started directly; now also the ones these start, such as the
+  verify script run by `rpm -V`. With server and agent on the same machine, the
+  temporary files of the server SQLite database are counted, not listed.
+- **BCC probes near the stack limit.** The event moved from the 512-byte stack
+  of the probe to a per-CPU area, as the CO-RE engine already did.
+- **Files under `/etc` in the Python package.** `pip` placed them inside
+  `site-packages/etc`, where nothing reads them. The Python package no longer
+  carries them, the RPM and DEB packages take them from the sources, and the
+  guide says that an installation by `pip` needs `--config`.
 
 ## [2.0.3] - 2026-12-18
 

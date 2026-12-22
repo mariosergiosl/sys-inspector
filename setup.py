@@ -55,13 +55,9 @@ setup(
         'tools/generate_keys.py'
     ],
     include_package_data=True,
-    data_files=[
-        ('/etc/sys-inspector', [
-            'conf/config.yaml'
-        ]),
-        ('/etc/systemd/system', ['systemd/sys-inspector.service',
-                                 'systemd/sys-inspector-server.service'])
-    ],
+    # No data_files: pip put them under site-packages/etc, where nothing reads
+    # them. The packages install conf/ and systemd/ themselves (sys-inspector.spec,
+    # packaging/obs/debian.rules).
     # Entry Point (Creates the 'sys-inspector' command in /usr/bin)
     entry_points={
         'console_scripts': [

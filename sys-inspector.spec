@@ -235,22 +235,17 @@ mkdir -p %{buildroot}/var/log/sys-inspector/reports
 # opened the same database, and the agent released by id captures received
 # from other hosts.
 sed -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/agent.db"|' \
-    %{buildroot}/etc/sys-inspector/config.yaml > %{buildroot}/etc/sys-inspector/config-agent.yaml
+    conf/config.yaml > %{buildroot}/etc/sys-inspector/config-agent.yaml
 %if 0%{?suse_version}
 sed -e 's|^  mode: "daemon"|  mode: "server"|' \
     -e 's|^  sqlite_path: .*|  sqlite_path: "/var/lib/sys-inspector/server.db"|' \
-    %{buildroot}/etc/sys-inspector/config.yaml > %{buildroot}/etc/sys-inspector/config-server.yaml
+    conf/config.yaml > %{buildroot}/etc/sys-inspector/config-server.yaml
 %endif
-rm -f %{buildroot}/etc/sys-inspector/config.yaml
-# SUSE Policy: Move systemd unit file from /etc to /usr/lib
+# Units of the agent role and of the server role (F-315, server subpackage),
+# from the sources: setup.py no longer declares files under /etc.
 mkdir -p %{buildroot}%{_unitdir}
-if [ -f %{buildroot}/etc/systemd/system/sys-inspector.service ]; then
-    mv %{buildroot}/etc/systemd/system/sys-inspector.service %{buildroot}%{_unitdir}/
-fi
-# Unit of the server role (F-315), in the server subpackage.
-if [ -f %{buildroot}/etc/systemd/system/sys-inspector-server.service ]; then
-    mv %{buildroot}/etc/systemd/system/sys-inspector-server.service %{buildroot}%{_unitdir}/
-fi
+install -m 0644 systemd/sys-inspector.service %{buildroot}%{_unitdir}/
+install -m 0644 systemd/sys-inspector-server.service %{buildroot}%{_unitdir}/
 # CO-RE object in the agent subpackage (backend_core.py also looks for it here).
 mkdir -p %{buildroot}%{_prefix}/lib/sys-inspector
 %if %{with_core}
