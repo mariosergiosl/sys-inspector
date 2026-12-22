@@ -290,7 +290,7 @@ A tabela abaixo lista todos os **31 bits de risco** definidos em `src/core/risk.
 | Posição (`1 << n`) | Valor decimal | Chave | Severidade isolada | O que o sinal indica |
 | :---: | ---: | --- | :---: | --- |
 | `2^20` | `1048576` | `kexec_load` | `Critical` | Troca do kernel em execução via `kexec_load` sem reinicialização completa. |
-| `2^1` | `2` | `unsafe_exec` | `High` | Execução a partir de `/tmp`, `/dev/shm` ou `/var/tmp`. |
+| `2^1` | `2` | `unsafe_exec` | `High` | Execução a partir de `/tmp`, `/dev/shm` ou `/var/tmp`: o próprio programa ou o script entregue a um interpretador. Caminho que é só argumento (`rm -rf /tmp/x`) não conta. |
 | `2^3` | `8` | `deleted_exe` | `High` | Binário executável apagado do disco com processo ainda ativo (`T1070.004`). |
 | `2^10` | `1024` | `kmod_load` | `High` | Carregamento de módulo de kernel (`init_module` / `finit_module`). |
 | `2^13` | `8192` | `mem_access` | `High` | Leitura ou acesso à memória de outro processo (`ptrace` / `process_vm_readv`). |
@@ -410,6 +410,8 @@ Ao gravar cada captura, o servidor executa `conferir_na_ingestao()`, avaliando q
 - **Carimbo de tempo externo RFC 3161 opcional (`src/core/carimbo_tempo.py`):** desligado por padrão (`custody.tsa.enabled: false`) para não depender de rede externa em ambientes isolados. Quando habilitado, o servidor carimba em fila assíncrona o `SHA-256` do registro de custódia já assinado pelo agente (cobrindo `digest`, cadeia `previous_digest` e assinatura). O pedido `TimeStampReq` é montado em DER sem novas dependências, trafega apenas sobre TLS `1.2+` sem redirecionamento, exige correspondência estrita do `nonce` no `TSTInfo` (recusando `TSTInfo` malformado com `ErroDeCarimbo`), grava o token em modo `0600` e permite verificação offline do `digest` e da assinatura da TSA via `openssl ts -verify`. O estado completo aparece na aba **Coleta e Custódia**, na tela `/custodia`, na certidão de custódia (`src/reports/`) e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`).
 
 Para validar a série histórica completa, `conferir_serie()` combina `verify_chain()` com o rastreamento da última impressão digital conhecida, detectando trocas de chave mesmo quando há registros intermediários sem impressão digital.
+
+**Perda declarada.** Quando a fila não entregue do agente passa do limite em disco (`storage.max_pending_mb`), a captura mais antiga perde o conteúdo, mas o registro de custódia, já assinado, segue para o servidor com o motivo. A tela `/custodia` mostra a captura como perdida no agente, com o resumo dos achados, e a série continua conferível. Uma falta sem declaração continua sendo ruptura. O servidor recusa a declaração de perda de uma captura que ele já guarda.
 
 A política de retenção (`src/core/retention.py`) opera em dois modos declarados no relatório:
 

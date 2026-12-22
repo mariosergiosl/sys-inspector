@@ -1316,7 +1316,7 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         rel.avisar("Banco do servidor indisponivel.")
         return rel
     from src.core.custody import (conferir_serie, conferencia_viva, SIG_VERIFICADA,
-                                  SIG_INVALIDA, SIG_CHAVE_DIVERGENTE)
+                                  SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, registros_na_ordem)
     agentes, _ = _agentes(fontes, filtros)
     linhas, problemas = [], []
     # Public signing key of each agent, to check the signature of
@@ -1334,7 +1334,11 @@ def certidao_de_custodia(fontes, filtros, agora=None):
         if len(todos) >= TETO_SERIE_CUSTODIA:
             rel.avisar("%s: teto de %d registros lidos; a conferencia cobre so os primeiros.",
                        str(_nome(a)), TETO_SERIE_CUSTODIA, dado=(0,))
-        cust = [r.get("custody") for r in todos if r.get("custody")]
+        cust = registros_na_ordem(todos)
+        perdas = sum(1 for r in todos if r.get("loss"))
+        if perdas:
+            rel.avisar("%s: %d captura(s) perdida(s) no agente antes da entrega; o registro "
+                       "assinado chegou e o elo confere.", str(_nome(a)), perdas, dado=(0,))
         ok, erros = conferir_serie(cust) if cust else (None, [])
         chave = chaves.chave(a.get("uuid")) if chaves else None
         vivas = [(r.get("id"), conferencia_viva(r["custody"], chave, r.get("check")))

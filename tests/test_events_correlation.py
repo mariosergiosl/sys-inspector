@@ -436,7 +436,8 @@ def test_the_hook_runs_before_the_entry_is_closed():
     fonte = io.open(os.path.join("src", "core", "ingest.py"),
                     encoding="utf-8").read()
     bloco = fonte.split("def process_batch")[1]
-    assert bloco.index("on_stored(") < bloco.index('queue.mark_done')
+    # rindex: a loss declared twice is closed earlier, and stores nothing.
+    assert bloco.index("on_stored(") < bloco.rindex('queue.mark_done')
 
 
 def test_a_failing_hook_does_not_lose_the_capture():

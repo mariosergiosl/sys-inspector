@@ -32,6 +32,7 @@ from src.core.findings import summarize_by_severity
 from src.core.database import CAPTURE_FULL, CAPTURE_CHAOS, CAPTURE_ESCALATION
 from src.version import __version__
 from src.core.crypto import load_public_key, encrypt_data
+from src.core.database import DEFAULT_MAX_PENDING_MB, DEFAULT_MIN_FREE_MB
 from src.core.outbox import Outbox
 from src.core.custody import build_for_capture
 from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
@@ -39,6 +40,9 @@ from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
 from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
+
+# [F-491] Seconds the shutdown waits for the delivery thread.
+ESPERA_DA_ENTREGA_NA_PARADA = 5
 
 # Ceiling of the set of known findings (what defines a "new finding").
 MAX_ACHADOS_CONHECIDOS = 5000
@@ -189,6 +193,7 @@ class DaemonController:
         # possible. It stays inactive while no destination and token are
         # configured, keeping the purely local behavior.
         self.outbox = Outbox(db_manager, config)
+        self._proteger_fila()
         if self.outbox.enabled:
             self.logger.info("[OUTBOX] Forwarding captures to %s",
                              self.outbox._base_url())
@@ -283,6 +288,7 @@ class DaemonController:
         # a backoff state inherited from the old destination would delay the first
         # attempt against the new destination.
         self.outbox = Outbox(self.db, novo)
+        self._proteger_fila()
         depois = self.outbox._base_url() if self.outbox.enabled else "local only"
 
         self.logger.info("[CONFIG] Reloaded: capture=%ss sleep=%ss idle=%s "
@@ -293,6 +299,30 @@ class DaemonController:
             self.logger.warning("[CONFIG] Transport changed: %s -> %s",
                                 antes, depois)
         return True
+
+    def _proteger_fila(self):
+        """
+        [F-484] With a server configured, captures not delivered yet are only
+        dropped at the limit of storage.max_pending_mb. Without a server, the
+        count ceiling covers everything, as always.
+        """
+        proteger = getattr(self.db, "proteger_fila", None)
+        if proteger is None:
+            return
+        guarda = (self.config.get("storage") or {}) if isinstance(self.config, dict) else {}
+
+        def _mb(chave, padrao):
+            try:
+                valor = float(guarda.get(chave, padrao))
+                return valor if valor > 0 else padrao
+            except (TypeError, ValueError):
+                self.logger.error("[CONFIG] storage.%s is not a number; using %s", chave, padrao)
+                return padrao
+        if self.outbox.enabled:
+            proteger(_mb("max_pending_mb", DEFAULT_MAX_PENDING_MB),
+                     _mb("min_free_mb", DEFAULT_MIN_FREE_MB))
+        else:
+            proteger(0)
 
     def run(self):
         """
@@ -317,6 +347,7 @@ class DaemonController:
             self.escalada = Escalada(self.config)
             self._acorda = threading.Event()
             self._achados_conhecidos = set()
+            self._iniciar_entrega()
             # Engine without surveillance (previous version, or test engine): the
             # loop goes on without a trigger, instead of the agent not coming up.
             if getattr(engine, "vigilancia", None) is not None:
@@ -386,11 +417,17 @@ class DaemonController:
             # collection: the capture is already saved and will be resent on the next cycle.
             # The same conversation with the server delivers what there is and collects what
             # was requested, instead of two routines with different clocks.
+            #
+            # [F-491] The conversation runs in a thread of its own: with a server that
+            # accepts the connection and does not answer, each capture waited up to
+            # 15 seconds per call. --once keeps it here, because the process ends next.
             try:
-                self._preparar_heartbeat()
-                self.outbox.deliver_once()
-                self._handle_commands(engine, self.outbox.check_in())
-                self._depois_do_checkin()
+                self._medir_heartbeat()
+                if self.run_once:
+                    self._conversar_com_o_servidor(self.outbox)
+                else:
+                    self._ha_entrega.set()
+                self._atender_comandos(engine)
             except Exception as e:
                 self.logger.error(f"[SYNC] Unexpected sync error: {e}")
 
@@ -405,7 +442,14 @@ class DaemonController:
             # 5. Sleep Interval (Idle Time)
             if not self.shutdown_event.is_set():
                 self.logger.info(f"[WAIT] Sleeping for {self.interval}s...")
-                self._dormir(self.interval)
+                self._dormir(self.interval, engine)
+
+        # The delivery thread leaves at its next wait; a request in progress is not
+        # waited to the end, because the server recognizes a repeated capture.
+        entrega = getattr(self, "_thread_da_entrega", None)
+        if entrega is not None:
+            self._ha_entrega.set()
+            entrega.join(ESPERA_DA_ENTREGA_NA_PARADA)
 
         # [C-130] Tears down the engine: stops reading, silences and detaches the probes.
         try:
@@ -423,14 +467,90 @@ class DaemonController:
     # --------------------------------------------------------------------------
     # [C-107 to C-113] HEARTBEAT AND PER-AGENT ADJUSTMENTS
     # --------------------------------------------------------------------------
-    def _preparar_heartbeat(self):
+    # [F-491] DELIVERY IN A THREAD OF ITS OWN
+    # --------------------------------------------------------------------------
+    @property
+    def _trava_da_entrega(self):
+        """Lock of what the main loop and the delivery thread share."""
+        return self.__dict__.setdefault("_trava_guardada", threading.RLock())
+
+    def _iniciar_entrega(self):
+        """Creates the events and, outside --once, starts the delivery thread."""
+        self._ha_entrega = threading.Event()
+        self._comandos_recebidos = []
+        self._thread_da_entrega = None
+        self._trava_da_entrega  # created here, before there are two threads
+        if not self.run_once:
+            self._thread_da_entrega = threading.Thread(
+                target=self._laco_da_entrega, name="entrega", daemon=True)
+            self._thread_da_entrega.start()
+
+    def _laco_da_entrega(self):
         """
-        Builds the heartbeat of this cycle and hands it to the outbox. Vitals that cross
-        a threshold and alarms that escalate become an escalation trigger (which, in
-        suggest mode, becomes a suggestion).
+        Talks to the server once per cycle and also when the wait after a failure
+        ends, so a backlog does not depend on the capture cadence to leave.
+        """
+        while not self.shutdown_event.is_set():
+            proxima = getattr(self.outbox, "_next_attempt", 0.0) or 0.0
+            self._ha_entrega.wait(max(0.5, proxima - time.time()) if proxima else None)
+            self._ha_entrega.clear()
+            if self.shutdown_event.is_set():
+                break
+            try:
+                self._conversar_com_o_servidor(self.outbox)
+            except Exception as exc:
+                self.logger.error("[SYNC] Unexpected sync error: %s", exc)
+
+    def _conversar_com_o_servidor(self, outbox):
+        """
+        One conversation: heartbeat, captures until the queue is empty and commands.
+
+        Batches go one after the other while the server confirms them; each batch
+        asks for its slot, so the server still decides the pace. Commands are
+        handed over after each batch, without waiting for the backlog to end.
+        """
+        self._montar_heartbeat(outbox)
+        primeira = True
+        while primeira or not self.shutdown_event.is_set():
+            entregues = outbox.deliver_once()
+            if entregues or primeira:
+                comandos = outbox.check_in()
+                self._depois_do_checkin(outbox)
+                if comandos:
+                    with self._trava_da_entrega:
+                        self._comandos_recebidos.extend(comandos)
+                    self._acordou_por_comando = True
+                    self._acorda.set()
+            primeira = False
+            if not entregues:
+                break
+
+    def _atender_comandos(self, engine):
+        """Runs, in the main loop, what the delivery thread received."""
+        with self._trava_da_entrega:
+            comandos = self._comandos_recebidos
+            self._comandos_recebidos = []
+        if comandos:
+            self._handle_commands(engine, comandos)
+
+    def _preparar_heartbeat(self):
+        """Measures and builds the heartbeat in one step."""
+        self._medir_heartbeat()
+        self._montar_heartbeat(self.outbox)
+
+    def _medir_heartbeat(self):
+        """
+        Reads the vitals and alarms of this cycle. Vitals that cross a threshold and
+        alarms that escalate become an escalation trigger (which, in suggest mode,
+        becomes a suggestion). Runs in the main loop: a trigger does not wait for the
+        server.
         """
         if not getattr(self, "heartbeat_ligado", False):
             return
+        with self._trava_da_entrega:
+            self._medir_vitais_e_alarmes()
+
+    def _medir_vitais_e_alarmes(self):
         vitais = hb.ler_vitais()
         boot = None
         if not self._boot_avaliado:
@@ -448,10 +568,6 @@ class DaemonController:
             self._mudancas_nao_entregues.extend(dict(m, quando=time.time())
                                                 for m in mudancas)
             del self._mudancas_nao_entregues[:-200]
-        try:
-            pendentes = len(self.db.get_pending_snapshots(limit=500))
-        except Exception:
-            pendentes = None
         escalada = getattr(self, "escalada", None)
         for gatilho in self.gatilhos_vitais.avaliar(vitais, mudancas, boot):
             self.logger.warning("[HEARTBEAT] Gatilho dos vitais: %s", gatilho["descricao"])
@@ -462,11 +578,32 @@ class DaemonController:
                 acorda = getattr(self, "_acorda", None)
                 if acorda is not None:
                     acorda.set()
+        self._medida = {"momento": time.time(), "vitais": vitais}
+
+    def _montar_heartbeat(self, outbox):
+        """
+        Puts in the outbox the last measure and everything not delivered yet. After a
+        delivery there is nothing to repeat until the next measure.
+        """
+        if not getattr(self, "heartbeat_ligado", False):
+            return
+        with self._trava_da_entrega:
+            if getattr(self, "_medida", None) is not None:
+                self._bloco = self._bloco_do_heartbeat()
+                outbox.heartbeat = self._bloco
+
+    def _bloco_do_heartbeat(self):
+        try:
+            fila = self.db.resumo_da_fila()
+        except Exception:
+            fila = {}
+        escalada = getattr(self, "escalada", None)
         bloco = {
-            "momento": time.time(),
-            "vitais": vitais,
+            "momento": self._medida["momento"],
+            "vitais": self._medida["vitais"],
             "saude": hb.saude_do_agente(
-                pendentes=pendentes, banco=getattr(self.db, "db_path", None),
+                pendentes=fila.get("pendentes"), perdidas=fila.get("perdidas"),
+                atraso=fila.get("atraso_s"), banco=getattr(self.db, "db_path", None),
                 ultima_captura=self._ultima_captura,
                 falhas=getattr(self.outbox, "_failures", None)),
             "rede": hb.ler_sockstat(),
@@ -487,28 +624,43 @@ class DaemonController:
         # value in force comes from (C-112).
         bloco["escalada_global"] = hb.validar_ajustes(
             self.config['daemon'].get('escalation') or {})
-        self.outbox.heartbeat = bloco
+        return bloco
 
-    def _depois_do_checkin(self):
+    def _depois_do_checkin(self, outbox=None):
         """
-        Heartbeat delivered: empties the kept deltas. Not delivered: the
-        suggestions go back to the queue. Applies the received adjustments.
+        Heartbeat delivered: takes out of the kept deltas what went in it, and only
+        that, because the main loop may have measured more meanwhile. Not delivered:
+        the suggestions go back to the queue. Applies the received adjustments.
         """
-        pendente = getattr(self.outbox, "heartbeat", None)
-        if not getattr(self, "heartbeat_ligado", False):
-            pass
-        elif pendente is None:
-            self._mudancas_nao_entregues = []
-            self._base_nao_entregue = None
-            self._boot_nao_entregue = None
-            self._gatilhos_nao_entregues = []
-        else:
-            if pendente.get("sugestoes") and getattr(self, "escalada", None) is not None:
-                self.escalada.devolver_sugestoes(pendente["sugestoes"])
-            self.outbox.heartbeat = None
-        ajustes = getattr(self.outbox, "ajustes_recebidos", None)
+        outbox = outbox or self.outbox
+        with self._trava_da_entrega:
+            bloco, self._bloco = getattr(self, "_bloco", None), None
+            pendente = getattr(outbox, "heartbeat", None)
+            if pendente is not None:
+                if pendente.get("sugestoes") and getattr(self, "escalada", None) is not None:
+                    self.escalada.devolver_sugestoes(pendente["sugestoes"])
+                outbox.heartbeat = None
+            elif bloco is not None:
+                self._esquecer_o_entregue(bloco)
+        ajustes = getattr(outbox, "ajustes_recebidos", None)
         if ajustes is not None and ajustes != getattr(self, "_ajustes_aplicados", None):
             self._aplicar_ajustes(ajustes)
+
+    def _esquecer_o_entregue(self, bloco):
+        """Drops the deltas that were inside the delivered heartbeat, by identity."""
+        def _resto(guardados, enviados):
+            ids = set(id(x) for x in enviados or [])
+            return [x for x in guardados or [] if id(x) not in ids]
+        self._mudancas_nao_entregues = _resto(self._mudancas_nao_entregues, bloco["alarmes"])
+        self._gatilhos_nao_entregues = _resto(getattr(self, "_gatilhos_nao_entregues", []),
+                                              bloco["gatilhos"])
+        if getattr(self, "_base_nao_entregue", None) is bloco.get("alarmes_base"):
+            self._base_nao_entregue = None
+        if getattr(self, "_boot_nao_entregue", None) is bloco["boot"]:
+            self._boot_nao_entregue = None
+        medida = getattr(self, "_medida", None)
+        if medida is not None and medida["vitais"] is bloco["vitais"]:
+            self._medida = None
 
     def _aplicar_ajustes(self, recebidos):
         """
@@ -527,8 +679,11 @@ class DaemonController:
         self.logger.info("[ESCALATION] Ajustes em vigor: %s",
                          ", ".join("%s=%s" % (k, efetivo[k]) for k in sorted(efetivo)))
 
-    def _dormir(self, segundos):
+    def _dormir(self, segundos, engine=None):
         """
+        A command from the analyst that arrives meanwhile runs right away, and the pause
+        goes on.
+
         Pause between cycles that ends early when a shutdown request
         or an escalation trigger arrives (F-241): the escalation capture does not wait for the
         whole interval.
@@ -538,7 +693,17 @@ class DaemonController:
         while not self.shutdown_event.is_set() and time.time() < limite:
             if acorda is not None and acorda.is_set():
                 acorda.clear()
-                return
+                if not getattr(self, "_acordou_por_comando", False):
+                    return
+                # Woken by a command, and not by a trigger: no capture out of cadence.
+                self._acordou_por_comando = False
+                try:
+                    self._atender_comandos(engine)
+                except Exception as exc:
+                    self.logger.error("[SYNC] Unexpected sync error: %s", exc)
+                escalada = getattr(self, "escalada", None)
+                if escalada is not None and escalada.tem_pendente():
+                    return
             self.shutdown_event.wait(min(1.0, max(0.0, limite - time.time())))
 
     def _gatilho(self, gatilho):

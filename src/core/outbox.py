@@ -34,6 +34,7 @@ import time
 import socket
 import logging
 import platform
+import threading
 import urllib.request
 import urllib.error
 
@@ -137,6 +138,9 @@ class Outbox(object):
                         "ativo no caminho ate %s:%s",
                         self.server_ip, self.server_port)
 
+        # [F-491] The delivery thread and a command that delivers its own capture
+        # never talk to the server at the same time: one waits for one batch.
+        self._vez = threading.RLock()
         self._failures = 0
         self._next_attempt = 0.0
         # Orders brought by the last check-in.
@@ -159,6 +163,9 @@ class Outbox(object):
         # check-in conversation and is emptied when the server answers.
         self.heartbeat = None
         self.ultimo_checkin_ok = False
+        # [F-484] Whether the server accepts a declared loss (custody record of a
+        # capture without content). An older server would store an empty capture.
+        self.aceita_perda = False
         # [C-112] Per-agent adjustments the server sent in the last answer
         # (None: old server, or nothing received yet).
         self.ajustes_recebidos = None
@@ -429,6 +436,7 @@ class Outbox(object):
         # It answered: the heartbeat was delivered and does not go again this cycle.
         self.heartbeat = None
         self.ultimo_checkin_ok = True
+        self.aceita_perda = bool(answer.get("accepts_declared_loss"))
         if isinstance(answer.get("settings"), dict):
             self.ajustes_recebidos = answer.get("settings")
 
@@ -526,7 +534,23 @@ class Outbox(object):
             self._certificado_conferido_em = agora - 3000
             return None
 
+    def _com_a_vez(self, funcao):
+        """Runs one conversation at a time; without the lock in partial objects."""
+        vez = getattr(self, "_vez", None)
+        if vez is None:
+            return funcao()
+        with vez:
+            return funcao()
+
     def check_in(self):
+        """One check-in at a time; see _check_in."""
+        return self._com_a_vez(self._check_in)
+
+    def deliver_once(self):
+        """One delivery at a time; see _deliver_once."""
+        return self._com_a_vez(self._deliver_once)
+
+    def _check_in(self):
         """
         Periodic conversation with the server: reports what there is to deliver and
         collects what the analyst requested, in the SAME request.
@@ -551,8 +575,10 @@ class Outbox(object):
         elif not self.enabled or self._should_wait():
             return []
         else:
+            # Only the number: reading the captures to count them loaded up to a whole
+            # batch of encrypted content on every check-in.
             try:
-                pendentes = len(self.db.get_pending_snapshots(limit=self.batch_size))
+                pendentes = self.db.resumo_da_fila()["pendentes"] or 0
             except Exception:
                 pendentes = 0
             try:
@@ -584,7 +610,13 @@ class Outbox(object):
         except Exception as exc:
             LOG.debug("[OUTBOX] Could not report command %s: %s", command_id, exc)
 
-    def deliver_once(self):
+    def _pendentes_para_entrega(self):
+        """Next captures to deliver; declared losses too, when the server accepts them."""
+        if self.aceita_perda:
+            return self.db.get_pending_snapshots(limit=self.batch_size, com_perdas=True)
+        return self.db.get_pending_snapshots(limit=self.batch_size)
+
+    def _deliver_once(self):
         """
         Runs one delivery cycle.
 
@@ -599,7 +631,7 @@ class Outbox(object):
             return 0
 
         try:
-            pending = self.db.get_pending_snapshots(limit=self.batch_size)
+            pending = self._pendentes_para_entrega()
         except Exception as exc:
             LOG.error("[OUTBOX] Could not read the local queue: %s", exc)
             return 0
@@ -607,12 +639,17 @@ class Outbox(object):
         if not pending:
             return 0
 
+        aceitava = self.aceita_perda
         try:
             slots, retry_after = self.request_slot(len(pending))
         except Exception as exc:
             LOG.debug("[OUTBOX] Slot request failed: %s", exc)
             self._register_failure(exc)
             return 0
+        if self.aceita_perda and not aceitava:
+            # First conversation with this server: read again, now with the declared
+            # losses in their place, or later captures would arrive before them.
+            pending = self._pendentes_para_entrega()
         # [AUD-030] The next check_in, in the same cycle, reuses this conversation.
         self._conversou_no_ciclo = True
 
@@ -622,10 +659,13 @@ class Outbox(object):
             LOG.info("[OUTBOX] Server asked to wait %ds before sending", retry_after)
             return 0
 
-        delivered = []
+        delivered, perdas = [], 0
         for item in pending[:slots]:
+            if item.get("loss") and not self.aceita_perda:
+                # Server replaced by an older one between two cycles: it waits.
+                break
             try:
-                answer = self._post(PATH_INGEST, {
+                corpo = {
                     "agent_uuid": getattr(self.db, "agent_id", ""),
                     # Host identity IN CLEAR: hostname, address and system
                     # are inside the encrypted payload, which the server only opens
@@ -644,7 +684,12 @@ class Outbox(object):
                     # check the signature of the custody record. The server
                     # only records it when it does not have a key for this agent yet.
                     "agent_public_key": self._chave_publica_do_agente(),
-                })
+                }
+                if item.get("loss"):
+                    # [F-484] Only the signed custody record: the content no
+                    # longer exists here, and the server says so on the screen.
+                    corpo["loss"] = item["loss"]
+                answer = self._post(PATH_INGEST, corpo)
             except Exception as exc:
                 LOG.debug("[OUTBOX] Delivery of snapshot %s failed: %s",
                           item.get("id"), exc)
@@ -655,6 +700,7 @@ class Outbox(object):
             # resending it forever would be worse than accepting the acknowledgement.
             if answer.get("status") in ("received", "duplicate"):
                 delivered.append(item["id"])
+                perdas += 1 if item.get("loss") else 0
             else:
                 LOG.warning("[OUTBOX] Server rejected snapshot %s: %s",
                             item.get("id"), answer)
@@ -667,7 +713,10 @@ class Outbox(object):
                 self.db.mark_as_synced(delivered)
                 self._register_success()
                 LOG.info("[OUTBOX] Delivered %d capture(s) to %s",
-                         len(delivered), self._base_url())
+                         len(delivered) - perdas, self._base_url())
+                if perdas:
+                    LOG.warning("[OUTBOX] %d capture(s) declared to the server as lost "
+                                "before delivery", perdas)
             except Exception as exc:
                 LOG.error("[OUTBOX] Could not mark captures as delivered: %s", exc)
 

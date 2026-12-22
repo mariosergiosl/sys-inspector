@@ -41,7 +41,7 @@ def test_celula_segundos_tem_data_sort():
 
 def test_saude_ordena_idade_em_segundos():
     fonte = _fonte("src", "controllers", "server_controller.py")
-    assert "<td class='saude-fraco' data-sort='%d'>%s</td></tr>" in fonte
+    assert "<td class='saude-fraco' data-sort='%d'>%s</td>" in fonte
 
 
 def test_abas_do_calendario_com_aria_selected_inicial():

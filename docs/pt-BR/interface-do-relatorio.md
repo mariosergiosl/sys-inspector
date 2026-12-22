@@ -143,7 +143,7 @@ A tabela abaixo resume as telas auxiliares de operação e administração, resp
 
 | Rota | Perfil mínimo | Finalidade operacional |
 | --- | :---: | --- |
-| `/saude` | `auditor` | Saúde do servidor, último contato dos agentes em colunas, fila de ingestão, métricas de descartes do SIEM (`siem_events_dropped_total`) e link para `/metrics`. |
+| `/saude` | `auditor` | Saúde do servidor, último contato dos agentes em colunas, com a entrega das capturas de cada host (atraso e capturas perdidas antes da entrega), fila de ingestão, métricas de descartes do SIEM (`siem_events_dropped_total`) e link para `/metrics`. |
 | `/fontes` | `auditor` | Situação, datas, contagem de itens e caminho em disco das bases de vulnerabilidades (`vuln/`) e controles (`controles/`). |
 | `/log` | `auditor` | Histórico auditável da fila de comandos com filtro de estado direto no banco. |
 | `/cenarios` | `analista` | Aferição dos cenários de teste (`chaos_maker`) agrupados por faixa, indicando marca e técnica esperada versus detectada. |

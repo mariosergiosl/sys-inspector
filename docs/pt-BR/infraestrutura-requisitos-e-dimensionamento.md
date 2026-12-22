@@ -219,7 +219,7 @@ A tabela abaixo reúne os tamanhos medidos e os tetos aplicados diretamente pelo
 | Componente | Onde fica | Consumo típico / Teto em código | Controle operacional |
 | --- | --- | --- | --- |
 | **Objeto CO-RE + código do agente** | Agente (`/usr/lib/sys-inspector`, `/usr/lib/python*`) | `< 15 MB` | Fixo pelo pacote RPM ou imagem de contêiner. |
-| **Fila local SQLite (*outbox*)** | Agente (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` a `200 MB` (conforme tempo offline) | Controlado por `storage.max_snapshots: 100` (buffer circular no agente). |
+| **Fila local SQLite (*outbox*)** | Agente (`/var/lib/sys-inspector/sys_inspector.db`) | `~10 MB` a `200 MB` com o servidor respondendo; até `1 GB` com o servidor fora do ar | `storage.max_snapshots: 100` para as capturas entregues; `storage.max_pending_mb: 1024` e `storage.min_free_mb: 512` para as que ainda esperam. |
 | **Aquisição dirigida (`acquired/`)** | Agente (`/var/lib/sys-inspector/acquired/`) | `0 MB` por padrão (desligada); teto de `4 MiB` por captura quando ligada | `forensics.acquisition.capture_max_bytes: 4194304`, `copy_max_bytes: 262144`. |
 | **ARFs OpenSCAP locais (`scap/`)** | Agente (`/var/lib/sys-inspector/scap/`) | `7 MB` a `23 MB` por rodada (ARF `.xz`, medido em SLE 15) × `keep_arf: 3` = `~21` a `70 MB` | `daemon.scap.keep_arf: 3` (`0` não retém ARF no host). |
 | **Bases de vulnerabilidades (`vuln/`)** | Servidor (`/var/lib/sys-inspector/vuln/`) | `~50 MB` a `300 MB` compactado em `.idx.json.gz` (depende do número de distribuições); descompressão em streaming com teto `2 GiB` (SLE 15 SP6 ~240 MB bruto) | Atualizado sob demanda com `--vuln-baixar` / `--vuln-importar`. |

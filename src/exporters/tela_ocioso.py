@@ -180,6 +180,8 @@ def bloco_vitais(hb):
                        if hb["boot"] == "reboot_inesperado" else t("reinicio com parada limpa")))
     linhas += [
         (t("Fila local nao entregue"), _ou_traco(s.get("fila_pendente"))),
+        (t("Captura mais antiga a entregar, ha"), _ou_traco(s.get("atraso_da_entrega"), " s")),
+        (t("Capturas perdidas antes da entrega"), _ou_traco(s.get("capturas_perdidas"))),
         (t("Banco local"), _ou_traco(s.get("banco_mb"), " MB")),
         (t("Ultima captura pesada ha"), _ou_traco(s.get("idade_ultima_captura"), " s")),
         (t("Memoria do agente (RSS)"), _ou_traco(None if s.get("rss_kb") is None

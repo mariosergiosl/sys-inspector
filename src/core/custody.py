@@ -394,6 +394,9 @@ def verify_chain(records, inicio_externo=False):
 ASSINATURA_NAO_CONFERIDA = ("nao conferida: o servidor nao tem a chave publica "
                             "do agente, so a impressao digital")
 
+# [F-484] Content state of a capture the agent declared as lost.
+CONTEUDO_PERDIDO = "perdida no agente antes da entrega"
+
 # States of the signature checked on the server (since 2026-12-08, with the public
 # key of each agent kept in agent_signing_keys).
 SIG_VERIFICADA = "verified"
@@ -454,7 +457,7 @@ def conferir_assinatura(registro, chave_cadastrada):
 
 
 def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
-                         assinatura=None):
+                         assinatura=None, perda=None):
     """
     Checks a freshly stored capture against its own custody and the previous one.
 
@@ -465,6 +468,8 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
               so could not decrypt (corrupted or tampered package).
     PARAMETER assinatura: result of conferir_assinatura, or None when the
               server did not check (old text, ASSINATURA_NAO_CONFERIDA).
+    PARAMETER perda: [F-484] {"reason", "lost_at"} when the agent declared the
+              capture lost before delivery: there is no content to check.
     Returns a dict with conteudo, elo, chave, assinatura and the list of problems.
     """
     problemas = []
@@ -477,7 +482,9 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
     # Decryption that fails with the key present is not "no key": until
     # 2026-11-20 both cases gave the same None and the corrupted package passed
     # as "not checked", with no problem recorded.
-    if conteudo is None and falha_decifragem:
+    if perda:
+        estado_conteudo = CONTEUDO_PERDIDO
+    elif conteudo is None and falha_decifragem:
         estado_conteudo = "falha ao decifrar"
         problemas.append("o servidor tem a chave e nao conseguiu decifrar a "
                          "captura (pacote corrompido ou adulterado)")
@@ -534,6 +541,58 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
         elif status == SIG_CHAVE_DIVERGENTE:
             problemas.append("a captura foi assinada com chave diferente da cadastrada "
                              "para o agente; a troca depende de aprovacao do administrador")
+    return saida
+
+
+def registros_na_ordem(linhas):
+    """
+    [F-484] Custody records of an agent in the order of the chain.
+
+    PARAMETER linhas: rows of get_custody_rows, in storage order.
+    A declared loss may arrive long after its neighbours (a capture lost by an
+    older version, declared after the upgrade). It goes back to its place only
+    when it points to a capture of the series; otherwise it stays where it was
+    stored, and conferir_serie reports the break. Every other record keeps the
+    storage order: a capture out of order is still a break.
+    """
+    com_registro = [l for l in linhas or [] if l.get("custody")]
+    digests = set(l["custody"].get("digest") for l in com_registro)
+    soltas, seguintes, iniciais = [], {}, {}
+    for l in com_registro:
+        anterior = l["custody"].get("previous_digest")
+        if l.get("loss") and anterior in digests:
+            seguintes.setdefault(anterior, []).append(l["custody"])
+        elif l.get("loss") and soltas:
+            # It may come before everything stored here: placed below.
+            iniciais[l["custody"].get("digest")] = l["custody"]
+        else:
+            soltas.append(l["custody"])
+    saida = []
+    for registro in soltas:
+        while registro is not None:
+            saida.append(registro)
+            fila = seguintes.get(registro.get("digest"))
+            registro = fila.pop(0) if fila else None
+    # Losses older than the first capture stored: the first one points to them.
+    primeiro = saida[0].get("previous_digest") if saida else None
+    if primeiro in iniciais or primeiro in digests:
+        antes = {}
+        for fila in seguintes.values():
+            antes.update((r.get("digest"), r) for r in fila)
+        antes.update(iniciais)
+        while primeiro in antes:
+            registro = antes.pop(primeiro)
+            saida.insert(0, registro)
+            iniciais.pop(registro.get("digest"), None)
+            for fila in seguintes.values():
+                if registro in fila:
+                    fila.remove(registro)
+            primeiro = registro.get("previous_digest")
+    saida.extend(iniciais.values())
+    # Two losses claiming the same predecessor, or a loop between losses: not
+    # attached to the series, so the check reports them.
+    for fila in seguintes.values():
+        saida.extend(fila)
     return saida
 
 

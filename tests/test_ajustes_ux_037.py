@@ -228,5 +228,5 @@ def test_cabecalho_da_manager_compacto_usa_a_classe_do_cabecalho():
 
 def test_saude_ultimo_contato_em_colunas():
     fonte = inspect.getsource(srv.ServerHTTPHandler._serve_saude)
-    assert "<th>UTC</th>" in fonte and "colspan='5'" in fonte
+    assert "<th>UTC</th>" in fonte and "colspan='6'" in fonte
     assert "_fmt_datahora(agora - idade)" not in fonte

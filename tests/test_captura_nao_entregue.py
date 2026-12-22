@@ -1,0 +1,320 @@
+# -*- coding: utf-8 -*-
+# ==============================================================================
+# FILE: tests/test_captura_nao_entregue.py
+# DESCRIPTION: The agent does not lose, in silence, a capture the server never received.
+#
+# WHY: On 2026-12-22 the custody screen of a lab host showed a broken chain. The count ceiling of the agent
+#      (storage.max_snapshots) erased the content of captures still waiting for delivery: with the server down for 150
+#      captures, 50 were lost, with no log line, and the server saw a gap in the chain.
+#
+# The queue tests below fail on 2.0.3.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import json
+import logging
+import sqlite3
+import time
+
+import pytest
+
+from src.core import custody
+from src.core.database import (DatabaseManager, TOMBSTONE, PERDA_POR_CONTAGEM, PERDA_POR_DISCO,
+                               PERDA_POR_TAMANHO)
+from src.core.ingest import IngestQueue, process_batch, sanear_perda
+from src.core.outbox import Outbox, PATH_INGEST
+
+MEGA = 1048576
+
+
+def _agente(tmp_path, teto=100, pendente_mb=1024, livre_mb=0):
+    """Agent database with the protection of the undelivered queue on."""
+    pasta = tmp_path / "agente"
+    pasta.mkdir(exist_ok=True)
+    db = DatabaseManager(db_path=str(pasta / "a.db"), max_snapshots=teto)
+    db.proteger_fila(pendente_mb, livre_mb)
+    return db
+
+
+def _capturar(db, n, tamanho=10):
+    """n chained captures, each one with a content of about 'tamanho' bytes."""
+    for _ in range(n):
+        conteudo = {"i": time.time(), "x": "y" * tamanho}
+        db.insert_snapshot(conteudo, agent_uuid=db.agent_id, metrics={"cpu": 1.0, "pids": 7},
+                           findings_summary={"High": 2},
+                           custody=custody.build_record(conteudo, db.agent_id, "t",
+                                                        db.get_last_digest(db.agent_id)))
+
+
+def _sql(db, sql, params=()):
+    conn = sqlite3.connect(db.db_path)
+    try:
+        r = conn.execute(sql, params).fetchall()
+        conn.commit()
+        return r
+    finally:
+        conn.close()
+
+
+class _Servidor(object):
+    """Server side in memory: the actual queue, storage and custody check, without the network."""
+
+    def __init__(self, tmp_path, aceita=True):
+        pasta = tmp_path / "servidor"
+        pasta.mkdir(exist_ok=True)
+        self.db = DatabaseManager(db_path=str(pasta / "s.db"), max_snapshots=0)
+        self.fila = IngestQueue(self.db.db_path)
+        self.aceita = aceita
+        self.fora = False
+        self.recebidos = []
+
+    def post(self, caminho, corpo):
+        if self.fora:
+            raise OSError("connection refused")
+        corpo = json.loads(json.dumps(corpo))
+        if caminho != PATH_INGEST:
+            r = self.fila.grant_slots(corpo["agent_uuid"], corpo["pending"])
+            r["stored_digests"] = self.db.digests_present(corpo["confirm_digests"], corpo["agent_uuid"])
+            if not self.aceita:
+                r.pop("accepts_declared_loss")
+            return r
+        self.recebidos.append(corpo)
+        r = {"status": self.fila.enqueue(corpo["agent_uuid"], corpo)}
+        process_batch(self.fila, self.db)
+        return r
+
+
+def _caixa(db, servidor, monkeypatch):
+    o = Outbox(db, {"daemon": {"server_ip": "192.0.2.10", "auth_token": "t-1"}})
+    o._post = servidor.post
+    monkeypatch.setattr(o, "_host_identity", lambda: {})
+    monkeypatch.setattr(o, "_should_wait", lambda: False)
+    monkeypatch.setattr(o, "_chave_publica_do_agente", lambda: "")
+    return o
+
+
+def _entregar_tudo(caixa, voltas=60):
+    total = 0
+    for _ in range(voltas):
+        n = caixa.deliver_once()
+        total += n
+        if not n:
+            break
+    return total
+
+
+def _serie(servidor, agente):
+    linhas = servidor.db.get_custody_rows(agente)
+    return linhas, custody.conferir_serie(custody.registros_na_ordem(linhas))
+
+
+# ------------------------------------------------------------------------------
+# THE COUNT CEILING NO LONGER ERASES WHAT WAS NOT DELIVERED
+# ------------------------------------------------------------------------------
+def test_servidor_fora_por_150_capturas_nao_perde_nenhuma(tmp_path, monkeypatch):
+    """FAILS on 2.0.3: only 100 of the 150 captures were still there to deliver."""
+    db, servidor = _agente(tmp_path), _Servidor(tmp_path)
+    caixa = _caixa(db, servidor, monkeypatch)
+    servidor.fora = True
+    for _ in range(3):
+        _capturar(db, 50)
+        assert caixa.deliver_once() == 0
+    servidor.fora = False
+    assert _entregar_tudo(caixa) == 150
+    linhas, (ok, problemas) = _serie(servidor, db.agent_id)
+    assert len(linhas) == 150 and all(l["has_payload"] for l in linhas)
+    assert ok, problemas
+
+
+def test_o_entregue_continua_limitado_pelo_teto(tmp_path):
+    """The ceiling still frees the disk: only what was delivered leaves, the oldest first."""
+    db = _agente(tmp_path, teto=5)
+    _capturar(db, 8)
+    ids = [r[0] for r in _sql(db, "SELECT id FROM snapshots ORDER BY id")]
+    db.mark_as_synced(ids[:6])
+    _capturar(db, 1)
+    com_conteudo = [r[0] for r in _sql(db, "SELECT id FROM snapshots WHERE json_blob != ? ORDER BY id",
+                                       (TOMBSTONE,))]
+    assert com_conteudo == ids[4:] + [ids[-1] + 1]
+
+
+def test_agente_sem_servidor_mantem_o_teto_de_sempre(tmp_path):
+    """Nothing will ever be delivered there: the ceiling covers every capture, with no loss declared."""
+    db = _agente(tmp_path, teto=3, pendente_mb=0)
+    _capturar(db, 5)
+    assert _sql(db, "SELECT COUNT(*) FROM snapshots WHERE json_blob != ?", (TOMBSTONE,)) == [(3,)]
+    assert _sql(db, "SELECT COUNT(*) FROM snapshots WHERE loss IS NOT NULL") == [(0,)]
+
+
+# ------------------------------------------------------------------------------
+# PAST THE LIMIT, THE LOSS IS SAID
+# ------------------------------------------------------------------------------
+def test_passou_do_limite_em_disco_a_perda_vai_ao_log_e_ao_servidor(tmp_path, monkeypatch, caplog):
+    """The oldest one leaves, the custody arrives and the chain still checks."""
+    db, servidor = _agente(tmp_path, pendente_mb=3), _Servidor(tmp_path)
+    caixa = _caixa(db, servidor, monkeypatch)
+    with caplog.at_level(logging.WARNING):
+        _capturar(db, 5, tamanho=MEGA - 2000)
+    assert "2 undelivered capture(s) lost" in caplog.text or caplog.text.count("1 undelivered capture(s) lost") == 2
+    assert db.resumo_da_fila()["pendentes"] == 3 and db.resumo_da_fila()["perdidas"] == 2
+    _entregar_tudo(caixa)
+    linhas, (ok, problemas) = _serie(servidor, db.agent_id)
+    assert ok, problemas
+    assert [l["loss"]["reason"] if l["loss"] else None for l in linhas] == [PERDA_POR_TAMANHO] * 2 + [None] * 3
+    assert [l["has_payload"] for l in linhas] == [False] * 2 + [True] * 3
+    # The summary of what was lost arrives too: the analyst knows there were findings.
+    assert servidor.db.get_capture_meta(linhas[0]["id"])["findings_summary"]["High"] == 2
+
+
+def test_a_captura_mais_nova_nunca_e_descartada(tmp_path):
+    db = _agente(tmp_path, pendente_mb=1)
+    _capturar(db, 2, tamanho=2 * MEGA)
+    assert db.resumo_da_fila()["pendentes"] == 1
+    assert _sql(db, "SELECT json_blob != ? FROM snapshots ORDER BY id DESC LIMIT 1", (TOMBSTONE,)) == [(1,)]
+
+
+@pytest.mark.parametrize("livre,esperado", [(100, 4), (9000, 7), (None, 7)])
+def test_pouco_disco_livre_volta_ao_teto_por_contagem(tmp_path, monkeypatch, livre, esperado):
+    """A short disk keeps what older versions kept, never less; unknown free space changes nothing."""
+    db = _agente(tmp_path, teto=4, livre_mb=512)
+    monkeypatch.setattr(db, "_livre_no_disco_mb", lambda: livre)
+    _capturar(db, 7)
+    assert db.resumo_da_fila()["pendentes"] == esperado
+    motivos = [json.loads(r[0])["reason"] for r in _sql(db, "SELECT loss FROM snapshots WHERE loss IS NOT NULL")]
+    assert motivos == [PERDA_POR_DISCO] * (7 - esperado)
+
+
+def test_servidor_antigo_nao_recebe_captura_vazia(tmp_path, monkeypatch):
+    """A 2.0.3 server would store a capture without content: the loss waits for the upgrade."""
+    db, servidor = _agente(tmp_path, pendente_mb=1), _Servidor(tmp_path, aceita=False)
+    caixa = _caixa(db, servidor, monkeypatch)
+    _capturar(db, 3, tamanho=MEGA // 2 + 1000)
+    _entregar_tudo(caixa)
+    assert [c for c in servidor.recebidos if c.get("loss")] == []
+    servidor.aceita = True
+    _capturar(db, 1)
+    _entregar_tudo(caixa)
+    _capturar(db, 1)
+    _entregar_tudo(caixa)
+    linhas, (ok, problemas) = _serie(servidor, db.agent_id)
+    assert ok, problemas
+    assert sum(1 for l in linhas if l["loss"]) == 2
+
+
+# ------------------------------------------------------------------------------
+# WHAT 2.0.3 ALREADY LOST
+# ------------------------------------------------------------------------------
+def test_perda_de_versao_anterior_e_declarada_depois_da_atualizacao(tmp_path, monkeypatch):
+    """The gap left by 2.0.3 becomes a declared loss, back in its place in the series."""
+    db, servidor = _agente(tmp_path), _Servidor(tmp_path)
+    caixa = _caixa(db, servidor, monkeypatch)
+    _capturar(db, 6)
+    ids = [r[0] for r in _sql(db, "SELECT id FROM snapshots ORDER BY id")]
+    # State of the database as 2.0.3 left it: two captures erased before delivery, no size column filled.
+    _sql(db, "UPDATE snapshots SET payload_bytes = NULL")
+    _sql(db, "UPDATE snapshots SET json_blob = ?, purged_at = 1700000000 WHERE id IN (?, ?)",
+         (TOMBSTONE, ids[2], ids[3]))
+    _entregar_tudo(caixa)
+    assert _serie(servidor, db.agent_id)[1][0] is False
+    db.proteger_fila(1024)
+    _capturar(db, 1)
+    _entregar_tudo(caixa)
+    linhas, (ok, problemas) = _serie(servidor, db.agent_id)
+    assert ok, problemas
+    perdas = [l for l in linhas if l["loss"]]
+    assert [p["loss"]["reason"] for p in perdas] == [PERDA_POR_CONTAGEM] * 2
+    # Dated by the capture: a late loss never passes for the latest capture of the host.
+    historico = servidor.db.get_history(0, time.time() + 1, agent_filter=db.agent_id)
+    assert historico[0]["id"] not in [p["id"] for p in perdas]
+    assert db.resumo_da_fila()["pendentes"] == 0
+
+
+# ------------------------------------------------------------------------------
+# THE CHECK STILL SEES A BREAK
+# ------------------------------------------------------------------------------
+def _linha(digest, anterior, perda=None):
+    return {"custody": {"digest": digest, "previous_digest": anterior}, "loss": perda}
+
+
+def test_captura_que_falta_sem_declaracao_continua_ruptura():
+    linhas = [_linha("a", custody.GENESIS), _linha("c", "b")]
+    assert custody.conferir_serie(custody.registros_na_ordem(linhas))[0] is False
+
+
+def test_captura_fora_de_ordem_sem_perda_continua_ruptura():
+    linhas = [_linha("a", custody.GENESIS), _linha("c", "b"), _linha("b", "a")]
+    assert custody.conferir_serie(custody.registros_na_ordem(linhas))[0] is False
+
+
+def test_perda_mais_antiga_que_tudo_volta_ao_comeco():
+    """The first captures were lost and declared late: they go before the first one stored."""
+    linhas = [_linha("c", "b"), _linha("d", "c"), _linha("a", custody.GENESIS, {"reason": "x"}),
+              _linha("b", "a", {"reason": "x"})]
+    ordem = custody.registros_na_ordem(linhas)
+    assert [r["digest"] for r in ordem] == ["a", "b", "c", "d"]
+    assert custody.conferir_serie(ordem)[0] is True
+
+
+@pytest.mark.parametrize("linhas", [
+    # Two losses for the same place, a loss that points nowhere and a loop between two losses.
+    [_linha("a", custody.GENESIS), _linha("b", "a", {"reason": "x"}), _linha("d", "a", {"reason": "x"})],
+    [_linha("a", custody.GENESIS), _linha("z", "inexistente", {"reason": "x"})],
+    [_linha("a", custody.GENESIS), _linha("p", "q", {"reason": "x"}), _linha("q", "p", {"reason": "x"})],
+])
+def test_perda_forjada_nao_passa_por_serie_integra(linhas):
+    ordem = custody.registros_na_ordem(linhas)
+    assert len(ordem) == len(linhas)
+    assert custody.conferir_serie(ordem)[0] is False
+
+
+def test_perda_de_captura_ja_guardada_nao_entra(tmp_path):
+    """A compromised agent cannot declare lost what the server already has."""
+    servidor = _Servidor(tmp_path)
+    corpo = {"agent_uuid": "h1", "bundle": {"a": 1}, "custody": {"digest": "d1", "previous_digest": custody.GENESIS}}
+    servidor.post(PATH_INGEST, corpo)
+    _sql(servidor.db, "DELETE FROM ingest_queue")
+    servidor.post(PATH_INGEST, dict(corpo, bundle=None, loss={"reason": PERDA_POR_TAMANHO, "lost_at": 1.0}))
+    linhas = servidor.db.get_custody_rows("h1")
+    assert len(linhas) == 1 and linhas[0]["has_payload"] and not linhas[0]["loss"]
+
+
+@pytest.mark.parametrize("bruto,esperado", [
+    (None, None), ("x", None), ({"reason": "<script>"}, None), ({}, None),
+    ({"reason": PERDA_POR_DISCO, "lost_at": "x", "extra": 1}, {"reason": PERDA_POR_DISCO, "lost_at": None}),
+])
+def test_perda_recebida_e_reduzida_ao_conhecido(bruto, esperado):
+    assert sanear_perda(bruto) == esperado
+
+
+# ------------------------------------------------------------------------------
+# CONFIGURATION AND SCREENS
+# ------------------------------------------------------------------------------
+@pytest.mark.parametrize("daemon,guarda,esperado", [
+    ({"server_ip": "192.0.2.10", "auth_token": "t"}, {}, (1024.0, 512.0)),
+    ({"server_ip": "192.0.2.10", "auth_token": "t"}, {"max_pending_mb": 50, "min_free_mb": 9}, (50.0, 9.0)),
+    ({"server_ip": "192.0.2.10", "auth_token": "t"}, {"max_pending_mb": "x", "min_free_mb": -1}, (1024.0, 512.0)),
+    ({}, {"max_pending_mb": 50}, (0, 0)),
+])
+def test_o_daemon_liga_a_protecao_so_com_servidor(tmp_path, daemon, guarda, esperado):
+    from src.controllers.daemon_controller import DaemonController
+    d = DaemonController.__new__(DaemonController)
+    d.config = {"daemon": daemon, "storage": guarda}
+    d.logger = logging.getLogger("t")
+    d.db = _agente(tmp_path, pendente_mb=0)
+    d.outbox = Outbox(d.db, d.config)
+    d._proteger_fila()
+    assert (d.db.max_pending_mb, d.db.min_free_mb) == esperado
+
+
+def test_a_tela_de_custodia_diz_perda_e_nao_ruptura():
+    from src.controllers.server_controller import estado_da_serie
+    assert estado_da_serie(True, 9, 0, 0, 2) == ("#ffd166", "integra, com perda declarada pelo agente")
+    assert estado_da_serie(True, 9, 0, 0, 0)[1] == "integra"
+    assert "ruptura" in estado_da_serie(False, 9, 0, 0, 2)[1]
+
+
+def test_a_saude_do_agente_leva_atraso_e_perdas():
+    from src.core.heartbeat import sanear_saude, saude_do_agente
+    s = sanear_saude(saude_do_agente(pendentes=3, perdidas=2, atraso=60))
+    assert (s["fila_pendente"], s["capturas_perdidas"], s["atraso_da_entrega"]) == (3, 2, 60)

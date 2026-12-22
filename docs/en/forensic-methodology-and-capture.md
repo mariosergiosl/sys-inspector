@@ -290,7 +290,7 @@ The table below lists all **31 risk bits** defined in `src/core/risk.py` (expone
 | Position (`1 << n`) | Decimal value | Key | Individual severity | What the signal indicates |
 | :---: | ---: | --- | :---: | --- |
 | `2^20` | `1048576` | `kexec_load` | `Critical` | Replacing the running kernel via `kexec_load` without a full reboot. |
-| `2^1` | `2` | `unsafe_exec` | `High` | Execution from `/tmp`, `/dev/shm`, or `/var/tmp`. |
+| `2^1` | `2` | `unsafe_exec` | `High` | Execution from `/tmp`, `/dev/shm`, or `/var/tmp`: the program itself, or the script handed to an interpreter. A path that is only an argument (`rm -rf /tmp/x`) does not count. |
 | `2^3` | `8` | `deleted_exe` | `High` | Executable binary deleted from disk while the process is still running (`T1070.004`). |
 | `2^10` | `1024` | `kmod_load` | `High` | Kernel module loading (`init_module` / `finit_module`). |
 | `2^13` | `8192` | `mem_access` | `High` | Reading or accessing another process's memory (`ptrace` / `process_vm_readv`). |
@@ -410,6 +410,8 @@ When storing each capture, the server executes `conferir_na_ingestao()`, evaluat
 - **Optional external RFC 3161 timestamping (`src/core/carimbo_tempo.py`):** disabled by default (`custody.tsa.enabled: false`) to avoid external network dependency in isolated environments. When enabled, the server asynchronously timestamps the `SHA-256` of the custody record already signed by the agent (covering `digest`, `previous_digest` chain, and signature). The `TimeStampReq` is built in DER with no new dependencies, travels exclusively over TLS `1.2+` without redirects, enforces strict `nonce` matching in `TSTInfo` (rejecting malformed `TSTInfo` with `ErroDeCarimbo`), writes the token with mode `0600`, and supports offline verification of the `digest` and TSA signature via `openssl ts -verify`. Full status is displayed on the **Collection and Custody** tab, `/custodia`, the custody certificate (`src/reports/`), and **CASE/UCO** exports (`DigitalSignatureInfoFacet`).
 
 To validate the complete historical series, `conferir_serie()` combines `verify_chain()` with tracking of the last known fingerprint, detecting key swaps even when intermediate records lack a fingerprint.
+
+**Declared loss.** When the undelivered queue of the agent passes its disk limit (`storage.max_pending_mb`), the oldest capture loses its content, but its custody record, already signed, goes to the server with the reason. The `/custodia` screen shows the capture as lost on the agent, with its findings summary, and the series stays verifiable. A gap without a declaration is still a break. The server refuses a declared loss for a capture it already stores.
 
 The retention policy (`src/core/retention.py`) operates in two modes declared in the report:
 

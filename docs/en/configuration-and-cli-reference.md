@@ -87,7 +87,9 @@ Controls the local database (mandatory SQLite on agents) or central database (SQ
 | `storage.type` | string | `"sqlite"` | Common | `sqlite` (default) or `postgresql` (server only; agents refuse to start with `postgresql`). |
 | `storage.postgresql_dsn` | string | *(commented)* | Server | PostgreSQL DSN (`postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass`). Passwords never enter this file: use `passfile=` (`0600`), `PGPASSWORD` or `~/.pgpass`. |
 | `storage.sqlite_path` | string | `"/var/lib/sys-inspector/sys_inspector.db"` | Common | SQLite database path. Its parent directory also stores local state (`.agent_id`) even when the server uses PostgreSQL. |
-| `storage.max_snapshots` | int | `100` | Agent | Maximum number of captures kept in the agent's local circular buffer. |
+| `storage.max_snapshots` | int | `100` | Agent | Number of captures kept with content in the local database. With a server configured, only delivered captures lose their content; without a server, the oldest ones do. |
+| `storage.max_pending_mb` | int | `1024` | Agent | Disk limit for captures not delivered yet (server down or slow). Past it, the oldest one loses its content, and its signed custody record goes to the server as a declared loss. |
+| `storage.min_free_mb` | int | `512` | Agent | With less than this free on the disk, the undelivered queue keeps no more than `max_snapshots` captures. |
 
 ---
 

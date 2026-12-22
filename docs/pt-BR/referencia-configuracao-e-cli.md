@@ -87,7 +87,9 @@ Controla o banco de dados local (obrigatório SQLite no agente) ou central (SQLi
 | `storage.type` | string | `"sqlite"` | Comum | `sqlite` (padrão) ou `postgresql` (exclusivo do servidor; o agente recusa iniciar com `postgresql`). |
 | `storage.postgresql_dsn` | string | *(comentado)* | Servidor | DSN PostgreSQL (`postgresql://sysinspector@127.0.0.1:5432/sysinspector?passfile=/etc/sys-inspector/pgpass`). A senha nunca entra neste arquivo: usar `passfile=` (`0600`), `PGPASSWORD` ou `~/.pgpass`. |
 | `storage.sqlite_path` | string | `"/var/lib/sys-inspector/sys_inspector.db"` | Comum | Caminho do banco SQLite. A pasta também armazena o estado local `.agent_id` mesmo quando o servidor usa PostgreSQL. |
-| `storage.max_snapshots` | int | `100` | Agente | Teto de capturas na fila local circular do agente. |
+| `storage.max_snapshots` | int | `100` | Agente | Quantidade de capturas mantidas com conteúdo no banco local. Com servidor configurado, só a captura entregue perde o conteúdo; sem servidor, as mais antigas perdem. |
+| `storage.max_pending_mb` | int | `1024` | Agente | Limite em disco para as capturas ainda não entregues (servidor fora do ar ou lento). Passando dele, a mais antiga perde o conteúdo e o registro de custódia assinado vai ao servidor como perda declarada. |
+| `storage.min_free_mb` | int | `512` | Agente | Com menos que isso livre no disco, a fila não entregue guarda no máximo `max_snapshots` capturas. |
 
 ---
 

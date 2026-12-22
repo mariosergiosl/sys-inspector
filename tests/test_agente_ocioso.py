@@ -78,7 +78,8 @@ def test_saude_do_agente(tmp_path):
     s = hb.saude_do_agente(pendentes=4, banco=str(banco), ultima_captura=100,
                            falhas=2, agora=160, raiz=raiz)
     assert s == {"fila_pendente": 4, "banco_mb": 1.0, "idade_ultima_captura": 60,
-                 "rss_kb": 40960, "descritores": 3, "falhas_de_entrega": 2}
+                 "rss_kb": 40960, "descritores": 3, "falhas_de_entrega": 2,
+                 "capturas_perdidas": None, "atraso_da_entrega": None}
 
 
 def test_sockstat(tmp_path):

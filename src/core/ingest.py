@@ -33,7 +33,9 @@ from src.core import sqldb
 # A shared constant instead of a literal: the capture type is read in four
 # places (agent, transport, ingestion, cleanup) and a loose literal in any
 # of them reintroduces the divergence the column exists to avoid.
-from src.core.database import CAPTURE_FULL, CAPTURE_TYPES
+from src.core.database import (CAPTURE_FULL, CAPTURE_TYPES, PERDA_POR_CONTAGEM,
+                               PERDA_POR_DISCO, PERDA_POR_TAMANHO)
+from src.core.entrada_do_agente import numero_finito
 
 LOG = logging.getLogger("Ingest")
 
@@ -54,6 +56,20 @@ PAYLOAD_DESCARTADO = '{"_purged": true}'
 # Slots granted per round to an agent. Limits how much a single host
 # dumps at once when it comes back from a long unavailability.
 DEFAULT_SLOTS = 10
+
+
+# [F-484] Reasons an agent may give for a capture lost before delivery.
+MOTIVOS_DE_PERDA = (PERDA_POR_TAMANHO, PERDA_POR_DISCO, PERDA_POR_CONTAGEM)
+
+
+def sanear_perda(bruto):
+    """
+    Declared loss reduced to the known reason and a finite instant; None when the
+    delivery is not a declared loss.
+    """
+    if not isinstance(bruto, dict) or bruto.get("reason") not in MOTIVOS_DE_PERDA:
+        return None
+    return {"reason": bruto["reason"], "lost_at": numero_finito(bruto.get("lost_at"))}
 
 
 class IngestQueue(object):
@@ -165,13 +181,14 @@ class IngestQueue(object):
         # Queue too full: asks for a wait instead of accepting and piling up endlessly.
         if backlog >= self.max_slots * 20:
             return {"granted": False, "slots": 0, "retry_after": 60,
-                    "reason": "server backlog"}
+                    "reason": "server backlog", "accepts_declared_loss": True}
 
         # Splits the slots among the waiting agents, guaranteeing at
         # least one so nobody stays stuck.
         share = max(1, self.max_slots // max(1, waiting or 1))
         return {"granted": True, "slots": min(share, int(pending or 1)),
-                "retry_after": 0, "priority": self.get_priority(agent_uuid)}
+                "retry_after": 0, "priority": self.get_priority(agent_uuid),
+                "accepts_declared_loss": True}
 
     # --------------------------------------------------------------------------
     # ENTRADA
@@ -308,6 +325,13 @@ def process_batch(queue, db, limit=None, on_stored=None):
         payload = item.get("payload") or {}
         try:
             agent_uuid = item.get("agent_uuid") or "unknown"
+            perda = sanear_perda(payload.get("loss"))
+            digest = (payload.get("custody") or {}).get("digest")
+            if perda and (not digest or db.digests_present([digest], agent_uuid)):
+                # The capture is already stored: declaring it lost afterwards adds
+                # nothing, and a loss without a digest cannot be tied to the chain.
+                queue.mark_done(item["id"])
+                continue
             snap_id = db.insert_snapshot(
                 payload.get("bundle"),
                 agent_uuid=agent_uuid,
@@ -321,6 +345,7 @@ def process_batch(queue, db, limit=None, on_stored=None):
                 capture_type=(payload.get("capture_type")
                               if payload.get("capture_type") in CAPTURE_TYPES
                               else CAPTURE_FULL),
+                loss=perda,
             )
             # insert_snapshot does NOT raise: it logs the error and returns
             # None. Until 2026-11-20 that None went straight through, the entry was considered

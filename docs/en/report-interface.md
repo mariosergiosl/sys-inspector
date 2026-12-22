@@ -143,7 +143,7 @@ The table below summarizes the auxiliary operational and administrative screens,
 
 | Route | Minimum role | Operational purpose |
 | --- | :---: | --- |
-| `/saude` | `auditor` | Server health, last agent contact in columns, ingestion queue, SIEM drop metrics (`siem_events_dropped_total`), and link to `/metrics`. |
+| `/saude` | `auditor` | Server health, last agent contact in columns, with the capture delivery of each host (delay and captures lost before delivery), ingestion queue, SIEM drop metrics (`siem_events_dropped_total`), and link to `/metrics`. |
 | `/fontes` | `auditor` | Status, dates, item counts, and disk paths of vulnerability (`vuln/`) and control (`controles/`) databases. |
 | `/log` | `auditor` | Auditable history of the command queue with state filtering directly in the database. |
 | `/cenarios` | `analista` | Calibration results of test scenarios (`chaos_maker`) grouped by track, comparing expected versus detected markers and techniques. |

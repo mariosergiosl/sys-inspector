@@ -852,6 +852,40 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "na fila: %s; a mais antiga ha %s":
+        "queued: %s; the oldest one for %s",
+    "em dia":
+        "up to date",
+    "perdidas antes da entrega: %s":
+        "lost before delivery: %s",
+    "Entrega das capturas":
+        "Capture delivery",
+    "%d captura(s) perdida(s) no agente antes da entrega. O registro assinado chegou e o elo "
+    "confere; o conteudo nao existe mais.":
+        "%d capture(s) lost on the agent before delivery. The signed record arrived and the link "
+        "checks; the content no longer exists.",
+    "%s: %d captura(s) perdida(s) no agente antes da entrega; o registro assinado chegou e o elo "
+    "confere.":
+        "%s: %d capture(s) lost on the agent before delivery; the signed record arrived and the "
+        "link checks.",
+    "A captura foi perdida no agente antes da entrega: o conteudo nunca chegou. O registro "
+    "assinado e o resumo dos achados estao na cadeia de custodia.":
+        "The capture was lost on the agent before delivery: its content never arrived. The "
+        "signed record and the findings summary are in the chain of custody.",
+    "perdida no agente":
+        "lost on the agent",
+    "perdida no agente: fila cheia":
+        "lost on the agent: queue full",
+    "perdida no agente: pouco disco livre":
+        "lost on the agent: low free disk",
+    "perdida no agente: teto de capturas da versao 2.0.3 ou anterior":
+        "lost on the agent: capture ceiling of version 2.0.3 or older",
+    "perdida no agente antes da entrega":
+        "lost on the agent before delivery",
+    "Captura mais antiga a entregar, ha":
+        "Oldest capture waiting for delivery, age",
+    "Capturas perdidas antes da entrega":
+        "Captures lost before delivery",
     # [AUD-225] Hosts screen: cadence, agent state, importance tags and the
     # SCAP content requirement on /capabilities.
     "ha %s": "%s ago",
@@ -4250,6 +4284,20 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "na fila: %s; a mais antiga ha %s":
+        "na fila: %s; a mais antiga h\xe1 %s",
+    "%d captura(s) perdida(s) no agente antes da entrega. O registro assinado chegou e o elo "
+    "confere; o conteudo nao existe mais.":
+        "%d captura(s) perdida(s) no agente antes da entrega. O registro assinado chegou e o elo "
+        "confere; o conte\xfado n\xe3o existe mais.",
+    "A captura foi perdida no agente antes da entrega: o conteudo nunca chegou. O registro "
+    "assinado e o resumo dos achados estao na cadeia de custodia.":
+        "A captura foi perdida no agente antes da entrega: o conte\xfado nunca chegou. O "
+        "registro assinado e o resumo dos achados est\xe3o na cadeia de cust\xf3dia.",
+    "perdida no agente: teto de capturas da versao 2.0.3 ou anterior":
+        "perdida no agente: teto de capturas da vers\xe3o 2.0.3 ou anterior",
+    "Captura mais antiga a entregar, ha":
+        "Captura mais antiga a entregar, h\xe1",
     # [AUD-228] Accented forms and Portuguese labels for English words.
     "Taticas":
         "T\u00e1ticas",

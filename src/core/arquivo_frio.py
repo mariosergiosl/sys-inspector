@@ -26,7 +26,7 @@ import time
 from contextlib import closing
 
 from src.core import sqldb
-from src.core.custody import compute_digest, conferir_serie
+from src.core.custody import compute_digest, conferir_serie, registros_na_ordem
 from src.core.database import HAS_PAYLOAD, TOMBSTONE, apagar_detalhe_do_indice
 from src.core.tar_seguro import TETO_DO_MANIFESTO, ErroDeTar, conferir_membros, ler_membro
 
@@ -57,6 +57,7 @@ def _sha_do_arquivo(caminho):
 def preparar(conn):
     """Archiving columns and table (idempotent)."""
     sqldb.adicionar_coluna(conn, "snapshots", "purged_at", "REAL")
+    sqldb.adicionar_coluna(conn, "snapshots", "loss", "TEXT")
     sqldb.adicionar_coluna(conn, "snapshots", "archive_file", "TEXT")
     sqldb.adicionar_coluna(conn, "snapshots", "archive_sha256", "TEXT")
     conn.execute(sqldb.ddl("""
@@ -243,9 +244,10 @@ def conferir(destino_banco, caminho, decifrar=None):
                                      % it["id"])
         series, da_cadeia = {}, []
         for agente in sorted(agentes):
-            registros = [_json(r[0]) for r in conn.execute(
-                "SELECT custody FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
-                (agente,)) if r[0]]
+            registros = registros_na_ordem(
+                [{"custody": _json(r[0]), "loss": r[1]} for r in conn.execute(
+                    "SELECT custody, loss FROM snapshots WHERE agent_uuid = ? ORDER BY id ASC",
+                    (agente,)) if r[0]])
             ok, falhas = conferir_serie([r for r in registros if r])
             # [REV-039] Starting outside this database is said, not failed.
             from src.core.custody import inicio_da_serie

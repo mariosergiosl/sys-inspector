@@ -5,6 +5,38 @@ All notable changes to the **Sys-Inspector** project will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **Silent connections.** One TCP connection that sent nothing stopped the
+  panel and the delivery of every agent, with no password and no token. The
+  TLS handshake now runs in the thread of each connection, limited to 10
+  seconds; the request line and the headers have 60 seconds.
+
+### Fixed
+
+- **Captures lost before delivery.** The count ceiling of the agent
+  (`storage.max_snapshots`) erased captures that the server had not received
+  yet, with no log line, and the server showed a broken chain of custody. Only
+  delivered captures lose their content now. The undelivered ones have their
+  own disk limit (`storage.max_pending_mb`, `storage.min_free_mb`); past it, the
+  signed custody record goes to the server as a declared loss, shown apart from
+  a break. Captures erased by an earlier version are declared after the upgrade.
+- **SSH logins and `sudo` as findings.** Each SSH login on a host with
+  OpenSSH 10 produced two High findings, and a running `sudo` produced one. An
+  installed program that belongs to a package is no longer accused; a copy with
+  the same name in another folder still is.
+- **Slow server delaying the captures.** Delivery and capture shared one loop,
+  so a server that accepted the connection and did not answer doubled the
+  capture cycle. The conversation with the server now runs in a thread of its
+  own, a backlog leaves at once when the server recovers, and the Health screen
+  shows the delivery delay and the losses of each host.
+- **Commands that only cite `/tmp`.** `mktemp -d /tmp/x`, `rm -rf /tmp/x` and
+  `vim /tmp/notes.txt` showed as Critical, "Executed from unsafe path". Only
+  the program that runs counts now, alone or handed to an interpreter, and one
+  fact adds one signal: running from a temporary folder is High.
+
 ## [2.0.3] - 2026-12-18
 
 This version fixes the option checks of the container entrypoints and the

@@ -42,7 +42,7 @@ from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.entrada_do_agente import (reconstruir_arvore, sanear_resumo_achados,
                                         real_tolerante)
 from src.core.crypto import load_private_key, decrypt_data
-from src.core.ingest import IngestQueue, process_batch
+from src.core.ingest import IngestQueue, process_batch, sanear_perda
 from src.core.custody import (conferir_na_ingestao, conferir_serie, conferir_assinatura,
                               conferencia_viva, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
                               SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, SIG_VERIFICADA)
@@ -87,11 +87,17 @@ def id_valido(valor):
 MAX_CORPO_BYTES = 256 * 1024 * 1024
 
 
+# [F-484] Text of the reason of a declared loss, in the custody table.
+MOTIVO_DA_PERDA = {
+    "queue_size": "perdida no agente: fila cheia",
+    "low_disk": "perdida no agente: pouco disco livre",
+    "count_ceiling": "perdida no agente: teto de capturas da versao 2.0.3 ou anterior"}
+
 # Rows shown in the custody screen table; the series is checked whole.
 LINHAS_CUSTODIA = 300
 
 
-def estado_da_serie(ok, n_registros, sem_custodia, com_problema):
+def estado_da_serie(ok, n_registros, sem_custodia, com_problema, perdas=0):
     """
     Color and text of the custody screen summary.
 
@@ -108,6 +114,8 @@ def estado_da_serie(ok, n_registros, sem_custodia, com_problema):
     if sem_custodia:
         return ("#ffd166", "integra nos registros existentes, com captura(s) "
                 "sem registro de custodia")
+    if perdas:
+        return "#ffd166", "integra, com perda declarada pelo agente"
     return "#6bcB77", "integra"
 
 
@@ -3061,7 +3069,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             controller.db.get_snapshot_details(escolhido["id"]))
         if not data:
             meta = controller.db.get_capture_meta(escolhido["id"]) or {}
-            if meta.get("purged_at"):
+            if meta.get("loss"):
+                self._falha_da_captura = (
+                    410, "A captura foi perdida no agente antes da entrega: o conteudo nunca "
+                         "chegou. O registro assinado e o resumo dos achados estao na cadeia "
+                         "de custodia.")
+            elif meta.get("purged_at"):
                 self._falha_da_captura = (
                     410, "A captura foi expurgada: o conteudo saiu do banco, e a linha e o "
                          "resumo continuam na cadeia de custodia.")
@@ -4790,9 +4803,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         timestamp, when present, against the record itself, without network.
         """
         linhas = controller.db.get_custody_rows(agent_uuid)
-        registros = [l["custody"] for l in linhas if l["custody"]]
+        from src.core.custody import inicio_da_serie, registros_na_ordem
+        registros = registros_na_ordem(linhas)
         ok, problemas = conferir_serie(registros)
-        from src.core.custody import inicio_da_serie
+        perdas = sum(1 for l in linhas if l.get("loss"))
         inicio = inicio_da_serie(registros)
         chave = controller.chaves.chave(agent_uuid)
         vivas = dict((l["id"], conferencia_viva(l["custody"], chave, l["check"]))
@@ -4807,7 +4821,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             problemas.append(t("captura %s: o carimbo de tempo nao cobre o registro") % i)
         ok = ok and not assinaturas_ruins and not carimbos_ruins
         sem_custodia = sum(1 for l in linhas if not l["custody"])
-        lapides = sum(1 for l in linhas if not l["has_payload"])
+        lapides = sum(1 for l in linhas if not l["has_payload"]) - perdas
         arquivos_frios = sorted(set(l["archive_file"] for l in linhas
                                     if l.get("archive_file") and not l["has_payload"]))
         arquivadas = sum(1 for l in linhas if l.get("archive_file") and not l["has_payload"])
@@ -4815,7 +4829,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         com_problema = [l for l in conferidas if l["check"].get("problemas")]
 
         cor, estado = estado_da_serie(ok, len(registros), sem_custodia,
-                                      len(com_problema))
+                                      len(com_problema), perdas)
         resumo = (
             "<div style='border-left:4px solid %s;padding:8px 12px;"
             "background:#1b1b1b;margin:10px 0'>"
@@ -4831,6 +4845,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                lapides, arquivadas, _esc(", ".join(arquivos_frios) or "nenhum"),
                sem_custodia, len(conferidas), len(com_problema),
                _resumo_valor_probatorio(chave, vivas, controller.tsa)))
+        if perdas:
+            resumo += ("<p style='color:#ffd166'>%s</p>" % _esc(
+                t("%d captura(s) perdida(s) no agente antes da entrega. O registro assinado "
+                  "chegou e o elo confere; o conteudo nao existe mais.") % perdas))
         if inicio:
             resumo += "<p style='color:#bbb'>%s</p>" % _esc(inicio)
         if problemas:
@@ -4855,7 +4873,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                 "<td>%s</td><td>%s</td><td>%s</td><td style='color:%s'>%s</td></tr>"
                 % (l["id"], _fmt_ts(l["collected_at"]),
-                   "conteudo" if l["has_payload"] else "lapide",
+                   ("conteudo" if l["has_payload"] else
+                    _esc(t(MOTIVO_DA_PERDA.get(l["loss"].get("reason"), "perdida no agente")))
+                    if l.get("loss") else "lapide"),
                    _esc(c.get("conteudo", "nao conferida")),
                    _esc(c.get("elo", "nao conferida")),
                    _esc(c.get("chave", "nao conferida")),
@@ -5273,10 +5293,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 if not id_valido(u):
                     continue
                 idade, ativo = _agente_ativo(a, agora, epoch_do_last_seen)
+                texto_da_entrega, ordem, classe = entrega_do_agente(
+                    controller.db.get_idle_state(u).get("heartbeat"))
                 linhas += ("<tr><td><a href='/agent/%s'>%s</a></td>"
                            "<td><span class='saude-estado %s'>%s</span></td>"
                            "<td>%s</td><td class='saude-mono saude-fraco'>%s UTC</td>"
-                           "<td class='saude-fraco' data-sort='%d'>%s</td></tr>"
+                           "<td class='saude-fraco' data-sort='%d'>%s</td>"
+                           "<td data-sort='%d'><span class='%s'>%s</span></td></tr>"
                            % (_esc(u), _esc(a.get("hostname") or u[:8]),
                               "ok" if ativo else "mudo",
                               _esc(t("agente ativo") if ativo else t("agente mudo")),
@@ -5284,15 +5307,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                               .strftime("%Y-%m-%d %H:%M:%S"),
                               datetime.datetime.utcfromtimestamp(agora - idade)
                               .strftime("%Y-%m-%d %H:%M:%S"),
-                              int(max(0.0, idade)), _esc(_human_age(max(0.0, idade)))))
+                              int(max(0.0, idade)), _esc(_human_age(max(0.0, idade))),
+                              ordem, classe, _esc(texto_da_entrega)))
         except Exception as exc:
             controller.logger.warning("[SAUDE] lista de hosts indisponivel: %s", exc)
         corpo += ("<h3 class='saude-titulo'>%s</h3><table class='saude-tabela si-ordenavel'>"
-                  "<thead><tr><th>%s</th><th>%s</th><th>%s</th><th>UTC</th><th>%s</th></tr>"
+                  "<thead><tr><th>%s</th><th>%s</th><th>%s</th><th>UTC</th><th>%s</th><th>%s</th></tr>"
                   "</thead><tbody>%s</tbody></table>"
                   % (_esc(t("Ultimo contato por host")), _esc(t("Host")), _esc(t("Estado")),
                      _esc(t("Ultimo contato (hora local)")), _esc(t("Ha quanto tempo")),
-                     linhas or "<tr><td colspan='5' class='saude-fraco'>%s</td></tr>"
+                     _esc(t("Entrega das capturas")),
+                     linhas or "<tr><td colspan='6' class='saude-fraco'>%s</td></tr>"
                      % _esc(t("Nenhum agente registrado."))))
         # (c) Metricas tecnicas, recolhidas.
         tecnicas = ""
@@ -7550,10 +7575,15 @@ class ServerController:
                 except Exception as e:
                     self.logger.error("[CUSTODY] Signature check failed for %s: %s",
                                       snap_id, e)
+                perda = sanear_perda(payload.get("loss"))
+                # [F-484] A loss may be declared after later captures arrived: the
+                # link is checked against the capture it points to.
+                anterior = (self.db.get_custody_by_digest(agent_uuid,
+                                                          registro.get("previous_digest"))
+                            if perda else self.db.get_previous_custody(agent_uuid, snap_id))
                 resultado = conferir_na_ingestao(
-                    payload.get("custody"), dados,
-                    self.db.get_previous_custody(agent_uuid, snap_id),
-                    falha_decifragem=falhou, assinatura=assinatura)
+                    payload.get("custody"), dados, anterior,
+                    falha_decifragem=falhou, assinatura=assinatura, perda=perda)
                 resultado["carimbo"] = {"estado": C_PENDENTE if self.carimbos else C_DESLIGADO}
                 self.db.set_custody_check(snap_id, resultado)
                 if self.carimbos and registro.get("digest"):

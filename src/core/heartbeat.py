@@ -163,12 +163,13 @@ def contar_sessoes(caminho_utmp):
 # SAUDE DO AGENTE (C-108)
 # ------------------------------------------------------------------------------
 def saude_do_agente(pendentes=None, banco=None, ultima_captura=None,
-                    falhas=None, agora=None, raiz="/"):
+                    falhas=None, agora=None, raiz="/", perdidas=None, atraso=None):
     """State of the agent itself: a descriptor leak would show here."""
     agora = time.time() if agora is None else agora
     s = {"fila_pendente": pendentes, "banco_mb": None,
          "idade_ultima_captura": None, "rss_kb": None, "descritores": None,
-         "falhas_de_entrega": falhas}
+         "falhas_de_entrega": falhas, "capturas_perdidas": perdidas,
+         "atraso_da_entrega": atraso}
     if banco:
         try:
             s["banco_mb"] = round(os.path.getsize(banco) / 1048576.0, 1)
@@ -512,7 +513,8 @@ def sanear_vitais(bruto):
 
 def sanear_saude(bruto):
     return _dict_de_numeros(bruto, ("fila_pendente", "banco_mb", "idade_ultima_captura",
-                                    "rss_kb", "descritores", "falhas_de_entrega"))
+                                    "rss_kb", "descritores", "falhas_de_entrega",
+                                    "capturas_perdidas", "atraso_da_entrega"))
 
 
 def sanear_rede(bruto):
