@@ -108,6 +108,16 @@ def _format_security_context(ctx):
     return f"<span style='color:#ccc'>[Custom/Other]</span> {ctx}"
 
 
+def dados_dos_discos(mount_map):
+    """{mount point: [text, HCTL]}: what the page writes next to each file."""
+    discos = {}
+    for ponto, info in (mount_map or {}).items():
+        meta = [rotulo + str(info[campo]) for rotulo, campo in
+                (("FS:", "fstype"), ("DEV:/dev/", "name"), ("UUID:", "uuid")) if info.get(campo)]
+        discos[ponto] = [" ".join(meta), str(info.get("hctl") or "")]
+    return discos
+
+
 def build_disk_string(path, mount_map, is_container=False):
     """
     Matches a file path to its mount point metadata.
@@ -129,13 +139,10 @@ def build_disk_string(path, mount_map, is_container=False):
         info = mount_map['/']
 
     if info:
-        meta = []
-        # [SEC-002] lsblk fields of the analyzed host, escaped.
-        if info.get('fstype'): meta.append(f"FS:{_esc(info['fstype'])}")
-        if info.get('name'): meta.append(f"DEV:/dev/{_esc(info['name'])}")
-        if info.get('uuid'): meta.append(f"UUID:{_esc(info['uuid'])}")
-        if info.get('hctl'): meta.append(f"<span class='hctl-tag'>HCTL:{_esc(info['hctl'])}</span>")
-        return f"<span class='disk-str'>({' '.join(meta)})</span>"
+        # [F-426] The disk data goes out once per report (window.SI_DISCOS) and each
+        # file carries only the mount point; repeated, it was 10% of the report.
+        # [SEC-002] Mount point of the analyzed host, escaped.
+        return f"<i class='disk-str' data-dk='{_esc(best_match)}'></i>"
 
     if path.startswith(("/dev/shm", "/run", "/var/run", "/tmp")):
         return "<span class='disk-str'>(FS:tmpfs/Memory)</span>"
@@ -1355,7 +1362,20 @@ def _tem_sinal(node):
                 or getattr(node, "tree_tcp_retrans", 0))
 
 
-def render_process_rows(tree, mounts, so_com_sinal=False):
+_DICA_LONGA = re.compile(r""" title=(['"])([^'"<>]{60,})\1""")
+
+
+def _dicas_uma_vez(html, dicas):
+    """
+    [F-426] Long hints of the process detail: each different text goes once to
+    dicas and the element carries only its position (data-dica). Measured on
+    2026-12-22: one sentence repeated 3,850 times in a report of 175 processes.
+    """
+    return _DICA_LONGA.sub(
+        lambda m: " data-dica='%d'" % dicas.setdefault(m.group(2), len(dicas)), html)
+
+
+def render_process_rows(tree, mounts, so_com_sinal=False, dicas=None):
     """
     Tree rows. With so_com_sinal, the detail of the processes WITHOUT a signal comes out
     as a notice (F-236): the report goes past 10 MB, and most of it is detail of
@@ -1473,6 +1493,8 @@ def render_process_rows(tree, mounts, so_com_sinal=False):
             det_content = detalhe_sob_demanda(node.pid)
         else:
             det_content = _get_details_html(node, mounts, tree)
+            if dicas is not None:
+                det_content = _dicas_uma_vez(det_content, dicas)
         # [UX-016] Close the detail without scrolling back to the process row.
         fechar = (f"<span class='btn-fechar-det' role='button' tabindex='0' "
                   f"onclick='toggleDet({node.pid})' "
@@ -3098,8 +3120,9 @@ def generate_report(inventory, process_tree, output_file, version,
         net_c = render_net_block(inventory['net'])
         disk_c = render_disk_block(inventory['storage'])
         mounts = inventory['storage'].get('mounts', {})
+        dicas = {}
         rows = render_process_rows(process_tree, mounts,
-                                   so_com_sinal=detalhe_so_com_sinal)
+                                   so_com_sinal=detalhe_so_com_sinal, dicas=dicas)
 
         # Normalized findings captured together with the tree (persistence today,
         # other sources as they are implemented).
@@ -3180,7 +3203,7 @@ def generate_report(inventory, process_tree, output_file, version,
         html = _com_aba_de_vulnerabilidades(html, inventory, process_tree)
         html = _com_aba_de_coleta(html, inventory)
         html = _com_aba_de_controles(html, inventory)
-        html = _com_dicionario_de_sinais(html)
+        html = _com_dicionario_de_sinais(html, mounts, dicas)
         # Labels through the language catalogue; collection data stays as it came.
         from src.core.i18n import traduzir_html
         html = traduzir_html(html)
@@ -3538,17 +3561,25 @@ def render_controles(resultado, agent_uuid=None):
     return html, (len(tecnicas) if avaliado else None)
 
 
-def _com_dicionario_de_sinais(html):
+def _com_dicionario_de_sinais(html, mounts=None, dicas=None):
     """
-    [F-426] Explanation of each probe signal, once per report, so the
-    page fills the rows of signals without firing (data-sig).
+    [F-426] Explanation of each probe signal and data of each disk, once per
+    report, so the page fills the rows of signals without firing (data-sig) and
+    the files of each process (data-dk).
     """
     import json as _json
     # [AUD-215] The dictionary goes as data (JSON), out of reach of the page
     # translator: the explanation comes out here in the request language.
     dados = _json.dumps(dict((k, traduzir_frase(v)) for k, v in _EXPLICACAO_RISCO_POR_CHAVE.items()),
                         ensure_ascii=True, sort_keys=True).replace("</", "<\\/")
-    bloco = "<script>window.SI_SINAIS = %s;</script>\n" % dados
+    discos = _json.dumps(dados_dos_discos(mounts), ensure_ascii=True,
+                         sort_keys=True).replace("<", "\\u003c")
+    bloco = ("<script>window.SI_SINAIS = %s;\nwindow.SI_DISCOS = %s;</script>\n"
+             % (dados, discos))
+    # The hints stay as HTML, so the page translator reaches them.
+    dicas = dicas or {}
+    bloco += ("<div id='si-dicas' hidden>%s</div>\n"
+              % "".join("<i title='%s'></i>" % d for d in sorted(dicas, key=dicas.get)))
     # The LAST occurrence: the report JavaScript has "</body>" inside
     # a string (printStorage), and inserting at the first one broke the whole script.
     corte = html.rfind("</body>")

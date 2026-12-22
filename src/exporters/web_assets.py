@@ -520,7 +520,9 @@ tr.det-row { display:none; } tr.det-row.show { display:table-row; }
 .ctx-lbl { color:#949494; width:150px; vertical-align:top; }
 .ctx-val { color:#ccc; font-family:'Consolas',monospace; white-space: pre-wrap; word-break: break-all; }
 .hctl { color:var(--cyn); font-weight:bold; background:rgba(78, 201, 176, 0.1); padding:0 3px; border-radius:2px; }
-.disk-str { color:#888; font-size:0.9em; margin-left:10px; }
+.disk-str { color:#888; font-size:0.9em; margin-left:10px; font-style:normal; }
+/* Without JavaScript the mount point stays visible. */
+.disk-str[data-dk]:empty::after { content:"(" attr(data-dk) ")"; }
 .d-na { opacity:0.4; font-style:italic; }
 .io-r { color:var(--grn); } .io-w { color:var(--red); }
 .io-agg { color:#a0a0a0; font-size:10px; display:block; margin-top:2px; }
@@ -944,7 +946,7 @@ function alternarInventario(){
             el.classList.toggle('show');
             if(el.classList.contains('show')) state.detailsOpenPids.add(parseInt(pid));
             else state.detailsOpenPids.delete(parseInt(pid));
-            if (el.classList.contains('show')) { carregarDetalhe(el, pid); }
+            if (el.classList.contains('show')) { preencheDetalhe(el); carregarDetalhe(el, pid); }
         }
     }
 
@@ -964,6 +966,7 @@ function alternarInventario(){
             })
             .then(function (html) {
                 caixa.outerHTML = html;
+                preencheDetalhe(el);
                 if (typeof prepararTeclado === 'function') { prepararTeclado(el); }
             })
             .catch(function (e) {
@@ -1682,7 +1685,35 @@ function alternarInventario(){
             preencheSinais(d);
         }
     }, true);
-    window.addEventListener('beforeprint', function () { preencheSinais(document); });
+    window.addEventListener('beforeprint', function () {
+        preencheSinais(document);
+        preencheDetalhe(document);
+    });
+
+    // [F-426] Disk data of each file and library: it comes once in window.SI_DISCOS, by mount
+    // point, and goes next to the file when the process detail opens or before printing. The
+    // long hints of the detail follow the same path, from the hidden block si-dicas.
+    function preencheDetalhe(raiz) {
+        var dicas = document.getElementById('si-dicas');
+        raiz.querySelectorAll('[data-dica]:not([title])').forEach(function (el) {
+            var dica = dicas && dicas.children[parseInt(el.getAttribute('data-dica'))];
+            if (dica) { el.title = dica.title; }
+        });
+        var dic = window.SI_DISCOS || {};
+        raiz.querySelectorAll('.disk-str[data-dk]:empty').forEach(function (el) {
+            var ponto = el.getAttribute('data-dk');
+            if (!Object.prototype.hasOwnProperty.call(dic, ponto)) { return; }
+            el.textContent = '(' + dic[ponto][0];
+            if (dic[ponto][1]) {
+                var hctl = document.createElement('span');
+                hctl.className = 'hctl-tag';
+                hctl.textContent = 'HCTL:' + dic[ponto][1];
+                el.appendChild(document.createTextNode(' '));
+                el.appendChild(hctl);
+            }
+            el.appendChild(document.createTextNode(')'));
+        });
+    }
 
     // [UX-012, F-063] Keyboard: the report controls are <span> with onclick. They get focus
     // (tabindex), a button role and activation by Enter and Space, without changing the markup the
