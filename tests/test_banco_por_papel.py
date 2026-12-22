@@ -73,7 +73,9 @@ def test_rpm_gera_um_arquivo_por_papel_com_bancos_distintos():
     instala = spec.split("%install")[1].split("%pre")[0]
     assert re.search(r'sqlite_path: "/var/lib/sys-inspector/agent\.db".*config-agent\.yaml', instala, re.S)
     assert re.search(r'mode: "server".*server\.db.*config-server\.yaml', instala, re.S)
-    assert "rm -f %{buildroot}/etc/sys-inspector/config.yaml" in instala
+    # Since 2.1.0 the python package does not bring config.yaml, so nothing has to be removed.
+    assert "/etc/sys-inspector/config.yaml" not in instala
+    assert not re.search(r"^\s*data_files\s*=", _ler("setup.py"), re.M)
     agente = spec.split("%files agent")[1].split("%files server")[0]
     servidor = spec.split("%files server")[1].split("%files scenarios")[0]
     assert "%config(noreplace) %attr(0640,root,root) /etc/sys-inspector/config-agent.yaml" in agente

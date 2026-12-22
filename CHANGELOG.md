@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proof of possession, and shows the fingerprint to compare with
   `--list-agent-keys`. A key already enrolled is never replaced: the new one
   stays pending of approval.
+- **Library loaded from `/dev/shm`.** The library list of the process skipped
+  everything under `/dev`; code mapped from `/dev/shm` now appears and is
+  marked as suspicious. Shared memory used as data stays out.
 - **Report size.** The disk data of each open file and the long hints of the
   process detail are stored once per report and written when the detail opens
   or before printing. A report of 175 processes went from 3.3 MB to 2.5 MB.

@@ -294,7 +294,12 @@ def _get_raw_cgroups(pid):
 
 
 def _read_maps(pid):
-    """Scans /proc/PID/maps to find loaded libraries."""
+    """
+    Scans /proc/PID/maps to find loaded libraries.
+
+    [F-498] Under /dev only /dev/shm counts, and only when mapped as executable:
+    that is code. Shared memory of databases and browsers lives there as data.
+    """
     libs = set()
     try:
         with open(f"/proc/{pid}/maps", "r") as f:
@@ -302,7 +307,9 @@ def _read_maps(pid):
                 parts = line.split()
                 if len(parts) > 5:
                     path = parts[5]
-                    if path.startswith("/") and not path.startswith(("/dev", "[", "/sys", "/proc")):
+                    if path.startswith("/dev/shm/") and "x" in parts[1]:
+                        libs.add(path)
+                    elif path.startswith("/") and not path.startswith(("/dev", "[", "/sys", "/proc")):
                         libs.add(path)
     except Exception: pass
     return list(libs)

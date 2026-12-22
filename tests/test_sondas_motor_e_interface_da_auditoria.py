@@ -60,7 +60,7 @@ def test_latencia_de_io_por_thread_e_sem_o_proprio_agente(fonte_c):
 def test_accept_distingue_ipv6(fonte_c):
     corpo = _corpo(fonte_c, "int si_kr_inet_csk_accept(")
     assert "skc_family" in corpo and "skc_v6_daddr" in corpo
-    assert "data.ip_ver = 6" in corpo
+    assert "data->ip_ver = 6" in corpo
 
 
 def test_sonda_fsnotify_vazia_saiu(fonte_c):
