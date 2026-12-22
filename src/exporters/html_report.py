@@ -2832,6 +2832,9 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     somados = bloco.get("somados_por_processo") or {}
     if somados:
         notas.append("I/O e arquivos de %d processo(s) somados" % len(somados))
+    if bloco.get("temporarios_do_servidor"):
+        notas.append("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta "
+                     "maquina, contados e nao listados" % int(bloco["temporarios_do_servidor"]))
     tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Quando</th><th>Evento</th>"
               "<th>PID</th><th>Processo</th><th>Alvo</th></tr></thead><tbody>%s"
               "</tbody></table>" % linhas) if linhas else ""

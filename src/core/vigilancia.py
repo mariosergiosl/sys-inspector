@@ -74,6 +74,11 @@ MAX_ARQUIVOS_POR_PROCESSO = 50
 # [AUD-076] Ceiling of processes in the continuous mode sum; above it, counted.
 MAX_PROCESSOS_SOMADOS = 2000
 
+# [F-400] Configuration of a sys-inspector server on the same machine, and the
+# files SQLite creates and removes next to the database at each transaction.
+CONFIG_DO_SERVIDOR = "/etc/sys-inspector/config-server.yaml"
+SUFIXOS_DO_BANCO = ("-journal", "-wal", "-shm")
+
 # Programs that switch to root by trade (rule "root without sudo").
 TROCADORES_CONHECIDOS = frozenset((
     "sudo", "su", "pkexec", "sshd", "login", "systemd", "cron", "crond",
@@ -149,6 +154,7 @@ class Vigilancia(object):
         self.regras = set(regras) if regras is not None else None
         self._agora = agora
         self._registros = collections.deque()
+        self._temporarios_do_servidor = 0
         self._descartados = 0
         self._somados = {}
         self._somados_descartados = 0
@@ -180,6 +186,10 @@ class Vigilancia(object):
                 and len(item["arquivos"]) < MAX_ARQUIVOS_POR_PROCESSO:
             item["arquivos"].append(arquivo)
 
+    def contar_temporario(self):
+        """[F-400] A temporary file of the server database: counted, not recorded."""
+        self._temporarios_do_servidor += 1
+
     def recolher(self, modo):
         """Block that goes in the next capture; resets the accumulated data."""
         agora = self._agora()
@@ -191,12 +201,51 @@ class Vigilancia(object):
                 (str(k), v) for k, v in self._somados.items())
         if self._somados_descartados:
             bloco["somados_descartados"] = self._somados_descartados
+        if self._temporarios_do_servidor:
+            bloco["temporarios_do_servidor"] = self._temporarios_do_servidor
+        self._temporarios_do_servidor = 0
         self._registros.clear()
         self._descartados = 0
         self._somados = {}
         self._somados_descartados = 0
         self._desde = agora
         return bloco
+
+
+def _banco_do_servidor(caminho_config):
+    """Folder and name of the server database, as event U shows it; None if not SQLite."""
+    try:
+        from src.utils.config_loader import load_config
+        guarda = (load_config(caminho_config) or {}).get("storage") or {}
+    except (Exception, SystemExit):
+        return None
+    if str(guarda.get("type") or "sqlite").lower() != "sqlite" or not guarda.get("sqlite_path"):
+        return None
+    pasta, nome = os.path.split(str(guarda["sqlite_path"]))
+    return "%s/%s" % (os.path.basename(pasta), nome)
+
+
+def temporario_do_servidor(pid, arquivo, config=CONFIG_DO_SERVIDOR, proc="/proc"):
+    """
+    [F-400] True when the removed file is a SQLite temporary of the server database
+    and the process is the sys-inspector server.
+
+    With server and agent on the same machine, 228 of the 276 records of an
+    interval were these removals. The name is compared first, so nothing is
+    read for any other file; in doubt, the event stays as a record.
+    """
+    nome = str(arquivo or "")
+    if not nome.endswith(SUFIXOS_DO_BANCO):
+        return False
+    try:
+        with open("%s/%d/cmdline" % (proc, int(pid)), "rb") as fh:
+            args = fh.read(4096).split(b"\0")
+    except (IOError, OSError, ValueError):
+        return False
+    if b"--mode" not in args[:-1] or args[args.index(b"--mode") + 1] != b"server":
+        return False
+    banco = _banco_do_servidor(config)
+    return banco is not None and nome.rsplit("-", 1)[0] == banco
 
 
 def registro_do_evento(tipo, pid, ppid, uid, comm, arquivo="", agora=None, **extra):

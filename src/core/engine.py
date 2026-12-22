@@ -31,7 +31,7 @@ from src.utils.config_loader import load_config
 # interface; the engine never calls BCC directly and does not import it (AUD-109).
 from src.probes.backend import bytes_do_campo
 from src.probes.selecao import criar_motor, CAPTURAS_COMPARADAS_PADRAO
-from src.core.vigilancia import (Vigilancia, registro_do_evento, modo_da_config,
+from src.core.vigilancia import (Vigilancia, registro_do_evento, temporario_do_servidor, modo_da_config,
                                  MODO_CAPTURA, MODO_CONTINUO, NIVEL_NADA,
                                  NIVEL_TUDO, NIVEL_FORA_DA_JANELA, REGRAS,
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO)
@@ -260,6 +260,9 @@ class SysInspectorEngine:
         extra = {}
         if ev_type in ('U', 'H', 'J', 'V', 'F', 'I', 'E'):
             filename = self._texto_do_evento(event, ev_type, filename)
+        if ev_type == 'U' and temporario_do_servidor(event.pid, filename):
+            self.vigilancia.contar_temporario()
+            return
         if ev_type == 'E':
             extra["args"] = self._args_pendentes.pop(int(event.pid), None)
         if ev_type == 'S':

@@ -298,6 +298,31 @@ static __always_inline int si_pode_enviar(char tipo) {
 // HELPER FUNCTIONS
 // ============================================================================
 
+// [F-399] One level up in the chain of parents; leaves the probe at the agent.
+// Written out five times below: kernels before 5.3 refuse a program with a loop.
+#define SI_SOBE_UM_NIVEL(tarefa) \
+    if (tarefa) { \
+        u32 tgid_do_pai = 0; \
+        SAFE_KREAD(&tgid_do_pai, &tarefa->tgid); \
+        if (tgid_do_pai == FILTER_PID) return 1; \
+        SAFE_KREAD(&tarefa, &tarefa->real_parent); \
+    }
+
+// [F-411] The event lives in a per-CPU area, not on the 512-byte stack of the
+// probe: event_data_t takes about 400 bytes, and kfree_skb and vfs_unlink were
+// at about 450. The CO-RE engine already does it (event_scratch). The kernel
+// does not run a second kprobe or tracepoint program on the same CPU while one
+// is running (bpf_prog_active), so the area is not shared by two events.
+BPF_PERCPU_ARRAY(evento_rascunho, struct event_data_t, 1);
+
+static __always_inline struct event_data_t *si_evento_zerado(void) {
+    int zero = 0;
+    struct event_data_t *data = evento_rascunho.lookup(&zero);
+    // Aligned to 8 bytes: about 50 stores, below the limit of the inline memset.
+    if (data) __builtin_memset(data, 0, sizeof(*data));
+    return data;
+}
+
 static int populate_basic_info(struct event_data_t *data) {
     u64 id = bpf_get_current_pid_tgid();
     data->pid = id >> 32;
@@ -309,15 +334,23 @@ static int populate_basic_info(struct event_data_t *data) {
     
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     data->ppid = task->real_parent->tgid;
-    // [F-241] Outside the window, the agent's own children are silenced too.
+    // [F-241] Outside the window, the programs started by the agent are silenced too.
     // Measured on .161 on 2026-11-24: the agent collectors run one lsattr per
     // file right after the window closes, and those execve and commit_creds
     // filled the 5000-record ceiling and made the kernel lose ~9 thousand
     // events in 73 s.
-    if (data->ppid == FILTER_PID) {
-        int um = 1;
-        u32 *janela = si_nivel.lookup(&um);
-        if (!janela || *janela == 0) return 1;
+    // [F-399] By the chain of parents, not only the direct one: rpm -Vf runs the
+    // verify script of the package (rpm, /bin/sh, chkstat), two levels below.
+    int um = 1;
+    u32 *janela = si_nivel.lookup(&um);
+    if (!janela || *janela == 0) {
+        struct task_struct *pai = NULL;
+        SAFE_KREAD(&pai, &task->real_parent);
+        SI_SOBE_UM_NIVEL(pai)
+        SI_SOBE_UM_NIVEL(pai)
+        SI_SOBE_UM_NIVEL(pai)
+        SI_SOBE_UM_NIVEL(pai)
+        SI_SOBE_UM_NIVEL(pai)
     }
     data->prio = task->prio;
     
@@ -382,14 +415,15 @@ static void *ponteiro_do_msg_iter(struct msghdr *msg) {
 // 1. EXECVE: New Process Creation
 int syscall__execve(struct pt_regs *ctx, const char __user *filename,
                     const char __user *const __user *argv) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
 
-    data.type_id = 'E';
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)filename);
+    data->type_id = 'E';
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)filename);
 
-    if (!si_pode_enviar(data.type_id)) return 0;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (!si_pode_enviar(data->type_id)) return 0;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
 
     // [C-168] argv[1..4]: a short-lived command (base64 -d | sh, useradd)
     // arrived with only the binary name. Fixed, unrolled loop, for the
@@ -400,7 +434,7 @@ int syscall__execve(struct pt_regs *ctx, const char __user *filename,
     // [AUD-075] No 200-byte memset (the large __builtin_memset needs
     // kernel 5.2 or newer): clearing the first byte of each slot is enough, because
     // Python reads each one up to the first zero.
-    ae->pid = data.pid;
+    ae->pid = data->pid;
     ae->mais = 0;
 #pragma unroll
     for (int i = 0; i < 4; i++)
@@ -428,13 +462,14 @@ int syscall__execve(struct pt_regs *ctx, const char __user *filename,
 
 // 2. OPENAT: File Opening
 int syscall__openat(struct pt_regs *ctx, int dfd, const char __user *filename) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
 
-    data.type_id = 'O';
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)filename);
+    data->type_id = 'O';
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)filename);
     
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -534,22 +569,23 @@ int si_kr_vfs_write(struct pt_regs *ctx) {
 
 // 1. TCP Connect (New Connections)
 int si_kp_tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
 
-    data.type_id = 'N';
-    data.ip_ver = 4;
+    data->type_id = 'N';
+    data->ip_ver = 4;
     struct sockaddr_in *daddr = (struct sockaddr_in *)PT_REGS_PARM2(ctx);
 
     // [PATCH] Using SAFE_KREAD for Kernel 6.x compatibility
-    SAFE_KREAD_N(&data.daddr, sizeof(data.daddr), &daddr->sin_addr.s_addr);
-    SAFE_KREAD_N(&data.dport, sizeof(data.dport), &daddr->sin_port);
+    SAFE_KREAD_N(&data->daddr, sizeof(data->daddr), &daddr->sin_addr.s_addr);
+    SAFE_KREAD_N(&data->dport, sizeof(data->dport), &daddr->sin_port);
 
     // Get Source Info from Socket
-    data.saddr = sk->__sk_common.skc_rcv_saddr;
-    data.sport = sk->__sk_common.skc_num;
+    data->saddr = sk->__sk_common.skc_rcv_saddr;
+    data->sport = sk->__sk_common.skc_num;
 
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -563,23 +599,24 @@ int si_kp_tcp_v4_connect(struct pt_regs *ctx, struct sock *sk) {
 // The mirror of v4: the destination comes from the sockaddr passed to the call, and
 // the source port from the socket itself.
 int si_kp_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
 
-    data.type_id = 'N';
-    data.ip_ver = 6;
+    data->type_id = 'N';
+    data->ip_ver = 6;
 
     struct sockaddr_in6 *daddr = (struct sockaddr_in6 *)PT_REGS_PARM2(ctx);
 
     // 16 bytes with an explicit size: here the macro that infers sizeof from the pointer
     // would read 8 and the address would arrive halved, silently.
-    SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
+    SAFE_KREAD_N(&data->daddr6, sizeof(data->daddr6),
                  &daddr->sin6_addr.in6_u.u6_addr8);
-    SAFE_KREAD_N(&data.dport, sizeof(data.dport), &daddr->sin6_port);
+    SAFE_KREAD_N(&data->dport, sizeof(data->dport), &daddr->sin6_port);
 
-    data.sport = sk->__sk_common.skc_num;
+    data->sport = sk->__sk_common.skc_num;
 
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -593,15 +630,16 @@ int si_kp_tcp_v6_connect(struct pt_regs *ctx, struct sock *sk) {
 // and never knows WHEN it ended. It is what was missing for the process.end
 // event to exist and, with it, for the timeline to have more than births.
 TRACEPOINT_PROBE(sched, sched_process_exit) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
 
-    data.type_id = 'X';
+    data->type_id = 'X';
 
     struct task_struct *tarefa = (struct task_struct *)bpf_get_current_task();
-    SAFE_KREAD_N(&data.exit_code, sizeof(data.exit_code), &tarefa->exit_code);
+    SAFE_KREAD_N(&data->exit_code, sizeof(data->exit_code), &tarefa->exit_code);
 
-    if (si_pode_enviar(data.type_id)) events.perf_submit(args, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(args, data, sizeof(*data));
     return 0;
 }
 
@@ -618,14 +656,15 @@ TRACEPOINT_PROBE(sched, sched_process_exit) {
 // Judging whether there was an escalation is the rule's job, which needs the loginuid
 // and the tree so it does not flag every legitimate sudo.
 int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
 
-    data.type_id = 'S';
-    SAFE_KREAD_N(&data.new_uid, sizeof(data.new_uid), &new_cred->uid.val);
-    SAFE_KREAD_N(&data.new_euid, sizeof(data.new_euid), &new_cred->euid.val);
+    data->type_id = 'S';
+    SAFE_KREAD_N(&data->new_uid, sizeof(data->new_uid), &new_cred->uid.val);
+    SAFE_KREAD_N(&data->new_euid, sizeof(data->new_euid), &new_cred->euid.val);
 
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -636,21 +675,23 @@ int si_kp_commit_creds(struct pt_regs *ctx, struct cred *new_cred) {
 // is being loaded now. A module inserted by hand leaves no trace
 // on that path.
 int syscall__init_module(struct pt_regs *ctx) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'M';
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'M';
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__finit_module(struct pt_regs *ctx, int fd, const char __user *args_u) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'M';
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'M';
     // The module name is not in the argument; what exists is the file
     // descriptor. The parameters are kept, since they usually identify the load.
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), args_u);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), args_u);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -660,10 +701,11 @@ int syscall__finit_module(struct pt_regs *ctx, int fd, const char __user *args_u
 // connection probe (tcp_connect) and no INCOMING one. The family and the port
 // are kept; judging "should this port exist?" belongs to the rule, not here.
 int syscall__bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
 
-    data.type_id = 'L';
+    data->type_id = 'L';
 
     // The sockaddr belongs to the process (user pointer): SAFE_UREAD_N (C-173).
     u16 familia = 0;
@@ -671,21 +713,21 @@ int syscall__bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
 
     if (familia == AF_INET) {
         struct sockaddr_in *v4 = (struct sockaddr_in *)endereco;
-        data.ip_ver = 4;
-        SAFE_UREAD_N(&data.dport, sizeof(data.dport), &v4->sin_port);
-        SAFE_UREAD_N(&data.daddr, sizeof(data.daddr), &v4->sin_addr.s_addr);
+        data->ip_ver = 4;
+        SAFE_UREAD_N(&data->dport, sizeof(data->dport), &v4->sin_port);
+        SAFE_UREAD_N(&data->daddr, sizeof(data->daddr), &v4->sin_addr.s_addr);
     } else if (familia == AF_INET6) {
         struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)endereco;
-        data.ip_ver = 6;
-        SAFE_UREAD_N(&data.dport, sizeof(data.dport), &v6->sin6_port);
-        SAFE_UREAD_N(&data.daddr6, sizeof(data.daddr6),
+        data->ip_ver = 6;
+        SAFE_UREAD_N(&data->dport, sizeof(data->dport), &v6->sin6_port);
+        SAFE_UREAD_N(&data->daddr6, sizeof(data->daddr6),
                      &v6->sin6_addr.in6_u.u6_addr8);
     } else {
         // AF_UNIX and other families: records the bind with no network address.
-        data.ip_ver = 0;
+        data->ip_ver = 0;
     }
 
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -694,9 +736,10 @@ int syscall__bind(struct pt_regs *ctx, int fd, struct sockaddr *endereco) {
 int si_kr_inet_csk_accept(struct pt_regs *ctx) {
     struct sock *sk = (struct sock *)PT_REGS_RC(ctx);
     if (!sk) return 0;
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'A';
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'A';
     // The family decides the address: until 2026-11-23 every accept came out as IPv4,
     // and an accepted v6 connection arrived with address 0.0.0.0 (C-176).
     u16 familia = sk->__sk_common.skc_family;
@@ -704,18 +747,18 @@ int si_kr_inet_csk_accept(struct pt_regs *ctx) {
     // skc_v6_daddr only exists with IPv6 in the kernel; without the guard the probe
     // did not compile on a kernel without IPv6 (AUD-056).
     if (familia == AF_INET6) {
-        data.ip_ver = 6;
-        SAFE_KREAD_N(&data.daddr6, sizeof(data.daddr6),
+        data->ip_ver = 6;
+        SAFE_KREAD_N(&data->daddr6, sizeof(data->daddr6),
                      &sk->__sk_common.skc_v6_daddr.in6_u.u6_addr8);
     } else
 #endif
     {
-        data.ip_ver = 4;
-        data.daddr = sk->__sk_common.skc_daddr;
-        data.saddr = sk->__sk_common.skc_rcv_saddr;
+        data->ip_ver = 4;
+        data->daddr = sk->__sk_common.skc_daddr;
+        data->saddr = sk->__sk_common.skc_rcv_saddr;
     }
-    data.sport = sk->__sk_common.skc_num;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    data->sport = sk->__sk_common.skc_num;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -723,33 +766,36 @@ int si_kr_inet_csk_accept(struct pt_regs *ctx) {
 // another one's memory is legitimate in a debugger and hardly anything else; on a
 // server it is one of the most direct signs of credential theft and code injection.
 int syscall__ptrace(struct pt_regs *ctx, long request, long pid_alvo) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'P';
-    data.inspector_pid = (u32)pid_alvo;   // whoever is being read
-    data.prio = (int)request;             // operacao pedida
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'P';
+    data->inspector_pid = (u32)pid_alvo;   // whoever is being read
+    data->prio = (int)request;             // operacao pedida
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__process_vm_readv(struct pt_regs *ctx, long pid_alvo) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'P';
-    data.inspector_pid = (u32)pid_alvo;
-    data.prio = -1;                       // marks the alternative ptrace path
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'P';
+    data->inspector_pid = (u32)pid_alvo;
+    data->prio = -1;                       // marks the alternative ptrace path
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 // memfd_create: a file that exists only in memory, never touching disk. It is the
 // basis of fileless execution, and the disk collector by definition cannot reach it.
 int syscall__memfd_create(struct pt_regs *ctx, const char __user *nome) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'G';
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'G';
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -764,23 +810,25 @@ int syscall__memfd_create(struct pt_regs *ctx, const char __user *nome) {
 int syscall__mprotect(struct pt_regs *ctx, unsigned long inicio,
                       size_t tamanho, unsigned long prot) {
     if (!(prot & PROT_EXEC)) return 0;     // only matters when it becomes executable
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'Z';
-    data.valor = (u64)tamanho;             // [F-211] tamanho da regiao
-    data.prio = (int)prot;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'Z';
+    data->valor = (u64)tamanho;             // [F-211] tamanho da regiao
+    data->prio = (int)prot;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 // bpf(): eBPF-based rootkit. The tool uses eBPF; an attacker can too.
 // Not recording this would blind exactly the mechanism the tool stands on.
 int syscall__bpf(struct pt_regs *ctx, int cmd) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'B';
-    data.prio = cmd;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'B';
+    data->prio = cmd;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -808,38 +856,40 @@ static __always_inline void si_nome_do_dentry(struct dentry *de,
 }
 
 int si_kp_vfs_unlink(struct pt_regs *ctx) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'U';
-    data.prio = 0;                         // 0 = deleted
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'U';
+    data->prio = 0;                         // 0 = deleted
     // [F-207] Position of the dentry: before 5.12 vfs_unlink(dir, dentry, ...);
     // from 5.12 on the mount namespace/idmap became the 1st argument.
     // Measured on 6.4 of .161; the layout before 5.12 was not measured.
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,12,0)
-    si_nome_do_dentry((struct dentry *)PT_REGS_PARM3(ctx), &data);
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM3(ctx), data);
 #else
-    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), &data);
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), data);
 #endif
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int si_kp_vfs_rename(struct pt_regs *ctx) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'U';
-    data.prio = 1;                         // 1 = renamed
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'U';
+    data->prio = 1;                         // 1 = renamed
     // From 5.12 on vfs_rename(struct renamedata *); before, the source dentry
     // was the 2nd argument (F-207, old layout not measured).
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,12,0)
     struct renamedata *rd = (struct renamedata *)PT_REGS_PARM1(ctx);
     struct dentry *origem = NULL;
     SAFE_KREAD(&origem, &rd->old_dentry);
-    si_nome_do_dentry(origem, &data);
+    si_nome_do_dentry(origem, data);
 #else
-    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), &data);
+    si_nome_do_dentry((struct dentry *)PT_REGS_PARM2(ctx), data);
 #endif
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -847,30 +897,33 @@ int si_kp_vfs_rename(struct pt_regs *ctx) {
 // creates a new one. Both show up in escapes and in userns exploits, like the
 // one in record AM-001.
 int syscall__setns(struct pt_regs *ctx, int fd, int tipo_ns) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'C';
-    data.prio = tipo_ns;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'C';
+    data->prio = tipo_ns;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__unshare(struct pt_regs *ctx, unsigned long flags) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'C';
-    data.prio = (int)flags;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'C';
+    data->prio = (int)flags;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 // kexec_load: replaces the kernel that will be loaded. It is persistence below
 // everything the tool observes, and it survives the reboot the operator would use as a cure.
 int syscall__kexec_load(struct pt_regs *ctx) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'K';
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'K';
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -1065,15 +1118,16 @@ int si_kp_tcp_sendmsg(struct pt_regs *ctx, struct sock *sk,
 int syscall__mount(struct pt_regs *ctx, const char __user *origem,
                    const char __user *destino, const char __user *tipo,
                    unsigned long flags) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'T';
-    data.prio = 0;                          // 0 = mount
-    data.valor = (u64)flags;                // [F-211] MS_BIND, MS_RDONLY, etc.
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'T';
+    data->prio = 0;                          // 0 = mount
+    data->valor = (u64)flags;                // [F-211] MS_BIND, MS_RDONLY, etc.
     // The DESTINATION is what matters to the investigation: it is where the content
     // started to show. The source without the destination does not say where the data became accessible.
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), destino);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), destino);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -1082,64 +1136,70 @@ int syscall__mount(struct pt_regs *ctx, const char __user *origem,
 // creating a special file (mknod, mknodat: device or fifo out of place). Collection
 // only; judging stays in the rule, with the process context.
 int syscall__utimensat(struct pt_regs *ctx, int dfd, const char __user *nome) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'H';
-    data.prio = dfd;                        // no name (futimens): the descriptor
-    if (nome) SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'H';
+    data->prio = dfd;                        // no name (futimens): the descriptor
+    if (nome) SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__truncate(struct pt_regs *ctx, const char __user *caminho, long tamanho) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'J';
-    data.valor = (u64)tamanho;
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), caminho);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'J';
+    data->valor = (u64)tamanho;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), caminho);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__ftruncate(struct pt_regs *ctx, unsigned int fd, long tamanho) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'J';
-    data.valor = (u64)tamanho;
-    data.prio = (int)fd;                    // no path: the descriptor
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'J';
+    data->valor = (u64)tamanho;
+    data->prio = (int)fd;                    // no path: the descriptor
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__mknodat(struct pt_regs *ctx, int dfd, const char __user *nome,
                      unsigned int modo) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'V';
-    data.valor = (u64)modo;
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'V';
+    data->valor = (u64)modo;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__mknod(struct pt_regs *ctx, const char __user *nome, unsigned int modo) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'V';
-    data.valor = (u64)modo;
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'V';
+    data->valor = (u64)modo;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
                         const char __user *raiz_antiga) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'T';
-    data.prio = 1;                          // 1 = pivot_root
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nova_raiz);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'T';
+    data->prio = 1;                          // 1 = pivot_root
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nova_raiz);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -1157,19 +1217,20 @@ int syscall__pivot_root(struct pt_regs *ctx, const char __user *nova_raiz,
 // ============================================================================
 int syscall__execveat(struct pt_regs *ctx, int dirfd, const char __user *nome,
                       const char __user *const __user *argv) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'E';
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'E';
     // proto 1 marks execveat: prio, in 'E', is the process priority.
-    data.proto = 1;
-    data.valor = (u64)dirfd;
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), (void *)nome);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    data->proto = 1;
+    data->valor = (u64)dirfd;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), (void *)nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     else return 0;
     int zero = 0;
     struct args_event_t *ae = args_rascunho.lookup(&zero);
     if (!ae) return 0;
-    ae->pid = data.pid;
+    ae->pid = data->pid;
     ae->mais = 0;
 #pragma unroll
     for (int i = 0; i < 4; i++)
@@ -1194,68 +1255,74 @@ int syscall__execveat(struct pt_regs *ctx, int dirfd, const char __user *nome,
 }
 
 int syscall__process_vm_writev(struct pt_regs *ctx, long pid_alvo) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'P';
-    data.inspector_pid = (u32)pid_alvo;
-    data.prio = -2;                         // -2 = escrita (writev)
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'P';
+    data->inspector_pid = (u32)pid_alvo;
+    data->prio = -2;                         // -2 = escrita (writev)
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__kexec_file_load(struct pt_regs *ctx, int kernel_fd, int initrd_fd,
                              unsigned long tamanho, const char __user *linha) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'K';
-    data.prio = 1;                          // 1 = kexec_file_load
-    data.valor = (u64)tamanho;
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), linha);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'K';
+    data->prio = 1;                          // 1 = kexec_file_load
+    data->valor = (u64)tamanho;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), linha);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__chmod(struct pt_regs *ctx, const char __user *nome, unsigned int modo) {
     if (!(modo & 06000)) return 0;          // only setuid or setgid
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'F';
-    data.valor = (u64)modo;
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'F';
+    data->valor = (u64)modo;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__fchmodat(struct pt_regs *ctx, int dfd, const char __user *nome,
                       unsigned int modo) {
     if (!(modo & 06000)) return 0;
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'F';
-    data.prio = 1;                          // 1 = fchmodat
-    data.valor = (u64)modo;
-    SAFE_UREAD_STR(&data.filename, sizeof(data.filename), nome);
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'F';
+    data->prio = 1;                          // 1 = fchmodat
+    data->valor = (u64)modo;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__io_uring_setup(struct pt_regs *ctx, u32 entradas) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'I';
-    data.prio = 0;                          // 0 = io_uring_setup
-    data.valor = (u64)entradas;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'I';
+    data->prio = 0;                          // 0 = io_uring_setup
+    data->valor = (u64)entradas;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
 int syscall__userfaultfd(struct pt_regs *ctx, int flags) {
-    struct event_data_t data = {};
-    if (populate_basic_info(&data)) return 0;
-    data.type_id = 'I';
-    data.prio = 1;                          // 1 = userfaultfd
-    data.valor = (u64)flags;
-    if (si_pode_enviar(data.type_id)) events.perf_submit(ctx, &data, sizeof(data));
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'I';
+    data->prio = 1;                          // 1 = userfaultfd
+    data->valor = (u64)flags;
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
 
@@ -1352,19 +1419,20 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
 
     // If protocol is TCP (6) or UDP (17), capture it
     if (iph.protocol == 6 || iph.protocol == 17) {
-        struct event_data_t data = {};
+        struct event_data_t *data = si_evento_zerado();
+        if (!data) return 0;
         
         // We use PID 0 if the drop happens in SoftIRQ context (Driver level)
         // But we still want to report the packet details.
-        data.pid = pid;
-        data.uid = bpf_get_current_uid_gid();
-        bpf_get_current_comm(&data.comm, sizeof(data.comm));
+        data->pid = pid;
+        data->uid = bpf_get_current_uid_gid();
+        bpf_get_current_comm(&data->comm, sizeof(data->comm));
         
-        data.type_id = 'D'; // Drop Event
-        data.saddr = iph.saddr;
-        data.daddr = iph.daddr;
-        data.proto = iph.protocol;
-        data.net_len = skb->len;
+        data->type_id = 'D'; // Drop Event
+        data->saddr = iph.saddr;
+        data->daddr = iph.daddr;
+        data->proto = iph.protocol;
+        data->net_len = skb->len;
         
         // Extract Ports (Offset depends on IHL)
         // IP Header Length is in 32-bit words
@@ -1377,12 +1445,12 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
         u16 portas[2] = {};
         if (SAFE_KREAD(&portas, head + network_header + ihl)) return 0;
 
-        data.sport = portas[0];
-        data.dport = portas[1];
+        data->sport = portas[0];
+        data->dport = portas[1];
         
         // Submit individual Drop events to Perf Buffer.
         // The Python engine will filter or aggregate these to show "Process X had Y drops"
-        if (si_pode_enviar(data.type_id)) events.perf_submit(args, &data, sizeof(data));
+        if (si_pode_enviar(data->type_id)) events.perf_submit(args, data, sizeof(*data));
     }
 
     return 0;

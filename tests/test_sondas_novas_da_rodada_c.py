@@ -158,7 +158,7 @@ def test_toda_funcao_de_sonda_do_c_e_anexada_pelo_motor():
 
 
 def test_estrutura_do_evento_cabe_na_pilha_da_sonda():
-    """The event_data_t lives on the stack (512 bytes); the arguments go in their own channel."""
+    """The event_data_t stays small, in its per-CPU area; the arguments go in their own channel."""
     c = _c()
     corpo = c[c.index("struct event_data_t {"):]
     corpo = corpo[:corpo.index("};")]
@@ -169,8 +169,8 @@ def test_estrutura_do_evento_cabe_na_pilha_da_sonda():
 def test_campo_valor_no_lugar_do_mem_vsz():
     """F-211: mount flags and mprotect length with a field of their own name."""
     c = _c()
-    assert "data.mem_vsz = (u64)flags" not in c and "data.mem_vsz = (u64)tamanho" not in c
-    assert "data.valor = (u64)flags;" in c and "data.valor = (u64)tamanho;" in c
+    assert "data->mem_vsz = (u64)flags" not in c and "data->mem_vsz = (u64)tamanho" not in c
+    assert "data->valor = (u64)flags;" in c and "data->valor = (u64)tamanho;" in c
 
 
 def test_dentry_do_unlink_pela_versao_do_kernel():
