@@ -50,8 +50,6 @@ UNSAFE_PREFIXES = ("/tmp", "/dev/shm", "/var/tmp", "/run/shm", "/home")
 
 # Window to consider a change "recent" (24h), a sign of new activity.
 RECENT_WINDOW_SEC = 24 * 3600
-# Seconds after the boot in which generators write their units under /run.
-JANELA_DA_PARTIDA = 120
 
 # Read limit for a configuration file, so the payload does not swell.
 MAX_READ_BYTES = 8192
@@ -525,6 +523,22 @@ def _apply_provenance(finding, path):
     return finding
 
 
+def _unidade_do_netplan(path, conteudo):
+    """
+    [F-501] Whether this unit is the one netplan writes again under /run at each
+    boot and at each systemctl daemon-reload, so its date is always recent. Every
+    command of the unit must be netplan itself, and netplan must be packaged.
+    """
+    pasta, nome = os.path.split(path)
+    comandos = [c.strip() for c in _RE_EXEC.findall(conteudo or "")]
+    if pasta != "/run/systemd/system" or not nome.startswith("netplan-") or not comandos:
+        return False
+    if not all(c.split()[0] == "/usr/sbin/netplan" for c in comandos) or "\\\n" in conteudo:
+        return False
+    from src.collectors.integrity import package_owner
+    return bool(package_owner("/usr/sbin/netplan"))
+
+
 def _so_comentarios(texto, meta):
     """
     [F-501] Whether the whole file is made of comments and blank lines, so it
@@ -534,19 +548,6 @@ def _so_comentarios(texto, meta):
     if not texto or (meta.get("size") or 0) > len(texto.encode("utf-8", "replace")):
         return False
     return all(not l.strip() or l.strip().startswith("#") for l in texto.splitlines())
-
-
-def _criada_na_partida(meta):
-    """
-    [F-501] Whether a file under /run was written while the host was starting.
-    /run is born empty at each boot, so its units are always recent; the ones
-    written later by someone keep the notice.
-    """
-    if not (meta.get("path") or "").startswith("/run/") or not meta.get("mtime"):
-        return False
-    from src.collectors.rootkit import _boot_time
-    partida = _boot_time()
-    return bool(partida) and meta["mtime"] - partida < JANELA_DA_PARTIDA
 
 
 def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
@@ -567,7 +568,7 @@ def _escalate(meta, base=SEV_LOW, nome_oculto_esperado=False):
     if name.startswith(".") and not nome_oculto_esperado:
         severity = SEV_HIGH
         reasons.append("hidden name")
-    if _is_recent(meta) and not _criada_na_partida(meta):
+    if _is_recent(meta):
         # An Info base is raised too: sudoers and shell files start at Info, and
         # their recent change stayed invisible (only Low was raised).
         if severity in (SEV_INFO, SEV_LOW):
@@ -698,6 +699,8 @@ def _collect_systemd_units():
             # means an ENABLED service, not a local definition; it does not escalate by
             # attributes. An unsafe path in the content still matters.
             if meta.get("is_symlink") and target_link.startswith(("/usr/lib", "/lib")):
+                severity, reasons = SEV_INFO, []
+            elif severity == SEV_MEDIUM and _unidade_do_netplan(path, content):
                 severity, reasons = SEV_INFO, []
 
             if unsafe:

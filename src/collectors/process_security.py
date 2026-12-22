@@ -314,6 +314,28 @@ def _programa(proc):
     return os.path.basename(texto.split()[0]) if texto else ""
 
 
+def _script_perl_de_pacote(proc):
+    """
+    Packaged Perl script this process runs, or "" (F-501).
+
+    Perl opens /etc/shadow by itself whenever a script asks for the whole record
+    of an account (getpwuid in list context); debconf does it in every package
+    update of Debian and Ubuntu. perl -e and a script outside a package do not count.
+    """
+    exe = (proc.get("exe_path") or "").strip()
+    if not re.match(r"^/usr/bin/perl[0-9.]*$", exe):
+        return ""
+    partes = (proc.get("cmd") or "").split()
+    if partes and os.path.basename(partes[0]) == os.path.basename(exe):
+        partes = partes[1:]
+        while partes and partes[0] in ("-w", "-W", "-T", "-wT"):
+            partes = partes[1:]
+    if not partes or not partes[0].startswith(DIRS_DE_MEDIADOR + ("/usr/share/",)):
+        return ""
+    from src.collectors.integrity import package_owner
+    return partes[0] if package_owner(exe) and package_owner(partes[0]) else ""
+
+
 def _e_o_proprio_agente(pid):
     """
     The agent reads shadow for the account inventory; it is not a finding.
@@ -372,17 +394,21 @@ def collect_process_security(processos):
         programa = _programa(proc)
         if abertos and programa not in MEDIADORES_DE_CREDENCIAL \
                 and not _e_o_proprio_agente(pid):
+            # Low, not absent: the command line can be forged by the process.
+            script = _script_perl_de_pacote(proc)
             achados.append(Finding(
                 title="Credential file opened by an unexpected program (PID %s)"
                       % pid,
-                severity=SEV_HIGH, source=SRC_HEURISTIC, category="credentials",
+                severity=SEV_LOW if script else SEV_HIGH,
+                source=SRC_HEURISTIC, category="credentials",
                 target="pid:%s" % pid,
                 description=("%s opened %s during the capture. Only "
                              "authentication and account tools have a reason to "
                              "read password hashes; any other program doing it "
                              "is a credential dump candidate."
                              % (programa or "?", ", ".join(sorted(set(abertos))))),
-                evidence={"pid": pid, "cmd": cmd, "files": sorted(set(abertos))},
+                evidence={"pid": pid, "cmd": cmd, "files": sorted(set(abertos)),
+                          "packaged_script": script},
                 technique="T1003.008", confidence=CONF_HEURISTIC))
             # [F-480] Template and parts next to the English text: the screen builds
             # title and description in the language of the request.

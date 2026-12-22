@@ -43,8 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays pending of approval.
 - **False alarms on clean hosts.** Seen on Debian, Ubuntu, Fedora and AlmaLinux:
   the empty `.placeholder` files of `/etc/cron.*`, the library cache replaced
-  by an update, `systemd-userwork` reading the shadow file and the units that
-  the network tools write at boot are no longer findings.
+  by an update, `systemd-userwork` reading the shadow file and the unit that
+  `netplan` writes again at each reload are no longer findings. A packaged Perl
+  script that reads the shadow file, such as `debconf`, is reported as Low.
 - **Renamed system utility missed.** Only the first eight programs of the same
   size were compared; Debian has twenty of them.
 - **Same capture stored twice.** A server stopped right after writing a capture
