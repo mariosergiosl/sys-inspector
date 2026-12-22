@@ -315,8 +315,9 @@ class Notifier(object):
             self._fila.put_nowait((host, list(findings), url, origem))
             return True
         except queue.Full:
-            self.descartados_total += 1
-            LOG.error("[NOTIFY] fila de avisos cheia (%d): aviso de %s descartado",
+            with self._trava:
+                self.descartados_total += 1
+            LOG.error("[NOTIFY] alert queue full (%d): alert for %s dropped",
                       FILA_MAXIMA, host)
             return False
 
@@ -328,7 +329,8 @@ class Notifier(object):
                 if r.get("sent"):
                     LOG.info("[NOTIFY] %s", r)
             except Exception as exc:
-                LOG.error("[NOTIFY] aviso em segundo plano falhou: %s", exc)
+                LOG.error("[NOTIFY] background alert failed: %s",
+                          sem_segredo(exc, self.telegram_token))
             finally:
                 self._fila.task_done()
 

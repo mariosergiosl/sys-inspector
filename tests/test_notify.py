@@ -198,8 +198,21 @@ def test_fila_cheia_descarta_e_conta(monkeypatch, caplog):
         time.sleep(0.01)
     assert n.enfileirar("h", [_achado("b")])       # waits in the queue
     assert not n.enfileirar("h", [_achado("c")]) and n.descartados_total == 1
-    assert "fila de avisos cheia" in caplog.text
+    assert "alert queue full" in caplog.text
     trava.set()
+
+
+def test_falha_em_segundo_plano_nao_grava_o_token(monkeypatch, caplog):
+    """AUD-257: an exception carrying the Telegram token went to the log as it came."""
+    n = Notifier({"notify": {"enabled": True}})
+    n.telegram_token = "tok-12345"
+
+    def falha(*_a, **_k):
+        raise RuntimeError("POST https://api.telegram.org/bottok-12345/sendMessage refused")
+    monkeypatch.setattr(n, "notify", falha)
+    assert n.enfileirar("h", [_achado("x")])
+    n._fila.join()
+    assert "background alert failed" in caplog.text and "tok-12345" not in caplog.text
 
 
 def test_desligado_ou_sem_achado_nao_enfileira():

@@ -216,8 +216,12 @@ cleanup() {
     log_msg "INFO" "Stopping Chaos & Cleaning up artifacts..."
 
     # 1. Kill direct child processes first
-    local filhos
-    filhos=$(pgrep -c -P $$ 2>/dev/null)
+    # The command substitution is itself a child of $$ while pgrep runs, so
+    # only the pids still alive after the listing are counted.
+    local filhos=0 pid_filho
+    for pid_filho in $(pgrep -P $$ 2>/dev/null); do
+        [ -e "/proc/${pid_filho}" ] && filhos=$((filhos + 1))
+    done
     pkill -P $$ 2>/dev/null && cleaned "${filhos:-0} scenario process(es) stopped"
 
     # 2. Kill the Fake EDR and Victim FIRST (Release Kernel Hooks)

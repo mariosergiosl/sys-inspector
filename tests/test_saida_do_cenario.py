@@ -72,6 +72,21 @@ def test_toda_linha_de_processo_passa_pelo_detalhe():
     assert len(re.findall(r'^\s*detail "      \* ', TEXTO, re.M)) >= 30
 
 
+@precisa_bash
+def test_contagem_de_filhos_nao_conta_a_propria_substituicao():
+    """
+    AUD-259: "pgrep -c -P $$" inside $( ) counted the command substitution itself;
+    measured on .161 on 2026-12-22, 3 for 2 children. The counting lines of cleanup run here
+    as they are in the script.
+    """
+    limpeza = _funcao("cleanup")
+    inicio = limpeza.index("    local filhos=0")
+    trecho = limpeza[inicio:limpeza.index("    done\n", inicio) + len("    done\n")]
+    corpo = "sleep 30 & sleep 30 &\n" + trecho.replace("local ", "") + 'echo "$filhos"; kill $(jobs -p)\n'
+    saida = subprocess.run([BASH, "-c", corpo], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    assert saida.strip() == "2"
+
+
 def test_resumo_final_e_codigo_de_saida():
     limpeza = _funcao("cleanup")
     assert '"--- Summary ---"' in limpeza and "${CLEANED:-nothing}" in limpeza
