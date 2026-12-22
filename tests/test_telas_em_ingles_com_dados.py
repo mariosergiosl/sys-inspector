@@ -244,3 +244,31 @@ def test_relatorio_com_achados_do_rootkit_em_ingles(tmpdir):
     assert "O (module outside the kernel tree)" in pagina and "E (UNSIGNED module)" in pagina
     assert "kernel without BTF" in pagina and "(not run)" in pagina
     assert vazamentos(pagina) == []
+
+
+def test_fontes_e_resultado_da_coleta_em_ingles():
+    """
+    FAILS on 2.0.3: the sources table had "Obtida em", "Conteudo de", "(N dia(s))" and the
+    stored origin "baixado de <url>" in Portuguese, and the command log showed the agent
+    result "captura de 15s concluida e entregue" as it came.
+    """
+    from src.controllers import server_controller as srv
+    entrada = {"tipo": "kev", "itens": 1200, "conteudo_de": "2026-12-20", "obtido_em": AGORA - 3 * 86400,
+               "sha256": "ab" * 32, "origem": "baixado de https://www.cisa.gov/kev.json", "atribuicao": "CISA"}
+    cab = "<thead><tr><th>Base</th><th>Itens</th><th>Conteudo de</th><th>Obtida em</th></tr></thead>"
+    i18n.definir(i18n.EN)
+    try:
+        linha = srv._linha_da_fonte("kev", entrada, AGORA)
+        pagina = i18n.traduzir_html("<table>%s<tbody>%s</tbody></table><td>captura de 15s concluida e "
+                                    "entregue</td>" % (cab, linha))
+    finally:
+        i18n.definir(i18n.PT)
+    assert "(3 day(s))" in pagina and "downloaded from https://www.cisa.gov/kev.json" in pagina
+    assert "15s capture completed and delivered" in pagina
+    assert vazamentos(pagina) == []
+
+
+def test_link_da_ultima_hora_com_contraste(servidor_com_dados):
+    """FAILS on 2.0.3: the link kept the browser default blue on the dark background."""
+    _s, pagina = _get_en(servidor_com_dados, "/timeline")
+    assert "style='color:#4ec9b0'>last hour</a>" in pagina

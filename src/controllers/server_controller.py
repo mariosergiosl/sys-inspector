@@ -2130,7 +2130,7 @@ def _linha_da_fonte(chave, e, agora, mostrar_caminho=False):
             % (_esc(chave), _esc("nao informado" if itens is None else itens),
                _esc(e.get("conteudo_de") or "nao informado"),
                _fmt_datahora(obtido) if obtido else "nao informada",
-               (" <span style='color:#a0a0a0;font-size:11px'>(%d dia(s))</span>" % dias)
+               (" <span style='color:#a0a0a0;font-size:11px'>%s</span>" % (t("(%d dia(s))") % dias))
                if dias is not None else "",
                _esc((e.get("sha256") or "")[:16]), _esc(e.get("origem") or "nao informada"),
                # [UX-030] Where the base is kept on the server.
@@ -4683,7 +4683,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  + self._seletor_hosts("/timeline", nomes, agente, ano, mes)
                  + "<p style='color:#a0a0a0;font-size:12px'>Clique num dia para a "
                    "lista de eventos daquele dia. A lista por janela recente "
-                   "continua em <a href='%s'>ultima hora</a>.</p>"
+                   "continua em <a href='%s' style='color:#4ec9b0'>ultima hora</a>.</p>"
                  % _url(min=60))
         corpo += calendario.render_mes_achados(
             ano, mes, dias,

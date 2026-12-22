@@ -182,6 +182,7 @@ def _casar_molde(molde, texto):
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
 # sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
+    "(%d dia(s))",
     "Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.",
     "%s de %d",
     " e ",
@@ -263,8 +264,12 @@ def _valor_no_idioma(valor, idioma, fundo):
         for parte in valor.split("; "):
             juntando.append(parte)
             item = "; ".join(juntando)
-            # Inside a list a whole catalogue sentence is product text, not host data.
-            novo = t(item, idioma) if item in INGLES else _pelo_molde(item, idioma, fundo + 1)
+            # Inside a list a whole catalogue sentence is product text; a single word
+            # ("Senha; Usuario") is still host data (AUD-255).
+            if item in INGLES and " " in item.strip():
+                novo = t(item, idioma)
+            else:
+                novo = _pelo_molde(item, idioma, fundo + 1)
             if novo is not None:
                 trocadas.append(novo)
                 juntando = []
@@ -4739,6 +4744,24 @@ INGLES = {
         'since the last checked point',
     '%d registro(s) conferidos':
         '%d record(s) checked',
+    'Obtida em':
+        'Obtained on',
+    'Conteudo de':
+        'Content from',
+    'Itens':
+        'Items',
+    'Atribuicao':
+        'Attribution',
+    'baixado de %s':
+        'downloaded from %s',
+    'captura de %ss concluida e entregue':
+        '%ss capture completed and delivered',
+    'Controles e resposta (CTID, NIST OLIR, D3FEND)':
+        'Controls and response (CTID, NIST OLIR, D3FEND)',
+    '(%d dia(s))':
+        '(%d day(s))',
+    'no servidor:':
+        'on the server:',
     'Controles e resposta: nao avaliados nesta captura.':
         'Controls and response: not evaluated in this capture.',
     '%d com controle ou resposta publicada':
@@ -7135,4 +7158,8 @@ PORTUGUES = {
         'Controles e resposta: n\xe3o avaliados nesta captura.',
     'controles nao avaliados nesta captura':
         'controles n\xe3o avaliados nesta captura',
+    'Atribuicao':
+        'Atribui\xe7\xe3o',
+    'Conteudo de':
+        'Conte\xfado de',
 }
