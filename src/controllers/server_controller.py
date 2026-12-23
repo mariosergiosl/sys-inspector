@@ -1113,7 +1113,10 @@ def captura_no_instante(historico, instante):
     melhor = None
     for c in historico or []:
         ts = real_tolerante(c.get("timestamp"))
-        if ts <= instante and (melhor is None or ts > real_tolerante(melhor.get("timestamp"))):
+        # The screens show the instant to the second; 06:58:36.4 is "06:58:36" for whoever
+        # typed it, so the whole second counts (seen on 2026-12-22: the capture of
+        # 06:58:36 lost to the one of 06:58:08).
+        if int(ts) <= instante and (melhor is None or ts > real_tolerante(melhor.get("timestamp"))):
             melhor = c
     if melhor is None and historico:
         melhor = min(historico, key=lambda c: real_tolerante(c.get("timestamp")))
@@ -1144,7 +1147,8 @@ def atalhos_de_comparacao(agent_uuid, escolhido, historico, estilo):
                   "&#8646; %s</a>" % (_esc(agent_uuid), ids[pos + 1], escolhido.get("id"), _esc(dica), estilo,
                                       _esc(t("Comparar"))))
     antes = captura_antes_do_cenario(historico, escolhido)
-    if antes:
+    # The same pair as "Comparar" says nothing new (the previous one is already not a scenario one).
+    if antes and not (0 <= pos < len(ids) - 1 and antes.get("id") == ids[pos + 1]):
         saida += ("<a class='atalho-antes-do-cenario' href='/diff/%s?a=%s&amp;b=%s' title='%s' "
                   "style='%s;margin-left:6px'>&#8646; %s</a>"
                   % (_esc(agent_uuid), antes.get("id"), escolhido.get("id"),
@@ -1156,9 +1160,12 @@ def atalhos_de_comparacao(agent_uuid, escolhido, historico, estilo):
     return saida
 
 
-def calendario_e_eventos_da_hora(agent_uuid, escolhido, estilo):
-    """[F-253] (D-070) The calendar of the host and the events of the hour of the capture."""
-    momento = datetime.datetime.fromtimestamp(real_tolerante(escolhido.get("timestamp")))
+def calendario_e_eventos_da_hora(agent_uuid, escolhido, estilo, instante=None):
+    """
+    [F-253] (D-070) The calendar of the host and the events of the hour of the capture.
+    instante: the capture instant of the agent, when known (the collection otherwise).
+    """
+    momento = datetime.datetime.fromtimestamp(instante or real_tolerante(escolhido.get("timestamp")))
     return ("<a href='/calendario?agent=%s&amp;dia=%s' title='%s' style='%s;margin-left:12px'>&#128197; %s</a>"
             "<a href='/timeline?agent=%s&amp;dia=%s&amp;hora=%d' title='%s' style='%s;margin-left:6px'>"
             "&#128337; %s</a>"
@@ -1170,12 +1177,14 @@ def calendario_e_eventos_da_hora(agent_uuid, escolhido, estilo):
                _esc(t("Eventos desta hora"))))
 
 
-def trilha_da_captura(agent_uuid, nome, escolhido):
+def trilha_da_captura(agent_uuid, nome, escolhido, instante=None):
     """
     [F-253] (D-070) Breadcrumb host > day > hour > capture, each a link, and the
     "Ir para data e hora" field, which opens the capture at or before the instant.
+    instante: the capture instant of the agent, the same the report bar shows; without
+    it, the collection instant (seen on 2026-12-22: 06:18:34 here, 06:18:26 in the bar).
     """
-    momento = datetime.datetime.fromtimestamp(real_tolerante(escolhido.get("timestamp")))
+    momento = datetime.datetime.fromtimestamp(instante or real_tolerante(escolhido.get("timestamp")))
     dia = momento.strftime("%Y-%m-%d")
     passos = [
         "<a href='/calendario?agent=%s'>%s</a>" % (_esc(agent_uuid), _esc(nome)),
@@ -4182,7 +4191,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     # 2026-10-10).
                     # [F-253] (D-070) One calendar for the host, with the two tabs,
                     # and the events of the hour of this capture.
-                    + calendario_e_eventos_da_hora(agent_uuid, escolhido, _ESTILO_BOTAO_BARRA)
+                    + calendario_e_eventos_da_hora(agent_uuid, escolhido, _ESTILO_BOTAO_BARRA, referencia)
                     + controle_de_detalhe(agent_uuid, escolhido.get("id"),
                                           detalhe_todos)
                     + ("<a href=\"/executivo/%s?capture=%d\" title=\"%s\" "
@@ -4252,7 +4261,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # (bar, scenario band) goes through the catalogue here.
                 # [F-253] (D-070) Where one is: host, day, hour and capture, each a
                 # link, and the field to go to another date and time.
-                back += trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido)
+                back += trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido, referencia)
                 back = (menu_unico("") + aviso_da_acao(self.path) + traduzir_html(back)
                         + js_acoes_post() + JS_AJUDA)
                 if not detalhe_todos:
@@ -4891,7 +4900,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 link_eventos=lambda u, i: "/timeline?%s" % urlparse.urlencode(
                     {"agent": u, "capture": i}),
                 link_diff=lambda u, a, b: "/diff/%s?a=%s&amp;b=%s" % (u, a, b))
-        titulo = ("Calendario: %s" % nomes.get(agente, agente)
+        # The host name goes after translating, so the catalogue sees the fixed text.
+        titulo = (t("Calendario: %s") % nomes.get(agente, agente)
                   if agente else "Calendario: todos os hosts")
         html_pag = self._pagina(_esc(titulo), corpo)
         self.send_response(200)
@@ -5277,7 +5287,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # [F-253] (D-070) The full menu and the breadcrumb also on the executive page,
         # so it is not a dead end: from it one reaches the host, the day and the hour.
         pagina = no_inicio_do_corpo(pagina, menu_unico("") + trilha_da_captura(
-            agent_uuid, _nome_do_host(controller, agent_uuid), escolhido))
+            agent_uuid, _nome_do_host(controller, agent_uuid), escolhido,
+            controller.db.get_captured_at(escolhido.get("id"))))
         dados = traduzir_html(pagina).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

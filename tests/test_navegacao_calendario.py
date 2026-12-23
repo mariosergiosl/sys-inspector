@@ -69,7 +69,6 @@ def test_atalhos_de_comparacao_com_texto():
     hist = _historico()
     html = sc.atalhos_de_comparacao("u1", hist[0], hist, "x")
     assert "/diff/u1?a=20&amp;b=30" in html and ">&#8646; Comparar</a>" in html
-    assert "atalho-antes-do-cenario" in html
     # The oldest has no previous one: no "Comparar", the list link stays.
     html = sc.atalhos_de_comparacao("u1", hist[2], hist, "x")
     assert "atalho-comparar" not in html and "/history/u1" in html
@@ -114,7 +113,7 @@ def test_trilha_host_dia_hora_captura_e_ir_para_data():
 
 def test_relatorio_e_executivo_usam_a_trilha():
     fonte = _fonte()
-    assert "trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido)" in fonte
+    assert "trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido, referencia)" in fonte
     execu = fonte.split("    def _serve_executivo(")[1].split("\n    def ")[0]
     assert "menu_unico(" in execu and "trilha_da_captura(" in execu
     assert 'instante_do_formulario((args.get("quando")' in fonte
@@ -207,3 +206,32 @@ def test_comparacao_por_data_e_hora_resolve_as_capturas(servidor, tmp_path):  # 
     # Each date became the capture at or before it; the test bundle does not decrypt.
     assert pedidas == [ids[0], ids[1]]
     assert r.status == 404
+
+
+# --- Defects seen on 2026-12-22 checking the screens against the .161 database ---
+
+def test_instante_digitado_vale_o_segundo_inteiro():
+    """The list shows 06:58:36 for a capture stored at 06:58:36.4; typing that time must open it."""
+    hist = [{"id": 2, "timestamp": _ts("2026-12-12 06:58:36") + 0.4, "capture_type": "full"},
+            {"id": 1, "timestamp": _ts("2026-12-12 06:58:08") + 0.2, "capture_type": "full"}]
+    assert sc.captura_no_instante(hist, _ts("2026-12-12 06:58:36"))["id"] == 2
+    assert sc.captura_no_instante(hist, _ts("2026-12-12 06:58:35"))["id"] == 1
+
+
+def test_antes_do_cenario_some_quando_repete_o_comparar():
+    hist = [{"id": 30, "timestamp": _ts("2026-12-22 15:00:00"), "capture_type": "chaos"},
+            {"id": 20, "timestamp": _ts("2026-12-22 14:30:00"), "capture_type": "full"}]
+    html = sc.atalhos_de_comparacao("u1", hist[0], hist, "x")
+    assert "atalho-comparar" in html and "atalho-antes-do-cenario" not in html
+    # With a scenario capture in between, the two buttons lead to different pairs.
+    hist.insert(1, {"id": 25, "timestamp": _ts("2026-12-22 14:45:00"), "capture_type": "chaos"})
+    html = sc.atalhos_de_comparacao("u1", hist[0], hist, "x")
+    assert "a=25&amp;b=30" in html and "a=20&amp;b=30" in html
+
+
+def test_trilha_usa_o_instante_da_captura_quando_existe():
+    cap = {"id": 42, "timestamp": _ts("2026-12-12 06:18:34")}
+    html = sc.trilha_da_captura("u1", "srv01", cap, _ts("2026-12-12 06:18:26"))
+    assert "#42 06:18:26" in html and "06:18:34" not in html
+    html = sc.calendario_e_eventos_da_hora("u1", cap, "x", _ts("2026-12-12 05:59:58"))
+    assert "hora=5" in html

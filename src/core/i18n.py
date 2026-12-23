@@ -5302,6 +5302,8 @@ INGLES = {
         'Calendar: all hosts',
     'Nenhuma captura deste agente nesse dia.':
         'No captures from this agent on that day.',
+    'Calendario: %s':
+        'Calendar: %s',
 }
 
 
@@ -7496,4 +7498,6 @@ PORTUGUES = {
         'Sys-Inspector v%d.%d.%d | Calend\xe1rio: todos os hosts',
     'Calendario: todos os hosts':
         'Calend\xe1rio: todos os hosts',
+    'Calendario: %s':
+        'Calend\xe1rio: %s',
 }
