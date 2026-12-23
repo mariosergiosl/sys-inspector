@@ -5252,6 +5252,56 @@ INGLES = {
         'Slice analyzed: %s, %d event(s).',
     'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.':
         'Showing only the %d most recent events %s, from %s on; there are more before. Choose an hour and a 10-minute band in the strip above, or narrow by event type.',
+    'Manager':
+        'Manager',
+    'Calendario':
+        'Calendar',
+    'Eventos (linha do tempo)':
+        'Events (timeline)',
+    'Comparar esta captura com a imediatamente anterior':
+        'Compare this capture with the one right before it',
+    'Comparar com a ultima captura antes do cenario de teste':
+        'Compare with the last capture before the test scenario',
+    'Antes do cenario':
+        'Before the scenario',
+    'Todas as capturas deste agente e a comparacao entre quaisquer duas':
+        'All captures of this agent and the comparison between any two',
+    'Calendario deste host: capturas e eventos, nas duas abas':
+        'Calendar of this host: captures and events, in the two tabs',
+    'Calendario deste host':
+        'Calendar of this host',
+    'Eventos da hora desta captura, na linha do tempo':
+        'Events of the hour of this capture, in the timeline',
+    'Eventos desta hora':
+        'Events of this hour',
+    'Onde voce esta':
+        'Where you are',
+    'Ir para data e hora':
+        'Go to date and time',
+    'abrir a captura mais proxima':
+        'open the closest capture',
+    'ou por data e hora:':
+        'or by date and time:',
+    'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calendario ou compare por data e hora no quadro abaixo.':
+        'Showing the %d most recent captures of %d kept. For the older ones, choose the day in the calendar or compare by date and time in the box below.',
+    ' comparar com a anterior':
+        ' compare with the previous one',
+    'comparar com a anterior':
+        'compare with the previous one',
+    'comparar com antes do cenario':
+        'compare with before the scenario',
+    'Captura mais grave do dia:':
+        'Most severe capture of the day:',
+    'Cenario de teste neste dia:':
+        'Test scenario on this day:',
+    'relatorio do cenario':
+        'scenario report',
+    'Sys-Inspector v%d.%d.%d | Calendario: todos os hosts':
+        'Sys-Inspector v%d.%d.%d | Calendar: all hosts',
+    'Calendario: todos os hosts':
+        'Calendar: all hosts',
+    'Nenhuma captura deste agente nesse dia.':
+        'No captures from this agent on that day.',
 }
 
 
@@ -7414,4 +7464,36 @@ PORTUGUES = {
         'no dia %s, das %02d:%02d \xe0s %02d:%02d',
     'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.':
         'Exibindo s\xf3 os %d eventos mais recentes %s, a partir de %s; h\xe1 mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.',
+    'Calendario':
+        'Calend\xe1rio',
+    'Comparar com a ultima captura antes do cenario de teste':
+        'Comparar com a \xfaltima captura antes do cen\xe1rio de teste',
+    'Antes do cenario':
+        'Antes do cen\xe1rio',
+    'Todas as capturas deste agente e a comparacao entre quaisquer duas':
+        'Todas as capturas deste agente e a compara\xe7\xe3o entre quaisquer duas',
+    'Calendario deste host: capturas e eventos, nas duas abas':
+        'Calend\xe1rio deste host: capturas e eventos, nas duas abas',
+    'Calendario deste host':
+        'Calend\xe1rio deste host',
+    'Onde voce esta':
+        'Onde voc\xea est\xe1',
+    'abrir a captura mais proxima':
+        'abrir a captura mais pr\xf3xima',
+    'ate':
+        'at\xe9',
+    'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calendario ou compare por data e hora no quadro abaixo.':
+        'Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, escolha o dia no calend\xe1rio ou compare por data e hora no quadro abaixo.',
+    'comparar com antes do cenario':
+        'comparar com antes do cen\xe1rio',
+    'Cenario de teste neste dia:':
+        'Cen\xe1rio de teste neste dia:',
+    'relatorio do cenario':
+        'relat\xf3rio do cen\xe1rio',
+    'relatorio':
+        'relat\xf3rio',
+    'Sys-Inspector v%d.%d.%d | Calendario: todos os hosts':
+        'Sys-Inspector v%d.%d.%d | Calend\xe1rio: todos os hosts',
+    'Calendario: todos os hosts':
+        'Calend\xe1rio: todos os hosts',
 }

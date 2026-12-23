@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Navigation by calendar.** "Linha do tempo" and "Capturas / Coletas"
+  became two tabs of one menu item, "Calendario", that keep the host
+  filter; the main button is now "Manager". The host report and the
+  executive report show where one is (host, day, hour and capture, each
+  a link), a field to open the capture of any date and time, and the
+  buttons "Comparar" (with the previous capture) and "Antes do cenario"
+  (with the last capture before a test scenario). The list of a day
+  starts with its most severe capture and each test scenario, with the
+  link to its report and the comparison with the capture before it,
+  and each row compares with the previous capture of its host.
 - **Path of touch and truncate by descriptor.** futimens (used by
   touch) and ftruncate act through a descriptor, and the event said
   only "descritor N". Both probes now read the path from it, up to 8
@@ -75,6 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Comparison limited to the 100 most recent captures.** Older
+  captures could only be compared by typing the address. The comparison
+  now also takes two dates and times, and the captures list of a host
+  takes a day and lists all of that day.
 - **Timeline cut at the most recent events.** With an hour chosen, the
   list kept only the 1,500 most recent events, so the start of a busy
   hour (12,802 events in one lab hour) never showed. The chosen hour is

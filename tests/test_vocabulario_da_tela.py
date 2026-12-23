@@ -98,11 +98,17 @@ def test_a_tela_usa_o_vocabulario_decidido():
     assert not achados, "vocabulario antigo na tela:\n" + "\n".join(achados)
 
 
-def test_o_botao_de_navegacao_diz_hosts():
+def test_o_botao_de_navegacao_diz_manager():
+    """
+    The main button said "Hosts" since 2026-10-09 (it replaced the old word for
+    the set of machines). In 2026-12-22 the navigation design of 2.1.0 (D-070) renamed it
+    "Manager", the name of the screen it opens; the old word must not come back.
+    """
     with io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"),
                  encoding="utf-8") as fh:
         fonte = fh.read()
-    assert '("&#127968;", "/", "Hosts")' in fonte
+    assert '("&#127968;", "/", "Manager")' in fonte
+    assert '("&#127968;", "/", "Frota")' not in fonte
 
 
 def test_o_log_do_servidor_tambem_deixou_frota():

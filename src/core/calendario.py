@@ -701,8 +701,47 @@ def render_horas(do_dia, link_hora, hora_sel=None):
     return saida
 
 
+def _peso(c):
+    """Order of severity of a capture: critical first, then high, medium, low."""
+    return tuple(c["sev"][sv] for sv in SEVERIDADES)
+
+
+def destaques_do_dia(do_dia, selo, link_captura, link_diff=None):
+    """
+    [F-253] (D-070) The most severe capture of the day, at the top, and each test
+    scenario of the day, with its report and the comparison with the capture
+    before it. do_dia: the captures of the day, in capture order.
+    """
+    if not do_dia:
+        return ""
+    pior = max(do_dia, key=_peso)
+    partes = []
+    if any(_peso(pior)):
+        partes.append("<div class='cal-mais-grave'><b>Captura mais grave do dia:</b> %s, %s %s %s "
+                      "<a class='cal-btn' href='%s'>relatorio</a></div>"
+                      % (html.escape(str(pior["host"])), _fmt_hora(pior["captured_at"]), _faixa(pior["sev"]),
+                         selo(pior["capture_type"]), link_captura(pior["agent_uuid"], pior["id"])))
+    for c in do_dia:
+        if c["capture_type"] != "chaos":
+            continue
+        antes = [x for x in do_dia if x["agent_uuid"] == c["agent_uuid"] and x["capture_type"] != "chaos"
+                 and x["captured_at"] < c["captured_at"]]
+        comparar = ""
+        if antes and link_diff:
+            comparar = ("<a class='cal-btn' href='%s'>comparar com antes do cenario</a>"
+                        % link_diff(c["agent_uuid"], antes[-1]["id"], c["id"]))
+        partes.append("<div class='cal-cenario-do-dia'><b>Cenario de teste neste dia:</b> %s, %s %s "
+                      "<a class='cal-btn' href='%s'>relatorio do cenario</a>%s</div>"
+                      % (html.escape(str(c["host"])), _fmt_hora(c["captured_at"]), _faixa(c["sev"]),
+                         link_captura(c["agent_uuid"], c["id"]), comparar))
+    if not partes:
+        return ""
+    return ("<div class='cal-destaques' style='background:#1e1e1e;border-left:3px solid #ff9f43;"
+            "padding:8px 14px;margin:8px 0;font-size:12px'>%s</div>" % "".join(partes))
+
+
 def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
-                        link_hora=None, link_eventos=None):
+                        link_hora=None, link_eventos=None, link_diff=None):
     """
     Captures of a day, grouped by host, with the hour bar at the top.
 
@@ -712,11 +751,20 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
     PARAMETER link_hora: function(hour or None) -> URL; without it, there is no bar.
     PARAMETER link_eventos: function(agent_uuid, id) -> URL of the event list
               of that capture in the Timeline.
+    PARAMETER link_diff: function(agent_uuid, id_a, id_b) -> URL of the comparison;
+              with it, each row gets "comparar com a anterior" (F-495).
     """
     do_dia = [i for i in itens if _dia(i["captured_at"]) == dia]
     if not do_dia:
         return "<p style='color:#888'>Nenhuma captura em %s.</p>" % dia
+    do_dia.sort(key=lambda i: i["captured_at"])
+    anterior_de = {}
+    ultima_do_host = {}
+    for it in do_dia:
+        anterior_de[it["id"]] = ultima_do_host.get(it["agent_uuid"])
+        ultima_do_host[it["agent_uuid"]] = it["id"]
     faixa_horas = render_horas(do_dia, link_hora, hora) if link_hora else ""
+    faixa_horas += destaques_do_dia(do_dia, selo, link_captura, link_diff)
     if hora is not None:
         do_dia = [i for i in do_dia if _hora(i["captured_at"]) == hora]
     por_host = defaultdict(list)
@@ -741,7 +789,7 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
         for grupo in grupos:
             if len(grupo) == 1:
                 saida += _linha_captura(grupo[0], selo, link_captura,
-                                        link_eventos)
+                                        link_eventos, link_diff, anterior_de.get(grupo[0]["id"]))
                 continue
             primeira, ultima = grupo[0], grupo[-1]
             atrasos = [c["atraso"] for c in grupo if c["atraso"] is not None]
@@ -765,7 +813,8 @@ def render_lista_do_dia(dia, itens, selo, link_captura, hora=None,
                          link_captura(primeira["agent_uuid"], primeira["id"]),
                          link_captura(ultima["agent_uuid"], ultima["id"])))
             internas = "".join(_linha_captura(c, selo, link_captura,
-                                              link_eventos) for c in grupo)
+                                              link_eventos, link_diff, anterior_de.get(c["id"]))
+                               for c in grupo)
             saida += ("<tr><td colspan='7' style='padding:0 10px 6px'>"
                       "<details><summary style='cursor:pointer;color:#888;"
                       "font-size:11px'>ver as %d capturas</summary>"
@@ -837,8 +886,8 @@ def _marcas_captura(c):
     return marcas
 
 
-def _linha_captura(c, selo, link_captura, link_eventos):
-    """One row of the list: one capture."""
+def _linha_captura(c, selo, link_captura, link_eventos, link_diff=None, anterior=None):
+    """One row of the list: one capture; with link_diff, the comparison with the previous one."""
     capt = _fmt_hora(c["captured_at"])
     if c["captura_estimada"]:
         capt = ("<span title='Captura sem data na custodia: usada a "
@@ -846,14 +895,17 @@ def _linha_captura(c, selo, link_captura, link_eventos):
     return ("<tr class='item'><td>%s</td><td>%s</td><td>%s</td>"
             "<td>%s</td><td style='width:220px'>%s</td><td>%s</td>"
             "<td style='white-space:nowrap'><a class='cal-btn' href='%s'>"
-            "relatorio</a>%s</td></tr>"
+            "relatorio</a>%s%s</td></tr>"
             % (capt, _fmt_hora(c["collected_at"]),
                fmt_atraso(c["atraso"]), selo(c["capture_type"]),
                _faixa(c["sev"]), _marcas_captura(c) or "nenhuma",
                link_captura(c["agent_uuid"], c["id"]),
                ("<a class='cal-btn' href='%s'>eventos</a>"
                 % link_eventos(c["agent_uuid"], c["id"]))
-               if link_eventos else ""))
+               if link_eventos else "",
+               ("<a class='cal-btn atalho-comparar' href='%s'>comparar com a anterior</a>"
+                % link_diff(c["agent_uuid"], anterior, c["id"]))
+               if link_diff and anterior else ""))
 
 
 # [F-266] How many occurrences of a repeated event the row opens in full.

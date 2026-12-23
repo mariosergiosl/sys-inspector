@@ -138,13 +138,14 @@ def test_pagina_de_erro_e_menu_em_ingles_pelo_cookie(servidor):
     r, corpo = _get(servidor, "/nao-existe", {"Cookie": "si_lang=en"})
     assert r.status == 404
     assert "Page not found." in corpo and "Error 404" in corpo
-    assert "Timeline" in corpo and "Linha do tempo" not in corpo
+    # [F-253] (D-070) The menu item is the calendar; the timeline is one of its tabs.
+    assert "Calendar" in corpo and "Calendario" not in corpo
     assert "data-lang='en' style='font-weight:bold" in corpo
 
 
 def test_padrao_continua_em_portugues(servidor):
     _r, corpo = _get(servidor, "/nao-existe")
-    assert "P\u00e1gina n\u00e3o encontrada." in corpo and "Linha do tempo" in corpo
+    assert "P\u00e1gina n\u00e3o encontrada." in corpo and "Calend\u00e1rio" in corpo
 
 
 def test_menu_tem_o_seletor_pt_en():

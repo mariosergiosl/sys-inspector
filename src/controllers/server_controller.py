@@ -426,9 +426,10 @@ _CSS_IDENTIDADE = _PALETA + (
     ".attck:hover{border-color:var(--yel);background:#222}")
 
 # Navigation bar between the server screens, a single definition for all.
-_NAVEGACAO = (("&#127968;", "/", "Hosts"),
-              ("&#128337;", "/timeline", "Linha do tempo"),
-              ("&#128197;", "/calendario", "Capturas / Coletas"),
+# [F-253] (D-070) "Manager" is the main button; the captures calendar and the
+# timeline are two tabs of one item, "Calendario" (abas_capturas_e_eventos).
+_NAVEGACAO = (("&#127968;", "/", "Manager"),
+              ("&#128197;", "/calendario", "Calendario"),
               ("&#128203;", "/queue", "Fila"),
               ("&#128220;", "/log", "Registro de comandos"),
               ("&#9760;", "/cenarios", "Cenarios"),
@@ -1031,12 +1032,17 @@ def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
             "<b style='color:#ccc'>Comparar capturas:</b>"
             "<label>de <select name='a'>%s</select></label>"
             "<label>ate <select name='b'>%s</select></label>"
+            # [F-495] Or by date and time, for any capture kept.
+            "<span style='color:#949494'>%s</span>"
+            "<label>%s <input type='datetime-local' name='a_quando' step='1'></label>"
+            "<label>%s <input type='datetime-local' name='b_quando' step='1'></label>"
             # [AUD-129] Same design as a.btn: the button inherited black text.
             "<button type='submit' class='btn' style='cursor:pointer;"
             "background:transparent;color:#4ec9b0;border:1px solid #4ec9b0;"
             "border-radius:4px;padding:5px 14px;font-size:12px'>&#8646; comparar"
             "</button></form>"
-            % (_esc(agent_uuid), _opcoes(id_a), _opcoes(id_b)))
+            % (_esc(agent_uuid), _opcoes(id_a), _opcoes(id_b), _esc(t("ou por data e hora:")),
+               _esc(t("de")), _esc(t("ate"))))
 
 
 def controle_de_detalhe(agent_uuid, captura_id, todos):
@@ -1056,6 +1062,8 @@ def controle_de_detalhe(agent_uuid, captura_id, todos):
 def _barra_navegacao(atual=""):
     """Links between the server screens, with the current one marked."""
     saida = ""
+    # [F-253] The timeline is a tab of the calendar: the menu marks Calendario.
+    atual = "/calendario" if atual == "/timeline" else atual
     for icone, destino, rotulo in _NAVEGACAO:
         # /capabilities is the route; the label is what gets translated.
         destino = "/capabilities" if destino == "/capacidades" else destino
@@ -1064,6 +1072,139 @@ def _barra_navegacao(atual=""):
                   % (marca, destino, icone, t(rotulo)))
     # [F-062] Language switch on every screen that has the menu.
     return saida + seletor_de_idioma()
+
+
+def instante_do_formulario(texto):
+    """[F-253] 'AAAA-MM-DDTHH:MM[:SS]' of a datetime-local field, in local time, or None."""
+    texto = (texto or "").strip().replace(" ", "T")
+    for formato in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+        try:
+            return time.mktime(datetime.datetime.strptime(texto, formato).timetuple())
+        except ValueError:
+            continue
+    return None
+
+
+def no_inicio_do_corpo(pagina, trecho):
+    """Inserts the snippet right after the opening <body> tag (at the start when there is none)."""
+    i = (pagina or "").find("<body")
+    if i < 0:
+        return trecho + (pagina or "")
+    fim = pagina.find(">", i) + 1
+    return pagina[:fim] + trecho + pagina[fim:]
+
+
+def _nome_do_host(controller, agent_uuid):
+    """Hostname of the agent for the breadcrumb, or the start of the uuid."""
+    try:
+        for a in controller.db.get_agents() or []:
+            if a.get("uuid") == agent_uuid:
+                return a.get("hostname") or agent_uuid[:8]
+    except Exception:
+        pass
+    return agent_uuid[:8]
+
+
+def captura_no_instante(historico, instante):
+    """
+    [F-253] [F-495] The capture at or before the instant (the state the host was in
+    then); before the first capture, the first one. historico: most recent first.
+    """
+    melhor = None
+    for c in historico or []:
+        ts = real_tolerante(c.get("timestamp"))
+        if ts <= instante and (melhor is None or ts > real_tolerante(melhor.get("timestamp"))):
+            melhor = c
+    if melhor is None and historico:
+        melhor = min(historico, key=lambda c: real_tolerante(c.get("timestamp")))
+    return melhor
+
+
+def captura_antes_do_cenario(historico, escolhido):
+    """[F-495] For a scenario capture, the last capture before it that is not a scenario one."""
+    if not escolhido or escolhido.get("capture_type") != "chaos":
+        return None
+    ts = real_tolerante(escolhido.get("timestamp"))
+    antes = [c for c in historico or [] if real_tolerante(c.get("timestamp")) < ts
+             and c.get("capture_type") != "chaos"]
+    return max(antes, key=lambda c: real_tolerante(c.get("timestamp"))) if antes else None
+
+
+def atalhos_de_comparacao(agent_uuid, escolhido, historico, estilo):
+    """[F-495] (D-070) "Comparar com a anterior" and "Antes do cenario", with text."""
+    ids = [c.get("id") for c in historico or []]
+    try:
+        pos = ids.index(escolhido.get("id"))
+    except ValueError:
+        pos = -1
+    saida = ""
+    if 0 <= pos < len(ids) - 1:
+        dica = t("Comparar esta captura com a imediatamente anterior")
+        saida += ("<a class='atalho-comparar' href='/diff/%s?a=%s&amp;b=%s' title='%s' style='%s;margin-left:12px'>"
+                  "&#8646; %s</a>" % (_esc(agent_uuid), ids[pos + 1], escolhido.get("id"), _esc(dica), estilo,
+                                      _esc(t("Comparar"))))
+    antes = captura_antes_do_cenario(historico, escolhido)
+    if antes:
+        saida += ("<a class='atalho-antes-do-cenario' href='/diff/%s?a=%s&amp;b=%s' title='%s' "
+                  "style='%s;margin-left:6px'>&#8646; %s</a>"
+                  % (_esc(agent_uuid), antes.get("id"), escolhido.get("id"),
+                     _esc(t("Comparar com a ultima captura antes do cenario de teste")), estilo,
+                     _esc(t("Antes do cenario"))))
+    saida += ("<a href='/history/%s' title='%s' style='%s;margin-left:6px'>%s</a>"
+              % (_esc(agent_uuid), _esc(t("Todas as capturas deste agente e a comparacao entre quaisquer duas")),
+                 estilo, _esc(t("capturas"))))
+    return saida
+
+
+def calendario_e_eventos_da_hora(agent_uuid, escolhido, estilo):
+    """[F-253] (D-070) The calendar of the host and the events of the hour of the capture."""
+    momento = datetime.datetime.fromtimestamp(real_tolerante(escolhido.get("timestamp")))
+    return ("<a href='/calendario?agent=%s&amp;dia=%s' title='%s' style='%s;margin-left:12px'>&#128197; %s</a>"
+            "<a href='/timeline?agent=%s&amp;dia=%s&amp;hora=%d' title='%s' style='%s;margin-left:6px'>"
+            "&#128337; %s</a>"
+            % (_esc(agent_uuid), momento.strftime("%Y-%m-%d"),
+               _esc(t("Calendario deste host: capturas e eventos, nas duas abas")), estilo,
+               _esc(t("Calendario deste host")),
+               _esc(agent_uuid), momento.strftime("%Y-%m-%d"), momento.hour,
+               _esc(t("Eventos da hora desta captura, na linha do tempo")), estilo,
+               _esc(t("Eventos desta hora"))))
+
+
+def trilha_da_captura(agent_uuid, nome, escolhido):
+    """
+    [F-253] (D-070) Breadcrumb host > day > hour > capture, each a link, and the
+    "Ir para data e hora" field, which opens the capture at or before the instant.
+    """
+    momento = datetime.datetime.fromtimestamp(real_tolerante(escolhido.get("timestamp")))
+    dia = momento.strftime("%Y-%m-%d")
+    passos = [
+        "<a href='/calendario?agent=%s'>%s</a>" % (_esc(agent_uuid), _esc(nome)),
+        "<a href='/calendario?agent=%s&amp;dia=%s'>%s</a>" % (_esc(agent_uuid), dia, momento.strftime("%d/%m/%Y")),
+        "<a href='/timeline?agent=%s&amp;dia=%s&amp;hora=%d'>%02dh</a>" % (
+            _esc(agent_uuid), dia, momento.hour, momento.hour),
+        "<b>%s #%s %s</b>" % (_esc(t("captura")), _esc(escolhido.get("id")), momento.strftime("%H:%M:%S")),
+    ]
+    return ("<nav class='trilha' aria-label='%s' style='background:#161616;border-bottom:1px solid #2a2a2a;"
+            "padding:4px 14px;font:11px sans-serif;color:#949494;display:flex;flex-wrap:wrap;gap:8px;"
+            "align-items:center'>%s<form method='get' action='/agent/%s' style='margin-left:auto;display:flex;"
+            "gap:6px;align-items:center'><label>%s <input type='datetime-local' name='quando' step='1' "
+            "value='%s'></label><button type='submit' class='btn'>%s</button></form></nav>"
+            % (_esc(t("Onde voce esta")), " &rsaquo; ".join(passos), _esc(agent_uuid), _esc(t("Ir para data e hora")),
+               momento.strftime("%Y-%m-%dT%H:%M:%S"), _esc(t("abrir a captura mais proxima"))))
+
+
+def abas_capturas_e_eventos(aba, agente=None):
+    """
+    [F-253] (D-070) The two tabs of the calendar: captures and events. Each keeps
+    the host filter, so changing tab does not leave the host.
+    """
+    sufixo = ("?agent=%s" % _esc(agente)) if agente else ""
+    abas = (("capturas", "/calendario", "Capturas"), ("eventos", "/timeline", "Eventos (linha do tempo)"))
+    return ("<div class='abas-calendario' style='display:flex;gap:6px;margin:6px 0 10px'>%s</div>"
+            % "".join("<a class='btn%s' href='%s%s'%s>%s</a>" % (
+                " ativo" if chave == aba else "", destino, sufixo,
+                " aria-current='page'" if chave == aba else "", _esc(t(rotulo)))
+                for chave, destino, rotulo in abas))
 
 
 def _cabecalho_identidade(direita="", nome_tela=""):
@@ -3915,6 +4056,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # last one made the pivot fall into "not in this capture" almost always.
             # Opening the source capture, the process is there.
             captura_pedida = (args.get("capture") or [None])[0]
+            # [F-253] "Ir para data e hora": the capture at or before the instant.
+            quando = instante_do_formulario((args.get("quando") or [""])[0])
+            if quando is not None and not captura_pedida:
+                proxima = captura_no_instante(
+                    controller.db.get_history(0, time.time(), agent_filter=agent_uuid), quando)
+                captura_pedida = str(proxima["id"]) if proxima else None
             # Single source with the download route (C-149): the piece attached
             # to the case has to be the same piece the examiner read on the screen.
             # [F-236] On the screen, by default, only the detail of the processes with a
@@ -4024,26 +4171,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "margin-left:12px; opacity:0.75; "
                        "text-decoration:none; font-size:17px\">&#128190;</a>"
                        % (agent_uuid, escolhido.get("id")))
-                    + ("<a href=\"/history/%s\" title=\"Capturas anteriores "
-                       "deste agente e comparacao entre duas\" "
-                       "style=\"color:#4ec9b0; padding:4px 6px; "
-                       "margin-left:12px; opacity:0.75; "
-                       "text-decoration:none; font-size:17px\">&#128337;</a>"
-                       % agent_uuid)
+                    # [F-495] (D-070) "Comparar" with text, instead of the clock
+                    # icon equal to the Timeline one; the captures list keeps its link.
+                    + atalhos_de_comparacao(agent_uuid, escolhido, historico, _ESTILO_BOTAO_BARRA)
                     # [F-258/F-259] The two calendars inside the host, already
                     # filtered by it: the same buttons as the general bar.
                     # The style goes in the link itself: the navlink class of the
                     # Manager does not exist on the report page, and the buttons
                     # showed as underlined links (seen on
                     # 2026-10-10).
-                    + ("<a href=\"/timeline?agent=%s\" "
-                       "title=\"Calendario de achados deste host\" "
-                       "style=\"%s;margin-left:12px\">&#128337; Linha do tempo"
-                       "</a><a href=\"/calendario?agent=%s\" "
-                       "title=\"Calendario de capturas e coletas deste host\" "
-                       "style=\"%s;margin-left:6px\">&#128197; Capturas / "
-                       "Coletas</a>" % (agent_uuid, _ESTILO_BOTAO_BARRA,
-                                        agent_uuid, _ESTILO_BOTAO_BARRA))
+                    # [F-253] (D-070) One calendar for the host, with the two tabs,
+                    # and the events of the hour of this capture.
+                    + calendario_e_eventos_da_hora(agent_uuid, escolhido, _ESTILO_BOTAO_BARRA)
                     + controle_de_detalhe(agent_uuid, escolhido.get("id"),
                                           detalhe_todos)
                     + ("<a href=\"/executivo/%s?capture=%d\" title=\"%s\" "
@@ -4111,6 +4250,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # file (C-149) carries neither of the two.
                 # [AUD-215] The report already came out translated; what is injected after it
                 # (bar, scenario band) goes through the catalogue here.
+                # [F-253] (D-070) Where one is: host, day, hour and capture, each a
+                # link, and the field to go to another date and time.
+                back += trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido)
                 back = (menu_unico("") + aviso_da_acao(self.path) + traduzir_html(back)
                         + js_acoes_post() + JS_AJUDA)
                 if not detalhe_todos:
@@ -4730,7 +4872,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                    "</div>" % (_url(dia=hoje.isoformat(), mes="%04d-%02d" % (hoje.year,
                                                                              hoje.month)),
                                _url(mes="%04d-%02d" % (hoje.year, hoje.month))))
-        corpo = ("<style>%s</style>" % calendario.CSS
+        corpo = ("<style>%s</style>" % calendario.CSS + abas_capturas_e_eventos("capturas", agente)
                  + self._seletor_hosts("/calendario", nomes, agente, ano, mes)
                  + atalhos + calendario.resumo_das_siglas())
         mes_html = calendario.render_mes(
@@ -4747,9 +4889,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 hora=hora,
                 link_hora=lambda h: _url(dia=dia_sel.isoformat(), hora=h),
                 link_eventos=lambda u, i: "/timeline?%s" % urlparse.urlencode(
-                    {"agent": u, "capture": i}))
-        titulo = ("Capturas / Coletas: %s" % nomes.get(agente, agente)
-                  if agente else "Capturas / Coletas: todos os hosts")
+                    {"agent": u, "capture": i}),
+                link_diff=lambda u, a, b: "/diff/%s?a=%s&amp;b=%s" % (u, a, b))
+        titulo = ("Calendario: %s" % nomes.get(agente, agente)
+                  if agente else "Calendario: todos os hosts")
         html_pag = self._pagina(_esc(titulo), corpo)
         self.send_response(200)
         self.send_header("Content-type", "text/html; charset=utf-8")
@@ -4782,7 +4925,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             return "/timeline" + ("?" + urlparse.urlencode(base)
                                   if base else "")
 
-        corpo = ("<style>%s</style>" % calendario.CSS
+        corpo = ("<style>%s</style>" % calendario.CSS + abas_capturas_e_eventos("eventos", agente)
                  + self._seletor_hosts("/timeline", nomes, agente, ano, mes)
                  + "<p style='color:#a0a0a0;font-size:12px'>Clique num dia para a "
                    "lista de eventos daquele dia. A lista por janela recente "
@@ -4808,8 +4951,28 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         todas = controller.db.get_history(0, time.time(),
                                           agent_filter=agent_uuid)
         capturas = todas[:100]
+        anterior_da_ultima = None
+        # [F-495] ?dia=AAAA-MM-DD lists every capture of that day, beyond the 100 most recent.
+        _, _, consulta_h = self.path.partition("?")
+        dia_h = (urlparse.parse_qs(consulta_h or "").get("dia") or [""])[0]
+        m_dia = self._RE_DIA.match(dia_h)
+        if m_dia:
+            try:
+                ini = time.mktime(datetime.date(int(m_dia.group(1)), int(m_dia.group(2)),
+                                                int(m_dia.group(3))).timetuple())
+                do_dia = [c for c in todas if ini <= real_tolerante(c.get("timestamp")) < ini + 86400]
+                # The capture right before the first of the day (from the day before) stays
+                # as the "previous" of that row, so no row says there is none when there is.
+                ids_dia = set(c["id"] for c in do_dia)
+                antes_do_dia = [c for c in todas if real_tolerante(c.get("timestamp")) < ini
+                                and c["id"] not in ids_dia][:1]
+                anterior_da_ultima = antes_do_dia[0]["id"] if antes_do_dia else None
+                capturas = todas = do_dia
+            except ValueError:
+                pass
         if not capturas:
-            self._responde_erro(404, "Nenhuma captura deste agente ainda.")
+            self._responde_erro(404, "Nenhuma captura deste agente nesse dia." if m_dia
+                                else "Nenhuma captura deste agente ainda.")
             return
 
         linhas = ""
@@ -4827,13 +4990,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # Compares with the immediately previous capture, which is the comparison
             # requested in the vast majority of cases. The others are one
             # click away, choosing another starting row.
-            anterior = capturas[i + 1]["id"] if i + 1 < len(capturas) else None
-            # Emoji instead of the sentence: the text "comparar com a anterior" took
-            # a whole column to repeat on every row what the header already
-            # says once. The explanation stays reachable in the title.
+            anterior = capturas[i + 1]["id"] if i + 1 < len(capturas) else anterior_da_ultima
+            # Until 2026-12-22 the button was the emoji alone, to save a column; the
+            # navigation design of 2.1.0 (D-070) asked for the text on every row,
+            # because the icon alone was not found.
             botao = ("<a class='btn' title='Comparar esta captura com a "
                      "imediatamente anterior (#%s)' "
-                     "href='/diff/%s?a=%s&b=%s'>&#8646;</a>"
+                     "href='/diff/%s?a=%s&b=%s'>&#8646; comparar com a anterior</a>"
                      % (anterior, agent_uuid, anterior, c["id"])
                      ) if anterior else ("<span title='E a captura mais antiga "
                                          "guardada deste agente: nao ha anterior "
@@ -4876,10 +5039,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         limite = ""
         if len(todas) > len(capturas):
             limite = ("<p class='aviso-limite' style='color:#ffd166;font-size:12px;"
-                      "border:1px solid #ffd166;padding:6px 10px;border-radius:3px'>"
-                      "Exibindo as %d capturas mais recentes de %d guardadas. As "
-                      "mais antigas continuam no banco e entram na comparacao "
-                      "pelo endereco /diff.</p>" % (len(capturas), len(todas)))
+                      "border:1px solid #ffd166;padding:6px 10px;border-radius:3px'>%s</p>"
+                      % _esc(t("Exibindo as %d capturas mais recentes de %d guardadas. Para as mais antigas, "
+                               "escolha o dia no calendario ou compare por data e hora no quadro abaixo.")
+                             % (len(capturas), len(todas))))
         tabela = (limite + seletor_de_comparacao(agent_uuid, capturas)
                   + "<p style='color:#a0a0a0;font-size:12px'>%d capturas. "
                   "A comparacao roda no servidor: o relatorio completo passa de "
@@ -5110,8 +5273,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         link = "/agent/%s?capture=%d" % (agent_uuid, int(escolhido.get("id")))
         # [AUD-215] Recommendations and cautions come from the detections catalogue:
         # the whole page goes through the catalogue, like the others.
-        dados = traduzir_html(gerar_relatorio_executivo(data, tree, __version__,
-                                                        link_tecnico=link)).encode("utf-8")
+        pagina = gerar_relatorio_executivo(data, tree, __version__, link_tecnico=link)
+        # [F-253] (D-070) The full menu and the breadcrumb also on the executive page,
+        # so it is not a dead end: from it one reaches the host, the day and the hour.
+        pagina = no_inicio_do_corpo(pagina, menu_unico("") + trilha_da_captura(
+            agent_uuid, _nome_do_host(controller, agent_uuid), escolhido))
+        dados = traduzir_html(pagina).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
@@ -5756,6 +5923,17 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._recusa_id(agent_uuid)
             return
         args = urlparse.parse_qs(consulta or "")
+        # [F-495] The two captures may come by date and time (the capture at or
+        # before each instant), so any pair is reachable, not only the 100 most
+        # recent of the list.
+        quando_a = instante_do_formulario((args.get("a_quando") or [""])[0])
+        quando_b = instante_do_formulario((args.get("b_quando") or [""])[0])
+        if quando_a is not None or quando_b is not None:
+            todas_q = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
+            for chave, quando in (("a", quando_a), ("b", quando_b)):
+                achada = captura_no_instante(todas_q, quando) if quando is not None else None
+                if achada:
+                    args[chave] = [str(achada["id"])]
 
         try:
             id_a = int(args.get("a", [""])[0])
@@ -6545,7 +6723,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                   "<span style='margin-left:auto'>%s</span></div>%s"
                   % (atalhos, chips, _ajuda_risco(), limpar))
 
-        corpo = (voltar_cal + "<style>%s%s</style>" % (calendario.CSS, CSS_TIMELINE)
+        corpo = (abas_capturas_e_eventos("eventos", agente) + voltar_cal
+                 + "<style>%s%s</style>" % (calendario.CSS, CSS_TIMELINE)
                  + barra_fixa + faixa_horas + barras + topo + paginacao
                  + "<p style='color:#a0a0a0;font-size:12px'>%s</p>"
                    "<table>%s<tbody>%s</tbody></table>"
