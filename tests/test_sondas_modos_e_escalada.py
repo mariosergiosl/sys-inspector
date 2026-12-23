@@ -20,6 +20,7 @@ import io
 import logging
 import os
 import re
+import sys
 import threading
 
 import pytest
@@ -66,6 +67,7 @@ def test_regras_de_gatilho(registro, regra):
 def test_programa_que_vira_root_por_oficio_nao_escala(tmp_path, monkeypatch):
     """Measured on 2026-12-23: exim4 (setuid), runuser and a systemd service started an escalation."""
     monkeypatch.setattr(V, "_setuid_do_host", frozenset(("exim4",)))
+    monkeypatch.setattr(V, "_programa", lambda pid: "/usr/lib/systemd/systemd")
     assert V.regra_disparada(_reg("S", "exim4", uid=101, uid_novo=0)) is None
     assert V.regra_disparada(_reg("S", "runuser", uid=65534, uid_novo=0)) is None
     assert V.regra_disparada(_reg("S", "(fwupdmgr)", uid=989, uid_novo=0)) is None
@@ -74,6 +76,26 @@ def test_programa_que_vira_root_por_oficio_nao_escala(tmp_path, monkeypatch):
     assert V.regra_disparada(filho) == "root_sem_trocador"
     orfao = V.registro_do_evento("S", 10, 1, 1000, "(fwupdmgr)", agora=1.0, uid_novo=0)
     assert V.regra_disparada(orfao) == "root_sem_trocador"
+
+
+def test_conta_de_servico_que_imita_o_systemd_escala(monkeypatch):
+    """FAILS before AUD-311: a www-data process orphaned and named "(x)" was taken as a systemd child."""
+    programas = {1: "/usr/lib/systemd/systemd", 10: "/usr/bin/python3.6", 11: "/usr/lib/systemd/systemd"}
+    monkeypatch.setattr(V, "_setuid_do_host", frozenset())
+    monkeypatch.setattr(V, "_programa", lambda pid: programas.get(int(pid)))
+    disfarce = V.registro_do_evento("S", 10, 1, 33, "(nginx)", agora=1.0, uid_novo=0)
+    assert V.regra_disparada(disfarce) == "root_sem_trocador"
+    filho = V.registro_do_evento("S", 11, 1, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
+    assert V.regra_disparada(filho) is None
+    sumiu = V.registro_do_evento("S", 12, 1, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
+    assert V.regra_disparada(sumiu) == "root_sem_trocador"
+
+
+def test_programa_do_proprio_processo_e_do_pid_1():
+    if not os.path.exists("/proc/self/exe"):
+        pytest.skip("sem /proc")
+    assert V._programa(os.getpid()) == os.path.realpath(sys.executable)
+    assert V._programa(-5) is None and V._programa("x") is None
 
 
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="creates files of root")

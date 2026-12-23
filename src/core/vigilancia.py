@@ -121,6 +121,20 @@ def programas_setuid(pastas=PASTAS_DE_SETUID):
     return frozenset(nomes)
 
 
+def _programa(pid):
+    """Program a process runs (/proc/<pid>/exe), or None when it cannot be read."""
+    try:
+        return os.readlink("/proc/%d/exe" % int(pid))
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _programa_do_pid_1(pid):
+    """True when the process still runs the same program as PID 1 (a systemd child before exec)."""
+    programa = _programa(pid)
+    return programa is not None and programa == _programa(1)
+
+
 def _troca_por_oficio(registro):
     """True when the program that became root is one that does it by trade."""
     global _setuid_do_host
@@ -129,8 +143,14 @@ def _troca_por_oficio(registro):
         return True
     # A child of systemd named "(service)" while it sets the service up, from a service
     # account. A user process that became an orphan can take the same name.
+    # [AUD-311] A compromised service account (www-data, postgres) can also double-fork and
+    # name itself "(x)": the child counts only while it still runs the program of PID 1.
+    # Measured on 2026-12-23 on the .161 with the engine: in about 80% of 260 uid changes of
+    # systemd children the program was still systemd when the event arrived; the other 20%
+    # had already run the service and ask for an escalation capture.
     if registro.get("ppid") == 1 and comm.startswith("(") and comm.endswith(")") \
-            and isinstance(registro.get("uid"), int) and registro.get("uid") < 1000:
+            and isinstance(registro.get("uid"), int) and registro.get("uid") < 1000 \
+            and _programa_do_pid_1(registro.get("pid")):
         return True
     if _setuid_do_host is None:
         _setuid_do_host = programas_setuid()
