@@ -660,10 +660,15 @@ def identidade_do_agente(config):
     return uuid, pem, impressao, base64.b64encode(assinatura).decode("ascii")
 
 
-def enviar_chave_do_agente(servidor, porta, token, ca, uuid, pem, assinatura, abrir=None):
-    """Sends the public signing key to the server. Returns the state of the enrollment."""
+def enviar_chave_do_agente(servidor, porta, token, ca, uuid, pem, assinatura, guarda="",
+                           abrir=None):
+    """
+    Sends the public signing key to the server, with where the private one is kept
+    ("file" or "tpm"). Returns the state of the enrollment.
+    """
     abrir = abrir or (lambda req, ctx: urllib.request.urlopen(req, context=ctx, timeout=15))
-    corpo = json.dumps({"agent_uuid": uuid, "public_key_pem": pem, "signature": assinatura})
+    corpo = json.dumps({"agent_uuid": uuid, "public_key_pem": pem, "signature": assinatura,
+                        "agent_key_store": guarda})
     req = urllib.request.Request(
         "https://%s:%d%s" % (host_na_url(servidor), int(porta), PATH_AGENT_KEY),
         data=corpo.encode("utf-8"), method="POST",
@@ -677,6 +682,7 @@ def _cadastrar_chave(passos, config, servidor, porta, token, ca, alcancado, envi
     [F-488] Creates the signing key and enrolls it before the first capture. A failure
     here does not stop the provisioning: the key still goes with the first capture.
     """
+    from src.core.identidade_agente import guarda_pedida
     try:
         uuid, pem, impressao, assinatura = identidade_do_agente(config)
     except Exception as exc:
@@ -688,7 +694,8 @@ def _cadastrar_chave(passos, config, servidor, porta, token, ca, alcancado, envi
         passos.aviso("chave de assinatura nao enviada, servidor sem resposta; " + depois)
         return
     try:
-        estado = enviar(servidor, porta, token, ca, uuid, pem, assinatura)
+        estado = enviar(servidor, porta, token, ca, uuid, pem, assinatura,
+                        guarda_pedida(config))
     except Exception as exc:
         passos.aviso("chave de assinatura nao cadastrada (%s); %s" % (exc, depois))
         return

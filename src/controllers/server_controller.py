@@ -4653,7 +4653,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if self.path == PATH_AGENT_KEY:
                 # [F-488] Signing key enrolled by init-agent, before the first capture.
                 estado = controller.chaves.do_provisionamento(
-                    agent_uuid, data.get("public_key_pem"), data.get("signature"))
+                    agent_uuid, data.get("public_key_pem"), data.get("signature"),
+                    data.get("agent_key_store"))
                 controller.logger.info("[CUSTODY] Signing key of %s sent by init-agent: %s",
                                        agent_uuid, estado)
                 self._reply({"status": estado}, status=400 if estado == "recusada" else 200)

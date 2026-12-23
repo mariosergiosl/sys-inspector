@@ -41,6 +41,22 @@ TETO_PEM = 16 * 1024
 TAMANHO_MINIMO = 2048
 
 
+def _guarda_valida(guarda):
+    return guarda if guarda in ("file", "tpm") else ""
+
+
+def _troca_direta(atual):
+    """
+    Whether a change signed by the enrolled key is accepted without the administrator:
+    only from a key in a file. [AUD-285] The agent keeps in a file only RSA keys, so any
+    other one waits, also when nobody said where it is (--register-agent-key).
+    """
+    from src.core.crypto import ALG_RSA, algoritmo_da_chave, carregar_publica
+    if atual["guarda"] == "tpm":
+        return False
+    return algoritmo_da_chave(carregar_publica(atual["pem"])) == ALG_RSA
+
+
 class ErroDeChave(Exception):
     """Public key refused (unreadable, divergent without approval)."""
 
@@ -130,7 +146,8 @@ class ChavesDosAgentes(object):
         with closing(self._conn()) as conn:
             r = conn.execute("SELECT public_key_pem, impressao, origem, registrada_em, "
                              "registrada_por, pendente_impressao, pendente_desde, guarda, "
-                             "pendente_assinada, pendente_guarda FROM agent_signing_keys "
+                             "pendente_assinada, pendente_guarda, pendente_pem "
+                             "FROM agent_signing_keys "
                              "WHERE agent_uuid = ?", (str(agent_uuid),)).fetchone()
             antigas = conn.execute(
                 "SELECT impressao, public_key_pem, origem, guarda, registrada_em, "
@@ -146,6 +163,7 @@ class ChavesDosAgentes(object):
         return {"pem": r[0], "impressao": r[1], "origem": r[2], "registrada_em": r[3],
                 "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6],
                 "guarda": r[7], "pendente_assinada": bool(r[8]), "pendente_guarda": r[9],
+                "pendente_pem": r[10],
                 "anteriores": anteriores}
 
     def listar(self):
@@ -170,8 +188,9 @@ class ChavesDosAgentes(object):
         if atual and atual["impressao"] != impressao and not substituir:
             raise ErroDeChave("o agente ja tem outra chave cadastrada (%s); use a troca "
                               "aprovada para substituir" % atual["impressao"])
-        self._gravar(agent_uuid, pem, impressao, ORIGEM_CADASTRO if not atual
-                     else ORIGEM_APROVADA, por, atual, guarda)
+        if not self._gravar(agent_uuid, pem, impressao, ORIGEM_CADASTRO if not atual
+                            else ORIGEM_APROVADA, por, atual, guarda):
+            raise ErroDeChave("a chave do agente mudou durante o cadastro; confira e repita")
         return impressao
 
     def primeiro_uso(self, agent_uuid, pem, registro, troca=None):
@@ -204,11 +223,10 @@ class ChavesDosAgentes(object):
         posse = conferir_assinatura(registro, {"pem": texto, "impressao": impressao})
         if posse.get("signature_status") != SIG_VERIFICADA:
             return "recusada"
-        guarda = registro.get("agent_key_store")
         return self._receber(agent_uuid, pem, impressao, ORIGEM_TOFU,
-                             guarda if guarda in ("file", "tpm") else "", troca)
+                             _guarda_valida(registro.get("agent_key_store")), troca)
 
-    def do_provisionamento(self, agent_uuid, pem, assinatura):
+    def do_provisionamento(self, agent_uuid, pem, assinatura, guarda=None):
         """
         [F-488] Key sent by init-agent, before any capture. Same rules as the
         first use: never replaces an enrolled key, and only with proof of
@@ -225,7 +243,8 @@ class ChavesDosAgentes(object):
             return "recusada"
         if not provada:
             return "recusada"
-        return self._receber(agent_uuid, pem, impressao, ORIGEM_PROVISIONAMENTO)
+        return self._receber(agent_uuid, pem, impressao, ORIGEM_PROVISIONAMENTO,
+                             _guarda_valida(guarda))
 
     def _receber(self, agent_uuid, pem, impressao, origem, guarda="", troca=None):
         """Enrolls, keeps, replaces or sets as pending a key whose possession is proven."""
@@ -251,17 +270,28 @@ class ChavesDosAgentes(object):
         if impressao in atual["anteriores"]:
             return "recusada"
         assinada = troca_confere(troca, agent_uuid, atual["impressao"], impressao)
-        if assinada and atual["guarda"] != "tpm":
-            self._gravar(agent_uuid, pem, impressao, ORIGEM_ASSINADA, "", atual, guarda, troca)
-            return "trocada"
-        if (atual["pendente_impressao"] != impressao
-                or (assinada and not atual["pendente_assinada"])):
+        if assinada and _troca_direta(atual):
+            if self._gravar(agent_uuid, pem, impressao, ORIGEM_ASSINADA, "", atual, guarda, troca):
+                return "trocada"
+            # Someone changed the key in between: the next delivery decides.
+            return "igual" if self.chave(agent_uuid)["impressao"] == impressao else "recusada"
+        desde = time.time()
+        mesma = atual["pendente_impressao"] == impressao
+        if mesma:
+            # What is known about the waiting key is completed, never taken back.
+            assinada = assinada or atual["pendente_assinada"]
+            if atual["pendente_guarda"] == "tpm" or not guarda:
+                guarda = atual["pendente_guarda"]
+            desde = atual["pendente_desde"]
+        if (not mesma or assinada != atual["pendente_assinada"]
+                or guarda != atual["pendente_guarda"]):
             with closing(self._conn()) as conn:
                 conn.execute("UPDATE agent_signing_keys SET pendente_pem = ?, "
                              "pendente_impressao = ?, pendente_desde = ?, pendente_assinada = ?, "
-                             "pendente_guarda = ? WHERE agent_uuid = ?",
+                             "pendente_guarda = ? WHERE agent_uuid = ? AND impressao = ?",
                              (pem if isinstance(pem, str) else pem.decode("ascii"),
-                              impressao, time.time(), int(assinada), guarda, str(agent_uuid)))
+                              impressao, desde, int(assinada), guarda, str(agent_uuid),
+                              atual["impressao"]))
                 conn.commit()
         return "pendente"
 
@@ -271,22 +301,48 @@ class ChavesDosAgentes(object):
         PARAMETER impressao: fingerprint the administrator saw; another key pending by now
             is refused.
         """
-        with closing(self._conn()) as conn:
-            r = conn.execute("SELECT pendente_pem, pendente_guarda FROM agent_signing_keys "
-                             "WHERE agent_uuid = ?", (str(agent_uuid),)).fetchone()
-        if not r or not r[0]:
+        atual = self.chave(agent_uuid)
+        if not atual or not atual["pendente_impressao"]:
             raise ErroDeChave("o agente nao tem troca de chave pendente")
-        if impressao and impressao_do_pem(r[0]) != impressao:
+        pendente = atual["pendente_impressao"]
+        if impressao and pendente != impressao:
             raise ErroDeChave("a chave pendente nao e mais a que foi conferida")
+        if pendente in atual["anteriores"]:
+            raise ErroDeChave("a chave %s ja foi substituida neste agente e nao volta a valer"
+                              % pendente)
         # Where the key is goes along: between the approval and the next capture, a key of
         # the TPM would pass for a file one and authorize a change by itself.
-        return self.cadastrar(agent_uuid, r[0], por, substituir=True, guarda=r[1])
+        if not self._gravar(agent_uuid, atual["pendente_pem"], pendente, ORIGEM_APROVADA, por,
+                            atual, atual["pendente_guarda"], pendente=pendente):
+            raise ErroDeChave("a chave pendente nao e mais a que foi conferida")
+        return pendente
 
-    def _gravar(self, agent_uuid, pem, impressao, origem, por, atual, guarda="", troca=None):
+    def _gravar(self, agent_uuid, pem, impressao, origem, por, atual, guarda="", troca=None,
+                pendente=None):
+        """
+        Writes the enrolled key and, when it takes the place of another, keeps the one that
+        left, in one transaction. False, with nothing written, when the enrolled key is no
+        longer "atual" or the waiting one is no longer "pendente" [AUD-287].
+        """
         texto = pem if isinstance(pem, str) else pem.decode("ascii")
         with closing(self._conn()) as conn:
             if atual:
-                if atual["impressao"] != impressao:
+                mudou = atual["impressao"] != impressao
+                condicao, valores = "agent_uuid = ? AND impressao = ?", [str(agent_uuid), atual["impressao"]]
+                if pendente is not None:
+                    condicao += " AND pendente_impressao = ?"
+                    valores.append(pendente)
+                feito = conn.execute(
+                    "UPDATE agent_signing_keys SET public_key_pem = ?, impressao = ?, "
+                    "origem = ?, registrada_em = ?, registrada_por = ?, "
+                    "pendente_pem = '', pendente_impressao = '', pendente_desde = NULL, "
+                    "pendente_assinada = 0, pendente_guarda = '', guarda = ? WHERE " + condicao,
+                    [texto, impressao, origem, time.time(), str(por)[:64],
+                     guarda if mudou else guarda or atual["guarda"]] + valores).rowcount
+                if feito != 1:
+                    conn.rollback()
+                    return False
+                if mudou:
                     conn.execute(
                         "INSERT INTO agent_signing_keys_replaced (agent_uuid, impressao, "
                         "public_key_pem, origem, guarda, registrada_em, substituida_em, "
@@ -294,14 +350,6 @@ class ChavesDosAgentes(object):
                         (str(agent_uuid), atual["impressao"], atual["pem"], atual["origem"],
                          atual["guarda"], atual["registrada_em"], time.time(), impressao, origem,
                          json.dumps(troca, sort_keys=True) if troca else ""))
-                else:
-                    guarda = guarda or atual["guarda"]
-                conn.execute("UPDATE agent_signing_keys SET public_key_pem = ?, impressao = ?, "
-                             "origem = ?, registrada_em = ?, registrada_por = ?, "
-                             "pendente_pem = '', pendente_impressao = '', pendente_desde = NULL, "
-                             "pendente_assinada = 0, pendente_guarda = '', guarda = ? WHERE agent_uuid = ?",
-                             (texto, impressao, origem, time.time(), str(por)[:64], guarda,
-                              str(agent_uuid)))
             else:
                 conn.execute("INSERT INTO agent_signing_keys (agent_uuid, public_key_pem, "
                              "impressao, origem, registrada_em, registrada_por, guarda) "
@@ -309,3 +357,4 @@ class ChavesDosAgentes(object):
                              (str(agent_uuid), texto, impressao, origem, time.time(),
                               str(por)[:64], guarda))
             conn.commit()
+        return True

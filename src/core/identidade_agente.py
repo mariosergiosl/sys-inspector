@@ -275,7 +275,8 @@ def abrir(db, config, consumir=False):
         if estado and identidade.evento == crypto.IDENTITY_CREATED:
             # The file of the key was lost: a new identity, with nothing to authorize it.
             _gravar_estado(pasta, {"store": GUARDA_ARQUIVO, "fingerprint": identidade.impressao,
-                                   "change": None, "announce": None})
+                                   "change": None, "announce": None if consumir
+                                   else crypto.IDENTITY_CREATED})
             return identidade
     if estado:
         if estado.get("fingerprint") != identidade.impressao:

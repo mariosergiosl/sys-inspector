@@ -15,10 +15,13 @@
 
 import base64
 import copy
+import io
+import json
 import os
 import shutil
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -125,6 +128,17 @@ def _entrega(chaves, db, guarda, registro):
     return chaves.primeiro_uso(db.agent_id, pem, registro, troca)
 
 
+def _par(db, registro):
+    return ia.para_a_entrega(db, _cfg(db))[0], registro
+
+
+def host_pasta(db, nome):
+    """State folder of another agent, beside the one of the test."""
+    pasta = Path(db.db_path).parent.parent / nome
+    pasta.mkdir()
+    return pasta
+
+
 def _nomes(db):
     return sorted(os.listdir(os.path.dirname(db.db_path)))
 
@@ -212,7 +226,8 @@ def test_init_agent_com_a_chave_no_tpm(tmp_path, tpm, chaves):
     cfg = {"storage": {"sqlite_path": str(tmp_path / "e" / "agent.db")},
            "security": {"public_key_path": str(tmp_path / "p.pem"), "agent_key_store": "tpm"}}
     uuid, pem, impressao, assinatura = pv.identidade_do_agente(cfg)
-    assert chaves.do_provisionamento(uuid, pem, assinatura) == "registrada"
+    assert chaves.do_provisionamento(uuid, pem, assinatura, "tpm") == "registrada"
+    assert chaves.chave(uuid)["guarda"] == "tpm"
     db = DatabaseManager(cfg["storage"]["sqlite_path"])
     registro = build_for_capture(db, cfg, {"a": 1})
     assert registro["agent_key_fingerprint"] == impressao
@@ -501,3 +516,92 @@ def test_tpm_que_nao_responde(host, tpm, monkeypatch):
     with pytest.raises(ia.ErroDeIdentidade) as erro:
         ia.abrir(host, _cfg(host, "tpm"))
     assert "did not answer in 1 s" in str(erro.value)
+
+
+# ------------------------------------------------------------------------------
+# Audit of 2026-12-23
+# ------------------------------------------------------------------------------
+def test_init_agent_diz_ao_servidor_onde_a_chave_fica(tmp_path, tpm):
+    """[AUD-285]"""
+    from src.core import provisionamento as pv
+    cfg = {"storage": {"sqlite_path": str(tmp_path / "e" / "agent.db")},
+           "security": {"public_key_path": str(tmp_path / "p.pem"), "agent_key_store": "tpm"}}
+    enviados = []
+
+    class _Passos(object):
+        feito = aviso = staticmethod(lambda _texto: None)
+
+    def abrir(req, _ctx):
+        enviados.append(json.loads(req.data.decode("utf-8")))
+        return io.BytesIO(b'{"status": "registrada"}')
+    antigo, pv.contexto_tls = pv.contexto_tls, lambda _ca: None
+    try:
+        pv._cadastrar_chave(_Passos, cfg, "s.test", 443, "t", None, True,
+                            lambda *a: pv.enviar_chave_do_agente(*a, abrir=abrir))
+    finally:
+        pv.contexto_tls = antigo
+    assert [e.get("agent_key_store") for e in enviados] == ["tpm"]
+
+
+@pytest.mark.parametrize("como", ["init-agent sem dizer o lugar", "cadastro manual"])
+def test_chave_do_tpm_sem_lugar_informado_nao_autoriza_troca(host, tpm, chaves, como):
+    """[AUD-285] FAILS on 48f4349: the change to a file key was accepted by itself."""
+    import base64
+    from src.core.chaves_agentes import pedido_de_cadastro
+    no_tpm = ia.abrir(host, _cfg(host, "tpm"))
+    if como == "cadastro manual":
+        chaves.cadastrar("agente-1", no_tpm.pem, "linha de comando")
+    else:
+        prova = no_tpm.assinar(pedido_de_cadastro("agente-1", no_tpm.impressao))
+        assert chaves.do_provisionamento("agente-1", no_tpm.pem,
+                                         base64.b64encode(prova).decode("ascii")) == "registrada"
+    assert _entrega(chaves, host, "file", _captura(host, "file")) == "pendente"
+    assert chaves.chave("agente-1")["impressao"] == no_tpm.impressao
+
+
+def test_lugar_da_chave_pendente_chega_depois(host, tpm, chaves):
+    """[AUD-285] FAILS on 48f4349: the place of a waiting key stayed empty after the approval."""
+    chaves.primeiro_uso("agente-1", *_par(host, _captura(host)))
+    fora = _Db(host_pasta(host, "outro"))
+    registro = _captura(fora, "tpm")
+    pem = ia.para_a_entrega(fora, _cfg(fora, "tpm"))[0]
+    chaves._receber("agente-1", pem, registro["agent_key_fingerprint"], "tofu")
+    antes = chaves.chave("agente-1")
+    assert antes["pendente_guarda"] == ""
+    assert chaves.primeiro_uso("agente-1", pem, registro) == "pendente"
+    chaves._receber("agente-1", pem, registro["agent_key_fingerprint"], "tofu", "file")
+    depois = chaves.chave("agente-1")
+    assert depois["pendente_guarda"] == "tpm" and depois["pendente_desde"] == antes["pendente_desde"]
+    chaves.aprovar_pendente("agente-1", "admin")
+    assert chaves.chave("agente-1")["guarda"] == "tpm"
+
+
+def test_chave_em_arquivo_perdida_e_anunciada_na_primeira_captura(host, tpm):
+    """[AUD-286] FAILS on 48f4349: the start of the agent consumed the event."""
+    _captura(host, "tpm")
+    _captura(host, "file")
+    _captura(host, "file")
+    os.remove(os.path.join(os.path.dirname(host.db_path), "agent_private_key.pem"))
+    ia.abrir(host, _cfg(host, "file"))
+    ia.abrir(host, _cfg(host, "file"))
+    assert [_captura(host, "file")["agent_key_event"] for _ in range(2)] == ["created", "existing"]
+
+
+def test_duas_aprovacoes_ao_mesmo_tempo(host, chaves, tmp_path):
+    """[AUD-287] FAILS on 48f4349: the second one wrote over who approved and when."""
+    chaves.primeiro_uso("agente-1", *_par(host, _captura(host)))
+    fora = _Db(host_pasta(host, "outro"))
+    chaves.primeiro_uso("agente-1", *_par(fora, _captura(fora)))
+    lenta = ChavesDosAgentes(chaves.destino)
+    ler = lenta.chave
+
+    def le_e_perde_a_vez(uuid):
+        lido = ler(uuid)
+        if lido["pendente_impressao"]:
+            chaves.aprovar_pendente(uuid, "primeira")
+        return lido
+    lenta.chave = le_e_perde_a_vez
+    with pytest.raises(ErroDeChave):
+        lenta.aprovar_pendente("agente-1", "segunda")
+    chave = chaves.chave("agente-1")
+    assert chave["registrada_por"] == "primeira" and len(chave["anteriores"]) == 1
