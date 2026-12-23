@@ -579,6 +579,69 @@ FRASES_EM_INGLES = {
         "O execut\u00e1vel deste processo tem o mesmo conte\u00fado (SHA-256) de um utilit\u00e1rio do "
         "sistema, mas outro nome e outro diret\u00f3rio. Renomear uma ferramenta do sistema esconde o que "
         "est\u00e1 rodando de listas e regras que olham o nome.",
+    "The average response time of this disk in the capture is at least five times the median of the "
+    "other disks of the same kind. A program that spreads its data over all of them, such as a "
+    "database, waits for the slowest one.":
+        "O tempo m\u00e9dio de resposta deste disco na captura \u00e9 pelo menos cinco vezes a mediana "
+        "dos outros discos do mesmo tipo. Um programa que espalha os dados por todos eles, como um banco "
+        "de dados, espera pelo mais lento.",
+    "Give the WWID and the LUN of this disk to whoever looks after the storage and ask for the state "
+    "of its parity group and disks. On the host, check the multipath paths and the kernel messages of "
+    "the disk.":
+        "Passar o WWID e a LUN deste disco a quem cuida do storage e pedir o estado do grupo de paridade "
+        "e dos discos dele. No host, conferir os caminhos do multipath e as mensagens do kernel sobre o "
+        "disco.",
+    "A program that inspects the files opened by the others was making them wait: the kernel holds "
+    "each one until the answer comes. A service in this state answers late or times out, with no "
+    "error of its own.":
+        "Um programa que inspeciona os arquivos abertos pelos outros estava fazendo com que eles "
+        "esperassem: o kernel segura cada um at\u00e9 a resposta chegar. Um servi\u00e7o nesse estado "
+        "responde tarde ou estoura o tempo, sem erro pr\u00f3prio.",
+    "Compare the service with the inspection suspended for a short, authorized test. If the wait "
+    "disappears, ask the vendor for an exclusion of the folders and programs of the service, or for "
+    "the non-blocking mode.":
+        "Comparar o servi\u00e7o com a inspe\u00e7\u00e3o suspensa num teste curto e autorizado. Se a "
+        "espera sumir, pedir ao fornecedor a exclus\u00e3o das pastas e dos programas do servi\u00e7o, ou "
+        "o modo que n\u00e3o bloqueia.",
+    "This process shows the name of a kernel thread, but it has an executable, which kernel threads "
+    "do not have. The name was chosen to go unnoticed in the process list.":
+        "Este processo mostra o nome de uma thread do kernel, mas tem um execut\u00e1vel, o que as "
+        "threads do kernel n\u00e3o t\u00eam. O nome foi escolhido para passar despercebido na lista de "
+        "processos.",
+    "Find who started it and when, and preserve the executable and the memory before ending the "
+    "process.":
+        "Descobrir quem o iniciou e quando, e preservar o execut\u00e1vel e a mem\u00f3ria antes de "
+        "encerrar o processo.",
+    "The executable of this process is an anonymous memory file: there is nothing on disk to examine, "
+    "and what is running is lost when the process ends.":
+        "O execut\u00e1vel deste processo \u00e9 um arquivo an\u00f4nimo na mem\u00f3ria: n\u00e3o "
+        "h\u00e1 nada em disco para examinar, e o que est\u00e1 rodando se perde quando o processo "
+        "termina.",
+    "Copy the program from /proc/<pid>/exe before ending the process: it is the only copy. Then look "
+    "for whoever loaded it, starting with the parent process.":
+        "Copiar o programa de /proc/<pid>/exe antes de encerrar o processo: \u00e9 a \u00fanica "
+        "c\u00f3pia. Depois, procurar quem o carregou, come\u00e7ando pelo processo pai.",
+    "The memory of this program grew between captures and fell each time a new process took its "
+    "place. That is the shape of memory that is never released and is only recovered by a restart, "
+    "planned or not.":
+        "A mem\u00f3ria deste programa cresceu entre as capturas e caiu cada vez que um processo novo "
+        "tomou o lugar dele. \u00c9 a forma de mem\u00f3ria que nunca \u00e9 liberada e s\u00f3 volta com "
+        "um rein\u00edcio, planejado ou n\u00e3o.",
+    "Compare the times of the restarts with the scheduled ones and with the log of the program: a "
+    "restart nobody planned may come from the program itself. Ask the developer for the memory "
+    "analysis of the component that grows.":
+        "Comparar os hor\u00e1rios dos rein\u00edcios com os agendados e com o log do programa: um "
+        "rein\u00edcio que ningu\u00e9m planejou pode vir do pr\u00f3prio programa. Pedir ao "
+        "desenvolvedor a an\u00e1lise de mem\u00f3ria do componente que cresce.",
+    "The memory of this program grew in almost every capture of the observed period. A cache being "
+    "filled grows and stops; memory that is never released does not stop.":
+        "A mem\u00f3ria deste programa cresceu em quase todas as capturas do per\u00edodo observado. Um "
+        "cache que est\u00e1 enchendo cresce e para; mem\u00f3ria que nunca \u00e9 liberada n\u00e3o "
+        "para.",
+    "Follow the next captures: if the growth does not stop, ask the developer for the memory analysis "
+    "before the host runs out of memory.":
+        "Acompanhar as pr\u00f3ximas capturas: se o crescimento n\u00e3o parar, pedir ao desenvolvedor a "
+        "an\u00e1lise de mem\u00f3ria antes que o host fique sem mem\u00f3ria.",
     "An operator YARA rule matched the executable of a running process.":
         "Uma regra YARA do operador casou com o execut\u00e1vel de um processo em execu\u00e7\u00e3o.",
     'This process runs a program stored in a temporary folder, where any user can write and where a downloaded payload is usually dropped. AppImage files and installers also run from there, so alone this is Medium.':
@@ -657,6 +720,18 @@ FRASES_EM_INGLES = {
         'Shell reverso: %s com entrada e sa\xedda padr\xe3o num socket',
     'YARA rule %s matched %s':
         'A regra YARA %s casou com %s',
+    "Disk slower than the others of its kind: %s":
+        "Disco mais lento que os outros do mesmo tipo: %s",
+    "Processes held by the inspection of %s":
+        "Processos parados pela inspe\u00e7\u00e3o de %s",
+    "Program disguised as the kernel thread %s":
+        "Programa disfar\u00e7ado de thread do kernel: %s",
+    "Program running only from memory: %s":
+        "Programa rodando s\u00f3 da mem\u00f3ria: %s",
+    "Memory grows until the program is restarted: %s":
+        "Mem\u00f3ria cresce at\u00e9 o programa ser reiniciado: %s",
+    "Memory of the program keeps growing: %s":
+        "Mem\u00f3ria do programa n\u00e3o para de crescer: %s",
     'System utility %s running renamed as %s':
         'Utilit\xe1rio do sistema %s executando renomeado como %s',
     # [F-509] Titles of the findings of the collectors, stored in English.
@@ -1473,6 +1548,30 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "leitura %s ms (%s)":
+        "read %s ms (%s)",
+    "gravacao %s ms (%s)":
+        "write %s ms (%s)",
+    "Tempo medio de resposta durante a captura e numero de operacoes":
+        "Average response time during the capture and number of operations",
+    "Disco com tempo de resposta muito acima dos outros do mesmo tipo":
+        "Disk with a response time far above the others of the same kind",
+    "Processos parados a espera de um programa que inspeciona os arquivos abertos":
+        "Processes stopped waiting for a program that inspects the opened files",
+    "Programa comum que se apresenta com o nome de uma thread do kernel":
+        "Ordinary program that shows itself with the name of a kernel thread",
+    "Programa executado so da memoria, sem arquivo em disco":
+        "Program run only from memory, with no file on disk",
+    "Memoria de um programa que cresce entre capturas ate ele ser reiniciado":
+        "Memory of a program that grows between captures until it is restarted",
+    "Copia do executavel e da memoria do processo":
+        "Copy of the executable and of the memory of the process",
+    "o nome mostrado e falso: so o executavel diz o que esta rodando":
+        "the name shown is false: only the executable says what is running",
+    "Copia de /proc/<pid>/exe e da memoria do processo":
+        "Copy of /proc/<pid>/exe and of the memory of the process",
+    "nao ha arquivo em disco: a copia se perde com o fim do processo":
+        "there is no file on disk: the copy is lost when the process ends",
     "Abertas antes da captura":
         "Open before the capture",
     "achado novo na captura de escalada: %s":
@@ -7036,6 +7135,24 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "gravacao %s ms (%s)":
+        "grava\u00e7\u00e3o %s ms (%s)",
+    "Tempo medio de resposta durante a captura e numero de operacoes":
+        "Tempo m\u00e9dio de resposta durante a captura e n\u00famero de opera\u00e7\u00f5es",
+    "Processos parados a espera de um programa que inspeciona os arquivos abertos":
+        "Processos parados \u00e0 espera de um programa que inspeciona os arquivos abertos",
+    "Programa executado so da memoria, sem arquivo em disco":
+        "Programa executado s\u00f3 da mem\u00f3ria, sem arquivo em disco",
+    "Memoria de um programa que cresce entre capturas ate ele ser reiniciado":
+        "Mem\u00f3ria de um programa que cresce entre capturas at\u00e9 ele ser reiniciado",
+    "Copia do executavel e da memoria do processo":
+        "C\u00f3pia do execut\u00e1vel e da mem\u00f3ria do processo",
+    "o nome mostrado e falso: so o executavel diz o que esta rodando":
+        "o nome mostrado \u00e9 falso: s\u00f3 o execut\u00e1vel diz o que est\u00e1 rodando",
+    "Copia de /proc/<pid>/exe e da memoria do processo":
+        "C\u00f3pia de /proc/<pid>/exe e da mem\u00f3ria do processo",
+    "nao ha arquivo em disco: a copia se perde com o fim do processo":
+        "n\u00e3o h\u00e1 arquivo em disco: a c\u00f3pia se perde com o fim do processo",
     "Teto da cadeia atingido: o achado novo desta captura nao disparou outra.":
         "Teto da cadeia atingido: o achado novo desta captura n\u00e3o disparou outra.",
     "processo virou root sem sudo, su ou servico conhecido":

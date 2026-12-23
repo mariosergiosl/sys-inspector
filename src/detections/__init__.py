@@ -38,7 +38,7 @@ import os
 import re
 
 # Version of the mechanism SET, next to the engine version in the report.
-VERSAO_DOS_MECANISMOS = "2026.12.7"
+VERSAO_DOS_MECANISMOS = "2026.12.8"
 
 CAMPOS_DO_META = ("nome", "versao", "descricao", "custo", "precisa", "motor_minimo", "emite")
 CUSTOS = ("captura", "ocioso")
@@ -49,7 +49,7 @@ class Contexto(object):
     """What a module receives: what this capture collected and where to keep state."""
 
     def __init__(self, processos=None, config=None, estado_dir=None, raiz="/", agora=None,
-                 acquirer=None, conteiner_do_agente=None):
+                 acquirer=None, conteiner_do_agente=None, janela=None):
         self.processos = processos or {}
         self.config = config or {}
         self.estado_dir = estado_dir
@@ -58,6 +58,9 @@ class Contexto(object):
         self.acquirer = acquirer
         # Container id the running agent reads for itself; None when it runs on the host.
         self.conteiner_do_agente = conteiner_do_agente
+        # Measures of the whole window (src/collectors/medidas_da_janela.py).
+        self.discos = (janela or {}).get("discos") or []
+        self.inspecao = (janela or {}).get("inspecao")
 
     def tem(self, requisito):
         """True when the capture has the requirement declared by the module."""
@@ -65,6 +68,9 @@ class Contexto(object):
             return bool(self.processos)
         if requisito == "estado":
             return bool(self.estado_dir) and os.path.isdir(self.estado_dir)
+        # Not executed is different from nothing found: without the measure it says so.
+        if requisito in ("discos", "inspecao"):
+            return bool(getattr(self, requisito))
         return False
 
 

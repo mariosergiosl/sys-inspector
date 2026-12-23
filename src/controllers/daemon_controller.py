@@ -27,6 +27,7 @@ from src.core.engine import SysInspectorEngine
 from src.collectors.system_inventory import collect_full_inventory
 from src.collectors.packages import collect_packages
 from src.collectors import conexoes_abertas
+from src.collectors.medidas_da_janela import MedidasDaJanela
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
 from src.core.findings import summarize_by_severity
@@ -1389,12 +1390,15 @@ class DaemonController:
         # Wait for capture duration (responsive sleep). [AUD-076] stop comes in the
         # finally: an exception during the wait left the window open, with level 2
         # in the kernel until the next capture.
+        medidas = MedidasDaJanela()
         try:
+            medidas.iniciar(engine.tree.nodes)
             elapsed = 0
             while elapsed < duracao:
                 if self.shutdown_event.is_set():
                     break
                 time.sleep(1)
+                medidas.amostrar()
                 elapsed += 1
         finally:
             # B. Stop eBPF Polling
@@ -1402,6 +1406,8 @@ class DaemonController:
 
         if self.shutdown_event.is_set():
             return
+
+        janela = medidas.encerrar()
 
         # C. Retrieve Data
         # Finalizes the tree aggregation (tags, scores).
@@ -1418,6 +1424,9 @@ class DaemonController:
             self.logger.error("[CAPTURE] Established connections not read: %s", exc)
         full_data['processes'] = engine.tree.to_json()
         full_data['capture_duration'] = duracao
+        full_data['disk_times'] = janela["discos"]
+        if janela["inspecao"]:
+            full_data['inspection_waits'] = janela["inspecao"]
         # [C-067, C-069] Installed packages and those in use, for the
         # server to build the SBOM and cross with vulnerabilities. A failure stays
         # recorded in the block; it never brings the capture down.
@@ -1495,7 +1504,7 @@ class DaemonController:
             full_data['probe_engine_comparison'] = comparacao
         deteccao = {}
         findings = collect_findings(full_data['processes'], self.config,
-                                    desfecho=desfecho, deteccao=deteccao)
+                                    desfecho=desfecho, deteccao=deteccao, janela=janela)
         full_data['collector_outcome'] = desfecho
         # [C-122] Version of the set of detection mechanisms and of each module:
         # whoever reproduces the analysis knows which engine AND which mechanisms made it.

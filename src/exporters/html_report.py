@@ -1330,7 +1330,20 @@ def render_rotas_arp(net_data):
     return html
 
 
-def render_disk_block(storage_data):
+def _tempo_do_disco(nome, tempos):
+    """[C-212] Average response time of the disk in the window, or "" when it was not used."""
+    for m in tempos or []:
+        if isinstance(m, dict) and nome in (m.get("disco"), m.get("nome")):
+            partes = [t(rotulo) % (m[ms], m.get(n) or 0) for rotulo, ms, n in (
+                ("leitura %s ms (%s)", "ms_leitura", "leituras"),
+                ("gravacao %s ms (%s)", "ms_gravacao", "gravacoes")) if m.get(ms) is not None]
+            return "<span class='disk-meta' title='%s'>%s</span>" % (
+                _esc(t("Tempo medio de resposta durante a captura e numero de operacoes")),
+                _esc(", ".join(partes)))
+    return ""
+
+
+def render_disk_block(storage_data, tempos=None):
     html = ""
     roots = storage_data.get('roots', [])
 
@@ -1349,7 +1362,7 @@ def render_disk_block(storage_data):
                 size = _esc(child.get('size', ''))
                 model = _esc(child.get('model', 'HARDDISK'))
                 hctl = f"<span class='hctl-tag'>HCTL: {_esc(child.get('hctl'))}</span>" if child.get('hctl') else ""
-                block += f"<div class='disk-root'><div class='disk-header'><span id='db-{safe_name}' class='disk-icon' onclick='toggleDisk(\"{safe_name}\")'>+</span><span>{name} ({size})</span><span style='font-weight:normal;color:#aaa'>{model}</span>{hctl}</div>"
+                block += f"<div class='disk-root'><div class='disk-header'><span id='db-{safe_name}' class='disk-icon' onclick='toggleDisk(\"{safe_name}\")'>+</span><span>{name} ({size})</span><span style='font-weight:normal;color:#aaa'>{model}</span>{hctl}{_tempo_do_disco(name_bruto, tempos)}</div>"
                 block += f"<div id='dd-{safe_name}' class='disk-details'>"
                 if child.get('children'): block += render_disk_recursive(child['children'], level + 1)
                 block += "</div></div>"
@@ -1359,7 +1372,7 @@ def render_disk_block(storage_data):
                 mount = f"MNT:{_esc(child.get('mountpoint'))}" if child.get('mountpoint') else ""
                 uuid = f"UUID:{_esc(child.get('uuid'))}" if child.get('uuid') else ""
                 prefix = "&lfloor; " if level > 1 else ""
-                block += f"<div class='disk-part' style='padding-left:{padding}px'>{prefix}<b>{name}</b> ({fstype}) <span class='disk-meta'>{mount} Size:{size} {uuid}</span></div>"
+                block += f"<div class='disk-part' style='padding-left:{padding}px'>{prefix}<b>{name}</b> ({fstype}) <span class='disk-meta'>{mount} Size:{size} {uuid}</span>{_tempo_do_disco(name_bruto, tempos)}</div>"
                 if child.get('children'): block += render_disk_recursive(child['children'], level + 1)
         return block
     html = render_disk_recursive(roots)
@@ -3306,7 +3319,7 @@ def generate_report(inventory, process_tree, output_file, version,
         os_c = render_os_block(inventory['os'], inventory['hw'],
                                inventory.get('agent_uuid'))
         net_c = render_net_block(inventory['net'])
-        disk_c = render_disk_block(inventory['storage'])
+        disk_c = render_disk_block(inventory['storage'], inventory.get('disk_times'))
         mounts = inventory['storage'].get('mounts', {})
         dicas = {}
         rows = render_process_rows(process_tree, mounts,

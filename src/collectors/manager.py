@@ -198,7 +198,7 @@ def _registra(desfecho, coletor, situacao, motivo=None):
     desfecho.append(item)
 
 
-def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
+def collect_findings(processos=None, config=None, desfecho=None, deteccao=None, janela=None):
     """
     Runs the static finding collectors and returns the normalized list,
     deduplicated and sorted by severity (most severe first).
@@ -212,6 +212,7 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
               byte budget is per capture. A long-lived object would accumulate
               spending across captures and turn acquisition off on its own after
               a few hours, without warning (the agent failure that goes silent, D-015).
+    PARAMETER janela: measures of the whole window (disks, waits for an inspector).
     """
     # [F-282] desfecho: list that receives, per collector, completed, failed (with
     # the reason) or not executed. Without it, a collector that failed and one that
@@ -297,7 +298,8 @@ def collect_findings(processos=None, config=None, desfecho=None, deteccao=None):
         estado = os.path.dirname(os.path.abspath(banco)) if banco else None
         novos, inventario = detections.executar(
             detections.Contexto(processos=processos, config=config, estado_dir=estado,
-                                acquirer=acquirer, conteiner_do_agente=conteiner_deste_processo()), desfecho)
+                                acquirer=acquirer, conteiner_do_agente=conteiner_deste_processo(),
+                                janela=janela), desfecho)
         findings.extend(novos)
         if deteccao is not None:
             deteccao.update({"versao": detections.VERSAO_DOS_MECANISMOS,
