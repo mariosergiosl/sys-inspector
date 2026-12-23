@@ -27,7 +27,7 @@ A tabela abaixo indica onde encontrar os detalhes técnicos subjacentes às info
 
 | Documento | Relação com este manual |
 | --- | --- |
-| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Explica a origem dos 31 bits de risco, dos 10 módulos de detecção, dos níveis de confiança/custódia e da verificação de assinatura/TSA. |
+| [Metodologia Forense, Métodos de Captura e Cadeia de Custódia](metodologia-forense-e-captura.md) | Explica a origem dos 31 bits de risco, dos 11 módulos de detecção, dos níveis de confiança/custódia e da verificação de assinatura/TSA. |
 | [Matriz de Cobertura de Normas, Frameworks e Vulnerabilidades](conformidade-normas.md) | Detalha as regras de priorização OVAL/EPSS/KEV, os quatro estados de mapeamento normativo e os limites da conformidade. |
 | [Catálogo e Arquitetura do Motor de Relatórios](motor-de-relatorios.md) | Catálogo completo dos 28 itens acessíveis na tela `/relatorios` e via `--report`. |
 | [Guia de Equipes de Segurança, Papéis e Casos de Uso](equipes-e-casos-de-uso.md) | Mostra como cada equipe utiliza essas telas no ciclo operacional. |

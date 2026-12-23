@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Privileged container.** The agent now reads the capability bounding
+  set (CapBnd). A container process with the bounding set of PID 1 of
+  the host and Seccomp off, which is --privileged even when the
+  container runs as a common user and CapEff is zero, is a Medium
+  finding per container; the agent's own container is named. Partial
+  power (one high capability more, or only Seccomp off) is Info. The
+  detection set is now 2026.12.5, with 11 modules.
 - **Root process with no mediator (rule AM-001-L1).** A root process (real
   or effective UID) that carries a common user's loginuid, with no sudo,
   su, pkexec or other setuid program of a package between it and the

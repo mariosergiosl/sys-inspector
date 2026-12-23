@@ -94,11 +94,12 @@ def ler_ambiente_de_risco(bruto):
 
 def ler_status_seguranca(texto):
     """
-    Effective capabilities, NoNewPrivs and Seccomp from /proc/<pid>/status.
+    Effective and bounding capabilities, NoNewPrivs and Seccomp from /proc/<pid>/status.
 
-    Returns a dict with cap_eff (hex), caps_altas (names), uid_efetivo, no_new_privs
-    and seccomp (integers, or None when the kernel does not provide the line); None
-    without text.
+    Returns a dict with cap_eff and cap_bnd (hex), caps_altas (names), uid_efetivo,
+    no_new_privs and seccomp (integers, or None when the kernel does not provide the
+    line); None without text. cap_bnd (C-204): a privileged container run by a common
+    user has CapEff zero, but keeps the bounding set of the host.
     """
     if texto is None:
         return None
@@ -122,6 +123,7 @@ def ler_status_seguranca(texto):
     # "Uid:" brings four numbers: who started it, effective, saved and file system.
     uids = campos.get("Uid", "").split()
     return {"cap_eff": cap_eff,
+            "cap_bnd": campos.get("CapBnd"),
             "uid_efetivo": int(uids[1]) if len(uids) > 1 and uids[1].isdigit() else None,
             "caps_altas": [n for b, n in sorted(CAPS_ALTAS.items())
                            if bits & (1 << b)],

@@ -549,6 +549,14 @@ FRASES_EM_INGLES = {
         'Este processo roda como root com o loginuid de um usu\xe1rio comum, e o pai original sumiu (foi adotado pelo systemd). O \xf3rf\xe3o de um sudo leg\xedtimo \xe9 igual ao \xf3rf\xe3o de uma escalada, por isso isto \xe9 informa\xe7\xe3o: confira a sess\xe3o desse usu\xe1rio no log de autentica\xe7\xe3o.',
     'Compare the session of the user in the authentication log (sudo, su, polkit) with the start time of the process, and look at how the parent chain reached root.':
         'Compare a sess\xe3o do usu\xe1rio no log de autentica\xe7\xe3o (sudo, su, polkit) com a hora de in\xedcio do processo e veja como a cadeia de pais chegou a root.',
+    'A process of this container keeps the same capability bounding set as PID 1 of the host and runs with Seccomp off, which is what the runtime gives a container started with --privileged. From it, root inside the container reaches the host devices, loads kernel modules and mounts the host file system. Kubernetes components and monitoring agents may run this way on purpose.':
+        'Um processo deste cont\xeainer mant\xe9m o mesmo conjunto limite de capabilities do PID 1 do host e roda com o Seccomp desligado, que \xe9 o que o runtime d\xe1 a um cont\xeainer iniciado com --privileged. A partir dele, o root de dentro do cont\xeainer alcan\xe7a os dispositivos do host, carrega m\xf3dulos de kernel e monta o sistema de arquivos do host. Componentes de Kubernetes e agentes de monitora\xe7\xe3o podem rodar assim de prop\xf3sito.',
+    'The Sys-Inspector agent itself runs in this container with full host privilege (same capability bounding set as PID 1 and Seccomp off). It is shown so the operator sees it; it is expected when the agent was deployed as a privileged container.':
+        'O pr\xf3prio agente do Sys-Inspector roda neste cont\xeainer com privil\xe9gio total do host (mesmo conjunto limite de capabilities do PID 1 e Seccomp desligado). Ele aparece para o operador ver; \xe9 esperado quando o agente foi implantado como cont\xeainer privilegiado.',
+    'A process of this container has part of the host privilege: a high capability that runtimes leave out by default (CAP_SYS_ADMIN, CAP_SYS_MODULE, CAP_SYS_PTRACE or CAP_BPF) in its bounding set, or Seccomp off. It is not the full --privileged mode, so this is information.':
+        'Um processo deste cont\xeainer tem parte do privil\xe9gio do host: uma capability alta que os runtimes deixam de fora por padr\xe3o (CAP_SYS_ADMIN, CAP_SYS_MODULE, CAP_SYS_PTRACE ou CAP_BPF) no conjunto limite, ou o Seccomp desligado. N\xe3o \xe9 o modo --privileged completo, por isso \xe9 informa\xe7\xe3o.',
+    'Confirm in the runtime (podman inspect or docker inspect with the container id) the image, who started it and why it needs this privilege; without a reason, start it again without --privileged.':
+        'Confirme no runtime (podman inspect ou docker inspect com o id do cont\xeainer) a imagem, quem o iniciou e por que ele precisa desse privil\xe9gio; sem motivo, inicie-o de novo sem --privileged.',
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
@@ -5146,6 +5154,10 @@ INGLES = {
         'Acquisition of the host memory and timeline of the user session',
     'a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra':
         'the escalation may have come from a kernel flaw, which the capture does not show',
+    'Configuracao do conteiner no runtime (inspect) e das montagens do host':
+        'Container configuration in the runtime (inspect) and the host mounts',
+    'a captura mostra o privilegio, nao a imagem nem quem iniciou o conteiner':
+        'the capture shows the privilege, not the image nor who started the container',
 }
 
 
@@ -7252,4 +7264,8 @@ PORTUGUES = {
         'Aquisi\xe7\xe3o de mem\xf3ria do host e linha do tempo da sess\xe3o do usu\xe1rio',
     'a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra':
         'a escalada pode ter vindo de uma falha do kernel, que a captura n\xe3o mostra',
+    'Configuracao do conteiner no runtime (inspect) e das montagens do host':
+        'Configura\xe7\xe3o do cont\xeainer no runtime (inspect) e das montagens do host',
+    'a captura mostra o privilegio, nao a imagem nem quem iniciou o conteiner':
+        'a captura mostra o privil\xe9gio, n\xe3o a imagem nem quem iniciou o cont\xeainer',
 }
