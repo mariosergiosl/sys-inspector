@@ -584,6 +584,46 @@ FRASES_EM_INGLES = {
         'Este processo roda num namespace de usu\xe1rio diferente do host e tem um socket de pacotes bruto (AF_PACKET). Um usu\xe1rio comum pode criar um namespace de usu\xe1rio, virar root dentro dele e abrir esse socket; \xe9 o primeiro passo comum das escaladas de privil\xe9gio pelo c\xf3digo de sockets de pacote do kernel. Cont\xeaineres sem root que capturam tr\xe1fego fazem o mesmo, e ent\xe3o o cont\xeainer \xe9 conhecido.',
     'Identify who started the process and the namespace (the user, the parent, the container), and compare the kernel with the fixes for the packet socket flaws; without a reason, end the process. Setting user.max_user_namespaces to 0 blocks the sequence where common users do not need namespaces.':
         'Identifique quem iniciou o processo e o namespace (o usu\xe1rio, o pai, o cont\xeainer) e compare o kernel com as corre\xe7\xf5es das falhas de socket de pacote; sem motivo, encerre o processo. Ajustar user.max_user_namespaces para 0 bloqueia a sequ\xeancia onde usu\xe1rios comuns n\xe3o precisam de namespaces.',
+    # [F-509] Titles of the detection modules. The stored title is part of the finding
+    # fingerprint (Finding.fingerprint), so it stays in English and only the screen changes.
+    'Setuid or setgid bit set by %s':
+        'Bit setuid ou setgid aplicado por %s',
+    'Account and SSH key baseline recorded':
+        'Linha de base de contas e chaves SSH registrada',
+    'Account created since the previous capture: %s':
+        'Conta criada desde a captura anterior: %s',
+    'Account turned into UID 0 since the previous capture: %s':
+        'Conta transformada em UID 0 desde a captura anterior: %s',
+    'SSH key added to %s':
+        'Chave SSH acrescentada a %s',
+    'Privileged container of the Sys-Inspector agent':
+        'Cont\xeainer privilegiado do agente do Sys-Inspector',
+    'Privileged container (full host privilege)':
+        'Cont\xeainer privilegiado (privil\xe9gio total do host)',
+    'Container with part of the host privilege':
+        'Cont\xeainer com parte do privil\xe9gio do host',
+    'Credential file opened by %s: %s':
+        'Arquivo de credencial aberto por %s: %s',
+    'Possible container escape: %s':
+        'Poss\xedvel fuga de cont\xeainer: %s',
+    'AF_PACKET socket inside its own user namespace: pid %s (%s)':
+        'Socket AF_PACKET dentro de um namespace de usu\xe1rio pr\xf3prio: pid %s (%s)',
+    'Program running from a temporary folder: %s':
+        'Programa executando de uma pasta tempor\xe1ria: %s',
+    '%d executable(s) never seen on this host before':
+        '%d execut\xe1vel(is) nunca visto(s) antes neste host',
+    'Root process in a user session with no sudo, su or other mediator':
+        'Processo root numa sess\xe3o de usu\xe1rio sem sudo, su ou outro mediador',
+    'Root process of a user session whose original parent is gone':
+        'Processo root de uma sess\xe3o de usu\xe1rio cujo pai original n\xe3o existe mais',
+    '%s file outside any package: %s':
+        'Arquivo %s fora de qualquer pacote: %s',
+    'Reverse shell: %s with standard input and output on a socket':
+        'Shell reverso: %s com entrada e sa\xedda padr\xe3o num socket',
+    'YARA rule %s matched %s':
+        'A regra YARA %s casou com %s',
+    'System utility %s running renamed as %s':
+        'Utilit\xe1rio do sistema %s executando renomeado como %s',
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
