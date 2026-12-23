@@ -4921,7 +4921,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                              else "#2a2a2a"))
 
             constante = r["count"] == total
-            leitura = ("presente em TODAS as %d capturas" % total if constante
+            leitura = (t("presente em TODAS as %d capturas") % total if constante
                        else "visto em %d de %d capturas" % (r["count"], total))
 
             linhas += ("<tr class='item'><td style='width:230px'>%s"

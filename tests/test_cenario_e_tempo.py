@@ -62,7 +62,7 @@ def test_relatorio_avisa_cenario_encerrado():
     html = aviso_cenario_encerrado({"visto_de": 1796000000, "visto_ate": 1796000060,
                                     "ativo_agora": False, "encerrado_ha": 34,
                                     "origem": "observado no host"})
-    assert "terminou ha 34s" in html and "observado no host" in html
+    assert "terminou h\u00e1 34 s" in html and "observado no host" in html
 
 
 def test_dois_tempos_por_fato(tmp_path):

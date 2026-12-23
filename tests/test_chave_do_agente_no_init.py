@@ -154,4 +154,3 @@ def test_rota_do_servidor(agente, chaves):
     finally:
         httpd.shutdown()
         httpd.server_close()
-

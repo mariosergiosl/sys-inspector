@@ -1473,6 +1473,108 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "programa executado":
+        "program executed",
+    "troca de credencial":
+        "credential change",
+    "modulo de kernel carregado":
+        "kernel module loaded",
+    "uso de bpf()":
+        "use of bpf()",
+    "troca de namespace":
+        "namespace change",
+    "montagem ou troca de raiz":
+        "mount or root change",
+    "socket passando a escutar":
+        "socket starting to listen",
+    "arquivo apagado ou renomeado":
+        "file deleted or renamed",
+    "conexao de saida":
+        "outgoing connection",
+    "conexao aceita":
+        "accepted connection",
+    "data de arquivo alterada":
+        "file date changed",
+    "arquivo especial criado":
+        "special file created",
+    "bit setuid ou setgid ligado":
+        "setuid or setgid bit turned on",
+    "io_uring ou userfaultfd criado":
+        "io_uring or userfaultfd created",
+    "consulta DNS":
+        "DNS query",
+    "nome do destino TLS (SNI)":
+        "TLS destination name (SNI)",
+    "decifrou a captura":
+        "decrypted the capture",
+    "observado no host":
+        "observed on the host",
+    "comando do painel":
+        "panel command",
+    "O cenario de teste (%s) terminou ha %s s: o agente o viu de %s a %s (%s). Artefatos que ele "
+    "deixou ainda podem aparecer nesta captura.":
+        "The test scenario (%s) ended %s s ago: the agent saw it from %s to %s (%s). Artifacts it left "
+        "may still show in this capture.",
+    "O numero cobre este processo E todos os descendentes dele.":
+        "The number covers this process AND all its descendants.",
+    "Deste processo: %d drops, %d retransmits.":
+        "Of this process: %d drops, %d retransmits.",
+    "Dos descendentes: %d drops, %d retransmits.":
+        "Of the descendants: %d drops, %d retransmits.",
+    "Por isso o badge do pai pode ser maior que a soma visivel dos filhos que estao expandidos: os "
+    "que ainda nao foram abertos tambem entram na conta.":
+        "That is why the badge of the parent may be greater than the visible sum of the expanded "
+        "children: those not opened yet also count.",
+    "fora da base":
+        "not in the base",
+    "sem controle publicado":
+        "no published control",
+    "(pela tecnica-mae)":
+        "(by the parent technique)",
+    "(pelo artefato %s)":
+        "(by the artifact %s)",
+    "Nenhum arquivo com nome aberto.":
+        "No named file open.",
+    "%d registro(s) alem dos %d exibidos":
+        "%d record(s) beyond the %d shown",
+    "%d registro(s) acima do teto do agente, contados e nao guardados":
+        "%d record(s) above the limit of the agent, counted and not kept",
+    "I/O e arquivos de %d processo(s) somados":
+        "I/O and files of %d process(es) added up",
+    "%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, contados e nao "
+    "listados":
+        "%d temporary file(s) of the database of the sys-inspector server on this machine, counted and "
+        "not listed",
+    "presente em TODAS as %d capturas":
+        "present in ALL %d captures",
+    "sem desfecho ainda":
+        "no outcome yet",
+    "%d de %d capturas":
+        "%d of %d captures",
+    "%d de %d capturas; cada captura levou %d s":
+        "%d of %d captures; each capture took %d s",
+    "%d de %d capturas; %d puladas pela carga do host":
+        "%d of %d captures; %d skipped because of the host load",
+    "aceita de %s na porta %d":
+        "accepted from %s on port %d",
+    "token cobre o digest %s, genTime %s; assinatura da TSA conferida contra o ca_cert":
+        "the token covers the digest %s, genTime %s; TSA signature checked against the ca_cert",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem ca_cert)":
+        "the token covers the digest %s, genTime %s; TSA signature not checked (no ca_cert)",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem openssl)":
+        "the token covers the digest %s, genTime %s; TSA signature not checked (no openssl)",
+    "token cobre o digest %s, genTime %s; openssl falhou: %s":
+        "the token covers the digest %s, genTime %s; openssl failed: %s",
+    "assinatura da TSA recusada pelo openssl: %s":
+        "TSA signature refused by openssl: %s",
+    "o token nao cobre o registro desta captura":
+        "the token does not cover the record of this capture",
+    "token ilegivel: %s":
+        "unreadable token: %s",
+    "carimbo nao obtido: %s":
+        "timestamp not obtained: %s",
+    "Controles e resposta:":
+        "Controls and response:",
     '%s: %d achado(s) na ultima captura':
         '%s: %d finding(s) in the latest capture',
     'Outros enderecos deste host':
@@ -6906,6 +7008,42 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "modulo de kernel carregado":
+        "m\u00f3dulo de kernel carregado",
+    "conexao de saida":
+        "conex\u00e3o de sa\u00edda",
+    "conexao aceita":
+        "conex\u00e3o aceita",
+    "O cenario de teste (%s) terminou ha %s s: o agente o viu de %s a %s (%s). Artefatos que ele "
+    "deixou ainda podem aparecer nesta captura.":
+        "O cen\u00e1rio de teste (%s) terminou h\u00e1 %s s: o agente o viu de %s a %s (%s). Artefatos "
+        "que ele deixou ainda podem aparecer nesta captura.",
+    "O numero cobre este processo E todos os descendentes dele.":
+        "O n\u00famero cobre este processo E todos os descendentes dele.",
+    "Por isso o badge do pai pode ser maior que a soma visivel dos filhos que estao expandidos: os "
+    "que ainda nao foram abertos tambem entram na conta.":
+        "Por isso o badge do pai pode ser maior que a soma vis\u00edvel dos filhos que est\u00e3o "
+        "expandidos: os que ainda n\u00e3o foram abertos tamb\u00e9m entram na conta.",
+    "(pela tecnica-mae)":
+        "(pela t\u00e9cnica-m\u00e3e)",
+    "%d registro(s) alem dos %d exibidos":
+        "%d registro(s) al\u00e9m dos %d exibidos",
+    "%d registro(s) acima do teto do agente, contados e nao guardados":
+        "%d registro(s) acima do teto do agente, contados e n\u00e3o guardados",
+    "%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, contados e nao "
+    "listados":
+        "%d arquivo(s) tempor\u00e1rio(s) do banco do servidor sys-inspector desta m\u00e1quina, contados "
+        "e n\u00e3o listados",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem ca_cert)":
+        "token cobre o digest %s, genTime %s; assinatura da TSA n\u00e3o conferida (sem ca_cert)",
+    "token cobre o digest %s, genTime %s; assinatura da TSA nao conferida (sem openssl)":
+        "token cobre o digest %s, genTime %s; assinatura da TSA n\u00e3o conferida (sem openssl)",
+    "o token nao cobre o registro desta captura":
+        "o token n\u00e3o cobre o registro desta captura",
+    "token ilegivel: %s":
+        "token ileg\u00edvel: %s",
+    "carimbo nao obtido: %s":
+        "carimbo n\u00e3o obtido: %s",
     'entender o que se defende: engenharia de seguranca e analise de vulnerabilidade, ameaca e risco dos sistemas':
         'entender o que se defende: engenharia de seguran\xe7a e an\xe1lise de vulnerabilidade, amea\xe7a e risco dos sistemas',
     'manter e documentar a historia cronologica do vestigio':

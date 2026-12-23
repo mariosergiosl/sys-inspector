@@ -455,12 +455,12 @@ def _render_badges(node, tree=None):
         tooltip = (
             f"Network Issues: {net_issues} = {tree_drops} drops + "
             f"{tree_retrans} retransmits.\n"
-            f"O numero cobre este processo E todos os descendentes dele.\n"
-            f"Deste processo: {proprios_d} drops, {proprios_r} retransmits.\n"
-            f"Dos descendentes: {desc_d} drops, {desc_r} retransmits.\n"
-            f"Por isso o badge do pai pode ser maior que a soma visivel dos "
-            f"filhos que estao expandidos: os que ainda nao foram abertos "
-            f"tambem entram na conta.")
+            + "\n".join((
+                t("O numero cobre este processo E todos os descendentes dele."),
+                t("Deste processo: %d drops, %d retransmits.") % (proprios_d, proprios_r),
+                t("Dos descendentes: %d drops, %d retransmits.") % (desc_d, desc_r),
+                t("Por isso o badge do pai pode ser maior que a soma visivel dos filhos que estao "
+                  "expandidos: os que ainda nao foram abertos tambem entram na conta."))))
         badges.append(f'<span class="tag t-err" data-filter="NET ERR" title="{_esc(tooltip)}">❌ {format_number(net_issues)}<span class="visually-hidden">NET ERR</span></span>')
 
     score_to_show = getattr(node, 'tree_max_score', node.anomaly_score)
@@ -773,7 +773,7 @@ def _render_probe_signals(node):
                      % (ESTADO_VAZIO[1], _esc(ESTADO_VAZIO[2]),
                         ESTADO_VAZIO[0]))
         elif modo == "list":
-            texto = ", ".join(_esc(v) for v in valor)
+            texto = ", ".join(_esc(traduzir_frase(v) if isinstance(v, str) else v) for v in valor)
         elif modo == "count":
             texto = str(valor)
         else:  # "count_with_args:<campo_da_lista>"
@@ -781,7 +781,7 @@ def _render_probe_signals(node):
             args = getattr(node, campo_args, None)
             texto = str(valor)
             if args:
-                texto += " - " + ", ".join(_esc(a) for a in args)
+                texto += " - " + ", ".join(_esc(traduzir_frase(a) if isinstance(a, str) else a) for a in args)
         significado = _EXPLICACAO_RISCO_POR_CHAVE.get(chave_risco, "")
         # [2026-08-18, request] The icon of the SAME badge that showed
         # in the tree goes next to the label here: "which information is related
@@ -2328,7 +2328,7 @@ def _fonte_vuln(entrada):
     if not entrada:
         return t("nao obtida")
     return (t("%s; conteudo de %s; obtido %s; SHA-256 %s") % (
-        _esc(entrada.get("origem")), _esc(entrada.get("conteudo_de")),
+        _esc(traduzir_frase(entrada.get("origem"))), _esc(entrada.get("conteudo_de")),
         _esc(datetime.datetime.fromtimestamp(entrada.get("obtido_em") or 0)
              .strftime("%Y-%m-%d %H:%M")), _esc((entrada.get("sha256") or "")[:16])))
 
@@ -2571,6 +2571,9 @@ def _copias_apagadas(lista):
                % len(lista), itens))
 
 
+_NOME_CURTO_DA_BASE = {"d3fend": "D3FEND", "nist": "NIST SP 800-53", "cis": "CIS"}
+
+
 def _contagem_de_controles(tid, controles):
     """
     [F-431] Card line with how many defenses and controls the technique has, from the
@@ -2586,11 +2589,11 @@ def _contagem_de_controles(tid, controles):
                           ("cis", "salvaguarda(s) CIS")):
         itens = linha.get(chave)
         if itens is None:
-            partes.append("%s: %s" % (rotulo.split("(s) ", 1)[1] if "(s) " in rotulo else rotulo,
+            partes.append("%s: %s" % (_NOME_CURTO_DA_BASE[chave],
                                       t(linha.get(chave + "_estado") or "nao avaliado")))
         else:
             partes.append("%d %s" % (len(set(i[0] for i in itens)), t(rotulo)))
-    return "<div class='atk-ctl'>Controles e resposta: %s.</div>" % _esc("; ".join(partes))
+    return "<div class='atk-ctl'>%s %s.</div>" % (t("Controles e resposta:"), _esc("; ".join(partes)))
 
 
 def render_attack_panel(findings, controles=None):
@@ -2987,7 +2990,7 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
         "<tr%s><td class='col-quando'>%s</td><td>%s</td><td class='col-pid'>%s</td>"
         "<td>%s</td><td>%s</td></tr>"
         % (" style='color:#ff8c42'" if r.get("gatilho") else "",
-           _esc(_fmt_epoch(r.get("ts"))), _esc(r.get("descricao") or r.get("tipo")),
+           _esc(_fmt_epoch(r.get("ts"))), _esc(traduzir_frase(r.get("descricao")) or r.get("tipo")),
            _celula_pid_fora_da_janela(r.get("pid"), pids_da_arvore), _esc(r.get("comm") or ""),
            _esc(("%s %s" % (r.get("arquivo") or "", r.get("args") or "")).strip()))
         for r in sorted(regs, key=lambda r: (not r.get("gatilho"), r.get("ts") or 0)
@@ -2996,16 +2999,15 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
     descartados = int(bloco.get("descartados") or 0)
     notas = []
     if resto > 0:
-        notas.append("%d registro(s) alem dos %d exibidos" % (resto, MAX_REGISTROS_NA_TELA))
+        notas.append(t("%d registro(s) alem dos %d exibidos") % (resto, MAX_REGISTROS_NA_TELA))
     if descartados:
-        notas.append("%d registro(s) acima do teto do agente, contados e nao "
-                     "guardados" % descartados)
+        notas.append(t("%d registro(s) acima do teto do agente, contados e nao guardados") % descartados)
     somados = bloco.get("somados_por_processo") or {}
     if somados:
-        notas.append("I/O e arquivos de %d processo(s) somados" % len(somados))
+        notas.append(t("I/O e arquivos de %d processo(s) somados") % len(somados))
     if bloco.get("temporarios_do_servidor"):
-        notas.append("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta "
-                     "maquina, contados e nao listados" % int(bloco["temporarios_do_servidor"]))
+        notas.append(t("%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, "
+                       "contados e nao listados") % int(bloco["temporarios_do_servidor"]))
     tabela = ("<table class='fnd-ev-tab'><thead><tr><th>Quando</th><th>Evento</th>"
               "<th>PID</th><th>Processo</th><th>Alvo</th></tr></thead><tbody>%s"
               "</tbody></table>" % linhas) if linhas else ""
@@ -3242,11 +3244,11 @@ def aviso_cenario_encerrado(janela):
 
     def _f(ts):
         return _dt.datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
-    return ("<div class='aviso-cenario' role='note'>&#9888; O cenario de teste (%s) "
-            "terminou ha %ss: o agente o viu de %s a %s (%s). Artefatos que ele "
-            "deixou ainda podem aparecer nesta captura.</div>"
-            % (NOME_DO_CENARIO, _esc(janela.get("encerrado_ha")), _f(janela["visto_de"]),
-               _f(janela["visto_ate"]), _esc(janela.get("origem") or "origem nao informada")))
+    return "<div class='aviso-cenario' role='note'>&#9888; %s</div>" % _esc(
+        t("O cenario de teste (%s) terminou ha %s s: o agente o viu de %s a %s (%s). Artefatos que ele "
+          "deixou ainda podem aparecer nesta captura.")
+        % (NOME_DO_CENARIO, janela.get("encerrado_ha"), _f(janela["visto_de"]),
+           _f(janela["visto_ate"]), t(janela.get("origem") or "origem nao informada")))
 
 
 def resumo_do_inventario(inventory):
@@ -3589,13 +3591,13 @@ def _bloco_da_tecnica(linha, subcategorias):
         sentido = dict(TATICAS_D3FEND)
         resposta = "".join(
             "<div class='ctl-tatica'><b>%s</b> <span class='probe-sig'>%s</span></div>%s" % (
-                _esc(t), _esc(sentido.get(t, "")), "".join(
-                    "<div class='ctl-item'>%s %s <span class='probe-sig'>(pelo artefato %s)</span>"
-                    "</div>" % (_esc(d), _esc(v[0]), _esc(", ".join(v[1]) or "-"))
+                _esc(tatica), _esc(sentido.get(tatica, "")), "".join(
+                    "<div class='ctl-item'>%s %s <span class='probe-sig'>%s</span>"
+                    "</div>" % (_esc(d), _esc(v[0]), _esc(t("(pelo artefato %s)") % (", ".join(v[1]) or "-")))
                     for d, v in sorted(defs.items())))
-            for t, defs in sorted(taticas.items(),
-                                  key=lambda kv: (ordem.index(kv[0]) if kv[0] in ordem else 99,
-                                                  kv[0])))
+            for tatica, defs in sorted(taticas.items(),
+                                       key=lambda kv: (ordem.index(kv[0]) if kv[0] in ordem else 99,
+                                                       kv[0])))
         if linha.get("d3fend_pela_mae"):
             resposta += "<div class='probe-sig'>(pela tecnica-mae)</div>"
     else:

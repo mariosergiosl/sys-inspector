@@ -74,7 +74,7 @@ def test_contado_uma_vez_por_intervalo_e_dito_no_relatorio():
     bloco = v.recolher("hibrido")
     assert bloco["temporarios_do_servidor"] == 2 and bloco["registros"] == []
     assert "temporarios_do_servidor" not in v.recolher("hibrido")
-    assert "2 arquivo(s) temporario(s) do banco do servidor" in render_eventos_entre_capturas(bloco)
+    assert "2 arquivo(s) tempor\u00e1rio(s) do banco do servidor" in render_eventos_entre_capturas(bloco)
 
 
 # --- probes (F-399, F-411) ----------------------------------------------------

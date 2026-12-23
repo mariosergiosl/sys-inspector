@@ -28,7 +28,7 @@ def host(tmp_path, monkeypatch):
 def _achado(exe=EXE, grupo=GRUPO):
     seg = {"caps_altas": ["CAP_DAC_READ_SEARCH"], "cap_eff": "0000000000800004"}
     a, = P.collect_process_security({"9": {"uid": 489, "cmd": "x", "exe_path": exe, "cgroups": [grupo],
-                                          "seguranca": seg}})
+                                           "seguranca": seg}})
     return a.severity, a.evidence["packaged_service"]
 
 

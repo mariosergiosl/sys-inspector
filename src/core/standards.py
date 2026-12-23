@@ -182,7 +182,7 @@ def _medir_carimbo(data):
     registro, conferencia = _custodia(data)
     carimbo = (conferencia or {}).get("carimbo") or {}
     estado = carimbo.get("estado") or ct.C_DESLIGADO
-    detalhe = carimbo.get("detalhe") or ""
+    detalhe = traduzir_frase(carimbo.get("detalhe") or "")
     tsa = ((registro or {}).get("timestamp_authority") or {}).get("url") or ""
     if estado == ct.C_DESLIGADO:
         return NAO_MEDIDO, "carimbo de tempo externo desligado (custody.tsa)"
