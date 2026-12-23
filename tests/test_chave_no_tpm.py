@@ -370,6 +370,15 @@ def test_nova_chave_assinada_pela_atual(host, tpm, chaves, guarda):
     assert conferir_serie([primeira, registro])[0] is True
 
 
+def test_chave_do_tpm_aprovada_nao_autoriza_troca_antes_da_proxima_captura(host, tpm, chaves):
+    _entrega(chaves, host, "tpm", _captura(host, "tpm"))
+    ia.nova_chave(host, _cfg(host, "tpm"))
+    assert _entrega(chaves, host, "tpm", _captura(host, "tpm")) == "pendente"
+    chaves.aprovar_pendente("agente-1", "admin")
+    assert chaves.chave("agente-1")["guarda"] == "tpm"
+    assert _entrega(chaves, host, "file", _captura(host, "file")) == "pendente"
+
+
 def test_nova_chave_sem_tpm_nao_mexe_na_atual(host, tpm):
     primeira = _captura(host)
     tpm.unlink()
@@ -473,8 +482,13 @@ def test_comando_de_chave_nova(host, tpm, capsys):
     pedido = _Args()
     pedido.new_agent_key = True
     assert main.conferir_chave_do_agente(pedido, _cfg(host, "tpm"), host) == 0
-    assert "signed by the previous key" in capsys.readouterr().out
+    saida = capsys.readouterr().out
+    assert "signed by the previous key" in saida and "--approve-agent-key" not in saida
     assert _captura(host, "tpm")["agent_key_event"] == "changed"
+    # From a key in the TPM the server waits for the approval, and the command says so.
+    assert main.conferir_chave_do_agente(pedido, _cfg(host, "tpm"), host) == 0
+    saida = capsys.readouterr().out
+    assert "signed by the previous key" in saida and "--approve-agent-key agente-1" in saida
 
 
 def test_tpm_que_nao_responde(host, tpm, monkeypatch):

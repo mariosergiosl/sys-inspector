@@ -100,6 +100,8 @@ class ChavesDosAgentes(object):
                                    "TEXT NOT NULL DEFAULT ''")
             sqldb.adicionar_coluna(conn, "agent_signing_keys", "pendente_assinada",
                                    "INTEGER NOT NULL DEFAULT 0")
+            sqldb.adicionar_coluna(conn, "agent_signing_keys", "pendente_guarda",
+                                   "TEXT NOT NULL DEFAULT ''")
             conn.execute(sqldb.ddl("""
                 CREATE TABLE IF NOT EXISTS agent_signing_keys_replaced (
                     id {ID_AUTO},
@@ -154,7 +156,7 @@ class ChavesDosAgentes(object):
                         "registrada_em": r[3], "pendente_impressao": r[4]} for r in linhas),
                       key=lambda d: d["agent_uuid"])
 
-    def cadastrar(self, agent_uuid, pem, por, substituir=False):
+    def cadastrar(self, agent_uuid, pem, por, substituir=False, guarda=""):
         """
         Explicit enrollment by the administrator. With a different key already
         enrolled, refuses, unless substituir=True (rotation decided by the administrator).
@@ -168,7 +170,7 @@ class ChavesDosAgentes(object):
             raise ErroDeChave("o agente ja tem outra chave cadastrada (%s); use a troca "
                               "aprovada para substituir" % atual["impressao"])
         self._gravar(agent_uuid, pem, impressao, ORIGEM_CADASTRO if not atual
-                     else ORIGEM_APROVADA, por, atual)
+                     else ORIGEM_APROVADA, por, atual, guarda)
         return impressao
 
     def primeiro_uso(self, agent_uuid, pem, registro, troca=None):
@@ -255,21 +257,23 @@ class ChavesDosAgentes(object):
                 or (assinada and not atual["pendente_assinada"])):
             with closing(self._conn()) as conn:
                 conn.execute("UPDATE agent_signing_keys SET pendente_pem = ?, "
-                             "pendente_impressao = ?, pendente_desde = ?, pendente_assinada = ? "
-                             "WHERE agent_uuid = ?",
+                             "pendente_impressao = ?, pendente_desde = ?, pendente_assinada = ?, "
+                             "pendente_guarda = ? WHERE agent_uuid = ?",
                              (pem if isinstance(pem, str) else pem.decode("ascii"),
-                              impressao, time.time(), int(assinada), str(agent_uuid)))
+                              impressao, time.time(), int(assinada), guarda, str(agent_uuid)))
                 conn.commit()
         return "pendente"
 
     def aprovar_pendente(self, agent_uuid, por):
         """The administrator accepts the pending key as the new agent key."""
         with closing(self._conn()) as conn:
-            r = conn.execute("SELECT pendente_pem FROM agent_signing_keys WHERE agent_uuid = ?",
-                             (str(agent_uuid),)).fetchone()
+            r = conn.execute("SELECT pendente_pem, pendente_guarda FROM agent_signing_keys "
+                             "WHERE agent_uuid = ?", (str(agent_uuid),)).fetchone()
         if not r or not r[0]:
             raise ErroDeChave("o agente nao tem troca de chave pendente")
-        return self.cadastrar(agent_uuid, r[0], por, substituir=True)
+        # Where the key is goes along: between the approval and the next capture, a key of
+        # the TPM would pass for a file one and authorize a change by itself.
+        return self.cadastrar(agent_uuid, r[0], por, substituir=True, guarda=r[1])
 
     def _gravar(self, agent_uuid, pem, impressao, origem, por, atual, guarda="", troca=None):
         texto = pem if isinstance(pem, str) else pem.decode("ascii")
@@ -288,7 +292,7 @@ class ChavesDosAgentes(object):
                 conn.execute("UPDATE agent_signing_keys SET public_key_pem = ?, impressao = ?, "
                              "origem = ?, registrada_em = ?, registrada_por = ?, "
                              "pendente_pem = '', pendente_impressao = '', pendente_desde = NULL, "
-                             "pendente_assinada = 0, guarda = ? WHERE agent_uuid = ?",
+                             "pendente_assinada = 0, pendente_guarda = '', guarda = ? WHERE agent_uuid = ?",
                              (texto, impressao, origem, time.time(), str(por)[:64], guarda,
                               str(agent_uuid)))
             else:

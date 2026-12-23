@@ -491,9 +491,13 @@ def conferir_chave_do_agente(args, config, db):
         if args.new_agent_key:
             nova = identidade_agente.nova_chave(db, config)
             print("New signing key: %s (%s)" % (nova.impressao, nova.guarda))
-            print("Change signed by the previous key." if nova.troca else
-                  "Not signed by the previous key: approve it on the server with "
-                  "--approve-agent-key %s" % getattr(db, "agent_id", ""))
+            troca = nova.troca or {}
+            if troca:
+                print("Change signed by the previous key.")
+            if not troca or troca.get("from_store") == identidade_agente.GUARDA_TPM:
+                # From a TPM the server waits even for a signed change.
+                print("The server waits for the approval of this key: --approve-agent-key %s"
+                      % getattr(db, "agent_id", ""))
             return 0
         if identidade_agente.em_uso_fora_do_padrao(db, config):
             identidade_agente.abrir(db, config).assinar(b"sys-inspector")
