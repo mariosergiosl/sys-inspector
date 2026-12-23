@@ -260,6 +260,18 @@ def _moldes():
 _LETRA_ASCII = re.compile(r"[A-Za-z]")
 
 
+_USOS = None
+
+
+def _usos_dos_requisitos():
+    """[F-514] What each required package is for: product text inside the "how to fix" sentence."""
+    global _USOS
+    if _USOS is None:
+        from src.core.pacotes_requisitos import REQUISITOS
+        _USOS = frozenset(uso for uso, _pacotes in REQUISITOS.values() if " " in uso)
+    return _USOS
+
+
 def _valor_no_idioma(valor, idioma, fundo):
     """
     [F-486] Template value that is itself a whole product sentence (it matches a
@@ -270,6 +282,8 @@ def _valor_no_idioma(valor, idioma, fundo):
     """
     if not isinstance(valor, str) or fundo > 2 or not valor.strip():
         return valor
+    if sem_acento(valor) in _usos_dos_requisitos():
+        return t(sem_acento(valor), idioma)
     novo = _pelo_molde(valor, idioma, fundo + 1)
     if novo is None and sem_acento(valor) != valor:
         novo = _pelo_molde(sem_acento(valor), idioma, fundo + 1, valor)
@@ -363,6 +377,22 @@ ROTULOS_EM_INGLES = {
 # they are. With %s/%d they are templates; the values go in as they came, except the
 # reasons of MOTIVOS_EM_INGLES, which are fixed labels of the agent and not host data.
 FRASES_EM_INGLES = {
+    "This file belongs to package %s but no longer matches what the package installed (%s), which indicates "
+    "tampering.":
+        "Este arquivo pertence ao pacote %s, mas n\u00e3o confere mais com o que o pacote instalou (%s), o que "
+        "indica adultera\u00e7\u00e3o.",
+    "This artifact belongs to the installed package %s, but its integrity against the package could not be "
+    "verified on this host.":
+        "Este artefato pertence ao pacote instalado %s, mas n\u00e3o foi poss\u00edvel conferir neste host se ele "
+        "continua igual ao do pacote.",
+    "This artifact belongs to the installed package %s and matches what the package shipped, so it is expected "
+    "system software.":
+        "Este artefato pertence ao pacote instalado %s e confere com o que o pacote trouxe, portanto \u00e9 "
+        "programa esperado do sistema.",
+    "This artifact does not belong to any installed package, so it was placed on the system outside package "
+    "management.":
+        "Este artefato n\u00e3o pertence a nenhum pacote instalado, portanto foi colocado no sistema fora do "
+        "gerenciador de pacotes.",
     "Verify each listed library against the owning package; an unpackaged library here indicates compromise.":
         "Conferir cada biblioteca listada contra o pacote dono; uma biblioteca sem pacote aqui indica "
         "comprometimento.",
@@ -675,6 +705,9 @@ def _no_catalogo(chave, idioma):
     for candidata in candidatas:
         if candidata in INGLES or candidata in PORTUGUES:
             return t(candidata, idioma)
+    novo = _com_frase_do_pacote(junto, idioma)
+    if novo is not None:
+        return novo
     for candidata in candidatas:
         novo = _pelo_molde(candidata, idioma, 0, next((o for o in (chave, junto) if len(o) == len(candidata)
                                                        and sem_acento(o) == candidata), None))
@@ -685,6 +718,24 @@ def _no_catalogo(chave, idioma):
         if novo is not None:
             return novo
     return None
+
+
+# [F-514] The persistence collector appends to the description a sentence about the package of
+# the file. The two together are not a key: each one is translated on its own.
+_FRASE_DO_PACOTE = re.compile(r"^(.+?[.!?)]) (This (?:artifact (?:belongs|does not belong)|file belongs) .+)$", re.S)
+
+
+def _com_frase_do_pacote(texto, idioma):
+    """Description plus the sentence about the package, in Portuguese, or None."""
+    if idioma != PT or " This " not in texto:
+        return None
+    m = _FRASE_DO_PACOTE.match(texto)
+    if not m:
+        return None
+    antes, pacote = _no_catalogo(m.group(1), idioma), _frase_em_ingles(m.group(2), idioma)
+    if antes is None or pacote is None:
+        return None
+    return antes + " " + pacote
 
 
 _MOLDES_EM_INGLES = None
@@ -4016,6 +4067,12 @@ INGLES = {
         "Collection and custody of this capture (%d attention, %d met, %d not measured)",
     "avaliacao de conformidade (OpenSCAP)":
         "compliance evaluation (OpenSCAP)",
+    "Analise necessaria":
+        "Analysis needed",
+    "pessoas que tiverem acesso ao vestigio armazenado deverao ser identificadas":
+        "people who have access to the stored evidence shall be identified",
+    "data, hora e nome de quem coletou e acondicionou":
+        "date, time and name of who collected and packed it",
     "cenario de teste: compilar os binarios do cenario":
         "test scenario: compile the scenario binaries",
     "cenario de teste: conteiner":
@@ -7341,6 +7398,10 @@ PORTUGUES = {
         "N\u00e3o foi possivel carregar o detalhe",
     "avaliacao de conformidade (OpenSCAP)":
         "avalia\u00e7\u00e3o de conformidade (OpenSCAP)",
+    "Analise necessaria":
+        "An\u00e1lise necess\u00e1ria",
+    "pessoas que tiverem acesso ao vestigio armazenado deverao ser identificadas":
+        "pessoas que tiverem acesso ao vest\u00edgio armazenado dever\u00e3o ser identificadas",
     "cenario de teste: compilar os binarios do cenario":
         "cen\u00e1rio de teste: compilar os bin\u00e1rios do cen\u00e1rio",
     "cenario de teste: conteiner":

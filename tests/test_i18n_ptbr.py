@@ -162,3 +162,43 @@ def test_dado_do_host_mantem_o_acento_que_tem():
     assert i18n.traduzir_html("<p>%s</p>" % pronto, i18n.PT) == "<p>%s</p>" % pronto
     ingles = i18n.traduzir_html("<p>%s</p>" % pronto, i18n.EN)
     assert "esta\u00e7\u00e3o-jo\u00e3o" in ingles and "jos\u00e9" in ingles and "chosen by" in ingles
+
+
+def test_descricao_com_a_frase_do_pacote_sai_em_portugues():
+    """The collector joins the sentence about the package to the description; the pair stayed in English."""
+    import ast
+    import os
+    from src.collectors import persistence
+    from src.core.findings import SEV_HIGH, SRC_PERSISTENCE, Finding
+    casos = [{"package": None}, {"package": "cron", "packaged": True, "verified": None},
+             {"package": "cron", "packaged": True, "verified": True},
+             {"package": "cron", "packaged": True, "verified": False, "issues": ["size", "digest"]}]
+    base = "Baseline count of systemd units outside package directories."
+    antigo = persistence.describe_provenance
+    try:
+        for caso in casos:
+            persistence.describe_provenance = lambda _p, c=caso: c
+            achado = persistence._apply_provenance(
+                Finding("x", SEV_HIGH, SRC_PERSISTENCE, description=base), "/etc/x")
+            tela = i18n.traduzir_html("<p>%s</p>" % achado.description, i18n.PT)
+            assert "This " not in tela and "Contagem" in tela and "pacote" in tela, tela
+            assert caso["package"] is None or "cron" in tela
+            assert i18n.traduzir_html("<p>%s</p>" % achado.description, i18n.EN) == "<p>%s</p>" % achado.description
+    finally:
+        persistence.describe_provenance = antigo
+    # Every fixed description of this collector has its Portuguese text, or the pair would not change.
+    fonte = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "src", "collectors", "persistence.py")
+    with io.open(fonte, encoding="utf-8") as f:
+        arvore = ast.parse(f.read())
+    for no in ast.walk(arvore):
+        if isinstance(no, ast.keyword) and no.arg == "description":
+            texto = getattr(no.value, "value", getattr(no.value, "s", None))
+            if isinstance(texto, str) and texto:
+                assert i18n.traduzir_frase(texto, i18n.PT) != texto, texto
+
+
+def test_como_resolver_traduz_para_que_serve_o_pacote():
+    frase = "oscap (avaliacao de conformidade (OpenSCAP)): instalar no host com 'zypper install openscap-utils'."
+    assert "avalia\u00e7\u00e3o de conformidade" in i18n.traduzir_frase(frase, i18n.PT)
+    assert "compliance evaluation" in i18n.traduzir_frase(frase, i18n.EN)
