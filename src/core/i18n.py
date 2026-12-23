@@ -223,9 +223,14 @@ SO_POR_T = frozenset([
 _MOLDE_LETRAS = 5
 
 
+# Templates below the letter floor whose fixed text cannot appear in an unrelated sentence.
+_MOLDES_CURTOS = frozenset(["sha256 %s"])
+
+
 def molde_aceito(chave):
     """True when the key with %s/%d has at least _MOLDE_LETRAS fixed letters."""
-    return len(re.sub(r"[^A-Za-z]", "", _VALOR.sub("", chave))) >= _MOLDE_LETRAS
+    return (chave in _MOLDES_CURTOS
+            or len(re.sub(r"[^A-Za-z]", "", _VALOR.sub("", chave))) >= _MOLDE_LETRAS)
 
 
 def _moldes():
@@ -5679,6 +5684,41 @@ INGLES = {
         'Referral for analysis',
     'modulos_com_a_marca':
         'modules with the mark',
+    # Parts of the kernel module description built by the agent (rootkit.py).
+    '%s [%s]; carregado no boot (%s, +%ds)':
+        '%s [%s]; loaded at boot (%s, +%ds)',
+    '%s [%s]; carregado DEPOIS do boot (%s, %sh apos o boot)':
+        '%s [%s]; loaded AFTER boot (%s, %sh after boot)',
+    '%s [%s]; carregado em %s':
+        '%s [%s]; loaded at %s',
+    '%s [%s]; instante de carga nao disponivel':
+        '%s [%s]; load time not available',
+    'arquivo %s':
+        'file %s',
+    'arquivo .ko nao localizado':
+        '.ko file not found',
+    'confere com o modulo na memoria (srcversion)':
+        'matches the module in memory (srcversion)',
+    'DIFERE do modulo na memoria (srcversion): o arquivo em disco nao e o que esta carregado':
+        'DIFFERS from the module in memory (srcversion): the file on disk is not the one loaded',
+    'sem srcversion para conferir com a memoria':
+        'no srcversion to check against memory',
+    'sha256 %s':
+        'sha256 %s',
+    'sha256 indisponivel':
+        'sha256 unavailable',
+    'pacote: %s':
+        'package: %s',
+    'pacote: nenhum pacote o possui':
+        'package: no package owns it',
+    'pacote: nao foi possivel consultar':
+        'package: could not be queried',
+    'assinatura: %s':
+        'signature: %s',
+    'assinatura: sem assinatura':
+        'signature: unsigned',
+    'assinatura: nao foi possivel consultar':
+        'signature: could not be queried',
     'nenhum modulo carregado agora leva a marca':
         'no module loaded now carries the mark',
     'Persistencia com canal de saida ativo':
@@ -7135,6 +7175,8 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "DIFERE do modulo na memoria (srcversion): o arquivo em disco nao e o que esta carregado":
+        "DIFERE do m\u00f3dulo na mem\u00f3ria (srcversion): o arquivo em disco n\u00e3o \u00e9 o que est\u00e1 carregado",
     "gravacao %s ms (%s)":
         "grava\u00e7\u00e3o %s ms (%s)",
     "Tempo medio de resposta durante a captura e numero de operacoes":
