@@ -47,6 +47,8 @@ PORTUGUES_AMPLO = PORTUGUES | {
     "normas", "pedem", "carimbo", "volatilidade", "indicio", "investigar", "contexto", "selos",
     "legenda", "sincronia", "adulteracao", "alteracao", "minima", "referencias", "informativas",
     "entrada", "ativa", "travada", "filtro", "curto", "proprio", "mes",
+    # [F-508] Event row, repeated event and reading of the sequence on the timeline.
+    "filho", "mais", "sequencia", "isolados", "afirmacoes", "vezes",
 }
 
 
@@ -104,6 +106,18 @@ def _popular(ctl):
         {"ts": AGORA - 500, "type": "file_change", "agent_uuid": UUID, "subject": "/etc/ld.so.preload",
          "detail": {}, "severity": "Critical", "capture_id": ids[1]},
     ])
+    # [F-508] Persistence right after the process in /tmp (the reading of the sequence, twice) and
+    # the same event three times with user and parent (the repeated row). Until then the test
+    # database had none of the three, and their texts stayed Portuguese on the English timeline.
+    ctl.events.add([
+        {"ts": AGORA - 3600, "type": "process.start", "agent_uuid": UUID, "subject": "/tmp/x/run.sh",
+         "detail": {"pid": 301}, "severity": "High", "capture_id": ids[0]}] + [
+        {"ts": AGORA - 3595 + n, "type": "persistence.created", "agent_uuid": UUID,
+         "subject": "/etc/cron.d/x", "detail": {}, "severity": "High", "capture_id": ids[n]}
+        for n in range(2)] + [
+        {"ts": AGORA - 3500 + n, "type": "process.start", "agent_uuid": UUID, "subject": "/usr/bin/curl",
+         "detail": {"pid": 400, "ppid": 300, "user": "root"}, "severity": "Low", "capture_id": ids[0]}
+        for n in range(3)])
     ctl.commands.enqueue(UUID, "collect", {"duration": 15}, requested_by="admin")
     ctl.commands.enqueue(UUID, "chaos", {"duration": 60}, requested_by="admin")
     return ids
@@ -144,6 +158,9 @@ def test_o_banco_de_teste_aparece_nas_telas(servidor_com_dados):
     """Without this, an empty screen would pass for a translated one."""
     _s, linha = _get_en(servidor_com_dados, "/timeline?min=1440")
     assert "/tmp/x/run.sh" in linha or "ld.so.preload" in linha
+    for texto in ("Reading of the sequence", "seen 2 times", "seen 3 times, from", "child of 300",
+                  "user <b>root</b>"):
+        assert texto in linha, texto
     _s, fila = _get_en(servidor_com_dados, "/queue")
     assert re.search(r"collect|chaos", fila)
 

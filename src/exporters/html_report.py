@@ -93,19 +93,23 @@ def _format_security_context(ctx):
     ctx_bruto = ctx
     ctx = _esc(ctx)
 
+    # [F-508] The labels pass through the catalogue: until 2026-12-23 they were fixed in English
+    # and showed in English on the Portuguese report.
     if not ctx_bruto or ctx_bruto == "N/A" or ctx_bruto == "unconfined":
-        tooltip = "Process is running without mandatory access control enforcement."
-        return f"<span style='color:#a0a0a0; cursor:help' title='{tooltip}'>[None] No SELinux Context / No AppArmor Confinement</span> <span style='font-size:0.9em;color:#949494'>({ctx if ctx else 'Empty'})</span>"
+        tooltip = _esc(t("O processo roda sem controle de acesso obrigatorio (MAC) aplicado."))
+        rotulo = _esc(t("[Nenhum] Sem contexto SELinux / sem confinamento AppArmor"))
+        return (f"<span style='color:#a0a0a0; cursor:help' title='{tooltip}'>{rotulo}</span> "
+                f"<span style='font-size:0.9em;color:#949494'>({ctx if ctx else _esc(t('vazio'))})</span>")
 
     if ":" in ctx and len(ctx.split(":")) >= 3:
-        tooltip = "SELinux Context:\nUser : Role : Type : Level"
+        tooltip = _esc(t("Contexto SELinux:\nUsuario : Papel : Tipo : Nivel"))
         return f"<span style='color:var(--acc-txt);cursor:help' title='{tooltip}'>[SELinux]</span> {ctx}"
 
     if "/" in ctx or "(" in ctx:
-        tooltip = "AppArmor Profile:\nName (Mode)"
+        tooltip = _esc(t("Perfil AppArmor:\nNome (Modo)"))
         return f"<span style='color:var(--pur);cursor:help' title='{tooltip}'>[AppArmor]</span> {ctx}"
 
-    return f"<span style='color:#ccc'>[Custom/Other]</span> {ctx}"
+    return f"<span style='color:#ccc'>{_esc(t('[Outro]'))}</span> {ctx}"
 
 
 def dados_dos_discos(mount_map):

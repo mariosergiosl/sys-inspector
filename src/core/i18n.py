@@ -5779,6 +5779,40 @@ INGLES = {
         'Signed with a key refused on',
     'Chave recusada: %s (%s), em %s, por %s':
         'Refused key: %s (%s), on %s, by %s',
+    'A mesma leitura apareceu %d vezes nesta janela':
+        'The same reading appeared %d times in this window',
+    'visto %d vezes':
+        'seen %d times',
+    'Leitura da sequencia':
+        'Reading of the sequence',
+    'Sinais que isolados nao justificariam acao e que, juntos, descrevem uma so coisa. Nenhuma destas afirmacoes conclui comprometimento: dizem o que foi observado e o que verificar.':
+        'Signals that alone would not justify action and that, together, describe a single thing. None of these statements concludes a compromise: they say what was observed and what to check.',
+    'usuario':
+        'user',
+    'filho de %s':
+        'child of %s',
+    'e mais %d':
+        'and %d more',
+    'O mesmo evento (tipo, host, assunto, severidade e PID) apareceu %d vezes; a linha mostra a primeira. Clique para ver quando, e a captura de cada vez.':
+        'The same event (type, host, subject, severity and PID) appeared %d times; the row shows the first one. Click to see when, and the capture of each time.',
+    'visto %d vezes, de %s a %s':
+        'seen %d times, from %s to %s',
+    'Abrir a captura #%s deste host':
+        'Open capture #%s of this host',
+    'Abrir a captura deste achado':
+        'Open the capture of this finding',
+    'O processo roda sem controle de acesso obrigatorio (MAC) aplicado.':
+        'Process is running without mandatory access control enforcement.',
+    '[Nenhum] Sem contexto SELinux / sem confinamento AppArmor':
+        '[None] No SELinux Context / No AppArmor Confinement',
+    'vazio':
+        'empty',
+    'Contexto SELinux:\nUsuario : Papel : Tipo : Nivel':
+        'SELinux Context:\nUser : Role : Type : Level',
+    'Perfil AppArmor:\nNome (Modo)':
+        'AppArmor Profile:\nName (Mode)',
+    '[Outro]':
+        '[Custom/Other]',
 }
 
 
@@ -8165,14 +8199,6 @@ PORTUGUES = {
         'n\xe3o informado',
     'Chave anterior: %s (%s), de %s a %s; motivo da saida: %s':
         'Chave anterior: %s (%s), de %s a %s; motivo da sa\xedda: %s',
-    'Troca de chave recusada. A chave recusada nao volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.':
-        'Troca de chave recusada. A chave recusada n\xe3o volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.',
-    'Nada foi recusado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
-        'Nada foi recusado: a chave pendente n\xe3o \xe9 mais a que estava na tela. Confira a impress\xe3o digital abaixo.',
-    'Nada foi recusado: marque a confirmacao antes de recusar.':
-        'Nada foi recusado: marque a confirma\xe7\xe3o antes de recusar.',
-    'Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. A chave recusada nao podera ser aprovada depois.':
-        'Confirmei com o respons\xe1vel pelo host que esta troca n\xe3o foi feita por ele. A chave recusada n\xe3o poder\xe1 ser aprovada depois.',
     'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
         'A troca pendente est\xe1 assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprova\xe7\xe3o, porque o root do host pode pedir assinaturas ao TPM.',
     'Nada foi aprovado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
@@ -8187,4 +8213,22 @@ PORTUGUES = {
         'S\xf3 um administrador do painel pode aprovar a chave nova.',
     'Troca de chave esperando aprovacao':
         'Troca de chave esperando aprova\xe7\xe3o',
+    'Troca de chave recusada. A chave recusada nao volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.':
+        'Troca de chave recusada. A chave recusada n\xe3o volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.',
+    'Nada foi recusado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nada foi recusado: a chave pendente n\xe3o \xe9 mais a que estava na tela. Confira a impress\xe3o digital abaixo.',
+    'Nada foi recusado: marque a confirmacao antes de recusar.':
+        'Nada foi recusado: marque a confirma\xe7\xe3o antes de recusar.',
+    'Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. A chave recusada nao podera ser aprovada depois.':
+        'Confirmei com o respons\xe1vel pelo host que esta troca n\xe3o foi feita por ele. A chave recusada n\xe3o poder\xe1 ser aprovada depois.',
+    'Leitura da sequencia':
+        'Leitura da sequ\xeancia',
+    'Sinais que isolados nao justificariam acao e que, juntos, descrevem uma so coisa. Nenhuma destas afirmacoes conclui comprometimento: dizem o que foi observado e o que verificar.':
+        'Sinais que isolados n\xe3o justificariam a\xe7\xe3o e que, juntos, descrevem uma s\xf3 coisa. Nenhuma destas afirma\xe7\xf3es conclui comprometimento: dizem o que foi observado e o que verificar.',
+    'usuario':
+        'usu\xe1rio',
+    'O processo roda sem controle de acesso obrigatorio (MAC) aplicado.':
+        'O processo roda sem controle de acesso obrigat\xf3rio (MAC) aplicado.',
+    'Contexto SELinux:\nUsuario : Papel : Tipo : Nivel':
+        'Contexto SELinux:\nUsu\xe1rio : Papel : Tipo : N\xedvel',
 }

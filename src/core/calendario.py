@@ -934,13 +934,14 @@ def render_repeticao(grupo, link_captura=None):
                      % hora)
     resto = len(grupo) - REPETICOES_LISTADAS
     if resto > 0:
-        itens.append("<span style='color:#949494'>e mais %d</span>" % resto)
+        itens.append("<span style='color:#949494'>%s</span>" % t("e mais %d") % resto)
+    # [F-508] Title and summary through the catalogue: they were Portuguese on the English screen.
     return ("<details class='ev-repete' style='margin-top:3px'>"
-            "<summary style='color:#ffd166;font-size:11px;cursor:pointer' "
-            "title='O mesmo evento (tipo, host, assunto, severidade e PID) "
-            "apareceu %d vezes; a linha mostra a primeira. Clique para ver "
-            "quando, e a captura de cada vez.'>visto %d vezes, de %s a %s"
+            "<summary style='color:#ffd166;font-size:11px;cursor:pointer' title='%s'>%s"
             "</summary><div style='margin-top:4px;line-height:2'>%s</div>"
             "</details>"
-            % (len(grupo), len(grupo), _fmt_hora(grupo[0]["corrected_ts"]),
-               _fmt_hora(grupo[-1]["corrected_ts"]), "".join(itens)))
+            % (t("O mesmo evento (tipo, host, assunto, severidade e PID) apareceu %d vezes; a linha mostra a "
+                 "primeira. Clique para ver quando, e a captura de cada vez.") % len(grupo),
+               t("visto %d vezes, de %s a %s") % (len(grupo), _fmt_hora(grupo[0]["corrected_ts"]),
+                                                  _fmt_hora(grupo[-1]["corrected_ts"])),
+               "".join(itens)))

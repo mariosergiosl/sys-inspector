@@ -6347,10 +6347,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # technique the reading corresponds to.
                 selos = ""
                 if vezes > 1:
+                    # [F-508] Both texts through the catalogue: they were Portuguese on the English screen.
                     selos += ("<span style='color:#ffd166;font-size:11px;"
-                              "margin-right:8px' title='A mesma leitura "
-                              "apareceu %d vezes nesta janela'>visto %d vezes"
-                              "</span>" % (vezes, vezes))
+                              "margin-right:8px' title='%s'>%s</span>"
+                              % (_esc(t("A mesma leitura apareceu %d vezes nesta janela") % vezes),
+                                 _esc(t("visto %d vezes") % vezes)))
                 selos += ("<span style='background:%s;color:#000;"
                           "border-radius:3px;padding:1px 7px;font-size:10px;"
                           "font-weight:bold;margin-right:6px'>%s</span>"
@@ -6366,9 +6367,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     links_h.append(
                         "<a href='/timeline?agent=%s&amp;min=%d' style='color:#4ec9b0'>%s</a>%s"
                         % (_esc(h_uuid), minutos, _esc(nome_h),
-                           (" <a href='/agent/%s?capture=%s' title='Abrir a captura #%s "
-                            "deste host' style='color:#9cdcfe;font-size:11px'>&#128269; "
-                            "#%s</a>" % (_esc(h_uuid), _esc(cap), _esc(cap), _esc(cap)))
+                           (" <a href='/agent/%s?capture=%s' title='%s' "
+                            "style='color:#9cdcfe;font-size:11px'>&#128269; #%s</a>"
+                            % (_esc(h_uuid), _esc(cap), _esc(t("Abrir a captura #%s deste host") % cap),
+                               _esc(cap)))
                            if cap else ""))
                 destino_c = ""
                 if len(hosts_c) == 1:
@@ -6383,21 +6385,21 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                           "<div style='color:#bbb;font-size:12px;margin-top:4px'>%s</div>"
                           "<div style='color:#6a9955;font-size:11px;margin-top:6px'>"
                           "&#8627; %s</div></div>"
-                          % ((" data-href='%s' title='Abrir a captura deste achado'"
-                              % _esc(destino_c)) if destino_c else "",
+                          % ((" data-href='%s' title='%s'"
+                              % (_esc(destino_c), _esc(t("Abrir a captura deste achado"))))
+                             if destino_c else "",
                              selos, _esc(c.title), _esc(t("Host(s):")),
                              ", ".join(links_h) or _esc(t("nao identificado")),
                              _esc(c.description), _esc(c.recommendation)))
-            topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
-                     "Leitura da sequencia</h3>"
+            topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>%s</h3>"
+                     % _esc(t("Leitura da sequencia"))
                      + "<p class='trecho-analisado' style='color:#949494;font-size:11px;margin:0'>%s</p>"
                      % _esc(t("Trecho analisado: %s, %d evento(s).") % (recorte, total_janela)) +
-                     "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
-                     "Sinais que isolados nao justificariam acao e que, juntos, "
-                     "descrevem uma so coisa. Nenhuma destas afirmacoes conclui "
-                     "comprometimento: dizem o que foi observado e o que "
-                     "verificar.</p>%s<hr style='border:none;border-top:1px "
-                     "solid #2a2a2a;margin:22px 0'>" % itens)
+                     "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>%s</p>%s"
+                     "<hr style='border:none;border-top:1px solid #2a2a2a;margin:22px 0'>"
+                     % (_esc(t("Sinais que isolados nao justificariam acao e que, juntos, descrevem uma so "
+                               "coisa. Nenhuma destas afirmacoes conclui comprometimento: dizem o que foi "
+                               "observado e o que verificar.")), itens))
 
         linhas = ""
         anterior = None
@@ -6477,12 +6479,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             contexto = ""
             if detalhe.get("user") or detalhe.get("pid"):
                 partes = []
+                # [F-508] "usuario" and "filho de" stayed Portuguese on the English screen.
                 if detalhe.get("user"):
-                    partes.append("usuario <b>%s</b>" % _esc(detalhe["user"]))
+                    partes.append("%s <b>%s</b>" % (_esc(t("usuario")), _esc(detalhe["user"])))
                 if detalhe.get("pid"):
                     partes.append("PID %s" % _esc(detalhe["pid"]))
                 if detalhe.get("ppid"):
-                    partes.append("filho de %s" % _esc(detalhe["ppid"]))
+                    partes.append(_esc(t("filho de %s") % detalhe["ppid"]))
                 contexto = ("<div style='color:#6a9955;font-size:10px'>%s</div>"
                             % " &middot; ".join(partes))
             if detalhe.get("signals"):
