@@ -61,10 +61,9 @@ TAG_MAP = {
             "log de autenticacao do host, nao no badge isolado."),
     "SUDO": ("🛡️", "t-sudo", "Running via Sudo",
              "Rodando via sudo. Rotina de elevacao administrativa por si "
-             "so; o insumo forense fica no PAR sudo+mudanca de credencial "
-             "(badge CRED_CHANGE): sudo sem troca de uid registrada, ou "
-             "troca de uid sem sudo/su na arvore de ancestrais, e o padrao "
-             "que pede atencao (regra AM-001-L1, modulo root_sem_mediador)."),
+             "so; o que pede atencao e a troca de uid sem sudo, su ou PAM "
+             "entre os processos pais, que tem achado proprio (processo "
+             "root sem mediador)."),
     "MINER": ("⛏️", "t-miner", "Crypto Mining Signature", _sig("gpu_miner")),
     "UNSAFE": ("☢️", "t-unsafe", "Unsafe Path (/tmp, /dev/shm)",
                _sig("unsafe_exec") + " Cobre tambem biblioteca carregada de "

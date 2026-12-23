@@ -282,3 +282,19 @@ def test_conexao_v6_e_fim_de_processo_nao_tem_sinal_proprio():
     assert "tcp_v6_connect" not in chaves
     assert "process_exit" not in chaves
     assert "sched_process_exit" not in chaves
+
+
+def test_texto_de_tela_dos_sinais_e_selos_sem_codigo_interno():
+    """FAILS on 65ec77c: the uid change signal cited rule AM-001-L1 and NIVEL_MINIMO_PARA_ESCALAR."""
+    import re
+    from src.core import badges, i18n
+    textos = [s[4] for s in risk.SINAIS]
+    textos += [v[3] for v in badges.TAG_MAP.values() if isinstance(v, tuple) and len(v) > 3]
+    assert len(textos) > 40
+    # Backlog codes and names of constants of this project; kernel flags (AT_EMPTY_PATH) stay.
+    constantes = [n for n in list(vars(risk)) + list(vars(badges)) if re.match(r"^[A-Z]+(?:_[A-Z]+){2,}$", n)]
+    interno = re.compile(r"\b(?:AM|AUD|UX|SEC|[CDF])-\d{3}\b|\b(?:%s)\b" % "|".join(constantes))
+    for texto in textos:
+        for idioma in ("pt-BR", "en"):
+            tela = i18n.t(texto, idioma)
+            assert not interno.search(tela), (idioma, tela)

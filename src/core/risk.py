@@ -108,14 +108,12 @@ SINAIS = (
      "init_module ou finit_module fora do boot. Vetor classico de rootkit de "
      "kernel; administracao legitima normalmente passa por modprobe no boot."),
     (512, "cred_change", "mudanca de credencial (uid)", SEV_INFO,
-     "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, "
-     "binario setuid e servico que larga privilegio ao subir; e o caso mais "
-     "comum do host, nao a excecao. O discriminante que separa rotina de "
-     "escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de "
-     "ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele "
-     "entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e "
-     "promovia a HIGH qualquer processo com sudo mais qualquer outro sinal "
-     "MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela."),
+     # Info on purpose: at Medium it counted for escalation (NIVEL_MINIMO_PARA_ESCALAR)
+     # and promoted any sudo plus another Medium signal of the host to High.
+     "commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa "
+     "setuid e servico que larga privilegio ao subir, e e a rotina do host. Por "
+     "isso o sinal e so informativo: a troca para root sem sudo, su ou PAM entre "
+     "os processos pais tem achado proprio (processo root sem mediador)."),
     (16384, "memfd_create", "criou memoria de arquivo anonima", SEV_LOW,
      "memfd_create monta a base da execucao fileless, mas tambem e uso "
      "corrente de software legitimo (systemd, navegadores, IPC via "

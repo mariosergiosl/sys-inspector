@@ -1553,6 +1553,20 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
+    'servico que larga privilegio ao subir, e e a rotina do host. Por isso o sinal e so '
+    'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
+    'proprio (processo root sem mediador).':
+        'commit_creds changed the uid of the process. It happens on every sudo, su, setuid program '
+        'and service that drops privilege at startup, and it is the routine of the host. For that '
+        'reason the signal is informational only: a switch to root without sudo, su or PAM among '
+        'the parent processes has its own finding (root process without a mediator).',
+    'Rodando via sudo. Rotina de elevacao administrativa por si so; o que pede atencao e a '
+    'troca de uid sem sudo, su ou PAM entre os processos pais, que tem achado proprio '
+    '(processo root sem mediador).':
+        'Running through sudo. Administrative elevation routine by itself; what calls for '
+        'attention is a uid change without sudo, su or PAM among the parent processes, which has '
+        'its own finding (root process without a mediator).',
     "leitura %s ms (%s)":
         "read %s ms (%s)",
     "gravacao %s ms (%s)":
@@ -3325,18 +3339,6 @@ INGLES = {
         "Last request",
     "no agente: cenario + captura":
         "on the agent: scenario + capture",
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga "
-    "privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de "
-    "escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, "
-    "nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH "
-    "qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), "
-    "inundando a tela.":
-        "commit_creds changed the uid of the process. It fires on EVERY sudo, su, setuid binary and service that "
-        "drops privilege at startup; it is the most common case on the host, not the exception. The discriminant "
-        "that separates routine from escalation is the ABSENCE of a legitimate mediator (sudo/su/PAM) in the "
-        "ancestor tree, and that is rule AM-%d-L%d, not this bit. At MEDIUM it entered the coincidence count "
-        "(NIVEL_MINIMO_PARA_ESCALAR) and promoted to HIGH any process with sudo plus any other MEDIUM signal on "
-        "the host (e.g. ld.so.preload marked immutable), flooding the screen.",
     "Sem eBPF a captura se reduz ao que /proc mostra":
         "Without eBPF the capture is reduced to what /proc shows",
     "Sem privilegio o relatorio sai incompleto sem erro aparente":
@@ -3699,13 +3701,6 @@ INGLES = {
         "service that only listens, ssh-agent and ssh-keygen do not light up. Remote administration routine; the "
         "forensic value is in cross-checking WHO logged in (loginuid) and WHEN with the host authentication log, "
         "not in the badge alone.",
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de "
-    "credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de "
-    "ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, modulo root_sem_mediador).":
-        "Running through sudo. Administrative elevation routine by itself; the forensic input is in the sudo + "
-        "credential change PAIR (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without "
-        "sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-%d-L%d, now a detection "
-        "module).",
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector "
     "responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra "
     "ele: o incidente pode estar no inspector, nao no alvo.":
@@ -4569,12 +4564,8 @@ INGLES = {
     "Comparacao de capturas": "Capture comparison",
     "Fila de ingestao": "Ingest queue",
     # [AUD-215] Labels and meanings of the badges (src/core/badges.py).
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, modulo root_sem_mediador).":
-        "Running via sudo. Routine administrative elevation by itself; the forensic input is in the PAIR sudo+credential change (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-001-L1, now a detection module).",
     "Mudanca de credencial (uid) via commit_creds":
         "Credential change (uid) via commit_creds",
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        "commit_creds changed the uid of the process. It fires on EVERY sudo, su, setuid binary and service that drops privilege at startup; it is the most common case on the host, not the exception. The discriminant that separates routine from escalation is the ABSENCE of a legitimate mediator (sudo/su/PAM) in the ancestor tree, and that is rule AM-001-L1, not this bit. At MEDIUM it entered the coincidence count (NIVEL_MINIMO_PARA_ESCALAR) and promoted to HIGH any process with sudo plus any other MEDIUM signal on the host (e.g. ld.so.preload marked immutable), flooding the screen.",
     "Carregou modulo de kernel (init_module/finit_module)":
         "Loaded a kernel module (init_module/finit_module)",
     "Abriu porta de escuta (bind)":
@@ -7175,6 +7166,20 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
+    'servico que larga privilegio ao subir, e e a rotina do host. Por isso o sinal e so '
+    'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
+    'proprio (processo root sem mediador).':
+        'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
+        'servi\xe7o que larga privil\xe9gio ao subir, e \xe9 a rotina do host. Por isso o sinal \xe9 s\xf3 '
+        'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
+        'pr\xf3prio (processo root sem mediador).',
+    'Rodando via sudo. Rotina de elevacao administrativa por si so; o que pede atencao e a '
+    'troca de uid sem sudo, su ou PAM entre os processos pais, que tem achado proprio '
+    '(processo root sem mediador).':
+        'Rodando via sudo. Rotina de eleva\xe7\xe3o administrativa por si s\xf3; o que pede aten\xe7\xe3o \xe9 a '
+        'troca de uid sem sudo, su ou PAM entre os processos pais, que tem achado pr\xf3prio '
+        '(processo root sem mediador).',
     "DIFERE do modulo na memoria (srcversion): o arquivo em disco nao e o que esta carregado":
         "DIFERE do m\u00f3dulo na mem\u00f3ria (srcversion): o arquivo em disco n\u00e3o \u00e9 o que est\u00e1 carregado",
     "gravacao %s ms (%s)":
@@ -7339,13 +7344,6 @@ PORTUGUES = {
         "Avaliar a conformidade com o OpenSCAP (perfil padr\u00e3o do servidor). Entra na fila; o agente executa no pr\u00f3ximo check-in. Exige oscap e o conte\u00fado SCAP no host; o resultado sai na tela Conformidade",
     "Fila de comandos: %d pedido(s) aguardando este agente perguntar. Clique para ver, cancelar ou limpar. Nao confundir com a fila de ingestao (capturas), na tela Fila.":
         "Fila de comandos: %d pedido(s) aguardando este agente perguntar. Clique para ver, cancelar ou limpar. N\u00e3o confundir com a fila de ingest\u00e3o (capturas), na tela Fila.",
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-%d-L%d, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        'commit_creds trocou o uid do processo. Dispara em TODO sudo, su, bin\xe1rio setuid e servi\xe7o que '
-        'larga privil\xe9gio ao subir; \xe9 o caso mais comum do host, n\xe3o a exce\xe7\xe3o. O discriminante '
-        'que separa rotina de escalada \xe9 a AUS\xcaNCIA de mediador leg\xedtimo (sudo/su/PAM) na \xe1rvore '
-        'de ancestrais, e essa \xe9 a regra AM-%d-L%d, n\xe3o este bit. Em MEDIUM ele entrava na contagem de '
-        'coincid\xeancia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais '
-        'qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imut\xe1vel), inundando a tela.',
     "APENAS LAB: executa o cenario de teste, que planta artefatos conhecidos para aferir a deteccao.":
         "APENAS LAB: executa o cen\u00e1rio de teste, que planta artefatos conhecidos para aferir a detec\u00e7\u00e3o.",
     "Relatorio mais recente deste agente":
@@ -7497,11 +7495,6 @@ PORTUGUES = {
         'servi\xe7o sshd que apenas escuta, o ssh-agent e o ssh-keygen n\xe3o acendem. Rotina de '
         'administra\xe7\xe3o remota; o valor forense est\xe1 em cruzar QUEM entrou (loginuid) e QUANDO com o '
         'log de autentica\xe7\xe3o do host, n\xe3o no badge isolado.',
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, modulo root_sem_mediador).":
-        'Rodando via sudo. Rotina de eleva\xe7\xe3o administrativa por si s\xf3; o insumo forense fica no PAR '
-        'sudo+mudan\xe7a de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid '
-        'sem sudo/su na \xe1rvore de ancestrais, \xe9 o padr\xe3o que pede aten\xe7\xe3o (regra AM-%d-L%d, '
-        'm\xf3dulo root_sem_mediador).',
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, nao no alvo.":
         "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo at\u00e9 o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, n\u00e3o no alvo.",
     "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.":
@@ -7816,18 +7809,6 @@ PORTUGUES = {
         "Compara\u00e7\u00e3o de capturas",
     "Fila de ingestao":
         "Fila de ingest\u00e3o",
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, modulo root_sem_mediador).":
-        'Rodando via sudo. Rotina de eleva\xe7\xe3o administrativa por si s\xf3; o insumo forense fica no PAR '
-        'sudo+mudan\xe7a de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid '
-        'sem sudo/su na \xe1rvore de ancestrais, \xe9 o padr\xe3o que pede aten\xe7\xe3o (regra AM-001-L1, '
-        'm\xf3dulo root_sem_mediador).',
-    "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
-        'commit_creds trocou o uid do processo. Dispara em TODO sudo, su, bin\xe1rio setuid e servi\xe7o que '
-        'larga privil\xe9gio ao subir; \xe9 o caso mais comum do host, n\xe3o a exce\xe7\xe3o. O discriminante '
-        'que separa rotina de escalada \xe9 a AUS\xcaNCIA de mediador leg\xedtimo (sudo/su/PAM) na \xe1rvore '
-        'de ancestrais, e essa \xe9 a regra AM-001-L1, n\xe3o este bit. Em MEDIUM ele entrava na contagem de '
-        'coincid\xeancia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais '
-        'qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imut\xe1vel), inundando a tela.',
     "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou distribuicoes: %s":
         "conte\u00fado SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou distribuicoes: %s",
     "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; a pasta nao tem nenhum conteudo SCAP":
