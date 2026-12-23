@@ -29,6 +29,79 @@ TMP_DA_SESSAO = tempfile.mkdtemp(prefix="si-pytest-")
 tempfile.tempdir = TMP_DA_SESSAO
 
 
+# Only one eBPF engine at a time across the parallel groups of the suite (si-roda-suite.sh runs 5 pytest processes).
+# Attaching or detaching an fexit swaps the kernel trampoline of the function, and the calls already asleep inside it
+# lose their return probe. Measured on 2026-12-23 on kernel 6.4 (.161): with another process attaching and detaching
+# an fexit on vfs_read in a loop, test_vetor_e_muitas_leituras_ao_mesmo_tempo lost the 100 blocked reads in 10 of 10
+# runs; without it, 0 of 59. The lock is held from carregar() to descarregar() of each engine of the process.
+TRAVA_DO_MOTOR = "/tmp/si-pytest-motor-ebpf.lock"
+_trava = {"fd": None, "motores": 0}
+
+
+def _prender_motor():
+    """Takes the suite engine lock (first engine of this process)."""
+    import fcntl
+    if _trava["motores"] == 0:
+        _trava["fd"] = os.open(TRAVA_DO_MOTOR, os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(_trava["fd"], fcntl.LOCK_EX)
+    _trava["motores"] += 1
+
+
+def _soltar_motor():
+    """Releases the lock when the last engine of this process is unloaded."""
+    import fcntl
+    if _trava["motores"] == 0:
+        return
+    _trava["motores"] -= 1
+    if _trava["motores"] == 0:
+        fcntl.flock(_trava["fd"], fcntl.LOCK_UN)
+        os.close(_trava["fd"])
+        _trava["fd"] = None
+
+
+def _serializar(classe):
+    """Wraps carregar/descarregar of an engine class with the suite lock (once per class)."""
+    if getattr(classe.carregar, "__name__", "") == "carregar_com_trava":
+        return
+    carregar, descarregar = classe.carregar, classe.descarregar
+
+    def carregar_com_trava(self, *args, **kwargs):
+        if getattr(self, "_si_trava", False):
+            return carregar(self, *args, **kwargs)
+        _prender_motor()
+        self._si_trava = True
+        try:
+            return carregar(self, *args, **kwargs)
+        except BaseException:
+            self._si_trava = False
+            _soltar_motor()
+            raise
+
+    def descarregar_com_trava(self, *args, **kwargs):
+        try:
+            return descarregar(self, *args, **kwargs)
+        finally:
+            if getattr(self, "_si_trava", False):
+                self._si_trava = False
+                _soltar_motor()
+
+    classe.carregar, classe.descarregar = carregar_com_trava, descarregar_com_trava
+
+
+def _serializar_motores():
+    """Applies the lock to both engines; nothing to do where flock does not exist."""
+    try:
+        import fcntl  # noqa: F401
+        from src.probes import backend, backend_core
+    except ImportError:
+        return
+    for classe in (backend_core.BackendCore, backend.BackendBcc):
+        _serializar(classe)
+
+
+_serializar_motores()
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Removes the session temporaries if the suite passed; otherwise says where they are."""
     tempfile.tempdir = None

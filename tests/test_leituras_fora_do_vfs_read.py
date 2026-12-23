@@ -166,6 +166,21 @@ def le():
 t = [threading.Thread(target=le) for _ in range(100)]
 [x.start() for x in t]
 import time
+# Every thread must already sleep in the pipe before the second counts: under the
+# parallel suite a late thread would sleep less (wchan of each task of this process).
+def presos():
+    n = 0
+    for tid in os.listdir("/proc/self/task"):
+        try:
+            with open("/proc/self/task/%s/wchan" % tid) as w:
+                n += "pipe" in w.read()
+        except OSError:
+            pass
+    return n
+limite = time.time() + 30
+while presos() < 100 and time.time() < limite:
+    time.sleep(0.01)
+assert presos() == 100, presos()
 time.sleep(1)
 os.write(w, b"x" * 100)
 [x.join() for x in t]
@@ -181,8 +196,11 @@ def test_vetor_e_muitas_leituras_ao_mesmo_tempo(motor):
         from src.probes.backend_core import BackendCore as Motor
     else:
         from src.probes.backend import BackendBcc as Motor
-    b = Motor(log=lambda *_a: None)
+    registros = []
+    b = Motor(log=registros.append)
     b.carregar()
+    # A silent fall back to kretprobe would keep the kernel limit of simultaneous returns.
+    detalhe = (motor, dict(getattr(b, "sem_limite", {}) or {}), registros)
     vivo = [True]
     try:
         b.definir_filtro(os.getpid())
@@ -200,11 +218,13 @@ def test_vetor_e_muitas_leituras_ao_mesmo_tempo(motor):
         vivo[0] = False
         fio.join()
         b.descarregar()
-    assert soma, "processo fora da soma"
+    assert soma, ("processo fora da soma", detalhe)
     _pid, lidos, gravados, latencia, operacoes = soma[0]
-    assert lidos >= 300 * 8192 and gravados >= 300 * 8192
+    assert lidos >= 300 * 8192 and gravados >= 300 * 8192, detalhe
+    if motor == "core":
+        assert "si_kr_vfs_read" in detalhe[1], detalhe
     # The 100 blocked reads take at least 0.9 s each: with the kernel default most were lost.
-    assert latencia >= 100 * 0.9e9, (latencia, operacoes)
+    assert latencia >= 100 * 0.9e9, (latencia, operacoes, detalhe)
 
 
 def test_cabecalho_do_objeto_conta_as_sondas():

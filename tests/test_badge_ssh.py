@@ -92,5 +92,6 @@ def test_detalhe_concorda_com_o_badge():
     tree = pt.ProcessTree()
     sessao = tree.add_or_update(5151, 1, "ssh -q root@host", 0, 120)
     assert "SSH" in sessao.context_tags
-    html = _get_details_html(sessao, [], tree)
+    # The mount map is a dict: with [] the test failed whenever PID 5151 existed on the host with libraries open.
+    html = _get_details_html(sessao, {}, tree)
     assert "SSH:Yes" in html
