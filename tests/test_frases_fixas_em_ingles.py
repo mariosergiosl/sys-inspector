@@ -32,6 +32,27 @@ def test_todo_evento_entre_capturas_tem_ingles():
         assert nome == "kexec_load" or i18n.traduzir_frase(nome, i18n.EN) != nome, tipo
 
 
+def test_escalada_em_ingles_com_cada_gatilho(em_ingles):
+    for regra, nome in sorted(vigilancia.REGRAS.items()):
+        assert i18n.traduzir_frase(nome) != nome, regra
+        html = hr.render_escalada({"cadeia": 1, "max_cadeia": 3, "duracao": 30, "achados_novos": 2, "teto_atingido": 1,
+                                   "gatilho": {"descricao": nome, "registro": {"pid": 7, "comm": "x"}}})
+        assert "Escalation capture 1 of 3" in html and "30 s, triggered by: " + i18n.traduzir_frase(nome) in html
+        assert "(PID 7, x )" in html and "Chain limit reached" in html, html
+
+
+def test_gatilho_dos_vitais_e_de_achado_novo_em_ingles(em_ingles):
+    casos = (("achado novo na captura de escalada: Regra de sudo/doas sem senha e sem restricao de comando",
+              "new finding in the escalation capture: "),
+             ("o host reiniciou sem parada limpa do agente", "the host restarted"),
+             ("carga de 5 min 4.25 por CPU (limiar 2.00)", "5-minute load 4.25 per CPU"),
+             ("/var com 93% ocupado (limiar 90%)", "/var 93% full (threshold 90%)"),
+             ("/etc/ld.so.preload apareceu", "/etc/ld.so.preload appeared"))
+    for texto, esperado in casos:
+        html = hr.render_escalada({"gatilho": {"descricao": texto}})
+        assert esperado in html and "Regra de" not in html, html
+
+
 def test_registro_entre_capturas_em_ingles(em_ingles):
     regs = [{"ts": 1.0 + i, "tipo": "U", "descricao": vigilancia.NOME_DO_TIPO["U"], "pid": 7, "comm": "x"}
             for i in range(hr.MAX_REGISTROS_NA_TELA + 3)]

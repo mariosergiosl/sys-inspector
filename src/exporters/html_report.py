@@ -2901,6 +2901,18 @@ def render_custodia_da_captura(dados):
                aviso, corpo))
 
 
+_ACHADO_NOVO = "achado novo na captura de escalada: %s"
+
+
+def _gatilho_no_idioma(gatilho):
+    """[F-514] What fired the escalation, in the language of the screen, with the title of the finding."""
+    texto = str((gatilho or {}).get("descricao") or "?")
+    prefixo = _ACHADO_NOVO[:-2]
+    if texto.startswith(prefixo):
+        return t(_ACHADO_NOVO) % traduzir_frase(texto[len(prefixo):])
+    return traduzir_frase(texto)
+
+
 def render_escalada(esc):
     """
     [F-241] Band of a capture fired by a trigger: which rule, which event,
@@ -2914,15 +2926,14 @@ def render_escalada(esc):
     if reg:
         alvo = " (PID %s, %s %s)" % (reg.get("pid"), reg.get("comm") or "",
                                      reg.get("arquivo") or "")
-    teto = (" Teto da cadeia atingido: o achado novo desta captura nao disparou "
-            "outra." if esc.get("teto_atingido") else "")
+    teto = (" " + t("Teto da cadeia atingido: o achado novo desta captura nao disparou outra.")
+            if esc.get("teto_atingido") else "")
     return ("<div class='aviso-escalada' style='border-left:4px solid #ff8c42;"
-            "padding:6px 10px;margin:6px 0;font-size:12px'><b>Captura de "
-            "escalada %s de %s</b>, %ss, disparada por: %s%s. Achados novos "
-            "nesta captura: %s.%s</div>"
-            % (_esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
-               _esc(esc.get("duracao", "?")), _esc(gat.get("descricao") or "?"),
-               _esc(alvo), _esc(esc.get("achados_novos", "?")), _esc(teto)))
+            "padding:6px 10px;margin:6px 0;font-size:12px'><b>%s</b>, %s%s</div>"
+            % (_esc(t("Captura de escalada %s de %s") % (esc.get("cadeia", "?"), esc.get("max_cadeia", "?"))),
+               _esc(t("%s s, disparada por: %s%s. Achados novos nesta captura: %s.") % (
+                   esc.get("duracao", "?"), _gatilho_no_idioma(gat), alvo,
+                   esc.get("achados_novos", "?"))), _esc(teto)))
 
 
 def _contador_de_findings(acima_de_info, so_info):
@@ -3922,7 +3933,7 @@ def gerar_relatorio_executivo(inventory, process_tree, version, link_tecnico="")
         frase_esc = ("<p class='ex-alerta'>%s %s/%s: %s</p>"
                      % (_esc(t("Captura disparada por escalada")),
                         _esc(esc.get("cadeia", "?")), _esc(esc.get("max_cadeia", "?")),
-                        _esc((esc.get("gatilho") or {}).get("descricao") or "?")))
+                        _esc(_gatilho_no_idioma(esc.get("gatilho")))))
     else:
         frase_esc = ""
     cenario = frase_esc

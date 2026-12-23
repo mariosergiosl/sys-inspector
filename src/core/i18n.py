@@ -1473,6 +1473,32 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "achado novo na captura de escalada: %s":
+        "new finding in the escalation capture: %s",
+    "o host reiniciou sem parada limpa do agente":
+        "the host restarted without a clean stop of the agent",
+    "carga de 5 min %s por CPU (limiar %s)":
+        "5-minute load %s per CPU (threshold %s)",
+    "/var com %s ocupado (limiar %s)":
+        "/var %s full (threshold %s)",
+    "/etc/ld.so.preload apareceu":
+        "/etc/ld.so.preload appeared",
+    "/etc/ld.so.preload alterado":
+        "/etc/ld.so.preload changed",
+    "Teto da cadeia atingido: o achado novo desta captura nao disparou outra.":
+        "Chain limit reached: the new finding of this capture did not trigger another one.",
+    "Captura de escalada %s de %s":
+        "Escalation capture %s of %s",
+    "%s s, disparada por: %s%s. Achados novos nesta captura: %s.":
+        "%s s, triggered by: %s%s. New findings in this capture: %s.",
+    "processo virou root sem sudo, su ou servico conhecido":
+        "process became root without sudo, su or a known service",
+    "programa executado de /tmp, /dev/shm ou /var/tmp":
+        "program run from /tmp, /dev/shm or /var/tmp",
+    "ferramenta de conta executada (useradd, usermod, ...)":
+        "account tool run (useradd, usermod, ...)",
+    "kexec_load (troca do kernel em execucao)":
+        "kexec_load (change of the running kernel)",
     "programa executado":
         "program executed",
     "troca de credencial":
@@ -7008,6 +7034,12 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    "Teto da cadeia atingido: o achado novo desta captura nao disparou outra.":
+        "Teto da cadeia atingido: o achado novo desta captura n\u00e3o disparou outra.",
+    "processo virou root sem sudo, su ou servico conhecido":
+        "processo virou root sem sudo, su ou servi\u00e7o conhecido",
+    "kexec_load (troca do kernel em execucao)":
+        "kexec_load (troca do kernel em execu\u00e7\u00e3o)",
     "modulo de kernel carregado":
         "m\u00f3dulo de kernel carregado",
     "conexao de saida":
