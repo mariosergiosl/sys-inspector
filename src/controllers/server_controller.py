@@ -3654,6 +3654,16 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             api_publica.atender(self, controller)
             return
 
+        if rota.startswith(painel_acesso.ROTA_TAXII.rstrip("/")):
+            # [C-100] Read-only TAXII collection; token already checked. The reading is recorded.
+            from src.core import taxii
+            fila = getattr(controller, "saidas", None)
+            feito = taxii.atender(self, fila.colecao_taxii if fila else None,
+                                  urlparse.parse_qs(urlparse.urlparse(self.path).query))
+            if feito == 200 and "/objects" in rota:
+                self._registrar_acesso(controller, "", 0, acao="leu a colecao TAXII")
+            return
+
         if rota == '/metrics':
             # Metrics in the Prometheus format; the gatekeeper has already checked the token.
             from src.core.metricas import TIPO_CONTEUDO, coletar, texto_prometheus
@@ -7643,6 +7653,12 @@ class ServerController:
         # Output of the findings to the SIEM by syslog CEF (off without the siem section).
         from src.core.saida_cef import SaidaCEF
         self.siem = SaidaCEF(config, __version__)
+        # [C-098, C-101, C-207] Outputs with a queue in the database (section exports).
+        from src.core.fila_de_saida import FilaDeSaida
+        self.saidas = FilaDeSaida(
+            sqldb.destino_da_config(config['storage']), config, __version__,
+            abrir=lambda captura: self.decrypt(self.db.get_snapshot_details(captura)),
+            url_da_captura=lambda agente, captura: "%s/agent/%s?capture=%s" % (self.public_url, agente, captura))
         # Process start, for the Health screen and /metrics.
         self.inicio = time.time()
         # Timeline, next to the captures and in the same database.
@@ -7959,6 +7975,11 @@ class ServerController:
                 # Own queue: a slow or down receiver does not hold up ingestion.
                 self.siem.enfileirar(host.get("hostname") or agent_uuid, agent_uuid, snap_id,
                                      itens_para_alerta(dados), url=link)
+            try:
+                self.saidas.acrescentar(agent_uuid, host.get("hostname") or agent_uuid, snap_id,
+                                        itens_para_alerta(dados))
+            except Exception as e:
+                self.logger.error("[EXPORTS] Capture %s not queued: %s", snap_id, e)
             desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
             eventos = events_from_capture(dados, agent_uuid, snap_id, desvio)
             try:
@@ -7975,6 +7996,8 @@ class ServerController:
             if n:
                 self.logger.debug("[EVENTS] %d event(s) from capture %s",
                                   n, snap_id)
+
+        self.saidas.iniciar(self.shutdown_event)
 
         def _drain():
             ciclos = 0

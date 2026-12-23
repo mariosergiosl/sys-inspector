@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Outputs with a queue in the database.** New findings go to a signed
+  webhook (HMAC-SHA256), Splunk, Elasticsearch, OpenTelemetry, e-mail
+  over TLS, syslog in LEEF or CEF and Graylog. Each destination keeps its
+  own place in the queue: a stopped one delays only itself and a restart
+  loses nothing. Section `exports` of the configuration, off by default.
+- **Read-only TAXII 2.1 collection** with the findings in STIX 2.1, at
+  `/taxii2/`, with the token of the read API.
 - **Comparison screen where everything opens its detail.** The two
   captures, the summary cards, each process and each finding are links;
   a process that vanished opens in the older capture. The signals of a

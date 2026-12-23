@@ -524,6 +524,58 @@ vulnerability:
     # CVSS (v4 or v3) from which a package in use counts as high priority.
     cvss_high: 7.0
 
+# Outputs with a queue in the database: signed webhook, Splunk, Elasticsearch,
+# OpenTelemetry, e-mail, syslog LEEF (QRadar) or CEF, Graylog and TAXII. Each
+# destination has its own place in the queue, so a slow one delays only itself,
+# and a restart loses nothing. Secrets go in files (0600), read on each send.
+# The certificate is always checked; an own CA goes in ca_file.
+# State of each one: Exports screen and /metrics (sys_inspector_export_*).
+exports:
+  # The same finding of the same host is sent once in this window, in seconds.
+  repeat_window: 86400
+  # What was not delivered in this time is dropped, and counted.
+  max_age_hours: 72
+  destinations: []
+  # - name: "soar"
+  #   type: webhook            # signed with HMAC-SHA256
+  #   url: "https://soar.example/hooks/sys-inspector"
+  #   secret_file: "/etc/sys-inspector/export-soar.key"
+  #   min_severity: "High"     # Info, Low, Medium, High or Critical
+  # - name: "splunk"
+  #   type: splunk
+  #   url: "https://splunk.example:8088"
+  #   secret_file: "/etc/sys-inspector/export-splunk.token"
+  #   index: "security"
+  # - name: "elastic"
+  #   type: elastic
+  #   url: "https://elastic.example:9200"
+  #   secret_file: "/etc/sys-inspector/export-elastic.key"
+  #   index: "logs-sys_inspector-default"
+  # - name: "otel"
+  #   type: otlp
+  #   url: "https://otel.example:4318"
+  # - name: "mail"
+  #   type: email
+  #   host: "smtp.example"
+  #   security: starttls       # starttls or tls
+  #   username: "sys-inspector"
+  #   secret_file: "/etc/sys-inspector/export-mail.password"
+  #   from: "sys-inspector@example.org"
+  #   to: ["soc@example.org"]
+  # - name: "qradar"
+  #   type: syslog
+  #   format: leef             # leef or cef
+  #   host: "qradar.example"
+  #   port: 6514
+  #   protocol: tls            # udp (no confirmation), tcp or tls
+  #   ca_file: "/etc/sys-inspector/siem-ca.pem"
+  # - name: "graylog"
+  #   type: gelf
+  #   url: "https://graylog.example:12201"
+  # - name: "taxii"            # read-only collection in /taxii2/, with the API token
+  #   type: taxii
+  #   keep_days: 90
+
 # Findings sent to a SIEM as CEF over syslog (RFC 5424). Off by default.
 # Sending runs on a background queue (1000 events); when the SIEM does not
 # answer, the server waits 5 s, doubling up to 300 s, and counts what it drops

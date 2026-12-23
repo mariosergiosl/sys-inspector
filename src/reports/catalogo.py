@@ -24,6 +24,7 @@ import time
 from src.reports.modelo import Relatorio, TextoDoServidor, agente_passa, instante_passa
 from src.core.entrada_do_agente import inteiro_tolerante, real_tolerante
 from src.reports.saidas import data_legivel
+from src.core.ocsf import evento as evento_ocsf, nome_da_tecnica, tatica
 
 _SEVERIDADES = ("critical", "high", "medium", "low")
 _GRAVES = ("critical", "high")
@@ -251,18 +252,6 @@ def _achados(dados):
     return [f for f in (dados or {}).get("findings") or [] if isinstance(f, dict)]
 
 
-def _tatica(tecnica):
-    from src.core.attack import describe
-    d = describe(tecnica) or describe((tecnica or "").split(".")[0])
-    return d[1] if d else ""
-
-
-def _nome_tecnica(tecnica):
-    from src.core.attack import describe
-    d = describe(tecnica)
-    return d[0] if d else ""
-
-
 # ------------------------------------------------------------------------------
 # Diretoria e gestao
 # ------------------------------------------------------------------------------
@@ -456,7 +445,7 @@ def matriz_de_controles(fontes, filtros, agora=None):
     por_tecnica = dict((l.get("tecnica"), l) for l in (cruz or {}).get("tecnicas") or [])
     for t in sorted(tecnicas):
         l = por_tecnica.get(t, {})
-        linhas.append([t, _nome_tecnica(t), _tatica(t), len(tecnicas[t]),
+        linhas.append([t, nome_da_tecnica(t), tatica(t), len(tecnicas[t]),
                        lista(l.get("nist")), lista(l.get("cis")), lista(l.get("csf")),
                        lista(l.get("d3fend"))])
         for chave, base in _BASES_DA_MATRIZ:
@@ -739,7 +728,7 @@ def insumos_de_incidente(fontes, filtros, agora=None):
     rel.secao("Achados graves", ["Host", "Severidade", "Achado", "Tecnica", "Alvo"], achados,
               pilulas=("Severidade",))
     rel.secao("Tecnicas ATT&CK", ["Tecnica", "Nome", "Tatica"],
-              [[t, _nome_tecnica(t), _tatica(t)] for t in sorted(tecnicas)])
+              [[t, nome_da_tecnica(t), tatica(t)] for t in sorted(tecnicas)])
     rel.avisar("Quais dados pessoais o host trata nao e medido pela ferramenta: a "
                "categoria dos dados e o numero de titulares vem do responsavel pelo sistema.")
     rel.avisar("Referencias proprias: LGPD art. 48 e Resolucao CD/ANPD n. 15/2024; GDPR "
@@ -799,7 +788,7 @@ def mapa_attck(fontes, filtros, agora=None):
         rel.avisar("Base D3FEND nao guardada no servidor: contramedidas nao avaliadas.")
     por_tatica = {}
     for t, g in por_tecnica.items():
-        for tat in [x.strip() for x in (_tatica(t) or "").split(",") if x.strip()] \
+        for tat in [x.strip() for x in (tatica(t) or "").split(",") if x.strip()] \
                 or ["(tatica desconhecida)"]:
             por_tatica[tat] = por_tatica.get(tat, 0) + g["n"]
     rel.acrescentar_resumo("Tecnicas", len(por_tecnica))
@@ -809,7 +798,7 @@ def mapa_attck(fontes, filtros, agora=None):
               numericas=("Ocorrencias",))
     rel.secao("Por tecnica", ["Tecnica", "Nome", "Tatica", "Ocorrencias", "Hosts",
                               "Contramedidas D3FEND"],
-              [[t, _nome_tecnica(t), _tatica(t), g["n"], len(g["hosts"]),
+              [[t, nome_da_tecnica(t), tatica(t), g["n"], len(g["hosts"]),
                 ", ".join(_sem_repeticao(d3.get(t))) or "-"]
                for t, g in sorted(por_tecnica.items(), key=lambda x: -x[1]["n"])],
               numericas=("Ocorrencias", "Hosts"))
@@ -837,7 +826,7 @@ _CATEGORIAS_SOC05 = (("persistencia", ("Persistence",),
 
 def _categoria_soc05(tecnica):
     base = (tecnica or "").split(".")[0]
-    tat = _tatica(tecnica)
+    tat = tatica(tecnica)
     for nome, taticas, prefixos in _CATEGORIAS_SOC05:
         if base in prefixos:
             return nome
@@ -1416,7 +1405,6 @@ def linha_do_tempo(fontes, filtros, agora=None):
 # ------------------------------------------------------------------------------
 # Exchange (F-466): OCSF and CASE/UCO from the clear events
 # ------------------------------------------------------------------------------
-_OCSF_SEVERIDADE = {"info": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
 
 
 def ocsf(fontes, filtros, agora=None):
@@ -1431,33 +1419,12 @@ def ocsf(fontes, filtros, agora=None):
     versao = getattr(fontes, "versao", "") or ""
     saida = []
     for e in eventos:
-        sev = str(e.get("severity") or "").lower()
-        d = e.get("detail") or {}
-        base = {"time": int((_instante_evento(e) or 0) * 1000),
-                "severity_id": _OCSF_SEVERIDADE.get(sev, 0),
-                "severity": sev.capitalize() or "Unknown",
-                "message": e.get("subject"),
-                "metadata": {"version": "1.1.0", "uid": e.get("fingerprint") or str(e.get("id")),
-                             "product": {"name": "Sys-Inspector", "vendor_name": "Sys-Inspector",
-                                         "version": versao},
-                             "original_time": str(e.get("ts"))},
-                "device": {"uid": e.get("agent_uuid"),
-                           "hostname": nomes.get(e.get("agent_uuid"), "")},
-                "unmapped": {"sys_inspector_type": e.get("type"),
-                             "capture_id": e.get("capture_id"),
-                             "clock_offset": e.get("clock_offset")}}
-        if e.get("type") == "finding.raised":
-            base.update({"class_uid": 2004, "category_uid": 2, "type_uid": 200401,
-                         "activity_id": 1, "status_id": 1,
-                         "finding_info": {"uid": e.get("fingerprint") or str(e.get("id")),
-                                          "title": e.get("subject")}})
-            if d.get("technique"):
-                base["finding_info"]["attacks"] = [{
-                    "technique": {"uid": d["technique"], "name": _nome_tecnica(d["technique"])},
-                    "tactic": {"name": _tatica(d["technique"])}}]
-        else:
-            base.update({"class_uid": 0, "category_uid": 0, "type_uid": 0, "activity_id": 0})
-        saida.append(base)
+        saida.append(evento_ocsf(
+            _instante_evento(e), e.get("severity"), e.get("subject"), e.get("fingerprint") or str(e.get("id")),
+            e.get("agent_uuid"), nomes.get(e.get("agent_uuid"), ""), versao, e.get("ts"),
+            {"sys_inspector_type": e.get("type"), "capture_id": e.get("capture_id"),
+             "clock_offset": e.get("clock_offset")},
+            achado=e.get("type") == "finding.raised", tecnica=(e.get("detail") or {}).get("technique") or ""))
     rel.acrescentar_resumo("Eventos exportados", len(saida))
     if getattr(rel, "teto_de_eventos", False):
         # [REV-033] The attachment is what the SIEM imports: the cut is said in it

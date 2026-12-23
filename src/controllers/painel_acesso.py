@@ -32,8 +32,11 @@ from src.exporters.html_report import _esc
 COOKIE = "si_sessao"
 # Public read API: access only by token (Bearer).
 ROTA_DA_API = "/api/pub/"
+# [C-100] TAXII 2.1: the same token, by Bearer or as the password of HTTP Basic, which is the
+# scheme every TAXII client has.
+ROTA_TAXII = "/taxii2/"
 # Routes read by scripts: token only (Bearer), error response in JSON.
-ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics")
+ROTAS_DE_TOKEN = (ROTA_DA_API, "/metrics", ROTA_TAXII)
 # Tokens refused per address, to slow down serial attempts.
 JANELA_DE_RECUSAS = 60.0
 MAXIMO_DE_RECUSAS = 20
@@ -45,7 +48,7 @@ _trava_recusas = threading.Lock()
 def e_rota_de_token(rota):
     """Token-only route: the whole API and /metrics exactly (not /metricsx)."""
     rota = (rota or "").split("?")[0]
-    return rota.startswith(ROTA_DA_API) or rota == "/metrics"
+    return rota.startswith((ROTA_DA_API, ROTA_TAXII)) or rota in ("/metrics", ROTA_TAXII.rstrip("/"))
 
 
 def _recusas_demais(endereco, agora=None, somar=False):
@@ -176,6 +179,12 @@ def principal_do_pedido(h, controller):
         # Public API and /metrics: token only (Bearer). A session cookie does not apply here, so
         # a script does not inherit the browser session, and the token does not apply on the
         # screens.
+        if cabecalho.startswith("Basic ") and h.path.startswith(ROTA_TAXII.rstrip("/")):
+            try:
+                token = base64.b64decode(cabecalho[6:].strip()).decode("utf-8", "replace").partition(":")[2]
+            except ValueError:
+                return None
+            return autz.principal_do_token(token)
         if not cabecalho.startswith("Bearer "):
             return None
         return autz.principal_do_token(cabecalho[7:].strip())
@@ -228,8 +237,10 @@ def porteiro(h, controller):
     if principal is None and e_rota_de_token(rota):
         _recusas_demais(_endereco(h), somar=True)
         controller.logger.warning("[API] token ausente ou recusado em %s", rota)
-        _json_erro(h, 401, "Token ausente, vencido ou revogado.",
-                   [("WWW-Authenticate", 'Bearer realm="sys-inspector"')])
+        desafios = [("WWW-Authenticate", 'Bearer realm="sys-inspector"')]
+        if rota.startswith(ROTA_TAXII.rstrip("/")):
+            desafios.insert(0, ("WWW-Authenticate", 'Basic realm="sys-inspector"'))
+        _json_erro(h, 401, "Token ausente, vencido ou revogado.", desafios)
         return None
     if principal is None:
         if (h.headers.get("Authorization") or "").startswith("Basic "):

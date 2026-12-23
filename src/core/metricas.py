@@ -140,6 +140,22 @@ def coletar(controller, versao, agora=None, epoch_do_last_seen=None):
                              {"path": os.path.dirname(caminho)}))
     medir("disco", disco)
 
+    def saidas():
+        fila = getattr(controller, "saidas", None)
+        if fila is None or not fila.ligada:
+            return
+        for s in fila.situacao():
+            rotulo = {"destination": s["name"], "type": s["type"]}
+            for nome, campo, texto in (
+                    ("export_findings_sent_total", "sent", "Achados entregues ao destino."),
+                    ("export_errors_total", "errors", "Tentativas de entrega que falharam."),
+                    ("export_findings_dropped_total", "dropped", "Achados que passaram do prazo sem entrega."),
+                    ("export_findings_refused_total", "refused", "Achados que o destino recusou.")):
+                saida.append(Metrica(nome, "counter", texto, int(s[campo] or 0), rotulo))
+            saida.append(Metrica("export_queue", "gauge", "Capturas a espera de envio ao destino.",
+                                 int(s["waiting"]), rotulo))
+    medir("saidas", saidas)
+
     siem = getattr(controller, "siem", None)
     if siem is not None and getattr(siem, "enabled", False):
         saida.append(Metrica("siem_events_sent_total", "counter",

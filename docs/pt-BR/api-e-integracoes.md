@@ -97,6 +97,61 @@ siem:
 
 O envio ocorre em fila assíncrona dedicada (`1.000` eventos em memória) para nunca bloquear a ingestão de agentes. Quando o SIEM fica indisponível, o servidor aplica backoff exponencial de `5 s` até `300 s` e contabiliza descartes por transbordo na métrica `siem_events_dropped_total` (exibida em `/metrics` e na tela `/saude`).
 
+### 2.1 Saídas com fila no banco (`exports:`)
+
+> Disponível a partir da `2.1.0`.
+
+A seção `exports:` envia os achados novos a vários destinos ao mesmo tempo. Cada captura com achado novo entra uma vez numa fila no banco, e cada destino guarda o próprio lugar nela: um destino parado atrasa só a si mesmo, e reiniciar o servidor não perde nada. A fila guarda só a identificação do achado; o conteúdo continua cifrado na captura e é aberto na hora do envio.
+
+| `type` | O que recebe | Campos próprios |
+| --- | --- | --- |
+| `webhook` | JSON assinado, um pedido por captura | `url`, `secret_file` |
+| `splunk` | Eventos OCSF pelo HTTP Event Collector | `url`, `secret_file` (token), `index`, `sourcetype` |
+| `elastic` | Eventos OCSF pela API `_bulk` | `url`, `secret_file` (chave de API), `index` |
+| `otlp` | Registros OpenTelemetry (OTLP por HTTP, em JSON) | `url`, `secret_file` e `secret_header`, se o coletor pedir |
+| `email` | Resumo, com o endereço da captura | `host`, `port`, `security` (`starttls` ou `tls`), `username`, `secret_file`, `from`, `to` |
+| `syslog` | LEEF 2.0 (QRadar) ou CEF | `host`, `port`, `protocol`, `format` (`leef` ou `cef`), `facility` |
+| `gelf` | Mensagens GELF do Graylog, por HTTP | `url` |
+| `taxii` | Nada é enviado: o outro programa busca em `/taxii2/` | `title`, `keep_days` |
+
+Todos aceitam `name` (obrigatório e único), `min_severity` (padrão `High`), `ca_file` e `enabled`. O arquivo `conf/config.yaml` traz um exemplo de cada.
+
+- **Transporte:** HTTPS ou TLS com o certificado conferido. HTTP sem TLS só é aceito para a própria máquina (`127.0.0.1`), onde costuma ficar um coletor local. O syslog em `udp` ou `tcp` vai em texto claro; prefira `tls`.
+- **Nova tentativa:** depois de `5 s`, dobrando até `300 s`, ou o tempo que o destino pedir em `Retry-After`. O que não foi entregue em `max_age_hours` (`72`) é descartado e contado.
+- **Entrega ao menos uma vez:** se a resposta se perder, o achado vai de novo com o mesmo identificador (`<captura>-<impressão digital>`), para o destino descartar o repetido. O Elasticsearch faz isso sozinho.
+- **Conteúdo:** webhook, e-mail e TAXII levam título, gravidade, técnica e endereço da captura. Splunk, Elasticsearch, OpenTelemetry, syslog e GELF levam também a descrição e o alvo, que podem conter caminhos do host.
+- **Acompanhamento:** tela **Exportação** (`/exportacao`) e métricas `sys_inspector_export_*`, por destino.
+
+### 2.2 Conferência do webhook assinado
+
+O corpo segue o esquema `sys-inspector.findings.v1`: `host`, `agent_id`, `capture_id`, `capture_url`, `time`, `count`, `text` e `findings[]`, cada um com `id`, `severity`, `title`, `technique`, `category`, `source` e `confidence`. O cabeçalho `X-SysInspector-Signature` traz `sha256=` e o HMAC-SHA256 de `<X-SysInspector-Timestamp>.<corpo>`. Quem recebe confere a assinatura, recusa hora com mais de cinco minutos e recusa a assinatura já vista:
+
+```python
+import hashlib
+import hmac
+import time
+
+
+def aceito(cabecalhos, corpo, segredo, vistas):
+    instante = cabecalhos["X-SysInspector-Timestamp"]
+    certa = "sha256=" + hmac.new(segredo, instante.encode() + b"." + corpo, hashlib.sha256).hexdigest()
+    recebida = cabecalhos["X-SysInspector-Signature"]
+    if not hmac.compare_digest(certa, recebida) or abs(time.time() - int(instante)) > 300 or recebida in vistas:
+        return False
+    vistas.add(recebida)
+    return True
+```
+
+### 2.3 Coleção TAXII 2.1
+
+Com um destino `type: taxii`, o servidor publica em `/taxii2/` uma coleção só de leitura com os achados em STIX 2.1. O acesso usa o mesmo token da API, por `Bearer` ou como senha do HTTP Basic (o nome de usuário é ignorado), porque o Basic é o esquema que os clientes TAXII têm em comum. Um achado visto de novo vira versão nova do mesmo objeto, e só a última é guardada, por `keep_days` (`90`).
+
+```bash
+curl -sS --cacert /etc/sys-inspector/server_cert.pem -u "taxii:si_SEU_TOKEN" \
+  -H "Accept: application/taxii+json;version=2.1" \
+  "https://127.0.0.1:8443/taxii2/findings/collections/"
+```
+
 ---
 
 ## 3. Exportadores de intercâmbio: STIX 2.1, OCSF 1.1, CASE/UCO e SBOM
