@@ -11,8 +11,10 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import json
 import re
 
+from src.core.i18n import sem_acento
 from src.exporters import html_report as hr
 
 
@@ -49,8 +51,9 @@ def test_sinal_sem_disparo_leva_a_chave_e_o_relatorio_traz_a_explicacao():
             continue
         assert "data-sig='%s'" % chave in demais, campo
     pagina = hr._com_dicionario_de_sinais("<html><body>x</body></html>")
+    sinais = json.loads(re.search(r"window\.SI_SINAIS = (\{.*?\});\nwindow", pagina).group(1).replace(r"\/", "/"))
     for _campo, _rotulo, _modo, chave in hr._PROBE_SIGNAL_ROWS:
-        assert _explicacao(chave).split(":")[0][:30] in pagina.replace(r"\/", "/")
+        assert _explicacao(chave).split(":")[0][:30] in sem_acento(str(sinais[chave]))
 
 
 def test_disparado_continua_no_topo_com_explicacao():

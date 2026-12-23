@@ -148,9 +148,17 @@ def test_dois_medios_viram_alto():
 # ------------------------------------------------------------------------------
 def test_summary_nomeia_todos_os_sinais():
     texto = risk.summary(2 + 8)
-    assert "gravavel" in texto
+    assert "grav\u00e1vel" in texto
     assert "apagado" in texto
     assert "+" in texto
+
+
+def test_o_que_vai_ao_banco_fica_no_texto_base():
+    """The timeline keeps the base text; the screen shows it with accents or in English."""
+    from src.core import i18n
+    texto = risk.base_summary(2 + 8)
+    assert texto == i18n.sem_acento(risk.summary(2 + 8)) and "gravavel" in texto
+    assert all(parte in i18n.INGLES for parte in texto.split(" + "))
 
 
 def test_cor_de_score_sem_sinal_e_neutra():

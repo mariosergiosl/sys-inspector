@@ -1896,6 +1896,12 @@ def _detalhe_scap_no_idioma(detalhe):
     return texto
 
 
+def _resultado_do_comando(pedido):
+    """[F-514] What the agent answered to a request, in the language of the screen."""
+    texto = str(pedido.get("result") or "").strip()
+    return _detalhe_scap_no_idioma(texto) if pedido.get("command") == "scap" else traduzir_frase(texto)
+
+
 def estado_do_ultimo_pedido_scap(pedidos):
     """
     [AUD-136, UX-029] Line with the state of the last 'scap' request of the agent
@@ -5243,7 +5249,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "capturas deste agente'>&#128279; conferir a cadeia</a>"
                  "<a class='btn' href='/referencia/%s' style='padding:3px 10px;"
                  "margin-left:6px' title='Comparar a ultima captura com a de uma "
-                 "maquina de referencia'>&#8646; maquina de referencia</a>"
+                 "maquina de referencia'>&#8646; <span>maquina de referencia</span></a>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  % (_identifica_agente(
                      next((a for a in (controller.db.get_fleet_status() or [])
@@ -6553,7 +6559,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                             % " &middot; ".join(partes))
             if detalhe.get("signals"):
                 contexto += ("<div style='color:#e070b0;font-size:10px'>&bull; %s"
-                             "</div>" % _esc(detalhe["signals"]))
+                             "</div>" % _esc(" + ".join(traduzir_frase(x) for x in str(detalhe["signals"]).split(" + "))))
             if detalhe.get("target"):
                 contexto += ("<div style='color:#949494;font-size:10px'>"
                              "&#8627; <code>%s</code></div>"
@@ -7084,7 +7090,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # history and to the timeline window in which it happened. Without
             # it, the record says something happened and forces the analyst to
             # look for the effect on another screen, by hand.
-            resultado = _esc((r.get("result") or "")[:120]) or (
+            # [F-514] Translated before the cut, like in the queue.
+            resultado = _esc(_resultado_do_comando(r)[:120]) or (
                 "<span style='color:#949494'>sem resultado</span>")
             atalhos = ""
             if r.get("agent_uuid"):

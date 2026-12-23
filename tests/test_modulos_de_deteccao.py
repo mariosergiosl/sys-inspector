@@ -219,4 +219,4 @@ def test_relatorio_mostra_a_versao_dos_mecanismos():
     html = render_mecanismos({"versao": "2026.12.1", "modulos": [
         {"nome": "shell_reverso", "versao": "1.0", "situacao": "concluido"},
         {"nome": "yara_arquivos", "versao": "1.0", "situacao": "nao executado"}]})
-    assert "2026.12.1" in html and "yara_arquivos 1.0 (nao executado)" in html
+    assert "2026.12.1" in html and "yara_arquivos 1.0 (n\u00e3o executado)" in html

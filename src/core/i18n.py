@@ -145,14 +145,17 @@ def _molde_de(chave):
     return (tuple(partes), tuple(_VALOR.findall(chave))), tuple(p for p in partes if p.strip())
 
 
-def _casar_molde(molde, texto):
+def _casar_molde(molde, texto, original=None):
     """
     [AUD-223] Values of the text by the template, or None. Linear search (str.find,
     piece by piece, no backtracking): the regex with several lazy groups
     cost O(N^4) on a long text that almost matched (2.19 s with 1175
     characters). Each value is the piece up to the first occurrence of the next
     fixed piece; the last fixed piece anchors at the end of the text.
+    [F-514] `texto` may be `original` without accents: the values come from `original`, or the
+    data of the host would lose the accents it has.
     """
+    fonte = original if original is not None and all(len(sem_acento(c)) == 1 for c in original) else texto
     partes, tipos = molde
     if not texto.startswith(partes[0]):
         return None
@@ -172,7 +175,7 @@ def _casar_molde(molde, texto):
             return None
         if "\n" in valor:
             return None
-        valores.append(valor)
+        valores.append(fonte[pos:corte])
         pos = corte + len(partes[i + 1])
     if pos > len(texto) or (tipos and corte != fim):
         return None
@@ -268,6 +271,8 @@ def _valor_no_idioma(valor, idioma, fundo):
     if not isinstance(valor, str) or fundo > 2 or not valor.strip():
         return valor
     novo = _pelo_molde(valor, idioma, fundo + 1)
+    if novo is None and sem_acento(valor) != valor:
+        novo = _pelo_molde(sem_acento(valor), idioma, fundo + 1, valor)
     if novo is not None:
         return novo
     if "; " in valor:
@@ -291,7 +296,7 @@ def _valor_no_idioma(valor, idioma, fundo):
     return valor
 
 
-def _pelo_molde(texto, idioma, fundo=0):
+def _pelo_molde(texto, idioma, fundo=0, original=None):
     """Text translated by the template that matches, or None."""
     # [REV-040] A template matches the whole node, fixed text included, and every
     # accepted template has at least _MOLDE_LETRAS fixed letters: a node with fewer
@@ -307,7 +312,7 @@ def _pelo_molde(texto, idioma, fundo=0):
         # [AUD-195] The regex only runs when all fixed pieces are in the text.
         if not all(f in texto for f in fixos):
             continue
-        valores = _casar_molde(padrao, texto)
+        valores = _casar_molde(padrao, texto, original)
         if valores is not None:
             destino = _VALOR.sub("%s", t(chave, idioma))
             try:
@@ -671,7 +676,8 @@ def _no_catalogo(chave, idioma):
         if candidata in INGLES or candidata in PORTUGUES:
             return t(candidata, idioma)
     for candidata in candidatas:
-        novo = _pelo_molde(candidata, idioma)
+        novo = _pelo_molde(candidata, idioma, 0, next((o for o in (chave, junto) if len(o) == len(candidata)
+                                                       and sem_acento(o) == candidata), None))
         if novo is not None and novo != candidata:
             return novo
     for candidata in candidatas:
@@ -1416,6 +1422,52 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    '%s: %d achado(s) na ultima captura':
+        '%s: %d finding(s) in the latest capture',
+    'Outros enderecos deste host':
+        'Other addresses of this host',
+    '%d arquivo(s) temporario(s) do banco do servidor sys-inspector desta maquina, contados e nao listados.':
+        '%d temporary file(s) of the database of the sys-inspector server on this machine, counted and not listed.',
+    'manter e documentar a historia cronologica do vestigio':
+        'keep and document the chronological history of the trace',
+    'entender o que se defende: engenharia de seguranca e analise de vulnerabilidade, ameaca e risco dos sistemas':
+        'understand what is defended: security engineering and analysis of vulnerability, threat and risk of the systems',
+    'aumentar o custo da exploracao, em geral antes de o sistema entrar em operacao':
+        'raise the cost of exploitation, usually before the system goes into operation',
+    'identificar acesso do adversario ou atividade nao autorizada':
+        'identify adversary access or unauthorized activity',
+    'criar barreiras logicas ou fisicas que reduzem as chances de novos acessos':
+        'create logical or physical barriers that reduce the chances of further access',
+    'oferecer ao atacante um ambiente observado ou controlado':
+        'offer the attacker an observed or controlled environment',
+    'remover o adversario da rede ou do sistema':
+        'remove the adversary from the network or the system',
+    'devolver o sistema a um estado melhor':
+        'return the system to a better state',
+    'a base nao cita esta tecnica':
+        'the base does not mention this technique',
+    'a base cita a tecnica sem controle ligado':
+        'the base mentions the technique without a linked control',
+    'sem controle do SP 800-53 para esta tecnica, logo sem caminho ao CSF 2.0':
+        'no SP 800-53 control for this technique, so no path to CSF 2.0',
+    'nao avaliado: depende do SP 800-53 e do NIST OLIR':
+        'not evaluated: depends on SP 800-53 and NIST OLIR',
+    'o SP 800-53 cita a tecnica sem controle ligado, logo sem caminho ao CSF 2.0':
+        'SP 800-53 mentions the technique without a linked control, so no path to CSF 2.0',
+    'nenhuma subcategoria ligada aos controles':
+        'no subcategory linked to the controls',
+    '%d subcategoria(s) do CSF 2.0, %d item(ns) da ISO/IEC 27001:2022, %d requisito(s) do PCI DSS':
+        '%d CSF 2.0 subcategory(ies), %d ISO/IEC 27001:2022 item(s), %d PCI DSS requirement(s)',
+    'Tabela com as %d capturas mais recentes de %d; a serie acima foi conferida inteira.':
+        'Table with the %d most recent captures of %d; the series above was checked in full.',
+    'maquina de referencia':
+        'reference machine',
+    'CPU media':
+        'Average CPU',
+    'Acao sem descricao nesta versao.':
+        'Action without a description in this version.',
+    ': conteudo de %s, %s, SHA-256 %s. %s':
+        ': content of %s, %s, SHA-256 %s. %s',
     'Se a TSA recusar o pedido ou nao responder, a captura fica guardada do mesmo jeito, mas sem o carimbo, e o '
     'pedido nao se repete. Servico publico tem limite de pedidos e nao garante resposta. Se todas as capturas '
     'precisam do carimbo, sem falhas, contrate um servico ou mantenha o seu.':
@@ -6797,6 +6849,22 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    'entender o que se defende: engenharia de seguranca e analise de vulnerabilidade, ameaca e risco dos sistemas':
+        'entender o que se defende: engenharia de seguran\xe7a e an\xe1lise de vulnerabilidade, amea\xe7a e risco dos sistemas',
+    'manter e documentar a historia cronologica do vestigio':
+        'manter e documentar a hist\xf3ria cronol\xf3gica do vest\xedgio',
+    'criar barreiras logicas ou fisicas que reduzem as chances de novos acessos':
+        'criar barreiras l\xf3gicas ou f\xedsicas que reduzem as chances de novos acessos',
+    '%s: %d achado(s) na ultima captura':
+        '%s: %d achado(s) na \xfaltima captura',
+    'remover o adversario da rede ou do sistema':
+        'remover o advers\xe1rio da rede ou do sistema',
+    'identificar acesso do adversario ou atividade nao autorizada':
+        'identificar acesso do advers\xe1rio ou atividade n\xe3o autorizada',
+    'CPU media':
+        'CPU m\xe9dia',
+    ': conteudo de %s, %s, SHA-256 %s. %s':
+        ': conte\xfado de %s, %s, SHA-256 %s. %s',
     "na fila: %s; a mais antiga ha %s":
         "na fila: %s; a mais antiga h\xe1 %s",
     "%d captura(s) perdida(s) no agente antes da entrega. O registro assinado chegou e o elo "

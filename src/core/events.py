@@ -40,7 +40,7 @@ from contextlib import closing
 
 from src.core import sqldb
 
-from src.core.risk import level as risk_level, summary as risk_summary
+from src.core.risk import level as risk_level, base_summary as risk_summary
 
 LOG = logging.getLogger("Events")
 

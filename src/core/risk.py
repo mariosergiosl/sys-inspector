@@ -307,6 +307,11 @@ def summary(score):
     return " + ".join(t(s["label"]) for s in sinais)
 
 
+def base_summary(score):
+    """[F-514] The same sentence in the base text of the catalogue: what goes to the database."""
+    return " + ".join(s["label"] for s in decode(score))
+
+
 def unknown_bits(score):
     """
     Set bits this table cannot name.

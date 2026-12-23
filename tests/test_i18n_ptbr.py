@@ -128,3 +128,37 @@ def test_acento_do_catalogo_nao_alcanca_o_dado_do_host():
     assert "execucao-memoria nao" in saida and "n\u00e3o" in saida
     assert i18n.traduzir_frase("servico memoria", i18n.PT) == "servico memoria"
     assert i18n.t("memoria do servico", i18n.EN) == "memoria do servico"
+
+
+def test_resultado_do_pedido_na_lista_de_comandos():
+    """The list of commands showed the answer of the agent as stored, in Portuguese on both languages."""
+    from src.controllers import server_controller as sc
+    falhou = {"command": "scap", "result": "avaliacao nao executada: oscap ausente no host"}
+    antes = i18n.atual()
+    try:
+        i18n.definir(i18n.EN)
+        assert sc._resultado_do_comando(falhou).startswith("evaluation not run: ")
+        i18n.definir(i18n.PT)
+        assert sc._resultado_do_comando(falhou).startswith("avalia\u00e7\u00e3o n\u00e3o executada: ")
+        assert sc._resultado_do_comando({"command": "capture", "result": None}) == ""
+    finally:
+        i18n.definir(antes)
+
+
+def test_textos_que_ficavam_fora_do_catalogo():
+    for texto in ("a base nao cita esta tecnica", "CPU media", "remover o adversario da rede ou do sistema",
+                  "20 subcategoria(s) do CSF 2.0, 79 item(ns) da ISO/IEC 27001:2022, 71 requisito(s) do PCI DSS",
+                  "Cr\u00edtica: 3 achado(s) na ultima captura"):
+        pagina = "<p>%s</p>" % texto
+        assert i18n.traduzir_html(pagina, i18n.EN) != pagina
+        assert not re.search(r"\b(nao|tecnica|media|adversario|ultima)\b", i18n.traduzir_html(pagina, i18n.PT))
+
+
+def test_dado_do_host_mantem_o_acento_que_tem():
+    """A sentence already accented matched the template without accents, and the host data lost them."""
+    chave = "Referencia: %s, captura #%s, escolhida por %s em %s; %s."
+    selo = i18n.t("resumo e custodia da captura de referencia conferidos", i18n.PT)
+    pronto = i18n.t(chave, i18n.PT) % ("esta\u00e7\u00e3o-jo\u00e3o", 7, "jos\u00e9", "2026-12-23", selo)
+    assert i18n.traduzir_html("<p>%s</p>" % pronto, i18n.PT) == "<p>%s</p>" % pronto
+    ingles = i18n.traduzir_html("<p>%s</p>" % pronto, i18n.EN)
+    assert "esta\u00e7\u00e3o-jo\u00e3o" in ingles and "jos\u00e9" in ingles and "chosen by" in ingles
