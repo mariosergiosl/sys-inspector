@@ -135,7 +135,22 @@ def _programa_do_pid_1(pid):
     return programa is not None and programa == _programa(1)
 
 
-def _troca_por_oficio(registro):
+# [F-528] How a child of systemd named "(service)" is exempted from root_sem_trocador (D-071):
+#   pid1: only while it still runs the program of PID 1 (default; a service account that only
+#         imitates the name escalates, and about 20% of the legitimate children ask for a capture);
+#   name: by the name, the parent and the service account (the rule before D-071; no extra
+#         capture, and a compromised service account can imitate it);
+#   none: never (every systemd child that changes uid to root asks for a capture).
+ISENCOES_DO_SYSTEMD = ("pid1", "name", "none")
+ISENCAO_PADRAO = "pid1"
+
+
+def isencao_valida(valor):
+    """The systemd exemption in use: the value when it is known, else the default."""
+    return valor if valor in ISENCOES_DO_SYSTEMD else ISENCAO_PADRAO
+
+
+def _troca_por_oficio(registro, isencao=ISENCAO_PADRAO):
     """True when the program that became root is one that does it by trade."""
     global _setuid_do_host
     comm = str(registro.get("comm") or "")
@@ -148,9 +163,10 @@ def _troca_por_oficio(registro):
     # Measured on 2026-12-23 on the .161 with the engine: in about 80% of 260 uid changes of
     # systemd children the program was still systemd when the event arrived; the other 20%
     # had already run the service and ask for an escalation capture.
-    if registro.get("ppid") == 1 and comm.startswith("(") and comm.endswith(")") \
+    isencao = isencao_valida(isencao)
+    if isencao != "none" and registro.get("ppid") == 1 and comm.startswith("(") and comm.endswith(")") \
             and isinstance(registro.get("uid"), int) and registro.get("uid") < 1000 \
-            and _programa_do_pid_1(registro.get("pid")):
+            and (isencao == "name" or _programa_do_pid_1(registro.get("pid"))):
         return True
     if _setuid_do_host is None:
         _setuid_do_host = programas_setuid()
@@ -178,12 +194,13 @@ def modo_da_config(config):
     return valor if valor in MODOS else MODO_PADRAO
 
 
-def regra_disparada(registro, ligadas=None):
+def regra_disparada(registro, ligadas=None, isencao=ISENCAO_PADRAO):
     """
     Name of the trigger rule the record fires, or None.
 
     PARAMETER registro: dict from registro_do_evento.
     PARAMETER ligadas: set of active RULE names (None: all).
+    PARAMETER isencao: exemption of the systemd children (ISENCOES_DO_SYSTEMD).
     """
     tipo = registro.get("tipo")
     comm = str(registro.get("comm") or "")
@@ -197,7 +214,7 @@ def regra_disparada(registro, ligadas=None):
         candidatos.append("memoria_alheia")
     elif tipo == "S":
         if registro.get("uid_novo") == 0 and registro.get("uid") not in (0, None) \
-                and not _troca_por_oficio(registro):
+                and not _troca_por_oficio(registro, isencao):
             candidatos.append("root_sem_trocador")
     elif tipo == "E":
         if arquivo.startswith(DIRS_INSEGUROS):
@@ -219,6 +236,7 @@ class Vigilancia(object):
     def __init__(self, maximo=MAX_REGISTROS, regras=None, agora=time.time):
         self.maximo = int(maximo)
         self.regras = set(regras) if regras is not None else None
+        self.escalada = None         # [F-528] the Escalada whose systemd exemption applies
         self._agora = agora
         self._registros = collections.deque()
         self._temporarios_do_servidor = 0
@@ -233,7 +251,8 @@ class Vigilancia(object):
             self._descartados += 1
         else:
             self._registros.append(registro)
-        return regra_disparada(registro, self.regras)
+        return regra_disparada(registro, self.regras,
+                               getattr(self.escalada, "isencao_systemd", ISENCAO_PADRAO))
 
     def somar(self, pid, comm, tipo, valor=0, arquivo=""):
         """Continuous mode: I/O, network and opened files summed per process."""
@@ -351,6 +370,7 @@ class Escalada(object):
         # operator to decide on the screen. [C-115] recipe: how many captures.
         self.modo = cfg.get("mode") if cfg.get("mode") in ("auto", "suggest") else "auto"
         self.receita = cfg.get("recipe") if cfg.get("recipe") in ("agora", "rajada") else "agora"
+        self.isencao_systemd = isencao_valida(cfg.get("systemd_exemption"))
         self.sugestoes = []
         self._agora = agora
         # [AUD-074] The trigger arrives through the probe reading thread and the main
@@ -400,6 +420,8 @@ class Escalada(object):
                 self.modo = ajustes["mode"]
             if ajustes.get("recipe") in ("agora", "rajada"):
                 self.receita = ajustes["recipe"]
+            if ajustes.get("systemd_exemption") in ISENCOES_DO_SYSTEMD:
+                self.isencao_systemd = ajustes["systemd_exemption"]
             if "min_interval" in ajustes:
                 self.intervalo_minimo = _inteiro(ajustes["min_interval"], 120, 30, 86400)
             if "max_chain" in ajustes:

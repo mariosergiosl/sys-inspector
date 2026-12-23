@@ -91,6 +91,63 @@ def test_conta_de_servico_que_imita_o_systemd_escala(monkeypatch):
     assert V.regra_disparada(sumiu) == "root_sem_trocador"
 
 
+def test_isencao_do_systemd_pela_configuracao(monkeypatch):
+    """F-528: pid1 (default), name (the rule before D-071) and none, in the file and per agent."""
+    programas = {1: "/usr/lib/systemd/systemd", 11: "/usr/lib/systemd/systemd", 12: "/usr/bin/python3.6"}
+    monkeypatch.setattr(V, "_setuid_do_host", frozenset())
+    monkeypatch.setattr(V, "_programa", lambda pid: programas.get(int(pid)))
+    filho = V.registro_do_evento("S", 11, 1, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
+    disfarce = V.registro_do_evento("S", 12, 1, 33, "(nginx)", agora=1.0, uid_novo=0)
+    esperado = {"pid1": (None, "root_sem_trocador"), "name": (None, None),
+                "none": ("root_sem_trocador", "root_sem_trocador"),
+                "outra": (None, "root_sem_trocador")}
+    for isencao, (do_filho, do_disfarce) in esperado.items():
+        assert (V.regra_disparada(filho, isencao=isencao), V.regra_disparada(disfarce, isencao=isencao)) == \
+            (do_filho, do_disfarce), isencao
+    esc = V.Escalada({"daemon": {"escalation": {}}})
+    assert esc.isencao_systemd == "pid1"
+    assert V.Escalada({"daemon": {"escalation": {"systemd_exemption": "x"}}}).isencao_systemd == "pid1"
+    esc = V.Escalada({"daemon": {"escalation": {"systemd_exemption": "name"}}})
+    vig = V.Vigilancia()
+    vig.escalada = esc
+    assert vig.registrar(disfarce) is None
+    esc.aplicar({"systemd_exemption": "none"})
+    assert vig.registrar(filho) == "root_sem_trocador"
+    esc.aplicar({"systemd_exemption": "y"})
+    assert esc.isencao_systemd == "none"
+
+
+def test_isencao_do_systemd_no_painel():
+    from src.core import heartbeat as hb
+    assert hb.validar_ajustes({"systemd_exemption": "name"}) == {"systemd_exemption": "name"}
+    assert hb.validar_ajustes({"systemd_exemption": "tudo"}) == {}
+    assert hb.ajustes_recusados({"systemd_exemption": "tudo"}) == ["systemd_exemption"]
+    assert hb.efetivos({}, {})["systemd_exemption"] == {"valor": "pid1", "origem": "global"}
+    assert hb.efetivos({"systemd_exemption": "none"}, {"systemd_exemption": "name"})["systemd_exemption"] == \
+        {"valor": "name", "origem": "agente"}
+    from src.exporters import tela_ocioso
+    html = tela_ocioso.bloco_ajustes("ag", {}, {})
+    assert "name='systemd_exemption'" in html
+    for valor in ("pid1", "name", "none"):
+        assert "value='%s'" % valor in html
+
+
+def test_isencao_frouxa_avisa_no_log(caplog):
+    D = pytest.importorskip("src.controllers.daemon_controller",
+                            reason="daemon_controller importa bcc (so Linux)")
+    d = object.__new__(D.DaemonController)
+    d.logger = logging.getLogger("teste-isencao")
+    d.escalada = V.Escalada({"daemon": {"escalation": {"systemd_exemption": "name"}}})
+    with caplog.at_level(logging.WARNING, logger="teste-isencao"):
+        d._avisar_isencao_frouxa()
+    assert "systemd_exemption=name" in caplog.text
+    caplog.clear()
+    d.escalada.aplicar({"systemd_exemption": "pid1"})
+    with caplog.at_level(logging.WARNING, logger="teste-isencao"):
+        d._avisar_isencao_frouxa()
+    assert caplog.text == ""
+
+
 def test_programa_do_proprio_processo_e_do_pid_1():
     if not os.path.exists("/proc/self/exe"):
         pytest.skip("sem /proc")

@@ -31,6 +31,7 @@ ROTULO_DO_AJUSTE = {
     "recipe": "Receita",
     "load_per_cpu": "Limiar de carga (media de 5 min por CPU)",
     "disk_percent": "Limiar de ocupacao de /var (%)",
+    "systemd_exemption": "Isencao do systemd na troca para root",
 }
 
 ROTULO_DA_ESCOLHA = {
@@ -38,6 +39,9 @@ ROTULO_DA_ESCOLHA = {
     "suggest": "suggest: so sugere, o operador decide",
     "agora": "agora: uma captura",
     "rajada": "rajada: 10 capturas de 20 s",
+    "pid1": "pid1: so enquanto roda o programa do PID 1",
+    "name": "name: pelo nome, mais frouxa",
+    "none": "none: nenhuma isencao",
 }
 
 AVISO_SUGGEST = ("Modo suggest: o agente nao captura sozinho. Cada gatilho vira "

@@ -373,6 +373,12 @@ daemon:
     mode: auto
     # agora: one capture of capture_duration. rajada: 10 captures of 20 s.
     recipe: agora
+    # Exemption of a systemd child named "(service)" in the root_sem_trocador
+    # rule. pid1: only while it still runs the program of PID 1 (some legitimate
+    # children ask for an escalation capture). name: by the name, the parent and
+    # the service account (no extra capture; a compromised service account can
+    # imitate it, and the agent logs a warning). none: no exemption.
+    systemd_exemption: pid1
     # Every key of this block can be overridden per agent on the server
     # screen (/ocioso/<agent>); the override travels in the check-in answer.
 

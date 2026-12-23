@@ -382,6 +382,8 @@ AJUSTES_DA_ESCALADA = {
     "recipe": ("escolha", ("agora", "rajada"), None),
     "load_per_cpu": ("float", 0.5, 64.0),
     "disk_percent": ("int", 50, 100),
+    # [F-528] D-071: exemption of the systemd children in root_sem_trocador.
+    "systemd_exemption": ("escolha", ("pid1", "name", "none"), None),
 }
 
 
@@ -439,6 +441,7 @@ def efetivos(global_cfg, por_agente):
     g.setdefault("recipe", "agora")
     g.setdefault("load_per_cpu", CARGA_POR_CPU_PADRAO)
     g.setdefault("disk_percent", DISCO_PERCENTUAL_PADRAO)
+    g.setdefault("systemd_exemption", "pid1")
     p = validar_ajustes(por_agente)
     saida = {}
     for chave in AJUSTES_DA_ESCALADA:
@@ -584,7 +587,9 @@ def sanear_heartbeat(bruto):
               "receita": esc.get("receita") if esc.get("receita") in RECEITAS_VALIDAS else None,
               "intervalo_minimo": _num(esc.get("intervalo_minimo"), True),
               "max_cadeia": _num(esc.get("max_cadeia"), True),
-              "duracao": _num(esc.get("duracao"), True)}}
+              "duracao": _num(esc.get("duracao"), True),
+              "isencao_systemd": esc.get("isencao_systemd")
+              if esc.get("isencao_systemd") in AJUSTES_DA_ESCALADA["systemd_exemption"][1] else None}}
     if "alarmes_base" in bruto:
         hb["alarmes_base"] = sanear_alarmes(bruto.get("alarmes_base"), base=True)
     return hb

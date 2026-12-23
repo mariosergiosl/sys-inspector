@@ -146,6 +146,7 @@ Control automatic capture escalation from security triggers and on-demand OpenSC
 | `daemon.escalation.disk_percent` | int | `95` | `/var` disk usage percentage heartbeat threshold. |
 | `daemon.escalation.mode` | string | `"auto"` | `auto` (starts capture) or `suggest` (records suggestion on `/ocioso/<agent>`). |
 | `daemon.escalation.recipe` | string | `"agora"` | `agora` (1 capture of `capture_duration`) or `rajada` (10 captures of 20 s). |
+| `daemon.escalation.systemd_exemption` | string | `"pid1"` | How the `root_sem_trocador` rule treats a systemd child named `(service)`, child of PID 1 under a service account. `pid1`: exempt only while it still runs the program of PID 1; some legitimate children have already started the service and ask for an escalation capture. `name`: exempt by the name, the parent and the account, with no extra capture, but a compromised service account can imitate it; the agent logs a warning while it is in force. `none`: no exemption, every such child asks for a capture. Adjustable per agent on the server screen. |
 | `daemon.scap.profile` | string | `"standard"` | Default OpenSCAP profile when not specified in the dashboard request. |
 | `daemon.scap.timeout` | int | `1800` | Maximum execution time in seconds for `oscap`. |
 | `daemon.scap.keep_arf` | int | `3` | Number of compressed ARF files kept locally (`0` keeps none). |

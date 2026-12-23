@@ -354,6 +354,7 @@ class DaemonController:
             # loop goes on without a trigger, instead of the agent not coming up.
             if getattr(engine, "vigilancia", None) is not None:
                 engine.vigilancia.regras = self.escalada.regras
+                engine.vigilancia.escalada = self.escalada
                 engine.ao_gatilho = self._gatilho
             self.logger.info("[PROBES] Modo das sondas: %s; escalada %s (intervalo "
                              "minimo %ss, cadeia ate %d, duracao %ss)",
@@ -361,6 +362,7 @@ class DaemonController:
                              "ligada" if self.escalada.ligada else "desligada",
                              self.escalada.intervalo_minimo, self.escalada.max_cadeia,
                              self.escalada.duracao)
+            self._avisar_isencao_frouxa()
         except Exception as e:
             self.logger.critical(f"eBPF Engine Init Failed: {e}")
             return
@@ -621,7 +623,8 @@ class DaemonController:
                                  "receita": escalada.receita,
                                  "intervalo_minimo": escalada.intervalo_minimo,
                                  "max_cadeia": escalada.max_cadeia,
-                                 "duracao": escalada.duracao}
+                                 "duracao": escalada.duracao,
+                                 "isencao_systemd": escalada.isencao_systemd}
         # The global one (config.yaml) goes along, so the screen shows where each
         # value in force comes from (C-112).
         bloco["escalada_global"] = hb.validar_ajustes(
@@ -680,6 +683,14 @@ class DaemonController:
         self._ajustes_aplicados = recebidos
         self.logger.info("[ESCALATION] Ajustes em vigor: %s",
                          ", ".join("%s=%s" % (k, efetivo[k]) for k in sorted(efetivo)))
+        self._avisar_isencao_frouxa()
+
+    def _avisar_isencao_frouxa(self):
+        """[F-528] The exemption by name alone lets a service account imitate a systemd child (D-071)."""
+        escalada = getattr(self, "escalada", None)
+        if escalada is not None and escalada.isencao_systemd == "name":
+            self.logger.warning("[ESCALATION] systemd_exemption=name: um processo de conta de servico "
+                                "que imite o nome de um filho do systemd vira root sem pedir escalada")
 
     def _dormir(self, segundos, engine=None):
         """

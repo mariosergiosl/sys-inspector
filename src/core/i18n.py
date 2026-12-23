@@ -3568,6 +3568,14 @@ INGLES = {
         "auto: captures on its own",
     "agora: uma captura":
         "now: one capture",
+    "Isencao do systemd na troca para root":
+        "systemd exemption on the switch to root",
+    "pid1: so enquanto roda o programa do PID 1":
+        "pid1: only while it runs the program of PID 1",
+    "name: pelo nome, mais frouxa":
+        "name: by the name, looser",
+    "none: nenhuma isencao":
+        "none: no exemption",
     "Agentes por estado (regra da tela Hosts).":
         "Agents by state (Hosts screen rule).",
     "A tabela se atualiza sozinha a cada %d s, sem recarregar a pagina":
@@ -7166,6 +7174,12 @@ INGLES = {
 # PT-BR CATALOGUE (base text without accents -> accented text, in \u escapes)
 # ------------------------------------------------------------------------------
 PORTUGUES = {
+    'Isencao do systemd na troca para root':
+        'Isen\xe7\xe3o do systemd na troca para root',
+    'pid1: so enquanto roda o programa do PID 1':
+        'pid1: s\xf3 enquanto roda o programa do PID 1',
+    'none: nenhuma isencao':
+        'none: nenhuma isen\xe7\xe3o',
     'commit_creds trocou o uid do processo. Acontece em todo sudo, su, programa setuid e '
     'servico que larga privilegio ao subir, e e a rotina do host. Por isso o sinal e so '
     'informativo: a troca para root sem sudo, su ou PAM entre os processos pais tem achado '
