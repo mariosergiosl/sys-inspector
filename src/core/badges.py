@@ -64,7 +64,7 @@ TAG_MAP = {
              "so; o insumo forense fica no PAR sudo+mudanca de credencial "
              "(badge CRED_CHANGE): sudo sem troca de uid registrada, ou "
              "troca de uid sem sudo/su na arvore de ancestrais, e o padrao "
-             "que pede atencao (regra AM-001-L1, ainda nao implementada)."),
+             "que pede atencao (regra AM-001-L1, modulo root_sem_mediador)."),
     "MINER": ("⛏️", "t-miner", "Crypto Mining Signature", _sig("gpu_miner")),
     "UNSAFE": ("☢️", "t-unsafe", "Unsafe Path (/tmp, /dev/shm)",
                _sig("unsafe_exec") + " Cobre tambem biblioteca carregada de "

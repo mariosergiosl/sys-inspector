@@ -102,6 +102,12 @@ TECHNIQUES = {
         "Credential Access",
         "Leitura do banco de senhas salvas pelo navegador, que guarda o login de "
         "sites e sistemas internos do usuario."),
+    # [C-202] Root of a user session with no mediator (AM-001-L1).
+    "T1068": (
+        "Exploitation for Privilege Escalation",
+        "Privilege Escalation",
+        "Falha explorada no kernel ou num programa privilegiado para virar root "
+        "sem passar por um mecanismo legitimo de elevacao, como sudo ou su."),
     "T1611": (
         "Escape to Host",
         "Privilege Escalation",

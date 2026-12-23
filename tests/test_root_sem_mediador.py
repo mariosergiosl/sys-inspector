@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: tests/test_root_sem_mediador.py
+# DESCRIPTION: [C-202] Root process of a common user's login session with no
+#              sudo, su or other mediator in the parent chain (rule AM-001-L1).
+#              The cases are the eight of the 2026-12-22 trial (four escalations,
+#              four legitimate uses) and the services that receive the login user.
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import pytest
+
+from src.core.findings import SEV_HIGH, SEV_INFO
+from src.detections import Contexto, descobrir, executar
+from src.detections import root_sem_mediador as R
+
+SISTEMA = ("/usr/sbin/sshd", "/usr/bin/bash", "/usr/bin/sudo", "/usr/bin/su", "/usr/bin/systemd-run",
+           "/usr/lib/systemd/systemd", "/usr/sbin/lightdm", "/usr/bin/pkexec", "/usr/bin/vim", "/usr/bin/xterm",
+           "/usr/bin/crontab", "/usr/bin/gpg-agent")
+
+
+@pytest.fixture(autouse=True)
+def _pacotes(monkeypatch):
+    """Every file under a system folder belongs to a package; the rest to none."""
+    monkeypatch.setattr(R, "_dono_de_pacote", lambda exe: "pkg" if exe in SISTEMA else None)
+    monkeypatch.setattr(R, "_setuid_root", lambda contexto, exe: exe == "/usr/bin/crontab")
+
+
+def _ctx(tmp_path, processos):
+    for exe in SISTEMA + ("/usr/local/bin/x",):
+        alvo = tmp_path / exe.lstrip("/")
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_text("x")
+    return Contexto(processos={str(p["pid"]): p for p in processos}, raiz=str(tmp_path))
+
+
+def _p(pid, ppid, exe, uid=1000, loginuid=1000, cmd=None, **extra):
+    no = {"pid": pid, "ppid": ppid, "exe_path": exe, "cmd": cmd or exe, "uid": uid, "loginuid": loginuid}
+    no.update(extra)
+    return no
+
+
+def _sessao():
+    """systemd (1) -> sshd (500, root, login of 1000) -> bash (600, user 1000)."""
+    return [_p(1, 0, "/usr/lib/systemd/systemd", uid=0, loginuid=None),
+            _p(500, 1, "/usr/sbin/sshd", uid=0, loginuid=1000),
+            _p(600, 500, "/usr/bin/bash")]
+
+
+def _achados(tmp_path, extra):
+    return R.detectar(_ctx(tmp_path, _sessao() + extra))
+
+
+def test_root_completo_por_setuid_estranho_e_alto(tmp_path):
+    """Escalation 1: a strange setuid copy outside the packages gives a root shell."""
+    a = _achados(tmp_path, [_p(700, 600, "/tmp/.x", uid=0),
+                            _p(701, 700, "/usr/bin/bash", uid=0)])
+    alvos = sorted(f.evidence["pid"] for f in a)
+    assert alvos == ["700", "701"]
+    assert all(f.severity == SEV_HIGH and f.technique == "T1068" for f in a)
+    f = [f for f in a if f.evidence["pid"] == "701"][0]
+    assert f.evidence["desfecho"] == "login"
+    assert [p["programa"] for p in f.evidence["cadeia"]] == [".x", "bash", "sshd"]
+
+
+def test_root_por_falha_do_kernel_sem_arquivo_estranho_e_alto(tmp_path):
+    """Escalation 2: the user's own bash turns root (kernel exploit); nothing strange on disk."""
+    a = _achados(tmp_path, [_p(700, 600, "/usr/bin/bash", uid=0)])
+    assert [(f.evidence["pid"], f.severity) for f in a] == [("700", SEV_HIGH)]
+
+
+def test_root_so_efetivo_pelo_uid_efetivo(tmp_path):
+    """Escalation 3: bash -p keeps the real UID of the caller; the effective UID is 0."""
+    a = _achados(tmp_path, [_p(700, 600, "/usr/bin/bash", seguranca={"uid_efetivo": 0})])
+    assert len(a) == 1 and a[0].severity == SEV_HIGH and a[0].evidence["so_efetivo"] is True
+
+
+def test_processo_encerrado_na_janela_continua_achado(tmp_path):
+    """Escalation 4: the root shell ended before the end of the capture."""
+    a = _achados(tmp_path, [_p(700, 600, "/usr/bin/bash", uid=0, exited=True)])
+    assert len(a) == 1 and a[0].evidence["encerrado"] is True
+
+
+@pytest.mark.parametrize("mediador", ["/usr/bin/sudo", "/usr/bin/su", "/usr/bin/systemd-run", "/usr/bin/pkexec",
+                                      "/usr/bin/crontab"])
+def test_mediador_legitimo_entre_os_pais_fica_fora(tmp_path, mediador):
+    """Legitimate uses: sudo, su, systemd-run, pkexec, and a setuid-root program of a package (crontab here)."""
+    a = _achados(tmp_path, [_p(700, 600, mediador, uid=0),
+                            _p(701, 700, "/usr/bin/vim", uid=0)])
+    assert a == []
+
+
+def test_sudo_copiado_fora_do_pacote_nao_e_mediador(tmp_path):
+    """A program named sudo outside a system folder, or of no package, proves nothing."""
+    a = _achados(tmp_path, [_p(700, 600, "/usr/local/bin/sudo", uid=0),
+                            _p(701, 700, "/usr/bin/vim", uid=0)])
+    assert sorted(f.evidence["pid"] for f in a) == ["700", "701"]
+
+
+def test_servicos_de_login_ficam_fora(tmp_path):
+    """sshd and lightdm receive the login user and stay root: 331 of the 649 measured cases."""
+    processos = [_p(1, 0, "/usr/lib/systemd/systemd", uid=0, loginuid=None),
+                 _p(400, 1, "/usr/sbin/lightdm", uid=0, loginuid=1000),
+                 _p(500, 1, "/usr/sbin/sshd", uid=0, loginuid=1000)]
+    assert R.detectar(_ctx(tmp_path, processos)) == []
+
+
+def test_orfao_adotado_pelo_systemd_e_informacao(tmp_path):
+    """The orphan of a legitimate sudo and of an attack look the same: Info, without a technique."""
+    a = _achados(tmp_path, [_p(800, 1, "/usr/bin/gpg-agent", uid=0)])
+    assert len(a) == 1
+    assert a[0].severity == SEV_INFO and a[0].technique == "" and a[0].evidence["desfecho"] == "adotado"
+
+
+def test_pai_fora_da_captura_e_informacao(tmp_path):
+    a = R.detectar(_ctx(tmp_path, [_p(700, 9999, "/usr/bin/bash", uid=0)]))
+    assert [(f.severity, f.evidence["desfecho"]) for f in a] == [(SEV_INFO, "fora_da_captura")]
+
+
+@pytest.mark.parametrize("loginuid", [None, -1, 4294967295, 0])
+def test_sem_usuario_de_login_comum_nao_e_avaliado(tmp_path, loginuid):
+    """Services with no login user and root's own login are out of the rule (stated in the description)."""
+    a = _achados(tmp_path, [_p(700, 1, "/usr/bin/bash", uid=0, loginuid=loginuid)])
+    assert a == []
+
+
+def test_usuario_comum_sem_root_nao_e_avaliado(tmp_path):
+    assert _achados(tmp_path, [_p(700, 600, "/usr/bin/vim")]) == []
+
+
+def test_cadeia_em_laco_nao_trava(tmp_path):
+    processos = [_p(700, 701, "/usr/bin/bash", uid=0), _p(701, 700, "/usr/bin/bash", uid=0)]
+    a = R.detectar(_ctx(tmp_path, processos))
+    assert len(a) == 2
+
+
+def test_modulo_descoberto_e_executado(tmp_path):
+    nomes = {n: (m, p) for n, m, p in descobrir()}
+    assert "root_sem_mediador" in nomes and nomes["root_sem_mediador"][1] == []
+    ctx = _ctx(tmp_path, _sessao() + [_p(700, 600, "/usr/bin/bash", uid=0)])
+    achados, inventario = executar(ctx, modulos=[("root_sem_mediador", R, [])])
+    item = [i for i in inventario if i["nome"] == "root_sem_mediador"][0]
+    assert item["situacao"] == "concluido" and item["achados"] == 1
+    assert achados[0].title.startswith("Root process in a user session")
+
+
+def test_textos_nos_dois_idiomas():
+    from src.core import i18n
+    for texto in (R.DESCRICAO_ESCALADA, R.DESCRICAO_ORFAO, R.RECOMENDACAO):
+        assert texto in i18n.FRASES_EM_INGLES
+        assert i18n.traduzir_frase(texto, "pt-BR") != texto
+
+
+def test_regra_deixou_de_ser_dita_como_nao_implementada():
+    """badges.py and the catalogue said "ainda nao implementada" for AM-001-L1."""
+    from src.core import badges, i18n
+    import inspect
+    assert "ainda nao implementada" not in inspect.getsource(badges)
+    assert not [k for k in i18n.INGLES if "AM-" in k and "ainda nao implementada" in k]

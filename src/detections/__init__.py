@@ -38,7 +38,7 @@ import os
 import re
 
 # Version of the mechanism SET, next to the engine version in the report.
-VERSAO_DOS_MECANISMOS = "2026.12.3"
+VERSAO_DOS_MECANISMOS = "2026.12.4"
 
 CAMPOS_DO_META = ("nome", "versao", "descricao", "custo", "precisa", "motor_minimo", "emite")
 CUSTOS = ("captura", "ocioso")

@@ -543,6 +543,12 @@ FRASES_EM_INGLES = {
         'Este processo executa um programa guardado numa pasta tempor\xe1ria, onde qualquer usu\xe1rio pode gravar e onde uma carga baixada costuma ser deixada. Arquivos AppImage e instaladores tamb\xe9m rodam de l\xe1, por isso sozinho \xe9 m\xe9dio. Alto porque tem conex\xf5es de sa\xedda para fora do host e o arquivo n\xe3o est\xe1 mais no disco.',
     'Keep a copy of the program (from /proc/<pid>/exe when the file is gone), then find who wrote it to the folder and what it connects to.':
         'Guarde uma c\xf3pia do programa (de /proc/<pid>/exe quando o arquivo sumiu) e depois descubra quem o gravou na pasta e para onde ele se conecta.',
+    "This process runs as root but carries the loginuid of a common user, and between it and that user's login there is no sudo, su, pkexec or other setuid program of a package. A local privilege escalation, through a kernel bug or a strange setuid file, leaves exactly this. The rule does not see an attack that starts in a service with no login user, nor one that runs after a legitimate sudo.":
+        'Este processo roda como root, mas leva o loginuid de um usu\xe1rio comum, e entre ele e o login desse usu\xe1rio n\xe3o h\xe1 sudo, su, pkexec nem outro programa setuid de pacote. Uma escalada local de privil\xe9gio, por falha do kernel ou por um arquivo setuid estranho, deixa exatamente isso. A regra n\xe3o v\xea um ataque que come\xe7a num servi\xe7o sem usu\xe1rio de login, nem um que roda depois de um sudo leg\xedtimo.',
+    'This process runs as root with the loginuid of a common user, and its original parent is gone (it was adopted by systemd). The orphan of a legitimate sudo looks the same as the orphan of an escalation, so this is information: check the session of that user in the authentication log.':
+        'Este processo roda como root com o loginuid de um usu\xe1rio comum, e o pai original sumiu (foi adotado pelo systemd). O \xf3rf\xe3o de um sudo leg\xedtimo \xe9 igual ao \xf3rf\xe3o de uma escalada, por isso isto \xe9 informa\xe7\xe3o: confira a sess\xe3o desse usu\xe1rio no log de autentica\xe7\xe3o.',
+    'Compare the session of the user in the authentication log (sudo, su, polkit) with the start time of the process, and look at how the parent chain reached root.':
+        'Compare a sess\xe3o do usu\xe1rio no log de autentica\xe7\xe3o (sudo, su, polkit) com a hora de in\xedcio do processo e veja como a cadeia de pais chegou a root.',
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
@@ -2847,11 +2853,11 @@ INGLES = {
         "not in the badge alone.",
     "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de "
     "credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de "
-    "ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, ainda nao implementada).":
+    "ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, modulo root_sem_mediador).":
         "Running through sudo. Administrative elevation routine by itself; the forensic input is in the sudo + "
         "credential change PAIR (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without "
-        "sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-%d-L%d, not implemented "
-        "yet).",
+        "sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-%d-L%d, now a detection "
+        "module).",
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector "
     "responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra "
     "ele: o incidente pode estar no inspector, nao no alvo.":
@@ -3709,8 +3715,8 @@ INGLES = {
     "Comparacao de capturas": "Capture comparison",
     "Fila de ingestao": "Ingest queue",
     # [AUD-215] Labels and meanings of the badges (src/core/badges.py).
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, ainda nao implementada).":
-        "Running via sudo. Routine administrative elevation by itself; the forensic input is in the PAIR sudo+credential change (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-001-L1, not yet implemented).",
+    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, modulo root_sem_mediador).":
+        "Running via sudo. Routine administrative elevation by itself; the forensic input is in the PAIR sudo+credential change (badge CRED_CHANGE): sudo without a recorded uid change, or a uid change without sudo/su in the ancestor tree, is the pattern that calls for attention (rule AM-001-L1, now a detection module).",
     "Mudanca de credencial (uid) via commit_creds":
         "Credential change (uid) via commit_creds",
     "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
@@ -5134,6 +5140,12 @@ INGLES = {
         'Analysis of the binary off the host (reverse engineering)',
     'a regra diz que o padrao existe, nao o que ele faz':
         'the rule says the pattern exists, not what it does',
+    'Falha explorada no kernel ou num programa privilegiado para virar root sem passar por um mecanismo legitimo de elevacao, como sudo ou su.':
+        'A flaw in the kernel or in a privileged program is exploited to become root without going through a legitimate elevation mechanism, such as sudo or su.',
+    'Aquisicao de memoria do host e linha do tempo da sessao do usuario':
+        'Acquisition of the host memory and timeline of the user session',
+    'a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra':
+        'the escalation may have come from a kernel flaw, which the capture does not show',
 }
 
 
@@ -5342,8 +5354,8 @@ PORTUGUES = {
         "Pode ser s\u00f3 problema de infraestrutura (link instavel, MTU errado). Tamb\u00e9m e a assinatura de C%d mal configurado ou de exfiltracao para um destino que bloqueia/reseta a conexao repetidamente. O badge do pai pode ser MAIOR que a soma dos filhos visiveis: ele conta a subarvore inteira, inclusive os ramos ainda n\u00e3o expandidos. O painel de detalhe mostra as duas leituras, deste processo e com os descendentes.",
     "Sessao SSH ativa: de entrada (o processo sshd da sessao) ou de saida (o cliente ssh). O servico sshd que apenas escuta, o ssh-agent e o ssh-keygen nao acendem. Rotina de administracao remota; o valor forense esta em cruzar QUEM entrou (loginuid) e QUANDO com o log de autenticacao do host, nao no badge isolado.":
         "Sessao SSH ativa: de entrada (o processo sshd da sessao) ou de saida (o cliente ssh). O servico sshd que apenas escuta, o ssh-agent e o ssh-keygen n\u00e3o acendem. Rotina de administracao remota; o valor forense esta em cruzar QUEM entrou (loginuid) e QUANDO com o log de autenticacao do host, n\u00e3o no badge isolado.",
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, ainda nao implementada).":
-        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-%d-L%d, ainda n\u00e3o implementada).",
+    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-%d-L%d, modulo root_sem_mediador).":
+        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-%d-L%d, m\u00f3dulo root_sem_mediador).",
     "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo ate o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, nao no alvo.":
         "Processo congelado aguardando decisao de um EDR/AV via fanotify (o kernel PAUSA o processo at\u00e9 o inspector responder). Congelamento prolongado pode ser o proprio EDR travado, ou um ataque de negacao de servico contra ele: o incidente pode estar no inspector, n\u00e3o no alvo.",
     "Processo dentro de um conteiner (identificado pelo cgroup). Isola do host, mas tambem e o ponto de partida de toda fuga de conteiner: o proximo passo a checar e o badge NS_CHANGE (setns/unshare) no mesmo processo ou nos descendentes dele.":
@@ -5616,8 +5628,8 @@ PORTUGUES = {
         "Compara\u00e7\u00e3o de capturas",
     "Fila de ingestao":
         "Fila de ingest\u00e3o",
-    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, ainda nao implementada).":
-        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-001-L1, ainda n\u00e3o implementada).",
+    "Rodando via sudo. Rotina de elevacao administrativa por si so; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padrao que pede atencao (regra AM-001-L1, modulo root_sem_mediador).":
+        "Rodando via sudo. Rotina de elevacao administrativa por si s\u00f3; o insumo forense fica no PAR sudo+mudanca de credencial (badge CRED_CHANGE): sudo sem troca de uid registrada, ou troca de uid sem sudo/su na arvore de ancestrais, e o padr\u00e3o que pede atencao (regra AM-001-L1, m\u00f3dulo root_sem_mediador).",
     "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, binario setuid e servico que larga privilegio ao subir; e o caso mais comum do host, nao a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, nao este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.":
         "commit_creds trocou o uid do processo. Dispara em TODO sudo, su, bin\u00e1rio setuid e servico que larga privilegio ao subir; e o caso mais comum do host, n\u00e3o a excecao. O discriminante que separa rotina de escalada e a AUSENCIA de mediador legitimo (sudo/su/PAM) na arvore de ancestrais, e essa e a regra AM-001-L1, n\u00e3o este bit. Em MEDIUM ele entrava na contagem de coincidencia (NIVEL_MINIMO_PARA_ESCALAR) e promovia a HIGH qualquer processo com sudo mais qualquer outro sinal MEDIUM do host (ex.: ld.so.preload marcado imutavel), inundando a tela.",
     "conteudo SCAP ausente: nenhum de nenhum arquivo previsto em %s; presentes, de outras versoes ou distribuicoes: %s":
@@ -7234,4 +7246,10 @@ PORTUGUES = {
         'An\xe1lise do bin\xe1rio fora do host (engenharia reversa)',
     'a regra diz que o padrao existe, nao o que ele faz':
         'a regra diz que o padr\xe3o existe, n\xe3o o que ele faz',
+    'Falha explorada no kernel ou num programa privilegiado para virar root sem passar por um mecanismo legitimo de elevacao, como sudo ou su.':
+        'Falha explorada no kernel ou num programa privilegiado para virar root sem passar por um mecanismo leg\xedtimo de eleva\xe7\xe3o, como sudo ou su.',
+    'Aquisicao de memoria do host e linha do tempo da sessao do usuario':
+        'Aquisi\xe7\xe3o de mem\xf3ria do host e linha do tempo da sess\xe3o do usu\xe1rio',
+    'a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra':
+        'a escalada pode ter vindo de uma falha do kernel, que a captura n\xe3o mostra',
 }

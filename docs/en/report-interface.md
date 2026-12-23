@@ -27,7 +27,7 @@ The table below points to the technical details underlying the information shown
 
 | Document | Relationship to this manual |
 | --- | --- |
-| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Explains the origin of the 31 risk bits, the 9 detection modules, confidence/custody levels, and signature/TSA verification. |
+| [Forensic Methodology, Capture Methods, and Chain of Custody](forensic-methodology-and-capture.md) | Explains the origin of the 31 risk bits, the 10 detection modules, confidence/custody levels, and signature/TSA verification. |
 | [Standards, Frameworks, and Vulnerability Coverage Matrix](standards-compliance.md) | Details OVAL/EPSS/KEV prioritization rules, the four regulatory mapping states, and compliance boundaries. |
 | [Reporting Engine Catalog and Architecture](reporting-engine.md) | Complete catalog of the 28 items accessible at `/relatorios` and via `--report`. |
 | [Security Teams, Roles, and Use Cases Guide](teams-and-use-cases.md) | Shows how each team uses these screens in the operational cycle. |

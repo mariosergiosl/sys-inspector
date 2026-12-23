@@ -58,7 +58,7 @@
   <text x="546" y="186" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- --vuln-importar (OVAL/EPSS/KEV)</text>
   <text x="546" y="202" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- --controles-importar (CTID/OLIR/D3FEND)</text>
   <text x="546" y="218" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- DOCTYPE/ENTITY blocked + 2 GiB ceiling</text>
-  <text x="546" y="234" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Local catalog: 34 ATT&amp;CK techniques</text>
+  <text x="546" y="234" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" fill="#334155">- Local catalog: 35 ATT&amp;CK techniques</text>
   <text x="546" y="250" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.0" font-weight="bold" fill="#0f4c81">- Standalone HTML report (100% offline)</text>
   <text x="546" y="266" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="8.9" fill="#64748b">- PostgreSQL 16 or internal SQLite</text>
   <rect x="480" y="334" width="326" height="126" rx="6" fill="#ffffff" stroke="#4527a0" stroke-width="1.3" />
@@ -141,5 +141,5 @@
   <polygon points="1026.0,294.0 1029.9,301.0 1022.1,301.0" fill="#2e7d32" />
   <text x="1110.0" y="318.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#2e7d32">Deploy (RPM/YARA/SCAP)</text>
   <rect x="24" y="500" width="1192" height="34" rx="5" fill="#eef3f8" stroke="#90a4ae" stroke-width="1.2" />
-  <text x="36" y="521" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">Even without internet, the local catalog of 34 MITRE ATT&amp;CK techniques, the SHA-256/RSA-PSS chain and standalone HTML reports run fully offline.</text>
+  <text x="36" y="521" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="9.7" fill="#1e293b">Even without internet, the local catalog of 35 MITRE ATT&amp;CK techniques, the SHA-256/RSA-PSS chain and standalone HTML reports run fully offline.</text>
 </svg>

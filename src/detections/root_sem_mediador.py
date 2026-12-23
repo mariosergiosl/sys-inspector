@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: src/detections/root_sem_mediador.py
+# DESCRIPTION: Root process of a common user's login session with no legitimate
+#              mediator (sudo, su, pkexec, another setuid program of a package)
+#              between it and the login (rule AM-001-L1, C-202).
+#
+# WHY: A local privilege escalation (an exploited kernel bug, a strange setuid
+#      file) leaves a root process that still carries the loginuid of the user
+#      who logged in, with no mediator in the parent chain. Measured on
+#      2026-12-22 in 590,394 processes of 13 hosts: 649 root processes with a
+#      common user's loginuid; 303 had sudo in the chain and 331 were sshd and
+#      lightdm themselves, which receive the login user and stay root. The 15
+#      left were orphans adopted by systemd (gpg-agent, the user systemd), and an
+#      orphan of a legitimate sudo looks the same as the orphan of an attack, so
+#      an orphan is Info. A fixed name list is not enough: the setuid programs
+#      that change to root differ by distribution, so a setuid-root file that
+#      belongs to a package counts, with the measured names as support.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import os
+import stat
+
+from src.core.findings import Finding, SEV_HIGH, SEV_INFO, SRC_HEURISTIC, CONF_PROBABLE, make_referral
+from src.detections._comum import caminho, descricao_do_processo
+
+META = {
+    "nome": "root_sem_mediador",
+    "versao": "1.0",
+    "descricao": "Processo root da sessao de um usuario comum sem sudo, su ou outro mediador entre os pais",
+    "custo": "captura",
+    "precisa": ["processos"],
+    "motor_minimo": "2.0.0",
+    "emite": ["T1068"],
+}
+
+# loginuid of a process no login session set (kernel default, (uid_t)-1).
+SEM_LOGIN = (None, -1, 4294967295)
+
+# Services that receive the login user and stay root while they serve the session.
+SERVICOS_DE_LOGIN = ("sshd", "sshd-session", "sshd-auth", "login", "lightdm", "gdm", "gdm3", "gdm-session-worker",
+                     "sddm", "sddm-helper", "xdm", "systemd-logind", "cron", "crond", "atd")
+
+# Setuid programs measured on 2026-12-22 in five images and on .161 (support for the
+# setuid bit, which a copy outside the package may lack after a reinstall).
+MEDIADORES = ("sudo", "sudo-rs", "sudoedit", "su", "runuser", "pkexec", "doas", "newgrp", "gpasswd", "passwd",
+              "chsh", "chfn", "chage", "expiry", "crontab", "mount", "umount", "fusermount", "fusermount3",
+              "newuidmap", "newgidmap", "unix_chkpwd", "unix2_chkpwd", "pam_timestamp_check", "userhelper",
+              "polkit-agent-helper-1", "dbus-daemon-launch-helper", "systemd-run")
+
+DIRS_DO_SISTEMA = ("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/", "/usr/lib64/", "/usr/libexec/",
+                   "/lib/", "/lib64/")
+MAX_NIVEIS = 64
+
+
+def _dono_de_pacote(exe):
+    from src.collectors.integrity import package_owner
+    return package_owner(exe)
+
+
+def _nome(no):
+    exe = (no.get("exe_path") or "").replace(" (deleted)", "")
+    if exe:
+        return exe.rsplit("/", 1)[-1]
+    cmd = (no.get("cmd") or "").split()
+    return cmd[0].rsplit("/", 1)[-1] if cmd else ""
+
+
+def _instalado(contexto, no, cache):
+    """Executable path when it sits in a system folder, is on disk and belongs to a package; else ""."""
+    exe = (no.get("exe_path") or "").strip()
+    if not exe or exe.endswith(" (deleted)") or not exe.startswith(DIRS_DO_SISTEMA):
+        return ""
+    if exe not in cache:
+        cache[exe] = bool(os.path.exists(caminho(contexto, exe)) and _dono_de_pacote(exe))
+    return exe if cache[exe] else ""
+
+
+def _setuid_root(contexto, exe):
+    try:
+        st = os.stat(caminho(contexto, exe))
+    except OSError:
+        return False
+    return bool(st.st_mode & stat.S_ISUID) and st.st_uid == 0
+
+
+def papel(contexto, no, cache):
+    """'login', 'mediador' or '' for a process of the chain."""
+    exe = _instalado(contexto, no, cache)
+    if not exe:
+        return ""
+    nome = _nome(no)
+    if nome in SERVICOS_DE_LOGIN:
+        return "login"
+    if nome in MEDIADORES or _setuid_root(contexto, exe):
+        return "mediador"
+    return ""
+
+
+def _uid(valor):
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return None
+
+
+def _efetivo(no):
+    return _uid((no.get("seguranca") or {}).get("uid_efetivo"))
+
+
+def candidato(no):
+    """True for a root process (real or effective) that carries a common user's loginuid."""
+    login = _uid(no.get("loginuid"))
+    if login in SEM_LOGIN or login == 0:
+        return False
+    return _uid(no.get("uid")) == 0 or _efetivo(no) == 0
+
+
+def cadeia(processos, no):
+    """Parents of the process, closest first, up to PID 1 or a parent not in the capture."""
+    saida, vistos, atual = [], set(), no
+    for _ in range(MAX_NIVEIS):
+        ppid = _uid(atual.get("ppid"))
+        if ppid in (None, 0) or ppid in vistos:
+            break
+        vistos.add(ppid)
+        pai = processos.get(ppid) or processos.get(str(ppid))
+        if not isinstance(pai, dict):
+            saida.append((ppid, None))
+            break
+        saida.append((ppid, pai))
+        if ppid == 1:
+            break
+        atual = pai
+    return saida
+
+
+def _adotado(pid, no):
+    """Reached PID 1 or a user systemd without passing the login: the original parent is gone."""
+    return pid == 1 or (no is not None and _nome(no) == "systemd")
+
+
+def detectar(contexto):
+    achados = []
+    processos = contexto.processos or {}
+    cache = {}
+    for pid, no in processos.items():
+        if not isinstance(no, dict) or not candidato(no):
+            continue
+        if papel(contexto, no, cache):
+            continue      # sshd, lightdm, sudo and the setuid programs themselves
+        passos, desfecho = [], "adotado"
+        for ppid, pai in cadeia(processos, no):
+            if pai is None:
+                desfecho = "fora_da_captura"
+                break
+            funcao = papel(contexto, pai, cache)
+            passos.append({"pid": ppid, "programa": _nome(pai), "uid": _uid(pai.get("uid")), "papel": funcao})
+            if funcao == "mediador":
+                desfecho = "mediador"
+                break
+            if funcao == "login":
+                desfecho = "login"
+                break
+            if _adotado(ppid, pai):
+                break
+        if desfecho == "mediador":
+            continue
+        so_efetivo = _uid(no.get("uid")) != 0
+        if desfecho == "login":
+            severidade = SEV_HIGH
+            titulo = "Root process in a user session with no sudo, su or other mediator"
+            descricao = DESCRICAO_ESCALADA
+        else:
+            severidade = SEV_INFO
+            titulo = "Root process of a user session whose original parent is gone"
+            descricao = DESCRICAO_ORFAO
+        achados.append(Finding(
+            title=titulo, severity=severidade, source=SRC_HEURISTIC, category="process",
+            target=descricao_do_processo(pid, no), description=descricao,
+            evidence={"pid": pid, "uid": no.get("uid"), "uid_efetivo": _efetivo(no),
+                      "loginuid": no.get("loginuid"), "loginuser": no.get("loginuser"),
+                      "so_efetivo": so_efetivo, "cadeia": passos[:20], "desfecho": desfecho,
+                      "encerrado": bool(no.get("exited"))},
+            technique="T1068" if severidade == SEV_HIGH else "", confidence=CONF_PROBABLE,
+            recommendation=RECOMENDACAO,
+            referral=make_referral(
+                "Aquisicao de memoria do host e linha do tempo da sessao do usuario",
+                "a escalada pode ter vindo de uma falha do kernel, que a captura nao mostra",
+                "pid %s" % pid) if severidade == SEV_HIGH else None))
+    return achados
+
+
+DESCRICAO_ESCALADA = (
+    "This process runs as root but carries the loginuid of a common user, and between it and that user's login "
+    "there is no sudo, su, pkexec or other setuid program of a package. A local privilege escalation, through a "
+    "kernel bug or a strange setuid file, leaves exactly this. The rule does not see an attack that starts in a "
+    "service with no login user, nor one that runs after a legitimate sudo.")
+DESCRICAO_ORFAO = (
+    "This process runs as root with the loginuid of a common user, and its original parent is gone (it was "
+    "adopted by systemd). The orphan of a legitimate sudo looks the same as the orphan of an escalation, so this "
+    "is information: check the session of that user in the authentication log.")
+RECOMENDACAO = (
+    "Compare the session of the user in the authentication log (sudo, su, polkit) with the start time of the "
+    "process, and look at how the parent chain reached root.")

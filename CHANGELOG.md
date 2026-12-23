@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Root process with no mediator (rule AM-001-L1).** A root process (real
+  or effective UID) that carries a common user's loginuid, with no sudo,
+  su, pkexec or other setuid program of a package between it and the
+  login, is now a High finding with T1068. An orphan adopted by systemd
+  is Info, because the orphan of a legitimate sudo looks the same. The
+  detection set is now 2026.12.4, with 10 modules, and the local ATT&CK
+  catalogue has 35 techniques.
 - **Program run from a temporary folder.** A program running from /tmp,
   /dev/shm, /var/tmp or /run/shm was only a badge on the process tree.
   It is now a Medium finding, High with an outgoing connection off the
