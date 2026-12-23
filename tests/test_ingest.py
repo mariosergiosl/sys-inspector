@@ -120,6 +120,21 @@ def test_slots_never_exceed_what_the_agent_has(env):
     assert queue.grant_slots("a", pending=2)["slots"] <= 2
 
 
+def test_vagas_acompanham_a_folga_da_fila(env):
+    """
+    [F-073] With 30 hosts waiting and the queue almost empty, a host with 8 captures
+    kept from a server stop delivers them; until 2026-12-22 it got 1 slot per cycle.
+    """
+    queue, _ = env
+    for i in range(30):
+        queue.enqueue("host-%d" % i, _payload("d%d" % i))
+    assert queue.grant_slots("returning", pending=8)["slots"] >= 5
+    for i in range(30, queue.max_slots * 20 - 1):
+        queue.enqueue("host-%d" % (i % 30), _payload("d%d" % i))
+    # Queue almost full: one at a time, and nobody stays stuck.
+    assert queue.grant_slots("returning", pending=8)["slots"] == 1
+
+
 def test_server_asks_to_wait_when_overloaded(env):
     """
     With the queue very full the server asks to wait, instead of accepting without limit and piling up until it falls.
@@ -129,7 +144,9 @@ def test_server_asks_to_wait_when_overloaded(env):
         queue.enqueue("a", _payload("d%d" % i))
     answer = queue.grant_slots("a", pending=1)
     assert answer["granted"] is False
-    assert answer["retry_after"] > 0
+    # A full queue drains in seconds, and the agents do not come back all together.
+    esperas = {queue.grant_slots("host-%d" % n, pending=1)["retry_after"] for n in range(60)}
+    assert min(esperas) >= 15 and max(esperas) <= 30 and len(esperas) > 8
 
 
 # ------------------------------------------------------------------------------

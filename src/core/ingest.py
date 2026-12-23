@@ -25,6 +25,7 @@
 
 import json
 import time
+import zlib
 import logging
 from contextlib import closing
 
@@ -180,12 +181,19 @@ class IngestQueue(object):
 
         # Queue too full: asks for a wait instead of accepting and piling up endlessly.
         if backlog >= self.max_slots * 20:
-            return {"granted": False, "slots": 0, "retry_after": 60,
+            # [F-073] 15 to 30 seconds, fixed per agent. Measured on 2026-12-22, a full queue
+            # drains in about 15 seconds; with 60 for everybody the server stood idle and
+            # then received all of them at the same time.
+            return {"granted": False, "slots": 0,
+                    "retry_after": 15 + zlib.crc32(str(agent_uuid).encode("utf-8")) % 16,
                     "reason": "server backlog", "accepts_declared_loss": True}
 
-        # Splits the slots among the waiting agents, guaranteeing at
-        # least one so nobody stays stuck.
-        share = max(1, self.max_slots // max(1, waiting or 1))
+        # [F-073] Splits the room left in the queue among the waiting agents and the one
+        # asking, guaranteeing at least one so nobody stays stuck. Until 2026-12-22 the
+        # split was of 10 fixed slots even with the queue empty: with many hosts each one
+        # delivered 1 or 2 captures per cycle, and a backlog of theirs took as long to
+        # drain as it took to build, or never drained.
+        share = max(1, (self.max_slots * 20 - backlog) // (waiting + 1))
         return {"granted": True, "slots": min(share, int(pending or 1)),
                 "retry_after": 0, "priority": self.get_priority(agent_uuid),
                 "accepts_declared_loss": True}
