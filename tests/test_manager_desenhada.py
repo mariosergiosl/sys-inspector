@@ -97,4 +97,5 @@ def test_manager_desenhada_em_ingles(servidor):
     assert "2 agent(s)" in corpo
     assert ">Agent status<span" in corpo and ">Next / cadence<span" in corpo
     assert "captures every 10m" in corpo
-    assert "Timeline" in corpo
+    # [F-253] (D-070) The menu item is the calendar (the timeline is one of its tabs).
+    assert "Calendar" in corpo

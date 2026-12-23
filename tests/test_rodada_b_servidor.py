@@ -175,7 +175,8 @@ def test_script_das_acoes_no_navegador():
 # ------------------------------------------------------------------------------
 def test_menu_unico_tem_as_telas_do_servidor():
     m = srv.menu_unico("")
-    for destino in ("href='/'", "href='/timeline'", "href='/cenarios'", "href='/log'"):
+    # [F-253] (D-070) The timeline is reached through the calendar, as one of its tabs.
+    for destino in ("href='/'", "href='/calendario'", "href='/cenarios'", "href='/log'"):
         assert destino in m, destino
 
 

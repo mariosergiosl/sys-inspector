@@ -1177,6 +1177,11 @@ def calendario_e_eventos_da_hora(agent_uuid, escolhido, estilo, instante=None):
                _esc(t("Eventos desta hora"))))
 
 
+# The color goes in the link itself: the executive page has no link color of its own,
+# and the breadcrumb came out dark blue on the dark background (seen on 2026-12-22).
+_COR_LINK_TRILHA = "color:#4ec9b0;text-decoration:none"
+
+
 def trilha_da_captura(agent_uuid, nome, escolhido, instante=None):
     """
     [F-253] (D-070) Breadcrumb host > day > hour > capture, each a link, and the
@@ -1187,10 +1192,11 @@ def trilha_da_captura(agent_uuid, nome, escolhido, instante=None):
     momento = datetime.datetime.fromtimestamp(instante or real_tolerante(escolhido.get("timestamp")))
     dia = momento.strftime("%Y-%m-%d")
     passos = [
-        "<a href='/calendario?agent=%s'>%s</a>" % (_esc(agent_uuid), _esc(nome)),
-        "<a href='/calendario?agent=%s&amp;dia=%s'>%s</a>" % (_esc(agent_uuid), dia, momento.strftime("%d/%m/%Y")),
-        "<a href='/timeline?agent=%s&amp;dia=%s&amp;hora=%d'>%02dh</a>" % (
-            _esc(agent_uuid), dia, momento.hour, momento.hour),
+        "<a href='/calendario?agent=%s' style='%s'>%s</a>" % (_esc(agent_uuid), _COR_LINK_TRILHA, _esc(nome)),
+        "<a href='/calendario?agent=%s&amp;dia=%s' style='%s'>%s</a>" % (
+            _esc(agent_uuid), dia, _COR_LINK_TRILHA, momento.strftime("%d/%m/%Y")),
+        "<a href='/timeline?agent=%s&amp;dia=%s&amp;hora=%d' style='%s'>%02dh</a>" % (
+            _esc(agent_uuid), dia, momento.hour, _COR_LINK_TRILHA, momento.hour),
         "<b>%s #%s %s</b>" % (_esc(t("captura")), _esc(escolhido.get("id")), momento.strftime("%H:%M:%S")),
     ]
     return ("<nav class='trilha' aria-label='%s' style='background:#161616;border-bottom:1px solid #2a2a2a;"

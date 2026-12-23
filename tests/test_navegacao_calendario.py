@@ -105,8 +105,10 @@ def test_trilha_host_dia_hora_captura_e_ir_para_data():
     cap = {"id": 42, "timestamp": _ts("2026-12-22 14:05:09")}
     html = sc.trilha_da_captura("u1", "srv01", cap)
     assert ">srv01</a>" in html
+    # Readable on the executive page, which has no link color of its own.
+    assert html.count(sc._COR_LINK_TRILHA) == 3
     assert "/calendario?agent=u1&amp;dia=2026-12-22" in html
-    assert "/timeline?agent=u1&amp;dia=2026-12-22&amp;hora=14'>14h" in html
+    assert "/timeline?agent=u1&amp;dia=2026-12-22&amp;hora=14' style='%s'>14h" % sc._COR_LINK_TRILHA in html
     assert "#42 14:05:09" in html
     assert "name='quando'" in html and "value='2026-12-22T14:05:09'" in html
 

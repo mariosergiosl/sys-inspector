@@ -119,7 +119,9 @@ def test_links_da_lista_sao_botoes():
 def test_barra_do_relatorio_tem_botoes_com_estilo_proprio():
     """The navlink class does not exist on the report page: the buttons came out underlined."""
     fonte = _fonte("src/controllers/server_controller.py")
-    assert 'style=\\"%s;margin-left:12px\\">&#128337; Linha do tempo' in fonte
+    # [F-253] (D-070) The calendar and events buttons of the host get the bar style.
+    bloco = fonte.split("def calendario_e_eventos_da_hora(")[1].split("\ndef ")[0]
+    assert "style='%s;margin-left:12px'>&#128197;" in bloco
     assert "_ESTILO_BOTAO_BARRA" in fonte
     assert 'class=\\"navlink\\" href=\\"/timeline?agent' not in fonte
 
