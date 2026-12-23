@@ -381,6 +381,13 @@ body {
 
 .net-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; font-size: 0.95em; margin-bottom: 5px; }
 .net-iface { font-weight: bold; color: var(--acc-txt); }
+/* [F-504] The whole network, inside a box of the height of the disks one. */
+.net-box { max-height: 180px; overflow-y: auto; padding-right: 6px; }
+.net-box::-webkit-scrollbar { width: 12px; }
+.net-box::-webkit-scrollbar-track { background: #000; border-left: 1px solid #333; }
+.net-box::-webkit-scrollbar-thumb { background: #888; border-radius: 6px; border: 2px solid #000; }
+.net-linhas { color: #bbb; font-family: monospace; font-size: 11px; padding: 1px 0 1px 10px; }
+.net-linhas div { overflow-wrap: anywhere; }
 .net-gw-dns { margin-top: 8px; border-top: 1px dashed #444; padding-top: 4px; font-size: 0.9em; color: #888; }
 
 /* --- BADGES & ICONS --- */
@@ -836,7 +843,7 @@ tr[data-pid], tr.vuln-linha, .atk-item, .ctl-card, .fnd-item { scroll-margin-top
     .legend-backdrop, .score-tooltip, .legend-icon { display: none !important; }
     /* [AUD-035] Disk topology, library lists and finding evidence had a fixed height or their own
        scrolling: the PDF cut the rest. */
-    .disk-topology-wrapper, .disk-topology-box, .lib-list, .fnd-ev-v {
+    .disk-topology-wrapper, .disk-topology-box, .net-box, .lib-list, .fnd-ev-v {
         height: auto !important; max-height: none !important;
         overflow: visible !important; }
     .fnd-ev-v { white-space: pre-wrap !important; word-break: break-word; }
@@ -1370,6 +1377,18 @@ function alternarInventario(){
             setTimeout(function () { pivotToCve(c[1]); }, 80);
             return;
         }
+        // [F-505] #fnd=<fingerprint> opens the Findings tab on that finding; #aba=<name> opens a tab.
+        var f = /(?:^|[#&])fnd=([^&]+)/.exec(window.location.hash || '');
+        if (f) {
+            setTimeout(function () { pivotToFinding(decodeURIComponent(f[1])); }, 80);
+            return;
+        }
+        var aba = /(?:^|[#&])aba=([a-z]+)/.exec(window.location.hash || '');
+        if (aba) {
+            var botao = document.querySelector('.tab[data-tab="' + aba[1] + '"]');
+            if (botao) { showTab(aba[1], botao); }
+            return;
+        }
         var m = /(?:^|[#&])pid=(\d+)/.exec(window.location.hash || '');
         if (!m) { return; }
         // Waits for the tree to finish building before pivoting.
@@ -1411,6 +1430,29 @@ function alternarInventario(){
             if (btn && btn.innerText === '+' && !btn.classList.contains('disabled')) {
                 toggleBranch(chain[i]);
             }
+        }
+    }
+
+    // [F-505] Opens one finding by its fingerprint, which is the same in every capture.
+    function pivotToFinding(marca) {
+        showTab('findings', document.querySelector('.tab[data-tab="findings"]'));
+        filterFindings('');
+        var alvo = null;
+        document.querySelectorAll('.fnd-item').forEach(function (e) {
+            if (e.getAttribute('data-fp') === marca) { alvo = e; }
+        });
+        if (!alvo) {
+            avisaPivo('Este achado nao esta nesta captura.');
+            return;
+        }
+        var det = alvo.querySelector('.fnd-det');
+        if (det) { det.style.display = 'block'; }
+        alvo.classList.add('pivot-target');
+        var caixa = alvo.closest('.findings-container');
+        if (caixa && caixa.scrollHeight > caixa.clientHeight) {
+            caixa.scrollTop += alvo.getBoundingClientRect().top - caixa.getBoundingClientRect().top - 60;
+        } else {
+            alvo.scrollIntoView({block: 'center'});
         }
     }
 

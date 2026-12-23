@@ -177,6 +177,7 @@ import os
 import pytest
 
 FONTE = os.path.join("src", "controllers", "server_controller.py")
+TELA = os.path.join("src", "controllers", "tela_comparacao.py")
 
 
 @pytest.fixture(scope="module")
@@ -204,9 +205,9 @@ def test_diff_output_is_escaped(codigo):
     malicious
     name would inject HTML into the screen of whoever is investigating exactly that host.
     """
-    bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
-    assert "_esc(p.get(\"cmd\")" in bloco
-    assert "_esc(p.get(\"user\")" in bloco
+    bloco = io.open(TELA, encoding="utf-8").read()
+    assert "_esc(proc.get(\"cmd\")" in bloco
+    assert "_esc(proc.get(\"user\")" in bloco
 
 
 def test_diff_reads_the_real_field_names():
@@ -232,7 +233,7 @@ def test_every_section_is_shown_even_when_empty(codigo):
     handle
     disappearance. In a forensic tool, "checked and there is none" is a different answer from silence.
     """
-    bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
+    bloco = io.open(TELA, encoding="utf-8").read()
     assert "Nenhum." in bloco
     assert "Processos que sumiram" in bloco
 
@@ -241,8 +242,8 @@ def test_diff_shows_when_each_capture_was_taken(codigo):
     """
     "#467 to #469" says nothing about the interval, and the interval is what gives meaning to the observed difference.
     """
-    bloco = codigo.split("def _serve_diff")[1].split("def _serve_command_log")[0]
-    assert "_fmt_ts(ts_a)" in bloco
+    bloco = io.open(TELA, encoding="utf-8").read()
+    assert 'fmt(captura["ts"])' in bloco
 
 
 def test_history_is_reachable_from_the_fleet(codigo):

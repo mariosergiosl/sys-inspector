@@ -162,8 +162,7 @@ from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
 from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
 from src.core.provisionamento import PATH_PUBKEY, PATH_AGENT_KEY
-from src.core.snapshot_diff import (diff_snapshots, classify,
-                                    summarize_risk, build_timeline)
+from src.core.snapshot_diff import diff_snapshots, build_timeline
 from src.exporters.html_report import _esc
 # [F-062] Interface language per request (see src/core/i18n.py).
 from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
@@ -172,6 +171,7 @@ from src.core.i18n import (t, definir as definir_idioma, idioma_do_pedido,
 from src.core import calendario
 from src.controllers import painel_acesso
 from src.controllers import agentes_mtls
+from src.controllers import tela_comparacao
 from src.core.cenario import (estado_da_rodada, captura_da_rodada,
                               render_faixa, legenda_das_cores,
                               ATIVO, MONTANDO, AGUARDANDO)
@@ -1030,8 +1030,8 @@ def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
             "style='display:flex;gap:8px;align-items:center;flex-wrap:wrap;"
             "margin:8px 0 12px;font-size:12px;color:#aaa'>"
             "<b style='color:#ccc'>Comparar capturas:</b>"
-            "<label>de <select name='a'>%s</select></label>"
-            "<label>ate <select name='b'>%s</select></label>"
+            "<label>antes: <select name='a'>%s</select></label>"
+            "<label>depois: <select name='b'>%s</select></label>"
             # [F-495] Or by date and time, for any capture kept.
             "<span style='color:#949494'>%s</span>"
             "<label>%s <input type='datetime-local' name='a_quando' step='1'></label>"
@@ -1042,7 +1042,7 @@ def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
             "border-radius:4px;padding:5px 14px;font-size:12px'>&#8646; comparar"
             "</button></form>"
             % (_esc(agent_uuid), _opcoes(id_a), _opcoes(id_b), _esc(t("ou por data e hora:")),
-               _esc(t("de")), _esc(t("ate"))))
+               _esc(t("antes:")), _esc(t("depois:"))))
 
 
 def controle_de_detalhe(agent_uuid, captura_id, todos):
@@ -5957,7 +5957,6 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         ts_b = momentos.get(id_b)
 
         resultado = diff_snapshots(antes, depois)
-        resumo = resultado["summary"]
 
         # Parent command line, to answer "where it was born". A new
         # process matters less by itself than by who created it: a shell born from
@@ -5967,155 +5966,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                         for pr in ((payload or {}).get("processes") or {}).values()
                         if isinstance(pr, dict))
 
-        pais_depois = _mapa_pais(depois)
-        pais_antes = _mapa_pais(antes)
-
-        def _linha_proc(p, cor, pais=None):
-            """
-            A process row with enough to judge without opening the report.
-
-            The first version showed only the PID. A number alone says nothing:
-            the analyst needed to go back to the full report to find out
-            which process it was, and a list of those numbers is not analysis.
-            Now each row answers three questions right away: what it is, whether it
-            deserves attention and where it came from.
-            """
-            selos = ""
-            for nome_r, icone, explicacao in classify(p):
-                selos += ("<span title='%s' style='margin-right:5px;"
-                          "font-size:13px'>%s</span>" % (explicacao, icone))
-
-            pai = (pais or {}).get(p.get("ppid"))
-            origem = ""
-            if pai:
-                origem = ("<div style='color:#6a9955;font-size:11px'>"
-                          "&#8627; criado por [%s] <code>%s</code></div>"
-                          % (p.get("ppid"), _esc(pai[:110])))
-            elif p.get("ppid"):
-                origem = ("<div style='color:#e070b0;font-size:11px'>"
-                          "&#8627; pai [%s] nao esta nesta captura: a origem se "
-                          "perdeu</div>" % p.get("ppid"))
-
-            conexoes = ""
-            for c in (p.get("connections") or []):
-                conexoes += ("<div style='color:#4ec9b0;font-size:11px'>"
-                             "&#127760; %s</div>" % _esc(c))
-
-            motivos = origem + conexoes
-            for r in (p.get("reasons") or []):
-                motivos += ("<div style='color:#e070b0; font-size:11px'>&bull; %s</div>"
-                            % _esc(r))
-            for campo, val in (p.get("changes") or {}).items():
-                motivos += ("<div style='color:#7fb3d5;font-size:11px'>%s: "
-                            "<code>%s</code> &rarr; <code>%s</code></div>"
-                            % (_esc(campo), _esc(val["antes"]), _esc(val["depois"])))
-
-            selo = _selo_risco(p.get("alert_score"))
-
-            return ("<tr class='item'>"
-                    "<td style='color:%s;font-weight:bold;width:70px'>%s</td>"
-                    "<td style='width:110px'>%s</td>"
-                    "<td style='color:#949494;width:80px'>%s</td>"
-                    "<td style='color:#949494;width:70px'>%s</td>"
-                    "<td><code>%s</code>%s</td>"
-                    "<td style='width:150px;text-align:right'>%s</td></tr>"
-                    % (cor, p.get("pid"), selos,
-                       _esc(p.get("user") or "nao registrado"),
-                       _esc(p.get("duration") or "nao registrado"),
-                       _esc(p.get("cmd") or "(sem linha de comando)"),
-                       motivos, selo))
-
-        # [UX-009] Header of each comparison table.
-        cab_proc = ("<thead><tr><th>PID</th><th>Sinais</th><th>Usuario</th>"
-                    "<th>Duracao</th><th>Comando e origem</th>"
-                    "<th style='text-align:right'>Risco</th></tr></thead>")
-        cab_achado = ("<thead><tr><th>Severidade</th><th>Fonte</th>"
-                      "<th>Achado</th></tr></thead>")
-
-        def _secao(titulo, explicacao, itens, cor, render, pais=None):
-            """
-            A section ALWAYS shows, even empty.
-
-            Omitting the section without items left the analyst not knowing whether nothing
-            disappeared or the screen does not handle disappearance. In a forensic
-            tool, "I checked and there is none" is a different answer from silence.
-            """
-            if itens:
-                criticos = summarize_risk(itens)
-                aviso = ("<p style='color:#ff4d4d;font-size:12px;margin:0 0 8px'>"
-                         "&#128308; %d com risco alto.</p>" % criticos
-                         ) if criticos else ""
-                cab = cab_proc if render is _linha_proc else cab_achado
-                corpo = aviso + ("<table>" + cab + "<tbody>%s</tbody></table>") % "".join(
-                    render(i, cor, pais) if pais is not None else render(i, cor)
-                    for i in itens[:300])
-                if len(itens) > 300:
-                    corpo += ("<p style='color:#949494;font-size:11px'>Exibindo 300 "
-                              "de %d.</p>" % len(itens))
-            else:
-                corpo = ("<p style='color:#949494;font-size:12px;padding:6px 10px'>"
-                         "Nenhum.</p>")
-            return ("<h3 style='font-weight:300;color:%s;margin-bottom:2px'>%s "
-                    "<span style='color:#949494'>(%d)</span></h3>"
-                    "<p style='color:#a0a0a0;font-size:11px;margin:0 0 8px'>%s</p>%s"
-                    % (cor, titulo, len(itens), explicacao, corpo))
-
-        def _linha_finding(f, cor):
-            return ("<tr class='item'><td style='color:%s;width:110px'>%s</td>"
-                    "<td style='width:90px;color:#949494'>%s</td><td>%s</td></tr>"
-                    % (cor, _esc(f.get("severity") or ""),
-                       _esc(f.get("source") or ""),
-                       _esc(f.get("title") or f.get("description") or "")))
-
-        def _bloco(rotulo, valor, cor):
-            return ("<div style='background:#252526;border-left:3px solid %s;"
-                    "padding:10px 16px;min-width:120px'>"
-                    "<div style='font-size:22px;color:%s'>%s</div>"
-                    "<div style='color:#a0a0a0;font-size:10px;text-transform:uppercase'>"
-                    "%s</div></div>" % (cor, cor, valor, rotulo))
-
+        # [F-505] The two chosen captures are always in the lists: with an older one
+        # the form fell back to the first option and showed another number.
         lista_cap = controller.db.get_history(0, time.time(),
                                               agent_filter=agent_uuid)[:100]
-        cabecalho = seletor_de_comparacao(agent_uuid, lista_cap, id_a, id_b) + (
-            "<p style='color:#a0a0a0;font-size:12px'>%s</p>"
-            "<div style='display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 26px'>"
-            "%s%s%s%s%s</div>"
-            % (t("Captura #%s (%s) &rarr; #%s (%s)<br>%d processos antes, %d depois")
-               % (id_a, _fmt_ts(ts_a), id_b, _fmt_ts(ts_b),
-                  resumo["total_before"], resumo["total_after"]),
-               _bloco(t("achados novos"), resumo["findings_new"], "#ff4d4d"),
-               _bloco(t("apareceram"), resumo["appeared"], "#ffd166"),
-               _bloco(t("alterados"), resumo["changed"], "#7fb3d5"),
-               _bloco(t("sumiram"), resumo["disappeared"], "#888"),
-               _bloco(t("achados que sumiram"), resumo["findings_gone"], "#666")))
-
-        corpo = (cabecalho
-                 + _secao("Achados novos",
-                          "Apareceram na captura mais recente e nao existiam antes.",
-                          resultado["findings"]["new"], "#ff4d4d", _linha_finding)
-                 + _secao("Processos que apareceram",
-                          "Nao existiam na captura anterior. Um processo novo com "
-                          "risco alto e o ponto de partida usual da investigacao.",
-                          resultado["processes"]["appeared"], "#ffd166",
-                          _linha_proc, pais_depois)
-                 + _secao("Processos alterados",
-                          "Continuaram vivos, mas algo mudo neles: executavel, "
-                          "dono, processo pai ou linha de comando. Uso de CPU e "
-                          "memoria sao ignorados de proposito, porque oscilam a "
-                          "cada ciclo e afogariam o que importa.",
-                          resultado["processes"]["changed"], "#7fb3d5",
-                          _linha_proc, pais_depois)
-                 + _secao("Processos que sumiram",
-                          "Existiam antes e nao existem mais. Importa tanto quanto "
-                          "o que surgiu: pode ser o artefato que se apagou depois "
-                          "de agir.",
-                          resultado["processes"]["disappeared"], "#888",
-                          _linha_proc, pais_antes)
-                 + _secao("Achados que deixaram de aparecer",
-                          "Sumir nao significa resolvido: o artefato pode ter sido "
-                          "removido para encobrir rastro. O fato e relatado; a "
-                          "conclusao cabe ao analista.",
-                          resultado["findings"]["gone"], "#666", _linha_finding))
+        presentes = set(c["id"] for c in lista_cap)
+        lista_cap += [{"id": i, "timestamp": momentos[i]} for i in sorted(momentos, reverse=True)
+                      if i not in presentes]
+        corpo = tela_comparacao.renderizar(
+            agent_uuid,
+            {"id": id_a, "ts": ts_a, "pais": _mapa_pais(antes)},
+            {"id": id_b, "ts": ts_b, "pais": _mapa_pais(depois)},
+            resultado, seletor_de_comparacao(agent_uuid, lista_cap, id_a, id_b),
+            _fmt_ts, _selo_risco)
 
         self._set_headers()
         self.wfile.write(self._pagina("Comparacao de capturas", corpo,

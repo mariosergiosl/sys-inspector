@@ -1192,7 +1192,7 @@ def render_net_block(net_data):
         err_details = ", ".join([f"{_esc(k)}:{_esc(v)}" for k, v in errors.items()])
         phy_alert = f"<div class='phys-alert'>⚠️ HARDWARE NETWORK DROPS DETECTED: {err_details} (Check Cables/SFP)</div>"
 
-    html = f"{phy_alert}<div class='kv-list'>"
+    html = f"{phy_alert}<div class='net-box'><div class='kv-list'>"
 
     # D-020 applied to topology: a host with fewer interfaces than another does not
     # mean incomplete collection. Comparing two reports, the interface difference
@@ -1213,19 +1213,17 @@ def render_net_block(net_data):
                  "nenhuma alem de loopback</span></div>")
     else:
         for iface in interfaces:
-            # Other addresses (IPv6, secondary) in the title and as a count, so
-            # the row does not grow; an old capture does not carry "addresses".
-            outros = [e for e in (iface.get('addresses') or [])
-                      if e != iface.get('ip')]
-            extra = (" <span style='color:#888;font-size:11px' title='%s'>"
-                     "+%d</span>" % (_esc(", ".join(outros)), len(outros))
-                     if outros else "")
+            # [F-504] Every address on the screen, one per line. Until 2026-12-23 the
+            # others were a "+N" with the text only in the tooltip. An old capture does
+            # not carry "addresses" and shows the one it has.
+            enderecos = [iface.get('ip')] if iface.get('ip') else []
+            enderecos += [e for e in (iface.get('addresses') or []) if e not in enderecos]
             html += ("<div class='kv'><span class='kv-k'>%s</span>"
-                     "<span class='kv-v'>%s%s</span></div>"
+                     "<span class='kv-v'>%s</span></div>"
                      % (_esc(iface.get('name')),
-                        _esc(iface.get('ip')) or
+                        "<br>".join(_esc(e) for e in enderecos) or
                         "<span style='color:#949494;font-style:italic'>sem "
-                        "endereco</span>", extra))
+                        "endereco</span>"))
 
     gw = net_data.get('gateway') or ""
     dns = ", ".join(net_data.get('dns') or [])
@@ -1235,7 +1233,7 @@ def render_net_block(net_data):
              "<div><b>DNS:</b> %s</div></div>"
              % (_esc(gw) if gw else vazio, _esc(dns) if dns else vazio))
     html += render_rotas_arp(net_data)
-    html += "</div>"
+    html += "</div></div>"
     return html
 
 
@@ -1248,9 +1246,44 @@ def _contagem_ou_estado(lista):
     return "%d" % len(lista)
 
 
+def _prefixo_da_mascara(mascara):
+    """255.255.255.0 -> /24; empty when the mask was not captured."""
+    try:
+        return "/%d" % sum(bin(int(parte)).count("1") for parte in mascara.split("."))
+    except (AttributeError, ValueError):
+        return ""
+
+
+def _linhas_de_rotas(rotas):
+    """One line per route: destination, next hop (or direct) and interface."""
+    linhas = []
+    for r in rotas or []:
+        if not r.get("destination"):
+            continue
+        salto = r.get("gateway") or r.get("next_hop")
+        caminho = "via %s" % salto if salto and salto not in ("0.0.0.0", "::") else t("direta")
+        metrica = " %s %s" % (t("metrica"), r["metric"]) if r.get("metric") else ""
+        linhas.append("%s%s %s dev %s%s" % (r["destination"], _prefixo_da_mascara(r.get("mask")), caminho,
+                                            r.get("iface") or "?", metrica))
+    return linhas
+
+
+def _linhas_de_vizinhos(vizinhos):
+    """One line per ARP neighbor: address, MAC and interface."""
+    return ["%s %s dev %s%s" % (v["ip"], v.get("mac") or "?", v.get("iface") or "?",
+                                "" if v.get("complete", True) else " (%s)" % t("sem resposta"))
+            for v in vizinhos or [] if v.get("ip")]
+
+
+def _bloco_de_linhas(linhas):
+    return ("<div class='net-linhas'>%s</div>" % "".join("<div>%s</div>" % _esc(x) for x in linhas)
+            if linhas else "")
+
+
 def render_rotas_arp(net_data):
     """
-    Row of routes, ARP neighbors and promiscuous mode (RFC 3227, AUD-037).
+    Routes, ARP neighbors and promiscuous mode (RFC 3227, AUD-037), each one listed
+    [F-504] and not only counted.
 
     A capture older than this collection does not carry the keys and does not get the row: the
     absence there is of version, not of data.
@@ -1261,10 +1294,13 @@ def render_rotas_arp(net_data):
     titulo = ("Rotas e vizinhos lidos de /proc/net/route, /proc/net/ipv6_route "
               "e /proc/net/arp no instante da captura.")
     html = ("<div class='net-gw-dns' title='%s'><div><b>Rotas:</b> %s IPv4, "
-            "%s IPv6</div><div><b>ARP:</b> %s vizinho(s)</div></div>"
+            "%s IPv6</div>%s<div><b>ARP:</b> %s vizinho(s)</div>%s</div>"
             % (_esc(titulo), _contagem_ou_estado(net_data.get("routes")),
                _contagem_ou_estado(net_data.get("routes6")),
-               _contagem_ou_estado(net_data.get("arp"))))
+               _bloco_de_linhas(_linhas_de_rotas(net_data.get("routes"))
+                                + _linhas_de_rotas(net_data.get("routes6"))),
+               _contagem_ou_estado(net_data.get("arp")),
+               _bloco_de_linhas(_linhas_de_vizinhos(net_data.get("arp")))))
     promisc = net_data.get("promiscuous")
     virtuais = net_data.get("promiscuous_virtual")
     if virtuais:
@@ -2215,7 +2251,7 @@ def render_findings_panel(findings):
         referral_html = _referral_block(f.get("referral"))
 
         items.append(f"""
-        <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}" data-pids="{_esc(','.join(str(p) for p in related))}">
+        <div class="fnd-item" data-sev="{_esc(sev)}" data-source="{_esc(f.get('source', ''))}" data-technique="{_esc(technique)}" data-fp="{_esc(f.get('fingerprint') or '')}" data-pids="{_esc(','.join(str(p) for p in related))}">
             <div class="fnd-head" onclick="toggleFinding({idx})">
                 <span class="fnd-sev" style="background:{color}">{_esc(sev)}</span>
                 {alvo_html}

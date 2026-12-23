@@ -111,7 +111,7 @@ For temporal investigation and threat hunting across multiple servers:
 
 - **Timeline (`/timeline`):** paginated stream consolidating events and findings across all hosts (including `journald`/`auditd` logs from the window when enabled), ordered by `clock_offset`-corrected timestamp and displaying two timestamps per fact.
 - **Calendar (`/calendario`):** global and per-host monthly view with a 24-hour strip per day, grouping consecutive identical captures, with a clear legend of colors and markers.
-- **History (`/history/<uuid>`) and Diff (`/diff/`):** compares two complete captures from the same host, highlighting new or terminated processes, new persistence mechanisms, kernel module changes, and added or resolved findings.
+- **History (`/history/<uuid>`) and Diff (`/diff/`):** compares two complete captures from the same host, separating the processes that appeared, vanished or changed (executable, owner, parent process or command line) from the new findings and the ones that stopped appearing. Everything opens its detail: the capture, the section, the process in the tree of the capture where it exists, and the finding. The filters hide kernel threads and what has no risk.
 
 ![Timeline v2.0.3](../Capturas/v2.0.3/en/02_timeline.png)
 

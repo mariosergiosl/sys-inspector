@@ -122,7 +122,7 @@ Exibe o resumo da captura frente a **RFC 3227**, **ISO/IEC 27037** e **NIST SP 8
 
 ### 2.9 Relatório Executivo (`/executivo/<uuid>`) e Comparação (`/diff/<uuid>`)
 
-O **Relatório Executivo** resume a situação do host em linguagem direta para gestão, destacando apenas os achados que exigem ação, o que cada ação pode destruir de evidência volátil, se o host pede aquisição externa de memória e o estado da integridade da captura, com layout pronto para impressão em fundo branco. A tela **Comparação** confronta duas capturas do mesmo host, destacando processos que apareceram, sumiram ou mudaram de hash e achados ganhos ou encerrados.
+O **Relatório Executivo** resume a situação do host em linguagem direta para gestão, destacando apenas os achados que exigem ação, o que cada ação pode destruir de evidência volátil, se o host pede aquisição externa de memória e o estado da integridade da captura, com layout pronto para impressão em fundo branco. A tela **Comparação** confronta duas capturas do mesmo host, com os processos que apareceram, sumiram ou mudaram de executável, dono, processo pai ou linha de comando e os achados novos e os que deixaram de aparecer; cada linha abre o processo ou o achado na captura em que ele existe.
 
 ![Relatório Executivo v2.0.3](../Capturas/v2.0.3/pt-BR/13_executivo.png)
 

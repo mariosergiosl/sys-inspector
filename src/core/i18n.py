@@ -182,6 +182,17 @@ def _casar_molde(molde, texto):
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
 # sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
+    'inverter',
+    'criado por',
+    'direta',
+    'metrica',
+    'sem resposta',
+    'antes:',
+    'depois:',
+    'executavel',
+    'dono (UID)',
+    'processo pai',
+    'linha de comando',
     '%d processo(s)',
     "(%d dia(s))",
     "Usuario <b>%s</b>, perfil <b>%s</b>, entrada %s%s.",
@@ -5409,6 +5420,88 @@ INGLES = {
         'captured at',
     'coletado em':
         'collected at',
+    'inverter':
+        'swap',
+    '%d linha(s) oculta(s) pelos filtros.':
+        '%d row(s) hidden by the filters.',
+    'criado por':
+        'created by',
+    'Abrir este processo na arvore da captura #%s':
+        'Open this process in the tree of capture #%s',
+    '(sem linha de comando)':
+        '(no command line)',
+    'Abrir este achado na captura #%s':
+        'Open this finding in capture #%s',
+    'Abrir o relatorio desta captura':
+        'Open the report of this capture',
+    'A captura escolhida como depois e mais antiga que a de antes: o que aparece aqui como novo, na verdade, deixou de existir. Use inverter para ler na ordem do tempo.':
+        'The capture chosen as after is older than the one chosen as before: what shows here as new has, in fact, ceased to exist. Use swap to read in time order.',
+    'Intervalo entre as duas: %s.':
+        'Time between the two: %s.',
+    'pai [%s] nao esta nesta captura: a origem se perdeu':
+        'parent [%s] is not in this capture: the origin was lost',
+    'ver como era na captura #%s':
+        'see how it was in capture #%s',
+    '%d com risco alto.':
+        '%d with high risk.',
+    'Exibindo %d de %d.':
+        'Showing %d of %d.',
+    'mostrar so o que tem risco ou achado':
+        'show only what has risk or a finding',
+    'ocultar threads do kernel (%d)':
+        'hide kernel threads (%d)',
+    'direta':
+        'direct',
+    'metrica':
+        'metric',
+    'sem resposta':
+        'no answer',
+    'antes:':
+        'before:',
+    'depois:':
+        'after:',
+    'risco alto: examinar primeiro':
+        'high risk: examine first',
+    'rede: conexao ativa':
+        'network: active connection',
+    'caminho gravavel por qualquer usuario':
+        'path writable by any user',
+    'root: alcance total':
+        'root: full reach',
+    'pai e o init: servico, ou processo que perdeu quem o criou':
+        'parent is init: a service, or a process that lost its creator',
+    'executavel':
+        'executable',
+    'dono (UID)':
+        'owner (UID)',
+    'processo pai':
+        'parent process',
+    'linha de comando':
+        'command line',
+    'thread do kernel':
+        'kernel thread',
+    'Criada pelo proprio kernel: roda como root por natureza':
+        'Created by the kernel itself: it runs as root by nature',
+    'Comando e origem':
+        'Command and origin',
+    'Sinais':
+        'Signals',
+    'Executa a partir de diretorio gravavel por qualquer um':
+        'Runs from a directory writable by anyone',
+    'Risco alto o bastante para ser examinado primeiro':
+        'Risk high enough to be examined first',
+    'Pai e o init: perdeu o processo que o criou, o que apaga a origem':
+        'The parent is init: it lost the process that created it, which erases the origin',
+    'Tinha conexao de rede ativa no momento da captura':
+        'Had an active network connection at the time of the capture',
+    'Rodava como root: o alcance de um comprometimento e total':
+        'Ran as root: the reach of a compromise is total',
+    'Continuaram vivos, mas algo mudou neles: executavel, dono, processo pai ou linha de comando. Uso de CPU e memoria sao ignorados de proposito, porque oscilam a cada ciclo e esconderiam o que importa.':
+        'They stayed alive, but something changed in them: executable, owner, parent process or command line. CPU and memory use are ignored on purpose, because they vary on every cycle and would hide what matters.',
+    'Existiam antes e nao existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir. Cada um abre na captura de antes, onde ainda existia.':
+        'They existed before and no longer do. It matters as much as what appeared: it may be the artifact that erased itself after acting. Each one opens in the earlier capture, where it still existed.',
+    'Este achado nao esta nesta captura.':
+        'This finding is not in this capture.',
 }
 
 
@@ -7665,4 +7758,50 @@ PORTUGUES = {
         'Processos que ainda usam a c\xf3pia apagada de um arquivo do pacote, a vers\xe3o antiga em mem\xf3ria (%d)',
     'Vulnerabilidades nao avaliadas':
         'Vulnerabilidades n\xe3o avaliadas',
+    'Abrir este processo na arvore da captura #%s':
+        'Abrir este processo na \xe1rvore da captura #%s',
+    'Abrir o relatorio desta captura':
+        'Abrir o relat\xf3rio desta captura',
+    'A captura escolhida como depois e mais antiga que a de antes: o que aparece aqui como novo, na verdade, deixou de existir. Use inverter para ler na ordem do tempo.':
+        'A captura escolhida como depois \xe9 mais antiga que a de antes: o que aparece aqui como novo, na verdade, deixou de existir. Use inverter para ler na ordem do tempo.',
+    'pai [%s] nao esta nesta captura: a origem se perdeu':
+        'pai [%s] n\xe3o est\xe1 nesta captura: a origem se perdeu',
+    'mostrar so o que tem risco ou achado':
+        'mostrar s\xf3 o que tem risco ou achado',
+    'metrica':
+        'm\xe9trica',
+    'rede: conexao ativa':
+        'rede: conex\xe3o ativa',
+    'caminho gravavel por qualquer usuario':
+        'caminho grav\xe1vel por qualquer usu\xe1rio',
+    'pai e o init: servico, ou processo que perdeu quem o criou':
+        'pai \xe9 o init: servi\xe7o, ou processo que perdeu quem o criou',
+    'executavel':
+        'execut\xe1vel',
+    'Criada pelo proprio kernel: roda como root por natureza':
+        'Criada pelo pr\xf3prio kernel: roda como root por natureza',
+    'Duracao':
+        'Dura\xe7\xe3o',
+    'Executa a partir de diretorio gravavel por qualquer um':
+        'Executa a partir de diret\xf3rio grav\xe1vel por qualquer um',
+    'Pai e o init: perdeu o processo que o criou, o que apaga a origem':
+        'Pai \xe9 o init: perdeu o processo que o criou, o que apaga a origem',
+    'Tinha conexao de rede ativa no momento da captura':
+        'Tinha conex\xe3o de rede ativa no momento da captura',
+    'Rodava como root: o alcance de um comprometimento e total':
+        'Rodava como root: o alcance de um comprometimento \xe9 total',
+    'Apareceram na captura mais recente e nao existiam antes.':
+        'Apareceram na captura mais recente e n\xe3o existiam antes.',
+    'Nao existiam na captura anterior. Um processo novo com risco alto e o ponto de partida usual da investigacao.':
+        'N\xe3o existiam na captura anterior. Um processo novo com risco alto \xe9 o ponto de partida usual da investiga\xe7\xe3o.',
+    'Continuaram vivos, mas algo mudou neles: executavel, dono, processo pai ou linha de comando. Uso de CPU e memoria sao ignorados de proposito, porque oscilam a cada ciclo e esconderiam o que importa.':
+        'Continuaram vivos, mas algo mudou neles: execut\xe1vel, dono, processo pai ou linha de comando. Uso de CPU e mem\xf3ria s\xe3o ignorados de prop\xf3sito, porque oscilam a cada ciclo e esconderiam o que importa.',
+    'Existiam antes e nao existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir. Cada um abre na captura de antes, onde ainda existia.':
+        'Existiam antes e n\xe3o existem mais. Importa tanto quanto o que surgiu: pode ser o artefato que se apagou depois de agir. Cada um abre na captura de antes, onde ainda existia.',
+    'Sumir nao significa resolvido: o artefato pode ter sido removido para encobrir rastro. O fato e relatado; a conclusao cabe ao analista.':
+        'Sumir n\xe3o significa resolvido: o artefato pode ter sido removido para encobrir rastro. O fato \xe9 relatado; a conclus\xe3o cabe ao analista.',
+    'Este achado nao esta nesta captura.':
+        'Este achado n\xe3o est\xe1 nesta captura.',
+    'nao registrado':
+        'n\xe3o registrado',
 }

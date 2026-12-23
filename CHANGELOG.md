@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Comparison screen where everything opens its detail.** The two
+  captures, the summary cards, each process and each finding are links;
+  a process that vanished opens in the older capture. The signals of a
+  process are written out, kernel threads are named as such, and two
+  filters hide them and what has no risk. A button swaps the captures,
+  and a notice says when they are out of time order.
+- **Whole network in the Network Topology block.** Every address, route
+  and ARP neighbor with its MAC, inside a scrolling box. Captures
+  already stored show it too.
 - **Meaning of each privilege of a process.** The Capabilities row of
   the process detail says, inside the block, what each capability
   allows and what the values of CapEff, NoNewPrivs and Seccomp mean.
@@ -106,6 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Captures shown in the comparison form.** With a capture older than
+  the 100 most recent, the lists showed another number.
 - **Vulnerabilities tab in English.** Filters, column titles, use in the
   capture, sources and the label of the capture time no longer stay in
   Portuguese.

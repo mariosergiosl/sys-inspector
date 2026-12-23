@@ -184,10 +184,13 @@ def test_timeline_window_is_bounded(codigo):
     assert "JANELA_TIMELINE" in codigo
 
 
+TELA = io.open(os.path.join("src", "controllers", "tela_comparacao.py"), encoding="utf-8").read()
+
+
 def test_diff_labels_each_process(codigo):
     """The screen must answer "is any of these critical?" without opening the report."""
-    bloco = codigo.split("def _linha_proc")[1].split("def _secao")[0]
-    assert "classify(p)" in bloco
+    bloco = TELA.split("def _sinais")[1].split("def _linha_de_achado")[0]
+    assert "classify(proc)" in bloco
 
 
 def test_diff_shows_where_a_new_process_came_from(codigo):
@@ -196,11 +199,11 @@ def test_diff_shows_where_a_new_process_came_from(codigo):
     shell
     born from a login.
     """
-    bloco = codigo.split("def _linha_proc")[1].split("def _secao")[0]
+    bloco = TELA.split("def _sinais")[1].split("def _linha_de_achado")[0]
     assert "criado por" in bloco
 
 
 def test_diff_says_when_the_parent_is_missing(codigo):
     """Not finding the parent is a relevant fact, not a blank field."""
-    bloco = codigo.split("def _linha_proc")[1].split("def _secao")[0]
-    assert "origem se" in bloco
+    bloco = TELA.split("def _sinais")[1].split("def _linha_de_achado")[0]
+    assert "a origem se perdeu" in bloco

@@ -111,7 +111,7 @@ Para investigação temporal e caça a ameaças entre múltiplos servidores:
 
 - **Linha do tempo (`/timeline`):** fluxo paginado consolidando eventos e achados de todos os hosts (inclusive logs `journald`/`auditd` da janela quando habilitados), ordenados pelo instante corrigido por `clock_offset` e exibindo dois tempos por fato.
 - **Calendário (`/calendario`):** visão mensal global e por host com faixa de 24 horas por dia, agrupamento de capturas idênticas consecutivas e legenda clara de cores e marcas.
-- **Histórico (`/history/<uuid>`) e Diferencial (`/diff/`):** compara duas capturas completas do mesmo host, destacando processos novos ou encerrados, novos mecanismos de persistência, alteração de módulos de kernel e achados ganhos ou resolvidos.
+- **Histórico (`/history/<uuid>`) e Diferencial (`/diff/`):** compara duas capturas completas do mesmo host, separando os processos que apareceram, sumiram ou mudaram (executável, dono, processo pai ou linha de comando) e os achados novos e os que deixaram de aparecer. Tudo abre o detalhe: a captura, a seção, o processo na árvore da captura em que existe e o achado. Os filtros ocultam as threads do kernel e o que não tem risco.
 
 ![Linha do Tempo v2.0.3](../Capturas/v2.0.3/pt-BR/02_timeline.png)
 

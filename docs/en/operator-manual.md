@@ -122,7 +122,7 @@ Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST S
 
 ### 2.9 Executive Report (`/executivo/<uuid>`) and Comparison (`/diff/<uuid>`)
 
-The **Executive Report** summarizes host posture in direct language for leadership, highlighting only actionable findings, what volatile evidence each action may destroy, whether external memory acquisition is advised and capture integrity status, formatted for clean white-background printing. **Comparison** diffs two captures of the same host, highlighting processes that appeared, vanished or changed hash and findings gained or cleared.
+The **Executive Report** summarizes host posture in direct language for leadership, highlighting only actionable findings, what volatile evidence each action may destroy, whether external memory acquisition is advised and capture integrity status, formatted for clean white-background printing. **Comparison** diffs two captures of the same host, with the processes that appeared, vanished or changed executable, owner, parent process or command line, the new findings and the ones that stopped appearing; each row opens the process or the finding in the capture where it exists.
 
 ![Executive Report v2.0.3](../Capturas/v2.0.3/en/13_executivo.png)
 
