@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loses nothing. Section `exports` of the configuration, off by default.
 - **Read-only TAXII 2.1 collection** with the findings in STIX 2.1, at
   `/taxii2/`, with the token of the read API.
+- **Exports screen.** Every format to download, for one host or for all,
+  and the state of each automatic output. An "Export" button leads there
+  from the screens with something to download.
 - **Comparison screen where everything opens its detail.** The two
   captures, the summary cards, each process and each finding are links;
   a process that vanished opens in the older capture. The signals of a

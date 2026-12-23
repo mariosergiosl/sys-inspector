@@ -308,7 +308,7 @@ def test_tela_de_um_host_sem_titulo_repetido_e_com_link():
     import inspect
     fonte = inspect.getsource(srv.ServerHTTPHandler._pagina)
     # On 2026-12-07 the repeated title left every screen, not only the per-host ones.
-    assert 'cabeca = ""' in fonte and "<h2 style='margin-top:16px'>%s</h2>" not in fonte
+    assert "cabeca = botao_exportar(self.path)" in fonte and "<h2 style='margin-top:16px'>%s</h2>" not in fonte
     faixa = srv.faixa_do_host({"uuid": "u", "hostname": "h"}, "u")
     assert "href='/agent/u'" in faixa
 

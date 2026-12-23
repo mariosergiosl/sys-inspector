@@ -444,6 +444,8 @@ _NAVEGACAO = (("&#127968;", "/", "Manager"),
               ("&#128465;", "/retencao", "Retencao"),
               ("&#128154;", "/saude", "Saude"),
               ("&#128202;", "/relatorios", "Relatorios"),
+              # [F-497] Every format to download and the automatic outputs.
+              ("&#128228;", "/exportacao", "Exportacao"),
               # [F-037] User account (password, second factor, logout) and, by
               # profile, users, access log and certificates.
               ("&#128100;", "/conta", "Conta"))
@@ -1003,6 +1005,24 @@ JS_MANAGER_VIVO = (
 # page, which does not have the CSS of the server screens. [UX-033] It comes from the
 # common CSS (src/exporters/estilo_comum.py), the same for all screens.
 _CSS_MENU_UNICO = estilo_comum.estilo()
+
+
+# [F-497] Screens whose content can be downloaded: they get the "Exportar" button.
+_TELAS_COM_EXPORTACAO = ("/timeline", "/pacotes/", "/conformidade", "/calendario", "/capabilities", "/capacidades",
+                         "/normas/", "/diff/", "/vulnerabilidades", "/log", "/executivo/")
+
+
+def botao_exportar(caminho):
+    """Button to the Exports screen, already on the host and capture on the screen."""
+    partes = urlparse.urlparse(caminho or "")
+    if not partes.path.startswith(_TELAS_COM_EXPORTACAO):
+        return ""
+    consulta = urlparse.parse_qs(partes.query)
+    destino = {"host": uuid_do_caminho(caminho) or "",
+               "capture": (consulta.get("capture") or consulta.get("b") or [""])[0]}
+    destino = dict((k, v) for k, v in destino.items() if v and re.match(r"^[0-9A-Za-z-]+$", v))
+    return " <a class='btn' href='/exportacao%s'>&#128228; %s</a>" % (
+        _esc("?" + urlparse.urlencode(sorted(destino.items()))) if destino else "", _esc(t("Exportar")))
 
 
 def menu_unico(atual=""):
@@ -3781,6 +3801,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif rota == '/capabilities':
             self._serve_capabilities(controller)
 
+        elif rota == '/exportacao':
+            from src.controllers import tela_exportacao
+            tela_exportacao.atender(self, controller)
+
         elif rota == '/fontes':
             # [C-069, C-183] State of the bases kept on the server.
             self._set_headers()
@@ -4256,10 +4280,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "e o SBOM (CycloneDX e SPDX) para baixar (nova aba)\" "
                        "style=\"%s;margin-left:6px\">&#128230; Pacotes / SBOM</a>"
                        % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
-                    # Findings of this capture in STIX 2.1 (MISP, OpenCTI).
-                    + ("<a href=\"/stix/%s?capture=%d\" title=\"Achados desta captura "
-                       "em STIX 2.1, para importar no MISP ou no OpenCTI\" "
-                       "style=\"%s;margin-left:6px\">&#128279; STIX</a>"
+                    # [F-497] Every format of this capture (STIX, SBOM, OCSF and the others).
+                    + ("<a href=\"/exportacao?host=%s&amp;capture=%d\" target=\"_blank\" rel=\"noopener\" "
+                       "title=\"Todos os formatos desta captura: STIX, SBOM, OCSF e outros (nova aba)\" "
+                       "style=\"%s;margin-left:6px\">&#128228; Exportar</a>"
                        % (agent_uuid, int(escolhido.get("id")), _ESTILO_BOTAO_BARRA))
                     + _acao("collect", "&#128248;",
                             "Solicitar captura agora: entra na fila, o agente "
@@ -4717,7 +4741,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         corpo = traduzir_html(faixa + corpo)
         # [F-464] The identity header already says "Sys-Inspector <tela>": the
         # title is not repeated right below the Back button.
-        cabeca = ""
+        cabeca = botao_exportar(self.path)
         return ("<html lang='" + lang_html() + "'><head><meta charset='UTF-8'>" + marca.LINK_ICONE_PAINEL
                 + "<title>"
                 "Sys-Inspector v%s | %s</title>{ATUALIZA}"

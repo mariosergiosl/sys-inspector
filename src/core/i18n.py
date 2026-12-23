@@ -5505,6 +5505,78 @@ INGLES = {
         'This finding is not in this capture.',
     'sem rota (entrada nula do kernel)':
         'no route (null entry of the kernel)',
+    'nunca':
+        'never',
+    'Eventos em JSON Lines, para SIEM e data lake.':
+        'Events in JSON Lines, for SIEM and data lake.',
+    'Eventos com o relogio de cada host corrigido.':
+        'Events with the clock of each host corrected.',
+    'Proveniencia das capturas, para ferramentas de pericia.':
+        'Provenance of the captures, for forensic tools.',
+    'Todos os relatorios saem em HTML, CSV e JSON.':
+        'Every report comes out in HTML, CSV and JSON.',
+    'Achados de uma captura, para o MISP e o OpenCTI.':
+        'Findings of one capture, for MISP and OpenCTI.',
+    'Pacotes instalados no host.':
+        'Packages installed on the host.',
+    'Uma pagina para imprimir ou guardar em PDF.':
+        'One page to print or save as PDF.',
+    'Achados de todos os hosts, para o MISP e o OpenCTI.':
+        'Findings of all hosts, for MISP and OpenCTI.',
+    'Os alertas por Telegram e webhook simples estao ligados.':
+        'The alerts by Telegram and simple webhook are on.',
+    'Baixar agora':
+        'Download now',
+    'Saidas automaticas':
+        'Automatic outputs',
+    'Enderecos para outros programas':
+        'Addresses for other programs',
+    'Estes enderecos pedem um token, criado em':
+        'These addresses ask for a token, created in',
+    'Destino recusado na configuracao:':
+        'Destination refused in the configuration:',
+    'Nenhuma saida automatica ligada. Elas ficam nas secoes exports e siem do arquivo de configuracao.':
+        'No automatic output is on. They are in the exports and siem sections of the configuration file.',
+    'Destino':
+        'Destination',
+    'Endereco':
+        'Address',
+    'A partir de':
+        'Severity from',
+    'Capturas a espera':
+        'Captures waiting',
+    'Entregues':
+        'Delivered',
+    'Tentativas com erro':
+        'Failed attempts',
+    'Recusados':
+        'Refused',
+    'Vencidos':
+        'Expired',
+    'Ultima entrega':
+        'Last delivery',
+    'Exportacao':
+        'Exports',
+    'nada enviado ainda':
+        'nothing sent yet',
+    'Hosts, capturas e achados em JSON.':
+        'Hosts, captures and findings in JSON.',
+    'Metricas do servidor.':
+        'Server metrics.',
+    'sem entrega, nova tentativa em':
+        'no delivery, new attempt in',
+    'enviando':
+        'sending',
+    'Escolha um host para baixar STIX e SBOM da ultima captura.':
+        'Choose a host to download STIX and SBOM of its last capture.',
+    'Colecao STIX que o outro programa vem buscar.':
+        'STIX collection the other program comes to fetch.',
+    'Desligada: ligue com um destino do tipo taxii.':
+        'Off: turn it on with a destination of type taxii.',
+    'Exportar':
+        'Export',
+    'Todos os formatos desta captura: STIX, SBOM, OCSF e outros (nova aba)':
+        'Every format of this capture: STIX, SBOM, OCSF and others (new tab)',
 }
 
 
@@ -7807,4 +7879,38 @@ PORTUGUES = {
         'Este achado n\xe3o est\xe1 nesta captura.',
     'nao registrado':
         'n\xe3o registrado',
+    'Eventos com o relogio de cada host corrigido.':
+        'Eventos com o rel\xf3gio de cada host corrigido.',
+    'Proveniencia das capturas, para ferramentas de pericia.':
+        'Proveni\xeancia das capturas, para ferramentas de per\xedcia.',
+    'Todos os relatorios saem em HTML, CSV e JSON.':
+        'Todos os relat\xf3rios saem em HTML, CSV e JSON.',
+    'Uma pagina para imprimir ou guardar em PDF.':
+        'Uma p\xe1gina para imprimir ou guardar em PDF.',
+    'Os alertas por Telegram e webhook simples estao ligados.':
+        'Os alertas por Telegram e webhook simples est\xe3o ligados.',
+    'Saidas automaticas':
+        'Sa\xeddas autom\xe1ticas',
+    'Enderecos para outros programas':
+        'Endere\xe7os para outros programas',
+    'Estes enderecos pedem um token, criado em':
+        'Estes endere\xe7os pedem um token, criado em',
+    'Destino recusado na configuracao:':
+        'Destino recusado na configura\xe7\xe3o:',
+    'Nenhuma saida automatica ligada. Elas ficam nas secoes exports e siem do arquivo de configuracao.':
+        'Nenhuma sa\xedda autom\xe1tica ligada. Elas ficam nas se\xe7\xf5es exports e siem do arquivo de configura\xe7\xe3o.',
+    'Endereco':
+        'Endere\xe7o',
+    'Capturas a espera':
+        'Capturas \xe0 espera',
+    'Ultima entrega':
+        '\xdaltima entrega',
+    'Exportacao':
+        'Exporta\xe7\xe3o',
+    'Metricas do servidor.':
+        'M\xe9tricas do servidor.',
+    'Escolha um host para baixar STIX e SBOM da ultima captura.':
+        'Escolha um host para baixar STIX e SBOM da \xfaltima captura.',
+    'Colecao STIX que o outro programa vem buscar.':
+        'Cole\xe7\xe3o STIX que o outro programa vem buscar.',
 }
