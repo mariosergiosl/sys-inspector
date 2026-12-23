@@ -14,6 +14,8 @@
 #                command line or description, only what happened and where to look.
 #              - The id of a finding is the same in every attempt, so the receiver can
 #                discard a repeated one: delivery is "at least once".
+#              - An error answer keeps at most 160 characters of the reason the destination
+#                wrote, in one line and without this destination's secret.
 #
 # FORMATS:     Splunk: help.splunk.com, "Format events for HTTP Event Collector" 9.4.
 #              Elasticsearch: elastic.co, "Bulk API" 8.17. OTLP: opentelemetry.io, OTLP 1.x.
@@ -29,6 +31,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import re
 import smtplib
 import ssl
 import time
@@ -46,6 +49,8 @@ from src.core.tls import tls_minimo_12
 TEMPO_LIMITE = 10
 MAXIMO_RESPOSTA = 8 * 1024 * 1024
 MAXIMO_TEXTO = 2000
+# [F-507] Reason of an error answer kept for the screen and the log.
+MAXIMO_MOTIVO = 160
 # A refusal of the CONTENT: the same body will be refused again. Everything else (network,
 # 401, 403, 404, 429, 5xx) may be solved by the operator or by time, and is tried again.
 RECUSA_DEFINITIVA = (400, 413, 415, 422)
@@ -177,11 +182,40 @@ class DestinoHttp(Destino):
                 motivo = "resposta HTTP invalida (%s)" % type(exc).__name__
             raise Adiado(_uma_linha(motivo, 200))
 
+    def motivo(self, detalhe):
+        """
+        [F-507] The reason the destination wrote in the body of an error ("Invalid token"), short
+        and in one line. Only the body is read, never the headers; the secret of this destination,
+        if the destination echoes it, comes out as "***".
+        """
+        texto = (detalhe or b"")[:MAXIMO_TEXTO].decode("utf-8", "replace")
+        try:
+            dado = json.loads(texto)
+        except ValueError:
+            dado = None
+        if isinstance(dado, dict):
+            erro = dado.get("error")
+            if isinstance(erro, dict):
+                erro = erro.get("reason") or erro.get("type")
+            dado = dado.get("text") or dado.get("message") or erro
+            texto = dado if isinstance(dado, str) else ""
+        texto = re.sub(r"<[^>]*>", " ", texto)
+        try:
+            segredo = self.segredo() if self.arquivo_do_segredo else ""
+        except Adiado:
+            segredo = ""
+        if len(segredo) >= 4:
+            texto = texto.replace(segredo, "***")
+        texto = " ".join(_uma_linha(texto).split())
+        return texto if len(texto) <= MAXIMO_MOTIVO else texto[:MAXIMO_MOTIVO - 3] + "..."
+
     def interpretar_erro(self, codigo, detalhe, espera):
+        motivo = self.motivo(detalhe)
+        mensagem = "HTTP %d: %s" % (codigo, motivo) if motivo else "HTTP %d" % codigo
         if codigo in RECUSA_DEFINITIVA:
-            raise Recusado("HTTP %d" % codigo)
+            raise Recusado(mensagem)
         espera = int(espera) if str(espera or "").isdigit() else None
-        raise Adiado("HTTP %d" % codigo, espera)
+        raise Adiado(mensagem, espera)
 
 
 class Webhook(DestinoHttp):

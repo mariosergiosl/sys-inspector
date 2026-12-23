@@ -320,6 +320,46 @@ def test_splunk(tmp_path, receptor, segredo):
     assert (e["sent"], e["errors"], e["last_error"]) == (2, 2, "")
 
 
+@pytest.mark.parametrize("tipo, codigo, corpo, esperado", [
+    ("splunk", 403, b'{"text":"Invalid token","code":4}', "HTTP 403: Invalid token"),
+    ("elastic", 401, b'{"error":{"type":"security_exception",'
+                     b'"reason":"unable to authenticate with provided credentials"},"status":401}',
+     "HTTP 401: unable to authenticate with provided credentials"),
+    ("gelf", 404, b'{"message":"HTTP 404 Not Found"}', "HTTP 404: HTTP 404 Not Found"),
+    ("otlp", 502, b"<html><head><title>502 Bad Gateway</title></head>\n<body>nginx</body></html>",
+     "HTTP 502: 502 Bad Gateway nginx"),
+    ("splunk", 503, b"", "HTTP 503"),
+])
+def test_motivo_do_destino_aparece(tmp_path, receptor, segredo, tipo, codigo, corpo, esperado):
+    """[F-507] FAILS on 67fe8fd: only "HTTP 403" was kept, without what the destination answered."""
+    cfg = {"name": "d", "type": tipo, "url": receptor.url}
+    if tipo in ("splunk", "elastic"):
+        cfg["secret_file"] = segredo
+    fila = _fila(tmp_path, cfg)
+    fila.acrescentar(AGENTE, "h1", 7, [_achado()], AGORA)
+    receptor.respostas = [(codigo, corpo, {})]
+    _so(fila)
+    e = fila.estado("d")
+    assert (e["sent"], e["last_error"]) == (0, esperado)
+
+
+def test_motivo_curto_numa_linha_e_sem_o_segredo(tmp_path, receptor, segredo):
+    """[F-507] A destination that echoes the token, or answers a long text with control characters."""
+    fila = _fila(tmp_path, {"name": "s", "type": "splunk", "url": receptor.url, "secret_file": segredo})
+    fila.acrescentar(AGENTE, "h1", 7, [_achado()], AGORA)
+    longo = "linha\r\n\x1b[31mvermelho\x00 " + "x" * 500
+    receptor.respostas = [(403, json.dumps({"text": "Invalid token chave-de-teste"}).encode(), {}),
+                          (401, longo.encode(), {"Authorization": "Splunk chave-de-teste"})]
+    _so(fila)
+    erro = fila.estado("s")["last_error"]
+    assert erro == "HTTP 403: Invalid token ***" and "chave-de-teste" not in erro
+    _so(fila, AGORA + 60)
+    erro = fila.estado("s")["last_error"]
+    assert erro.startswith("HTTP 401: linha [31mvermelho x") and erro.endswith("...")
+    assert len(erro) == len("HTTP 401: ") + D.MAXIMO_MOTIVO and erro.isprintable()
+    assert "chave-de-teste" not in erro, "headers of the answer are never read"
+
+
 def test_conteudo_recusado_nao_leva_os_outros(tmp_path, receptor, segredo):
     fila = _fila(tmp_path, {"name": "s", "type": "splunk", "url": receptor.url, "secret_file": segredo})
     for i in range(3):
