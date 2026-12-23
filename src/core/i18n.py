@@ -5240,6 +5240,18 @@ INGLES = {
         ' reference machine',
     'Comparar a ultima captura com a de uma maquina de referencia':
         'Compare the last capture with that of a reference machine',
+    'hora inteira':
+        'whole hour',
+    'Eventos deste trecho de 10 minutos':
+        'Events of this 10-minute band',
+    'Trecho:':
+        'Band:',
+    'no dia %s, das %02d:%02d as %02d:%02d':
+        'on %s, from %02d:%02d to %02d:%02d',
+    'Trecho analisado: %s, %d evento(s).':
+        'Slice analyzed: %s, %d event(s).',
+    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.':
+        'Showing only the %d most recent events %s, from %s on; there are more before. Choose an hour and a 10-minute band in the strip above, or narrow by event type.',
 }
 
 
@@ -7398,4 +7410,8 @@ PORTUGUES = {
         ' m\xe1quina de refer\xeancia',
     'Comparar a ultima captura com a de uma maquina de referencia':
         'Comparar a \xfaltima captura com a de uma m\xe1quina de refer\xeancia',
+    'no dia %s, das %02d:%02d as %02d:%02d':
+        'no dia %s, das %02d:%02d \xe0s %02d:%02d',
+    'Exibindo so os %d eventos mais recentes %s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.':
+        'Exibindo s\xf3 os %d eventos mais recentes %s, a partir de %s; h\xe1 mais antes. Escolha uma hora e um trecho de 10 minutos na faixa acima, ou restrinja por tipo de evento.',
 }

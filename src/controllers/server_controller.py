@@ -1183,6 +1183,37 @@ def celulas_recortaveis(linha):
 # [UX-036] Timeline: rows per page, filter bar stuck to the
 # top (below the top bar) and a click on a row or card opening the destination.
 POR_PAGINA_TIMELINE = 50
+# [F-494] Ceiling of events read for one slice (an hour or a band of 10 minutes).
+# Measured on 2026-12-22: the busiest hour of the lab (fedora45.lab, 12/12, 06h) has
+# 12,802 events.
+LIMITE_DO_TRECHO = 20000
+
+
+def contar_por_trecho(instantes, inicio):
+    """[F-494] Events of an hour in six bands of 10 minutes: [n0, ..., n5]."""
+    contagem = [0] * 6
+    for ts in instantes:
+        try:
+            i = int((float(ts) - inicio) // 600)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < 6:
+            contagem[i] += 1
+    return contagem
+
+
+def render_trechos(contagem, hora, escolhido, link):
+    """[F-494] Band selector inside the chosen hour: the whole hour or 10 minutes."""
+    botoes = ["<a class='btn%s' href='%s'>%s (%d)</a>" % (
+        " ativo" if escolhido is None else "", _esc(link(None)), _esc(t("hora inteira")), sum(contagem))]
+    for i, n in enumerate(contagem):
+        botoes.append("<a class='btn%s' href='%s' title='%s'>%02d:%02d (%d)</a>" % (
+            " ativo" if escolhido == i else "", _esc(link(i)),
+            _esc(t("Eventos deste trecho de 10 minutos")), hora, i * 10, n))
+    return ("<div class='faixa-trechos' style='margin:6px 0;font-size:11px'><span style='color:#949494'>%s</span> %s"
+            "</div>" % (_esc(t("Trecho:")), " ".join(botoes)))
+
+
 CSS_TIMELINE = (
     ".barra-filtros-timeline{position:sticky;top:var(--si-menu-altura,34px);z-index:20;"
     "display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:#121212;"
@@ -5967,7 +5998,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # scenario run thirteen minutes earlier was left out and looked like it had not
         # been captured.
         minutos = inteiro_da_consulta(args, "min", 60, 1, 60 * 24 * 366)
-        limite = inteiro_da_consulta(args, "limit", 1500, 1, 20000)
+        limite = inteiro_da_consulta(args, "limit", 1500, 1, LIMITE_DO_TRECHO)
         desde = time.time() - (minutos * 60)
         # Types chosen by the analyst. An empty list means "all", and not
         # "none": the screen opens showing everything.
@@ -6030,6 +6061,36 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     fim_janela = desde + 3600 - 0.001
                     recorte = t("no dia %s, das %02dh") % (
                         dia_ev.strftime("%d/%m/%Y"), hora_ev)
+                    # [F-494] The chosen hour is covered whole (up to the ceiling of
+                    # the slice), and a band of 10 minutes narrows it further. Until
+                    # 2026-12-22 the list kept the 1,500 most recent events, and the
+                    # start of a busy hour (the scenario at 06:17 in an hour of 12,802
+                    # events) was never reached by the screen.
+                    if "limit" not in args:
+                        limite = LIMITE_DO_TRECHO
+                    trecho_txt = (args.get("trecho") or [""])[0]
+                    trecho = (int(trecho_txt) if trecho_txt.isdigit() and int(trecho_txt) < 6
+                              else None)
+                    contagem = contar_por_trecho(
+                        (e["corrected_ts"] for e in controller.events.daily_rows(
+                            desde, fim_janela, agent_uuid=agente)), desde)
+
+                    def _link_trecho(tr):
+                        p = [("dia", dia_txt), ("hora", hora_ev)]
+                        if tr is not None:
+                            p.append(("trecho", tr))
+                        if agente:
+                            p.append(("agent", agente))
+                        for tipo in tipos:
+                            p.append(("type", tipo))
+                        return "/timeline?" + urlparse.urlencode(p)
+                    faixa_horas += render_trechos(contagem, hora_ev, trecho, _link_trecho)
+                    if trecho is not None:
+                        desde = desde + trecho * 600
+                        fim_janela = desde + 600 - 0.001
+                        recorte = t("no dia %s, das %02d:%02d as %02d:%02d") % (
+                            dia_ev.strftime("%d/%m/%Y"), hora_ev, trecho * 10,
+                            hora_ev + (trecho == 5), (trecho * 10 + 10) % 60)
             except ValueError:
                 pass
         if captura_txt.isdigit():
@@ -6047,6 +6108,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                                              agent_uuid=agente, limit=limite,
                                              capture_id=captura_id)
         stats = controller.events.stats()
+        eventos_todos = eventos
 
         # Count per type BEFORE filtering, so the button of each type shows
         # how many events it would bring back. Filtering is choosing what to look at; the
@@ -6152,6 +6214,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                              _esc(c.description), _esc(c.recommendation)))
             topo += ("<h3 style='font-weight:300;color:#ff4d4d;margin-bottom:2px'>"
                      "Leitura da sequencia</h3>"
+                     + "<p class='trecho-analisado' style='color:#949494;font-size:11px;margin:0'>%s</p>"
+                     % _esc(t("Trecho analisado: %s, %d evento(s).") % (recorte, total_janela)) +
                      "<p style='color:#a0a0a0;font-size:11px;margin:0 0 10px'>"
                      "Sinais que isolados nao justificariam acao e que, juntos, "
                      "descrevem uma so coisa. Nenhuma destas afirmacoes conclui "
@@ -6501,13 +6565,13 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # say so. Until 2026-10-10 the screen said "1500 no dia" on a day with more,
         # and the cut was silent.
         if total_janela >= limite:
-            corpo = ("<div style='background:#2a1a1a;border-left:3px solid "
+            primeiro = _so_texto(_fmt_datahora(eventos_todos[0]["corrected_ts"])) if eventos_todos else ""
+            corpo = ("<div class='aviso-corte' style='background:#2a1a1a;border-left:3px solid "
                      "#ff6b6b;padding:8px 14px;margin:10px 0;font-size:11px;"
                      "color:#ff9b9b'>%s</div>"
                      % (t("Exibindo so os %d eventos mais recentes "
-                          "%s; ha mais. Escolha uma hora na faixa acima, restrinja "
-                          "por tipo de evento, ou abra o dia pelo calendario de "
-                          "Capturas / Coletas e escolha uma captura.") % (limite, recorte))) + corpo
+                          "%s, a partir de %s; ha mais antes. Escolha uma hora e um trecho de 10 minutos "
+                          "na faixa acima, ou restrinja por tipo de evento.") % (limite, recorte, primeiro))) + corpo
 
         # The title says WHERE one is: host and slice. "Linha do tempo" alone
         # made the list of a host look like the general list.

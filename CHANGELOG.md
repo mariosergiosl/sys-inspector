@@ -75,6 +75,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Timeline cut at the most recent events.** With an hour chosen, the
+  list kept only the 1,500 most recent events, so the start of a busy
+  hour (12,802 events in one lab hour) never showed. The chosen hour is
+  now read whole, up to 20,000 events, with a band of 10-minute buttons
+  and their counts to narrow it; the reading of the sequence says which
+  slice it analyzed, and the warning, when it still applies, says from
+  which instant the list starts.
 - **Compliance tab and remote components.** The note about the remote
   components of the SCAP content did not say that the server crosses the
   package fixes they check on the Vulnerabilities tab; it says so now.
