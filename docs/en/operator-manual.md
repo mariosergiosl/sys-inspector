@@ -274,6 +274,8 @@ Run the test scenario at least once on every agent after installation: it measur
 | `--rootkit` | Demonstration kernel module that hides from the list, on a disposable VM (`/etc/ld.so.preload` comes from `--lote2`) | `Critical` findings from `rootkit.py` |
 | `--all` | Full calibration suite | Scenario verification panel listing all expected modules as detected |
 
+With no other option, the screen shows the line of each module, the warnings, the errors and the final summary. With `--verbose` (or `-v`), it also shows each step, process and file. The scenario started from the dashboard runs with `--verbose`.
+
 ### 5.1 Before running on a host with EDR or antivirus
 
 The scenario reproduces, on purpose, the behaviors that EDR and antivirus rules look for. On a host protected by one of these products, the expected result is an alert, a block or quarantine of the scenario files, and sometimes host isolation from the security team console. Agree on the run with that team first, with the host name, the time and the modules that will run, and prefer the lab VMs.

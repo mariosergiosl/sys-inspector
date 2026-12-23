@@ -274,6 +274,8 @@ Rode o cenário de teste pelo menos uma vez em cada agente depois da instalaçã
 | `--rootkit` | Módulo de kernel de demonstração que se esconde da lista, em VM descartável (o `/etc/ld.so.preload` vem do `--lote2`) | Achados `Critical` de `rootkit.py` |
 | `--all` | Conjunto completo de calibração | Quadro de conferência do cenário com todos os módulos previstos como detectados |
 
+Sem outra opção, a tela mostra a linha de cada módulo, os avisos, os erros e o resumo final. Com `--verbose` (ou `-v`), mostra também cada passo, processo e arquivo. O cenário disparado pelo painel roda com `--verbose`.
+
 ### 5.1 Antes de rodar num host com EDR ou antivírus
 
 O cenário reproduz de propósito os comportamentos que as regras de um EDR ou de um antivírus procuram. Num host protegido por um desses produtos, o resultado esperado é alerta, bloqueio ou quarentena dos arquivos do cenário, e às vezes isolamento do host pela console da equipe de segurança. Combine a execução com essa equipe antes, com o nome do host, o horário e os módulos que vão rodar, e prefira as VMs do laboratório.
