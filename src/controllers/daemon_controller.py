@@ -1459,6 +1459,13 @@ class DaemonController:
                              **dict((k, bloco_scap[k]) for k in (
                                  "motivo", "motivo_molde", "motivo_partes")
                                  if bloco_scap.get(k))})
+        # [C-155] The capture confronts the kernel records kept outside the window.
+        try:
+            from src.core.reconciliacao import reconciliar
+            full_data['reconciliacao'], achados_rec = reconciliar(full_data)
+            findings.extend(achados_rec)
+        except Exception as exc:
+            full_data['reconciliacao'] = {"situacao": "falhou", "motivo": str(exc)[:200]}
         serialized = [f.to_dict() for f in findings]
         # Links the static finding to runtime, as in snapshot mode: without it the
         # agent capture never offers the shortcut from the finding to the process

@@ -669,6 +669,10 @@ class ProcessNode:
         # [v0.70] Time Metrics
         self.duration_str = ""
         self.start_ts_abs = ""
+        # [C-155] Start instant measured by the kernel (boot time plus the starttime of
+        # /proc/<pid>/stat), as epoch seconds; None when not read. start_time is the ctime
+        # of /proc/<pid>, which is when the directory was first looked up, not the start.
+        self.start_epoch = None
 
         # Extended Context
         self.gpu_usage = False
@@ -1134,6 +1138,7 @@ class ProcessTree:
                 prio_val = 120  # Default
                 duration_str = ""
                 start_ts_abs = ""
+                start_epoch = None
 
                 try:
                     with open(os.path.join(path, 'stat'), 'r') as f:
@@ -1153,6 +1158,8 @@ class ProcessTree:
 
                                 abs_start = self.boot_time + timedelta(seconds=starttime_sec)
                                 start_ts_abs = abs_start.strftime("%a, %d %b %Y at %H:%M")
+                                start_epoch = round(time.mktime(abs_start.timetuple())
+                                                    + abs_start.microsecond / 1e6, 3)
 
                 except Exception: pass
 
@@ -1181,6 +1188,8 @@ class ProcessTree:
                 except Exception: pass
 
                 self.add_or_update(pid, ppid, name, uid, prio_val, luid, state, duration_str, start_ts_abs)
+                if start_epoch is not None and pid in self.nodes:
+                    self.nodes[pid].start_epoch = start_epoch
                 count += 1
 
                 if 'VmRSS' in info:

@@ -2876,6 +2876,23 @@ def render_eventos_entre_capturas(bloco, perdidos=None, pids_da_arvore=None):
                 % _esc("; ".join(notas))) if notas else ""))
 
 
+def render_reconciliacao(resumo):
+    """
+    [C-155] One line with the check of the capture against the kernel records:
+    how many processes started in the interval were checked and how many had no
+    record. Without the summary (old agent), nothing is shown.
+    """
+    if not isinstance(resumo, dict) or resumo.get("situacao") not in ("conferido", "com_perda"):
+        return ""
+    faltam = int(resumo.get("total_sem_registro") or 0)
+    texto = t("Conferencia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, "
+              "%d sem registro de execucao.") % (int(resumo.get("avaliados") or 0), faltam)
+    if resumo.get("situacao") == "com_perda":
+        texto += " " + t("O kernel descartou eventos no intervalo; a conferencia nao conclui.")
+    return ("<div style='color:%s;font-size:11px;margin:4px 0'>%s</div>"
+            % ("#ff8c42" if faltam else "#a0a0a0", _esc(texto)))
+
+
 def render_desfecho_coletores(desfecho):
     """
     [F-282] Line that says which collectors ran in this capture.
@@ -3140,6 +3157,7 @@ def generate_report(inventory, process_tree, output_file, version,
             + render_eventos_entre_capturas(inventory.get('eventos_entre_capturas'),
                                             inventory.get('eventos_perdidos'),
                                             set(str(p) for p in getattr(process_tree, 'nodes', {}) or {}))
+            + render_reconciliacao(inventory.get('reconciliacao'))
             + render_custodia_da_captura(inventory.get('custody_capture'))
             + render_aferimento(aferir(inventory.get('chaos_check'),
                                        inventory.get('processes'), findings))

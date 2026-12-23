@@ -557,6 +557,12 @@ FRASES_EM_INGLES = {
         'Um processo deste cont\xeainer tem parte do privil\xe9gio do host: uma capability alta que os runtimes deixam de fora por padr\xe3o (CAP_SYS_ADMIN, CAP_SYS_MODULE, CAP_SYS_PTRACE ou CAP_BPF) no conjunto limite, ou o Seccomp desligado. N\xe3o \xe9 o modo --privileged completo, por isso \xe9 informa\xe7\xe3o.',
     'Confirm in the runtime (podman inspect or docker inspect with the container id) the image, who started it and why it needs this privilege; without a reason, start it again without --privileged.':
         'Confirme no runtime (podman inspect ou docker inspect com o id do cont\xeainer) a imagem, quem o iniciou e por que ele precisa desse privil\xe9gio; sem motivo, inicie-o de novo sem --privileged.',
+    'These processes are alive in this capture and started between the previous capture and this window, but the probes kept no execution record for them, and the kernel declared no lost events. The probes did not see the launch: they were detached at that moment, or the program was started in a way that avoided them.':
+        'Estes processos est\xe3o vivos nesta captura e come\xe7aram entre a captura anterior e esta janela, mas as sondas n\xe3o guardaram registro de execu\xe7\xe3o para eles, e o kernel n\xe3o declarou eventos perdidos. As sondas n\xe3o viram o in\xedcio: estavam desligadas naquele momento, ou o programa foi iniciado de um modo que as evitou.',
+    'These processes started between the previous capture and this window with no execution record, but the kernel dropped events in the same interval, so the missing record may be one of them. The check cannot conclude.':
+        'Estes processos come\xe7aram entre a captura anterior e esta janela sem registro de execu\xe7\xe3o, mas o kernel descartou eventos no mesmo intervalo, ent\xe3o o registro que falta pode ser um deles. A confer\xeancia n\xe3o conclui.',
+    'Compare the start of each process with the agent log (restarts, probes detached) and with the system log of the same minute; a process with no explanation goes to memory acquisition.':
+        'Compare o in\xedcio de cada processo com o log do agente (rein\xedcios, sondas desligadas) e com o log do sistema no mesmo minuto; processo sem explica\xe7\xe3o vai para aquisi\xe7\xe3o de mem\xf3ria.',
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
@@ -5170,6 +5176,10 @@ INGLES = {
         'between the capture of %s and that of %s',
     'Inferido pela comparacao das duas capturas, nao medido.':
         'Inferred by comparing the two captures, not measured.',
+    'Conferencia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execucao.':
+        'Check against the kernel records: %d process(es) started between the captures, %d with no execution record.',
+    'O kernel descartou eventos no intervalo; a conferencia nao conclui.':
+        'The kernel dropped events in the interval; the check does not conclude.',
 }
 
 
@@ -7292,4 +7302,8 @@ PORTUGUES = {
         'entre a captura de %s e a de %s',
     'Inferido pela comparacao das duas capturas, nao medido.':
         'Inferido pela compara\xe7\xe3o das duas capturas, n\xe3o medido.',
+    'Conferencia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execucao.':
+        'Confer\xeancia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execu\xe7\xe3o.',
+    'O kernel descartou eventos no intervalo; a conferencia nao conclui.':
+        'O kernel descartou eventos no intervalo; a confer\xeancia n\xe3o conclui.',
 }

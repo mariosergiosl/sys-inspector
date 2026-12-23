@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Capture checked against the kernel records.** Every process alive in a
+  capture that started between the previous capture and this window must
+  have the execution record the probes keep outside the window. One with
+  no record, and no events dropped by the kernel, is a Low finding; with
+  dropped events the check says it cannot conclude. Children created by
+  fork and programs that daemonize count as explained. The agent now
+  stores the start instant measured by the kernel (start_epoch).
 - **Timeline inferred from the series of captures.** On each capture the
   server compares it with the previous one of the same agent and adds to
   the timeline what only that comparison shows: a process that ended, a
