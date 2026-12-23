@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Setuid or setgid file outside any package (rule AM-001-L3).** Once a
+  day per host, the agent walks the program and temporary folders
+  (not other file systems, not container layers, at most 45 seconds;
+  a partial scan is retried in 10 minutes) and reports each file with
+  the bit that no package owns: High in a folder common users can
+  write, Medium elsewhere. The list stays in every capture until the
+  next scan. The detection set is now 2026.12.6, with 12 modules.
 - **Reference machine.** Each host can be compared with a capture of a
   reference machine chosen in the panel (who chose it, when and the
   digest of that capture are kept and checked). One line per kind of
