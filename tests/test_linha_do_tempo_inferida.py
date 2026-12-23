@@ -55,6 +55,19 @@ def test_capturas_iguais_nao_geram_nada():
     assert E.events_inferred_from_series(A, A, "ag") == []
 
 
+def test_kworker_que_troca_de_nome_nao_e_alteracao():
+    """In 2026-12-23, 35 thousand of 64 thousand inferred events were this, with medium severity."""
+    k = dict(ppid=2, exe_path="", uid=0, username="root")
+    antes = _cap(1000.0, [_p(70, "kworker/u5:0-flush-8:0", 5, **k), _p(71, "bash", 6)])
+    depois = _cap(1600.0, [_p(70, "kworker/u5:0-events_unbound", 5, **k), _p(71, "kworker/u5:9", 6)])
+    ev = E.events_inferred_from_series(antes, depois, "ag")
+    assert [(e["detail"]["pid"], e["severity"]) for e in ev] == [(71, "Medium")]
+    # A thread of the kernel that gains an executable, or changes parent, is still reported.
+    for extra in ({"exe_path": "/tmp/x"}, {"ppid": 1}):
+        depois = _cap(1600.0, [_p(70, "kworker/u5:0-x", 5, **dict(k, **extra)), _p(71, "bash", 6)])
+        assert [e["detail"]["pid"] for e in E.events_inferred_from_series(antes, depois, "ag")] == [70]
+
+
 def test_ordem_invertida_ou_sem_processos_nao_infere():
     assert E.events_inferred_from_series(B, A, "ag") == []
     assert E.events_inferred_from_series(_cap(1, []), B, "ag") == []

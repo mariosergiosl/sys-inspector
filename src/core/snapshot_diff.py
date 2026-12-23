@@ -35,6 +35,16 @@ LOG = logging.getLogger("Diff")
 # investigation. CPU or memory usage is not compared: they oscillate by nature and
 # would drown what matters.
 CAMPOS_VIGIADOS = ("exe_path", "uid", "ppid", "cmd")
+KTHREADD = 2
+
+
+def thread_do_kernel(proc):
+    """
+    True for kthreadd and its children, which have no executable. A process that only
+    took the name of a kworker has another parent, or a path, and is not one.
+    """
+    return (proc.get("pid") == KTHREADD or proc.get("ppid") == KTHREADD) and not str(
+        proc.get("exe_path") or "").startswith("/")
 
 
 def _identidade(proc):
@@ -125,7 +135,12 @@ def diff_snapshots(anterior, atual):
         if chave not in antes:
             continue
         mudancas = {}
+        # A kworker carries in its name the work of the moment ("kworker/u5:0-flush-8:0"):
+        # the new name is not a change, and only a thread of the kernel in both captures counts.
+        so_kernel = thread_do_kernel(antes[chave]) and thread_do_kernel(depois[chave])
         for campo in CAMPOS_VIGIADOS:
+            if campo == "cmd" and so_kernel:
+                continue
             velho = antes[chave].get(campo)
             novo = depois[chave].get(campo)
             if velho != novo:

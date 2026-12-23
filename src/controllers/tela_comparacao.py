@@ -23,11 +23,10 @@ import urllib.parse as urlparse
 
 from src.core import risk
 from src.core.i18n import t, traduzir_frase
-from src.core.snapshot_diff import (ROTULO_CAMINHO, ROTULO_CRITICO, ROTULO_ORFAO, ROTULO_REDE, ROTULO_ROOT,
+from src.core.snapshot_diff import (ROTULO_CAMINHO, ROTULO_CRITICO, ROTULO_ORFAO, ROTULO_REDE, ROTULO_ROOT, thread_do_kernel,
                                     classify, summarize_risk)
 
 MAX_LINHAS = 300
-KTHREADD = 2
 _CINZA = "#8a8a8a"
 
 # Visible text and color of each label of classify().
@@ -102,15 +101,6 @@ def link_do_achado(agent_uuid, captura, achado):
     marca = achado.get("fingerprint")
     return link_da_captura(agent_uuid, captura,
                            "#fnd=" + urlparse.quote(str(marca), safe="") if marca else "#aba=findings")
-
-
-def thread_do_kernel(proc):
-    """
-    True for kthreadd and its children, which have no executable. A process that only
-    took the name of a kworker has another parent, or a path, and is not one.
-    """
-    return (proc.get("pid") == KTHREADD or proc.get("ppid") == KTHREADD) and not str(
-        proc.get("exe_path") or "").startswith("/")
 
 
 def _sinais(proc):
