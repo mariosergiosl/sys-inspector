@@ -26,6 +26,7 @@ from src.core.engine import SysInspectorEngine
 # [FIXED] Importing the function directly, not a non-existent class
 from src.collectors.system_inventory import collect_full_inventory
 from src.collectors.packages import collect_packages
+from src.collectors import conexoes_abertas
 from src.collectors.manager import (summarize_metrics, collect_findings,
                                     correlate_findings_with_processes)
 from src.core.findings import summarize_by_severity
@@ -1410,6 +1411,11 @@ class DaemonController:
         # processes at the top in 'processes', so the renderer rehydrates without
         # needing to know different formats per mode.
         full_data = collect_full_inventory()
+        # [F-515] The probes do not see a connection made before the capture.
+        try:
+            conexoes_abertas.preencher(engine.tree.nodes)
+        except Exception as exc:
+            self.logger.error("[CAPTURE] Established connections not read: %s", exc)
         full_data['processes'] = engine.tree.to_json()
         full_data['capture_duration'] = duracao
         # [C-067, C-069] Installed packages and those in use, for the

@@ -955,12 +955,18 @@ def _get_details_html(node, mounts, tree=None):
              f"</span></div>")
 
     # Active Connections Label
+    abertas = getattr(node, "established", None) or []
     html += "<div style='font-size:10px; font-weight:bold; color:#a0a0a0; margin-bottom:2px; text-transform:uppercase'>Active Connections:</div>"
     if node.connections:
         for c in node.connections:
             html += f"<div class='mono' style='color:#bbb; font-size:11px'>{_esc(c)}</div>"
-    else:
+    elif not abertas:
         html += "<div class='d-na' style='margin-left:10px'>No active connections</div>"
+    if abertas:
+        html += ("<div style='font-size:10px; font-weight:bold; color:#a0a0a0; margin:4px 0 2px 0; "
+                 "text-transform:uppercase'>%s</div>" % _esc(t("Abertas antes da captura")))
+        for c in abertas:
+            html += f"<div class='mono' style='color:#bbb; font-size:11px'>{_esc(c)}</div>"
 
     # Blocked Packets (Limited to 50 items)
     if hasattr(node, 'network_drops_details') and node.network_drops_details:

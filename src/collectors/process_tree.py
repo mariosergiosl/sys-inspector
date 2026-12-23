@@ -757,6 +757,7 @@ class ProcessNode:
         # capture; the live collector Node was always a list in practice, only
         # the initial value was wrong.
         self.connections = []
+        self.established = []           # [F-515] outgoing, open when the capture ended
         self.is_new = False
 
         # Signals of the lifecycle, credential, module and listening probes.

@@ -49,6 +49,11 @@ _RE_ATRIBUICAO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _RE_FIM_DE_COMANDO = re.compile(r"(;|&&|\|\||\||&|\n)")
 
 
+def e_repassador(nome):
+    """True for a command that only starts the program given in its arguments (timeout, runuser)."""
+    return nome in _REPASSADORES
+
+
 def _nome(token):
     return token.rsplit("/", 1)[-1].lower()
 

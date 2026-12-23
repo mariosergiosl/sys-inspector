@@ -1473,6 +1473,8 @@ def seletor_de_idioma():
 # CATALOGO INGLES (texto base em portugues -> ingles)
 # ------------------------------------------------------------------------------
 INGLES = {
+    "Abertas antes da captura":
+        "Open before the capture",
     "achado novo na captura de escalada: %s":
         "new finding in the escalation capture: %s",
     "o host reiniciou sem parada limpa do agente":

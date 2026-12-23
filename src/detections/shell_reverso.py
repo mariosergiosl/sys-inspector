@@ -19,7 +19,7 @@ from src.detections._comum import caminho, nome_do_programa, descricao_do_proces
 
 META = {
     "nome": "shell_reverso",
-    "versao": "1.0",
+    "versao": "1.1",
     "descricao": "Interpretador de comandos com entrada ou saida padrao num socket",
     "custo": "captura",
     "precisa": ["processos"],
@@ -96,7 +96,7 @@ def detectar(contexto):
                          "the shape of a reverse shell or of a shell opened by an exploited "
                          "service."),
             evidence={"pid": pid, "descritores": sockets,
-                      "conexoes": list(no.get("connections") or [])[:10],
+                      "conexoes": (list(no.get("connections") or []) + list(no.get("established") or []))[:10],
                       "ppid": no.get("ppid"), "uid": no.get("uid")},
             technique="T1059.004", confidence=CONF_PROBABLE,
             recommendation=("Identify the remote end in the connections of the process and "

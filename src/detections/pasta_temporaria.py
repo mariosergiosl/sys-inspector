@@ -22,14 +22,16 @@
 import ipaddress
 import os
 import re
+from collections import OrderedDict
 
 from src.core.findings import Finding, SEV_HIGH, SEV_MEDIUM, SRC_HEURISTIC, CONF_CONFIRMED, make_referral
-from src.core.temp_exec import PASTAS_TEMPORARIAS, e_script_de_instalacao, programa_em_pasta_temporaria
+from src.core.temp_exec import (PASTAS_TEMPORARIAS, e_repassador, e_script_de_instalacao,
+                                programa_em_pasta_temporaria)
 from src.detections._comum import caminho, descricao_do_processo
 
 META = {
     "nome": "pasta_temporaria",
-    "versao": "1.1",
+    "versao": "1.2",
     "descricao": "Programa executado de /tmp, /dev/shm, /var/tmp ou /run/shm",
     "custo": "captura",
     "precisa": ["processos"],
@@ -68,7 +70,7 @@ def programa_executado(no):
 def conexoes_fora_do_host(no):
     """Outgoing connections of the process to an address that is not the host itself."""
     fora = []
-    for texto in no.get("connections") or []:
+    for texto in list(no.get("connections") or []) + list(no.get("established") or []):
         m = _RE_DESTINO.search(str(texto))
         if not m:
             continue
@@ -110,9 +112,57 @@ def _apagado(contexto, pid, no, programa):
     return not os.path.exists(caminho(contexto, programa))
 
 
-def detectar(contexto):
-    achados = []
+def _executavel(no):
+    return (no.get("exe_path") or "").replace(" (deleted)", "")
+
+
+def _raiz_da_cadeia(processos, candidatos, pid):
+    """Topmost process, going up by the parents, that carries the same program."""
+    programa, vistos = candidatos[pid], set()
+    while pid not in vistos:
+        vistos.add(pid)
+        ppid = processos[pid].get("ppid")
+        pai = ppid if ppid in candidatos else str(ppid)
+        if candidatos.get(pai) != programa:
+            break
+        pid = pai
+    return pid
+
+
+def _quem_executa(processos, programa, membros):
+    """
+    [F-516] The process that runs the program, among those of one chain: the program
+    itself, else its interpreter, and only then a command that starts another one
+    (timeout, runuser). Alive before ended, parent before child.
+    """
+    def ordem(item):
+        posicao, pid = item
+        no = processos[pid]
+        exe = _executavel(no)
+        nome = (exe or (str(no.get("cmd") or "").split() or [""])[0]).rsplit("/", 1)[-1]
+        classe = 0 if exe == programa else (2 if e_repassador(nome) else 1)
+        return classe, bool(no.get("exited")), posicao
+    return min(enumerate(membros), key=ordem)[1]
+
+
+def _profundidade(processos, pid):
+    passos, vistos = 0, set()
+    while pid in processos and pid not in vistos:
+        vistos.add(pid)
+        ppid = processos[pid].get("ppid") if isinstance(processos[pid], dict) else None
+        pid = ppid if ppid in processos else str(ppid)
+        passos += 1
+    return passos
+
+
+def cadeias(contexto):
+    """
+    [F-516] [(program, pid that runs it, [pids of the chain])]. The commands that started
+    the program (runuser, timeout, sh -c) and its copies carry the same path in the
+    command line: one program is one finding, not one per process.
+    """
     processos = contexto.processos or {}
+    candidatos = {}
     for pid, no in processos.items():
         # [AUD-260] A process that ended inside the capture window counts too: a short
         # payload run from /dev/shm is exactly the case, and it may be gone by the end.
@@ -124,8 +174,24 @@ def detectar(contexto):
         pai = _no_do_pai(processos, no)
         if e_script_de_instalacao(programa, pai.get("exe_path")):
             continue
-        fora = conexoes_fora_do_host(no)
-        apagado = _apagado(contexto, pid, no, programa)
+        candidatos[pid] = programa
+    grupos = OrderedDict()
+    for pid in candidatos:
+        grupos.setdefault(_raiz_da_cadeia(processos, candidatos, pid), []).append(pid)
+    saida = []
+    for raiz, membros in grupos.items():
+        membros.sort(key=lambda p: (_profundidade(processos, p), int(p)))
+        saida.append((candidatos[raiz], _quem_executa(processos, candidatos[raiz], membros), membros))
+    return saida
+
+
+def detectar(contexto):
+    achados = []
+    processos = contexto.processos or {}
+    for programa, pid, membros in cadeias(contexto):
+        no = processos[pid]
+        fora = sorted(set(c for p in membros for c in conexoes_fora_do_host(processos[p])))
+        apagado = any(_apagado(contexto, p, processos[p], programa) for p in membros)
         severidade = SEV_HIGH if (fora or apagado) else SEV_MEDIUM
         descricao = DESCRICOES[(bool(fora), bool(apagado))]
         achados.append(Finding(
@@ -136,7 +202,9 @@ def detectar(contexto):
             evidence={"pid": pid, "programa": programa, "executavel": no.get("exe_path"),
                       "ppid": no.get("ppid"), "uid": no.get("uid"),
                       "conexoes_fora_do_host": fora[:10], "arquivo_apagado": apagado,
-                      "encerrado": bool(no.get("exited"))},
+                      "encerrado": all(bool(processos[p].get("exited")) for p in membros),
+                      "processos_da_cadeia": [descricao_do_processo(p, processos[p])
+                                              for p in membros if p != pid][:20]},
             technique=tecnica(no, programa), confidence=CONF_CONFIRMED,
             recommendation=RECOMENDACAO,
             referral=make_referral(
