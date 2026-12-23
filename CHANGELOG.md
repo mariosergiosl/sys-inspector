@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Load test tool.** tools/simulate_agents.py sends synthetic,
+  encrypted and signed captures as any number of agents and prints the
+  delivery rate, the response times and the errors.
 - **Navigation by calendar.** "Linha do tempo" and "Capturas / Coletas"
   became two tabs of one menu item, "Calendario", that keep the host
   filter; the main button is now "Manager". The host report and the

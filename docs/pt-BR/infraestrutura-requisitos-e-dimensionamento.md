@@ -233,10 +233,12 @@ Para planejamento inicial de disco e escolha do banco de dados no servidor centr
 | Porte do ambiente | Hosts monitorados | Banco recomendado | Disco no Servidor (`/var/lib/sys-inspector` ou PG) | Disco adicional para `--backup` e `--archive-cold` |
 | --- | :---: | --- | --- | --- |
 | **Pequeno / Laboratório** | Até 20 hosts | SQLite (`storage.type: sqlite`) | `10 GiB` a `20 GiB` | `10 GiB` (volume separado ou storage externo) |
-| **Médio** | 20 a 100 hosts | PostgreSQL 16 (`storage.type: postgresql`) | `40 GiB` a `100 GiB` | `50 GiB` a `100 GiB` (ou repositório WORM/S3 interno) |
+| **Médio** | 20 a 100 hosts | SQLite ou PostgreSQL 16 (`storage.type: postgresql`) | `40 GiB` a `100 GiB` | `50 GiB` a `100 GiB` (ou repositório WORM/S3 interno) |
 | **Grande** | 100 a 500+ hosts | PostgreSQL 16 dedicado (com `pg_dump` e `--archive-cold` semanal) | `150 GiB` a `500 GiB+` | Dimensionar conforme janela legal de retenção (1 a 5 anos em arquivo frio `.tar.gz`) |
 
 **Recomendação para retenção forense longa (`retention.mode: forensic`):** em vez de manter anos de payloads cifrados dentro do banco operacional, agendar `sys-inspector --mode server --archive-cold <PASTA> --archive-older-than 90` para mover o conteúdo cifrado antigo para arquivos `.tar.gz` (`0600`) em armazenamento frio ou WORM. O banco mantém apenas a lápide com o registro de custódia (`digest`, `previous_digest`, assinatura e `archive_sha256`), mantendo o banco rápido sem quebrar a verificabilidade ponta a ponta da cadeia.
+
+**O que muda entre os dois bancos.** Pela velocidade, os dois atendem 500 hosts num servidor só (seção 6.4). O PostgreSQL é indicado acima de 100 hosts porque recebe consulta e gravação ao mesmo tempo sem uma esperar a outra, permite cópia de segurança pelas ferramentas do próprio banco e pode ficar em outra máquina.
 
 ### 6.3 Consumo medido no laboratório (agente e servidor)
 
@@ -263,6 +265,32 @@ O agente roda com 2 threads; na amostra de 10 s a CPU ficou entre 0 % e 8 % de u
 **Banco do servidor** (SQLite, 29.673 capturas e 2.955.361 eventos de 13 agentes): 3,18 GB, dos quais capturas 1.695 MB, eventos 891 MB, índices de eventos cerca de 350 MB, fila de ingestão 46 MB, SCAP 20 MB e batimentos 20 MB. Tamanho de cada captura cifrada: completa de 31 a 118 KB por host, escalada de 55 a 174 KB, cenário de teste de 116 a 270 KB. Cada evento ocupa cerca de 420 bytes, contando os índices.
 
 **Estimativas** (calculadas a partir das medidas acima, não medidas por dia inteiro): na cadência do laboratório, cerca de 80 MB de capturas e 50 MB de eventos por agente e por dia. Na cadência padrão (`capture_every: 3600`, 24 capturas completas por dia), de 0,7 a 2,8 MB de capturas por agente e por dia, pela faixa de tamanho medida; o volume de eventos depende da atividade do host, não da cadência. Conferir o consumo de cada ambiente na tela `/retencao` depois dos primeiros 7 dias.
+
+### 6.4 Capacidade medida de um servidor
+
+Medida em 22/12/2026 com `tools/simulate_agents.py`, que envia capturas sintéticas, cifradas e assinadas, de 45 KB e 130 processos cada uma. O simulador rodou em outra máquina. O servidor ficou numa VM de 6 vCPU e 8 GB, com o agente e um servidor em uso ao lado, e o PostgreSQL 16 na mesma VM. Cada medida durou 60 segundos. O ciclo de 37 segundos é o do agente no modo contínuo (`idle_mode: false`), o mais pesado: 1,6 captura por minuto e por host.
+
+| Hosts | Banco | Capturas por minuto | Entregues e gravadas | Maior fila | CPU do servidor (% de um núcleo) | CPU do PostgreSQL (% de um núcleo) | Memória do servidor (MB) |
+| :---: | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 100 | SQLite | 156 | todas | 12 | 12 | | 60 |
+| 100 | PostgreSQL | 167 | todas | 12 | 10 | 4 | 56 |
+| 250 | SQLite | 396 | todas | 29 | 40 | | 83 |
+| 250 | PostgreSQL | 417 | todas | 31 | 42 | 16 | 124 |
+| 500 | SQLite | 788 | todas | 51 | 63 | | 119 |
+| 500 | PostgreSQL | 790 | todas | 57 | 53 | 19 | 117 |
+
+- **Limite:** com 500 hosts enviando a cada 12 segundos (2.490 por minuto), o servidor com PostgreSQL gravou 1.062 capturas em um minuto, com 81 % de um núcleo. O que passa disso espera no agente, que tenta de novo em 15 a 30 segundos; nenhuma captura foi perdida.
+- **Modo agendado** (`idle_mode: true`, `capture_every: 3600`): 500 hosts enviam cerca de 8 capturas por minuto, 1 % da carga acima.
+- **Histórico:** a gravação no SQLite fica mais lenta com o tempo. Os eventos de uma captura levaram 11 ms num banco vazio e 25 ms num banco com 690 mil eventos.
+- **Fora destas medidas:** uso do painel por várias pessoas durante a carga, bancos com meses de histórico e PostgreSQL em outra máquina.
+
+**Host com 10 mil processos.** O agente levou 151 segundos para montar a captura, limitado a meio núcleo pelo `CPUQuota` do serviço, e chegou a 380 MB de memória, dentro do `MemoryMax` de 768 MB. A captura cifrada tem 1,2 MB. No servidor, dez desses hosts enviando a cada 37 segundos usaram de 52 % a 54 % de um núcleo e até 400 MB, e o relatório da captura abriu em 2 segundos. Nesse tipo de host, prefira o modo agendado.
+
+Para medir o seu servidor, prepare um banco de teste e rode, de outra máquina, com o token e a chave pública dele:
+
+```bash
+python3 tools/simulate_agents.py --host servidor.example --port 8080 --token-file token --public-key public_key.pem --agents 100 --cycle 37 --duration 60
+```
 
 ---
 

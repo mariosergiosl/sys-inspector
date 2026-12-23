@@ -233,10 +233,12 @@ For initial disk planning and database selection on the central server (assuming
 | Environment size | Monitored hosts | Recommended database | Server disk (`/var/lib/sys-inspector` or PG) | Additional disk for `--backup` and `--archive-cold` |
 | --- | :---: | --- | --- | --- |
 | **Small / Lab** | Up to 20 hosts | SQLite (`storage.type: sqlite`) | `10 GiB` to `20 GiB` | `10 GiB` (separate volume or external storage) |
-| **Medium** | 20 to 100 hosts | PostgreSQL 16 (`storage.type: postgresql`) | `40 GiB` to `100 GiB` | `50 GiB` to `100 GiB` (or internal WORM/S3 repository) |
+| **Medium** | 20 to 100 hosts | SQLite or PostgreSQL 16 (`storage.type: postgresql`) | `40 GiB` to `100 GiB` | `50 GiB` to `100 GiB` (or internal WORM/S3 repository) |
 | **Large** | 100 to 500+ hosts | Dedicated PostgreSQL 16 (with `pg_dump` and weekly `--archive-cold`) | `150 GiB` to `500 GiB+` | Size according to legal retention window (1 to 5 years in `.tar.gz` cold archives) |
 
 **Recommendation for long forensic retention (`retention.mode: forensic`):** rather than keeping years of encrypted payloads inside the operational database, schedule `sys-inspector --mode server --archive-cold <DIR> --archive-older-than 90` to move older encrypted content into `.tar.gz` (`0600`) files on cold or WORM storage. The database retains only the tombstone with the custody record (`digest`, `previous_digest`, signature, and `archive_sha256`), keeping database queries fast without breaking end-to-end chain verifiability.
+
+**What changes between the two databases.** In speed, both serve 500 hosts on a single server (section 6.4). PostgreSQL is recommended above 100 hosts because reads and writes do not wait for each other, backups use the tools of the database itself, and it can run on another machine.
 
 ### 6.3 Measured consumption in the lab (agent and server)
 
@@ -263,6 +265,32 @@ The agent runs 2 threads; in the 10 s sample its CPU stayed between 0 % and 8 % 
 **Server database** (SQLite, 29,673 captures and 2,955,361 events from 13 agents): 3.18 GB, of which captures 1,695 MB, events 891 MB, event indexes about 350 MB, ingestion queue 46 MB, SCAP 20 MB and heartbeats 20 MB. Size of each encrypted capture: full from 31 to 118 KB per host, escalation from 55 to 174 KB, test scenario from 116 to 270 KB. Each event takes about 420 bytes, counting the indexes.
 
 **Estimates** (computed from the measurements above, not measured over a whole day): at the lab cadence, about 80 MB of captures and 50 MB of events per agent per day. At the default cadence (`capture_every: 3600`, 24 full captures per day), from 0.7 to 2.8 MB of captures per agent per day, from the measured size range; the event volume depends on host activity, not on the cadence. Check the consumption of each environment on the `/retencao` screen after the first 7 days.
+
+### 6.4 Measured capacity of one server
+
+Measured on 2026-12-22 with `tools/simulate_agents.py`, which sends synthetic captures, encrypted and signed, of 45 KB and 130 processes each. The simulator ran on another machine. The server was in a 6-vCPU, 8 GB VM, with the agent and a server in use beside it, and PostgreSQL 16 in the same VM. Each measurement took 60 seconds. The 37-second cycle is that of the agent in continuous mode (`idle_mode: false`), the heaviest one: 1.6 captures per minute per host.
+
+| Hosts | Database | Captures per minute | Delivered and stored | Largest queue | Server CPU (% of one core) | PostgreSQL CPU (% of one core) | Server memory (MB) |
+| :---: | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 100 | SQLite | 156 | all | 12 | 12 | | 60 |
+| 100 | PostgreSQL | 167 | all | 12 | 10 | 4 | 56 |
+| 250 | SQLite | 396 | all | 29 | 40 | | 83 |
+| 250 | PostgreSQL | 417 | all | 31 | 42 | 16 | 124 |
+| 500 | SQLite | 788 | all | 51 | 63 | | 119 |
+| 500 | PostgreSQL | 790 | all | 57 | 53 | 19 | 117 |
+
+- **Limit:** with 500 hosts sending every 12 seconds (2,490 per minute), the server with PostgreSQL stored 1,062 captures in one minute, at 81 % of one core. The excess waits on the agent, which tries again in 15 to 30 seconds; no capture was lost.
+- **Scheduled mode** (`idle_mode: true`, `capture_every: 3600`): 500 hosts send about 8 captures per minute, 1 % of the load above.
+- **History:** writing to SQLite gets slower over time. The events of one capture took 11 ms in an empty database and 25 ms in one with 690 thousand events.
+- **Outside these measurements:** several people using the dashboard during the load, databases with months of history, and PostgreSQL on another machine.
+
+**Host with 10 thousand processes.** The agent took 151 seconds to build the capture, limited to half a core by the `CPUQuota` of the service, and reached 380 MB of memory, within the `MemoryMax` of 768 MB. The encrypted capture has 1.2 MB. On the server, ten of these hosts sending every 37 seconds used 52 % to 54 % of one core and up to 400 MB, and the report of the capture opened in 2 seconds. On this kind of host, prefer the scheduled mode.
+
+To measure your server, prepare a test database and run, from another machine, with its token and public key:
+
+```bash
+python3 tools/simulate_agents.py --host server.example --port 8080 --token-file token --public-key public_key.pem --agents 100 --cycle 37 --duration 60
+```
 
 ---
 
