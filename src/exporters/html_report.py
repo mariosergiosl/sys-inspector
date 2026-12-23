@@ -2011,6 +2011,9 @@ def _impacto_da_acao(finding):
         return ""
     alvo = str(finding.get("target") or "")
     categoria = str(finding.get("category") or "")
+    if categoria == "performance":
+        # A slow disk or a held process is not evidence to preserve.
+        return ""
     if _ALVO_PID_RELATORIO.match(alvo) or categoria in ("memory", "hidden", "process"):
         tipo = "processo"
     elif alvo.startswith("kmod:") or categoria == "rootkit":

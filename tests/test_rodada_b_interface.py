@@ -289,6 +289,13 @@ def test_achado_informativo_nao_ganha_aviso_de_acao():
     assert _impacto_da_acao({"severity": "Info", "target": "pid:5"}) == ""
 
 
+@pytest.mark.parametrize("alvo", ["/dev/dm-3", "pid:5", "python3.6"])
+def test_achado_de_desempenho_nao_ganha_aviso_de_acao(alvo):
+    """FAILS on d9b9800: the slow disk showed the inode warning of a file."""
+    from src.exporters.html_report import _impacto_da_acao
+    assert _impacto_da_acao({"severity": "Medium", "target": alvo, "category": "performance"}) == ""
+
+
 def test_evidencia_estruturada_vira_tabela():
     """UX-014: a list of dictionaries no longer comes out as glued 'key: value'."""
     from src.exporters.html_report import render_findings_panel
