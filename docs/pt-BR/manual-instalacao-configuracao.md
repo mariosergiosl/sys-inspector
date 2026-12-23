@@ -22,7 +22,7 @@
 | 2.2 | 2026-12-15 | Mario Luz | O SLES 15 SP7 instala pelo repositório próprio `15.7` do OBS. |
 | 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS com o teste de cada um, as imagens de contêiner e os arquivos da release; cadastro de agentes com o contêiner do servidor (`SI_TLS_SAN`, `--bundle-out`) na seção 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
-| 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161 e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. |
+| 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161, com roteiros da FreeTSA e da DigiCert, e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. |
 
 ## Documentos relacionados
 
@@ -433,7 +433,11 @@ O mesmo se faz no painel, no menu **Custódia**: uma linha por agente, com os bo
 
 Desligado por padrão (`custody.tsa.enabled: false`) para não criar dependência de rede externa em ambientes isolados. O carimbo prova, por uma autoridade de fora, que a captura já existia naquele instante. Só o resumo SHA-256 sai do servidor, nunca o conteúdo.
 
-Passo a passo:
+Uma TSA é um serviço que assina data e hora, em geral de outra organização. O sys-inspector pede e confere o carimbo, mas não traz uma TSA nem dá suporte ao serviço dela.
+
+Para uso contínuo, a organização deve contratar uma TSA ou manter a própria. Os roteiros com a FreeTSA e a DigiCert, no fim desta seção, servem para testar: são serviços de terceiros, que podem mudar, limitar ou interromper o acesso sem aviso.
+
+Passo a passo para qualquer TSA:
 
 1. Escolha a TSA (interna ou pública) e anote o endereço dela.
 2. Baixe o certificado da CA dessa TSA e confira a impressão digital com a publicada por ela, por outro caminho (`openssl x509 -in tsa-ca.pem -noout -fingerprint -sha256`). É esse certificado que permite conferir se a resposta foi assinada pela TSA; um certificado trocado faria uma assinatura falsa parecer boa.
@@ -455,6 +459,58 @@ custody:
 O servidor solicita o carimbo de forma assíncrona em fila própria, sem seguir redirecionamento, valida estritamente o `nonce` e o `TSTInfo` da resposta, grava o token em modo `0600` e expõe o estado na tela `/custodia`, na aba **Coleta e Custódia**, na certidão de custódia e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`). A conferência offline independente do token e da assinatura da TSA é executada com `openssl ts -verify`.
 
 Com endereço `https`, o pedido usa TLS `1.2+`. O endereço `http`, comum em TSA pública, também é aceito: ele leva só o resumo, e a resposta continua conferida pela assinatura da TSA.
+
+#### Roteiro com a FreeTSA
+
+Serviço público, sem cadastro. Pela política de uso, aceita uso comercial e um pedido por segundo de cada endereço IP, e não garante disponibilidade. Cada captura faz um pedido: 40 hosts que capturam a cada 40 segundos já chegam ao limite.
+
+1. No servidor, baixe o certificado da autoridade e veja a impressão digital:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/freetsa
+   sudo curl -sS -o /etc/sys-inspector/freetsa/cacert.pem https://freetsa.org/files/cacert.pem
+   openssl x509 -in /etc/sys-inspector/freetsa/cacert.pem -noout -fingerprint -sha256
+   ```
+
+2. Compare o resultado com a impressão digital da "FreeTSA Root CA" na [política de uso da FreeTSA](https://freetsa.org/freetsa.html). Em 2026-12-23 ela era `A6:37:9E:7C:EC:C0:5F:AA:3C:BF:07:60:13:D7:45:E3:27:BB:BA:A3:8C:0B:9A:F2:24:69:D4:70:1D:18:AA:BC`. Se for diferente, não use o arquivo.
+3. Faça um pedido de teste, antes de ligar:
+
+   ```bash
+   cd "$(mktemp -d)" && date > teste.txt
+   openssl ts -query -data teste.txt -sha256 -cert -out teste.tsq
+   curl -sS -H "Content-Type: application/timestamp-query" --data-binary @teste.tsq -o teste.tsr https://freetsa.org/tsr
+   openssl ts -verify -data teste.txt -in teste.tsr -CAfile /etc/sys-inspector/freetsa/cacert.pem
+   ```
+
+   O resultado esperado é `Verification: OK`.
+4. No menu **Configurações**, quadro **Carimbo de tempo RFC 3161**, marque a opção, informe `https://freetsa.org/tsr`, escolha `freetsa/cacert.pem` na lista, clique em **Conferir**, digite a senha e clique em **Aplicar**.
+
+#### Roteiro com a DigiCert
+
+Serviço público de uma autoridade certificadora comercial, sem cadastro. A [página do serviço](https://knowledge.digicert.com/general-information/rfc3161-compliant-time-stamp-authority-server) o apresenta para assinatura de arquivos e não informa limite de pedidos: consulte a DigiCert antes de usar com muitos hosts.
+
+1. No servidor, copie o certificado da autoridade, o DigiCert Trusted Root G4. No openSUSE e no SLES ele já vem com o sistema:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/digicert
+   sudo cp -L /etc/ssl/certs/DigiCert_Trusted_Root_G4.pem /etc/sys-inspector/digicert/
+   ```
+
+   Nas outras distribuições, se o arquivo não existir nesse caminho, baixe o `DigiCertTrustedRootG4` pela página do serviço, em formato PEM.
+2. Faça o pedido de teste do roteiro anterior com `http://timestamp.digicert.com` no `curl` e `/etc/sys-inspector/digicert/DigiCert_Trusted_Root_G4.pem` no `-CAfile`.
+3. No menu **Configurações**, informe `http://timestamp.digicert.com` e escolha `digicert/DigiCert_Trusted_Root_G4.pem` na lista. O endereço é `http`: o pedido leva só o resumo, e a assinatura da resposta é conferida com esse certificado.
+
+A DigiCert troca o certificado que assina os carimbos pelo menos a cada 15 meses. Isso não pede mudança aqui, porque o servidor confere pela autoridade.
+
+#### Se a captura ficar sem carimbo
+
+| O que aparece | O que conferir |
+| --- | --- |
+| Assinatura não conferida | Nenhum certificado foi escolhido na tela. |
+| Carimbo inválido | O certificado é de outra TSA, ou é o da própria TSA no lugar do da autoridade. |
+| Erro de conexão ou tempo esgotado | O pedido de teste acima, feito neste servidor, mostra se o firewall ou o serviço está recusando. |
+
+Para processo judicial ou auditoria, confirme antes que a TSA escolhida é aceita ali. O valor da prova depende de quem opera o serviço.
 
 ### 5.3 Chave de assinatura no TPM 2.0 do host (`src/core/chave_tpm.py`)
 

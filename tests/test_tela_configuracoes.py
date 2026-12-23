@@ -552,8 +552,66 @@ def test_conferencia_em_ingles_sem_portugues(cena):
         assert vazamentos(corpo) == [], (secao, op)
 
 
+def test_ajuda_em_texto_corrido_sem_rotulos(cena):
+    """In 2026-12-23 the help had "Why:", "Affects:" and "What changes:" as labels, and no example of a TSA."""
+    cookie = _login(cena, "chefe")
+    for lingua, rotulos in (("pt-BR", ("Por qu\u00ea:", "Afeta:", "O que muda:", "Normas e prova:")),
+                            ("en", ("Why:", "Affects:", "What changes:", "Standards and evidence:"))):
+        _r, corpo = _pedido(cena, "GET", tela.ROTA, cab={"Cookie": cookie + "; si_lang=" + lingua})
+        assert [x for x in rotulos if x in corpo] == [] and "<dl>" not in corpo
+        assert "<code>https://freetsa.org/tsr</code>" in corpo and "http://timestamp.digicert.com" in corpo
+        assert "{pasta}" not in corpo and "`" not in corpo.split("cf-s", 1)[1].split("<script", 1)[0]
+
+
+@pytest.mark.parametrize("tipo", sorted(cp.CAMPOS_DO_DESTINO))
+def test_formulario_de_cada_destino_explica_todos_os_campos(cena, tipo):
+    cookie = _login(cena, "chefe")
+    _r, corpo = _pedido(cena, "GET", tela.ROTA + "?novo=" + tipo, cab={"Cookie": cookie + "; si_lang=en"})
+    assert vazamentos(corpo) == [] and "{pasta}" not in corpo
+    for campo in cp.CAMPOS_DO_DESTINO[tipo]:
+        linha = corpo.split("name='%s'" % campo, 1)[1].split("<div class='cf-o'>", 1)[0]
+        assert "<div class='cf-p'><p>" in linha, campo
+
+
+def test_ligar_sem_endereco_diz_o_que_e_a_tsa_e_da_um_exemplo(cena):
+    _r, corpo = _envia(cena, _login(cena, "chefe"), secao=cp.CARIMBO, op="editar", base=0, acao="conferir",
+                       enabled="1", url="", timeout="5")
+    assert "https://freetsa.org/tsr" in corpo
+
+
+def test_lista_distingue_a_autoridade_do_certificado_do_servico(tmp_path):
+    """Choosing the certificate of the TSA instead of its authority makes every timestamp invalid."""
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    chave = ec.generate_private_key(ec.SECP256R1(), default_backend())
+    for nome, ca in (("raiz", True), ("folha", False)):
+        n = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, nome + " <b>")])
+        cert = (x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(chave.public_key())
+                .serial_number(1).not_valid_before(datetime.datetime(2026, 1, 1))
+                .not_valid_after(datetime.datetime(2040, 1, 1))
+                .add_extension(x509.BasicConstraints(ca=ca, path_length=None), True)
+                .sign(chave, hashes.SHA256(), default_backend()))
+        (tmp_path / (nome + ".pem")).write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (tmp_path / "ruim.pem").write_text("-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n")
+    i18n.definir("en")
+    try:
+        assert tela._dono(str(tmp_path / "raiz.pem")) == " (raiz <b>, authority)"
+        assert tela._dono(str(tmp_path / "folha.pem")) == " (folha <b>, not an authority)"
+        assert tela._dono(str(tmp_path / "ruim.pem")) == "" and tela._dono(str(tmp_path / "export-x")) == ""
+        assert "<b>" not in tela._arquivos("ca_cert", [str(tmp_path / "raiz.pem")], "")
+    finally:
+        i18n.definir("pt-BR")
+
+
 def test_todo_texto_da_tela_tem_traducao():
-    textos = [x for v in tela.EXPLICACOES.values() for x in v if x]
+    textos = [x for d in (tela.INTRODUCOES, tela.EXPLICACOES, tela.SOBRE_O_DESTINO) for v in d.values() for x in v]
+    assert all(isinstance(v, tuple) and v for d in (tela.INTRODUCOES, tela.EXPLICACOES, tela.SOBRE_O_DESTINO)
+               for v in d.values())
     textos += [v for d in (tela.ROTULOS, tela.ROTULOS_DO_DESTINO, tela.TITULOS, tela.TIPOS, tela.RECUSAS, tela.ACOES)
                for v in d.values()]
     textos += [v[1] for v in tela.RESULTADOS.values()] + [x for v in tela.SO_NO_SERVIDOR for x in (v[0], v[2], v[3])]

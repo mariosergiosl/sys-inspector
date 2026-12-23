@@ -165,7 +165,7 @@ Estas telas concentram a governança operacional do servidor. Em **Usuários** g
 
 ![Conta e autenticação v2.0.3](../Capturas/v2.0.3/pt-BR/23_conta.png)
 
-**Configurações (menu Configurações, só administrador).** Carimbo RFC 3161, retenção, destinos de exportação e alertas. Cada opção diz por que existe, o que afeta e o que muda. Para alterar: preencha, clique em **Conferir**, leia o que muda e o efeito, digite a sua senha (e o código do segundo fator, se usar) e clique em **Aplicar**. O serviço não reinicia. O histórico no fim da tela permite voltar a uma alteração anterior ou ao arquivo do servidor. Uma retenção menor só vale 24 horas depois e pode ser cancelada até lá; o conteúdo que a limpeza apagar não volta. O que a tela não altera aparece com o motivo e o caminho no servidor.
+**Configurações (menu Configurações, só administrador).** Carimbo RFC 3161, retenção, destinos de exportação e alertas. Cada quadro explica o que é, o que preencher, onde conseguir cada valor e como confirmar que funcionou, com o link para o manual. Para alterar: preencha, clique em **Conferir**, leia o que muda e o efeito, digite a sua senha (e o código do segundo fator, se usar) e clique em **Aplicar**. O serviço não reinicia. O histórico no fim da tela permite voltar a uma alteração anterior ou ao arquivo do servidor. Uma retenção menor só vale 24 horas depois e pode ser cancelada até lá; o conteúdo que a limpeza apagar não volta. O que a tela não altera aparece com o motivo e o caminho no servidor.
 
 ---
 

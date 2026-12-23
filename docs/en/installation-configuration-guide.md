@@ -22,7 +22,7 @@
 | 2.2 | 2026-12-15 | Mario Luz | SLES 15 SP7 installs from its own `15.7` OBS repository. |
 | 2.3 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets with the test of each, container images and release files updated; agent enrollment with the server container (`SI_TLS_SAN`, `--bundle-out`) in section 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
-| 2.5 | 2026-12-23 | Mario Luz | Section 5.4, Settings screen; RFC 3161 timestamp step by step and correction: the TSA address may also be `http`; refusal of an agent key. |
+| 2.5 | 2026-12-23 | Mario Luz | Section 5.4, Settings screen; RFC 3161 timestamp step by step, with FreeTSA and DigiCert walkthroughs, and correction: the TSA address may also be `http`; refusal of an agent key. |
 
 ## Related Documents
 
@@ -433,7 +433,11 @@ The same is done on the dashboard, in the **Custody** menu: one row per agent, w
 
 Disabled by default (`custody.tsa.enabled: false`) so isolated environments have no external network dependency. The timestamp proves, through an outside authority, that the capture already existed at that moment. Only the SHA-256 digest leaves the server, never the content.
 
-Step by step:
+A TSA is a service that signs the date and time, usually from another organization. Sys-inspector requests and verifies the timestamp, but does not include a TSA nor give support for its service.
+
+For continuous use, the organization should contract a TSA or run its own. The walkthroughs with FreeTSA and DigiCert, at the end of this section, are for testing: they are third-party services, which may change, limit or stop access without notice.
+
+Step by step for any TSA:
 
 1. Choose the TSA (internal or public) and note its address.
 2. Download the CA certificate of that TSA and check its fingerprint against the one it publishes, by another path (`openssl x509 -in tsa-ca.pem -noout -fingerprint -sha256`). This certificate is what allows checking whether the answer was signed by the TSA; a swapped certificate would make a false signature look good.
@@ -455,6 +459,58 @@ custody:
 The server requests timestamps asynchronously through its own queue, without following redirects, strictly validates the `nonce` and `TSTInfo` in the response, writes the token with mode `0600`, and exposes its status on `/custodia`, on the **Collection and Custody** tab, in the custody certificate, and in **CASE/UCO** exports (`DigitalSignatureInfoFacet`). Independent offline verification of the token and TSA signature is performed with `openssl ts -verify`.
 
 With an `https` address, the request uses TLS `1.2+`. An `http` address, common in public TSAs, is accepted too: it carries only the digest, and the answer is still checked by the TSA signature.
+
+#### Walkthrough with FreeTSA
+
+A public service that needs no registration. Its usage policy accepts commercial use and one request per second from each IP address, and does not guarantee availability. Each capture makes one request: 40 hosts that capture every 40 seconds already reach the limit.
+
+1. On the server, download the certificate of the authority and show its fingerprint:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/freetsa
+   sudo curl -sS -o /etc/sys-inspector/freetsa/cacert.pem https://freetsa.org/files/cacert.pem
+   openssl x509 -in /etc/sys-inspector/freetsa/cacert.pem -noout -fingerprint -sha256
+   ```
+
+2. Compare the result with the fingerprint of "FreeTSA Root CA" in the [FreeTSA usage policy](https://freetsa.org/freetsa.html). On 2026-12-23 it was `A6:37:9E:7C:EC:C0:5F:AA:3C:BF:07:60:13:D7:45:E3:27:BB:BA:A3:8C:0B:9A:F2:24:69:D4:70:1D:18:AA:BC`. If it differs, do not use the file.
+3. Make a test request before turning it on:
+
+   ```bash
+   cd "$(mktemp -d)" && date > test.txt
+   openssl ts -query -data test.txt -sha256 -cert -out test.tsq
+   curl -sS -H "Content-Type: application/timestamp-query" --data-binary @test.tsq -o test.tsr https://freetsa.org/tsr
+   openssl ts -verify -data test.txt -in test.tsr -CAfile /etc/sys-inspector/freetsa/cacert.pem
+   ```
+
+   The expected result is `Verification: OK`.
+4. In the **Settings** menu, section **RFC 3161 timestamp**, tick the option, enter `https://freetsa.org/tsr`, choose `freetsa/cacert.pem` in the list, click **Check**, type the password and click **Apply**.
+
+#### Walkthrough with DigiCert
+
+A public service of a commercial certificate authority, with no registration. The [service page](https://knowledge.digicert.com/general-information/rfc3161-compliant-time-stamp-authority-server) presents it for file signing and states no request limit: ask DigiCert before using it with many hosts.
+
+1. On the server, copy the certificate of the authority, DigiCert Trusted Root G4. On openSUSE and SLES it already comes with the system:
+
+   ```bash
+   sudo mkdir -p /etc/sys-inspector/digicert
+   sudo cp -L /etc/ssl/certs/DigiCert_Trusted_Root_G4.pem /etc/sys-inspector/digicert/
+   ```
+
+   On other distributions, if the file is not at that path, download `DigiCertTrustedRootG4` from the service page, in PEM format.
+2. Make the test request of the previous walkthrough with `http://timestamp.digicert.com` in `curl` and `/etc/sys-inspector/digicert/DigiCert_Trusted_Root_G4.pem` in `-CAfile`.
+3. In the **Settings** menu, enter `http://timestamp.digicert.com` and choose `digicert/DigiCert_Trusted_Root_G4.pem` in the list. The address is `http`: the request carries only the digest, and the signature of the answer is verified with that certificate.
+
+DigiCert replaces the certificate that signs the timestamps at least every 15 months. This needs no change here, because the server verifies through the authority.
+
+#### If the capture has no timestamp
+
+| What appears | What to check |
+| --- | --- |
+| Signature not verified | No certificate was chosen on the screen. |
+| Invalid timestamp | The certificate is from another TSA, or it is the one of the TSA itself instead of its authority. |
+| Connection error or time out | The test request above, made on this server, shows whether the firewall or the service is refusing. |
+
+For court or an audit, confirm first that the chosen TSA is accepted there. The value of the proof depends on who runs the service.
 
 ### 5.3 Signing key in the TPM 2.0 of the host (`src/core/chave_tpm.py`)
 

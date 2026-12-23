@@ -3,8 +3,8 @@
 # ==============================================================================
 # FILE: src/controllers/tela_configuracoes.py
 # DESCRIPTION: [F-513] Settings screen, for administrators: the settings that may change without
-#              entering the server, each one with its reason, what it affects and what is gained or
-#              lost; the ones that may not, with the reason and where the manual explains them; the
+#              entering the server, each one explained in plain text (what it is, what to fill in, where
+#              to get it, what is gained or lost); the ones that may not, with the reason and where the manual explains them; the
 #              history, and the copy of the configuration without credentials.
 #
 #              Every change takes two steps: the check, which stores nothing and shows the effect,
@@ -15,8 +15,13 @@
 
 import html
 import os
+import re
 import time
 import urllib.parse as urlparse
+
+from cryptography import x509
+from cryptography.hazmat.backends import default_backend
+from cryptography.x509.oid import NameOID
 
 from src.core import config_painel as cp
 from src.core.autenticacao import ORIGEM_LOCAL
@@ -37,8 +42,8 @@ CSS = """
 .cf-s h3{font-weight:400;margin:10px 0 4px}.cf-f{color:#a0a0a0;font-size:12px}
 .cf-o{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:4px 24px;border-top:1px solid #2a2a2a;
 padding:10px 0}.cf-o>div{min-width:0}
-.cf-o label{display:block;color:#ddd}.cf-o dl{margin:0;font-size:12px;color:#bbb}
-.cf-o dt{color:#4ec9b0;float:left;clear:left;margin-right:6px}.cf-o dd{margin:0 0 3px}
+.cf-o label{display:block;color:#ddd}.cf-p{font-size:13px;line-height:1.5;color:#c4c4c4;max-width:900px}
+.cf-p p{margin:0 0 7px}.cf-p code{overflow-wrap:anywhere}
 .cf-s input[type=text],.cf-s input[type=number],.cf-s input[type=password],.cf-s select{background:#1a1a1a;
 color:#ddd;border:1px solid #444;border-radius:4px;padding:5px;margin-top:4px;max-width:100%;box-sizing:border-box}
 .cf-s input[type=text],.cf-s select{width:280px}.cf-s input[type=number]{width:120px}
@@ -50,99 +55,215 @@ cursor:pointer;font-size:12px}.cf-b.risco{color:#ffd166;border-color:#ffd166}.cf
 @media (max-width:760px){.cf-o{grid-template-columns:1fr}}
 """
 
-# Explanation of each option: reason, what it affects, what changes, standards.
+# Help of the screen: plain paragraphs. {pasta} is the folder of the server certificate and
+# `text` becomes <code>. First what opens each section, then each option, then each destination type.
+INTRODUCOES = {
+    "timestamp": (
+        "Uma TSA (autoridade de carimbo do tempo) e um servico, em geral de outra organizacao, que assina a data "
+        "e a hora. O servidor manda a ela o resumo SHA-256 do registro de custodia de cada captura nova e guarda "
+        "a resposta assinada. Isso prova que a captura ja existia naquele instante, sem depender do relogio dos "
+        "hosts nem do servidor. O conteudo da captura nao sai daqui. O protocolo e o da RFC 3161.",
+        "O Sys-Inspector pede e confere o carimbo, mas nao traz uma TSA nem da suporte ao servico dela, que e de "
+        "terceiros. Para uso continuo, a sua organizacao deve contratar uma TSA ou manter a propria. So para "
+        "testar, ha servicos publicos que nao pedem cadastro, como a FreeTSA (`https://freetsa.org/tsr`) e a "
+        "DigiCert (`http://timestamp.digicert.com`). Para evidencia que vai a um processo, confirme antes que a "
+        "TSA escolhida e aceita ali, porque o valor da prova depende de quem opera o servico.",
+        "Para ligar sao necessarias tres coisas: o endereco da TSA, o certificado da autoridade dela copiado para"
+        " este servidor e a saida de rede deste servidor ate ela. Vale para todos os hosts, e so para as capturas"
+        " novas. Para confirmar que funcionou, espere a proxima captura e abra o menu Custodia, o nome do host e "
+        "a coluna do carimbo.",),
+    "retention": (
+        "Aqui se decide por quanto tempo o conteudo das capturas fica no banco deste servidor. Quando uma captura"
+        " sai, o conteudo e apagado e nao volta, nem desfazendo a alteracao. Ficam o resumo, a assinatura e o "
+        "carimbo, e por isso a cadeia de custodia continua conferivel.",
+        "Os limites so apagam nos tipos com a limpeza automatica ligada, o que se faz na tela Retencao. De "
+        "fabrica ela esta ligada so para o sinal de vida dos agentes: mudar os numeros dos outros tipos sem ligar"
+        " a limpeza nao apaga nada.",),
+    "exports": (
+        "O servidor pode mandar os achados novos a outros sistemas, como um SIEM, um coletor de registros ou uma "
+        "caixa de e-mail. Cada destino recebe a partir da severidade escolhida para ele e tem o proprio lugar na "
+        "fila: se um parar, os outros continuam, e ele recebe o atraso quando voltar.",
+        "Se o destino usa token ou senha, grave esse segredo num arquivo deste servidor antes de criar o destino;"
+        " o formulario de cada tipo diz o que o arquivo deve ter. Depois escolha o tipo em Novo destino, preencha"
+        " e confira. O estado de cada entrega, com o motivo quando o destino recusa, aparece na tela Exportacao.",),
+    "alerts": (
+        "O alerta e uma mensagem curta para uma pessoa, pelo Telegram ou por um webhook, quando uma captura traz "
+        "um achado novo. Ela leva o host, o titulo, a severidade e o link da captura, nunca o conteudo. Para "
+        "mandar os achados a um SIEM, use os destinos de exportacao.",
+        "Para onde a mensagem vai e definido no arquivo do servidor, porque o token do Telegram e o endereco do "
+        "webhook sao a propria credencial: `notify.telegram_token_file` e `notify.telegram_chat_file` para o "
+        "Telegram, `notify.webhook_url` para o webhook. Com isso pronto, esta tela liga, desliga e ajusta os "
+        "avisos.",),
+    "server": (
+        "Estas opcoes ficam so no arquivo do servidor, porque um erro nelas derruba o painel ou abre o acesso a "
+        "evidencia. Para mudar uma delas, entre no servidor como root, faca uma copia do "
+        "`/etc/sys-inspector/config-server.yaml`, edite o arquivo e reinicie com `systemctl restart "
+        "sys-inspector-server`. No conteiner, edite o arquivo montado e reinicie o conteiner.",),
+}
 EXPLICACOES = {
     "timestamp.enabled": (
-        "Prova, por uma autoridade de fora, que a captura ja existia naquele instante.",
-        "Um pedido de rede por captura nova, em fila propria: a gravacao da captura nunca espera. So o resumo "
-        "SHA-256 sai do servidor, nunca o conteudo.",
-        "Ligado, vale para as capturas novas; as antigas continuam sem carimbo. Desligado, a hora das capturas "
-        "novas depende so do relogio dos hosts e do servidor. Os carimbos ja guardados ficam.",
-        "Usa o protocolo da RFC 3161. Ajuda a responder quando a evidencia foi coletada (RFC 3227, secao 4.1)."),
+        "Marcada, cada captura nova faz um pedido a TSA. O pedido corre numa fila propria: se a TSA demorar ou "
+        "cair, a captura e gravada do mesmo jeito, e o erro fica registrado. Desmarcar interrompe os pedidos "
+        "novos; os carimbos ja guardados continuam valendo.",),
     "timestamp.url": (
-        "E o servico que assina a hora. Qualquer TSA que siga a RFC 3161 serve, inclusive uma interna.",
-        "O servidor passa a se conectar a este endereco a cada captura nova.",
-        "Com https o pedido vai cifrado. Com http ele segue aberto na rede, mas leva so o resumo, e a resposta "
-        "continua conferida pela assinatura da TSA.",
-        "O valor da prova depende de quem opera a TSA: confira se ela e aceita no seu processo."),
+        "Copie o endereco completo da documentacao da TSA, por exemplo `https://freetsa.org/tsr`. Com `https` o "
+        "pedido vai cifrado. Com `http` ele vai aberto, mas leva so o resumo, e a assinatura da resposta e "
+        "conferida do mesmo jeito.",
+        "Se houver firewall, libere a saida deste servidor para esse endereco. Como e um pedido por captura, "
+        "confira antes o limite de uso do servico. A FreeTSA aceita um pedido por segundo de cada endereco IP.",),
     "timestamp.ca_cert": (
-        "E com este certificado que o servidor confere se a resposta foi assinada pela TSA.",
-        "Nada na rede. A lista mostra os certificados da pasta do servidor; confira a impressao digital com a "
-        "publicada pela TSA antes de copiar o arquivo para la.",
-        "Sem ele, o carimbo e guardado, mas aparece como assinatura nao conferida. Com o certificado de outra TSA, "
-        "os carimbos novos aparecem como invalidos.",
-        "Sem conferir a assinatura, o carimbo ajuda menos como prova."),
+        "Com este certificado o servidor confere se a resposta foi assinada mesmo por essa TSA. Escolha o da "
+        "autoridade (CA) da TSA, marcado na lista como autoridade, e nao o da propria TSA. Sem nenhum, o carimbo "
+        "e guardado, mas aparece como assinatura nao conferida; com o de outra TSA, aparece como invalido.",
+        "Se ele nao esta na lista, copie o arquivo para `{pasta}` neste servidor e abra esta tela de novo. O da "
+        "FreeTSA esta em `https://freetsa.org/files/cacert.pem`. O da DigiCert e o DigiCert Trusted Root G4, que "
+        "no openSUSE e no SLES ja existe em `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Antes de usar um "
+        "arquivo baixado, compare a impressao digital dele com a publicada pela TSA: `openssl x509 -in cacert.pem"
+        " -noout -fingerprint -sha256`.",),
     "timestamp.timeout": (
-        "Limita a espera por uma TSA lenta.",
-        "So a fila do carimbo.",
-        "Um tempo curto demais deixa capturas sem carimbo, com o erro registrado; um longo atrasa a fila.",
-        ""),
+        "Quanto o servidor espera por cada resposta, de 1 a 60 segundos. Comece com 5 e aumente so se houver "
+        "capturas sem carimbo por tempo esgotado. Um valor alto com uma TSA fora do ar atrasa a fila dos "
+        "carimbos, nunca a gravacao das capturas.",),
     "retention.mode": (
-        "Decide se alguma captura pode sair sozinha do servidor.",
-        "O espaco em disco: no modo forense ele cresce sem limite.",
-        "Forense: nada e apagado, nem pela limpeza manual. Seguranca: valem os limites abaixo, nos tipos com a "
-        "limpeza automatica ligada.",
-        "O modo forense ajuda na preservacao da evidencia (ISO/IEC 27037). O modo seguranca ajuda a nao guardar "
-        "dados pessoais alem do necessario (LGPD, arts. 15 e 16)."),
+        "O modo Seguranca apaga pelos limites abaixo. E o indicado para o monitoramento do dia a dia: controla o "
+        "disco e ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).",
+        "O modo Forense nao apaga nada, nem pela limpeza manual. Use quando as capturas sao evidencia e tem de "
+        "ser preservadas (ISO/IEC 27037). O banco cresce sem limite, entao acompanhe o espaco em disco.",),
     "retention.limits": (
-        "Equilibra o historico disponivel e o disco do servidor. 0 desliga o limite.",
-        "O disco e o tempo de historico que as telas alcancam.",
-        "O conteudo que sai nao volta, nem desfazendo a alteracao: ficam o resumo, a assinatura e o carimbo, que "
-        "mantem a cadeia de custodia conferivel. Por isso um limite menor so comeca a valer 24 horas depois.",
-        "Um prazo menor que o exigido na sua organizacao ou por ordem judicial faz perder evidencia; confira antes "
-        "de reduzir (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 e 16)."),
+        "Basta passar de um dos limites para sair, e saem primeiro as capturas mais antigas. O valor 0 desliga "
+        "aquele limite. Completa e a captura normal; Escalada e a que o agente faz ao achar algo grave; Cenario "
+        "de teste e a feita durante o `chaos_maker.sh`; Ociosa e o sinal de vida do agente.",
+        "Antes de reduzir, confira o prazo exigido pela sua organizacao ou por ordem judicial, porque um prazo "
+        "menor perde evidencia. Por isso uma reducao so comeca a valer 24 horas depois de aplicada e pode ser "
+        "cancelada ate la. Um aumento vale na hora.",),
     "exports.repeat_window": (
-        "Evita mandar de novo, a cada captura, o mesmo achado do mesmo host.",
-        "O volume que chega a cada destino.",
-        "Menor: mais repeticoes no SIEM. Maior: um achado que continua aberto demora mais a ser lembrado.",
-        ""),
+        "Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host e enviado uma vez "
+        "e so volta a ser enviado depois deste intervalo. 86400 e um dia e 3600 e uma hora. Vale para todos os "
+        "destinos: um intervalo curto enche o SIEM de repeticoes, e um longo demora a lembrar o que ficou sem "
+        "tratamento.",),
     "exports.max_age_hours": (
-        "Limita quanto tempo um achado espera por um destino fora do ar.",
-        "O tamanho da fila no banco.",
-        "O que passa deste tempo sem entrega e descartado para aquele destino e contado; a captura continua aqui.",
-        ""),
+        "Se um destino ficar fora do ar por mais tempo que isto, os achados mais velhos deixam de ser enviados a "
+        "ele e entram na contagem de descartados. Eles continuam neste servidor. O padrao, 72, sao tres dias.",),
     "alerts.enabled": (
-        "Avisa sem que alguem precise abrir o painel.",
-        "Uma mensagem por captura com achado novo, em fila propria.",
-        "O aviso leva o host, o titulo e a severidade a um servico de fora; nunca o conteudo da captura.",
-        "Ajuda no tempo de resposta a incidentes; nao substitui o registro no servidor."),
+        "Marcada, cada captura com achado novo, a partir da severidade abaixo, gera uma mensagem. O nome do host "
+        "e o titulo do achado passam pelo servico que entrega a mensagem, que e de outra organizacao: confira se "
+        "isso e permitido na sua.",),
     "alerts.min_severity": (
-        "Separa o que interrompe alguem do que pode esperar.",
-        "A quantidade de mensagens.",
-        "Mais baixa: mais avisos, e o risco de ninguem mais ler. Mais alta: um achado medio so aparece no painel.",
-        ""),
+        "Escolha Alta ou Critica para avisar so do que precisa de acao logo. Com Media ou menos chegam muitas "
+        "mensagens, e as importantes se perdem entre elas. O que fica abaixo continua no painel.",),
     "alerts.repeat_window": (
-        "O mesmo achado nao gera um aviso por captura.",
-        "A quantidade de mensagens.",
-        "Maior: menos repeticao, e um achado sem tratamento demora mais a ser lembrado.",
-        ""),
+        "O mesmo achado do mesmo host so gera outra mensagem depois deste intervalo. 3600 e uma hora e 86400 e um"
+        " dia. Aumente se o mesmo aviso chega repetido enquanto alguem ja trata o problema.",),
     "alerts.max_per_round": (
-        "Uma captura com muitos achados vira uma mensagem curta.",
-        "O tamanho da mensagem.",
-        "Os que ficam de fora sao contados na propria mensagem; todos estao no relatorio.",
-        ""),
+        "Quantos achados a mensagem descreve quando uma captura traz varios. Os outros entram como um numero no "
+        "fim da mensagem, e todos estao no relatorio da captura.",),
     "alerts.quiet": (
-        "Entrega sem som, para quem recebe fora do expediente.",
-        "So o Telegram.",
-        "A mensagem chega igual, sem tocar o aparelho.",
-        ""),
-    "destination.address": (
-        "E para onde os achados vao.",
-        "O servidor passa a se conectar a este endereco com os achados a partir da severidade escolhida.",
-        "Os achados levam nomes de hosts, processos e arquivos: quem opera o destino passa a ve-los. Pela tela so "
-        "entra https, e nunca esta propria maquina.",
-        "Confira se o destino pode receber esses dados (LGPD, quando houver dado pessoal)."),
-    "destination.secret_file": (
-        "O segredo nunca e digitado nem mostrado aqui: a tela so aponta para um arquivo que ja esta no servidor.",
-        "O arquivo e lido a cada envio; trocar o conteudo nao pede reinicio.",
-        "So aparecem arquivos com nome export-... na pasta do servidor. Um arquivo ja usado com um endereco nao e "
-        "enviado a outro.",
-        ""),
+        "So para o Telegram: a mensagem chega sem tocar o aparelho. Serve para um grupo acompanhado em horario de"
+        " trabalho. Nao marque se alguem precisa ser acordado por um achado critico.",),
+    "destination.name": (
+        "Um nome curto para reconhecer o destino, como `splunk-soc`: de 1 a 64 letras, numeros, ponto, hifen ou "
+        "sublinhado. Ele nao muda depois, porque marca o lugar do destino na fila.",),
     "destination.min_severity": (
-        "Cada destino recebe so o que interessa a ele.",
-        "O volume enviado.",
-        "O que fica abaixo nao e enviado, mas continua no servidor.",
-        ""),
+        "O destino recebe os achados desta severidade para cima. Alta e um bom comeco; escolha Media ou Baixa se "
+        "o SIEM vai correlacionar com outras fontes e suporta o volume.",),
+    "destination.address": (
+        "So `https` e aceito, e nunca esta propria maquina. Se houver firewall, libere a saida deste servidor "
+        "para esse endereco e porta.",
+        "Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o "
+        "destino passa a ve-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado "
+        "pessoal.",),
+    "destination.host": (
+        "O nome ou o endereco IP do servidor que recebe, sem `https://`. Nunca esta propria maquina. Se houver "
+        "firewall, libere a saida deste servidor para ele.",
+        "Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o "
+        "destino passa a ve-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado "
+        "pessoal.",),
+    "destination.secret_file": (
+        "O valor nao e digitado aqui. Crie o arquivo neste servidor com nome comecado por `export-`, por exemplo "
+        "`install -m 600 /dev/null {pasta}/export-soc`, cole o valor nele com um editor e abra esta tela de novo:"
+        " ele aparece na lista. O dono tem de ser o usuario que roda o servidor.",
+        "O arquivo e lido a cada envio, entao trocar o valor nao pede reinicio. Um arquivo ja usado com um "
+        "endereco nao e enviado a outro: para um destino novo, crie outro arquivo.",),
+    "destination.ca_file": (
+        "Escolha so se o certificado do destino foi emitido por uma autoridade interna da sua organizacao. Nesse "
+        "caso, copie o certificado dessa autoridade para `{pasta}`. Com nenhum, valem as autoridades publicas ja "
+        "instaladas no sistema. Com o certificado errado, nada e entregue, e o erro aparece na tela Exportacao.",),
+    "destination.port": (
+        "Vazia, usa 587 com `starttls` e 465 com `tls`.",),
+    "destination.port_syslog": (
+        "A porta em que o SIEM escuta. Vazia, usa 514. Com `tls`, muitos usam a 6514.",),
+    "destination.security": (
+        "`starttls` comeca a conexao e passa a cifrar em seguida; `tls` cifra desde o inicio. Use o que o "
+        "servidor de e-mail pedir. Envio sem cifra nao e aceito.",),
+    "destination.username": (
+        "A conta que envia, se o servidor de e-mail pedir login. Com ela, o arquivo do segredo passa a ser "
+        "obrigatorio. Deixe vazio se o servidor aceita o envio sem login.",),
+    "destination.from": (
+        "O endereco que aparece como remetente, por exemplo `sys-inspector@example.org`. O servidor de e-mail "
+        "precisa aceitar esse remetente.",),
+    "destination.to": (
+        "Um ou mais enderecos, separados por virgula.",),
+    "destination.index_splunk": (
+        "O indice que recebe os eventos, que precisa existir e estar liberado para o token. Vazio, vale o indice "
+        "padrao do token.",),
+    "destination.index_elastic": (
+        "O indice ou fluxo de dados que recebe os eventos. Vazio, usa `logs-sys_inspector-default`.",),
+    "destination.sourcetype": (
+        "O nome com que o Splunk classifica os eventos. Vazio, usa `sys_inspector:ocsf`. Mude so se ja existe uma"
+        " regra sua para outro nome.",),
+    "destination.secret_header": (
+        "O cabecalho HTTP em que o conteudo do arquivo do segredo e enviado. Vazio, usa `Authorization`. Mude so "
+        "se o coletor pedir outro, como `X-API-Key`.",),
+    "destination.protocol": (
+        "Prefira `tls`, que cifra e confere o destino. `tcp` e `udp` seguem abertos na rede, e com `udp` nao ha "
+        "como saber se o achado chegou.",),
+    "destination.format": (
+        "`leef` e o formato do IBM QRadar. `cef` e lido por ArcSight e por varios outros SIEMs.",),
+    "destination.facility": (
+        "A categoria do syslog, usada pelo SIEM para separar as origens. Vazia, usa `local4`.",),
+    "destination.title": (
+        "O nome com que a colecao aparece para quem a le. Vazio, usa `Sys-Inspector findings`.",),
+    "destination.keep_days": (
+        "Por quantos dias um achado fica na colecao depois de visto pela ultima vez. Vazio, usa 90. As capturas "
+        "nao sao afetadas.",),
+}
+SOBRE_O_DESTINO = {
+    "webhook": (
+        "Manda um JSON assinado a um programa seu ou a uma ferramenta de automacao, um envio por captura. Quem "
+        "recebe confere a assinatura com o mesmo segredo; o formato e um exemplo pronto estao no manual de API e "
+        "integracoes, secao 2.2.",
+        "O arquivo do segredo guarda uma frase secreta criada por voce e igual a configurada em quem recebe. Ela "
+        "assina cada envio e nunca e enviada.",),
+    "splunk": (
+        "Manda os achados ao HTTP Event Collector (HEC) do Splunk. No Splunk, crie um token em Settings, Data "
+        "inputs, HTTP Event Collector. O endereco e o do servidor com a porta do HEC, como "
+        "`https://splunk.example.org:8088`; o resto do caminho e acrescentado sozinho.",
+        "O arquivo do segredo guarda so o token do HEC.",),
+    "elastic": (
+        "Grava os achados num indice do Elasticsearch. O endereco e o do servidor com a porta, como "
+        "`https://elastic.example.org:9200`; o resto do caminho e acrescentado sozinho.",
+        "O arquivo do segredo guarda a chave de API no formato `encoded`, mostrado quando ela e criada. A chave "
+        "precisa de `monitor` no cluster e de `auto_configure`, `create_doc` e `view_index_metadata` no indice.",),
+    "otlp": (
+        "Manda os achados como registros a um OpenTelemetry Collector, que os repassa a outros sistemas. O "
+        "endereco e o do receptor OTLP por HTTP, como `https://otel.example.org:4318`; o resto do caminho e "
+        "acrescentado sozinho.",
+        "O arquivo do segredo so e necessario se o coletor pedir autenticacao, e guarda o valor inteiro do "
+        "cabecalho, por exemplo `Bearer` seguido do token.",),
+    "gelf": (
+        "Manda os achados ao Graylog. No Graylog, crie uma entrada GELF HTTP com TLS e use o endereco dela, como "
+        "`https://graylog.example.org:12201`; o resto do caminho e acrescentado sozinho. Nao usa segredo.",),
+    "email": (
+        "Manda um resumo por captura, com o link para o relatorio. Peca a quem cuida do e-mail o servidor de "
+        "envio, a protecao usada e uma conta para isso.",
+        "O arquivo do segredo guarda a senha dessa conta. Alguns servicos pedem uma senha de aplicativo no lugar "
+        "da senha comum.",),
+    "syslog": (
+        "Manda os achados a um SIEM que recebe syslog, como o IBM QRadar. No SIEM, cadastre este servidor como "
+        "origem e veja em que porta e protocolo ele escuta. Nao usa segredo.",),
+    "taxii": (
+        "Aqui nada e enviado: outro programa vem buscar os achados, em STIX 2.1, no endereco `/taxii2/` deste "
+        "servidor. Ele entra com um token de API, criado no menu Conta. So uma colecao por servidor.",),
 }
 ROTULOS = {
     "timestamp.enabled": "Pedir o carimbo de cada captura nova", "timestamp.url": "Endereco da TSA",
@@ -200,7 +321,11 @@ _MANUAIS = {
     "instalacao": (("pt-BR/manual-instalacao-configuracao.md", "Manual de instalacao e configuracao"),
                    ("en/installation-configuration-guide.md", "Manual de instalacao e configuracao")),
     "referencia": (("pt-BR/referencia-configuracao-e-cli.md", "Referencia de configuracao e CLI"),
-                   ("en/configuration-and-cli-reference.md", "Referencia de configuracao e CLI"))}
+                   ("en/configuration-and-cli-reference.md", "Referencia de configuracao e CLI")),
+    "api": (("pt-BR/api-e-integracoes.md", "API e integracoes"),
+            ("en/api-and-integrations.md", "API e integracoes"))}
+MANUAL_DA_SECAO = {cp.CARIMBO: ("instalacao", "5.2"), cp.RETENCAO: ("referencia", "4.3"), cp.SAIDAS: ("api", "2.1"),
+                   cp.ALERTAS: ("instalacao", "5.4")}
 _ANCORAS = {
     ("instalacao", "4.1"): ("41-certificado-tls-do-servidor", "41-server-tls-certificate"),
     ("instalacao", "4.2"): ("42-login-obrigatorio-rbac-totp-e-oidc", "42-mandatory-login-rbac-totp-and-oidc"),
@@ -215,7 +340,16 @@ _ANCORAS = {
     ("referencia", "4.2"): ("42-bloco-server-tls-controle-de-agentes-rotacao-de-token-e-mtls",
                             "42-section-server-tls-agent-allowlist-token-rotation-and-mtls"),
     ("referencia", "4.3"): ("43-blocos-custodytsa-retention-vulnerabilitypriority-e-siem",
-                            "43-sections-custodytsa-retention-vulnerabilitypriority-and-siem")}
+                            "43-sections-custodytsa-retention-vulnerabilitypriority-and-siem"),
+    ("instalacao", "5.4"): ("54-tela-configuracoes", "54-settings-screen"),
+    ("api", "2.1"): ("21-saidas-com-fila-no-banco-exports", "21-outputs-with-a-queue-in-the-database-exports")}
+# Example shown in the empty field, and help of the fields whose text depends on the destination type.
+EXEMPLOS = {"splunk": "https://splunk.example.org:8088", "elastic": "https://elastic.example.org:9200",
+            "otlp": "https://otel.example.org:4318", "gelf": "https://graylog.example.org:12201",
+            "webhook": "https://soar.example.org/hooks/sys-inspector", "email": "smtp.example.org",
+            "syslog": "siem.example.org"}
+AJUDA_POR_TIPO = {("index", "splunk"): "destination.index_splunk", ("index", "elastic"): "destination.index_elastic",
+                  ("port", "syslog"): "destination.port_syslog", ("url", ""): "destination.address"}
 RESULTADOS = {"aplicada": ("ok", "Alteracao aplicada, sem reiniciar o servidor."),
               "agendada": ("aviso", "Alteracao guardada. Ela so comeca a valer no horario mostrado na secao."),
               "cancelada": ("ok", "Alteracao cancelada antes de valer."),
@@ -243,14 +377,28 @@ def _valor(v):
     return ", ".join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v)
 
 
-def _ajuda(chave):
-    partes = zip(("Por que:", "Afeta:", "O que muda:", "Normas e prova:"), EXPLICACOES[chave])
-    return "<dl>%s</dl>" % "".join("<dt>%s</dt><dd>%s</dd>" % (_esc(t(r)), _esc(t(x))) for r, x in partes if x)
+def _paragrafos(painel, textos):
+    """Help text: one <p> each, with the folder of the server filled in and `text` as code."""
+    pasta = cp.pasta_dos_arquivos(painel.arquivo)
+    return "<div class='cf-p'>%s</div>" % "".join("<p>%s</p>" % re.sub(
+        r"`([^`]+)`", r"<code>\1</code>", _esc(t(x).replace("{pasta}", pasta))) for x in textos)
 
 
-def _opcao(chave, controle, rotulo=None):
-    return "<div class='cf-o'><div><label>%s<br>%s</label></div><div>%s</div></div>" % (
-        _esc(t(rotulo or ROTULOS[chave])), controle, _ajuda(chave))
+def _opcao(painel, chave, controle, rotulo=None):
+    return "<div class='cf-o'><div><label>%s<br>%s</label></div>%s</div>" % (
+        _esc(t(rotulo or ROTULOS[chave])), controle, _paragrafos(painel, EXPLICACOES[chave]))
+
+
+def _manual(manual, secao):
+    ingles = atual() == "en"
+    return "<a href='%s%s#%s' target='_blank' rel='noopener noreferrer'>%s, %s</a>" % (
+        SITE, _MANUAIS[manual][ingles][0], _ANCORAS[(manual, secao)][ingles],
+        _esc(t(_MANUAIS[manual][ingles][1])), secao)
+
+
+def _texto(nome, valor, exemplo=""):
+    return "<input type='text' name='%s' value='%s' maxlength='500'%s>" % (
+        _esc(nome), _esc(valor), " placeholder='%s'" % _esc(exemplo) if exemplo else "")
 
 
 def _numero(nome, valor, minimo, maximo):
@@ -273,7 +421,26 @@ def _arquivos(nome, lista, atual_):
     """Files by name; one in use that is not in the list stays as an option."""
     lista = list(lista) + ([atual_] if atual_ and atual_ not in lista else [])
     pastas = os.path.commonpath([os.path.dirname(c) for c in lista]) if lista else ""
-    return _lista(nome, [("", t("nenhum"))] + [(c, os.path.relpath(c, pastas)) for c in lista], atual_)
+    return _lista(nome, [("", t("nenhum"))] + [(c, os.path.relpath(c, pastas) + _dono(c)) for c in lista], atual_)
+
+
+def _dono(caminho):
+    """" (name, authority)" of a certificate, so that the CA is told from the server; "" for other files."""
+    if not caminho.lower().endswith((".pem", ".crt", ".cer")):
+        return ""
+    try:
+        with open(caminho, "rb") as f:
+            cert = x509.load_pem_x509_certificate(f.read(1024 * 1024), default_backend())
+        nomes = (cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+                 or cert.subject.get_attributes_for_oid(NameOID.ORGANIZATION_NAME))
+        nome = str(nomes[0].value)[:60] if nomes else ""
+    except (OSError, ValueError):
+        return ""
+    try:
+        ca = cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+    except (x509.ExtensionNotFound, ValueError):
+        ca = cert.subject == cert.issuer
+    return " (%s)" % ", ".join(x for x in (nome, t("autoridade") if ca else t("nao e autoridade")) if x)
 
 
 def _severidades(atual_):
@@ -299,14 +466,14 @@ def _botao(secao, op, base, rotulo, extra=(), risco=False):
 # SECTIONS
 # ------------------------------------------------------------------------------
 def _carimbo(painel, v, base):
-    corpo = (_opcao("timestamp.enabled", _marca("enabled", v["enabled"]))
-             + _opcao("timestamp.url", "<input type='text' name='url' value='%s' maxlength='500'>" % _esc(v["url"]))
-             + _opcao("timestamp.ca_cert", _arquivos("ca_cert", cp.certificados(painel.arquivo), v["ca_cert"]))
-             + _opcao("timestamp.timeout", _numero("timeout", v["timeout"], 1, 60)))
+    corpo = (_opcao(painel, "timestamp.enabled", _marca("enabled", v["enabled"]))
+             + _opcao(painel, "timestamp.url", _texto("url", v["url"], "https://freetsa.org/tsr"))
+             + _opcao(painel, "timestamp.ca_cert", _arquivos("ca_cert", cp.certificados(painel.arquivo), v["ca_cert"]))
+             + _opcao(painel, "timestamp.timeout", _numero("timeout", v["timeout"], 1, 60)))
     return _formulario(cp.CARIMBO, "editar", corpo, base)
 
 
-def _retencao(_painel, v, base):
+def _retencao(painel, v, base):
     modos = _lista("mode", (("security", t("Seguranca (apaga pelos limites)")),
                             ("forensic", t("Forense (nao apaga nada)"))), v["mode"])
     cabeca = "".join("<th>%s</th>" % _esc(t(c)) for c in (
@@ -316,10 +483,10 @@ def _retencao(_painel, v, base):
         linhas += "<tr><td>%s</td>%s</tr>" % (_esc(t(TIPOS[tipo])), "".join(
             "<td>%s</td>" % (_numero("%s.%s" % (tipo, c), v["by_type"][tipo][c], 0, 100000000)
                              if c in v["by_type"][tipo] else "-") for c in cp.LIMITES_POR_TIPO))
-    corpo = (_opcao("retention.mode", modos)
+    corpo = (_opcao(painel, "retention.mode", modos)
              + "<div class='cf-o' style='grid-template-columns:1fr'><div><b>%s</b><table class='cf-t'><tr>%s</tr>%s"
-               "</table></div><div>%s</div></div>" % (_esc(t(ROTULOS["retention.limits"])), cabeca, linhas,
-                                                      _ajuda("retention.limits"))
+               "</table></div>%s</div>" % (_esc(t(ROTULOS["retention.limits"])), cabeca, linhas,
+                                           _paragrafos(painel, EXPLICACOES["retention.limits"]))
              + "<p class='cf-f'>%s <a href='/retencao'>%s</a></p>" % (
                  _esc(t("A limpeza automatica de cada tipo se liga e desliga na tela")), _esc(t("Retencao"))))
     return _formulario(cp.RETENCAO, "editar", corpo, base)
@@ -330,15 +497,15 @@ def _alertas(painel, v, base):
     tem = any(do_arquivo.get(k) for k in ("telegram_token_file", "telegram_token", "webhook_url"))
     corpo = ("" if tem else "<p class='cf-aviso'>%s</p>" % _esc(t(
         "Nenhum Telegram nem webhook esta configurado no arquivo do servidor: ligar aqui ainda nao entrega nada."))) + (
-        _opcao("alerts.enabled", _marca("enabled", v["enabled"]))
-        + _opcao("alerts.min_severity", _severidades(v["min_severity"]))
-        + _opcao("alerts.repeat_window", _numero("repeat_window", v["repeat_window"], 60, 2592000))
-        + _opcao("alerts.max_per_round", _numero("max_per_round", v["max_per_round"], 1, 100))
-        + _opcao("alerts.quiet", _marca("quiet", v["quiet"])))
+        _opcao(painel, "alerts.enabled", _marca("enabled", v["enabled"]))
+        + _opcao(painel, "alerts.min_severity", _severidades(v["min_severity"]))
+        + _opcao(painel, "alerts.repeat_window", _numero("repeat_window", v["repeat_window"], 60, 2592000))
+        + _opcao(painel, "alerts.max_per_round", _numero("max_per_round", v["max_per_round"], 1, 100))
+        + _opcao(painel, "alerts.quiet", _marca("quiet", v["quiet"])))
     return _formulario(cp.ALERTAS, "editar", corpo, base)
 
 
-def _saidas(_painel, v, base):
+def _saidas(painel, v, base):
     linhas = ""
     for d in v["destinations"]:
         nome = str(d.get("name") or "")
@@ -355,8 +522,8 @@ def _saidas(_painel, v, base):
         "<p class='cf-f'>%s</p>" % _esc(t("Nenhum destino configurado.")))
     novos = " ".join("<a class='btn' href='%s?novo=%s#%s'>%s</a>" % (ROTA, k, cp.SAIDAS, _esc(NOMES[k]))
                      for k in cp.CAMPOS_DO_DESTINO)
-    gerais = (_opcao("exports.repeat_window", _numero("repeat_window", int(v["repeat_window"]), 60, 2592000))
-              + _opcao("exports.max_age_hours", _numero("max_age_hours", int(v["max_age_hours"]), 1, 720)))
+    gerais = (_opcao(painel, "exports.repeat_window", _numero("repeat_window", int(v["repeat_window"]), 60, 2592000))
+              + _opcao(painel, "exports.max_age_hours", _numero("max_age_hours", int(v["max_age_hours"]), 1, 720)))
     return ("%s<p><span class='cf-f'>%s</span> %s</p><p class='cf-f'>%s <a href='/exportacao'>%s</a></p>%s"
             % (tabela, _esc(t("Novo destino:")), novos, _esc(t("O estado de cada entrega aparece na tela")),
                _esc(t("Exportacao")), _formulario(cp.SAIDAS, "editar", gerais, base)))
@@ -364,18 +531,17 @@ def _saidas(_painel, v, base):
 
 def _destino(painel, d, tipo, base):
     """Form of one destination: d {} for a new one."""
-    def texto(campo, padrao=""):
-        valor = d.get(campo, padrao)
-        valor = ", ".join(str(x) for x in valor) if isinstance(valor, list) else valor
-        return "<input type='text' name='%s' value='%s' maxlength='500'>" % (campo, _esc(valor))
+    def texto(campo):
+        valor = d.get(campo, "")
+        return _texto(campo, ", ".join(str(x) for x in valor) if isinstance(valor, list) else valor,
+                      EXEMPLOS.get(tipo, "") if campo in ("url", "host") else "")
     nome = d.get("name") or ""
-    corpo = "<h3>%s: %s</h3>" % (_esc(NOMES[tipo]), _esc(nome or t("novo destino")))
+    corpo = "<h3>%s: %s</h3>%s" % (_esc(NOMES[tipo]), _esc(nome or t("novo destino")),
+                                   _paragrafos(painel, SOBRE_O_DESTINO[tipo]))
     if not nome:
-        corpo += "<div class='cf-o'><div><label>%s<br>%s</label></div><div class='cf-f'>%s</div></div>" % (
-            _esc(t("Nome")), texto("name"), _esc(t("De 1 a 64 letras, numeros, ponto, hifen ou sublinhado. "
-                                                   "O nome guarda o lugar do destino na fila.")))
-    corpo += _opcao("destination.min_severity", _severidades(d.get("min_severity") or "High"), "A partir da severidade")
-    simples = ""
+        corpo += _opcao(painel, "destination.name", texto("name"), "Nome")
+    corpo += _opcao(painel, "destination.min_severity", _severidades(d.get("min_severity") or "High"),
+                    "A partir da severidade")
     for campo in cp.CAMPOS_DO_DESTINO[tipo]:
         if campo in ESCOLHAS:
             controle = _lista(campo, [(v, v) for v in ESCOLHAS[campo]], d.get(campo) or (
@@ -386,19 +552,8 @@ def _destino(painel, d, tipo, base):
             controle = _arquivos(campo, cp.segredos(painel.arquivo), d.get(campo))
         else:
             controle = texto(campo)
-        if campo in ("url", "host"):
-            corpo += _opcao("destination.address", controle, ROTULOS_DO_DESTINO[campo])
-        elif campo == "secret_file":
-            corpo += _opcao("destination.secret_file", controle, ROTULOS_DO_DESTINO[campo])
-        else:
-            simples += "<label style='display:inline-block;margin:0 20px 10px 0'>%s<br>%s</label>" % (
-                _esc(t(ROTULOS_DO_DESTINO[campo])), controle)
-    if simples:
-        corpo += "<div class='cf-o' style='grid-template-columns:1fr'><div>%s<p class='cf-f'>%s</p></div></div>" % (
-            simples, _esc(t("Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do "
-                            "sistema. No syslog, prefira tls: tcp e udp seguem abertos na rede, e o udp nao "
-                            "confirma a entrega.") if tipo == "syslog" else
-                          t("Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema.")))
+        chave = AJUDA_POR_TIPO.get((campo, tipo)) or AJUDA_POR_TIPO.get((campo, "")) or "destination." + campo
+        corpo += _opcao(painel, chave, controle, ROTULOS_DO_DESTINO[campo])
     return (_formulario(cp.SAIDAS, "destino", corpo, base, [("destino", nome), ("type", tipo)])
             + "<p><a href='%s#%s'>%s</a></p>" % (ROTA, cp.SAIDAS, _esc(t("Voltar sem alterar"))))
 
@@ -430,7 +585,6 @@ def _ler(config, chave):
 
 
 def _so_no_servidor(controller):
-    ingles = atual() == "en"
     linhas = ""
     for titulo, chaves, motivo, como, manuais in SO_NO_SERVIDOR:
         valores = ""
@@ -438,13 +592,11 @@ def _so_no_servidor(controller):
             v = _ler(controller.config, c)
             v = t("configurado") if isinstance(v, dict) and v else _valor(v if not isinstance(v, dict) else None)
             valores += "<div><code>%s</code>: %s</div>" % (_esc(c), _esc(v))
-        links = "<br>".join("<a href='%s%s#%s' target='_blank' rel='noopener noreferrer'>%s, %s</a>" % (
-            SITE, _MANUAIS[m][ingles][0], _ANCORAS[(m, s)][ingles], _esc(t(_MANUAIS[m][ingles][1])), s)
-            for m, s in manuais)
-        linhas += "<tr><td><b>%s</b>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+        links = "<br>".join(_manual(m, s) for m, s in manuais)
+        linhas += "<tr><td><b>%s</b>%s</td><td>%s %s</td><td>%s</td></tr>" % (
             _esc(t(titulo)), valores, _esc(t(motivo)), _esc(t(como)), links)
     return "<table class='cf-t'><tr>%s</tr>%s</table>" % ("".join("<th>%s</th>" % _esc(t(c)) for c in (
-        "Opcao", "Por que nao muda por aqui", "Como mudar no servidor", "Manual")), linhas)
+        "Opcao", "Motivo e como mudar", "Manual")), linhas)
 
 
 def _historico(painel, agora):
@@ -494,15 +646,16 @@ def corpo(controller, consulta, agora=None):
                     miolo = _destino(painel, d, d["type"], base)
                 elif novo in cp.CAMPOS_DO_DESTINO:
                     miolo = _destino(painel, {}, novo, base)
-            saida += "<div class='cf-s' id='%s'><h3>%s</h3>%s%s</div>" % (
-                nome, _esc(t(TITULOS[nome])), _origem(painel, nome, vigentes.get(nome), pendentes.get(nome)), miolo)
+            saida += "<div class='cf-s' id='%s'><h3>%s</h3>%s<p class='cf-f'>%s %s</p>%s%s</div>" % (
+                nome, _esc(t(TITULOS[nome])), _paragrafos(painel, INTRODUCOES[nome]), _esc(t("Mais detalhes:")),
+                _manual(*MANUAL_DA_SECAO[nome]), _origem(painel, nome, vigentes.get(nome), pendentes.get(nome)), miolo)
     else:
         saida += "<p class='cf-aviso'>%s</p>" % _esc(t(
             "A alteracao pela tela esta desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido "
             "mudado por aqui esta ignorado, e vale so o arquivo."))
     return saida + (
-        "<div class='cf-s'><h3>%s</h3>%s</div><div class='cf-s'><h3>%s</h3>%s</div>"
-        % (_esc(t("O que so muda no servidor")), _so_no_servidor(controller), _esc(t("Alteracoes feitas por esta tela")),
+        "<div class='cf-s'><h3>%s</h3>%s%s</div><div class='cf-s'><h3>%s</h3>%s</div>"
+        % (_esc(t("O que so muda no servidor")), _paragrafos(painel, INTRODUCOES["server"]), _so_no_servidor(controller), _esc(t("Alteracoes feitas por esta tela")),
            _historico(painel, agora)))
 
 

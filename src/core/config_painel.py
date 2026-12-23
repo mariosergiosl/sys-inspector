@@ -449,7 +449,8 @@ class ConfigDoPainel(object):
         if url and url != atual.get("url"):
             _url(url, self.permitidos, ("https", "http"))
         if ligado and not url:
-            raise ErroDeConfig(t("Informe o endereco da TSA para ligar o carimbo."))
+            raise ErroDeConfig(t("Falta o endereco da TSA, o servico que assina a hora. Para testar, use um servico "
+                                 "publico, como https://freetsa.org/tsr. A explicacao completa esta no quadro do carimbo."))
         return {"enabled": ligado, "url": url, "timeout": _inteiro(campos, "timeout", 1, 60),
                 "ca_cert": _escolhido(campos.get("ca_cert"), certificados(self.arquivo), atual.get("ca_cert"))}
 

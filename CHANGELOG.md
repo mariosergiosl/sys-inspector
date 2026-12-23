@@ -29,10 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registering a refused key asks for `--force`.
 - **Settings screen.** The administrator changes the RFC 3161 timestamp,
   the retention, the export destinations and the alerts on the panel,
-  without restarting the service. Each option says why it exists, what
-  it affects and what changes. A change is checked first, asks for the
-  password again, goes to the access record with the previous and the
-  new value and can be undone. A shorter retention waits 24 hours and
+  without restarting the service. Each section explains what it is, what
+  to fill in, where to get each value and how to confirm that it worked,
+  with examples and links to the manual, which has walkthroughs for two
+  public timestamp services, FreeTSA and DigiCert. A change is checked
+  first, asks for the password again, goes to the access record with the
+  previous and the new value and can be undone. A shorter retention waits 24 hours and
   can be cancelled until then. The server file is never changed, secrets
   are never typed or shown, and login, port, database, keys and folders
   stay in the file. `settings_screen` restricts the screen or turns it

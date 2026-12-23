@@ -165,7 +165,7 @@ These screens handle server governance. **Users** manages accounts, RBAC roles a
 
 ![Account and Authentication v2.0.3](../Capturas/v2.0.3/en/23_conta.png)
 
-**Settings (Settings menu, administrator only).** RFC 3161 timestamp, retention, export destinations and alerts. Each option says why it exists, what it affects and what changes. To change one: fill it in, click **Check**, read what changes and the effect, type your password (and the second factor code, if you use one) and click **Apply**. The service does not restart. The history at the end of the screen goes back to an earlier change or to the server file. A shorter retention only takes effect 24 hours later and can be cancelled until then; content erased by the cleanup does not come back. What the screen does not change shows with the reason and the way to do it on the server.
+**Settings (Settings menu, administrator only).** RFC 3161 timestamp, retention, export destinations and alerts. Each section explains what it is, what to fill in, where to get each value and how to confirm that it worked, with the link to the manual. To change one: fill it in, click **Check**, read what changes and the effect, type your password (and the second factor code, if you use one) and click **Apply**. The service does not restart. The history at the end of the screen goes back to an earlier change or to the server file. A shorter retention only takes effect 24 hours later and can be cancelled until then; content erased by the cleanup does not come back. What the screen does not change shows with the reason and the way to do it on the server.
 
 ---
 

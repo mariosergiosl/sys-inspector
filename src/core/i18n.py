@@ -5947,20 +5947,12 @@ INGLES = {
         'The configuration in force, in YAML, without credentials or paths.',
     'A limpeza automatica de cada tipo se liga e desliga na tela':
         'The automatic cleanup of each type is turned on and off on the screen',
-    'A mensagem chega igual, sem tocar o aparelho.':
-        'The message arrives the same, without a sound on the device.',
     'A partir da severidade':
         'From this severity on',
-    'A quantidade de mensagens.':
-        'The number of messages.',
     'A tela esta desligada no arquivo do servidor (settings_screen.enabled).':
         'The screen is turned off in the server file (settings_screen.enabled).',
     'Achados citados por mensagem':
         'Findings listed per message',
-    'Afeta:':
-        'Affects:',
-    'Ajuda no tempo de resposta a incidentes; nao substitui o registro no servidor.':
-        'Helps with incident response time; it does not replace the record on the server.',
     'Alertas':
         'Alerts',
     'Alteracao':
@@ -5981,8 +5973,6 @@ INGLES = {
         'Secret file',
     'Arquivo fora da lista oferecida pela tela.':
         'File outside the list offered by the screen.',
-    'Avisa sem que alguem precise abrir o painel.':
-        'Notifies without anyone having to open the dashboard.',
     'Baixar copia sanitizada':
         'Download sanitized copy',
     'Banco de dados':
@@ -5991,12 +5981,6 @@ INGLES = {
         'Header that carries the secret',
     'Cada alteracao e conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca e alterado: o que muda aqui fica no banco e vale por cima dele.':
         'Each change is checked first, asks for your password again, goes to the access record and can be undone. The server file is never changed: what changes here stays in the database and prevails over it.',
-    'Cada destino recebe so o que interessa a ele.':
-        'Each destination gets only what matters to it.',
-    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema.':
-        'An empty field uses the product default. Without a chosen certificate, the system CAs are used.',
-    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema. No syslog, prefira tls: tcp e udp seguem abertos na rede, e o udp nao confirma a entrega.':
-        'An empty field uses the product default. Without a chosen certificate, the system CAs are used. For syslog, prefer tls: tcp and udp travel in clear text, and udp does not confirm delivery.',
     'Cancelar a alteracao que espera':
         'Cancel the waiting change',
     'Carimbo de tempo RFC 3161':
@@ -6009,10 +5993,6 @@ INGLES = {
         'Server keys and folders',
     'Codigo errado: nada foi alterado.':
         'Wrong code: nothing was changed.',
-    'Com https o pedido vai cifrado. Com http ele segue aberto na rede, mas leva so o resumo, e a resposta continua conferida pela assinatura da TSA.':
-        'With https the request is encrypted. With http it travels in clear text, but it carries only the digest, and the answer is still checked by the TSA signature.',
-    'Como mudar no servidor':
-        'How to change it on the server',
     'Como o prazo ou o limite diminui, a alteracao so comeca a valer em %s. Ate la ela pode ser cancelada; depois, o conteudo apagado nao volta.':
         'Because the period or the limit gets smaller, the change only takes effect at %s. Until then it can be cancelled; after that, erased content does not come back.',
     'Completa':
@@ -6023,18 +6003,12 @@ INGLES = {
         'Checked. Nothing has been changed yet.',
     'Configuracoes':
         'Settings',
-    'Confira se o destino pode receber esses dados (LGPD, quando houver dado pessoal).':
-        'Check whether the destination may receive this data (LGPD, when there is personal data).',
     'Conta travada por tentativas demais: nada foi alterado.':
         'Account locked by too many attempts: nothing was changed.',
     'Credencial e certificado dos agentes':
         'Agent credential and certificate',
     'Credencial nao entra no endereco: ela fica num arquivo no servidor.':
         'A credential does not go in the address: it stays in a file on the server.',
-    'De 1 a 64 letras, numeros, ponto, hifen ou sublinhado. O nome guarda o lugar do destino na fila.':
-        'From 1 to 64 letters, digits, dot, hyphen or underscore. The name keeps the place of the destination in the queue.',
-    'Decide se alguma captura pode sair sozinha do servidor.':
-        'Decides whether any capture may leave the server by itself.',
     'Depois':
         'After',
     'Descartar o que nao foi entregue em, em horas':
@@ -6053,14 +6027,8 @@ INGLES = {
         'Export destinations',
     'Dias guardados na colecao':
         'Days kept in the collection',
-    'E com este certificado que o servidor confere se a resposta foi assinada pela TSA.':
-        'With this certificate the server checks whether the answer was signed by the TSA.',
     'E o que decide quem pode entregar evidencia ao servidor.':
         'It decides who may deliver evidence to the server.',
-    'E o servico que assina a hora. Qualquer TSA que siga a RFC 3161 serve, inclusive uma interna.':
-        'It is the service that signs the time. Any TSA that follows RFC 3161 works, including an internal one.',
-    'E para onde os achados vao.':
-        'It is where the findings go.',
     'Editar':
         'Edit',
     'Edite network e server no arquivo, confira o certificado e reinicie o servico.':
@@ -6085,14 +6053,10 @@ INGLES = {
         'Address outside the settings_screen.allowed_hosts list of the server file.',
     'Endereco invalido.':
         'Invalid address.',
-    'Entrega sem som, para quem recebe fora do expediente.':
-        'Delivers without a sound, for those who receive it after hours.',
     'Entregar sem som':
         'Deliver silently',
     'Enviar alertas':
         'Send alerts',
-    'Equilibra o historico disponivel e o disco do servidor. 0 desliga o limite.':
-        'Balances the history available and the server disk. 0 turns the limit off.',
     'Escalada':
         'Escalation',
     'Espaco maximo, em MB':
@@ -6107,14 +6071,10 @@ INGLES = {
         'This section changed after the screen was opened. Open it again and check.',
     'Este arquivo de segredo ja foi usado com outro endereco e nao e enviado a um novo. Crie no servidor um arquivo export-... para este destino.':
         'This secret file was already used with another address and is not sent to a new one. Create an export-... file on the server for this destination.',
-    'Evita mandar de novo, a cada captura, o mesmo achado do mesmo host.':
-        'Avoids sending the same finding of the same host again on every capture.',
     'Facility':
         'Facility',
     'Forense (nao apaga nada)':
         'Forensic (erases nothing)',
-    'Forense: nada e apagado, nem pela limpeza manual. Seguranca: valem os limites abaixo, nos tipos com a limpeza automatica ligada.':
-        'Forensic: nothing is erased, not even by the manual cleanup. Security: the limits below apply, for the types with the automatic cleanup on.',
     'Formato':
         'Format',
     'Formulario invalido.':
@@ -6123,34 +6083,20 @@ INGLES = {
         'Maximum age, in days',
     'Indice':
         'Index',
-    'Informe o endereco da TSA para ligar o carimbo.':
-        'Give the TSA address to turn the timestamp on.',
     'Informe um endereco completo que comece por %s.':
         'Give a complete address starting with %s.',
     'Ja existe um destino com esse nome.':
         'There is already a destination with this name.',
-    'Ligado, vale para as capturas novas; as antigas continuam sem carimbo. Desligado, a hora das capturas novas depende so do relogio dos hosts e do servidor. Os carimbos ja guardados ficam.':
-        'On, it applies to new captures; the old ones stay without a timestamp. Off, the time of new captures depends only on the clocks of the hosts and of the server. The timestamps already stored remain.',
-    'Limita a espera por uma TSA lenta.':
-        'Limits the wait for a slow TSA.',
-    'Limita quanto tempo um achado espera por um destino fora do ar.':
-        'Limits how long a finding waits for a destination that is down.',
     'Limites de cada tipo de captura':
         'Limits of each capture type',
     'Login, segundo fator e OIDC':
         'Login, second factor and OIDC',
-    'Maior: menos repeticao, e um achado sem tratamento demora mais a ser lembrado.':
-        'Longer: less repetition, and an untreated finding takes longer to be reminded.',
-    'Mais baixa: mais avisos, e o risco de ninguem mais ler. Mais alta: um achado medio so aparece no painel.':
-        'Lower: more notices, and the risk that nobody reads them anymore. Higher: a medium finding only shows on the dashboard.',
     'Manual':
         'Manual',
     'Manual de instalacao e configuracao':
         'Installation and configuration guide',
     'Maximo por agente':
         'Maximum per agent',
-    'Menor: mais repeticoes no SIEM. Maior: um achado que continua aberto demora mais a ser lembrado.':
-        'Shorter: more repetitions in the SIEM. Longer: a finding that stays open takes longer to be reminded.',
     'Modo':
         'Mode',
     'Modo de retencao desconhecido.':
@@ -6159,8 +6105,6 @@ INGLES = {
         'Nothing was changed.',
     'Nada mudaria: os valores sao os mesmos que ja estao valendo.':
         'Nothing would change: the values are the same ones already in force.',
-    'Nada na rede. A lista mostra os certificados da pasta do servidor; confira a impressao digital com a publicada pela TSA antes de copiar o arquivo para la.':
-        'Nothing on the network. The list shows the certificates in the server folder; check the fingerprint against the one published by the TSA before copying the file there.',
     'Nao repetir o mesmo achado por, em segundos':
         'Do not repeat the same finding for, in seconds',
     'Nenhum Telegram nem webhook esta configurado no arquivo do servidor: ligar aqui ainda nao entrega nada.':
@@ -6169,76 +6113,30 @@ INGLES = {
         'No destination configured.',
     'Nenhuma alteracao feita por esta tela.':
         'No change made on this screen.',
-    'Normas e prova:':
-        'Standards and evidence:',
     'Novo destino:':
         'New destination:',
     'O arquivo do servidor nao tem esta secao: vale o padrao da ferramenta.':
         'The server file does not have this section: the tool default applies.',
-    'O arquivo e lido a cada envio; trocar o conteudo nao pede reinicio.':
-        'The file is read on each delivery; changing its content needs no restart.',
-    'O aviso leva o host, o titulo e a severidade a um servico de fora; nunca o conteudo da captura.':
-        'The notice takes the host, the title and the severity to an outside service; never the content of the capture.',
-    'O conteudo que sai nao volta, nem desfazendo a alteracao: ficam o resumo, a assinatura e o carimbo, que mantem a cadeia de custodia conferivel. Por isso um limite menor so comeca a valer 24 horas depois.':
-        'Content that leaves does not come back, not even by undoing the change: the digest, the signature and the timestamp remain, which keep the chain of custody verifiable. That is why a smaller limit only takes effect 24 hours later.',
-    'O disco e o tempo de historico que as telas alcancam.':
-        'The disk and how far back the screens reach.',
     'O endereco do webhook simples e o token do Telegram sao a propria credencial.':
         'The address of the simple webhook and the Telegram token are the credential itself.',
-    'O espaco em disco: no modo forense ele cresce sem limite.':
-        'Disk space: in forensic mode it grows without limit.',
     'O estado de cada entrega aparece na tela':
         'The state of each delivery shows on the screen',
-    'O mesmo achado nao gera um aviso por captura.':
-        'The same finding does not generate one notice per capture.',
-    'O modo forense ajuda na preservacao da evidencia (ISO/IEC 27037). O modo seguranca ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
-        'Forensic mode helps preserve the evidence (ISO/IEC 27037). Security mode helps not to keep personal data longer than needed (LGPD, arts. 15 and 16).',
     'O pedido a TSA vai sem TLS. Ele leva so o resumo da captura.':
         'The request to the TSA goes without TLS. It carries only the digest of the capture.',
-    'O que fica abaixo nao e enviado, mas continua no servidor.':
-        'What is below it is not sent, but stays on the server.',
-    'O que muda:':
-        'What changes:',
-    'O que passa deste tempo sem entrega e descartado para aquele destino e contado; a captura continua aqui.':
-        'What goes past this time without delivery is dropped for that destination and counted; the capture stays here.',
     'O que so muda no servidor':
         'What only changes on the server',
-    'O segredo nunca e digitado nem mostrado aqui: a tela so aponta para um arquivo que ja esta no servidor.':
-        'The secret is never typed or shown here: the screen only points to a file already on the server.',
-    'O servidor passa a se conectar a este endereco a cada captura nova.':
-        'The server starts connecting to this address on every new capture.',
-    'O servidor passa a se conectar a este endereco com os achados a partir da severidade escolhida.':
-        'The server starts connecting to this address with the findings from the chosen severity on.',
-    'O tamanho da fila no banco.':
-        'The size of the queue in the database.',
-    'O tamanho da mensagem.':
-        'The size of the message.',
     'O valor anterior e o novo de cada opcao estao no':
         'The previous and the new value of each option are in the',
-    'O valor da prova depende de quem opera a TSA: confira se ela e aceita no seu processo.':
-        'The value as evidence depends on who operates the TSA: check whether it is accepted in your case.',
-    'O volume enviado.':
-        'The volume sent.',
-    'O volume que chega a cada destino.':
-        'The volume that reaches each destination.',
     'Ociosa (heartbeat)':
         'Idle (heartbeat)',
     'Opcao':
         'Option',
     'Opcao fora da lista desta tela.':
         'Option outside the list of this screen.',
-    'Os achados levam nomes de hosts, processos e arquivos: quem opera o destino passa a ve-los. Pela tela so entra https, e nunca esta propria maquina.':
-        'The findings carry names of hosts, processes and files: whoever operates the destination gets to see them. The screen only accepts https, and never this machine itself.',
-    'Os que ficam de fora sao contados na propria mensagem; todos estao no relatorio.':
-        'The ones left out are counted in the message itself; all of them are in the report.',
     'Pare o servico, copie os dados com a ferramenta de copia, edite storage e inicie de novo.':
         'Stop the service, copy the data with the copy tool, edit storage and start again.',
     'Pedir o carimbo de cada captura nova':
         'Request a timestamp for each new capture',
-    'Por que nao muda por aqui':
-        'Why it does not change here',
-    'Por que:':
-        'Why:',
     'Porta':
         'Port',
     'Porta, endereco e certificado TLS':
@@ -6247,8 +6145,6 @@ INGLES = {
         'Protection (TLS)',
     'Protocolo':
         'Protocol',
-    'Prova, por uma autoridade de fora, que a captura ja existia naquele instante.':
-        'Proves, through an outside authority, that the capture already existed at that moment.',
     'Quem':
         'Who',
     'Quem controlasse uma sessao do painel poderia trocar quem entra nele.':
@@ -6263,26 +6159,14 @@ INGLES = {
         'Section',
     'Seguranca (apaga pelos limites)':
         'Security (erases by the limits)',
-    'Sem conferir a assinatura, o carimbo ajuda menos como prova.':
-        'Without checking the signature, the timestamp helps less as evidence.',
-    'Sem ele, o carimbo e guardado, mas aparece como assinatura nao conferida. Com o certificado de outra TSA, os carimbos novos aparecem como invalidos.':
-        'Without it, the timestamp is stored but shows as signature not checked. With the certificate of another TSA, the new timestamps show as invalid.',
     'Sem o certificado da CA, a assinatura da TSA nao sera conferida.':
         'Without the CA certificate, the TSA signature will not be checked.',
     'Senha errada: nada foi alterado.':
         'Wrong password: nothing was changed.',
-    'Separa o que interrompe alguem do que pode esperar.':
-        'Separates what interrupts someone from what can wait.',
     'Severidade desconhecida.':
         'Unknown severity.',
-    'So a fila do carimbo.':
-        'Only the timestamp queue.',
-    'So aparecem arquivos com nome export-... na pasta do servidor. Um arquivo ja usado com um endereco nao e enviado a outro.':
-        'Only files named export-... in the server folder show. A file already used with one address is not sent to another.',
     'So no arquivo do servidor, e so para laboratorio.':
         'Only in the server file, and only for a laboratory.',
-    'So o Telegram.':
-        'Only Telegram.',
     'So uma colecao TAXII por servidor.':
         'Only one TAXII collection per server.',
     'Sourcetype':
@@ -6299,22 +6183,10 @@ INGLES = {
         'Changing the database with the server running would leave captures split between two databases.',
     'Um erro aqui derruba o proprio painel e corta os agentes, que confiam neste certificado.':
         'A mistake here takes the dashboard itself down and cuts off the agents, which trust this certificate.',
-    'Um pedido de rede por captura nova, em fila propria: a gravacao da captura nunca espera. So o resumo SHA-256 sai do servidor, nunca o conteudo.':
-        'One network request per new capture, in its own queue: storing the capture never waits. Only the SHA-256 digest leaves the server, never the content.',
-    'Um prazo menor que o exigido na sua organizacao ou por ordem judicial faz perder evidencia; confira antes de reduzir (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 e 16).':
-        'A period shorter than the one required in your organization or by court order loses evidence; check before reducing it (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 and 16).',
-    'Um tempo curto demais deixa capturas sem carimbo, com o erro registrado; um longo atrasa a fila.':
-        'Too short a time leaves captures without a timestamp, with the error recorded; a long one delays the queue.',
     'Uma alteracao de %s espera ate %s para valer.':
         'A change by %s waits until %s to take effect.',
     'Uma alteracao guardada nao subiu neste servidor e os valores anteriores continuam:':
         'A stored change did not come up on this server and the previous values remain:',
-    'Uma captura com muitos achados vira uma mensagem curta.':
-        'A capture with many findings becomes a short message.',
-    'Uma mensagem por captura com achado novo, em fila propria.':
-        'One message per capture with a new finding, in its own queue.',
-    'Usa o protocolo da RFC 3161. Ajuda a responder quando a evidencia foi coletada (RFC 3227, secao 4.1).':
-        'Uses the RFC 3161 protocol. Helps answer when the evidence was collected (RFC 3227, section 4.1).',
     'Usuario do e-mail':
         'E-mail user',
     'Valendo pela tela':
@@ -6365,6 +6237,144 @@ INGLES = {
         'give host and protocol (udp, tcp or tls)',
     'facility desconhecida: %s':
         'unknown facility: %s',
+    'Uma TSA (autoridade de carimbo do tempo) e um servico, em geral de outra organizacao, que assina a data e a hora. O servidor manda a ela o resumo SHA-256 do registro de custodia de cada captura nova e guarda a resposta assinada. Isso prova que a captura ja existia naquele instante, sem depender do relogio dos hosts nem do servidor. O conteudo da captura nao sai daqui. O protocolo e o da RFC 3161.':
+        'A TSA (time stamping authority) is a service, usually from another organization, that signs the date and time. The server sends it the SHA-256 digest of the custody record of each new capture and keeps the signed answer. This proves that the capture already existed at that instant, without relying on the clock of the hosts or of the server. The content of the capture does not leave this server. The protocol is RFC 3161.',
+    'O Sys-Inspector pede e confere o carimbo, mas nao traz uma TSA nem da suporte ao servico dela, que e de terceiros. Para uso continuo, a sua organizacao deve contratar uma TSA ou manter a propria. So para testar, ha servicos publicos que nao pedem cadastro, como a FreeTSA (`https://freetsa.org/tsr`) e a DigiCert (`http://timestamp.digicert.com`). Para evidencia que vai a um processo, confirme antes que a TSA escolhida e aceita ali, porque o valor da prova depende de quem opera o servico.':
+        'Sys-Inspector requests and verifies the timestamp, but it does not include a TSA nor give support for its service, which belongs to third parties. For continuous use, your organization should contract a TSA or run its own. Only for testing, there are public services that need no registration, such as FreeTSA (`https://freetsa.org/tsr`) and DigiCert (`http://timestamp.digicert.com`). For evidence that goes to court, confirm first that the chosen TSA is accepted there, because the value of the proof depends on who runs the service.',
+    'Para ligar sao necessarias tres coisas: o endereco da TSA, o certificado da autoridade dela copiado para este servidor e a saida de rede deste servidor ate ela. Vale para todos os hosts, e so para as capturas novas. Para confirmar que funcionou, espere a proxima captura e abra o menu Custodia, o nome do host e a coluna do carimbo.':
+        'Three things are needed to turn it on: the address of the TSA, the certificate of its authority copied to this server, and network access from this server to it. It applies to all hosts, and only to new captures. To confirm that it worked, wait for the next capture and open the Custody menu, the host name and the timestamp column.',
+    'Aqui se decide por quanto tempo o conteudo das capturas fica no banco deste servidor. Quando uma captura sai, o conteudo e apagado e nao volta, nem desfazendo a alteracao. Ficam o resumo, a assinatura e o carimbo, e por isso a cadeia de custodia continua conferivel.':
+        'This decides how long the content of the captures stays in the database of this server. When a capture leaves, its content is erased and does not come back, not even by undoing the change. The digest, the signature and the timestamp stay, so the chain of custody can still be verified.',
+    'Os limites so apagam nos tipos com a limpeza automatica ligada, o que se faz na tela Retencao. De fabrica ela esta ligada so para o sinal de vida dos agentes: mudar os numeros dos outros tipos sem ligar a limpeza nao apaga nada.':
+        'The limits only erase in the types with automatic cleanup turned on, which is done on the Retention screen. By default it is on only for the agent heartbeat: changing the numbers of the other types without turning the cleanup on erases nothing.',
+    'O servidor pode mandar os achados novos a outros sistemas, como um SIEM, um coletor de registros ou uma caixa de e-mail. Cada destino recebe a partir da severidade escolhida para ele e tem o proprio lugar na fila: se um parar, os outros continuam, e ele recebe o atraso quando voltar.':
+        'The server can send new findings to other systems, such as a SIEM, a log collector or a mailbox. Each destination receives from the severity chosen for it and keeps its own place in the queue: if one stops, the others go on, and it receives the backlog when it returns.',
+    'Se o destino usa token ou senha, grave esse segredo num arquivo deste servidor antes de criar o destino; o formulario de cada tipo diz o que o arquivo deve ter. Depois escolha o tipo em Novo destino, preencha e confira. O estado de cada entrega, com o motivo quando o destino recusa, aparece na tela Exportacao.':
+        'If the destination uses a token or a password, store that secret in a file on this server before creating the destination; the form of each type says what the file must contain. Then choose the type under New destination, fill it in and check it. The state of each delivery, with the reason when the destination refuses it, is on the Export screen.',
+    'O alerta e uma mensagem curta para uma pessoa, pelo Telegram ou por um webhook, quando uma captura traz um achado novo. Ela leva o host, o titulo, a severidade e o link da captura, nunca o conteudo. Para mandar os achados a um SIEM, use os destinos de exportacao.':
+        'An alert is a short message to a person, through Telegram or a webhook, when a capture brings a new finding. It carries the host, the title, the severity and the link to the capture, never the content. To send findings to a SIEM, use the export destinations.',
+    'Para onde a mensagem vai e definido no arquivo do servidor, porque o token do Telegram e o endereco do webhook sao a propria credencial: `notify.telegram_token_file` e `notify.telegram_chat_file` para o Telegram, `notify.webhook_url` para o webhook. Com isso pronto, esta tela liga, desliga e ajusta os avisos.':
+        'Where the message goes is set in the server file, because the Telegram token and the webhook address are the credential itself: `notify.telegram_token_file` and `notify.telegram_chat_file` for Telegram, `notify.webhook_url` for the webhook. Once that is ready, this screen turns the alerts on and off and adjusts them.',
+    'Estas opcoes ficam so no arquivo do servidor, porque um erro nelas derruba o painel ou abre o acesso a evidencia. Para mudar uma delas, entre no servidor como root, faca uma copia do `/etc/sys-inspector/config-server.yaml`, edite o arquivo e reinicie com `systemctl restart sys-inspector-server`. No conteiner, edite o arquivo montado e reinicie o conteiner.':
+        'These settings stay only in the server file, because a mistake in them takes the dashboard down or opens access to the evidence. To change one, log in to the server as root, make a copy of `/etc/sys-inspector/config-server.yaml`, edit the file and restart with `systemctl restart sys-inspector-server`. In the container, edit the mounted file and restart the container.',
+    'Marcada, cada captura nova faz um pedido a TSA. O pedido corre numa fila propria: se a TSA demorar ou cair, a captura e gravada do mesmo jeito, e o erro fica registrado. Desmarcar interrompe os pedidos novos; os carimbos ja guardados continuam valendo.':
+        'When checked, each new capture makes one request to the TSA. The request runs in its own queue: if the TSA is slow or down, the capture is stored all the same, and the error is recorded. Unchecking stops new requests; the timestamps already stored remain valid.',
+    'Copie o endereco completo da documentacao da TSA, por exemplo `https://freetsa.org/tsr`. Com `https` o pedido vai cifrado. Com `http` ele vai aberto, mas leva so o resumo, e a assinatura da resposta e conferida do mesmo jeito.':
+        'Copy the full address from the documentation of the TSA, for example `https://freetsa.org/tsr`. With `https` the request is encrypted. With `http` it goes in the clear, but it carries only the digest, and the signature of the answer is verified all the same.',
+    'Se houver firewall, libere a saida deste servidor para esse endereco. Como e um pedido por captura, confira antes o limite de uso do servico. A FreeTSA aceita um pedido por segundo de cada endereco IP.':
+        'If there is a firewall, allow this server to reach that address. As there is one request per capture, check the usage limit of the service first. FreeTSA accepts one request per second from each IP address.',
+    'Com este certificado o servidor confere se a resposta foi assinada mesmo por essa TSA. Escolha o da autoridade (CA) da TSA, marcado na lista como autoridade, e nao o da propria TSA. Sem nenhum, o carimbo e guardado, mas aparece como assinatura nao conferida; com o de outra TSA, aparece como invalido.':
+        'With this certificate the server verifies that the answer was really signed by that TSA. Choose the one of the authority (CA) of the TSA, shown in the list as authority, and not the one of the TSA itself. With none, the timestamp is stored but shows as signature not verified; with the one of another TSA, it shows as invalid.',
+    'Se ele nao esta na lista, copie o arquivo para `{pasta}` neste servidor e abra esta tela de novo. O da FreeTSA esta em `https://freetsa.org/files/cacert.pem`. O da DigiCert e o DigiCert Trusted Root G4, que no openSUSE e no SLES ja existe em `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Antes de usar um arquivo baixado, compare a impressao digital dele com a publicada pela TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.':
+        'If it is not in the list, copy the file to `{pasta}` on this server and open this screen again. The one of FreeTSA is at `https://freetsa.org/files/cacert.pem`. The one of DigiCert is DigiCert Trusted Root G4, which on openSUSE and SLES already exists at `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Before using a downloaded file, compare its fingerprint with the one published by the TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.',
+    'Quanto o servidor espera por cada resposta, de 1 a 60 segundos. Comece com 5 e aumente so se houver capturas sem carimbo por tempo esgotado. Um valor alto com uma TSA fora do ar atrasa a fila dos carimbos, nunca a gravacao das capturas.':
+        'How long the server waits for each answer, from 1 to 60 seconds. Start with 5 and raise it only if captures are left without a timestamp because the time ran out. A high value with a TSA that is down delays the timestamp queue, never the storing of captures.',
+    'O modo Seguranca apaga pelos limites abaixo. E o indicado para o monitoramento do dia a dia: controla o disco e ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
+        'Security mode erases by the limits below. It suits day-to-day monitoring: it controls disk usage and helps not to keep personal data longer than needed (LGPD, arts. 15 and 16).',
+    'O modo Forense nao apaga nada, nem pela limpeza manual. Use quando as capturas sao evidencia e tem de ser preservadas (ISO/IEC 27037). O banco cresce sem limite, entao acompanhe o espaco em disco.':
+        'Forensic mode erases nothing, not even by manual cleanup. Use it when the captures are evidence and must be preserved (ISO/IEC 27037). The database grows without limit, so watch the disk space.',
+    'Basta passar de um dos limites para sair, e saem primeiro as capturas mais antigas. O valor 0 desliga aquele limite. Completa e a captura normal; Escalada e a que o agente faz ao achar algo grave; Cenario de teste e a feita durante o `chaos_maker.sh`; Ociosa e o sinal de vida do agente.':
+        'Going over any one of the limits is enough to leave, and the oldest captures leave first. The value 0 turns that limit off. Full is the normal capture; Escalation is the one the agent makes when it finds something serious; Test scenario is the one made while `chaos_maker.sh` runs; Idle is the agent heartbeat.',
+    'Antes de reduzir, confira o prazo exigido pela sua organizacao ou por ordem judicial, porque um prazo menor perde evidencia. Por isso uma reducao so comeca a valer 24 horas depois de aplicada e pode ser cancelada ate la. Um aumento vale na hora.':
+        'Before reducing, check the period required by your organization or by a court order, because a shorter one loses evidence. That is why a reduction only takes effect 24 hours after it is applied and can be cancelled until then. An increase takes effect at once.',
+    'Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host e enviado uma vez e so volta a ser enviado depois deste intervalo. 86400 e um dia e 3600 e uma hora. Vale para todos os destinos: um intervalo curto enche o SIEM de repeticoes, e um longo demora a lembrar o que ficou sem tratamento.':
+        'A problem that stays open shows up in every capture. The same finding of the same host is sent once and is only sent again after this interval. 86400 is one day and 3600 is one hour. It applies to all destinations: a short interval fills the SIEM with repeats, and a long one is slow to remind you of what was left untreated.',
+    'Se um destino ficar fora do ar por mais tempo que isto, os achados mais velhos deixam de ser enviados a ele e entram na contagem de descartados. Eles continuam neste servidor. O padrao, 72, sao tres dias.':
+        'If a destination stays down for longer than this, the older findings are no longer sent to it and are counted as dropped. They remain on this server. The default, 72, is three days.',
+    'Marcada, cada captura com achado novo, a partir da severidade abaixo, gera uma mensagem. O nome do host e o titulo do achado passam pelo servico que entrega a mensagem, que e de outra organizacao: confira se isso e permitido na sua.':
+        'When checked, each capture with a new finding, from the severity below, produces one message. The host name and the finding title go through the service that delivers the message, which belongs to another organization: check whether yours allows it.',
+    'Escolha Alta ou Critica para avisar so do que precisa de acao logo. Com Media ou menos chegam muitas mensagens, e as importantes se perdem entre elas. O que fica abaixo continua no painel.':
+        'Choose High or Critical to be told only about what needs action soon. With Medium or lower many messages arrive, and the important ones get lost among them. What is below stays on the dashboard.',
+    'O mesmo achado do mesmo host so gera outra mensagem depois deste intervalo. 3600 e uma hora e 86400 e um dia. Aumente se o mesmo aviso chega repetido enquanto alguem ja trata o problema.':
+        'The same finding of the same host only produces another message after this interval. 3600 is one hour and 86400 is one day. Raise it if the same alert keeps arriving while someone is already handling the problem.',
+    'Quantos achados a mensagem descreve quando uma captura traz varios. Os outros entram como um numero no fim da mensagem, e todos estao no relatorio da captura.':
+        'How many findings the message describes when a capture brings several. The others appear as a number at the end of the message, and all of them are in the capture report.',
+    'So para o Telegram: a mensagem chega sem tocar o aparelho. Serve para um grupo acompanhado em horario de trabalho. Nao marque se alguem precisa ser acordado por um achado critico.':
+        'Telegram only: the message arrives without ringing the phone. It suits a group watched during working hours. Leave it unchecked if someone has to be woken up by a critical finding.',
+    'Um nome curto para reconhecer o destino, como `splunk-soc`: de 1 a 64 letras, numeros, ponto, hifen ou sublinhado. Ele nao muda depois, porque marca o lugar do destino na fila.':
+        'A short name to recognize the destination, such as `splunk-soc`: 1 to 64 letters, digits, dots, hyphens or underscores. It does not change later, because it marks the place of the destination in the queue.',
+    'O destino recebe os achados desta severidade para cima. Alta e um bom comeco; escolha Media ou Baixa se o SIEM vai correlacionar com outras fontes e suporta o volume.':
+        'The destination receives findings of this severity and above. High is a good start; choose Medium or Low if the SIEM will correlate them with other sources and can take the volume.',
+    'So `https` e aceito, e nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para esse endereco e porta.':
+        'Only `https` is accepted, and never this machine itself. If there is a firewall, allow this server to reach that address and port.',
+    'Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o destino passa a ve-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado pessoal.':
+        'Findings carry the host name and may carry process names and file paths. Whoever runs the destination will see them: check whether it may receive that data, including under the LGPD when there is personal data.',
+    'O nome ou o endereco IP do servidor que recebe, sem `https://`. Nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para ele.':
+        'The name or IP address of the receiving server, without `https://`. Never this machine itself. If there is a firewall, allow this server to reach it.',
+    'O valor nao e digitado aqui. Crie o arquivo neste servidor com nome comecado por `export-`, por exemplo `install -m 600 /dev/null {pasta}/export-soc`, cole o valor nele com um editor e abra esta tela de novo: ele aparece na lista. O dono tem de ser o usuario que roda o servidor.':
+        'The value is not typed here. Create the file on this server with a name starting with `export-`, for example `install -m 600 /dev/null {pasta}/export-soc`, paste the value into it with an editor and open this screen again: it shows up in the list. The owner must be the user that runs the server.',
+    'O arquivo e lido a cada envio, entao trocar o valor nao pede reinicio. Um arquivo ja usado com um endereco nao e enviado a outro: para um destino novo, crie outro arquivo.':
+        'The file is read at each delivery, so changing the value needs no restart. A file already used with one address is not sent to another: for a new destination, create another file.',
+    'Escolha so se o certificado do destino foi emitido por uma autoridade interna da sua organizacao. Nesse caso, copie o certificado dessa autoridade para `{pasta}`. Com nenhum, valem as autoridades publicas ja instaladas no sistema. Com o certificado errado, nada e entregue, e o erro aparece na tela Exportacao.':
+        'Choose one only if the certificate of the destination was issued by an internal authority of your organization. In that case, copy the certificate of that authority to `{pasta}`. With none, the public authorities already installed on the system apply. With the wrong certificate, nothing is delivered, and the error shows on the Export screen.',
+    'Vazia, usa 587 com `starttls` e 465 com `tls`.':
+        'When empty, uses 587 with `starttls` and 465 with `tls`.',
+    'A porta em que o SIEM escuta. Vazia, usa 514. Com `tls`, muitos usam a 6514.':
+        'The port the SIEM listens on. When empty, uses 514. With `tls`, many use 6514.',
+    '`starttls` comeca a conexao e passa a cifrar em seguida; `tls` cifra desde o inicio. Use o que o servidor de e-mail pedir. Envio sem cifra nao e aceito.':
+        '`starttls` opens the connection and then switches to encryption; `tls` encrypts from the start. Use what the mail server asks for. Unencrypted delivery is not accepted.',
+    'A conta que envia, se o servidor de e-mail pedir login. Com ela, o arquivo do segredo passa a ser obrigatorio. Deixe vazio se o servidor aceita o envio sem login.':
+        'The account that sends, if the mail server asks for a login. With it, the secret file becomes mandatory. Leave it empty if the server accepts mail without a login.',
+    'O endereco que aparece como remetente, por exemplo `sys-inspector@example.org`. O servidor de e-mail precisa aceitar esse remetente.':
+        'The address shown as the sender, for example `sys-inspector@example.org`. The mail server must accept that sender.',
+    'Um ou mais enderecos, separados por virgula.':
+        'One or more addresses, separated by commas.',
+    'O indice que recebe os eventos, que precisa existir e estar liberado para o token. Vazio, vale o indice padrao do token.':
+        'The index that receives the events, which must exist and be allowed for the token. When empty, the default index of the token applies.',
+    'O indice ou fluxo de dados que recebe os eventos. Vazio, usa `logs-sys_inspector-default`.':
+        'The index or data stream that receives the events. When empty, uses `logs-sys_inspector-default`.',
+    'O nome com que o Splunk classifica os eventos. Vazio, usa `sys_inspector:ocsf`. Mude so se ja existe uma regra sua para outro nome.':
+        'The name Splunk uses to classify the events. When empty, uses `sys_inspector:ocsf`. Change it only if you already have a rule for another name.',
+    'O cabecalho HTTP em que o conteudo do arquivo do segredo e enviado. Vazio, usa `Authorization`. Mude so se o coletor pedir outro, como `X-API-Key`.':
+        'The HTTP header in which the content of the secret file is sent. When empty, uses `Authorization`. Change it only if the collector asks for another one, such as `X-API-Key`.',
+    'Prefira `tls`, que cifra e confere o destino. `tcp` e `udp` seguem abertos na rede, e com `udp` nao ha como saber se o achado chegou.':
+        'Prefer `tls`, which encrypts and verifies the destination. `tcp` and `udp` go in the clear, and with `udp` there is no way to know whether the finding arrived.',
+    '`leef` e o formato do IBM QRadar. `cef` e lido por ArcSight e por varios outros SIEMs.':
+        '`leef` is the format of IBM QRadar. `cef` is read by ArcSight and by several other SIEMs.',
+    'A categoria do syslog, usada pelo SIEM para separar as origens. Vazia, usa `local4`.':
+        'The syslog category, used by the SIEM to separate the sources. When empty, uses `local4`.',
+    'O nome com que a colecao aparece para quem a le. Vazio, usa `Sys-Inspector findings`.':
+        'The name the collection shows to whoever reads it. When empty, uses `Sys-Inspector findings`.',
+    'Por quantos dias um achado fica na colecao depois de visto pela ultima vez. Vazio, usa 90. As capturas nao sao afetadas.':
+        'For how many days a finding stays in the collection after it was last seen. When empty, uses 90. The captures are not affected.',
+    'Manda um JSON assinado a um programa seu ou a uma ferramenta de automacao, um envio por captura. Quem recebe confere a assinatura com o mesmo segredo; o formato e um exemplo pronto estao no manual de API e integracoes, secao 2.2.':
+        'Sends signed JSON to a program of yours or to an automation tool, one delivery per capture. The receiver verifies the signature with the same secret; the format and a ready example are in the API and integrations manual, section 2.2.',
+    'O arquivo do segredo guarda uma frase secreta criada por voce e igual a configurada em quem recebe. Ela assina cada envio e nunca e enviada.':
+        'The secret file holds a secret phrase created by you and equal to the one configured at the receiver. It signs each delivery and is never sent.',
+    'Manda os achados ao HTTP Event Collector (HEC) do Splunk. No Splunk, crie um token em Settings, Data inputs, HTTP Event Collector. O endereco e o do servidor com a porta do HEC, como `https://splunk.example.org:8088`; o resto do caminho e acrescentado sozinho.':
+        'Sends the findings to the Splunk HTTP Event Collector (HEC). In Splunk, create a token under Settings, Data inputs, HTTP Event Collector. The address is the server with the HEC port, such as `https://splunk.example.org:8088`; the rest of the path is added automatically.',
+    'O arquivo do segredo guarda so o token do HEC.':
+        'The secret file holds only the HEC token.',
+    'Grava os achados num indice do Elasticsearch. O endereco e o do servidor com a porta, como `https://elastic.example.org:9200`; o resto do caminho e acrescentado sozinho.':
+        'Writes the findings to an Elasticsearch index. The address is the server with the port, such as `https://elastic.example.org:9200`; the rest of the path is added automatically.',
+    'O arquivo do segredo guarda a chave de API no formato `encoded`, mostrado quando ela e criada. A chave precisa de `monitor` no cluster e de `auto_configure`, `create_doc` e `view_index_metadata` no indice.':
+        'The secret file holds the API key in the `encoded` format, shown when it is created. The key needs `monitor` on the cluster and `auto_configure`, `create_doc` and `view_index_metadata` on the index.',
+    'Manda os achados como registros a um OpenTelemetry Collector, que os repassa a outros sistemas. O endereco e o do receptor OTLP por HTTP, como `https://otel.example.org:4318`; o resto do caminho e acrescentado sozinho.':
+        'Sends the findings as log records to an OpenTelemetry Collector, which forwards them to other systems. The address is the OTLP receiver over HTTP, such as `https://otel.example.org:4318`; the rest of the path is added automatically.',
+    'O arquivo do segredo so e necessario se o coletor pedir autenticacao, e guarda o valor inteiro do cabecalho, por exemplo `Bearer` seguido do token.':
+        'The secret file is only needed if the collector asks for authentication, and holds the whole value of the header, for example `Bearer` followed by the token.',
+    'Manda os achados ao Graylog. No Graylog, crie uma entrada GELF HTTP com TLS e use o endereco dela, como `https://graylog.example.org:12201`; o resto do caminho e acrescentado sozinho. Nao usa segredo.':
+        'Sends the findings to Graylog. In Graylog, create a GELF HTTP input with TLS and use its address, such as `https://graylog.example.org:12201`; the rest of the path is added automatically. It uses no secret.',
+    'Manda um resumo por captura, com o link para o relatorio. Peca a quem cuida do e-mail o servidor de envio, a protecao usada e uma conta para isso.':
+        'Sends one summary per capture, with the link to the report. Ask whoever runs the mail service for the outgoing server, the protection in use and an account for it.',
+    'O arquivo do segredo guarda a senha dessa conta. Alguns servicos pedem uma senha de aplicativo no lugar da senha comum.':
+        'The secret file holds the password of that account. Some services require an app password instead of the usual one.',
+    'Manda os achados a um SIEM que recebe syslog, como o IBM QRadar. No SIEM, cadastre este servidor como origem e veja em que porta e protocolo ele escuta. Nao usa segredo.':
+        'Sends the findings to a SIEM that receives syslog, such as IBM QRadar. In the SIEM, register this server as a source and see on which port and protocol it listens. It uses no secret.',
+    'Aqui nada e enviado: outro programa vem buscar os achados, em STIX 2.1, no endereco `/taxii2/` deste servidor. Ele entra com um token de API, criado no menu Conta. So uma colecao por servidor.':
+        'Nothing is sent here: another program comes to fetch the findings, in STIX 2.1, at the `/taxii2/` address of this server. It logs in with an API token, created in the Account menu. Only one collection per server.',
+    'autoridade':
+        'authority',
+    'nao e autoridade':
+        'not an authority',
+    'Falta o endereco da TSA, o servico que assina a hora. Para testar, use um servico publico, como https://freetsa.org/tsr. A explicacao completa esta no quadro do carimbo.':
+        'The address of the TSA, the service that signs the time, is missing. For testing, use a public service, such as https://freetsa.org/tsr. The full explanation is in the timestamp section.',
+    'Mais detalhes:':
+        'More details:',
+    'API e integracoes':
+        'API and integrations',
+    'Motivo e como mudar':
+        'Reason and how to change it',
 }
 
 
@@ -8846,8 +8856,6 @@ PORTUGUES = {
         'A limpeza autom\xe1tica de cada tipo se liga e desliga na tela',
     'A tela esta desligada no arquivo do servidor (settings_screen.enabled).':
         'A tela est\xe1 desligada no arquivo do servidor (settings_screen.enabled).',
-    'Ajuda no tempo de resposta a incidentes; nao substitui o registro no servidor.':
-        'Ajuda no tempo de resposta a incidentes; n\xe3o substitui o registro no servidor.',
     'Alteracao':
         'Altera\xe7\xe3o',
     'Alteracao aplicada, sem reiniciar o servidor.':
@@ -8860,26 +8868,16 @@ PORTUGUES = {
         'Altera\xe7\xe3o n\xe3o encontrada.',
     'Alteracoes feitas por esta tela':
         'Altera\xe7\xf5es feitas por esta tela',
-    'Avisa sem que alguem precise abrir o painel.':
-        'Avisa sem que algu\xe9m precise abrir o painel.',
     'Baixar copia sanitizada':
         'Baixar c\xf3pia sanitizada',
     'Cabecalho que leva o segredo':
         'Cabe\xe7alho que leva o segredo',
     'Cada alteracao e conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca e alterado: o que muda aqui fica no banco e vale por cima dele.':
         'Cada altera\xe7\xe3o \xe9 conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca \xe9 alterado: o que muda aqui fica no banco e vale por cima dele.',
-    'Cada destino recebe so o que interessa a ele.':
-        'Cada destino recebe s\xf3 o que interessa a ele.',
-    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema.':
-        'Campo vazio usa o padr\xe3o do produto. Sem certificado escolhido, valem as CAs do sistema.',
-    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema. No syslog, prefira tls: tcp e udp seguem abertos na rede, e o udp nao confirma a entrega.':
-        'Campo vazio usa o padr\xe3o do produto. Sem certificado escolhido, valem as CAs do sistema. No syslog, prefira tls: tcp e udp seguem abertos na rede, e o udp n\xe3o confirma a entrega.',
     'Cancelar a alteracao que espera':
         'Cancelar a altera\xe7\xe3o que espera',
     'Codigo errado: nada foi alterado.':
         'C\xf3digo errado: nada foi alterado.',
-    'Com https o pedido vai cifrado. Com http ele segue aberto na rede, mas leva so o resumo, e a resposta continua conferida pela assinatura da TSA.':
-        'Com https o pedido vai cifrado. Com http ele segue aberto na rede, mas leva s\xf3 o resumo, e a resposta continua conferida pela assinatura da TSA.',
     'Como o prazo ou o limite diminui, a alteracao so comeca a valer em %s. Ate la ela pode ser cancelada; depois, o conteudo apagado nao volta.':
         'Como o prazo ou o limite diminui, a altera\xe7\xe3o s\xf3 come\xe7a a valer em %s. At\xe9 l\xe1 ela pode ser cancelada; depois, o conte\xfado apagado n\xe3o volta.',
     'Conferencia do certificado dos destinos':
@@ -8888,8 +8886,6 @@ PORTUGUES = {
         'Configura\xe7\xf5es',
     'Credencial nao entra no endereco: ela fica num arquivo no servidor.':
         'Credencial n\xe3o entra no endere\xe7o: ela fica num arquivo no servidor.',
-    'De 1 a 64 letras, numeros, ponto, hifen ou sublinhado. O nome guarda o lugar do destino na fila.':
-        'De 1 a 64 letras, n\xfameros, ponto, h\xedfen ou sublinhado. O nome guarda o lugar do destino na fila.',
     'Descartar o que nao foi entregue em, em horas':
         'Descartar o que n\xe3o foi entregue em, em horas',
     'Desligar a conferencia permite que alguem no meio da rede se passe pelo destino.':
@@ -8902,14 +8898,8 @@ PORTUGUES = {
         'Destinos de exporta\xe7\xe3o',
     'Dias guardados na colecao':
         'Dias guardados na cole\xe7\xe3o',
-    'E com este certificado que o servidor confere se a resposta foi assinada pela TSA.':
-        '\xc9 com este certificado que o servidor confere se a resposta foi assinada pela TSA.',
     'E o que decide quem pode entregar evidencia ao servidor.':
         '\xc9 o que decide quem pode entregar evid\xeancia ao servidor.',
-    'E o servico que assina a hora. Qualquer TSA que siga a RFC 3161 serve, inclusive uma interna.':
-        '\xc9 o servi\xe7o que assina a hora. Qualquer TSA que siga a RFC 3161 serve, inclusive uma interna.',
-    'E para onde os achados vao.':
-        '\xc9 para onde os achados v\xe3o.',
     'Edite network e server no arquivo, confira o certificado e reinicie o servico.':
         'Edite network e server no arquivo, confira o certificado e reinicie o servi\xe7o.',
     'Edite network.auth no arquivo do servidor e reinicie o servico. Usuarios e senhas ficam na tela Conta.':
@@ -8932,8 +8922,6 @@ PORTUGUES = {
         'Endere\xe7o fora da lista settings_screen.allowed_hosts do arquivo do servidor.',
     'Endereco invalido.':
         'Endere\xe7o inv\xe1lido.',
-    'Equilibra o historico disponivel e o disco do servidor. 0 desliga o limite.':
-        'Equilibra o hist\xf3rico dispon\xedvel e o disco do servidor. 0 desliga o limite.',
     'Espaco maximo, em MB':
         'Espa\xe7o m\xe1ximo, em MB',
     'Esta alteracao ja estava valendo ou ja tinha sido cancelada.':
@@ -8946,38 +8934,24 @@ PORTUGUES = {
         'Este arquivo de segredo j\xe1 foi usado com outro endere\xe7o e n\xe3o \xe9 enviado a um novo. Crie no servidor um arquivo export-... para este destino.',
     'Forense (nao apaga nada)':
         'Forense (n\xe3o apaga nada)',
-    'Forense: nada e apagado, nem pela limpeza manual. Seguranca: valem os limites abaixo, nos tipos com a limpeza automatica ligada.':
-        'Forense: nada \xe9 apagado, nem pela limpeza manual. Seguran\xe7a: valem os limites abaixo, nos tipos com a limpeza autom\xe1tica ligada.',
     'Formulario invalido.':
         'Formul\xe1rio inv\xe1lido.',
     'Idade maxima, em dias':
         'Idade m\xe1xima, em dias',
     'Indice':
         '\xcdndice',
-    'Informe o endereco da TSA para ligar o carimbo.':
-        'Informe o endere\xe7o da TSA para ligar o carimbo.',
     'Informe um endereco completo que comece por %s.':
         'Informe um endere\xe7o completo que comece por %s.',
     'Ja existe um destino com esse nome.':
         'J\xe1 existe um destino com esse nome.',
-    'Ligado, vale para as capturas novas; as antigas continuam sem carimbo. Desligado, a hora das capturas novas depende so do relogio dos hosts e do servidor. Os carimbos ja guardados ficam.':
-        'Ligado, vale para as capturas novas; as antigas continuam sem carimbo. Desligado, a hora das capturas novas depende s\xf3 do rel\xf3gio dos hosts e do servidor. Os carimbos j\xe1 guardados ficam.',
-    'Maior: menos repeticao, e um achado sem tratamento demora mais a ser lembrado.':
-        'Maior: menos repeti\xe7\xe3o, e um achado sem tratamento demora mais a ser lembrado.',
-    'Mais baixa: mais avisos, e o risco de ninguem mais ler. Mais alta: um achado medio so aparece no painel.':
-        'Mais baixa: mais avisos, e o risco de ningu\xe9m mais ler. Mais alta: um achado m\xe9dio s\xf3 aparece no painel.',
     'Manual de instalacao e configuracao':
         'Manual de instala\xe7\xe3o e configura\xe7\xe3o',
     'Maximo por agente':
         'M\xe1ximo por agente',
-    'Menor: mais repeticoes no SIEM. Maior: um achado que continua aberto demora mais a ser lembrado.':
-        'Menor: mais repeti\xe7\xf5es no SIEM. Maior: um achado que continua aberto demora mais a ser lembrado.',
     'Modo de retencao desconhecido.':
         'Modo de reten\xe7\xe3o desconhecido.',
     'Nada mudaria: os valores sao os mesmos que ja estao valendo.':
         'Nada mudaria: os valores s\xe3o os mesmos que j\xe1 est\xe3o valendo.',
-    'Nada na rede. A lista mostra os certificados da pasta do servidor; confira a impressao digital com a publicada pela TSA antes de copiar o arquivo para la.':
-        'Nada na rede. A lista mostra os certificados da pasta do servidor; confira a impress\xe3o digital com a publicada pela TSA antes de copiar o arquivo para l\xe1.',
     'Nao repetir o mesmo achado por, em segundos':
         'N\xe3o repetir o mesmo achado por, em segundos',
     'Nenhum Telegram nem webhook esta configurado no arquivo do servidor: ligar aqui ainda nao entrega nada.':
@@ -8986,60 +8960,24 @@ PORTUGUES = {
         'Nenhuma altera\xe7\xe3o feita por esta tela.',
     'O arquivo do servidor nao tem esta secao: vale o padrao da ferramenta.':
         'O arquivo do servidor n\xe3o tem esta se\xe7\xe3o: vale o padr\xe3o da ferramenta.',
-    'O arquivo e lido a cada envio; trocar o conteudo nao pede reinicio.':
-        'O arquivo \xe9 lido a cada envio; trocar o conte\xfado n\xe3o pede rein\xedcio.',
-    'O aviso leva o host, o titulo e a severidade a um servico de fora; nunca o conteudo da captura.':
-        'O aviso leva o host, o t\xedtulo e a severidade a um servi\xe7o de fora; nunca o conte\xfado da captura.',
-    'O conteudo que sai nao volta, nem desfazendo a alteracao: ficam o resumo, a assinatura e o carimbo, que mantem a cadeia de custodia conferivel. Por isso um limite menor so comeca a valer 24 horas depois.':
-        'O conte\xfado que sai n\xe3o volta, nem desfazendo a altera\xe7\xe3o: ficam o resumo, a assinatura e o carimbo, que mant\xeam a cadeia de cust\xf3dia confer\xedvel. Por isso um limite menor s\xf3 come\xe7a a valer 24 horas depois.',
-    'O disco e o tempo de historico que as telas alcancam.':
-        'O disco e o tempo de hist\xf3rico que as telas alcan\xe7am.',
     'O endereco do webhook simples e o token do Telegram sao a propria credencial.':
         'O endere\xe7o do webhook simples e o token do Telegram s\xe3o a pr\xf3pria credencial.',
-    'O espaco em disco: no modo forense ele cresce sem limite.':
-        'O espa\xe7o em disco: no modo forense ele cresce sem limite.',
-    'O mesmo achado nao gera um aviso por captura.':
-        'O mesmo achado n\xe3o gera um aviso por captura.',
-    'O modo forense ajuda na preservacao da evidencia (ISO/IEC 27037). O modo seguranca ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
-        'O modo forense ajuda na preserva\xe7\xe3o da evid\xeancia (ISO/IEC 27037). O modo seguran\xe7a ajuda a n\xe3o guardar dados pessoais al\xe9m do necess\xe1rio (LGPD, arts. 15 e 16).',
     'O pedido a TSA vai sem TLS. Ele leva so o resumo da captura.':
         'O pedido \xe0 TSA vai sem TLS. Ele leva s\xf3 o resumo da captura.',
-    'O que fica abaixo nao e enviado, mas continua no servidor.':
-        'O que fica abaixo n\xe3o \xe9 enviado, mas continua no servidor.',
-    'O que passa deste tempo sem entrega e descartado para aquele destino e contado; a captura continua aqui.':
-        'O que passa deste tempo sem entrega \xe9 descartado para aquele destino e contado; a captura continua aqui.',
     'O que so muda no servidor':
         'O que s\xf3 muda no servidor',
-    'O segredo nunca e digitado nem mostrado aqui: a tela so aponta para um arquivo que ja esta no servidor.':
-        'O segredo nunca \xe9 digitado nem mostrado aqui: a tela s\xf3 aponta para um arquivo que j\xe1 est\xe1 no servidor.',
-    'O servidor passa a se conectar a este endereco a cada captura nova.':
-        'O servidor passa a se conectar a este endere\xe7o a cada captura nova.',
-    'O servidor passa a se conectar a este endereco com os achados a partir da severidade escolhida.':
-        'O servidor passa a se conectar a este endere\xe7o com os achados a partir da severidade escolhida.',
     'O valor anterior e o novo de cada opcao estao no':
         'O valor anterior e o novo de cada op\xe7\xe3o est\xe3o no',
-    'O valor da prova depende de quem opera a TSA: confira se ela e aceita no seu processo.':
-        'O valor da prova depende de quem opera a TSA: confira se ela \xe9 aceita no seu processo.',
     'Opcao':
         'Op\xe7\xe3o',
     'Opcao fora da lista desta tela.':
         'Op\xe7\xe3o fora da lista desta tela.',
-    'Os achados levam nomes de hosts, processos e arquivos: quem opera o destino passa a ve-los. Pela tela so entra https, e nunca esta propria maquina.':
-        'Os achados levam nomes de hosts, processos e arquivos: quem opera o destino passa a v\xea-los. Pela tela s\xf3 entra https, e nunca esta pr\xf3pria m\xe1quina.',
-    'Os que ficam de fora sao contados na propria mensagem; todos estao no relatorio.':
-        'Os que ficam de fora s\xe3o contados na pr\xf3pria mensagem; todos est\xe3o no relat\xf3rio.',
     'Pare o servico, copie os dados com a ferramenta de copia, edite storage e inicie de novo.':
         'Pare o servi\xe7o, copie os dados com a ferramenta de c\xf3pia, edite storage e inicie de novo.',
-    'Por que nao muda por aqui':
-        'Por que n\xe3o muda por aqui',
-    'Por que:':
-        'Por qu\xea:',
     'Porta, endereco e certificado TLS':
         'Porta, endere\xe7o e certificado TLS',
     'Protecao (TLS)':
         'Prote\xe7\xe3o (TLS)',
-    'Prova, por uma autoridade de fora, que a captura ja existia naquele instante.':
-        'Prova, por uma autoridade de fora, que a captura j\xe1 existia naquele instante.',
     'Quem controlasse uma sessao do painel poderia trocar quem entra nele.':
         'Quem controlasse uma sess\xe3o do painel poderia trocar quem entra nele.',
     'Referencia de configuracao e CLI':
@@ -9050,20 +8988,10 @@ PORTUGUES = {
         'Se\xe7\xe3o',
     'Seguranca (apaga pelos limites)':
         'Seguran\xe7a (apaga pelos limites)',
-    'Sem ele, o carimbo e guardado, mas aparece como assinatura nao conferida. Com o certificado de outra TSA, os carimbos novos aparecem como invalidos.':
-        'Sem ele, o carimbo \xe9 guardado, mas aparece como assinatura n\xe3o conferida. Com o certificado de outra TSA, os carimbos novos aparecem como inv\xe1lidos.',
     'Sem o certificado da CA, a assinatura da TSA nao sera conferida.':
         'Sem o certificado da CA, a assinatura da TSA n\xe3o ser\xe1 conferida.',
-    'Separa o que interrompe alguem do que pode esperar.':
-        'Separa o que interrompe algu\xe9m do que pode esperar.',
-    'So a fila do carimbo.':
-        'S\xf3 a fila do carimbo.',
-    'So aparecem arquivos com nome export-... na pasta do servidor. Um arquivo ja usado com um endereco nao e enviado a outro.':
-        'S\xf3 aparecem arquivos com nome export-... na pasta do servidor. Um arquivo j\xe1 usado com um endere\xe7o n\xe3o \xe9 enviado a outro.',
     'So no arquivo do servidor, e so para laboratorio.':
         'S\xf3 no arquivo do servidor, e s\xf3 para laborat\xf3rio.',
-    'So o Telegram.':
-        'S\xf3 o Telegram.',
     'So uma colecao TAXII por servidor.':
         'S\xf3 uma cole\xe7\xe3o TAXII por servidor.',
     'Telegram, webhook simples e saida CEF antiga':
@@ -9072,18 +9000,10 @@ PORTUGUES = {
         'T\xedtulo da cole\xe7\xe3o',
     'Um erro aqui derruba o proprio painel e corta os agentes, que confiam neste certificado.':
         'Um erro aqui derruba o pr\xf3prio painel e corta os agentes, que confiam neste certificado.',
-    'Um pedido de rede por captura nova, em fila propria: a gravacao da captura nunca espera. So o resumo SHA-256 sai do servidor, nunca o conteudo.':
-        'Um pedido de rede por captura nova, em fila pr\xf3pria: a grava\xe7\xe3o da captura nunca espera. S\xf3 o resumo SHA-256 sai do servidor, nunca o conte\xfado.',
-    'Um prazo menor que o exigido na sua organizacao ou por ordem judicial faz perder evidencia; confira antes de reduzir (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 e 16).':
-        'Um prazo menor que o exigido na sua organiza\xe7\xe3o ou por ordem judicial faz perder evid\xeancia; confira antes de reduzir (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 e 16).',
     'Uma alteracao de %s espera ate %s para valer.':
         'Uma altera\xe7\xe3o de %s espera at\xe9 %s para valer.',
     'Uma alteracao guardada nao subiu neste servidor e os valores anteriores continuam:':
         'Uma altera\xe7\xe3o guardada n\xe3o subiu neste servidor e os valores anteriores continuam:',
-    'Uma mensagem por captura com achado novo, em fila propria.':
-        'Uma mensagem por captura com achado novo, em fila pr\xf3pria.',
-    'Usa o protocolo da RFC 3161. Ajuda a responder quando a evidencia foi coletada (RFC 3227, secao 4.1).':
-        'Usa o protocolo da RFC 3161. Ajuda a responder quando a evid\xeancia foi coletada (RFC 3227, se\xe7\xe3o 4.1).',
     'Usuario do e-mail':
         'Usu\xe1rio do e-mail',
     'Volta a uma alteracao anterior':
@@ -9108,4 +9028,130 @@ PORTUGUES = {
         'security deve ser starttls ou tls: e-mail sem TLS n\xe3o \xe9 aceito',
     'secret_file e obrigatorio com username':
         'secret_file \xe9 obrigat\xf3rio com username',
+    'Uma TSA (autoridade de carimbo do tempo) e um servico, em geral de outra organizacao, que assina a data e a hora. O servidor manda a ela o resumo SHA-256 do registro de custodia de cada captura nova e guarda a resposta assinada. Isso prova que a captura ja existia naquele instante, sem depender do relogio dos hosts nem do servidor. O conteudo da captura nao sai daqui. O protocolo e o da RFC 3161.':
+        'Uma TSA (autoridade de carimbo do tempo) \xe9 um servi\xe7o, em geral de outra organiza\xe7\xe3o, que assina a data e a hora. O servidor manda a ela o resumo SHA-256 do registro de cust\xf3dia de cada captura nova e guarda a resposta assinada. Isso prova que a captura j\xe1 existia naquele instante, sem depender do rel\xf3gio dos hosts nem do servidor. O conte\xfado da captura n\xe3o sai daqui. O protocolo \xe9 o da RFC 3161.',
+    'O Sys-Inspector pede e confere o carimbo, mas nao traz uma TSA nem da suporte ao servico dela, que e de terceiros. Para uso continuo, a sua organizacao deve contratar uma TSA ou manter a propria. So para testar, ha servicos publicos que nao pedem cadastro, como a FreeTSA (`https://freetsa.org/tsr`) e a DigiCert (`http://timestamp.digicert.com`). Para evidencia que vai a um processo, confirme antes que a TSA escolhida e aceita ali, porque o valor da prova depende de quem opera o servico.':
+        'O Sys-Inspector pede e confere o carimbo, mas n\xe3o traz uma TSA nem d\xe1 suporte ao servi\xe7o dela, que \xe9 de terceiros. Para uso cont\xednuo, a sua organiza\xe7\xe3o deve contratar uma TSA ou manter a pr\xf3pria. S\xf3 para testar, h\xe1 servi\xe7os p\xfablicos que n\xe3o pedem cadastro, como a FreeTSA (`https://freetsa.org/tsr`) e a DigiCert (`http://timestamp.digicert.com`). Para evid\xeancia que vai a um processo, confirme antes que a TSA escolhida \xe9 aceita ali, porque o valor da prova depende de quem opera o servi\xe7o.',
+    'Para ligar sao necessarias tres coisas: o endereco da TSA, o certificado da autoridade dela copiado para este servidor e a saida de rede deste servidor ate ela. Vale para todos os hosts, e so para as capturas novas. Para confirmar que funcionou, espere a proxima captura e abra o menu Custodia, o nome do host e a coluna do carimbo.':
+        'Para ligar s\xe3o necess\xe1rias tr\xeas coisas: o endere\xe7o da TSA, o certificado da autoridade dela copiado para este servidor e a sa\xedda de rede deste servidor at\xe9 ela. Vale para todos os hosts, e s\xf3 para as capturas novas. Para confirmar que funcionou, espere a pr\xf3xima captura e abra o menu Cust\xf3dia, o nome do host e a coluna do carimbo.',
+    'Aqui se decide por quanto tempo o conteudo das capturas fica no banco deste servidor. Quando uma captura sai, o conteudo e apagado e nao volta, nem desfazendo a alteracao. Ficam o resumo, a assinatura e o carimbo, e por isso a cadeia de custodia continua conferivel.':
+        'Aqui se decide por quanto tempo o conte\xfado das capturas fica no banco deste servidor. Quando uma captura sai, o conte\xfado \xe9 apagado e n\xe3o volta, nem desfazendo a altera\xe7\xe3o. Ficam o resumo, a assinatura e o carimbo, e por isso a cadeia de cust\xf3dia continua confer\xedvel.',
+    'Os limites so apagam nos tipos com a limpeza automatica ligada, o que se faz na tela Retencao. De fabrica ela esta ligada so para o sinal de vida dos agentes: mudar os numeros dos outros tipos sem ligar a limpeza nao apaga nada.':
+        'Os limites s\xf3 apagam nos tipos com a limpeza autom\xe1tica ligada, o que se faz na tela Reten\xe7\xe3o. De f\xe1brica ela est\xe1 ligada s\xf3 para o sinal de vida dos agentes: mudar os n\xfameros dos outros tipos sem ligar a limpeza n\xe3o apaga nada.',
+    'O servidor pode mandar os achados novos a outros sistemas, como um SIEM, um coletor de registros ou uma caixa de e-mail. Cada destino recebe a partir da severidade escolhida para ele e tem o proprio lugar na fila: se um parar, os outros continuam, e ele recebe o atraso quando voltar.':
+        'O servidor pode mandar os achados novos a outros sistemas, como um SIEM, um coletor de registros ou uma caixa de e-mail. Cada destino recebe a partir da severidade escolhida para ele e tem o pr\xf3prio lugar na fila: se um parar, os outros continuam, e ele recebe o atraso quando voltar.',
+    'Se o destino usa token ou senha, grave esse segredo num arquivo deste servidor antes de criar o destino; o formulario de cada tipo diz o que o arquivo deve ter. Depois escolha o tipo em Novo destino, preencha e confira. O estado de cada entrega, com o motivo quando o destino recusa, aparece na tela Exportacao.':
+        'Se o destino usa token ou senha, grave esse segredo num arquivo deste servidor antes de criar o destino; o formul\xe1rio de cada tipo diz o que o arquivo deve ter. Depois escolha o tipo em Novo destino, preencha e confira. O estado de cada entrega, com o motivo quando o destino recusa, aparece na tela Exporta\xe7\xe3o.',
+    'O alerta e uma mensagem curta para uma pessoa, pelo Telegram ou por um webhook, quando uma captura traz um achado novo. Ela leva o host, o titulo, a severidade e o link da captura, nunca o conteudo. Para mandar os achados a um SIEM, use os destinos de exportacao.':
+        'O alerta \xe9 uma mensagem curta para uma pessoa, pelo Telegram ou por um webhook, quando uma captura traz um achado novo. Ela leva o host, o t\xedtulo, a severidade e o link da captura, nunca o conte\xfado. Para mandar os achados a um SIEM, use os destinos de exporta\xe7\xe3o.',
+    'Para onde a mensagem vai e definido no arquivo do servidor, porque o token do Telegram e o endereco do webhook sao a propria credencial: `notify.telegram_token_file` e `notify.telegram_chat_file` para o Telegram, `notify.webhook_url` para o webhook. Com isso pronto, esta tela liga, desliga e ajusta os avisos.':
+        'Para onde a mensagem vai \xe9 definido no arquivo do servidor, porque o token do Telegram e o endere\xe7o do webhook s\xe3o a pr\xf3pria credencial: `notify.telegram_token_file` e `notify.telegram_chat_file` para o Telegram, `notify.webhook_url` para o webhook. Com isso pronto, esta tela liga, desliga e ajusta os avisos.',
+    'Estas opcoes ficam so no arquivo do servidor, porque um erro nelas derruba o painel ou abre o acesso a evidencia. Para mudar uma delas, entre no servidor como root, faca uma copia do `/etc/sys-inspector/config-server.yaml`, edite o arquivo e reinicie com `systemctl restart sys-inspector-server`. No conteiner, edite o arquivo montado e reinicie o conteiner.':
+        'Estas op\xe7\xf5es ficam s\xf3 no arquivo do servidor, porque um erro nelas derruba o painel ou abre o acesso \xe0 evid\xeancia. Para mudar uma delas, entre no servidor como root, fa\xe7a uma c\xf3pia do `/etc/sys-inspector/config-server.yaml`, edite o arquivo e reinicie com `systemctl restart sys-inspector-server`. No cont\xeainer, edite o arquivo montado e reinicie o cont\xeainer.',
+    'Marcada, cada captura nova faz um pedido a TSA. O pedido corre numa fila propria: se a TSA demorar ou cair, a captura e gravada do mesmo jeito, e o erro fica registrado. Desmarcar interrompe os pedidos novos; os carimbos ja guardados continuam valendo.':
+        'Marcada, cada captura nova faz um pedido \xe0 TSA. O pedido corre numa fila pr\xf3pria: se a TSA demorar ou cair, a captura \xe9 gravada do mesmo jeito, e o erro fica registrado. Desmarcar interrompe os pedidos novos; os carimbos j\xe1 guardados continuam valendo.',
+    'Copie o endereco completo da documentacao da TSA, por exemplo `https://freetsa.org/tsr`. Com `https` o pedido vai cifrado. Com `http` ele vai aberto, mas leva so o resumo, e a assinatura da resposta e conferida do mesmo jeito.':
+        'Copie o endere\xe7o completo da documenta\xe7\xe3o da TSA, por exemplo `https://freetsa.org/tsr`. Com `https` o pedido vai cifrado. Com `http` ele vai aberto, mas leva s\xf3 o resumo, e a assinatura da resposta \xe9 conferida do mesmo jeito.',
+    'Se houver firewall, libere a saida deste servidor para esse endereco. Como e um pedido por captura, confira antes o limite de uso do servico. A FreeTSA aceita um pedido por segundo de cada endereco IP.':
+        'Se houver firewall, libere a sa\xedda deste servidor para esse endere\xe7o. Como \xe9 um pedido por captura, confira antes o limite de uso do servi\xe7o. A FreeTSA aceita um pedido por segundo de cada endere\xe7o IP.',
+    'Com este certificado o servidor confere se a resposta foi assinada mesmo por essa TSA. Escolha o da autoridade (CA) da TSA, marcado na lista como autoridade, e nao o da propria TSA. Sem nenhum, o carimbo e guardado, mas aparece como assinatura nao conferida; com o de outra TSA, aparece como invalido.':
+        'Com este certificado o servidor confere se a resposta foi assinada mesmo por essa TSA. Escolha o da autoridade (CA) da TSA, marcado na lista como autoridade, e n\xe3o o da pr\xf3pria TSA. Sem nenhum, o carimbo \xe9 guardado, mas aparece como assinatura n\xe3o conferida; com o de outra TSA, aparece como inv\xe1lido.',
+    'Se ele nao esta na lista, copie o arquivo para `{pasta}` neste servidor e abra esta tela de novo. O da FreeTSA esta em `https://freetsa.org/files/cacert.pem`. O da DigiCert e o DigiCert Trusted Root G4, que no openSUSE e no SLES ja existe em `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Antes de usar um arquivo baixado, compare a impressao digital dele com a publicada pela TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.':
+        'Se ele n\xe3o est\xe1 na lista, copie o arquivo para `{pasta}` neste servidor e abra esta tela de novo. O da FreeTSA est\xe1 em `https://freetsa.org/files/cacert.pem`. O da DigiCert \xe9 o DigiCert Trusted Root G4, que no openSUSE e no SLES j\xe1 existe em `/etc/ssl/certs/DigiCert_Trusted_Root_G4.pem`. Antes de usar um arquivo baixado, compare a impress\xe3o digital dele com a publicada pela TSA: `openssl x509 -in cacert.pem -noout -fingerprint -sha256`.',
+    'Quanto o servidor espera por cada resposta, de 1 a 60 segundos. Comece com 5 e aumente so se houver capturas sem carimbo por tempo esgotado. Um valor alto com uma TSA fora do ar atrasa a fila dos carimbos, nunca a gravacao das capturas.':
+        'Quanto o servidor espera por cada resposta, de 1 a 60 segundos. Comece com 5 e aumente s\xf3 se houver capturas sem carimbo por tempo esgotado. Um valor alto com uma TSA fora do ar atrasa a fila dos carimbos, nunca a grava\xe7\xe3o das capturas.',
+    'O modo Seguranca apaga pelos limites abaixo. E o indicado para o monitoramento do dia a dia: controla o disco e ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
+        'O modo Seguran\xe7a apaga pelos limites abaixo. \xc9 o indicado para o monitoramento do dia a dia: controla o disco e ajuda a n\xe3o guardar dados pessoais al\xe9m do necess\xe1rio (LGPD, arts. 15 e 16).',
+    'O modo Forense nao apaga nada, nem pela limpeza manual. Use quando as capturas sao evidencia e tem de ser preservadas (ISO/IEC 27037). O banco cresce sem limite, entao acompanhe o espaco em disco.':
+        'O modo Forense n\xe3o apaga nada, nem pela limpeza manual. Use quando as capturas s\xe3o evid\xeancia e t\xeam de ser preservadas (ISO/IEC 27037). O banco cresce sem limite, ent\xe3o acompanhe o espa\xe7o em disco.',
+    'Basta passar de um dos limites para sair, e saem primeiro as capturas mais antigas. O valor 0 desliga aquele limite. Completa e a captura normal; Escalada e a que o agente faz ao achar algo grave; Cenario de teste e a feita durante o `chaos_maker.sh`; Ociosa e o sinal de vida do agente.':
+        'Basta passar de um dos limites para sair, e saem primeiro as capturas mais antigas. O valor 0 desliga aquele limite. Completa \xe9 a captura normal; Escalada \xe9 a que o agente faz ao achar algo grave; Cen\xe1rio de teste \xe9 a feita durante o `chaos_maker.sh`; Ociosa \xe9 o sinal de vida do agente.',
+    'Antes de reduzir, confira o prazo exigido pela sua organizacao ou por ordem judicial, porque um prazo menor perde evidencia. Por isso uma reducao so comeca a valer 24 horas depois de aplicada e pode ser cancelada ate la. Um aumento vale na hora.':
+        'Antes de reduzir, confira o prazo exigido pela sua organiza\xe7\xe3o ou por ordem judicial, porque um prazo menor perde evid\xeancia. Por isso uma redu\xe7\xe3o s\xf3 come\xe7a a valer 24 horas depois de aplicada e pode ser cancelada at\xe9 l\xe1. Um aumento vale na hora.',
+    'Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host e enviado uma vez e so volta a ser enviado depois deste intervalo. 86400 e um dia e 3600 e uma hora. Vale para todos os destinos: um intervalo curto enche o SIEM de repeticoes, e um longo demora a lembrar o que ficou sem tratamento.':
+        'Um problema que continua aberto aparece em toda captura. O mesmo achado do mesmo host \xe9 enviado uma vez e s\xf3 volta a ser enviado depois deste intervalo. 86400 \xe9 um dia e 3600 \xe9 uma hora. Vale para todos os destinos: um intervalo curto enche o SIEM de repeti\xe7\xf5es, e um longo demora a lembrar o que ficou sem tratamento.',
+    'Se um destino ficar fora do ar por mais tempo que isto, os achados mais velhos deixam de ser enviados a ele e entram na contagem de descartados. Eles continuam neste servidor. O padrao, 72, sao tres dias.':
+        'Se um destino ficar fora do ar por mais tempo que isto, os achados mais velhos deixam de ser enviados a ele e entram na contagem de descartados. Eles continuam neste servidor. O padr\xe3o, 72, s\xe3o tr\xeas dias.',
+    'Marcada, cada captura com achado novo, a partir da severidade abaixo, gera uma mensagem. O nome do host e o titulo do achado passam pelo servico que entrega a mensagem, que e de outra organizacao: confira se isso e permitido na sua.':
+        'Marcada, cada captura com achado novo, a partir da severidade abaixo, gera uma mensagem. O nome do host e o t\xedtulo do achado passam pelo servi\xe7o que entrega a mensagem, que \xe9 de outra organiza\xe7\xe3o: confira se isso \xe9 permitido na sua.',
+    'Escolha Alta ou Critica para avisar so do que precisa de acao logo. Com Media ou menos chegam muitas mensagens, e as importantes se perdem entre elas. O que fica abaixo continua no painel.':
+        'Escolha Alta ou Cr\xedtica para avisar s\xf3 do que precisa de a\xe7\xe3o logo. Com M\xe9dia ou menos chegam muitas mensagens, e as importantes se perdem entre elas. O que fica abaixo continua no painel.',
+    'O mesmo achado do mesmo host so gera outra mensagem depois deste intervalo. 3600 e uma hora e 86400 e um dia. Aumente se o mesmo aviso chega repetido enquanto alguem ja trata o problema.':
+        'O mesmo achado do mesmo host s\xf3 gera outra mensagem depois deste intervalo. 3600 \xe9 uma hora e 86400 \xe9 um dia. Aumente se o mesmo aviso chega repetido enquanto algu\xe9m j\xe1 trata o problema.',
+    'Quantos achados a mensagem descreve quando uma captura traz varios. Os outros entram como um numero no fim da mensagem, e todos estao no relatorio da captura.':
+        'Quantos achados a mensagem descreve quando uma captura traz v\xe1rios. Os outros entram como um n\xfamero no fim da mensagem, e todos est\xe3o no relat\xf3rio da captura.',
+    'So para o Telegram: a mensagem chega sem tocar o aparelho. Serve para um grupo acompanhado em horario de trabalho. Nao marque se alguem precisa ser acordado por um achado critico.':
+        'S\xf3 para o Telegram: a mensagem chega sem tocar o aparelho. Serve para um grupo acompanhado em hor\xe1rio de trabalho. N\xe3o marque se algu\xe9m precisa ser acordado por um achado cr\xedtico.',
+    'Um nome curto para reconhecer o destino, como `splunk-soc`: de 1 a 64 letras, numeros, ponto, hifen ou sublinhado. Ele nao muda depois, porque marca o lugar do destino na fila.':
+        'Um nome curto para reconhecer o destino, como `splunk-soc`: de 1 a 64 letras, n\xfameros, ponto, h\xedfen ou sublinhado. Ele n\xe3o muda depois, porque marca o lugar do destino na fila.',
+    'O destino recebe os achados desta severidade para cima. Alta e um bom comeco; escolha Media ou Baixa se o SIEM vai correlacionar com outras fontes e suporta o volume.':
+        'O destino recebe os achados desta severidade para cima. Alta \xe9 um bom come\xe7o; escolha M\xe9dia ou Baixa se o SIEM vai correlacionar com outras fontes e suporta o volume.',
+    'So `https` e aceito, e nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para esse endereco e porta.':
+        'S\xf3 `https` \xe9 aceito, e nunca esta pr\xf3pria m\xe1quina. Se houver firewall, libere a sa\xedda deste servidor para esse endere\xe7o e porta.',
+    'Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o destino passa a ve-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado pessoal.':
+        'Os achados levam o nome do host e podem levar nomes de processos e caminhos de arquivos. Quem opera o destino passa a v\xea-los: confira se ele pode receber esses dados, inclusive pela LGPD quando houver dado pessoal.',
+    'O nome ou o endereco IP do servidor que recebe, sem `https://`. Nunca esta propria maquina. Se houver firewall, libere a saida deste servidor para ele.':
+        'O nome ou o endere\xe7o IP do servidor que recebe, sem `https://`. Nunca esta pr\xf3pria m\xe1quina. Se houver firewall, libere a sa\xedda deste servidor para ele.',
+    'O valor nao e digitado aqui. Crie o arquivo neste servidor com nome comecado por `export-`, por exemplo `install -m 600 /dev/null {pasta}/export-soc`, cole o valor nele com um editor e abra esta tela de novo: ele aparece na lista. O dono tem de ser o usuario que roda o servidor.':
+        'O valor n\xe3o \xe9 digitado aqui. Crie o arquivo neste servidor com nome come\xe7ado por `export-`, por exemplo `install -m 600 /dev/null {pasta}/export-soc`, cole o valor nele com um editor e abra esta tela de novo: ele aparece na lista. O dono tem de ser o usu\xe1rio que roda o servidor.',
+    'O arquivo e lido a cada envio, entao trocar o valor nao pede reinicio. Um arquivo ja usado com um endereco nao e enviado a outro: para um destino novo, crie outro arquivo.':
+        'O arquivo \xe9 lido a cada envio, ent\xe3o trocar o valor n\xe3o pede rein\xedcio. Um arquivo j\xe1 usado com um endere\xe7o n\xe3o \xe9 enviado a outro: para um destino novo, crie outro arquivo.',
+    'Escolha so se o certificado do destino foi emitido por uma autoridade interna da sua organizacao. Nesse caso, copie o certificado dessa autoridade para `{pasta}`. Com nenhum, valem as autoridades publicas ja instaladas no sistema. Com o certificado errado, nada e entregue, e o erro aparece na tela Exportacao.':
+        'Escolha s\xf3 se o certificado do destino foi emitido por uma autoridade interna da sua organiza\xe7\xe3o. Nesse caso, copie o certificado dessa autoridade para `{pasta}`. Com nenhum, valem as autoridades p\xfablicas j\xe1 instaladas no sistema. Com o certificado errado, nada \xe9 entregue, e o erro aparece na tela Exporta\xe7\xe3o.',
+    '`starttls` comeca a conexao e passa a cifrar em seguida; `tls` cifra desde o inicio. Use o que o servidor de e-mail pedir. Envio sem cifra nao e aceito.':
+        '`starttls` come\xe7a a conex\xe3o e passa a cifrar em seguida; `tls` cifra desde o in\xedcio. Use o que o servidor de e-mail pedir. Envio sem cifra n\xe3o \xe9 aceito.',
+    'A conta que envia, se o servidor de e-mail pedir login. Com ela, o arquivo do segredo passa a ser obrigatorio. Deixe vazio se o servidor aceita o envio sem login.':
+        'A conta que envia, se o servidor de e-mail pedir login. Com ela, o arquivo do segredo passa a ser obrigat\xf3rio. Deixe vazio se o servidor aceita o envio sem login.',
+    'O endereco que aparece como remetente, por exemplo `sys-inspector@example.org`. O servidor de e-mail precisa aceitar esse remetente.':
+        'O endere\xe7o que aparece como remetente, por exemplo `sys-inspector@example.org`. O servidor de e-mail precisa aceitar esse remetente.',
+    'Um ou mais enderecos, separados por virgula.':
+        'Um ou mais endere\xe7os, separados por v\xedrgula.',
+    'O indice que recebe os eventos, que precisa existir e estar liberado para o token. Vazio, vale o indice padrao do token.':
+        'O \xedndice que recebe os eventos, que precisa existir e estar liberado para o token. Vazio, vale o \xedndice padr\xe3o do token.',
+    'O indice ou fluxo de dados que recebe os eventos. Vazio, usa `logs-sys_inspector-default`.':
+        'O \xedndice ou fluxo de dados que recebe os eventos. Vazio, usa `logs-sys_inspector-default`.',
+    'O nome com que o Splunk classifica os eventos. Vazio, usa `sys_inspector:ocsf`. Mude so se ja existe uma regra sua para outro nome.':
+        'O nome com que o Splunk classifica os eventos. Vazio, usa `sys_inspector:ocsf`. Mude s\xf3 se j\xe1 existe uma regra sua para outro nome.',
+    'O cabecalho HTTP em que o conteudo do arquivo do segredo e enviado. Vazio, usa `Authorization`. Mude so se o coletor pedir outro, como `X-API-Key`.':
+        'O cabe\xe7alho HTTP em que o conte\xfado do arquivo do segredo \xe9 enviado. Vazio, usa `Authorization`. Mude s\xf3 se o coletor pedir outro, como `X-API-Key`.',
+    'Prefira `tls`, que cifra e confere o destino. `tcp` e `udp` seguem abertos na rede, e com `udp` nao ha como saber se o achado chegou.':
+        'Prefira `tls`, que cifra e confere o destino. `tcp` e `udp` seguem abertos na rede, e com `udp` n\xe3o h\xe1 como saber se o achado chegou.',
+    '`leef` e o formato do IBM QRadar. `cef` e lido por ArcSight e por varios outros SIEMs.':
+        '`leef` \xe9 o formato do IBM QRadar. `cef` \xe9 lido por ArcSight e por v\xe1rios outros SIEMs.',
+    'O nome com que a colecao aparece para quem a le. Vazio, usa `Sys-Inspector findings`.':
+        'O nome com que a cole\xe7\xe3o aparece para quem a l\xea. Vazio, usa `Sys-Inspector findings`.',
+    'Por quantos dias um achado fica na colecao depois de visto pela ultima vez. Vazio, usa 90. As capturas nao sao afetadas.':
+        'Por quantos dias um achado fica na cole\xe7\xe3o depois de visto pela \xfaltima vez. Vazio, usa 90. As capturas n\xe3o s\xe3o afetadas.',
+    'Manda um JSON assinado a um programa seu ou a uma ferramenta de automacao, um envio por captura. Quem recebe confere a assinatura com o mesmo segredo; o formato e um exemplo pronto estao no manual de API e integracoes, secao 2.2.':
+        'Manda um JSON assinado a um programa seu ou a uma ferramenta de automa\xe7\xe3o, um envio por captura. Quem recebe confere a assinatura com o mesmo segredo; o formato e um exemplo pronto est\xe3o no manual de API e integra\xe7\xf5es, se\xe7\xe3o 2.2.',
+    'O arquivo do segredo guarda uma frase secreta criada por voce e igual a configurada em quem recebe. Ela assina cada envio e nunca e enviada.':
+        'O arquivo do segredo guarda uma frase secreta criada por voc\xea e igual \xe0 configurada em quem recebe. Ela assina cada envio e nunca \xe9 enviada.',
+    'Manda os achados ao HTTP Event Collector (HEC) do Splunk. No Splunk, crie um token em Settings, Data inputs, HTTP Event Collector. O endereco e o do servidor com a porta do HEC, como `https://splunk.example.org:8088`; o resto do caminho e acrescentado sozinho.':
+        'Manda os achados ao HTTP Event Collector (HEC) do Splunk. No Splunk, crie um token em Settings, Data inputs, HTTP Event Collector. O endere\xe7o \xe9 o do servidor com a porta do HEC, como `https://splunk.example.org:8088`; o resto do caminho \xe9 acrescentado sozinho.',
+    'O arquivo do segredo guarda so o token do HEC.':
+        'O arquivo do segredo guarda s\xf3 o token do HEC.',
+    'Grava os achados num indice do Elasticsearch. O endereco e o do servidor com a porta, como `https://elastic.example.org:9200`; o resto do caminho e acrescentado sozinho.':
+        'Grava os achados num \xedndice do Elasticsearch. O endere\xe7o \xe9 o do servidor com a porta, como `https://elastic.example.org:9200`; o resto do caminho \xe9 acrescentado sozinho.',
+    'O arquivo do segredo guarda a chave de API no formato `encoded`, mostrado quando ela e criada. A chave precisa de `monitor` no cluster e de `auto_configure`, `create_doc` e `view_index_metadata` no indice.':
+        'O arquivo do segredo guarda a chave de API no formato `encoded`, mostrado quando ela \xe9 criada. A chave precisa de `monitor` no cluster e de `auto_configure`, `create_doc` e `view_index_metadata` no \xedndice.',
+    'Manda os achados como registros a um OpenTelemetry Collector, que os repassa a outros sistemas. O endereco e o do receptor OTLP por HTTP, como `https://otel.example.org:4318`; o resto do caminho e acrescentado sozinho.':
+        'Manda os achados como registros a um OpenTelemetry Collector, que os repassa a outros sistemas. O endere\xe7o \xe9 o do receptor OTLP por HTTP, como `https://otel.example.org:4318`; o resto do caminho \xe9 acrescentado sozinho.',
+    'O arquivo do segredo so e necessario se o coletor pedir autenticacao, e guarda o valor inteiro do cabecalho, por exemplo `Bearer` seguido do token.':
+        'O arquivo do segredo s\xf3 \xe9 necess\xe1rio se o coletor pedir autentica\xe7\xe3o, e guarda o valor inteiro do cabe\xe7alho, por exemplo `Bearer` seguido do token.',
+    'Manda os achados ao Graylog. No Graylog, crie uma entrada GELF HTTP com TLS e use o endereco dela, como `https://graylog.example.org:12201`; o resto do caminho e acrescentado sozinho. Nao usa segredo.':
+        'Manda os achados ao Graylog. No Graylog, crie uma entrada GELF HTTP com TLS e use o endere\xe7o dela, como `https://graylog.example.org:12201`; o resto do caminho \xe9 acrescentado sozinho. N\xe3o usa segredo.',
+    'Manda um resumo por captura, com o link para o relatorio. Peca a quem cuida do e-mail o servidor de envio, a protecao usada e uma conta para isso.':
+        'Manda um resumo por captura, com o link para o relat\xf3rio. Pe\xe7a a quem cuida do e-mail o servidor de envio, a prote\xe7\xe3o usada e uma conta para isso.',
+    'O arquivo do segredo guarda a senha dessa conta. Alguns servicos pedem uma senha de aplicativo no lugar da senha comum.':
+        'O arquivo do segredo guarda a senha dessa conta. Alguns servi\xe7os pedem uma senha de aplicativo no lugar da senha comum.',
+    'Manda os achados a um SIEM que recebe syslog, como o IBM QRadar. No SIEM, cadastre este servidor como origem e veja em que porta e protocolo ele escuta. Nao usa segredo.':
+        'Manda os achados a um SIEM que recebe syslog, como o IBM QRadar. No SIEM, cadastre este servidor como origem e veja em que porta e protocolo ele escuta. N\xe3o usa segredo.',
+    'Aqui nada e enviado: outro programa vem buscar os achados, em STIX 2.1, no endereco `/taxii2/` deste servidor. Ele entra com um token de API, criado no menu Conta. So uma colecao por servidor.':
+        'Aqui nada \xe9 enviado: outro programa vem buscar os achados, em STIX 2.1, no endere\xe7o `/taxii2/` deste servidor. Ele entra com um token de API, criado no menu Conta. S\xf3 uma cole\xe7\xe3o por servidor.',
+    'nao e autoridade':
+        'n\xe3o \xe9 autoridade',
+    'Falta o endereco da TSA, o servico que assina a hora. Para testar, use um servico publico, como https://freetsa.org/tsr. A explicacao completa esta no quadro do carimbo.':
+        'Falta o endere\xe7o da TSA, o servi\xe7o que assina a hora. Para testar, use um servi\xe7o p\xfablico, como https://freetsa.org/tsr. A explica\xe7\xe3o completa est\xe1 no quadro do carimbo.',
+    'API e integracoes':
+        'API e integra\xe7\xf5es',
 }
