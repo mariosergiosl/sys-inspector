@@ -26,6 +26,7 @@ import email.message
 import email.utils
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import smtplib
@@ -165,11 +166,16 @@ class DestinoHttp(Destino):
         except urllib.error.HTTPError as exc:
             try:
                 detalhe = exc.read(2000)
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 detalhe = b""
             self.interpretar_erro(exc.code, detalhe, exc.headers.get("Retry-After") if exc.headers else None)
-        except (OSError, ValueError, urllib.error.URLError) as exc:
-            raise Adiado(_uma_linha(getattr(exc, "reason", None) or exc, 200))
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            # [AUD-275] An answer that is not HTTP is a failed attempt like any other. The message
+            # of the exception may be empty or only a number: the name says what it was.
+            motivo = getattr(exc, "reason", None) or exc
+            if isinstance(exc, http.client.HTTPException):
+                motivo = "resposta HTTP invalida (%s)" % type(exc).__name__
+            raise Adiado(_uma_linha(motivo, 200))
 
     def interpretar_erro(self, codigo, detalhe, espera):
         if codigo in RECUSA_DEFINITIVA:
@@ -387,7 +393,9 @@ class Email(Destino):
         msg["From"] = self.de
         msg["To"] = ", ".join(self.para)
         msg["Date"] = email.utils.formatdate(evento["ts"])
-        msg["Message-ID"] = "<sys-inspector.%s.%s@%s>" % (evento["capture_id"], evento["id"], self.de.split("@")[-1])
+        # [AUD-281] Only the address: from may carry a display name.
+        dominio = email.utils.parseaddr(self.de)[1].split("@")[-1]
+        msg["Message-ID"] = "<sys-inspector.%s.%s@%s>" % (evento["capture_id"], evento["id"], dominio)
         linhas = ["Host: %s" % _uma_linha(evento["host"], 200), "Findings: %d" % corpo["count"], ""]
         linhas += ["- [%s] %s%s" % (a["severity"], a["title"], " (%s)" % a["technique"] if a["technique"] else "")
                    for a in corpo["findings"][:50]]

@@ -17,6 +17,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import calendar
 import json
 import re
 import time
@@ -36,13 +37,31 @@ LIMITE = 100
 LIMITE_MAXIMO = 1000
 DIAS = 90
 _FILTROS = ("id", "type", "version", "spec_version")
-_CARIMBO = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z$")
+_CARIMBO = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$", re.IGNORECASE)
 
 
 def carimbo(instante):
     """Timestamp with microseconds; fixed width, so text order is time order."""
     micros = int(round(instante * 1000000))
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(micros // 1000000)) + ".%06dZ" % (micros % 1000000)
+
+
+def _micros(texto):
+    """The opposite of carimbo(), in microseconds; RFC 3339 with Z or a numeric offset. None when invalid."""
+    m = _CARIMBO.match(texto)
+    if not m:
+        return None
+    try:
+        segundos = calendar.timegm(time.strptime(m.group(1).upper(), "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+    fuso = m.group(3)
+    if fuso.upper() != "Z":
+        horas, minutos = int(fuso[1:3]), int(fuso[4:6])
+        if horas > 23 or minutos > 59:
+            return None
+        segundos -= (1 if fuso[0] == "+" else -1) * (horas * 3600 + minutos * 60)
+    return segundos * 1000000 + int((m.group(2) or "").ljust(6, "0")[:6])
 
 
 def objetos_do_achado(evento, achado):
@@ -113,16 +132,16 @@ class Colecao(Destino):
                     novos[obj["id"]] = obj
         with closing(sqldb.conectar(self.banco)) as conn:
             ultimo = conn.execute("SELECT MAX(added) FROM taxii_objects").fetchone()[0] or ""
-            instante = time.time()
+            # [AUD-274] Always after the last one stored, in one step, even when the clock went back.
+            instante = max(int(time.time() * 1000000), (_micros(ultimo) or 0) + 1)
             for chave, obj in novos.items():
                 antes = conn.execute("SELECT version FROM taxii_objects WHERE stix_id = ?", (chave,)).fetchone()
                 if antes and antes[0] >= obj["modified"]:
                     continue
                 # Each object has its own time of arrival, always later than the previous one:
                 # it is what added_after compares.
-                while carimbo(instante) <= ultimo:
-                    instante += 0.000002
-                ultimo = carimbo(instante)
+                ultimo = carimbo(instante / 1000000.0)
+                instante += 1
                 conn.execute("DELETE FROM taxii_objects WHERE stix_id = ?", (chave,))
                 conn.execute("INSERT INTO taxii_objects (added, stix_id, stix_type, version, content) "
                              "VALUES (?, ?, ?, ?, ?)", (ultimo, chave, obj["type"], obj["modified"], json.dumps(obj)))
@@ -174,10 +193,12 @@ def aceita(cabecalho):
     """Whether the Accept header admits TAXII 2.1."""
     for parte in (cabecalho or "*/*").split(","):
         tipo, _, resto = parte.strip().partition(";")
-        parametros = dict(p.strip().split("=", 1) for p in resto.split(";") if "=" in p)
+        # [AUD-279] The name of a parameter has no case, and the value may come in quotes.
+        pares = (p.split("=", 1) for p in resto.split(";") if "=" in p)
+        parametros = dict((n.strip().lower(), v.strip().strip('"').strip()) for n, v in pares)
         if tipo.strip().lower() in ("*/*", "application/*"):
             return True
-        if tipo.strip().lower() == "application/taxii+json" and parametros.get("version", "2.1").strip('"') == "2.1":
+        if tipo.strip().lower() == "application/taxii+json" and parametros.get("version", "2.1") == "2.1":
             return True
     return False
 
@@ -193,10 +214,11 @@ def _parametros(consulta):
     # "next" is the time of arrival of the last object served; it already includes added_after.
     depois = (consulta.get("next") or consulta.get("added_after") or [""])[0]
     if depois:
-        m = _CARIMBO.match(depois)
-        if not m:
+        # A "+" not encoded in the query arrives as a space.
+        micros = _micros(depois.replace(" ", "+"))
+        if micros is None:
             raise _Erro(400, "invalid timestamp")
-        depois = "%s.%sZ" % (m.group(1), (m.group(2) or "").ljust(6, "0")[:6])
+        depois = carimbo(micros / 1000000.0)
     return filtros, min(int(limite), LIMITE_MAXIMO), depois
 
 

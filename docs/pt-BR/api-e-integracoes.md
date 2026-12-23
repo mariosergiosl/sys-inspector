@@ -120,7 +120,7 @@ Todos aceitam `name` (obrigatório e único), `min_severity` (padrão `High`), `
 - **Nova tentativa:** depois de `5 s`, dobrando até `300 s`, ou o tempo que o destino pedir em `Retry-After`. O que não foi entregue em `max_age_hours` (`72`) é descartado e contado.
 - **Entrega ao menos uma vez:** se a resposta se perder, o achado vai de novo com o mesmo identificador (`<captura>-<impressão digital>`), para o destino descartar o repetido. O Elasticsearch faz isso sozinho.
 - **Conteúdo:** webhook, e-mail e TAXII levam título, gravidade, técnica e endereço da captura. Splunk, Elasticsearch, OpenTelemetry, syslog e GELF levam também a descrição e o alvo, que podem conter caminhos do host.
-- **Acompanhamento:** tela **Exportação** (`/exportacao`) e métricas `sys_inspector_export_*`, por destino.
+- **Acompanhamento:** tela **Exportação** (`/exportacao`) e métricas `sysinspector_export_*`, por destino.
 
 ### 2.2 Conferência do webhook assinado
 

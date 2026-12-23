@@ -114,6 +114,37 @@ def test_destino_parado_nao_perde_nem_atrasa_o_outro(tmp_path, receptor, segredo
     assert fila.estado("parado")["sent"] == 1 and len(receptor.pedidos) == 2
 
 
+@pytest.mark.parametrize("resposta", [b"nao e http\r\n\r\n", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\ncu",
+                                      b"HTTP/1.1 503 X\r\nContent-Length: 50\r\n\r\ncurto"])
+def test_resposta_que_nao_e_http_conta_como_falha(tmp_path, resposta):
+    """[AUD-275] FAILS on c02f382: BadStatusLine and IncompleteRead went past the count and the pause."""
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(1)
+
+    def atender():
+        c = s.accept()[0]
+        c.recv(65536)
+        c.sendall(resposta)
+        c.close()
+    threading.Thread(target=atender, daemon=True).start()
+    fila = _fila(tmp_path, {"name": "g", "type": "gelf", "url": "http://127.0.0.1:%d" % s.getsockname()[1]})
+    fila.acrescentar(AGENTE, "h1", 7, [_achado()], AGORA)
+    _so(fila)
+    s.close()
+    e = fila.estado("g")
+    assert (e["sent"], e["errors"], e["next_try"]) == (0, 1, AGORA + 5) and e["last_error"]
+
+
+def test_message_id_com_nome_de_exibicao(tmp_path, segredo):
+    """[AUD-281] FAILS on c02f382 with '...@x.test>>'."""
+    cfg = dict(_cfg_email(25, segredo, None), **{"from": "Sys Inspector <si@x.test>"})
+    msg = _fila(tmp_path, cfg).destinos[0].mensagem(
+        {"capture_id": 7, "id": 1, "host": "h1", "url": "https://p.test/7", "ts": AGORA, "agent_uuid": AGENTE,
+         "achados": [_achado()]})
+    assert msg["Message-ID"] == "<sys-inspector.7.1@x.test>"
+
+
 def test_reinicio_do_servidor_nao_perde_nem_repete(tmp_path, receptor):
     cfg = {"name": "g", "type": "gelf", "url": receptor.url}
     fila = _fila(tmp_path, cfg)

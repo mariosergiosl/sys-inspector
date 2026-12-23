@@ -541,7 +541,7 @@ collection_plan:
 # destination has its own place in the queue, so a slow one delays only itself,
 # and a restart loses nothing. Secrets go in files (0600), read on each send.
 # The certificate is always checked; an own CA goes in ca_file.
-# State of each one: Exports screen and /metrics (sys_inspector_export_*).
+# State of each one: Exports screen and /metrics (sysinspector_export_*).
 exports:
   # The same finding of the same host is sent once in this window, in seconds.
   repeat_window: 86400

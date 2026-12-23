@@ -3681,7 +3681,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             api_publica.atender(self, controller)
             return
 
-        if rota.startswith(painel_acesso.ROTA_TAXII.rstrip("/")):
+        if painel_acesso.e_rota_taxii(rota):
             # [C-100] Read-only TAXII collection; token already checked. The reading is recorded.
             from src.core import taxii
             fila = getattr(controller, "saidas", None)

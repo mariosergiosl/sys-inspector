@@ -1380,7 +1380,10 @@ function alternarInventario(){
         // [F-505] #fnd=<fingerprint> opens the Findings tab on that finding; #aba=<name> opens a tab.
         var f = /(?:^|[#&])fnd=([^&]+)/.exec(window.location.hash || '');
         if (f) {
-            setTimeout(function () { pivotToFinding(decodeURIComponent(f[1])); }, 80);
+            var achado = '';
+            // [AUD-284] A link cut in the middle of a %XX raises URIError.
+            try { achado = decodeURIComponent(f[1]); } catch (e) { return; }
+            setTimeout(function () { pivotToFinding(achado); }, 80);
             return;
         }
         var aba = /(?:^|[#&])aba=([a-z]+)/.exec(window.location.hash || '');

@@ -71,18 +71,21 @@ def formatos(host="", captura=""):
 
 
 def _linha_de_saida(nome, tipo, endereco, severidade, e, agora):
+    """One output. endereco None: who is not an administrator sees the state, without address nor cause."""
+    # [AUD-273] The cause carries paths of the server and addresses of the internal network.
+    causa = "<br><code>%s</code>" % _esc(e["last_error"]) if endereco is not None else ""
     if e["last_error"] and (e["next_try"] or 0) > agora:
-        estado = "<span class='ex-pausa'>%s</span><br><code>%s</code>" % (
-            _esc("%s %d s" % (t("sem entrega, nova tentativa em"), e["next_try"] - agora)), _esc(e["last_error"]))
+        estado = "<span class='ex-pausa'>%s</span>%s" % (
+            _esc("%s %d s" % (t("sem entrega, nova tentativa em"), e["next_try"] - agora)), causa)
     elif e["last_error"]:
-        estado = "<span class='ex-erro'>%s</span><br><code>%s</code>" % (_esc(t("com problema")), _esc(e["last_error"]))
+        estado = "<span class='ex-erro'>%s</span>%s" % (_esc(t("com problema")), causa)
     elif not e["last_ok"]:
         estado = "<span class='ex-f'>%s</span>" % _esc(t("nada enviado ainda"))
     else:
         estado = "<span class='ex-ok'>%s</span>" % _esc(t("em dia") if not e["waiting"] else t("enviando"))
     return ("<tr class='item'><td><b>%s</b><br><span class='ex-f'>%s</span></td><td><code>%s</code></td><td>%s</td>"
             "<td>%s</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>"
-            % (_esc(nome), _esc(tipo), _esc(endereco), _esc(t(severidade)), estado, e["waiting"], e["sent"],
+            % (_esc(nome), _esc(tipo), _esc(endereco or "-"), _esc(t(severidade)), estado, e["waiting"], e["sent"],
                e["errors"], e["refused"], e["dropped"], _esc(_idade(e["last_ok"], agora))))
 
 
@@ -102,17 +105,18 @@ def saidas_automaticas(controller, admin, agora):
         e = _em_memoria(siem)
         e["last_ok"] = 0
         linhas += _linha_de_saida("siem", "Syslog CEF", "%s:%s (%s)" % (siem.host, siem.port, siem.protocolo)
-                                  if admin else "-", siem.min_severity, e, agora)
+                                  if admin else None, siem.min_severity, e, agora)
     fila = getattr(controller, "saidas", None)
     for s in fila.situacao() if fila is not None and fila.ligada else []:
-        linhas += _linha_de_saida(s["name"], NOMES.get(s["type"], s["type"]), s["address"] if admin else "-",
+        linhas += _linha_de_saida(s["name"], NOMES.get(s["type"], s["type"]), (s["address"] or "-") if admin else None,
                                   s["min_severity"], s, agora)
     aviso = ""
     if getattr(getattr(controller, "notifier", None), "enabled", False):
         aviso += "<p class='ex-f'>%s</p>" % _esc(t("Os alertas por Telegram e webhook simples estao ligados."))
     for nome, motivo in getattr(fila, "recusados", None) or []:
-        aviso += "<p class='ex-erro'>%s <b>%s</b>: <code>%s</code></p>" % (
-            _esc(t("Destino recusado na configuracao:")), _esc(nome), _esc(motivo))
+        aviso += "<p class='ex-erro'>%s <b>%s</b>%s</p>" % (
+            _esc(t("Destino recusado na configuracao:")), _esc(nome),
+            ": <code>%s</code>" % _esc(motivo) if admin else "")
     if not linhas:
         return aviso + "<p class='ex-f'>%s</p>" % _esc(t(
             "Nenhuma saida automatica ligada. Elas ficam nas secoes exports e siem do arquivo de configuracao."))

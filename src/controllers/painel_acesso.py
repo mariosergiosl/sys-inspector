@@ -45,10 +45,16 @@ _recusas = {}
 _trava_recusas = threading.Lock()
 
 
+def e_rota_taxii(rota):
+    """[AUD-278] /taxii2 and what is under it (not /taxii2x)."""
+    rota = (rota or "").split("?")[0]
+    return rota == ROTA_TAXII.rstrip("/") or rota.startswith(ROTA_TAXII)
+
+
 def e_rota_de_token(rota):
     """Token-only route: the whole API and /metrics exactly (not /metricsx)."""
     rota = (rota or "").split("?")[0]
-    return rota.startswith((ROTA_DA_API, ROTA_TAXII)) or rota in ("/metrics", ROTA_TAXII.rstrip("/"))
+    return rota.startswith(ROTA_DA_API) or rota == "/metrics" or e_rota_taxii(rota)
 
 
 def _recusas_demais(endereco, agora=None, somar=False):
@@ -155,9 +161,13 @@ def _html(h, status, corpo, cookie=None):
 
 def _json_erro(h, status, mensagem, cabecalhos=()):
     """Public API error in JSON (cache is already disabled in every response)."""
-    dados = json.dumps({"erro": mensagem}).encode("utf-8")
+    dados, tipo = json.dumps({"erro": mensagem}).encode("utf-8"), "application/json; charset=utf-8"
+    if e_rota_taxii(h.path):
+        # [AUD-280] A TAXII client expects the error message and the media type of the protocol.
+        from src.core import taxii
+        dados, tipo = taxii.corpo_do_erro(status, mensagem), taxii.MIDIA
     h.send_response(status)
-    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Content-Type", tipo)
     h.send_header("Content-Length", str(len(dados)))
     for nome, valor in cabecalhos:
         h.send_header(nome, valor)
@@ -179,7 +189,7 @@ def principal_do_pedido(h, controller):
         # Public API and /metrics: token only (Bearer). A session cookie does not apply here, so
         # a script does not inherit the browser session, and the token does not apply on the
         # screens.
-        if cabecalho.startswith("Basic ") and h.path.startswith(ROTA_TAXII.rstrip("/")):
+        if cabecalho.startswith("Basic ") and e_rota_taxii(h.path):
             try:
                 token = base64.b64decode(cabecalho[6:].strip()).decode("utf-8", "replace").partition(":")[2]
             except ValueError:
@@ -238,7 +248,7 @@ def porteiro(h, controller):
         _recusas_demais(_endereco(h), somar=True)
         controller.logger.warning("[API] token ausente ou recusado em %s", rota)
         desafios = [("WWW-Authenticate", 'Bearer realm="sys-inspector"')]
-        if rota.startswith(ROTA_TAXII.rstrip("/")):
+        if e_rota_taxii(rota):
             desafios.insert(0, ("WWW-Authenticate", 'Basic realm="sys-inspector"'))
         _json_erro(h, 401, "Token ausente, vencido ou revogado.", desafios)
         return None

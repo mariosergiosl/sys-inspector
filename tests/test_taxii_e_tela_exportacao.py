@@ -8,17 +8,23 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 import base64
+import io
 import json
 import os
 import re
+import threading
+import time
+import types
 
 import pytest
 
+from src.controllers import painel_acesso
 from src.controllers import server_controller as sc
 from src.controllers import tela_exportacao as tela
-from src.core import sqldb, taxii
+from src.core import metricas, sqldb, taxii
 from src.core.fila_de_saida import FilaDeSaida
 from src.core.i18n import definir as definir_idioma
+from src.exporters import web_assets
 from tests.test_api_publica import _Banco, _token
 from tests.test_login_perfis_e_certificados import _pedido, _login
 from tests.test_login_perfis_e_certificados import painel  # noqa: F401  (fixture)
@@ -87,6 +93,38 @@ def test_so_o_que_chegou_depois_e_nova_versao_do_mesmo_objeto(fila):
     assert len(_le(col, OBJ)[1]["objects"]) == 6, "a new version replaces the previous one"
 
 
+def test_relogio_que_volta_nao_prende_a_colecao(fila, monkeypatch):
+    """[AUD-274] FAILS on c02f382: two microseconds at a time over one hour, 1.8 billion turns."""
+    col = fila.colecao_taxii
+    fim = _le(col, OBJ)[2]["X-TAXII-Date-Added-Last"]
+    atras = time.time() - 3600
+    monkeypatch.setattr(taxii, "time", types.SimpleNamespace(time=lambda: atras, strftime=time.strftime,
+                                                             gmtime=time.gmtime, strptime=time.strptime))
+    fila.acrescentar(A, "h1", 9, [_achado("a"), _achado("c")], 1800090000.0)
+    th = threading.Thread(target=fila.rodada, args=(fila.destinos[0], 1800090000.0), daemon=True)
+    th.start()
+    th.join(10)
+    assert not th.is_alive()
+    linhas = col.ler({}, 100, fim)[0]
+    chegadas = [x["added"] for x in linhas]
+    assert len(linhas) == 3 and chegadas == sorted(set(chegadas)) and chegadas[0] > fim
+
+
+@pytest.mark.parametrize("texto, igual", [
+    ("2026-12-23T10:00:00+00:00", "2026-12-23T10:00:00.000000Z"), ("2026-12-23T07:00:00.5-03:00", "2026-12-23T10:00:00.500000Z"),
+    ("2026-12-23T10:00:00.123456789Z", "2026-12-23T10:00:00.123456Z"), ("2026-12-23t10:00:00z", "2026-12-23T10:00:00.000000Z"),
+    ("2026-12-23T10:00:00 00:00", "2026-12-23T10:00:00.000000Z")])
+def test_carimbo_com_deslocamento(texto, igual):
+    """[AUD-280] RFC 3339 allows the numeric offset; the + may arrive as a space."""
+    assert taxii._parametros({"added_after": [texto]})[2] == igual
+
+
+@pytest.mark.parametrize("texto", ["2026-13-01T00:00:00Z", "2026-12-23T10:00:00", "2026-12-23T10:00:00+99:00"])
+def test_carimbo_invalido(texto):
+    with pytest.raises(taxii._Erro):
+        taxii._parametros({"added_after": [texto]})
+
+
 def test_filtros_manifesto_e_versoes(fila):
     col = fila.colecao_taxii
     nota = _le(col, OBJ, match_type="note")[1]["objects"]
@@ -113,7 +151,10 @@ def test_pedido_errado(fila, rota, consulta, status):
 
 @pytest.mark.parametrize("aceita, certo", [
     (None, True), ("*/*", True), (taxii.MIDIA, True), ("application/taxii+json", True), ("text/html", False),
-    ("application/taxii+json;version=2.0", False), ("application/taxii+json; version=2.1, x/y", True)])
+    ("application/taxii+json;version=2.0", False), ("application/taxii+json; version=2.1, x/y", True),
+    # [AUD-279] Upper case and spaces; the first three FAIL on c02f382.
+    ("application/taxii+json; VERSION=2.0", False), ("application/taxii+json; version = 2.0", False),
+    ('application/taxii+json; Version = "2.0"', False), ('application/taxii+json; Version = "2.1"', True)])
 def test_accept(aceita, certo):
     assert taxii.aceita(aceita) is certo
 
@@ -131,6 +172,11 @@ def test_por_http_com_o_token(painel, fila):  # noqa: F811
         assert r.getheader("Content-Type") == taxii.MIDIA
     r = pede("/taxii2/")[0]
     assert r.status == 401 and "Basic" in r.getheader("WWW-Authenticate")
+    # [AUD-280] The refusal also speaks TAXII; the other token routes keep their JSON.
+    r, corpo = pede("/taxii2/")
+    assert r.getheader("Content-Type") == taxii.MIDIA and json.loads(corpo)["http_status"] == "401"
+    r, corpo = pede("/api/pub/v1/hosts")
+    assert r.getheader("Content-Type").startswith("application/json") and "erro" in json.loads(corpo)
     assert pede("/api/pub/v1/hosts", Authorization=basic)[0].status == 401, "Basic is only for TAXII"
     assert pede("/taxii2/", Authorization=basic, Accept="text/html")[0].status == 406
     r, corpo = pede(OBJ + "?match[type]=note", Authorization=basic)
@@ -152,9 +198,41 @@ def test_tela_mostra_estado_e_esconde_o_endereco_de_quem_nao_e_admin(painel, tmp
     definir_idioma("pt-BR")
     pagina = tela.corpo(painel.controller, {}, True, 1800000001.0)
     assert "http://127.0.0.1:1/gelf" in pagina and "nova tentativa em 4 s" in pagina and "ruim" in pagina
-    assert "127.0.0.1" not in tela.corpo(painel.controller, {}, False, 1800000001.0)
+    # [AUD-273] FAILS on c02f382: the cause (address, paths of the server) was shown to everybody.
+    causa = "secret_file ilegivel: /etc/sys-inspector/x em siem.interno"
+    e = f.estado("graylog")
+    f._gravar("graylog", dict(e, last_error=causa))
+    f.recusados.append(("torto", "ca_file ilegivel: /etc/y"))
+    comum, chefe = [tela.corpo(painel.controller, {}, adm, 1800000001.0) for adm in (False, True)]
+    for trecho in ("siem.interno", "/etc/sys-inspector/x", "/etc/y"):
+        assert trecho in chefe and trecho not in comum
+    assert "127.0.0.1" not in comum and "nova tentativa em 4 s" in comum and "torto" in comum
     r, corpo = _pedido(painel, "GET", "/exportacao", cab={"Cookie": _login(painel, "chefe")})
     assert r.status == 200 and "Exporta" in corpo and "graylog" in corpo
+
+
+@pytest.mark.parametrize("rota, e", [("/taxii2", True), ("/taxii2/", True), ("/taxii2/x?a=1", True), ("/taxii2?a", True),
+                                     ("/taxii2foo", False), ("/taxii", False), ("", False)])
+def test_rota_do_taxii(rota, e):
+    """[AUD-278]"""
+    assert painel_acesso.e_rota_taxii(rota) is e and painel_acesso.e_rota_de_token(rota) is e
+
+
+def test_nome_das_metricas_igual_ao_documentado():
+    """[AUD-276] FAILS on c02f382: configuration and manuals said sys_inspector_export_*."""
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for nome in ("conf/config.yaml", "docs/pt-BR/api-e-integracoes.md", "docs/en/api-and-integrations.md"):
+        with io.open(os.path.join(raiz, nome), encoding="utf-8") as fh:
+            texto = fh.read()
+        assert metricas.PREFIXO + "export_*" in texto and "sys_inspector_export_" not in texto, nome
+
+
+def test_link_de_achado_cortado_no_meio():
+    """[AUD-284] Every decodeURIComponent of the address stays inside a try."""
+    with io.open(web_assets.__file__, encoding="utf-8") as fh:
+        fonte = fh.read()
+    linhas = [x for x in fonte.split("\n") if "decodeURIComponent(f[1])" in x]
+    assert linhas and all("try {" in x and "catch" in x for x in linhas)
 
 
 def test_todo_formato_da_tela_tem_rota_que_o_servidor_conhece():

@@ -120,7 +120,7 @@ All of them accept `name` (mandatory and unique), `min_severity` (default `High`
 - **New attempt:** after `5 s`, doubling up to `300 s`, or the time the destination asks for in `Retry-After`. What was not delivered in `max_age_hours` (`72`) is dropped and counted.
 - **At least once delivery:** if the answer is lost, the finding goes again with the same identifier (`<capture>-<fingerprint>`), so the destination can discard the repeated one. Elasticsearch does it by itself.
 - **Content:** webhook, e-mail and TAXII carry title, severity, technique and capture address. Splunk, Elasticsearch, OpenTelemetry, syslog and GELF also carry the description and the target, which may contain host paths.
-- **Follow-up:** **Exports** screen (`/exportacao`) and `sys_inspector_export_*` metrics, per destination.
+- **Follow-up:** **Exports** screen (`/exportacao`) and `sysinspector_export_*` metrics, per destination.
 
 ### 2.2 Checking the signed webhook
 
