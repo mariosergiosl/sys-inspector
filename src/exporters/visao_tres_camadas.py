@@ -211,13 +211,16 @@ def _camada_resposta(findings, vulns, controles):
     if isinstance(vulns, dict):
         linhas, _resto = _vulns_de_acao(vulns)
         for l in linhas:
-            corr = "; ".join("%s: de %s para %s"
-                             % (p.get("nome") or "?", p.get("instalado") or "?",
-                                p.get("corrigido_em") or "?")
-                             for p in (l.get("pacotes") or []))
+            corr = "; ".join(
+                "%s: de %s para %s" % (p.get("nome") or "?", p.get("instalado") or "?", p["corrigido_em"])
+                if p.get("corrigido_em") else
+                "%s %s: %s" % (p.get("nome") or "?", p.get("instalado") or "?", t("sem versao corrigida"))
+                for p in (l.get("pacotes") or []))
             partes.append(_item(_chaves(pids=_pids_vuln(l), cve=l.get("cve")),
-                                "%s<div class='tc-sub'>Atualizar %s</div>"
-                                % (_esc(l.get("cve") or ""), _esc(corr))))
+                                "%s<div class='tc-sub'>%s%s</div>"
+                                % (_esc(l.get("cve") or ""),
+                                   "Atualizar " if any(p.get("corrigido_em") for p in l.get("pacotes") or []) else "",
+                                   _esc(corr))))
         if not linhas:
             partes.append(_estado("Nenhuma correcao com prioridade de acao."))
     else:

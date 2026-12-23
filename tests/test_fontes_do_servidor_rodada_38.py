@@ -23,8 +23,8 @@ HOSTS = [
     {"hostname": "leap", "os_id": "opensuse-leap", "os_version_id": "15.6"},
     {"hostname": "rocky", "os_id": "rocky", "os_version_id": "9.9"},
     {"hostname": "alma", "os_id": "almalinux", "os_version_id": "9.4"},
-    {"hostname": "fedora", "os_id": "fedora", "os_version_id": "45"},
-    {"hostname": "al2023", "os_id": "amzn", "os_version_id": "2023"},
+    {"hostname": "al2", "os_id": "amzn", "os_version_id": "2"},
+    {"hostname": "void", "os_id": "void", "os_version_id": "1"},
     {"hostname": "alma10", "os_id": "almalinux", "os_version_id": "10.3"},
     {"hostname": "antigo"},
 ]
@@ -36,11 +36,11 @@ def _ler(rel):
 
 
 def test_produtos_dos_hosts_agrupa_e_separa_os_sem_fonte():
-    """Rocky and Alma fall on the same OVAL; Fedora and Amazon Linux have no source."""
+    """Rocky and Alma 9 fall on the same OVAL; Amazon Linux 2 and Void have no source."""
     por, sem_fonte, sem_dado = vulndb.produtos_dos_hosts(HOSTS)
-    assert por == {"opensuse.leap.15.6": ["leap"], "rhel-9": ["rocky", "alma"]}
-    # RHEL 10: Red Hat does not publish OVAL v2 (RHEL10/ with 404 on 2026-12-09).
-    assert [h for h, _ in sem_fonte] == ["fedora", "al2023", "alma10"]
+    # RHEL 10 has no OVAL v2 (RHEL10/ with 404 on 2026-12-09); it comes from CSAF VEX (F-476).
+    assert por == {"opensuse.leap.15.6": ["leap"], "rhel-9": ["rocky", "alma"], "rhel-10": ["alma10"]}
+    assert [h for h, _ in sem_fonte] == ["al2", "void"]
     assert sem_dado == ["antigo"]
 
 
@@ -49,9 +49,9 @@ def test_produtos_a_baixar_expande_hosts_e_os_ja_guardados():
     manifesto = {"oval-debian-13": {"tipo": "oval", "produto": "debian-13"},
                  "oval-rhel-9": {"tipo": "oval", "produto": "rhel-9"}, "kev": {"tipo": "kev"}}
     assert vulndb.produtos_a_baixar(["hosts"], HOSTS, manifesto) == [
-        "opensuse.leap.15.6", "rhel-9", "debian-13"]
+        "opensuse.leap.15.6", "rhel-10", "rhel-9", "debian-13"]
     assert vulndb.produtos_a_baixar(["ol9", "hosts", "ol9"], HOSTS, {}) == [
-        "ol9", "opensuse.leap.15.6", "rhel-9"]
+        "ol9", "opensuse.leap.15.6", "rhel-10", "rhel-9"]
     assert vulndb.produtos_a_baixar([], HOSTS, manifesto) == []
 
 
@@ -100,8 +100,8 @@ def test_tela_lista_os_produtos_que_faltam_e_os_sem_fonte():
     fv = _Fontes()
     html = srv.corpo_da_tela_das_fontes(fv, None, hosts=HOSTS)
     assert "<code>rhel-9</code></td><td>alma, rocky</td>" in html
-    assert "--vuln-baixar opensuse.leap.15.6</code>" in html
-    assert "fedora (fedora 45)" in html and "al2023 (amzn 2023)" in html
+    assert "--vuln-baixar opensuse.leap.15.6 rhel-10</code>" in html
+    assert "al2 (amzn 2)" in html and "void (void 1)" in html
     assert "antigo" in html
 
 

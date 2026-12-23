@@ -1621,8 +1621,8 @@ function alternarInventario(){
         }
         achou.scrollIntoView({behavior: 'smooth', block: 'center'});
         if (dentro) {
-            avisaPivo('A ' + cve + ' esta na lista "A conferir" (versao menor que a '
-                      + 'corrigida, pacote assinado por outra chave), aberta e em destaque.');
+            avisaPivo('A ' + cve + ' esta na lista "A conferir" (pacote vulneravel '
+                      + 'assinado por outra chave), aberta e em destaque.');
         }
     }
     function pivotToControls(tid) {

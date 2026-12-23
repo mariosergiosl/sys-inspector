@@ -102,6 +102,9 @@ The table below lists all official domains and URLs defined in `src/core/vulndb.
 | --- | --- | --- | --- |
 | **SUSE / openSUSE OVAL** | `--vuln-baixar` | `ftp.suse.com` | `https://ftp.suse.com/pub/projects/security/oval/{produto}.xml.gz` |
 | **Red Hat OVAL v2** (RHEL 5 to 9, Rocky 9, AlmaLinux up to 9) | `--vuln-baixar` | `security.access.redhat.com` | `https://security.access.redhat.com/data/oval/v2/RHEL{versao}/rhel-{versao}.oval.xml.bz2` |
+| **Red Hat CSAF VEX** (RHEL, Rocky, and AlmaLinux 10) | `--vuln-baixar` | `security.access.redhat.com` | `https://security.access.redhat.com/data/csaf/v2/vex/csaf_vex_{date}.tar.zst`, named by `archive_latest.txt` and checked against `.sha256`: about 500 MB per download, read without being written; about 10 MB are kept |
+| **Fedora** (`updateinfo`) | `--vuln-baixar` | `dl.fedoraproject.org` | `https://dl.fedoraproject.org/pub/fedora/linux/updates/{version}/Everything/x86_64/repodata/` |
+| **Amazon Linux 2023** (`updateinfo`) | `--vuln-baixar` | `cdn.amazonlinux.com` | `https://cdn.amazonlinux.com/al2023/core/mirrors/latest/x86_64/mirror.list` and the repository it names |
 | **Oracle Linux OVAL** | `--vuln-baixar` | `linux.oracle.com` | `https://linux.oracle.com/security/oval/com.oracle.elsa-{versao}.xml.bz2` |
 | **Ubuntu OVAL** | `--vuln-baixar` | `security-metadata.canonical.com` | `https://security-metadata.canonical.com/oval/com.ubuntu.{codinome}.cve.oval.xml.bz2` |
 | **Debian OVAL** | `--vuln-baixar` | `www.debian.org` | `https://www.debian.org/security/oval/oval-definitions-{codinome}.xml.bz2` |
@@ -112,7 +115,7 @@ The table below lists all official domains and URLs defined in `src/core/vulndb.
 | **NIST OLIR (CSF 2.0 Reference Tool)** | `--controles-baixar` | `csrc.nist.gov` | `https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all` |
 | **MITRE D3FEND API** | `--controles-baixar` | `d3fend.mitre.org` | `https://d3fend.mitre.org/api/offensive-technique/attack/{tecnica}.json` |
 
-> **Note on OVAL coverage in v2.0.3:** Red Hat OVAL v2 covers RHEL 5 to 9 (and rebuilds such as Rocky 9). **AlmaLinux 10** (RHEL 10 has no Red Hat OVAL v2 feed), **Fedora 45**, and **Amazon Linux 2023** display *"no OVAL source mapped"* on the vulnerabilities tab (captures, eBPF, detections, custody, and SBOM work normally).
+> **Fedora and RHEL 10 need the `zstd` program on the server** (package `zstd`), used to open the `.zst` files. On a server without internet, the `oval-rhel-10.raw` file kept by another server, already reduced, or the Red Hat `.tar.zst` archive can be imported with `--vuln-importar`.
 
 ### 100% offline operation (air-gapped)
 

@@ -90,7 +90,8 @@ class FontesDoServidor(object):
             LOG.warning("[RELATORIO] Cruzamento de vulnerabilidades indisponivel: %s", exc)
             return None
         return vulnerabilidades_da_captura(self.controller, capture_id,
-                                           (dados or {}).get("packages") or {})
+                                           (dados or {}).get("packages") or {},
+                                           kernel=((dados or {}).get("os") or {}).get("kernel"))
 
     def controles(self, tecnicas):
         """controls.cruzar of the techniques, with the bases kept on the server."""

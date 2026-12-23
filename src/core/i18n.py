@@ -4338,10 +4338,10 @@ INGLES = {
         "vulnerability(ies) linked to the processes of this finding, highlighted.",
     "nao tem linha na aba Vulnerabilidades desta captura.":
         "has no row in the Vulnerabilities tab of this capture.",
-    "esta na lista \"A conferir\" (versao menor que a":
-        "is in the \"To check\" list (version lower than the",
-    "corrigida, pacote assinado por outra chave), aberta e em destaque.":
-        "fixed one, package signed by another key), open and highlighted.",
+    "esta na lista \"A conferir\" (pacote vulneravel":
+        "is in the \"To check\" list (vulnerable package",
+    "assinado por outra chave), aberta e em destaque.":
+        "signed by another key), open and highlighted.",
     "nao tem linha na aba Controles e Resposta":
         "has no row in the Controls and Response tab",
     "desta captura.":
@@ -4352,8 +4352,6 @@ INGLES = {
         "finding(s) of these processes.",
     "Nenhum achado desta captura cita estes processos (PID":
         "No finding of this capture cites these processes (PID",
-    "A conferir: versao menor que a corrigida, pacote assinado por outra chave (%d)":
-        "To check: version lower than the fixed one, package signed by another key (%d)",
     "Nenhum item ligado a esta selecao.":
         "No item linked to this selection.",
     "Nenhum item selecionado.":
@@ -5304,6 +5302,24 @@ INGLES = {
         'No captures from this agent on that day.',
     'Calendario: %s':
         'Calendar: %s',
+    'sem versao corrigida':
+        'no fixed version',
+    '<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. Sem correcao publicada: %d. Definicoes nao avaliadas: %d.':
+        '<b>%d vulnerability(ies)</b> in product <code>%s</code>: %d immediate, %d high, %d to plan. With no fix published: %d. Definitions not evaluated: %d.',
+    'Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada nao aparece aqui.':
+        'This source lists only what already has a fix: a vulnerability with no fix published does not show here.',
+    'Nenhuma vulnerabilidade da fonte atinge os pacotes desta captura.':
+        'No vulnerability of the source affects the packages of this capture.',
+    'A conferir: pacote vulneravel assinado por outra chave (%d)':
+        'To check: vulnerable package signed by another key (%d)',
+    'em uso e com exploracao registrada (KEV) ou provavel (EPSS)':
+        'in use and with exploitation recorded (KEV) or likely (EPSS)',
+    'em uso com CVSS alto, ou com exploracao registrada no KEV':
+        'in use with a high CVSS, or with exploitation recorded in the KEV',
+    'demais casos: sem uso observado ou sem sinal de exploracao':
+        'other cases: no use observed or no sign of exploitation',
+    'pacote com o mesmo nome e versao de um vulneravel, assinado por outra chave, que a fonte do produto nao avalia':
+        'package with the same name and version of a vulnerable one, signed by another key, which the source of the product does not evaluate',
 }
 
 
@@ -5886,12 +5902,10 @@ PORTUGUES = {
         "Mostrando s\u00f3 os achados da t\u00e9cnica",
     "nao tem linha na aba Vulnerabilidades desta captura.":
         "n\u00e3o tem linha na aba Vulnerabilidades desta captura.",
-    "esta na lista \"A conferir\" (versao menor que a":
-        "esta na lista \"A conferir\" (vers\u00e3o menor que a",
+    "esta na lista \"A conferir\" (pacote vulneravel":
+        "esta na lista \"A conferir\" (pacote vulner\u00e1vel",
     "nao tem linha na aba Controles e Resposta":
         "n\u00e3o tem linha na aba Controles e Resposta",
-    "A conferir: versao menor que a corrigida, pacote assinado por outra chave (%d)":
-        "A conferir: vers\u00e3o menor que a corrigida, pacote assinado por outra chave (%d)",
     # [AUD-225, AUD-228] Accented forms of the age and importance texts.
     "ha %s": "h\u00e1 %s",
     "falou ha %s": "falou h\u00e1 %s",
@@ -7500,4 +7514,20 @@ PORTUGUES = {
         'Calend\xe1rio: todos os hosts',
     'Calendario: %s':
         'Calend\xe1rio: %s',
+    'sem versao corrigida':
+        'sem vers\xe3o corrigida',
+    '<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. Sem correcao publicada: %d. Definicoes nao avaliadas: %d.':
+        '<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. Sem corre\xe7\xe3o publicada: %d. Defini\xe7\xf5es n\xe3o avaliadas: %d.',
+    'Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada nao aparece aqui.':
+        'Esta fonte s\xf3 lista o que j\xe1 tem corre\xe7\xe3o: vulnerabilidade sem corre\xe7\xe3o publicada n\xe3o aparece aqui.',
+    'A conferir: pacote vulneravel assinado por outra chave (%d)':
+        'A conferir: pacote vulner\xe1vel assinado por outra chave (%d)',
+    'em uso e com exploracao registrada (KEV) ou provavel (EPSS)':
+        'em uso e com explora\xe7\xe3o registrada (KEV) ou prov\xe1vel (EPSS)',
+    'em uso com CVSS alto, ou com exploracao registrada no KEV':
+        'em uso com CVSS alto, ou com explora\xe7\xe3o registrada no KEV',
+    'demais casos: sem uso observado ou sem sinal de exploracao':
+        'demais casos: sem uso observado ou sem sinal de explora\xe7\xe3o',
+    'pacote com o mesmo nome e versao de um vulneravel, assinado por outra chave, que a fonte do produto nao avalia':
+        'pacote com o mesmo nome e vers\xe3o de um vulner\xe1vel, assinado por outra chave, que a fonte do produto n\xe3o avalia',
 }

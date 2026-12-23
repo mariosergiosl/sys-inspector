@@ -170,6 +170,8 @@ Summary:        Sys-Inspector central server (hosts, ingestion, reports)
 BuildArch:      noarch
 Requires:       %{name} = %{version}-%{release}
 Requires:       python3-Werkzeug
+# [F-476] Opens the .zst files of the Fedora and RHEL 10 advisories.
+Recommends:     zstd
 Suggests:       python3-psycopg2
 
 %description server

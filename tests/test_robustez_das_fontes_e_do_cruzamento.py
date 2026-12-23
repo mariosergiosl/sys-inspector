@@ -272,7 +272,7 @@ def test_cache_de_cruzamentos_respeita_o_teto(monkeypatch, tmp_path):
 
     class Ctl(object):
         db = Db()
-    monkeypatch.setattr(srv.vulndb, "cruzar", lambda *a: {"linhas": [], "situacao": "x"})
+    monkeypatch.setattr(srv.vulndb, "cruzar", lambda *a, **k: {"linhas": [], "situacao": "x"})
     ctl = Ctl()
     for snap in range(srv.MAX_CRUZAMENTOS_GUARDADOS + 5):
         assert srv.vulnerabilidades_da_captura(ctl, snap, {})["situacao"] == "x"

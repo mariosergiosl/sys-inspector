@@ -254,7 +254,7 @@ On the server, `src/core/correlation.py` combines normalized events (ordered by 
 
 ### 3.9 Pluggable Detection Modules (`src/detections/`, set `2026.12.7`)
 
-Following the principle of modular detection decoupled from the core engine ([decision D-024](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)), `src/detections/__init__.py` discovers and runs independent modules adhering to an explicit contract (`META` with `nome`, `versao`, `descricao`, `custo` in `("captura", "ocioso")`, `precisa`, `motor_minimo`, and `emite`, plus `detectar(contexto)`). Each module carries its own version, is recorded in `collector_outcome` (`concluido`, `nao executado`, `recusado`, or `falhou`), and never brings down other modules on error. The table below catalogs the **8 active modules** in set `VERSAO_DOS_MECANISMOS = "2026.12.7"`.
+Following the principle of modular detection decoupled from the core engine ([decision D-024](architecture-decisions.md#7-d-024-passive-forensic-scope-and-modular-detection)), `src/detections/__init__.py` discovers and runs independent modules adhering to an explicit contract (`META` with `nome`, `versao`, `descricao`, `custo` in `("captura", "ocioso")`, `precisa`, `motor_minimo`, and `emite`, plus `detectar(contexto)`). Each module carries its own version, is recorded in `collector_outcome` (`concluido`, `nao executado`, `recusado`, or `falhou`), and never brings down other modules on error. The table below catalogs the **13 modules** in set `VERSAO_DOS_MECANISMOS = "2026.12.7"`.
 
 | Module (`src/detections/`) | Cost | Emitted ATT&CK techniques | What it detects |
 | --- | :---: | --- | --- |

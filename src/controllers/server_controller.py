@@ -1676,7 +1676,7 @@ def fontes_de_vulnerabilidade(controller):
     return fontes
 
 
-def vulnerabilidades_da_captura(controller, snap_id, bloco_pacotes):
+def vulnerabilidades_da_captura(controller, snap_id, bloco_pacotes, kernel=None):
     """
     vulndb.cruzar of the capture, kept per capture and sources version: the
     evaluation of the whole OVAL costs seconds, and the same capture is opened
@@ -1698,7 +1698,7 @@ def vulnerabilidades_da_captura(controller, snap_id, bloco_pacotes):
             return pronto
         # The crossing runs outside the lock (it costs seconds); two requests for the
         # same capture at the same time compute twice and store the same thing.
-        resultado = vulndb.cruzar(bloco_pacotes, fontes, getattr(controller, "config", None))
+        resultado = vulndb.cruzar(bloco_pacotes, fontes, getattr(controller, "config", None), kernel=kernel)
         with _TRAVA_DAS_FONTES:
             while len(guardados) >= MAX_CRUZAMENTOS_GUARDADOS:
                 guardados.pop(next(iter(guardados)))
@@ -3373,7 +3373,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         # sent, crossed with the sources kept on the server.
         data = dict(data)
         data["vulnerabilidades"] = vulnerabilidades_da_captura(
-            controller, escolhido["id"], data.get("packages"))
+            controller, escolhido["id"], data.get("packages"), kernel=(data.get("os") or {}).get("kernel"))
         # [C-183] Controls and response of the ATT&CK techniques of the capture.
         data["controles"] = controles_da_captura(controller, data.get("findings"))
         return data, tree, escolhido, historico

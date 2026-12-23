@@ -602,6 +602,38 @@ def test_aba_lista_as_vulnerabilidades_com_uso_rede_e_salto(tmp_path, oval):
     assert "Processos que ainda usam a copia apagada" in html
 
 
+@pytest.mark.parametrize("idioma,partes", [
+    ("pt-BR", ["<b>2 vulnerabilidade(s)</b>", "Sem corre\xe7\xe3o publicada: 1", "Defini\xe7\xf5es n\xe3o avaliadas: 3"]),
+    ("en", ["<b>2 vulnerability(ies)</b>", "With no fix published: 1", "Definitions not evaluated: 3"])])
+def test_cabecalho_da_aba_conta_o_que_nao_tem_correcao(idioma, partes):
+    """
+    [F-468, F-476] The header said "with a published fix" for every finding, and it was
+    never translated. The updateinfo of Fedora and Amazon Linux lists only what was
+    already fixed, and the tab says so.
+    """
+    from src.core import i18n
+    from src.exporters import html_report as hr
+
+    def linha(cve, corrigido):
+        return {"categoria": "vulneravel", "prioridade": "planejar", "cve": cve,
+                "pacotes": [{"nome": "a", "instalado": "1", "corrigido_em": corrigido}]}
+    antes = i18n.atual()
+    try:
+        i18n.definir(idioma)
+        base = {"situacao": "avaliado", "nao_avaliadas": 3,
+                "linhas": [linha("CVE-2026-1", "2"), linha("CVE-2026-2", "")]}
+        ubuntu = hr.render_vulnerabilidades(dict(base, produto="ubuntu-24.04"))[0]
+        aviso = i18n.t("Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada "
+                       "nao aparece aqui.")
+        for trecho in partes:
+            assert trecho in ubuntu, trecho
+        assert aviso not in ubuntu
+        for produto in ("fedora-45", "amzn-2023"):
+            assert aviso in hr.render_vulnerabilidades(dict(base, produto=produto, linhas=[]))[0]
+    finally:
+        i18n.definir(antes)
+
+
 def test_aba_sem_avaliacao_diz_o_motivo_e_nao_conta_zero(tmp_path):
     from src.exporters import html_report as hr
     r = vulndb.cruzar(_bloco([]), vulndb.Fontes(str(tmp_path / "vazio")))

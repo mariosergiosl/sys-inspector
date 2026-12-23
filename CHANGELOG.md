@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Vulnerabilities of Fedora, Amazon Linux 2023, RHEL 10 and SLE
+  Micro.** Fedora and Amazon Linux are read from the updateinfo.xml of
+  their repositories, checked against repomd.xml. RHEL 10, Rocky 10 and
+  AlmaLinux 10 come from the Red Hat CSAF VEX archive, read as a stream
+  in blocks of 1 MB, checked against the published SHA-256 and stored
+  reduced; the reduced file can be imported in a server without
+  internet. SLE Micro 5 and 6 and Leap Micro 5 use the SUSE OVAL. The
+  server needs the zstd program for Fedora and RHEL 10. Without a CVSS
+  score, the severity of the vendor decides the priority.
+- **Ubuntu kernel vulnerabilities.** The OVAL tests over the running
+  kernel, and over the version calculated from its release, are now
+  evaluated: on Ubuntu 24.04, 22,529 definitions left without an answer
+  became none. A vulnerable package with no fix published is listed as
+  "no fixed version".
 - **Load test tool.** tools/simulate_agents.py sends synthetic,
   encrypted and signed captures as any number of agents and prints the
   delivery rate, the response times and the errors.
@@ -113,6 +127,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per command, and with 500 hosts in continuous mode no capture is left
   waiting, on SQLite or PostgreSQL. Measured capacity in section 6.4 of
   the infrastructure guide.
+- **Fixed version of another package in a vulnerability.** The versions
+  cited in an OVAL branch that was false were listed as if they were of
+  the finding. Only the true branch counts now.
 - **Ingestion stopped 3 seconds after every batch.** The server stored
   one batch and waited, whatever the queue held: at most 151 to 175
   captures a minute in the lab, and above that the queue only grew. It

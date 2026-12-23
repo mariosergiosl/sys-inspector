@@ -2218,9 +2218,9 @@ def _pilula(texto, fundo, dica=""):
 _TEXTO_PRIORIDADE = {
     "imediata": "em uso e com exploracao registrada (KEV) ou provavel (EPSS)",
     "alta": "em uso com CVSS alto, ou com exploracao registrada no KEV",
-    "planejar": "correcao publicada; sem uso observado ou sem sinal de exploracao",
-    "conferir": "versao menor que a corrigida, mas o pacote foi assinado por outra "
-                "chave e o OVAL do produto nao o avalia",
+    "planejar": "demais casos: sem uso observado ou sem sinal de exploracao",
+    "conferir": "pacote com o mesmo nome e versao de um vulneravel, assinado por outra "
+                "chave, que a fonte do produto nao avalia",
 }
 
 
@@ -2255,7 +2255,7 @@ _ACAO_PRIORIDADE = {
 def _pilula_prioridade(prio):
     """Priority badge with the screen label and the action in the tooltip."""
     dica = "%s. %s: %s" % (t(_ACAO_PRIORIDADE.get(prio, "")), t("Criterio"),
-                           _TEXTO_PRIORIDADE.get(prio, ""))
+                           t(_TEXTO_PRIORIDADE.get(prio, "")))
     return _pilula(t(_ROTULO_PRIORIDADE.get(prio, prio)), _COR_PRIORIDADE.get(prio, "#a0a0a0"), dica)
 
 
@@ -2292,7 +2292,8 @@ def _linha_vuln(linha, escutando):
     kev = linha.get("kev")
     pacotes = "<br>".join(
         "%s <span style='color:#a0a0a0'>%s &rarr; %s</span>" % (
-            _esc(p["nome"]), _esc(p["instalado"]), _esc(p["corrigido_em"]))
+            _esc(p["nome"]), _esc(p["instalado"]),
+            _esc(p["corrigido_em"] or t("sem versao corrigida")))
         for p in linha.get("pacotes") or [])
     marcas = []
     if exe:
@@ -2376,21 +2377,29 @@ def render_vulnerabilidades(resultado, process_tree=None):
     conferir = [l for l in linhas if l.get("categoria") != "vulneravel"]
     contagem = dict((p, sum(1 for l in vulneraveis if l.get("prioridade") == p))
                     for p in ("imediata", "alta", "planejar"))
-    cab = ("<div class='vuln-cab'><b>%d vulnerabilidade(s)</b> com correcao publicada "
-           "no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a planejar. "
-           "%d definicao(oes) nao avaliada(s). %s</div>"
-           % (len(vulneraveis), _esc(resultado.get("produto")), contagem["imediata"],
-              contagem["alta"], contagem["planejar"], resultado.get("nao_avaliadas") or 0,
-              MARCA_LINK_PACOTES))
+    # [F-468, F-476] Ubuntu, Debian and Red Hat also list what has no fix yet; the
+    # updateinfo of Fedora and Amazon Linux lists only what was already fixed, and the
+    # empty list there does not mean "no vulnerability".
+    sem_correcao = sum(1 for l in vulneraveis if not any(p.get("corrigido_em") for p in l.get("pacotes") or []))
+    produto = str(resultado.get("produto") or "")
+    aviso = ""
+    if produto.startswith(("fedora-", "amzn-")):
+        aviso = " " + _esc(t("Esta fonte so lista o que ja tem correcao: vulnerabilidade sem correcao publicada "
+                             "nao aparece aqui."))
+    cab = ("<div class='vuln-cab'>%s%s %s</div>"
+           % (t("<b>%d vulnerabilidade(s)</b> no produto <code>%s</code>: %d imediata(s), %d alta(s), %d a "
+                "planejar. Sem correcao publicada: %d. Definicoes nao avaliadas: %d.")
+              % (len(vulneraveis), _esc(produto), contagem["imediata"], contagem["alta"], contagem["planejar"],
+                 sem_correcao, resultado.get("nao_avaliadas") or 0), aviso, MARCA_LINK_PACOTES))
     fontes = ("<details class='det-recolhido'><summary>Fontes e criterio</summary>"
               "<div class='list-box'><div>OVAL: %s</div><div>EPSS: %s</div><div>KEV: %s</div>"
               "<div style='margin-top:4px'>Prioridade (regra da ferramenta): imediata = %s; "
               "alta = %s; planejar = %s; conferir = %s.</div>"
               "<div style='margin-top:4px;color:#a0a0a0'>%s</div></div></details>"
               % (_fonte_vuln(resultado.get("fonte_oval")), _fonte_vuln(resultado.get("fonte_epss")),
-                 _fonte_vuln(resultado.get("fonte_kev")), _TEXTO_PRIORIDADE["imediata"],
-                 _TEXTO_PRIORIDADE["alta"], _TEXTO_PRIORIDADE["planejar"],
-                 _TEXTO_PRIORIDADE["conferir"],
+                 _fonte_vuln(resultado.get("fonte_kev")), t(_TEXTO_PRIORIDADE["imediata"]),
+                 t(_TEXTO_PRIORIDADE["alta"]), t(_TEXTO_PRIORIDADE["planejar"]),
+                 t(_TEXTO_PRIORIDADE["conferir"]),
                  _esc(" | ".join(e.get("atribuicao", "") for e in (
                      resultado.get("fonte_oval"), resultado.get("fonte_epss"),
                      resultado.get("fonte_kev")) if e))))
@@ -2402,13 +2411,13 @@ def render_vulnerabilidades(resultado, process_tree=None):
                "<label><input type='checkbox' data-vuln-filtro='rede' "
                "onchange='filtraVulnerabilidades()'> escutando na rede</label></div>")
     corpo = (_tabela_vuln(vulneraveis, escutando) if vulneraveis else
-             "<div class='fnd-empty'>Nenhuma definicao do OVAL deu verdadeira para os "
-             "pacotes desta captura.</div>")
+             "<div class='fnd-empty'>%s</div>" % _esc(t(
+                 "Nenhuma vulnerabilidade da fonte atinge os pacotes desta captura.")))
     extra = ""
     if conferir:
-        extra = ("<details class='det-recolhido'><summary>A conferir: versao menor que a "
-                 "corrigida, pacote assinado por outra chave (%d)</summary>%s</details>"
-                 % (len(conferir), _tabela_vuln(conferir, escutando)))
+        extra = ("<details class='det-recolhido'><summary>%s</summary>%s</details>"
+                 % (_esc(t("A conferir: pacote vulneravel assinado por outra chave (%d)") % len(conferir)),
+                    _tabela_vuln(conferir, escutando)))
     return (cab + _resumo_das_acoes() + fontes + filtros + corpo + extra
             + _copias_apagadas(resultado.get("copias_apagadas")), len(vulneraveis))
 
