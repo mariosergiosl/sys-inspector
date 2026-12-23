@@ -36,7 +36,7 @@ from src.core.database import DEFAULT_MAX_PENDING_MB, DEFAULT_MIN_FREE_MB
 from src.core.outbox import Outbox
 from src.core.custody import build_for_capture
 from src.core.commands import (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART,
-                               CMD_CADENCE, CMD_SCAP)
+                               CMD_CADENCE, CMD_SCAP, CMD_PLAN)
 from src.utils.cadencia import validar_cadencia, gravar_cadencia
 from src.core.vigilancia import Escalada, achados_novos, chave_do_achado
 from src.core import heartbeat as hb
@@ -782,6 +782,9 @@ class DaemonController:
         escalada = getattr(self, "escalada", None)
         if escalada is not None and escalada.pronta():
             return "escalation"
+        # [C-115] Between two bursts of a plan: a cadence capture here would delay the next one.
+        if agora < (getattr(self, "_plano_ate", 0) or 0):
+            return None
         if not self.idle_mode:
             return "mode-off"
         if self._ultima_captura is None:
@@ -984,6 +987,9 @@ class DaemonController:
                         self.ledger.remember(ident, nome, resumo)
                         self.outbox.report_command(ident, False, resumo)
 
+                elif nome == CMD_PLAN:
+                    self._concluir(ident, nome, self._rajada_do_plano(engine, cmd.get("params") or {}))
+
                 elif nome == CMD_RESTART:
                     # Notes and confirms BEFORE exiting: after exit there is nobody to
                     # report, and without the record the request would come back on the next
@@ -999,6 +1005,42 @@ class DaemonController:
             except Exception as exc:
                 self.logger.error("[CMD] '%s' failed: %s", nome, exc)
                 self.outbox.report_command(ident, False, str(exc))
+
+    def _rajada_do_plano(self, engine, params):
+        """
+        [C-115] Captures of a collection plan, one every N seconds, for at most 3 minutes.
+
+        Checks the limits again: the agent does not trust the server. A capture whose time has
+        passed is not made later, and an overloaded host skips its turn. Returns the text the
+        server reads ("8 de 9 capturas").
+        """
+        from src.core.plano_coleta import INTERVALO_MINIMO, RAJADA
+        cada = max(INTERVALO_MINIMO, int(params.get("every") or RAJADA))
+        pedidas = max(1, min(int(params.get("captures") or 1), max(1, RAJADA // cada)))
+        teto = float((self.config.get("daemon") or {}).get("plan_max_load_per_cpu", 2.0))
+        # The capture has to end, with its inventory, before the next one of the plan.
+        self._plano_em_curso = {"id": int(params.get("plan") or 0),
+                                "duracao": min(self.capture_duration, max(5, cada - 10))}
+        feitas = puladas = 0
+        inicio = time.monotonic()
+        try:
+            for vez in range(pedidas):
+                if self.shutdown_event.wait(max(0.0, inicio + vez * cada - time.monotonic())):
+                    break
+                if time.monotonic() - inicio >= (vez + 1) * cada:
+                    continue
+                if teto > 0 and os.getloadavg()[0] / float(os.cpu_count() or 1) > teto:
+                    puladas += 1
+                    continue
+                self.collect_and_store(engine, "plan")
+                feitas += 1
+                # The delivery thread sends this one while the next is made.
+                self._ha_entrega.set()
+        finally:
+            self._plano_em_curso = None
+            self._ultima_captura = time.time()
+            self._plano_ate = self._ultima_captura + 60 if params.get("every") else 0
+        return "%d de %d capturas%s" % (feitas, pedidas, "; %d puladas pela carga do host" % puladas if puladas else "")
 
     def _aplicar_cadencia(self, params):
         """
@@ -1311,6 +1353,8 @@ class DaemonController:
         duracao = int(escalada["duracao"]) if escalada else self.capture_duration
         if cycle_id == "chaos":
             duracao = self._duracao_da_captura_do_cenario()      # [C-152]
+        elif cycle_id == "plan" and getattr(self, "_plano_em_curso", None):
+            duracao = self._plano_em_curso["duracao"]            # [C-115]
         self.logger.info(f"[CYCLE #{cycle_id}] Starting Capture Phase ({duracao}s)...")
 
         # A. Each capture must describe its own window, and not the sum of everything
@@ -1388,6 +1432,8 @@ class DaemonController:
         full_data['mode'] = 'daemon'
         full_data['agent_uuid'] = self.agent_uuid
         full_data['cycle'] = cycle_id
+        if getattr(self, "_plano_em_curso", None):
+            full_data['collection_plan'] = self._plano_em_curso["id"]      # [C-115]
         # The capture TYPE comes from the reason that fired it, which the caller already
         # reports in cycle_id. It stays INSIDE the payload (so the report can say it)
         # and also in its own column, in clear, because cleanup needs to

@@ -5577,6 +5577,134 @@ INGLES = {
         'Export',
     'Todos os formatos desta captura: STIX, SBOM, OCSF e outros (nova aba)':
         'Every format of this capture: STIX, SBOM, OCSF and others (new tab)',
+    'capturas puladas pela carga do host: %d':
+        'captures skipped because of the host load: %d',
+    'a cada':
+        'every',
+    'por':
+        'for',
+    'Inicio e fim':
+        'Start and end',
+    'Espaco estimado':
+        'Estimated space',
+    'Com este intervalo o host fica capturando quase o tempo todo.':
+        'With this interval the host is capturing almost all the time.',
+    'uma vez por dia as':
+        'once a day at',
+    'Nome do plano':
+        'Plan name',
+    'Agora, por um tempo':
+        'Now, for a while',
+    'intervalo em segundos':
+        'interval in seconds',
+    'duracao em minutos':
+        'duration in minutes',
+    'Uma vez por dia':
+        'Once a day',
+    'hora do servidor':
+        'server time',
+    'Calcular':
+        'Estimate',
+    'Mostra o espaco e a carga antes de criar.':
+        'Shows the space and the load before creating it.',
+    'Terminou em':
+        'Ended at',
+    'Termina em':
+        'Ends at',
+    'Espaco usado':
+        'Space used',
+    'estimado':
+        'estimated',
+    'Capturas feitas':
+        'Captures made',
+    'Capturas perdidas':
+        'Captures lost',
+    'Observacao':
+        'Note',
+    'Planos':
+        'Plans',
+    'A captura que nao saiu na hora fica como perdida e nao e refeita depois.':
+        'A capture that was not made on time is marked as lost and is not made later.',
+    '%d por host, %d no total':
+        '%d per host, %d in total',
+    'Carga no servidor':
+        'Load on the server',
+    'Criar o plano':
+        'Create the plan',
+    'por %d dia(s)':
+        'for %d day(s)',
+    'e tambem os hosts com a etiqueta':
+        'and also the hosts with the label',
+    'Cancelar plano':
+        'Cancel plan',
+    '%d host(s)':
+        '%d host(s)',
+    '%.0f capturas por minuto':
+        '%.0f captures per minute',
+    'Buscam pedidos mais devagar e podem perder o comeco:':
+        'They ask for requests less often and may miss the beginning:',
+    'Plano de coleta':
+        'Collection plan',
+    'Nenhum plano criado.':
+        'No plan created.',
+    'Novo plano':
+        'New plan',
+    'com espaco livre de':
+        'with free space of',
+    'Confirmar o plano de coleta':
+        'Confirm the collection plan',
+    'em curso':
+        'in progress',
+    'terminado':
+        'finished',
+    'interrompido':
+        'stopped',
+    'cancelado por %s':
+        'cancelled by %s',
+    'disco do servidor com %d MB livres':
+        'server disk with %d MB free',
+    'teto de espaco do plano atingido: %d MB':
+        'space ceiling of the plan reached: %d MB',
+    'fim do plano':
+        'end of the plan',
+    'o agente nao buscou o pedido a tempo':
+        'the agent did not pick up the request in time',
+    'o agente recebeu o pedido e nao respondeu':
+        'the agent received the request and did not answer',
+    'o agente desta versao nao conhece o plano de coleta':
+        'the agent of this version does not know the collection plan',
+    'Campo sem numero inteiro: %s':
+        'Field without a whole number: %s',
+    'Valor fora da faixa em %s: de %d a %d':
+        'Value out of range in %s: from %d to %d',
+    'Hora invalida: use HH:MM.':
+        'Invalid time: use HH:MM.',
+    'Escolha ao menos um host.':
+        'Choose at least one host.',
+    'Hosts demais: %d, com teto de %d por plano.':
+        'Too many hosts: %d, with a ceiling of %d per plan.',
+    'A duracao e menor que o intervalo.':
+        'The duration is shorter than the interval.',
+    'Tipo de plano desconhecido.':
+        'Unknown kind of plan.',
+    'Carga demais para o servidor: %.0f capturas por minuto com os planos em curso, com teto de %.0f.':
+        'Too much load for the server: %.0f captures per minute with the plans in progress, with a ceiling of %.0f.',
+    'Espaco estimado de %.0f MB, com teto de %.0f MB por plano.':
+        'Estimated space of %.0f MB, with a ceiling of %.0f MB per plan.',
+    'O disco do servidor ficaria com menos de %.0f MB livres.':
+        'The server disk would have less than %.0f MB free.',
+    'intervalo':
+        'interval',
+    'duracao':
+        'duration',
+    'Plano de coleta criado.':
+        'Collection plan created.',
+    'Plano de coleta cancelado. A rajada em curso termina sozinha em ate 3 minutos.':
+        'Collection plan cancelled. The burst in progress ends by itself in up to 3 minutes.',
+    'Plano de coleta recusado: confira de novo os tetos e a situacao dele.':
+        'Collection plan refused: check the ceilings and its state again.',
+    'rajada do plano de coleta':
+        'burst of the collection plan',
 }
 
 
@@ -7913,4 +8041,48 @@ PORTUGUES = {
         'Escolha um host para baixar STIX e SBOM da \xfaltima captura.',
     'Colecao STIX que o outro programa vem buscar.':
         'Cole\xe7\xe3o STIX que o outro programa vem buscar.',
+    'Inicio e fim':
+        'In\xedcio e fim',
+    'Espaco estimado':
+        'Espa\xe7o estimado',
+    'uma vez por dia as':
+        'uma vez por dia \xe0s',
+    'duracao em minutos':
+        'dura\xe7\xe3o em minutos',
+    'Mostra o espaco e a carga antes de criar.':
+        'Mostra o espa\xe7o e a carga antes de criar.',
+    'Espaco usado':
+        'Espa\xe7o usado',
+    'Observacao':
+        'Observa\xe7\xe3o',
+    'A captura que nao saiu na hora fica como perdida e nao e refeita depois.':
+        'A captura que n\xe3o saiu na hora fica como perdida e n\xe3o \xe9 refeita depois.',
+    'e tambem os hosts com a etiqueta':
+        'e tamb\xe9m os hosts com a etiqueta',
+    'Buscam pedidos mais devagar e podem perder o comeco:':
+        'Buscam pedidos mais devagar e podem perder o come\xe7o:',
+    'com espaco livre de':
+        'com espa\xe7o livre de',
+    'teto de espaco do plano atingido: %d MB':
+        'teto de espa\xe7o do plano atingido: %d MB',
+    'o agente nao buscou o pedido a tempo':
+        'o agente n\xe3o buscou o pedido a tempo',
+    'o agente recebeu o pedido e nao respondeu':
+        'o agente recebeu o pedido e n\xe3o respondeu',
+    'o agente desta versao nao conhece o plano de coleta':
+        'o agente desta vers\xe3o n\xe3o conhece o plano de coleta',
+    'Campo sem numero inteiro: %s':
+        'Campo sem n\xfamero inteiro: %s',
+    'Hora invalida: use HH:MM.':
+        'Hora inv\xe1lida: use HH:MM.',
+    'A duracao e menor que o intervalo.':
+        'A dura\xe7\xe3o \xe9 menor que o intervalo.',
+    'Espaco estimado de %.0f MB, com teto de %.0f MB por plano.':
+        'Espa\xe7o estimado de %.0f MB, com teto de %.0f MB por plano.',
+    'duracao':
+        'dura\xe7\xe3o',
+    'Plano de coleta cancelado. A rajada em curso termina sozinha em ate 3 minutos.':
+        'Plano de coleta cancelado. A rajada em curso termina sozinha em at\xe9 3 minutos.',
+    'Plano de coleta recusado: confira de novo os tetos e a situacao dele.':
+        'Plano de coleta recusado: confira de novo os tetos e a situa\xe7\xe3o dele.',
 }

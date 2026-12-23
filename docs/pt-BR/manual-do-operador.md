@@ -84,6 +84,10 @@ Os dois calendários compartilham escala de cores e faixa horária de 24 horas d
 
 A fila mostra a ingestão priorizada no servidor e eventuais descartes por pressão de carga. A tela **Comandos** registra toda ação enviada aos agentes em fila fechada e auditável (`enqueued`, `on agent`, `done` ou `failed`), com cronômetro ao vivo. A tela **Capacidades** informa o motor eBPF ativo no host (`CO-RE` ou `BCC`), versão do kernel, presença de `/sys/kernel/btf/vmlinux`, versão da `libbpf` e coletores habilitados, permitindo distinguir imediatamente "nada encontrado" de "não medido por falta de recurso no host".
 
+**Plano de coleta (`/planos`).** Agenda capturas de um ou mais hosts, marcados um a um ou por etiqueta: agora, por um tempo (a cada 20 segundos por 2 horas, por exemplo), ou uma vez por dia, por alguns dias. O botão **Calcular** mostra as capturas, o espaço e a carga antes de criar. O plano sempre tem fim, pode ser cancelado e registra quem pediu. O servidor manda os pedidos em rajadas de até 3 minutos: se o agente ou o servidor reinicia, perde-se no máximo a rajada em curso e as que venceriam durante a parada. O que não saiu na hora aparece como captura perdida e não é refeito depois. O agente pula a captura quando a carga do host passa do teto. Com intervalo menor que 1 minuto, o host captura quase o tempo todo.
+
+**Exportação (`/exportacao`).** Reúne todos os formatos para baixar, de um host ou de todos, e mostra o estado de cada saída automática.
+
 ![Fila de ingestão v2.0.3](../Capturas/v2.0.3/pt-BR/04_fila.png)
 
 ![Registro de comandos v2.0.3](../Capturas/v2.0.3/pt-BR/05_comandos.png)

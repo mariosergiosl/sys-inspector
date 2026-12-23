@@ -284,6 +284,10 @@ daemon:
   # captures to analyst commands only.
   capture_every: 3600
 
+  # Collection plan: with a load average per CPU above this, the agent skips
+  # the capture of the plan and says so. 0 turns the check off.
+  plan_max_load_per_cpu: 2.0
+
   # What the eBPF probes do BETWEEN captures (see src/core/vigilancia.py).
   #   captura:  report only during the capture window; nothing is observed
   #             between captures, and the report says so.
@@ -523,6 +527,14 @@ vulnerability:
     epss_probable: 0.1
     # CVSS (v4 or v3) from which a package in use counts as high priority.
     cvss_high: 7.0
+
+# Collection plan: captures of some hosts for a limited time, or once a day.
+# Ceilings checked when the plan is created and while it runs.
+collection_plan:
+  max_hosts: 20                  # per plan
+  max_captures_per_minute: 200   # all plans together
+  max_mb: 2048                   # space of one plan
+  min_free_mb: 2048              # free disk that has to remain on the server (SQLite)
 
 # Outputs with a queue in the database: signed webhook, Splunk, Elasticsearch,
 # OpenTelemetry, e-mail, syslog LEEF (QRadar) or CEF, Graylog and TAXII. Each

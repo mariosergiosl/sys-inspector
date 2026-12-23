@@ -115,6 +115,7 @@ This table lists the core collection, heartbeat, eBPF backend selection and HTTP
 | `daemon.probe_engine` | string | `"auto"` | eBPF backend selection: `auto` (`CO-RE` first with `BCC` fallback), `core`, `bcc` or `comparar` (side-by-side lab validation on SLE/openSUSE). |
 | `daemon.probe_compare_captures` | int | `3` | Number of initial captures in `comparar` mode. |
 | `daemon.allow_scenarios` | bool | `true` | Runs the test scenario (`chaos_maker.sh`, installed with the agent) when the dashboard asks for it. Run it at least once per host to measure what the collection sees. With `false`, the agent refuses the order with the reason. The demo kernel module is looked up in `SI_ROOTKIT_KO` and in `/usr/share/sys-inspector/rootkit_demo/`. |
+| `daemon.plan_max_load_per_cpu` | float | `2.0` | Load average per CPU above which the agent skips a capture of a collection plan. `0` turns the check off. |
 | `daemon.chaos_capture_min` | int | `20` | Minimum duration in seconds of a capture during a test scenario. |
 | `daemon.chaos_next_capture_after` | int | `90` | Cooldown in seconds (60 to 600) after a scenario ends before resuming normal captures. |
 | `daemon.server_ip` | string | `"10.0.0.1"` | Central server IP or FQDN. |
@@ -226,6 +227,9 @@ Control external timestamping, retention policies, vulnerability priority thresh
 | `retention.by_type.full` / `escalation` / `chaos` / `idle` | map | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 days) | Per-type limits (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). Settings saved in `/retencao` override this file. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | EPSS probability threshold (0 to 1) above which exploitation counts as probable. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Minimum CVSS (v4 or v3) score for an in-use package to rank as `alta` priority. |
+| `exports.destinations` | list | `[]` | Outputs with a queue in the database (signed webhook, Splunk, Elasticsearch, OpenTelemetry, e-mail, syslog, Graylog, TAXII). See section 2.1 of `api-and-integrations.md`. |
+| `collection_plan.max_hosts` / `max_captures_per_minute` | int / float | `20` / `200` | Collection plan ceilings: hosts per plan and captures per minute over all plans in progress. |
+| `collection_plan.max_mb` / `min_free_mb` | float | `2048` / `2048` | Maximum space of a plan and free space that has to remain on the server disk (SQLite). A plan stops by itself beyond them. |
 | `siem.enabled` | bool | `false` | Enables async Syslog CEF forwarding (RFC 5424, 1000-event queue, 5 to 300 s backoff). |
 | `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destination host, port and transport (`udp`, `tcp` or `tls`). |
 | `siem.min_severity` / `repeat_window` / `facility` | string / int | `"Medium"` / `3600` / `"local4"` | Minimum forwarded severity, deduplication window in seconds and syslog facility. |

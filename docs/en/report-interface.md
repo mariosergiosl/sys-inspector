@@ -147,6 +147,8 @@ The table below summarizes the auxiliary operational and administrative screens,
 | `/fontes` | `auditor` | Status, dates, item counts, and disk paths of vulnerability (`vuln/`) and control (`controles/`) databases. |
 | `/log` | `auditor` | Auditable history of the command queue with state filtering directly in the database. |
 | `/cenarios` | `analista` | Calibration results of test scenarios (`chaos_maker`) grouped by track, comparing expected versus detected markers and techniques. |
+| `/planos` | `auditor` views, `analista` creates and cancels | Collection plan: captures scheduled for a while or once a day, with the estimate of space and load, progress per host and lost captures. |
+| `/exportacao` | `auditor` | Every format to download, for one host or for all, and the state of each automatic output. |
 | `/retencao` | `admin` | Storage usage by capture type (`full`, `chaos`, `idle`), retention policy adjustment, and on-demand tombstone (`TOMBSTONE`) cleanup. |
 | `/conta` | All | Password change, **TOTP** 2FA activation/deactivation (with SVG QR code), and creation/revocation of personal tokens (`si_...`) for the `/api/pub/v1/` public API. |
 | `/admin/usuarios` | `admin` | User creation, role editing (`admin`, `analista`, `auditor`), account locking, and session revocation. |

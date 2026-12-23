@@ -161,7 +161,7 @@ def inteiro_da_consulta(consulta, nome, padrao, minimo=None, maximo=None):
 from src.version import __version__
 from src.core.correlation import (correlate, agrupar_conclusoes,
                                   agrupar_eventos)
-from src.core.commands import CommandQueue, ALLOWED, STUCK_LIMIT
+from src.core.commands import CommandQueue, ALLOWED, CMD_PLAN, STUCK_LIMIT
 from src.core.tls import ensure_self_signed_cert, tls_minimo_12
 from src.core.outbox import PATH_SLOT, PATH_INGEST, PATH_COMMAND_RESULT
 from src.core.heartbeat import MAX_CORPO_DO_CHECKIN
@@ -434,6 +434,8 @@ _CSS_IDENTIDADE = _PALETA + (
 # timeline are two tabs of one item, "Calendario" (abas_capturas_e_eventos).
 _NAVEGACAO = (("&#127968;", "/", "Manager"),
               ("&#128197;", "/calendario", "Calendario"),
+              # [C-115] Scheduled captures.
+              ("&#9201;", "/planos", "Plano de coleta"),
               ("&#128203;", "/queue", "Fila"),
               ("&#128220;", "/log", "Registro de comandos"),
               ("&#9760;", "/cenarios", "Cenarios"),
@@ -514,7 +516,7 @@ _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
 # into a form submission, with confirmation on the risky ones.
 ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/',
                    '/cmdcadencia/', '/cmdescalada/', '/cmdsugestoes/',
-                   '/cmdretencao', '/cmdetiquetas/', '/cmdreferencia/')
+                   '/cmdretencao', '/cmdetiquetas/', '/cmdreferencia/', '/cmdplano/')
 
 # Codes of the return notice, and the text of each one. Only these reach the screen: the
 # value comes from the URL and is never repeated raw.
@@ -524,6 +526,9 @@ AVISOS_DA_ACAO = {
     "recusado": ("Pedido recusado: ja existe um igual em andamento para este "
                  "agente, ou o comando nao e permitido.", "#ffd166"),
     "cancelado": ("Pedido cancelado.", "#6bcB77"),
+    "plano_criado": ("Plano de coleta criado.", "#6bcB77"),
+    "plano_cancelado": ("Plano de coleta cancelado. A rajada em curso termina sozinha em ate 3 minutos.", "#6bcB77"),
+    "plano_recusado": ("Plano de coleta recusado: confira de novo os tetos e a situacao dele.", "#ffd166"),
     "etiquetas": ("Etiquetas gravadas.", "#6bcB77"),
     "referencia": ("Maquina de referencia gravada.", "#6bcB77"),
     "referencia_invalida": ("Referencia recusada: a captura informada nao existe para o host escolhido. "
@@ -558,7 +563,8 @@ AVISOS_DA_ACAO = {
 ORIGEM_DA_ACAO = (('/cmd/', '/agent/{id}'), ('/cmdcadencia/', '/agent/{id}'),
                   ('/cmdescalada/', '/ocioso/{id}'), ('/cmdsugestoes/', '/ocioso/{id}'),
                   ('/cmdcancel/', '/log'), ('/cmdclear/', '/log'), ('/priority/', '/queue'),
-                  ('/cmdretencao', '/retencao'), ('/cmdetiquetas/', '/'), ('/cmdreferencia/', '/referencia/{id}'))
+                  ('/cmdretencao', '/retencao'), ('/cmdetiquetas/', '/'), ('/cmdreferencia/', '/referencia/{id}'),
+                  ('/cmdplano/', '/planos'))
 
 
 def custodia_anterior(db, agent_uuid, snap_id, payload, perda=None):
@@ -2914,7 +2920,8 @@ def bloco_de_pedidos(faixas):
 _NOME_DO_PEDIDO = {"collect": "captura sob demanda",
                    "chaos": "cenario de teste",
                    "restart": "reinicio do agente",
-                   "cadence": "troca de cadencia"}
+                   "cadence": "troca de cadencia",
+                   "plan": "rajada do plano de coleta"}
 
 
 # [AUD-228] Last Seen, Uptime and Action were English also on the Portuguese screen.
@@ -3801,6 +3808,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         elif rota == '/capabilities':
             self._serve_capabilities(controller)
 
+        elif rota in ('/planos', '/planos/confirmar') or rota.startswith('/cmdplano/'):
+            from src.controllers import tela_plano
+            tela_plano.atender(self, controller, rota)
+
         elif rota == '/exportacao':
             from src.controllers import tela_exportacao
             tela_exportacao.atender(self, controller)
@@ -4030,7 +4041,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 self._recusa_id(partes[2])
                 return
             aviso = "recusado"
-            if len(partes) == 3 and partes[1] in ALLOWED:
+            # The burst of a plan is requested only by the plan task, never by address.
+            if len(partes) == 3 and partes[1] in ALLOWED and partes[1] != CMD_PLAN:
                 # [2026-11-23] The scenario duration comes from the server
                 # configuration (global or per agent), default 90 s.
                 params = None
@@ -7671,6 +7683,10 @@ class ServerController:
         # server. The server never starts a connection with the inspected host.
         self.commands = CommandQueue(sqldb.destino_da_config(config['storage']))
 
+        # [C-115] Collection plans, which use that queue.
+        from src.core.plano_coleta import PlanosDeColeta
+        self.planos = PlanosDeColeta(sqldb.destino_da_config(config['storage']), self.commands, config)
+
         # Active notice. Off by default: an alert that goes out without someone having
         # asked is a leak, not a convenience.
         self.notifier = Notifier(config)
@@ -8022,6 +8038,7 @@ class ServerController:
                                   n, snap_id)
 
         self.saidas.iniciar(self.shutdown_event)
+        self.planos.iniciar(self.shutdown_event)
 
         def _drain():
             ciclos = 0

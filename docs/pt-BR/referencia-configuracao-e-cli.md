@@ -115,6 +115,7 @@ Esta tabela reúne as chaves principais de coleta, batimento (*heartbeat*), sele
 | `daemon.probe_engine` | string | `"auto"` | Seleção de motor eBPF: `auto` (`CO-RE` primeiro com fallback `BCC`), `core`, `bcc` ou `comparar` (validação paralela em SLE/openSUSE). |
 | `daemon.probe_compare_captures` | int | `3` | Quantidade inicial de capturas no modo `comparar`. |
 | `daemon.allow_scenarios` | bool | `true` | Executa o cenário de teste (`chaos_maker.sh`, instalado com o agente) quando o painel pede. Rode-o pelo menos uma vez em cada host para medir o que a coleta enxerga. Com `false`, o agente recusa a ordem com o motivo. O módulo de kernel de demonstração é procurado em `SI_ROOTKIT_KO` e em `/usr/share/sys-inspector/rootkit_demo/`. |
+| `daemon.plan_max_load_per_cpu` | float | `2.0` | Carga média por CPU acima da qual o agente pula a captura de um plano de coleta. `0` desliga a conferência. |
 | `daemon.chaos_capture_min` | int | `20` | Duração mínima em segundos de uma captura durante cenário de teste. |
 | `daemon.chaos_next_capture_after` | int | `90` | Intervalo de espera (60 a 600 s) após o fim do cenário antes da próxima captura comum. |
 | `daemon.server_ip` | string | `"10.0.0.1"` | IP ou FQDN do servidor central. |
@@ -226,6 +227,9 @@ Controlam carimbo de tempo externo, política de retenção, limiares de prioriz
 | `retention.by_type.full` / `escalation` / `chaos` / `idle` | mapa | `auto: false` (`full`/`escalation`/`chaos`), `auto: true` (`idle`, 7 dias) | Limites por tipo (`auto`, `max_age_days`, `max_total_mb`, `max_per_agent`). A configuração salva em `/retencao` prevalece sobre o arquivo. |
 | `vulnerability.priority.epss_probable` | float | `0.1` | Probabilidade EPSS (0 a 1) a partir da qual a exploração conta como provável. |
 | `vulnerability.priority.cvss_high` | float | `7.0` | Nota CVSS (v4 ou v3) mínima para classificar pacote em uso como prioridade `alta`. |
+| `exports.destinations` | lista | `[]` | Saídas com fila no banco (webhook assinado, Splunk, Elasticsearch, OpenTelemetry, e-mail, syslog, Graylog, TAXII). Ver a seção 2.1 de `api-e-integracoes.md`. |
+| `collection_plan.max_hosts` / `max_captures_per_minute` | int / float | `20` / `200` | Tetos do plano de coleta: hosts por plano e capturas por minuto somando os planos em curso. |
+| `collection_plan.max_mb` / `min_free_mb` | float | `2048` / `2048` | Espaço máximo de um plano e espaço livre que precisa sobrar no disco do servidor (SQLite). O plano para sozinho ao passar deles. |
 | `siem.enabled` | bool | `false` | Habilita envio assíncrono de achados em Syslog CEF (RFC 5424, fila de 1000 eventos com backoff de 5 a 300 s). |
 | `siem.host` / `port` / `protocol` | string / int | `"siem.example"` / `514` / `"udp"` | Destino e transporte (`udp`, `tcp` ou `tls`). |
 | `siem.min_severity` / `repeat_window` / `facility` | string / int | `"Medium"` / `3600` / `"local4"` | Severidade mínima enviada, janela de deduplicação em segundos e facility syslog. |

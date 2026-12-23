@@ -46,7 +46,10 @@ CMD_CADENCE = "cadence"
 # agent checks the profile against the content installed on the host.
 CMD_SCAP = "scap"
 
-ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE, CMD_SCAP)
+# [C-115] A burst of captures of a collection plan. Only the plan task requests it.
+CMD_PLAN = "plan"
+
+ALLOWED = (CMD_COLLECT, CMD_CHAOS_COLLECT, CMD_RESTART, CMD_CADENCE, CMD_SCAP, CMD_PLAN)
 
 ST_PENDING = "PENDING"
 ST_SENT = "SENT"
@@ -173,7 +176,8 @@ class CommandQueue(object):
                 "SELECT id FROM agent_commands WHERE agent_uuid = ? "
                 "AND command = ? AND status IN (?, ?) "
                 "ORDER BY id DESC LIMIT 1",
-                (agent_uuid, command, ST_PENDING, ST_SENT)).fetchone()
+                # [C-115] The next burst of a plan waits while the current one runs.
+                (agent_uuid, command, ST_PENDING, ST_PENDING if command == CMD_PLAN else ST_SENT)).fetchone()
             if ativo:
                 raise DuplicateCommand(
                     "ja existe um '%s' aguardando ou em execucao neste agente"

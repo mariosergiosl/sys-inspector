@@ -147,6 +147,8 @@ A tabela abaixo resume as telas auxiliares de operação e administração, resp
 | `/fontes` | `auditor` | Situação, datas, contagem de itens e caminho em disco das bases de vulnerabilidades (`vuln/`) e controles (`controles/`). |
 | `/log` | `auditor` | Histórico auditável da fila de comandos com filtro de estado direto no banco. |
 | `/cenarios` | `analista` | Aferição dos cenários de teste (`chaos_maker`) agrupados por faixa, indicando marca e técnica esperada versus detectada. |
+| `/planos` | `auditor` vê, `analista` cria e cancela | Plano de coleta: capturas agendadas por um tempo ou uma vez por dia, com estimativa de espaço e carga, andamento por host e capturas perdidas. |
+| `/exportacao` | `auditor` | Todos os formatos para baixar, de um host ou de todos, e o estado de cada saída automática. |
 | `/retencao` | `admin` | Uso de armazenamento por tipo de captura (`full`, `chaos`, `idle`), ajuste da política de retenção e limpeza sob demanda por lápide (`TOMBSTONE`). |
 | `/conta` | Todos | Troca de senha, ativação/desativação de 2FA **TOTP** (com QR code SVG) e criação/revogação de tokens pessoais (`si_...`) para a API pública `/api/pub/v1/`. |
 | `/admin/usuarios` | `admin` | Criação, edição de perfil (`admin`, `analista`, `auditor`), bloqueio e revogação de sessões de usuários. |

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Collection plan.** Captures of some hosts for a limited time (every
+  20 seconds for 2 hours) or once a day for some days, with the space and
+  the load estimated before confirming. The plan always ends, can be
+  cancelled, survives a restart of the agent and of the server, and shows
+  what was lost, which is not made later. Ceilings in `collection_plan`
+  and in `daemon.plan_max_load_per_cpu`.
 - **Outputs with a queue in the database.** New findings go to a signed
   webhook (HMAC-SHA256), Splunk, Elasticsearch, OpenTelemetry, e-mail
   over TLS, syslog in LEEF or CEF and Graylog. Each destination keeps its
