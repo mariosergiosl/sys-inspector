@@ -85,6 +85,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Ingestion stopped 3 seconds after every batch.** The server stored
+  one batch and waited, whatever the queue held: at most 151 to 175
+  captures a minute in the lab, and above that the queue only grew. It
+  now stores batches in a row while the queue has captures, up to 500
+  per round, and waits only when the queue is empty.
 - **Comparison limited to the 100 most recent captures.** Older
   captures could only be compared by typing the address. The comparison
   now also takes two dates and times, and the captures list of a host

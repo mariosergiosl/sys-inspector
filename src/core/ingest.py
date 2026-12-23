@@ -432,3 +432,26 @@ def process_batch(queue, db, limit=None, on_stored=None):
             LOG.error("Processing queue entry %s failed: %s", item["id"], exc)
             queue.mark_failed(item["id"], str(exc))
     return processed
+
+
+# [F-073] Most captures stored in one round of the drain before it lets the
+# retention and the other work of the loop run.
+TETO_POR_RODADA = 500
+
+
+def drenar(queue, db, on_stored=None, teto=TETO_POR_RODADA):
+    """
+    [F-073] Processes batches in a row while the queue has captures, up to `teto`.
+
+    Until 2026-12-22 the server stored one batch and waited 3 seconds, whatever the
+    queue held: measured on the lab, it stored at most 151 to 175 captures a minute,
+    and above that the queue only grew. Returns how many were stored; the caller
+    waits only when this round emptied the queue (fewer than one full batch).
+    """
+    total = 0
+    while total < teto:
+        n = process_batch(queue, db, on_stored=on_stored)
+        total += n
+        if n < queue.max_slots:
+            break
+    return total

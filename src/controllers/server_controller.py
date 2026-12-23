@@ -42,7 +42,7 @@ from src.collectors.process_tree import ProcessTree, ProcessNode
 from src.core.entrada_do_agente import (reconstruir_arvore, sanear_resumo_achados,
                                         real_tolerante)
 from src.core.crypto import load_private_key, decrypt_data
-from src.core.ingest import IngestQueue, process_batch, sanear_perda
+from src.core.ingest import IngestQueue, TETO_POR_RODADA, drenar, sanear_perda
 from src.core.custody import (conferir_na_ingestao, conferir_serie, conferir_assinatura,
                               conferencia_viva, ROTULO_DA_ASSINATURA, COR_DO_CARIMBO,
                               SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, SIG_VERIFICADA)
@@ -8089,9 +8089,11 @@ class ServerController:
         def _drain():
             ciclos = 0
             while not self.shutdown_event.is_set():
+                # [F-073] Batches in a row while the queue has captures; the 3-second
+                # wait below only happens when this round left the queue empty.
+                done = 0
                 try:
-                    done = process_batch(self.queue, self.db,
-                                         on_stored=_registrar_eventos)
+                    done = drenar(self.queue, self.db, on_stored=_registrar_eventos)
                     if done:
                         self.logger.info("[INGEST] %d capture(s) stored from the queue", done)
                 except Exception as e:
@@ -8110,7 +8112,8 @@ class ServerController:
                     except Exception as e:
                         self.logger.error("[RETENTION] Failed: %s", e)
 
-                self.shutdown_event.wait(3)
+                if done < TETO_POR_RODADA:
+                    self.shutdown_event.wait(3)
 
         t_queue = threading.Thread(target=_drain)
         t_queue.daemon = True
