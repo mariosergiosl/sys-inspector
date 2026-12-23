@@ -524,6 +524,17 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
                         "observed_at_capture": True},
                 clock_offset=clock_offset, capture_id=capture_id))
 
+        # [F-515] Connections already open when the capture began: only for a program in a
+        # writable folder, where they decide the correlation; for the others the same
+        # connection would repeat in the timeline at every capture.
+        if any(p.startswith(tuple(CAMINHOS_NOTAVEIS)) for p in (proc.get("cmd") or "").split()):
+            for conexao in (proc.get("established") or [])[:10]:
+                eventos.append(make_event(
+                    ts_captura, EV_CONNECTION, agent_uuid, subject=str(conexao),
+                    detail={"pid": proc.get("pid"), "cmd": (proc.get("cmd") or "")[:200],
+                            "observed_at_capture": True, "already_open": True},
+                    clock_offset=clock_offset, capture_id=capture_id))
+
     # [C-155] Records from outside the window: each one with the instant the
     # kernel saw it. What triggered escalation comes out as Medium.
     bloco = payload.get("eventos_entre_capturas") or {}
