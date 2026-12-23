@@ -183,6 +183,15 @@ SEM_LIMITE = {
 }
 BPF_TRACE_FEXIT = 25                 # enum bpf_attach_type (linux/bpf.h)
 
+
+class FexitRecusado(RuntimeError):
+    """The fexit of one kernel function loaded but did not attach; that function goes back to its kprobe."""
+
+    def __init__(self, funcao):
+        RuntimeError.__init__(self, "fexit de %s nao anexou" % funcao)
+        self.funcao = funcao
+
+
 PREFIXO_DE_SYSCALL = {"x86_64": "__x64_sys_", "aarch64": "__arm64_sys_",
                       "s390x": "__s390x_sys_", "ppc64le": "sys_"}
 
@@ -260,6 +269,7 @@ class BackendCore(object):
         self._ao_perder = None
         self.opcionais = {}
         self.sem_limite = {}         # kretprobe replaced by its fexit
+        self._fexit_recusados = set()  # functions whose fexit did not attach (AUD-310)
         self.tamanho_errado = 0
 
     # ------------------------------------------------------------------
@@ -310,8 +320,19 @@ class BackendCore(object):
         if self.lib is None:
             raise RuntimeError("libbpf.so.1 nao encontrada")
         self._prototipos()
+        self._fexit_recusados = set()
         try:
-            self._carregar(com_fexit=True)
+            # [AUD-310] An fexit that loads and does not attach sends only its function back to the kprobe; before,
+            # an optional probe stayed off and a mandatory one took every fexit away.
+            while True:
+                try:
+                    self._carregar(com_fexit=True)
+                    break
+                except FexitRecusado as exc:
+                    if exc.funcao in self._fexit_recusados:
+                        raise
+                    self._fexit_recusados.add(exc.funcao)
+                    self._log("[!] CO-RE: %s; usando kretprobe nessa funcao" % exc)
         except Exception as exc:
             if not self.sem_limite:
                 raise
@@ -323,8 +344,8 @@ class BackendCore(object):
         """Loads the fexit where the kernel has the function in its BTF, else the kprobe."""
         self.sem_limite = {}
         for kret, (fexit, funcao) in SEM_LIMITE.items():
-            usa = com_fexit and self.lib.libbpf_find_vmlinux_btf_id(
-                funcao.encode(), BPF_TRACE_FEXIT) > 0
+            usa = (com_fexit and funcao not in getattr(self, "_fexit_recusados", ())
+                   and self.lib.libbpf_find_vmlinux_btf_id(funcao.encode(), BPF_TRACE_FEXIT) > 0)
             for prog, carrega in ((kret, not usa), (fexit, usa)):
                 p = self.lib.bpf_object__find_program_by_name(self._obj, prog.encode())
                 if p:
@@ -358,6 +379,8 @@ class BackendCore(object):
             self.opcionais = {}
             for prog, simbolo, desc, obrigatorio in PROGRAMAS:
                 ok = self._anexar(self.sem_limite.get(prog, prog), desc)
+                if not ok and prog in self.sem_limite:
+                    raise FexitRecusado(SEM_LIMITE[prog][1])
                 if obrigatorio and not ok:
                     raise RuntimeError("sonda obrigatoria %s nao anexou" % prog)
                 if not obrigatorio:

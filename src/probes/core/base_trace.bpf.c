@@ -887,6 +887,9 @@ static __always_inline void si_nomeia_uring(void *pedido) {
 /** Probe 52: io_read() entry (io_uring). */
 SEC("kprobe/io_read")
 int BPF_KPROBE(si_kp_io_read, void *pedido, unsigned int sinais) {
+    /* [AUD-313] The name map is written only for requests that pass the agent filter and the level. */
+    if (si_do_agente((__u32)(bpf_get_current_pid_tgid() >> 32)) || !si_should_emit('R'))
+        return 0;
     si_nomeia_uring(pedido);
     return si_inicio_async(pedido, 0, SI_MODO_URING(sinais));
 }
@@ -894,6 +897,9 @@ int BPF_KPROBE(si_kp_io_read, void *pedido, unsigned int sinais) {
 /** Probe 53: io_write() entry (io_uring). */
 SEC("kprobe/io_write")
 int BPF_KPROBE(si_kp_io_write, void *pedido, unsigned int sinais) {
+    /* [AUD-313] The name map is written only for requests that pass the agent filter and the level. */
+    if (si_do_agente((__u32)(bpf_get_current_pid_tgid() >> 32)) || !si_should_emit('W'))
+        return 0;
     si_nomeia_uring(pedido);
     return si_inicio_async(pedido, 1, SI_MODO_URING(sinais));
 }

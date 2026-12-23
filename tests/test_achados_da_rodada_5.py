@@ -260,6 +260,8 @@ def test_janela_fecha_mesmo_com_falha_na_espera(monkeypatch):
     paradas = []
 
     class _Motor(object):
+        lock = threading.RLock()
+
         class tree(object):
             nodes = {}
 
@@ -295,9 +297,21 @@ def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
     class _Parar(Exception):
         pass
 
+    class _Trava(object):
+        presa = False
+
+        def __enter__(self):
+            _Trava.presa = True
+
+        def __exit__(self, *_a):
+            _Trava.presa = False
+
+    vistos = []
+
     class _Medidas(object):
-        def iniciar(self, _nos):
-            pass
+        def iniciar(self, nos):
+            # [AUD-308] The tree read when the window opens comes from a copy taken under the engine lock.
+            vistos.append((nos, nos is _Arvore.nodes))
 
         def amostrar(self):
             pass
@@ -305,8 +319,25 @@ def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
         def encerrar(self):
             return {"discos": [disco], "inspecao": {"inspetores": [7]}}
 
+    lida_com_trava = []
+
+    class _Nos(dict):
+        """Records whether the engine lock is held when the tree is read."""
+
+        def __iter__(self):
+            lida_com_trava.append(_Trava.presa)
+            return dict.__iter__(self)
+
+        def keys(self):
+            lida_com_trava.append(_Trava.presa)
+            return dict.keys(self)
+
+        def items(self):
+            lida_com_trava.append(_Trava.presa)
+            return dict.items(self)
+
     class _Arvore(object):
-        nodes = {}
+        nodes = _Nos({"7": "inspetor"})
 
         def reset(self):
             pass
@@ -319,6 +350,7 @@ def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
 
     class _Motor(object):
         tree = _Arvore()
+        lock = _Trava()
 
         def start(self):
             pass
@@ -348,6 +380,8 @@ def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
     with pytest.raises(_Parar):
         d.collect_and_store(_Motor(), 1)
     assert recebida[0]["discos"] == [disco] and recebida[0]["inspecao"] == {"inspetores": [7]}
+    assert vistos == [({"7": "inspetor"}, False)]
+    assert lida_com_trava and all(lida_com_trava), lida_com_trava
 
 
 # ------------------------------------------------------------------------------

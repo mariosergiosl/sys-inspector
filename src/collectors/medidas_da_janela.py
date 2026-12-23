@@ -20,11 +20,19 @@ import time
 
 # Kernel functions where a thread waits for the answer of an inspector.
 ESPERAS_DE_INSPECAO = ("fanotify", "fsnotify", "av_scan", "sophos", "falcon")
+# [AUD-306] Where the inspector itself sleeps waiting for the next event: not a process held by it.
+ESPERAS_DO_PROPRIO_INSPETOR = ("fanotify_read",)
+
 # Ceiling of one reading of the threads: the agent does not weigh on a busy host.
 MAX_SEGUNDOS_POR_LEITURA = 0.2
 MAX_DISCOS = 2000
 
 IGNORADOS = re.compile(r"^(loop|ram|zram|sr|fd)\d+$")
+
+
+def espera_por_inspecao(wchan):
+    """True when the kernel function of a thread is a wait for the answer of an inspector."""
+    return wchan not in ESPERAS_DO_PROPRIO_INSPETOR and any(e in wchan for e in ESPERAS_DE_INSPECAO)
 
 
 def _ler(caminho, teto=4096):
@@ -138,13 +146,15 @@ class MedidasDaJanela(object):
             if self._relogio() - inicio > MAX_SEGUNDOS_POR_LEITURA:
                 self.incompletas += 1
                 break
+            if int(pid) in self._inspetores:
+                continue
             try:
                 fios = os.listdir(os.path.join(proc, pid, "task"))
             except OSError:
                 continue
-            presos = sum(1 for f in fios if any(
-                e in _ler(os.path.join(proc, pid, "task", f, "wchan"), 128)
-                for e in ESPERAS_DE_INSPECAO))
+            # [AUD-309] One read of wchan per thread (it was read once per pattern).
+            presos = sum(1 for f in fios
+                         if espera_por_inspecao(_ler(os.path.join(proc, pid, "task", f, "wchan"), 128)))
             if not presos:
                 continue
             e = self._esperas.setdefault(int(pid), {

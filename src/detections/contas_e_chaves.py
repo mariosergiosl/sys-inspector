@@ -90,13 +90,15 @@ def ler_chaves(contexto, home):
 
 
 def _por_arquivo(contexto, chaves):
-    """{file: (accounts, keys)}: each file once, by its real path inside the root."""
+    """{file: (accounts, keys)}: each file once, by its canonical path inside the root."""
     raiz = os.path.realpath(caminho(contexto, "/"))
     saida = {}
     for nome, arquivos in sorted(chaves.items()):
         for arquivo, linhas in arquivos.items():
             pleno = os.path.realpath(caminho(contexto, arquivo))
-            dentro = os.path.join("/", os.path.relpath(pleno, raiz)) if pleno.startswith(raiz) else arquivo
+            # [AUD-312] A sibling folder that starts with the root name (/r and /r2) is outside it.
+            dentro = os.path.join("/", os.path.relpath(pleno, raiz)) \
+                if os.path.commonpath([pleno, raiz]) == raiz else arquivo
             nomes, todas = saida.setdefault(dentro, ([], set()))
             nomes.append(nome)
             todas.update(linhas)

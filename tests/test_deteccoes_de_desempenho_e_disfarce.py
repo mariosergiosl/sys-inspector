@@ -104,6 +104,34 @@ def test_servico_parado_pelo_inspetor(tmp_path):
     assert "5 de 10 leituras" in f.evidence["esperando"][0]
 
 
+def test_o_proprio_inspetor_esperando_eventos_nao_conta(tmp_path):
+    """FAILS before AUD-306: the inspector asleep in fanotify_read counted as held by itself."""
+    m = MedidasDaJanela(raiz=str(tmp_path))
+    _fio(tmp_path, 40, "fanotify_read", "sensor")
+    _fio(tmp_path, 41, "fanotify_read", "outro-sensor")
+    m.iniciar({"40": _No("SYNC (Blocking Inspection)")})
+    for _i in range(10):
+        m.amostrar()
+    assert m.encerrar()["inspecao"]["esperando"] == []
+
+
+def test_wchan_lido_uma_vez_por_thread(tmp_path, monkeypatch):
+    """FAILS before AUD-309: wchan was opened once per pattern of ESPERAS_DE_INSPECAO."""
+    from src.collectors import medidas_da_janela as mj
+    m = MedidasDaJanela(raiz=str(tmp_path))
+    _fio(tmp_path, 60, "do_epoll_wait", "nginx")
+    m.iniciar({"40": _No("SYNC (Blocking Inspection)")})
+    lidos, ler = [], mj._ler
+
+    def conta(caminho, teto=4096):
+        if caminho.endswith("wchan"):
+            lidos.append(caminho)
+        return ler(caminho, teto)
+    monkeypatch.setattr(mj, "_ler", conta)
+    m.amostrar()
+    assert len(lidos) == 1
+
+
 def test_sem_inspetor_que_bloqueia_nada_e_lido(tmp_path):
     m = MedidasDaJanela(raiz=str(tmp_path))
     m.iniciar({"40": _No("ASYNC (Notification Only)"), "41": object()})
@@ -216,6 +244,16 @@ def test_conta_nova_com_pasta_existente_nao_acusa_chave(tmp_path):
     assert f.evidence["conta"] == "root, suporte" and f.evidence["chaves_novas"] == 1
     shutil.rmtree(str(r / "root"))
     assert contas_e_chaves.detectar(ctx) == []
+
+
+def test_arquivo_em_pasta_irma_da_raiz_fica_com_o_caminho_da_conta(tmp_path):
+    """FAILS before AUD-312: /r2 started with the name of the root /r and became /../r2/..."""
+    r, irma = tmp_path / "r", tmp_path / "r2"
+    os.makedirs(str(irma / "home" / "u" / ".ssh"))
+    os.makedirs(str(r))
+    os.symlink(str(irma / "home"), str(r / "home"))
+    chaves = {"u": {"/home/u/.ssh/authorized_keys": ["abc"]}}
+    assert list(contas_e_chaves._por_arquivo(_ctx(raiz=str(r)), chaves)) == ["/home/u/.ssh/authorized_keys"]
 
 
 # --- connections already open in the correlation ---------------------------------

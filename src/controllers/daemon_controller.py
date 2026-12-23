@@ -1392,7 +1392,10 @@ class DaemonController:
         # in the kernel until the next capture.
         medidas = MedidasDaJanela()
         try:
-            medidas.iniciar(engine.tree.nodes)
+            # [AUD-308] The polling thread already runs: copy the tree under the engine lock.
+            with engine.lock:
+                nos_no_inicio = dict(engine.tree.nodes)
+            medidas.iniciar(nos_no_inicio)
             elapsed = 0
             while elapsed < duracao:
                 if self.shutdown_event.is_set():

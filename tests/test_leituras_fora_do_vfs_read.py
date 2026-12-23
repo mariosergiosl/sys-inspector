@@ -116,6 +116,65 @@ def test_core_volta_ao_kretprobe_quando_o_fexit_e_recusado():
         b.carregar()
 
 
+def test_nome_do_pedido_io_uring_so_depois_do_filtro():
+    """FAILS before AUD-313: the name map was written for the agent itself and at any level."""
+    fonte = _fonte("src/probes/core/base_trace.bpf.c")
+    for nome in ("si_kp_io_read", "si_kp_io_write"):
+        corpo = fonte.split("int BPF_KPROBE(%s," % nome)[1].split("\n}")[0]
+        assert corpo.index("si_do_agente(") < corpo.index("si_nomeia_uring(pedido)"), nome
+        assert "si_should_emit(" in corpo.split("si_nomeia_uring(pedido)")[0], nome
+
+
+class _LibQueRecusa(_Lib):
+    """libbpf enough for _carregar: every program attaches, except the fexit names in `recusa`."""
+
+    def __init__(self, recusa=()):
+        _Lib.__init__(self)
+        self.recusa, self.ligados = set(recusa), []
+
+    def bpf_object__open_file(self, _caminho, _opcoes):
+        return "obj"
+
+    def libbpf_get_error(self, _ponteiro):
+        return 0
+
+    def bpf_object__load(self, _obj):
+        return 0
+
+    def bpf_object__find_map_by_name(self, _obj, nome):
+        return nome
+
+    def bpf_map__fd(self, _mapa):
+        return 3
+
+    def bpf_program__attach(self, prog):
+        if prog in self.recusa:
+            return None
+        self.ligados.append(prog)
+        return prog
+
+    def bpf_link__destroy(self, _link):
+        return 0
+
+    def bpf_object__close(self, _obj):
+        return 0
+
+
+def test_core_fexit_que_nao_anexa_volta_ao_kprobe_so_naquela_funcao():
+    """FAILS before AUD-310: the accept probe stayed off and a refused vfs_read fexit dropped every fexit."""
+    from src.probes.backend_core import BackendCore
+    for recusado, kret in (("si_fx_inet_csk_accept", "si_kr_inet_csk_accept"),
+                           ("si_fx_vfs_read", "si_kr_vfs_read")):
+        lib = _LibQueRecusa(recusa=(recusado,))
+        b = BackendCore(log=lambda *_a: None, objeto="/x", lib=lib)
+        b._prototipos = lambda: None
+        b.carregar()
+        assert kret in lib.ligados and recusado not in lib.ligados, recusado
+        assert kret not in b.sem_limite
+        # The other functions keep their fexit.
+        assert "si_fx_vfs_write" in lib.ligados and "si_kr_vfs_write" not in lib.ligados
+
+
 def test_fchmod_mostra_o_caminho_do_descritor():
     E = pytest.importorskip("src.core.engine", reason="engine importa process_tree (Linux)")
     from src.probes.backend_core import EventoT
