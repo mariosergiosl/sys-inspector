@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Reference machine.** Each host can be compared with a capture of a
+  reference machine chosen in the panel (who chose it, when and the
+  digest of that capture are kept and checked). One line per kind of
+  data: packages, listening ports by program and port, enabled
+  services, local accounts and scheduled tasks, with the count and the
+  list. The agent now collects the enabled units, the accounts without
+  the password field and the cron files with their SHA-256.
 - **Capture checked against the kernel records.** Every process alive in a
   capture that started between the previous capture and this window must
   have the execution record the probes keep outside the window. One with

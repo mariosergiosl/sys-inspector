@@ -287,6 +287,43 @@ def _linha_de_inferencia(detalhe):
             % (_esc(texto), _esc(t("Inferido pela comparacao das duas capturas, nao medido."))))
 
 
+def render_comparacao_referencia(comparacao, captura_id):
+    """[C-049] One line per kind of data, with the count and the lists inside."""
+    nomes = {"pacotes": "Pacotes", "portas": "Portas em escuta (programa e porta)",
+             "servicos_habilitados": "Servicos habilitados", "contas": "Contas locais",
+             "tarefas": "Tarefas agendadas"}
+    linhas = []
+    for tipo in ("pacotes", "portas", "servicos_habilitados", "contas", "tarefas"):
+        item = comparacao.get(tipo) or {}
+        situacao = item.get("situacao")
+        if situacao == "nao_coletado":
+            resumo = t("nao capturado na %s") % t(item.get("falta_na") or "")
+            cor = "#949494"
+        elif situacao == "igual":
+            resumo, cor = t("igual"), "#6bcB77"
+        else:
+            resumo = t("%d diferenca(s)") % int(item.get("contagem") or 0)
+            cor = "#ffd166"
+        detalhe = ""
+        if situacao == "diferente":
+            blocos = []
+            for chave, rotulo in (("acrescentados", "so nesta captura"), ("retirados", "so na referencia")):
+                if item.get(chave):
+                    blocos.append("<div><b>%s</b>: %s</div>" % (_esc(t(rotulo)), ", ".join(
+                        "<code>%s</code>" % _esc(x) for x in item[chave])))
+            if item.get("alterados"):
+                blocos.append("<div><b>%s</b>: %s</div>" % (_esc(t("diferente")), ", ".join(
+                    "<code>%s</code> (%s &rarr; %s)" % (_esc(a["item"]), _esc(a["referencia"]), _esc(a["captura"]))
+                    for a in item["alterados"])))
+            detalhe = "<details><summary>%s</summary>%s</details>" % (_esc(t("ver a lista")), "".join(blocos))
+        linhas.append("<tr><td>%s</td><td style='color:%s'>%s</td><td>%s</td></tr>"
+                      % (_esc(t(nomes[tipo])), cor, _esc(resumo), detalhe))
+    return ("<h3>%s</h3><table class='tabela'><thead><tr><th>%s</th><th>%s</th><th></th></tr></thead>"
+            "<tbody>%s</tbody></table>"
+            % (_esc(t("Ultima captura deste host (#%s) contra a referencia") % captura_id),
+               _esc(t("Dado")), _esc(t("Resultado")), "".join(linhas)))
+
+
 def _selo_risco(score):
     """
     Risk of a process as a named LEVEL, with the raw number next to it.
@@ -470,7 +507,7 @@ _ESTILO_BOTAO_BARRA = ("color:#4ec9b0;text-decoration:none;font-size:11px;"
 # into a form submission, with confirmation on the risky ones.
 ACOES_DO_PAINEL = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/',
                    '/cmdcadencia/', '/cmdescalada/', '/cmdsugestoes/',
-                   '/cmdretencao', '/cmdetiquetas/')
+                   '/cmdretencao', '/cmdetiquetas/', '/cmdreferencia/')
 
 # Codes of the return notice, and the text of each one. Only these reach the screen: the
 # value comes from the URL and is never repeated raw.
@@ -481,6 +518,9 @@ AVISOS_DA_ACAO = {
                  "agente, ou o comando nao e permitido.", "#ffd166"),
     "cancelado": ("Pedido cancelado.", "#6bcB77"),
     "etiquetas": ("Etiquetas gravadas.", "#6bcB77"),
+    "referencia": ("Maquina de referencia gravada.", "#6bcB77"),
+    "referencia_invalida": ("Referencia recusada: a captura informada nao existe para o host escolhido. "
+                            "Nada foi gravado.", "#ff4d4d"),
     "fila_limpa": ("Pedidos que aguardavam foram cancelados.", "#6bcB77"),
     "prioridade": ("Prioridade alterada.", "#6bcB77"),
     "cadencia": ("Nova cadencia enfileirada: o agente aplica no proximo "
@@ -511,7 +551,7 @@ AVISOS_DA_ACAO = {
 ORIGEM_DA_ACAO = (('/cmd/', '/agent/{id}'), ('/cmdcadencia/', '/agent/{id}'),
                   ('/cmdescalada/', '/ocioso/{id}'), ('/cmdsugestoes/', '/ocioso/{id}'),
                   ('/cmdcancel/', '/log'), ('/cmdclear/', '/log'), ('/priority/', '/queue'),
-                  ('/cmdretencao', '/retencao'), ('/cmdetiquetas/', '/'))
+                  ('/cmdretencao', '/retencao'), ('/cmdetiquetas/', '/'), ('/cmdreferencia/', '/referencia/{id}'))
 
 
 def custodia_anterior(db, agent_uuid, snap_id, payload, perda=None):
@@ -3662,6 +3702,18 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
             self._serve_ocioso(controller, alvo_oc)
 
+        elif rota.startswith('/referencia/') or rota.startswith('/cmdreferencia/'):
+            # [C-049] Reference machine: comparison (GET) and choice (POST).
+            partes_rf = rota.strip('/').split('/')
+            alvo_rf = partes_rf[1] if len(partes_rf) == 2 else ""
+            if not id_valido(alvo_rf):
+                self._recusa_id(alvo_rf)
+                return
+            if rota.startswith('/cmdreferencia/'):
+                self._grava_referencia(controller, alvo_rf)
+                return
+            self._serve_referencia(controller, alvo_rf)
+
         elif rota.startswith('/etiquetas/') or rota.startswith('/cmdetiquetas/'):
             # Agent tags: form (GET) and write (POST, COMANDAR profile).
             partes_et = rota.strip('/').split('/')
@@ -4822,11 +4874,14 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                  "<a class='btn' href='/custodia/%s' style='padding:3px 10px;"
                  "margin-left:6px' title='Conferir a cadeia de custodia das "
                  "capturas deste agente'>&#128279; conferir a cadeia</a>"
+                 "<a class='btn' href='/referencia/%s' style='padding:3px 10px;"
+                 "margin-left:6px' title='Comparar a ultima captura com a de uma "
+                 "maquina de referencia'>&#8646; maquina de referencia</a>"
                  "<span style='margin-left:auto'>%s</span></div>"
                  % (_identifica_agente(
                      next((a for a in (controller.db.get_fleet_status() or [])
                            if a.get("uuid") == agent_uuid), None), agent_uuid),
-                    agent_uuid, agent_uuid, agent_uuid, _ajuda_risco()))
+                    agent_uuid, agent_uuid, agent_uuid, agent_uuid, _ajuda_risco()))
 
         corpo = barra + self._render_timeline(controller, capturas) + tabela
         self._set_headers()
@@ -5424,6 +5479,98 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                     _esc(t("Gravar")), _esc(t("Voltar para Hosts"))))
         self._set_headers()
         self.wfile.write(self._pagina(t("Etiquetas"), corpo).encode("utf-8"))
+
+    def _ultima_captura(self, controller, agent_uuid):
+        """Id and moment of the most recent capture of the agent, or (None, None)."""
+        historico = controller.db.get_history(0, time.time(), agent_filter=agent_uuid, limit=1) or []
+        if not historico:
+            return None, None
+        return historico[0]["id"], historico[0]["timestamp"]
+
+    def _serve_referencia(self, controller, agent_uuid):
+        """[C-049] Comparison of the last capture of the agent with its reference machine."""
+        from src.core.referencia import comparar
+        agentes = controller.db.get_agents() or []
+        agente = next((a for a in agentes if a.get("uuid") == agent_uuid), None)
+        if agente is None:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        nomes = dict((a.get("uuid"), a.get("hostname") or a.get("uuid")) for a in agentes)
+        ref = controller.db.get_reference(agent_uuid)
+        partes = ["<h2>%s: %s</h2>" % (_esc(t("Maquina de referencia")), _esc(nomes[agent_uuid]))]
+        opcoes = "".join("<option value='%s'%s>%s</option>" % (
+            _esc(u), " selected" if ref and ref["ref_agent_uuid"] == u else "", _esc(n))
+            for u, n in sorted(nomes.items(), key=lambda i: str(i[1])))
+        if ref:
+            custodia, conferencia = controller.db.get_custody_of(ref["ref_capture_id"])
+            digest = (custodia or {}).get("digest")
+            if not digest or digest != ref.get("ref_digest"):
+                selo = t("o resumo da captura de referencia mudou desde a escolha: confira a cadeia de custodia")
+            elif (conferencia or {}).get("problemas"):
+                selo = t("a captura de referencia tem problema na conferencia de custodia")
+            else:
+                selo = t("resumo e custodia da captura de referencia conferidos")
+            partes.append("<p>%s</p>" % _esc(t("Referencia: %s, captura #%s, escolhida por %s em %s; %s.") % (
+                nomes.get(ref["ref_agent_uuid"], ref["ref_agent_uuid"]), ref["ref_capture_id"],
+                ref.get("updated_by") or "?", _so_texto(_fmt_datahora(ref.get("updated_at") or 0)), selo)))
+        partes.append(
+            "<form method='post' action='/cmdreferencia/%s' style='margin:10px 0'>"
+            "<label>%s <select name='ref_agent'>%s</select></label> "
+            "<label>%s <input name='ref_capture' size='8' pattern='[0-9]*'></label> "
+            "<button type='submit'>%s</button> <button type='submit' name='remover' value='1'>%s</button>"
+            "<div style='color:#949494;font-size:11px'>%s</div></form>"
+            % (_esc(agent_uuid), _esc(t("Host de referencia")), opcoes, _esc(t("Captura")),
+               _esc(t("Gravar")), _esc(t("Remover referencia")),
+               _esc(t("Sem numero de captura, vale a mais recente do host escolhido no momento de gravar. Uma "
+                      "referencia ja invadida ensina o errado: escolha uma captura conferida."))))
+        atual_id, _ts = self._ultima_captura(controller, agent_uuid)
+        if ref and atual_id:
+            atual = controller.decrypt(controller.db.get_snapshot_details(atual_id))
+            base = controller.decrypt(controller.db.get_snapshot_details(ref["ref_capture_id"]))
+            for ident, dados, dono in ((atual_id, atual, agent_uuid),
+                                       (ref["ref_capture_id"], base, ref["ref_agent_uuid"])):
+                if dados:
+                    self._registrar_acesso(controller, dono, ident)
+            if atual and base:
+                partes.append(render_comparacao_referencia(comparar(base, atual), atual_id))
+            else:
+                partes.append("<p>%s</p>" % _esc(t("Nao foi possivel decifrar uma das duas capturas.")))
+        self._set_headers()
+        self.wfile.write(self._pagina(t("Maquina de referencia"), "".join(partes),
+                                      voltar="/agent/%s" % agent_uuid).encode("utf-8"))
+
+    def _grava_referencia(self, controller, agent_uuid):
+        """[C-049] Writes (or removes) the reference machine of the agent."""
+        campos = self._ler_formulario()
+        agentes = set(a.get("uuid") for a in (controller.db.get_agents() or []))
+        if agent_uuid not in agentes:
+            self._responde_erro(404, "Agente nao encontrado.")
+            return
+        quem = self._usuario_do_pedido(controller)
+        if campos.get("remover"):
+            ok = controller.db.set_reference(agent_uuid, quem=quem)
+            aviso = "referencia" if ok else "erro"
+        else:
+            ref_agent = campos.get("ref_agent") or ""
+            texto = (campos.get("ref_capture") or "").strip()
+            if ref_agent not in agentes or (texto and not texto.isdigit()):
+                aviso = "referencia_invalida"
+            else:
+                historico = controller.db.get_history(0, time.time(), agent_filter=ref_agent) or []
+                ids = set(c["id"] for c in historico)
+                captura = int(texto) if texto else (max(ids) if ids else None)
+                if captura not in ids:
+                    aviso = "referencia_invalida"
+                else:
+                    custodia, _c = controller.db.get_custody_of(captura)
+                    ok = controller.db.set_reference(agent_uuid, ref_agent, captura,
+                                                     (custodia or {}).get("digest"), quem=quem)
+                    controller.logger.info("[REFERENCE] %s -> %s #%s by %s (%s)", agent_uuid, ref_agent,
+                                           captura, quem, ok)
+                    aviso = "referencia" if ok else "erro"
+        self.send_response(302)
+        self.send_header("Location", "/referencia/%s?aviso=%s" % (agent_uuid, aviso))
+        self.end_headers()
 
     def _grava_etiquetas(self, controller, agent_uuid):
         """Writes the form tags and goes back to the Hosts screen."""

@@ -73,7 +73,7 @@ PERMISSOES = {
 # Routes that require more than VIEW. The first match wins.
 ROTAS_DE_RISCO = ('/cmd/chaos/', '/cmd/restart/', '/cmdretencao')
 ROTAS_DE_COMANDO = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/', '/cmdcadencia/',
-                    '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/',
+                    '/cmdescalada/', '/cmdsugestoes/', '/cmdetiquetas/', '/cmdreferencia/',
                     # [AUD-167] The labels form only serves those who write.
                     '/etiquetas/')
 ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados')

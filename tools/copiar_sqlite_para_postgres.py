@@ -86,6 +86,8 @@ TABELAS = (
     ("vuln_index", "id"),
     # Public signing key of each agent (custody verification).
     ("agent_signing_keys", "agent_uuid"),
+    # [C-049] Reference machine of each agent.
+    ("reference_machines", "agent_uuid"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "heartbeats", "evidence_access", "scap_runs",
@@ -97,7 +99,7 @@ COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
 # are the small ones (one row per agent); the large ones have an integer key
 # and are read in batches already sorted by the database.
 CHAVE_DE_TEXTO = ("agents", "agent_priority", "agent_settings", "retention_settings",
-                  "agent_labels", "archive_files", "agent_signing_keys")
+                  "agent_labels", "archive_files", "agent_signing_keys", "reference_machines")
 LOTE = 500
 # [AUD-146] Sessions and login attempts are not copied, but in the
 # destination they are deleted too with --substituir: an old session must not

@@ -410,6 +410,19 @@ class DatabaseManager:
                     )
                 """))
 
+                # [C-049] Reference machine of each agent: the capture it is compared
+                # with, who chose it, when, and the digest of that capture.
+                conn.execute(sqldb.ddl("""
+                    CREATE TABLE IF NOT EXISTS reference_machines (
+                        agent_uuid TEXT PRIMARY KEY,
+                        ref_agent_uuid TEXT NOT NULL,
+                        ref_capture_id INTEGER NOT NULL,
+                        ref_digest TEXT,
+                        updated_at REAL,
+                        updated_by TEXT
+                    )
+                """))
+
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_synced ON snapshots(synced)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_snap_agent_ts ON snapshots(agent_uuid, timestamp)")
 
@@ -1152,6 +1165,37 @@ class DatabaseManager:
             return True
         except Exception as e:
             self.logger.error(f"Storing agent labels failed: {e}")
+            return False
+
+    def get_reference(self, agent_uuid):
+        """[C-049] Reference of the agent, or None."""
+        try:
+            with closing(self._get_conn()) as conn:
+                r = conn.execute("SELECT ref_agent_uuid, ref_capture_id, ref_digest, updated_at, updated_by "
+                                 "FROM reference_machines WHERE agent_uuid = ?", (agent_uuid,)).fetchone()
+        except Exception as e:
+            self.logger.error(f"Reading reference failed: {e}")
+            return None
+        if not r:
+            return None
+        return {"ref_agent_uuid": r[0], "ref_capture_id": r[1], "ref_digest": r[2], "updated_at": r[3],
+                "updated_by": r[4]}
+
+    def set_reference(self, agent_uuid, ref_agent_uuid=None, ref_capture_id=None, ref_digest=None,
+                      quem="dashboard"):
+        """[C-049] Stores (replaces) the reference of the agent; without ref_capture_id, removes it."""
+        try:
+            with closing(self._get_conn()) as conn:
+                conn.execute("DELETE FROM reference_machines WHERE agent_uuid = ?", (agent_uuid,))
+                if ref_capture_id:
+                    conn.execute("INSERT INTO reference_machines (agent_uuid, ref_agent_uuid, ref_capture_id, "
+                                 "ref_digest, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)",
+                                 (agent_uuid, ref_agent_uuid, int(ref_capture_id), ref_digest, time.time(),
+                                  str(quem)[:64]))
+                conn.commit()
+            return True
+        except Exception as e:
+            self.logger.error(f"Storing reference failed: {e}")
             return False
 
     def set_agent_settings(self, agent_uuid, ajustes, quem="dashboard"):

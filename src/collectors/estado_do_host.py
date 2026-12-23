@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: src/collectors/estado_do_host.py
+# DESCRIPTION: Host state that a reference machine is compared on (C-049): enabled
+#              systemd units, local accounts (no password field) and scheduled
+#              tasks (cron files with their SHA-256).
+#
+# WHY: Measured on 2026-12-22 with two equal copies of Leap 15.6: packages and
+#      listening ports compare without noise, but the running services differ
+#      only by the moment of the capture (rsyslog had not started yet on one).
+#      The enabled units do not depend on that moment. Accounts and scheduled
+#      tasks were not collected at all: the added account only showed as a
+#      finding against the previous capture of the same host. Everything here is
+#      read from files, with no command and no network, and stays small.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+import glob
+import hashlib
+import os
+
+MAX_ITENS = 2000
+MAX_ARQUIVO = 1024 * 1024
+ARQUIVOS_DE_TAREFA = ("etc/crontab", "etc/anacrontab", "etc/cron.d/*", "etc/cron.hourly/*", "etc/cron.daily/*",
+                      "etc/cron.weekly/*", "etc/cron.monthly/*", "var/spool/cron/*", "var/spool/cron/tabs/*",
+                      "var/spool/cron/crontabs/*", "var/spool/at/*")
+
+
+def _caminho(raiz, rel):
+    return os.path.join(raiz, rel)
+
+
+def servicos_habilitados(raiz="/"):
+    """Names of the units linked in a *.wants or *.requires folder of /etc/systemd/system."""
+    nomes = set()
+    for pasta in glob.glob(_caminho(raiz, "etc/systemd/system/*.wants")) + \
+            glob.glob(_caminho(raiz, "etc/systemd/system/*.requires")):
+        try:
+            for nome in os.listdir(pasta):
+                if "." in nome:
+                    nomes.add(nome)
+        except OSError:
+            continue
+    return sorted(nomes)[:MAX_ITENS]
+
+
+def contas(raiz="/"):
+    """Local accounts from /etc/passwd: name, uid, gid, home and shell. The password field is never read out."""
+    saida = []
+    try:
+        with open(_caminho(raiz, "etc/passwd"), "r", encoding="utf-8", errors="replace") as arq:
+            for linha in arq:
+                partes = linha.rstrip("\n").split(":")
+                if len(partes) < 7 or not partes[0] or partes[0].startswith(("#", "+", "-")):
+                    continue
+                try:
+                    uid, gid = int(partes[2]), int(partes[3])
+                except ValueError:
+                    continue
+                saida.append({"nome": partes[0], "uid": uid, "gid": gid, "home": partes[5], "shell": partes[6]})
+    except (IOError, OSError):
+        return None
+    return saida[:MAX_ITENS]
+
+
+def _sha256(caminho):
+    h = hashlib.sha256()
+    lidos = 0
+    with open(caminho, "rb") as arq:
+        while True:
+            bloco = arq.read(65536)
+            if not bloco:
+                break
+            lidos += len(bloco)
+            if lidos > MAX_ARQUIVO:
+                return None
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def tarefas(raiz="/"):
+    """Cron and at files with their SHA-256 (content is not copied: it may hold secrets)."""
+    saida = []
+    raiz_abs = os.path.abspath(raiz)
+    for padrao in ARQUIVOS_DE_TAREFA:
+        for caminho in sorted(glob.glob(_caminho(raiz, padrao))):
+            if not os.path.isfile(caminho) or os.path.islink(caminho):
+                continue
+            try:
+                digest = _sha256(caminho)
+            except (IOError, OSError):
+                continue
+            rel = "/" + os.path.relpath(os.path.abspath(caminho), raiz_abs).replace(os.sep, "/")
+            saida.append({"arquivo": rel, "sha256": digest})
+    return saida[:MAX_ITENS]
+
+
+def coletar_estado(raiz="/"):
+    """Block "estado_do_host" of the capture; each part None when unreadable."""
+    return {"servicos_habilitados": servicos_habilitados(raiz), "contas": contas(raiz), "tarefas": tarefas(raiz)}

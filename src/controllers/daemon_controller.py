@@ -1459,6 +1459,13 @@ class DaemonController:
                              **dict((k, bloco_scap[k]) for k in (
                                  "motivo", "motivo_molde", "motivo_partes")
                                  if bloco_scap.get(k))})
+        # [C-049] Enabled units, accounts and scheduled tasks, for the comparison
+        # with a reference machine. A failure stays in the block.
+        try:
+            from src.collectors.estado_do_host import coletar_estado
+            full_data['estado_do_host'] = coletar_estado()
+        except Exception as exc:
+            full_data['estado_do_host'] = {"erro": str(exc)[:200]}
         # [C-155] The capture confronts the kernel records kept outside the window.
         try:
             from src.core.reconciliacao import reconciliar

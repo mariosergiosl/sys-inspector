@@ -1,0 +1,116 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# ==============================================================================
+# FILE: src/core/referencia.py
+# DESCRIPTION: Comparison of a capture with the capture of a reference machine
+#              (C-049): packages, listening ports by program, enabled services,
+#              local accounts and scheduled tasks. One notice per kind of data,
+#              with the count and the list inside.
+#
+# WHY: diff_snapshots compares processes by PID and start time, which do not
+#      carry from one host to another. Measured on 2026-12-22: two equal copies
+#      of Leap 15.6 gave no difference in packages and ports, and the two
+#      packages, the port, the service, the account and the task added to one of
+#      them all appeared; the same host one or two weeks apart changed only in
+#      packages. A port is compared by the program that listens and by the port,
+#      not by the PID; an address bound to the host IP is compared as "IP", so two
+#      machines with different addresses do not differ there.
+#
+# AUTHOR: Mario Luz (Sys-Inspector Project)
+# ==============================================================================
+
+MAX_LISTADOS = 200
+TIPOS = ("pacotes", "portas", "servicos_habilitados", "contas", "tarefas")
+ENDERECOS_GERAIS = ("0.0.0.0", "::", "[::]", "127.0.0.1", "::1", "[::1]", "*")
+
+
+def _pacotes(payload):
+    bloco = (payload or {}).get("packages") or {}
+    itens = bloco.get("items")
+    if not bloco.get("enabled", True) or not isinstance(itens, list) or not itens:
+        return None
+    saida = {}
+    for item in itens:
+        if isinstance(item, (list, tuple)) and len(item) >= 5:
+            versao = "%s-%s" % (item[2] or "", item[3] or "")
+            if item[1] not in (None, "", "0", 0):
+                versao = "%s:%s" % (item[1], versao)
+            saida["%s.%s" % (item[0], item[4] or "")] = versao.strip("-")
+    return saida
+
+
+def _endereco(texto):
+    """'tcp 10.0.0.5:22' -> 'tcp IP:22'; the general addresses stay as they are."""
+    proto, _, resto = str(texto).partition(" ")
+    endereco, _, porta = resto.rpartition(":")
+    if endereco not in ENDERECOS_GERAIS:
+        endereco = "IP"
+    return "%s %s:%s" % (proto, endereco, porta)
+
+
+def _portas(payload):
+    bloco = (payload or {}).get("packages") or {}
+    escuta = bloco.get("listening")
+    if not isinstance(escuta, dict) or not escuta:
+        return None
+    processos = (payload or {}).get("processes") or {}
+    saida = {}
+    for pid, lista in escuta.items():
+        proc = processos.get(str(pid)) or {}
+        exe = str(proc.get("exe_path") or proc.get("cmd") or "?").replace(" (deleted)", "").split()[0]
+        programa = exe.rsplit("/", 1)[-1] or "?"
+        for item in lista or []:
+            saida["%s %s" % (programa, _endereco(item))] = ""
+    return saida
+
+
+def _estado(payload, parte):
+    return ((payload or {}).get("estado_do_host") or {}).get(parte)
+
+
+def _servicos(payload):
+    lista = _estado(payload, "servicos_habilitados")
+    return None if lista is None else dict((n, "") for n in lista)
+
+
+def _contas(payload):
+    lista = _estado(payload, "contas")
+    if lista is None:
+        return None
+    return dict((c.get("nome"), "uid %s, shell %s" % (c.get("uid"), c.get("shell"))) for c in lista
+                if isinstance(c, dict) and c.get("nome"))
+
+
+def _tarefas(payload):
+    lista = _estado(payload, "tarefas")
+    if lista is None:
+        return None
+    return dict((t.get("arquivo"), t.get("sha256") or "") for t in lista if isinstance(t, dict) and t.get("arquivo"))
+
+
+LEITORES = {"pacotes": _pacotes, "portas": _portas, "servicos_habilitados": _servicos, "contas": _contas,
+            "tarefas": _tarefas}
+
+
+def comparar(referencia, atual):
+    """
+    {kind: notice} for each kind of data. A notice is {"situacao": "igual" |
+    "diferente" | "nao_coletado", "acrescentados", "retirados", "alterados",
+    "contagem"}; nao_coletado when either capture lacks that kind of data.
+    """
+    saida = {}
+    for tipo in TIPOS:
+        a, b = LEITORES[tipo](referencia), LEITORES[tipo](atual)
+        if a is None or b is None:
+            saida[tipo] = {"situacao": "nao_coletado", "contagem": 0,
+                           "falta_na": "referencia" if a is None else "captura"}
+            continue
+        acrescentados = sorted(k for k in b if k not in a)
+        retirados = sorted(k for k in a if k not in b)
+        alterados = sorted(k for k in b if k in a and a[k] != b[k])
+        contagem = len(acrescentados) + len(retirados) + len(alterados)
+        saida[tipo] = {"situacao": "diferente" if contagem else "igual", "contagem": contagem,
+                       "acrescentados": acrescentados[:MAX_LISTADOS], "retirados": retirados[:MAX_LISTADOS],
+                       "alterados": [{"item": k, "referencia": a[k], "captura": b[k]}
+                                     for k in alterados[:MAX_LISTADOS]]}
+    return saida

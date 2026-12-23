@@ -5180,6 +5180,58 @@ INGLES = {
         'Check against the kernel records: %d process(es) started between the captures, %d with no execution record.',
     'O kernel descartou eventos no intervalo; a conferencia nao conclui.':
         'The kernel dropped events in the interval; the check does not conclude.',
+    'Maquina de referencia gravada.':
+        'Reference machine saved.',
+    'Referencia recusada: a captura informada nao existe para o host escolhido. Nada foi gravado.':
+        'Reference refused: the capture given does not exist for the chosen host. Nothing was saved.',
+    'Maquina de referencia':
+        'Reference machine',
+    'o resumo da captura de referencia mudou desde a escolha: confira a cadeia de custodia':
+        'the digest of the reference capture changed since it was chosen: check the custody chain',
+    'a captura de referencia tem problema na conferencia de custodia':
+        'the reference capture has a problem in the custody check',
+    'resumo e custodia da captura de referencia conferidos':
+        'digest and custody of the reference capture checked',
+    'Referencia: %s, captura #%s, escolhida por %s em %s; %s.':
+        'Reference: %s, capture #%s, chosen by %s on %s; %s.',
+    'Host de referencia':
+        'Reference host',
+    'Remover referencia':
+        'Remove reference',
+    'Sem numero de captura, vale a mais recente do host escolhido no momento de gravar. Uma referencia ja invadida ensina o errado: escolha uma captura conferida.':
+        'Without a capture number, the most recent capture of the chosen host at the moment of saving is used. A reference already compromised teaches the wrong thing: choose a checked capture.',
+    'Nao foi possivel decifrar uma das duas capturas.':
+        'One of the two captures could not be decrypted.',
+    'Portas em escuta (programa e porta)':
+        'Listening ports (program and port)',
+    'Servicos habilitados':
+        'Enabled services',
+    'Tarefas agendadas':
+        'Scheduled tasks',
+    'nao capturado na %s':
+        'not captured in the %s',
+    'referencia':
+        'reference',
+    'igual':
+        'same',
+    '%d diferenca(s)':
+        '%d difference(s)',
+    'so nesta captura':
+        'only in this capture',
+    'so na referencia':
+        'only in the reference',
+    'diferente':
+        'different',
+    'ver a lista':
+        'see the list',
+    'Ultima captura deste host (#%s) contra a referencia':
+        'Last capture of this host (#%s) against the reference',
+    'Dado':
+        'Data',
+    ' maquina de referencia':
+        ' reference machine',
+    'Comparar a ultima captura com a de uma maquina de referencia':
+        'Compare the last capture with that of a reference machine',
 }
 
 
@@ -7292,18 +7344,50 @@ PORTUGUES = {
         'a captura mostra o privil\xe9gio, n\xe3o a imagem nem quem iniciou o cont\xeainer',
     'inferido da serie de capturas':
         'inferido da s\xe9rie de capturas',
-    'processo encerrado':
-        'processo encerrado',
-    'processo alterado':
-        'processo alterado',
-    'achado deixou de aparecer':
-        'achado deixou de aparecer',
-    'entre a captura de %s e a de %s':
-        'entre a captura de %s e a de %s',
     'Inferido pela comparacao das duas capturas, nao medido.':
         'Inferido pela compara\xe7\xe3o das duas capturas, n\xe3o medido.',
     'Conferencia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execucao.':
         'Confer\xeancia com os registros do kernel: %d processo(s) iniciado(s) entre as capturas, %d sem registro de execu\xe7\xe3o.',
     'O kernel descartou eventos no intervalo; a conferencia nao conclui.':
         'O kernel descartou eventos no intervalo; a confer\xeancia n\xe3o conclui.',
+    'Maquina de referencia gravada.':
+        'M\xe1quina de refer\xeancia gravada.',
+    'Referencia recusada: a captura informada nao existe para o host escolhido. Nada foi gravado.':
+        'Refer\xeancia recusada: a captura informada n\xe3o existe para o host escolhido. Nada foi gravado.',
+    'Maquina de referencia':
+        'M\xe1quina de refer\xeancia',
+    'o resumo da captura de referencia mudou desde a escolha: confira a cadeia de custodia':
+        'o resumo da captura de refer\xeancia mudou desde a escolha: confira a cadeia de cust\xf3dia',
+    'a captura de referencia tem problema na conferencia de custodia':
+        'a captura de refer\xeancia tem problema na confer\xeancia de cust\xf3dia',
+    'resumo e custodia da captura de referencia conferidos':
+        'resumo e cust\xf3dia da captura de refer\xeancia conferidos',
+    'Referencia: %s, captura #%s, escolhida por %s em %s; %s.':
+        'Refer\xeancia: %s, captura #%s, escolhida por %s em %s; %s.',
+    'Host de referencia':
+        'Host de refer\xeancia',
+    'Remover referencia':
+        'Remover refer\xeancia',
+    'Sem numero de captura, vale a mais recente do host escolhido no momento de gravar. Uma referencia ja invadida ensina o errado: escolha uma captura conferida.':
+        'Sem n\xfamero de captura, vale a mais recente do host escolhido no momento de gravar. Uma refer\xeancia j\xe1 invadida ensina o errado: escolha uma captura conferida.',
+    'Nao foi possivel decifrar uma das duas capturas.':
+        'N\xe3o foi poss\xedvel decifrar uma das duas capturas.',
+    'Servicos habilitados':
+        'Servi\xe7os habilitados',
+    'nao capturado na %s':
+        'n\xe3o capturado na %s',
+    'referencia':
+        'refer\xeancia',
+    '%d diferenca(s)':
+        '%d diferen\xe7a(s)',
+    'so nesta captura':
+        's\xf3 nesta captura',
+    'so na referencia':
+        's\xf3 na refer\xeancia',
+    'Ultima captura deste host (#%s) contra a referencia':
+        '\xdaltima captura deste host (#%s) contra a refer\xeancia',
+    ' maquina de referencia':
+        ' m\xe1quina de refer\xeancia',
+    'Comparar a ultima captura com a de uma maquina de referencia':
+        'Comparar a \xfaltima captura com a de uma m\xe1quina de refer\xeancia',
 }
