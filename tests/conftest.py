@@ -42,8 +42,13 @@ def _prender_motor():
     """Takes the suite engine lock (first engine of this process)."""
     import fcntl
     if _trava["motores"] == 0:
-        _trava["fd"] = os.open(TRAVA_DO_MOTOR, os.O_CREAT | os.O_RDWR, 0o600)
-        fcntl.flock(_trava["fd"], fcntl.LOCK_EX)
+        fd = os.open(TRAVA_DO_MOTOR, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except BaseException:
+            os.close(fd)        # [AUD-314] a failed flock does not leave the descriptor open
+            raise
+        _trava["fd"] = fd
     _trava["motores"] += 1
 
 
@@ -70,18 +75,22 @@ def _serializar(classe):
             return carregar(self, *args, **kwargs)
         _prender_motor()
         self._si_trava = True
+        # [AUD-307] carregar() calls descarregar(silencioso=True) before its fallback attempt: the lock stays.
+        self._si_carregando = True
         try:
             return carregar(self, *args, **kwargs)
         except BaseException:
             self._si_trava = False
             _soltar_motor()
             raise
+        finally:
+            self._si_carregando = False
 
     def descarregar_com_trava(self, *args, **kwargs):
         try:
             return descarregar(self, *args, **kwargs)
         finally:
-            if getattr(self, "_si_trava", False):
+            if getattr(self, "_si_trava", False) and not getattr(self, "_si_carregando", False):
                 self._si_trava = False
                 _soltar_motor()
 
