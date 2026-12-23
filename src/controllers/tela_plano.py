@@ -32,6 +32,7 @@ background:#1a1a1a;color:#ddd;border:1px solid #444;border-radius:4px;padding:5p
 ESTADOS = {pc.ATIVO: ("em curso", "pl-ok"), pc.CONCLUIDO: ("terminado", "pl-f"),
            pc.CANCELADO: ("cancelado", "pl-f"), pc.INTERROMPIDO: ("interrompido", "pl-aviso")}
 RE_PULADAS = re.compile(r"^(\d+) de (\d+) capturas; (\d+) puladas pela carga do host$")
+RE_LENTAS = re.compile(r"^(\d+) de (\d+) capturas; cada captura levou (\d+) s$")
 
 
 def _esc(valor):
@@ -54,6 +55,9 @@ def _nota(texto):
     m = RE_PULADAS.match(texto or "")
     if m:
         return t("capturas puladas pela carga do host: %d") % int(m.group(3))
+    m = RE_LENTAS.match(texto or "")
+    if m:
+        return t("cada captura leva %d s neste host: use um intervalo maior") % int(m.group(3))
     return t(texto) if texto else ""
 
 

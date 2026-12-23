@@ -5705,6 +5705,8 @@ INGLES = {
         'Collection plan refused: check the ceilings and its state again.',
     'rajada do plano de coleta':
         'burst of the collection plan',
+    'cada captura leva %d s neste host: use um intervalo maior':
+        'each capture takes %d s on this host: use a longer interval',
 }
 
 

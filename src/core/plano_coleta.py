@@ -37,6 +37,7 @@ LOG = logging.getLogger("Plans")
 JANELA, DIARIO = "janela", "diario"
 ATIVO, CONCLUIDO, CANCELADO, INTERROMPIDO = "ACTIVE", "DONE", "CANCELLED", "STOPPED"
 ABERTA, FEITA, PERDIDA, SEM_SUPORTE = "OPEN", "DONE", "LOST", "UNSUPPORTED"
+RETIRADA = "WITHDRAWN"      # taken out of the queue with the plan, before its time: not a lost window
 
 RAJADA = 180                # seconds of one burst
 ANTECEDENCIA = 40           # the next burst enters the queue this much before its time
@@ -240,13 +241,23 @@ class PlanosDeColeta(object):
             mudou = conn.execute("UPDATE collection_plans SET status = ?, finished_at = ?, reason = ? "
                                  "WHERE id = ? AND status = ?", (estado, agora, motivo, plano_id, ATIVO)).rowcount
             conn.commit()
-            abertas = [r[0] for r in conn.execute("SELECT command_id FROM collection_bursts WHERE plan_id = ? "
-                                                  "AND state = ?", (plano_id, ABERTA)).fetchall()] if mudou else []
-        for comando in abertas:
-            self.comandos.cancel(comando, "plano de coleta")
+            abertas = conn.execute("SELECT agent_uuid, slot, start_at, command_id FROM collection_bursts WHERE "
+                                   "plan_id = ? AND state = ?", (plano_id, ABERTA)).fetchall() if mudou else []
+        for r in abertas:
+            # [AUD-282] Not cancelled: the agent has it, and the round closes it when the outcome comes.
+            if self.comandos.cancel(r["command_id"], "plano de coleta"):
+                self._gravar_rajada(plano_id, r, RETIRADA if r["start_at"] > agora else PERDIDA, 0, 0,
+                                    "" if r["start_at"] > agora else "retirada com o plano")
         if mudou:
             LOG.info("[PLAN] #%s ended: %s", plano_id, motivo)
         return bool(mudou)
+
+    def _gravar_rajada(self, plano_id, r, estado, feitas, peso, nota):
+        with closing(self._conn()) as conn:
+            conn.execute("UPDATE collection_bursts SET state = ?, done = ?, bytes = ?, note = ? "
+                         "WHERE plan_id = ? AND agent_uuid = ? AND slot = ?",
+                         (estado, feitas, peso, nota, plano_id, r["agent_uuid"], r["slot"]))
+            conn.commit()
 
     # --------------------------------------------------------------------------
     # READING
@@ -272,7 +283,7 @@ class PlanosDeColeta(object):
             for i in range(quantas):
                 r = feitas.get((host, i))
                 inicio, capturas, espera = da_rajada(plano, i)
-                if r is not None and r["state"] != ABERTA:
+                if r is not None and r["state"] not in (ABERTA, RETIRADA):
                     h["done"] += r["done"] or 0
                     h["lost"] += max(0, capturas - (r["done"] or 0))
                     h["note"] = r["note"] or h["note"]
@@ -292,7 +303,14 @@ class PlanosDeColeta(object):
             return
         with self._trava:
             ativos = self.listar(so_ativos=True, limite=1000)
-            self._ha_ativos = bool(ativos)
+            # [AUD-282] Ended plans whose last burst is still on the agent.
+            with closing(self._conn()) as conn:
+                sobras = [dict(r) for r in conn.execute(
+                    "SELECT * FROM collection_plans WHERE status <> ? AND id IN (SELECT plan_id FROM "
+                    "collection_bursts WHERE state = ?)", (ATIVO, ABERTA)).fetchall()]
+            self._ha_ativos = bool(ativos or sobras)
+        for p in sobras:
+            self._fechar_rajadas(p, agora)
         livre = self.livre_mb() if ativos else None
         for p in ativos:
             self._fechar_rajadas(p, agora)
@@ -374,7 +392,9 @@ class PlanosDeColeta(object):
             elif r["status"] not in (ST_PENDING, ST_SENT):
                 estado, nota = PERDIDA, (r["result"] or "pedido retirado da fila")[:200]
             elif r["status"] == ST_PENDING and agora > max(r["start_at"], plano["start_at"]) + espera:
-                self.comandos.cancel(r["command_id"], "plano de coleta, janela perdida")
+                # [AUD-283] False: the agent took it a moment ago, and the outcome is still to come.
+                if not self.comandos.cancel(r["command_id"], "plano de coleta, janela perdida"):
+                    continue
                 estado, nota = PERDIDA, "o agente nao buscou o pedido a tempo"
             elif r["status"] == ST_SENT and agora > r["delivered_at"] + MARGEM + 60 + (
                     r["captures"] - 1) * (plano["every_s"] or 0):
@@ -385,11 +405,7 @@ class PlanosDeColeta(object):
             if estado is None:
                 continue
             peso = self.pesos([r["agent_uuid"]])[r["agent_uuid"]] * feitas if feitas else 0
-            with closing(self._conn()) as conn:
-                conn.execute("UPDATE collection_bursts SET state = ?, done = ?, bytes = ?, note = ? "
-                             "WHERE plan_id = ? AND agent_uuid = ? AND slot = ?",
-                             (estado, feitas, peso, nota, plano["id"], r["agent_uuid"], r["slot"]))
-                conn.commit()
+            self._gravar_rajada(plano["id"], r, estado, feitas, peso, nota)
 
     def iniciar(self, parar):
         threading.Thread(target=self._trabalhar, args=(parar,), name="plans", daemon=True).start()

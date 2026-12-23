@@ -1011,8 +1011,9 @@ class DaemonController:
         [C-115] Captures of a collection plan, one every N seconds, for at most 3 minutes.
 
         Checks the limits again: the agent does not trust the server. A capture whose time has
-        passed is not made later, and an overloaded host skips its turn. Returns the text the
-        server reads ("8 de 9 capturas").
+        passed is not made later, and an overloaded host skips its turn. When a capture takes
+        longer than the interval, the next ones observe for less time (never under 5 s).
+        Returns the text the server reads ("8 de 9 capturas").
         """
         from src.core.plano_coleta import INTERVALO_MINIMO, RAJADA
         cada = max(INTERVALO_MINIMO, int(params.get("every") or RAJADA))
@@ -1022,6 +1023,7 @@ class DaemonController:
         self._plano_em_curso = {"id": int(params.get("plan") or 0),
                                 "duracao": min(self.capture_duration, max(5, cada - 10))}
         feitas = puladas = 0
+        gasto = 0.0
         inicio = time.monotonic()
         try:
             for vez in range(pedidas):
@@ -1032,15 +1034,25 @@ class DaemonController:
                 if teto > 0 and os.getloadavg()[0] / float(os.cpu_count() or 1) > teto:
                     puladas += 1
                     continue
+                comeco = time.monotonic()
                 self.collect_and_store(engine, "plan")
                 feitas += 1
+                levou = time.monotonic() - comeco
+                gasto += levou
+                if levou > cada:
+                    self._plano_em_curso["duracao"] = max(5, int(self._plano_em_curso["duracao"] - (levou - cada)))
                 # The delivery thread sends this one while the next is made.
                 self._ha_entrega.set()
         finally:
             self._plano_em_curso = None
             self._ultima_captura = time.time()
             self._plano_ate = self._ultima_captura + 60 if params.get("every") else 0
-        return "%d de %d capturas%s" % (feitas, pedidas, "; %d puladas pela carga do host" % puladas if puladas else "")
+        motivo = ""
+        if puladas:
+            motivo = "; %d puladas pela carga do host" % puladas
+        elif 0 < feitas < pedidas:
+            motivo = "; cada captura levou %d s" % round(gasto / feitas)
+        return "%d de %d capturas%s" % (feitas, pedidas, motivo)
 
     def _aplicar_cadencia(self, params):
         """

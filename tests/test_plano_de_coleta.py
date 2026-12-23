@@ -261,6 +261,54 @@ def test_cancelar_retira_o_que_espera(cena):
     assert p["status"] == pc.CANCELADO and "bia" in tela._motivo(p["reason"])
 
 
+def _estados(c, plano):
+    with closing(sqldb.conectar(c.destino)) as conn:
+        return [r[0] for r in conn.execute("SELECT state FROM collection_bursts WHERE plan_id = ? ORDER BY slot",
+                                           (plano,)).fetchall()]
+
+
+def test_cancelar_nao_deixa_rajada_aberta(cena):
+    """[AUD-282] FAILS on c02f382: the burst on the agent stayed OPEN for ever, out of the count."""
+    novo = cena.planos.criar(_janela(), "ana")
+    _anda(cena, T0 + 150)                       # first burst on the agent, second in the queue
+    assert _estados(cena, novo) == [pc.ABERTA, pc.ABERTA]
+    cena.planos.cancelar(novo, "bia")
+    assert _estados(cena, novo) == [pc.ABERTA, pc.RETIRADA], "the queued one leaves with the plan"
+    _anda(cena, T0 + 260)
+    assert _estados(cena, novo) == [pc.FEITA, pc.RETIRADA]
+    h = _estado(cena)[1][A]
+    assert (h["done"], h["lost"]) == (9, 0), "what was not due yet is not lost"
+    assert cena.planos._ha_ativos is False, "nothing else to follow"
+
+
+def test_cancelar_com_agente_que_nao_responde_mais(cena):
+    novo = cena.planos.criar(_janela(), "ana")
+    _anda(cena, T0 + 60)
+    cena.planos.cancelar(novo, "bia")
+    _anda(cena, T0 + 600, agentes=())
+    assert _estados(cena, novo) == [pc.PERDIDA] and _estado(cena)[1][A]["lost"] == 9
+
+
+def test_agente_pega_o_pedido_no_instante_em_que_ele_vence(cena, monkeypatch):
+    """[AUD-283] FAILS on c02f382: the burst was written as lost, and the captures came afterwards."""
+    novo = cena.planos.criar(_janela(duracao=180), "ana")
+    cena.planos.passo()
+    fila, original = cena.planos.comandos, cena.planos.comandos.cancel
+
+    def cancela_tarde(comando, quem=""):
+        assert len(fila.take_for(A)) == 1       # the agent gets there first
+        return original(comando, quem)
+    monkeypatch.setattr(fila, "cancel", cancela_tarde)
+    cena.relogio.agora = T0 + 400
+    cena.planos.passo()
+    assert _estados(cena, novo) == [pc.ABERTA]
+    monkeypatch.setattr(fila, "cancel", original)
+    comando = fila.list_for(A)[0]["id"]
+    fila.report(comando, True, "9 de 9 capturas", A)
+    cena.planos.passo()
+    assert _estados(cena, novo) == [pc.FEITA] and _estado(cena)[1][A]["done"] == 9
+
+
 def test_rajada_seguinte_entra_com_a_atual_em_execucao(cena):
     fila = cena.planos.comandos
     fila.enqueue(A, cm.CMD_PLAN)
@@ -322,6 +370,22 @@ def test_agente_lento_nao_acumula(monkeypatch):
     a = _agente_com_relogio(monkeypatch, demora=25)
     saida = a._rajada_do_plano(None, {"plan": 4, "captures": 9, "every": 20})
     assert pc.RE_RESULTADO.match(saida) and a.relogio[0] <= 205
+
+
+def test_agente_mais_lento_que_o_intervalo_encurta_a_janela_e_diz(monkeypatch):
+    """Seen on 2026-12-23 with the service limited to half a processor: 3 of 6, and no reason on the screen."""
+    a = _agente_com_relogio(monkeypatch, demora=0)
+    original = a.collect_and_store
+
+    def com_inventario(engine, cycle_id, escalada=None):
+        original(engine, cycle_id)
+        a.relogio[0] += a._plano_em_curso["duracao"] + 18        # window plus a slow inventory
+    a.collect_and_store = com_inventario
+    saida = a._rajada_do_plano(None, {"plan": 4, "captures": 9, "every": 20})
+    assert [x[1]["duracao"] for x in a.feitas][:3] == [10, 5, 5]
+    assert int(pc.RE_RESULTADO.match(saida).group(1)) >= 7, saida
+    definir_idioma("pt-BR")
+    assert "24 s neste host" in tela._nota(saida) and "intervalo maior" in tela._nota(saida)
 
 
 def test_agente_nao_confia_nos_limites_do_servidor(monkeypatch):
