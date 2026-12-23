@@ -9,13 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Packet socket inside a user namespace of its own (rule AM-001-L5).**
+  A process in a user namespace other than the host's that holds an
+  AF_PACKET socket is High when it has a common user's UID on the host
+  or changed namespace during the capture. Read from /proc at capture
+  time, with no new probe. The detection set is now 2026.12.7, with 13
+  modules.
 - **Setuid or setgid file outside any package (rule AM-001-L3).** Once a
   day per host, the agent walks the program and temporary folders
   (not other file systems, not container layers, at most 45 seconds;
   a partial scan is retried in 10 minutes) and reports each file with
   the bit that no package owns: High in a folder common users can
   write, Medium elsewhere. The list stays in every capture until the
-  next scan. The detection set is now 2026.12.6, with 12 modules.
+  next scan.
 - **Reference machine.** Each host can be compared with a capture of a
   reference machine chosen in the panel (who chose it, when and the
   digest of that capture are kept and checked). One line per kind of
@@ -41,21 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the host and Seccomp off, which is --privileged even when the
   container runs as a common user and CapEff is zero, is a Medium
   finding per container; the agent's own container is named. Partial
-  power (one high capability more, or only Seccomp off) is Info. The
-  detection set is now 2026.12.5, with 11 modules.
+  power (one high capability more, or only Seccomp off) is Info.
 - **Root process with no mediator (rule AM-001-L1).** A root process (real
   or effective UID) that carries a common user's loginuid, with no sudo,
   su, pkexec or other setuid program of a package between it and the
   login, is now a High finding with T1068. An orphan adopted by systemd
   is Info, because the orphan of a legitimate sudo looks the same. The
-  detection set is now 2026.12.4, with 10 modules, and the local ATT&CK
-  catalogue has 35 techniques.
+  local ATT&CK catalogue has 35 techniques.
 - **Program run from a temporary folder.** A program running from /tmp,
   /dev/shm, /var/tmp or /run/shm was only a badge on the process tree.
   It is now a Medium finding, High with an outgoing connection off the
   host or with the file gone, also for a process that ended during the
-  capture; a script handed to a shell carries T1059.004. The detection
-  set is now 2026.12.3, with 9 modules.
+  capture; a script handed to a shell carries T1059.004.
 
 ### Security
 
