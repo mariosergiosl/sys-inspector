@@ -5765,6 +5765,20 @@ INGLES = {
         'Settled: the key was approved on',
     'Aprovada ou cadastrada por: %s':
         'Approved or enrolled by: %s',
+    'Troca de chave recusada. A chave recusada nao volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.':
+        'Key change refused. The refused key never waits again, and the captures signed by it stay marked.',
+    'Nada foi recusado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nothing was refused: the pending key is no longer the one on the screen. Check the fingerprint below.',
+    'Nada foi recusado: marque a confirmacao antes de recusar.':
+        'Nothing was refused: tick the confirmation before refusing.',
+    'Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. A chave recusada nao podera ser aprovada depois.':
+        'I confirmed with the person in charge of the host that this change was not made by them. The refused key cannot be approved later.',
+    'Recusar a chave nova':
+        'Refuse the new key',
+    'Assinada com uma chave recusada em':
+        'Signed with a key refused on',
+    'Chave recusada: %s (%s), em %s, por %s':
+        'Refused key: %s (%s), on %s, by %s',
 }
 
 
@@ -8151,6 +8165,14 @@ PORTUGUES = {
         'n\xe3o informado',
     'Chave anterior: %s (%s), de %s a %s; motivo da saida: %s':
         'Chave anterior: %s (%s), de %s a %s; motivo da sa\xedda: %s',
+    'Troca de chave recusada. A chave recusada nao volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.':
+        'Troca de chave recusada. A chave recusada n\xe3o volta a ficar pendente, e as capturas assinadas com ela continuam marcadas.',
+    'Nada foi recusado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nada foi recusado: a chave pendente n\xe3o \xe9 mais a que estava na tela. Confira a impress\xe3o digital abaixo.',
+    'Nada foi recusado: marque a confirmacao antes de recusar.':
+        'Nada foi recusado: marque a confirma\xe7\xe3o antes de recusar.',
+    'Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. A chave recusada nao podera ser aprovada depois.':
+        'Confirmei com o respons\xe1vel pelo host que esta troca n\xe3o foi feita por ele. A chave recusada n\xe3o poder\xe1 ser aprovada depois.',
     'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
         'A troca pendente est\xe1 assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprova\xe7\xe3o, porque o root do host pode pedir assinaturas ao TPM.',
     'Nada foi aprovado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':

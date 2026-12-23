@@ -20,6 +20,9 @@
 #              the TPM to sign a change to a key that can be copied.
 #              The replaced key is kept, so the captures made before the change
 #              continue to be checked. It never becomes the enrolled one again.
+#              [F-506] The administrator may also refuse the pending key: it is kept
+#              as refused, with who and when, never waits again, and the captures
+#              signed by it stay marked as signed with a key other than the enrolled one.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -133,6 +136,18 @@ class ChavesDosAgentes(object):
                     troca TEXT NOT NULL DEFAULT ''
                 )
             """))
+            conn.execute(sqldb.ddl("""
+                CREATE TABLE IF NOT EXISTS agent_signing_keys_refused (
+                    id {ID_AUTO},
+                    agent_uuid TEXT NOT NULL,
+                    impressao TEXT NOT NULL,
+                    public_key_pem TEXT NOT NULL,
+                    guarda TEXT NOT NULL DEFAULT '',
+                    recebida_em REAL,
+                    recusada_em REAL NOT NULL,
+                    recusada_por TEXT NOT NULL
+                )
+            """))
             conn.commit()
 
     def _conn(self):
@@ -141,7 +156,8 @@ class ChavesDosAgentes(object):
     def chave(self, agent_uuid):
         """
         {pem, impressao, origem, guarda, registrada_em, pendente_impressao,
-        anteriores} or None. "anteriores": the replaced keys, by fingerprint.
+        anteriores, recusadas} or None. "anteriores": the replaced keys, by fingerprint;
+        "recusadas" [F-506]: the refused ones, by fingerprint.
         """
         with closing(self._conn()) as conn:
             r = conn.execute("SELECT public_key_pem, impressao, origem, registrada_em, "
@@ -153,6 +169,10 @@ class ChavesDosAgentes(object):
                 "SELECT impressao, public_key_pem, origem, guarda, registrada_em, "
                 "substituida_em, substituida_por, motivo FROM agent_signing_keys_replaced "
                 "WHERE agent_uuid = ? ORDER BY id", (str(agent_uuid),)).fetchall() if r else []
+            recusas = conn.execute(
+                "SELECT impressao, guarda, recebida_em, recusada_em, recusada_por "
+                "FROM agent_signing_keys_refused WHERE agent_uuid = ? ORDER BY id",
+                (str(agent_uuid),)).fetchall() if r else []
         if not r:
             return None
         anteriores = {}
@@ -164,7 +184,10 @@ class ChavesDosAgentes(object):
                 "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6],
                 "guarda": r[7], "pendente_assinada": bool(r[8]), "pendente_guarda": r[9],
                 "pendente_pem": r[10],
-                "anteriores": anteriores}
+                "anteriores": anteriores,
+                "recusadas": dict((a[0], {"impressao": a[0], "guarda": a[1], "recebida_em": a[2],
+                                          "recusada_em": a[3], "recusada_por": a[4]})
+                                  for a in recusas)}
 
     def listar(self):
         """All keys, in agent order."""
@@ -267,7 +290,7 @@ class ChavesDosAgentes(object):
                                  "AND impressao = ?", (guarda, str(agent_uuid), impressao))
                     conn.commit()
             return "igual"
-        if impressao in atual["anteriores"]:
+        if impressao in atual["anteriores"] or impressao in atual["recusadas"]:
             return "recusada"
         assinada = troca_confere(troca, agent_uuid, atual["impressao"], impressao)
         if assinada and _troca_direta(atual):
@@ -315,6 +338,35 @@ class ChavesDosAgentes(object):
         if not self._gravar(agent_uuid, atual["pendente_pem"], pendente, ORIGEM_APROVADA, por,
                             atual, atual["pendente_guarda"], pendente=pendente):
             raise ErroDeChave("a chave pendente nao e mais a que foi conferida")
+        return pendente
+
+    def recusar_pendente(self, agent_uuid, por, impressao=None):
+        """
+        [F-506] The administrator refuses the pending key. The enrolled key stays, the
+        refused one is kept with who and when, in the same transaction, and it never waits
+        again. With impressao, only that exact key is refused. Returns its fingerprint.
+        """
+        atual = self.chave(agent_uuid)
+        if not atual or not atual["pendente_impressao"]:
+            raise ErroDeChave("o agente nao tem troca de chave pendente")
+        pendente = atual["pendente_impressao"]
+        if impressao and pendente != impressao:
+            raise ErroDeChave("a chave pendente nao e mais a que foi conferida")
+        with closing(self._conn()) as conn:
+            feito = conn.execute(
+                "UPDATE agent_signing_keys SET pendente_pem = '', pendente_impressao = '', "
+                "pendente_desde = NULL, pendente_assinada = 0, pendente_guarda = '' "
+                "WHERE agent_uuid = ? AND impressao = ? AND pendente_impressao = ?",
+                (str(agent_uuid), atual["impressao"], pendente)).rowcount
+            if feito != 1:
+                conn.rollback()
+                raise ErroDeChave("a chave pendente nao e mais a que foi conferida")
+            conn.execute(
+                "INSERT INTO agent_signing_keys_refused (agent_uuid, impressao, public_key_pem, "
+                "guarda, recebida_em, recusada_em, recusada_por) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (str(agent_uuid), pendente, atual["pendente_pem"], atual["pendente_guarda"] or "",
+                 atual["pendente_desde"], time.time(), str(por)[:64]))
+            conn.commit()
         return pendente
 
     def _gravar(self, agent_uuid, pem, impressao, origem, por, atual, guarda="", troca=None,

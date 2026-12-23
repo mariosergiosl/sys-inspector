@@ -669,6 +669,10 @@ def _resumo_valor_probatorio(chave, vivas, tsa):
                 % (_esc(antiga["impressao"]), _esc(_onde_fica(antiga["guarda"])),
                    _fmt_ts(antiga["registrada_em"]), _fmt_ts(antiga["substituida_em"]),
                    _esc(t(antiga["motivo"]))))
+        for recusa in (chave.get("recusadas") or {}).values():
+            texto += "<br>" + (t("Chave recusada: %s (%s), em %s, por %s")
+                               % (_esc(recusa["impressao"]), _esc(_onde_fica(recusa["guarda"])),
+                                  _fmt_ts(recusa["recusada_em"]), _esc(recusa["recusada_por"])))
         if chave.get("registrada_por"):
             texto += "<br>" + t("Aprovada ou cadastrada por: %s") % _esc(chave["registrada_por"])
         if chave.get("pendente_impressao"):

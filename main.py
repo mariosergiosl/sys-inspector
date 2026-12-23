@@ -446,7 +446,7 @@ def _decifrador_do_servidor(config):
 
 def executar_chaves_dos_agentes(args, config):
     """
-    --register-agent-key, --approve-agent-key and --list-agent-keys: the
+    --register-agent-key, --approve-agent-key, --refuse-agent-key and --list-agent-keys: the
     public signing key of each agent, used by the server to verify the
     signature of the custody record. Returns the exit code.
     """
@@ -466,6 +466,10 @@ def executar_chaves_dos_agentes(args, config):
         if args.approve_agent_key:
             impressao = chaves.aprovar_pendente(args.approve_agent_key, "linha de comando")
             print("Troca aprovada para %s: %s" % (args.approve_agent_key, impressao))
+            return 0
+        if args.refuse_agent_key:
+            impressao = chaves.recusar_pendente(args.refuse_agent_key, "linha de comando")
+            print("Troca recusada para %s: %s" % (args.refuse_agent_key, impressao))
             return 0
         for c in chaves.listar():
             print("%s %s %s%s" % (c["agent_uuid"], c["impressao"], c["origem"],
@@ -686,6 +690,9 @@ def main():
                              "com outra chave ja cadastrada, so com --force")
     parser.add_argument("--approve-agent-key", metavar="UUID",
                         help="aprova a troca de chave pendente do agente (servidor)")
+    parser.add_argument("--refuse-agent-key", metavar="UUID",
+                        help="recusa a troca de chave pendente do agente (servidor); a chave "
+                             "recusada nao volta a ficar pendente")
     parser.add_argument("--new-agent-key", action="store_true",
                         help="Agent: create another signing key, in the place given by "
                              "security.agent_key_store. Use it after a TPM clear or a copied "
@@ -786,7 +793,7 @@ def main():
         sys.exit(executar_copia_de_seguranca(args, config, config_path))
     if args.archive_cold or args.archive_check or args.archive_restore:
         sys.exit(executar_arquivo_frio(args, config))
-    if args.register_agent_key or args.approve_agent_key or args.list_agent_keys:
+    if args.register_agent_key or args.approve_agent_key or args.refuse_agent_key or args.list_agent_keys:
         sys.exit(executar_chaves_dos_agentes(args, config))
 
     # [F-263] The agent checks the host BEFORE generating a key or database:

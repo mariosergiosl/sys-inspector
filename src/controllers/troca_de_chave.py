@@ -3,8 +3,9 @@
 # ==============================================================================
 # FILE: src/controllers/troca_de_chave.py
 # DESCRIPTION: [F-506] Change of the signing key of an agent on the custody screen:
-#              what changes, what to check before accepting it, and the approval,
-#              only for the administrator. Same effect as --approve-agent-key.
+#              what changes, what to check before accepting it, and the approval
+#              or the refusal, only for the administrator. Same effect as
+#              --approve-agent-key and --refuse-agent-key.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
@@ -24,6 +25,11 @@ RESULTADOS = {
     "mudou": ("#ff8c42", "Nada foi aprovado: a chave pendente nao e mais a que estava na tela. "
                          "Confira a impressao digital abaixo."),
     "marcar": ("#ff8c42", "Nada foi aprovado: marque a confirmacao antes de aprovar."),
+    "recusada": ("#4ec9b0", "Troca de chave recusada. A chave recusada nao volta a ficar pendente, e as "
+                            "capturas assinadas com ela continuam marcadas."),
+    "mudou-recusa": ("#ff8c42", "Nada foi recusado: a chave pendente nao e mais a que estava na tela. "
+                                "Confira a impressao digital abaixo."),
+    "marcar-recusa": ("#ff8c42", "Nada foi recusado: marque a confirmacao antes de recusar."),
 }
 
 
@@ -79,6 +85,19 @@ def quadro(agent_uuid, chave, principal, momento, resultado=""):
                 % (ROTA, _esc(agent_uuid), _esc(chave["pendente_impressao"]),
                    _esc(t("Confirmei com o responsavel pelo host que esta troca foi feita de "
                           "proposito.")), _esc(t("Aprovar a chave nova"))))
+        acao += ("<form method='post' action='%s' style='margin:12px 0 0;padding-top:10px;"
+                 "border-top:1px solid #333'>"
+                 "<input type='hidden' name='acao' value='recusar'>"
+                 "<input type='hidden' name='agent_uuid' value='%s'>"
+                 "<input type='hidden' name='impressao' value='%s'>"
+                 "<label style='display:block;margin-bottom:8px'><input type='checkbox' "
+                 "name='conferi' value='1' required> %s</label>"
+                 "<button class='btn' type='submit' style='border-color:#ff4d4d'>&#10007; %s</button>"
+                 "</form>"
+                 % (ROTA, _esc(agent_uuid), _esc(chave["pendente_impressao"]),
+                    _esc(t("Confirmei com o responsavel pelo host que esta troca nao foi feita por ele. "
+                           "A chave recusada nao podera ser aprovada depois.")),
+                    _esc(t("Recusar a chave nova"))))
     else:
         acao = "<p style='color:#ffd166;margin:8px 0 0'>%s</p>" % _esc(
             t("So um administrador do painel pode aprovar a chave nova."))
@@ -101,6 +120,10 @@ def problema_da_linha(registro, conferencia, viva, chave, momento):
     if (conferencia or {}).get("signature_status") != SIG_CHAVE_DIVERGENTE or not chave:
         return None
     impressao = (registro or {}).get("agent_key_fingerprint")
+    recusa = (chave.get("recusadas") or {}).get(impressao) if impressao else None
+    if recusa:
+        return "%s %s" % (_esc(t("Assinada com uma chave recusada em")),
+                          momento(recusa.get("recusada_em"))), False
     if impressao and impressao == chave.get("pendente_impressao"):
         return "<a href='#%s'>%s</a>" % (ANCORA, _esc(t("ver a troca e aprovar"))), False
     dona = (chave if impressao == chave["impressao"]
@@ -114,7 +137,7 @@ def problema_da_linha(registro, conferencia, viva, chave, momento):
 
 
 def aprovar(h, controller, principal):
-    """POST /admin/chaves-agentes: accepts the pending key shown on the screen."""
+    """POST /admin/chaves-agentes: accepts, or refuses with acao=recusar, the pending key shown."""
     from src.controllers.painel_acesso import _endereco, _redireciona, ler_formulario
     from src.controllers.server_controller import id_valido
     campos = ler_formulario(h) or {}
@@ -122,16 +145,23 @@ def aprovar(h, controller, principal):
     if not id_valido(alvo):
         h._responde_erro(400, "Agente invalido.")
         return
+    recusar = campos.get("acao") == "recusar"
     if campos.get("conferi") != "1":
-        resultado = "marcar"
+        resultado = "marcar-recusa" if recusar else "marcar"
     else:
         try:
-            controller.chaves.aprovar_pendente(alvo, principal["nome"], impressao or "-")
-            resultado = "aprovada"
+            if recusar:
+                controller.chaves.recusar_pendente(alvo, principal["nome"], impressao or "-")
+                resultado = "recusada"
+            else:
+                controller.chaves.aprovar_pendente(alvo, principal["nome"], impressao or "-")
+                resultado = "aprovada"
         except ErroDeChave:
-            resultado = "mudou"
+            resultado = "mudou-recusa" if recusar else "mudou"
         controller.acessos.registrar(
-            principal["nome"], _endereco(h), alvo, "troca de chave do agente aprovada", None, None,
-            tipo="administracao", resultado="ok" if resultado == "aprovada" else "sem efeito",
+            principal["nome"], _endereco(h), alvo,
+            "troca de chave do agente recusada" if recusar else "troca de chave do agente aprovada",
+            None, None, tipo="administracao",
+            resultado="ok" if resultado in ("aprovada", "recusada") else "sem efeito",
             detalhe=impressao[:80], perfil=principal["perfil"])
     _redireciona(h, "/custodia/%s?troca=%s" % (urlparse.quote(alvo, safe=""), resultado))
