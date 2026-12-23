@@ -170,6 +170,12 @@ def corrected_ts(evento):
             - float(evento.get("clock_offset") or 0.0))
 
 
+# [F-073] Rows per INSERT. One command per event was three trips to PostgreSQL each, and
+# most of the time of storing a capture (measured on 2026-12-22). SQLite accepts 999
+# values per command in the versions of the supported systems: 50 rows of 11 columns fit.
+EVENTOS_POR_COMANDO = 50
+
+
 class EventStore(object):
     """Event storage, beside the captures."""
 
@@ -222,39 +228,53 @@ class EventStore(object):
         """
         if not eventos:
             return 0
+        linhas = []
+        for ev in eventos:
+            try:
+                linhas.append((event_fingerprint(ev), ev.get("ts"), corrected_ts(ev), ev.get("type"),
+                               ev.get("agent_uuid"), ev.get("subject"), json.dumps(ev.get("detail") or {}),
+                               ev.get("severity") or "", ev.get("clock_offset") or 0.0,
+                               ev.get("capture_id"), ev.get("observed_at", ev.get("ts"))))
+            except Exception:
+                continue
         gravados = 0
         try:
             with closing(self._conn()) as conn:
-                for ev in eventos:
+                if len(linhas) > EVENTOS_POR_COMANDO and sqldb.motor_da_conexao(conn) == sqldb.MOTOR_SQLITE:
+                    # The fingerprints fall all over their index, and the default 2 MB of
+                    # cache reads the same pages again: with 690 thousand events stored, 38 ms
+                    # per capture against 25 ms with 32 MB (2026-12-22). Released on close.
+                    conn.execute("PRAGMA cache_size=-32000")
+                for n in range(0, len(linhas), EVENTOS_POR_COMANDO):
+                    lote = linhas[n:n + EVENTOS_POR_COMANDO]
                     try:
-                        cur = conn.execute(
-                            "INSERT INTO events (fingerprint, ts, "
-                            "corrected_ts, type, agent_uuid, subject, detail, "
-                            "severity, clock_offset, capture_id, observed_at) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                            # A form shared by SQLite and PostgreSQL; it was
-                            # INSERT OR IGNORE, which only SQLite knows.
-                            "ON CONFLICT DO NOTHING",
-                            (event_fingerprint(ev), ev.get("ts"),
-                             corrected_ts(ev), ev.get("type"),
-                             ev.get("agent_uuid"), ev.get("subject"),
-                             json.dumps(ev.get("detail") or {}),
-                             ev.get("severity") or "",
-                             ev.get("clock_offset") or 0.0,
-                             ev.get("capture_id"),
-                             ev.get("observed_at", ev.get("ts"))))
-                        # cursor.rowcount, not conn.total_changes: the latter is
-                        # CUMULATIVE for the connection, so after the first insert
-                        # it was always true and also counted the events
-                        # ignored as duplicates. The log had been reporting an
-                        # inflated number from the start.
-                        gravados += 1 if cur.rowcount else 0
+                        gravados += self._inserir(conn, lote)
                     except Exception:
-                        continue
+                        # One bad event does not take the others with it: one at a time.
+                        for linha in lote:
+                            try:
+                                gravados += self._inserir(conn, [linha])
+                            except Exception:
+                                continue
                 conn.commit()
         except Exception as exc:
             LOG.error("Storing events failed: %s", exc)
         return gravados
+
+    @staticmethod
+    def _inserir(conn, linhas):
+        """One INSERT with all the rows; returns how many were new."""
+        cur = conn.execute(
+            "INSERT INTO events (fingerprint, ts, corrected_ts, type, agent_uuid, subject, detail, "
+            "severity, clock_offset, capture_id, observed_at) VALUES %s "
+            # A form shared by SQLite and PostgreSQL; it was INSERT OR IGNORE, which only
+            # SQLite knows.
+            "ON CONFLICT DO NOTHING" % ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(linhas)),
+            [valor for linha in linhas for valor in linha])
+        # cursor.rowcount, not conn.total_changes: the latter is CUMULATIVE for the
+        # connection and also counted the events ignored as duplicates. The log had been
+        # reporting an inflated number from the start.
+        return max(cur.rowcount, 0)
 
     def timeline(self, inicio=None, fim=None, agent_uuid=None, limit=500,
                  capture_id=None, agentes=None, tipos=None):

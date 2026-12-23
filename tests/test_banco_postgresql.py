@@ -183,6 +183,8 @@ def _cenario(destino, estado, relogio):
     s["digests"] = db.digests_present(["d01", "d03", "zz"], "a1")
     s["historico"] = db.get_history(1800000000, 1800100000)
     s["historico_a1"] = db.get_history(1800000000, 1800100000, "a1")
+    s["captura_em"] = [db.capture_at("a1", x) for x in (0, 1800010000, 1900000000)]
+    s["instantes"] = db.capture_times("a1", ids)
     s["calendario"] = db.get_calendar_rows(1800003000, 1800100000)
     s["calendario_antes"] = db.get_calendar_rows_before(1800010000, n=2)
     s["capturado_em"] = db.get_captured_at(ids[3])

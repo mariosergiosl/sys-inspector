@@ -102,6 +102,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   among the agents waiting to deliver, one or two each. The share now
   follows the room left in the ingestion queue, and a full queue asks
   for 15 to 30 seconds, not 60.
+- **A new PostgreSQL connection per operation.** The server opened about
+  18 connections for each capture stored. Idle connections, up to 8, are
+  now used again.
+- **Timeline events stored one by one.** A capture brings from 50 to 170
+  events, and each one was a command of its own. They are now stored 50
+  per command, and with 500 hosts in continuous mode no capture is left
+  waiting, on SQLite or PostgreSQL. Measured capacity in section 6.4 of
+  the infrastructure guide.
 - **Ingestion stopped 3 seconds after every batch.** The server stored
   one batch and waited, whatever the queue held: at most 151 to 175
   captures a minute in the lab, and above that the queue only grew. It
