@@ -213,10 +213,15 @@ def mascarar(chave, valor):
         return dict((k, mascarar(k, v)) for k, v in valor.items() if not str(k).startswith("_"))
     if isinstance(valor, (list, tuple)):
         return [mascarar(chave, v) for v in valor]
-    if valor in (None, "") or isinstance(valor, (bool, int, float)):
+    if valor in (None, "") or isinstance(valor, bool):
+        return valor
+    # Before the numbers: a chat id or a numeric token written without quotes is a number.
+    if _SEGREDO.search(str(chave)):
+        return OMITIDO
+    if isinstance(valor, (int, float)):
         return valor
     texto = str(valor)
-    if _SEGREDO.search(str(chave)) or _CAMINHO.search(str(chave)) or os.path.isabs(texto) or texto.startswith("/"):
+    if _CAMINHO.search(str(chave)) or os.path.isabs(texto) or texto.startswith("/"):
         return OMITIDO
     if "://" in texto:
         partes = urllib.parse.urlsplit(texto)
@@ -446,13 +451,16 @@ class ConfigDoPainel(object):
     def _carimbo(self, campos, atual):
         url = str(campos.get("url") or "").strip()
         ligado = campos.get("enabled") == "1"
-        if url and url != atual.get("url"):
+        do_arquivo = valores(self.arquivo, CARIMBO)
+        # Turned on, the address in use is checked again: only the one of the server file is taken as it is.
+        if url and url != do_arquivo.get("url") and (ligado or url != atual.get("url")):
             _url(url, self.permitidos, ("https", "http"))
         if ligado and not url:
             raise ErroDeConfig(t("Falta o endereco da TSA, o servico que assina a hora. Para testar, use um servico "
                                  "publico, como https://freetsa.org/tsr. A explicacao completa esta no quadro do carimbo."))
+        aceito = do_arquivo if ligado else atual
         return {"enabled": ligado, "url": url, "timeout": _inteiro(campos, "timeout", 1, 60),
-                "ca_cert": _escolhido(campos.get("ca_cert"), certificados(self.arquivo), atual.get("ca_cert"))}
+                "ca_cert": _escolhido(campos.get("ca_cert"), certificados(self.arquivo), aceito.get("ca_cert"))}
 
     def _retencao(self, campos, _atual):
         modo, tipos = limites_de_retencao(self.efetiva())
@@ -492,6 +500,7 @@ class ConfigDoPainel(object):
         return uso
 
     def _destino(self, campos, destinos):
+        from src.core import taxii  # noqa: F401  (registers its type in destinos)
         from src.core.destinos import criar
         antigo = campos.get("destino") or ""
         atual = next((d for d in destinos if d.get("name") == antigo), None) if antigo else {}
@@ -554,13 +563,21 @@ class ConfigDoPainel(object):
         return valor
 
     def _conferir_restaurada(self, nome, valor):
-        """The rules of today apply to an old value: the list of hosts and the files that exist."""
+        """
+        The rules of today apply to an old value, also to one turned off: the list of hosts, and each
+        file in the list of the screen, which has no links. What the server file says is taken as it is.
+        """
+        from src.core import taxii  # noqa: F401  (registers its type in destinos)
         from src.core.destinos import criar
-        if nome == CARIMBO and valor and valor.get("enabled"):
-            conferir_host(urllib.parse.urlsplit(valor.get("url") or "").hostname, self.permitidos)
+        if nome == CARIMBO and valor:
+            arquivo = valores(self.arquivo, CARIMBO)
+            if valor.get("url") and valor["url"] != arquivo.get("url"):
+                _url(valor["url"], self.permitidos, ("https", "http"))
+            self._conferir_arquivo(valor.get("ca_cert"), certificados(self.arquivo), [arquivo.get("ca_cert")])
         if nome != SAIDAS or not valor:
             return
-        do_arquivo = [d for d in secao(self.arquivo, SAIDAS).get("destinations") or []]
+        do_arquivo = [d for d in secao(self.arquivo, SAIDAS).get("destinations") or [] if isinstance(d, dict)]
+        listas = {"ca_file": certificados(self.arquivo), "secret_file": segredos(self.arquivo)}
         for d in valor.get("destinations") or []:
             if d in do_arquivo:
                 continue
@@ -568,12 +585,17 @@ class ConfigDoPainel(object):
             if endereco:
                 conferir_host(endereco.rpartition(":")[0], self.permitidos)
             for campo in ("secret_file", "ca_file"):
-                if d.get(campo) and not os.path.isfile(d[campo]):
-                    raise ErroDeConfig("%s: %s" % (d.get("name"), t("o arquivo escolhido nao existe mais no servidor.")))
+                self._conferir_arquivo(d.get(campo), listas[campo], [x.get(campo) for x in do_arquivo], d.get("name"))
             try:
                 criar(d)
             except ValueError as exc:
                 raise ErroDeConfig("%s: %s" % (d.get("name"), exc))
+
+    @staticmethod
+    def _conferir_arquivo(caminho, lista, do_arquivo, dono=""):
+        if caminho and caminho not in lista and not (caminho in do_arquivo and os.path.isfile(caminho)):
+            raise ErroDeConfig((dono + ": " if dono else "")
+                               + t("o arquivo escolhido nao existe mais no servidor, ou virou um link."))
 
     # --------------------------------------------------------------------------
     # EFFECT AND WRITING

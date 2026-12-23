@@ -453,9 +453,11 @@ class FilaDeCarimbos(object):
         registro, _ = self.db.get_custody_of(snap_id)
         if not registro:
             return None
-        carimbo = obter_carimbo(registro, self.cfg, enviar=self.enviar)
+        # Read once: the Settings screen may change it between the request and the check.
+        cfg = self.cfg
+        carimbo = obter_carimbo(registro, cfg, enviar=self.enviar)
         registro = dict(registro, timestamp_authority=carimbo)
-        conferencia = conferir_carimbo(registro, self.cfg.get("ca_cert"))
+        conferencia = conferir_carimbo(registro, cfg.get("ca_cert"))
         self.db.set_custody_timestamp(snap_id, carimbo, conferencia)
         if carimbo.get("status") == CARIMBADO:
             self._contar("carimbado")

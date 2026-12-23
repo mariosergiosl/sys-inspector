@@ -6213,8 +6213,8 @@ INGLES = {
         'waits until %s',
     'novo destino':
         'new destination',
-    'o arquivo escolhido nao existe mais no servidor.':
-        'the chosen file no longer exists on the server.',
+    'o arquivo escolhido nao existe mais no servidor, ou virou um link.':
+        'the chosen file no longer exists on the server, or became a link.',
     'use um numero inteiro de %d a %d.':
         'use a whole number from %d to %d.',
     'name: use de 1 a 64 letras, numeros, ponto, hifen ou sublinhado':
@@ -9010,8 +9010,8 @@ PORTUGUES = {
         'Volta a uma altera\xe7\xe3o anterior',
     'espera ate %s':
         'espera at\xe9 %s',
-    'o arquivo escolhido nao existe mais no servidor.':
-        'o arquivo escolhido n\xe3o existe mais no servidor.',
+    'o arquivo escolhido nao existe mais no servidor, ou virou um link.':
+        'o arquivo escolhido n\xe3o existe mais no servidor, ou virou um link.',
     'use um numero inteiro de %d a %d.':
         'use um n\xfamero inteiro de %d a %d.',
     'name: use de 1 a 64 letras, numeros, ponto, hifen ou sublinhado':

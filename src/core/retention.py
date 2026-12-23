@@ -35,6 +35,7 @@
 
 import time
 import logging
+import threading
 from contextlib import closing
 
 from src.core import sqldb
@@ -94,10 +95,17 @@ class RetentionPolicy(object):
     def __init__(self, db_path, config=None):
         self.db_path = db_path
         self._since_vacuum = 0
+        # A cleanup works with one set of limits from start to end, and a change of them
+        # waits for it: after the change, nothing is removed by the previous ones.
+        self._trava = threading.RLock()
         self.configurar(config)
 
     def configurar(self, config):
         """[F-513] Reads the retention section; used again when the Settings screen changes it."""
+        with self._trava:
+            self._configurar(config)
+
+    def _configurar(self, config):
         cfg = (config or {}).get("retention", {}) or {}
         self.mode = cfg.get("mode", MODE_SECURITY)
         self.max_age_days = int(cfg.get("max_age_days", DEFAULT_MAX_AGE_DAYS))
@@ -203,6 +211,16 @@ class RetentionPolicy(object):
         Nothing is removed before the capture is actually stored; this
         method runs after ingestion, never during it.
         """
+        with self._trava:
+            feito = self._aplicar()
+        # Removed heartbeat rows also free pages (AUD-118). Outside the lock: a VACUUM takes long.
+        self._since_vacuum += feito["purged"] + feito.get("heartbeats", 0)
+        if self._since_vacuum >= self.vacuum_every and "error" not in feito:
+            self.reclaim_space()
+            self._since_vacuum = 0
+        return feito
+
+    def _aplicar(self):
         if self.preserves_everything:
             return {"mode": self.mode, "purged": 0, "reason": "forensic mode"}
 
@@ -220,12 +238,6 @@ class RetentionPolicy(object):
         except Exception as exc:
             LOG.error("Applying retention failed: %s", exc)
             return {"mode": self.mode, "purged": 0, "error": str(exc)}
-
-        # Removed heartbeat rows also free pages (AUD-118).
-        self._since_vacuum += removidos + heartbeats
-        if self._since_vacuum >= self.vacuum_every:
-            self.reclaim_space()
-            self._since_vacuum = 0
 
         return {"mode": self.mode, "purged": removidos, "heartbeats": heartbeats}
 
@@ -299,6 +311,10 @@ class RetentionPolicy(object):
         off. With `dias`, only what is older than that age; without it, the limits of the
         type. In forensic mode nothing is deleted.
         """
+        with self._trava:
+            return self._limpar_agora(tipo, dias, quem)
+
+    def _limpar_agora(self, tipo, dias, quem):
         if tipo not in TIPOS_DE_CAPTURA:
             return {"purged": 0, "error": "tipo desconhecido"}
         if self.preserves_everything:

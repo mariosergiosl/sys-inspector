@@ -238,6 +238,113 @@ def test_alteracao_que_nao_sobe_e_desfeita(cena, monkeypatch):
     assert ctl.config_painel.vigentes() == {} and ctl.config_painel.linhas()[0]["cancelled_at"]
 
 
+def _duas(tmp_path):
+    def de(*nomes):
+        return {"exports": {"destinations": [{"name": n, "type": "webhook", "url": "https://%s.example.org/" % n,
+                                              "secret_file": str(tmp_path / "s")} for n in nomes]}}
+    (tmp_path / "s").write_text("x")
+    uma = FilaDeSaida(str(tmp_path / "x.db"), de("a", "b"))
+    assert not uma.recusados
+    return uma, uma.outra(de("a", "c"))
+
+
+@pytest.mark.parametrize("onde", ["banco", "thread"])
+def test_fila_anterior_volta_a_trabalhar_quando_a_nova_nao_sobe(tmp_path, monkeypatch, onde):
+    """[AUD-302] The previous queue came back to the server with its threads already ended."""
+    from src.core import fila_de_saida as fs
+    rodou, parar = [], threading.Event()
+    monkeypatch.setattr(FilaDeSaida, "rodada", lambda self, d, agora=None: rodou.append((self, d.nome)) or False)
+    monkeypatch.setattr(fs, "INTERVALO", 0.05)
+    uma, outra = _duas(tmp_path)
+    uma.iniciar(parar)
+    velhas = dict(uma._trabalhos)
+    try:
+        if onde == "banco":
+            monkeypatch.setattr(outra, "_conn", lambda: (_ for _ in ()).throw(RuntimeError("banco fora")))
+        else:
+            original = threading.Thread.start
+
+            def start(self):
+                if self.name == "export-c":
+                    raise RuntimeError("sem thread")
+                original(self)
+            monkeypatch.setattr(threading.Thread, "start", start)
+        with pytest.raises(RuntimeError):
+            outra.suceder(uma)
+        for th in list(velhas.values()) + [x for x in outra._trabalhos.values() if x.ident]:
+            th.join(5)
+            assert not th.is_alive()
+        del rodou[:]
+        fim = time.time() + 5
+        while len(set(rodou)) < 2 and time.time() < fim:
+            time.sleep(0.02)
+        assert set(rodou) == {(uma, "a"), (uma, "b")}
+        assert uma.estado("b") is not None            # the position of the destination is not lost
+    finally:
+        parar.set()
+
+
+def test_carimbo_usa_uma_configuracao_do_pedido_a_conferencia(monkeypatch):
+    """[AUD-303] The address of one TSA was checked with the certificate of the next one."""
+    from src.core import carimbo_tempo as ct
+    usados = []
+
+    class _Banco(object):
+        def get_custody_of(self, _i):
+            return {"digest": "00"}, None
+
+        def set_custody_timestamp(self, *_a):
+            pass
+    fila = FilaDeCarimbos(_Banco(), {"url": "u1", "ca_cert": "c1"})
+
+    def obter(_registro, cfg, enviar=None):
+        fila.cfg = {"url": "u2", "ca_cert": "c2"}
+        usados.append(cfg["url"])
+        return {"status": "falha"}
+    monkeypatch.setattr(ct, "obter_carimbo", obter)
+    monkeypatch.setattr(ct, "conferir_carimbo", lambda _r, ca: usados.append(ca))
+    fila.processar(1)
+    fila.encerrar()
+    assert usados == ["u1", "c1"]
+
+
+def test_limpeza_em_andamento_termina_com_os_limites_que_comecou(tmp_path, monkeypatch):
+    banco = str(tmp_path / "r.db")
+    DatabaseManager(db_path=banco, max_snapshots=0)
+    p = RetentionPolicy(banco, {"retention": {"by_type": {"full": {"auto": True, "max_age_days": 30}}}})
+    dentro, vistos = threading.Event(), []
+
+    def por_idade(_conn, dias, _filtro):
+        dentro.set()
+        time.sleep(0.3)
+        vistos.append(p.por_tipo["full"]["max_age_days"])
+        return 0
+    monkeypatch.setattr(p, "_por_idade", por_idade)
+    th = threading.Thread(target=p.apply)
+    th.start()
+    assert dentro.wait(5)
+    p.configurar({"retention": {"by_type": {"full": {"auto": True, "max_age_days": 90}}}})
+    antes_da_troca = list(vistos)
+    th.join(5)
+    assert antes_da_troca and set(antes_da_troca) == {30} and vistos == antes_da_troca
+    assert p.por_tipo["full"]["max_age_days"] == 90
+
+
+def test_aviso_usa_uma_configuracao_do_comeco_ao_fim(monkeypatch):
+    n = Notifier({"notify": {"enabled": True, "webhook_url": "https://um.example.org/", "min_severity": "High"}})
+    original, usados = Notifier.compose, []
+
+    def compose(self, *a, **k):
+        n.configurar({"notify": {"enabled": True, "webhook_url": "https://dois.example.org/"}})
+        return original(self, *a, **k)
+    monkeypatch.setattr(Notifier, "compose", compose)
+    monkeypatch.setattr(Notifier, "_webhook", lambda self, *_a: usados.append(self.webhook_url) or True)
+    achado = [{"severity": "High", "title": "x", "fingerprint": "f"}]
+    assert n.notify("h", achado)["sent"] == 1 and usados == ["https://um.example.org/"]
+    assert n.webhook_url == "https://dois.example.org/"
+    assert n.notify("h", achado)["sent"] == 0             # what was notified is still remembered
+
+
 # ------------------------------------------------------------------------------
 # CLOSED LIST
 # ------------------------------------------------------------------------------
@@ -428,6 +535,61 @@ def test_carimbo_invalido(cena, troca):
     assert _muda(cena, cookie, cp.CARIMBO, **campos).status == 400 and cena.controller.carimbos is None
 
 
+def _guarda(ctl, secao, valor):
+    """A version written before the rules of today, as an upgraded server has it."""
+    painel_ = ctl.config_painel
+    return painel_.gravar(secao, valor, "editar", "chefe", painel_.base(secao), time.time())
+
+
+def test_restaurar_carimbo_desligado_tambem_confere_o_endereco(cena):
+    """[AUD-301] Turned off, the address outside the list came back and was turned on later."""
+    ctl, cookie = cena.controller, _login(cena, "chefe")
+    ruim = {"enabled": False, "url": "https://fora.example.net/tsr", "timeout": 5, "ca_cert": ""}
+    numero = _guarda(ctl, cp.CARIMBO, ruim)
+    ctl.config_painel.permitidos = ["*.example.org"]
+    assert _muda(cena, cookie, cp.CARIMBO, op="restaurar", id=str(numero)).status == 400
+    # The address already in use does not pass either when the stamp is turned on.
+    assert _muda(cena, cookie, cp.CARIMBO, enabled="1", url=ruim["url"], timeout="5").status == 400
+    assert _muda(cena, cookie, cp.CARIMBO, url=ruim["url"], timeout="6").status == 303
+
+
+@pytest.mark.parametrize("fora", ["link", "outra_pasta", "sumiu"])
+def test_restaurar_recusa_certificado_e_segredo_fora_da_lista(cena, tmp_path, fora):
+    ctl, cookie = cena.controller, _login(cena, "chefe")
+    alvo = tmp_path / "fora.pem"
+    alvo.write_text(CERTIFICADO)
+    caminhos = {"ca": str(alvo), "segredo": str(alvo)}
+    if fora != "outra_pasta":
+        caminhos = {"ca": os.path.join(ctl.pasta, "x.pem"), "segredo": os.path.join(ctl.pasta, "export-x")}
+    if fora == "link":
+        for c in caminhos.values():
+            os.symlink(str(alvo), c)
+    n = _guarda(ctl, cp.CARIMBO, {"enabled": False, "url": "https://tsa.example.org/", "timeout": 5,
+                                  "ca_cert": caminhos["ca"]})
+    assert _muda(cena, cookie, cp.CARIMBO, op="restaurar", id=str(n)).status == 400
+    for campo, c in (("ca_file", caminhos["ca"]), ("secret_file", caminhos["segredo"])):
+        d = dict(SOAR, secret_file=os.path.join(ctl.pasta, "export-soar.key"))
+        d[campo] = c
+        n = _guarda(ctl, cp.SAIDAS, {"destinations": [d]})
+        assert _muda(cena, cookie, cp.SAIDAS, op="restaurar", id=str(n)).status == 400, campo
+
+
+def test_o_que_o_arquivo_do_servidor_diz_continua_aceito(painel, tmp_path):  # noqa: F811
+    """A TSA in this machine, with the certificate in another folder, is a choice of who edits the file."""
+    ca = tmp_path / "interna.pem"
+    ca.write_text(CERTIFICADO)
+    tsa = {"enabled": True, "url": "http://127.0.0.1:3161/", "ca_cert": str(ca), "timeout": 5}
+    ctl = _monta(painel.controller, tmp_path, {"custody": {"tsa": tsa}})
+    cookie = _login(painel, "chefe")
+    campos = dict(url=tsa["url"], ca_cert=str(ca))
+    assert _muda(painel, cookie, cp.CARIMBO, enabled="1", timeout="7", **campos).status == 303
+    n = ctl.config_painel.base(cp.CARIMBO)
+    assert _muda(painel, cookie, cp.CARIMBO, enabled="1", timeout="8", **campos).status == 303
+    assert _muda(painel, cookie, cp.CARIMBO, op="restaurar", id=str(n)).status == 303
+    assert ctl.tsa["timeout"] == 7
+    ctl.carimbos.encerrar()
+
+
 def test_encerrar_com_a_fila_cheia_termina():
     fila = FilaDeCarimbos(None, {}, teto=1)
     fila.processar = lambda _n: time.sleep(0.3)
@@ -528,6 +690,32 @@ def test_segredo_nao_aparece_na_tela_nem_na_copia(cena):
             assert segredo not in texto, segredo
     assert ctl.pasta not in copia and "https://soar.example.org/in" in copia and "bind_port: 8443" in copia
     assert any(x["acao"] == "baixou a configuracao sanitizada" for x in _acessos(ctl))
+
+
+@pytest.mark.parametrize("chave, valor, sai", [
+    ("telegram_chat_id", -100123456789, False), ("auth_token", 12345678, False), ("telegram_chat", 7.5, False),
+    ("tokens", [123456], False), ("bind_port", 8443, True), ("max_age_days", 90, True), ("token_enabled", True, True)])
+def test_segredo_numerico_tambem_e_omitido(chave, valor, sai):
+    """[AUD-300] YAML reads an id without quotes as a number, and numbers left before the check of the name."""
+    assert (cp.mascarar(chave, valor) == valor) is sai
+    texto = str(valor[0] if isinstance(valor, list) else valor)
+    assert (texto in cp.copia_sanitizada({"notify": {chave: valor}}) or valor is True) is sai
+
+
+def test_taxii_vale_sem_depender_de_quem_importou_antes():
+    """[AUD-304] The type is registered by the module taxii: this module alone did not know it."""
+    import subprocess
+    import sys
+    codigo = ("import sys\n"
+              "from src.core import config_painel as cp\n"
+              "assert 'src.core.taxii' not in sys.modules\n"
+              "p = cp.ConfigDoPainel.__new__(cp.ConfigDoPainel)\n"
+              "p.arquivo, p.permitidos, p.linhas = {}, [], lambda *_a: []\n"
+              "v = {'name': 'c', 'type': 'taxii', 'min_severity': 'High'}\n"
+              "p._conferir_restaurada(cp.SAIDAS, {'destinations': [v]})\n"
+              "assert p._destino(dict(v), [])['name'] == 'c'\n")
+    r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert r.returncode == 0, r.stdout
 
 
 @pytest.mark.parametrize("consulta", ["", "?novo=webhook", "?novo=syslog", "?novo=email", "?novo=taxii",

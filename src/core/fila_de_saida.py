@@ -309,18 +309,38 @@ class FilaDeSaida(object):
         return FilaDeSaida(self.db_path, config, self.versao, abrir=self.abrir, url_da_captura=self.url_da_captura)
 
     def suceder(self, antiga):
-        """[F-513] Takes the place of the previous queue: each destination goes on from where it was."""
-        antiga.encerrar()
+        """
+        [F-513] Takes the place of the previous queue: each destination goes on from where it was.
+        When something fails here, the previous queue goes back to work before the error is raised.
+        """
         nomes = set(d.nome for d in self.destinos)
         fora = [d.nome for d in antiga.destinos if d.nome not in nomes]
-        if fora:
-            # Created again later, a destination starts from that moment, like any new one.
-            with closing(self._conn()) as conn:
-                for nome in fora:
-                    conn.execute("DELETE FROM export_cursor WHERE destination = ?", (nome,))
-                conn.commit()
-        if antiga._parar is not None:
-            self.iniciar(antiga._parar, antiga._trabalhos)
+        antiga.encerrar()
+        try:
+            if antiga._parar is not None:
+                self.iniciar(antiga._parar, antiga._trabalhos)
+            if fora:
+                # Created again later, a destination starts from that moment, like any new one. Last,
+                # so that a failure before it loses no position.
+                with closing(self._conn()) as conn:
+                    for nome in fora:
+                        conn.execute("DELETE FROM export_cursor WHERE destination = ?", (nome,))
+                    conn.commit()
+        except Exception:
+            self.encerrar()
+            antiga.retomar(self._trabalhos)
+            raise
+
+    def retomar(self, da_substituta=None):
+        """
+        Works again after encerrar(). Each thread waits for the one of the replacement, when it
+        started, or for its own previous one, so that a delivery in progress is not repeated.
+        """
+        self._fim = threading.Event()
+        if self._parar is not None:
+            espera = dict(self._trabalhos)
+            espera.update((k, v) for k, v in (da_substituta or {}).items() if v.is_alive())
+            self.iniciar(self._parar, espera)
 
     def encerrar(self):
         """Ends the threads after the delivery in progress; what waits stays in the database."""
@@ -329,10 +349,12 @@ class FilaDeSaida(object):
             self._acordar.notify_all()
 
     def _trabalhar(self, destino, parar, anterior=None):
+        # The stop of now: retomar() creates another one, for the threads that come after.
+        fim = self._fim
         # Also when this queue was already replaced: whoever comes next waits for this thread.
         while anterior is not None and anterior.is_alive() and not parar.is_set():
             anterior.join(0.5)
-        while not (parar.is_set() or self._fim.is_set()):
+        while not (parar.is_set() or fim.is_set()):
             with self._acordar:
                 geracao = self._geracao
             try:
@@ -346,7 +368,7 @@ class FilaDeSaida(object):
                 parar.wait(INTERVALO)       # an error here must not become a loop
             if not mais:
                 with self._acordar:
-                    if geracao == self._geracao and not self._fim.is_set():
+                    if geracao == self._geracao and not fim.is_set():
                         self._acordar.wait(INTERVALO)
 
     def situacao(self):

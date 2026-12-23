@@ -29,6 +29,7 @@
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
+import copy
 import os
 import ssl
 import queue
@@ -127,6 +128,7 @@ class Notifier(object):
     """
 
     def __init__(self, config=None):
+        self._trava = threading.Lock()
         self.configurar(config)
 
         # Last notice per fingerprint, so as not to repeat.
@@ -135,11 +137,14 @@ class Notifier(object):
         self.descartados_total = 0
         self._fila = queue.Queue(FILA_MAXIMA)
         self._trabalhador = None
-        self._trava = threading.Lock()
 
     def configurar(self, config):
         """[F-513] Reads the notify section; the queue and what was already notified stay."""
         cfg = (config or {}).get("notify", {}) or {}
+        with self._trava:
+            self._configurar(cfg)
+
+    def _configurar(self, cfg):
         self.enabled = bool(cfg.get("enabled", False))
         self.min_severity = cfg.get("min_severity", SEV_HIGH)
         self.janela = int(cfg.get("repeat_window", JANELA_REPETICAO))
@@ -345,6 +350,13 @@ class Notifier(object):
         Returns what was decided and delivered, for the server to log:
         an alert nobody knows was sent does not help the investigation later.
         """
+        # One notice uses one set of settings, even if the Settings screen changes them meanwhile.
+        # The copy shares the queue and what was already notified.
+        with self._trava:
+            fixo = copy.copy(self)
+        return fixo._notificar(host, findings, url, agora, origem)
+
+    def _notificar(self, host, findings, url, agora, origem):
         if not self.enabled:
             return {"sent": 0, "reason": "disabled"}
 
