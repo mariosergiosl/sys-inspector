@@ -632,7 +632,7 @@ class ConexaoPg(object):
             if not isinstance(self._c, _Devolvida):
                 bruta, self._c = self._c, _Devolvida()
                 if self._destino is None or self._lotes or not _devolver(self._destino, bruta):
-                    bruta.close()
+                    _encerrar(bruta)
 
 
 # ------------------------------------------------------------------------------

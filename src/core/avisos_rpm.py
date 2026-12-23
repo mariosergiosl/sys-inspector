@@ -34,6 +34,10 @@ MAGIA_ZSTD = b"\x28\xb5\x2f\xfd"
 BLOCO = 1024 * 1024
 TETO_DA_LINHA = 16 * 1024 * 1024            # a file without line breaks is refused, not accumulated
 TETO_DO_ACERVO = 2 * 1024 * 1024 * 1024     # compressed archive (493 MB on 2026-12-20)
+# [AUD-271] The open archive is only counted, never stored: on 2026-12-20 it had 28.3 GB
+# and 82,994 files. The ceilings stop a small file built to open without end.
+TETO_ABERTO = 100 * 1024 * 1024 * 1024
+TETO_DE_ARQUIVOS = 1000000
 VEX = "https://security.access.redhat.com/data/csaf/v2/vex/"
 _CVE = re.compile(r"CVE-\d{4}-\d{4,}")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -167,7 +171,9 @@ _PRODUTO_10 = re.compile(br'"((?:[A-Za-z0-9]+-10\.|red_hat_enterprise_linux_10:)
 # (10.0.Z.E2S), carry fixes older versions of the package that most hosts do not receive.
 _CANAL = re.compile(r"^[A-Za-z0-9]+-10\.(\d+)(?:\.\d+)?\.(?:Z|GA|MAIN)(?:\.MAIN(?:\.EUS)?)?$")
 _NEVRA = re.compile(r"^(.+)-(\d+):([^-:]+)-([^-:]+)\.(\w+)$")
-_NOTA = re.compile(br'"baseScore"\s*:\s*([\d.]+)[^{}]*?"vectorString"\s*:\s*"(CVSS:3[^"]*)"')
+# [AUD-270] Only a score from 0 to 10 and an ASCII vector: anything else is a file without a score.
+_NOTA = re.compile(br'"baseScore"\s*:\s*(10(?:\.0)?|\d(?:\.\d)?)\s*,[^{}]*?'
+                   br'"vectorString"\s*:\s*"(CVSS:3[\x21\x23-\x7e]{0,200})"')
 _SITUACOES = (b"fixed", b"known_affected", b"known_not_affected", b"under_investigation", b"first_fixed",
               b"first_affected", b"last_affected", b"recommended")
 
@@ -287,6 +293,20 @@ class _Bomba(threading.Thread):
                 pass
 
 
+class _Contada(object):
+    """Output of the zstd program, refused above the ceiling of open bytes (AUD-271)."""
+
+    def __init__(self, origem):
+        self.origem, self.lidos = origem, 0
+
+    def read(self, tamanho=BLOCO):
+        bloco = self.origem.read(tamanho)
+        self.lidos += len(bloco)
+        if self.lidos > TETO_ABERTO:
+            raise _falha("acervo aberto acima do teto de %d bytes", TETO_ABERTO)
+        return bloco
+
+
 def reduzir_vex(origem, destino, nome, sha256=None):
     """
     Reads the Red Hat archive (object with read) and writes the reduced file, gzip JSON.
@@ -301,11 +321,15 @@ def reduzir_vex(origem, destino, nome, sha256=None):
         raise _falha(vulndb.SEM_ZSTD)
     bomba = _Bomba(origem, proc.stdin)
     bomba.start()
-    entradas, arquivos, erro = [], 0, None
+    entradas, arquivos, membros, erro, concluido = [], 0, 0, None, False
+    aberto = _Contada(proc.stdout)
     try:
-        with tarfile.open(fileobj=proc.stdout, mode="r|") as acervo:
+        with tarfile.open(fileobj=aberto, mode="r|") as acervo:
             for membro in acervo:
                 acervo.members = []          # the list of what was read is not used, and only grows
+                membros += 1
+                if membros > TETO_DE_ARQUIVOS:
+                    raise _falha("acervo com mais de %d arquivos", TETO_DE_ARQUIVOS)
                 cve = os.path.basename(membro.name)[:-5].upper()
                 if not membro.isfile() or not membro.name.endswith(".json") or not _CVE.match(cve):
                     continue
@@ -313,15 +337,19 @@ def reduzir_vex(origem, destino, nome, sha256=None):
                 entrada = ler_vex(acervo.extractfile(membro), cve)
                 if entrada:
                     entradas.append(entrada)
-        while proc.stdout.read(BLOCO):       # tail of the tar, so that the sum covers the whole file
+        while aberto.read(BLOCO):            # tail of the tar, so that the sum covers the whole file
             pass
+        concluido = True
     except (tarfile.TarError, OSError, EOFError) as exc:
         erro = exc
     finally:
-        if erro is not None or bomba.erro is not None:
+        # [AUD-269] Any exception ends the program, also the ones not caught above: with the
+        # origin stopped, zstd would wait for data and wait() would never return.
+        interrompido = not concluido or bomba.erro is not None
+        if interrompido:
             proc.kill()
         proc.stdout.close()
-        bomba.join(60)
+        bomba.join(5 if interrompido else 60)
         codigo = proc.wait()
     if isinstance(bomba.erro, vulndb.FonteInvalida):
         raise bomba.erro

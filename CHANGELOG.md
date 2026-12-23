@@ -103,6 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Red Hat archive read with an error.** Any exception ends the zstd
+  program, a malformed CVSS score counts as no score, and the open
+  archive has a ceiling of 100 GiB and 1,000,000 files.
 - **A container could pass for the agent by its command line.** The
   privileged container finding dropped the ATT&CK technique and the
   referral when "sys-inspector" appeared in the arguments of any process
