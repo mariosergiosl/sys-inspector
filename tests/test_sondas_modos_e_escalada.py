@@ -63,6 +63,30 @@ def test_regras_de_gatilho(registro, regra):
     assert V.regra_disparada(registro) == regra
 
 
+def test_programa_que_vira_root_por_oficio_nao_escala(tmp_path, monkeypatch):
+    """Measured on 2026-12-23: exim4 (setuid), runuser and a systemd service started an escalation."""
+    monkeypatch.setattr(V, "_setuid_do_host", frozenset(("exim4",)))
+    assert V.regra_disparada(_reg("S", "exim4", uid=101, uid_novo=0)) is None
+    assert V.regra_disparada(_reg("S", "runuser", uid=65534, uid_novo=0)) is None
+    assert V.regra_disparada(_reg("S", "(fwupdmgr)", uid=989, uid_novo=0)) is None
+    assert V.regra_disparada(_reg("S", "exim5", uid=101, uid_novo=0)) == "root_sem_trocador"
+    filho = V.registro_do_evento("S", 10, 77, 989, "(fwupdmgr)", agora=1.0, uid_novo=0)
+    assert V.regra_disparada(filho) == "root_sem_trocador"
+    orfao = V.registro_do_evento("S", 10, 1, 1000, "(fwupdmgr)", agora=1.0, uid_novo=0)
+    assert V.regra_disparada(orfao) == "root_sem_trocador"
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="creates files of root")
+def test_lista_de_programas_setuid_do_host(tmp_path):
+    for nome, modo in (("exim4", 0o4755), ("um-nome-bem-comprido", 0o4755), ("ls", 0o755), ("bash", 0o4755)):
+        (tmp_path / nome).write_text("x")
+        os.chmod(str(tmp_path / nome), modo)
+    (tmp_path / "alheio").write_text("x")
+    os.chown(str(tmp_path / "alheio"), 1000, 1000)
+    os.chmod(str(tmp_path / "alheio"), 0o4755)
+    assert V.programas_setuid((str(tmp_path), "/nao/existe")) == {"exim4", "um-nome-bem-com"}
+
+
 def test_regra_desligada_nao_dispara():
     assert V.regra_disparada(_reg("M"), ligadas={"kexec"}) is None
 

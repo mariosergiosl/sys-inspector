@@ -31,6 +31,7 @@
 
 import collections
 import os
+import stat
 import threading
 import time
 
@@ -89,7 +90,53 @@ TROCADORES_CONHECIDOS = frozenset((
     # [REV-030] Children of PID 1 named in parentheses while they set up the user
     # session (user@.service and its PAM helper). Without them, the first SSH
     # login of any common user started an escalation chain.
-    "(systemd)", "(sd-pam)"))
+    "(systemd)", "(sd-pam)",
+    # Only root runs it, and PAM brings it back to root when the session closes.
+    "runuser", "runuser-l"))
+# The setuid programs of the distribution (exim4, mount, fusermount3, crontab) switch to
+# root by the bit, not by an attack. Read once, when the agent starts: a bit turned on
+# later does not enter the list. A shell or interpreter never enters it.
+PASTAS_DE_SETUID = ("/usr/bin", "/usr/sbin", "/bin", "/sbin", "/usr/libexec", "/usr/lib/openssh",
+                    "/usr/lib/dbus-1.0", "/usr/lib/polkit-1", "/usr/lib/policykit-1")
+_setuid_do_host = None
+
+
+def programas_setuid(pastas=PASTAS_DE_SETUID):
+    """Names, as the kernel keeps them (15 bytes), of the setuid programs owned by root."""
+    from src.core.correlation import e_interpretador
+    nomes = set()
+    for pasta in pastas:
+        try:
+            arquivos = os.listdir(pasta)
+        except OSError:
+            continue
+        for nome in arquivos:
+            try:
+                st = os.lstat(os.path.join(pasta, nome))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode) and st.st_mode & stat.S_ISUID and st.st_uid == 0 \
+                    and not e_interpretador(nome):
+                nomes.add(nome[:15])
+    return frozenset(nomes)
+
+
+def _troca_por_oficio(registro):
+    """True when the program that became root is one that does it by trade."""
+    global _setuid_do_host
+    comm = str(registro.get("comm") or "")
+    if comm in TROCADORES_CONHECIDOS:
+        return True
+    # A child of systemd named "(service)" while it sets the service up, from a service
+    # account. A user process that became an orphan can take the same name.
+    if registro.get("ppid") == 1 and comm.startswith("(") and comm.endswith(")") \
+            and isinstance(registro.get("uid"), int) and registro.get("uid") < 1000:
+        return True
+    if _setuid_do_host is None:
+        _setuid_do_host = programas_setuid()
+    return comm in _setuid_do_host
+
+
 FERRAMENTAS_DE_CONTA = frozenset((
     "useradd", "usermod", "userdel", "groupadd", "groupmod", "groupdel",
     "chpasswd", "adduser", "deluser", "newusers", "vipw", "vigr"))
@@ -130,7 +177,7 @@ def regra_disparada(registro, ligadas=None):
         candidatos.append("memoria_alheia")
     elif tipo == "S":
         if registro.get("uid_novo") == 0 and registro.get("uid") not in (0, None) \
-                and comm not in TROCADORES_CONHECIDOS:
+                and not _troca_por_oficio(registro):
             candidatos.append("root_sem_trocador")
     elif tipo == "E":
         if arquivo.startswith(DIRS_INSEGUROS):
