@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the captures made before it remain verifiable. Without a TPM the agent
   refuses to start instead of using a file key. `--new-agent-key` creates
   another key. Off by default; update the server before the agents.
+- **Approval of a new agent key on the custody screen.** The screen shows
+  both keys, where each one is kept and what to check, with a button for
+  the administrator; the access record keeps who approved it. The
+  captures that waited for the approval say so, also after a later
+  change of key, and each capture of the table opens its report.
 - **Collection plan.** Captures of some hosts for a limited time (every
   20 seconds for 2 hours) or once a day for some days, with the space and
   the load estimated before confirming. The plan always ends, can be

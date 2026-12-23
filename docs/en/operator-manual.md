@@ -118,7 +118,7 @@ The **Vulnerabilities** tab cross-references the host package inventory against 
 
 ### 2.8 Technical Report: Collection & Custody tab and `/custodia/<uuid>`
 
-Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST SP 800-86**: `boot_id`, `machine_id`, canonical `SHA-256` digest, `previous_digest` hash link, server-verified `rsa-pss-sha256` signature status against `agent_signing_keys`, agent key fingerprint and optional **RFC 3161** external timestamp status (`disabled`, `stamped` or `rejected`). The dedicated `/custodia/<uuid>` screen audits the full series and exports custody certificates or **CASE/UCO** bundles.
+Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST SP 800-86**: `boot_id`, `machine_id`, canonical `SHA-256` digest, `previous_digest` hash link, server-verified `rsa-pss-sha256` signature status against `agent_signing_keys`, agent key fingerprint and optional **RFC 3161** external timestamp status (`disabled`, `stamped` or `rejected`). When the agent shows up with another signing key, the screen shows both fingerprints, where each key is kept and the **Approve the new key** button, for administrators only; the approval goes to the access record with the name of who approved it. The dedicated `/custodia/<uuid>` screen audits the full series and exports custody certificates or **CASE/UCO** bundles.
 
 ![Technical Report: Collection and Custody tab v2.0.3](../Capturas/v2.0.3/en/10_relatorio_custodia.png)
 
@@ -294,7 +294,7 @@ If the defense blocks or deletes a file, the scenario verification panel shows t
 1. **Do not reboot the host before reviewing the memory acquisition notice:** reboots erase fileless `execveat` processes, `W+X` memory regions, in-RAM keys and active sockets.
 2. **Do not run `chaos_maker.sh` on business hosts:** the scenario generator creates test files, processes and network traffic and must run only on disposable lab VMs (such as `examples/lab-vagrant/`).
 3. **Do not modify custody files or delete captures directly in the database:** scheduled removal must run through retention (`retention.py`), which preserves the hash chain via `TOMBSTONE` records, or cold archiving (`--archive-cold`).
-4. **Do not approve an agent signing key change (`--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation. A change shown as signed by the previous key was already verified by the server; check that it was requested.
+4. **Do not approve an agent signing key change (on the custody screen or with `--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation. A change shown as signed by the previous key was already verified by the server; check that it was requested.
 
 ![Controls and Response and Custody Integrity v2.0.3](../Capturas/v2.0.3/en/11_relatorio_controles.png)
 

@@ -118,7 +118,7 @@ A aba **Vulnerabilidades** cruza o inventário de pacotes do host com bases **OV
 
 ### 2.8 Relatório Técnico: aba Coleta e Custódia e tela `/custodia/<uuid>`
 
-Exibe o resumo da captura frente a **RFC 3227**, **ISO/IEC 27037** e **NIST SP 800-86**: `boot_id`, `machine_id`, digest canônico `SHA-256`, encadeamento `previous_digest`, estado da assinatura `rsa-pss-sha256` verificada no servidor contra `agent_signing_keys`, impressão digital da chave do agente e status do carimbo de tempo externo **RFC 3161** (`desligado`, `carimbado` ou `recusado`). A tela dedicada `/custodia/<uuid>` permite auditar a série inteira e emitir a certidão de custódia ou exportação **CASE/UCO**.
+Exibe o resumo da captura frente a **RFC 3227**, **ISO/IEC 27037** e **NIST SP 800-86**: `boot_id`, `machine_id`, digest canônico `SHA-256`, encadeamento `previous_digest`, estado da assinatura `rsa-pss-sha256` verificada no servidor contra `agent_signing_keys`, impressão digital da chave do agente e status do carimbo de tempo externo **RFC 3161** (`desligado`, `carimbado` ou `recusado`). Quando o agente aparece com outra chave de assinatura, a tela mostra as duas impressões digitais, onde cada chave fica e o botão **Aprovar a chave nova**, só para administradores; a aprovação entra no registro de acessos com o nome de quem aprovou. A tela dedicada `/custodia/<uuid>` permite auditar a série inteira e emitir a certidão de custódia ou exportação **CASE/UCO**.
 
 ![Relatório técnico: aba Coleta e Custódia v2.0.3](../Capturas/v2.0.3/pt-BR/10_relatorio_custodia.png)
 
@@ -294,7 +294,7 @@ O **Sys-Inspector** é estritamente passivo: ele observa e preserva fatos sem al
 1. **Não reiniciar o host antes de avaliar o aviso de aquisição de memória:** reinicializações apagam processos `execveat` *fileless*, regiões `W+X`, chaves em RAM e conexões ativas.
 2. **Não executar `chaos_maker.sh` em hosts de negócio:** o gerador de cenários cria arquivos, processos e tráfego de teste e só deve rodar em máquinas de laboratório descartáveis (como `examples/lab-vagrant/`).
 3. **Não alterar arquivos de custódia nem apagar capturas manualmente no banco:** toda remoção planejada deve ocorrer pela política de retenção (`retention.py`), que preserva a cadeia criptográfica via lápide (`TOMBSTONE`), ou por arquivamento frio (`--archive-cold`).
-4. **Não aprovar troca de chave de assinatura (`--approve-agent-key`) sem confirmar reinstalação legítima:** um alerta `key_mismatch` pode indicar clonagem indevida ou tentativa de substituição de um agente. A troca mostrada como assinada pela chave anterior já foi conferida pelo servidor; confira se ela foi pedida.
+4. **Não aprovar troca de chave de assinatura (na tela de custódia ou com `--approve-agent-key`) sem confirmar reinstalação legítima:** um alerta `key_mismatch` pode indicar clonagem indevida ou tentativa de substituição de um agente. A troca mostrada como assinada pela chave anterior já foi conferida pelo servidor; confira se ela foi pedida.
 
 ![Controles e Resposta e integridade de custódia v2.0.3](../Capturas/v2.0.3/pt-BR/11_relatorio_controles.png)
 

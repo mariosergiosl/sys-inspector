@@ -77,7 +77,7 @@ ROTAS_DE_COMANDO = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/', '/cmdcad
                     '/cmdplano/', '/planos/confirmar',
                     # [AUD-167] The labels form only serves those who write.
                     '/etiquetas/')
-ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados')
+ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados', '/admin/chaves-agentes')
 ROTAS_DE_ACESSOS = ('/admin/acessos',)
 ROTAS_DA_CONTA = ('/conta',)
 # Open without a session: the login itself.

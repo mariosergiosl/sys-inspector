@@ -176,6 +176,7 @@ from src.core import calendario
 from src.controllers import painel_acesso
 from src.controllers import agentes_mtls
 from src.controllers import tela_comparacao
+from src.controllers import troca_de_chave
 from src.core.cenario import (estado_da_rodada, captura_da_rodada,
                               render_faixa, legenda_das_cores,
                               ATIVO, MONTANDO, AGUARDANDO)
@@ -668,12 +669,9 @@ def _resumo_valor_probatorio(chave, vivas, tsa):
                 % (_esc(antiga["impressao"]), _esc(_onde_fica(antiga["guarda"])),
                    _fmt_ts(antiga["registrada_em"]), _fmt_ts(antiga["substituida_em"]),
                    _esc(t(antiga["motivo"]))))
+        if chave.get("registrada_por"):
+            texto += "<br>" + t("Aprovada ou cadastrada por: %s") % _esc(chave["registrada_por"])
         if chave.get("pendente_impressao"):
-            if chave.get("pendente_assinada"):
-                texto += "<br><span style='color:#ffd166'>%s</span>" % t(
-                    "A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo "
-                    "assim depende de aprovacao, porque o root do host pode pedir assinaturas ao "
-                    "TPM.")
             texto += ("<br><span style='color:#ff4d4d'>%s</span>"
                       % (t("Troca de chave pendente de aprovacao: %s (main.py "
                            "--approve-agent-key)") % _esc(chave["pendente_impressao"])))
@@ -4569,7 +4567,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 return
             formularios = {'/conta': painel_acesso.acao_da_conta,
                            '/admin/usuarios': painel_acesso.acao_de_usuarios,
-                           '/admin/certificados': painel_acesso.acao_de_certificados}
+                           '/admin/certificados': painel_acesso.acao_de_certificados,
+                           troca_de_chave.ROTA: troca_de_chave.aprovar}
             if rota_post in formularios:
                 if not pedido_da_propria_origem(self.headers):
                     self._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
@@ -5272,6 +5271,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                        "</ul></div>" % "".join("<li>%s</li>" % _esc(p)
                                                for p in problemas[:50]))
 
+        consulta = urlparse.parse_qs(urlparse.urlparse(self.path).query)
+        resumo = troca_de_chave.quadro(agent_uuid, chave, getattr(self, "principal", None), _fmt_ts,
+                                       (consulta.get("troca") or [""])[0]) + resumo
         if len(linhas) > LINHAS_CUSTODIA:
             resumo += ("<p style='color:#999'>Tabela com as %d capturas mais "
                        "recentes de %d; a serie acima foi conferida inteira.</p>"
@@ -5285,10 +5287,19 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             texto_probs = ("; ".join(probs) if probs
                            else "nada encontrado" if l["check"]
                            else "nao conferida")
+            texto_probs, cor_probs = _esc(texto_probs), "#ff4d4d" if probs else "#777"
+            extra = troca_de_chave.problema_da_linha(l["custody"], c, vivas.get(l["id"]), chave,
+                                                     _fmt_ts)
+            if extra:
+                texto_probs += ". " + extra[0]
+                if extra[1] and len(probs) == 1:
+                    cor_probs = "#a0a0a0"
+            numero = ("<a href='/agent/%s?capture=%s'>%s</a>" % (agent_uuid, l["id"], l["id"])
+                      if l["has_payload"] else l["id"])
             corpo_tab += (
                 "<tr class='item'><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                 "<td>%s</td><td>%s</td><td>%s</td><td style='color:%s'>%s</td></tr>"
-                % (l["id"], _fmt_ts(l["collected_at"]),
+                % (numero, _fmt_ts(l["collected_at"]),
                    ("conteudo" if l["has_payload"] else
                     _esc(t(MOTIVO_DA_PERDA.get(l["loss"].get("reason"), "perdida no agente")))
                     if l.get("loss") else "lapide"),
@@ -5297,8 +5308,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                    _esc(c.get("chave", "nao conferida")),
                    _selo_assinatura((vivas.get(l["id"]) or {}).get("assinatura")),
                    _selo_carimbo((vivas.get(l["id"]) or {}).get("carimbo")),
-                   "#ff4d4d" if probs else "#777",
-                   _esc(texto_probs)))
+                   cor_probs, texto_probs))
         tabela = ("<table><thead><tr><th>Captura</th><th>Gravada em</th>"
                   "<th>Guarda</th><th>Conteudo x digest</th><th>Elo</th>"
                   "<th>Chave</th><th>Assinatura</th><th>Carimbo RFC 3161</th>"

@@ -441,6 +441,7 @@ def test_banco_de_versao_anterior_ganha_as_colunas(tmp_path, host):
 
 def test_tela_e_relatorio_dizem_onde_a_chave_fica(host, tpm, chaves):
     from src.controllers.server_controller import _resumo_valor_probatorio
+    from src.controllers.troca_de_chave import quadro
     from src.exporters.html_report import render_custodia_da_captura
     primeira = _captura(host)
     _entrega(chaves, host, None, primeira)
@@ -453,8 +454,10 @@ def test_tela_e_relatorio_dizem_onde_a_chave_fica(host, tpm, chaves):
     assert primeira["agent_key_fingerprint"] in bloco
     ia.nova_chave(host, _cfg(host, "tpm"))
     _entrega(chaves, host, "tpm", _captura(host, "tpm"))
-    assert "pode pedir assinaturas ao TPM" in _resumo_valor_probatorio(
-        chaves.chave("agente-1"), {}, {})
+    chave = chaves.chave("agente-1")
+    assert chave["pendente_impressao"] in _resumo_valor_probatorio(chave, {}, {})
+    aviso = quadro("agente-1", chave, None, str)
+    assert "pode pedir assinaturas ao TPM" in aviso and aviso.count("TPM 2.0 do host") == 2
 
 
 # ------------------------------------------------------------------------------

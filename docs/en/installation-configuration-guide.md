@@ -453,7 +453,7 @@ To turn it on:
 What happens to the key:
 
 - **Change from file to TPM:** the old key signs the authorization of the new one. The server accepts the change by itself, shows it on the custody screen and keeps verifying the old captures with the old key. The files of the old key stay on the host with the `.replaced-` suffix, can be deleted and never become valid again.
-- **Change from a key that is already in the TPM:** even when signed, it waits for `--approve-agent-key` on the server, because `root` on the host can ask the TPM to sign a change to a key that can be copied.
+- **Change from a key that is already in the TPM:** even when signed, it waits for the approval on the custody screen of the host or `--approve-agent-key` on the server, because `root` on the host can ask the TPM to sign a change to a key that can be copied.
 - **No TPM, no tools, or the TPM refusing the key:** the agent does not start (exit code `78`) and gives the reason in the journal. It never goes back to the file key by itself.
 - **TPM cleared or board replaced:** the key is lost. Create another one with `--new-agent-key` and approve it on the server.
 - **Virtual machine cloned together with its virtual TPM:** the copy has the same key. Run `--new-agent-key` on it.

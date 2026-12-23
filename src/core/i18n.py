@@ -5735,6 +5735,36 @@ INGLES = {
         'Until',
     'Chave do agente TROCADA nesta captura, com a troca assinada pela chave anterior:':
         'Agent key CHANGED in this capture, with the change signed by the previous key:',
+    'Troca de chave aprovada. As capturas que esperavam por ela passam a conferir.':
+        'Key change approved. The captures that were waiting for it now check.',
+    'Nada foi aprovado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nothing was approved: the pending key is no longer the one on the screen. Check the fingerprint below.',
+    'Nada foi aprovado: marque a confirmacao antes de aprovar.':
+        'Nothing was approved: tick the confirmation before approving.',
+    'A troca nao esta assinada pela chave atual. Isso acontece quando o agente e reinstalado, e tambem quando outra maquina se passa por ele.':
+        'The change is not signed by the present key. This happens when the agent is reinstalled, and also when another machine impersonates it.',
+    'Chave cadastrada':
+        'Enrolled key',
+    'Chave nova':
+        'New key',
+    'recebida em':
+        'received on',
+    'Confirmei com o responsavel pelo host que esta troca foi feita de proposito.':
+        'I confirmed with the person in charge of the host that this change was made on purpose.',
+    'Aprovar a chave nova':
+        'Approve the new key',
+    'So um administrador do painel pode aprovar a chave nova.':
+        'Only an administrator of the panel can approve the new key.',
+    'Troca de chave esperando aprovacao':
+        'Key change waiting for approval',
+    'Para conferir no host: a chave nova aparece no log do agente como "Agent signing key". Sem aprovar, as capturas continuam guardadas, marcadas como assinadas com chave diferente da cadastrada.':
+        'To check on the host: the new key appears in the agent log as "Agent signing key". Without the approval, the captures are still stored, marked as signed with a key different from the enrolled one.',
+    'ver a troca e aprovar':
+        'see the change and approve',
+    'Resolvido: a chave foi aprovada em':
+        'Settled: the key was approved on',
+    'Aprovada ou cadastrada por: %s':
+        'Approved or enrolled by: %s',
 }
 
 
@@ -8123,4 +8153,16 @@ PORTUGUES = {
         'Chave anterior: %s (%s), de %s a %s; motivo da sa\xedda: %s',
     'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
         'A troca pendente est\xe1 assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprova\xe7\xe3o, porque o root do host pode pedir assinaturas ao TPM.',
+    'Nada foi aprovado: a chave pendente nao e mais a que estava na tela. Confira a impressao digital abaixo.':
+        'Nada foi aprovado: a chave pendente n\xe3o \xe9 mais a que estava na tela. Confira a impress\xe3o digital abaixo.',
+    'Nada foi aprovado: marque a confirmacao antes de aprovar.':
+        'Nada foi aprovado: marque a confirma\xe7\xe3o antes de aprovar.',
+    'A troca nao esta assinada pela chave atual. Isso acontece quando o agente e reinstalado, e tambem quando outra maquina se passa por ele.':
+        'A troca n\xe3o est\xe1 assinada pela chave atual. Isso acontece quando o agente \xe9 reinstalado, e tamb\xe9m quando outra m\xe1quina se passa por ele.',
+    'Confirmei com o responsavel pelo host que esta troca foi feita de proposito.':
+        'Confirmei com o respons\xe1vel pelo host que esta troca foi feita de prop\xf3sito.',
+    'So um administrador do painel pode aprovar a chave nova.':
+        'S\xf3 um administrador do painel pode aprovar a chave nova.',
+    'Troca de chave esperando aprovacao':
+        'Troca de chave esperando aprova\xe7\xe3o',
 }

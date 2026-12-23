@@ -453,7 +453,7 @@ Para ligar:
 O que acontece com a chave:
 
 - **Troca de arquivo para TPM:** a chave antiga assina a autorização da nova. O servidor aceita a troca sozinho, mostra-a na tela de custódia e continua conferindo as capturas antigas com a chave antiga. Os arquivos da chave antiga ficam no host com o sufixo `.replaced-`, podem ser apagados e não voltam a valer.
-- **Troca a partir de uma chave que já está no TPM:** mesmo assinada, espera `--approve-agent-key` no servidor, porque quem é `root` no host pode pedir ao TPM que assine a troca para uma chave copiável.
+- **Troca a partir de uma chave que já está no TPM:** mesmo assinada, espera a aprovação na tela de custódia do host ou `--approve-agent-key` no servidor, porque quem é `root` no host pode pedir ao TPM que assine a troca para uma chave copiável.
 - **Sem TPM, sem as ferramentas ou com o TPM recusando a chave:** o agente não inicia (código `78`) e diz o motivo no diário. Ele nunca volta sozinho para a chave em arquivo.
 - **TPM limpo ou placa trocada:** a chave se perde. Crie outra com `--new-agent-key` e aprove-a no servidor.
 - **Máquina virtual clonada junto com o TPM virtual:** a cópia tem a mesma chave. Rode `--new-agent-key` nela.

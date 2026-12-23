@@ -13,7 +13,7 @@
 #              sends (trust on first use, recorded as "tofu").
 #              A key different from the enrolled one NEVER replaces the previous one: it stays
 #              pending, the capture comes out as "key_mismatch", and only the
-#              administrator approves the change (--approve-agent-key).
+#              administrator approves the change (custody screen or --approve-agent-key).
 #              Exception: a change signed by the enrolled key is accepted, as long
 #              as that key was kept in a file. From a key in the TPM it stays
 #              pending even when signed: whoever is root on the host can ask
@@ -130,8 +130,8 @@ class ChavesDosAgentes(object):
         with closing(self._conn()) as conn:
             r = conn.execute("SELECT public_key_pem, impressao, origem, registrada_em, "
                              "registrada_por, pendente_impressao, pendente_desde, guarda, "
-                             "pendente_assinada FROM agent_signing_keys WHERE agent_uuid = ?",
-                             (str(agent_uuid),)).fetchone()
+                             "pendente_assinada, pendente_guarda FROM agent_signing_keys "
+                             "WHERE agent_uuid = ?", (str(agent_uuid),)).fetchone()
             antigas = conn.execute(
                 "SELECT impressao, public_key_pem, origem, guarda, registrada_em, "
                 "substituida_em, substituida_por, motivo FROM agent_signing_keys_replaced "
@@ -145,7 +145,8 @@ class ChavesDosAgentes(object):
                                 "substituida_por": a[6], "motivo": a[7]}
         return {"pem": r[0], "impressao": r[1], "origem": r[2], "registrada_em": r[3],
                 "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6],
-                "guarda": r[7], "pendente_assinada": bool(r[8]), "anteriores": anteriores}
+                "guarda": r[7], "pendente_assinada": bool(r[8]), "pendente_guarda": r[9],
+                "anteriores": anteriores}
 
     def listar(self):
         """All keys, in agent order."""
@@ -264,13 +265,19 @@ class ChavesDosAgentes(object):
                 conn.commit()
         return "pendente"
 
-    def aprovar_pendente(self, agent_uuid, por):
-        """The administrator accepts the pending key as the new agent key."""
+    def aprovar_pendente(self, agent_uuid, por, impressao=None):
+        """
+        The administrator accepts the pending key as the new agent key.
+        PARAMETER impressao: fingerprint the administrator saw; another key pending by now
+            is refused.
+        """
         with closing(self._conn()) as conn:
             r = conn.execute("SELECT pendente_pem, pendente_guarda FROM agent_signing_keys "
                              "WHERE agent_uuid = ?", (str(agent_uuid),)).fetchone()
         if not r or not r[0]:
             raise ErroDeChave("o agente nao tem troca de chave pendente")
+        if impressao and impressao_do_pem(r[0]) != impressao:
+            raise ErroDeChave("a chave pendente nao e mais a que foi conferida")
         # Where the key is goes along: between the approval and the next capture, a key of
         # the TPM would pass for a file one and authorize a change by itself.
         return self.cadastrar(agent_uuid, r[0], por, substituir=True, guarda=r[1])

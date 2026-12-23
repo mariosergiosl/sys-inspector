@@ -441,8 +441,9 @@ def _chave_anterior(registro, chave_cadastrada, conferencia, encadeada):
     Key that was replaced and signed this record while it was the enrolled one,
     or None. A replaced key does not vouch for anything new:
     at arrival only a record the stored series already points to is accepted
-    (a loss declared late); later, only what was verified at arrival, or, with
-    no check stored, what was captured before the change.
+    (a loss declared late); later, only what was verified at arrival, what arrived
+    before that key left (it was waiting for the approval) or, with no check stored,
+    what was captured before the change.
     """
     anterior = (chave_cadastrada.get("anteriores") or {}).get(
         registro.get("agent_key_fingerprint"))
@@ -451,10 +452,13 @@ def _chave_anterior(registro, chave_cadastrada, conferencia, encadeada):
     if encadeada is not None:
         return anterior if encadeada else None
     status = (conferencia or {}).get("signature_status")
-    if status in (SIG_VERIFICADA, SIG_CHAVE_DIVERGENTE):
-        return anterior if status == SIG_VERIFICADA else None
+    if status == SIG_VERIFICADA:
+        return anterior
+    # With a check stored, the instant is the one of the server, not of the agent.
+    quando = (conferencia.get("conferido_em") if status == SIG_CHAVE_DIVERGENTE
+              else registro.get("captured_at"))
     try:
-        antes = float(registro.get("captured_at")) <= float(anterior.get("substituida_em"))
+        antes = float(quando) <= float(anterior.get("substituida_em"))
     except (TypeError, ValueError):
         return None
     return anterior if antes else None
