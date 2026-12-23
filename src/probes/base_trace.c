@@ -566,6 +566,109 @@ int si_kr_vfs_write(struct pt_regs *ctx) {
     return 0;
 }
 
+// ----------------------------------------------------------------------------
+// [F-518] Reads and writes that do not go through vfs_read and vfs_write: vectors
+// (readv, preadv, writev, pwritev), Linux AIO (io_submit) and io_uring. Same
+// logic as the CO-RE object; see the comments there.
+// ----------------------------------------------------------------------------
+struct io_async_t {
+    u64 ts;
+    u32 pid;
+    u32 escrita;
+};
+BPF_TABLE("lru_hash", u64, struct io_async_t, io_async, 10240);
+
+static __always_inline void si_soma_io(u32 pid, long bytes, u64 latencia, int escrita) {
+    if (bytes <= 0) return;
+    struct io_soma_t zero = {};
+    struct io_soma_t *soma = io_soma.lookup_or_try_init(&pid, &zero);
+    if (!soma) return;
+    if (escrita) __sync_fetch_and_add(&soma->gravados, (u64)bytes);
+    else __sync_fetch_and_add(&soma->lidos, (u64)bytes);
+    if (latencia > 0) {
+        __sync_fetch_and_add(&soma->latencia_ns, latencia);
+        __sync_fetch_and_add(&soma->operacoes, 1);
+    }
+}
+
+static __always_inline int si_inicio_de_io(char tipo) {
+    u64 id = bpf_get_current_pid_tgid();
+    if ((id >> 32) == FILTER_PID || !si_pode_enviar(tipo)) return 0;
+    u64 ts = bpf_ktime_get_ns();
+    io_start.update(&id, &ts);
+    return 0;
+}
+
+static __always_inline int si_fim_de_io(long ret, char tipo) {
+    u64 id = bpf_get_current_pid_tgid();
+    u32 pid = id >> 32;
+    if (pid == FILTER_PID) return 0;
+    u64 latencia = 0;
+    u64 *ts = io_start.lookup(&id);
+    if (ts) {
+        latencia = bpf_ktime_get_ns() - *ts;
+        io_start.delete(&id);
+    }
+    if (si_pode_enviar(tipo)) si_soma_io(pid, ret, latencia, tipo == 'W');
+    return 0;
+}
+
+int si_kp_vfs_readv(struct pt_regs *ctx) { return si_inicio_de_io('R'); }
+int si_kr_vfs_readv(struct pt_regs *ctx) { return si_fim_de_io(PT_REGS_RC(ctx), 'R'); }
+int si_kp_vfs_writev(struct pt_regs *ctx) { return si_inicio_de_io('W'); }
+int si_kr_vfs_writev(struct pt_regs *ctx) { return si_fim_de_io(PT_REGS_RC(ctx), 'W'); }
+
+static __always_inline int si_inicio_async(u64 pedido, int escrita, int repeticao) {
+    u32 pid = bpf_get_current_pid_tgid() >> 32;
+    if (pid == FILTER_PID || !si_pode_enviar(escrita ? 'W' : 'R')) return 0;
+    struct io_async_t v = {};
+    v.ts = bpf_ktime_get_ns();
+    v.pid = pid;
+    v.escrita = escrita;
+    if (repeticao) io_async.insert(&pedido, &v);     // keeps the first timestamp
+    else io_async.update(&pedido, &v);
+    return 0;
+}
+
+static __always_inline int si_fim_async(u64 pedido, long res) {
+    struct io_async_t *v = io_async.lookup(&pedido);
+    if (!v) return 0;
+    struct io_async_t c = *v;
+    io_async.delete(&pedido);
+    if (si_pode_enviar(c.escrita ? 'W' : 'R'))
+        si_soma_io(c.pid, res, bpf_ktime_get_ns() - c.ts, c.escrita);
+    return 0;
+}
+
+int si_kp_aio_read(struct pt_regs *ctx) { return si_inicio_async(PT_REGS_PARM1(ctx), 0, 0); }
+int si_kp_aio_write(struct pt_regs *ctx) { return si_inicio_async(PT_REGS_PARM1(ctx), 1, 0); }
+int si_kp_aio_complete_rw(struct pt_regs *ctx) {
+    return si_fim_async(PT_REGS_PARM1(ctx), (long)PT_REGS_PARM2(ctx));
+}
+// The kiocb is the first member of the io_uring request: same address as the start.
+int si_kp_io_complete_rw(struct pt_regs *ctx) {
+    return si_fim_async(PT_REGS_PARM1(ctx), (long)PT_REGS_PARM2(ctx));
+}
+int si_kp_io_read(struct pt_regs *ctx) {
+    return si_inicio_async(PT_REGS_PARM1(ctx), 0, (int)PT_REGS_PARM2(ctx) >= 0);
+}
+int si_kp_io_write(struct pt_regs *ctx) {
+    return si_inicio_async(PT_REGS_PARM1(ctx), 1, (int)PT_REGS_PARM2(ctx) >= 0);
+}
+
+// Layout of io_uring:io_uring_complete since kernel 5.19. The agent confers it in
+// the format file before attaching (src/probes/backend.py).
+struct si_uring_fim {
+    u64 comum;
+    void *anel;
+    void *req;
+    u64 user_data;
+    int res;
+};
+int si_tp_io_uring_complete(struct si_uring_fim *ctx) {
+    return si_fim_async((u64)ctx->req, ctx->res);
+}
+
 // ============================================================================
 // PROBES: NETWORK BUFFER & TRAFFIC (Driver Level)
 // ============================================================================
@@ -1527,3 +1630,53 @@ TRACEPOINT_PROBE(skb, kfree_skb) {
 // just "return 0", attached to a very high-frequency path. It cost one
 // interrupt per observed file event and delivered nothing. Horizontal
 // inspection detection still goes through wchan (process_tree.py).
+
+// [F-520] Other ways to open a file and to set setuid.
+static __always_inline int si_abertura(struct pt_regs *ctx, const char __user *nome) {
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'O';
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
+    return 0;
+}
+
+int syscall__open(struct pt_regs *ctx, const char __user *nome) {
+    return si_abertura(ctx, nome);
+}
+
+int syscall__creat(struct pt_regs *ctx, const char __user *nome) {
+    return si_abertura(ctx, nome);
+}
+
+int syscall__openat2(struct pt_regs *ctx, int dfd, const char __user *nome) {
+    return si_abertura(ctx, nome);
+}
+
+int syscall__fchmod(struct pt_regs *ctx, unsigned int fd, unsigned int modo) {
+    if (!(modo & 06000)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'F';
+    data->prio = (int)fd;
+    data->valor = (u64)modo;
+    si_caminho_do_fd((int)fd, data);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
+    return 0;
+}
+
+int syscall__fchmodat2(struct pt_regs *ctx, int dfd, const char __user *nome,
+                       unsigned int modo) {
+    if (!(modo & 06000)) return 0;
+    struct event_data_t *data = si_evento_zerado();
+    if (!data) return 0;
+    if (populate_basic_info(data)) return 0;
+    data->type_id = 'F';
+    data->prio = dfd;
+    data->valor = (u64)modo;
+    SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
+    return 0;
+}

@@ -4,11 +4,12 @@
  * FILE: src/probes/core/base_trace.bpf.c
  * DESCRIPTION: Complete libbpf/CO-RE eBPF probe suite for Sys-Inspector (C-024).
  *              Provides 100% parity with src/probes/base_trace.c (37 probes,
- *              13 BPF maps) plus 7 extended low-frequency security probes
- *              (44 probes total):
- *                - 27 syscall probes (ksyscall: 20 BCC parity + 7 extended)
- *                - 12 kernel function probes (kprobe and kretprobe)
- *                - 5 kernel tracepoints (tp)
+ *              15 BPF maps) plus 23 later probes, kept in both engines
+ *              (67 probes total; 7 are fexit alternatives, so up to 60 run at once):
+ *                - 32 syscall probes (ksyscall)
+ *                - 22 kernel function probes (kprobe and kretprobe; 7 of
+ *                  them also exist as fexit, used when the kernel allows)
+ *                - 6 kernel tracepoints (tp)
  *
  *              Zero compile-time LINUX_VERSION_CODE conditionals: all kernel
  *              struct/enum/type differences are resolved at load time via
@@ -156,6 +157,22 @@ struct {
     __type(key, __u64);
     __type(value, __u64);
 } io_start SEC(".maps");
+
+/** Asynchronous operations in progress (AIO, io_uring), by request address (F-518). */
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 10240);
+    __type(key, __u64);
+    __type(value, struct io_async_t);
+} io_async SEC(".maps");
+
+/** io_uring before kernel 5.19: ring and user_data of an operation -> request address. */
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 10240);
+    __type(key, struct io_uring_nome_t);
+    __type(value, __u64);
+} io_uring_nome SEC(".maps");
 
 /** Per-PID transmitted network bytes aggregated in kernel space (net_dev_xmit). */
 struct {
@@ -659,6 +676,255 @@ int BPF_KRETPROBE(si_kr_vfs_write, long ret) {
     return 0;
 }
 
+/* ----------------------------------------------------------------------------
+ * PROBES 45..55: READS AND WRITES OUTSIDE vfs_read AND vfs_write (F-518, F-519)
+ *   - vfs_readv, vfs_writev: readv, preadv, writev, pwritev
+ *   - aio_read, aio_write, aio_complete_rw: Linux AIO (io_submit), used by databases
+ *   - io_read, io_write, io_complete_rw, io_uring_complete: io_uring
+ *
+ * A kretprobe follows a limited number of simultaneous calls (10, or twice the
+ * CPUs): with 64 threads reading a slow disk, 679 of 4,352 reads came back to
+ * the probe (kernel 6.4). fexit has no such limit; the agent loads one or the
+ * other (src/probes/backend_core.py).
+ * ------------------------------------------------------------------------- */
+
+/** Adds one finished operation of a process to io_soma. */
+static __always_inline void si_soma_io(__u32 pid, long bytes, __u64 latencia, int escrita) {
+    if (bytes <= 0)
+        return;
+    struct io_soma_t *agg = bpf_map_lookup_elem(&io_soma, &pid);
+    if (!agg) {
+        struct io_soma_t zero = {};
+        bpf_map_update_elem(&io_soma, &pid, &zero, BPF_NOEXIST);
+        agg = bpf_map_lookup_elem(&io_soma, &pid);
+        if (!agg)
+            return;
+    }
+    if (escrita)
+        __sync_fetch_and_add(&agg->gravados, (__u64)bytes);
+    else
+        __sync_fetch_and_add(&agg->lidos, (__u64)bytes);
+    if (latencia > 0) {
+        __sync_fetch_and_add(&agg->latencia_ns, latencia);
+        __sync_fetch_and_add(&agg->operacoes, 1);
+    }
+}
+
+/** Start of a synchronous operation, per thread. */
+static __always_inline int si_inicio_de_io(char tipo) {
+    __u64 id = bpf_get_current_pid_tgid();
+    if (si_do_agente((__u32)(id >> 32)) || !si_should_emit(tipo))
+        return 0;
+    __u64 ts = bpf_ktime_get_ns();
+    bpf_map_update_elem(&io_start, &id, &ts, BPF_ANY);
+    return 0;
+}
+
+/** End of a synchronous operation, per thread. */
+static __always_inline int si_fim_de_io(long ret, char tipo) {
+    __u64 id = bpf_get_current_pid_tgid();
+    __u32 pid = (__u32)(id >> 32);
+    if (si_do_agente(pid))
+        return 0;
+    __u64 latencia = 0;
+    __u64 *ts = bpf_map_lookup_elem(&io_start, &id);
+    if (ts) {
+        latencia = bpf_ktime_get_ns() - *ts;
+        bpf_map_delete_elem(&io_start, &id);
+    }
+    if (si_should_emit(tipo))
+        si_soma_io(pid, ret, latencia, tipo == 'W');
+    return 0;
+}
+
+/** fexit variant of probe 4. */
+SEC("fexit/vfs_read")
+int BPF_PROG(si_fx_vfs_read, struct file *f, char *b, size_t n, loff_t *p, long ret) {
+    return si_fim_de_io(ret, 'R');
+}
+
+/** fexit variant of probe 6. */
+SEC("fexit/vfs_write")
+int BPF_PROG(si_fx_vfs_write, struct file *f, const char *b, size_t n, loff_t *p, long ret) {
+    return si_fim_de_io(ret, 'W');
+}
+
+/** Probe 45: vfs_readv() entry. */
+SEC("kprobe/vfs_readv")
+int BPF_KPROBE(si_kp_vfs_readv) {
+    (void)ctx;
+    return si_inicio_de_io('R');
+}
+
+/** Probe 46: vfs_readv() return. */
+SEC("kretprobe/vfs_readv")
+int BPF_KRETPROBE(si_kr_vfs_readv, long ret) {
+    (void)ctx;
+    return si_fim_de_io(ret, 'R');
+}
+
+/** fexit variant of probe 46. */
+SEC("fexit/vfs_readv")
+int BPF_PROG(si_fx_vfs_readv, struct file *f, const struct iovec *v, unsigned long n,
+             loff_t *p, int fl, long ret) {
+    return si_fim_de_io(ret, 'R');
+}
+
+/** Probe 47: vfs_writev() entry. */
+SEC("kprobe/vfs_writev")
+int BPF_KPROBE(si_kp_vfs_writev) {
+    (void)ctx;
+    return si_inicio_de_io('W');
+}
+
+/** Probe 48: vfs_writev() return. */
+SEC("kretprobe/vfs_writev")
+int BPF_KRETPROBE(si_kr_vfs_writev, long ret) {
+    (void)ctx;
+    return si_fim_de_io(ret, 'W');
+}
+
+/** fexit variant of probe 48. */
+SEC("fexit/vfs_writev")
+int BPF_PROG(si_fx_vfs_writev, struct file *f, const struct iovec *v, unsigned long n,
+             loff_t *p, int fl, long ret) {
+    return si_fim_de_io(ret, 'W');
+}
+
+/**
+ * Start of an asynchronous operation, by the request address: it ends in another
+ * context, where the current process is not the one that asked.
+ */
+static __always_inline int si_inicio_async(void *pedido, int escrita, __u64 modo) {
+    __u32 pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
+    if (si_do_agente(pid) || !si_should_emit(escrita ? 'W' : 'R'))
+        return 0;
+    __u64 chave = (__u64)pedido;
+    struct io_async_t v = {.ts = bpf_ktime_get_ns(), .pid = pid, .escrita = escrita};
+    bpf_map_update_elem(&io_async, &chave, &v, modo);
+    return 0;
+}
+
+static __always_inline int si_fim_async(void *pedido, long res) {
+    __u64 chave = (__u64)pedido;
+    struct io_async_t *v = bpf_map_lookup_elem(&io_async, &chave);
+    if (!v)
+        return 0;
+    struct io_async_t c = *v;
+    bpf_map_delete_elem(&io_async, &chave);
+    if (si_should_emit(c.escrita ? 'W' : 'R'))
+        si_soma_io(c.pid, res, bpf_ktime_get_ns() - c.ts, c.escrita);
+    return 0;
+}
+
+/** Probe 49: aio_read() entry. */
+SEC("kprobe/aio_read")
+int BPF_KPROBE(si_kp_aio_read, void *pedido) {
+    return si_inicio_async(pedido, 0, BPF_ANY);
+}
+
+/** Probe 50: aio_write() entry. */
+SEC("kprobe/aio_write")
+int BPF_KPROBE(si_kp_aio_write, void *pedido) {
+    return si_inicio_async(pedido, 1, BPF_ANY);
+}
+
+/** Probe 51: aio_complete_rw() entry: the AIO operation ended. */
+SEC("kprobe/aio_complete_rw")
+int BPF_KPROBE(si_kp_aio_complete_rw, void *pedido, long res) {
+    return si_fim_async(pedido, res);
+}
+
+/* The first call comes with IO_URING_F_NONBLOCK (sign bit, kernel 5.19 and newer);
+ * the retry in a kernel thread comes without it and keeps the first timestamp. */
+#define SI_MODO_URING(sinais) ((int)(sinais) < 0 ? BPF_ANY : BPF_NOEXIST)
+
+/*
+ * fexit variants of the two probes that run in an interrupt (AIO and io_uring end).
+ * The kernel skips a kprobe program while another one runs on the same CPU, and an
+ * interrupt may arrive in the middle of one: up to 4 per cent of the operations were
+ * not measured on kernel 5.15. fexit has no such exclusion.
+ */
+SEC("fexit/aio_complete_rw")
+int si_fx_aio_complete_rw(unsigned long long *ctx) {
+    return si_fim_async((void *)ctx[0], (long)ctx[1]);
+}
+
+SEC("fexit/io_complete_rw")
+int si_fx_io_complete_rw(unsigned long long *ctx) {
+    return si_fim_async((void *)ctx[0], (long)ctx[1]);
+}
+
+/* Only the fields used; "req" does not exist before kernel 5.19. */
+struct trace_event_raw_io_uring_complete___si {
+    void *ctx;
+    void *req;
+    __u64 user_data;
+    int res;
+} __attribute__((preserve_access_index));
+
+/* io_kiocb before kernel 5.19. */
+struct io_kiocb___antes {
+    void *ctx;
+    __u64 user_data;
+} __attribute__((preserve_access_index));
+
+#define SI_FIM_TRAZ_O_PEDIDO \
+    bpf_core_field_exists(((struct trace_event_raw_io_uring_complete___si *)0)->req)
+
+/** Before 5.19 the end only brings ring and user_data: they are tied to the request here. */
+static __always_inline void si_nomeia_uring(void *pedido) {
+    struct io_kiocb___antes *r = pedido;
+    if (SI_FIM_TRAZ_O_PEDIDO || !bpf_core_field_exists(r->user_data))
+        return;
+    struct io_uring_nome_t nome = {};
+    nome.anel = (__u64)BPF_CORE_READ(r, ctx);
+    nome.user_data = BPF_CORE_READ(r, user_data);
+    __u64 chave = (__u64)pedido;
+    bpf_map_update_elem(&io_uring_nome, &nome, &chave, BPF_ANY);
+}
+
+/** Probe 52: io_read() entry (io_uring). */
+SEC("kprobe/io_read")
+int BPF_KPROBE(si_kp_io_read, void *pedido, unsigned int sinais) {
+    si_nomeia_uring(pedido);
+    return si_inicio_async(pedido, 0, SI_MODO_URING(sinais));
+}
+
+/** Probe 53: io_write() entry (io_uring). */
+SEC("kprobe/io_write")
+int BPF_KPROBE(si_kp_io_write, void *pedido, unsigned int sinais) {
+    si_nomeia_uring(pedido);
+    return si_inicio_async(pedido, 1, SI_MODO_URING(sinais));
+}
+
+/**
+ * Probe 54: io_complete_rw() entry: a direct io_uring read or write ended. The kiocb
+ * is the first member of the request, so the address is the one seen at the start.
+ */
+SEC("kprobe/io_complete_rw")
+int BPF_KPROBE(si_kp_io_complete_rw, void *pedido, long res) {
+    return si_fim_async(pedido, res);
+}
+
+/** Probe 55: io_uring_complete tracepoint: end of the operations not seen by probe 54. */
+SEC("tp/io_uring/io_uring_complete")
+int si_tp_io_uring_complete(struct trace_event_raw_io_uring_complete___si *ctx) {
+    if (!bpf_core_field_exists(ctx->res))
+        return 0;
+    if (SI_FIM_TRAZ_O_PEDIDO)
+        return si_fim_async(BPF_CORE_READ(ctx, req), BPF_CORE_READ(ctx, res));
+    struct io_uring_nome_t nome = {};
+    nome.anel = (__u64)BPF_CORE_READ(ctx, ctx);
+    nome.user_data = BPF_CORE_READ(ctx, user_data);
+    __u64 *pedido = bpf_map_lookup_elem(&io_uring_nome, &nome);
+    if (!pedido)
+        return 0;
+    __u64 chave = *pedido;
+    bpf_map_delete_elem(&io_uring_nome, &nome);
+    return si_fim_async((void *)chave, BPF_CORE_READ(ctx, res));
+}
+
 /* ============================================================================
  * PROBES 7..8: OUTBOUND TCP CONNECTIONS (IPv4 & IPv6)
  * ============================================================================ */
@@ -810,8 +1076,7 @@ int BPF_KPROBE_SYSCALL(si_sys_bind, int fd, struct sockaddr *addr) {
 }
 
 /** Probe 14: inet_csk_accept() return -> emits 'A' accepted inbound connection (C-176). */
-SEC("kretprobe/inet_csk_accept")
-int BPF_KRETPROBE(si_kr_inet_csk_accept, struct sock *sk) {
+static __always_inline int si_conexao_aceita(struct sock *sk) {
     if (!sk || !si_should_emit('A'))
         return 0;
 
@@ -832,6 +1097,28 @@ int BPF_KRETPROBE(si_kr_inet_csk_accept, struct sock *sk) {
     data->sport = BPF_CORE_READ(sk, __sk_common.skc_num);
     si_saida(&events, data, sizeof(*data));
     return 0;
+}
+
+SEC("kretprobe/inet_csk_accept")
+int BPF_KRETPROBE(si_kr_inet_csk_accept, struct sock *sk) {
+    (void)ctx;
+    return si_conexao_aceita(sk);
+}
+
+/**
+ * fexit variant of probe 14: a server with many threads waiting in accept went
+ * over the kretprobe limit (F-519). The return value comes after the arguments:
+ * two since struct proto_accept_arg exists (kernel 6.10), four before.
+ */
+struct proto_accept_arg___si {
+    int flags;
+} __attribute__((preserve_access_index));
+
+SEC("fexit/inet_csk_accept")
+int si_fx_inet_csk_accept(unsigned long long *ctx) {
+    if (bpf_core_type_exists(struct proto_accept_arg___si))
+        return si_conexao_aceita((struct sock *)ctx[2]);
+    return si_conexao_aceita((struct sock *)ctx[4]);
 }
 
 /** Probe 15: ptrace() syscall -> emits 'P' cross-process inspection/injection event. */
@@ -1486,6 +1773,72 @@ int BPF_KPROBE_SYSCALL(si_sys_userfaultfd, int flags) {
     data->type_id = 'I';
     data->prio = 1;
     data->valor = (__u64)flags;
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/* ============================================================================
+ * PROBES 56..60: OTHER WAYS TO OPEN A FILE AND TO SET SETUID (F-520)
+ * ============================================================================ */
+
+static __always_inline int si_abertura(const char *filename) {
+    if (!si_should_emit('O'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'O';
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 56: open() syscall -> emits 'O'. */
+SEC("ksyscall/open")
+int BPF_KPROBE_SYSCALL(si_sys_open, const char *filename) {
+    return si_abertura(filename);
+}
+
+/** Probe 57: creat() syscall -> emits 'O'. */
+SEC("ksyscall/creat")
+int BPF_KPROBE_SYSCALL(si_sys_creat, const char *filename) {
+    return si_abertura(filename);
+}
+
+/** Probe 58: openat2() syscall -> emits 'O' (kernel 5.6 and newer). */
+SEC("ksyscall/openat2")
+int BPF_KPROBE_SYSCALL(si_sys_openat2, int dfd, const char *filename) {
+    return si_abertura(filename);
+}
+
+/** Probe 59: fchmod() syscall -> emits 'F' with the path behind the descriptor. */
+SEC("ksyscall/fchmod")
+int BPF_KPROBE_SYSCALL(si_sys_fchmod, unsigned int fd, unsigned int mode) {
+    if (!(mode & 06000) || !si_should_emit('F'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'F';
+    data->prio = (int)fd;
+    data->valor = (__u64)mode;
+    read_fd_path((int)fd, data);
+    si_saida(&events, data, sizeof(*data));
+    return 0;
+}
+
+/** Probe 60: fchmodat2() syscall -> emits 'F' (kernel 6.6 and newer). */
+SEC("ksyscall/fchmodat2")
+int BPF_KPROBE_SYSCALL(si_sys_fchmodat2, int dfd, const char *filename, unsigned int mode) {
+    if (!(mode & 06000) || !si_should_emit('F'))
+        return 0;
+    struct event_data_t *data = alloc_and_populate_event();
+    if (!data)
+        return 0;
+    data->type_id = 'F';
+    data->prio = dfd;
+    data->valor = (__u64)mode;
+    bpf_probe_read_user_str(&data->filename, sizeof(data->filename), filename);
     si_saida(&events, data, sizeof(*data));
     return 0;
 }

@@ -156,7 +156,7 @@ def test_bcc_entrega_o_evento_decodificado():
         def event(self, dados):
             return ("decodificado", dados)
 
-        def open_perf_buffer(self, cb, lost_cb=None):
+        def open_perf_buffer(self, cb, page_cnt=64, lost_cb=None):
             self.cb = cb
     b = BackendBcc(log=lambda *_a: None)
     b.bpf = dict((c, _Tabela()) for c in ("events", "dns_events", "tls_events", "args_events"))
@@ -242,11 +242,13 @@ def test_mesmas_sondas_nos_dois_motores():
     assert bcc == core
     assert {"execveat", "process_vm_writev", "kexec_file_load", "chmod", "fchmodat",
             "io_uring_setup", "userfaultfd"} <= bcc
-    from src.probes.backend_core import PROGRAMAS
-    nomes_core = set(re.findall(r"int BPF_\w+\((si_\w+)|^int (si_tp_\w+)",
+    from src.probes.backend_core import PROGRAMAS, SEM_LIMITE
+    nomes_core = set(re.findall(r"int BPF_\w+\((si_\w+)|^int (si_(?:tp|fx)_\w+)",
                                 _fonte("src/probes/core/base_trace.bpf.c"), re.M))
     nomes_core = set(a or b for a, b in nomes_core)
-    assert set(p for p, *_ in PROGRAMAS) == nomes_core
+    variantes = set(fexit for fexit, _funcao in SEM_LIMITE.values())
+    assert set(p for p, *_ in PROGRAMAS) == nomes_core - variantes
+    assert variantes <= nomes_core and set(SEM_LIMITE) <= nomes_core
     assert "filter_pid" not in _fonte("src/probes/core/base_trace.bpf.c")
     assert "BPF_MAP_TYPE_PERF_EVENT_ARRAY" not in _fonte("src/probes/core/base_trace.bpf.c")
 
@@ -335,7 +337,10 @@ def test_core_carrega_ve_execucao_e_solta():
         import platform
         sem = [k for k, v in b.opcionais.items() if not v]
         if platform.machine() != "x86_64":
-            sem = [k for k in sem if not k.endswith(("sys_chmod", "sys_mknod"))]
+            sem = [k for k in sem if not k.endswith(("sys_chmod", "sys_mknod", "sys_open",
+                                                     "sys_creat"))]
+        # fchmodat2 exists since kernel 6.6.
+        sem = [k for k in sem if not k.endswith("sys_fchmodat2")]
         assert sem == [], sem
         b.definir_filtro(os.getpid())
         b.ajustar(1, 1)

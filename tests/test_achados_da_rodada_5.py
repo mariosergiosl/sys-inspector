@@ -220,7 +220,7 @@ def test_perda_contada_nos_quatro_canais():
         def __init__(self, nome):
             self.nome = nome
 
-        def open_perf_buffer(self, tratador, lost_cb=None):
+        def open_perf_buffer(self, tratador, page_cnt=64, lost_cb=None):
             abertos.append((self.nome, lost_cb))
     b = B.BackendBcc(log=lambda *_a: None)
     b.bpf = {n: _Canal(n) for n in ("events", "dns_events", "tls_events", "args_events")}
@@ -261,6 +261,8 @@ def test_janela_fecha_mesmo_com_falha_na_espera(monkeypatch):
 
     class _Motor(object):
         class tree(object):
+            nodes = {}
+
             @staticmethod
             def reset():
                 pass

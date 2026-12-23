@@ -30,6 +30,8 @@
 # ==============================================================================
 
 import ctypes
+import os
+import re
 
 from src.probes.loader import load_probe_source
 
@@ -66,6 +68,12 @@ SYSCALLS_OPCIONAIS = (
     ("fchmodat", "syscall__fchmodat", "bit setuid ou setgid ligado"),
     ("io_uring_setup", "syscall__io_uring_setup", "io_uring criado"),
     ("userfaultfd", "syscall__userfaultfd", "userfaultfd criado"),
+    # [F-520] Other ways to open a file and to set setuid.
+    ("open", "syscall__open", "abertura de arquivo"),
+    ("creat", "syscall__creat", "abertura de arquivo"),
+    ("openat2", "syscall__openat2", "abertura de arquivo"),
+    ("fchmod", "syscall__fchmod", "bit setuid ou setgid ligado"),
+    ("fchmodat2", "syscall__fchmodat2", "bit setuid ou setgid ligado"),
 )
 
 # Probes on internal kernel functions (no syscall prefix), optional.
@@ -77,7 +85,38 @@ FUNCOES_OPCIONAIS = (
     # [C-022] SNI: the name stated BY the TLS connection, which covers the case
     # with no DNS query at all (cache, fixed IP, DoH).
     ("tcp_sendmsg", "si_kp_tcp_sendmsg", "SNI do ClientHello TLS (nome do destino)"),
+    # [F-518] Reads and writes outside vfs_read and vfs_write.
+    ("vfs_readv", "si_kp_vfs_readv", "leitura em disco por vetor"),
+    ("vfs_writev", "si_kp_vfs_writev", "gravacao em disco por vetor"),
+    ("aio_read", "si_kp_aio_read", "leitura assincrona (AIO)"),
+    ("aio_write", "si_kp_aio_write", "gravacao assincrona (AIO)"),
+    ("aio_complete_rw", "si_kp_aio_complete_rw", "fim de operacao AIO"),
+    ("io_read", "si_kp_io_read", "leitura por io_uring"),
+    ("io_write", "si_kp_io_write", "gravacao por io_uring"),
+    ("io_complete_rw", "si_kp_io_complete_rw", "fim de operacao io_uring"),
 )
+
+# [F-519] Simultaneous calls a return probe follows. The kernel default (10, or twice
+# the CPUs) lost 84% of the reads of 64 threads on a slow disk (kernel 6.4).
+RETORNOS_SIMULTANEOS = 4096
+
+FORMATO_DO_FIM_URING = "/sys/kernel/%s/events/io_uring/io_uring_complete/format"
+
+
+def formato_uring_conhecido(ler=None):
+    """True when io_uring_complete has req at 16 and res at 32, as base_trace.c reads it."""
+    def do_sistema():
+        for pasta in ("tracing", "debug/tracing"):
+            try:
+                with open(FORMATO_DO_FIM_URING % pasta) as arq:
+                    return arq.read()
+            except (IOError, OSError):
+                continue
+        return ""
+    texto = (ler or do_sistema)()
+    return (re.search(r"\*\s*req;\s*offset:16;\s*size:8;", texto) is not None
+            and re.search(r"\bres;\s*offset:32;\s*size:4;", texto) is not None)
+
 
 # Event channels: the main one is mandatory; the others depend on optional
 # probes, and their absence does not take down the collection.
@@ -102,6 +141,15 @@ def bcc_importa():
     """The imported bcc module, or raises ImportError (only when BCC is used)."""
     from bcc import BPF   # [AUD-109] Import only in the BCC engine.
     return BPF
+
+
+def paginas_por_cpu(cpus):
+    """
+    Pages of the event channel of each CPU. With 64 pages, 64 connections accepted at
+    once on a host with 2 CPUs filled the channel; with many CPUs the total memory
+    is what limits.
+    """
+    return 512 if (cpus or 1) <= 4 else 256 if cpus <= 16 else 64
 
 
 class BackendBcc(object):
@@ -145,7 +193,7 @@ class BackendBcc(object):
                 self._anexar_opcional(evento, funcao, desc)
             # Accepted connection: it is a kretprobe, the socket only exists on return.
             try:
-                b.attach_kretprobe(event="inet_csk_accept", fn_name="si_kr_inet_csk_accept")
+                self._anexar_retorno("inet_csk_accept", "si_kr_inet_csk_accept")
                 self.opcionais["inet_csk_accept"] = True
                 self._log("[+] eBPF: inet_csk_accept (conexao aceita) anexada.")
             except Exception as exc:
@@ -154,12 +202,48 @@ class BackendBcc(object):
             # Process exit is a tracepoint: BCC attaches it by name on its own.
             # Disk latency.
             b.attach_kprobe(event="vfs_read", fn_name="si_kp_vfs_read")
-            b.attach_kretprobe(event="vfs_read", fn_name="si_kr_vfs_read")
+            self._anexar_retorno("vfs_read", "si_kr_vfs_read")
             b.attach_kprobe(event="vfs_write", fn_name="si_kp_vfs_write")
-            b.attach_kretprobe(event="vfs_write", fn_name="si_kr_vfs_write")
+            self._anexar_retorno("vfs_write", "si_kr_vfs_write")
+            self._anexar_io_fora_do_vfs()
         except Exception:
             self.descarregar(silencioso=True)
             raise
+
+    def _anexar_retorno(self, evento, funcao):
+        """Return probe with room for many simultaneous calls; the default where refused."""
+        try:
+            self.bpf.attach_kretprobe(event=evento, fn_name=funcao,
+                                      maxactive=RETORNOS_SIMULTANEOS)
+        except Exception:
+            # Older BCC without the argument, or kernel that refuses it.
+            self.bpf.attach_kretprobe(event=evento, fn_name=funcao)
+
+    def _anexar_io_fora_do_vfs(self):
+        """[F-518] Return of the vector calls and end of the io_uring operations."""
+        for evento, retorno in (("vfs_readv", "si_kr_vfs_readv"), ("vfs_writev", "si_kr_vfs_writev")):
+            nome = "%s (retorno)" % evento
+            self.opcionais[nome] = False
+            if not self.opcionais.get(evento):
+                continue
+            try:
+                self._anexar_retorno(evento, retorno)
+                self.opcionais[nome] = True
+            except Exception as exc:
+                self._log("[!] eBPF: %s INDISPONIVEL neste kernel: %s" % (nome, exc))
+        # Before kernel 4.18 the end of an AIO operation has another name.
+        if not self.opcionais.get("aio_complete_rw"):
+            if self._anexar_opcional("aio_complete", "si_kp_aio_complete_rw",
+                                     "fim de operacao AIO"):
+                self.opcionais["aio_complete_rw"] = True
+        self.opcionais["io_uring_complete"] = False
+        if formato_uring_conhecido():
+            try:
+                self.bpf.attach_tracepoint(tp="io_uring:io_uring_complete",
+                                           fn_name="si_tp_io_uring_complete")
+                self.opcionais["io_uring_complete"] = True
+            except Exception as exc:
+                self._log("[!] eBPF: io_uring_complete INDISPONIVEL: %s" % exc)
 
     def _anexar_opcional(self, evento, funcao, descricao):
         """Attaches a probe whose absence is acceptable and RECORDS the outcome."""
@@ -204,7 +288,7 @@ class BackendBcc(object):
             return
         self.bpf[CANAL_PRINCIPAL].open_perf_buffer(
             self._decodifica(CANAL_PRINCIPAL, tratadores[CANAL_PRINCIPAL]),
-            lost_cb=ao_perder)
+            page_cnt=paginas_por_cpu(os.cpu_count()), lost_cb=ao_perder)
         for canal, desc in CANAIS_OPCIONAIS:
             if canal not in tratadores:
                 continue

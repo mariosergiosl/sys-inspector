@@ -168,4 +168,26 @@ struct io_soma_t {
     __u64 operacoes;
 };
 
+/**
+ * struct io_async_t - Asynchronous operation in progress (F-518).
+ * @ts:      Start time in nanoseconds.
+ * @pid:     Process that asked for it.
+ * @escrita: 1 for a write, 0 for a read.
+ */
+struct io_async_t {
+    __u64 ts;
+    __u32 pid;
+    __u32 escrita;
+};
+
+/**
+ * struct io_uring_nome_t - How the end of an io_uring operation names it before 5.19.
+ * @anel:      Address of the ring.
+ * @user_data: Value chosen by the program.
+ */
+struct io_uring_nome_t {
+    __u64 anel;
+    __u64 user_data;
+};
+
 #endif /* SI_CORE_COMMON_H */

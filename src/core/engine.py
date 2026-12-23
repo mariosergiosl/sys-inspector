@@ -178,6 +178,9 @@ class SysInspectorEngine:
         if ev_type == 'H':
             return filename or "descritor %d" % int(event.prio)
         if ev_type == 'F':
+            if int(getattr(event, "proto", 0) or 0) & MARCA_CAMINHO_DO_FD:   # [F-520] fchmod
+                filename = (caminho_do_descritor(self._filename_bruto(event), event.proto)
+                            or "descritor %d" % int(event.prio))
             return "%s (modo %o)" % (filename or "(caminho ilegivel)",
                                      int(getattr(event, "valor", 0)) & 0o7777)
         if ev_type == 'I':
@@ -693,8 +696,7 @@ class SysInspectorEngine:
             node.kexec_calls += 1
 
         elif ev_type == 'F':  # [F-436] setuid ou setgid ligado
-            marca = "%s (modo %o)" % (filename or "(caminho ilegivel)",
-                                      int(getattr(event, "valor", 0)) & 0o7777)
+            marca = self._texto_do_evento(event, ev_type, filename)
             if (marca not in node.setid_changes
                     and len(node.setid_changes) < MAX_NOMES_POR_PROCESSO):
                 node.setid_changes.append(marca)

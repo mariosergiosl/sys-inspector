@@ -39,7 +39,7 @@ class _CanalFalso(object):
     def __init__(self, nome, abertos):
         self.nome, self.abertos = nome, abertos
 
-    def open_perf_buffer(self, tratador, lost_cb=None):
+    def open_perf_buffer(self, tratador, page_cnt=64, lost_cb=None):
         self.abertos.append((self.nome, lost_cb))
 
 

@@ -148,7 +148,40 @@ PROGRAMAS = (
     ("si_sys_fchmodat", "sys:fchmodat", "bit setuid ou setgid ligado", False),
     ("si_sys_io_uring_setup", "sys:io_uring_setup", "io_uring criado", False),
     ("si_sys_userfaultfd", "sys:userfaultfd", "userfaultfd criado", False),
+    # [F-518] Reads and writes outside vfs_read and vfs_write.
+    ("si_kp_vfs_readv", "vfs_readv", "leitura em disco por vetor", False),
+    ("si_kr_vfs_readv", "vfs_readv (retorno)", "leitura em disco por vetor", False),
+    ("si_kp_vfs_writev", "vfs_writev", "gravacao em disco por vetor", False),
+    ("si_kr_vfs_writev", "vfs_writev (retorno)", "gravacao em disco por vetor", False),
+    ("si_kp_aio_read", "aio_read", "leitura assincrona (AIO)", False),
+    ("si_kp_aio_write", "aio_write", "gravacao assincrona (AIO)", False),
+    ("si_kp_aio_complete_rw", "aio_complete_rw", "fim de operacao AIO", False),
+    ("si_kp_io_read", "io_read", "leitura por io_uring", False),
+    ("si_kp_io_write", "io_write", "gravacao por io_uring", False),
+    ("si_kp_io_complete_rw", "io_complete_rw", "fim de operacao io_uring", False),
+    ("si_tp_io_uring_complete", "io_uring_complete", "fim de operacao io_uring", False),
+    # [F-520] Other ways to open a file and to set setuid.
+    ("si_sys_open", "sys:open", "abertura de arquivo", False),
+    ("si_sys_creat", "sys:creat", "abertura de arquivo", False),
+    ("si_sys_openat2", "sys:openat2", "abertura de arquivo", False),
+    ("si_sys_fchmod", "sys:fchmod", "bit setuid ou setgid ligado", False),
+    ("si_sys_fchmodat2", "sys:fchmodat2", "bit setuid ou setgid ligado", False),
 )
+
+# [F-519] The kretprobe follows few simultaneous calls (10, or twice the CPUs) and
+# loses the others: 84% of the reads of 64 threads on a slow disk (kernel 6.4). The
+# fexit of the same function has no limit. {kretprobe: (fexit, kernel function)}.
+SEM_LIMITE = {
+    "si_kr_vfs_read": ("si_fx_vfs_read", "vfs_read"),
+    "si_kr_vfs_write": ("si_fx_vfs_write", "vfs_write"),
+    "si_kr_vfs_readv": ("si_fx_vfs_readv", "vfs_readv"),
+    "si_kr_vfs_writev": ("si_fx_vfs_writev", "vfs_writev"),
+    "si_kr_inet_csk_accept": ("si_fx_inet_csk_accept", "inet_csk_accept"),
+    # End of an asynchronous operation: runs in an interrupt, where a kprobe may be skipped.
+    "si_kp_aio_complete_rw": ("si_fx_aio_complete_rw", "aio_complete_rw"),
+    "si_kp_io_complete_rw": ("si_fx_io_complete_rw", "io_complete_rw"),
+}
+BPF_TRACE_FEXIT = 25                 # enum bpf_attach_type (linux/bpf.h)
 
 PREFIXO_DE_SYSCALL = {"x86_64": "__x64_sys_", "aarch64": "__arm64_sys_",
                       "s390x": "__s390x_sys_", "ppc64le": "sys_"}
@@ -226,6 +259,7 @@ class BackendCore(object):
         self._perdidos_vistos = 0
         self._ao_perder = None
         self.opcionais = {}
+        self.sem_limite = {}         # kretprobe replaced by its fexit
         self.tamanho_errado = 0
 
     # ------------------------------------------------------------------
@@ -241,6 +275,8 @@ class BackendCore(object):
                 ("bpf_object__find_program_by_name", vp, [vp, cp]),
                 ("bpf_object__find_map_by_name", vp, [vp, cp]),
                 ("bpf_program__attach", vp, [vp]),
+                ("bpf_program__set_autoload", ci, [vp, ctypes.c_bool]),
+                ("libbpf_find_vmlinux_btf_id", ci, [cp, ci]),
                 ("bpf_link__destroy", ci, [vp]),
                 ("bpf_map__fd", ci, [vp]),
                 ("bpf_map_update_elem", ci, [ci, vp, vp, ctypes.c_uint64]),
@@ -275,12 +311,37 @@ class BackendCore(object):
             raise RuntimeError("libbpf.so.1 nao encontrada")
         self._prototipos()
         try:
+            self._carregar(com_fexit=True)
+        except Exception as exc:
+            if not self.sem_limite:
+                raise
+            # fexit depends on the architecture and on the kernel build.
+            self._log("[!] CO-RE: fexit recusado (%s); usando kretprobe" % exc)
+            self._carregar(com_fexit=False)
+
+    def _escolher_retornos(self, com_fexit):
+        """Loads the fexit where the kernel has the function in its BTF, else the kprobe."""
+        self.sem_limite = {}
+        for kret, (fexit, funcao) in SEM_LIMITE.items():
+            usa = com_fexit and self.lib.libbpf_find_vmlinux_btf_id(
+                funcao.encode(), BPF_TRACE_FEXIT) > 0
+            for prog, carrega in ((kret, not usa), (fexit, usa)):
+                p = self.lib.bpf_object__find_program_by_name(self._obj, prog.encode())
+                if p:
+                    self.lib.bpf_program__set_autoload(p, carrega)
+            if usa:
+                self.sem_limite[kret] = fexit
+
+    def _carregar(self, com_fexit):
+        """One loading attempt, with or without the fexit programs."""
+        try:
             obj = self.lib.bpf_object__open_file(self.objeto.encode(), None)
             erro = self._erro(obj)
             if erro:
                 raise RuntimeError("bpf_object__open_file(%s) falhou: %s"
                                    % (self.objeto, os.strerror(-erro or 1)))
             self._obj = obj
+            self._escolher_retornos(com_fexit)
             rc = self.lib.bpf_object__load(obj)
             if rc:
                 raise RuntimeError("bpf_object__load falhou: %s" % os.strerror(-rc or 1))
@@ -296,7 +357,7 @@ class BackendCore(object):
                 self._fds[nome] = fd
             self.opcionais = {}
             for prog, simbolo, desc, obrigatorio in PROGRAMAS:
-                ok = self._anexar(prog, desc)
+                ok = self._anexar(self.sem_limite.get(prog, prog), desc)
                 if obrigatorio and not ok:
                     raise RuntimeError("sonda obrigatoria %s nao anexou" % prog)
                 if not obrigatorio:
