@@ -2842,6 +2842,7 @@ def render_custodia_da_captura(dados):
                 "custodia).</div>")
     problemas = chk.get("problemas") or []
     evento = reg.get("agent_key_event")
+    from src.core.chaves_agentes import TEXTO_DA_GUARDA
     alerta = bool(problemas) or evento == "created"
     # Without a check at write time there is nothing to call "no problem": green
     # only when there was a check and it found nothing (D-020, AUD-057).
@@ -2854,6 +2855,8 @@ def render_custodia_da_captura(dados):
         ("impressao da chave do agente", "<code>%s</code>"
          % _esc(reg.get("agent_key_fingerprint") or "sem impressao")),
         ("evento de identidade", _esc(evento or "nao registrado")),
+        ("onde a chave fica, informado pelo agente",
+         _esc(TEXTO_DA_GUARDA.get(reg.get("agent_key_store") or "", "nao informado"))),
     ]
     if chk:
         linhas += [("conferido na gravacao: conteudo", _esc(chk.get("conteudo"))),
@@ -2872,6 +2875,10 @@ def render_custodia_da_captura(dados):
     elif evento == "created":
         aviso = ("<div style='color:#ffd166'>Chave do agente CRIADA nesta "
                  "captura: inicio de identidade nova.</div>")
+    elif evento == "changed":
+        aviso = ("<div style='color:#6bcB77'>Chave do agente TROCADA nesta captura, com a "
+                 "troca assinada pela chave anterior: <code>%s</code></div>"
+                 % _esc((reg.get("agent_key_change") or {}).get("from") or "sem impressao"))
     return ("<details style='border-left:3px solid %s;padding:4px 10px;"
             "margin:6px 0;font-size:12px'%s><summary>Custodia desta captura: "
             "%s</summary>%s<table style='font-size:11px'>%s</table></details>"

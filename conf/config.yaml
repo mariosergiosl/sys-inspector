@@ -231,6 +231,16 @@ security:
   # [v0.70 NEW] Backend for symmetric encryption (fernet/aes-gcm)
   crypto_backend: "fernet"
 
+  # [C-190] Agent: where the key that signs the captures is kept.
+  #   file  a file readable only by root, next to the agent database (default)
+  #   tpm   inside the TPM 2.0 of the host. The key cannot be copied to another
+  #         machine. Needs /dev/tpmrm0 and the package tpm2-tools
+  #         (tpm2.0-tools on SUSE). Without them the agent does not start: it
+  #         never goes back to the file by itself.
+  # Update the server BEFORE turning this on in the agents. The change of key
+  # is signed by the key in use and shows in the custody chain.
+  # agent_key_store: "file"
+
 # ------------------------------------------------------------------------------
 # 7. MODE SPECIFIC SETTINGS
 # ------------------------------------------------------------------------------

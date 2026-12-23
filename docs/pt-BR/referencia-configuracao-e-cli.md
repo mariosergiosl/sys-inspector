@@ -77,6 +77,7 @@ Define o par de chaves assimétricas RSA-4096 do analista usado na cifra híbrid
 | `security.public_key_path` | string | `"/etc/sys-inspector/public_key.pem"` | Comum | Chave pública do analista obrigatória no agente para cifrar cada captura antes de tocar o disco. |
 | `security.private_key_path` | string | `"/etc/sys-inspector/private_key.pem"` | Servidor | Chave privada do analista usada apenas no servidor para decifrar capturas e gerar relatórios. **Nunca copiar para agentes.** |
 | `security.crypto_backend` | string | `"fernet"` | Comum | Backend de cifra simétrica do envelope (compatibilidade interna; o envelope híbrido usa AES-256-GCM + RSA-4096-OAEP). |
+| `security.agent_key_store` | string | `"file"` | Agente | Onde fica a chave que assina as capturas: `file` (arquivo do `root`) ou `tpm` (TPM 2.0 do host, exige `/dev/tpmrm0` e `tpm2-tools`; sem eles o agente não inicia). Ver a seção 5.3 do manual de instalação. |
 
 ### 2.3 Bloco `storage`
 
@@ -270,9 +271,10 @@ Comandos administrativos para custódia externa e regeneração de certificado T
 
 | Comando | Função |
 | --- | --- |
-| `sys-inspector --mode server --register-agent-key UUID PEM [--force]` | Cadastra a chave pública RSA (>= 2048 bits, arquivo <= 16 KB) de assinatura de um agente; `--force` substitui uma chave já cadastrada. |
+| `sys-inspector --mode server --register-agent-key UUID PEM [--force]` | Cadastra a chave pública (RSA >= 2048 bits ou P-256, arquivo <= 16 KB) de assinatura de um agente; `--force` substitui uma chave já cadastrada. |
 | `sys-inspector --mode server --approve-agent-key UUID` | Aprova a troca de chave pendente de um agente após confirmar reinstalação legítima. |
 | `sys-inspector --mode server --list-agent-keys` | Lista todas as chaves cadastradas, suas impressões `sha256:` e eventuais trocas pendentes. |
+| `sys-inspector --new-agent-key --config ARQUIVO` | No agente: cria outra chave de assinatura, no lugar definido por `security.agent_key_store`. A chave atual assina a troca, se ainda funcionar; senão, o servidor espera `--approve-agent-key`. |
 | `sys-inspector --mode server --regen-tls-cert` | Regenera o par TLS autoassinado incluindo os SANs de `server.tls_san`, preservando o par anterior com sufixo de data. |
 
 ### 5.4 Bases de vulnerabilidades e catálogos de controles (servidor)

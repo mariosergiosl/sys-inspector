@@ -5707,6 +5707,34 @@ INGLES = {
         'burst of the collection plan',
     'cada captura leva %d s neste host: use um intervalo maior':
         'each capture takes %d s on this host: use a longer interval',
+    'Onde a chave fica, informado pelo agente: %s':
+        'Where the key is kept, as stated by the agent: %s',
+    'onde a chave fica, informado pelo agente':
+        'where the key is kept, as stated by the agent',
+    'Onde fica, informado pelo agente':
+        'Where it is kept, as stated by the agent',
+    'arquivo no host':
+        'file on the host',
+    'TPM 2.0 do host':
+        'TPM 2.0 of the host',
+    'Chave anterior: %s (%s), de %s a %s; motivo da saida: %s':
+        'Previous key: %s (%s), from %s to %s; why it left: %s',
+    'troca assinada pela chave anterior':
+        'change signed by the previous key',
+    'trocada, com a troca assinada pela chave anterior':
+        'changed, with the change signed by the previous key',
+    'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
+        'The pending change is signed by the present key, which is in the TPM. It still needs approval, because root on the host can ask the TPM for signatures.',
+    'Chaves de assinatura dos agentes':
+        'Signing keys of the agents',
+    'Como entrou':
+        'How it was enrolled',
+    'Desde':
+        'Since',
+    'Ate':
+        'Until',
+    'Chave do agente TROCADA nesta captura, com a troca assinada pela chave anterior:':
+        'Agent key CHANGED in this capture, with the change signed by the previous key:',
 }
 
 
@@ -8087,4 +8115,12 @@ PORTUGUES = {
         'Plano de coleta cancelado. A rajada em curso termina sozinha em at\xe9 3 minutos.',
     'Plano de coleta recusado: confira de novo os tetos e a situacao dele.':
         'Plano de coleta recusado: confira de novo os tetos e a situa\xe7\xe3o dele.',
+    'Ate':
+        'At\xe9',
+    'nao informado':
+        'n\xe3o informado',
+    'Chave anterior: %s (%s), de %s a %s; motivo da saida: %s':
+        'Chave anterior: %s (%s), de %s a %s; motivo da sa\xedda: %s',
+    'A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprovacao, porque o root do host pode pedir assinaturas ao TPM.':
+        'A troca pendente est\xe1 assinada pela chave atual, que fica no TPM. Mesmo assim depende de aprova\xe7\xe3o, porque o root do host pode pedir assinaturas ao TPM.',
 }

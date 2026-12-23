@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Agent signing key in the TPM 2.0, optional.** With
+  `security.agent_key_store: "tpm"` the key is created inside the TPM of
+  the host and a copy of its files does not sign on another machine. The
+  change is signed by the previous key and shown in the custody chain;
+  the captures made before it remain verifiable. Without a TPM the agent
+  refuses to start instead of using a file key. `--new-agent-key` creates
+  another key. Off by default; update the server before the agents.
 - **Collection plan.** Captures of some hosts for a limited time (every
   20 seconds for 2 hours) or once a day for some days, with the space and
   the load estimated before confirming. The plan always ends, can be

@@ -143,6 +143,12 @@ Requires:       python3-bcc
 Requires:       kernel-devel
 %endif
 Requires:       binutils
+# Only for security.agent_key_store: tpm (signing key inside the TPM 2.0).
+%if 0%{?suse_version}
+Suggests:       tpm2.0-tools
+%else
+Suggests:       tpm2-tools
+%endif
 # The test scenario (chaos_maker.sh) ships with the agent: running it at least
 # once per host measures what the collection sees. It replaces the former
 # scenarios subpackage.

@@ -637,7 +637,7 @@ def identidade_do_agente(config):
     UUID and the key pair in the state folder when they do not exist yet.
     """
     import base64
-    from src.core import crypto
+    from src.core import crypto, identidade_agente
     from src.core.chaves_agentes import impressao_do_pem, pedido_de_cadastro
     from src.core.custody import MARCA_DE_CHAVE_NOVA, caminhos_da_identidade
     from src.core.database import DEFAULT_DB_PATH, agent_id_da_pasta
@@ -645,17 +645,18 @@ def identidade_do_agente(config):
     class _Estado(object):
         db_path = (config.get("storage") or {}).get("sqlite_path") or DEFAULT_DB_PATH
         estado_dir = os.path.dirname(db_path) or "."
+        agent_id = None
     if not os.path.isdir(_Estado.estado_dir):
         os.makedirs(_Estado.estado_dir)
-    uuid = agent_id_da_pasta(_Estado.estado_dir)
-    privada, publica, legado = caminhos_da_identidade(_Estado, config)
-    if crypto.ensure_agent_identity(privada, publica,
-                                    legacy_paths=legado) == crypto.IDENTITY_CREATED:
+    uuid = _Estado.agent_id = agent_id_da_pasta(_Estado.estado_dir)
+    identidade = identidade_agente.abrir(_Estado, config)
+    if (identidade.guarda == identidade_agente.GUARDA_ARQUIVO
+            and identidade.evento == crypto.IDENTITY_CREATED):
+        privada = caminhos_da_identidade(_Estado, config)[0]
         io.open(privada + MARCA_DE_CHAVE_NOVA, "w").close()
-    pem = ler(publica)
+    pem = identidade.pem
     impressao = impressao_do_pem(pem)
-    assinatura = crypto.sign_bytes(pedido_de_cadastro(uuid, impressao),
-                                   crypto.load_private_key(privada))
+    assinatura = identidade.assinar(pedido_de_cadastro(uuid, impressao))
     return uuid, pem, impressao, base64.b64encode(assinatura).decode("ascii")
 
 

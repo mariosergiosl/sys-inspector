@@ -294,7 +294,7 @@ O **Sys-Inspector** é estritamente passivo: ele observa e preserva fatos sem al
 1. **Não reiniciar o host antes de avaliar o aviso de aquisição de memória:** reinicializações apagam processos `execveat` *fileless*, regiões `W+X`, chaves em RAM e conexões ativas.
 2. **Não executar `chaos_maker.sh` em hosts de negócio:** o gerador de cenários cria arquivos, processos e tráfego de teste e só deve rodar em máquinas de laboratório descartáveis (como `examples/lab-vagrant/`).
 3. **Não alterar arquivos de custódia nem apagar capturas manualmente no banco:** toda remoção planejada deve ocorrer pela política de retenção (`retention.py`), que preserva a cadeia criptográfica via lápide (`TOMBSTONE`), ou por arquivamento frio (`--archive-cold`).
-4. **Não aprovar troca de chave de assinatura (`--approve-agent-key`) sem confirmar reinstalação legítima:** um alerta `key_mismatch` pode indicar clonagem indevida ou tentativa de substituição de um agente.
+4. **Não aprovar troca de chave de assinatura (`--approve-agent-key`) sem confirmar reinstalação legítima:** um alerta `key_mismatch` pode indicar clonagem indevida ou tentativa de substituição de um agente. A troca mostrada como assinada pela chave anterior já foi conferida pelo servidor; confira se ela foi pedida.
 
 ![Controles e Resposta e integridade de custódia v2.0.3](../Capturas/v2.0.3/pt-BR/11_relatorio_controles.png)
 

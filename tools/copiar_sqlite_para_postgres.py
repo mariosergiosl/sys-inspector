@@ -86,6 +86,7 @@ TABELAS = (
     ("vuln_index", "id"),
     # Public signing key of each agent (custody verification).
     ("agent_signing_keys", "agent_uuid"),
+    ("agent_signing_keys_replaced", "id"),
     # [C-049] Reference machine of each agent.
     ("reference_machines", "agent_uuid"),
 )
@@ -93,7 +94,7 @@ COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "heartbeats", "evidence_access", "scap_runs",
                  "evidence_access_conferencia", "painel_usuarios",
                  "agent_certificates", "agent_enrollment_tokens", "painel_tokens_api",
-                 "vuln_index")
+                 "vuln_index", "agent_signing_keys_replaced")
 # Text key: the ORDER BY order differs between engines (database collation on
 # PostgreSQL, binary on SQLite), so these tables are sorted in Python. They
 # are the small ones (one row per agent); the large ones have an integer key

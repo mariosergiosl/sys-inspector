@@ -97,7 +97,8 @@ def _machine_id():
 
 def build_record(payload, agent_uuid, collector_version, previous_digest=None,
                  case_id="", operator="", signer=None,
-                 key_fingerprint=None, key_event=None):
+                 key_fingerprint=None, key_event=None, key_store=None,
+                 key_change=None, signature_algorithm="rsa-pss-sha256"):
     """
     Builds the custody record of a capture.
 
@@ -114,6 +115,10 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
     PARAMETER key_event: [C-158] how this key got here in this run:
         "existing", "migrated" or "created". "created" is the only one that means
         discontinuity of identity, and that is why it must be written.
+        "changed": the previous key authorized this one (key_change).
+    PARAMETER key_store: where the private key is kept, "file" or "tpm".
+    PARAMETER key_change: statement of the change, signed by the key that left.
+    PARAMETER signature_algorithm: algorithm used by the signer.
     """
     digest = compute_digest(payload)
     prev = previous_digest or GENESIS
@@ -148,8 +153,13 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
         # with two keys with nothing saying why.
         "agent_key_fingerprint": key_fingerprint or None,
         "agent_key_event": key_event or None,
+        # Stated by the agent: the server has no proof of where the key is.
+        "agent_key_store": key_store or None,
         "timestamp_authority": None,  # reserved for the RFC 3161 stamp
     }
+
+    if key_change:
+        record["agent_key_change"] = key_change
 
     # The signature covers the whole record, not only the content digest:
     # that way the custody metadata (who, when, which chain) are also
@@ -158,7 +168,7 @@ def build_record(payload, agent_uuid, collector_version, previous_digest=None,
         try:
             signature = signer(canonical_bytes(record))
             record["signature"] = base64.b64encode(signature).decode("ascii")
-            record["signature_algorithm"] = "rsa-pss-sha256"
+            record["signature_algorithm"] = signature_algorithm
         except Exception as exc:
             LOG.error("Failed to sign custody record: %s", exc)
             record["signature"] = None
@@ -270,19 +280,19 @@ def build_for_capture(db, config, payload, collector_version=None):
         collector_version = __version__
 
     # Imported here to keep this module usable without the crypto backend.
-    from src.core.crypto import (ensure_agent_identity, agent_key_fingerprint,
-                                 load_private_key, sign_bytes,
-                                 IDENTITY_CREATED)
+    from src.core.crypto import IDENTITY_CREATED
+    from src.core import identidade_agente
 
-    agent_priv, agent_pub, legado = caminhos_da_identidade(db, config)
+    agent_priv = caminhos_da_identidade(db, config)[0]
 
     signer = None
     key_event = None
     key_fp = None
+    da_chave = {}
     try:
-        key_event = ensure_agent_identity(agent_priv, agent_pub,
-                                          legacy_paths=legado)
-        key_fp = agent_key_fingerprint(agent_pub)
+        identidade = identidade_agente.abrir(db, config, consumir=True)
+        key_event = identidade.evento
+        key_fp = identidade.impressao
         # [F-488] Key created by init-agent: the first capture states it, or a
         # reinstallation would show as a key change with no explanation.
         marca = agent_priv + MARCA_DE_CHAVE_NOVA
@@ -296,11 +306,11 @@ def build_for_capture(db, config, payload, collector_version=None):
             LOG.warning("New agent identity created (%s). Signatures before "
                         "this point were made with a different key; the "
                         "custody record states the change.", key_fp)
-        agent_key = load_private_key(agent_priv)
-
-        def _sign(data):
-            return sign_bytes(data, agent_key)
-        signer = _sign
+        da_chave = {"key_store": identidade.guarda,
+                    "signature_algorithm": identidade.algoritmo}
+        if key_event == identidade_agente.EVENTO_TROCA:
+            da_chave["key_change"] = identidade.troca
+        signer = identidade.assinar
     except Exception as exc:
         LOG.error("Agent identity unavailable, capture will be unsigned: %s", exc)
 
@@ -321,6 +331,7 @@ def build_for_capture(db, config, payload, collector_version=None):
         signer=signer,
         key_fingerprint=key_fp,
         key_event=key_event,
+        **da_chave
     )
 
 
@@ -406,6 +417,7 @@ ASSINATURA_NAO_CONFERIDA = ("nao conferida: o servidor nao tem a chave publica "
 
 # [F-484] Content state of a capture the agent declared as lost.
 CONTEUDO_PERDIDO = "perdida no agente antes da entrega"
+CHAVE_TROCADA = "trocada, com a troca assinada pela chave anterior"
 
 # States of the signature checked on the server (since 2026-12-08, with the public
 # key of each agent kept in agent_signing_keys).
@@ -424,10 +436,34 @@ TEXTO_DA_ASSINATURA = {
 }
 
 
-def conferir_assinatura(registro, chave_cadastrada):
+def _chave_anterior(registro, chave_cadastrada, conferencia, encadeada):
     """
-    Checks the rsa-pss-sha256 signature of the record with the enrolled public key
-    of the agent.
+    Key that was replaced and signed this record while it was the enrolled one,
+    or None. A replaced key does not vouch for anything new:
+    at arrival only a record the stored series already points to is accepted
+    (a loss declared late); later, only what was verified at arrival, or, with
+    no check stored, what was captured before the change.
+    """
+    anterior = (chave_cadastrada.get("anteriores") or {}).get(
+        registro.get("agent_key_fingerprint"))
+    if not anterior:
+        return None
+    if encadeada is not None:
+        return anterior if encadeada else None
+    status = (conferencia or {}).get("signature_status")
+    if status in (SIG_VERIFICADA, SIG_CHAVE_DIVERGENTE):
+        return anterior if status == SIG_VERIFICADA else None
+    try:
+        antes = float(registro.get("captured_at")) <= float(anterior.get("substituida_em"))
+    except (TypeError, ValueError):
+        return None
+    return anterior if antes else None
+
+
+def conferir_assinatura(registro, chave_cadastrada, conferencia=None, encadeada=None):
+    """
+    Checks the signature of the record with the enrolled public key of the
+    agent, by the algorithm of that key, which must be the one recorded.
 
     The signature covers the record as the agent wrote it: the fields the
     server adds later (timestamp_authority, with the RFC 3161 stamp)
@@ -435,6 +471,9 @@ def conferir_assinatura(registro, chave_cadastrada):
 
     PARAMETER registro: custody of the capture (dict).
     PARAMETER chave_cadastrada: {"pem", "impressao"} from ChavesDosAgentes, or None.
+        With "anteriores", the replaced keys, by fingerprint.
+    PARAMETER conferencia: check stored at arrival, for a live check.
+    PARAMETER encadeada: only at arrival: whether a stored capture points to this one.
     Returns {"signature_status", "impressao_verificada", "impressao_do_registro"}.
     """
     from src.core.carimbo_tempo import registro_do_agente
@@ -446,16 +485,15 @@ def conferir_assinatura(registro, chave_cadastrada):
     if not chave_cadastrada or not chave_cadastrada.get("pem"):
         return dict(saida, signature_status=SIG_SEM_CHAVE)
     if fp_registro and fp_registro != chave_cadastrada.get("impressao"):
-        return dict(saida, signature_status=SIG_CHAVE_DIVERGENTE)
-    if registro.get("signature_algorithm") not in (None, "rsa-pss-sha256"):
-        return dict(saida, signature_status=SIG_INVALIDA)
+        chave_cadastrada = _chave_anterior(registro, chave_cadastrada, conferencia, encadeada)
+        if not chave_cadastrada:
+            return dict(saida, signature_status=SIG_CHAVE_DIVERGENTE)
     try:
-        from cryptography.hazmat.backends import default_backend
-        from cryptography.hazmat.primitives import serialization
-        from src.core.crypto import verify_bytes
-        pem = chave_cadastrada["pem"]
-        chave = serialization.load_pem_public_key(
-            pem.encode("ascii") if isinstance(pem, str) else pem, backend=default_backend())
+        from src.core.crypto import algoritmo_da_chave, carregar_publica, verify_bytes
+        chave = carregar_publica(chave_cadastrada["pem"])
+        # An old record does not name the algorithm: it is RSA.
+        if (registro.get("signature_algorithm") or "rsa-pss-sha256") != algoritmo_da_chave(chave):
+            return dict(saida, signature_status=SIG_INVALIDA)
         ok = verify_signature(registro_do_agente(registro),
                               lambda dados, assinatura: verify_bytes(dados, assinatura, chave))
     except Exception:
@@ -482,6 +520,7 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
               capture lost before delivery: there is no content to check.
     Returns a dict with conteudo, elo, chave, assinatura and the list of problems.
     """
+    from src.core.identidade_agente import troca_do_registro
     problemas = []
     if not registro or not registro.get("digest"):
         return {"conteudo": "sem custodia", "elo": "sem custodia",
@@ -535,6 +574,8 @@ def conferir_na_ingestao(registro, conteudo, anterior, falha_decifragem=False,
         estado_chave = "ok"
     elif registro.get("agent_key_event") == "created":
         estado_chave = "chave nova declarada"
+    elif troca_do_registro(registro, fp_ant):
+        estado_chave = CHAVE_TROCADA
     else:
         estado_chave = "trocada sem declaracao"
         problemas.append("a chave do agente mudou sem evento de criacao")
@@ -618,6 +659,7 @@ def conferir_serie(registros):
     does not point to the genesis. That is not a break (inicio_da_serie says it);
     a missing link in the middle still is.
     """
+    from src.core.identidade_agente import troca_do_registro
     ok, problemas = verify_chain(registros, inicio_externo=True)
     # Compares with the LAST known fingerprint, not only with the
     # immediately previous record: a record without a fingerprint in the middle hid the
@@ -627,7 +669,8 @@ def conferir_serie(registros):
         fp = registro.get("agent_key_fingerprint")
         if not fp:
             continue
-        if ant and fp != ant and registro.get("agent_key_event") != "created":
+        if (ant and fp != ant and registro.get("agent_key_event") != "created"
+                and not troca_do_registro(registro, ant)):
             problemas.append("record %d: agent key changed without a creation "
                              "event" % i)
         ant = fp
@@ -672,7 +715,7 @@ def conferencia_viva(registro, chave_cadastrada, check=None):
     Returns {"assinatura": status, "carimbo": estado}.
     """
     from src.core import carimbo_tempo as ct
-    sig = conferir_assinatura(registro, chave_cadastrada)["signature_status"]
+    sig = conferir_assinatura(registro, chave_cadastrada, conferencia=check)["signature_status"]
     estado = ct.conferir_carimbo(registro, "")["estado"]
     guardado = ((check or {}).get("carimbo") or {}).get("estado")
     if estado == ct.C_NAO_CONFERIDO and guardado in (ct.C_VALIDO, ct.C_INVALIDO):

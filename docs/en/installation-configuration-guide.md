@@ -412,17 +412,18 @@ To migrate from a shared token to per-agent client certificates (`90` days valid
 
 ## 5. Agent Signing Key Management and RFC 3161 Timestamping
 
-### 5.1 `rsa-pss-sha256` Signature Verification (`src/core/chaves_agentes.py`)
+### 5.1 Agent Signature Verification (`src/core/chaves_agentes.py`)
 
-The server maintains agent signing public keys in the `agent_signing_keys` table (rejecting RSA keys smaller than `2048` bits or PEM files larger than `16 KiB`). `init-agent` creates the agent key and enrolls the public one on the server before the first capture (`provisionamento`), with proof of possession, and shows the UUID and the fingerprint to compare with `--list-agent-keys`. If the server does not answer at that moment, or is older than `2.1.0`, the key goes with the first capture: without prior registration, the server accepts the key via trust on first use (`tofu`), requiring proof of possession (a valid signature produced by the submitted key and matching fingerprint in the record). If an agent presents a divergent key, it **never replaces the existing key**: the capture is flagged as `key_mismatch` pending administrative review.
+The server maintains agent signing public keys in the `agent_signing_keys` table (rejecting RSA keys smaller than `2048` bits or PEM files larger than `16 KiB`). `init-agent` creates the agent key and enrolls the public one on the server before the first capture (`provisionamento`), with proof of possession, and shows the UUID and the fingerprint to compare with `--list-agent-keys`. If the server does not answer at that moment, or is older than `2.1.0`, the key goes with the first capture: without prior registration, the server accepts the key via trust on first use (`tofu`), requiring proof of possession (a valid signature produced by the submitted key and matching fingerprint in the record). If an agent presents a divergent key, it does not replace the existing key: the capture is flagged as `key_mismatch` pending administrative review. The only exception is a change signed by the registered key itself, described in section 5.3.
 
 The table below lists the CLI commands for managing agent signing keys on the server.
 
 | CLI command | Purpose |
 | --- | --- |
-| `sudo sys-inspector --mode server --register-agent-key <UUID> <path.pem>` | Pre-registers the agent's RSA public key (avoids TOFU). |
-| `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`), and pending key changes. |
+| `sudo sys-inspector --mode server --register-agent-key <UUID> <path.pem>` | Pre-registers the agent's public key (RSA or P-256) (avoids TOFU). |
+| `sudo sys-inspector --mode server --list-agent-keys` | Lists registered agents, `sha256:...` fingerprints, origin (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`, `troca assinada pela chave anterior`), and pending key changes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Formally approves a pending key after confirming a legitimate change on the host. |
+| `sudo sys-inspector --new-agent-key --config /etc/sys-inspector/config-agent.yaml` | On the agent: creates another signing key (section 5.3). |
 
 ### 5.2 External RFC 3161 Timestamping (`src/core/carimbo_tempo.py`)
 
@@ -438,6 +439,32 @@ custody:
 ```
 
 The server requests timestamps asynchronously through its own queue over TLS `1.2+` without redirects, strictly validates the `nonce` and `TSTInfo` in the response, writes the token with mode `0600`, and exposes its status on `/custodia`, on the **Collection and Custody** tab, in the custody certificate, and in **CASE/UCO** exports (`DigitalSignatureInfoFacet`). Independent offline verification of the token and TSA signature is performed with `openssl ts -verify`.
+
+### 5.3 Signing key in the TPM 2.0 of the host (`src/core/chave_tpm.py`)
+
+By default, the key that signs the captures is a file readable only by `root`. Whoever copies that file can sign from another machine. With `security.agent_key_store: "tpm"`, the key (P-256, `ecdsa-p256-sha256`) is created inside the TPM 2.0 of the host and cannot be copied: the `agent_tpm_key.*` files in the state folder only work on the TPM that created them.
+
+To turn it on:
+
+1. Update the server before the agents. A server older than `2.1.0` does not verify this signature.
+2. On the host, install the TPM tools: `tpm2.0-tools` on SUSE, `tpm2-tools` on the other distributions. The device `/dev/tpmrm0` must exist.
+3. In `/etc/sys-inspector/config-agent.yaml`, section `security`, add `agent_key_store: "tpm"` and restart the agent.
+
+What happens to the key:
+
+- **Change from file to TPM:** the old key signs the authorization of the new one. The server accepts the change by itself, shows it on the custody screen and keeps verifying the old captures with the old key. The files of the old key stay on the host with the `.replaced-` suffix, can be deleted and never become valid again.
+- **Change from a key that is already in the TPM:** even when signed, it waits for `--approve-agent-key` on the server, because `root` on the host can ask the TPM to sign a change to a key that can be copied.
+- **No TPM, no tools, or the TPM refusing the key:** the agent does not start (exit code `78`) and gives the reason in the journal. It never goes back to the file key by itself.
+- **TPM cleared or board replaced:** the key is lost. Create another one with `--new-agent-key` and approve it on the server.
+- **Virtual machine cloned together with its virtual TPM:** the copy has the same key. Run `--new-agent-key` on it.
+- **Firmware update:** the key does not depend on the boot measurements (PCR), so it remains valid.
+
+Limits:
+
+- `root` on the host can still ask the TPM for signatures while on it. What the TPM prevents is taking the key away.
+- The place of the key is stated by the agent. The server has no independent proof that it is in a TPM.
+- The agent container image does not include the TPM tools: there, use the file key.
+- Each signature takes about 1 second, one per capture.
 
 ---
 

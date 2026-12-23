@@ -477,6 +477,34 @@ def executar_chaves_dos_agentes(args, config):
         return 2
 
 
+def conferir_chave_do_agente(args, config, db):
+    """
+    [C-190] Signing key of the agent, before the first capture. With
+    --new-agent-key, creates another one. An agent told to keep the key in the
+    TPM does not start without it: the alternative would be captures with no
+    signature, or signed by a file key nobody chose. Returns None to go on, or
+    the exit code.
+    """
+    from src.core import identidade_agente
+    from src.core.requisitos import SAIDA_HOST_SEM_SUPORTE
+    try:
+        if args.new_agent_key:
+            nova = identidade_agente.nova_chave(db, config)
+            print("New signing key: %s (%s)" % (nova.impressao, nova.guarda))
+            print("Change signed by the previous key." if nova.troca else
+                  "Not signed by the previous key: approve it on the server with "
+                  "--approve-agent-key %s" % getattr(db, "agent_id", ""))
+            return 0
+        if identidade_agente.em_uso_fora_do_padrao(db, config):
+            identidade_agente.abrir(db, config).assinar(b"sys-inspector")
+        return None
+    except Exception as exc:
+        texto = "Agent signing key: %s" % exc
+        print(texto)
+        logging.critical("[KEYS] %s", texto)
+        return SAIDA_HOST_SEM_SUPORTE
+
+
 def executar_arquivo_frio(args, config):
     """--archive-cold, --archive-check and --archive-restore. Returns the exit code."""
     import time
@@ -654,6 +682,10 @@ def main():
                              "com outra chave ja cadastrada, so com --force")
     parser.add_argument("--approve-agent-key", metavar="UUID",
                         help="aprova a troca de chave pendente do agente (servidor)")
+    parser.add_argument("--new-agent-key", action="store_true",
+                        help="Agent: create another signing key, in the place given by "
+                             "security.agent_key_store. Use it after a TPM clear or a copied "
+                             "virtual machine")
     parser.add_argument("--list-agent-keys", action="store_true",
                         help="list the registered agent signing keys (server)")
     parser.add_argument("--regen-tls-cert", action="store_true",
@@ -764,7 +796,7 @@ def main():
                       or args.vuln_baixar is not None or args.vuln_importar
                       or args.vuln_situacao or args.controles_baixar
                       or args.controles_importar or args.controles_situacao
-                      or args.report or args.report_list or args.report_index)
+                      or args.new_agent_key or args.report or args.report_list or args.report_index)
     if (not utilitario
             and (args.mode or (config.get('general') or {}).get('mode')) == 'daemon'):
         from src.core.requisitos import (SAIDA_HOST_SEM_SUPORTE, conferir_host,
@@ -869,6 +901,11 @@ def main():
 
     if args.report or args.report_list or args.report_index:
         sys.exit(executar_relatorio(args, config, db))
+
+    if args.new_agent_key or (not utilitario and config['general'].get('mode') == 'daemon'):
+        saida = conferir_chave_do_agente(args, config, db)
+        if saida is not None:
+            sys.exit(saida)
 
     # --------------------------------------------------------------------------
     # UTILITY: DECRYPTION CLI

@@ -83,16 +83,10 @@ class Outbox(object):
     space out the attempts instead of repeating them at the same cadence.
     """
 
-    def _chave_publica_do_agente(self):
-        """PEM of the agent public signing key, or "" if unreadable."""
-        try:
-            from src.core.custody import caminhos_da_identidade
-            _priv, publica, _legado = caminhos_da_identidade(self.db, self.config)
-            with open(publica, "r") as arq:
-                return arq.read(16 * 1024)
-        except Exception as exc:
-            LOG.debug("[OUTBOX] Agent public key unavailable: %s", exc)
-            return ""
+    def _chave_do_agente(self):
+        """(PEM of the public signing key or "", signed change of key or None)."""
+        from src.core.identidade_agente import para_a_entrega
+        return para_a_entrega(self.db, self.config)
 
     def __init__(self, db, config):
         self.db = db
@@ -665,6 +659,7 @@ class Outbox(object):
                 # Server replaced by an older one between two cycles: it waits.
                 break
             try:
+                publica, troca = self._chave_do_agente()
                 corpo = {
                     "agent_uuid": getattr(self.db, "agent_id", ""),
                     # Host identity IN CLEAR: hostname, address and system
@@ -683,8 +678,11 @@ class Outbox(object):
                     # Agent PUBLIC signing key, for the server to
                     # check the signature of the custody record. The server
                     # only records it when it does not have a key for this agent yet.
-                    "agent_public_key": self._chave_publica_do_agente(),
+                    "agent_public_key": publica,
                 }
+                if troca:
+                    # Repeated on every delivery: the server may have missed the first.
+                    corpo["agent_key_change"] = troca
                 if item.get("loss"):
                     # [F-484] Only the signed custody record: the content no
                     # longer exists here, and the server says so on the screen.

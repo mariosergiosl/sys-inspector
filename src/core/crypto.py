@@ -21,7 +21,7 @@ import zlib
 import base64
 import hashlib
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
@@ -43,6 +43,34 @@ IDENTITY_MIGRATED = "migrated"    # came from an old path, same key
 IDENTITY_CREATED = "created"      # NEW pair, and the chain changes key here
 
 
+# Signature algorithms of the custody record. The record says which one was
+# used, and the check requires it to be the one of the enrolled key.
+ALG_RSA = "rsa-pss-sha256"
+ALG_ECDSA = "ecdsa-p256-sha256"
+
+
+def carregar_publica(pem):
+    """Public key object of a PEM (text or bytes)."""
+    return serialization.load_pem_public_key(
+        pem.encode("ascii") if isinstance(pem, str) else pem, backend=default_backend())
+
+
+def impressao_da_publica(publica):
+    """'sha256:<hex>' of the SubjectPublicKeyInfo of a public key object."""
+    der = publica.public_bytes(encoding=serialization.Encoding.DER,
+                               format=serialization.PublicFormat.SubjectPublicKeyInfo)
+    return "sha256:" + hashlib.sha256(der).hexdigest()
+
+
+def algoritmo_da_chave(publica):
+    """Signature algorithm of a public key object, or None when it is not accepted."""
+    if isinstance(publica, rsa.RSAPublicKey):
+        return ALG_RSA
+    if isinstance(publica, ec.EllipticCurvePublicKey) and publica.curve.name == "secp256r1":
+        return ALG_ECDSA
+    return None
+
+
 def agent_key_fingerprint(public_path):
     """
     Fingerprint of the agent public key: sha256 of the SubjectPublicKeyInfo.
@@ -57,12 +85,7 @@ def agent_key_fingerprint(public_path):
     """
     try:
         with open(public_path, "rb") as handle:
-            pub = serialization.load_pem_public_key(handle.read(),
-                                                    backend=default_backend())
-        der = pub.public_bytes(
-            encoding=serialization.Encoding.DER,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo)
-        return "sha256:" + hashlib.sha256(der).hexdigest()
+            return impressao_da_publica(carregar_publica(handle.read()))
     except Exception:
         return None
 
@@ -177,8 +200,14 @@ def verify_bytes(data, signature, public_key):
     """
     Checks the signature. Returns True if valid, False otherwise, without
     raising: an invalid signature is a result, not an error.
+
+    RSA-PSS/SHA-256 for an RSA key and ECDSA/SHA-256 for a P-256 one (key in
+    the TPM of the agent). Any other key does not verify.
     """
     try:
+        if algoritmo_da_chave(public_key) == ALG_ECDSA:
+            public_key.verify(signature, data, ec.ECDSA(hashes.SHA256()))
+            return True
         public_key.verify(
             signature, data,
             padding.PSS(mgf=padding.MGF1(hashes.SHA256()),

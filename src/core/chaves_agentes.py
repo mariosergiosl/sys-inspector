@@ -3,8 +3,9 @@
 # ==============================================================================
 # FILE: src/core/chaves_agentes.py
 # DESCRIPTION: Public signing key of each agent, kept on the server
-#              to check the rsa-pss-sha256 signature of the custody
-#              record of each capture.
+#              to check the signature of the custody record of each capture:
+#              rsa-pss-sha256 (key in a file) or ecdsa-p256-sha256 (key in the
+#              TPM 2.0 of the host).
 #
 #              Enrollment: explicit (main.py --register-agent-key), by
 #              init-agent, before the first capture ("provisionamento"), or, on
@@ -13,11 +14,17 @@
 #              A key different from the enrolled one NEVER replaces the previous one: it stays
 #              pending, the capture comes out as "key_mismatch", and only the
 #              administrator approves the change (--approve-agent-key).
+#              Exception: a change signed by the enrolled key is accepted, as long
+#              as that key was kept in a file. From a key in the TPM it stays
+#              pending even when signed: whoever is root on the host can ask
+#              the TPM to sign a change to a key that can be copied.
+#              The replaced key is kept, so the captures made before the change
+#              continue to be checked. It never becomes the enrolled one again.
 #
 # AUTHOR: Mario Luz (Sys-Inspector Project)
 # ==============================================================================
 
-import hashlib
+import json
 import time
 from contextlib import closing
 
@@ -27,6 +34,9 @@ ORIGEM_TOFU = "tofu"
 ORIGEM_CADASTRO = "cadastro"
 ORIGEM_PROVISIONAMENTO = "provisionamento"
 ORIGEM_APROVADA = "troca aprovada"
+ORIGEM_ASSINADA = "troca assinada pela chave anterior"
+# [C-190] Text of where the private key is kept. "" is an agent that does not say.
+TEXTO_DA_GUARDA = {"file": "arquivo no host", "tpm": "TPM 2.0 do host", "": "nao informado"}
 TETO_PEM = 16 * 1024
 TAMANHO_MINIMO = 2048
 
@@ -39,27 +49,26 @@ def impressao_do_pem(pem):
     """
     'sha256:<hex>' of the SubjectPublicKeyInfo, the same computation as
     crypto.agent_key_fingerprint, to compare with what the agent writes in the
-    record. Raises ErroDeChave if the PEM is not an RSA public key.
+    record. Raises ErroDeChave if the PEM is not an RSA or P-256 public key.
     """
-    from cryptography.hazmat.backends import default_backend
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
+    from src.core.crypto import (ALG_RSA, algoritmo_da_chave, carregar_publica,
+                                 impressao_da_publica)
     if isinstance(pem, str):
         pem = pem.encode("ascii", "replace")
     if not pem or len(pem) > TETO_PEM:
         raise ErroDeChave("chave publica ausente ou grande demais")
     try:
-        chave = serialization.load_pem_public_key(pem, backend=default_backend())
+        chave = carregar_publica(pem)
     except Exception as exc:
         raise ErroDeChave("chave publica ilegivel: %s" % exc)
-    if not isinstance(chave, rsa.RSAPublicKey):
-        raise ErroDeChave("a assinatura do agente usa RSA; a chave enviada e de outro tipo")
+    algoritmo = algoritmo_da_chave(chave)
+    if not algoritmo:
+        raise ErroDeChave("a assinatura do agente usa RSA ou P-256; a chave enviada e de outro "
+                          "tipo")
     # [AUD-203] RSA below 2048 bits does not support the signature.
-    if chave.key_size < TAMANHO_MINIMO:
+    if algoritmo == ALG_RSA and chave.key_size < TAMANHO_MINIMO:
         raise ErroDeChave("chave RSA de %d bits; o minimo e %d" % (chave.key_size, TAMANHO_MINIMO))
-    der = chave.public_bytes(encoding=serialization.Encoding.DER,
-                             format=serialization.PublicFormat.SubjectPublicKeyInfo)
-    return "sha256:" + hashlib.sha256(der).hexdigest()
+    return impressao_da_publica(chave)
 
 
 def pedido_de_cadastro(agent_uuid, impressao):
@@ -86,22 +95,55 @@ class ChavesDosAgentes(object):
                     pendente_desde REAL
                 )
             """))
+            # [C-190] Where the agent says the key is kept ("file", "tpm" or "").
+            sqldb.adicionar_coluna(conn, "agent_signing_keys", "guarda",
+                                   "TEXT NOT NULL DEFAULT ''")
+            sqldb.adicionar_coluna(conn, "agent_signing_keys", "pendente_assinada",
+                                   "INTEGER NOT NULL DEFAULT 0")
+            conn.execute(sqldb.ddl("""
+                CREATE TABLE IF NOT EXISTS agent_signing_keys_replaced (
+                    id {ID_AUTO},
+                    agent_uuid TEXT NOT NULL,
+                    impressao TEXT NOT NULL,
+                    public_key_pem TEXT NOT NULL,
+                    origem TEXT NOT NULL,
+                    guarda TEXT NOT NULL DEFAULT '',
+                    registrada_em REAL NOT NULL,
+                    substituida_em REAL NOT NULL,
+                    substituida_por TEXT NOT NULL,
+                    motivo TEXT NOT NULL,
+                    troca TEXT NOT NULL DEFAULT ''
+                )
+            """))
             conn.commit()
 
     def _conn(self):
         return sqldb.conectar(self.destino)
 
     def chave(self, agent_uuid):
-        """{pem, impressao, origem, registrada_em, pendente_impressao} ou None."""
+        """
+        {pem, impressao, origem, guarda, registrada_em, pendente_impressao,
+        anteriores} or None. "anteriores": the replaced keys, by fingerprint.
+        """
         with closing(self._conn()) as conn:
             r = conn.execute("SELECT public_key_pem, impressao, origem, registrada_em, "
-                             "registrada_por, pendente_impressao, pendente_desde "
-                             "FROM agent_signing_keys WHERE agent_uuid = ?",
+                             "registrada_por, pendente_impressao, pendente_desde, guarda, "
+                             "pendente_assinada FROM agent_signing_keys WHERE agent_uuid = ?",
                              (str(agent_uuid),)).fetchone()
+            antigas = conn.execute(
+                "SELECT impressao, public_key_pem, origem, guarda, registrada_em, "
+                "substituida_em, substituida_por, motivo FROM agent_signing_keys_replaced "
+                "WHERE agent_uuid = ? ORDER BY id", (str(agent_uuid),)).fetchall() if r else []
         if not r:
             return None
+        anteriores = {}
+        for a in antigas:
+            anteriores[a[0]] = {"impressao": a[0], "pem": a[1], "origem": a[2], "guarda": a[3],
+                                "registrada_em": a[4], "substituida_em": a[5],
+                                "substituida_por": a[6], "motivo": a[7]}
         return {"pem": r[0], "impressao": r[1], "origem": r[2], "registrada_em": r[3],
-                "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6]}
+                "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6],
+                "guarda": r[7], "pendente_assinada": bool(r[8]), "anteriores": anteriores}
 
     def listar(self):
         """All keys, in agent order."""
@@ -119,24 +161,30 @@ class ChavesDosAgentes(object):
         """
         impressao = impressao_do_pem(pem)
         atual = self.chave(agent_uuid)
+        if atual and impressao in atual["anteriores"]:
+            raise ErroDeChave("a chave %s ja foi substituida neste agente e nao volta a valer"
+                              % impressao)
         if atual and atual["impressao"] != impressao and not substituir:
             raise ErroDeChave("o agente ja tem outra chave cadastrada (%s); use a troca "
                               "aprovada para substituir" % atual["impressao"])
         self._gravar(agent_uuid, pem, impressao, ORIGEM_CADASTRO if not atual
-                     else ORIGEM_APROVADA, por, existe=bool(atual))
+                     else ORIGEM_APROVADA, por, atual)
         return impressao
 
-    def primeiro_uso(self, agent_uuid, pem, registro):
+    def primeiro_uso(self, agent_uuid, pem, registro, troca=None):
         """
         Key sent by the agent with the capture. With no enrolled key,
         records it (tofu). With the same key, nothing changes. With a different key, the
-        enrolled one stays and the new one goes to pending. Returns "registrada",
-        "igual", "pendente" or "recusada".
+        enrolled one stays and the new one goes to pending, unless the change is
+        signed by the enrolled one and that one was not in a TPM. Returns "registrada",
+        "igual", "trocada", "pendente" or "recusada".
 
         PARAMETER registro: the custody record of the capture. [AUD-202] The
             key is only accepted (enrolled or set as pending) when the
             fingerprint in the record is its own and the record signature checks
             with it (proof of possession of the private key).
+        PARAMETER troca: statement of the change sent with the capture
+            (identidade_agente.assinar_troca).
         """
         if not pem:
             return "recusada"
@@ -153,7 +201,9 @@ class ChavesDosAgentes(object):
         posse = conferir_assinatura(registro, {"pem": texto, "impressao": impressao})
         if posse.get("signature_status") != SIG_VERIFICADA:
             return "recusada"
-        return self._receber(agent_uuid, pem, impressao, ORIGEM_TOFU)
+        guarda = registro.get("agent_key_store")
+        return self._receber(agent_uuid, pem, impressao, ORIGEM_TOFU,
+                             guarda if guarda in ("file", "tpm") else "", troca)
 
     def do_provisionamento(self, agent_uuid, pem, assinatura):
         """
@@ -162,13 +212,10 @@ class ChavesDosAgentes(object):
         possession of the private one. Same return values.
         """
         import base64
-        from src.core.crypto import verify_bytes
-        from cryptography.hazmat.backends import default_backend
-        from cryptography.hazmat.primitives import serialization
+        from src.core.crypto import carregar_publica, verify_bytes
         try:
             impressao = impressao_do_pem(pem)
-            publica = serialization.load_pem_public_key(pem.encode("ascii"),
-                                                        backend=default_backend())
+            publica = carregar_publica(pem)
             provada = verify_bytes(pedido_de_cadastro(agent_uuid, impressao),
                                    base64.b64decode(assinatura or ""), publica)
         except (ErroDeChave, ValueError, TypeError, AttributeError):
@@ -177,25 +224,41 @@ class ChavesDosAgentes(object):
             return "recusada"
         return self._receber(agent_uuid, pem, impressao, ORIGEM_PROVISIONAMENTO)
 
-    def _receber(self, agent_uuid, pem, impressao, origem):
-        """Enrolls, keeps or sets as pending a key whose possession is proven."""
+    def _receber(self, agent_uuid, pem, impressao, origem, guarda="", troca=None):
+        """Enrolls, keeps, replaces or sets as pending a key whose possession is proven."""
+        from src.core.identidade_agente import troca_confere
         atual = self.chave(agent_uuid)
         if not atual:
             try:
-                self._gravar(agent_uuid, pem, impressao, origem, "", existe=False)
+                self._gravar(agent_uuid, pem, impressao, origem, "", None, guarda)
                 return "registrada"
             except sqldb.ErroDeIntegridade:
                 atual = self.chave(agent_uuid)
                 if not atual:
                     return "recusada"
         if atual["impressao"] == impressao:
+            # "tpm" is never taken back for the same key: it is what makes a change
+            # depend on the administrator, and the root of the host could undo it.
+            if guarda and guarda != atual["guarda"] and atual["guarda"] != "tpm":
+                with closing(self._conn()) as conn:
+                    conn.execute("UPDATE agent_signing_keys SET guarda = ? WHERE agent_uuid = ? "
+                                 "AND impressao = ?", (guarda, str(agent_uuid), impressao))
+                    conn.commit()
             return "igual"
-        if atual["pendente_impressao"] != impressao:
+        if impressao in atual["anteriores"]:
+            return "recusada"
+        assinada = troca_confere(troca, agent_uuid, atual["impressao"], impressao)
+        if assinada and atual["guarda"] != "tpm":
+            self._gravar(agent_uuid, pem, impressao, ORIGEM_ASSINADA, "", atual, guarda, troca)
+            return "trocada"
+        if (atual["pendente_impressao"] != impressao
+                or (assinada and not atual["pendente_assinada"])):
             with closing(self._conn()) as conn:
                 conn.execute("UPDATE agent_signing_keys SET pendente_pem = ?, "
-                             "pendente_impressao = ?, pendente_desde = ? WHERE agent_uuid = ?",
+                             "pendente_impressao = ?, pendente_desde = ?, pendente_assinada = ? "
+                             "WHERE agent_uuid = ?",
                              (pem if isinstance(pem, str) else pem.decode("ascii"),
-                              impressao, time.time(), str(agent_uuid)))
+                              impressao, time.time(), int(assinada), str(agent_uuid)))
                 conn.commit()
         return "pendente"
 
@@ -208,20 +271,30 @@ class ChavesDosAgentes(object):
             raise ErroDeChave("o agente nao tem troca de chave pendente")
         return self.cadastrar(agent_uuid, r[0], por, substituir=True)
 
-    def _gravar(self, agent_uuid, pem, impressao, origem, por, existe):
+    def _gravar(self, agent_uuid, pem, impressao, origem, por, atual, guarda="", troca=None):
         texto = pem if isinstance(pem, str) else pem.decode("ascii")
         with closing(self._conn()) as conn:
-            if existe:
+            if atual:
+                if atual["impressao"] != impressao:
+                    conn.execute(
+                        "INSERT INTO agent_signing_keys_replaced (agent_uuid, impressao, "
+                        "public_key_pem, origem, guarda, registrada_em, substituida_em, "
+                        "substituida_por, motivo, troca) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (str(agent_uuid), atual["impressao"], atual["pem"], atual["origem"],
+                         atual["guarda"], atual["registrada_em"], time.time(), impressao, origem,
+                         json.dumps(troca, sort_keys=True) if troca else ""))
+                else:
+                    guarda = guarda or atual["guarda"]
                 conn.execute("UPDATE agent_signing_keys SET public_key_pem = ?, impressao = ?, "
                              "origem = ?, registrada_em = ?, registrada_por = ?, "
-                             "pendente_pem = '', pendente_impressao = '', pendente_desde = NULL "
-                             "WHERE agent_uuid = ?",
-                             (texto, impressao, origem, time.time(), str(por)[:64],
+                             "pendente_pem = '', pendente_impressao = '', pendente_desde = NULL, "
+                             "pendente_assinada = 0, guarda = ? WHERE agent_uuid = ?",
+                             (texto, impressao, origem, time.time(), str(por)[:64], guarda,
                               str(agent_uuid)))
             else:
                 conn.execute("INSERT INTO agent_signing_keys (agent_uuid, public_key_pem, "
-                             "impressao, origem, registrada_em, registrada_por) "
-                             "VALUES (?, ?, ?, ?, ?, ?)",
+                             "impressao, origem, registrada_em, registrada_por, guarda) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
                              (str(agent_uuid), texto, impressao, origem, time.time(),
-                              str(por)[:64]))
+                              str(por)[:64], guarda))
             conn.commit()

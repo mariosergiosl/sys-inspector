@@ -91,7 +91,7 @@ def _caixa(db, servidor, monkeypatch):
     o._post = servidor.post
     monkeypatch.setattr(o, "_host_identity", lambda: {})
     monkeypatch.setattr(o, "_should_wait", lambda: False)
-    monkeypatch.setattr(o, "_chave_publica_do_agente", lambda: "")
+    monkeypatch.setattr(o, "_chave_do_agente", lambda: ("", None))
     return o
 
 

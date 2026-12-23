@@ -294,7 +294,7 @@ If the defense blocks or deletes a file, the scenario verification panel shows t
 1. **Do not reboot the host before reviewing the memory acquisition notice:** reboots erase fileless `execveat` processes, `W+X` memory regions, in-RAM keys and active sockets.
 2. **Do not run `chaos_maker.sh` on business hosts:** the scenario generator creates test files, processes and network traffic and must run only on disposable lab VMs (such as `examples/lab-vagrant/`).
 3. **Do not modify custody files or delete captures directly in the database:** scheduled removal must run through retention (`retention.py`), which preserves the hash chain via `TOMBSTONE` records, or cold archiving (`--archive-cold`).
-4. **Do not approve an agent signing key change (`--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation.
+4. **Do not approve an agent signing key change (`--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation. A change shown as signed by the previous key was already verified by the server; check that it was requested.
 
 ![Controls and Response and Custody Integrity v2.0.3](../Capturas/v2.0.3/en/11_relatorio_controles.png)
 

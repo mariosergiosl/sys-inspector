@@ -579,6 +579,21 @@ def custodia_anterior(db, agent_uuid, snap_id, payload, perda=None):
     return db.get_previous_custody(agent_uuid, snap_id)
 
 
+def captura_ja_encadeada(db, agent_uuid, registro, chave):
+    """
+    [C-190] Whether a stored capture of the agent points to this record. Only then is
+    a record signed by a replaced key accepted at arrival (a loss declared after
+    the change of key). The series is read only when the key is a replaced one.
+    """
+    if (registro or {}).get("agent_key_fingerprint") not in ((chave or {}).get("anteriores")
+                                                             or {}):
+        return False
+    digest = registro.get("digest")
+    return bool(digest) and any(
+        (linha.get("custody") or {}).get("previous_digest") == digest
+        for linha in db.get_custody_rows(agent_uuid) or [])
+
+
 def cenario_liberado(db, agent_uuid):
     """
     [REV-005] Whether the panel offers the test scenario for this agent. Only an
@@ -633,13 +648,32 @@ def _selo_carimbo(estado):
                                                  _esc(t(estado)))
 
 
+def _onde_fica(guarda):
+    """[C-190] Where the agent says its signing key is kept."""
+    from src.core.chaves_agentes import TEXTO_DA_GUARDA
+    return t(TEXTO_DA_GUARDA.get(guarda or "", guarda))
+
+
 def _resumo_valor_probatorio(chave, vivas, tsa):
     """Registered key, count of signatures and state of the external timestamp."""
     if chave:
         texto = (t("Chave de assinatura cadastrada: %s (%s, %s)")
                  % (_esc(chave["impressao"]), _esc(t(chave["origem"])),
                     _fmt_ts(chave["registrada_em"])))
+        texto += "<br>" + t("Onde a chave fica, informado pelo agente: %s") % _esc(
+            _onde_fica(chave.get("guarda")))
+        for antiga in (chave.get("anteriores") or {}).values():
+            texto += "<br>" + (
+                t("Chave anterior: %s (%s), de %s a %s; motivo da saida: %s")
+                % (_esc(antiga["impressao"]), _esc(_onde_fica(antiga["guarda"])),
+                   _fmt_ts(antiga["registrada_em"]), _fmt_ts(antiga["substituida_em"]),
+                   _esc(t(antiga["motivo"]))))
         if chave.get("pendente_impressao"):
+            if chave.get("pendente_assinada"):
+                texto += "<br><span style='color:#ffd166'>%s</span>" % t(
+                    "A troca pendente esta assinada pela chave atual, que fica no TPM. Mesmo "
+                    "assim depende de aprovacao, porque o root do host pode pedir assinaturas ao "
+                    "TPM.")
             texto += ("<br><span style='color:#ff4d4d'>%s</span>"
                       % (t("Troca de chave pendente de aprovacao: %s (main.py "
                            "--approve-agent-key)") % _esc(chave["pendente_impressao"])))
@@ -7972,9 +8006,18 @@ class ServerController:
                 assinatura = None
                 try:
                     if payload.get("agent_public_key"):
-                        self.chaves.primeiro_uso(agent_uuid, payload["agent_public_key"],
-                                                 registro)
-                    assinatura = conferir_assinatura(registro, self.chaves.chave(agent_uuid))
+                        estado = self.chaves.primeiro_uso(
+                            agent_uuid, payload["agent_public_key"], registro,
+                            payload.get("agent_key_change"))
+                        if estado == "trocada":
+                            self.logger.warning(
+                                "[CUSTODY] Signing key of %s replaced by %s, change signed by "
+                                "the previous key", agent_uuid,
+                                registro.get("agent_key_fingerprint"))
+                    chave = self.chaves.chave(agent_uuid)
+                    assinatura = conferir_assinatura(
+                        registro, chave,
+                        encadeada=captura_ja_encadeada(self.db, agent_uuid, registro, chave))
                 except Exception as e:
                     self.logger.error("[CUSTODY] Signature check failed for %s: %s",
                                       snap_id, e)

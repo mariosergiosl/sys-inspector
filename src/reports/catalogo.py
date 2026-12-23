@@ -1307,12 +1307,12 @@ def certidao_de_custodia(fontes, filtros, agora=None):
     from src.core.custody import (conferir_serie, conferencia_viva, SIG_VERIFICADA,
                                   SIG_INVALIDA, SIG_CHAVE_DIVERGENTE, registros_na_ordem)
     agentes, _ = _agentes(fontes, filtros)
-    linhas, problemas = [], []
+    linhas, problemas, das_chaves = [], [], []
     # Public signing key of each agent, to check the signature of
     # each record (since 2026-12-08). Without the table, the column says there was
     # no check.
     try:
-        from src.core.chaves_agentes import ChavesDosAgentes
+        from src.core.chaves_agentes import ChavesDosAgentes, TEXTO_DA_GUARDA
         chaves = ChavesDosAgentes(db.db_path)
     except Exception:
         chaves = None
@@ -1330,6 +1330,11 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                        "assinado chegou e o elo confere.", str(_nome(a)), perdas, dado=(0,))
         ok, erros = conferir_serie(cust) if cust else (None, [])
         chave = chaves.chave(a.get("uuid")) if chaves else None
+        for k in ([] if not chave else list(chave["anteriores"].values()) + [chave]):
+            das_chaves.append([
+                _nome(a), k["impressao"], TEXTO_DA_GUARDA.get(k["guarda"], k["guarda"]),
+                k["origem"], data_legivel(k["registrada_em"]),
+                data_legivel(k["substituida_em"]) if k.get("substituida_em") else "em uso"])
         vivas = [(r.get("id"), conferencia_viva(r["custody"], chave, r.get("check")))
                  for r in todos if r.get("custody")]
         for ident, v in vivas:
@@ -1370,6 +1375,9 @@ def certidao_de_custodia(fontes, filtros, agora=None):
                                  "Resumo da ultima"], linhas, pilulas=("Cadeia",),
               traduzidas=("Assinaturas conferidas", "Carimbos RFC 3161 validos"),
               numericas=("Capturas", "Com registro de custodia", "Arquivadas ou apagadas"))
+    rel.secao("Chaves de assinatura dos agentes", [
+        "Host", "Chave", "Onde fica, informado pelo agente", "Como entrou", "Desde", "Ate"],
+        das_chaves, traduzidas=("Onde fica, informado pelo agente", "Como entrou", "Ate"))
     rel.secao("Problemas encontrados na conferencia", ["Host", "Problema"], problemas)
     rel.avisar("A conferencia usa os registros de custodia guardados (elos, resumos e "
                "continuidade da chave do agente), sem decifrar as capturas.")
@@ -1505,8 +1513,9 @@ def case_uco(fontes, filtros, agora=None):
                     "uco-observable:signatureExists": bool(c.get("signature")),
                     "uco-observable:signatureVerified": viva["assinatura"] == SIG_VERIFICADA,
                     "uco-observable:signatureDescription": (
-                        "rsa-pss-sha256 do agente, chave %s: %s"
-                        % (c.get("agent_key_fingerprint") or "sem impressao",
+                        "%s do agente, chave %s: %s"
+                        % (c.get("signature_algorithm") or "rsa-pss-sha256",
+                           c.get("agent_key_fingerprint") or "sem impressao",
                            TEXTO_DA_ASSINATURA.get(viva["assinatura"], viva["assinatura"])))})
                 carimbo = c.get("timestamp_authority") or {}
                 if carimbo.get("status") == "carimbado":

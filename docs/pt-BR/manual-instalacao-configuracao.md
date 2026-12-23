@@ -412,17 +412,18 @@ Para migrar do token compartilhado para certificados individuais por agente (`90
 
 ## 5. Gestão de chaves de assinatura de agentes e carimbo RFC 3161
 
-### 5.1 Verificação de assinatura `rsa-pss-sha256` (`src/core/chaves_agentes.py`)
+### 5.1 Verificação da assinatura dos agentes (`src/core/chaves_agentes.py`)
 
-O servidor mantém as chaves públicas de assinatura dos agentes na tabela `agent_signing_keys` (rejeitando chaves RSA menores que `2048` bits ou arquivos PEM maiores que `16 KiB`). O `init-agent` cria a chave do agente e cadastra a pública no servidor antes da primeira captura (`provisionamento`), com prova de posse, e mostra o UUID e a impressão digital para conferência com `--list-agent-keys`. Se o servidor não responder nesse momento, ou for anterior à `2.1.0`, a chave segue com a primeira captura: sem cadastro prévio, o servidor aceita a chave por confiança no primeiro uso (`tofu`) exigindo prova de posse (assinatura válida com a chave enviada e impressão digital correspondente no registro). Se um agente apresentar chave divergente, ela **nunca substitui a anterior**: a captura é marcada como `key_mismatch` até revisão administrativa.
+O servidor mantém as chaves públicas de assinatura dos agentes na tabela `agent_signing_keys` (rejeitando chaves RSA menores que `2048` bits ou arquivos PEM maiores que `16 KiB`). O `init-agent` cria a chave do agente e cadastra a pública no servidor antes da primeira captura (`provisionamento`), com prova de posse, e mostra o UUID e a impressão digital para conferência com `--list-agent-keys`. Se o servidor não responder nesse momento, ou for anterior à `2.1.0`, a chave segue com a primeira captura: sem cadastro prévio, o servidor aceita a chave por confiança no primeiro uso (`tofu`) exigindo prova de posse (assinatura válida com a chave enviada e impressão digital correspondente no registro). Se um agente apresentar chave divergente, ela não substitui a anterior: a captura é marcada como `key_mismatch` até revisão administrativa. A única exceção é a troca assinada pela própria chave cadastrada, descrita na seção 5.3.
 
 A tabela abaixo lista os comandos de linha de comando para administrar chaves de assinatura de agentes no servidor.
 
 | Comando CLI | Finalidade |
 | --- | --- |
-| `sudo sys-inspector --mode server --register-agent-key <UUID> <caminho.pem>` | Cadastra previamente a chave pública RSA do agente (evita TOFU). |
-| `sudo sys-inspector --mode server --list-agent-keys` | Lista agentes cadastrados, impressões digitais `sha256:...`, origem (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`) e trocas pendentes. |
+| `sudo sys-inspector --mode server --register-agent-key <UUID> <caminho.pem>` | Cadastra previamente a chave pública do agente (RSA ou P-256) (evita TOFU). |
+| `sudo sys-inspector --mode server --list-agent-keys` | Lista agentes cadastrados, impressões digitais `sha256:...`, origem (`cadastro`, `provisionamento`, `tofu`, `troca aprovada`, `troca assinada pela chave anterior`) e trocas pendentes. |
 | `sudo sys-inspector --mode server --approve-agent-key <UUID>` | Aprova formalmente uma chave pendente após confirmar troca legítima no host. |
+| `sudo sys-inspector --new-agent-key --config /etc/sys-inspector/config-agent.yaml` | No agente: cria outra chave de assinatura (seção 5.3). |
 
 ### 5.2 Carimbo de tempo externo RFC 3161 (`src/core/carimbo_tempo.py`)
 
@@ -438,6 +439,32 @@ custody:
 ```
 
 O servidor solicita o carimbo de forma assíncrona em fila própria sobre TLS `1.2+` sem redirecionamento, valida estritamente o `nonce` e o `TSTInfo` da resposta, grava o token em modo `0600` e expõe o estado na tela `/custodia`, na aba **Coleta e Custódia**, na certidão de custódia e na exportação **CASE/UCO** (`DigitalSignatureInfoFacet`). A conferência offline independente do token e da assinatura da TSA é executada com `openssl ts -verify`.
+
+### 5.3 Chave de assinatura no TPM 2.0 do host (`src/core/chave_tpm.py`)
+
+Por padrão, a chave que assina as capturas é um arquivo legível só pelo `root`. Quem copia esse arquivo consegue assinar de outra máquina. Com `security.agent_key_store: "tpm"`, a chave (P-256, `ecdsa-p256-sha256`) é criada dentro do TPM 2.0 do host e não pode ser copiada: os arquivos `agent_tpm_key.*` da pasta de estado só funcionam no TPM que os criou.
+
+Para ligar:
+
+1. Atualize o servidor antes dos agentes. Um servidor anterior à `2.1.0` não confere essa assinatura.
+2. No host, instale as ferramentas do TPM: `tpm2.0-tools` no SUSE, `tpm2-tools` nas outras distribuições. O dispositivo `/dev/tpmrm0` precisa existir.
+3. Em `/etc/sys-inspector/config-agent.yaml`, na seção `security`, inclua `agent_key_store: "tpm"` e reinicie o agente.
+
+O que acontece com a chave:
+
+- **Troca de arquivo para TPM:** a chave antiga assina a autorização da nova. O servidor aceita a troca sozinho, mostra-a na tela de custódia e continua conferindo as capturas antigas com a chave antiga. Os arquivos da chave antiga ficam no host com o sufixo `.replaced-`, podem ser apagados e não voltam a valer.
+- **Troca a partir de uma chave que já está no TPM:** mesmo assinada, espera `--approve-agent-key` no servidor, porque quem é `root` no host pode pedir ao TPM que assine a troca para uma chave copiável.
+- **Sem TPM, sem as ferramentas ou com o TPM recusando a chave:** o agente não inicia (código `78`) e diz o motivo no diário. Ele nunca volta sozinho para a chave em arquivo.
+- **TPM limpo ou placa trocada:** a chave se perde. Crie outra com `--new-agent-key` e aprove-a no servidor.
+- **Máquina virtual clonada junto com o TPM virtual:** a cópia tem a mesma chave. Rode `--new-agent-key` nela.
+- **Atualização de firmware:** a chave não depende das medidas de inicialização (PCR), então continua valendo.
+
+Limites:
+
+- Quem é `root` no host ainda pode pedir assinaturas ao TPM enquanto estiver nele. O que o TPM impede é levar a chave embora.
+- O lugar da chave é informado pelo agente. O servidor não tem prova independente de que ela está num TPM.
+- A imagem de contêiner do agente não traz as ferramentas do TPM: nela, use a chave em arquivo.
+- Cada assinatura leva cerca de 1 segundo, uma por captura.
 
 ---
 

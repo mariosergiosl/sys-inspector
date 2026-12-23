@@ -20,6 +20,7 @@ Package: sys-inspector-agent
 Architecture: any
 Depends: ${misc:Depends}, sys-inspector (= ${source:Version}), libbpf1 (>= 1.0), binutils
 Recommends: python3-bpfcc
+Suggests: tpm2-tools
 Provides: sys-inspector-scenarios (= ${source:Version})
 Replaces: sys-inspector-scenarios (<< ${source:Version})
 Breaks: sys-inspector-scenarios (<< ${source:Version})

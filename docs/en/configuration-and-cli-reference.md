@@ -77,6 +77,7 @@ Defines the analyst RSA-4096 key pair used for hybrid capture encryption.
 | `security.public_key_path` | string | `"/etc/sys-inspector/public_key.pem"` | Common | Analyst public key required on every agent to encrypt captures before touching disk. |
 | `security.private_key_path` | string | `"/etc/sys-inspector/private_key.pem"` | Server | Analyst private key used only on the server to decrypt captures and render reports. **Never deploy to agents.** |
 | `security.crypto_backend` | string | `"fernet"` | Common | Symmetric encryption backend compatibility key (the hybrid envelope uses AES-256-GCM + RSA-4096-OAEP). |
+| `security.agent_key_store` | string | `"file"` | Agent | Where the key that signs the captures is kept: `file` (file of `root`) or `tpm` (TPM 2.0 of the host, needs `/dev/tpmrm0` and `tpm2-tools`; without them the agent does not start). See section 5.3 of the installation guide. |
 
 ### 2.3 Section `storage`
 
@@ -270,9 +271,10 @@ Administrative commands for external custody verification and TLS certificate re
 
 | Command | Purpose |
 | --- | --- |
-| `sys-inspector --mode server --register-agent-key UUID PEM [--force]` | Registers an agent RSA signing public key (>= 2048 bits, file <= 16 KB); `--force` replaces an existing key. |
+| `sys-inspector --mode server --register-agent-key UUID PEM [--force]` | Registers an agent signing public key (RSA >= 2048 bits or P-256, file <= 16 KB); `--force` replaces an existing key. |
 | `sys-inspector --mode server --approve-agent-key UUID` | Approves a pending agent key rotation after verifying a legitimate host reinstall. |
 | `sys-inspector --mode server --list-agent-keys` | Lists registered agent signing keys, their `sha256:` fingerprints and pending rotations. |
+| `sys-inspector --new-agent-key --config FILE` | On the agent: creates another signing key, in the place set by `security.agent_key_store`. The present key signs the change, if it still works; otherwise the server waits for `--approve-agent-key`. |
 | `sys-inspector --mode server --regen-tls-cert` | Regenerates the self-signed TLS pair including `server.tls_san` entries, preserving the previous pair with a date suffix. |
 
 ### 5.4 Vulnerability feeds and control catalogs (server)
