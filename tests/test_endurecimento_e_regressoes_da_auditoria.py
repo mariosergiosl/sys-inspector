@@ -350,6 +350,9 @@ def test_diff_recusa_captura_de_outro_agente(srv):
         def get_history(self, a, b, agent_filter=None):
             return [{"id": 1, "timestamp": 1.0}, {"id": 2, "timestamp": 2.0}]
 
+        def capture_times(self, agent_uuid, ids):
+            return dict((i, float(i)) for i in ids if i in (1, 2))
+
         def get_snapshot_details(self, i):
             decifradas.append(i)
             return {}

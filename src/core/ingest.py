@@ -439,7 +439,7 @@ def process_batch(queue, db, limit=None, on_stored=None):
 TETO_POR_RODADA = 500
 
 
-def drenar(queue, db, on_stored=None, teto=TETO_POR_RODADA):
+def drenar(queue, db, on_stored=None, teto=TETO_POR_RODADA, parar=None):
     """
     [F-073] Processes batches in a row while the queue has captures, up to `teto`.
 
@@ -449,7 +449,7 @@ def drenar(queue, db, on_stored=None, teto=TETO_POR_RODADA):
     waits only when this round emptied the queue (fewer than one full batch).
     """
     total = 0
-    while total < teto:
+    while total < teto and not (parar and parar()):
         n = process_batch(queue, db, on_stored=on_stored)
         total += n
         if n < queue.max_slots:

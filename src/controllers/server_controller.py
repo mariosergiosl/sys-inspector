@@ -1105,24 +1105,6 @@ def _nome_do_host(controller, agent_uuid):
     return agent_uuid[:8]
 
 
-def captura_no_instante(historico, instante):
-    """
-    [F-253] [F-495] The capture at or before the instant (the state the host was in
-    then); before the first capture, the first one. historico: most recent first.
-    """
-    melhor = None
-    for c in historico or []:
-        ts = real_tolerante(c.get("timestamp"))
-        # The screens show the instant to the second; 06:58:36.4 is "06:58:36" for whoever
-        # typed it, so the whole second counts (seen on 2026-12-22: the capture of
-        # 06:58:36 lost to the one of 06:58:08).
-        if int(ts) <= instante and (melhor is None or ts > real_tolerante(melhor.get("timestamp"))):
-            melhor = c
-    if melhor is None and historico:
-        melhor = min(historico, key=lambda c: real_tolerante(c.get("timestamp")))
-    return melhor
-
-
 def captura_antes_do_cenario(historico, escolhido):
     """[F-495] For a scenario capture, the last capture before it that is not a scenario one."""
     if not escolhido or escolhido.get("capture_type") != "chaos":
@@ -4074,9 +4056,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             # [F-253] "Ir para data e hora": the capture at or before the instant.
             quando = instante_do_formulario((args.get("quando") or [""])[0])
             if quando is not None and not captura_pedida:
-                proxima = captura_no_instante(
-                    controller.db.get_history(0, time.time(), agent_filter=agent_uuid), quando)
-                captura_pedida = str(proxima["id"]) if proxima else None
+                proxima = controller.db.capture_at(agent_uuid, quando)
+                captura_pedida = str(proxima) if proxima else None
             # Single source with the download route (C-149): the piece attached
             # to the case has to be the same piece the examiner read on the screen.
             # [F-236] On the screen, by default, only the detail of the processes with a
@@ -4900,12 +4881,12 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         if dia_sel:
             corpo += calendario.render_lista_do_dia(
                 dia_sel, itens, _selo_tipo_captura,
-                lambda u, i: "/agent/%s?capture=%s" % (u, i),
+                lambda u, i: "/agent/%s?capture=%s" % (urlparse.quote(str(u), safe=""), i),
                 hora=hora,
                 link_hora=lambda h: _url(dia=dia_sel.isoformat(), hora=h),
                 link_eventos=lambda u, i: "/timeline?%s" % urlparse.urlencode(
                     {"agent": u, "capture": i}),
-                link_diff=lambda u, a, b: "/diff/%s?a=%s&amp;b=%s" % (u, a, b))
+                link_diff=lambda u, a, b: "/diff/%s?a=%s&amp;b=%s" % (urlparse.quote(str(u), safe=""), a, b))
         # The host name goes after translating, so the catalogue sees the fixed text.
         titulo = (t("Calendario: %s") % nomes.get(agente, agente)
                   if agente else "Calendario: todos os hosts")
@@ -5448,9 +5429,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._responde_erro(400, "PID ou captura invalidos.")
             return
         # The capture has to be from this agent, as in the comparison.
-        ids = set(c["id"] for c in controller.db.get_history(
-            0, time.time(), agent_filter=agent_uuid))
-        if captura not in ids:
+        if captura not in controller.db.capture_times(agent_uuid, (captura,)):
             self._responde_erro(404, "Captura nao encontrada para este agente.")
             return
         data = controller.decrypt(controller.db.get_snapshot_details(captura))
@@ -5771,10 +5750,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if ref_agent not in agentes or (texto and not texto.isdigit()):
                 aviso = "referencia_invalida"
             else:
-                historico = controller.db.get_history(0, time.time(), agent_filter=ref_agent) or []
-                ids = set(c["id"] for c in historico)
-                captura = int(texto) if texto else (max(ids) if ids else None)
-                if captura not in ids:
+                captura = int(texto) if texto else controller.db.capture_at(ref_agent, time.time())
+                if captura is None or captura not in controller.db.capture_times(ref_agent, (captura,)):
                     aviso = "referencia_invalida"
                 else:
                     custodia, _c = controller.db.get_custody_of(captura)
@@ -5946,11 +5923,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         quando_a = instante_do_formulario((args.get("a_quando") or [""])[0])
         quando_b = instante_do_formulario((args.get("b_quando") or [""])[0])
         if quando_a is not None or quando_b is not None:
-            todas_q = controller.db.get_history(0, time.time(), agent_filter=agent_uuid)
             for chave, quando in (("a", quando_a), ("b", quando_b)):
-                achada = captura_no_instante(todas_q, quando) if quando is not None else None
+                achada = controller.db.capture_at(agent_uuid, quando) if quando is not None else None
                 if achada:
-                    args[chave] = [str(achada["id"])]
+                    args[chave] = [str(achada)]
 
         try:
             id_a = int(args.get("a", [""])[0])
@@ -5961,9 +5937,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
 
         # Moment of each capture: comparing "#467 with #469" says nothing about
         # the interval, and the interval is what gives meaning to the difference.
-        momentos = dict((c["id"], c["timestamp"]) for c in
-                        controller.db.get_history(0, time.time(),
-                                                  agent_filter=agent_uuid))
+        momentos = controller.db.capture_times(agent_uuid, (id_a, id_b))
         # Both captures have to be from the agent of the URL. Until 2026-11-20 the
         # comparison opened any pair of ids, including from another host, under the
         # name of the agent that was in the path.
@@ -8099,7 +8073,8 @@ class ServerController:
                 # wait below only happens when this round left the queue empty.
                 done = 0
                 try:
-                    done = drenar(self.queue, self.db, on_stored=_registrar_eventos)
+                    done = drenar(self.queue, self.db, on_stored=_registrar_eventos,
+                                  parar=self.shutdown_event.is_set)
                     if done:
                         self.logger.info("[INGEST] %d capture(s) stored from the queue", done)
                 except Exception as e:

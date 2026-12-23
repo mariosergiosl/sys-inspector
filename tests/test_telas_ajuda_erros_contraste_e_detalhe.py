@@ -313,6 +313,9 @@ class _DbDetalhe(object):
     def get_history(self, ini, fim, agent_filter=None):
         return [{"id": 5}] if agent_filter == UUID else []
 
+    def capture_times(self, agent_uuid, ids):
+        return dict((i, 1.0) for i in ids if i == 5 and agent_uuid == UUID)
+
     def get_snapshot_details(self, ident):
         return "cifrado"
 

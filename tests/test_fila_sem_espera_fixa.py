@@ -55,6 +55,14 @@ def test_fila_vazia_devolve_zero(tmp_path):
 def test_laco_do_servidor_so_espera_com_a_fila_vazia():
     fonte = io.open(os.path.join(RAIZ, "src/controllers/server_controller.py"), encoding="utf-8").read()
     laco = fonte.split("def _drain():")[1].split("t_queue = threading.Thread")[0]
-    assert "drenar(self.queue, self.db, on_stored=_registrar_eventos)" in laco
+    assert "drenar(self.queue, self.db, on_stored=_registrar_eventos," in laco
+    assert "parar=self.shutdown_event.is_set)" in laco
     assert "if done < TETO_POR_RODADA:\n                    self.shutdown_event.wait(3)" in laco
     assert TETO_POR_RODADA >= 500
+
+
+def test_encerramento_para_entre_dois_lotes(tmp_path):
+    """[AUD-266] The batch in hand ends; what is left stays in the queue for the next start."""
+    db, fila = _fila(tmp_path, 23)
+    assert drenar(fila, db, parar=lambda: _gravadas(db) >= 5) == 5
+    assert _gravadas(db) == 5 and drenar(fila, db) == 18

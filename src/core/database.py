@@ -1444,6 +1444,43 @@ class DatabaseManager:
             _numeros_tolerantes(linha, ("cpu_avg", "mem_used_mb"), ("alert_score", "is_alert"))
         return linhas
 
+    def capture_at(self, agent_uuid, instant):
+        """
+        [F-253] [F-495] Id of the capture of the agent at or before the instant (the state
+        the host was in then); before the first capture, the first one; None without captures.
+
+        The screens show the instant to the second, so the whole second counts: 06:58:36.4
+        is "06:58:36" for whoever typed it. [AUD-267] One row by the (agent, timestamp)
+        index, instead of reading the whole history of the host.
+        """
+        consultas = (("timestamp < ? ORDER BY timestamp DESC", (int(instant) + 1,)),
+                     ("1 = 1 ORDER BY timestamp ASC", ()))
+        try:
+            with closing(self._get_conn()) as conn:
+                for resto, valores in consultas:
+                    linha = conn.execute("SELECT id FROM snapshots WHERE agent_uuid = ? AND %s LIMIT 1" % resto,
+                                         (agent_uuid,) + valores).fetchone()
+                    if linha:
+                        return linha[0]
+        except Exception as e:
+            self.logger.error("Capture At Failed: %s", e)
+        return None
+
+    def capture_times(self, agent_uuid, ids):
+        """{id: timestamp} of the given captures that belong to the agent [AUD-267]."""
+        try:
+            with closing(self._get_conn()) as conn:
+                saida = {}
+                for ident in set(ids):
+                    linha = conn.execute("SELECT id, timestamp FROM snapshots WHERE id = ? AND agent_uuid = ?",
+                                         (int(ident), agent_uuid)).fetchone()
+                    if linha:
+                        saida[linha[0]] = linha[1]
+                return saida
+        except Exception as e:
+            self.logger.error("Capture Times Failed: %s", e)
+            return {}
+
     def get_calendar_rows(self, start_ts, end_ts, agent_filter=None):
         """
         [F-259] Captures of the window, with only what the calendar uses, in clear.

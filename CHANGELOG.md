@@ -93,6 +93,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Setuid scan skipped neighbor folders.** A folder that only shared the
   start of the name with a container folder, such as
   `/var/lib/docker-tmp`, was left out of the scan.
+- **Opening a capture by date read the whole history of the host.** The
+  date search, the comparison, the process detail and the reference
+  machine now read only the captures they need, by the index.
+- **Reference comparison failed with an empty program path.** A listening
+  process whose path had no name now shows as "?".
 - **Ingestion stopped 3 seconds after every batch.** The server stored
   one batch and waited, whatever the queue held: at most 151 to 175
   captures a minute in the lab, and above that the queue only grew. It

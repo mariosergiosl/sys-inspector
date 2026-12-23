@@ -57,8 +57,9 @@ def _portas(payload):
     saida = {}
     for pid, lista in escuta.items():
         proc = processos.get(str(pid)) or {}
-        exe = str(proc.get("exe_path") or proc.get("cmd") or "?").replace(" (deleted)", "").split()[0]
-        programa = exe.rsplit("/", 1)[-1] or "?"
+        partes = str(proc.get("exe_path") or proc.get("cmd") or "?").replace(" (deleted)", "").split()
+        programa = partes[0].rsplit("/", 1)[-1] if partes else ""
+        programa = programa or "?"
         for item in lista or []:
             saida["%s %s" % (programa, _endereco(item))] = ""
     return saida

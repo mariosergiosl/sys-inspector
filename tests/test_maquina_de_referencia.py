@@ -135,3 +135,11 @@ def test_agente_coleta_o_estado_do_host():
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     daemon = io.open(os.path.join(raiz, "src", "controllers", "daemon_controller.py"), encoding="utf-8").read()
     assert "full_data['estado_do_host'] = coletar_estado()" in daemon
+
+
+def test_programa_vazio_ou_apagado_nao_derruba_a_comparacao():
+    """[AUD-268] exe_path made only of blanks or of " (deleted)" has no first word."""
+    from src.core.referencia import _portas
+    for exe in (" (deleted)", "   "):
+        assert list(_portas({"packages": {"listening": {"5": ["tcp 0.0.0.0:22"]}},
+                             "processes": {"5": {"exe_path": exe}}}))[0].startswith("? ")

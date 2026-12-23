@@ -43,13 +43,13 @@ def _historico():
     ]
 
 
-def test_captura_no_instante_pega_a_anterior_ou_igual():
-    hist = _historico()
-    assert sc.captura_no_instante(hist, _ts("2026-12-22 14:45:00"))["id"] == 20
-    assert sc.captura_no_instante(hist, _ts("2026-12-22 14:30:00"))["id"] == 20
+def test_captura_no_instante_pega_a_anterior_ou_igual(tmp_path):
+    db, ids = _com_capturas(tmp_path, ["2026-12-22 14:00:00", "2026-12-22 14:30:00", "2026-12-22 15:00:00"])
+    assert db.capture_at(A, _ts("2026-12-22 14:45:00")) == ids[1]
+    assert db.capture_at(A, _ts("2026-12-22 14:30:00")) == ids[1]
     # Before the first capture, the first one.
-    assert sc.captura_no_instante(hist, _ts("2026-12-21 08:00:00"))["id"] == 10
-    assert sc.captura_no_instante([], 0) is None
+    assert db.capture_at(A, _ts("2026-12-21 08:00:00")) == ids[0]
+    assert db.capture_at("another-host", _ts("2026-12-22 14:45:00")) is None
 
 
 def test_instante_do_formulario_aceita_com_e_sem_segundos():
@@ -80,7 +80,7 @@ def test_historico_e_diff_aceitam_dia_e_data_e_hora():
     assert "_RE_DIA.match(dia_h)" in hist
     assert "comparar com a anterior" in hist
     diff = fonte.split("    def _serve_diff(")[1].split("\n    def ")[0]
-    assert "a_quando" in diff and "b_quando" in diff and "captura_no_instante" in diff
+    assert "a_quando" in diff and "b_quando" in diff and "capture_at(" in diff
 
 
 # --- F-253 / F-363: menu, tabs, breadcrumb, most severe of the day ---
@@ -212,12 +212,15 @@ def test_comparacao_por_data_e_hora_resolve_as_capturas(servidor, tmp_path):  # 
 
 # --- Defects seen on 2026-12-22 checking the screens against the .161 database ---
 
-def test_instante_digitado_vale_o_segundo_inteiro():
+def test_instante_digitado_vale_o_segundo_inteiro(tmp_path):
     """The list shows 06:58:36 for a capture stored at 06:58:36.4; typing that time must open it."""
-    hist = [{"id": 2, "timestamp": _ts("2026-12-12 06:58:36") + 0.4, "capture_type": "full"},
-            {"id": 1, "timestamp": _ts("2026-12-12 06:58:08") + 0.2, "capture_type": "full"}]
-    assert sc.captura_no_instante(hist, _ts("2026-12-12 06:58:36"))["id"] == 2
-    assert sc.captura_no_instante(hist, _ts("2026-12-12 06:58:35"))["id"] == 1
+    db, ids = _com_capturas(tmp_path, ["2026-12-12 06:58:08", "2026-12-12 06:58:36"])
+    conn = db._get_conn()
+    conn.execute("UPDATE snapshots SET timestamp = timestamp + 0.4")
+    conn.commit()
+    conn.close()
+    assert db.capture_at(A, _ts("2026-12-12 06:58:36")) == ids[1]
+    assert db.capture_at(A, _ts("2026-12-12 06:58:35")) == ids[0]
 
 
 def test_antes_do_cenario_some_quando_repete_o_comparar():
@@ -237,3 +240,29 @@ def test_trilha_usa_o_instante_da_captura_quando_existe():
     assert "#42 06:18:26" in html and "06:18:34" not in html
     html = sc.calendario_e_eventos_da_hora("u1", cap, "x", _ts("2026-12-12 05:59:58"))
     assert "hora=5" in html
+
+
+# --- AUD-264 and AUD-267 ---
+
+def test_busca_pontual_usa_o_indice_do_agente(tmp_path):
+    """One row by (agent, timestamp), not the whole history of the host."""
+    db, ids = _com_capturas(tmp_path, ["2026-12-22 08:00:00", "2026-12-22 09:00:00"])
+    conn = db._get_conn()
+    plano = " ".join(str(tuple(r)) for r in conn.execute(
+        "EXPLAIN QUERY PLAN SELECT id FROM snapshots WHERE agent_uuid = ? AND timestamp < ? "
+        "ORDER BY timestamp DESC LIMIT 1", (A, 1)))
+    conn.close()
+    assert "idx_snap_agent_ts" in plano and "TEMP B-TREE" not in plano
+    assert db.capture_times(A, ids) == {ids[0]: _ts("2026-12-22 08:00:00"), ids[1]: _ts("2026-12-22 09:00:00")}
+    assert db.capture_times("another-host", ids) == {}
+    fonte = _fonte()
+    for rota in ("_serve_diff", "_serve_detalhe", "_grava_referencia"):
+        corpo = fonte.split("    def %s(" % rota)[1].split("\n    def ")[0]
+        assert "get_history(0, time.time(), agent_filter=ref_agent)" not in corpo
+        assert "capture_times(" in corpo, rota
+
+
+def test_links_da_lista_do_dia_escapam_o_agente():
+    corpo = _fonte().split("    def _serve_calendario(")[1].split("\n    def ")[0]
+    assert '"/diff/%s?a=%s&amp;b=%s" % (urlparse.quote(str(u), safe=""), a, b)' in corpo
+    assert '"/agent/%s?capture=%s" % (urlparse.quote(str(u), safe=""), i)' in corpo
