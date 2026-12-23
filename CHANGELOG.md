@@ -371,6 +371,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detaching an `fexit` swaps the kernel trampoline, and the reads asleep at
   that instant leave the latency sum. The test suite loads one engine at a
   time across its parallel groups.
+- **Escalation exemption of systemd children.** A process named like a
+  systemd child counts as one only while it still runs the program of PID 1.
+- **Wait for an inspector.** The inspector waiting for its next event no
+  longer counts as a process held by itself.
+- **Return probes that cannot attach.** When the `fexit` of one function is
+  refused, only that function goes back to its `kprobe`.
 
 ## [2.0.3] - 2026-12-18
 
