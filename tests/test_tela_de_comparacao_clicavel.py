@@ -153,7 +153,8 @@ REDE = {"interfaces": [{"name": "eth0", "ip": "192.0.2.10", "addresses": ["192.0
         "gateway": "192.0.2.1", "dns": ["192.0.2.53"],
         "routes": [{"iface": "eth0", "destination": "0.0.0.0", "gateway": "192.0.2.1", "mask": "0.0.0.0", "metric": 100},
                    {"iface": "eth0", "destination": "192.0.2.0", "gateway": "0.0.0.0", "mask": "255.255.255.0"}],
-        "routes6": [{"iface": "eth0", "destination": "2001:db8::/64", "next_hop": "::"}],
+        "routes6": [{"iface": "eth0", "destination": "2001:db8::/64", "next_hop": "::"},
+                    {"iface": "lo", "destination": "::/0", "next_hop": "::"}],
         "arp": [{"ip": "192.0.2.1", "mac": "02:00:00:00:00:01", "iface": "eth0", "complete": True},
                 {"ip": "192.0.2.77", "mac": "00:00:00:00:00:00", "iface": "eth0", "complete": False}]}
 
@@ -161,7 +162,7 @@ REDE = {"interfaces": [{"name": "eth0", "ip": "192.0.2.10", "addresses": ["192.0
 def test_rede_inteira_no_bloco():
     visivel = re.sub(r"<[^>]*>", "\n", render_net_block(REDE))
     for texto in ("2001:db8::10", "192.0.2.11", "0.0.0.0/0 via 192.0.2.1 dev eth0", "192.0.2.0/24 direta dev eth0",
-                  "2001:db8::/64 direta dev eth0", "192.0.2.1 02:00:00:00:00:01 dev eth0",
+                  "::/0 sem rota (entrada nula do kernel) dev lo", "2001:db8::/64 direta dev eth0", "192.0.2.1 02:00:00:00:00:01 dev eth0",
                   "192.0.2.77 00:00:00:00:00:00 dev eth0 (sem resposta)"):
         assert texto in visivel, texto
     assert "+2" not in visivel

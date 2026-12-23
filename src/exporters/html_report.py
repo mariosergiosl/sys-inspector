@@ -1262,6 +1262,9 @@ def _linhas_de_rotas(rotas):
             continue
         salto = r.get("gateway") or r.get("next_hop")
         caminho = "via %s" % salto if salto and salto not in ("0.0.0.0", "::") else t("direta")
+        if r["destination"] == "::/0" and r.get("iface") == "lo":
+            # The null entry of the kernel: it is there when there is NO default route.
+            caminho = t("sem rota (entrada nula do kernel)")
         metrica = " %s %s" % (t("metrica"), r["metric"]) if r.get("metric") else ""
         linhas.append("%s%s %s dev %s%s" % (r["destination"], _prefixo_da_mascara(r.get("mask")), caminho,
                                             r.get("iface") or "?", metrica))

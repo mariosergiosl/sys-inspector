@@ -182,6 +182,7 @@ def _casar_molde(molde, texto):
 # [AUD-215] Keys with %s/%d used only by t() (exact lookup) when building
 # sentences: too generic for a template, they would swap words of unrelated sentences.
 SO_POR_T = frozenset([
+    'sem rota (entrada nula do kernel)',
     'inverter',
     'criado por',
     'direta',
@@ -5502,6 +5503,8 @@ INGLES = {
         'They existed before and no longer do. It matters as much as what appeared: it may be the artifact that erased itself after acting. Each one opens in the earlier capture, where it still existed.',
     'Este achado nao esta nesta captura.':
         'This finding is not in this capture.',
+    'sem rota (entrada nula do kernel)':
+        'no route (null entry of the kernel)',
 }
 
 
