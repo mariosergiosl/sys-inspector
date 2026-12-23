@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Choice of the systemd exemption in the escalation.**
+  `daemon.escalation.systemd_exemption` sets how a systemd child that
+  becomes root is treated: `pid1` (default, only while it runs the program
+  of PID 1), `name` (by the name, with a warning in the agent log) or
+  `none`. Global in the configuration and per agent on the server screen.
 - **Agent signing key in the TPM 2.0, optional.** With
   `security.agent_key_store: "tpm"` the key is created inside the TPM of
   the host and a copy of its files does not sign on another machine. The

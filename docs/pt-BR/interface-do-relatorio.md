@@ -1,6 +1,6 @@
 # Manual do Analista e da Interface Web
 
-> Guia operacional completo das telas do painel web do Sys-Inspector `v2.0.3`, cobrindo navegação unificada, internacionalização (`pt-BR` e `en-US`), acessibilidade WCAG 2.2 AA, triagem de hosts, leitura do relatório forense por abas, linha do tempo, comparação entre capturas, conformidade OpenSCAP, custódia criptográfica, motor de relatórios e administração.
+> Guia operacional completo das telas do painel web do Sys-Inspector `v2.1.0`, cobrindo navegação unificada, internacionalização (`pt-BR` e `en-US`), acessibilidade WCAG 2.2 AA, triagem de hosts, leitura do relatório forense por abas, linha do tempo, comparação entre capturas, conformidade OpenSCAP, custódia criptográfica, motor de relatórios e administração.
 
 **Language / Idioma:** [English](../en/report-interface.md) | Português
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
 | Versão do documento | `2.3` |
 | Data | 2026-12-23 |
-| Status | Publicado (`v2.0.3`) |
+| Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
 
@@ -20,7 +20,7 @@
 | 2.0 | 2026-12-08 | Mario Luz | Criação do Manual do Analista e da Interface Web sincronizado à `v2.0.0` (`a887d8a`), incluindo barra superior comum (`estilo_comum.py`), WCAG 2.2 AA, i18n integral (`pt-BR`/`en-US`), tela `/custodia`, `/relatorios`, `/saude`, `/fontes`, `/retencao`, nova tela de Conformidade OpenSCAP e marcações explícitas dos pontos para inserção das capturas de tela da `v2.0.0`. |
 | 2.1 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.2 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
-| 2.3 | 2026-12-23 | Mario Luz | Telas Custódia de todos os hosts, Configurações e Máquina de referência; abas do Calendário, caminho host / dia / hora / captura, ir para data e hora, faixas de 10 minutos, eventos inferidos, vulnerabilidade sem versão corrigida e títulos dos achados no idioma da tela. |
+| 2.3 | 2026-12-23 | Mario Luz | Telas Custódia de todos os hosts, Configurações e Máquina de referência; abas do Calendário, caminho host / dia / hora / captura, ir para data e hora, faixas de 10 minutos, eventos inferidos, vulnerabilidade sem versão corrigida e títulos dos achados no idioma da tela. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 
@@ -44,7 +44,7 @@ A tabela abaixo indica onde encontrar os detalhes técnicos subjacentes às info
 5. [Linha do tempo (`/timeline`), Calendário (`/calendario`), Histórico (`/history/{uuid}`) e Diferencial (`/diff/`)](#5-linha-do-tempo-timeline-calendário-calendario-histórico-historyuuid-e-diferencial-diff)
 6. [Conformidade OpenSCAP, Custódia (`/custodia`) e Motor de Relatórios (`/relatorios`)](#6-conformidade-openscap-custódia-custodia-e-motor-de-relatórios-relatorios)
 7. [Telas operacionais e administrativas (`/saude`, `/fontes`, `/retencao`, `/log`, `/conta`, `/admin/*`)](#7-telas-operacionais-e-administrativas-saude-fontes-retencao-log-conta-admin)
-8. [Capturas de tela da v2.0.3](#8-capturas-de-tela-da-v203)
+8. [Capturas de tela da v2.1.0](#8-capturas-de-tela-da-v210)
 
 ---
 
@@ -56,7 +56,7 @@ O acesso ao painel ocorre sempre via HTTPS com login obrigatório em `/login` (u
 - **Acessibilidade WCAG 2.2 AA:** contraste mínimo de `4,5:1` verificado por testes automatizados sobre todas as cores literais e variáveis CSS (`var(--...)`) em `src/`, navegação por teclado e fechamento de dicas de ajuda via tecla `Escape`.
 - **Três estados explícitos por dado ([D-020](decisoes-de-arquitetura.md#5-d-020-todo-campo-sempre-visível-em-três-estados-explícitos)):** nenhuma célula exibe traço vazio; todo campo declara valor encontrado, `"nada encontrado"` ou motivo da ausência (`"nao capturado"`, `"sem captura"`, `"sem base"`).
 
-![Tela de login v2.0.3](../Capturas/v2.0.3/pt-BR/00_login_cartao.png)
+![Tela de login v2.1.0](../Capturas/v2.1.0/pt-BR/00_login_cartao.png)
 
 ---
 
@@ -69,7 +69,7 @@ A rota raiz (`/`) apresenta todos os agentes conhecidos com filtros por texto, e
 - **Aviso de chave à espera:** quando algum agente aparece com outra chave de assinatura, o Manager mostra um aviso com o link para a tela **Custódia**, e o item **Custódia** do menu mostra quantos esperam.
 - **Fila de comandos e ações:** permite enfileirar os cinco comandos fechados (`collect`, `scap`, `cadence`, `restart` e `chaos` conforme perfil RBAC), com aviso prévio ao enfileirar para agente mudo, progresso em etapas (*stepper*) e cancelamento individual ou em lote.
 
-![Tela Hosts v2.0.3 (agentes parados e alerta de contato)](../Capturas/v2.0.3/pt-BR/01_hosts.png)
+![Tela Hosts v2.1.0 (agentes parados e alerta de contato)](../Capturas/v2.1.0/pt-BR/01_hosts.png)
 
 ---
 
@@ -96,11 +96,11 @@ O relatório organiza a investigação em abas dedicadas e segue a faixa de leit
 4. **Coleta e Custódia:** exibe os 8 requisitos medidos (`standards.py`), estado da assinatura `rsa-pss-sha256` verificada contra `agent_signing_keys`, estado do carimbo RFC 3161 (`custody.tsa`), desvio de relógio (`clock_offset`) e desfecho individual de cada coletor e módulo de detecção.
 5. **Controles e Normas:** lista contramedidas MITRE D3FEND (com nomes oficiais), controles diretos (NIST SP 800-53r5, CIS v8.1.2), indiretos via NIST OLIR (CSF 2.0, ISO/IEC 27001:2022, PCI DSS) e os blocos próprios de **LGPD** e **GDPR**.
 
-![Relatório do host: aba Achados v2.0.3](../Capturas/v2.0.3/pt-BR/07_relatorio_achados.png)
+![Relatório do host: aba Achados v2.1.0](../Capturas/v2.1.0/pt-BR/07_relatorio_achados.png)
 
-![Relatório do host: aba Árvore de Processos v2.0.3](../Capturas/v2.0.3/pt-BR/08_relatorio_processos.png)
+![Relatório do host: aba Árvore de Processos v2.1.0](../Capturas/v2.1.0/pt-BR/08_relatorio_processos.png)
 
-![Relatório do host: aba Coleta e Custódia v2.0.3](../Capturas/v2.0.3/pt-BR/10_relatorio_custodia.png)
+![Relatório do host: aba Coleta e Custódia v2.1.0](../Capturas/v2.1.0/pt-BR/10_relatorio_custodia.png)
 
 ---
 
@@ -112,9 +112,9 @@ Três páginas complementares por host atendem públicos específicos sem exigir
 - **Visão em 3 Camadas (`/normas/<uuid>`, `src/exporters/visao_tres_camadas.py`):** reúne em uma única página o comportamento observado (MITRE ATT&CK/D3FEND), as vulnerabilidades priorizadas por execução (OVAL/EPSS/KEV) e os resultados de conformidade **OpenSCAP** do host.
 - **Pacotes e SBOM (`/pacotes/<uuid>` e `/sbom/<uuid>`):** exibe o inventário completo de pacotes (RPM ou `dpkg`), versões, assinaturas e processos associados, oferecendo download direto de SBOM em **CycloneDX 1.5** e **SPDX 2.3** JSON.
 
-![Visão em 3 Camadas v2.0.3](../Capturas/v2.0.3/pt-BR/15_visao_tres_camadas.png)
+![Visão em 3 Camadas v2.1.0](../Capturas/v2.1.0/pt-BR/15_visao_tres_camadas.png)
 
-![Pacotes e SBOM v2.0.3](../Capturas/v2.0.3/pt-BR/16_pacotes_sbom.png)
+![Pacotes e SBOM v2.1.0](../Capturas/v2.1.0/pt-BR/16_pacotes_sbom.png)
 
 ---
 
@@ -129,11 +129,11 @@ As duas visões são abas de um só item do menu, **Calendário**, e mantêm o f
 - **Histórico (`/history/<uuid>`) e Diferencial (`/diff/`):** compara duas capturas completas do mesmo host, separando os processos que apareceram, sumiram ou mudaram (executável, dono, processo pai ou linha de comando) e os achados novos e os que deixaram de aparecer. Tudo abre o detalhe: a captura, a seção, o processo na árvore da captura em que existe e o achado. Os filtros ocultam as threads do kernel e o que não tem risco.
 - **Máquina de referência (`/referencia/<uuid>`):** compara o host com uma captura de outra máquina, escolhida pelo analista. Quem escolheu, quando e o resumo da captura ficam guardados e são conferidos. Uma linha por tipo de dado (pacotes, portas em escuta por programa, serviços habilitados, contas locais e tarefas agendadas), com a contagem e a lista do que difere.
 
-![Linha do Tempo v2.0.3](../Capturas/v2.0.3/pt-BR/02_timeline.png)
+![Linha do Tempo v2.1.0](../Capturas/v2.1.0/pt-BR/02_timeline.png)
 
-![Calendário de Capturas v2.0.3](../Capturas/v2.0.3/pt-BR/03_calendario.png)
+![Calendário de Capturas v2.1.0](../Capturas/v2.1.0/pt-BR/03_calendario.png)
 
-![Comparação de capturas v2.0.3](../Capturas/v2.0.3/pt-BR/25_host_diff.png)
+![Comparação de capturas v2.1.0](../Capturas/v2.1.0/pt-BR/25_host_diff.png)
 
 ---
 
@@ -146,11 +146,11 @@ Três telas centrais consolidadas na `v2.0.0` atendem auditoria, perícia e gove
 - **Cadeia de custódia do host (`/custodia/<uuid>`):** apresenta o estado consolidado da cadeia de custódia por host (`GENESIS`, elos `previous_digest`, integridade de assinatura `rsa-pss-sha256` contra `agent_signing_keys`, eventuais chaves pendentes ou `key_mismatch` e estado dos carimbos RFC 3161).
 - **Motor de Relatórios (`/relatorios`):** catálogo interativo dos **28 relatórios** agrupados por finalidade (Gestão, GRC, SOC, Vulnerabilidades, Operações, Perícia e Troca), com filtros por agente, etiquetas (`ambiente`, `criticidade`, `dono`), período (`desde`/`ate`) e perfil SCAP, e geração em **HTML**, **CSV**, **JSON** ou anexo de intercâmbio (**STIX 2.1**, **OCSF 1.1**, **CASE/UCO**).
 
-![Conformidade OpenSCAP v2.0.3](../Capturas/v2.0.3/pt-BR/18_conformidade_geral.png)
+![Conformidade OpenSCAP v2.1.0](../Capturas/v2.1.0/pt-BR/18_conformidade_geral.png)
 
-![Cadeia de Custódia v2.0.3](../Capturas/v2.0.3/pt-BR/17_custodia_host.png)
+![Cadeia de Custódia v2.1.0](../Capturas/v2.1.0/pt-BR/17_custodia_host.png)
 
-![Portal de Relatórios v2.0.3](../Capturas/v2.0.3/pt-BR/14_relatorios_portal.png)
+![Portal de Relatórios v2.1.0](../Capturas/v2.1.0/pt-BR/14_relatorios_portal.png)
 
 ---
 
@@ -172,12 +172,12 @@ A tabela abaixo resume as telas auxiliares de operação e administração, resp
 | `/admin/usuarios` | `admin` | Criação, edição de perfil (`admin`, `analista`, `auditor`), bloqueio e revogação de sessões de usuários. |
 | `/admin/certificados` | `admin` | Emissão de tokens de registro mTLS de uso único (opcionalmente amarrados ao UUID de um agente; agente já registrado exige token amarrado), visualização de certificados ativos e renovações de agentes. |
 
-![Saúde do servidor v2.0.3](../Capturas/v2.0.3/pt-BR/22_saude.png)
+![Saúde do servidor v2.1.0](../Capturas/v2.1.0/pt-BR/22_saude.png)
 
-![Conta do usuário v2.0.3](../Capturas/v2.0.3/pt-BR/23_conta.png)
+![Conta do usuário v2.1.0](../Capturas/v2.1.0/pt-BR/23_conta.png)
 
 ---
 
-## 8. Capturas de tela da v2.0.3
+## 8. Capturas de tela da v2.1.0
 
-As capturas vinculadas acima foram registradas em `docs/Capturas/v2.0.3/pt-BR/` (com paridade em `docs/Capturas/v2.0.3/en/`) na resolução `1280x800`, usando exclusivamente dados de laboratório e o tema WCAG 2.2 AA da `v2.0.3`.
+As capturas vinculadas acima foram registradas em `docs/Capturas/v2.1.0/pt-BR/` (com paridade em `docs/Capturas/v2.1.0/en/`) na resolução `1280x800`, usando exclusivamente dados de laboratório e o tema WCAG 2.2 AA da `v2.1.0`.

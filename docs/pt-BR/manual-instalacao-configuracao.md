@@ -1,6 +1,6 @@
 # Manual de Instalação, Configuração e Operação
 
-> Guia completo de implantação, configuração por papel, provisionamento de chaves e certificados (TLS, mTLS e assinatura de agentes), carimbo de tempo RFC 3161, atualização de bases externas, backup, arquivamento frio e manutenção do Sys-Inspector `v2.0.3`.
+> Guia completo de implantação, configuração por papel, provisionamento de chaves e certificados (TLS, mTLS e assinatura de agentes), carimbo de tempo RFC 3161, atualização de bases externas, backup, arquivamento frio e manutenção do Sys-Inspector `v2.1.0`.
 
 **Language / Idioma:** [English](../en/installation-configuration-guide.md) | Português
 
@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
 | Versão do documento | `2.5` |
 | Data | 2026-12-23 |
-| Status | Publicado (`v2.0.3`) |
+| Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
 
@@ -22,7 +22,7 @@
 | 2.2 | 2026-12-15 | Mario Luz | O SLES 15 SP7 instala pelo repositório próprio `15.7` do OBS. |
 | 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS com o teste de cada um, as imagens de contêiner e os arquivos da release; cadastro de agentes com o contêiner do servidor (`SI_TLS_SAN`, `--bundle-out`) na seção 2.4. |
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
-| 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161, com roteiros da FreeTSA e da DigiCert, e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. |
+| 2.5 | 2026-12-23 | Mario Luz | Seção 5.4, tela Configurações; passo a passo do carimbo RFC 3161, com roteiros da FreeTSA e da DigiCert, e correção: o endereço da TSA também pode ser `http`; recusa de chave de agente. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 
@@ -93,7 +93,7 @@ Todos os pacotes RPM e DEB publicados no **openSUSE Build Service (OBS)** são a
 | `Fedora_45` | Fedora 45 | dnf | x86_64 | instalação do pacote; agente em VM |
 | `AmazonLinux_2023` | Amazon Linux 2023 | dnf | x86_64 | instalação do pacote; agente em VM |
 
-"Instalação do pacote" são os pacotes do repositório instalados num contêiner da distribuição com os comandos abaixo (agente e servidor nos repositórios do zypper, agente nos demais), com `sys-inspector --version` executado depois; a assinatura dos RPM foi conferida contra a chave do projeto, e no Debian e no Ubuntu o apt conferiu a assinatura do repositório (18/12/2026, pacotes 2.0.3). As linhas "em VM" são as execuções da [Matriz de Testes](matriz-de-testes.md).
+"Instalação do pacote" são os pacotes do repositório instalados num contêiner da distribuição com os comandos abaixo (agente e servidor nos repositórios do zypper, agente nos demais), com `sys-inspector --version` executado depois; a assinatura dos RPM foi conferida contra a chave do projeto, e no Debian e no Ubuntu o apt conferiu a assinatura do repositório (18/12/2026, pacotes 2.1.0). As linhas "em VM" são as execuções da [Matriz de Testes](matriz-de-testes.md).
 
 ### 2.1 SUSE / openSUSE (zypper)
 
@@ -174,8 +174,8 @@ Cada release publica as imagens do servidor e do agente no **GHCR** e no **Docke
 
 | Imagem | GHCR | Docker Hub |
 | --- | --- | --- |
-| Servidor | `ghcr.io/mariosergiosl/sys-inspector-server:2.0.3` | `docker.io/mariosergiosl/sys-inspector-server:2.0.3` |
-| Agente | `ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3` | `docker.io/mariosergiosl/sys-inspector-agent:2.0.3` |
+| Servidor | `ghcr.io/mariosergiosl/sys-inspector-server:2.1.0` | `docker.io/mariosergiosl/sys-inspector-server:2.1.0` |
+| Agente | `ghcr.io/mariosergiosl/sys-inspector-agent:2.1.0` | `docker.io/mariosergiosl/sys-inspector-agent:2.1.0` |
 
 As duas imagens são construídas a partir de `containers/server/Containerfile` e `containers/agent/Containerfile` (base `opensuse/leap:15.6`) e podem ser construídas localmente a partir do repositório, em vez de baixadas. Rodam com **`podman`** ou **`docker`**.
 
@@ -188,8 +188,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))" > segredo/pg_passw
 chmod 0644 segredo/pg_password.txt
 
 # Imagem publicada:
-podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.0.3
-podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.0.3 sys-inspector-server
+podman pull ghcr.io/mariosergiosl/sys-inspector-server:2.1.0
+podman tag ghcr.io/mariosergiosl/sys-inspector-server:2.1.0 sys-inspector-server
 podman compose up -d
 
 # Ou construção local a partir do repositório:
@@ -212,7 +212,7 @@ podman cp "$C":/var/lib/sys-inspector/agent-bundle.tar.gz /root/agent-bundle.tar
 
 ```bash
 # Imagem publicada:
-containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.0.3 -b /root/agent-bundle.tar.gz
+containers/agent/run-agent.sh -i ghcr.io/mariosergiosl/sys-inspector-agent:2.1.0 -b /root/agent-bundle.tar.gz
 
 # Ou construção local, na raiz do repositório, e execução com o nome padrão da imagem:
 podman build -f containers/agent/Containerfile -t sys-inspector-agent .
@@ -239,10 +239,10 @@ Cada **GitHub Release** traz estes arquivos:
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `sys_inspector-2.0.3.tar.gz` | Distribuição de código-fonte, o mesmo arquivo publicado no PyPI |
-| `sys_inspector-2.0.3-py3-none-any.whl` | Pacote wheel do Python, o mesmo arquivo publicado no PyPI |
-| `sys-inspector-2.0.3-sbom.cdx.json` | SBOM CycloneDX gerado pelo fluxo de segurança da tag da release |
-| `sys-inspector-2.0.3-manuals-en.zip`, `sys-inspector-2.0.3-manuals-pt-BR.zip` | Os manuais em PDF |
+| `sys_inspector-2.1.0.tar.gz` | Distribuição de código-fonte, o mesmo arquivo publicado no PyPI |
+| `sys_inspector-2.1.0-py3-none-any.whl` | Pacote wheel do Python, o mesmo arquivo publicado no PyPI |
+| `sys-inspector-2.1.0-sbom.cdx.json` | SBOM CycloneDX gerado pelo fluxo de segurança da tag da release |
+| `sys-inspector-2.1.0-manuals-en.zip`, `sys-inspector-2.1.0-manuals-pt-BR.zip` | Os manuais em PDF |
 | `sys-inspector-release-signing-key.asc` | Chave pública que assina o `SHA256SUMS` |
 | `SHA256SUMS`, `SHA256SUMS.asc` | SHA-256 de cada arquivo acima e a assinatura GPG separada |
 

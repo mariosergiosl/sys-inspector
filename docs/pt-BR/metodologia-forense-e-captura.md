@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
+| Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
 | Versão do documento | `2.5` |
 | Data | 2026-12-23 |
-| Status | Publicado (`v2.0.3`) |
+| Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
 
@@ -28,7 +28,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 | 2.4 | 2026-12-23 | Mario Luz | Seção 3.10: conferência com os registros do kernel, eventos inferidos e filas do `at`; contagem dos módulos de detecção; correção sobre o transporte do pedido RFC 3161. |
-| 2.5 | 2026-12-23 | Mario Luz | Conexões abertas antes da captura e um achado por programa em pasta temporária. |
+| 2.5 | 2026-12-23 | Mario Luz | Conexões abertas antes da captura e um achado por programa em pasta temporária. Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 
 ---
 
@@ -393,7 +393,7 @@ Antes da cifragem, `build_for_capture()` normaliza o payload em JSON canônico (
   "previous_digest": "0000000000000000000000000000000000000000000000000000000000000000",
   "algorithm": "sha256",
   "agent_uuid": "8c5d0b41-4c72-4a91-9f3a-1b8f2b1c9d01",
-  "collector_version": "2.0.3",
+  "collector_version": "2.1.0",
   "captured_at": 1764496800.123,
   "captured_at_utc": "2026-11-30T10:00:00Z",
   "boot_id": "2c8a9ee1-71ba-4fe1-9df0-828b2c08c6b0",
@@ -520,7 +520,7 @@ for i, rec in enumerate(records):
 
 ## 7. Contrato de resposta do achado e modelo de domínio
 
-Todos os coletores do Sys-Inspector emitem ocorrências normalizadas segundo a classe `Finding` (`src/core/findings.py`), impedindo que heurísticas sejam apresentadas no mesmo plano que fatos verificados. Os sete módulos emissores de `Finding` na versão `2.0.3` são:
+Todos os coletores do Sys-Inspector emitem ocorrências normalizadas segundo a classe `Finding` (`src/core/findings.py`), impedindo que heurísticas sejam apresentadas no mesmo plano que fatos verificados. Os sete módulos emissores de `Finding` na versão `2.1.0` são:
 
 | Módulo emissor | Origem (`source`) | Exemplos concretos de achados emitidos |
 | --- | --- | --- |
@@ -611,7 +611,7 @@ A RFC 3227 estabelece que evidências digitais devem ser coletadas da camada mai
 
 A cobertura do Sys-Inspector equilibra dois objetivos concorrentes: capturar o máximo de contexto volátil de processos e rede em tempo de execução (via 67 sondas eBPF e coletores em `/proc`) sem exigir módulos invasivos de dump integral de memória nem gerar tráfego massivo. A tabela abaixo detalha o que é coberto e qual limitação permanece em cada camada:
 
-| Camada da RFC 3227 | Cobertura atual (`v2.0.3`) | Limitação técnica conhecida |
+| Camada da RFC 3227 | Cobertura atual (`v2.1.0`) | Limitação técnica conhecida |
 | --- | --- | --- |
 | Registradores, cache e memória RAM | Aponta regiões `rwxp` e processos ocultos; aquisição dirigida opcional de região específica (`/proc/<pid>/mem`) e encaminhamento estruturado (`referral`). | Captura integral de RAM (LiME) e análise de imagem de memória (Volatility) estão deliberadamente fora de escopo ([decisão D-027](decisoes-de-arquitetura.md#9-d-027-forense-distribuída-de-hosts-não-análise-de-laboratório) e [decisão D-032](decisoes-de-arquitetura.md#10-d-032-aquisição-dirigida-limitada-a-identificar-e-direcionar)). |
 | Tabela de processos, rede volátil, rotas e ARP | 67 sondas eBPF, árvore de processos, rotas IPv4/IPv6, cache ARP, interfaces promíscuas e sockets em escuta associados a pacotes. | Em modo `captura`, eventos fora da janela não são observados; em tracepoints de rede (`SoftIRQ`), o PID atribuído pode não corresponder ao processo originador. |
@@ -631,9 +631,9 @@ A ISO/IEC 27042 exige que métodos de exame e análise declarem explicitamente s
 | `risk.py` (`cred_change`, `memfd_create`, `mount_op`, `file_deleted`, `time_change`, `file_truncated`) | Rotina normal de `sudo`, `systemd`, `logrotate` (`copytruncate`), `tar`, `cp -p` e gerenciadores de pacotes. | Classificados em `Info` ou `Low`, fora da regra de elevação por coincidência (`NIVEL_MINIMO_PARA_ESCALAR = Medium`). |
 | `hidden.py` (`find_hidden_threads`) | Criação ou término concorrente de threads durante leitura de `/proc/<pid>/status` e `/proc/<pid>/task/`. | Confirmação em duas rodadas (`CONFIRMACOES = 2`) e confiança `heuristic`. |
 
-### 8.3 Vetores de evasão conhecidos (`v2.0.3`)
+### 8.3 Vetores de evasão conhecidos (`v2.1.0`)
 
-Documentar vetores de evasão conhecidos delimita com precisão o alcance de uma captura sem achados: ausência de alerta no Sys-Inspector comprova que os mecanismos monitorados não dispararam, mas não exclui técnicas fora da superfície instrumentada nesta versão. Os vetores abaixo delimitam o escopo não coberto pela versão `2.0.3`:
+Documentar vetores de evasão conhecidos delimita com precisão o alcance de uma captura sem achados: ausência de alerta no Sys-Inspector comprova que os mecanismos monitorados não dispararam, mas não exclui técnicas fora da superfície instrumentada nesta versão. Os vetores abaixo delimitam o escopo não coberto pela versão `2.1.0`:
 
 | Superfície | Vetor de evasão conhecido | Impacto na análise |
 | --- | --- | --- |

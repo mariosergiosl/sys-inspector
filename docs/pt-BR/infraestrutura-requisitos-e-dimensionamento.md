@@ -8,10 +8,10 @@
 | --- | --- |
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
-| Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Versão do documento | `2.4` |
-| Data | 2026-12-18 |
-| Status | Publicado (`v2.0.3`) |
+| Versão do código-base | `2.1.0` (`src/version.py`, tag `v2.1.0`) |
+| Versão do documento | `2.5` |
+| Data | 2026-12-23 |
+| Status | Publicado (`v2.1.0`) |
 
 ## Controle de versões
 
@@ -24,6 +24,7 @@
 | 2.2 | 2026-12-15 | Mario Luz | Matriz de distribuições: o `chaos_maker.sh` vem no pacote `agent`; o antigo pacote `scenarios` não existe mais. SLES `16.0` e `16.1`: pacotes do OBS instalados e medidos. SLES `15 SP7`: repositório próprio `15.7`. |
 | 2.3 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.4 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
+| 2.5 | 2026-12-23 | Mario Luz | Sincronização para `v2.1.0`: atualizados os números de versão, as imagens de contêiner e os arquivos da release. |
 
 ## Documentos relacionados
 

@@ -35,7 +35,7 @@
 %endif
 
 Name:           sys-inspector
-Version:        2.0.3
+Version:        2.1.0
 Release:        1%{?dist}
 Summary:        System inspector and forensic tool using eBPF (Multi-Agent/Web)
 
@@ -399,6 +399,13 @@ done
 %endif
 
 %changelog
+* Wed Dec 23 2026 Mario Luz <mario.mssl@gmail.com> - 2.1.0-1
+- Added: custody, settings, exports and collection plan screens, outputs
+  with a queue, TAXII 2.1, reference machine, inferred timeline, new
+  detection rules and vulnerability feeds, optional TPM agent key.
+- Fixed: probe, detection, delivery and screen defects listed in the
+  CHANGELOG.
+
 * Fri Dec 18 2026 Mario Luz <mario.mssl@gmail.com> - 2.0.3-1
 - Fixed: option checks of the server container entrypoint (value and port
   range), usage of the agent container entrypoint, folder and partial file

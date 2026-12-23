@@ -1,3 +1,14 @@
+sys-inspector (2.1.0-1) unstable; urgency=medium
+
+  * Added: custody, settings, exports and collection plan screens,
+    outputs with a queue, TAXII 2.1, reference machine, inferred
+    timeline, new detection rules and vulnerability feeds, optional TPM
+    agent key.
+  * Fixed: probe, detection, delivery and screen defects listed in the
+    CHANGELOG.
+
+ -- Mario Luz <mario.mssl@gmail.com>  Wed, 23 Dec 2026 12:00:00 -0300
+
 sys-inspector (2.0.3-1) unstable; urgency=medium
 
   * Fixed: option checks of the server container entrypoint, usage of the

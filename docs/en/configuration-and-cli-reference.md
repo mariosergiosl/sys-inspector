@@ -6,7 +6,7 @@
 | --- | --- |
 | Document | Doc 13: Complete Configuration (`config.yaml`, `config-agent.yaml`, `config-server.yaml`) and CLI Reference |
 | Document version | `2.4` |
-| Product version | `2.0.3` (`src/version.py`) |
+| Product version | `2.1.0` (`src/version.py`) |
 | Author | Mario Luz |
 | Date | 2026-12-23 |
 | Audience | Linux administrators, platform engineers, DFIR analysts and automation operators |
@@ -19,7 +19,7 @@
 | 2.1 | 2026-12-15 | Mario Luz | `-V`, `--version` option. |
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
-| 2.4 | 2026-12-23 | Mario Luz | `settings_screen` keys and `--refuse-agent-key` command. |
+| 2.4 | 2026-12-23 | Mario Luz | `settings_screen` keys and `--refuse-agent-key` command. Synchronized to `v2.1.0`: version numbers, container images and release files updated. Key `daemon.escalation.systemd_exemption`. |
 
 ## Related documents
 
@@ -252,7 +252,7 @@ Controls execution role, configuration file selection and one-off local collecti
 
 | Command / Flag | Role | Purpose |
 | --- | --- | --- |
-| `-V`, `--version` | Common | Prints the version (`sys-inspector 2.0.3`) and exits; answers even before the dependency check. |
+| `-V`, `--version` | Common | Prints the version (`sys-inspector 2.1.0`) and exits; answers even before the dependency check. |
 | `--mode {daemon,server}` | Common | Selects agent (`daemon`) or server (`server`), overriding `general.mode`. |
 | `--config FILE` | Common | YAML configuration path (default: `conf/config.yaml`; systemd units use `config-agent.yaml` and `config-server.yaml`). |
 | `--once` | Agent | Runs one local capture cycle and exits (no server needed). |

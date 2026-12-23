@@ -6,7 +6,7 @@
 | --- | --- |
 | Document | Doc 12: Operator Manual and Attack Scenario Playbooks |
 | Document version | `2.4` |
-| Product version | `2.0.3` (`src/version.py`) |
+| Product version | `2.1.0` (`src/version.py`) |
 | Author | Mario Luz |
 | Date | 2026-12-23 |
 | Audience | SOC operators, incident response (DFIR) analysts, Linux administrators and security teams |
@@ -19,7 +19,7 @@
 | 2.1 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.2 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.3 | 2026-12-22 | Mario Luz | Section 5.1: why each scenario module triggers an EDR or antivirus and the advice to agree on the run with the security team. |
-| 2.4 | 2026-12-23 | Mario Luz | Custody screen for all hosts, Settings and Reference machine; refusal of a key; count of the detection modules. |
+| 2.4 | 2026-12-23 | Mario Luz | Custody screen for all hosts, Settings and Reference machine; refusal of a key; count of the detection modules. Synchronized to `v2.1.0`: version numbers, container images and release files updated. |
 
 ## Related documents
 
@@ -32,7 +32,7 @@
 ## Table of contents
 
 1. [Purpose and daily operator routine](#1-purpose-and-daily-operator-routine)
-2. [Visual guide to dashboard screens (v2.0.3)](#2-visual-guide-to-dashboard-screens-v203)
+2. [Visual guide to dashboard screens (v2.1.0)](#2-visual-guide-to-dashboard-screens-v210)
 3. [How to read badges, severities and confidence](#3-how-to-read-badges-severities-and-confidence)
 4. [Attack scenario playbooks (from lab calibration to operational response)](#4-attack-scenario-playbooks-from-lab-calibration-to-operational-response)
 5. [Quick calibration matrix with `chaos_maker.sh`](#5-quick-calibration-matrix-with-chaos_makersh)
@@ -43,7 +43,7 @@
 
 ## 1. Purpose and daily operator routine
 
-This manual guides day-to-day operation of the **Sys-Inspector** (`v2.0.3`) web dashboard. While the [Installation Manual](installation-configuration-guide.md) covers deployment and the [Security Dossier](security-and-auditing.md) details architecture and threats, this document answers two practical on-shift questions: **where to click on each screen** and **what each finding means when mapped to a concrete intrusion attempt**.
+This manual guides day-to-day operation of the **Sys-Inspector** (`v2.1.0`) web dashboard. While the [Installation Manual](installation-configuration-guide.md) covers deployment and the [Security Dossier](security-and-auditing.md) details architecture and threats, this document answers two practical on-shift questions: **where to click on each screen** and **what each finding means when mapped to a concrete intrusion attempt**.
 
 A lean daily shift routine follows five ordered steps:
 
@@ -55,9 +55,9 @@ A lean daily shift routine follows five ordered steps:
 
 ---
 
-## 2. Visual guide to dashboard screens (v2.0.3)
+## 2. Visual guide to dashboard screens (v2.1.0)
 
-Each subsection below explains the screen purpose, interactive controls and what to verify first, accompanied by the final `v2.0.3` screenshots (`1280x800`, lab data).
+Each subsection below explains the screen purpose, interactive controls and what to verify first, accompanied by the final `v2.1.0` screenshots (`1280x800`, lab data).
 
 ### 2.1 Login, language switch and top navigation bar
 
@@ -65,21 +65,21 @@ The dashboard requires authentication on every address (including `127.0.0.1`). 
 
 > **HTTPS certificate and HSTS:** because the server sends `Strict-Transport-Security` (HSTS), browsers block access with no bypass option if the server certificate (or internal CA) is not installed in the operating system trust store. Step-by-step instructions to trust the certificate on Windows, Linux, and macOS, issue certificates from a private CA or corporate PKI, and redistribute `daemon.ca_cert` after rotating a self-signed certificate are in the [Installation and Configuration Guide, Section 4.1](installation-configuration-guide.md#41-server-tls-certificate).
 
-![Login screen v2.0.3](../Capturas/v2.0.3/en/00_login_cartao.png)
+![Login screen v2.1.0](../Capturas/v2.1.0/en/00_login_cartao.png)
 
 ### 2.2 Hosts screen (`/`)
 
 The home screen consolidates all registered agents in a table sortable by any column. Operators monitor connectivity status (green/red icon), agent Linux distribution, IP address, FQDN, host and agent uptime, next scheduled capture, latest alert (`Medium` or above) and quick actions (trigger on-demand capture, open history, open technical report, open executive view or run a test scenario on a disposable lab host).
 
-![Hosts screen v2.0.3 (silent agents and contact state)](../Capturas/v2.0.3/en/01_hosts.png)
+![Hosts screen v2.1.0 (silent agents and contact state)](../Capturas/v2.1.0/en/01_hosts.png)
 
 ### 2.3 Timeline (`/timeline`) and Captures / Collections (`/calendario?agent=<uuid>`)
 
 Both calendars share colors and a 24-hour strip inside each day. **Timeline** correlates findings and events across all hosts in chronological order, applying clock-offset corrections measured via `chronyc` (`clock_offset`) and showing an explicit warning whenever a host clock could not be measured. **Captures / Collections** details a single host's history, grouping consecutive identical idle captures and distinguishing full captures, idle heartbeats and test scenario runs.
 
-![Timeline v2.0.3](../Capturas/v2.0.3/en/02_timeline.png)
+![Timeline v2.1.0](../Capturas/v2.1.0/en/02_timeline.png)
 
-![Captures and Collections Calendar v2.0.3](../Capturas/v2.0.3/en/03_calendario.png)
+![Captures and Collections Calendar v2.1.0](../Capturas/v2.1.0/en/03_calendario.png)
 
 ### 2.4 Queue (`/queue`), Commands (`/log`) and Capabilities (`/capabilities`)
 
@@ -89,41 +89,41 @@ The queue shows prioritized server ingestion and any load-shedding drops. **Comm
 
 **Exports (`/exportacao`).** Gathers every format to download, for one host or for all, and shows the state of each automatic output.
 
-![Ingestion Queue v2.0.3](../Capturas/v2.0.3/en/04_fila.png)
+![Ingestion Queue v2.1.0](../Capturas/v2.1.0/en/04_fila.png)
 
-![Command Log v2.0.3](../Capturas/v2.0.3/en/05_comandos.png)
+![Command Log v2.1.0](../Capturas/v2.1.0/en/05_comandos.png)
 
-![Agent Capabilities v2.0.3](../Capturas/v2.0.3/en/06_capabilities.png)
+![Agent Capabilities v2.1.0](../Capturas/v2.1.0/en/06_capabilities.png)
 
 ### 2.5 Technical Report (`/agent/<uuid>`): Findings tab and ATT&CK / D3FEND coupling
 
 The **Findings** tab aggregates all deviations detected in the capture, sorted by severity (`Critical`, `High`, `Medium`, `Low`, `Info`), showing finding source, confidence (`confirmed`, `probable` or `heuristic`), custody level, the **Referral for analysis** block and a direct jump to the corresponding process in the tree. Clicking a **MITRE ATT&CK** technique filters linked findings and surfaces **MITRE D3FEND** countermeasures (`Detect`, `Isolate`, `Harden`, `Evict`) alongside NIST SP 800-53, CIS, ISO 27001, PCI DSS, LGPD and GDPR controls.
 
-![Technical Report: Findings tab v2.0.3](../Capturas/v2.0.3/en/07_relatorio_achados.png)
+![Technical Report: Findings tab v2.1.0](../Capturas/v2.1.0/en/07_relatorio_achados.png)
 
-![Technical Report: MITRE ATT&CK tab v2.0.3](../Capturas/v2.0.3/en/12_relatorio_attack.png)
+![Technical Report: MITRE ATT&CK tab v2.1.0](../Capturas/v2.1.0/en/12_relatorio_attack.png)
 
 ### 2.6 Technical Report: Process Tree tab
 
 The hierarchical process tree displays PID, PPID, effective user, SSH or `sudo` origin, executable path, arguments, memory usage (`RSS` vs `VSZ`), network/disk activity and risk badges propagated from child processes up to the root. Empty cells always state their status explicitly (`nothing found` or `not collected`), never a bare dash.
 
-![Technical Report: Process Tree tab v2.0.3](../Capturas/v2.0.3/en/08_relatorio_processos.png)
+![Technical Report: Process Tree tab v2.1.0](../Capturas/v2.1.0/en/08_relatorio_processos.png)
 
 ### 2.7 Technical Report: Vulnerabilities, Packages and SBOM tabs
 
 The **Vulnerabilities** tab cross-references the host package inventory against multi-distro **OVAL** feeds, **CISA KEV**, **EPSS** and approximate **SSVC**, separating packages merely installed on disk from libraries and binaries actively loaded in memory (`em_uso`) or exposed on listening sockets. The **Packages** page (`/pacotes/<uuid>`) lets operators browse the full inventory and download **CycloneDX 1.5** or **SPDX 2.3** SBOMs.
 
-![Technical Report: Vulnerabilities tab v2.0.3](../Capturas/v2.0.3/en/09_relatorio_vulnerabilidades.png)
+![Technical Report: Vulnerabilities tab v2.1.0](../Capturas/v2.1.0/en/09_relatorio_vulnerabilidades.png)
 
-![Packages and SBOM v2.0.3](../Capturas/v2.0.3/en/16_pacotes_sbom.png)
+![Packages and SBOM v2.1.0](../Capturas/v2.1.0/en/16_pacotes_sbom.png)
 
 ### 2.8 Technical Report: Collection & Custody tab and `/custodia/<uuid>`
 
 Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST SP 800-86**: `boot_id`, `machine_id`, canonical `SHA-256` digest, `previous_digest` hash link, server-verified `rsa-pss-sha256` signature status against `agent_signing_keys`, agent key fingerprint and optional **RFC 3161** external timestamp status (`disabled`, `stamped` or `rejected`). When the agent shows up with another signing key, the screen shows both fingerprints, where each key is kept and the **Approve the new key** button, for administrators only; the approval goes to the access record with the name of who approved it. The dedicated `/custodia/<uuid>` screen audits the full series and exports custody certificates or **CASE/UCO** bundles.
 
-![Technical Report: Collection and Custody tab v2.0.3](../Capturas/v2.0.3/en/10_relatorio_custodia.png)
+![Technical Report: Collection and Custody tab v2.1.0](../Capturas/v2.1.0/en/10_relatorio_custodia.png)
 
-![Host Chain of Custody v2.0.3](../Capturas/v2.0.3/en/17_custodia_host.png)
+![Host Chain of Custody v2.1.0](../Capturas/v2.1.0/en/17_custodia_host.png)
 
 **All hosts at once (Custody menu).** The screen lists one agent per row, with the ones waiting for a decision first. The menu item shows how many there are, and the Manager warns. On each row, the administrator approves or refuses the new key without opening the host.
 
@@ -131,9 +131,9 @@ Displays capture provenance against **RFC 3227**, **ISO/IEC 27037** and **NIST S
 
 The **Executive Report** summarizes host posture in direct language for leadership, highlighting only actionable findings, what volatile evidence each action may destroy, whether external memory acquisition is advised and capture integrity status, formatted for clean white-background printing. **Comparison** diffs two captures of the same host, with the processes that appeared, vanished or changed executable, owner, parent process or command line, the new findings and the ones that stopped appearing; each row opens the process or the finding in the capture where it exists.
 
-![Executive Report v2.0.3](../Capturas/v2.0.3/en/13_executivo.png)
+![Executive Report v2.1.0](../Capturas/v2.1.0/en/13_executivo.png)
 
-![Capture Comparison v2.0.3](../Capturas/v2.0.3/en/25_host_diff.png)
+![Capture Comparison v2.1.0](../Capturas/v2.1.0/en/25_host_diff.png)
 
 **Reference machine.** The **reference machine** button, on the host report, picks the capture of another machine as the standard and shows what this host has more, less or different: packages, listening ports, enabled services, accounts and scheduled tasks.
 
@@ -141,29 +141,29 @@ The **Executive Report** summarizes host posture in direct language for leadersh
 
 The `/relatorios` portal centralizes all 28 multi-host and per-host generators (`src/reports/catalogo.py`) with tag, host and time-window filters and **HTML**, **CSV** or **JSON** export (also available via `--report`). The **Three-Layer View** connects the observed host fact, the suggested response (D3FEND) and affected governance controls on one screen.
 
-![28 Reports Portal v2.0.3](../Capturas/v2.0.3/en/14_relatorios_portal.png)
+![28 Reports Portal v2.1.0](../Capturas/v2.1.0/en/14_relatorios_portal.png)
 
-![Three-Layer View v2.0.3](../Capturas/v2.0.3/en/15_visao_tres_camadas.png)
+![Three-Layer View v2.1.0](../Capturas/v2.1.0/en/15_visao_tres_camadas.png)
 
 ### 2.11 OpenSCAP Compliance (`/conformidade/<uuid>`) and Sources (`/fontes`)
 
 **Compliance** triggers on-demand `oscap` (ARF) evaluations, tracks drift between runs and provides remediation scripts from the distribution SCAP content. **Sources** lists every external database loaded on the server (OVAL per product, EPSS, KEV and control catalogs) with timestamp, origin and `SHA-256` hash.
 
-![OpenSCAP Compliance Overview v2.0.3](../Capturas/v2.0.3/en/18_conformidade_geral.png)
+![OpenSCAP Compliance Overview v2.1.0](../Capturas/v2.1.0/en/18_conformidade_geral.png)
 
-![Host OpenSCAP Compliance v2.0.3](../Capturas/v2.0.3/en/19_conformidade_host.png)
+![Host OpenSCAP Compliance v2.1.0](../Capturas/v2.1.0/en/19_conformidade_host.png)
 
-![External Sources v2.0.3](../Capturas/v2.0.3/en/20_fontes.png)
+![External Sources v2.1.0](../Capturas/v2.1.0/en/20_fontes.png)
 
 ### 2.12 Administration: Users (`/admin/usuarios`), Certificates (`/admin/certificados`), Retention (`/retencao`), Log (`/log`) and Health (`/saude`)
 
 These screens handle server governance. **Users** manages accounts, RBAC roles and TOTP; **Certificates** issues one-time mTLS enrollment tokens and revokes agent certificates; **Retention** tracks storage usage per capture type and switches between `forensic` and `security` modes; **Log** exposes the chained evidence access audit trail (`acessos.py`); and **Health** displays server metrics and internal queues (`/metrics`).
 
-![Capture Retention v2.0.3](../Capturas/v2.0.3/en/21_retencao.png)
+![Capture Retention v2.1.0](../Capturas/v2.1.0/en/21_retencao.png)
 
-![Server Health v2.0.3](../Capturas/v2.0.3/en/22_saude.png)
+![Server Health v2.1.0](../Capturas/v2.1.0/en/22_saude.png)
 
-![Account and Authentication v2.0.3](../Capturas/v2.0.3/en/23_conta.png)
+![Account and Authentication v2.1.0](../Capturas/v2.1.0/en/23_conta.png)
 
 **Settings (Settings menu, administrator only).** RFC 3161 timestamp, retention, export destinations and alerts. Each section explains what it is, what to fill in, where to get each value and how to confirm that it worked, with the link to the manual. To change one: fill it in, click **Check**, read what changes and the effect, type your password (and the second factor code, if you use one) and click **Apply**. The service does not restart. The history at the end of the screen goes back to an earlier change or to the server file. A shorter retention only takes effect 24 hours later and can be cancelled until then; content erased by the cleanup does not come back. What the screen does not change shows with the reason and the way to do it on the server.
 
@@ -261,7 +261,7 @@ The playbooks below map each scenario exercised by `tools/chaos_maker.sh` and th
 
 Run the test scenario at least once on every agent after installation: it measures what the collection sees on that host (kernel, distribution and probes). `chaos_maker.sh` is installed with the agent package at `/usr/bin/chaos_maker.sh` and is started from the dashboard (scenario button of the host) or directly on the host. It creates files, processes and network activity on the local host and removes them at the end; the `--rootkit` module loads a demonstration kernel module, which marks the kernel until the next reboot. On a business server, run it in a maintenance window. `daemon.allow_scenarios: false` blocks the scenario on a host. The table below summarizes the main flags and expected dashboard results.
 
-![Test Scenarios chaos_maker v2.0.3](../Capturas/v2.0.3/en/24_cenarios.png)
+![Test Scenarios chaos_maker v2.1.0](../Capturas/v2.1.0/en/24_cenarios.png)
 
 | `chaos_maker.sh` flag | Simulated behavior | What to verify in the dashboard |
 | --- | --- | --- |
@@ -305,7 +305,7 @@ If the defense blocks or deletes a file, the scenario verification panel shows t
 3. **Do not modify custody files or delete captures directly in the database:** scheduled removal must run through retention (`retention.py`), which preserves the hash chain via `TOMBSTONE` records, or cold archiving (`--archive-cold`).
 4. **Do not approve an agent signing key change (on the custody screen or with `--approve-agent-key`) without confirming a legitimate host reinstall:** a `key_mismatch` alert may indicate unauthorized cloning or agent impersonation. A change shown as signed by the previous key was already verified by the server; check that it was requested. If the change is not legitimate, use **Refuse** on the same screen (or `--refuse-agent-key`).
 
-![Controls and Response and Custody Integrity v2.0.3](../Capturas/v2.0.3/en/11_relatorio_controles.png)
+![Controls and Response and Custody Integrity v2.1.0](../Capturas/v2.1.0/en/11_relatorio_controles.png)
 
 ---
 
