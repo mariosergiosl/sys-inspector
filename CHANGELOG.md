@@ -161,6 +161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Portuguese screens and reports show the accents in every sentence
+  of the product. Many explanations, badge descriptions and notices
+  still came without them. Data collected from the hosts is not changed.
 - **Refused credential seen as a network failure.** The server closed
   the connection with the body of the request still to read, and the
   agent could lose the 401 answer. The rest of the body is now thrown

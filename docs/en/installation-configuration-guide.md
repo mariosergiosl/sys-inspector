@@ -509,6 +509,21 @@ DigiCert replaces the certificate that signs the timestamps at least every 15 mo
 | Signature not verified | No certificate was chosen on the screen. |
 | Invalid timestamp | The certificate is from another TSA, or it is the one of the TSA itself instead of its authority. |
 | Connection error or time out | The test request above, made on this server, shows whether the firewall or the service is refusing. |
+| `TSA recusou o pedido (PKIStatus 2)` (the TSA refused the request) | The TSA answered that it would not make the timestamp. A likely cause is going over its request limit. |
+| Pending, long after the capture | The server was restarted with the request in the queue, or the queue, of 1,000 requests, was full. |
+
+The reason is kept in the custody record of the capture and in the service journal (`journalctl -u sys-inspector-server | grep TSA`).
+
+#### What happens when the TSA refuses or does not answer
+
+- **The capture is neither lost nor changed.** It was stored before the request, and the digest, the chain link and the agent signature still verify.
+- **It stays without a timestamp for good.** The server makes one request per capture and does not repeat it: a timestamp obtained later would carry the time of the new request, not of the collection.
+- **The next captures are not affected.** Each one makes its own request.
+- **The next timestamped capture of the same host is also proof.** Its record contains the digest of the previous one. Its timestamp therefore shows that the capture without one already existed at that time, as long as the chain between the two is intact. The proven date is the one of the later timestamp.
+
+The server sends the requests one after another, without waiting between them, so it may go over the limit of a public TSA when many captures arrive together: several hosts at the same moment, a short interval between captures, or an agent that comes back and delivers what it accumulated. In a test with FreeTSA, about 570 requests in a few minutes, with up to two per second, had one refusal.
+
+If every capture needs a timestamp, without failures, use a contracted TSA or your own, with a request limit and availability agreed for the number of hosts and the interval between captures. Sys-inspector neither controls nor guarantees the TSA service.
 
 For court or an audit, confirm first that the chosen TSA is accepted there. The value of the proof depends on who runs the service.
 

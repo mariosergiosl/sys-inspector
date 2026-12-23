@@ -88,3 +88,43 @@ def test_texto_marcado_com_palavra_acentuavel_tem_entrada_pt_br():
         if SEM_ACENTO & set(w.lower() for w in re.findall(r"[A-Za-z]+", x))
         and x not in i18n.PORTUGUES)
     assert faltando == []
+
+
+# ------------------------------------------------------------------------------
+# [F-514] Every sentence of the catalogue, not only the ones passed to t()
+# ------------------------------------------------------------------------------
+# Words with two spellings, where the sentence tells which one it is. Each pattern is a wrong reading.
+ERRADAS = re.compile(
+    r"\b(?:isso|isto|n\u00e3o|tamb\u00e9m|sozinho|o que|e|cada (?!ciclo)\w+) e (?:o|a|um|uma|ind\u00edcio|raro|neutro|t\u00e9cnica)\b"
+    r"|\banalise d|\bchave publica\b|\bassinatura valida\b|\bem media\b|\bunica\b|\bfrente as\b"
+    r"|\b(?:processo|pacote|host|motivo|pedido|forense|valor|que) esta (?:em|n\w|execut\w+|inst\w+|lig\w+|obs\w+)\b", re.I)
+
+
+def _em_portugues():
+    chaves = set(i18n.INGLES) | set(i18n.PORTUGUES)
+    return [i18n.t(k, i18n.PT) for k in chaves] + [i18n.traduzir_frase(k, i18n.PT) for k in i18n.FRASES_EM_INGLES]
+
+
+def test_catalogo_inteiro_sai_acentuado():
+    """242 texts of a report came without accents: the check only knew 43 words, in the texts of t()."""
+    faltam = []
+    for texto in _em_portugues():
+        palavras = set(re.findall(r"(?<![\w./-])[a-z]+(?![\w/-]|\.\w)", texto.lower()))
+        ruins = palavras & set(i18n._ACENTOS_DO_CATALOGO)
+        if ruins:
+            faltam.append((sorted(ruins), texto[:90]))
+    assert not faltam, faltam[:10]
+
+
+def test_palavras_de_duas_grafias_na_frase_certa():
+    assert [t for t in _em_portugues() if ERRADAS.search(t)] == []
+    assert i18n.t("O que e a matriz ATT&CK", i18n.PT) == "O que \u00e9 a matriz ATT&CK"
+
+
+def test_acento_do_catalogo_nao_alcanca_o_dado_do_host():
+    """A value inside a template, and a text that is no key, stay as they came."""
+    chave = next(k for k in i18n.INGLES if k.count("%s") == 1 and "nao" in k and len(k) > 40)
+    saida = i18n.traduzir_frase(chave % "execucao-memoria nao", i18n.PT)
+    assert "execucao-memoria nao" in saida and "n\u00e3o" in saida
+    assert i18n.traduzir_frase("servico memoria", i18n.PT) == "servico memoria"
+    assert i18n.t("memoria do servico", i18n.EN) == "memoria do servico"

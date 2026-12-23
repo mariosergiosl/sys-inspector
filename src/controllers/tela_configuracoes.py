@@ -71,7 +71,10 @@ INTRODUCOES = {
         "Para ligar sao necessarias tres coisas: o endereco da TSA, o certificado da autoridade dela copiado para"
         " este servidor e a saida de rede deste servidor ate ela. Vale para todos os hosts, e so para as capturas"
         " novas. Para confirmar que funcionou, espere a proxima captura e abra o menu Custodia, o nome do host e "
-        "a coluna do carimbo.",),
+        "a coluna do carimbo.",
+        "Se a TSA recusar o pedido ou nao responder, a captura fica guardada do mesmo jeito, mas sem o carimbo, e o "
+        "pedido nao se repete. Servico publico tem limite de pedidos e nao garante resposta. Se todas as capturas "
+        "precisam do carimbo, sem falhas, contrate um servico ou mantenha o seu.",),
     "retention": (
         "Aqui se decide por quanto tempo o conteudo das capturas fica no banco deste servidor. Quando uma captura"
         " sai, o conteudo e apagado e nao volta, nem desfazendo a alteracao. Ficam o resumo, a assinatura e o "
