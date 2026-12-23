@@ -70,3 +70,22 @@ Each repository was installed in a container of the distribution with the comman
 | `AlmaLinux_10` | AlmaLinux 10 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.3` |
 | `Fedora_45` | Fedora 45 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.3` |
 | `AmazonLinux_2023` | Amazon Linux 2023 | x86_64 | 2026-12-18 | installed, `sys-inspector 2.0.3` |
+
+## 5. Situations simulated without the project test scenario
+
+`chaos_maker` plants artifacts that the project knows. On 2026-12-23 the situations below were set up without it, on lab virtual machines, with harmless programs that end by themselves.
+
+| Situation | Host | Result |
+| --- | --- | --- |
+| Scheduled task of the web server user that runs a hidden script from a temporary folder | Debian 13 | Critical finding |
+| Command interpreter connected to an external server (reverse shell) | Debian 13 | High finding |
+| Program in `/dev/shm` removed from the disk while running | Debian 13 | High finding |
+| Copy of an interpreter named as a kernel process, connected to an external server before the capture | Debian 13 and openSUSE Leap 15.6 | Medium finding on Debian, with the previous version of the rule; High on openSUSE, after the fix |
+| systemd service that runs a program from a temporary folder | Debian 13 | Critical finding |
+| New account with UID 0 | Debian 13 | two High findings |
+| `/etc/shadow` read by an ordinary program | Debian 13 | High finding |
+| SSH key added to an account, setuid bit set on a file and new `sudo` rule | Debian 13 | Medium findings |
+| Program run only from memory | Debian 13 | Medium finding, for being a copy of a system utility; there is no finding of its own for execution from memory |
+| Security program that delays the opening of the files of a PostgreSQL through `fanotify` | openSUSE Leap 15.6 | no finding: the report identifies the inspector and marks the database processes that wait for it; connections to the database went from 20 served out of 20 to none out of 90 |
+
+On Debian, a collection plan made one capture every 20 seconds, and the findings appeared in the first capture after each simulation.

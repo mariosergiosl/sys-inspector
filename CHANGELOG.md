@@ -114,6 +114,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the bit that no package owns: High in a folder common users can
   write, Medium elsewhere. The list stays in every capture until the
   next scan.
+- **Connections open before the capture.** The probes only see a
+  connection made during the capture. At the end of it the agent now
+  reads the established outgoing connections of each process, shown
+  apart in the process details, and the rules for a program in a
+  temporary folder and for a reverse shell use them. A program in a
+  temporary folder is one finding, with the commands that started it in
+  the evidence, and not one per process.
 - **Reference machine.** Each host can be compared with a capture of a
   reference machine chosen in the panel (who chose it, when and the
   digest of that capture are kept and checked). One line per kind of

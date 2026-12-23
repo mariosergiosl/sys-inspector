@@ -9,7 +9,7 @@
 | Project | Sys-Inspector (`AGPL-3.0-only`; eBPF probes under `GPL-2.0-only OR AGPL-3.0-only`) |
 | Author | Mario Luz |
 | Codebase version | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Document version | `2.4` |
+| Document version | `2.5` |
 | Date | 2026-12-23 |
 | Status | Published (`v2.0.3`) |
 
@@ -28,6 +28,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Synchronized to `v2.0.2`: same features as `v2.0.0`; version numbers, OBS targets, container images and release files updated. |
 | 2.3 | 2026-12-18 | Mario Luz | Synchronized to `v2.0.3`: option checks of the container entrypoints and the agents entry bundle fixed; version numbers, container images and release files updated. |
 | 2.4 | 2026-12-23 | Mario Luz | Section 3.10: check against the kernel records, inferred events and `at` queues; count of the detection modules; correction about the transport of the RFC 3161 request. |
+| 2.5 | 2026-12-23 | Mario Luz | Connections open before the capture and one finding per program in a temporary folder. |
 
 ---
 
@@ -123,7 +124,7 @@ The **Event code** column reports the internal 1-byte identifier (`char type_id`
 | `syscall__utimensat` | syscall kprobe | `H` | Access or modification timestamp alteration (`timestomping`, ATT&CK `T1070.006`). When the call has no name (`futimens`, used by `touch`), the probe reads the path from the descriptor, up to 8 folders, with `...` at the start when it is cut; the CO-RE probe crosses mount points (a separate `/home` keeps its `/home`), and the BCC probe stops at the root of the mounted file system and marks the path as cut. |
 | `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeroing or truncating a file while preserving its inode (common in log clearing, ATT&CK `T1070.002`). `ftruncate` acts through a descriptor, and the path is read from it as in `futimens`. |
 | `syscall__mknodat` / `syscall__mknod` | syscall kprobe | `V` | Creation of a special file (block/character device, FIFO, or socket). |
-| `si_kp_tcp_v4_connect` / `si_kp_tcp_v6_connect` | kprobe | `N` | Outbound TCP connection (IPv4 and IPv6, guarded by `IS_ENABLED(CONFIG_IPV6)`). |
+| `si_kp_tcp_v4_connect` / `si_kp_tcp_v6_connect` | kprobe | `N` | Outbound TCP connection (IPv4 and IPv6, guarded by `IS_ENABLED(CONFIG_IPV6)`). The probe only sees a connection made during the capture; those already open are read from `/proc/<pid>/net/tcp` and `tcp6` at the end of it (`src/collectors/conexoes_abertas.py`), are shown apart in the process details and do not enter the timeline. |
 | `syscall__bind` | syscall kprobe | `L` | Binding a socket to a local port (safe read from user-space pointer). |
 | `si_kr_inet_csk_accept` | kretprobe | `A` | Accepted inbound TCP connection (IPv4 and IPv6). |
 | `si_kp_udp_sendmsg` | kprobe | `Q` | Captures DNS queries in packets sent to `UDP/53` (`dport != 53` filter in kernel) via dedicated `dns_events` channel. |
@@ -266,7 +267,7 @@ Following the principle of modular detection decoupled from the core engine ([de
 | `namespace_e_packet.py` | `captura` | `T1068` (High only) | Process in a user namespace other than the host's holding a raw packet socket (`AF_PACKET`), the first step of escalations through the packet socket code of the kernel. No new probe: the module reads the packet list of each net namespace in `/proc/<pid>/net/packet` once and matches the socket inodes with `/proc/<pid>/fd`. High when the process has a common user's UID on the host or changed namespace during the capture; Medium otherwise. Processes in the host user namespace (`dhclient`, `tcpdump`) stay out. Measured on a Leap 15.6 machine with `unshare -Urn` run by a common user: one High finding, 3 milliseconds for 166 processes. |
 | `credenciais.py` | `captura` | `T1552.004`, `T1555`, `T1555.003` | Opening of a private key, keyring, or password store by an executable other than the credential's owning program. |
 | `fuga_de_conteiner.py` | `captura` | `T1611` | Container-originated process performing namespace change (`setns`/`unshare`), mount (`mount`), root replacement (`pivot_root`), or kernel module load. |
-| `pasta_temporaria.py` | `captura` | `T1059.004` (script handed to a shell) | Program run from `/tmp`, `/dev/shm`, `/var/tmp` or `/run/shm`: the executable is in the folder, or an interpreter received a program that is there. Medium alone and High with an outgoing connection off the host or with the file already removed; also for a process that ended during the capture. Installation scripts started by the package manager stay out. |
+| `pasta_temporaria.py` | `captura` | `T1059.004` (script handed to a shell) | Program run from `/tmp`, `/dev/shm`, `/var/tmp` or `/run/shm`: the executable is in the folder, or an interpreter received a program that is there. Medium alone and High with an outgoing connection off the host, made during the capture or already open before it, or with the file already removed; also for a process that ended during the capture. One finding per program: the commands that started it (`runuser`, `timeout`, `sh -c`) go in the evidence. Installation scripts started by the package manager stay out. |
 | `primeira_execucao.py` | `captura` | Dynamic (heuristic) | Executable observed for the first time in the host's local history (state persisted in `estado_dir`). |
 | `root_sem_mediador.py` | `captura` | `T1068` (High only) | Root process (real or effective UID) with the `loginuid` of a common user and no `sudo`, `su`, `pkexec` or other packaged setuid program between it and the login. High when the chain reaches the login service (`sshd`, `lightdm` and similar); Info when the original parent is gone, because the orphan of a legitimate `sudo` looks the same as the orphan of an escalation. It does not see an attack that starts in a service with no login user. |
 | `shell_reverso.py` | `captura` | `T1059.004` | Command interpreter (`sh`, `bash`, `dash`, `zsh`, `python`, `perl`, and equivalents) with standard input (`fd 0`) or standard output (`fd 1`/`fd 2`) connected to a network socket. |

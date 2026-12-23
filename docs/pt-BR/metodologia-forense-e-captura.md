@@ -9,7 +9,7 @@
 | Projeto | Sys-Inspector (`AGPL-3.0-only`; sondas eBPF sob `GPL-2.0-only OR AGPL-3.0-only`) |
 | Autor | Mario Luz |
 | Versão do código-base | `2.0.3` (`src/version.py`, tag `v2.0.3`) |
-| Versão do documento | `2.4` |
+| Versão do documento | `2.5` |
 | Data | 2026-12-23 |
 | Status | Publicado (`v2.0.3`) |
 
@@ -28,6 +28,7 @@
 | 2.2 | 2026-12-17 | Mario Luz | Sincronização para `v2.0.2`: mesmas funcionalidades da `v2.0.0`; atualizados os números de versão, os alvos do OBS, as imagens de contêiner e os arquivos da release. |
 | 2.3 | 2026-12-18 | Mario Luz | Sincronização para `v2.0.3`: corrigidas a conferência das opções dos entrypoints dos contêineres e o pacote de entrada dos agentes; atualizados os números de versão, as imagens de contêiner e os arquivos da release. O termo usado para o local de testes passou a ser "laboratório". |
 | 2.4 | 2026-12-23 | Mario Luz | Seção 3.10: conferência com os registros do kernel, eventos inferidos e filas do `at`; contagem dos módulos de detecção; correção sobre o transporte do pedido RFC 3161. |
+| 2.5 | 2026-12-23 | Mario Luz | Conexões abertas antes da captura e um achado por programa em pasta temporária. |
 
 ---
 
@@ -123,7 +124,7 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 | `syscall__utimensat` | syscall kprobe | `H` | Alteração de datas de acesso ou modificação (`timestomping`, ATT&CK `T1070.006`). Quando a chamada não tem nome (`futimens`, usada pelo `touch`), a sonda lê o caminho pelo descritor, até 8 pastas, com `...` no início quando ele é cortado; a sonda CO-RE atravessa pontos de montagem (um `/home` separado mantém o `/home`), e a sonda BCC para na raiz do sistema de arquivos montado e marca o caminho como cortado. |
 | `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeramento ou corte de arquivo preservando inode (comum em limpeza de logs, ATT&CK `T1070.002`). O `ftruncate` age por descritor, e o caminho é lido dele como no `futimens`. |
 | `syscall__mknodat` / `syscall__mknod` | syscall kprobe | `V` | Criação de arquivo especial (dispositivo de bloco/caractere, FIFO ou socket). |
-| `si_kp_tcp_v4_connect` / `si_kp_tcp_v6_connect` | kprobe | `N` | Conexão TCP de saída (IPv4 e IPv6, com guarda `IS_ENABLED(CONFIG_IPV6)`). |
+| `si_kp_tcp_v4_connect` / `si_kp_tcp_v6_connect` | kprobe | `N` | Conexão TCP de saída (IPv4 e IPv6, com guarda `IS_ENABLED(CONFIG_IPV6)`). A sonda só vê a conexão feita durante a captura; as que já estavam abertas são lidas de `/proc/<pid>/net/tcp` e `tcp6` no fim dela (`src/collectors/conexoes_abertas.py`), aparecem à parte no detalhe do processo e não entram na linha do tempo. |
 | `syscall__bind` | syscall kprobe | `L` | Associação de socket a porta local (leitura segura de ponteiro de espaço de usuário). |
 | `si_kr_inet_csk_accept` | kretprobe | `A` | Conexão TCP de entrada aceita (IPv4 e IPv6). |
 | `si_kp_udp_sendmsg` | kprobe | `Q` | Captura consultas DNS em pacotes destinados à porta `UDP/53` (filtro `dport != 53` no kernel) via canal dedicado `dns_events`. |
@@ -266,7 +267,7 @@ Seguindo o princípio de detecção modular desacoplada do motor central ([decis
 | `namespace_e_packet.py` | `captura` | `T1068` (só no alto) | Processo num namespace de usuário diferente do host com socket de pacotes bruto (`AF_PACKET`), primeiro passo das escaladas pelo código de sockets de pacote do kernel. Sem sonda nova: o módulo lê uma vez a lista de cada namespace de rede em `/proc/<pid>/net/packet` e casa os inodes com `/proc/<pid>/fd`. Alto quando o processo tem UID de usuário comum no host ou trocou de namespace durante a captura; médio nos demais casos. Processos no namespace de usuário do host (`dhclient`, `tcpdump`) ficam de fora. Medido num Leap 15.6 com `unshare -Urn` rodado por usuário comum: um achado alto, 3 milissegundos para 166 processos. |
 | `credenciais.py` | `captura` | `T1552.004`, `T1555`, `T1555.003` | Abertura de chave privada, chaveiro ou banco de senhas por executável alheio ao programa dono da credencial. |
 | `fuga_de_conteiner.py` | `captura` | `T1611` | Processo originado em contêiner executando troca de namespace (`setns`/`unshare`), montagem (`mount`), substituição de raiz (`pivot_root`) ou carga de módulo de kernel. |
-| `pasta_temporaria.py` | `captura` | `T1059.004` (script entregue a um shell) | Programa executado de `/tmp`, `/dev/shm`, `/var/tmp` ou `/run/shm`: o executável está na pasta, ou um interpretador recebeu um programa que está nela. Gravidade média sozinho e alta com conexão para fora do host ou com o arquivo já apagado; vale também para processo encerrado durante a captura. Scripts de instalação iniciados pelo gerenciador de pacotes ficam de fora. |
+| `pasta_temporaria.py` | `captura` | `T1059.004` (script entregue a um shell) | Programa executado de `/tmp`, `/dev/shm`, `/var/tmp` ou `/run/shm`: o executável está na pasta, ou um interpretador recebeu um programa que está nela. Gravidade média sozinho e alta com conexão para fora do host, feita durante a captura ou já aberta antes dela, ou com o arquivo já apagado; vale também para processo encerrado durante a captura. Um achado por programa: os comandos que o iniciaram (`runuser`, `timeout`, `sh -c`) ficam na evidência. Scripts de instalação iniciados pelo gerenciador de pacotes ficam de fora. |
 | `primeira_execucao.py` | `captura` | Dinâmico (heurístico) | Executável observado pela primeira vez na série histórica local do host (estado persistido em `estado_dir`). |
 | `root_sem_mediador.py` | `captura` | `T1068` (só no alto) | Processo root (UID real ou efetivo) com o `loginuid` de um usuário comum e sem `sudo`, `su`, `pkexec` ou outro programa setuid de pacote entre ele e o login. Alto quando a cadeia chega ao serviço de login (`sshd`, `lightdm` e semelhantes); informação quando o pai original sumiu, porque o órfão de um `sudo` legítimo é igual ao de uma escalada. Não vê ataque que começa num serviço sem usuário de login. |
 | `shell_reverso.py` | `captura` | `T1059.004` | Interpretador de comandos (`sh`, `bash`, `dash`, `zsh`, `python`, `perl` e equivalentes) com entrada padrão (`fd 0`) ou saída padrão (`fd 1`/`fd 2`) associada a socket de rede. |

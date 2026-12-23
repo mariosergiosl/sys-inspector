@@ -70,3 +70,22 @@ Cada repositório foi instalado num contêiner da distribuição com os comandos
 | `AlmaLinux_10` | AlmaLinux 10 | x86_64 | 2026-12-18 | instalado, `sys-inspector 2.0.3` |
 | `Fedora_45` | Fedora 45 | x86_64 | 2026-12-18 | instalado, `sys-inspector 2.0.3` |
 | `AmazonLinux_2023` | Amazon Linux 2023 | x86_64 | 2026-12-18 | instalado, `sys-inspector 2.0.3` |
+
+## 5. Situações simuladas sem o cenário de teste do projeto
+
+O `chaos_maker` planta artefatos que o projeto conhece. Em 2026-12-23 as situações abaixo foram montadas sem ele, em máquinas virtuais do laboratório, com programas inofensivos que terminam sozinhos.
+
+| Situação | Host | Resultado |
+| --- | --- | --- |
+| Tarefa agendada do usuário do servidor web que executa um script oculto numa pasta temporária | Debian 13 | achado Crítico |
+| Interpretador de comandos ligado a um servidor externo (shell reverso) | Debian 13 | achado Alto |
+| Programa em `/dev/shm` apagado do disco durante a execução | Debian 13 | achado Alto |
+| Cópia de um interpretador com nome de processo do kernel, ligada a um servidor externo antes da captura | Debian 13 e openSUSE Leap 15.6 | achado Médio no Debian, com a versão anterior da regra; Alto no openSUSE, depois da correção |
+| Serviço do systemd que executa um programa de uma pasta temporária | Debian 13 | achado Crítico |
+| Conta nova com UID 0 | Debian 13 | dois achados Altos |
+| Leitura de `/etc/shadow` por um programa comum | Debian 13 | achado Alto |
+| Chave SSH acrescentada a uma conta, bit setuid ligado num arquivo e regra nova de `sudo` | Debian 13 | achados Médios |
+| Programa executado só na memória | Debian 13 | achado Médio, por ser cópia de um utilitário do sistema; não há achado próprio para execução em memória |
+| Programa de segurança que atrasa a abertura dos arquivos de um PostgreSQL por `fanotify` | openSUSE Leap 15.6 | sem achado: o relatório identifica o inspetor e marca os processos do banco que esperam por ele; as conexões ao banco passaram de 20 atendidas em 20 para nenhuma em 90 |
+
+No Debian, um plano de coleta fazia uma captura a cada 20 segundos, e os achados apareceram na primeira captura depois de cada simulação.
