@@ -1845,6 +1845,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="meta">{TIMESTAMP}<br>{HOSTNAME}</div>
         </div>
+        <!-- barras-da-captura -->
 
         <!-- [F-220] O bloco das tres caixas (System, Storage, Network) ocupa
              metade da altura util e quase nunca muda durante uma analise. O

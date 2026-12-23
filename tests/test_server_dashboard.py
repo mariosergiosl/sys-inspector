@@ -97,6 +97,7 @@ def test_back_link_is_injected_once_on_a_safe_anchor(codigo):
     occurrence
     inside the report JavaScript and broke the whole script (see test_html_injection_anchor.py).
     """
-    assert "back + anchor, 1)" in codigo
+    assert codigo.count("= barras_do_relatorio(") == 1
+    assert "pagina.replace(topo, menu + topo, 1)" in codigo
     assert "sticky-wrapper" in codigo
     assert "replace('<body>'" not in codigo

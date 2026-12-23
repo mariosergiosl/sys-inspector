@@ -65,6 +65,23 @@ def test_anchor_appears_once_in_the_template():
     assert HTML_TEMPLATE.count('<div class="sticky-wrapper">') == 1
 
 
+def test_title_bar_comes_right_after_the_menu():
+    """[F-512] Report and executive page: menu, title, and only then the bars of the capture."""
+    from src.controllers import server_controller as sc
+    from src.exporters import html_report
+    assert HTML_TEMPLATE.count(html_report.MARCA_BARRAS_DA_CAPTURA) == 1
+    assert html_report.MARCA_BARRAS_DA_CAPTURA not in JS_BLOCK
+    pagina = sc.barras_do_relatorio(HTML_TEMPLATE, "<nav>MENU</nav>", "BARRAS")
+    ordem = [pagina.index(x) for x in ("<nav>MENU", '<div class="hdr">', "<h1>", "{HOSTNAME}</div>",
+                                       "BARRAS", 'class="inv-toggle"')]
+    assert ordem == sorted(ordem), ordem
+    assert pagina.count("BARRAS") == 1
+    with open(html_report.__file__.replace(".pyc", ".py"), encoding="utf-8") as arq:
+        fonte = arq.read()
+    executivo = fonte[fonte.index("def gerar_relatorio_executivo"):]
+    assert executivo.index("<h1>%s</h1>") < executivo.index(html_report.ANCORA_EXECUTIVO)
+
+
 def test_report_javascript_stays_parseable_after_injection():
     """
     Simulates the injection over the report skeleton and checks that the script block stays intact: the same number of

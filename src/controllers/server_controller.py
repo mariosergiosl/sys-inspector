@@ -35,7 +35,7 @@ from socketserver import ThreadingMixIn
 import urllib.parse as urlparse
 
 # Internal Modules
-from src.exporters.html_report import generate_report
+from src.exporters.html_report import generate_report, ANCORA_EXECUTIVO, MARCA_BARRAS_DA_CAPTURA
 from src.exporters.web_assets import JS_COLUNAS_AJUSTAVEIS
 from src.exporters import estilo_comum
 from src.collectors.process_tree import ProcessTree, ProcessNode
@@ -1173,6 +1173,17 @@ def no_inicio_do_corpo(pagina, trecho):
         return trecho + (pagina or "")
     fim = pagina.find(">", i) + 1
     return pagina[:fim] + trecho + pagina[fim:]
+
+
+def barras_do_relatorio(pagina, menu, contexto):
+    """
+    [F-512] The menu of the panel at the top of the report, then the title bar, as in the
+    other screens, and the bars of the capture right below it.
+    """
+    topo = '<div class="sticky-wrapper">'
+    pagina = pagina.replace(topo, menu + topo, 1)
+    return pagina.replace(MARCA_BARRAS_DA_CAPTURA,
+                          "<div class='si-contexto' style='margin:0 -20px 8px'>%s</div>" % contexto, 1)
 
 
 def _nome_do_host(controller, agent_uuid):
@@ -4398,16 +4409,15 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 # [F-253] (D-070) Where one is: host, day, hour and capture, each a
                 # link, and the field to go to another date and time.
                 back += trilha_da_captura(agent_uuid, _nome_do_host(controller, agent_uuid), escolhido, referencia)
-                back = (menu_unico("", len(self._trocas_de_chave())) + aviso_da_acao(self.path) + traduzir_html(back)
-                        + js_acoes_post() + JS_AJUDA)
+                back = aviso_da_acao(self.path) + traduzir_html(back) + js_acoes_post() + JS_AJUDA
                 if not detalhe_todos:
                     # [F-064] Where the reduced screen fetches the detail that
                     # stopped coming along. uuid validated, integer id.
                     back += ("<script>window.SI_DETALHE_URL='/detalhe/%s/{pid}"
                              "?capture=%d';</script>"
                              % (agent_uuid, int(escolhido.get("id"))))
-                anchor = '<div class="sticky-wrapper">'
-                html_content = html_content.replace(anchor, back + anchor, 1)
+                html_content = barras_do_relatorio(
+                    html_content, menu_unico("", len(self._trocas_de_chave())), back)
                 # [UX-023] In the Vulnerabilities tab, the link to the inventory.
                 from src.exporters.html_report import MARCA_LINK_PACOTES
                 html_content = html_content.replace(
@@ -5453,9 +5463,11 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         pagina = gerar_relatorio_executivo(data, tree, __version__, link_tecnico=link)
         # [F-253] (D-070) The full menu and the breadcrumb also on the executive page,
         # so it is not a dead end: from it one reaches the host, the day and the hour.
-        pagina = no_inicio_do_corpo(pagina, menu_unico("", len(self._trocas_de_chave())) + trilha_da_captura(
+        # [F-512] The title right below the menu, and the breadcrumb after it.
+        pagina = pagina.replace(ANCORA_EXECUTIVO, trilha_da_captura(
             agent_uuid, _nome_do_host(controller, agent_uuid), escolhido,
-            controller.db.get_captured_at(escolhido.get("id"))))
+            controller.db.get_captured_at(escolhido.get("id"))) + ANCORA_EXECUTIVO, 1)
+        pagina = no_inicio_do_corpo(pagina, menu_unico("", len(self._trocas_de_chave())))
         dados = traduzir_html(pagina).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -7468,7 +7480,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             if a.get("uuid") in trocas_de_chave:
                 selo_conteiner += (" <a class='selo-troca' href='/custodia/%s#%s' style='color:#ff8c42;"
                                    "font-size:11px'>&#9888; %s</a>"
-                                   % (uuid, troca_de_chave.ANCORA,
+                                   % (_esc(urlparse.quote(str(uuid), safe="")), troca_de_chave.ANCORA,
                                       _esc(t("troca de chave esperando aprovacao"))))
             inativo_attr = "" if is_online else " data-inativo='1'"
             ocultar_html = ("" if is_online else

@@ -2298,6 +2298,9 @@ _COR_GRAVIDADE = {"critical": "#ff4d4d", "important": "#ff8c42", "moderate": "#f
 # It stays empty in the downloaded file (the piece does not point to the server); the server
 # screen replaces the marker with the link.
 MARCA_LINK_PACOTES = "<span class='si-link-pacotes'></span>"
+# [F-512] Where the panel puts the bars of the capture: below the title of each page.
+MARCA_BARRAS_DA_CAPTURA = "<!-- barras-da-captura -->"
+ANCORA_EXECUTIVO = "<div class='ex-situacao' role='status'>"
 
 
 def _pilula(texto, fundo, dica=""):
