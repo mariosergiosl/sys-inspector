@@ -509,7 +509,7 @@ DigiCert replaces the certificate that signs the timestamps at least every 15 mo
 | Signature not verified | No certificate was chosen on the screen. |
 | Invalid timestamp | The certificate is from another TSA, or it is the one of the TSA itself instead of its authority. |
 | Connection error or time out | The test request above, made on this server, shows whether the firewall or the service is refusing. |
-| `TSA recusou o pedido (PKIStatus 2)` (the TSA refused the request) | The TSA answered that it would not make the timestamp. A likely cause is going over its request limit. |
+| `TSA recusou o pedido (PKIStatus 2)` (the TSA refused the request) | The TSA answered that it would not make the timestamp. It may be its request limit or a failure of the service itself. |
 | Pending, long after the capture | The server was restarted with the request in the queue, or the queue, of 1,000 requests, was full. |
 
 The reason is kept in the custody record of the capture and in the service journal (`journalctl -u sys-inspector-server | grep TSA`).
@@ -521,7 +521,7 @@ The reason is kept in the custody record of the capture and in the service journ
 - **The next captures are not affected.** Each one makes its own request.
 - **The next timestamped capture of the same host is also proof.** Its record contains the digest of the previous one. Its timestamp therefore shows that the capture without one already existed at that time, as long as the chain between the two is intact. The proven date is the one of the later timestamp.
 
-The server sends the requests one after another, without waiting between them, so it may go over the limit of a public TSA when many captures arrive together: several hosts at the same moment, a short interval between captures, or an agent that comes back and delivers what it accumulated. In a test with FreeTSA, about 570 requests in a few minutes, with up to two per second, had one refusal.
+The server sends the requests one after another, without waiting between them, so it may go over the limit of a public TSA when many captures arrive together: several hosts at the same moment, a short interval between captures, or an agent that comes back and delivers what it accumulated. A refusal may happen even within the limit: in a test with FreeTSA, about 670 requests had two, one at two requests per second and the other with three seconds between them.
 
 If every capture needs a timestamp, without failures, use a contracted TSA or your own, with a request limit and availability agreed for the number of hosts and the interval between captures. Sys-inspector neither controls nor guarantees the TSA service.
 

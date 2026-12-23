@@ -509,7 +509,7 @@ A DigiCert troca o certificado que assina os carimbos pelo menos a cada 15 meses
 | Assinatura não conferida | Nenhum certificado foi escolhido na tela. |
 | Carimbo inválido | O certificado é de outra TSA, ou é o da própria TSA no lugar do da autoridade. |
 | Erro de conexão ou tempo esgotado | O pedido de teste acima, feito neste servidor, mostra se o firewall ou o serviço está recusando. |
-| `TSA recusou o pedido (PKIStatus 2)` | A TSA respondeu que não faria o carimbo. Uma causa provável é passar do limite de pedidos dela. |
+| `TSA recusou o pedido (PKIStatus 2)` | A TSA respondeu que não faria o carimbo. Pode ser o limite de pedidos dela ou uma falha do próprio serviço. |
 | Pendente, muito depois da captura | O servidor foi reiniciado com o pedido na fila, ou a fila, de 1.000 pedidos, estava cheia. |
 
 O motivo fica no registro de custódia da captura e no diário do serviço (`journalctl -u sys-inspector-server | grep TSA`).
@@ -521,7 +521,7 @@ O motivo fica no registro de custódia da captura e no diário do serviço (`jou
 - **As capturas seguintes não são afetadas.** Cada uma faz o próprio pedido.
 - **A próxima captura carimbada do mesmo host também serve de prova.** O registro dela contém o resumo da anterior. O carimbo dela mostra, portanto, que a captura sem carimbo já existia naquela hora, enquanto a cadeia entre as duas estiver íntegra. A data comprovada é a do carimbo seguinte.
 
-O servidor envia os pedidos em sequência, sem esperar entre eles, e por isso pode passar do limite de uma TSA pública quando muitas capturas chegam juntas: vários hosts no mesmo instante, um intervalo curto entre capturas ou um agente que volta e entrega o que acumulou. Num teste com a FreeTSA, cerca de 570 pedidos em poucos minutos, com até dois por segundo, tiveram uma recusa.
+O servidor envia os pedidos em sequência, sem esperar entre eles, e por isso pode passar do limite de uma TSA pública quando muitas capturas chegam juntas: vários hosts no mesmo instante, um intervalo curto entre capturas ou um agente que volta e entrega o que acumulou. Mesmo dentro do limite pode haver recusa: num teste com a FreeTSA, em cerca de 670 pedidos houve duas, uma com dois pedidos por segundo e outra com três segundos entre eles.
 
 Se todas as capturas precisam de carimbo, sem falhas, use uma TSA contratada ou própria, com limite de pedidos e disponibilidade acordados para o número de hosts e o intervalo entre capturas. O sys-inspector não controla nem garante o serviço da TSA.
 
