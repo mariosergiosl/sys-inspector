@@ -114,7 +114,7 @@ def quadro(agent_uuid, chave, principal, momento, resultado=""):
             t("So um administrador do painel pode aprovar a chave nova."))
     return saida + (
         "<div id='%s' style='border:1px solid #ff8c42;border-radius:4px;padding:10px 14px;"
-        "background:#1b1b1b;margin:10px 0'><b style='color:#ff8c42'>%s</b>"
+        "background:#1b1b1b;margin:10px 0;overflow-x:auto'><b style='color:#ff8c42'>%s</b>"
         "<table style='width:auto;margin:8px 0'>%s</table><div>%s</div>"
         "<div style='color:#bbb;margin-top:6px'>%s</div>%s</div>"
         % (ANCORA, _esc(t("Troca de chave esperando aprovacao")), linhas, _esc(prova),

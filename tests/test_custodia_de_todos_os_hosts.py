@@ -189,3 +189,60 @@ def test_captura_da_chave_recusada_e_cadastrada_fica_resolvida(cena):  # noqa: F
     assert "Assinada com uma chave recusada em" not in pagina
     assert "Resolvido: a chave foi aprovada em" in pagina
     assert "cadastrada depois pelo administrador" in pagina and "por chefe" in pagina
+
+
+@pytest.mark.parametrize("nova", [False, True])
+def test_recusa_no_meio_da_entrega_vale(cena, monkeypatch, nova):  # noqa: F811
+    """[AUD-288] A refusal between the reading and the writing of a delivery is not undone."""
+    from src.core import identidade_agente
+    ctl = cena.controller
+    chaves = ctl.chaves
+    if nova:
+        # The waiting key was known without the place; the delivery completes it.
+        assert not chaves.chave(AGENTE)["pendente_guarda"]
+    antes = identidade_agente.troca_confere
+
+    def no_meio(*args):
+        monkeypatch.setattr(identidade_agente, "troca_confere", antes)
+        chaves.recusar_pendente(AGENTE, "chefe", ctl.outra.impressao)
+        if nova:
+            with chaves._conn() as conn:   # the refusal of another reading: nothing waits
+                conn.execute("DELETE FROM agent_signing_keys_refused")
+                conn.commit()
+        return antes(*args)
+    monkeypatch.setattr(identidade_agente, "troca_confere", no_meio)
+    assert chaves._receber(AGENTE, ctl.outra.pem, ctl.outra.impressao, "tofu", "tpm") == "recusada"
+    assert chaves.chave(AGENTE)["pendente_impressao"] == ""
+
+
+def test_chave_recusada_que_ainda_espera_nao_e_aprovada(cena):  # noqa: F811
+    """[AUD-288] Row written by an older version: refused and waiting at the same time."""
+    ctl = cena.controller
+    ctl.chaves.recusar_pendente(AGENTE, "chefe", ctl.outra.impressao)
+    with ctl.chaves._conn() as conn:
+        conn.execute("UPDATE agent_signing_keys SET pendente_impressao = ?, pendente_pem = ?",
+                     (ctl.outra.impressao, ctl.outra.pem if isinstance(ctl.outra.pem, str)
+                      else ctl.outra.pem.decode("ascii")))
+        conn.commit()
+    with pytest.raises(ErroDeChave, match="recusada neste agente por chefe"):
+        ctl.chaves.aprovar_pendente(AGENTE, "chefe")
+    assert ctl.chaves.chave(AGENTE)["impressao"] == ctl.uma.impressao
+
+
+def test_tela_geral_le_as_chaves_numa_conexao(geral, monkeypatch):
+    """[AUD-290] The number of connections does not grow with the hosts; same content as chave()."""
+    chaves = geral.controller.chaves
+    assert chaves.todas() == {AGENTE: chaves.chave(AGENTE)}
+    abertas, conectar = [], chaves._conn
+    monkeypatch.setattr(chaves, "_conn", lambda: abertas.append(1) or conectar())
+    hosts = tc.resumo_dos_hosts(geral.controller, tc.ProblemasDeCustodia())
+    assert len(hosts) == 2 and len(abertas) == 1
+    assert chaves.pendentes() == [AGENTE]
+
+
+def test_tabelas_largas_rolam_dentro_da_caixa(geral):
+    """[AUD-291] A narrow window scrolls the table, not the page."""
+    cookie = _login(geral, "chefe")
+    assert "<div style='overflow-x:auto'><table class='si-ordenavel'>" in _ver(geral, cookie)
+    caixa = re.search(r"<div id='%s' style='([^']*)'" % tela.ANCORA, _ver(geral, cookie, "/custodia/" + AGENTE))
+    assert "overflow-x:auto" in caixa.group(1)

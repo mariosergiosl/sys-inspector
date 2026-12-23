@@ -159,35 +159,43 @@ class ChavesDosAgentes(object):
         anteriores, recusadas} or None. "anteriores": the replaced keys, by fingerprint;
         "recusadas" [F-506]: the refused ones, by fingerprint.
         """
+        return self._ler(" WHERE agent_uuid = ?", (str(agent_uuid),)).get(str(agent_uuid))
+
+    def todas(self):
+        """[AUD-290] chave() of every agent, by UUID, in one connection."""
+        return self._ler("", ())
+
+    def _ler(self, onde, valores):
+        """The keys of the agents that match the condition, by UUID (format of chave())."""
         with closing(self._conn()) as conn:
-            r = conn.execute("SELECT public_key_pem, impressao, origem, registrada_em, "
-                             "registrada_por, pendente_impressao, pendente_desde, guarda, "
-                             "pendente_assinada, pendente_guarda, pendente_pem "
-                             "FROM agent_signing_keys "
-                             "WHERE agent_uuid = ?", (str(agent_uuid),)).fetchone()
+            atuais = conn.execute("SELECT public_key_pem, impressao, origem, registrada_em, "
+                                  "registrada_por, pendente_impressao, pendente_desde, guarda, "
+                                  "pendente_assinada, pendente_guarda, pendente_pem, agent_uuid "
+                                  "FROM agent_signing_keys" + onde, valores).fetchall()
             antigas = conn.execute(
                 "SELECT impressao, public_key_pem, origem, guarda, registrada_em, "
-                "substituida_em, substituida_por, motivo FROM agent_signing_keys_replaced "
-                "WHERE agent_uuid = ? ORDER BY id", (str(agent_uuid),)).fetchall() if r else []
+                "substituida_em, substituida_por, motivo, agent_uuid FROM agent_signing_keys_replaced"
+                + onde + " ORDER BY id", valores).fetchall() if atuais else []
             recusas = conn.execute(
-                "SELECT impressao, guarda, recebida_em, recusada_em, recusada_por "
-                "FROM agent_signing_keys_refused WHERE agent_uuid = ? ORDER BY id",
-                (str(agent_uuid),)).fetchall() if r else []
-        if not r:
-            return None
-        anteriores = {}
+                "SELECT impressao, guarda, recebida_em, recusada_em, recusada_por, agent_uuid "
+                "FROM agent_signing_keys_refused" + onde + " ORDER BY id",
+                valores).fetchall() if atuais else []
+        saida = {}
+        for r in atuais:
+            saida[r[11]] = {"pem": r[0], "impressao": r[1], "origem": r[2], "registrada_em": r[3],
+                            "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6],
+                            "guarda": r[7], "pendente_assinada": bool(r[8]), "pendente_guarda": r[9],
+                            "pendente_pem": r[10], "anteriores": {}, "recusadas": {}}
         for a in antigas:
-            anteriores[a[0]] = {"impressao": a[0], "pem": a[1], "origem": a[2], "guarda": a[3],
-                                "registrada_em": a[4], "substituida_em": a[5],
-                                "substituida_por": a[6], "motivo": a[7]}
-        return {"pem": r[0], "impressao": r[1], "origem": r[2], "registrada_em": r[3],
-                "registrada_por": r[4], "pendente_impressao": r[5], "pendente_desde": r[6],
-                "guarda": r[7], "pendente_assinada": bool(r[8]), "pendente_guarda": r[9],
-                "pendente_pem": r[10],
-                "anteriores": anteriores,
-                "recusadas": dict((a[0], {"impressao": a[0], "guarda": a[1], "recebida_em": a[2],
-                                          "recusada_em": a[3], "recusada_por": a[4]})
-                                  for a in recusas)}
+            if a[8] in saida:
+                saida[a[8]]["anteriores"][a[0]] = {
+                    "impressao": a[0], "pem": a[1], "origem": a[2], "guarda": a[3], "registrada_em": a[4],
+                    "substituida_em": a[5], "substituida_por": a[6], "motivo": a[7]}
+        for a in recusas:
+            if a[5] in saida:
+                saida[a[5]]["recusadas"][a[0]] = {"impressao": a[0], "guarda": a[1], "recebida_em": a[2],
+                                                  "recusada_em": a[3], "recusada_por": a[4]}
+        return saida
 
     def listar(self):
         """All keys, in agent order."""
@@ -200,7 +208,9 @@ class ChavesDosAgentes(object):
 
     def pendentes(self):
         """[F-511] UUID of the agents with a change of key waiting for a decision."""
-        return [c["agent_uuid"] for c in self.listar() if c["pendente_impressao"]]
+        with closing(self._conn()) as conn:
+            return [r[0] for r in conn.execute("SELECT agent_uuid FROM agent_signing_keys "
+                                               "WHERE pendente_impressao <> '' ORDER BY agent_uuid")]
 
     def cadastrar(self, agent_uuid, pem, por, substituir=False, guarda=""):
         """
@@ -317,13 +327,23 @@ class ChavesDosAgentes(object):
         if (not mesma or assinada != atual["pendente_assinada"]
                 or guarda != atual["pendente_guarda"]):
             with closing(self._conn()) as conn:
-                conn.execute("UPDATE agent_signing_keys SET pendente_pem = ?, "
-                             "pendente_impressao = ?, pendente_desde = ?, pendente_assinada = ?, "
-                             "pendente_guarda = ? WHERE agent_uuid = ? AND impressao = ?",
-                             (pem if isinstance(pem, str) else pem.decode("ascii"),
-                              impressao, desde, int(assinada), guarda, str(agent_uuid),
-                              atual["impressao"]))
+                # [AUD-288] Only over what was read above: a refusal in between stands.
+                feito = conn.execute(
+                    "UPDATE agent_signing_keys SET pendente_pem = ?, "
+                    "pendente_impressao = ?, pendente_desde = ?, pendente_assinada = ?, "
+                    "pendente_guarda = ? WHERE agent_uuid = ? AND impressao = ? "
+                    "AND pendente_impressao = ? AND NOT EXISTS (SELECT 1 FROM "
+                    "agent_signing_keys_refused r WHERE r.agent_uuid = ? AND r.impressao = ?)",
+                    (pem if isinstance(pem, str) else pem.decode("ascii"),
+                     impressao, desde, int(assinada), guarda, str(agent_uuid),
+                     atual["impressao"], atual["pendente_impressao"], str(agent_uuid), impressao)).rowcount
                 conn.commit()
+            if feito != 1:
+                # Someone decided or sent another key in between: the next delivery decides.
+                agora = self.chave(agent_uuid) or {}
+                if agora.get("impressao") == impressao:
+                    return "igual"
+                return "pendente" if agora.get("pendente_impressao") == impressao else "recusada"
         return "pendente"
 
     def aprovar_pendente(self, agent_uuid, por, impressao=None):
@@ -341,6 +361,9 @@ class ChavesDosAgentes(object):
         if pendente in atual["anteriores"]:
             raise ErroDeChave("a chave %s ja foi substituida neste agente e nao volta a valer"
                               % pendente)
+        if pendente in atual["recusadas"]:
+            raise ErroDeChave("a chave %s foi recusada neste agente por %s"
+                              % (pendente, atual["recusadas"][pendente]["recusada_por"]))
         # Where the key is goes along: between the approval and the next capture, a key of
         # the TPM would pass for a file one and authorize a change by itself.
         if not self._gravar(agent_uuid, atual["pendente_pem"], pendente, ORIGEM_APROVADA, por,

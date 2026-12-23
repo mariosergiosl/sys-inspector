@@ -87,9 +87,10 @@ def resumo_dos_hosts(controller, cache):
     problemas = cache.por_host(controller.db)
     contagem = controller.db.contar_capturas_por_host() or {}
     agentes = dict((a.get("uuid"), a) for a in controller.db.get_fleet_status() or [])
+    chaves = controller.chaves.todas()
     saida = []
     for uuid in sorted(set(agentes) | set(contagem)):
-        chave = controller.chaves.chave(uuid)
+        chave = chaves.get(uuid)
         total = contagem.get(uuid) or 0
         com_problema = sem_conferencia = ultimo = None
         if problemas is not None:
@@ -184,9 +185,9 @@ def corpo(hosts, principal, celulas, momento, resultado=""):
                -1 if h["sem_conferencia"] is None else h["sem_conferencia"], _numero(h["sem_conferencia"]),
                _esc(h["uuid"]), _esc(t("abrir a cadeia"))))
     return saida + (
-        "<p style='color:#a0a0a0'>%s</p><table class='si-ordenavel'><thead><tr><th>Host</th><th>IP</th>"
+        "<p style='color:#a0a0a0'>%s</p><div style='overflow-x:auto'><table class='si-ordenavel'><thead><tr><th>Host</th><th>IP</th>"
         "<th>ID</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead>"
-        "<tbody>%s</tbody></table>"
+        "<tbody>%s</tbody></table></div>"
         % (_esc(t("Os numeros vem da conferencia feita quando cada captura foi gravada. A serie inteira e "
                   "as assinaturas sao conferidas de novo ao abrir a cadeia do host.")),
            _esc(t("Situacao")), _esc(t("Capturas")), _esc(t("Com problema")), _esc(t("Ultimo problema")),
