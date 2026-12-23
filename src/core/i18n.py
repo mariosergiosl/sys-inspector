@@ -5158,6 +5158,18 @@ INGLES = {
         'Container configuration in the runtime (inspect) and the host mounts',
     'a captura mostra o privilegio, nao a imagem nem quem iniciou o conteiner':
         'the capture shows the privilege, not the image nor who started the container',
+    'inferido da serie de capturas':
+        'inferred from the series of captures',
+    'processo encerrado':
+        'process ended',
+    'processo alterado':
+        'process changed',
+    'achado deixou de aparecer':
+        'finding no longer shown',
+    'entre a captura de %s e a de %s':
+        'between the capture of %s and that of %s',
+    'Inferido pela comparacao das duas capturas, nao medido.':
+        'Inferred by comparing the two captures, not measured.',
 }
 
 
@@ -7268,4 +7280,16 @@ PORTUGUES = {
         'Configura\xe7\xe3o do cont\xeainer no runtime (inspect) e das montagens do host',
     'a captura mostra o privilegio, nao a imagem nem quem iniciou o conteiner':
         'a captura mostra o privil\xe9gio, n\xe3o a imagem nem quem iniciou o cont\xeainer',
+    'inferido da serie de capturas':
+        'inferido da s\xe9rie de capturas',
+    'processo encerrado':
+        'processo encerrado',
+    'processo alterado':
+        'processo alterado',
+    'achado deixou de aparecer':
+        'achado deixou de aparecer',
+    'entre a captura de %s e a de %s':
+        'entre a captura de %s e a de %s',
+    'Inferido pela comparacao das duas capturas, nao medido.':
+        'Inferido pela compara\xe7\xe3o das duas capturas, n\xe3o medido.',
 }

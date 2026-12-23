@@ -70,9 +70,14 @@ EV_HOST = "host.signal"
 # journald and auditd records of the host, with their instant.
 EV_LOG_JOURNALD = "log.journald"
 EV_LOG_AUDITD = "log.auditd"
+# [C-156] What only the comparison with the previous capture of the same agent
+# shows (a process that ended, a process that changed, a finding that stopped
+# showing), declared as inference: it happened between the two captures, and the
+# detail carries that interval instead of an instant that was not measured.
+EV_INFERRED = "inferred.series"
 TIPOS = (EV_PROCESS_START, EV_PROCESS_END, EV_CONNECTION, EV_FILE_WRITE,
          EV_FILE_DELETE, EV_PERSISTENCE, EV_FINDING, EV_AUTH, EV_CAPTURE,
-         EV_COMMAND, EV_KERNEL, EV_HOST, EV_LOG_JOURNALD, EV_LOG_AUDITD)
+         EV_COMMAND, EV_KERNEL, EV_HOST, EV_LOG_JOURNALD, EV_LOG_AUDITD, EV_INFERRED)
 # auditd anomaly types, and the authentication ones that count when they fail.
 _AUDIT_ANOMALIA = "ANOM_"
 _AUDIT_AUTENTICACAO = ("USER_AUTH", "USER_LOGIN", "USER_ACCT", "USER_ERR")
@@ -575,3 +580,119 @@ def events_from_capture(payload, agent_uuid, capture_id=None, clock_offset=0.0):
     for ev in eventos:
         ev["observed_at"] = ts_captura
     return eventos
+
+
+# ------------------------------------------------------------------------------
+# [C-156] TIMELINE INFERRED FROM THE SERIES OF CAPTURES
+# ------------------------------------------------------------------------------
+# Enough of a process to compare it with the next capture (src/core/snapshot_diff.py).
+_CAMPOS_DA_SERIE = ("pid", "ppid", "cmd", "start_time", "exe_path", "uid", "username", "anomaly_score",
+                    "detection_reasons", "start_ts_abs", "duration_str")
+# Ceiling of each kind per capture: a reboot ends every process at once.
+MAX_INFERIDOS = 200
+
+
+def compactar_para_serie(payload):
+    """Payload with only what diff_snapshots reads; kept in memory between two captures."""
+    if not isinstance(payload, dict):
+        return None
+    processos = {}
+    for chave, proc in (payload.get("processes") or {}).items():
+        if isinstance(proc, dict):
+            processos[chave] = dict((c, proc.get(c)) for c in _CAMPOS_DA_SERIE if proc.get(c) is not None)
+    achados = [dict((c, f.get(c)) for c in ("fingerprint", "source", "title", "severity", "target", "technique"))
+               for f in (payload.get("findings") or []) if isinstance(f, dict)]
+    return {"timestamp": payload.get("timestamp"), "processes": processos, "findings": achados}
+
+
+def events_inferred_from_series(anterior, atual, agent_uuid, capture_id=None, clock_offset=0.0,
+                                capture_id_anterior=None):
+    """
+    Events between two consecutive captures of the same agent that only the
+    comparison shows. A process that appeared already has its own event (start
+    instant); here go the process that ended, the one whose command line or
+    executable changed, and the finding that stopped showing (it may have been
+    removed to cover tracks: it is reported as gone, not as fixed). Each event is
+    dated at the later capture and carries the interval in the detail.
+    """
+    from src.core.snapshot_diff import diff_snapshots
+    if not anterior or not atual or not anterior.get("processes") or not atual.get("processes"):
+        return []
+    try:
+        ts_antes = float(anterior.get("timestamp") or 0)
+        ts_depois = float(atual.get("timestamp") or 0)
+    except (TypeError, ValueError):
+        return []
+    if not ts_antes or not ts_depois or ts_antes >= ts_depois:
+        return []
+    diff = diff_snapshots(anterior, atual)
+    base = {"inferencia": "serie", "entre": [ts_antes, ts_depois], "captura_anterior": capture_id_anterior}
+    eventos = []
+
+    def _ev(o_que, subject, extra, severidade=""):
+        detail = dict(base)
+        detail["o_que"] = o_que
+        detail.update(extra)
+        eventos.append(make_event(ts_depois, EV_INFERRED, agent_uuid, subject=subject, detail=detail,
+                                  severity=severidade, clock_offset=clock_offset, capture_id=capture_id,
+                                  observed_at=ts_depois))
+
+    for proc in diff["processes"]["disappeared"][:MAX_INFERIDOS]:
+        if not proc.get("cmd"):
+            continue
+        _ev("processo encerrado", proc["cmd"][:300],
+            {"pid": proc.get("pid"), "ppid": proc.get("ppid"), "user": proc.get("user"),
+             "score": proc.get("alert_score") or 0})
+    for proc in diff["processes"]["changed"][:MAX_INFERIDOS]:
+        mudou = proc.get("changes") or {}
+        _ev("processo alterado", (proc.get("cmd") or "")[:300],
+            {"pid": proc.get("pid"), "user": proc.get("user"), "mudancas": sorted(mudou),
+             "antes": dict((k, str(v.get("antes"))[:200]) for k, v in mudou.items()),
+             "score": proc.get("alert_score") or 0},
+            severidade="Medium" if ("cmd" in mudou or "exe_path" in mudou) else "")
+    for f in diff["findings"]["gone"][:MAX_INFERIDOS]:
+        _ev("achado deixou de aparecer", (f.get("title") or "")[:300],
+            {"source": f.get("source"), "target": f.get("target"), "technique": f.get("technique"),
+             "severidade_anterior": f.get("severity")})
+    return eventos
+
+
+class SerieDeCapturas(object):
+    """
+    Last capture of each agent, compacted, for the inferred events of the next one.
+
+    carregar_anterior(agent_uuid, snap_id) returns (id, payload) of the capture
+    before snap_id, or None; it is used only when the memory does not have it
+    (server restart, first capture of the agent since the start).
+    """
+
+    def __init__(self, carregar_anterior=None, max_agentes=5000):
+        import threading
+        self._carregar = carregar_anterior
+        self._ultima = {}
+        self._max = max_agentes
+        self._trava = threading.Lock()
+
+    def eventos(self, agent_uuid, snap_id, payload, clock_offset=0.0):
+        atual = compactar_para_serie(payload)
+        if atual is None or not atual.get("processes"):
+            return []
+        with self._trava:
+            guardada = self._ultima.get(agent_uuid)
+        if guardada is None or guardada[0] >= snap_id:
+            guardada = None
+            if self._carregar is not None:
+                try:
+                    lida = self._carregar(agent_uuid, snap_id)
+                except Exception:
+                    lida = None
+                if lida and lida[1]:
+                    guardada = (lida[0], compactar_para_serie(lida[1]))
+        with self._trava:
+            if len(self._ultima) >= self._max and agent_uuid not in self._ultima:
+                self._ultima.pop(next(iter(self._ultima)))
+            self._ultima[agent_uuid] = (snap_id, atual)
+        if not guardada:
+            return []
+        return events_inferred_from_series(guardada[1], atual, agent_uuid, snap_id, clock_offset,
+                                           capture_id_anterior=guardada[0])

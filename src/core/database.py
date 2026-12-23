@@ -1548,6 +1548,22 @@ class DatabaseManager:
             _json_ou(item.get("findings_summary"), {}))
         return item
 
+    def get_previous_snapshot_id(self, agent_uuid, before_id):
+        """
+        [C-156] Id of the last capture of the agent before before_id that still has
+        content (not a tombstone), or None.
+        """
+        try:
+            with closing(self._get_conn()) as conn:
+                row = conn.execute(
+                    "SELECT MAX(id) FROM snapshots WHERE agent_uuid = ? AND id < ? "
+                    "AND json_blob IS NOT NULL AND json_blob != ?",
+                    (agent_uuid, before_id, TOMBSTONE)).fetchone()
+                return row[0] if row and row[0] else None
+        except Exception as e:
+            self.logger.error(f"Get Previous Snapshot Failed: {e}")
+            return None
+
     def get_snapshot_details(self, snap_id):
         try:
             with closing(self._get_conn()) as conn:

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Timeline inferred from the series of captures.** On each capture the
+  server compares it with the previous one of the same agent and adds to
+  the timeline what only that comparison shows: a process that ended, a
+  process whose command line or executable changed, a finding that
+  stopped showing. Each event says it is inferred and shows the interval
+  between the two captures instead of a measured instant.
 - **Privileged container.** The agent now reads the capability bounding
   set (CapBnd). A container process with the bounding set of PID 1 of
   the host and Seccomp off, which is --privileged even when the

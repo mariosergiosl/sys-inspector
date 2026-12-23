@@ -50,7 +50,7 @@ from src.core.carimbo_tempo import C_DESLIGADO, C_PENDENTE
 from src.core.retention import RetentionPolicy
 from src.core.notify import Notifier
 from src.core.capabilities import missing_for_scenarios
-from src.core.events import EventStore, events_from_capture
+from src.core.events import EventStore, SerieDeCapturas, events_from_capture
 from src.core import marca
 from src.core import risk
 from src.core import sqldb
@@ -265,6 +265,26 @@ def _fmt_ts(valor):
     information: an omitted time zone can invert the order of events between machines.
     """
     return _fmt_datahora(valor, compacto=False)
+
+
+def _linha_de_inferencia(detalhe):
+    """
+    [C-156] Line that says the event was inferred from two captures, with the
+    interval in which it happened, instead of passing for a measured instant.
+    """
+    entre = detalhe.get("entre") if detalhe.get("inferencia") else None
+    if not entre or len(entre) != 2:
+        return ""
+    try:
+        antes, depois = _fmt_datahora(float(entre[0])), _fmt_datahora(float(entre[1]))
+    except (TypeError, ValueError):
+        return ""
+    texto = "%s: %s" % (t(detalhe.get("o_que") or ""), t("entre a captura de %s e a de %s") % (
+        _so_texto(antes), _so_texto(depois)))
+    if detalhe.get("mudancas"):
+        texto += " (%s)" % ", ".join(_esc(m) for m in detalhe["mudancas"])
+    return ("<div style='color:#ce9178;font-size:10px'>&#8644; %s. %s</div>"
+            % (_esc(texto), _esc(t("Inferido pela comparacao das duas capturas, nao medido."))))
 
 
 def _selo_risco(score):
@@ -5775,6 +5795,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         "host.signal": ("&#128147;", "#ff9f43", "sinal do agente ocioso"),
         "log.journald": ("&#128196;", "#b5cea8", "registro do journald"),
         "log.auditd": ("&#128737;", "#d7ba7d", "registro do auditd"),
+        "inferred.series": ("&#8644;", "#ce9178", "inferido da serie de capturas"),
     }
 
     def _serve_timeline(self, controller):
@@ -6084,6 +6105,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 contexto += ("<div style='color:#949494;font-size:10px'>"
                              "&#8627; <code>%s</code></div>"
                              % _esc(str(detalhe["target"])[:160]))
+            contexto += _linha_de_inferencia(detalhe)
 
             # PIVOT TO THE TREE. An event points to a process; the tree shows
             # where it came from. The link opens the capture this event came FROM
@@ -7334,6 +7356,9 @@ class ServerController:
         self.inicio = time.time()
         # Timeline, next to the captures and in the same database.
         self.events = EventStore(sqldb.destino_da_config(config['storage']))
+        # [C-156] Last capture of each agent, compacted, to infer what happened
+        # between it and the next one.
+        self.serie = SerieDeCapturas(self._captura_anterior)
         # [C-184] Who opened or downloaded each capture, in the same database.
         from src.core.acessos import RegistroDeAcessos
         self.acessos = RegistroDeAcessos(sqldb.destino_da_config(config['storage']))
@@ -7448,6 +7473,14 @@ class ServerController:
                 self.logger.error(f"[SECURITY] Failed to load Private Key: {e}")
         else:
             self.logger.warning("[SECURITY] Private Key not found; agent snapshots cannot be rendered here.")
+
+    def _captura_anterior(self, agent_uuid, snap_id):
+        """[C-156] (id, payload) of the capture before snap_id of the agent, or None."""
+        anterior = self.db.get_previous_snapshot_id(agent_uuid, snap_id)
+        if not anterior:
+            return None
+        dados = self.decrypt(self.db.get_snapshot_details(anterior))
+        return (anterior, dados) if dados else None
 
     def decrypt(self, bundle):
         """Decrypts an encrypted bundle; returns a plaintext dict or None."""
@@ -7636,8 +7669,12 @@ class ServerController:
                 self.siem.enfileirar(host.get("hostname") or agent_uuid, agent_uuid, snap_id,
                                      itens_para_alerta(dados), url=link)
             desvio = float((payload.get("host") or {}).get("clock_offset", 0.0))
-            n = self.events.add(events_from_capture(dados, agent_uuid,
-                                                    snap_id, desvio))
+            eventos = events_from_capture(dados, agent_uuid, snap_id, desvio)
+            try:
+                eventos.extend(self.serie.eventos(agent_uuid, snap_id, dados, desvio))
+            except Exception as e:
+                self.logger.error("[EVENTS] Series inference of capture %s failed: %s", snap_id, e)
+            n = self.events.add(eventos)
             if isinstance(dados.get("scap"), dict):
                 try:
                     self.scap.add(agent_uuid, snap_id, dados["scap"])
