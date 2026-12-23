@@ -361,6 +361,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `site-packages/etc`, where nothing reads them. The Python package no longer
   carries them, the RPM and DEB packages take them from the sources, and the
   guide says that an installation by `pip` needs `--config`.
+- **Uid change signal and sudo badge.** Their explanation cited an internal
+  rule code and a constant of the code; they now say what the signal means.
+- **Kernel module description in English.** The description of each module
+  that marks the kernel showed in Portuguese on the English screen.
+- **Performance findings.** They no longer carry the warning about deleting a
+  file, which belongs to file findings.
+- **Reads in progress when another tool loads eBPF.** Documented: attaching or
+  detaching an `fexit` swaps the kernel trampoline, and the reads asleep at
+  that instant leave the latency sum. The test suite loads one engine at a
+  time across its parallel groups.
 
 ## [2.0.3] - 2026-12-18
 

@@ -147,6 +147,8 @@ The **Event code** column reports the internal 1-byte identifier (`char type_id`
 
 **Many operations at once.** A return probe (`kretprobe`) follows a limited number of simultaneous calls. Measured on kernel 6.4 with 64 threads reading at once, only 679 of 4,352 returns were counted. With `fexit`, or with the limit of 4,096 in BCC, all of them count. The end of an AIO or `io_uring` operation arrives in an interrupt, where the kernel may skip a `kprobe`; the `fexit` alternatives cover that case too.
 
+**Another eBPF tool on the same host.** Each time any program attaches or detaches an `fexit` on a kernel function, the kernel swaps the trampoline of that function, and the calls already asleep inside it at that moment return without passing through the probe. Measured on kernel 6.4 with another process attaching and detaching an `fexit` on `vfs_read` in a loop: the 100 reads waiting on a pipe were missing from the latency sum in 10 of 10 runs, and none were missing without the swap. The loss is limited to the reads in progress at the instant of the swap, in the capture of that instant.
+
 ### 2.2 Kernel Version Compatibility
 
 The code in `src/probes/base_trace.c` uses conditional compilation directives (`#if LINUX_VERSION_CODE`) validated across kernels from `5.3.18` through `6.4+` to handle internal Linux kernel signature changes without breaking BCC loading:

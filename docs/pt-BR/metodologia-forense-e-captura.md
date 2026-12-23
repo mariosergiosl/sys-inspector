@@ -147,6 +147,8 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 
 **Muitas operações ao mesmo tempo.** Uma sonda de retorno (`kretprobe`) acompanha um número limitado de chamadas simultâneas. Medido no kernel 6.4 com 64 threads lendo ao mesmo tempo, só 679 de 4.352 retornos eram contados. Com `fexit`, ou com o limite de 4.096 no BCC, todas entram. O fim de uma operação AIO ou `io_uring` chega por interrupção, em que o kernel pode pular um `kprobe`; as alternativas `fexit` também cobrem esse caso.
 
+**Outra ferramenta eBPF no mesmo host.** Cada vez que um programa liga ou desliga um `fexit` numa função do kernel, o kernel troca o trampolim dessa função, e as chamadas que estavam paradas dentro dela naquele instante voltam sem passar pela sonda. Medido no kernel 6.4 com outro processo ligando e desligando um `fexit` em `vfs_read` em laço: as 100 leituras à espera de um pipe faltaram na soma de latência em 10 de 10 rodadas, e nenhuma faltou sem a troca. A perda se limita às leituras em andamento no instante da troca, na captura daquele instante.
+
 ### 2.2 Compatibilidade por versão de kernel
 
 O código em `src/probes/base_trace.c` utiliza diretivas de compilação condicional (`#if LINUX_VERSION_CODE`) validadas em kernels da linha `5.3.18` até `6.4+` para lidar com mudanças de assinatura interna do kernel Linux sem quebrar a carga do BCC:
