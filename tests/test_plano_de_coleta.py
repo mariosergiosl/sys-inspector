@@ -123,6 +123,15 @@ def test_duas_horas_terminam_sozinhas(cena):
     assert len(cena.planos.comandos.list_for(limit=500)) == antes == 40
 
 
+def test_plano_para_agora_nao_perde_a_primeira_captura(cena):
+    """Measured on 2026-12-23: a plan of 2 hours ended with 359 of 360 captures."""
+    cena.planos.criar(_janela(), "ana")
+    cena.relogio.agora += 2            # the server opens the burst a moment later
+    _anda(cena, T0 + 7200 + 400)
+    _p, host = _estado(cena)
+    assert (host[A]["done"], host[A]["lost"]) == (360, 0)
+
+
 def test_servidor_reiniciado_continua_o_plano(cena):
     cena.planos.criar(_janela(), "ana")
     _anda(cena, T0 + 1000)

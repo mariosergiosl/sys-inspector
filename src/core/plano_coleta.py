@@ -353,7 +353,9 @@ class PlanosDeColeta(object):
             return
         if plano["kind"] == JANELA and agora > inicio:
             # The server came back in the middle of the burst: only what still fits in it.
-            capturas = min(capturas, max(1, int((inicio + espera - agora) // plano["every_s"])))
+            # Counts every capture that starts before the end of the burst: rounding down
+            # took one from every plan made for "now", a few seconds after its start.
+            capturas = min(capturas, max(1, int(-((agora - inicio - espera) // plano["every_s"]))))
         with closing(self._conn()) as conn:
             ja = set(r[0] for r in conn.execute(
                 "SELECT agent_uuid FROM collection_bursts WHERE plan_id = ? AND (slot = ? OR state = ?)",
