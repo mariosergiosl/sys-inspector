@@ -26,6 +26,9 @@
 #include <uapi/linux/ptrace.h>
 #include <linux/sched.h>
 #include <linux/fs.h>
+#include <linux/fdtable.h>
+#include <linux/fs_struct.h>
+#include <linux/mount.h>
 #include <net/sock.h>
 #include <linux/mm_types.h>
 #include <bcc/proto.h>
@@ -1131,6 +1134,57 @@ int syscall__mount(struct pt_regs *ctx, const char __user *origem,
     return 0;
 }
 
+// [F-402] Path behind a descriptor (futimens, ftruncate): SI_FD_SEGS segments of
+// SI_FD_SEG_LEN bytes in filename, the name first, as in the CO-RE probe. This
+// backend has no struct mount (internal to the kernel), so the walk stops at the
+// root of the mounted file system; when that is not the root of the process,
+// proto carries SI_FD_PATH_CUT and the agent shows the path as cut.
+#define SI_FD_SEGS 8
+#define SI_FD_SEG_LEN 32
+#define SI_FD_PATH 2
+#define SI_FD_PATH_CUT 4
+static __always_inline void si_caminho_do_fd(int fd, struct event_data_t *data) {
+    struct task_struct *t = (struct task_struct *)bpf_get_current_task();
+    struct files_struct *files = NULL;
+    struct fdtable *fdt = NULL;
+    struct file **vetor = NULL;
+    struct file *f = NULL;
+    unsigned int max_fds = 0;
+    SAFE_KREAD(&files, &t->files);
+    if (!files) return;
+    SAFE_KREAD(&fdt, &files->fdt);
+    if (!fdt) return;
+    SAFE_KREAD(&max_fds, &fdt->max_fds);
+    if (fd < 0 || (unsigned int)fd >= max_fds) return;
+    SAFE_KREAD(&vetor, &fdt->fd);
+    SAFE_KREAD(&f, &vetor[fd]);
+    if (!f) return;
+    struct dentry *de = NULL, *raiz_mnt = NULL, *raiz_proc = NULL;
+    struct vfsmount *vfs = NULL;
+    struct fs_struct *fs = NULL;
+    SAFE_KREAD(&de, &f->f_path.dentry);
+    SAFE_KREAD(&vfs, &f->f_path.mnt);
+    if (vfs) SAFE_KREAD(&raiz_mnt, &vfs->mnt_root);
+    SAFE_KREAD(&fs, &t->fs);
+    if (fs) SAFE_KREAD(&raiz_proc, &fs->root.dentry);
+    int completo = 0;
+    #pragma unroll
+    for (int i = 0; i < SI_FD_SEGS; i++) {
+        if (!de) break;
+        if (de == raiz_mnt) { completo = (de == raiz_proc); break; }
+        struct qstr nome = {};
+        SAFE_KREAD(&nome, &de->d_name);
+        if (nome.name)
+            SAFE_KREAD_STR(&data->filename[i * SI_FD_SEG_LEN], SI_FD_SEG_LEN, nome.name);
+        struct dentry *acima = NULL;
+        SAFE_KREAD(&acima, &de->d_parent);
+        if (!acima || acima == de) { completo = 1; break; }
+        de = acima;
+    }
+    if (!completo && de && de == raiz_mnt && de == raiz_proc) completo = 1;
+    data->proto = SI_FD_PATH | (completo ? 0 : SI_FD_PATH_CUT);
+}
+
 // [C-170] File anti-forensics: changing the date (utimensat: touch -d, cp -p),
 // emptying a file (truncate, ftruncate: wiping a log without deleting the file) and
 // creating a special file (mknod, mknodat: device or fifo out of place). Collection
@@ -1142,6 +1196,7 @@ int syscall__utimensat(struct pt_regs *ctx, int dfd, const char __user *nome) {
     data->type_id = 'H';
     data->prio = dfd;                        // no name (futimens): the descriptor
     if (nome) SAFE_UREAD_STR(&data->filename, sizeof(data->filename), nome);
+    else si_caminho_do_fd(dfd, data);        // [F-402]
     if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }
@@ -1164,6 +1219,7 @@ int syscall__ftruncate(struct pt_regs *ctx, unsigned int fd, long tamanho) {
     data->type_id = 'J';
     data->valor = (u64)tamanho;
     data->prio = (int)fd;                    // no path: the descriptor
+    si_caminho_do_fd((int)fd, data);         // [F-402]
     if (si_pode_enviar(data->type_id)) events.perf_submit(ctx, data, sizeof(*data));
     return 0;
 }

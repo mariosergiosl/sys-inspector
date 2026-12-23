@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Path of touch and truncate by descriptor.** futimens (used by
+  touch) and ftruncate act through a descriptor, and the event said
+  only "descritor N". Both probes now read the path from it, up to 8
+  folders, marked with "..." when cut. The CO-RE probe crosses mount
+  points; the BCC probe stops at the root of the mounted file system
+  and marks the path as cut.
 - **Packet socket inside a user namespace of its own (rule AM-001-L5).**
   A process in a user namespace other than the host's that holds an
   AF_PACKET socket is High when it has a common user's UID on the host

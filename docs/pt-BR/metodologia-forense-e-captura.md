@@ -119,8 +119,8 @@ A coluna **Código do evento** informa o identificador interno de 1 byte (`char 
 | `si_kp_vfs_write` / `si_kr_vfs_write` | kprobe / kretprobe | `W` (agregado) | Mede bytes gravados e duração via `io_start` e agrega em `io_soma`. |
 | `si_kp_vfs_unlink` | kprobe | `U` | Remoção de arquivo com extração de `dentry->d_name.name` (sinal de apagamento anti-forense). |
 | `si_kp_vfs_rename` | kprobe | `U` | Renomeação de arquivo com extração de nome de origem/destino. |
-| `syscall__utimensat` | syscall kprobe | `H` | Alteração de datas de acesso ou modificação (`timestomping`, ATT&CK `T1070.006`). |
-| `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeramento ou corte de arquivo preservando inode (comum em limpeza de logs, ATT&CK `T1070.002`). |
+| `syscall__utimensat` | syscall kprobe | `H` | Alteração de datas de acesso ou modificação (`timestomping`, ATT&CK `T1070.006`). Quando a chamada não tem nome (`futimens`, usada pelo `touch`), a sonda lê o caminho pelo descritor, até 8 pastas, com `...` no início quando ele é cortado; a sonda CO-RE atravessa pontos de montagem (um `/home` separado mantém o `/home`), e a sonda BCC para na raiz do sistema de arquivos montado e marca o caminho como cortado. |
+| `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeramento ou corte de arquivo preservando inode (comum em limpeza de logs, ATT&CK `T1070.002`). O `ftruncate` age por descritor, e o caminho é lido dele como no `futimens`. |
 | `syscall__mknodat` / `syscall__mknod` | syscall kprobe | `V` | Criação de arquivo especial (dispositivo de bloco/caractere, FIFO ou socket). |
 | `si_kp_tcp_v4_connect` / `si_kp_tcp_v6_connect` | kprobe | `N` | Conexão TCP de saída (IPv4 e IPv6, com guarda `IS_ENABLED(CONFIG_IPV6)`). |
 | `syscall__bind` | syscall kprobe | `L` | Associação de socket a porta local (leitura segura de ponteiro de espaço de usuário). |

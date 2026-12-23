@@ -119,8 +119,8 @@ The **Event code** column reports the internal 1-byte identifier (`char type_id`
 | `si_kp_vfs_write` / `si_kr_vfs_write` | kprobe / kretprobe | `W` (aggregated) | Measures bytes written and duration via `io_start` and aggregates in `io_soma`. |
 | `si_kp_vfs_unlink` | kprobe | `U` | File removal with extraction of `dentry->d_name.name` (anti-forensic deletion signal). |
 | `si_kp_vfs_rename` | kprobe | `U` | File rename with extraction of source/destination name. |
-| `syscall__utimensat` | syscall kprobe | `H` | Access or modification timestamp alteration (`timestomping`, ATT&CK `T1070.006`). |
-| `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeroing or truncating a file while preserving its inode (common in log clearing, ATT&CK `T1070.002`). |
+| `syscall__utimensat` | syscall kprobe | `H` | Access or modification timestamp alteration (`timestomping`, ATT&CK `T1070.006`). When the call has no name (`futimens`, used by `touch`), the probe reads the path from the descriptor, up to 8 folders, with `...` at the start when it is cut; the CO-RE probe crosses mount points (a separate `/home` keeps its `/home`), and the BCC probe stops at the root of the mounted file system and marks the path as cut. |
+| `syscall__truncate` / `syscall__ftruncate` | syscall kprobe | `J` | Zeroing or truncating a file while preserving its inode (common in log clearing, ATT&CK `T1070.002`). `ftruncate` acts through a descriptor, and the path is read from it as in `futimens`. |
 | `syscall__mknodat` / `syscall__mknod` | syscall kprobe | `V` | Creation of a special file (block/character device, FIFO, or socket). |
 | `si_kp_tcp_v4_connect` / `si_kp_tcp_v6_connect` | kprobe | `N` | Outbound TCP connection (IPv4 and IPv6, guarded by `IS_ENABLED(CONFIG_IPV6)`). |
 | `syscall__bind` | syscall kprobe | `L` | Binding a socket to a local port (safe read from user-space pointer). |

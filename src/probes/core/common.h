@@ -33,6 +33,14 @@
 /** Prefix length reserved in event_data_t.filename for parent directory name on 'U' events. */
 #define SI_DIR_PREFIX_LEN 64
 
+/* [F-402] Path read from a file descriptor (futimens, ftruncate): filename holds
+ * SI_FD_SEGS segments of SI_FD_SEG_LEN bytes, the file name first and each parent
+ * after it; an empty segment is a mount point crossed. proto carries the marks. */
+#define SI_FD_SEGS 8
+#define SI_FD_SEG_LEN 32
+#define SI_FD_PATH 2        /* proto: filename holds the segments */
+#define SI_FD_PATH_CUT 4    /* proto: the walk ended before the root */
+
 /** Fixed per-argument slot size (bytes) in args_event_t.args for execve/execveat argv[1..4]. */
 #define SI_ARG_SLOT_LEN   48
 

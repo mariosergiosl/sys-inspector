@@ -37,7 +37,7 @@ from src.core.vigilancia import (Vigilancia, registro_do_evento, temporario_do_s
                                  TIPOS_SEGURANCA, TIPOS_REGISTRO_CONTINUO)
 from src.core.eventfmt import (junta_argumentos, pasta_e_nome, descreve_mknod,
                                descreve_truncate, MAX_NOMES_POR_PROCESSO,
-                               TAMANHO_DO_ARGUMENTO)
+                               TAMANHO_DO_ARGUMENTO, caminho_do_descritor, MARCA_CAMINHO_DO_FD)
 from src.core.eventfmt import (formata_conexao, formata_escuta,
                                decodifica_saida, nome_dns, nome_sni)
 from src.collectors.process_tree import ProcessTree, unsafe_path_in_cmdline
@@ -161,6 +161,13 @@ class SysInspectorEngine:
 
     def _texto_do_evento(self, event, ev_type, filename):
         """Readable target of the new events (F-202, C-170); the others, filename."""
+        if ev_type in ('H', 'J') and int(getattr(event, "proto", 0) or 0) & MARCA_CAMINHO_DO_FD:
+            # [F-402] futimens and ftruncate: the probe read the path from the descriptor.
+            caminho = caminho_do_descritor(self._filename_bruto(event), getattr(event, "proto", 0))
+            fd = int(event.prio)
+            if ev_type == 'J':
+                return descreve_truncate(caminho, int(getattr(event, "valor", 0)), None if caminho else fd)
+            return caminho or "descritor %d" % fd
         if ev_type == 'U':
             return pasta_e_nome(self._filename_bruto(event))
         if ev_type == 'J':

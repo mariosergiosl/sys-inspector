@@ -355,6 +355,31 @@ def descreve_mknod(caminho, modo):
     return "%s (%s)" % (caminho or "?", tipo)
 
 
+SEGMENTOS_DO_DESCRITOR = 8      # SI_FD_SEGS of common.h
+TAMANHO_DO_SEGMENTO = 32        # SI_FD_SEG_LEN
+MARCA_CAMINHO_DO_FD = 2         # SI_FD_PATH, in proto
+MARCA_CAMINHO_CORTADO = 4       # SI_FD_PATH_CUT
+
+
+def caminho_do_descritor(filename_bruto, marcas):
+    """
+    [F-402] Path read by the probe from a descriptor: segments of 32 bytes, the
+    name first and each parent after it; an empty segment is a mount point
+    crossed. When the walk did not reach the root, the path starts with "...".
+    Empty when the probe sent no segment.
+    """
+    dados = bytes(bytearray(filename_bruto or b""))
+    partes = []
+    for i in range(SEGMENTOS_DO_DESCRITOR):
+        nome = _texto_c(dados[i * TAMANHO_DO_SEGMENTO:(i + 1) * TAMANHO_DO_SEGMENTO])
+        if nome and nome != "/":
+            partes.append(nome)
+    if not partes:
+        return ""
+    caminho = "/".join(reversed(partes))
+    return (".../" if int(marcas or 0) & MARCA_CAMINHO_CORTADO else "/") + caminho
+
+
 def descreve_truncate(caminho, tamanho, fd=None):
     """File emptied or cut: path, or descriptor, and the final size."""
     alvo = caminho or ("descritor %s" % fd if fd is not None else "?")
