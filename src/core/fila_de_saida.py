@@ -54,6 +54,11 @@ class FilaDeSaida(object):
     def __init__(self, destino_do_banco, config, versao="", abrir=None, url_da_captura=None):
         cfg = (config or {}).get("exports") or {}
         self.db_path = destino_do_banco
+        self.versao = versao
+        # [F-513] Stop of this object alone, besides the one of the server.
+        self._fim = threading.Event()
+        self._parar = None
+        self._trabalhos = {}
         self.janela = float(cfg.get("repeat_window", JANELA_REPETICAO))
         self.idade_maxima = float(cfg.get("max_age_hours", IDADE_MAXIMA_HORAS)) * 3600
         self.abrir = abrir or (lambda captura: None)
@@ -285,13 +290,49 @@ class FilaDeSaida(object):
         with self._trava:
             self._vistos.clear()
 
-    def iniciar(self, parar):
-        """One thread per destination, until the event is set."""
+    def iniciar(self, parar, depois_de=None):
+        """
+        One thread per destination, until the event is set.
+        PARAMETER depois_de: {name: thread} of the object this one replaces; the destination of the
+                             same name only starts when the previous thread ends, so that a delivery
+                             in progress is not repeated.
+        """
+        self._parar = parar
         for d in self.destinos:
-            threading.Thread(target=self._trabalhar, args=(d, parar), name="export-" + d.nome, daemon=True).start()
+            self._trabalhos[d.nome] = threading.Thread(
+                target=self._trabalhar, args=(d, parar, (depois_de or {}).get(d.nome)), name="export-" + d.nome,
+                daemon=True)
+            self._trabalhos[d.nome].start()
 
-    def _trabalhar(self, destino, parar):
-        while not parar.is_set():
+    def outra(self, config):
+        """[F-513] The queue of another configuration, on the same database, not started yet."""
+        return FilaDeSaida(self.db_path, config, self.versao, abrir=self.abrir, url_da_captura=self.url_da_captura)
+
+    def suceder(self, antiga):
+        """[F-513] Takes the place of the previous queue: each destination goes on from where it was."""
+        antiga.encerrar()
+        nomes = set(d.nome for d in self.destinos)
+        fora = [d.nome for d in antiga.destinos if d.nome not in nomes]
+        if fora:
+            # Created again later, a destination starts from that moment, like any new one.
+            with closing(self._conn()) as conn:
+                for nome in fora:
+                    conn.execute("DELETE FROM export_cursor WHERE destination = ?", (nome,))
+                conn.commit()
+        if antiga._parar is not None:
+            self.iniciar(antiga._parar, antiga._trabalhos)
+
+    def encerrar(self):
+        """Ends the threads after the delivery in progress; what waits stays in the database."""
+        self._fim.set()
+        with self._acordar:
+            self._acordar.notify_all()
+
+    def _trabalhar(self, destino, parar, anterior=None):
+        # Also when this queue was already replaced: whoever comes next waits for this thread.
+        while anterior is not None and anterior.is_alive() and not parar.is_set():
+            anterior.join(0.5)
+        while not (parar.is_set() or self._fim.is_set()):
             with self._acordar:
                 geracao = self._geracao
             try:
@@ -305,7 +346,7 @@ class FilaDeSaida(object):
                 parar.wait(INTERVALO)       # an error here must not become a loop
             if not mais:
                 with self._acordar:
-                    if geracao == self._geracao:
+                    if geracao == self._geracao and not self._fim.is_set():
                         self._acordar.wait(INTERVALO)
 
     def situacao(self):

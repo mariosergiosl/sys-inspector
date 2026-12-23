@@ -127,6 +127,18 @@ class Notifier(object):
     """
 
     def __init__(self, config=None):
+        self.configurar(config)
+
+        # Last notice per fingerprint, so as not to repeat.
+        self._avisados = {}
+        # [F-026] Delivery in a thread of its own, like the SIEM output.
+        self.descartados_total = 0
+        self._fila = queue.Queue(FILA_MAXIMA)
+        self._trabalhador = None
+        self._trava = threading.Lock()
+
+    def configurar(self, config):
+        """[F-513] Reads the notify section; the queue and what was already notified stay."""
         cfg = (config or {}).get("notify", {}) or {}
         self.enabled = bool(cfg.get("enabled", False))
         self.min_severity = cfg.get("min_severity", SEV_HIGH)
@@ -142,14 +154,6 @@ class Notifier(object):
         self.telegram_chat = _ler_segredo(cfg.get("telegram_chat_file"), self.telegram_chat)
         self.webhook_url = cfg.get("webhook_url", "")
         self.verify_tls = bool(cfg.get("verify_tls", True))
-
-        # Last notice per fingerprint, so as not to repeat.
-        self._avisados = {}
-        # [F-026] Delivery in a thread of its own, like the SIEM output.
-        self.descartados_total = 0
-        self._fila = queue.Queue(FILA_MAXIMA)
-        self._trabalhador = None
-        self._trava = threading.Lock()
 
     # --------------------------------------------------------------------------
     # DECISAO

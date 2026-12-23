@@ -77,7 +77,7 @@ ROTAS_DE_COMANDO = ('/cmd/', '/cmdcancel/', '/cmdclear/', '/priority/', '/cmdcad
                     '/cmdplano/', '/planos/confirmar',
                     # [AUD-167] The labels form only serves those who write.
                     '/etiquetas/')
-ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados', '/admin/chaves-agentes')
+ROTAS_DE_USUARIOS = ('/admin/usuarios', '/admin/certificados', '/admin/chaves-agentes', '/configuracoes')
 ROTAS_DE_ACESSOS = ('/admin/acessos',)
 ROTAS_DA_CONTA = ('/conta',)
 # Open without a session: the login itself.
@@ -666,11 +666,13 @@ class Autenticacao(object):
                      (0 if ate else n, ate, alvo["id"]))
         return bool(ate)
 
-    def entrar(self, nome, senha, codigo="", endereco="", navegador="", agora=None):
+    def entrar(self, nome, senha, codigo="", endereco="", navegador="", agora=None, confirmar=""):
         """
         Local login. Returns (user, reason): user (dict) when logged in, or
         None with the reason ("credencial", "travado", "segundo_fator",
         "desativado"). The screen shows a single sentence for all reasons.
+        PARAMETER confirmar: [F-513] action confirmed by someone already logged in; the same
+                             checks and lock, recorded with that name instead of "login".
         """
         agora = time.time() if agora is None else agora
         nome = str(nome or "").strip()[:64]
@@ -720,12 +722,12 @@ class Autenticacao(object):
                                  "endereco = ?", (alvo["id"], endereco))
             conn.commit()
         if motivo is None:
-            acao = "login da conta de emergencia" if alvo["emergencia"] else "login"
+            acao = confirmar or ("login da conta de emergencia" if alvo["emergencia"] else "login")
             self._registrar(alvo["nome"], acao, "ok", endereco, navegador, perfil=alvo["perfil"])
-            if alvo["emergencia"]:
+            if alvo["emergencia"] and not confirmar:
                 LOG.warning("[AUTH] Login da conta de emergencia %s de %s", alvo["nome"], endereco)
             return alvo, None
-        self._registrar(nome or "vazio", "login", "recusado", endereco, navegador, detalhe=motivo)
+        self._registrar(nome or "vazio", confirmar or "login", "recusado", endereco, navegador, detalhe=motivo)
         return None, motivo
 
     def entrar_federado(self, origem, sub, nome, perfil, exibicao="", email="", endereco="",

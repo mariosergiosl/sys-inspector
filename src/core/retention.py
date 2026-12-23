@@ -92,14 +92,18 @@ class RetentionPolicy(object):
     """
 
     def __init__(self, db_path, config=None):
-        cfg = (config or {}).get("retention", {}) or {}
         self.db_path = db_path
+        self._since_vacuum = 0
+        self.configurar(config)
+
+    def configurar(self, config):
+        """[F-513] Reads the retention section; used again when the Settings screen changes it."""
+        cfg = (config or {}).get("retention", {}) or {}
         self.mode = cfg.get("mode", MODE_SECURITY)
         self.max_age_days = int(cfg.get("max_age_days", DEFAULT_MAX_AGE_DAYS))
         self.max_total_mb = int(cfg.get("max_total_mb", DEFAULT_MAX_TOTAL_MB))
         self.max_per_agent = int(cfg.get("max_per_agent", DEFAULT_MAX_PER_AGENT))
         self.vacuum_every = int(cfg.get("vacuum_every", DEFAULT_VACUUM_EVERY))
-        self._since_vacuum = 0
         # [C-116] Policy of each type. Without a by_type block, limits written at the
         # top level (previous format) apply to full and chaos and stay
         # automatic, as they were: whoever wrote them asked for them to be applied.
@@ -244,6 +248,50 @@ class RetentionPolicy(object):
             return cur.rowcount or 0
         except Exception:
             return 0          # server without the table (never received a heartbeat)
+
+    def previsao(self):
+        """
+        [F-513] {type: captures that the next automatic cleanup would take}, without removing
+        anything. A type with the automatic cleanup off takes none.
+        """
+        saida = dict.fromkeys(TIPOS_DE_CAPTURA, 0)
+        if self.preserves_everything:
+            return saida
+        with closing(self._conn()) as conn:
+            self._ensure_schema(conn)
+            for tipo in ("full", "escalation", "chaos"):
+                if self.automatico(conn, tipo)[0]:
+                    saida[tipo] = self._previstas(conn, tipo)
+            dias = self.por_tipo["idle"]["max_age_days"]
+            if dias > 0 and self.automatico(conn, "idle")[0]:
+                try:
+                    saida["idle"] = conn.execute("SELECT COUNT(*) FROM heartbeats WHERE received_at < ?",
+                                                 (time.time() - dias * 86400,)).fetchone()[0]
+                except Exception:
+                    saida["idle"] = 0        # server that never received a heartbeat
+        return saida
+
+    def _previstas(self, conn, tipo):
+        """The three limits of _aplicar_tipo, in the same order, over the list of captures."""
+        cfg, filtro = self.por_tipo[tipo], FILTRO_DO_TIPO[tipo]
+        linhas = conn.execute("SELECT id, agent_uuid, timestamp, LENGTH(json_blob) FROM snapshots WHERE "
+                              + HAS_PAYLOAD + " AND " + filtro + " ORDER BY id").fetchall()
+        lapides = conn.execute("SELECT COALESCE(SUM(LENGTH(json_blob)), 0) FROM snapshots WHERE NOT ("
+                               + HAS_PAYLOAD + ") AND " + filtro).fetchone()[0]
+        ficam = [r for r in linhas if cfg["max_age_days"] <= 0
+                 or (r[2] or 0) >= time.time() - cfg["max_age_days"] * 86400]
+        if cfg["max_per_agent"] > 0:
+            quantas, novas = {}, []
+            for r in reversed(ficam):
+                quantas[r[1]] = quantas.get(r[1], 0) + 1
+                if quantas[r[1]] <= cfg["max_per_agent"]:
+                    novas.append(r)
+            ficam = novas[::-1]
+        if cfg["max_total_mb"] > 0:
+            sobra = lapides + sum(r[3] or 0 for r in ficam) - cfg["max_total_mb"] * 1048576
+            while ficam and sobra > 0:
+                sobra -= ficam.pop(0)[3] or 0
+        return len(linhas) - len(ficam)
 
     def limpar_agora(self, tipo, dias=None, quem="dashboard"):
         """

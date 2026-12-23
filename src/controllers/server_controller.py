@@ -177,7 +177,8 @@ from src.controllers import painel_acesso
 from src.controllers import agentes_mtls
 from src.controllers import tela_comparacao
 from src.controllers import tela_custodia
-from src.controllers import troca_de_chave
+from src.controllers import tela_configuracoes, troca_de_chave
+from src.core.autenticacao import GERIR_USUARIOS, pode
 from src.core.cenario import (estado_da_rodada, captura_da_rodada,
                               render_faixa, legenda_das_cores,
                               ATIVO, MONTANDO, AGUARDANDO)
@@ -455,6 +456,8 @@ _NAVEGACAO = (("&#127968;", "/", "Manager"),
               # [F-037] User account (password, second factor, logout) and, by
               # profile, users, access log and certificates.
               ("&#128100;", "/conta", "Conta"))
+# [F-513] Items only the administrator sees.
+_NAVEGACAO_DO_ADMINISTRADOR = (("&#9881;", "/configuracoes", "Configuracoes"),)
 
 
 # [F-255] Type of each capture, as the navigation bar says it. The
@@ -1075,13 +1078,14 @@ def botao_exportar(caminho):
         _esc("?" + urlparse.urlencode(sorted(destino.items()))) if destino else "", _esc(t("Exportar")))
 
 
-def menu_unico(atual="", trocas=0):
+def menu_unico(atual="", trocas=0, admin=False):
     """
     [F-313] [UX-033] The top bar of all screens: full width, above
     the header, aligned left and with the same height on every route.
     PARAMETER trocas: hosts with a change of key waiting, shown beside "Custodia".
+    PARAMETER admin: whether the items of the administrator show.
     """
-    return _CSS_MENU_UNICO + estilo_comum.barra_superior(_barra_navegacao(atual, trocas))
+    return _CSS_MENU_UNICO + estilo_comum.barra_superior(_barra_navegacao(atual, trocas, admin))
 
 
 def seletor_de_comparacao(agent_uuid, capturas, id_a=None, id_b=None):
@@ -1134,13 +1138,13 @@ def controle_de_detalhe(agent_uuid, captura_id, todos):
                _esc(t("Detalhe de todos os processos"))))
 
 
-def _barra_navegacao(atual="", trocas=0):
+def _barra_navegacao(atual="", trocas=0, admin=False):
     """Links between the server screens, with the current one marked."""
     saida = ""
     # [F-253] The timeline is a tab of the calendar: the menu marks Calendario.
     atual = "/calendario" if atual == "/timeline" else atual
     atual = "/custodia" if atual.startswith("/custodia/") else atual
-    for icone, destino, rotulo in _NAVEGACAO:
+    for icone, destino, rotulo in _NAVEGACAO + (_NAVEGACAO_DO_ADMINISTRADOR if admin else ()):
         # /capabilities is the route; the label is what gets translated.
         destino = "/capabilities" if destino == "/capacidades" else destino
         marca = " atual" if destino == atual else ""
@@ -3876,6 +3880,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             from src.controllers import tela_plano
             tela_plano.atender(self, controller, rota)
 
+        elif rota in (tela_configuracoes.ROTA, tela_configuracoes.ROTA_DA_COPIA):
+            # [F-513] Settings of the server.
+            tela_configuracoes.atender(self, controller)
+
         elif rota == '/exportacao':
             from src.controllers import tela_exportacao
             tela_exportacao.atender(self, controller)
@@ -4074,7 +4082,9 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             from src.exporters.tela_ocioso import corpo_da_retencao
             uso = RetentionPolicy(controller.db.db_path, controller.config).usage()
             self._set_headers()
-            self.wfile.write(self._pagina(t("Retencao"), corpo_da_retencao(uso)
+            atalho = ("<p><a class='btn' href='/configuracoes#retention'>&#9881; %s</a></p>"
+                      % _esc(t("Alterar os limites"))) if self._administrador() else ""
+            self.wfile.write(self._pagina(t("Retencao"), atalho + corpo_da_retencao(uso)
                                           ).encode("utf-8"))
 
         elif rota == '/cmdretencao':
@@ -4417,7 +4427,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                              "?capture=%d';</script>"
                              % (agent_uuid, int(escolhido.get("id"))))
                 html_content = barras_do_relatorio(
-                    html_content, menu_unico("", len(self._trocas_de_chave())), back)
+                    html_content, menu_unico("", len(self._trocas_de_chave()), self._administrador()), back)
                 # [UX-023] In the Vulnerabilities tab, the link to the inventory.
                 from src.exporters.html_report import MARCA_LINK_PACOTES
                 html_content = html_content.replace(
@@ -4600,7 +4610,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             formularios = {'/conta': painel_acesso.acao_da_conta,
                            '/admin/usuarios': painel_acesso.acao_de_usuarios,
                            '/admin/certificados': painel_acesso.acao_de_certificados,
-                           troca_de_chave.ROTA: troca_de_chave.aprovar}
+                           troca_de_chave.ROTA: troca_de_chave.aprovar,
+                           tela_configuracoes.ROTA: tela_configuracoes.receber}
             if rota_post in formularios:
                 if not pedido_da_propria_origem(self.headers):
                     self._responde_erro(403, "Acao recusada: o pedido nao saiu deste painel.")
@@ -4787,6 +4798,10 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
     # --------------------------------------------------------------------------
     # HISTORICO E COMPARACAO
     # --------------------------------------------------------------------------
+    def _administrador(self):
+        """[F-513] Whether who asks may change the settings of the server."""
+        return pode((getattr(self, "principal", None) or {}).get("perfil"), GERIR_USUARIOS)
+
     def _pagina(self, titulo, corpo, voltar="/", refresh=0):
         """
         Common frame of the auxiliary screens, in the identity of the report.
@@ -4836,7 +4851,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 "<a class='btn' href='%s'>&larr; {VOLTAR}</a>"
                 "%s{AVISO}%s</div>{ACOES}</body></html>"
                 % (__version__, titulo, _CSS_IDENTIDADE,
-                   menu_unico(self.path.split("?")[0], len(self._trocas_de_chave())),
+                   menu_unico(self.path.split("?")[0], len(self._trocas_de_chave()), self._administrador()),
                    _cabecalho_identidade("", nome_tela=titulo),
                    # Screen of a host: the title is already in the header and the host
                    # band replaces it, without repeating.
@@ -5467,7 +5482,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         pagina = pagina.replace(ANCORA_EXECUTIVO, trilha_da_captura(
             agent_uuid, _nome_do_host(controller, agent_uuid), escolhido,
             controller.db.get_captured_at(escolhido.get("id"))) + ANCORA_EXECUTIVO, 1)
-        pagina = no_inicio_do_corpo(pagina, menu_unico("", len(self._trocas_de_chave())))
+        pagina = no_inicio_do_corpo(pagina, menu_unico("", len(self._trocas_de_chave()), self._administrador()))
         dados = traduzir_html(pagina).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -7524,7 +7539,7 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
                 </td>
             </tr>""")
 
-        cabecalho = menu_unico("/", len(trocas_de_chave)) + _cabecalho_identidade(
+        cabecalho = menu_unico("/", len(trocas_de_chave), self._administrador()) + _cabecalho_identidade(
             # Whole formatting before concatenating: with the "+" in the middle, the "%"
             # applied only to the last literal and the Manager broke (2026-11-24).
             ("<div style='margin-top:6px'><span id='contagem-agentes'>%d "
@@ -7778,6 +7793,13 @@ class ServerController:
     Orchestrates the Server Mode.
     """
     def __init__(self, config, db_handler, shutdown_event):
+        # [F-513] What the Settings screen changed goes over the file, before anything reads it.
+        from src.core.config_painel import ConfigDoPainel
+        self.config_painel = ConfigDoPainel(sqldb.destino_da_config(config['storage']), config)
+        vigentes = self.config_painel.vigentes()
+        config.update(self.config_painel.efetiva(vigentes=vigentes))
+        self.config_painel.aplicada = self.config_painel.assinatura(vigentes)
+        self.politica = None
         self.config = config
         self.db = db_handler
         self.shutdown_event = shutdown_event
@@ -8047,7 +8069,7 @@ class ServerController:
         # Retention runs in the SAME loop as ingestion, right after writing: it is the
         # only moment in which it is known the capture is already saved. Applying it in
         # parallel would risk removing something that was still on its way to disk.
-        politica = RetentionPolicy(self.db.db_path, self.config)
+        politica = self.politica = RetentionPolicy(self.db.db_path, self.config)
         if politica.preserves_everything:
             self.logger.warning(
                 "[RETENTION] Modo forense: nada sera apagado. O disco cresce "
@@ -8174,6 +8196,12 @@ class ServerController:
                 # Not on every loop: scanning the database every 3s would cost more than the
                 # space it saves.
                 ciclos += 1
+                if ciclos % 5 == 0:
+                    # [F-513] A change whose time came, or made in another server of this database.
+                    try:
+                        self.config_painel.sincronizar(self)
+                    except Exception as e:
+                        self.logger.error("[SETTINGS] %s", e)
                 if ciclos % 100 == 0:
                     try:
                         r = politica.apply()

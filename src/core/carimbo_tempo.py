@@ -426,8 +426,17 @@ class FilaDeCarimbos(object):
         self.contadores = {"carimbado": 0, "falha": 0, "descartado": 0}
         # [AUD-205] counters changed by ingestion and by the queue thread.
         self._trava = threading.Lock()
+        self._fim = False
         self._thread = threading.Thread(target=self._laco, name="tsa", daemon=True)
         self._thread.start()
+
+    def encerrar(self):
+        """[F-513] Ends the thread once the captures already in the queue have their stamp."""
+        self._fim = True
+        try:
+            self.fila.put_nowait(None)
+        except queue.Full:
+            pass                 # the loop also ends when it empties the queue
 
     def pedir(self, snap_id):
         """Enqueues without blocking; a full queue discards and counts."""
@@ -460,10 +469,11 @@ class FilaDeCarimbos(object):
             self.contadores[chave] += 1
 
     def _laco(self):
-        while True:
+        while not (self._fim and self.fila.empty()):
             snap_id = self.fila.get()
             try:
-                self.processar(snap_id)
+                if snap_id is not None:
+                    self.processar(snap_id)
             except Exception as exc:
                 self.contadores["falha"] += 1
                 LOG.error("[TSA] Falha ao carimbar a captura %s: %s", snap_id, exc)

@@ -5928,6 +5928,443 @@ INGLES = {
         'Compliance rule violated and seen in execution: %s',
     'Regra de conformidade de severidade alta violada: %s':
         'High severity compliance rule violated: %s',
+    # [F-513] Settings screen.
+    'Configurar destinos':
+        'Configure destinations',
+    'Alterar os limites':
+        'Change the limits',
+    '%s: %d captura(s) perderiam o conteudo na primeira limpeza, contra %d hoje.':
+        '%s: %d capture(s) would lose their content in the first cleanup, against %d today.',
+    '%s: os achados seguem sem cifra pela rede.':
+        '%s: the findings travel the network unencrypted.',
+    '(oculto)':
+        '(hidden)',
+    'A alteracao nao subiu e foi desfeita:':
+        'The change did not come up and was undone:',
+    'A alteracao pela tela esta desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido mudado por aqui esta ignorado, e vale so o arquivo.':
+        'Changing settings on the screen is turned off in the server file (settings_screen.enabled). What had been changed here is ignored, and only the file counts.',
+    'A configuracao em vigor, em YAML, sem credenciais nem caminhos.':
+        'The configuration in force, in YAML, without credentials or paths.',
+    'A limpeza automatica de cada tipo se liga e desliga na tela':
+        'The automatic cleanup of each type is turned on and off on the screen',
+    'A mensagem chega igual, sem tocar o aparelho.':
+        'The message arrives the same, without a sound on the device.',
+    'A partir da severidade':
+        'From this severity on',
+    'A quantidade de mensagens.':
+        'The number of messages.',
+    'A tela esta desligada no arquivo do servidor (settings_screen.enabled).':
+        'The screen is turned off in the server file (settings_screen.enabled).',
+    'Achados citados por mensagem':
+        'Findings listed per message',
+    'Afeta:':
+        'Affects:',
+    'Ajuda no tempo de resposta a incidentes; nao substitui o registro no servidor.':
+        'Helps with incident response time; it does not replace the record on the server.',
+    'Alertas':
+        'Alerts',
+    'Alteracao':
+        'Change',
+    'Alteracao aplicada, sem reiniciar o servidor.':
+        'Change applied, without restarting the server.',
+    'Alteracao cancelada antes de valer.':
+        'Change cancelled before it took effect.',
+    'Alteracao guardada. Ela so comeca a valer no horario mostrado na secao.':
+        'Change stored. It only takes effect at the time shown in the section.',
+    'Alteracao nao encontrada.':
+        'Change not found.',
+    'Alteracoes feitas por esta tela':
+        'Changes made on this screen',
+    'Aplicar':
+        'Apply',
+    'Arquivo do segredo':
+        'Secret file',
+    'Arquivo fora da lista oferecida pela tela.':
+        'File outside the list offered by the screen.',
+    'Avisa sem que alguem precise abrir o painel.':
+        'Notifies without anyone having to open the dashboard.',
+    'Baixar copia sanitizada':
+        'Download sanitized copy',
+    'Banco de dados':
+        'Database',
+    'Cabecalho que leva o segredo':
+        'Header that carries the secret',
+    'Cada alteracao e conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca e alterado: o que muda aqui fica no banco e vale por cima dele.':
+        'Each change is checked first, asks for your password again, goes to the access record and can be undone. The server file is never changed: what changes here stays in the database and prevails over it.',
+    'Cada destino recebe so o que interessa a ele.':
+        'Each destination gets only what matters to it.',
+    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema.':
+        'An empty field uses the product default. Without a chosen certificate, the system CAs are used.',
+    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema. No syslog, prefira tls: tcp e udp seguem abertos na rede, e o udp nao confirma a entrega.':
+        'An empty field uses the product default. Without a chosen certificate, the system CAs are used. For syslog, prefer tls: tcp and udp travel in clear text, and udp does not confirm delivery.',
+    'Cancelar a alteracao que espera':
+        'Cancel the waiting change',
+    'Carimbo de tempo RFC 3161':
+        'RFC 3161 timestamp',
+    'Certificado da CA da TSA':
+        'CA certificate of the TSA',
+    'Certificado da CA do destino':
+        'CA certificate of the destination',
+    'Chaves e pastas do servidor':
+        'Server keys and folders',
+    'Codigo errado: nada foi alterado.':
+        'Wrong code: nothing was changed.',
+    'Com https o pedido vai cifrado. Com http ele segue aberto na rede, mas leva so o resumo, e a resposta continua conferida pela assinatura da TSA.':
+        'With https the request is encrypted. With http it travels in clear text, but it carries only the digest, and the answer is still checked by the TSA signature.',
+    'Como mudar no servidor':
+        'How to change it on the server',
+    'Como o prazo ou o limite diminui, a alteracao so comeca a valer em %s. Ate la ela pode ser cancelada; depois, o conteudo apagado nao volta.':
+        'Because the period or the limit gets smaller, the change only takes effect at %s. Until then it can be cancelled; after that, erased content does not come back.',
+    'Completa':
+        'Full',
+    'Conferencia do certificado dos destinos':
+        'Certificate check of the destinations',
+    'Conferido. Nada foi alterado ainda.':
+        'Checked. Nothing has been changed yet.',
+    'Configuracoes':
+        'Settings',
+    'Confira se o destino pode receber esses dados (LGPD, quando houver dado pessoal).':
+        'Check whether the destination may receive this data (LGPD, when there is personal data).',
+    'Conta travada por tentativas demais: nada foi alterado.':
+        'Account locked by too many attempts: nothing was changed.',
+    'Credencial e certificado dos agentes':
+        'Agent credential and certificate',
+    'Credencial nao entra no endereco: ela fica num arquivo no servidor.':
+        'A credential does not go in the address: it stays in a file on the server.',
+    'De 1 a 64 letras, numeros, ponto, hifen ou sublinhado. O nome guarda o lugar do destino na fila.':
+        'From 1 to 64 letters, digits, dot, hyphen or underscore. The name keeps the place of the destination in the queue.',
+    'Decide se alguma captura pode sair sozinha do servidor.':
+        'Decides whether any capture may leave the server by itself.',
+    'Depois':
+        'After',
+    'Descartar o que nao foi entregue em, em horas':
+        'Drop what was not delivered within, in hours',
+    'Desligar a conferencia permite que alguem no meio da rede se passe pelo destino.':
+        'Turning the check off lets someone in the middle of the network pose as the destination.',
+    'Destinatarios':
+        'Recipients',
+    'Destino alterado':
+        'Destination changed',
+    'Destino nao encontrado.':
+        'Destination not found.',
+    'Destino removido':
+        'Destination removed',
+    'Destinos de exportacao':
+        'Export destinations',
+    'Dias guardados na colecao':
+        'Days kept in the collection',
+    'E com este certificado que o servidor confere se a resposta foi assinada pela TSA.':
+        'With this certificate the server checks whether the answer was signed by the TSA.',
+    'E o que decide quem pode entregar evidencia ao servidor.':
+        'It decides who may deliver evidence to the server.',
+    'E o servico que assina a hora. Qualquer TSA que siga a RFC 3161 serve, inclusive uma interna.':
+        'It is the service that signs the time. Any TSA that follows RFC 3161 works, including an internal one.',
+    'E para onde os achados vao.':
+        'It is where the findings go.',
+    'Editar':
+        'Edit',
+    'Edite network e server no arquivo, confira o certificado e reinicie o servico.':
+        'Edit network and server in the file, check the certificate and restart the service.',
+    'Edite network.auth no arquivo do servidor e reinicie o servico. Usuarios e senhas ficam na tela Conta.':
+        'Edit network.auth in the server file and restart the service. Users and passwords are on the Account screen.',
+    'Edite notify e siem no arquivo e reinicie. Para uma saida nova, prefira um destino de exportacao desta tela.':
+        'Edit notify and siem in the file and restart. For a new output, prefer an export destination on this screen.',
+    'Edite security no arquivo, com a copia de seguranca feita, e reinicie o servico.':
+        'Edit security in the file, after making a backup, and restart the service.',
+    'Edite server no arquivo e reinicie. A troca do token tem um periodo em que o antigo ainda vale.':
+        'Edit server in the file and restart. The token change has a period in which the old one is still valid.',
+    'Elas decidem quem abre as capturas. Uma pasta errada faria o servidor ler ou gravar onde nao deve.':
+        'They decide who opens the captures. A wrong folder would make the server read or write where it must not.',
+    'Endereco (https)':
+        'Address (https)',
+    'Endereco da TSA':
+        'TSA address',
+    'Endereco desta propria maquina ou de rede local de enlace: so pelo arquivo do servidor.':
+        'Address of this machine itself or link-local: only through the server file.',
+    'Endereco fora da lista settings_screen.allowed_hosts do arquivo do servidor.':
+        'Address outside the settings_screen.allowed_hosts list of the server file.',
+    'Endereco invalido.':
+        'Invalid address.',
+    'Entrega sem som, para quem recebe fora do expediente.':
+        'Delivers without a sound, for those who receive it after hours.',
+    'Entregar sem som':
+        'Deliver silently',
+    'Enviar alertas':
+        'Send alerts',
+    'Equilibra o historico disponivel e o disco do servidor. 0 desliga o limite.':
+        'Balances the history available and the server disk. 0 turns the limit off.',
+    'Escalada':
+        'Escalation',
+    'Espaco maximo, em MB':
+        'Maximum space, in MB',
+    'Espera por pedido, em segundos':
+        'Wait per request, in seconds',
+    'Esta alteracao ja estava valendo ou ja tinha sido cancelada.':
+        'This change was already in effect or had already been cancelled.',
+    'Esta conta entra pelo provedor de identidade e nao tem senha aqui para confirmar. Entre com um administrador local para aplicar.':
+        'This account signs in through the identity provider and has no password here to confirm. Sign in with a local administrator to apply.',
+    'Esta secao mudou depois que a tela foi aberta. Abra de novo e confira.':
+        'This section changed after the screen was opened. Open it again and check.',
+    'Este arquivo de segredo ja foi usado com outro endereco e nao e enviado a um novo. Crie no servidor um arquivo export-... para este destino.':
+        'This secret file was already used with another address and is not sent to a new one. Create an export-... file on the server for this destination.',
+    'Evita mandar de novo, a cada captura, o mesmo achado do mesmo host.':
+        'Avoids sending the same finding of the same host again on every capture.',
+    'Facility':
+        'Facility',
+    'Forense (nao apaga nada)':
+        'Forensic (erases nothing)',
+    'Forense: nada e apagado, nem pela limpeza manual. Seguranca: valem os limites abaixo, nos tipos com a limpeza automatica ligada.':
+        'Forensic: nothing is erased, not even by the manual cleanup. Security: the limits below apply, for the types with the automatic cleanup on.',
+    'Formato':
+        'Format',
+    'Formulario invalido.':
+        'Invalid form.',
+    'Idade maxima, em dias':
+        'Maximum age, in days',
+    'Indice':
+        'Index',
+    'Informe o endereco da TSA para ligar o carimbo.':
+        'Give the TSA address to turn the timestamp on.',
+    'Informe um endereco completo que comece por %s.':
+        'Give a complete address starting with %s.',
+    'Ja existe um destino com esse nome.':
+        'There is already a destination with this name.',
+    'Ligado, vale para as capturas novas; as antigas continuam sem carimbo. Desligado, a hora das capturas novas depende so do relogio dos hosts e do servidor. Os carimbos ja guardados ficam.':
+        'On, it applies to new captures; the old ones stay without a timestamp. Off, the time of new captures depends only on the clocks of the hosts and of the server. The timestamps already stored remain.',
+    'Limita a espera por uma TSA lenta.':
+        'Limits the wait for a slow TSA.',
+    'Limita quanto tempo um achado espera por um destino fora do ar.':
+        'Limits how long a finding waits for a destination that is down.',
+    'Limites de cada tipo de captura':
+        'Limits of each capture type',
+    'Login, segundo fator e OIDC':
+        'Login, second factor and OIDC',
+    'Maior: menos repeticao, e um achado sem tratamento demora mais a ser lembrado.':
+        'Longer: less repetition, and an untreated finding takes longer to be reminded.',
+    'Mais baixa: mais avisos, e o risco de ninguem mais ler. Mais alta: um achado medio so aparece no painel.':
+        'Lower: more notices, and the risk that nobody reads them anymore. Higher: a medium finding only shows on the dashboard.',
+    'Manual':
+        'Manual',
+    'Manual de instalacao e configuracao':
+        'Installation and configuration guide',
+    'Maximo por agente':
+        'Maximum per agent',
+    'Menor: mais repeticoes no SIEM. Maior: um achado que continua aberto demora mais a ser lembrado.':
+        'Shorter: more repetitions in the SIEM. Longer: a finding that stays open takes longer to be reminded.',
+    'Modo':
+        'Mode',
+    'Modo de retencao desconhecido.':
+        'Unknown retention mode.',
+    'Nada foi alterado.':
+        'Nothing was changed.',
+    'Nada mudaria: os valores sao os mesmos que ja estao valendo.':
+        'Nothing would change: the values are the same ones already in force.',
+    'Nada na rede. A lista mostra os certificados da pasta do servidor; confira a impressao digital com a publicada pela TSA antes de copiar o arquivo para la.':
+        'Nothing on the network. The list shows the certificates in the server folder; check the fingerprint against the one published by the TSA before copying the file there.',
+    'Nao repetir o mesmo achado por, em segundos':
+        'Do not repeat the same finding for, in seconds',
+    'Nenhum Telegram nem webhook esta configurado no arquivo do servidor: ligar aqui ainda nao entrega nada.':
+        'No Telegram or webhook is configured in the server file: turning it on here does not deliver anything yet.',
+    'Nenhum destino configurado.':
+        'No destination configured.',
+    'Nenhuma alteracao feita por esta tela.':
+        'No change made on this screen.',
+    'Normas e prova:':
+        'Standards and evidence:',
+    'Novo destino:':
+        'New destination:',
+    'O arquivo do servidor nao tem esta secao: vale o padrao da ferramenta.':
+        'The server file does not have this section: the tool default applies.',
+    'O arquivo e lido a cada envio; trocar o conteudo nao pede reinicio.':
+        'The file is read on each delivery; changing its content needs no restart.',
+    'O aviso leva o host, o titulo e a severidade a um servico de fora; nunca o conteudo da captura.':
+        'The notice takes the host, the title and the severity to an outside service; never the content of the capture.',
+    'O conteudo que sai nao volta, nem desfazendo a alteracao: ficam o resumo, a assinatura e o carimbo, que mantem a cadeia de custodia conferivel. Por isso um limite menor so comeca a valer 24 horas depois.':
+        'Content that leaves does not come back, not even by undoing the change: the digest, the signature and the timestamp remain, which keep the chain of custody verifiable. That is why a smaller limit only takes effect 24 hours later.',
+    'O disco e o tempo de historico que as telas alcancam.':
+        'The disk and how far back the screens reach.',
+    'O endereco do webhook simples e o token do Telegram sao a propria credencial.':
+        'The address of the simple webhook and the Telegram token are the credential itself.',
+    'O espaco em disco: no modo forense ele cresce sem limite.':
+        'Disk space: in forensic mode it grows without limit.',
+    'O estado de cada entrega aparece na tela':
+        'The state of each delivery shows on the screen',
+    'O mesmo achado nao gera um aviso por captura.':
+        'The same finding does not generate one notice per capture.',
+    'O modo forense ajuda na preservacao da evidencia (ISO/IEC 27037). O modo seguranca ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
+        'Forensic mode helps preserve the evidence (ISO/IEC 27037). Security mode helps not to keep personal data longer than needed (LGPD, arts. 15 and 16).',
+    'O pedido a TSA vai sem TLS. Ele leva so o resumo da captura.':
+        'The request to the TSA goes without TLS. It carries only the digest of the capture.',
+    'O que fica abaixo nao e enviado, mas continua no servidor.':
+        'What is below it is not sent, but stays on the server.',
+    'O que muda:':
+        'What changes:',
+    'O que passa deste tempo sem entrega e descartado para aquele destino e contado; a captura continua aqui.':
+        'What goes past this time without delivery is dropped for that destination and counted; the capture stays here.',
+    'O que so muda no servidor':
+        'What only changes on the server',
+    'O segredo nunca e digitado nem mostrado aqui: a tela so aponta para um arquivo que ja esta no servidor.':
+        'The secret is never typed or shown here: the screen only points to a file already on the server.',
+    'O servidor passa a se conectar a este endereco a cada captura nova.':
+        'The server starts connecting to this address on every new capture.',
+    'O servidor passa a se conectar a este endereco com os achados a partir da severidade escolhida.':
+        'The server starts connecting to this address with the findings from the chosen severity on.',
+    'O tamanho da fila no banco.':
+        'The size of the queue in the database.',
+    'O tamanho da mensagem.':
+        'The size of the message.',
+    'O valor anterior e o novo de cada opcao estao no':
+        'The previous and the new value of each option are in the',
+    'O valor da prova depende de quem opera a TSA: confira se ela e aceita no seu processo.':
+        'The value as evidence depends on who operates the TSA: check whether it is accepted in your case.',
+    'O volume enviado.':
+        'The volume sent.',
+    'O volume que chega a cada destino.':
+        'The volume that reaches each destination.',
+    'Ociosa (heartbeat)':
+        'Idle (heartbeat)',
+    'Opcao':
+        'Option',
+    'Opcao fora da lista desta tela.':
+        'Option outside the list of this screen.',
+    'Os achados levam nomes de hosts, processos e arquivos: quem opera o destino passa a ve-los. Pela tela so entra https, e nunca esta propria maquina.':
+        'The findings carry names of hosts, processes and files: whoever operates the destination gets to see them. The screen only accepts https, and never this machine itself.',
+    'Os que ficam de fora sao contados na propria mensagem; todos estao no relatorio.':
+        'The ones left out are counted in the message itself; all of them are in the report.',
+    'Pare o servico, copie os dados com a ferramenta de copia, edite storage e inicie de novo.':
+        'Stop the service, copy the data with the copy tool, edit storage and start again.',
+    'Pedir o carimbo de cada captura nova':
+        'Request a timestamp for each new capture',
+    'Por que nao muda por aqui':
+        'Why it does not change here',
+    'Por que:':
+        'Why:',
+    'Porta':
+        'Port',
+    'Porta, endereco e certificado TLS':
+        'Port, address and TLS certificate',
+    'Protecao (TLS)':
+        'Protection (TLS)',
+    'Protocolo':
+        'Protocol',
+    'Prova, por uma autoridade de fora, que a captura ja existia naquele instante.':
+        'Proves, through an outside authority, that the capture already existed at that moment.',
+    'Quem':
+        'Who',
+    'Quem controlasse uma sessao do painel poderia trocar quem entra nele.':
+        'Whoever controlled a dashboard session could change who gets into it.',
+    'Referencia de configuracao e CLI':
+        'Configuration and CLI reference',
+    'Remetente':
+        'Sender',
+    'Retencao das capturas':
+        'Capture retention',
+    'Secao':
+        'Section',
+    'Seguranca (apaga pelos limites)':
+        'Security (erases by the limits)',
+    'Sem conferir a assinatura, o carimbo ajuda menos como prova.':
+        'Without checking the signature, the timestamp helps less as evidence.',
+    'Sem ele, o carimbo e guardado, mas aparece como assinatura nao conferida. Com o certificado de outra TSA, os carimbos novos aparecem como invalidos.':
+        'Without it, the timestamp is stored but shows as signature not checked. With the certificate of another TSA, the new timestamps show as invalid.',
+    'Sem o certificado da CA, a assinatura da TSA nao sera conferida.':
+        'Without the CA certificate, the TSA signature will not be checked.',
+    'Senha errada: nada foi alterado.':
+        'Wrong password: nothing was changed.',
+    'Separa o que interrompe alguem do que pode esperar.':
+        'Separates what interrupts someone from what can wait.',
+    'Severidade desconhecida.':
+        'Unknown severity.',
+    'So a fila do carimbo.':
+        'Only the timestamp queue.',
+    'So aparecem arquivos com nome export-... na pasta do servidor. Um arquivo ja usado com um endereco nao e enviado a outro.':
+        'Only files named export-... in the server folder show. A file already used with one address is not sent to another.',
+    'So no arquivo do servidor, e so para laboratorio.':
+        'Only in the server file, and only for a laboratory.',
+    'So o Telegram.':
+        'Only Telegram.',
+    'So uma colecao TAXII por servidor.':
+        'Only one TAXII collection per server.',
+    'Sourcetype':
+        'Sourcetype',
+    'Sua senha':
+        'Your password',
+    'Telegram, webhook simples e saida CEF antiga':
+        'Telegram, simple webhook and older CEF output',
+    'Texto com caractere de controle ou longo demais.':
+        'Text with a control character or too long.',
+    'Titulo da colecao':
+        'Collection title',
+    'Trocar o banco com o servidor no ar deixaria capturas divididas entre dois bancos.':
+        'Changing the database with the server running would leave captures split between two databases.',
+    'Um erro aqui derruba o proprio painel e corta os agentes, que confiam neste certificado.':
+        'A mistake here takes the dashboard itself down and cuts off the agents, which trust this certificate.',
+    'Um pedido de rede por captura nova, em fila propria: a gravacao da captura nunca espera. So o resumo SHA-256 sai do servidor, nunca o conteudo.':
+        'One network request per new capture, in its own queue: storing the capture never waits. Only the SHA-256 digest leaves the server, never the content.',
+    'Um prazo menor que o exigido na sua organizacao ou por ordem judicial faz perder evidencia; confira antes de reduzir (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 e 16).':
+        'A period shorter than the one required in your organization or by court order loses evidence; check before reducing it (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 and 16).',
+    'Um tempo curto demais deixa capturas sem carimbo, com o erro registrado; um longo atrasa a fila.':
+        'Too short a time leaves captures without a timestamp, with the error recorded; a long one delays the queue.',
+    'Uma alteracao de %s espera ate %s para valer.':
+        'A change by %s waits until %s to take effect.',
+    'Uma alteracao guardada nao subiu neste servidor e os valores anteriores continuam:':
+        'A stored change did not come up on this server and the previous values remain:',
+    'Uma captura com muitos achados vira uma mensagem curta.':
+        'A capture with many findings becomes a short message.',
+    'Uma mensagem por captura com achado novo, em fila propria.':
+        'One message per capture with a new finding, in its own queue.',
+    'Usa o protocolo da RFC 3161. Ajuda a responder quando a evidencia foi coletada (RFC 3227, secao 4.1).':
+        'Uses the RFC 3161 protocol. Helps answer when the evidence was collected (RFC 3227, section 4.1).',
+    'Usuario do e-mail':
+        'E-mail user',
+    'Valendo pela tela':
+        'Set on this screen',
+    'Valendo pelo arquivo do servidor.':
+        'Set by the server file.',
+    'Volta a uma alteracao anterior':
+        'Back to an earlier change',
+    'Volta ao arquivo do servidor':
+        'Back to the server file',
+    'Voltar a esta':
+        'Go back to this one',
+    'Voltar ao arquivo do servidor':
+        'Go back to the server file',
+    'Voltar sem alterar':
+        'Go back without changing',
+    'cancelada':
+        'cancelled',
+    'configurado':
+        'configured',
+    'desde %s, por %s.':
+        'since %s, by %s.',
+    'espera ate %s':
+        'waits until %s',
+    'novo destino':
+        'new destination',
+    'o arquivo escolhido nao existe mais no servidor.':
+        'the chosen file no longer exists on the server.',
+    'use um numero inteiro de %d a %d.':
+        'use a whole number from %d to %d.',
+    'name: use de 1 a 64 letras, numeros, ponto, hifen ou sublinhado':
+        'name: use 1 to 64 letters, digits, dot, hyphen or underscore',
+    'secret_file e obrigatorio neste tipo':
+        'secret_file is required for this type',
+    'url: informe um endereco https completo':
+        'url: give a complete https address',
+    'url: a credencial vai em secret_file, nunca no endereco':
+        'url: the credential goes in secret_file, never in the address',
+    'secret_header invalido':
+        'invalid secret_header',
+    'security deve ser starttls ou tls: e-mail sem TLS nao e aceito':
+        'security must be starttls or tls: e-mail without TLS is not accepted',
+    'informe host, from e to':
+        'give host, from and to',
+    'secret_file e obrigatorio com username':
+        'secret_file is required with username',
+    'informe host e protocol (udp, tcp ou tls)':
+        'give host and protocol (udp, tcp or tls)',
+    'facility desconhecida: %s':
+        'unknown facility: %s',
 }
 
 
@@ -8396,4 +8833,279 @@ PORTUGUES = {
         'Conex\xe3o de sa\xedda peri\xf3dica (poss\xedvel beacon)',
     'Regra de conformidade violada e observada em execucao: %s':
         'Regra de conformidade violada e observada em execu\xe7\xe3o: %s',
+    # [F-513] Settings screen.
+    '%s: %d captura(s) perderiam o conteudo na primeira limpeza, contra %d hoje.':
+        '%s: %d captura(s) perderiam o conte\xfado na primeira limpeza, contra %d hoje.',
+    'A alteracao nao subiu e foi desfeita:':
+        'A altera\xe7\xe3o n\xe3o subiu e foi desfeita:',
+    'A alteracao pela tela esta desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido mudado por aqui esta ignorado, e vale so o arquivo.':
+        'A altera\xe7\xe3o pela tela est\xe1 desligada no arquivo do servidor (settings_screen.enabled). O que tinha sido mudado por aqui est\xe1 ignorado, e vale s\xf3 o arquivo.',
+    'A configuracao em vigor, em YAML, sem credenciais nem caminhos.':
+        'A configura\xe7\xe3o em vigor, em YAML, sem credenciais nem caminhos.',
+    'A limpeza automatica de cada tipo se liga e desliga na tela':
+        'A limpeza autom\xe1tica de cada tipo se liga e desliga na tela',
+    'A tela esta desligada no arquivo do servidor (settings_screen.enabled).':
+        'A tela est\xe1 desligada no arquivo do servidor (settings_screen.enabled).',
+    'Ajuda no tempo de resposta a incidentes; nao substitui o registro no servidor.':
+        'Ajuda no tempo de resposta a incidentes; n\xe3o substitui o registro no servidor.',
+    'Alteracao':
+        'Altera\xe7\xe3o',
+    'Alteracao aplicada, sem reiniciar o servidor.':
+        'Altera\xe7\xe3o aplicada, sem reiniciar o servidor.',
+    'Alteracao cancelada antes de valer.':
+        'Altera\xe7\xe3o cancelada antes de valer.',
+    'Alteracao guardada. Ela so comeca a valer no horario mostrado na secao.':
+        'Altera\xe7\xe3o guardada. Ela s\xf3 come\xe7a a valer no hor\xe1rio mostrado na se\xe7\xe3o.',
+    'Alteracao nao encontrada.':
+        'Altera\xe7\xe3o n\xe3o encontrada.',
+    'Alteracoes feitas por esta tela':
+        'Altera\xe7\xf5es feitas por esta tela',
+    'Avisa sem que alguem precise abrir o painel.':
+        'Avisa sem que algu\xe9m precise abrir o painel.',
+    'Baixar copia sanitizada':
+        'Baixar c\xf3pia sanitizada',
+    'Cabecalho que leva o segredo':
+        'Cabe\xe7alho que leva o segredo',
+    'Cada alteracao e conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca e alterado: o que muda aqui fica no banco e vale por cima dele.':
+        'Cada altera\xe7\xe3o \xe9 conferida antes, pede a sua senha de novo, fica no registro de acessos e pode ser desfeita. O arquivo do servidor nunca \xe9 alterado: o que muda aqui fica no banco e vale por cima dele.',
+    'Cada destino recebe so o que interessa a ele.':
+        'Cada destino recebe s\xf3 o que interessa a ele.',
+    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema.':
+        'Campo vazio usa o padr\xe3o do produto. Sem certificado escolhido, valem as CAs do sistema.',
+    'Campo vazio usa o padrao do produto. Sem certificado escolhido, valem as CAs do sistema. No syslog, prefira tls: tcp e udp seguem abertos na rede, e o udp nao confirma a entrega.':
+        'Campo vazio usa o padr\xe3o do produto. Sem certificado escolhido, valem as CAs do sistema. No syslog, prefira tls: tcp e udp seguem abertos na rede, e o udp n\xe3o confirma a entrega.',
+    'Cancelar a alteracao que espera':
+        'Cancelar a altera\xe7\xe3o que espera',
+    'Codigo errado: nada foi alterado.':
+        'C\xf3digo errado: nada foi alterado.',
+    'Com https o pedido vai cifrado. Com http ele segue aberto na rede, mas leva so o resumo, e a resposta continua conferida pela assinatura da TSA.':
+        'Com https o pedido vai cifrado. Com http ele segue aberto na rede, mas leva s\xf3 o resumo, e a resposta continua conferida pela assinatura da TSA.',
+    'Como o prazo ou o limite diminui, a alteracao so comeca a valer em %s. Ate la ela pode ser cancelada; depois, o conteudo apagado nao volta.':
+        'Como o prazo ou o limite diminui, a altera\xe7\xe3o s\xf3 come\xe7a a valer em %s. At\xe9 l\xe1 ela pode ser cancelada; depois, o conte\xfado apagado n\xe3o volta.',
+    'Conferencia do certificado dos destinos':
+        'Confer\xeancia do certificado dos destinos',
+    'Configuracoes':
+        'Configura\xe7\xf5es',
+    'Credencial nao entra no endereco: ela fica num arquivo no servidor.':
+        'Credencial n\xe3o entra no endere\xe7o: ela fica num arquivo no servidor.',
+    'De 1 a 64 letras, numeros, ponto, hifen ou sublinhado. O nome guarda o lugar do destino na fila.':
+        'De 1 a 64 letras, n\xfameros, ponto, h\xedfen ou sublinhado. O nome guarda o lugar do destino na fila.',
+    'Descartar o que nao foi entregue em, em horas':
+        'Descartar o que n\xe3o foi entregue em, em horas',
+    'Desligar a conferencia permite que alguem no meio da rede se passe pelo destino.':
+        'Desligar a confer\xeancia permite que algu\xe9m no meio da rede se passe pelo destino.',
+    'Destinatarios':
+        'Destinat\xe1rios',
+    'Destino nao encontrado.':
+        'Destino n\xe3o encontrado.',
+    'Destinos de exportacao':
+        'Destinos de exporta\xe7\xe3o',
+    'Dias guardados na colecao':
+        'Dias guardados na cole\xe7\xe3o',
+    'E com este certificado que o servidor confere se a resposta foi assinada pela TSA.':
+        '\xc9 com este certificado que o servidor confere se a resposta foi assinada pela TSA.',
+    'E o que decide quem pode entregar evidencia ao servidor.':
+        '\xc9 o que decide quem pode entregar evid\xeancia ao servidor.',
+    'E o servico que assina a hora. Qualquer TSA que siga a RFC 3161 serve, inclusive uma interna.':
+        '\xc9 o servi\xe7o que assina a hora. Qualquer TSA que siga a RFC 3161 serve, inclusive uma interna.',
+    'E para onde os achados vao.':
+        '\xc9 para onde os achados v\xe3o.',
+    'Edite network e server no arquivo, confira o certificado e reinicie o servico.':
+        'Edite network e server no arquivo, confira o certificado e reinicie o servi\xe7o.',
+    'Edite network.auth no arquivo do servidor e reinicie o servico. Usuarios e senhas ficam na tela Conta.':
+        'Edite network.auth no arquivo do servidor e reinicie o servi\xe7o. Usu\xe1rios e senhas ficam na tela Conta.',
+    'Edite notify e siem no arquivo e reinicie. Para uma saida nova, prefira um destino de exportacao desta tela.':
+        'Edite notify e siem no arquivo e reinicie. Para uma sa\xedda nova, prefira um destino de exporta\xe7\xe3o desta tela.',
+    'Edite security no arquivo, com a copia de seguranca feita, e reinicie o servico.':
+        'Edite security no arquivo, com a c\xf3pia de seguran\xe7a feita, e reinicie o servi\xe7o.',
+    'Edite server no arquivo e reinicie. A troca do token tem um periodo em que o antigo ainda vale.':
+        'Edite server no arquivo e reinicie. A troca do token tem um per\xedodo em que o antigo ainda vale.',
+    'Elas decidem quem abre as capturas. Uma pasta errada faria o servidor ler ou gravar onde nao deve.':
+        'Elas decidem quem abre as capturas. Uma pasta errada faria o servidor ler ou gravar onde n\xe3o deve.',
+    'Endereco (https)':
+        'Endere\xe7o (https)',
+    'Endereco da TSA':
+        'Endere\xe7o da TSA',
+    'Endereco desta propria maquina ou de rede local de enlace: so pelo arquivo do servidor.':
+        'Endere\xe7o desta pr\xf3pria m\xe1quina ou de rede local de enlace: s\xf3 pelo arquivo do servidor.',
+    'Endereco fora da lista settings_screen.allowed_hosts do arquivo do servidor.':
+        'Endere\xe7o fora da lista settings_screen.allowed_hosts do arquivo do servidor.',
+    'Endereco invalido.':
+        'Endere\xe7o inv\xe1lido.',
+    'Equilibra o historico disponivel e o disco do servidor. 0 desliga o limite.':
+        'Equilibra o hist\xf3rico dispon\xedvel e o disco do servidor. 0 desliga o limite.',
+    'Espaco maximo, em MB':
+        'Espa\xe7o m\xe1ximo, em MB',
+    'Esta alteracao ja estava valendo ou ja tinha sido cancelada.':
+        'Esta altera\xe7\xe3o j\xe1 estava valendo ou j\xe1 tinha sido cancelada.',
+    'Esta conta entra pelo provedor de identidade e nao tem senha aqui para confirmar. Entre com um administrador local para aplicar.':
+        'Esta conta entra pelo provedor de identidade e n\xe3o tem senha aqui para confirmar. Entre com um administrador local para aplicar.',
+    'Esta secao mudou depois que a tela foi aberta. Abra de novo e confira.':
+        'Esta se\xe7\xe3o mudou depois que a tela foi aberta. Abra de novo e confira.',
+    'Este arquivo de segredo ja foi usado com outro endereco e nao e enviado a um novo. Crie no servidor um arquivo export-... para este destino.':
+        'Este arquivo de segredo j\xe1 foi usado com outro endere\xe7o e n\xe3o \xe9 enviado a um novo. Crie no servidor um arquivo export-... para este destino.',
+    'Forense (nao apaga nada)':
+        'Forense (n\xe3o apaga nada)',
+    'Forense: nada e apagado, nem pela limpeza manual. Seguranca: valem os limites abaixo, nos tipos com a limpeza automatica ligada.':
+        'Forense: nada \xe9 apagado, nem pela limpeza manual. Seguran\xe7a: valem os limites abaixo, nos tipos com a limpeza autom\xe1tica ligada.',
+    'Formulario invalido.':
+        'Formul\xe1rio inv\xe1lido.',
+    'Idade maxima, em dias':
+        'Idade m\xe1xima, em dias',
+    'Indice':
+        '\xcdndice',
+    'Informe o endereco da TSA para ligar o carimbo.':
+        'Informe o endere\xe7o da TSA para ligar o carimbo.',
+    'Informe um endereco completo que comece por %s.':
+        'Informe um endere\xe7o completo que comece por %s.',
+    'Ja existe um destino com esse nome.':
+        'J\xe1 existe um destino com esse nome.',
+    'Ligado, vale para as capturas novas; as antigas continuam sem carimbo. Desligado, a hora das capturas novas depende so do relogio dos hosts e do servidor. Os carimbos ja guardados ficam.':
+        'Ligado, vale para as capturas novas; as antigas continuam sem carimbo. Desligado, a hora das capturas novas depende s\xf3 do rel\xf3gio dos hosts e do servidor. Os carimbos j\xe1 guardados ficam.',
+    'Maior: menos repeticao, e um achado sem tratamento demora mais a ser lembrado.':
+        'Maior: menos repeti\xe7\xe3o, e um achado sem tratamento demora mais a ser lembrado.',
+    'Mais baixa: mais avisos, e o risco de ninguem mais ler. Mais alta: um achado medio so aparece no painel.':
+        'Mais baixa: mais avisos, e o risco de ningu\xe9m mais ler. Mais alta: um achado m\xe9dio s\xf3 aparece no painel.',
+    'Manual de instalacao e configuracao':
+        'Manual de instala\xe7\xe3o e configura\xe7\xe3o',
+    'Maximo por agente':
+        'M\xe1ximo por agente',
+    'Menor: mais repeticoes no SIEM. Maior: um achado que continua aberto demora mais a ser lembrado.':
+        'Menor: mais repeti\xe7\xf5es no SIEM. Maior: um achado que continua aberto demora mais a ser lembrado.',
+    'Modo de retencao desconhecido.':
+        'Modo de reten\xe7\xe3o desconhecido.',
+    'Nada mudaria: os valores sao os mesmos que ja estao valendo.':
+        'Nada mudaria: os valores s\xe3o os mesmos que j\xe1 est\xe3o valendo.',
+    'Nada na rede. A lista mostra os certificados da pasta do servidor; confira a impressao digital com a publicada pela TSA antes de copiar o arquivo para la.':
+        'Nada na rede. A lista mostra os certificados da pasta do servidor; confira a impress\xe3o digital com a publicada pela TSA antes de copiar o arquivo para l\xe1.',
+    'Nao repetir o mesmo achado por, em segundos':
+        'N\xe3o repetir o mesmo achado por, em segundos',
+    'Nenhum Telegram nem webhook esta configurado no arquivo do servidor: ligar aqui ainda nao entrega nada.':
+        'Nenhum Telegram nem webhook est\xe1 configurado no arquivo do servidor: ligar aqui ainda n\xe3o entrega nada.',
+    'Nenhuma alteracao feita por esta tela.':
+        'Nenhuma altera\xe7\xe3o feita por esta tela.',
+    'O arquivo do servidor nao tem esta secao: vale o padrao da ferramenta.':
+        'O arquivo do servidor n\xe3o tem esta se\xe7\xe3o: vale o padr\xe3o da ferramenta.',
+    'O arquivo e lido a cada envio; trocar o conteudo nao pede reinicio.':
+        'O arquivo \xe9 lido a cada envio; trocar o conte\xfado n\xe3o pede rein\xedcio.',
+    'O aviso leva o host, o titulo e a severidade a um servico de fora; nunca o conteudo da captura.':
+        'O aviso leva o host, o t\xedtulo e a severidade a um servi\xe7o de fora; nunca o conte\xfado da captura.',
+    'O conteudo que sai nao volta, nem desfazendo a alteracao: ficam o resumo, a assinatura e o carimbo, que mantem a cadeia de custodia conferivel. Por isso um limite menor so comeca a valer 24 horas depois.':
+        'O conte\xfado que sai n\xe3o volta, nem desfazendo a altera\xe7\xe3o: ficam o resumo, a assinatura e o carimbo, que mant\xeam a cadeia de cust\xf3dia confer\xedvel. Por isso um limite menor s\xf3 come\xe7a a valer 24 horas depois.',
+    'O disco e o tempo de historico que as telas alcancam.':
+        'O disco e o tempo de hist\xf3rico que as telas alcan\xe7am.',
+    'O endereco do webhook simples e o token do Telegram sao a propria credencial.':
+        'O endere\xe7o do webhook simples e o token do Telegram s\xe3o a pr\xf3pria credencial.',
+    'O espaco em disco: no modo forense ele cresce sem limite.':
+        'O espa\xe7o em disco: no modo forense ele cresce sem limite.',
+    'O mesmo achado nao gera um aviso por captura.':
+        'O mesmo achado n\xe3o gera um aviso por captura.',
+    'O modo forense ajuda na preservacao da evidencia (ISO/IEC 27037). O modo seguranca ajuda a nao guardar dados pessoais alem do necessario (LGPD, arts. 15 e 16).':
+        'O modo forense ajuda na preserva\xe7\xe3o da evid\xeancia (ISO/IEC 27037). O modo seguran\xe7a ajuda a n\xe3o guardar dados pessoais al\xe9m do necess\xe1rio (LGPD, arts. 15 e 16).',
+    'O pedido a TSA vai sem TLS. Ele leva so o resumo da captura.':
+        'O pedido \xe0 TSA vai sem TLS. Ele leva s\xf3 o resumo da captura.',
+    'O que fica abaixo nao e enviado, mas continua no servidor.':
+        'O que fica abaixo n\xe3o \xe9 enviado, mas continua no servidor.',
+    'O que passa deste tempo sem entrega e descartado para aquele destino e contado; a captura continua aqui.':
+        'O que passa deste tempo sem entrega \xe9 descartado para aquele destino e contado; a captura continua aqui.',
+    'O que so muda no servidor':
+        'O que s\xf3 muda no servidor',
+    'O segredo nunca e digitado nem mostrado aqui: a tela so aponta para um arquivo que ja esta no servidor.':
+        'O segredo nunca \xe9 digitado nem mostrado aqui: a tela s\xf3 aponta para um arquivo que j\xe1 est\xe1 no servidor.',
+    'O servidor passa a se conectar a este endereco a cada captura nova.':
+        'O servidor passa a se conectar a este endere\xe7o a cada captura nova.',
+    'O servidor passa a se conectar a este endereco com os achados a partir da severidade escolhida.':
+        'O servidor passa a se conectar a este endere\xe7o com os achados a partir da severidade escolhida.',
+    'O valor anterior e o novo de cada opcao estao no':
+        'O valor anterior e o novo de cada op\xe7\xe3o est\xe3o no',
+    'O valor da prova depende de quem opera a TSA: confira se ela e aceita no seu processo.':
+        'O valor da prova depende de quem opera a TSA: confira se ela \xe9 aceita no seu processo.',
+    'Opcao':
+        'Op\xe7\xe3o',
+    'Opcao fora da lista desta tela.':
+        'Op\xe7\xe3o fora da lista desta tela.',
+    'Os achados levam nomes de hosts, processos e arquivos: quem opera o destino passa a ve-los. Pela tela so entra https, e nunca esta propria maquina.':
+        'Os achados levam nomes de hosts, processos e arquivos: quem opera o destino passa a v\xea-los. Pela tela s\xf3 entra https, e nunca esta pr\xf3pria m\xe1quina.',
+    'Os que ficam de fora sao contados na propria mensagem; todos estao no relatorio.':
+        'Os que ficam de fora s\xe3o contados na pr\xf3pria mensagem; todos est\xe3o no relat\xf3rio.',
+    'Pare o servico, copie os dados com a ferramenta de copia, edite storage e inicie de novo.':
+        'Pare o servi\xe7o, copie os dados com a ferramenta de c\xf3pia, edite storage e inicie de novo.',
+    'Por que nao muda por aqui':
+        'Por que n\xe3o muda por aqui',
+    'Por que:':
+        'Por qu\xea:',
+    'Porta, endereco e certificado TLS':
+        'Porta, endere\xe7o e certificado TLS',
+    'Protecao (TLS)':
+        'Prote\xe7\xe3o (TLS)',
+    'Prova, por uma autoridade de fora, que a captura ja existia naquele instante.':
+        'Prova, por uma autoridade de fora, que a captura j\xe1 existia naquele instante.',
+    'Quem controlasse uma sessao do painel poderia trocar quem entra nele.':
+        'Quem controlasse uma sess\xe3o do painel poderia trocar quem entra nele.',
+    'Referencia de configuracao e CLI':
+        'Refer\xeancia de configura\xe7\xe3o e CLI',
+    'Retencao das capturas':
+        'Reten\xe7\xe3o das capturas',
+    'Secao':
+        'Se\xe7\xe3o',
+    'Seguranca (apaga pelos limites)':
+        'Seguran\xe7a (apaga pelos limites)',
+    'Sem ele, o carimbo e guardado, mas aparece como assinatura nao conferida. Com o certificado de outra TSA, os carimbos novos aparecem como invalidos.':
+        'Sem ele, o carimbo \xe9 guardado, mas aparece como assinatura n\xe3o conferida. Com o certificado de outra TSA, os carimbos novos aparecem como inv\xe1lidos.',
+    'Sem o certificado da CA, a assinatura da TSA nao sera conferida.':
+        'Sem o certificado da CA, a assinatura da TSA n\xe3o ser\xe1 conferida.',
+    'Separa o que interrompe alguem do que pode esperar.':
+        'Separa o que interrompe algu\xe9m do que pode esperar.',
+    'So a fila do carimbo.':
+        'S\xf3 a fila do carimbo.',
+    'So aparecem arquivos com nome export-... na pasta do servidor. Um arquivo ja usado com um endereco nao e enviado a outro.':
+        'S\xf3 aparecem arquivos com nome export-... na pasta do servidor. Um arquivo j\xe1 usado com um endere\xe7o n\xe3o \xe9 enviado a outro.',
+    'So no arquivo do servidor, e so para laboratorio.':
+        'S\xf3 no arquivo do servidor, e s\xf3 para laborat\xf3rio.',
+    'So o Telegram.':
+        'S\xf3 o Telegram.',
+    'So uma colecao TAXII por servidor.':
+        'S\xf3 uma cole\xe7\xe3o TAXII por servidor.',
+    'Telegram, webhook simples e saida CEF antiga':
+        'Telegram, webhook simples e sa\xedda CEF antiga',
+    'Titulo da colecao':
+        'T\xedtulo da cole\xe7\xe3o',
+    'Um erro aqui derruba o proprio painel e corta os agentes, que confiam neste certificado.':
+        'Um erro aqui derruba o pr\xf3prio painel e corta os agentes, que confiam neste certificado.',
+    'Um pedido de rede por captura nova, em fila propria: a gravacao da captura nunca espera. So o resumo SHA-256 sai do servidor, nunca o conteudo.':
+        'Um pedido de rede por captura nova, em fila pr\xf3pria: a grava\xe7\xe3o da captura nunca espera. S\xf3 o resumo SHA-256 sai do servidor, nunca o conte\xfado.',
+    'Um prazo menor que o exigido na sua organizacao ou por ordem judicial faz perder evidencia; confira antes de reduzir (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 e 16).':
+        'Um prazo menor que o exigido na sua organiza\xe7\xe3o ou por ordem judicial faz perder evid\xeancia; confira antes de reduzir (RFC 3227; ISO/IEC 27037; LGPD, arts. 15 e 16).',
+    'Uma alteracao de %s espera ate %s para valer.':
+        'Uma altera\xe7\xe3o de %s espera at\xe9 %s para valer.',
+    'Uma alteracao guardada nao subiu neste servidor e os valores anteriores continuam:':
+        'Uma altera\xe7\xe3o guardada n\xe3o subiu neste servidor e os valores anteriores continuam:',
+    'Uma mensagem por captura com achado novo, em fila propria.':
+        'Uma mensagem por captura com achado novo, em fila pr\xf3pria.',
+    'Usa o protocolo da RFC 3161. Ajuda a responder quando a evidencia foi coletada (RFC 3227, secao 4.1).':
+        'Usa o protocolo da RFC 3161. Ajuda a responder quando a evid\xeancia foi coletada (RFC 3227, se\xe7\xe3o 4.1).',
+    'Usuario do e-mail':
+        'Usu\xe1rio do e-mail',
+    'Volta a uma alteracao anterior':
+        'Volta a uma altera\xe7\xe3o anterior',
+    'espera ate %s':
+        'espera at\xe9 %s',
+    'o arquivo escolhido nao existe mais no servidor.':
+        'o arquivo escolhido n\xe3o existe mais no servidor.',
+    'use um numero inteiro de %d a %d.':
+        'use um n\xfamero inteiro de %d a %d.',
+    'name: use de 1 a 64 letras, numeros, ponto, hifen ou sublinhado':
+        'name: use de 1 a 64 letras, n\xfameros, ponto, h\xedfen ou sublinhado',
+    'secret_file e obrigatorio neste tipo':
+        'secret_file \xe9 obrigat\xf3rio neste tipo',
+    'url: informe um endereco https completo':
+        'url: informe um endere\xe7o https completo',
+    'url: a credencial vai em secret_file, nunca no endereco':
+        'url: a credencial vai em secret_file, nunca no endere\xe7o',
+    'secret_header invalido':
+        'secret_header inv\xe1lido',
+    'security deve ser starttls ou tls: e-mail sem TLS nao e aceito':
+        'security deve ser starttls ou tls: e-mail sem TLS n\xe3o \xe9 aceito',
+    'secret_file e obrigatorio com username':
+        'secret_file \xe9 obrigat\xf3rio com username',
 }

@@ -91,12 +91,15 @@ TABELAS = (
     ("agent_signing_keys_refused", "id"),
     # [C-049] Reference machine of each agent.
     ("reference_machines", "agent_uuid"),
+    # [F-513] Changes made on the Settings screen.
+    ("panel_settings", "id"),
 )
 COM_SEQUENCIA = ("snapshots", "ingest_queue", "agent_commands", "events",
                  "heartbeats", "evidence_access", "scap_runs",
                  "evidence_access_conferencia", "painel_usuarios",
                  "agent_certificates", "agent_enrollment_tokens", "painel_tokens_api",
-                 "vuln_index", "agent_signing_keys_replaced", "agent_signing_keys_refused")
+                 "vuln_index", "agent_signing_keys_replaced", "agent_signing_keys_refused",
+                 "panel_settings")
 # Text key: the ORDER BY order differs between engines (database collation on
 # PostgreSQL, binary on SQLite), so these tables are sorted in Python. They
 # are the small ones (one row per agent); the large ones have an integer key

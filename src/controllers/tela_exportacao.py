@@ -157,10 +157,13 @@ def corpo(controller, consulta, admin, agora=None):
              if getattr(getattr(controller, "saidas", None), "colecao_taxii", None) else
              t("Desligada: ligue com um destino do tipo taxii."), "/taxii2/")))
     return ("<style>%s</style><h3 class='ex-s'>%s</h3>%s<table class='ex-t'>%s</table>"
-            "<h3 class='ex-s'>%s</h3>%s<h3 class='ex-s'>%s</h3><p class='ex-f'>%s <a href='/conta'>%s</a></p>"
+            "<h3 class='ex-s'>%s</h3>%s%s<h3 class='ex-s'>%s</h3><p class='ex-f'>%s <a href='/conta'>%s</a></p>"
             "<table class='ex-t'>%s</table>"
             % (CSS, _esc(t("Baixar agora")), escolha, linhas, _esc(t("Saidas automaticas")),
-               saidas_automaticas(controller, admin, agora), _esc(t("Enderecos para outros programas")),
+               saidas_automaticas(controller, admin, agora),
+               # [F-513] The settings of these outputs.
+               "<p><a class='btn' href='/configuracoes#exports'>&#9881; %s</a></p>" % _esc(t("Configurar destinos"))
+               if admin else "", _esc(t("Enderecos para outros programas")),
                _esc(t("Estes enderecos pedem um token, criado em")), _esc(t("Conta")), enderecos))
 
 

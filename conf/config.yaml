@@ -598,6 +598,17 @@ exports:
   #   type: taxii
   #   keep_days: 90
 
+# Settings screen of the dashboard (administrators only). It changes the
+# timestamp, the retention limits, the exports and the alerts without a restart.
+# The changes stay in the database and prevail over this file, which is never
+# written. enabled: false turns the screen off AND ignores every change stored,
+# so this file always has the last word. allowed_hosts: the only hosts the
+# screen may point the server to ("*.example.org" accepts the subdomains);
+# empty accepts any host but this machine and link-local addresses.
+settings_screen:
+  enabled: true
+  allowed_hosts: []
+
 # Findings sent to a SIEM as CEF over syslog (RFC 5424). Off by default.
 # Sending runs on a background queue (1000 events); when the SIEM does not
 # answer, the server waits 5 s, doubling up to 300 s, and counts what it drops
