@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kernel, and over the version calculated from its release, are now
   evaluated: on Ubuntu 24.04, 22,529 definitions left without an answer
   became none. A vulnerable package with no fix published is listed as
-  "no fixed version".
+  "no fixed version", up to 1,000 rows on the page; the rest is counted
+  there and listed in the vulnerability report.
 - **Load test tool.** tools/simulate_agents.py sends synthetic,
   encrypted and signed captures as any number of agents and prints the
   delivery rate, the response times and the errors.

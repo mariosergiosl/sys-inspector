@@ -2267,6 +2267,42 @@ def _resumo_das_acoes():
                       for p in ("imediata", "alta", "planejar", "conferir")))
 
 
+# [F-468, F-476] Rows of vulnerabilities with no fix published and outside the KEV shown in
+# each table. Ubuntu, Debian and Red Hat list thousands of them: measured on 2026-12-22, a
+# host with 503 packages had 7,918, and the page went to 15.6 MB.
+MAX_SEM_CORRECAO = 1000
+
+
+def _cortar_sem_correcao(linhas):
+    """(rows to show, how many were left out): the ones with a fix or in the KEV always show."""
+    mostrar, sem = [], 0
+    for l in linhas:
+        if (not l.get("kev") and l.get("prioridade") not in ("imediata", "alta")
+                and not any(p.get("corrigido_em") for p in l.get("pacotes") or [])):
+            sem += 1
+            if sem > MAX_SEM_CORRECAO:
+                continue
+        mostrar.append(l)
+    return mostrar, max(0, sem - MAX_SEM_CORRECAO)
+
+
+def _pacotes_da_linha(pacotes):
+    """Packages of the row, the ones with the same installed and fixed versions together."""
+    grupos = {}
+    ordem = []
+    for p in pacotes:
+        chave = (p["instalado"], p["corrigido_em"])
+        if chave not in grupos:
+            grupos[chave] = []
+            ordem.append(chave)
+        if p["nome"] not in grupos[chave]:
+            grupos[chave].append(p["nome"])
+    return "<br>".join(
+        "%s <span style='color:#a0a0a0'>%s &rarr; %s</span>" % (
+            _esc(", ".join(grupos[c])), _esc(c[0]), _esc(c[1] or t("sem versao corrigida")))
+        for c in ordem)
+
+
 def _linha_vuln(linha, escutando):
     cve = linha.get("cve") or ""
     uso = linha.get("em_uso") or []
@@ -2290,11 +2326,7 @@ def _linha_vuln(linha, escutando):
     vetor = linha.get("cvss4_vetor") or linha.get("cvss3_vetor") or ""
     epss = linha.get("epss")
     kev = linha.get("kev")
-    pacotes = "<br>".join(
-        "%s <span style='color:#a0a0a0'>%s &rarr; %s</span>" % (
-            _esc(p["nome"]), _esc(p["instalado"]),
-            _esc(p["corrigido_em"] or t("sem versao corrigida")))
-        for p in linha.get("pacotes") or [])
+    pacotes = _pacotes_da_linha(linha.get("pacotes") or [])
     marcas = []
     if exe:
         marcas.append("executa o binario")
@@ -2349,11 +2381,18 @@ def _linha_vuln(linha, escutando):
 
 
 def _tabela_vuln(linhas, escutando):
+    linhas, fora = _cortar_sem_correcao(linhas)
+    aviso = ""
+    if fora:
+        aviso = "<div class='fnd-empty'>%s</div>" % _esc(t(
+            "Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista "
+            "completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao "
+            "em CSV.") % fora)
     return ("<table class='fnd-ev-tab vuln-tab'><thead><tr><th>Prioridade</th><th>CVE</th>"
             "<th>Gravidade</th><th>CVSS</th><th>EPSS</th><th>KEV</th>"
             "<th>Pacote (instalado &rarr; corrigido)</th><th>Uso nesta captura</th></tr>"
-            "</thead><tbody>%s</tbody></table>"
-            % "".join(_linha_vuln(l, escutando) for l in linhas))
+            "</thead><tbody>%s</tbody></table>%s"
+            % ("".join(_linha_vuln(l, escutando) for l in linhas), aviso))
 
 
 def render_vulnerabilidades(resultado, process_tree=None):

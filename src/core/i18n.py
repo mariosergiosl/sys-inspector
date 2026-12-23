@@ -5320,6 +5320,8 @@ INGLES = {
         'other cases: no use observed or no sign of exploitation',
     'pacote com o mesmo nome e versao de um vulneravel, assinado por outra chave, que a fonte do produto nao avalia':
         'package with the same name and version of a vulnerable one, signed by another key, which the source of the product does not evaluate',
+    'Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao em CSV.':
+        '%d more vulnerability(ies) with no fix published and outside the KEV are not on this page. The full list is in the Reports menu, in Vulnerability prioritization by execution, with CSV export.',
 }
 
 
@@ -7530,4 +7532,6 @@ PORTUGUES = {
         'demais casos: sem uso observado ou sem sinal de explora\xe7\xe3o',
     'pacote com o mesmo nome e versao de um vulneravel, assinado por outra chave, que a fonte do produto nao avalia':
         'pacote com o mesmo nome e vers\xe3o de um vulner\xe1vel, assinado por outra chave, que a fonte do produto n\xe3o avalia',
+    'Mais %d vulnerabilidade(s) sem correcao publicada e fora do KEV nao aparecem nesta pagina. A lista completa esta no menu Relatorios, em Priorizacao de vulnerabilidades por execucao, com exportacao em CSV.':
+        'Mais %d vulnerabilidade(s) sem corre\xe7\xe3o publicada e fora do KEV n\xe3o aparecem nesta p\xe1gina. A lista completa est\xe1 no menu Relat\xf3rios, em Prioriza\xe7\xe3o de vulnerabilidades por execu\xe7\xe3o, com exporta\xe7\xe3o em CSV.',
 }

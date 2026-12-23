@@ -634,6 +634,28 @@ def test_cabecalho_da_aba_conta_o_que_nao_tem_correcao(idioma, partes):
         i18n.definir(antes)
 
 
+def test_aba_com_milhares_sem_correcao_corta_e_diz_quantas(monkeypatch):
+    """
+    [F-476] A host with 7,918 vulnerabilities with no fix gave a page of 15.6 MB. What has
+    a fix, is urgent or is in the KEV always shows; what is left out is counted.
+    """
+    from src.exporters import html_report as hr
+    monkeypatch.setattr(hr, "MAX_SEM_CORRECAO", 3)
+
+    def linha(n, corrigido="", prio="planejar", kev=None):
+        return {"categoria": "vulneravel", "prioridade": prio, "cve": "CVE-2026-%d" % n, "kev": kev,
+                "pacotes": [{"nome": nome, "instalado": "1", "corrigido_em": corrigido}
+                            for nome in ("kernel", "kernel-core")]}
+    linhas = [linha(n) for n in range(10)] + [linha(100, "2"), linha(101, prio="alta"),
+                                              linha(102, kev={"dateAdded": "2026-01-01"})]
+    html, total = hr.render_vulnerabilidades({"situacao": "avaliado", "produto": "ubuntu-24.04",
+                                              "linhas": linhas})
+    assert total == 13 and html.count("class='vuln-linha'") == 6
+    assert all("data-cve='CVE-2026-%d'" % n in html for n in (0, 2, 100, 101, 102))
+    assert "Mais 7 vulnerabilidade(s) sem corre" in html
+    assert "kernel, kernel-core <span" in html
+
+
 def test_aba_sem_avaliacao_diz_o_motivo_e_nao_conta_zero(tmp_path):
     from src.exporters import html_report as hr
     r = vulndb.cruzar(_bloco([]), vulndb.Fontes(str(tmp_path / "vazio")))
