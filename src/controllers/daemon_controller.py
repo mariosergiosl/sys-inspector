@@ -1407,7 +1407,9 @@ class DaemonController:
         if self.shutdown_event.is_set():
             return
 
-        janela = medidas.encerrar()
+        # Its own name: "janela" below is the scenario window, and the reuse left the
+        # modules without the disks and the inspection waits.
+        medidas_da_janela = medidas.encerrar()
 
         # C. Retrieve Data
         # Finalizes the tree aggregation (tags, scores).
@@ -1424,9 +1426,9 @@ class DaemonController:
             self.logger.error("[CAPTURE] Established connections not read: %s", exc)
         full_data['processes'] = engine.tree.to_json()
         full_data['capture_duration'] = duracao
-        full_data['disk_times'] = janela["discos"]
-        if janela["inspecao"]:
-            full_data['inspection_waits'] = janela["inspecao"]
+        full_data['disk_times'] = medidas_da_janela["discos"]
+        if medidas_da_janela["inspecao"]:
+            full_data['inspection_waits'] = medidas_da_janela["inspecao"]
         # [C-067, C-069] Installed packages and those in use, for the
         # server to build the SBOM and cross with vulnerabilities. A failure stays
         # recorded in the block; it never brings the capture down.
@@ -1504,7 +1506,8 @@ class DaemonController:
             full_data['probe_engine_comparison'] = comparacao
         deteccao = {}
         findings = collect_findings(full_data['processes'], self.config,
-                                    desfecho=desfecho, deteccao=deteccao, janela=janela)
+                                    desfecho=desfecho, deteccao=deteccao,
+                                    janela=medidas_da_janela)
         full_data['collector_outcome'] = desfecho
         # [C-122] Version of the set of detection mechanisms and of each module:
         # whoever reproduces the analysis knows which engine AND which mechanisms made it.

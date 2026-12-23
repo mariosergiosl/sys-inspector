@@ -286,6 +286,70 @@ def test_janela_fecha_mesmo_com_falha_na_espera(monkeypatch):
     assert paradas == [1]
 
 
+def test_medidas_da_janela_chegam_aos_modulos(monkeypatch):
+    """FAILS on d757bb6: the scenario window reused the name and the modules saw no disk."""
+    D = pytest.importorskip("src.controllers.daemon_controller",
+                            reason="daemon_controller importa bcc (so Linux)")
+    disco = {"disco": "dm-3", "grupo": "dm-outros", "leituras": 108, "ms_leitura": 84.0}
+
+    class _Parar(Exception):
+        pass
+
+    class _Medidas(object):
+        def iniciar(self, _nos):
+            pass
+
+        def amostrar(self):
+            pass
+
+        def encerrar(self):
+            return {"discos": [disco], "inspecao": {"inspetores": [7]}}
+
+    class _Arvore(object):
+        nodes = {}
+
+        def reset(self):
+            pass
+
+        def aggregate_stats(self):
+            pass
+
+        def to_json(self):
+            return {}
+
+    class _Motor(object):
+        tree = _Arvore()
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+    recebida = []
+
+    def _achados(*_a, **k):
+        recebida.append(k.get("janela"))
+        raise _Parar()
+    monkeypatch.setattr(D, "MedidasDaJanela", _Medidas)
+    monkeypatch.setattr(D, "collect_full_inventory", lambda: {})
+    monkeypatch.setattr(D, "collect_packages", lambda _c: {})
+    monkeypatch.setattr(D, "collect_findings", _achados)
+    monkeypatch.setattr(D.conexoes_abertas, "preencher", lambda _n: None)
+    monkeypatch.setattr(D, "cenario_observado", lambda _p: False)
+    monkeypatch.setattr(D.time, "sleep", lambda _s: None)
+    d = object.__new__(D.DaemonController)
+    d.logger = logging.getLogger("teste")
+    d.capture_duration = 2
+    d.shutdown_event = threading.Event()
+    d.config = {}
+    d.agent_uuid = "ag"
+    d._janela_do_cenario = lambda _o: {"de": 1.0, "ate": 2.0}
+    with pytest.raises(_Parar):
+        d.collect_and_store(_Motor(), 1)
+    assert recebida[0]["discos"] == [disco] and recebida[0]["inspecao"] == {"inspetores": [7]}
+
+
 # ------------------------------------------------------------------------------
 # AUD-077: heuristics with the arguments, visible arguments
 # ------------------------------------------------------------------------------
