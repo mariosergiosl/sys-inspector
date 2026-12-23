@@ -1,13 +1,13 @@
 # ==============================================================================
 # FILE: tests/test_titulos_das_deteccoes_no_idioma.py
-# DESCRIPTION: [F-509] The detection modules store the finding title in English, and
-#              the title is part of the finding fingerprint, so the stored text never
-#              changes. On the Portuguese screen every title shows in Portuguese, on
-#              the English one as it is, and the fingerprint stays the same.
+# DESCRIPTION: [F-509] A finding stores its title in one language, English or
+#              Portuguese, and the title is part of the finding fingerprint, so the
+#              stored text never changes. Every title of the detections, of the
+#              collectors and of the correlation shows in the language of the screen.
 #
 # AUTHOR: Mario Luz
 # ==============================================================================
-"""Titles of the detection modules in the screen language."""
+"""Titles of the findings in the screen language."""
 
 import ast
 import glob
@@ -43,18 +43,20 @@ def _textos(no):
 
 
 def _titulos():
-    """(module, title template) of every title= and every assignment to titulo in src/detections."""
+    """(file, title template) of every Finding of src/ and of every title built in a variable."""
     saida = []
-    for arq in sorted(glob.glob(os.path.join(RAIZ, "src", "detections", "*.py"))):
-        arvore = ast.parse(io.open(arq, encoding="utf-8").read())
-        for no in ast.walk(arvore):
-            alvo = None
-            if isinstance(no, ast.keyword) and no.arg == "title":
-                alvo = no.value
-            elif isinstance(no, ast.Assign) and len(no.targets) == 1 and getattr(no.targets[0], "id", "") == "titulo":
-                alvo = no.value
-            if alvo is not None:
-                saida.extend((os.path.basename(arq), t) for t in _textos(alvo))
+    for pasta in ("collectors", "core", "detections"):
+        for arq in sorted(glob.glob(os.path.join(RAIZ, "src", pasta, "*.py"))):
+            arvore = ast.parse(io.open(arq, encoding="utf-8").read())
+            for no in ast.walk(arvore):
+                alvo = None
+                if isinstance(no, ast.Call) and getattr(no.func, "id", getattr(no.func, "attr", "")) == "Finding":
+                    alvo = ([k.value for k in no.keywords if k.arg == "title"] or no.args[:1] or [None])[0]
+                elif (pasta != "core" and isinstance(no, ast.Assign) and len(no.targets) == 1
+                      and getattr(no.targets[0], "id", "") in ("title", "titulo")):
+                    alvo = no.value
+                if alvo is not None:
+                    saida.extend((os.path.basename(arq), t) for t in _textos(alvo))
     return saida
 
 
@@ -69,26 +71,31 @@ def _amostra(molde):
 def test_os_titulos_foram_encontrados():
     """The walk finds the titles of the modules, including those built in a variable."""
     textos = [t for _a, t in TITULOS]
-    assert len(textos) >= 19
+    assert len(textos) >= 60
+    assert "Local accounts inventoried" in textos and "Chaves autorizadas do SSH presentes" in textos
     assert "Privileged container (full host privilege)" in textos
     assert "Root process of a user session whose original parent is gone" in textos
 
 
 @pytest.mark.parametrize("arquivo,texto", TITULOS)
-def test_todo_titulo_tem_portugues(arquivo, texto):
-    """Every title the modules store has a Portuguese version for the screen."""
+def test_todo_titulo_tem_os_dois_idiomas(arquivo, texto):
+    """Every title is in the catalogue of the language it is not stored in."""
     assert texto in i18n.FRASES_EM_INGLES or texto in i18n.INGLES, (arquivo, texto)
 
 
 @pytest.mark.parametrize("arquivo,texto", TITULOS)
 def test_titulo_no_cartao_nos_dois_idiomas(arquivo, texto):
-    """The card title changes on the Portuguese screen and stays as it is on the English one."""
+    """The title changes on the screen of the other language."""
     titulo = _amostra(texto)
     html = "<span class=\"fnd-title\">%s</span>" % titulo
-    pt = i18n.traduzir_html(html, PT)
-    assert titulo not in pt, (arquivo, pt)
-    assert "valor1" in pt or "%s" not in texto
-    assert i18n.traduzir_html(html, EN) == html
+    pt, en = i18n.traduzir_html(html, PT), i18n.traduzir_html(html, EN)
+    if texto in i18n.FRASES_EM_INGLES:
+        assert titulo not in pt, (arquivo, pt)
+        assert en == html
+    else:
+        assert titulo not in en, (arquivo, en)
+    for pagina in (pt, en):
+        assert "valor1" in pagina or "%s" not in texto
 
 
 def test_impressao_digital_nao_muda():

@@ -624,6 +624,29 @@ FRASES_EM_INGLES = {
         'A regra YARA %s casou com %s',
     'System utility %s running renamed as %s':
         'Utilit\xe1rio do sistema %s executando renomeado como %s',
+    # [F-509] Titles of the findings of the collectors, stored in English.
+    'Local accounts inventoried':
+        'Contas locais inventariadas',
+    'Kernel hardening posture':
+        'Prote\xe7\xf5es do kernel',
+    'Additional account with UID 0':
+        'Conta adicional com UID 0',
+    'System accounts with an interactive shell':
+        'Contas de sistema com shell interativo',
+    'Accounts with an empty password':
+        'Contas com senha vazia',
+    'Address space layout randomization disabled':
+        'Aleatoriza\xe7\xe3o do espa\xe7o de endere\xe7os (ASLR) desligada',
+    'Non-root process holds high-impact capabilities (PID %s)':
+        'Processo sem root com capabilities de alto impacto (PID %s)',
+    'Credential file opened by an unexpected program (PID %s)':
+        'Arquivo de credencial aberto por um programa inesperado (PID %s)',
+    'Library injection variable in process environment (PID %s)':
+        'Vari\xe1vel de inje\xe7\xe3o de biblioteca no ambiente do processo (PID %s)',
+    'Processes started between captures with no kernel record':
+        'Processos iniciados entre capturas sem registro do kernel',
+    'Processes started between captures not reconcilable (kernel dropped events)':
+        'Processos iniciados entre capturas sem como conciliar (o kernel descartou eventos)',
 }
 
 # [REV-043] Reasons joined by ", " in the "flagged by" descriptions of persistence.
@@ -5900,6 +5923,11 @@ INGLES = {
         'Key change waiting for approval: %s',
     'Abrir a cadeia de custodia deste host':
         'Open the custody chain of this host',
+    # [F-509] Titles of the compliance findings.
+    'Regra de conformidade violada e observada em execucao: %s':
+        'Compliance rule violated and seen in execution: %s',
+    'Regra de conformidade de severidade alta violada: %s':
+        'High severity compliance rule violated: %s',
 }
 
 
@@ -8341,4 +8369,31 @@ PORTUGUES = {
         'Troca de chave pendente de aprova\xe7\xe3o: %s',
     'Abrir a cadeia de custodia deste host':
         'Abrir a cadeia de cust\xf3dia deste host',
+    # [F-509] Accents of the finding titles.
+    'Memoria gravavel e executavel em %s (PID %d)':
+        'Mem\xf3ria grav\xe1vel e execut\xe1vel em %s (PID %d)',
+    'Binario em execucao foi substituido no disco (PID %d)':
+        'Bin\xe1rio em execu\xe7\xe3o foi substitu\xeddo no disco (PID %d)',
+    'Biblioteca carregada de local nao confiavel (PID %d)':
+        'Biblioteca carregada de local n\xe3o confi\xe1vel (PID %d)',
+    'Modulo de kernel ausente da lista de modulos: %s':
+        'M\xf3dulo de kernel ausente da lista de m\xf3dulos: %s',
+    'Kernel tainted por modulo de procedencia irregular':
+        'Kernel tainted por m\xf3dulo de proced\xeancia irregular',
+    'Modulo de kernel carregado fora do boot: %s':
+        'M\xf3dulo de kernel carregado fora do boot: %s',
+    'Biblioteca pre-carregada em todo processo do host: %s':
+        'Biblioteca pr\xe9-carregada em todo processo do host: %s',
+    'Modulo em /proc/modules sem objeto em /sys/module: %s':
+        'M\xf3dulo em /proc/modules sem objeto em /sys/module: %s',
+    'Persistencia com canal de saida ativo':
+        'Persist\xeancia com canal de sa\xedda ativo',
+    'Persistencia criada logo apos atividade suspeita':
+        'Persist\xeancia criada logo ap\xf3s atividade suspeita',
+    'Cadeia ATT&CK: %d taticas no mesmo host':
+        'Cadeia ATT&CK: %d t\xe1ticas no mesmo host',
+    'Conexao de saida periodica (possivel beacon)':
+        'Conex\xe3o de sa\xedda peri\xf3dica (poss\xedvel beacon)',
+    'Regra de conformidade violada e observada em execucao: %s':
+        'Regra de conformidade violada e observada em execu\xe7\xe3o: %s',
 }

@@ -143,7 +143,7 @@ def _quadro_das_trocas(hosts, principal, celulas, momento):
                momento(chave.get("pendente_desde")), decisao))
     return (
         "<div id='trocas' style='border:1px solid #ff8c42;border-radius:4px;padding:10px 14px;"
-        "background:#1b1b1b;margin:10px 0'><b style='color:#ff8c42'>%s</b>"
+        "background:#1b1b1b;margin:10px 0;overflow-x:auto'><b style='color:#ff8c42'>%s</b>"
         "<div style='color:#bbb;margin:6px 0'>%s</div>"
         "<table><thead><tr><th>Host</th><th>IP</th><th>ID</th><th>%s</th><th>%s</th><th>%s</th>"
         "<th colspan='2'>%s</th></tr></thead><tbody>%s</tbody></table></div>"
