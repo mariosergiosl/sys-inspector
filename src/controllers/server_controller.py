@@ -3203,7 +3203,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
         """[F-492] The time limit covers only the request line and the headers."""
         certo = BaseHTTPRequestHandler.parse_request(self)
         self.connection.settimeout(None)
-        self.rfile = _CorpoContado(self.rfile)
+        if certo:               # [AUD-277] A malformed request has no headers, and no body to count
+            self.rfile = _CorpoContado(self.rfile)
         return certo
 
     def finish(self):
@@ -3218,7 +3219,8 @@ class ServerHTTPHandler(BaseHTTPRequestHandler):
             self._descarta_o_resto()
         except (OSError, ValueError):
             pass                    # the client left, or the time ended: nothing to keep
-        BaseHTTPRequestHandler.finish(self)
+        finally:
+            BaseHTTPRequestHandler.finish(self)
 
     def _descarta_o_resto(self):
         if not isinstance(self.rfile, _CorpoContado):

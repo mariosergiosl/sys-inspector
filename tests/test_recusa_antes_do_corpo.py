@@ -11,6 +11,7 @@
 # ==============================================================================
 import http.client
 import socket
+import sys
 import time
 
 from src.controllers import server_controller as srv
@@ -51,6 +52,21 @@ def test_quem_nao_manda_o_corpo_nao_segura_o_servidor(servidor, monkeypatch):  #
         assert b" 401 " in dados.split(b"\r\n")[0] and time.time() - inicio < 5
     finally:
         s.close()
+
+
+def test_pedido_malformado_fecha_sem_erro(servidor, monkeypatch):  # noqa: F811
+    """[AUD-277] FAILS on 1734296: AttributeError in finish(), and the files of the connection left open."""
+    erros = []
+    monkeypatch.setattr(servidor, "handle_error", lambda *a: erros.append(sys.exc_info()[1]))
+    for pedido in (b"GARBAGE\r\n\r\n", b"GET / HTTP/9.9\r\n\r\n", b"GET / X Y Z\r\n\r\n"):
+        s = socket.create_connection(("127.0.0.1", servidor.server_address[1]), timeout=10)
+        s.sendall(pedido)
+        while s.recv(65536):
+            pass
+        s.close()
+    assert erros == []
+    servidor.controller = _Controlador([])
+    assert _relata(servidor, PERMITIDO)[0] == 200
 
 
 def test_pedido_aceito_nao_espera_o_descarte(servidor, monkeypatch):  # noqa: F811
