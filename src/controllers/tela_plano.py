@@ -21,6 +21,7 @@ from src.core.i18n import t
 CSS = """
 .pl-t{width:100%;border-collapse:separate;border-spacing:0 3px}.pl-t td{background:var(--drk);vertical-align:top}
 .pl-f{color:#a0a0a0;font-size:12px}.pl-erro{color:#ff6b6b}.pl-aviso{color:#ffd166}.pl-ok{color:#4caf50}
+.pl-t a{color:#4ec9b0;text-decoration:none}
 h3.pl-s{font-weight:400;margin:26px 0 6px}
 .pl-form fieldset{border:1px solid #444;border-radius:4px;margin:0 0 12px;padding:8px 12px}
 .pl-form legend{color:#a0a0a0;font-size:12px}.pl-form label{margin-right:16px;white-space:nowrap}

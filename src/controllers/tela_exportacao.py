@@ -23,6 +23,7 @@ CSS = """
 .ex-f{color:#a0a0a0;font-size:12px}.ex-ok{color:#4caf50}.ex-pausa{color:#ffd166}.ex-erro{color:#ff6b6b}
 .ex-h{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .ex-h select{background:#1a1a1a;color:#ddd;border:1px solid #444;border-radius:4px;padding:5px}
+.ex-f a{color:#4ec9b0}
 h3.ex-s{font-weight:400;margin:26px 0 6px}
 """
 

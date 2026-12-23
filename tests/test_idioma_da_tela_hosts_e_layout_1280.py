@@ -143,7 +143,7 @@ def test_hosts_columns_fit_1280():
 
 def test_menu_is_tighter_up_to_1400():
     from src.exporters.estilo_comum import CSS_MENU
-    assert "@media (max-width:1400px){.si-menu{gap:2px;padding:0 8px}" in CSS_MENU
+    assert "@media (max-width:1560px){.si-menu{gap:2px;padding:0 8px}" in CSS_MENU
 
 
 @pytest.mark.parametrize("arquivo", [

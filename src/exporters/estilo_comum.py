@@ -28,7 +28,7 @@ CSS_MENU = (
     ".si-menu{position:sticky;top:0;z-index:60;box-sizing:border-box;"
     "width:100%%;height:%dpx;margin:0;display:flex;flex-wrap:nowrap;"
     "justify-content:flex-start;align-items:center;gap:4px;overflow-x:auto;"
-    "overflow-y:hidden;padding:0 16px;background:#141414;"
+    "overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#444 #141414;padding:0 16px;background:#141414;"
     "border-bottom:1px solid #2a2a2a;font-family:'Segoe UI','Roboto',sans-serif;"
     "font-size:12px;text-align:left}"
     ".si-menu .navlink{flex:0 0 auto;color:#4ec9b0;text-decoration:none;"
@@ -38,10 +38,11 @@ CSS_MENU = (
     ".si-menu .navlink.atual{background:#222;border-color:#4ec9b0}"
     ".si-menu select{background:#1e1e1e;color:#ddd;border:1px solid #444;"
     "border-radius:4px;font-size:11px;padding:1px 4px}"
-    # [AUD-226] Up to 1400px the links are tighter, so the bar fits 1280px
-    # without cutting Conta and PT|EN.
-    "@media (max-width:1400px){.si-menu{gap:2px;padding:0 8px}"
-    ".si-menu .navlink{padding:3px 5px}}" % ALTURA_DO_MENU)
+    # [AUD-226] Up to 1560px the links are tighter, so the bar fits 1440px, and up
+    # to 1400px the text is smaller, so it fits 1280px without cutting PT|EN.
+    "@media (max-width:1560px){.si-menu{gap:2px;padding:0 8px}"
+    ".si-menu .navlink{padding:3px 5px}}"
+    "@media (max-width:1400px){.si-menu{gap:0}.si-menu .navlink{font-size:11px;padding:3px 4px}}" % ALTURA_DO_MENU)
 
 # Form controls in the dark theme (used in the screen filters).
 CSS_FORMULARIOS = (
