@@ -87,5 +87,7 @@ O `chaos_maker` planta artefatos que o projeto conhece. Em 2026-12-23 as situaç
 | Chave SSH acrescentada a uma conta, bit setuid ligado num arquivo e regra nova de `sudo` | Debian 13 | achados Médios |
 | Programa executado só na memória | Debian 13 | achado Médio, por ser cópia de um utilitário do sistema; não há achado próprio para execução em memória |
 | Programa de segurança que atrasa a abertura dos arquivos de um PostgreSQL por `fanotify` | openSUSE Leap 15.6 | sem achado: o relatório identifica o inspetor e marca os processos do banco que esperam por ele; as conexões ao banco passaram de 20 atendidas em 20 para nenhuma em 90 |
+| Um disco com 80 ms de atraso entre seis usados em conjunto por um programa | Debian 13 | não detectado: a captura não compara o tempo de resposta dos discos; o programa caiu de 86 para 11 consultas por segundo |
+| Programa que acumula memória e se reinicia sozinho | Debian 13 | sem achado: as capturas mostram o crescimento e a troca do processo, sem ligar os dois |
 
 No Debian, um plano de coleta fazia uma captura a cada 20 segundos, e os achados apareceram na primeira captura depois de cada simulação.

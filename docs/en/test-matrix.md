@@ -87,5 +87,7 @@ Each repository was installed in a container of the distribution with the comman
 | SSH key added to an account, setuid bit set on a file and new `sudo` rule | Debian 13 | Medium findings |
 | Program run only from memory | Debian 13 | Medium finding, for being a copy of a system utility; there is no finding of its own for execution from memory |
 | Security program that delays the opening of the files of a PostgreSQL through `fanotify` | openSUSE Leap 15.6 | no finding: the report identifies the inspector and marks the database processes that wait for it; connections to the database went from 20 served out of 20 to none out of 90 |
+| One disk with an 80 ms delay among six used together by a program | Debian 13 | not detected: the capture does not compare the response time of the disks; the program went from 86 to 11 queries per second |
+| Program that accumulates memory and restarts itself | Debian 13 | no finding: the captures show the growth and the change of process, without relating them |
 
 On Debian, a collection plan made one capture every 20 seconds, and the findings appeared in the first capture after each simulation.
